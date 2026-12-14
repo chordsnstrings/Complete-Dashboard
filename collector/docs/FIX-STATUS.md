@@ -8014,4 +8014,14 @@ Failing on the base 170bc97 as well, so not this change's, in this sandbox:
 - `arkiv_fils` #deposits ("AED 5 a day for tips");
 - `access_pages`, which needs a local Postgres.
 
-**State: written and tested; not yet on production.**
+**LIVE since ecb1af4 (PR #83), deployed 2026-12-14 07:01 UTC (deployment 89acca45; `/api/health` commit ecb1af4,
+frontend `fleet-14106e120959`). Verified on production:**
+- `/api/charging/car-days` for 15 Nov to 14 Dec: 2,584 charges on cars + 722 on no car (635 no link, 87 no trip) =
+  3,306, `/api/charging/sessions`' total. All 64 cars' charges and kWh equal `/sessions`' per-car figures, and the AED
+  totals agree to the fil (80,266.67).
+- Load time: the 30-day read takes 2.6 s cold. Read-only in the database, warm, it takes 1.3 s for 30 days, 1.6 s for
+  62 days and 0.3 s for one car.
+- `?plate=L44251` returns 29 charged days, 1 worked-only day and `off_car` null.
+- A 1 Jan to 14 Dec window is capped to 14 Oct onwards (62 days).
+- Screenshots through `bin/prod-mirror.mjs`: #charging in both skins and at 390 px (no sideways scroll, 445 charged
+  cells, 90 low-battery marks, no page error), and vehicle/L44251's "Day by day" with today "none on record".

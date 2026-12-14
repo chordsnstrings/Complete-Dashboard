@@ -23,11 +23,11 @@ stale document.
 
 | # | what | why now | who |
 |---|---|---|---|
-| 0.34 | **CCD — every car's charging, day by day: written, not deployed** (FIX-STATUS CCD; COVERAGE YoCharge "Per car, per day" and the 0% battery trap). A new route, `GET /api/charging/car-days`, feeds:
+| 0.34 | **CCD — every car's charging, day by day: LIVE since ecb1af4 (PR #83), deployed 2026-12-14 07:01 UTC, verified on production** (FIX-STATUS CCD; COVERAGE YoCharge "Per car, per day" and the 0% battery trap). A new route, `GET /api/charging/car-days`, feeds:
 - a car-by-day grid and ledger on #charging;
 - a day list on the vehicle page.
 
-A plug-in battery of 0 is read as not reported. | The operator, 2026-12-14: "let's start tracking charging sessions per car per day from now on". | Merge, deploy, then screenshot #charging and one vehicle page through `bin/prod-mirror.mjs`, and check that `/api/charging/car-days` on production agrees with `/api/charging/sessions` (car-days + off-car = charges). |
+A plug-in battery of 0 is read as not reported. | The operator, 2026-12-14: "let's start tracking charging sessions per car per day from now on". | Done (FIX-STATUS CCD has the figures). **Operator:** confirming the "Wallets to confirm" suggestions on #charging is what moves the 635 charges with no linked customer (15 Nov to 14 Dec) onto cars. |
 | 0.33 | **Full audit, 2026-11-25 (audit only; docs/AUDIT.md "Full audit pass — 2026-11-25").** Production at `7f1c220` is healthy and its collectors are fresh. The real findings:
 - the API restarts under sustained heavy reading (twice during the pass, about a minute of 504s each);
 - slow queries (`/api/coverage` up to 94 s, `/api/ledger/exposure` 84 s);
