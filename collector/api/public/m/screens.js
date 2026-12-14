@@ -2351,8 +2351,11 @@ async function charging(deck, ctx) {
       { label: 'Charges', value: fmt(charges), sub: `${fmt(Math.round(kwh))} kWh` },
       { label: 'Cars charged', value: fmt(cars.length), sub: cars.some((r) => r.soc_low) ? `${fmt(cars.filter((r) => r.soc_low).length)} plugged in under 20%` : null },
       { label: 'Worked, no PowerDrive charge', value: fmt(idle.length), sub: 'cars with bookings' },
-      off ? { label: 'On no car', value: fmt(off.charges),
-        sub: `${chCount(off.no_link, 'by an unlinked customer', 'by unlinked customers')}, ${chCount(off.no_trip, 'by a driver with no trip', 'by drivers with no trip')}` }
+      /* Every reason with its count, so they add up to the figure: on
+         production the day after 61 wallets were confirmed, 15 read "6 by
+         unlinked customers, 1 by a driver with no trip" — the other 8 were
+         waiting to be put on cars (not_yet), and were not said. */
+      off ? { label: 'On no car', value: fmt(off.charges), sub: offReasons(off) || null }
         : { label: 'On no car', value: '0', sub: 'every charge that day was put on a car' },
     ]);
     if (cars.length) {
@@ -2379,6 +2382,12 @@ async function charging(deck, ctx) {
   }
   draw();
 }
+/* Why charges are on no car, every reason with its count. */
+const offReasons = (o) => [
+  o.no_link ? chCount(o.no_link, 'by an unlinked customer', 'by unlinked customers') : null,
+  o.no_trip ? chCount(o.no_trip, 'by a driver with no trip', 'by drivers with no trip') : null,
+  o.not_yet ? `${fmt(o.not_yet)} not yet worked out` : null,
+].filter(Boolean).join(', ');
 /* The Today screen's shortcut: yesterday's figures when they could be read,
    the address either way. */
 function chargingShortcut(d) {

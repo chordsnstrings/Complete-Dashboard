@@ -56,6 +56,19 @@ for (const skin of ['arkiv', 'classic']) {
   check('…and it links to the grid', /^#charging(\?|$)/.test(go || ''), String(go));
   await ctx.close();
 }
+/* Found on production 2026-12-14, the day 61 wallets were confirmed: "On no
+   car 15" said "6 by a customer linked to none of our drivers" — the other
+   9 (1 no trip, 8 waiting to be put on cars) were not said. Every reason,
+   each with its count, so they add up to the figure. */
+{
+  const { ctx, page } = await open('arkiv', 'overview', { fixtures: {
+    '/api/charging/car-days': (_q, real) => ({ ...real, totals: { ...real.totals, off_car: 15, off_car_reasons: { no_link: 6, no_trip: 1, not_yet: 8 } } }) } });
+  await page.waitForSelector('[data-panel="ov-charging"] .kpi', { timeout: 20000 }).catch(() => {});
+  const t = await page.evaluate(() => (document.querySelector('[data-panel="ov-charging"]')?.textContent || '').replace(/\s+/g, ' '));
+  check('…the charges on no car give every reason with its count, so they add up',
+    /On no car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
+  await ctx.close();
+}
 
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#vehicles — PowerDrive charges per car — ${skin}`);
@@ -96,10 +109,16 @@ const srv = app.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const PB = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
-const phone = async (route, skin = 'arkiv') => {
+const phone = async (route, skin = 'arkiv', override = null) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'Asia/Dubai', locale: 'en-GB' });
   const page = await ctx.newPage();
+  if (override) {
+    await page.route((u) => new URL(u).pathname === '/api/charging/car-days', async (r) => {
+      const real = await (await r.fetch()).json();
+      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(override(real)) });
+    });
+  }
   page.on('pageerror', (e) => errors.push(`phone ${route}: ${String(e.message).slice(0, 200)}`));
   const answers = [];
   page.on('response', async (r) => {
@@ -140,6 +159,15 @@ const phone = async (route, skin = 'arkiv') => {
      fails (the bar reads "This month"). */
   await ctx.close();
 }
+{
+  const { ctx, text } = await phone('charging', 'arkiv', (real) => ({ ...real,
+    off_car: real.off_car.map((o, i) => (i === 0 ? { ...o, charges: 15, no_link: 6, no_trip: 1, not_yet: 8 } : o)) }));
+  check('phone: the charges on no car give every reason with its count, so they add up',
+    /On no car\s*15\s*6 by unlinked customers, 1 by a driver with no trip, 8 not yet worked out/.test(text), text.slice(0, 700));
+  await ctx.close();
+}
+/* REVERSION (run 2026-12-14): the reasons without not_yet -> both "add
+   up" checks fail (8 charges unsaid). */
 /* REVERSION (run 2026-12-14): `charging` left out of the screen table ->
    the first check fails (the fallback draws). */
 
