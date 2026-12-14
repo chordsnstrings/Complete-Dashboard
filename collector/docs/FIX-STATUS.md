@@ -8064,5 +8064,21 @@ bd6c283).** Seen on production through `bin/prod-mirror.mjs`:
 |---|---|
 | CCD12 | **"On no car" named only some of its reasons.** Found on production the same morning: 15 read "6 by unlinked customers, 1 by a driver with no trip" on the phone and "6 by a customer linked to none of our drivers" on the desktop strip. The other 8 were charges of the 61 newly confirmed customers waiting for the next PowerDrive read to put them on cars (`not_yet`). Both lines now give every reason with its count, so the reasons add up to the figure. `charging_reach` +2 checks, 23 in all; both fail with `not_yet` left out. |
 
-**CCD12: written and tested; not yet on production.**
+**CCD12 LIVE since d0f1648 (PR #86), deployed 2026-12-14 08:24 UTC (deployment for d0f1648; `/api/health` commit d0f1648).**
+
+**The confirmed charges put on cars, 2026-12-14 08:3x UTC.** The 12:17 Dubai full read (08:17 UTC) was cut off by that
+deploy restarting the collector; see the COVERAGE trap. So the 26,938 charges reset by CCD11 were still "not yet worked
+out". They were put on cars by running the collector's own step, `attributeSessions`, once in the production container
+(58 s):
+- 21,530 went on by the only car driven within 12 h, 376 by the nearest booking, and 102 by the session's plate;
+- 5,866 had no trip within 12 h (histories from before those drivers drove with us), and 28 no link;
+- 0 are left waiting.
+
+Last 30 days (15 Nov to 14 Dec), before → after:
+- charges on cars: 2,584 → 3,118 of 3,306 (78% → 94%);
+- charges on no car: 722 → 188 (99 no link, 89 no trip);
+- cars with a PowerDrive charge: 64 → 76;
+- cars that worked with no PowerDrive charge: 42 → 30.
+
+On 13 Dec: 27 → 32 cars charged, and 15 → 7 charges on no car.
 
