@@ -8082,3 +8082,37 @@ Last 30 days (15 Nov to 14 Dec), before → after:
 
 On 13 Dec: 27 → 32 cars charged, and 15 → 7 charges on no car.
 
+## TDB – trips by distance band, for the chat (2026-12-14)
+
+The operator asked the chat for last month's trips "as per the following slabs: ≤ 1 km, > 1 to ≤ 3 km, > 3 to ≤ 5 km,
+> 5 km". It answered that "the fleet data only records total aggregate kilometres". That was true of every route it
+could call and false of the data: every booking carries its own distance.
+
+| id | fix |
+|---|---|
+| TDB1 | **`GET /api/trips/distance-bands`** (`api/server.js`). It counts bookings in the window by their own distance, using the W filter (Dubai day, platform, fleet), completed trips by default or every booking with `?outcome=all`. Bands come from `?edges=` (upper bounds in km, ascending, default 1,3,5), and the top of each band is inclusive. Each band carries its trips, share, km and gross fares over its priced trips. Only `has_distance` (0 < km < 500) is banded; no distance and over 500 km are counted apart, never read as a short trip. The edges reach the SQL as bound parameters only, and anything that is not a distance is ignored. Declared in the manifest (BK; fares REV; fleet `param`). |
+| TDB2 | **The chat's `trip_distance_bands` tool** (`api/agent_tools.js`) reads it as the asker. It returns the bands, and apart from them the trips with no distance and those over 500 km, with the definition naming which trips were counted. **`fleet_totals`' note now says its km is over every booking with a distance, cancelled ones included.** The chat had called November's 349,334 km "km across all completed trips"; completed trips drove 345,934 km. |
+
+Measured on production (read-only, the route's own SQL), November 2026, completed trips:
+- ≤ 1 km: 170 (0.7%, avg fare AED 19.50);
+- > 1 to ≤ 3 km: 2,507 (10.2%, AED 23.09);
+- > 3 to ≤ 5 km: 2,985 (12.1%, AED 29.85);
+- > 5 km: 18,945 (77.0%, AED 76.51);
+- 24,607 with a distance, 11 without (9 hotel, 2 Yango). Over every booking, 2,544 carry no distance: 2,358 of them
+  Uber's non-completed.
+
+Tests: `test/agent_distance.test.mjs` (new), 12 checks:
+- the slabs and their inclusive tops;
+- completed against every booking, with telematics never counted;
+- no distance and over 500 km kept out of the bands;
+- custom edges, and junk in the edges ignored;
+- the km agreeing with `/api/kpis` over every booking;
+- the tool's bands, its counts kept apart, and its definition.
+
+Revert-proven: dropping `has_distance` from the band query fails 7. `endpoint_coverage` names the route as the chat's (no
+page draws a distance spread). Also green: `agent_reach` 74, `agent_units` 59, `agent_access` 14, `agent_charging` 52,
+`access_manifest` 20, `access_one_fleet` 115, `completeness` 15, `interlinking` 11, `route_smoke` 60, `mockapi` 10.
+(`truncation`'s `/api/trips/hourly` failure is the base's, unchanged.)
+
+**State: written and tested; not yet on production.**
+
