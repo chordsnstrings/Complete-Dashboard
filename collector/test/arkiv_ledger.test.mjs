@@ -206,11 +206,12 @@ if (want('charging')) {
     gapPanel: !!document.querySelector('[data-panel="charging-gap"]'),
     supply: !!document.querySelector('.absband a[href^="#supply"]'),
   }));
-  /* PowerDrive's three panels sit straight under the 00 band (2026-11-03):
-     the wallets, the review queue, charging by car — then the register. */
-  check('the order: 00, the three PowerDrive panels, Record one, Who has had what, Every entry, both sides, † — the gap panel became the band',
+  /* PowerDrive's panels sit straight under the 00 band (2026-11-03): the
+     wallets, the review queue, charging by car, and since 2026-12-14 every
+     car's charging day by day (CCD) — then the register. */
+  check('the order: 00, the four PowerDrive panels, Record one, Who has had what, Every entry, both sides, † — the gap panel became the band',
     JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Charging wallets — PowerDrive', 'Wallets to confirm', 'Charging by car — PowerDrive',
-      'Record one', 'Who has had what', 'Every entry, most recent first',
+      'Charging by car, day by day — PowerDrive', 'Record one', 'Who has had what', 'Every entry, most recent first',
       'Both sides of this reconciliation', '† What this page does not know']) && !r.gapPanel, JSON.stringify(s.heads));
   check('the window claimed is the window the register ANSWERED — here the whole record, said so in the head, the hero and a caption',
     reg.from == null && reg.to == null && r.note === 'The whole record' && s.hero === 'Advanced over the whole record'

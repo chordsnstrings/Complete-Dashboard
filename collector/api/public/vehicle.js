@@ -129,12 +129,48 @@ function identityCard(p) {
    which. A car whose drivers have no linked wallet, or a charge on another
    network, is not here; the empty state says so rather than reading nought. */
 const PD_BASIS = { session_plate: 'its own plate', only_car: 'the only car driven within 12 hours', nearest_trip: 'the nearest booking' };
+/* DAY BY DAY — this car's line of /api/charging/car-days: a day it charged,
+   or took bookings with no PowerDrive charge on it ("none on record", which
+   is not "charged nothing": the charge may be on another network, or by a
+   driver whose wallet is not linked). A battery reading of 0 is the
+   charger's "did not read the car" and reads "no reading" (CCD). */
+const cdDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+function vehChargingDays(host, d) {
+  if (!d || d._err || !d.totals) {
+    host.append(note(`This car's charging by day could not be read: ${d?._err?.message || 'the answer was not the shape this page reads'}`, 'warn'));
+    return;
+  }
+  const days = [...d.rows.map((r) => ({ ...r, worked_only: false })),
+    ...d.worked_only.map((w) => ({ ...w, worked_only: true, charges: 0 }))].sort((a, b) => (a.day < b.day ? 1 : -1));
+  if (!days.length) return;
+  host.append(el('h4', 'cd-head', esc('Day by day')));
+  if (d.capped) host.append(el('p', 'cap', esc(`The last ${d.capped.max_days} days of the window: ${d.from} to ${d.to}.`)));
+  foldRows(host, tableFrom(days, [
+    { label: 'Day', key: 'day', render: (r) => esc(cdDay(r.day)) },
+    { label: 'Charges', key: 'charges', num: true,
+      render: (r) => (r.worked_only ? '<span class="ent-off" title="Bookings that day and no PowerDrive charge put on this car — it may have charged elsewhere, or by a driver whose wallet is not linked">none on record</span>' : esc(fmt(r.charges))) },
+    { label: 'kWh', key: 'kwh', num: true, render: (r) => (r.worked_only ? '' : esc(fmt(r.kwh))) },
+    { label: 'Paid', key: 'cost', num: true, render: (r) => (r.worked_only ? '' : r.cost == null ? '<span class="ent-off" title="PowerDrive states no amount for these charges">—</span>' : esc(money(r.cost))) },
+    { label: 'Minutes', key: 'minutes', num: true, render: (r) => (r.worked_only ? '' : esc(fmt(r.minutes))) },
+    { label: 'Lowest at plug-in', key: 'soc_min', num: true,
+      render: (r) => (r.worked_only ? '' : r.soc_known ? esc(`${fmt(r.soc_min)}%`) : '<span class="ent-off" title="The charger sent 0 — it did not read the car">no reading</span>') },
+    { label: 'Bookings', key: 'trips', num: true, render: (r) => (r.trips ? esc(fmt(r.trips)) : '<span class="ent-off">none</span>') },
+    { label: 'Charged by', render: (r) => (r.worked_only ? '' : esc(r.drivers.join(', ') || 'no linked driver')) },
+  ], { cards: true, cardLead: 'day' }), { shown: 10, total: days.length, noun: 'day', key: 'veh-charging-days' });
+  const t = d.totals;
+  host.append(el('p', 'cap', esc(`Took bookings on ${fmt(t.worked_car_days)} ${t.worked_car_days === 1 ? 'day' : 'days'} between ${d.from} and ${d.to}, `
+    + `with a PowerDrive charge on ${fmt(t.worked_car_days_charged)} of them${t.charged_without_booking ? `; charged on ${fmt(t.charged_without_booking)} more with no booking that day` : ''}.`)));
+}
 function vehCharging(root, plate) {
   const p = panel('Charging — PowerDrive', 'Charges put on this car in this window, and how each was put on it', 'veh-charging');
   root.append(p.panel);
   loading(p.body);
   (async () => {
-    const c = await qAll('/api/charging/vehicle', { plate });
+    /* Its days too (CCD, 2026-12-14): the per-car-per-day read, this car
+       only — every day in the window it charged or took bookings. Read
+       beside the totals; a failure here costs this table, not the panel. */
+    const [c, cd] = await Promise.all([qAll('/api/charging/vehicle', { plate }),
+      qAll('/api/charging/car-days', { plate }).catch((e) => ({ _err: e }))]);
     p.body.innerHTML = '';
     if (c?.why) { p.body.append(note(c.why, 'warn')); return; }
     if (c?.failed) {
@@ -171,6 +207,7 @@ function vehCharging(root, plate) {
     if (c.recent.length < c.charges) {
       p.body.append(el('p', 'cap', esc(`The ${fmt(c.recent.length)} most recent of the ${fmt(c.charges)} charges in these dates.`)));
     }
+    vehChargingDays(p.body, cd);
   })().catch((e) => { p.body.innerHTML = ''; p.body.append(note(`Charging could not be read: ${e.message}`, 'bad')); });
 }
 

@@ -23,6 +23,11 @@ stale document.
 
 | # | what | why now | who |
 |---|---|---|---|
+| 0.34 | **CCD — every car's charging, day by day: written, not deployed** (FIX-STATUS CCD; COVERAGE YoCharge "Per car, per day" and the 0% battery trap). A new route, `GET /api/charging/car-days`, feeds:
+- a car-by-day grid and ledger on #charging;
+- a day list on the vehicle page.
+
+A plug-in battery of 0 is read as not reported. | The operator, 2026-12-14: "let's start tracking charging sessions per car per day from now on". | Merge, deploy, then screenshot #charging and one vehicle page through `bin/prod-mirror.mjs`, and check that `/api/charging/car-days` on production agrees with `/api/charging/sessions` (car-days + off-car = charges). |
 | 0.33 | **Full audit, 2026-11-25 (audit only; docs/AUDIT.md "Full audit pass — 2026-11-25").** Production at `7f1c220` is healthy and its collectors are fresh. The real findings:
 - the API restarts under sustained heavy reading (twice during the pass, about a minute of 504s each);
 - slow queries (`/api/coverage` up to 94 s, `/api/ledger/exposure` 84 s);

@@ -13,6 +13,9 @@
                                   it was put on the car
      GET  /api/charging/driver    one person: their wallet(s) and recent sessions
      GET  /api/charging/vehicle   one car: its charging in the window
+     GET  /api/charging/car-days  every car's charging, day by day (CCD,
+                                  2026-12-14), with that car's bookings the
+                                  same day and the charges on no car, by reason
      POST /api/charging/link      confirm or refuse a candidate (a signed-in
                                   holder of identity.decide: the Owner,
                                   Management, an HR officer)
@@ -428,5 +431,181 @@ export function chargingRoutes(app, { q, wrap }) {
       charges: t.charges, kwh: t.kwh, cost: t.cost ?? null, cost_unknown: t.cost_unknown, last_at: t.last_at,
       basis: { session_plate: t.session_plate, only_car: t.only_car, nearest_trip: t.nearest_trip }, recent });
   }));
+
+  /* EVERY CAR'S CHARGING, DAY BY DAY (CCD).
+     ─────────────────────────────────────────────────────────────────────
+     The operator, 2026-12-14: "let's start tracking charging sessions per
+     car per day from now on". The sessions were already being read — every
+     watched customer's, since 2026-11-03, histories backfilled, the day's
+     sessions every three hours (the six-hourly full read and the wallet
+     refresh between) — and each was already put on a car with its basis.
+     What no page could answer was the per-car-per-day question: /sessions
+     sums a car over the whole window, /vehicle lists one car's latest
+     fifteen. This is that grain, computed from charging_session on every
+     read and stored nowhere else, ON PURPOSE: a charge is put on a car by
+     a link a person can confirm or refuse weeks later (attributeSessions
+     redoes every charge whose link moved), so a stored per-day copy would
+     keep yesterday's wrong car after the link was put right. The record IS
+     the sessions table; this is a view of it at one grain.
+
+     What it answers, per car per Dubai day (the day the charge STARTED):
+       charges (kWh > 0 — a cancelled or zero-energy session is counted
+       apart, as everywhere on these routes), energy, paid (null when no
+       charge that day states an amount, cost_unknown otherwise), minutes,
+       first and last start, the sites, who charged it, how each charge was
+       put on the car — and the car's own BOOKINGS that day (trip_norm,
+       is_booking, the same Dubai-day filter as /api/kpis), so "worked and
+       charged", "worked and no PowerDrive charge" and "charged on a day it
+       took no booking" (a 00:30 charge after an evening shift is put on the
+       evening's car by the ±12-hour rule) can each be told apart.
+
+     And what it cannot: a charge on another network, or by a customer
+     linked to none of our people, is on no car — off_car says how many per
+     day and why (no_link / no_trip / not yet worked out), never folded into
+     a car's zero. A car with bookings and no charge is worked_only, not
+     "charged nothing": the page says the charge may be elsewhere.
+
+     THE BATTERY AT PLUG-IN, measured on production 2026-12-14: soc_start is
+     EXACTLY 0 on 1,161 charges from 2026-11-01 (26%), against 10–28 at each
+     of 1% … 11% — a spike no fleet of cars arriving at a charger produces.
+     It is the value seven Le Méridien and Local Self Storage chargers send
+     when they did not read the car (PD-NSDC120 alone: 249 of 957), while
+     Extra Space's PD-NSDC114 sent it once in 672. So 0 is NOT REPORTED here,
+     never "arrived empty": soc_min and soc_low read NULLIF(soc_start, 0) and
+     soc_known says how many charges carried a reading. (soc_end is never
+     filled by PowerDrive: 0 of 1,234 December charges.) The stored value is
+     left as PowerDrive sent it.
+
+     THE WINDOW is the page's (windowOf, nothing sent = the last 30 days),
+     at most CAR_DAYS_MAX days ending on its last day — a longer one is cut
+     and `capped` says to what, so a label never claims days it did not
+     read. ?plate= narrows it to one car (the vehicle page); then off_car is
+     null — a charge on no car cannot be said to be this one's. */
+  app.get('/api/charging/car-days', wrap(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const plate = req.query.plate == null ? null : (String(req.query.plate).toUpperCase().replace(/[\s-]+/g, '') || null);
+    const asked = windowOf(req);
+    let { from } = asked;
+    const { to } = asked;
+    const span = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1;
+    const capped = span > CAR_DAYS_MAX
+      ? { asked_from: from, max_days: CAR_DAYS_MAX } : null;
+    if (capped) from = new Date(Date.parse(`${to}T00:00:00Z`) - (CAR_DAYS_MAX - 1) * 864e5).toISOString().slice(0, 10);
+    const s = await syncState(q);
+    const P = [from, to, plate];
+    const [rows, worked, off, tries, fleets, seen] = await Promise.all([
+      q(`WITH link AS (${LINK_SQL})
+         SELECT to_char((cs.started_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day, cs.plate,
+                count(*)::int AS charges, round(sum(cs.kwh), 1)::float AS kwh,
+                round(sum(cs.cost_incl_vat), 2)::float AS cost,
+                count(*) FILTER (WHERE cs.cost_incl_vat IS NULL)::int AS cost_unknown,
+                round(sum(coalesce(cs.charging_s, cs.duration_s, 0)) / 60.0)::int AS minutes,
+                min(cs.started_at) AS first_at, max(cs.started_at) AS last_at,
+                min(${SOC})::float AS soc_min, count(${SOC})::int AS soc_known,
+                count(*) FILTER (WHERE ${SOC} < 20)::int AS soc_low,
+                array_agg(DISTINCT coalesce(cs.property_name, '(site not named)')) AS sites,
+                array_remove(array_agg(DISTINCT d.full_name), NULL) AS drivers,
+                count(*) FILTER (WHERE d.id IS NULL)::int AS unnamed,
+                count(*) FILTER (WHERE cs.plate_basis = 'session_plate')::int AS session_plate,
+                count(*) FILTER (WHERE cs.plate_basis = 'only_car')::int AS only_car,
+                count(*) FILTER (WHERE cs.plate_basis = 'nearest_trip')::int AS nearest_trip
+           FROM charging_session cs LEFT JOIN link l ON l.yc_user_id = cs.yc_user_id LEFT JOIN driver d ON d.id = l.person_id
+          WHERE ${SPAN} AND cs.kwh > 0 AND cs.plate IS NOT NULL AND ($3::text IS NULL OR cs.plate = $3)
+          GROUP BY 1, 2 ORDER BY 1, 2`, P),
+      /* The car's bookings that day — the /api/kpis filter (api/server.js
+         W(): local_day plus the requested_at range its indexes range over),
+         bookings only, a plate named. */
+      q(`SELECT btrim(n.plate) AS plate, to_char(n.local_day, 'YYYY-MM-DD') AS day, count(*)::int AS trips,
+                round(sum(n.distance_km) FILTER (WHERE n.has_distance)::numeric, 0)::int AS km
+           FROM trip_norm n
+          WHERE n.local_day BETWEEN $1::date AND $2::date
+            AND n.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND n.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND n.is_booking AND coalesce(btrim(n.plate), '') <> '' AND ($3::text IS NULL OR btrim(n.plate) = $3)
+          GROUP BY 1, 2`, P),
+      plate ? Promise.resolve(null) : q(`SELECT to_char((cs.started_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day,
+                count(*)::int AS charges, round(sum(cs.kwh), 1)::float AS kwh,
+                count(*) FILTER (WHERE cs.plate_basis = 'no_link')::int AS no_link,
+                count(*) FILTER (WHERE cs.plate_basis = 'no_trip')::int AS no_trip,
+                count(*) FILTER (WHERE cs.plate_basis IS NULL)::int AS not_yet
+           FROM charging_session cs WHERE ${SPAN} AND cs.kwh > 0 AND cs.plate IS NULL GROUP BY 1 ORDER BY 1`, [from, to]),
+      q(`SELECT count(*)::int AS n FROM charging_session cs
+          WHERE ${SPAN} AND cs.kwh IS NOT NULL AND cs.kwh <= 0 AND ($3::text IS NULL OR cs.plate = $3)`, P),
+      q(`SELECT plate, fleet_id FROM vehicle`),
+      q(`SELECT max(started_at) AS at FROM charging_session`),
+    ]);
+    const fleetOf = new Map(fleets.map((v) => [v.plate, v.fleet_id || null]));
+    const wk = new Map(worked.map((w) => [`${w.plate}|${w.day}`, w]));
+    const charged = new Set();
+    const out = rows.map((r) => {
+      const k = `${r.plate}|${r.day}`;
+      charged.add(k);
+      const w = wk.get(k);
+      return { day: r.day, plate: r.plate, fleet_id: fleetOf.get(r.plate) ?? null,
+        charges: r.charges, kwh: r.kwh, cost: r.cost ?? null, cost_unknown: r.cost_unknown, minutes: r.minutes,
+        first_at: r.first_at, last_at: r.last_at,
+        soc_min: r.soc_min ?? null, soc_known: r.soc_known, soc_low: r.soc_low,
+        sites: r.sites || [], drivers: r.drivers || [], unnamed: r.unnamed,
+        basis: { session_plate: r.session_plate, only_car: r.only_car, nearest_trip: r.nearest_trip },
+        trips: w ? w.trips : 0, km: w ? (w.km ?? null) : null };
+    });
+    const workedOnly = worked.filter((w) => !charged.has(`${w.plate}|${w.day}`))
+      .map((w) => ({ day: w.day, plate: w.plate, fleet_id: fleetOf.get(w.plate) ?? null, trips: w.trips, km: w.km ?? null }))
+      .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.plate < b.plate ? -1 : a.plate > b.plate ? 1 : 0));
+    /* One line per car that charged or worked in the window. */
+    const cars = new Map();
+    const car = (p) => {
+      if (!cars.has(p)) {
+        cars.set(p, { plate: p, fleet_id: fleetOf.get(p) ?? null, charges: 0, kwh: 0, cost: null, cost_unknown: 0, minutes: 0,
+          days_charged: 0, days_worked: 0, days_worked_charged: 0, trips: 0, soc_low: 0, last_at: null });
+      }
+      return cars.get(p);
+    };
+    for (const r of out) {
+      const c = car(r.plate);
+      c.charges += r.charges; c.kwh += r.kwh; c.minutes += r.minutes; c.cost_unknown += r.cost_unknown; c.soc_low += r.soc_low;
+      if (r.cost != null) c.cost = (c.cost || 0) + r.cost;
+      c.days_charged += 1;
+      if (r.trips) { c.days_worked += 1; c.days_worked_charged += 1; c.trips += r.trips; }
+      if (!c.last_at || new Date(r.last_at) > new Date(c.last_at)) c.last_at = r.last_at;
+    }
+    for (const w of workedOnly) { const c = car(w.plate); c.days_worked += 1; c.trips += w.trips; }
+    const carList = [...cars.values()].map((c) => ({ ...c, kwh: Math.round(c.kwh * 10) / 10, cost: r2(c.cost) }))
+      .sort((a, b) => b.charges - a.charges || b.days_worked - a.days_worked || (a.plate < b.plate ? -1 : 1));
+    const sum = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);
+    const known = out.filter((r) => r.cost != null);
+    const today = dubaiDay(new Date());
+    return res.json({ plate, from, to, capped, ...s, why: whyOf(s), currency: 'AED',
+      today, today_partial: to >= today, read_through: seen[0]?.at || null,
+      days: daysFrom(from, to),
+      totals: { charges: sum(out, 'charges'), kwh: Math.round(sum(out, 'kwh') * 10) / 10,
+        cost: known.length ? r2(sum(known, 'cost')) : null, cost_unknown: sum(out, 'cost_unknown'),
+        minutes: sum(out, 'minutes'), car_days: out.length,
+        soc_known: sum(out, 'soc_known'), soc_low: sum(out, 'soc_low'),
+        cars_charged: carList.filter((c) => c.charges).length, cars_worked: carList.filter((c) => c.days_worked).length,
+        cars_worked_never_charged: carList.filter((c) => c.days_worked && !c.charges).length,
+        worked_car_days: out.filter((r) => r.trips).length + workedOnly.length,
+        worked_car_days_charged: out.filter((r) => r.trips).length,
+        charged_without_booking: out.filter((r) => !r.trips).length,
+        off_car: off ? sum(off, 'charges') : null,
+        off_car_reasons: off ? { no_link: sum(off, 'no_link'), no_trip: sum(off, 'no_trip'), not_yet: sum(off, 'not_yet') } : null,
+        no_energy: tries[0]?.n || 0 },
+      cars: carList, rows: out, worked_only: workedOnly,
+      off_car: off ? off.map((o) => ({ ...o, kwh: o.kwh ?? 0 })) : null });
+  }));
+}
+
+/* At most two months a read: a 30-day window is ~1,000 charged car-days and
+   ~1,600 more worked ones on production (December 2026), and the page draws
+   one column per day. */
+export const CAR_DAYS_MAX = 62;
+/* soc_start of 0 is "not read" — see the head of /api/charging/car-days. */
+const SOC = 'NULLIF(cs.soc_start, 0)';
+function daysFrom(from, to) {
+  const out = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end; t += 864e5) {
+    out.push(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
 }
 

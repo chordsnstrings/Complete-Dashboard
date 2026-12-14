@@ -172,7 +172,7 @@ const BY_ROUTE = {
   hr: ['POST /api/hr-roster/commit', 'POST /api/hr-roster/preview'],
   messages: ['GET /api/sms/preview'],
   cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link'],
-  charging: ['GET /api/charging/driver', 'GET /api/charging/sessions', 'GET /api/charging/vehicle',
+  charging: ['GET /api/charging/driver', 'GET /api/charging/sessions', 'GET /api/charging/vehicle', 'GET /api/charging/car-days',
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],
   lowperf: ['GET /api/export/lowperf.xlsx'],

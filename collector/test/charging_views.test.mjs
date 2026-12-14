@@ -305,4 +305,98 @@ for (const skin of ['arkiv', 'classic']) {
     await ctx.close();
   }
 }
+
+/* ── Every car's charging, day by day (CCD) ────────────────────────────────
+   The operator, 2026-12-14: "let's start tracking charging sessions per car
+   per day from now on". The route is test/yocharge.test.mjs's; what must
+   hold on the pages, in both skins:
+     · #charging draws one column a day the route answered, the charges on
+       no car in their own FIRST row (never folded into a car's zero), a
+       number where a car charged, a dot where it took bookings and was not
+       charged, blank where neither — so a car that worked and never charged
+       at PowerDrive is a row of dots, not a row of noughts;
+     · a battery reading of 0 is "no reading" (the chargers' value when they
+       did not read the car, measured on production 2026-12-14), never 0%;
+     · a window cut to 62 days says so; at phone width the grid scrolls in
+       its own box, the page does not slide sideways;
+     · the vehicle page lists the car's days, a worked day with no charge
+       as "none on record". */
+const gridOf = (page) => page.evaluate(() => {
+  const p = document.querySelector('[data-panel="charging-car-days"]');
+  const tbl = p?.querySelector('table');
+  if (!tbl) return null;
+  const ths = [...tbl.querySelectorAll('thead th')].map((t) => t.textContent.trim());
+  const trs = [...tbl.querySelectorAll('tbody tr')];
+  return { ths, first: trs[0]?.textContent.replace(/\s+/g, ' ').trim() || '',
+    rows: trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim())),
+    titled: p.querySelectorAll('.cd-n[title]').length, low: p.querySelectorAll('.cd-low').length,
+    /* textContent, not innerText: under Arkiv the long captions fold under
+       the panel's "ⓘ notes" (api/public/focus.js) — in the page, one click
+       away — and the tile labels are set in capitals by CSS. */
+    text: p.textContent.replace(/\s+/g, ' '),
+    plugCells: [...p.querySelectorAll('table')].slice(1).flatMap((t) => {
+      const at = [...t.querySelectorAll('thead th')].findIndex((h) => /Lowest at plug-in/.test(h.textContent));
+      return at < 0 ? [] : [...t.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[at]?.textContent.trim() || '');
+    }) };
+});
+for (const skin of ['arkiv', 'classic']) {
+  console.log(`\n#charging — every car, day by day — ${skin}`);
+  {
+    const { ctx, page, answer } = await open(skin, 'charging');
+    const g = await gridOf(page);
+    const a = answer('/api/charging/car-days');
+    check('one column a day the route answered, between the car and its total', g && a && g.ths.length === a.days.length + 3
+      && g.ths[0] === 'Car' && /^Charges/.test(g.ths[g.ths.length - 1]), JSON.stringify(g?.ths));
+    check('the charges on no car stand in their own first row', /^On no car/.test(g?.first || '') && a.off_car.length === a.days.length, g?.first);
+    const never = a.cars.find((c) => c.days_worked && !c.charges);
+    const row = never && g.rows.find((r) => r[0] === never.plate);
+    check('a car that worked and was never charged at PowerDrive is a row of dots and blanks — never a nought',
+      row && row.slice(2, -1).every((c) => c === '·' || c === '') && row.slice(2, -1).includes('·') && !row.slice(2, -1).includes('0'),
+      JSON.stringify(row));
+    check('every charged cell carries its detail, and a low battery at plug-in is marked',
+      g.titled === a.rows.length && g.low === a.rows.filter((r) => r.soc_low).length && g.low > 0, `${g.titled} ${g.low}`);
+    check('a charge with no battery reading reads "no reading" — no cell reads 0%',
+      g.plugCells.includes('no reading') && !g.plugCells.some((c) => c === '0%'), JSON.stringify(g.plugCells.slice(0, 12)));
+    check('the worked-and-not-charged count, and why a charge may be missing, in the tiles',
+      /Worked, no PowerDrive charge\s*1 car/.test(g.text) && /charged elsewhere, or by a driver whose wallet is not linked/.test(g.text), g.text.slice(0, 600));
+    check('…and the charges on no car with their reasons under the ledger',
+      new RegExp(`${a.totals.off_car} charges in these dates are on no car — ${a.totals.off_car_reasons.no_link} by a PowerDrive customer linked to none of our drivers`).test(g.text),
+      g.text.slice(-500));
+    await ctx.close();
+  }
+  /* REVERSION (run 2026-12-14): cellOf returning esc(fmt(0)) for a worked
+     day with no charge -> the dots check fails (the row reads 0s). */
+  {
+    const { ctx, page } = await open(skin, 'charging', { fixtures: {
+      '/api/charging/car-days': (_q, real) => ({ ...real, capped: { asked_from: '2026-01-01', max_days: 62 } }) } });
+    const g = await gridOf(page);
+    check('a window cut to 62 days says so, and from which day it was asked', /reads at most 62 days: this shows .* not from 2026-01-01/.test(g?.text || ''),
+      (g?.text || '').slice(0, 300));
+    await ctx.close();
+  }
+}
+{
+  console.log('\n#charging — every car, day by day — phone');
+  const { ctx, page } = await open('arkiv', 'charging', { width: 390 });
+  const w = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth,
+    grid: !!document.querySelector('[data-panel="charging-car-days"] .tscroll table') }));
+  check('at phone width the grid scrolls in its own box; the page does not slide sideways', w.grid && w.doc <= 391, JSON.stringify(w));
+  await ctx.close();
+}
+for (const skin of ['arkiv', 'classic']) {
+  console.log(`\n#vehicle — day by day — ${skin}`);
+  const { ctx, page, answer } = await open(skin, 'vehicle/L45235');
+  const a = answer('/api/charging/car-days', (qq) => qq.plate === 'L45235');
+  const v = await page.evaluate(() => {
+    const p = document.querySelector('[data-panel="veh-charging"]');
+    const tbl = [...(p?.querySelectorAll('table') || [])].find((t) => /Lowest at plug-in/.test(t.querySelector('thead')?.textContent || ''));
+    return { head: /Day by day/.test(p?.innerText || ''), rows: tbl ? tbl.querySelectorAll('tbody tr').length : -1, text: (tbl?.innerText || '').replace(/\s+/g, ' ') };
+  });
+  check('the car\'s own days: every day it charged or worked, as the route answered for this plate',
+    a && v.head && v.rows === a.rows.length + a.worked_only.length && a.plate === 'L45235', JSON.stringify([v.rows, a?.rows.length, a?.worked_only.length]));
+  check('…a day it worked without a PowerDrive charge reads "none on record", and a 0 battery reads "no reading"',
+    (!a.worked_only.length || /none on record/.test(v.text)) && (!a.rows.some((r) => !r.soc_known) || /no reading/.test(v.text)) && !/\b0%/.test(v.text),
+    v.text.slice(0, 300));
+  await ctx.close();
+}
 await done();

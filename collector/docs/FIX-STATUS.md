@@ -7962,3 +7962,46 @@ The one change is the AED 23.95 payment the bank dates 24 Nov, which now sits on
 
 **Not yet on production**, and dormant when deployed until the operator says to set the mailbox variables in
 DigitalOcean.
+
+## CCD – every car's charging, day by day (2026-12-14)
+
+The operator: "let's start tracking charging sessions per car per day from now on". PowerDrive's sessions were
+already read (since 2026-11-03, every watched customer's, histories backfilled, the day's sessions every three hours)
+and each was already put on a car with its basis (YC). No page answered at the per-car-per-day grain:
+- `/api/charging/sessions` sums a car over the whole window;
+- `/api/charging/vehicle` lists one car's latest fifteen charges.
+
+Measured on production for 1–13 December 2026:
+- 1,234 charges, 924 of them on a car;
+- 282 on no car because the PowerDrive customer is linked to none of our drivers, and 28 because a linked driver
+  drove no car within 12 hours;
+- 437 charged car-days and 1,126 car-days with bookings, 424 of them both;
+- 102 cars took bookings, 56 had a charge put on them, and 47 had bookings but none.
+
+| id | fix |
+|---|---|
+| CCD1 | **`GET /api/charging/car-days`** (`api/charging_routes.js`). One row per car per Dubai day it charged: charges (kWh > 0), kWh, AED (null when no charge states an amount, `cost_unknown` otherwise), minutes, first and last start, lowest battery at plug-in, sites, who charged it, the basis, and **the car's bookings that day** (`trip_norm`, `is_booking`, the `/api/kpis` day filter). `worked_only` holds the car-days with bookings and no charge. `off_car` gives the charges on no car per day with their reasons (`no_link` / `no_trip` / `not_yet`), with server-side totals in `totals.off_car_reasons`. `cars` gives one line per car, and `totals` the counts. The window is the page's, at most 62 days ending on its last day; `capped` says when it was cut. `?plate=` narrows to one car, and then `off_car` is null. **Computed from `charging_session` on every read and stored nowhere else, on purpose:** a person can confirm or refuse a link weeks later, `attributeSessions` then redoes the charge's car, and a stored per-day copy would keep the wrong car. Declared in `api/access/manifest.json` (CASH costs, ID drivers, LOC sites, SYS sync fields) and in `one_fleet.js`. |
+| CCD2 | **A plug-in battery of 0 is "not reported"** (`SOC = NULLIF(cs.soc_start, 0)`). On production since 2026-11-01, `soc_start` is exactly 0 on 1,161 charges, against 10–28 at each of 1% to 11%. Seven Le Méridien and Local Self Storage chargers send 0 when they did not read the car (PD-NSDC120: 249 of 957); Extra Space's PD-NSDC114 sent it once in 672. `soc_min` and `soc_low` (charges under 20%) read the NULLIF, and `soc_known` says how many charges carried a reading. The stored value is left as PowerDrive sent it. COVERAGE has the trap. |
+| CCD3 | **#charging: "Charging by car, day by day — PowerDrive"** (`api/public/charging.js drawCarDays`). One column a day, and the charges on no car in their own first row. A number is that car's charges that day (↓ when one plugged in under 20%), a dot is a day it took bookings with no PowerDrive charge on it, and blank is neither, so a car that worked and never charged reads as dots, not noughts. Each cell's title carries energy, amount, minutes, battery, bookings and who charged it. Four tiles: car-days charged; worked and charged; worked with no PowerDrive charge, and why a charge may be missing; under 20% at plug-in, with how many charges carried a reading. Below them, a sortable day-by-day ledger (cards on a phone) and the off-car reasons in words. The grid scrolls inside its own box. |
+| CCD4 | **The vehicle page's charging panel lists the car's days** (`api/public/vehicle.js vehChargingDays`): every day in the window it charged or took bookings. A worked day with no charge reads "none on record", and a 0 battery reads "no reading". The list folds at 10 days. |
+| CCD5 | **The rail's description of #charging said "no charging session is ingested at all"**, which has been untrue since 2026-11-03. It now reads "PowerDrive's wallets and every car's charging, day by day — and the charging advances recorded by hand, which no meter checks". |
+
+Tests:
+- `test/yocharge.test.mjs` (PGlite), 6 new checks, 64 in all:
+  - the rows, with bookings beside them;
+  - `worked_only`;
+  - off-car per day with reasons, where car-days plus off-car equals `/sessions`' charges;
+  - 0 battery as no reading;
+  - one car;
+  - the 62-day cap.
+- `test/charging_views.test.mjs`, 21 new checks over both skins, a phone and the vehicle page, 77 in all.
+- `mockapi.mjs` has the fixture, and `test/mockapi.test.mjs` compares its shape with the real route.
+
+Revert-proven (2026-12-14):
+- `SOC = 'cs.soc_start'` fails the battery check;
+- removing the cap fails the cap check;
+- rendering a worked, uncharged day as 0 fails the dots check in both skins.
+
+Also green: `charging_page` 41, `access_manifest` 20, `mockapi` 10.
+
+**State: written and tested; not yet on production.**

@@ -311,6 +311,46 @@ check('sessions by car: C21, C1, C3 one charge each, each saying how; the cancel
   && ses.body.sites.length === 1 && ses.body.sites_total === 1, j(ses.body).slice(0, 500));
 const veh = await get('/api/charging/vehicle?plate=C1&from=2026-10-01&to=2026-11-02');
 check('one car: its charges in the window, with who charged it', veh.body.charges === 2 && veh.body.recent[0]?.driver === 'Test Driver Alpha', j(veh.body));
+/* CCD (2026-12-14): every car's charging per Dubai day, beside its bookings
+   that day, and the charges on no car per day by reason. On 2 Nov: C1 charged
+   once (Alpha, two bookings), C21 once by its own plate (no booking — a
+   charge on a day the car took none), C3 once (one booking); C2 worked and
+   was not charged; Golf's charge (no trip) and the unlinked member's (no
+   link) are on no car; the cancelled one is a try, not a charge. A plug-in
+   battery of 0 is "not read" (the chargers' value, measured on production):
+   s3 is set to 0 and must read as no reading, s1 to 12 as a low one. */
+await q(`UPDATE charging_session SET soc_start = CASE id WHEN 's3' THEN 0 WHEN 's1' THEN 12 ELSE soc_start END WHERE id IN ('s1', 's3')`);
+const cd = await get('/api/charging/car-days?from=2026-11-02&to=2026-11-02');
+const cdr = Object.fromEntries((cd.body.rows || []).map((r) => [r.plate, r]));
+check('car-days: one row a car a day it charged, with its bookings that day — C1 2, C21 none, C3 1',
+  cd.status === 200 && cd.body.rows.length === 3 && cdr.C1?.charges === 1 && cdr.C1.trips === 2 && cdr.C1.kwh === 10.3 && cdr.C1.cost === 13.02
+  && cdr.C21?.trips === 0 && cdr.C21.basis.session_plate === 1 && cdr.C3?.trips === 1 && cdr.C3.basis.nearest_trip === 1
+  && cdr.C1.drivers.join() === 'Test Driver Alpha' && cdr.C1.sites.join() === 'Test Charging Hub'
+  && cd.body.totals.charged_without_booking === 1, j(cd.body).slice(0, 600));
+check('car-days: a car that worked and was not charged is worked_only — never a charge of nought',
+  cd.body.worked_only.length === 1 && cd.body.worked_only[0].plate === 'C2' && cd.body.worked_only[0].trips === 1
+  && cd.body.cars.find((c) => c.plate === 'C2')?.charges === 0 && cd.body.totals.cars_worked_never_charged === 1
+  && cd.body.totals.worked_car_days === 3 && cd.body.totals.worked_car_days_charged === 2, j(cd.body.worked_only));
+check('car-days: the charges on no car are counted per day with their reasons, and with the cars\' they make /sessions\' total',
+  cd.body.off_car?.length === 1 && cd.body.off_car[0].charges === 2 && cd.body.off_car[0].no_trip === 1 && cd.body.off_car[0].no_link === 1
+  && cd.body.totals.charges + cd.body.totals.off_car === ses.body.totals.charges && cd.body.totals.no_energy === 1
+  && cd.body.totals.off_car_reasons?.no_link === 1 && cd.body.totals.off_car_reasons.no_trip === 1 && cd.body.totals.off_car_reasons.not_yet === 0, j([cd.body.off_car, cd.body.totals]));
+check('car-days: a plug-in battery of 0 is not a reading (no minimum, not low); 12% is, and is low',
+  cdr.C3?.soc_min === null && cdr.C3.soc_known === 0 && cdr.C3.soc_low === 0 && cdr.C1?.soc_min === 12 && cdr.C1.soc_low === 1
+  && cdr.C21?.soc_min === 20 && cd.body.totals.soc_known === 2, j([cdr.C1, cdr.C3].map((r) => r && [r.soc_min, r.soc_known, r.soc_low])));
+/* REVERSION (run 2026-12-14): SOC = 'cs.soc_start' (0 read as a reading) ->
+   this check fails (C3 soc_min 0, soc_known 1). */
+const cd1 = await get('/api/charging/car-days?plate=C1&from=2026-10-01&to=2026-11-02');
+check('car-days for one car: its days in the window, every day listed, and no off-car count it cannot own',
+  cd1.body.plate === 'C1' && cd1.body.rows.map((r) => r.day).join() === '2026-10-20,2026-11-02' && cd1.body.off_car === null
+  && cd1.body.totals.off_car === null && cd1.body.totals.off_car_reasons === null && cd1.body.days.length === 33 && cd1.body.capped === null && cd1.body.rows[0].trips === 1, j(cd1.body).slice(0, 400));
+const cdL = await get('/api/charging/car-days?from=2026-08-01&to=2026-11-02');
+check('car-days: a window over 62 days is cut to the 62 ending on its last day, and says so',
+  cdL.body.capped?.asked_from === '2026-08-01' && cdL.body.capped.max_days === 62 && cdL.body.from === '2026-09-02'
+  && cdL.body.days.length === 62 && cdL.body.days[61] === '2026-11-02' && cdL.body.rows.length === 4, j([cdL.body.capped, cdL.body.from]));
+/* REVERSION (run 2026-12-14): the cap removed -> this check fails (capped
+   null, from 2026-08-01, 94 days). */
+await q(`UPDATE charging_session SET soc_start = 20 WHERE id IN ('s1', 's3')`);
 const anon = await post('/api/charging/link', { yc_user_id: 'yC', person_id: Number(P.C1), decision: 'confirm' });
 as = { kind: 'user', user: { id: 9, email: 'viewer@example.test' }, access: { caps: [] } };
 const viewer = await post('/api/charging/link', { yc_user_id: 'yC', person_id: Number(P.C1), decision: 'confirm' });

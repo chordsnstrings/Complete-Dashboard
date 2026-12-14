@@ -920,6 +920,69 @@
  },
  {
   "method": "GET",
+  "path": "/api/charging/car-days",
+  "subject": "VEH",
+  "carries": [
+   "CASH",
+   "ID",
+   "LOC",
+   "SYS",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "VEH",
+    "paths": [
+     "plate",
+     "cars[].plate",
+     "rows[].plate",
+     "worked_only[].plate"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].drivers"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "totals.cost",
+     "cars[].cost",
+     "rows[].cost"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "rows[].sites"
+    ]
+   },
+   {
+    "class": "SYS",
+    "paths": [
+     "synced_at",
+     "status",
+     "error",
+     "failed",
+     "customers",
+     "customers_read",
+     "wallets_at",
+     "read_through"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/charging_routes.js (CCD, 2026-12-14). PowerDrive (YoCharge white label) read by src/sources/yocharge.js every three hours (the six-hourly full read and the wallet refresh between). Every car's charging per Dubai day, computed from charging_session on each read (nothing stored at this grain: a charge's car follows its link). Window as /api/charging/sessions, at most 62 days ending on its last day (capped {asked_from, max_days} when cut); ?plate= one car (off_car then null). Body {plate, from, to, capped, synced_at, status, error, failed, customers, customers_read, wallets_at, why, currency, today, today_partial, read_through, days[], totals {charges, kwh, cost|null, cost_unknown, minutes, car_days, soc_known, soc_low, cars_charged, cars_worked, cars_worked_never_charged, worked_car_days, worked_car_days_charged, charged_without_booking, off_car|null, off_car_reasons {no_link, no_trip, not_yet}|null, no_energy}, cars[{plate, fleet_id, charges, kwh, cost|null, cost_unknown, minutes, days_charged, days_worked, days_worked_charged, trips, soc_low, last_at}], rows[{day, plate, fleet_id, charges, kwh, cost|null, cost_unknown, minutes, first_at, last_at, soc_min|null, soc_known, soc_low, sites[], drivers[], unnamed, basis {session_plate, only_car, nearest_trip}, trips, km|null}], worked_only[{day, plate, fleet_id, trips, km|null}], off_car[{day, charges, kwh, no_link, no_trip, not_yet}]|null}. A charge is kWh > 0; soc 0 is read as not reported (NULLIF). trips are the car's bookings that day (trip_norm is_booking, the /api/kpis day filter)."
+ },
+ {
+  "method": "GET",
   "path": "/api/charging/wallets",
   "subject": "CASH",
   "carries": [
