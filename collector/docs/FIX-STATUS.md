@@ -8114,5 +8114,10 @@ page draws a distance spread). Also green: `agent_reach` 74, `agent_units` 59, `
 `access_manifest` 20, `access_one_fleet` 115, `completeness` 15, `interlinking` 11, `route_smoke` 60, `mockapi` 10.
 (`truncation`'s `/api/trips/hourly` failure is the base's, unchanged.)
 
-**State: written and tested; not yet on production.**
+**LIVE since faab3fe (PR #87), deployed 2026-12-14 12:05 UTC; `/api/health` commit faab3fe. Proven on production:**
+- `/api/trips/distance-bands` for November gave the counts above in 2.1 s;
+- **the chat**, asked the operator's own words ("Please review last month's trip distance and give me the count as per
+  the following slabs …"), resolved "last month" to 1–30 Nov, called `trip_distance_bands` and answered with the four
+  bands (170 · 2,507 · 2,985 · 18,945);
+- it gave the 11 trips with no distance and the 0 over 500 km apart from the bands, unprompted.
 
