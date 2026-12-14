@@ -1511,6 +1511,66 @@ app.get('/api/trips/hourly', wrap(async (req, res) => res.json(await q(
    FROM trip_norm WHERE ${FB} GROUP BY 1 ORDER BY 1`, range(req)))));
 
 // weekday x hour heatmap, in Dubai time
+/* TRIPS BY DISTANCE BAND (2026-12-14).
+   ─────────────────────────────────────────────────────────────────────
+   The operator asked the chat for last month's trips "as per the following
+   slabs: ≤ 1 km, > 1 to ≤ 3 km, > 3 to ≤ 5 km, > 5 km", and it answered that
+   the system "only records total aggregate kilometres". True of every route
+   it could call; false of the data — every booking carries its own distance
+   (trip.distance_km, read through trip_norm). So this counts them.
+
+   WHICH TRIPS: bookings (is_booking) in the window and filters every trips
+   route uses (W: the Dubai day, platform, fleet), completed by default — a
+   cancelled booking's distance was not driven — or every booking with
+   ?outcome=all. WHICH DISTANCES: has_distance, the house's one rule for a
+   comparable distance (0 < km < 500; trip_norm). A booking with no distance
+   (none filed, or 0) and one over 500 km (an odometer reading, not a trip)
+   are COUNTED APART, never put in the shortest band — a missing distance is
+   not a short trip.
+
+   THE BANDS: ?edges= the upper bounds in km, ascending (default 1,3,5 — the
+   operator's slabs): ≤ e1, > e1 to ≤ e2, …, > the last. Each band carries
+   its trips, share of the trips with a distance, km, and gross fares over
+   its priced trips (has_fare), as /api/kpis prices them. The edges reach the
+   SQL as bound parameters only. */
+const distanceEdges = (raw) => {
+  const xs = String(raw ?? '').split(',').map((x) => Number(String(x).trim())).filter((x) => Number.isFinite(x) && x > 0 && x < 500);
+  const edges = [...new Set(xs.map((x) => Math.round(x * 100) / 100))].sort((a, b) => a - b).slice(0, 12);
+  return edges.length ? edges : [1, 3, 5];
+};
+app.get('/api/trips/distance-bands', wrap(async (req, res) => {
+  const p = range(req);
+  const edges = distanceEdges(req.query.edges);
+  const outcome = req.query.outcome === 'all' ? 'all' : 'completed';
+  const OUT = outcome === 'completed' ? " AND outcome = 'completed'" : '';
+  const band = `CASE ${edges.map((_, i) => `WHEN distance_km <= $${5 + i}::float THEN ${i}`).join(' ')} ELSE ${edges.length} END`;
+  const [rows, [t]] = await Promise.all([
+    q(`SELECT ${band} AS band, count(*)::int AS trips, round(sum(distance_km)::numeric, 1)::float AS km,
+              round(sum(price) FILTER (WHERE has_fare)::numeric, 2)::float AS fares,
+              count(*) FILTER (WHERE has_fare)::int AS priced
+         FROM trip_norm WHERE ${F} AND is_booking${OUT} AND has_distance
+        GROUP BY 1 ORDER BY 1`, [...p, ...edges]),
+    q(`SELECT count(*)::int AS trips, count(*) FILTER (WHERE has_distance)::int AS with_distance,
+              count(*) FILTER (WHERE distance_km IS NULL OR distance_km <= 0)::int AS no_distance,
+              count(*) FILTER (WHERE distance_km >= 500)::int AS implausible,
+              round(sum(distance_km) FILTER (WHERE has_distance)::numeric, 1)::float AS km
+         FROM trip_norm WHERE ${F} AND is_booking${OUT}`, p),
+  ]);
+  const by = new Map(rows.map((r) => [r.band, r]));
+  const fmtKm = (x) => String(x);
+  const withD = t?.with_distance || 0;
+  const bands = [...edges, null].map((hi, i) => {
+    const lo = i ? edges[i - 1] : null;
+    const r = by.get(i) || { trips: 0, km: 0, fares: null, priced: 0 };
+    return { band: i, label: lo == null ? `≤ ${fmtKm(hi)} km` : hi == null ? `> ${fmtKm(lo)} km` : `> ${fmtKm(lo)} to ≤ ${fmtKm(hi)} km`,
+      above_km: lo, up_to_km: hi, trips: r.trips, pct: withD ? Math.round((r.trips / withD) * 1000) / 10 : null,
+      km: r.km ?? 0, fares: r.fares ?? null, priced: r.priced,
+      avg_fare: r.priced && r.fares != null ? Math.round((r.fares / r.priced) * 100) / 100 : null };
+  });
+  res.json({ from: p[0], to: p[1], platform: p[2], fleet: p[3], outcome, edges, bands,
+    totals: { trips: t?.trips || 0, with_distance: withD, no_distance: t?.no_distance || 0, implausible: t?.implausible || 0, km: t?.km ?? 0 } });
+}));
+
 app.get('/api/trips/heatmap', wrap(async (req, res) => res.json(await q(
   `SELECT local_dow AS dow, local_hour AS h, count(*)::int trips
    FROM trip_norm WHERE ${FB} GROUP BY 1,2 ORDER BY 1,2`, range(req)))));

@@ -112,6 +112,9 @@ const EXEMPT = {
     + 'for a worded answer',
   '/api/where/fleet': 'read by the chat assistant’s whereabouts tool for "where was every car at '
     + '9pm" — the same fixes the map holds, one per car, named. No page asks that question',
+  '/api/trips/distance-bands': 'read by the chat assistant’s trip_distance_bands tool (2026-12-14): trips '
+    + 'counted by their own distance into the slabs the person asks for ("≤ 1 km, > 1 to ≤ 3 km …"). '
+    + 'No page draws a distance spread; the operator asked the chat for it',
   '/api/health': 'liveness probe for the platform, not for people',
   '/api/import/statement-days': 'operator tool: batched import of the daily ledger — driven by '
     + 'bin/import-ledger.mjs, not by a page',

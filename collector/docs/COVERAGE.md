@@ -1129,6 +1129,18 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **`/api/kpis`' km is every BOOKING's, cancelled ones included** (2026-12-14, TDB). It sums `distance_km` over
+  `is_booking AND has_distance`, not over completed trips: in November 2026 it was 349,334 km against 345,934 km
+  for completed trips alone. The chat said "km across all completed trips"; `fleet_totals` now says which it is, and
+  `/api/trips/distance-bands` gives completed trips' km.
+
+* **A deploy kills the collector's run in flight, and nothing says so** (2026-12-14, CCD). A deploy restarts both
+  services. `collection_run` rows are written when a run ENDS, so a run cut off leaves no row, and every "last read"
+  just stays old. The PowerDrive full read starts at :17 past 00, 06, 12 and 18 Dubai (20:17, 02:17, 08:17 and 14:17
+  UTC) and takes about 20 minutes. A deploy at 08:22 UTC lost one, and with it the attribution of 26,938 freshly
+  re-linked charges, until `attributeSessions` was run by hand. Before deploying, look at the time, or at
+  `/api/status`, for a run in progress.
+
 * **A plug-in battery of 0% is the charger's "did not read the car"** (2026-12-14, CCD). PowerDrive's `soc_start` is
   exactly 0 on 1,161 charges since 2026-11-01 (26%), against 10–28 at each of 1% to 11%. The 0s come from seven Le
   Méridien and Local Self Storage chargers (PD-NSDC120: 249 of 957); Extra Space's PD-NSDC114 sent one in 672. Read

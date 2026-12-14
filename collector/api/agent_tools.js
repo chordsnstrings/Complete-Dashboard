@@ -69,6 +69,10 @@ export const TOOL_SPECS = [
   fn('find_car', 'Find a car by plate (e.g. L90721 or just 90721).', { plate: { type: 'string' } }, ['plate']),
   fn('fleet_totals', 'Whole-fleet totals for a period: completed trips, all trips, cancelled, gross fares (AED), priced trips, average fare, km, drivers, cars.',
     { ...DATES, platform: PLATFORM, fleet: FLEET }, ['from', 'to']),
+  fn('trip_distance_bands', 'Trips in a period counted by each trip\'s own distance, in distance bands (slabs) — e.g. "how many trips were 1 km or less, over 1 to 3 km, over 3 to 5 km, over 5 km": trips, share of the trips with a distance, km and gross fares per band. Every booking carries its own distance, so this answers any slab question. edges_km are the bands\' upper bounds in km, ascending (default [1, 3, 5] gives ≤1, >1–≤3, >3–≤5, >5). Completed trips unless outcome is "all". A trip with no distance recorded, or one over 500 km (an odometer reading), is in no band: its count is given apart.',
+    { ...DATES, platform: PLATFORM, fleet: FLEET,
+      edges_km: { type: 'array', items: { type: 'number' }, description: 'upper bounds of the bands in km, ascending, e.g. [1, 3, 5]' },
+      outcome: { type: 'string', enum: ['completed', 'all'], description: 'completed trips (default) or every booking' } }, ['from', 'to']),
   fn('daily', 'The fleet day by day for a period: trips, completed, cancelled, gross fares, drivers, km per day.',
     { ...DATES, platform: PLATFORM, fleet: FLEET }, ['from', 'to']),
   fn('drivers', 'Every driver who worked in a period, one row each, as on the Drivers page: trips, completed, days worked, gross fares, money, payout, km, rating. Use driver_id to get one person (from find_driver).',
@@ -175,6 +179,7 @@ export const STATUS = {
   platform_statements: () => 'Fetching the platform statements…',
   payouts: () => 'Fetching the payouts…',
   charging_wallets: () => 'Fetching the PowerDrive charging wallets…',
+  trip_distance_bands: () => 'Counting the trips by distance…',
   driver_contacts: () => 'Fetching the phone numbers…',
   summarise: () => 'Working the figures out…',
   compare: () => 'Comparing…',
@@ -407,7 +412,39 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         },
         kinds: { completed_trips: 'int', all_trips: 'int', cancelled_trips: 'int', completion_pct: 'pct',
           gross_fares_aed: 'aed', priced_trips: 'int', avg_fare_aed: 'aed', km: 'km', drivers: 'int', cars: 'int' },
-        note: 'gross fares are the fares on priced trips, before commission; a trip not priced yet counts in trips but adds no fare' };
+        /* km: /api/kpis sums every BOOKING with a distance, cancelled ones
+           included — the chat called it "km across all completed trips"
+           (2026-12-14); trip_distance_bands counts completed trips' km. */
+        note: 'gross fares are the fares on priced trips, before commission; a trip not priced yet counts in trips but adds no fare. '
+          + 'km is over every booking that carries a distance, cancelled ones included — not completed trips alone (trip_distance_bands has completed trips\' km)' };
+    },
+
+    /* Trips by distance band (2026-12-14): the operator asked for last
+       month's trips "as per the following slabs" and the chat said only total
+       km is kept — no tool read a trip's own distance. This one reads
+       /api/trips/distance-bands, the asker's own GET like every other. */
+    async trip_distance_bands(a) {
+      const p = period(a); if (!p) return badDates;
+      const platform = platOf(a); const fleet = fleetOf(a);
+      const outcome = a.outcome === 'all' ? 'all' : 'completed';
+      const edges = Array.isArray(a.edges_km)
+        ? a.edges_km.map(Number).filter((x) => Number.isFinite(x) && x > 0 && x < 500).join(',') || null : null;
+      const definition = defn(`Trips by distance (${outcome === 'all' ? 'every booking' : 'completed trips'})`, { period: p, platform, fleet });
+      const g = await get(`/api/trips/distance-bands?${qs({ from: p.from, to: p.to, platform, fleet, edges, outcome })}`);
+      if (g.withheld || g.error) return { kind: 'table', definition, period: p, filters: { platform, fleet }, ...g };
+      const b = g.body || {};
+      const t = b.totals || {};
+      const rows = (b.bands || []).map((x) => ({ band: x.label, trips: num(x.trips), share_pct: num(x.pct), km: num(x.km),
+        gross_fares_aed: num(x.fares), avg_fare_aed: num(x.avg_fare) }));
+      return { kind: 'table', definition, period: p, filters: { platform, fleet }, source: '/api/trips/distance-bands',
+        columns: [col('band', 'Distance', 'text'), col('trips', 'Trips', 'int'), col('share_pct', 'Share', 'pct'), col('km', 'Km', 'km'),
+          col('gross_fares_aed', 'Gross fares', 'aed'), col('avg_fare_aed', 'Average fare', 'aed')],
+        rows,
+        values: { trips_with_distance: num(t.with_distance), trips_no_distance: num(t.no_distance),
+          trips_over_500_km: num(t.implausible), trips_counted: num(t.trips), km: num(t.km) },
+        kinds: { trips_with_distance: 'int', trips_no_distance: 'int', trips_over_500_km: 'int', trips_counted: 'int', km: 'km' },
+        note: `${outcome === 'all' ? 'every booking' : 'completed trips only'}, by each trip's own distance; the shares are of the trips with a distance. `
+          + 'A trip with no distance recorded, or over 500 km, is in no band — give those counts beside the bands, never fold them into one' };
     },
 
     async daily(a) {
