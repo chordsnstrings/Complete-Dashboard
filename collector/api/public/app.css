@@ -3588,3 +3588,8 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .terr-days{margin:0 0 6px}
 .terr-days button.chip{cursor:pointer}
 @media (max-width:720px){.terr-big .mapnode{height:min(62vh,520px);min-height:360px}}
+/* Charging by car, day by day (api/public/charging.js drawCarDays, CCD):
+   one narrow column a day, so the count and its low-battery mark sit tight. */
+.cd-n{white-space:nowrap}
+.cd-low{color:var(--bad, #b3261e);font-weight:700;margin-left:1px}
+.cd-head{margin:18px 0 6px;font-size:var(--t6)}

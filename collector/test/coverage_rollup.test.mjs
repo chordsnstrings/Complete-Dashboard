@@ -96,7 +96,14 @@ const between = (await get('/api/coverage')).body;
 check('between passes the latest booking and the latest poll are live', between.trips.find((t) => t.platform === 'uber')?.to_ts
   && new Date(between.trips.find((t) => t.platform === 'uber').to_ts) > new Date('2026-11-01')
   && new Date(between.telemetry.find((t) => t.source === 'cabman').last_poll) > new Date('2026-11-01'), JSON.stringify(between.telemetry));
-const since = (await q(`SELECT ((now() AT TIME ZONE 'Asia/Dubai')::date - 60)::text AS d`))[0].d;
+/* The window must reach the fixture's days, which are FIXED (October 2026).
+   Written as "today − 60" it reached 2 Oct — the moved fix's old day — when
+   this was written (2026-11-25) and stopped reaching it on 2026-12-02, after
+   which the check below failed on every branch (found on PR #83, 2026-12-14,
+   red on the base 170bc97 too). Production's narrow pass is 14 days and a
+   moved fix was polled a day or two ago, so it is inside; the test's window
+   now is too, whatever today is. */
+const since = (await q(`SELECT least((now() AT TIME ZONE 'Asia/Dubai')::date - 60, DATE '2026-09-30')::text AS d`))[0].d;
 await refreshCoverageDay(db, { since });
 const narrow = (await get('/api/coverage')).body;
 /* The review of 2026-11-25: a narrow pass moved the one time the answer

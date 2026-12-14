@@ -5,6 +5,9 @@
    half is exact: somebody typed it, attributed it, attached a photograph. The
    reconciliation half does not exist — this database holds no charging session
    at all, there is no table for one and no collector that fetches one.
+   (True when written. Since 2026-11-03 PowerDrive's sessions ARE read —
+   src/sources/yocharge.js, YC — and since 2026-12-14 shown per car per day,
+   CCD; the advances below still match no meter, which is what this pins.)
 
    A page that showed only the first half would read as a charging report. The
    operator would take "AED 420 advanced for charging" as a figure somebody had

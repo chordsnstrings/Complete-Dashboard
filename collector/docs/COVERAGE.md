@@ -400,6 +400,19 @@ repository, never in it). Investigated read-only: **GET requests only**.
   by its own plate, else the only car its linked driver drove within 12 hours of it, else the
   booking nearest its start; the basis and the person it was worked out with are stored on the row,
   so a changed link redoes it.
+- **Per car, per day (CCD, 2026-12-14; `GET /api/charging/car-days`).** Computed from `charging_session` on every
+  read, never stored at that grain: a charge's car follows its link, and a person can move a link weeks later.
+  Measured for 1–13 December 2026:
+  - 1,234 charges (kWh > 0), 924 on a car: 115 by the session's own plate, 778 by the only car driven within 12 h,
+    31 by the nearest booking;
+  - 282 on no car because the customer is linked to none of our people, and 28 because a linked driver drove no car;
+  - 441 more sessions delivered no energy;
+  - 437 charged car-days and 1,126 car-days with bookings (424 both); 102 cars took bookings, 56 had a charge put on
+    them, and **47 took bookings with none**.
+
+  So most of the gap is the links: confirming "Wallets to confirm" moves charges onto cars. Some of the rest is
+  charging on another network, which PowerDrive never shows. PowerDrive never fills `soc_end` (0 of 1,234), and
+  `soc_start` of 0 means "not read" (trap below).
 - **NEVER CALL** (they move money, interrupt a live charge, or may rotate the token):
   `/open/v1/payments/wallet-transaction/` (credit/debit), `/open/v1/remote-action/` and
   `/v3/transactions/{id}/stop-transaction/` (start/stop a charge), `/v3/transactions/` POST,
@@ -1115,6 +1128,13 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
   an earlier note here that CABMAN "reports every 20 s" was wrong and is corrected.
 
 ## Traps that have cost time more than once
+
+* **A plug-in battery of 0% is the charger's "did not read the car"** (2026-12-14, CCD). PowerDrive's `soc_start` is
+  exactly 0 on 1,161 charges since 2026-11-01 (26%), against 10–28 at each of 1% to 11%. The 0s come from seven Le
+  Méridien and Local Self Storage chargers (PD-NSDC120: 249 of 957); Extra Space's PD-NSDC114 sent one in 672. Read
+  it as NULL (`NULLIF(soc_start, 0)`), or a median and an "under 20%" count are wrong. A Saturday report that took it
+  at face value printed a 33% median plug-in and 29 sessions under 20%; the true figures were 42% and 14, with 15 of
+  92 sessions unread.
 
 * **A tracker's age is not its clock** (2026-11-26, CSK). CABMAN reports on movement, so a parked car's last fix is
   as old as its parking. Over a whole parked fleet at night every statistic of age (median, decile, minimum) is hours,

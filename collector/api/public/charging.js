@@ -151,20 +151,152 @@ function drawCars(host, s) {
     + `${fmt(b.no_link)} by a PowerDrive customer in our fleet groups linked to none of our drivers`
     + `${b.not_yet ? `, ${fmt(b.not_yet)} not yet worked out` : ''}. Only PowerDrive's network is seen: a charge anywhere else is not here.`)));
 }
+/* EVERY CAR'S CHARGING, DAY BY DAY (CCD) — the operator, 2026-12-14: "let's
+   start tracking charging sessions per car per day from now on". The grain
+   is api/charging_routes.js /car-days (its head has why it is computed on
+   each read and stored nowhere else). Three readings of one cell, kept
+   apart because they mean different things: a number is charges put on
+   that car that day; a dot is a day the car took bookings with no
+   PowerDrive charge on it — which is NOT "charged nothing", the charge may
+   be on another network or by a driver whose wallet is not linked; blank is
+   neither. The charges on no car stand in their own first row, by reason,
+   so they are never read as a car's zero. A battery reading of 0 is the
+   chargers' "did not read the car" (measured 2026-12-14) and reads "no
+   reading", never 0%. */
+const dayWord = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const dayHead = (d) => { const t = new Date(`${d}T12:00:00Z`); return `${'SMTWTFS'[t.getUTCDay()]} ${t.getUTCDate()}`; };
+const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
+const socWord = (r) => (r.soc_known ? `lowest battery at plug-in ${fmt(r.soc_min)}%${r.soc_low ? ` (${plural(r.soc_low, 'charge')} under 20%)` : ''}`
+  : 'no battery reading — the charger did not read the car');
+/* A field the access gate withheld from this reader arrives null, and the
+   answer names its class in `_withheld` (api/access/shape.js): the reason is
+   then "not shown to your role", never "none". Sites are LOC, who charged ID,
+   amounts CASH — the Finance manager holds no LOC, the HR officer no CASH. */
+const hidOf = (d) => (cls) => !!(d && d._withheld && Object.prototype.hasOwnProperty.call(d._withheld, cls));
+const NOT_YOURS = 'not shown to your role';
+const listOr = (xs, hidden, none) => (hidden ? NOT_YOURS : (xs || []).join(', ') || none);
+/* Why a charge sits on a day the car took no booking: by its own plate it
+   needs none; by a booking it was the booking within 12 hours, on the day
+   before or after (attributeSessions reads the same trips). */
+const noBookingWhy = (r) => (r.basis.session_plate === r.charges ? 'Put on this car by its own plate; the car took no booking that day'
+  : !r.basis.session_plate ? 'Put on this car by a booking within 12 hours of the charge, on the day before or after'
+    : 'Put on this car by its own plate or by a booking within 12 hours, on the day before or after');
+function cellOf(r, w, plate, day, hid) {
+  if (r) {
+    const t = `${plate}, ${dayWord(day)}: ${plural(r.charges, 'charge')}, ${fmt(r.kwh)} kWh, ${r.cost == null ? (hid('CASH') ? `amount ${NOT_YOURS}` : 'no amount stated') : aed(r.cost)}, `
+      + `${fmt(r.minutes)} min; ${socWord(r)}; ${r.trips ? plural(r.trips, 'booking') : 'no booking that day'}`
+      + `${!hid('ID') && (r.drivers || []).length ? `; ${r.drivers.join(', ')}` : ''}`;
+    return `<span class="cd-n" title="${esc(t)}"><b>${esc(fmt(r.charges))}</b>${r.soc_low ? '<span class="cd-low" aria-label="under 20% at plug-in">↓</span>' : ''}</span>`;
+  }
+  if (w) {
+    return `<span class="ent-off" title="${esc(`${plate}, ${dayWord(day)}: ${plural(w.trips, 'booking')}`
+      + `${!hid('ID') && (w.drivers || []).length ? ` (${w.drivers.join(', ')})` : ''}, no PowerDrive charge put on this car`)}">·</span>`;
+  }
+  return '';
+}
+function drawCarDays(host, d) {
+  host.innerHTML = '';
+  if (!d || d._err || (!d.why && !d.totals)) { host.append(note(`Charging by day could not be read: ${d?._err?.message || 'the answer was not the shape this page reads'}`, 'bad')); return; }
+  if (d.why) { host.append(note(d.why, 'warn')); return; }
+  const f = failedNote(d);
+  if (f) host.append(f);
+  const t = d.totals;
+  const hid = hidOf(d);
+  if (d.capped) {
+    host.append(note(`One column a day reads at most ${d.capped.max_days} days: this shows ${d.from} to ${d.to}, not from ${d.capped.asked_from}. `
+      + 'Choose a shorter range to see earlier days.', 'warn'));
+  }
+  host.append(el('p', 'cap', esc(`PowerDrive is read every three hours; the last good read was ${when(d.synced_at)} Dubai`
+    + `${d.read_through ? `, and the latest charge it has is from ${when(d.read_through)}` : ''}.`
+    + `${d.today_partial ? ` Today’s column holds what has been read so far.` : ''}`)));
+  if (!t.car_days && !t.worked_car_days && !t.off_car) {
+    host.append(el('p', 'cap', esc(`No car charged at PowerDrive or took a booking between ${d.from} and ${d.to}.`)));
+    return;
+  }
+  host.append(kpiRow([
+    { label: 'Car-days charged', value: fmt(t.car_days),
+      sub: `${plural(t.cars_charged, 'car')}, ${plural(t.charges, 'charge')}, ${fmt(t.kwh)} kWh` },
+    { label: 'Worked and charged', value: `${fmt(t.worked_car_days_charged)} of ${fmt(t.worked_car_days)}`,
+      sub: `car-days with a booking that also had a PowerDrive charge${t.charged_without_booking ? ` · ${fmt(t.charged_without_booking)} charged on a day with no booking` : ''}` },
+    { label: 'Worked, no PowerDrive charge', value: plural(t.cars_worked_never_charged, 'car'),
+      sub: `of ${plural(t.cars_worked, 'car')} that took bookings — charged elsewhere, or by a driver whose wallet is not linked` },
+    t.soc_known
+      ? { label: 'Under 20% at plug-in', value: plural(t.soc_low, 'charge'),
+        sub: `${fmt(t.soc_known)} of ${fmt(t.charges)} charges carried a battery reading; a charger that does not read the car sends 0, counted as no reading` }
+      : { label: 'Under 20% at plug-in', value: '—',
+        sub: `none of ${plural(t.charges, 'charge')} carried a battery reading — a charger that does not read the car sends 0` },
+  ]));
+  const byKey = new Map(d.rows.map((r) => [`${r.plate}|${r.day}`, r]));
+  const wkKey = new Map(d.worked_only.map((w) => [`${w.plate}|${w.day}`, w]));
+  const off = d.off_car ? new Map(d.off_car.map((o) => [o.day, o])) : null;
+  const OFF = '\u0000off';
+  const grid = [...(off ? [{ plate: OFF }] : []), ...d.cars];
+  const cols = [
+    { label: 'Car', render: (c) => (c.plate === OFF ? '<span class="ent-off">On no car</span>' : entity('vehicle', c.plate, c.plate)) },
+    { label: 'Days', num: true,
+      render: (c) => (c.plate === OFF ? '' : `<span title="${esc(`charged on ${plural(c.days_charged, 'day')}, took bookings on ${plural(c.days_worked, 'day')}`)}">${esc(`${fmt(c.days_charged)} / ${fmt(c.days_worked)}`)}</span>`) },
+    ...d.days.map((day) => ({ label: dayHead(day), num: true,
+      render: (c) => {
+        if (c.plate !== OFF) return cellOf(byKey.get(`${c.plate}|${day}`), wkKey.get(`${c.plate}|${day}`), c.plate, day, hid);
+        const o = off.get(day);
+        return o ? `<span class="ent-off" title="${esc(`${dayWord(day)}: ${plural(o.charges, 'charge')} on no car — ${fmt(o.no_link)} by a PowerDrive customer linked to none of our drivers, ${fmt(o.no_trip)} by a linked driver who drove no car within 12 hours${o.not_yet ? `, ${fmt(o.not_yet)} not yet worked out` : ''}`)}">${esc(fmt(o.charges))}</span>` : '';
+      } })),
+    { label: 'Charges', num: true, render: (c) => (c.plate === OFF ? esc(fmt(t.off_car)) : esc(fmt(c.charges))) },
+  ];
+  foldRows(host, tableFrom(grid, cols, { compact: true }), { shown: 16, total: grid.length, noun: 'car', key: 'pd-cardays' });
+  host.append(el('p', 'cap', esc('A number is the charges put on that car that day (↓: one plugged in under 20%); a dot is a day it took bookings with no '
+    + 'PowerDrive charge on it; blank is neither. Days: charged / took bookings. Each cell’s title has the energy, amount, minutes, battery and who charged it.')));
+  const ledger = [...d.rows].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.charges - a.charges));
+  foldRows(host, tableFrom(ledger, [
+    { label: 'Day', key: 'day', render: (r) => esc(dayWord(r.day)) },
+    { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+    { label: 'Charges', key: 'charges', num: true, render: (r) => esc(fmt(r.charges)) },
+    { label: 'kWh', key: 'kwh', num: true, render: (r) => esc(fmt(r.kwh)) },
+    { label: 'AED', key: 'cost', num: true,
+      render: (r) => (r.cost == null && hid('CASH') ? `<span class="ent-off" title="${NOT_YOURS}">—</span>`
+        : esc(paid(r.cost)) + (r.cost_unknown ? ` <span class="ent-off">+${fmt(r.cost_unknown)} unstated</span>` : '')) },
+    { label: 'Minutes', key: 'minutes', num: true, render: (r) => esc(fmt(r.minutes)) },
+    { label: 'Lowest at plug-in', key: 'soc_min', num: true,
+      render: (r) => (r.soc_known ? esc(`${fmt(r.soc_min)}%`) : '<span class="ent-off" title="The charger sent 0 — it did not read the car">no reading</span>') },
+    { label: 'Bookings', key: 'trips', num: true,
+      render: (r) => (r.trips ? esc(fmt(r.trips)) : `<span class="ent-off" title="${esc(noBookingWhy(r))}">none that day</span>`) },
+    { label: 'Charged by',
+      render: (r) => (hid('ID') ? esc(NOT_YOURS) : (r.driver_refs || []).length
+        ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), x.name)).join(', ') : esc('no linked driver')) },
+    { label: 'Site', render: (r) => esc(listOr(r.sites, hid('LOC'), '(site not named)')) },
+    { label: 'How it was put on this car',
+      render: (r) => esc(Object.entries(r.basis).filter(([, k]) => k).map(([k, n2]) => `${fmt(n2)} ${BASIS_WORD[k]}`).join(' · ')) },
+  ], { sortable: true, sortId: 'pdcd', defaultSort: { key: 'day', dir: 'desc' }, cards: true, cardLead: 'plate' }),
+  { shown: 12, total: ledger.length, noun: 'car-day', key: 'pd-cardays-ledger' });
+  host.append(el('p', 'cap', esc(`${d.off_car ? `${plural(t.off_car, 'charge')} in these dates ${t.off_car === 1 ? 'is' : 'are'} on no car — `
+    + `${fmt(t.off_car_reasons.no_link)} by a PowerDrive customer linked to none of our drivers (Wallets to confirm, above, places them), `
+    + `${fmt(t.off_car_reasons.no_trip)} by a linked driver who drove no car within 12 hours`
+    + `${t.off_car_reasons.not_yet ? `, ${fmt(t.off_car_reasons.not_yet)} not yet worked out` : ''}. ` : ''}`
+    + `${t.no_energy ? `${plural(t.no_energy, 'try', 'tries')} delivered no energy and ${t.no_energy === 1 ? 'is' : 'are'} not counted. ` : ''}`
+    + 'Only PowerDrive’s network is seen.')));
+}
 async function powerDrive(root, before) {
   const wal = panel('Charging wallets — PowerDrive', null, 'charging-wallets');
   const rev = panel('Wallets to confirm', null, 'charging-review');
   const cars = panel('Charging by car — PowerDrive', null, 'charging-cars');
-  for (const p of [wal, rev, cars]) { root.insertBefore(p.panel, before); loading(p.body); }
+  const byDay = panel('Charging by car, day by day — PowerDrive', null, 'charging-car-days');
+  for (const p of [wal, rev, cars, byDay]) { root.insertBefore(p.panel, before); loading(p.body); }
   const read = async () => {
-    const [w, rv, s] = await Promise.all([
+    const [w, rv, s, cd] = await Promise.all([
       qAll('/api/charging/wallets').catch((e) => ({ _err: e })),
       readReview(),
       qAll('/api/charging/sessions').catch((e) => ({ _err: e })),
+      qAll('/api/charging/car-days').catch((e) => ({ _err: e })),
     ]);
     drawWallets(wal.body, w);
     drawReview(rev.body, rv, read);
     drawCars(cars.body, s);
+    /* One panel's drawing failing costs that panel, never the page: the
+       other PowerDrive panels and the ledger below await this read. */
+    try { drawCarDays(byDay.body, cd); } catch (e) {
+      byDay.body.innerHTML = '';
+      byDay.body.append(note(`Charging by day could not be drawn: ${e.message}`, 'bad'));
+    }
     return s;
   };
   return read();

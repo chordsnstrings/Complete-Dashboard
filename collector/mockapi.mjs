@@ -9571,6 +9571,63 @@ app.get('/api/charging/vehicle', (req, r) => {
       plate_basis: k ? 'only_car' : 'session_plate', site: 'Al Quoz Hub', driver: drivers[k], person_id: String(401 + k) })) : [] });
 });
 
+/* Every car's charging per day (api/charging_routes.js, CCD 2026-12-14):
+   four cars charging on most days they worked, a fifth that worked and was
+   never charged at PowerDrive, a sixth charged once on a day it took no
+   booking; one charge in four with no battery reading; charges on no car
+   each day, by reason. Synthetic plates and names only. */
+app.get('/api/charging/car-days', (req, r) => {
+  const plate = req.query.plate ? String(req.query.plate).toUpperCase() : null;
+  let to = String(req.query.to || dayISO(0)).slice(0, 10);
+  if (to > dayISO(0)) to = dayISO(0);
+  const asked = String(req.query.from || dayISO(29)).slice(0, 10);
+  const span = Math.round((Date.parse(to) - Date.parse(asked)) / 864e5) + 1;
+  const capped = span > 62 ? { asked_from: asked, max_days: 62 } : null;
+  const from = capped ? new Date(Date.parse(to) - 61 * 864e5).toISOString().slice(0, 10) : asked;
+  const days = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
+  const rows = []; const worked = [];
+  days.forEach((day, di) => {
+    plates.slice(0, 6).forEach((p, ci) => {
+      if (plate && p !== plate) return;
+      const works = ci === 5 ? false : (di + ci) % 7 !== 6;
+      const charges = ci === 4 ? 0 : ci === 5 ? (di === days.length - 3 ? 1 : 0) : works && (di + ci) % 3 !== 0 ? 1 + ((di + ci) % 4 === 0 ? 1 : 0) : 0;
+      const trips = works ? 9 + ((di * 3 + ci) % 8) : 0;
+      if (charges) {
+        const at = Date.parse(`${day}T05:30:00Z`) + ci * 36e5;
+        rows.push({ day, plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', charges, kwh: Math.round(charges * (24.5 + ci * 3.1) * 10) / 10,
+          cost: Math.round(charges * (30.87 + ci * 3.9) * 100) / 100, cost_unknown: 0, minutes: charges * (38 + ci * 4),
+          first_at: new Date(at).toISOString(), last_at: new Date(at + (charges - 1) * 5 * 36e5).toISOString(),
+          soc_min: (di + ci) % 4 === 1 ? null : 14 + ((di * 7 + ci * 11) % 50), soc_known: (di + ci) % 4 === 1 ? 0 : charges,
+          soc_low: (di + ci) % 4 !== 1 && 14 + ((di * 7 + ci * 11) % 50) < 20 ? 1 : 0,
+          sites: [ci % 2 ? 'Marina Mall P2' : 'Al Quoz Hub'], drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], person_id: String(401 + ci) }], unnamed: 0,
+          basis: { session_plate: ci === 5 ? charges : 0, only_car: ci === 5 ? 0 : charges, nearest_trip: 0 }, trips, km: trips ? trips * 14 : null });
+      } else if (trips) worked.push({ day, plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', trips, km: trips * 14, drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], id: `u-${ci}` }] });
+    });
+  });
+  const cars = plates.slice(0, 6).filter((p) => !plate || p === plate).map((p, ci) => {
+    const mine = rows.filter((x) => x.plate === p); const wk = worked.filter((x) => x.plate === p);
+    const s = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);
+    return { plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', charges: s(mine, 'charges'), kwh: Math.round(s(mine, 'kwh') * 10) / 10,
+      cost: mine.length ? Math.round(s(mine, 'cost') * 100) / 100 : null, cost_unknown: 0, minutes: s(mine, 'minutes'),
+      days_charged: mine.length, days_worked: mine.filter((x) => x.trips).length + wk.length, days_worked_charged: mine.filter((x) => x.trips).length,
+      trips: s(mine, 'trips') + s(wk, 'trips'), soc_low: s(mine, 'soc_low'), last_at: mine.length ? mine[mine.length - 1].last_at : null,
+      drivers: [drivers[ci]] };
+  }).filter((c) => c.charges || c.days_worked).sort((a, b) => b.charges - a.charges || b.days_worked - a.days_worked);
+  const off = plate ? null : days.map((day, di) => ({ day, charges: 3 + (di % 3), kwh: (3 + (di % 3)) * 22.4, no_link: 2 + (di % 3), no_trip: 1, not_yet: 0 }));
+  const s = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);
+  r.set('Cache-Control', 'private, no-store').json({ plate, from, to, capped, ...PD_SYNC(), why: null, currency: 'AED',
+    today: dayISO(0), today_partial: to >= dayISO(0), read_through: new Date(Date.now() - 25 * 6e4).toISOString(), days,
+    totals: { charges: s(rows, 'charges'), kwh: Math.round(s(rows, 'kwh') * 10) / 10, cost: rows.length ? Math.round(s(rows, 'cost') * 100) / 100 : null,
+      cost_unknown: 0, minutes: s(rows, 'minutes'), car_days: rows.length, soc_known: s(rows, 'soc_known'), soc_low: s(rows, 'soc_low'),
+      cars_charged: cars.filter((c) => c.charges).length, cars_worked: cars.filter((c) => c.days_worked).length,
+      cars_worked_never_charged: cars.filter((c) => c.days_worked && !c.charges).length,
+      worked_car_days: rows.filter((x) => x.trips).length + worked.length, worked_car_days_charged: rows.filter((x) => x.trips).length,
+      charged_without_booking: rows.filter((x) => !x.trips).length, off_car: off ? s(off, 'charges') : null,
+      off_car_reasons: off ? { no_link: s(off, 'no_link'), no_trip: s(off, 'no_trip'), not_yet: s(off, 'not_yet') } : null, no_energy: plate ? 1 : 9 },
+    cars, rows, worked_only: worked, off_car: off });
+});
+
 /* GET /api/airport (api/airport_routes.js): thirty collected UTC days at
    both airports from the real 2026-11-15 lists; today not yet published, its
    past hours from the live watch at about seven in ten of the confirmed
