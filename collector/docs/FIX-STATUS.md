@@ -7985,23 +7985,33 @@ Measured on production for 1–13 December 2026:
 | CCD3 | **#charging: "Charging by car, day by day — PowerDrive"** (`api/public/charging.js drawCarDays`). One column a day, and the charges on no car in their own first row. A number is that car's charges that day (↓ when one plugged in under 20%), a dot is a day it took bookings with no PowerDrive charge on it, and blank is neither, so a car that worked and never charged reads as dots, not noughts. Each cell's title carries energy, amount, minutes, battery, bookings and who charged it. Four tiles: car-days charged; worked and charged; worked with no PowerDrive charge, and why a charge may be missing; under 20% at plug-in, with how many charges carried a reading. Below them, a sortable day-by-day ledger (cards on a phone) and the off-car reasons in words. The grid scrolls inside its own box. |
 | CCD4 | **The vehicle page's charging panel lists the car's days** (`api/public/vehicle.js vehChargingDays`): every day in the window it charged or took bookings. A worked day with no charge reads "none on record", and a 0 battery reads "no reading". The list folds at 10 days. |
 | CCD5 | **The rail's description of #charging said "no charging session is ingested at all"**, which has been untrue since 2026-11-03. It now reads "PowerDrive's wallets and every car's charging, day by day — and the charging advances recorded by hand, which no meter checks". |
+| CCD6 | **The independent review of 2026-12-14, each fixed.** (1) **For the Finance manager and the HR officer, the whole Charging page failed.** The access gate sends a field a role may not see as null and names its class in `_withheld`: `rows[].sites` (LOC) arrived null for FIN and HRO, and the ledger's `r.sites.join` threw inside the panel's drawing, which rejected the read every other PowerDrive panel awaits. Every array is now guarded, a withheld field reads "not shown to your role", and the panel's drawing is isolated, so it fails alone. (2) "None that day" under Bookings gave one reason for every charge; the reason now follows the basis: by its own plate, the car needs no booking; by a booking, the booking was within 12 hours, on the day before or after. (3) The vehicle page showed a partly unstated amount as the whole; it now shows "+N unstated". (4) With no battery reading in the window, the low-battery tile showed "0 charges"; it now shows "—" and says why. (6) Charges on no car were dropped on a day with no car-day; they are kept. (7) A car that worked and was never charged lost its day list on the vehicle page; it keeps it. (8) The kWh and AED totals were summed from already-rounded per-day figures; they are now summed once in SQL, per car and for the window, as `/sessions` sums them. |
+| CCD7 | **What the full suite then asked for.** `arkiv_fils`: the grid's cell titles printed whole dirhams (`fmt`) and now print `aed()`. `completeness`: every list that names a car names who had it, so `cars[].drivers` (everyone who charged it or took its bookings) and `worked_only[].drivers` were added. `interlinking`: no name without an id, so `driver_refs` were added: `{name, person_id}` on a charge row, so the ledger and the vehicle page link each driver by person address, and `{name, id}` on a worked day. All are declared ID in the manifest. |
+| CCD8 | **CI on PR #83: `coverage_rollup` failed, and had failed on every branch since 2026-12-02** (red on the base, 170bc97, too). The test's narrow pass reads from "today − 60" over a fixture fixed in October 2026. It reached the moved fix's old day (2 Oct) when written on 2026-11-25 and stopped reaching it on 2 Dec. This was a test time-bomb, not a product fault: production's narrow pass is 14 days and a moved fix was polled a day or two ago. The window is now `least(today − 60, 2026-09-30)`. |
 
-Tests:
-- `test/yocharge.test.mjs` (PGlite), 6 new checks, 64 in all:
+Tests (after CCD6–8):
+- `test/yocharge.test.mjs` (PGlite), 6 new checks, 64 in all (with driver_refs, worked-day drivers and the SQL totals):
   - the rows, with bookings beside them;
   - `worked_only`;
   - off-car per day with reasons, where car-days plus off-car equals `/sessions`' charges;
   - 0 battery as no reading;
   - one car;
   - the 62-day cap.
-- `test/charging_views.test.mjs`, 21 new checks over both skins, a phone and the vehicle page, 77 in all.
+- `test/charging_views.test.mjs`, 24 new checks over both skins, a phone and the vehicle page, 80 in all. They cover withheld fields, the "—" battery tile, and a never-charged car's day list on the vehicle page.
 - `mockapi.mjs` has the fixture, and `test/mockapi.test.mjs` compares its shape with the real route.
 
 Revert-proven (2026-12-14):
 - `SOC = 'cs.soc_start'` fails the battery check;
 - removing the cap fails the cap check;
 - rendering a worked, uncharged day as 0 fails the dots check in both skins.
+- the unguarded `r.sites.join` fails the withheld-fields check.
 
-Also green: `charging_page` 41, `access_manifest` 20, `mockapi` 10.
+Also green: `charging_page` 41, `access_manifest` 20, `mockapi` 10, `completeness` 15, `interlinking` 11, `arkiv_ledger` 63 and `coverage_rollup` 11.
+
+Failing on the base 170bc97 as well, so not this change's, in this sandbox:
+- `arkiv_classic_frozen`: the same routes with the same hashes, and no Classic page moved;
+- `phone_classic` 6;
+- `arkiv_fils` #deposits ("AED 5 a day for tips");
+- `access_pages`, which needs a local Postgres.
 
 **State: written and tested; not yet on production.**

@@ -140,6 +140,9 @@ function vehChargingDays(host, d) {
     host.append(note(`This car's charging by day could not be read: ${d?._err?.message || 'the answer was not the shape this page reads'}`, 'warn'));
     return;
   }
+  /* A field withheld from this reader arrives null and is named in
+     `_withheld` (api/access/shape.js): say so, never "none". */
+  const hidden = (cls) => !!(d._withheld && Object.prototype.hasOwnProperty.call(d._withheld, cls));
   const days = [...d.rows.map((r) => ({ ...r, worked_only: false })),
     ...d.worked_only.map((w) => ({ ...w, worked_only: true, charges: 0 }))].sort((a, b) => (a.day < b.day ? 1 : -1));
   if (!days.length) return;
@@ -150,12 +153,17 @@ function vehChargingDays(host, d) {
     { label: 'Charges', key: 'charges', num: true,
       render: (r) => (r.worked_only ? '<span class="ent-off" title="Bookings that day and no PowerDrive charge put on this car — it may have charged elsewhere, or by a driver whose wallet is not linked">none on record</span>' : esc(fmt(r.charges))) },
     { label: 'kWh', key: 'kwh', num: true, render: (r) => (r.worked_only ? '' : esc(fmt(r.kwh))) },
-    { label: 'Paid', key: 'cost', num: true, render: (r) => (r.worked_only ? '' : r.cost == null ? '<span class="ent-off" title="PowerDrive states no amount for these charges">—</span>' : esc(money(r.cost))) },
+    { label: 'Paid', key: 'cost', num: true,
+      render: (r) => (r.worked_only ? '' : r.cost == null
+        ? `<span class="ent-off" title="${hidden('CASH') ? 'Not shown to your role' : 'PowerDrive states no amount for these charges'}">—</span>`
+        : esc(money(r.cost)) + (r.cost_unknown ? ` <span class="ent-off" title="PowerDrive states no amount for ${r.cost_unknown === 1 ? 'one of these charges' : `${fmt(r.cost_unknown)} of these charges`}">+${fmt(r.cost_unknown)} unstated</span>` : '')) },
     { label: 'Minutes', key: 'minutes', num: true, render: (r) => (r.worked_only ? '' : esc(fmt(r.minutes))) },
     { label: 'Lowest at plug-in', key: 'soc_min', num: true,
       render: (r) => (r.worked_only ? '' : r.soc_known ? esc(`${fmt(r.soc_min)}%`) : '<span class="ent-off" title="The charger sent 0 — it did not read the car">no reading</span>') },
     { label: 'Bookings', key: 'trips', num: true, render: (r) => (r.trips ? esc(fmt(r.trips)) : '<span class="ent-off">none</span>') },
-    { label: 'Charged by', render: (r) => (r.worked_only ? '' : esc(r.drivers.join(', ') || 'no linked driver')) },
+    { label: 'Charged by',
+      render: (r) => (r.worked_only ? '' : hidden('ID') ? esc('not shown to your role') : (r.driver_refs || []).length
+        ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), x.name)).join(', ') : esc('no linked driver')) },
   ], { cards: true, cardLead: 'day' }), { shown: 10, total: days.length, noun: 'day', key: 'veh-charging-days' });
   const t = d.totals;
   host.append(el('p', 'cap', esc(`Took bookings on ${fmt(t.worked_car_days)} ${t.worked_car_days === 1 ? 'day' : 'days'} between ${d.from} and ${d.to}, `
@@ -184,6 +192,7 @@ function vehCharging(root, plate) {
       p.body.append(el('p', 'cap', esc(`No PowerDrive charge was put on ${c.plate} between ${c.from} and ${c.to}. A charge reaches a car `
         + 'through its own plate, the only car its driver drove within 12 hours of it, or the nearest booking — so a charge by a driver with no '
         + 'linked wallet, or on another network, is not counted here.')));
+      vehChargingDays(p.body, cd);   // its worked days still list, as "none on record"
       return;
     }
     const b = c.basis;

@@ -9600,9 +9600,9 @@ app.get('/api/charging/car-days', (req, r) => {
           first_at: new Date(at).toISOString(), last_at: new Date(at + (charges - 1) * 5 * 36e5).toISOString(),
           soc_min: (di + ci) % 4 === 1 ? null : 14 + ((di * 7 + ci * 11) % 50), soc_known: (di + ci) % 4 === 1 ? 0 : charges,
           soc_low: (di + ci) % 4 !== 1 && 14 + ((di * 7 + ci * 11) % 50) < 20 ? 1 : 0,
-          sites: [ci % 2 ? 'Marina Mall P2' : 'Al Quoz Hub'], drivers: [drivers[ci]], unnamed: 0,
+          sites: [ci % 2 ? 'Marina Mall P2' : 'Al Quoz Hub'], drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], person_id: String(401 + ci) }], unnamed: 0,
           basis: { session_plate: ci === 5 ? charges : 0, only_car: ci === 5 ? 0 : charges, nearest_trip: 0 }, trips, km: trips ? trips * 14 : null });
-      } else if (trips) worked.push({ day, plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', trips, km: trips * 14 });
+      } else if (trips) worked.push({ day, plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', trips, km: trips * 14, drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], id: `u-${ci}` }] });
     });
   });
   const cars = plates.slice(0, 6).filter((p) => !plate || p === plate).map((p, ci) => {
@@ -9611,7 +9611,8 @@ app.get('/api/charging/car-days', (req, r) => {
     return { plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', charges: s(mine, 'charges'), kwh: Math.round(s(mine, 'kwh') * 10) / 10,
       cost: mine.length ? Math.round(s(mine, 'cost') * 100) / 100 : null, cost_unknown: 0, minutes: s(mine, 'minutes'),
       days_charged: mine.length, days_worked: mine.filter((x) => x.trips).length + wk.length, days_worked_charged: mine.filter((x) => x.trips).length,
-      trips: s(mine, 'trips') + s(wk, 'trips'), soc_low: s(mine, 'soc_low'), last_at: mine.length ? mine[mine.length - 1].last_at : null };
+      trips: s(mine, 'trips') + s(wk, 'trips'), soc_low: s(mine, 'soc_low'), last_at: mine.length ? mine[mine.length - 1].last_at : null,
+      drivers: [drivers[ci]] };
   }).filter((c) => c.charges || c.days_worked).sort((a, b) => b.charges - a.charges || b.days_worked - a.days_worked);
   const off = plate ? null : days.map((day, di) => ({ day, charges: 3 + (di % 3), kwh: (3 + (di % 3)) * 22.4, no_link: 2 + (di % 3), no_trip: 1, not_yet: 0 }));
   const s = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);

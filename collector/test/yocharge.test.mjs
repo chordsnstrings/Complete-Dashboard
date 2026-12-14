@@ -326,9 +326,15 @@ check('car-days: one row a car a day it charged, with its bookings that day — 
   cd.status === 200 && cd.body.rows.length === 3 && cdr.C1?.charges === 1 && cdr.C1.trips === 2 && cdr.C1.kwh === 10.3 && cdr.C1.cost === 13.02
   && cdr.C21?.trips === 0 && cdr.C21.basis.session_plate === 1 && cdr.C3?.trips === 1 && cdr.C3.basis.nearest_trip === 1
   && cdr.C1.drivers.join() === 'Test Driver Alpha' && cdr.C1.sites.join() === 'Test Charging Hub'
-  && cd.body.totals.charged_without_booking === 1, j(cd.body).slice(0, 600));
+  && cdr.C1.driver_refs.length === 1 && cdr.C1.driver_refs[0].person_id === String(P.A) && cdr.C1.driver_refs[0].name === 'Test Driver Alpha'
+  && cd.body.totals.charged_without_booking === 1
+  /* energy and amount summed once in SQL, as /sessions sums them */
+  && cd.body.totals.kwh === 35.3 && cd.body.totals.cost === 44.02
+  && ['C1', 'C21', 'C3'].every((p) => cd.body.cars.find((c) => c.plate === p)?.kwh === ses.body.vehicles.find((v) => v.plate === p)?.kwh)
+  && cd.body.cars.find((c) => c.plate === 'C2')?.cost === null, j(cd.body).slice(0, 600));
 check('car-days: a car that worked and was not charged is worked_only — never a charge of nought',
   cd.body.worked_only.length === 1 && cd.body.worked_only[0].plate === 'C2' && cd.body.worked_only[0].trips === 1
+  && cd.body.worked_only[0].drivers.join() === 'Test Driver' && cd.body.worked_only[0].driver_refs[0]?.id === 'uE' && cd.body.cars.find((c) => c.plate === 'C2')?.drivers.join() === 'Test Driver'
   && cd.body.cars.find((c) => c.plate === 'C2')?.charges === 0 && cd.body.totals.cars_worked_never_charged === 1
   && cd.body.totals.worked_car_days === 3 && cd.body.totals.worked_car_days_charged === 2, j(cd.body.worked_only));
 check('car-days: the charges on no car are counted per day with their reasons, and with the cars\' they make /sessions\' total',

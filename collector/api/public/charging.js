@@ -168,14 +168,30 @@ const dayHead = (d) => { const t = new Date(`${d}T12:00:00Z`); return `${'SMTWTF
 const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 const socWord = (r) => (r.soc_known ? `lowest battery at plug-in ${fmt(r.soc_min)}%${r.soc_low ? ` (${plural(r.soc_low, 'charge')} under 20%)` : ''}`
   : 'no battery reading — the charger did not read the car');
-function cellOf(r, w, plate, day) {
+/* A field the access gate withheld from this reader arrives null, and the
+   answer names its class in `_withheld` (api/access/shape.js): the reason is
+   then "not shown to your role", never "none". Sites are LOC, who charged ID,
+   amounts CASH — the Finance manager holds no LOC, the HR officer no CASH. */
+const hidOf = (d) => (cls) => !!(d && d._withheld && Object.prototype.hasOwnProperty.call(d._withheld, cls));
+const NOT_YOURS = 'not shown to your role';
+const listOr = (xs, hidden, none) => (hidden ? NOT_YOURS : (xs || []).join(', ') || none);
+/* Why a charge sits on a day the car took no booking: by its own plate it
+   needs none; by a booking it was the booking within 12 hours, on the day
+   before or after (attributeSessions reads the same trips). */
+const noBookingWhy = (r) => (r.basis.session_plate === r.charges ? 'Put on this car by its own plate; the car took no booking that day'
+  : !r.basis.session_plate ? 'Put on this car by a booking within 12 hours of the charge, on the day before or after'
+    : 'Put on this car by its own plate or by a booking within 12 hours, on the day before or after');
+function cellOf(r, w, plate, day, hid) {
   if (r) {
-    const t = `${plate}, ${dayWord(day)}: ${plural(r.charges, 'charge')}, ${fmt(r.kwh)} kWh, ${r.cost == null ? 'no amount stated' : `AED ${fmt(r.cost)}`}, `
+    const t = `${plate}, ${dayWord(day)}: ${plural(r.charges, 'charge')}, ${fmt(r.kwh)} kWh, ${r.cost == null ? (hid('CASH') ? `amount ${NOT_YOURS}` : 'no amount stated') : aed(r.cost)}, `
       + `${fmt(r.minutes)} min; ${socWord(r)}; ${r.trips ? plural(r.trips, 'booking') : 'no booking that day'}`
-      + `${r.drivers.length ? `; ${r.drivers.join(', ')}` : ''}`;
+      + `${!hid('ID') && (r.drivers || []).length ? `; ${r.drivers.join(', ')}` : ''}`;
     return `<span class="cd-n" title="${esc(t)}"><b>${esc(fmt(r.charges))}</b>${r.soc_low ? '<span class="cd-low" aria-label="under 20% at plug-in">↓</span>' : ''}</span>`;
   }
-  if (w) return `<span class="ent-off" title="${esc(`${plate}, ${dayWord(day)}: ${plural(w.trips, 'booking')}, no PowerDrive charge put on this car`)}">·</span>`;
+  if (w) {
+    return `<span class="ent-off" title="${esc(`${plate}, ${dayWord(day)}: ${plural(w.trips, 'booking')}`
+      + `${!hid('ID') && (w.drivers || []).length ? ` (${w.drivers.join(', ')})` : ''}, no PowerDrive charge put on this car`)}">·</span>`;
+  }
   return '';
 }
 function drawCarDays(host, d) {
@@ -185,6 +201,7 @@ function drawCarDays(host, d) {
   const f = failedNote(d);
   if (f) host.append(f);
   const t = d.totals;
+  const hid = hidOf(d);
   if (d.capped) {
     host.append(note(`One column a day reads at most ${d.capped.max_days} days: this shows ${d.from} to ${d.to}, not from ${d.capped.asked_from}. `
       + 'Choose a shorter range to see earlier days.', 'warn'));
@@ -192,7 +209,7 @@ function drawCarDays(host, d) {
   host.append(el('p', 'cap', esc(`PowerDrive is read every three hours; the last good read was ${when(d.synced_at)} Dubai`
     + `${d.read_through ? `, and the latest charge it has is from ${when(d.read_through)}` : ''}.`
     + `${d.today_partial ? ` Today’s column holds what has been read so far.` : ''}`)));
-  if (!t.car_days && !t.worked_car_days) {
+  if (!t.car_days && !t.worked_car_days && !t.off_car) {
     host.append(el('p', 'cap', esc(`No car charged at PowerDrive or took a booking between ${d.from} and ${d.to}.`)));
     return;
   }
@@ -203,8 +220,11 @@ function drawCarDays(host, d) {
       sub: `car-days with a booking that also had a PowerDrive charge${t.charged_without_booking ? ` · ${fmt(t.charged_without_booking)} charged on a day with no booking` : ''}` },
     { label: 'Worked, no PowerDrive charge', value: plural(t.cars_worked_never_charged, 'car'),
       sub: `of ${plural(t.cars_worked, 'car')} that took bookings — charged elsewhere, or by a driver whose wallet is not linked` },
-    { label: 'Under 20% at plug-in', value: plural(t.soc_low, 'charge'),
-      sub: `${fmt(t.soc_known)} of ${fmt(t.charges)} charges carried a battery reading; a charger that does not read the car sends 0, counted as no reading` },
+    t.soc_known
+      ? { label: 'Under 20% at plug-in', value: plural(t.soc_low, 'charge'),
+        sub: `${fmt(t.soc_known)} of ${fmt(t.charges)} charges carried a battery reading; a charger that does not read the car sends 0, counted as no reading` }
+      : { label: 'Under 20% at plug-in', value: '—',
+        sub: `none of ${plural(t.charges, 'charge')} carried a battery reading — a charger that does not read the car sends 0` },
   ]));
   const byKey = new Map(d.rows.map((r) => [`${r.plate}|${r.day}`, r]));
   const wkKey = new Map(d.worked_only.map((w) => [`${w.plate}|${w.day}`, w]));
@@ -217,7 +237,7 @@ function drawCarDays(host, d) {
       render: (c) => (c.plate === OFF ? '' : `<span title="${esc(`charged on ${plural(c.days_charged, 'day')}, took bookings on ${plural(c.days_worked, 'day')}`)}">${esc(`${fmt(c.days_charged)} / ${fmt(c.days_worked)}`)}</span>`) },
     ...d.days.map((day) => ({ label: dayHead(day), num: true,
       render: (c) => {
-        if (c.plate !== OFF) return cellOf(byKey.get(`${c.plate}|${day}`), wkKey.get(`${c.plate}|${day}`), c.plate, day);
+        if (c.plate !== OFF) return cellOf(byKey.get(`${c.plate}|${day}`), wkKey.get(`${c.plate}|${day}`), c.plate, day, hid);
         const o = off.get(day);
         return o ? `<span class="ent-off" title="${esc(`${dayWord(day)}: ${plural(o.charges, 'charge')} on no car — ${fmt(o.no_link)} by a PowerDrive customer linked to none of our drivers, ${fmt(o.no_trip)} by a linked driver who drove no car within 12 hours${o.not_yet ? `, ${fmt(o.not_yet)} not yet worked out` : ''}`)}">${esc(fmt(o.charges))}</span>` : '';
       } })),
@@ -232,14 +252,18 @@ function drawCarDays(host, d) {
     { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Charges', key: 'charges', num: true, render: (r) => esc(fmt(r.charges)) },
     { label: 'kWh', key: 'kwh', num: true, render: (r) => esc(fmt(r.kwh)) },
-    { label: 'AED', key: 'cost', num: true, render: (r) => esc(paid(r.cost)) + (r.cost_unknown ? ` <span class="ent-off">+${fmt(r.cost_unknown)} unstated</span>` : '') },
+    { label: 'AED', key: 'cost', num: true,
+      render: (r) => (r.cost == null && hid('CASH') ? `<span class="ent-off" title="${NOT_YOURS}">—</span>`
+        : esc(paid(r.cost)) + (r.cost_unknown ? ` <span class="ent-off">+${fmt(r.cost_unknown)} unstated</span>` : '')) },
     { label: 'Minutes', key: 'minutes', num: true, render: (r) => esc(fmt(r.minutes)) },
     { label: 'Lowest at plug-in', key: 'soc_min', num: true,
       render: (r) => (r.soc_known ? esc(`${fmt(r.soc_min)}%`) : '<span class="ent-off" title="The charger sent 0 — it did not read the car">no reading</span>') },
     { label: 'Bookings', key: 'trips', num: true,
-      render: (r) => (r.trips ? esc(fmt(r.trips)) : '<span class="ent-off" title="Put on this car by a booking within 12 hours, on another day">none that day</span>') },
-    { label: 'Charged by', render: (r) => esc(r.drivers.join(', ') || 'no linked driver') },
-    { label: 'Site', render: (r) => esc(r.sites.join(', ')) },
+      render: (r) => (r.trips ? esc(fmt(r.trips)) : `<span class="ent-off" title="${esc(noBookingWhy(r))}">none that day</span>`) },
+    { label: 'Charged by',
+      render: (r) => (hid('ID') ? esc(NOT_YOURS) : (r.driver_refs || []).length
+        ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), x.name)).join(', ') : esc('no linked driver')) },
+    { label: 'Site', render: (r) => esc(listOr(r.sites, hid('LOC'), '(site not named)')) },
     { label: 'How it was put on this car',
       render: (r) => esc(Object.entries(r.basis).filter(([, k]) => k).map(([k, n2]) => `${fmt(n2)} ${BASIS_WORD[k]}`).join(' · ')) },
   ], { sortable: true, sortId: 'pdcd', defaultSort: { key: 'day', dir: 'desc' }, cards: true, cardLead: 'plate' }),
@@ -267,7 +291,12 @@ async function powerDrive(root, before) {
     drawWallets(wal.body, w);
     drawReview(rev.body, rv, read);
     drawCars(cars.body, s);
-    drawCarDays(byDay.body, cd);
+    /* One panel's drawing failing costs that panel, never the page: the
+       other PowerDrive panels and the ledger below await this read. */
+    try { drawCarDays(byDay.body, cd); } catch (e) {
+      byDay.body.innerHTML = '';
+      byDay.body.append(note(`Charging by day could not be drawn: ${e.message}`, 'bad'));
+    }
     return s;
   };
   return read();

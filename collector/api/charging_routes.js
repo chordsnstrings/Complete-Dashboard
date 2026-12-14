@@ -493,7 +493,7 @@ export function chargingRoutes(app, { q, wrap }) {
     if (capped) from = new Date(Date.parse(`${to}T00:00:00Z`) - (CAR_DAYS_MAX - 1) * 864e5).toISOString().slice(0, 10);
     const s = await syncState(q);
     const P = [from, to, plate];
-    const [rows, worked, off, tries, fleets, seen] = await Promise.all([
+    const [rows, worked, off, tries, fleets, seen, sums] = await Promise.all([
       q(`WITH link AS (${LINK_SQL})
          SELECT to_char((cs.started_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day, cs.plate,
                 count(*)::int AS charges, round(sum(cs.kwh), 1)::float AS kwh,
@@ -505,6 +505,9 @@ export function chargingRoutes(app, { q, wrap }) {
                 count(*) FILTER (WHERE ${SOC} < 20)::int AS soc_low,
                 array_agg(DISTINCT coalesce(cs.property_name, '(site not named)')) AS sites,
                 array_remove(array_agg(DISTINCT d.full_name), NULL) AS drivers,
+                /* …and openable: each name with the person it is (the link). */
+                coalesce(jsonb_agg(DISTINCT jsonb_build_object('name', d.full_name, 'person_id', l.person_id::text))
+                         FILTER (WHERE d.id IS NOT NULL), '[]'::jsonb) AS driver_refs,
                 count(*) FILTER (WHERE d.id IS NULL)::int AS unnamed,
                 count(*) FILTER (WHERE cs.plate_basis = 'session_plate')::int AS session_plate,
                 count(*) FILTER (WHERE cs.plate_basis = 'only_car')::int AS only_car,
@@ -516,7 +519,11 @@ export function chargingRoutes(app, { q, wrap }) {
          W(): local_day plus the requested_at range its indexes range over),
          bookings only, a plate named. */
       q(`SELECT btrim(n.plate) AS plate, to_char(n.local_day, 'YYYY-MM-DD') AS day, count(*)::int AS trips,
-                round(sum(n.distance_km) FILTER (WHERE n.has_distance)::numeric, 0)::int AS km
+                round(sum(n.distance_km) FILTER (WHERE n.has_distance)::numeric, 0)::int AS km,
+                /* Who took the bookings, each with the account id that opens
+                   them (test/interlinking: no name without an id). */
+                coalesce(jsonb_agg(DISTINCT jsonb_build_object('name', btrim(n.driver_name), 'id', n.driver_ext_id))
+                         FILTER (WHERE coalesce(btrim(n.driver_name), '') <> ''), '[]'::jsonb) AS driver_refs
            FROM trip_norm n
           WHERE n.local_day BETWEEN $1::date AND $2::date
             AND n.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
@@ -533,7 +540,16 @@ export function chargingRoutes(app, { q, wrap }) {
           WHERE ${SPAN} AND cs.kwh IS NOT NULL AND cs.kwh <= 0 AND ($3::text IS NULL OR cs.plate = $3)`, P),
       q(`SELECT plate, fleet_id FROM vehicle`),
       q(`SELECT max(started_at) AS at FROM charging_session`),
+      /* The window's and each car's energy and amount, summed ONCE in SQL as
+         /sessions sums them — adding the per-day figures, each already
+         rounded, could miss /sessions' total by a fraction (the review of
+         2026-12-14). */
+      q(`SELECT cs.plate, round(sum(cs.kwh), 1)::float AS kwh, round(sum(cs.cost_incl_vat), 2)::float AS cost
+           FROM charging_session cs
+          WHERE ${SPAN} AND cs.kwh > 0 AND cs.plate IS NOT NULL AND ($3::text IS NULL OR cs.plate = $3)
+          GROUP BY ROLLUP (cs.plate)`, P),
     ]);
+    const sumOf = new Map(sums.map((x) => [x.plate ?? '\u0000all', x]));
     const fleetOf = new Map(fleets.map((v) => [v.plate, v.fleet_id || null]));
     const wk = new Map(worked.map((w) => [`${w.plate}|${w.day}`, w]));
     const charged = new Set();
@@ -545,41 +561,48 @@ export function chargingRoutes(app, { q, wrap }) {
         charges: r.charges, kwh: r.kwh, cost: r.cost ?? null, cost_unknown: r.cost_unknown, minutes: r.minutes,
         first_at: r.first_at, last_at: r.last_at,
         soc_min: r.soc_min ?? null, soc_known: r.soc_known, soc_low: r.soc_low,
-        sites: r.sites || [], drivers: r.drivers || [], unnamed: r.unnamed,
+        sites: r.sites || [], drivers: r.drivers || [], driver_refs: byName(r.driver_refs), unnamed: r.unnamed,
         basis: { session_plate: r.session_plate, only_car: r.only_car, nearest_trip: r.nearest_trip },
         trips: w ? w.trips : 0, km: w ? (w.km ?? null) : null };
     });
     const workedOnly = worked.filter((w) => !charged.has(`${w.plate}|${w.day}`))
-      .map((w) => ({ day: w.day, plate: w.plate, fleet_id: fleetOf.get(w.plate) ?? null, trips: w.trips, km: w.km ?? null }))
+      .map((w) => ({ day: w.day, plate: w.plate, fleet_id: fleetOf.get(w.plate) ?? null, trips: w.trips, km: w.km ?? null,
+        drivers: namesOf(w.driver_refs), driver_refs: byName(w.driver_refs) }))
       .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.plate < b.plate ? -1 : a.plate > b.plate ? 1 : 0));
     /* One line per car that charged or worked in the window. */
     const cars = new Map();
     const car = (p) => {
       if (!cars.has(p)) {
         cars.set(p, { plate: p, fleet_id: fleetOf.get(p) ?? null, charges: 0, kwh: 0, cost: null, cost_unknown: 0, minutes: 0,
-          days_charged: 0, days_worked: 0, days_worked_charged: 0, trips: 0, soc_low: 0, last_at: null });
+          days_charged: 0, days_worked: 0, days_worked_charged: 0, trips: 0, soc_low: 0, last_at: null, people: new Set() });
       }
       return cars.get(p);
     };
     for (const r of out) {
       const c = car(r.plate);
       c.charges += r.charges; c.kwh += r.kwh; c.minutes += r.minutes; c.cost_unknown += r.cost_unknown; c.soc_low += r.soc_low;
+      for (const x of r.drivers) c.people.add(x);
+      for (const x of namesOf(wk.get(`${r.plate}|${r.day}`)?.driver_refs)) c.people.add(x);
       if (r.cost != null) c.cost = (c.cost || 0) + r.cost;
       c.days_charged += 1;
       if (r.trips) { c.days_worked += 1; c.days_worked_charged += 1; c.trips += r.trips; }
       if (!c.last_at || new Date(r.last_at) > new Date(c.last_at)) c.last_at = r.last_at;
     }
-    for (const w of workedOnly) { const c = car(w.plate); c.days_worked += 1; c.trips += w.trips; }
-    const carList = [...cars.values()].map((c) => ({ ...c, kwh: Math.round(c.kwh * 10) / 10, cost: r2(c.cost) }))
+    for (const w of workedOnly) { const c = car(w.plate); c.days_worked += 1; c.trips += w.trips; for (const x of w.drivers) c.people.add(x); }
+    /* Every list that names a car names who had it (test/completeness): a
+       car's line carries everyone who charged it or took its bookings in the
+       window; a worked day, who took that day's bookings. */
+    const carList = [...cars.values()].map(({ people, ...c }) => ({ ...c, kwh: sumOf.get(c.plate)?.kwh ?? 0,
+      cost: c.charges ? (sumOf.get(c.plate)?.cost ?? null) : null, drivers: [...people].sort() }))
       .sort((a, b) => b.charges - a.charges || b.days_worked - a.days_worked || (a.plate < b.plate ? -1 : 1));
     const sum = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);
-    const known = out.filter((r) => r.cost != null);
+    const all = sumOf.get('\u0000all');
     const today = dubaiDay(new Date());
     return res.json({ plate, from, to, capped, ...s, why: whyOf(s), currency: 'AED',
       today, today_partial: to >= today, read_through: seen[0]?.at || null,
       days: daysFrom(from, to),
-      totals: { charges: sum(out, 'charges'), kwh: Math.round(sum(out, 'kwh') * 10) / 10,
-        cost: known.length ? r2(sum(known, 'cost')) : null, cost_unknown: sum(out, 'cost_unknown'),
+      totals: { charges: sum(out, 'charges'), kwh: all?.kwh ?? 0,
+        cost: all?.cost ?? null, cost_unknown: sum(out, 'cost_unknown'),
         minutes: sum(out, 'minutes'), car_days: out.length,
         soc_known: sum(out, 'soc_known'), soc_low: sum(out, 'soc_low'),
         cars_charged: carList.filter((c) => c.charges).length, cars_worked: carList.filter((c) => c.days_worked).length,
@@ -599,6 +622,9 @@ export function chargingRoutes(app, { q, wrap }) {
    ~1,600 more worked ones on production (December 2026), and the page draws
    one column per day. */
 export const CAR_DAYS_MAX = 62;
+/* {name, id} pairs ordered by name, and the distinct names they carry. */
+const byName = (refs) => [...(refs || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+const namesOf = (refs) => [...new Set((refs || []).map((x) => x.name).filter(Boolean))].sort();
 /* soc_start of 0 is "not read" — see the head of /api/charging/car-days. */
 const SOC = 'NULLIF(cs.soc_start, 0)';
 function daysFrom(from, to) {
