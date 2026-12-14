@@ -335,6 +335,16 @@ export async function renderCharging(root) {
      old skin's tiles): the wallets and the cars, then the hand-kept register
      and its form. */
   const pdP = powerDrive(root, formPanel.panel);
+  /* A WAY DOWN TO THE GRID (the operator, 2026-12-14, asked how people reach
+     the per-car-per-day tracking): it is the fourth PowerDrive panel, under
+     the wallets and the queue, so the page opens with a link to it. */
+  const jump = el('p', 'cap cd-jump');
+  jump.innerHTML = '<a href="#charging" data-jump="charging-car-days">Every car\u2019s charging, day by day \u2193</a>';
+  jump.querySelector('a').addEventListener('click', (e) => {
+    e.preventDefault();
+    root.querySelector('[data-panel="charging-car-days"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  root.prepend(jump);
 
   async function refresh() {
     /* qAll, not a hand-built query string: it carries the shell's own window

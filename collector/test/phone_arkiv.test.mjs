@@ -1502,8 +1502,9 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('00 heads the statement, then the tiles; the footer closes',
     JSON.stringify(o.slice(0, 3)) === JSON.stringify(['head:At a glance', 'statement', 'glance']) && o[o.length - 1] === 'foot', o.join(' → '));
   check('…the statement’s claim is the plate, set in the mono a registration is read in', /Plex Mono/.test(m.plate), m.plate);
+  /* Charging joined them on 2026-12-14 (CCD): this car's days, before More. */
   check('…then the sections that were there, numbered in their order', JSON.stringify(m.numbered)
-    === JSON.stringify(['Bookings a day', 'Harsh-driving events', 'More']), JSON.stringify(m.numbered));
+    === JSON.stringify(['Bookings a day', 'Harsh-driving events', 'Charging', 'More']), JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   check(`Bookings is the hero, ${f0(k.trips)} as /api/vehicle/kpis answers`, hero && hero.l === 'Bookings' && hero.n === f0(k.trips), JSON.stringify(hero));
   const fares = t.find((x) => x.l === 'Fares') || {};
@@ -1590,7 +1591,9 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
 {
   const { DESKTOP_TABS } = await import('./phone_harness.mjs');
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
-  await p.open('charging');
+  /* #advances, a Money page with no phone screen. This was #charging until
+     2026-12-14, when #charging got a screen of its own (CCD). */
+  await p.open('advances');
   const b = await p.page.evaluate(() => {
     const x = [...document.querySelectorAll('.m-deck button')].find((e) => e.textContent === 'Open it on the desktop version');
     const deck = document.querySelector('.m-deck > .m-fallback').getBoundingClientRect().width;
@@ -1604,7 +1607,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
     o.join(' → '));
   await p.page.getByRole('button', { name: 'Open it on the desktop version' }).click();
   await p.page.waitForURL(/ui=desktop/);
-  check('…and it goes where it went: the desktop build, at the same address', /\/\?ui=desktop#charging$/.test(p.page.url()), p.page.url());
+  check('…and it goes where it went: the desktop build, at the same address', /\/\?ui=desktop#advances$/.test(p.page.url()), p.page.url());
   await p.close();
   for (const width of [390, 360]) {
     const t = await phonePage(browser, { skin: 'arkiv', fixture, width, height: width === 360 ? 780 : 844 });

@@ -262,15 +262,15 @@ console.log('\non a phone');
   const vw = await pg.evaluate(() => window.innerWidth);
   const txt = await pg.evaluate(() => document.body.innerText);
   check('#charging does not slide sideways on a phone', doc <= vw + 1, `${doc} vs ${vw}`);
-  /* THE FALLBACK IS THE RIGHT ANSWER HERE, and the assertion says so rather
-     than pretending the desktop page renders. Every Money page except
-     #deposits shows it: api/public/m/screens.js renders a desktop module only
-     for #driver and #vehicle, and this page is two wide tables. What it must
-     NOT do is head that message with "charging", the router's word for the
-     route — which is exactly what it did until this test was written, and what
-     that file already warns about three times for other pages. */
-  check('the phone says plainly that this one is built for a bigger screen',
-    /Built for a bigger screen/.test(txt), txt.slice(0, 200));
+  /* A SCREEN OF ITS OWN since 2026-12-14 (CCD, the operator's choice): it
+     was the fallback — "built for a bigger screen", the desktop page being
+     two wide tables — and the per-car charging is now asked for on a phone.
+     The phone screen is yesterday's and today's charging per car
+     (api/public/m/screens.js charging(); test/charging_reach.test.mjs has
+     its figures). What it must still NOT do is head itself with "charging",
+     the router's word for the route. */
+  check('the phone draws its own Charging screen, not the fallback',
+    !/Built for a bigger screen/.test(txt) && /charged at PowerDrive|No charge and no booking|Nothing read yet today/.test(txt), txt.slice(0, 300));
   check('under the product\'s name for the page, not the router\'s word for it',
     /Charging/.test(txt) && !/^\s*charging\s*$/m.test(txt),
     JSON.stringify(txt.split('\n').slice(0, 6)));

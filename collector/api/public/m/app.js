@@ -423,8 +423,13 @@ const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
    windowWords() in the footer, so More read "No window applies here" in the
    bar and "This month · Dubai time" at its foot — two claims about one
    screen. */
+/* A phone screen that reads a FIXED window of its own, whatever the bar is
+   set to: #charging on the phone is yesterday and today (CCD, 2026-12-14),
+   so the bar and the footer name that — never "This month" over a screen
+   that is not reading the month. */
+const PHONE_FIXED_WINDOW = { charging: { main: 'Yesterday and today', sub: '' } };
 const windowOf = (id) => (PHONE_ONLY_UNWINDOWED.has(id)
-  ? { main: 'No window applies here', sub: '' } : windowWords(id));
+  ? { main: 'No window applies here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
 function akFrame(id, deep) {
   const none = PHONE_ONLY_UNWINDOWED.has(id);
   const w = windowOf(id);

@@ -27,7 +27,7 @@ stale document.
 - a car-by-day grid and ledger on #charging;
 - a day list on the vehicle page.
 
-A plug-in battery of 0 is read as not reported. | The operator, 2026-12-14: "let's start tracking charging sessions per car per day from now on". | Done (FIX-STATUS CCD has the figures). **Operator:** confirming the "Wallets to confirm" suggestions on #charging is what moves the 635 charges with no linked customer (15 Nov to 14 Dec) onto cars. |
+A plug-in battery of 0 is read as not reported. | The operator, 2026-12-14: "let's start tracking charging sessions per car per day from now on". | Done (FIX-STATUS CCD has the figures). **2026-12-14:** 61 of the 104 customers waiting were confirmed at the operator's instruction (CCD11). **Operator:** 43 customers (51 suggestions) remain in "Wallets to confirm" for a person; each one's reason for being left is in the operator's copy. **CCD9–10 (phone screen, shortcuts): written, not deployed.** Deploy, then screenshot the phone #charging and car screen through `bin/prod-mirror.mjs` with `?ui=phone`. |
 | 0.33 | **Full audit, 2026-11-25 (audit only; docs/AUDIT.md "Full audit pass — 2026-11-25").** Production at `7f1c220` is healthy and its collectors are fresh. The real findings:
 - the API restarts under sustained heavy reading (twice during the pass, about a minute of 504s each);
 - slow queries (`/api/coverage` up to 94 s, `/api/ledger/exposure` 84 s);

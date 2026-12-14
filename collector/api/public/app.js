@@ -1304,6 +1304,35 @@ const spanLabel = (a, b) => {
   if (A[2] !== B[2]) return `${A.join(' ')} – ${B.join(' ')}`;
   return A[1] === B[1] ? `${A[0]}–${B[0]} ${B[1]}` : `${A[0]} ${A[1]} – ${B[0]} ${B[1]}`;
 };
+async function chargingYesterday(host, gen) {
+  const y = dubaiDay(new Date(Date.now() - 864e5));
+  let d;
+  try { d = await qAll('/api/charging/car-days', { from: y, to: y }); } catch (e) {
+    if (gen !== currentGen()) return;
+    host.innerHTML = '';
+    host.append(note(e?.name === 'WithheldError' ? `Charging is not shown to your role: ${e.message}` : `Charging could not be read: ${e.message}`,
+      e?.name === 'WithheldError' ? null : 'bad'));
+    return;
+  }
+  if (gen !== currentGen()) return;
+  host.innerHTML = '';
+  if (d?.why) { host.append(note(d.why, 'warn')); return; }
+  const t = d?.totals;
+  if (!t) { host.append(note('Charging could not be read: the answer was not the shape this page reads.', 'bad')); return; }
+  host.append(kpiRow([
+    { label: `Cars charged, ${y}`, value: fmt(t.cars_charged), sub: `${fmt(t.charges)} charges, ${fmt(t.kwh)} kWh` },
+    { label: 'Worked, no PowerDrive charge', value: fmt(t.cars_worked_never_charged),
+      sub: `of ${fmt(t.cars_worked)} cars that took bookings \u2014 charged elsewhere, or by a driver whose wallet is not linked` },
+    { label: 'Under 20% at plug-in', value: t.soc_known ? fmt(t.soc_low) : '\u2014',
+      sub: t.soc_known ? `of ${fmt(t.soc_known)} ${t.soc_known === 1 ? 'charge' : 'charges'} with a battery reading` : 'no charge carried a battery reading' },
+    { label: 'On no car', value: t.off_car == null ? '\u2014' : fmt(t.off_car),
+      sub: t.off_car_reasons ? `${fmt(t.off_car_reasons.no_link)} by a customer linked to none of our drivers` : '' },
+  ]));
+  const go = el('p', 'cap');
+  go.innerHTML = `<a href="${href('charging')}">Every car\u2019s charging, day by day \u203a</a>`;
+  host.append(go);
+}
+
 async function overviewContract(root) {
   const gen = currentGen();
   const GRAIN_WORD = { day: 'day', week: 'week', month: 'month' };
@@ -1320,6 +1349,13 @@ async function overviewContract(root) {
   const gcap = el('p', 'cap');
   band.append(head, vHost, tiles, gcap);
   root.append(band);
+  /* YESTERDAY'S CHARGING, a way into the per-car-per-day tracking from the
+     page the day starts on (the operator, 2026-12-14). A fixed day, not the
+     window, so the panel names it; read from the Charging page's own route
+     and drawn on its own, so a refusal or a failure costs this panel only. */
+  const chg = panel('Charging yesterday \u2014 PowerDrive', null, 'ov-charging'); root.append(chg.panel);
+  loading(chg.body);
+  chargingYesterday(chg.body, gen);
   const trend = panel(`Bookings per ${per}`, null, 'ov-trend'); root.append(trend.panel);
   const canc = panel(`Cancellations a ${per}`, null, 'ov-cancel'); root.append(canc.panel);
   const g1 = el('div', 'grid g2'); root.append(g1);

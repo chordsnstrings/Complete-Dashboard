@@ -1730,11 +1730,23 @@ export async function renderVehicleDirectory(root) {
   root.append(tblP.panel);
   loading(tblP.body);
 
-  const [rows, fleet, roster] = await Promise.all([
+  const [rows, fleet, roster, pd] = await Promise.all([
     qAll('/api/vehicles/directory'), qAll('/api/kpis').catch(() => ({})),
     /* Why a row is set aside, in the server's words (FIXLIST C18). */
     qAll('/api/fleet/roster').catch(() => null),
+    /* Each car's PowerDrive charges in the window (CCD, 2026-12-14: a way
+       into the per-car charging from the car list). The redesign only — the
+       old skin's table is held byte for byte (arkiv_classic_frozen). */
+    ak ? qAll('/api/charging/sessions').catch((e) => ({ _err: e })) : Promise.resolve(null),
   ]);
+  /* null on every row when PowerDrive could not be read (or is not this
+     reader's): the column then takes itself off with that reason. 0 is a car
+     PowerDrive was read for and put no charge on. */
+  const pdOk = pd && !pd._err && !pd.why && Array.isArray(pd.vehicles);
+  const pdOf = new Map(pdOk ? pd.vehicles.map((v) => [v.plate, v]) : []);
+  if (ak) for (const r of rows) r.pd_charges = pdOk ? (pdOf.get(r.plate)?.charges ?? 0) : null;
+  const pdWhy = !pd || pdOk ? null : pd._err ? (pd._err.name === 'WithheldError' ? 'PowerDrive charging is not shown to your role'
+    : `PowerDrive charging could not be read: ${pd._err.message}`) : pd.why || 'PowerDrive charging could not be read';
   /* THE PLATES THE TRACKER HAS STOPPED LISTING, and nothing else knows
      (FIXLIST C18, wired 2026-11-12). The directory flags each one with
      `set_aside` (api/vehicle_routes.js): on production that morning, 132 of
@@ -2024,6 +2036,10 @@ export async function renderVehicleDirectory(root) {
           + (r.attributed != null && Math.abs(Number(r.attributed) - Number(r.payout)) >= 0.01
             ? `<span class="dim" title="every payout attributed to this vehicle is ${money(r.attributed)}; the difference is the pay of channels already counted on the fares beside this, which must not be added twice">&nbsp;*</span>`
             : '')) },
+    ...(ak ? [{ label: 'PowerDrive charges', key: 'pd_charges', num: true, absent: pdWhy,
+      render: (r) => (r.pd_charges == null ? ''
+        : r.pd_charges ? `<a href="${href('vehicle', r.plate)}" title="${esc(`${fmt(pdOf.get(r.plate)?.kwh)} kWh in this window \u2014 day by day on the car's page`)}">${fmt(r.pd_charges)}</a>`
+          : '<span class="ent-off" title="no PowerDrive charge put on this car in this window \u2014 it may charge elsewhere, or its drivers\u2019 wallets are not linked">\u2014</span>') }] : []),
     { label: 'Alerts', key: 'alerts', num: true },
     /* A count beside a Km column and no rate between them: a car doing 6,000km
        with 40 events and one doing 400km with 12 read as the first being

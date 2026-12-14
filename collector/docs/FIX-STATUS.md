@@ -8025,3 +8025,31 @@ frontend `fleet-14106e120959`). Verified on production:**
 - A 1 Jan to 14 Dec window is capped to 14 Oct onwards (62 days).
 - Screenshots through `bin/prod-mirror.mjs`: #charging in both skins and at 390 px (no sideways scroll, 445 charged
   cells, 90 low-battery marks, no page error), and vehicle/L44251's "Day by day" with today "none on record".
+
+### CCD, continued — reaching it, and the wallets confirmed (2026-12-14)
+
+The operator asked how people would reach the per-car charging. Gaps found:
+- on a phone, #charging was "built for a bigger screen", and the phone's car screen showed no charging at all;
+- nothing on the daily pages pointed to the grid.
+
+The operator chose the phone car screen, a phone Charging screen and shortcuts from the daily pages. The calmer message
+for roles refused the panel (Cash desk, Wall display) was not chosen and is unchanged.
+
+| id | fix |
+|---|---|
+| CCD9 | **Phone: #charging is a screen** (`api/public/m/screens.js charging()`). It shows yesterday or today so far, one tap apart: how many cars charged and how many times, the four tiles, each charged car (kWh, lowest battery or "no reading", who charged it) opening its car, the cars that worked with no PowerDrive charge with why one may be missing, and a link to the desktop grid. The bar names the window it reads, "Yesterday and today" (`m/app.js PHONE_FIXED_WINDOW`), never the month. **The phone car screen** lists the car's last 10 days under "Charging" (a worked day with no charge reads "no PowerDrive charge on record"). **Today** ("Go to") and **More** ("Operate") link to the screen; Today's row carries yesterday's figures. All of this is in the redesign only: the old skin's phone is held byte for byte, and `phone_classic` shows the same 6 diffs as on the base. `test/phone_arkiv.test.mjs`'s fallback example moved from #charging to #advances, and its car-screen section order now includes Charging. The phone fixture gained three answers, recorded from the mock under the fixture's own frozen clock (`/api/charging/car-days` for the Today shortcut, the car and the screen), not a re-recording. |
+| CCD10 | **Desktop shortcuts, the redesign only** (the old skin is held by `arkiv_classic_frozen`). #charging opens with a link down to the grid (both skins: the page is not held). Fleet activity carries a **"Charging yesterday — PowerDrive"** strip read from `/api/charging/car-days` for that one day: cars charged, worked with no PowerDrive charge, under 20% at plug-in, on no car, and a link to the grid. It is drawn on its own, so a refusal or failure costs only that strip. The car list carries **PowerDrive charges** per car in the window, from `/api/charging/sessions`: a count linking to the car, or "—" with why for a car with none, never 0. When PowerDrive cannot be read for this reader, the column takes itself off with the reason. |
+| CCD11 | **The PowerDrive wallets, confirmed at the operator's instruction** ("if you are confident about it, merge it. if you're not confident, don't"). Of 125 suggestions over 104 customers, **61 customers were confirmed**, each exactly as the page's confirm button does it (`POST /api/charging/link`'s statements, in one transaction on production, dry-run first). `decided_by` is "Claude, at the operator's instruction (2026-12-14)" and the reason is stored on each link. Bar for confirming: the matcher's mobile or email unique to that driver; names that clearly agree, reading run-together and misspelt names as the same words; and nothing contradicting. Where a mobile sat on two of our records, the one with driving history was chosen only when the other never drove or named another person. The operator's 2026-09-29 ruling settled the Ali Abbas Ahmed case. Timing (charges within 3 h of the driver's own bookings) was support only, because a busy driver books all day. **Left for a person (43 customers, 51 suggestions):** investor accounts, one-word or generic names, a mobile on two of our records that both drove, name-only matches, pairs the same-person register holds, nameless PowerDrive customers, and any contradiction. The confirmations retired 13 alternative suggestions and set 26,938 of those customers' charges to be put on cars at the next run. Linked wallets went from 182 to 243. The names are in the operator's copy, not here. |
+
+Tests: `test/charging_reach.test.mjs` (new), 21 checks over the desktop in both skins, the car list, Fleet activity and the
+phone build (?ui=phone) against the mock.
+- Revert-proven: the jump link, a 0 for a car with none, and the phone screen left out of the screen table each fail
+  their checks.
+- Green: `phone_arkiv` 271, `phone` 161, `charging_page` 41 (its phone check now requires the screen, not the fallback),
+  `charging_views` 80, `arkiv_ledger` 63, `arkiv_fleet` 259, `arkiv_skin` 119, `arkiv_plumbing` 95,
+  `caption_matches_figure` 32, `chart_marks` 151, `money_precise` 21, `nav_sections` 17, `focus_layout` 58, `swr` 29,
+  `mockapi` 10, `interlinking` 11, `completeness` 15.
+- Not runnable here, unchanged by this: `phone_render` and `phone_today_only`, which want a mock on :8099.
+
+**State: written and tested; not yet on production.**
+

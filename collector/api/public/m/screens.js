@@ -123,7 +123,8 @@ export function titleFor(view, param) {
        for the page and not the product's" — and a phone opening #charging from
        a desktop link showed a header reading "charging" over a message about
        wide tables, which names nothing and helps nobody. */
-    charging: ['Charging', 'What the company paid for on a driver\u2019s behalf'],
+    /* A screen of its own since 2026-12-14 (charging(), below). */
+    charging: ['Charging', 'Every car\u2019s charges, yesterday and today'],
     advances: ['Advances', 'What each driver owes'],
     salary: ['Salary', 'One entry per driver per month'],
     opening: ['Starting balances', 'What each driver was holding when counted'],
@@ -331,6 +332,11 @@ async function today(deck, ctx) {
   const dayNow = dubaiDay(new Date());
   const hrsP = targetHoursLive().catch(errOf);
   const whoP = api(`/api/unauthorized/attributed?from=${yesterdayOf(dayNow)}&to=${dayNow}&limit=200`).catch(errOf);
+  /* Yesterday's charging, for the shortcut under "Go to" (CCD, the operator
+     2026-12-14: reach the per-car charging from the daily pages). Asked
+     first, awaited last; the redesign only — the old skin's screen is held
+     byte for byte (test/phone_classic.test.mjs). */
+  const chgP = AK ? qAll('/api/charging/car-days', { from: yesterdayOf(dayNow), to: yesterdayOf(dayNow) }).catch(() => null) : null;
   const [k, daily, status, unauth, now, tgt] = await Promise.all([
     q('/api/kpis').catch(() => null),
     q('/api/trips/daily').catch(() => []),
@@ -737,6 +743,7 @@ async function today(deck, ctx) {
     row({ title: 'Live fleet', sub: 'where every car is now', value: '›', to: href('live') }),
     row({ title: 'People', sub: 'who drove, and how much', value: '›', to: href('people') }),
     row({ title: 'Money', sub: 'revenue and payment mix', value: '›', to: href('money') }),
+    AK ? chargingShortcut(await chgP) : null,
   ]);
 
   /* † WHAT THIS SCREEN DOES NOT KNOW (the redesign only). The figures that
@@ -1509,6 +1516,7 @@ async function more(deck) {
     row({ title: 'Safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
     row({ title: 'Every trip', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
+    phoneContract() ? row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }) : null,
     row({ title: 'Data sources', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);
@@ -2121,6 +2129,9 @@ async function driver(deck, ctx) {
 async function vehicle(deck, ctx) {
   const plate = ctx.param;
   skeleton(deck, 4);
+  /* This car's charging, day by day (CCD): asked beside the rest, drawn
+     after "Who drove it". The redesign only (see today()). */
+  const chgP = phoneContract() ? qAll('/api/charging/car-days', { plate }).catch((e) => ({ _err: e })) : null;
   /* Which reads FAILED — the driver screen's rule; see its block comment. */
   const lost = new Set();
   const [profile, kpis, daily, drivers, safe] = await Promise.all([
@@ -2275,6 +2286,12 @@ async function vehicle(deck, ctx) {
     })));
   }
 
+  if (chgP) {
+    const cd = await chgP;
+    if (!ctx.alive()) return;
+    carCharging(deck, cd);
+  }
+
   deck.append(el('p', 'm-sec', 'More'));
   rows(deck, [
     row({ title: 'Where it went', sub: 'movement and replay, on the desktop', value: '\u203a',
@@ -2282,6 +2299,123 @@ async function vehicle(deck, ctx) {
     row({ title: 'Its documents', sub: 'compliance, on the desktop', value: '\u203a',
       to: `#vehicle/${encodeURIComponent(plate)}/compliance` }),
   ]);
+}
+
+/* ── charging ──────────────────────────────────────────────────────────────
+   The operator, 2026-12-14: "let's start tracking charging sessions per car
+   per day from now on" — and, asked how people would reach it, a phone
+   screen for it rather than the "built for a bigger screen" note #charging
+   showed here. The desktop grid is a month of columns; on a phone the
+   question is the one asked at the start of a shift: which cars charged
+   yesterday (or today so far), which took bookings and had no PowerDrive
+   charge, and how many charges are on no car and why. One read, the
+   desktop panel's own (/api/charging/car-days for those two Dubai days),
+   so the two cannot disagree. A battery reading of 0 is the charger's "did
+   not read the car" and reads "no reading" (CCD2). */
+const chDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const chCount = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
+const chWithheld = (e) => e?.name === 'WithheldError';
+/* A field withheld from this reader arrives null, named in `_withheld`. */
+const chHid = (d) => (cls) => !!(d && d._withheld && Object.prototype.hasOwnProperty.call(d._withheld, cls));
+let chPick = 'yesterday';
+async function charging(deck, ctx) {
+  skeleton(deck, 4);
+  const today = dubaiDay(new Date());
+  const yday = yesterdayOf(today);
+  const d = await qAll('/api/charging/car-days', { from: yday, to: today }).catch((e) => ({ _err: e }));
+  if (!ctx.alive()) return;
+  deck.innerHTML = '';
+  if (d?._err) {
+    if (chWithheld(d._err)) { empty(deck, 'Not shown to your role', d._err.message); return; }
+    failed(deck, d._err);
+    return;
+  }
+  if (d.why) { empty(deck, 'PowerDrive not read yet', d.why); return; }
+  if (!Array.isArray(d.rows) || !Array.isArray(d.worked_only)) { failed(deck, new Error('The charging answer was not the shape this screen reads.')); return; }
+  const hid = chHid(d);
+  seg(deck, [{ id: 'yesterday', label: chDay(yday) }, { id: 'today', label: 'Today so far' }], chPick, (id) => { chPick = id; draw(); });
+  const body = el('div');
+  deck.append(body);
+  function draw() {
+    body.innerHTML = '';
+    const day = chPick === 'today' ? today : yday;
+    const cars = d.rows.filter((r) => r.day === day).sort((a, b) => b.charges - a.charges || (a.plate < b.plate ? -1 : 1));
+    const idle = d.worked_only.filter((w) => w.day === day).sort((a, b) => b.trips - a.trips || (a.plate < b.plate ? -1 : 1));
+    const off = (d.off_car || []).find((o) => o.day === day) || null;
+    let charges = 0; let kwh = 0;
+    for (const r of cars) { charges += r.charges; kwh += r.kwh; }
+    lede(body, { claim: `${chCount(cars.length, 'car')} charged at PowerDrive ${chCount(charges, 'time')}`,
+      sub: `${chPick === 'today' ? 'Today so far — PowerDrive is read every three hours' : chDay(day)}`
+        + `${d.synced_at ? `; last read ${dtStr(d.synced_at)}` : ''}.` });
+    stats(body, [
+      { label: 'Charges', value: fmt(charges), sub: `${fmt(Math.round(kwh))} kWh` },
+      { label: 'Cars charged', value: fmt(cars.length), sub: cars.some((r) => r.soc_low) ? `${fmt(cars.filter((r) => r.soc_low).length)} plugged in under 20%` : null },
+      { label: 'Worked, no PowerDrive charge', value: fmt(idle.length), sub: 'cars with bookings' },
+      off ? { label: 'On no car', value: fmt(off.charges),
+        sub: `${chCount(off.no_link, 'by an unlinked customer', 'by unlinked customers')}, ${chCount(off.no_trip, 'by a driver with no trip', 'by drivers with no trip')}` }
+        : { label: 'On no car', value: '0', sub: 'every charge that day was put on a car' },
+    ]);
+    if (cars.length) {
+      body.append(el('p', 'm-sec', 'Cars charged'));
+      rows(body, cars.map((r) => row({ title: r.plate,
+        sub: [`${fmt(r.kwh)} kWh`, r.soc_known ? `lowest ${fmt(r.soc_min)}%` : 'no battery reading',
+          hid('ID') ? null : (r.drivers || []).join(', ') || null].filter(Boolean).join(' · '),
+        value: fmt(r.charges), note: r.charges === 1 ? 'charge' : 'charges', tone: r.soc_low ? 'warn' : null,
+        to: href('vehicle', r.plate) })));
+    }
+    if (idle.length) {
+      body.append(el('p', 'm-sec', 'Worked, no PowerDrive charge'));
+      const cap = el('p', 'm-cap', esc('Bookings that day and no PowerDrive charge put on the car: it may have charged elsewhere, or by a driver whose wallet is not linked.'));
+      body.append(cap);
+      rows(body, idle.map((w) => row({ title: w.plate, sub: hid('ID') ? null : (w.drivers || []).join(', ') || null,
+        value: fmt(w.trips), note: w.trips === 1 ? 'booking' : 'bookings', to: href('vehicle', w.plate) })));
+    }
+    if (!cars.length && !idle.length) {
+      empty(body, chPick === 'today' ? 'Nothing read yet today' : 'No charge and no booking',
+        chPick === 'today' ? 'PowerDrive is read every three hours; the day fills as it is read.' : `No car charged at PowerDrive or took a booking on ${chDay(day)}.`);
+    }
+    body.append(el('p', 'm-sec', 'More'));
+    rows(body, [row({ title: 'Every car, day by day', sub: 'the month grid, on the desktop', value: '›', to: '/?ui=desktop#charging' })]);
+  }
+  draw();
+}
+/* The Today screen's shortcut: yesterday's figures when they could be read,
+   the address either way. */
+function chargingShortcut(d) {
+  const ok = d && !d.why && d.totals;
+  return row({ title: 'Charging',
+    sub: ok ? `yesterday: ${chCount(d.totals.cars_charged, 'car')} charged, ${fmt(d.totals.cars_worked_never_charged)} worked with no PowerDrive charge`
+      : 'every car, yesterday and today',
+    value: '›', to: href('charging') });
+}
+/* One car's charging, day by day, on its phone screen. */
+function carCharging(deck, cd) {
+  deck.append(el('p', 'm-sec', 'Charging'));
+  if (cd?._err) {
+    if (chWithheld(cd._err)) { rows(deck, [row({ title: 'Charging', value: '—', sub: 'not shown to your role' })]); return; }
+    failed(deck, new Error('This car’s charging could not be fetched.'));
+    return;
+  }
+  if (!cd || cd.why) { rows(deck, [row({ title: 'Charging', value: '—', sub: cd?.why || 'PowerDrive has not been read' })]); return; }
+  const hid = chHid(cd);
+  const days = [...cd.rows.map((r) => ({ ...r, worked_only: false })),
+    ...cd.worked_only.map((w) => ({ ...w, worked_only: true, charges: 0 }))].sort((a, b) => (a.day < b.day ? 1 : -1));
+  if (!days.length) {
+    rows(deck, [row({ title: 'No PowerDrive charge', value: '—',
+      sub: `${cd.from} to ${cd.to}: it may charge elsewhere, or by a driver whose wallet is not linked` })]);
+    return;
+  }
+  rows(deck, days.slice(0, 10).map((r) => (r.worked_only
+    ? row({ title: chDay(r.day), sub: `${chCount(r.trips, 'booking')} · no PowerDrive charge on record`, value: '—' })
+    : row({ title: chDay(r.day),
+      sub: [`${fmt(r.kwh)} kWh`, r.cost == null ? (hid('CASH') ? null : 'no amount stated') : money(r.cost),
+        r.soc_known ? `lowest ${fmt(r.soc_min)}%` : 'no battery reading'].filter(Boolean).join(' · '),
+      value: fmt(r.charges), note: r.charges === 1 ? 'charge' : 'charges', tone: r.soc_low ? 'warn' : null }))));
+  if (days.length > 10) {
+    const p = el('p', 'm-cap', esc(`The 10 most recent of ${fmt(days.length)} days; every day is on the desktop.`));
+    p.style.cssText = 'margin:8px 2px 0';
+    deck.append(p);
+  }
 }
 
 /* ── corporate ──────────────────────────────────────────────────────────── */
@@ -3121,6 +3255,8 @@ export const SCREENS = {
   'low-performers': lowPerformers, watchlist: watchList,
   /* The one screen here that WRITES. See its own block comment. */
   deposits,
+  /* Every car's charging, yesterday and today (CCD, 2026-12-14). */
+  charging,
   /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
      (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
      renders the real module. Decided in render() rather than here, because a
