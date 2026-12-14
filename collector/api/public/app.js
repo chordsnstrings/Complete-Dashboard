@@ -1326,7 +1326,14 @@ async function chargingYesterday(host, gen) {
     { label: 'Under 20% at plug-in', value: t.soc_known ? fmt(t.soc_low) : '\u2014',
       sub: t.soc_known ? `of ${fmt(t.soc_known)} ${t.soc_known === 1 ? 'charge' : 'charges'} with a battery reading` : 'no charge carried a battery reading' },
     { label: 'On no car', value: t.off_car == null ? '\u2014' : fmt(t.off_car),
-      sub: t.off_car_reasons ? `${fmt(t.off_car_reasons.no_link)} by a customer linked to none of our drivers` : '' },
+      /* Every reason with its count, so they add up to the figure (on
+         production, 15 read "6 by a customer linked to none of our drivers"
+         while 8 more were waiting to be put on cars). */
+      sub: t.off_car_reasons ? [
+        t.off_car_reasons.no_link ? `${fmt(t.off_car_reasons.no_link)} by a customer linked to none of our drivers` : null,
+        t.off_car_reasons.no_trip ? `${fmt(t.off_car_reasons.no_trip)} by a driver who drove no car within 12 hours` : null,
+        t.off_car_reasons.not_yet ? `${fmt(t.off_car_reasons.not_yet)} not yet worked out` : null,
+      ].filter(Boolean).join(', ') : '' },
   ]));
   const go = el('p', 'cap');
   go.innerHTML = `<a href="${href('charging')}">Every car\u2019s charging, day by day \u203a</a>`;

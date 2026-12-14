@@ -8051,5 +8051,18 @@ phone build (?ui=phone) against the mock.
   `mockapi` 10, `interlinking` 11, `completeness` 15.
 - Not runnable here, unchanged by this: `phone_render` and `phone_today_only`, which want a mock on :8099.
 
-**State: written and tested; not yet on production.**
+**CCD9–11 LIVE since bd6c283 (PR #85), deployed 2026-12-14 07:55 UTC (deployment 093308d4; `/api/health` commit
+bd6c283).** Seen on production through `bin/prod-mirror.mjs`:
+- the phone #charging screen for Sun 13 Dec: 27 cars charged 50 times, 1,412 kWh, the bar reading "Yesterday and
+  today", no page error, 390 px wide;
+- the phone car screen for L44251, listing its days with today "no PowerDrive charge on record";
+- More's Charging row, and Today's, which draws after about 25 s because Today's other reads are slow;
+- the desktop Fleet activity strip: 27 cars charged, 51 of 78 that took bookings with no PowerDrive charge, 15 on no car;
+- the #charging jump link.
+
+| id | fix |
+|---|---|
+| CCD12 | **"On no car" named only some of its reasons.** Found on production the same morning: 15 read "6 by unlinked customers, 1 by a driver with no trip" on the phone and "6 by a customer linked to none of our drivers" on the desktop strip. The other 8 were charges of the 61 newly confirmed customers waiting for the next PowerDrive read to put them on cars (`not_yet`). Both lines now give every reason with its count, so the reasons add up to the figure. `charging_reach` +2 checks, 23 in all; both fail with `not_yet` left out. |
+
+**CCD12: written and tested; not yet on production.**
 
