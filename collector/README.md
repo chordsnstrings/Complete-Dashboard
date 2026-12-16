@@ -78,11 +78,10 @@ Each driver: `id`, `name`, `fleet{id,name}`, `photo_url` (or `photo_absent_reaso
 today}`, and `rank{last_month, all_time, today}`.
 - Each money figure is `{aed, basis}`, or `{aed: null, absent_reason}`.
 - Each rank is `{fleet, overall}`, or the reason it has none.
-- Today is ranked by completed trips (refreshed every 30 minutes). Today's money is gross fares priced so far.
+- Today is ranked by completed trips alone (refreshed every 30 minutes). Today's money is gross fares priced so far.
+- A driver with no name on file has `name: null` and `name_absent_reason`.
 
 The id is opaque and stable per person. Fields are added in one place: `FIELDS` in `api/public_api_routes.js`.
-
-To hide a driver, `POST /api/public-api/hidden` with `{"id": "...", "hidden": true}` and the admin token.
 
 ## Store
 

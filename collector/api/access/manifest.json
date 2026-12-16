@@ -9972,37 +9972,5 @@
   "cap": null,
   "public": true,
   "notes": "api/public_api_routes.js. The listed driver's photograph bytes from driver_photo (image/jpeg|png|webp|gif only, nosniff, ETag), addressed by public id only; 404 for a hidden or unlisted id or no photo on file."
- },
- {
-  "method": "GET",
-  "path": "/api/public-api/hidden",
-  "subject": "ID",
-  "carries": [
-   "ID"
-  ],
-  "grain": "list",
-  "fields": [],
-  "whole": [],
-  "fleet": "global",
-  "fleetRows": [],
-  "fleetKey": "",
-  "cap": null,
-  "notes": "api/public_api_routes.js. Admin only (isAdmin, else 403): the people switched off in the public driver API, {hidden:[{id, person_key, hidden_at, note}]}."
- },
- {
-  "method": "POST",
-  "path": "/api/public-api/hidden",
-  "subject": "ID",
-  "carries": [
-   "ID"
-  ],
-  "grain": "none",
-  "fields": [],
-  "whole": [],
-  "fleet": "global",
-  "fleetRows": [],
-  "fleetKey": "",
-  "cap": "identity.decide",
-  "notes": "api/public_api_routes.js, behind the admin write gate. Body {id (public id) | person_key, hidden: true|false, note}. Writes public_driver_hidden; takes the person out of (or back into) every public answer at once."
  }
 ]

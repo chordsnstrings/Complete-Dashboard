@@ -8128,17 +8128,29 @@ rank inside his fleet and across both fleets, and today's rank live. "The api wi
 the driver joined. More fields will be added later. The operator took the recommended defaults:
 - today is ranked by completed trips;
 - people with a completed booking in the last 60 days are listed, hotel-only staff are not;
-- everyone is listed, with a switch to hide someone;
 - callers are browsers on the other site and its server.
+
+Then: "don't bother about hide switch". It was written, reviewed and removed before shipping; no migration remains.
 
 | id | fix |
 |---|---|
-| PUB1 | **`GET /api/public/v1/drivers`, `/drivers/:id`, `/drivers/:id/photo`** (`api/public_api_routes.js`). They read `driver_day`, the same per-person, per-Dubai-day money the leaderboard and driver pages read. Last month and all time are ranked by money; today by completed trips, then fares priced so far. Ranking is competition style (1, 2, 2, 4), overall and inside each fleet. A figure that cannot be measured is `null` with its `absent_reason`. A driver with no trip last month is not AED 0 and not ranked last. |
-| PUB2 | **What is published is a list, not a row.** Every field comes from `FIELDS`, one entry each; adding a field is one entry plus a test check. The id is opaque (`publicId`, a hash of the person). No account id, plate, phone or document leaves. The photo is addressed by the public id and re-checked against an image-type allowlist, with nosniff. |
-| PUB3 | **Today's money is `driver_day.fares`, and every sum stops at today.** `money` on today is the week's statement spread over seven days, and rows stand for days still ahead (COVERAGE trap, 2026-12-16). Before shipping, the board's SQL was run read-only on production: 113 people listed (Ecosine 80, Egari 33), 111 with November money, 107 with a photograph, none without a name, 3.6 s per rebuild. |
-| PUB4 | **Public, cheap and read-only.** The routes are `public: true` in the manifest (`test/access_manifest` names them, so no other route can become public quietly). CORS is `*` on the prefix, narrowed by `PUBLIC_API_ORIGINS`; GET only. Answers come from a 60-second in-process memo (a single rebuild at a time) and are kept off the shared response cache (`api/cache.js` NEVER), because the hide switch moves no data version. The server's request budget applies as everywhere. |
-| PUB5 | **The hide switch:** `POST /api/public-api/hidden {id \| person_key, hidden, note}` behind the admin write gate, and `GET` behind `isAdmin`. Who opted out is not public. It writes `public_driver_hidden` (`sql/schema_v133.sql`), keyed on `person_key`, so all of a person's accounts go at once. |
+| PUB1 | **`GET /api/public/v1/drivers`, `/drivers/:id`, `/drivers/:id/photo`** (`api/public_api_routes.js`). They read `driver_day`, the same per-person, per-Dubai-day money the leaderboard and driver pages read. Last month and all time are ranked by money; today by completed trips alone, where equal counts share a place. Ranking is competition style (1, 2, 2, 4), overall and inside each fleet; the fleet is that of his latest trip. |
+| PUB2 | **What is published is a list, not a row.** Every field comes from `FIELDS`, one entry each; adding a field is one entry plus a test check. The id is opaque (`publicId`, a hash of the person). No account id, plate, phone or document leaves. A person whose trips carry no name gets `name: null` and its reason, never the account id he is filed under. The photograph is found under any of his accounts, addressed by the public id, and re-checked against an image-type allowlist, with nosniff. |
+| PUB3 | **A figure that cannot be measured is absent with its true reason.** No trip last month: `aed: null`, not 0, and not ranked. Days driven with no money on file yet: the total carries `partial_reason` saying how many. A measured AED 0: published as 0, and its rank reason says it was 0. Today's trips not priced yet: `aed: null`, the fare lag named, the trips still counted. |
+| PUB4 | **The running week (COVERAGE trap, 2026-12-16).** All time counts every `driver_day` row, including the running week's statement filed on days still ahead. Today reads `fares`, never `money`. Before shipping, the board's SQL was run read-only on production: 113 people listed (Ecosine 80, Egari 33), 111 with November money, 107 with a photograph, none without a name, 3.6 s per rebuild. |
+| PUB5 | **Public, cheap and read-only.** The routes are `public: true` in the manifest; `test/access_manifest` names them, so no other route can become public quietly. CORS is `*` (narrowed by `PUBLIC_API_ORIGINS`, with `Vary: Origin`), mounted above the start-up 503, the request budget and the access gate, so their refusals reach the browser readable and a preflight works once sign-in is required. GET only. Answers come from a 60-second in-process memo (one rebuild at a time) and are kept off the shared response cache. **`api/cache.js` now matches NEVER case-insensitively:** Express routes ignore case, so `/api/Public/...` had slipped past every NEVER entry. |
 
-Proven: `test/public_api.test.mjs`, 36 checks. Reverting the hotel-only rule, the tie rule or the today fix each turns it
-red (7 and 3 failures, measured). `access_manifest`, `endpoint_coverage` and `cache` pass.
+The independent review (2026-12-16) found:
+- the account id published as a name;
+- all time cut at today;
+- an unpriced fare counted as 0 in today's tie-break;
+- false reasons for a measured zero and for a partial month;
+- the photo search limited to the last 60 days of named trips;
+- CORS missing on gate answers;
+- the cache case gap.
+
+All are fixed. Its findings on the hide switch fell away with the switch.
+
+Proven: `test/public_api.test.mjs`, 34 checks. Reverting the all-time rule, the today rule, the cache case fix or the
+name rule each turns it red (measured). `access_manifest`, `endpoint_coverage` and `cache` pass.
 

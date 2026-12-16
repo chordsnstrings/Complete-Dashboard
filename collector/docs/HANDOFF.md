@@ -23,7 +23,7 @@ stale document.
 
 | # | what | why now | who |
 |---|---|---|---|
-| 0.35 | **PUB — the public driver API: WRITTEN, not yet live** (FIX-STATUS PUB; README "Public driver API"). `GET /api/public/v1/drivers[/:id[/photo]]`: name, photograph, money (last month, all time, today) and rank (fleet and overall). The board's SQL was proven read-only on production: 113 people, 3.6 s. It needs `schema_v133` (the hide switch) to replay on boot. | The operator, 2026-12-16: "create an api so that … another site can pull data on drivers … The api will be public." | Merge, deploy, then verify on production with `&_=$RANDOM`. The other site's developers get the README section. |
+| 0.35 | **PUB — the public driver API: WRITTEN, not yet live** (FIX-STATUS PUB; README "Public driver API"). `GET /api/public/v1/drivers[/:id[/photo]]`: name, photograph, money (last month, all time, today) and rank (fleet and overall). The board's SQL was proven read-only on production: 113 people, 3.6 s. No migration. The independent review's findings are fixed; the hide switch was dropped at the operator's word. | The operator, 2026-12-16: "create an api so that … another site can pull data on drivers … The api will be public." | Merge, deploy, then verify on production with `&_=$RANDOM`. The other site's developers get the README section. |
 | 0.34 | **CCD — every car's charging, day by day: LIVE since ecb1af4 (PR #83), deployed 2026-12-14 07:01 UTC, verified on production** (FIX-STATUS CCD; COVERAGE YoCharge "Per car, per day" and the 0% battery trap). A new route, `GET /api/charging/car-days`, feeds:
 - a car-by-day grid and ledger on #charging;
 - a day list on the vehicle page.

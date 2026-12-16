@@ -1129,15 +1129,20 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
-* **`driver_day.money` on today — and on days still ahead — is the week's Uber statement spread over seven days,
-  not money earned that day** (2026-12-16, PUB). Measured on production before the public API shipped:
+* **`driver_day.money` on today — and on days still ahead — is the running week's Uber statement spread over
+  seven days, not money earned that day** (2026-12-16, PUB). Measured on production before the public API shipped:
   - On 16 Dec, 34 people had money today with no trip at all.
   - Rows already stood for 17–20 Dec at AED 4,249.29 a day with nothing driven (`money_period_days` = 7).
 
-  A range ending today that sums `money` without `day <= today` counts days that have not happened. "Money so far
-  today" read from `money` is a seventh of a week. Today's money is `driver_day.fares`, the fares actually priced so
-  far: gross, and lagging Uber's own pricing (see "UBER PUBLISHES A RIDE'S FARE HOURS LATER").
-  `api/public_api_routes.js` reads it that way, and `test/public_api.test.mjs` holds both.
+  The week is asked Monday-to-today ("The running week" above), so that net is EARNED, only filed across the whole
+  week. Two rules follow:
+  - **A total counts the rows ahead of today.** Cutting all-time at today dropped up to 6/7 of the week-to-date
+    net. The first cut of the public API did that; the independent review caught it.
+  - **A day never reads `money`.** "Money so far today" read from `money` is a seventh of a week. Today's money is
+    `driver_day.fares`, the fares actually priced so far: gross, and lagging Uber's own pricing (see "UBER
+    PUBLISHES A RIDE'S FARE HOURS LATER").
+
+  `api/public_api_routes.js` follows both, and `test/public_api.test.mjs` holds both.
 
 * **`/api/kpis`' km is every BOOKING's, cancelled ones included** (2026-12-14, TDB). It sums `distance_km` over
   `is_booking AND has_distance`, not over completed trips: in November 2026 it was 349,334 km against 345,934 km

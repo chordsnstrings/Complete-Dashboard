@@ -117,10 +117,10 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
 export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
-  /* The public driver API keeps its own 60-second memo and is cleared by its
-     admin hide switch, which moves no data version; served from this cache a
-     hidden driver would stay public until the next rollup (api/public_api_routes.js). */
-  '/api/public/v1/', '/api/public-api/',
+  /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
+     Cached here, the background refresh — which fetches over loopback — would
+     store photo_urls built on 127.0.0.1 and hand them to the other site. */
+  '/api/public/v1/',
   /* WHERE A CAR WAS (api/where_routes.js, 2026-10-13) — the same positions
      /api/live and /api/track read, and asked about today as often as about
      last week: "where is L19262 now" answered from a cache is the live-map
@@ -385,7 +385,11 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
        that silently guards nothing is worse than no guard, because the list
        reads as if the question had been considered. */
     const path = req.originalUrl.split('?')[0];
-    if (NEVER.some((p) => path.startsWith(p)) || neverToday(req, path)) { stats.skip++; return next(); }
+    /* Lower-cased: Express routes ignore case, so /api/Public/v1/drivers reached the
+       route while slipping past every entry here (independent review, 2026-12-16).
+       Every NEVER entry is lower case. */
+    const lower = path.toLowerCase();
+    if (NEVER.some((p) => lower.startsWith(p)) || neverToday(req, path)) { stats.skip++; return next(); }
 
     // A background refresh must reach the route, not be handed the stale copy
     // it was sent to replace — which would leave the entry stale for ever.
