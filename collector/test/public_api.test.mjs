@@ -65,6 +65,8 @@ await day('uA', pA, D.older, { money: 1000, src: 'statement' });
 await day('uA', pA, D.lm_day, { money: 3000, src: 'statement' });
 await day('uA', pA, D.today, { completed: 5, money: 571.43, src: 'statement', fares: 200 });
 await day('uA', pA, D.ahead, { completed: 0, money: 571.43, src: 'statement' });
+// …and his Bolt account drove the same day last month, with no money of its own on that row
+await day('bA', pA, D.lm_day, { completed: 1, platforms: ['bolt'] });
 // B — Ecosine, more money last month, the same trips as A today; his photo sits
 // under an OLD account that drove long ago and appears in no recent trip
 await trip('uB', 'Bilal Khan'); const pB = await keyOf('uB');
@@ -144,6 +146,8 @@ check('no trip last month: aed null and the reason, not AED 0', E.earned.last_mo
 check('…and not ranked last month, with that reason', E.rank.last_month.overall === null && E.rank.last_month.absent_reason === `no money in ${LABEL}, so not ranked`, j(E.rank.last_month));
 check('a measured AED 0 is published as 0, and its rank reason says it was 0 — not "no money"',
   Z.earned.last_month.aed === 0 && Z.rank.last_month.absent_reason === `earned AED 0 in ${LABEL}; only positive earnings are ranked`, j([Z.earned.last_month, Z.rank.last_month]));
+check('a day on two accounts is ONE day, and it has money if either account has (no partial_reason for Amal)',
+  A.earned.last_month.aed === 3000 && A.earned.last_month.partial_reason === undefined, j(A.earned.last_month));
 check('days driven with no money on file: the total says how short it is',
   P.earned.last_month.aed === 500 && P.earned.last_month.partial_reason === `1 of the 2 days he drove in ${LABEL} have no money on file yet, so this is short by those days`,
   j(P.earned.last_month));

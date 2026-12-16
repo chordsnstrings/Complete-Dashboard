@@ -130,15 +130,11 @@ const BOARD_SQL = `
   agg AS (
     SELECT dd.person_key,
            sum(dd.money) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to) AS lm_money,
-           count(*) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.completed > 0)::int AS lm_days,
-           count(*) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.completed > 0 AND dd.money IS NULL)::int AS lm_days_nomoney,
            CASE WHEN count(DISTINCT dd.money_source) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.money_source <> 'none') > 1
                 THEN 'mixed'
                 ELSE max(dd.money_source) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.money_source <> 'none') END AS lm_source,
            -- every row: the running week's net is filed on its days still ahead (see the header)
            sum(dd.money) AS all_money,
-           count(*) FILTER (WHERE dd.completed > 0)::int AS all_days,
-           count(*) FILTER (WHERE dd.completed > 0 AND dd.money IS NULL AND dd.day < w.today)::int AS all_days_nomoney,
            min(dd.day) FILTER (WHERE dd.money IS NOT NULL) AS all_since,
            CASE WHEN count(DISTINCT dd.money_source) FILTER (WHERE dd.money_source <> 'none') > 1 THEN 'mixed'
                 ELSE max(dd.money_source) FILTER (WHERE dd.money_source <> 'none') END AS all_source,
@@ -147,6 +143,23 @@ const BOARD_SQL = `
            array_agg(DISTINCT dd.driver_ext_id) AS ext_ids
       FROM driver_day dd JOIN pop USING (person_key) CROSS JOIN w
      GROUP BY dd.person_key),
+  /* DAYS, not account-days. driver_day has a row per ACCOUNT per day, so a
+     driver on Uber and Bolt the same day is two rows. Counted per row, the
+     first production answer (2026-12-16) told one driver "90 of the 755 days he
+     drove" — more days than had passed since his first trip. A day is one day,
+     and it has no money only when none of his accounts has any for it. */
+  pday AS (
+    SELECT dd.person_key, dd.day, sum(dd.completed) AS c, sum(dd.money) AS m
+      FROM driver_day dd JOIN pop USING (person_key)
+     GROUP BY dd.person_key, dd.day),
+  dcount AS (
+    SELECT pday.person_key,
+           count(*) FILTER (WHERE pday.day BETWEEN w.lm_from AND w.lm_to AND pday.c > 0)::int AS lm_days,
+           count(*) FILTER (WHERE pday.day BETWEEN w.lm_from AND w.lm_to AND pday.c > 0 AND pday.m IS NULL)::int AS lm_days_nomoney,
+           count(*) FILTER (WHERE pday.c > 0)::int AS all_days,
+           count(*) FILTER (WHERE pday.c > 0 AND pday.m IS NULL AND pday.day < w.today)::int AS all_days_nomoney
+      FROM pday CROSS JOIN w
+     GROUP BY pday.person_key),
   nm AS (
     SELECT t.person_key,
            mode() WITHIN GROUP (ORDER BY n.driver_name) FILTER (WHERE n.driver_name ~ '[a-z]') AS name_cased,
@@ -158,11 +171,12 @@ const BOARD_SQL = `
        AND n.outcome IS NOT NULL AND n.driver_name IS NOT NULL
        AND t.person_key IN (SELECT person_key FROM pop)
      GROUP BY t.person_key)
-  SELECT pop.person_key, pop.fleet_id, agg.lm_money, agg.lm_days, agg.lm_days_nomoney, agg.lm_source,
-         agg.all_money, agg.all_days, agg.all_days_nomoney, agg.all_since::text AS all_since, agg.all_source,
+  SELECT pop.person_key, pop.fleet_id, agg.lm_money, dc.lm_days, dc.lm_days_nomoney, agg.lm_source,
+         agg.all_money, dc.all_days, dc.all_days_nomoney, agg.all_since::text AS all_since, agg.all_source,
          agg.today_money, agg.today_completed,
          nm.name_cased, nm.name_any, pic.platform AS photo_platform, pic.driver_ext_id AS photo_ext_id
     FROM pop JOIN agg USING (person_key)
+    JOIN dcount dc USING (person_key)
     LEFT JOIN nm USING (person_key)
     LEFT JOIN LATERAL (
       -- any account of his, all time, not only the named trips of the last 60 days
