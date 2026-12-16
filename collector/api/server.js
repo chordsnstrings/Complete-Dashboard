@@ -128,6 +128,7 @@ import { cardRoutes } from './card_routes.js';
    evaluates; its mountAll discovers *_routes.js itself. */
 import { airportRoutes } from './airport_routes.js';
 import { uberLiveMoneyRoutes } from './uber_live_money_routes.js';
+import { publicApiRoutes, publicCors } from './public_api_routes.js';
 import { registerRoutes } from './register_routes.js';
 /* Folding two people into one, and moving the money with them — the operation
    src/persons.js refuses to do by itself the moment either carries an entry. */
@@ -271,6 +272,11 @@ app.use(express.json({ limit: '256kb' }));
    alive", and says migrating:true while that is the whole truth. A failed
    migration still exits the process: fail-closed is unchanged, only fail-slow
    stopped being read as failure. */
+/* CORS for the public driver API, ABOVE the start-up 503, the request budget
+   and the access gate: their refusals must reach the other site's browser
+   readable, and a preflight must be answered even once sign-in is required
+   (api/public_api_routes.js publicCors; found by the independent review). */
+app.use('/api/public/v1', publicCors());
 let migrationsDone = false;
 app.use((req, res, next) => {
   if (migrationsDone || !req.path.startsWith('/api/') || req.path === '/api/health') return next();
@@ -7449,6 +7455,10 @@ airportRoutes(app, { q, wrap });
    with the payments report's (api/uber_live_money_routes.js). Outside the
    slice test/mount.mjs evaluates; its mountAll discovers *_routes.js itself. */
 uberLiveMoneyRoutes(app, { q, wrap });
+/* THE PUBLIC DRIVER API (api/public_api_routes.js, FIX-STATUS PUB): name,
+   photograph, money and rank for another site to read — a fixed list of
+   fields, never a row. Outside the test slice like the module above. */
+publicApiRoutes(app, { q, wrap });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

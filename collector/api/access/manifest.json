@@ -9917,5 +9917,60 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/airport_routes.js (2026-11-16, FIX-STATUS FLT). One Dubai day at OMDB, OMDW or both: landings[24] by Dubai hour from flight_landing (OpenSky nightly list) or flight_live_landing (live estimates, labelled), each hour absent with its reason when neither covers it; bookings[24] airport pickups and drop-offs by hour and by platform (api/airport_sql.js address rule, any outcome) and the day totals; origins (top departure airports, OpenSky estimate); impact over days=7..90: lags 0-3 h {r, pickups_per_10_landings, slope}, best lag, daily[] {landings, pickups, dropoffs, bookings, share_pct}, absent_why under 7 complete days, caveat. Landings are not fleet data and are the same for every reader; fleet= narrows the bookings only (handler honours it). No names, no plates, no addresses: counts only. SYS: arrivals_run and live carry the collector state and its error text."
+ },
+ {
+  "method": "GET",
+  "path": "/api/public/v1/drivers",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "EARN",
+   "BK"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "public": true,
+  "notes": "api/public_api_routes.js (FIX-STATUS PUB). PUBLIC BY DESIGN (operator, 2026-12-16). drivers[] built from the FIELDS list only: id (opaque publicId), name, fleet{id,name}, photo_url | photo_absent_reason, earned{currency, last_month, all_time{since}, today{completed_trips}} each {aed, basis} or {aed:null, absent_reason}, rank{last_month, all_time, today} each {fleet, overall} or absent_reason. Top level: windows, fleets, ranked counts, listed. No account id, plate, phone or document. CORS on this prefix."
+ },
+ {
+  "method": "GET",
+  "path": "/api/public/v1/drivers/:id",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "EARN",
+   "BK"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "public": true,
+  "notes": "api/public_api_routes.js. One driver of /api/public/v1/drivers by public id, same fields; 404 {error, detail} when not listed (wrong id, no booking in 60 days, or hidden)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/public/v1/drivers/:id/photo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "public": true,
+  "notes": "api/public_api_routes.js. The listed driver's photograph bytes from driver_photo (image/jpeg|png|webp|gif only, nosniff, ETag), addressed by public id only; 404 for a hidden or unlisted id or no photo on file."
  }
 ]
