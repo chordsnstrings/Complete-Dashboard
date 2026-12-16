@@ -65,6 +65,25 @@ Bulk ETL is deterministic (the code above). An LLM agent is worth adding for the
 - **Schema drift**: alert when a source adds/renames fields (the `raw` JSONB preserves everything).
 - **Anomaly digests**: summarize sudden drops in trips/earnings or spikes in cancellations/alerts.
 
+## Public driver API
+
+For another site to read, with no sign-in (FIX-STATUS PUB). GET only, CORS open (narrow it with `PUBLIC_API_ORIGINS`).
+
+- `GET /api/public/v1/drivers`: everyone listed, in last-month rank order, with `windows`, `fleets` and `ranked`
+  counts.
+- `GET /api/public/v1/drivers/{id}`: one driver.
+- `GET /api/public/v1/drivers/{id}/photo`: the photograph (`photo_url` in each row points here).
+
+Each driver: `id`, `name`, `fleet{id,name}`, `photo_url` (or `photo_absent_reason`), `earned{last_month, all_time,
+today}`, and `rank{last_month, all_time, today}`.
+- Each money figure is `{aed, basis}`, or `{aed: null, absent_reason}`.
+- Each rank is `{fleet, overall}`, or the reason it has none.
+- Today is ranked by completed trips (refreshed every 30 minutes). Today's money is gross fares priced so far.
+
+The id is opaque and stable per person. Fields are added in one place: `FIELDS` in `api/public_api_routes.js`.
+
+To hide a driver, `POST /api/public-api/hidden` with `{"id": "...", "hidden": true}` and the admin token.
+
 ## Store
 
 See `sql/schema.sql`. Facts: `trip`, `driver_performance`, `ledger_entry`, `alert`,

@@ -444,4 +444,7 @@ export const SCHEMA_FILES = [
   /* Network International's emailed card-machine reports: ni_report,
      ni_card_txn, and card_payment.bank_ref/id_basis (FIX-STATUS NIR). */
   'schema_v132.sql',
+  /* The public driver API's per-driver hide switch: public_driver_hidden
+     (api/public_api_routes.js, FIX-STATUS PUB). */
+  'schema_v133.sql',
 ];

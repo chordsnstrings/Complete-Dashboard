@@ -61,6 +61,12 @@ const EXEMPT = {
      entry would now fail the last check in this file — "no endpoint is
      exempted while also being used" — which is the check that stops an
      exemption outliving the reason for it. */
+  /* The public driver API is read by ANOTHER site (FIX-STATUS PUB), not by
+     this dashboard; test/public_api.test.mjs exercises every one of them. */
+  '/api/public/v1/drivers': 'read by another site, not by this dashboard (public driver API)',
+  '/api/public/v1/drivers/:id': 'read by another site, not by this dashboard (public driver API)',
+  '/api/public/v1/drivers/:id/photo': 'read by another site, not by this dashboard (public driver API)',
+  '/api/public-api/hidden': 'admin switch for the public driver API; no page yet — set by POST with the admin token',
   '/api/unauthorized/attributed/plan': 'operator tool: EXPLAIN (ANALYZE, BUFFERS) of the exact '
     + 'statement /api/unauthorized/attributed sends, built from the same attributedStatements() the '
     + 'route runs so it cannot explain a copy. It exists because the database is not reachable from '
