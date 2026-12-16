@@ -8154,3 +8154,19 @@ All are fixed. Its findings on the hide switch fell away with the switch.
 Proven: `test/public_api.test.mjs`, 34 checks. Reverting the all-time rule, the today rule, the cache case fix or the
 name rule each turns it red (measured). `access_manifest`, `endpoint_coverage` and `cache` pass.
 
+### PUB, continued — live, and days counted as days (2026-12-16)
+
+**LIVE since a92903b** (PR #88, deployed 08:42 UTC after the 08:17 PowerDrive read, `/api/health` commit a92903b).
+Verified on production with cache-busted GETs:
+- the list: 200, 113 drivers (Ecosine 80, Egari 33);
+- ranked: 111 last month, 113 all time, 55 today (six tied at 5 trips share 1st);
+- no UUID, Emirates ID or null name in the answer; 108 photographs;
+- headers: CORS `*`, `Cache-Control: public, max-age=60`, CORP cross-origin;
+- one driver: 200; photo: JPEG with nosniff and ETag, 304 on revalidation;
+- preflight 204; POST 405; unknown id 404; `/api/Public/V1/drivers` 200 and uncached;
+- timing: 7.0 s cold, 0.54 s from the memo.
+
+| id | fix |
+|---|---|
+| PUB6 | **Days, not account-days.** That first production answer said "90 of the 755 days he drove" for a driver whose first trip was 705 days earlier. `driver_day` has a row per ACCOUNT per day, and the counts behind `partial_reason` were per row. They are now per person-day, and a day has no money only when none of his accounts has any. Read-only on production with the fixed SQL: no impossible count, and the top earner has 665 driving days in 705. No driver's November is actually partial, so every `partial_reason` live today came from this bug. Money and ranks were never affected. Test: a day on Uber and Bolt is one day (`test/public_api.test.mjs`, 35 checks; the deployed module fails it). |
+
