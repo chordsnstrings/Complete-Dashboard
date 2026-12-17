@@ -71,14 +71,39 @@ import { dubaiIso } from '../src/util.js';
    conclude the period had closed, and print the smear as though it were
    final. The bound belongs to what the reader is looking at; whether a week
    has finished does not. */
+/* tail_from — A CLOSED WEEK UBER HAS NOT FILED YET IS NOT A STATEMENT EITHER
+   (2026-12-17, independent review of CAL-M1b). The open period was only the
+   platform's LAST period, kept while its last day is today or later. When the
+   week turns over — Monday from 00:00 Dubai until the evening catch-up stores
+   Uber's your_earnings root for the week just ended — that week's rows are
+   still its REST tail (root_priced = false: what was unpaid at each driver's
+   last daily payout, about 27.8k against about 150k for a week on production
+   in December). Before any row of the new week exists there was no open
+   period at all, and after one exists the open period was the new week
+   alone; either way /api/kpis, /api/revenue, /api/day, the trend, the daily
+   series and the monthly report counted the tail as Uber's statement while
+   driver_day and every filedStatement reader left it out, and the commission
+   for the new week was measured over the tail days as if they were closed
+   (net/gross ≈ 0.27 in place of ≈ 0.75). So the first tail day after the last
+   day Uber filed is returned beside the last day, and openPeriods widens the
+   period back to it. Mid-week nothing moves: the tail begins where the
+   running week does. */
 export const openStatementSql = () => `
-  SELECT platform,
-         max(day)::date AS last_day,
-         max(period_days)::int AS period_days
-    FROM driver_statement_day
-   WHERE source <> 'ledger'
-     AND ($1::text IS NULL OR platform = $1)
-     AND ($2::text IS NULL OR fleet_id = $2)
+  WITH s AS (
+    SELECT platform, day, period_days, root_priced
+      FROM driver_statement_day
+     WHERE source <> 'ledger'
+       AND ($1::text IS NULL OR platform = $1)
+       AND ($2::text IS NULL OR fleet_id = $2)),
+  f AS (
+    SELECT platform, max(day) AS filed_to
+      FROM s WHERE root_priced IS NOT FALSE GROUP BY 1)
+  SELECT s.platform,
+         max(s.day)::date AS last_day,
+         max(s.period_days)::int AS period_days,
+         min(s.day) FILTER (WHERE s.root_priced = false
+                              AND (f.filed_to IS NULL OR s.day > f.filed_to))::date AS tail_from
+    FROM s LEFT JOIN f ON f.platform = s.platform
    GROUP BY 1`;
 
 /* The commission, measured over CLOSED periods only.
@@ -165,13 +190,20 @@ export function openPeriods(rows, today) {
   for (const r of rows || []) {
     const last = iso(r.last_day);
     const days = Number(r.period_days) || 1;
+    /* Days after the last one Uber filed that hold only the REST tail
+       (openStatementSql): open whatever today is, closed or not. */
+    const tail = r.tail_from ? iso(r.tail_from) : null;
     /* A period of ONE day is a day Uber measured, not a week it smeared —
        there is nothing to improve on and nothing to warn about. */
-    if (days <= 1 || !last || last < iso(today)) continue;
+    if (!last || (!tail && (days <= 1 || last < iso(today)))) continue;
     const start = new Date(`${last}T00:00:00Z`);
     start.setUTCDate(start.getUTCDate() - (days - 1));
+    const weekStart = iso(start);
     out.set(r.platform, { platform: r.platform, period_days: days,
-      open_start: iso(start), open_end: last });
+      open_start: tail && tail < weekStart ? tail : weekStart, open_end: last,
+      /* what fillNote must say: the last week closed and unfiled, or an
+         unfiled week before the one still running */
+      closed: last < iso(today), unfiled_before: !!(tail && tail < weekStart) });
   }
   return out;
 }
@@ -282,8 +314,15 @@ export function fillOpenDays({ openDays, periods, rates }) {
 /* The sentence every surface prints, built once so the two shells and the two
    endpoints cannot word the same fact differently. */
 export function fillNote(per, rate, days) {
-  return `Uber files weekly and the week to ${per.open_end} has not closed, so its statement `
-    + 'covers only part of what has been earned. These days are instead each day’s own Uber '
+  const lead = per.closed
+    ? `Uber files weekly and has not yet filed its statement for the week to ${per.open_end}: `
+      + 'what is stored for it is only what was unpaid at each driver’s last daily payout. '
+    : per.unfiled_before
+      ? `Uber files weekly; it has not yet filed its statement for the week before this one, `
+        + `and the week to ${per.open_end} has not closed, so neither statement covers what has been earned. `
+      : `Uber files weekly and the week to ${per.open_end} has not closed, so its statement `
+        + 'covers only part of what has been earned. ';
+  return lead + 'These days are instead each day’s own Uber '
     + `fares less Uber’s commission, measured at ${(rate * 100).toFixed(1)}% over the `
     + `${days} closed statement days before it — not a forecast: every fare in it is one Uber `
     + 'has already published against a trip that has already run.';

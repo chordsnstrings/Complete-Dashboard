@@ -298,6 +298,15 @@ await dec('u-1', '2026-08-03', '2026-08-09', 'service_fee', -280, 'Test Driver')
 await dec('u-1', '2026-08-01', '2026-08-28', 'net_fare', 9999, 'Test Driver');
 // a second account of the same person, same week
 await dec('u-1b', '2026-08-03', '2026-08-09', 'net_fare', 70, 'TEST  driver');
+/* FILED weeks carry Uber's own root (your_earnings), as every closed week on
+   production does, equal here to the net line. Without it each period is a
+   REST-only one (root_priced = false), which is the running week's tail — and
+   since the fill also takes back a closed week Uber has not filed yet
+   (api/statement_fill_sql.js openStatementSql tail_from), August would be
+   filled from trips rather than read as the statement this file is about. */
+await dec('u-1', '2026-08-03', '2026-08-09', 'your_earnings', 700, 'Test Driver');
+await dec('u-1', '2026-08-01', '2026-08-28', 'your_earnings', 9999, 'Test Driver');
+await dec('u-1b', '2026-08-03', '2026-08-09', 'your_earnings', 70, 'TEST  driver');
 await refreshStatements(db);
 
 const [d1] = (await db.query(`SELECT * FROM driver_statement_day
