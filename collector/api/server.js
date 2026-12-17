@@ -1890,7 +1890,9 @@ app.get('/api/drivers/leaderboard', wrap(async (req, res) => {
      pay AS (
        SELECT person_key AS person,
               round(sum(earnings)::numeric, 2) AS payout,
-              count(DISTINCT day)::int AS payout_days
+              /* Days whose row carries money (SIB6, PAYOUT_MONEY_DAY): a Yango
+                 summary row with no money field is not a paid day. */
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int AS payout_days
          FROM driver_payout_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($3::text IS NULL OR platform = $3)
@@ -2105,7 +2107,11 @@ app.get('/api/drivers/performance', wrap(async (req, res) => {
        list as truncated on a window that fits entirely. */
     `SELECT count(DISTINCT (platform, driver_ext_id, period_start, period_end))::int total,
             count(DISTINCT (platform, period_start, period_end))::int periods,
-            count(DISTINCT day)::int payout_days,
+            /* "N paid days" under the total (api/public/app.js): days whose
+               row carries money, not days with a row (SIB6, PAYOUT_MONEY_DAY).
+               Under a Yango chip this read every day Yango filed a summary
+               beside an earnings total that holds none of them. */
+            count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days,
             /* driver_payout_day carries the stored fold since
                sql/schema_v51.sql — the same expression, evaluated once per
                write instead of once per row per request. */

@@ -9,6 +9,7 @@ import { isoDay } from './sources/ledger.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
 import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
+import { HAS_FARE_SQL } from '../api/income_sql.js';
 
 const SRC = 'insights';
 const q = (t, p) => pool.query(t, p).then((r) => r.rows);
@@ -924,7 +925,10 @@ async function weatherOutlook() {
 /* ─────────────────── 10. Partner concentration: dependency risk ─────────────────── */
 async function partnerMix(from, to) {
   const rows = await q(
-    `SELECT partner_name, count(*)::int trips, sum(price) revenue
+    /* revenue is the finding's impact_aed, so it is what the property was
+       CHARGED: has_fare's money (SIB1, HAS_FARE_SQL), not the price of the
+       complimentary rides a hotel books on the same account. */
+    `SELECT partner_name, count(*)::int trips, sum(price) FILTER (WHERE ${HAS_FARE_SQL()}) revenue
      FROM trip WHERE requested_at BETWEEN $1 AND $2 AND partner_name IS NOT NULL
      GROUP BY 1 ORDER BY 2 DESC`, [from, to]);
   const total = rows.reduce((a, r) => a + r.trips, 0);

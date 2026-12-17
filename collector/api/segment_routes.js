@@ -538,9 +538,25 @@ export function slotRoutes(app, { q, wrap, range }) {
     /* How many times this weekday even OCCURRED in the window. Without it, a
        slot seen on 3 of 4 Tuesdays and a slot seen on 3 of 12 look identical,
        and the second is a coverage hole wearing an average. */
-    const [{ n: possible } = { n: 0 }] = await q(
-      `SELECT count(*)::int n FROM generate_series($1::date, $2::date, interval '1 day') d
-       WHERE extract(dow from d)::int = $3::int`, [from, to, dow]);
+    /* …and only the times it has HAPPENED (FIX-STATUS SIB5, 2026-12-17). The
+       window runs to today on every range chip, so on a Tuesday morning the
+       Tuesday 18:00 still to come counted as an occurrence with no bookings:
+       trips_per_occurrence and coverage_pct read low by one occurrence in
+       four on a 30-day window. The same cap as /api/optimise's and
+       /api/supply/balance's series: this weekday-hour on each day of the
+       window, no later than the Dubai hour under way. */
+    /* …and the ones still to come counted beside it (review of SIB5): the
+       page says "of the 4 Tuesdays in this window", and on a Tuesday morning
+       with this slot at 18:00 the window holds 5 — the fifth has not reached
+       this hour yet. days_to_come lets the sentence say so instead of
+       miscounting the window's Tuesdays. */
+    const [{ n: possible, n_all: possibleAll } = { n: 0, n_all: 0 }] = await q(
+      `SELECT count(*) FILTER (WHERE g <= date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai'))::int n,
+              count(*)::int n_all
+         FROM generate_series($1::date::timestamp + make_interval(hours => $4::int),
+                              $2::date::timestamp + make_interval(hours => $4::int),
+                              interval '1 day') g
+       WHERE extract(dow from g)::int = $3::int`, [from, to, dow, hour]);
 
     /* Whether the window holds any bookings at all, anywhere. Two very
        different states both produce zero here and they must not read alike:
@@ -580,6 +596,7 @@ export function slotRoutes(app, { q, wrap, range }) {
       headline: {
         ...head,
         possible_days: possible,
+        days_to_come: Math.max(0, (possibleAll || 0) - (possible || 0)),
         window_trips: measured,
         // Trips per occurrence of this weekday, not per day the slot happened
         // to fire. The second flatters an hour nobody covers.

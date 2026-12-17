@@ -18,8 +18,10 @@
    window that cuts a week carries a share of it. For every Uber week the
    window touches: the statement's net and cash over the days inside the
    window, and the payout rows dated inside it. A whole week closes — net −
-   cash ≈ payout, the rest being tips, Salik and Uber's adjustments, which the
-   statement's net leaves out and the payout carries. A cut week does not,
+   cash ≈ payout; where the payout is higher the rest is tips, Salik and
+   Uber's adjustments, which the statement's net leaves out and the payout
+   carries, and where it is lower, or the cash exceeded the net, the week
+   says that instead (SIB2, wholeWeekWhy below). A cut week does not,
    and says so: its payout is dated in the other window. driver_payout_day
    holds two grains under one key (daily rows, and a weekly row on the days
    no daily row covers): the DAILY rows are summed, as the Bank collection
@@ -54,6 +56,73 @@ const QUOTE = `(CASE WHEN n.raw->>'price' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (n.raw->
 
 const r2 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
 const n0 = (v) => (v == null ? 0 : Number(v));
+
+/* WHY A WHOLE UBER WEEK'S PAYOUT DIFFERS FROM NET LESS CASH, BY SIGN
+   (FIX-STATUS SIB2, 2026-12-17).
+   ─────────────────────────────────────────────────────────────────────────
+   Every whole week with a payout was explained the same way: "the payout
+   carries tips, Salik and Uber's own adjustments, which the statement's net
+   leaves out". Tips and Salik can only RAISE a payout above net less cash, so
+   that sentence explains a Left over above zero and nothing else — and it
+   was printed under shortfalls as well. Measured on production over the
+   whole Monday–Sunday weeks of 2026-09-01..12-13, per person on his Uber
+   accounts (driver_statement_day, source <> 'ledger', against the DAILY
+   payout rows): 1,237 weeks paid more than net less cash by over AED 1
+   (+160,414.48 in all, every one of them carrying tips or Salik); 66 within
+   AED 1; 51 paid LESS by over AED 1 (−2,968.66, down to −301.25; 47 of them
+   carried tips or Salik, which therefore cannot be the cause); and 6 where
+   the cash the driver kept exceeded the week's net, so the driver owed Uber
+   the difference. Nothing in the statement or the payout rows names the
+   cause of a short week (7 of 7 daily payouts are on record for most of
+   them; none of the 51 follows a week the driver ended owing Uber; the
+   statement's bank, network_cash and unremitted columns are empty on every
+   uber_rest row), so the sentence says the shortfall and that its cause is
+   not in what Uber sends, rather than borrowing the positive case's reason.
+   Nor does it say anything was "taken off" (review of SIB2): over
+   2026-09-07..12-13 the week AFTER a short one was paid on average AED
+   197.49 above its net less cash, against 122.42 after every other week,
+   and 46 of the 48 short weeks with a following week are followed by one
+   paid more than the shortfall — so much of a shortfall looks like pay dated
+   into the next week, which one row cannot prove. The sentence names both
+   and chooses neither.
+
+   Within AED 1 either way is rounding across seven daily payouts and is said
+   as agreement.
+
+   CASH ABOVE NET IS A CLAUSE, NOT A FOURTH SIGN (review of SIB2,
+   2026-12-17). The first version ended the sentence there — "what Uber paid
+   into the bank is set against that debt here, not against tips" — on the
+   premise that such a week's Left over is positive by construction. It is
+   not: Uber files the debt as NEGATIVE daily payouts. Of the 6 weeks on
+   production (2026-09-01..12-13), 5 have payout rows summing below zero
+   (−1.90 to −49.31 for the week), and the Left over is −4.59, −1.06, −0.71,
+   +20.74, +21.48 and +31.92: one agrees within AED 1, in two Uber took more
+   than the debt, in three less. So the debt is stated first, and the Left
+   over is then explained by its own sign like any other week's. */
+export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
+  const aed = (v) => `AED ${Number(v).toFixed(2)}`;
+  if (residual == null) return 'the payout cannot be set against this week\u2019s statement: its net is not filed';
+  const owed = net != null && cash != null && Number(cash) > Number(net)
+    ? `the driver kept ${aed(cash)} in cash, ${aed(-kept)} more than the week\u2019s net of ${aed(net)}, `
+      + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; `
+    : '';
+  if (residual > 1) {
+    /* With a debt the week's payout rows are often negative, and "the
+       payout carries tips" would describe money paid that was not; the
+       arithmetic is said instead, with the same three terms behind it. */
+    return owed
+      ? `${owed}Uber\u2019s payout rows come to ${aed(residual)} more than the net less the cash kept \u2014 `
+        + `tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, which the statement\u2019s net leaves out`
+      : `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
+        + 'which the statement\u2019s net leaves out';
+  }
+  if (residual < -1) {
+    return `${owed}Uber paid ${aed(-residual)} less than the statement\u2019s net less the cash kept. Tips and Salik only `
+      + 'add to a payout, so they do not explain it, and nothing Uber sends \u2014 statement or payout \u2014 '
+      + 'says whether it was taken off or paid in a later week';
+  }
+  return `${owed}the payout matches the statement\u2019s net less the cash kept, to within AED 1`;
+}
 
 export function earningsBreakdownRoutes(app, { q, wrap }) {
   const { resolve } = driverScope({ q, wrap });
@@ -213,7 +282,7 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
               : `its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`)
           : paid == null ? 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report'
             : `${weekly && !w.paid_days ? 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; ' : ''}`
-              + `the payout carries tips (${r2(w.tips) ?? 0}), Salik (${r2(w.salik) ?? 0}) and Uber's own adjustments, which the statement's net leaves out` };
+              + wholeWeekWhy({ net: w.net, cash: w.cash, tips: w.tips, salik: w.salik, kept, residual }) };
     });
     /* NULL WHEN NO TERM WAS REPORTED (CAL-M7). This summed through n0, so a
        window whose weeks carry no gross — the running week, filed as net

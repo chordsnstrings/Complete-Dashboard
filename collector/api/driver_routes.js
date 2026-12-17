@@ -32,7 +32,7 @@ const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -
    helper below, which used to be a second copy of it. */
 import { position } from './performance_sql.js';
 import { CANCEL_CASE, DECLINED_SQL } from './cancellation_sql.js';
-import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY, HAS_FARE_SQL } from './income_sql.js';
 import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 /* The alerts-per-distance rule, shared with the fleet headline and both
    economics ledgers so this page cannot disagree with the tables that link
@@ -589,7 +589,12 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
      pay AS (
        SELECT driver_ext_id,
               round(sum(earnings)::numeric, 2) AS payout,
-              count(DISTINCT day)::int AS payout_days
+              /* A day with a ROW is not a day with a payout (FIX-STATUS SIB6, CAL-M2's
+                 rule, PAYOUT_MONEY_DAY in api/income_sql.js): Yango's summary rows have
+                 carried trips and hours and no money since mid-October 2026, so counting
+                 rows said Yango paid on 87 of the 86 days it worked over the 90 days to
+                 2026-12-17 while money stood on 24 of them. */
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int AS payout_days
          FROM driver_payout_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($3::text IS NULL OR platform = $3)
@@ -2141,9 +2146,25 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        covers: an Uber booking on a day its weekly statement has not reached
        yet (the case the floor was written for — 2026-09-10, nine Uber
        bookings before the week's report landed), or a booking on a channel
-       that files no statement and sent no fare. Keyed on the booking's own
-       account and Dubai day against driver_day.stmt_net, the column that
-       decides whether driver_day.money took the statement for that day. */
+       that files no statement and sent no fare. Keyed on the booking's Dubai
+       day against driver_day.stmt_net, the column that decides whether
+       driver_day.money took the statement for that day.
+
+       ON ANY OF THE PERSON'S ROWS, not the booking's own account's
+       (FIX-STATUS SIB8, 2026-12-17). src/rollup.js puts a person-day's money
+       — his statement with it — on ONE of his accounts' driver_day rows: the
+       owner, his busiest account that day on any channel. So an Uber booking
+       on an account that was not the owner found stmt_net NULL on its own row
+       and was counted as money missing from day_money, although day_money
+       (the query above, over the same $3) holds that statement on the
+       owner's row, and Money in read "at least" — the owner-account cause
+       CAL-M3 fixed in the money breakdown. Over the same $3 as day_money, so
+       the floor and the total it qualifies are read off one set of rows.
+       driver_day.stmt_net is Uber's alone: the rollup builds it from
+       driver_statement_day without the operator's ledger, and every other
+       row there is Uber's REST statement ('uber_rest'), so a non-null
+       stmt_net on any of his rows is Uber's statement reaching that day.
+       Matches no booking on production today. */
     const [unstated] = await q(
       `SELECT count(*)::int AS n,
               count(*) FILTER (WHERE n.platform = 'uber')::int AS uber
@@ -2151,7 +2172,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         WHERE ${TW} AND n.is_booking AND (${COMPLETED_SQL('n.status')}) AND NOT n.has_fare
           AND NOT (n.platform = 'uber' AND EXISTS (
                 SELECT 1 FROM driver_day dd
-                 WHERE dd.driver_ext_id = n.driver_ext_id AND dd.day = n.local_day
+                 WHERE dd.driver_ext_id = ANY($3) AND dd.day = n.local_day
                    AND dd.stmt_net IS NOT NULL))`, p);
 
     /* THE CASH THE TRIP FEED KNOWS ABOUT, which is not the cash the statements
@@ -3130,10 +3151,23 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
   }));
 
   /* ── weekday × hour: when this person actually works ───────────────── */
+  /* REVENUE IS has_fare'S MONEY HERE TOO (FIX-STATUS SIB1, 2026-12-17).
+     ─────────────────────────────────────────────────────────────────────
+     This read `trip` and summed price over every row, so a complimentary
+     ride — which carries the price it would have cost and charged nobody —
+     was revenue in this person's weekday-hour cells. CAL-R8 moved /api/mix
+     and /api/mix/detail onto has_fare (sql/schema_v18.sql: a price, and not
+     a complimentary payment type); the driver page's heatmap, mix, standing
+     and territory kept the old sum. Measured on production: 13 complimentary
+     hotel rides worth AED 1,130.00 across 7 accounts in November 2026, and
+     49 worth AED 2,814.64 from September to mid-December — each one counted
+     as that driver's revenue on his own page while #revenue and the tiles
+     above it left it out. It still reads `trip` (the person predicate is on
+     trip's own columns), with the view's rule as HAS_FARE_SQL. */
   app.get('/api/driver/heatmap', withDriver(async (req, res, d, p) => res.json(await q(
     `SELECT extract(dow from requested_at AT TIME ZONE 'Asia/Dubai')::int dow,
             extract(hour from requested_at AT TIME ZONE 'Asia/Dubai')::int h,
-            count(*)::int trips, round(sum(price)::numeric, 2) revenue
+            count(*)::int trips, round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue
      FROM trip WHERE ${TW} GROUP BY 1,2 ORDER BY 1,2`, p))));
 
   /* ── standing against the fleet, as percentiles ────────────────────── */
@@ -3190,7 +3224,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               max(driver_name) AS driver_name,
               count(*)::int trips,
               count(DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date)::int days,
-              sum(distance_km) km, sum(price) revenue,
+              /* has_fare (SIB1): "Revenue booked" ranks what was charged,
+                 and a complimentary ride charged nobody. */
+              sum(distance_km) km, sum(price) FILTER (WHERE has_fare) revenue,
               avg(distance_km) FILTER (WHERE has_distance) avg_km,
               100.0*count(*) FILTER (WHERE outcome='completed')
                    /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) completion,
@@ -3357,7 +3393,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               -- has_distance is not in scope: the same three conditions the
               -- view's column is made of.
               round(avg(distance_km) FILTER (WHERE distance_km > 0 AND distance_km < 500)::numeric,1) avg_km,
-              round(avg(price)::numeric,2) avg_fare
+              -- has_fare, inline for the same reason (SIB1, HAS_FARE_SQL): a
+              -- complimentary ride's price is not a fare to average.
+              round(avg(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric,2) avg_fare
        FROM trip WHERE ${TW} AND pickup_lat IS NOT NULL AND pickup_lat <> 0
        GROUP BY 1,2 ORDER BY n DESC LIMIT 400`, p);
     const dropoffs = await q(
@@ -3417,9 +3455,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        the caption says so. */
     const placedAt = async (end, extra = '') => {
       const PLACED = `
-      SELECT t.distance_km, t.price,
+      SELECT t.distance_km, t.price, t.fare_ok,
              ${placedArea(end)} AS area, ${placedBasis(end)} AS basis, ${placedReason(end)} AS reason
-        FROM (SELECT platform, external_id, ${end}_addr, distance_km, price FROM trip WHERE ${TW}${extra}) t
+        FROM (SELECT platform, external_id, ${end}_addr, distance_km, price, ${HAS_FARE_SQL()} AS fare_ok
+                FROM trip WHERE ${TW}${extra}) t
         ${placeJoin()}`;
       const rows = await q(
         `SELECT area, CASE WHEN area IS NULL THEN reason END AS reason, count(*)::int n,
@@ -3429,7 +3468,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                 count(*) FILTER (WHERE basis = 'coordinates')::int AS n_coordinates,
                 count(*) FILTER (WHERE basis = 'tracker')::int AS n_tracker,
                 round(avg(distance_km) FILTER (WHERE distance_km > 0 AND distance_km < 500)::numeric,1) avg_km,
-                round(avg(price)::numeric,2) avg_fare
+                round(avg(price) FILTER (WHERE fare_ok)::numeric,2) avg_fare
          FROM (${PLACED}) r
          GROUP BY 1, 2 ORDER BY n DESC, area NULLS LAST LIMIT 25`, p);
       const list = rows.map(({ n_address, n_address_name, n_plus_code, n_coordinates, n_tracker, ...r }) => (r.area
@@ -3770,11 +3809,14 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                    ELSE '60 km+' END label,
               CASE WHEN distance_km < 3 THEN 1 WHEN distance_km < 7 THEN 2 WHEN distance_km < 15 THEN 3
                    WHEN distance_km < 30 THEN 4 WHEN distance_km < 60 THEN 5 ELSE 6 END ord,
-              count(*)::int n, round(sum(price)::numeric, 2) revenue,
-              round(avg(price)::numeric,2) avg_fare
+              /* has_fare, as /api/mix (SIB1, at /api/driver/heatmap above):
+                 a complimentary ride is neither revenue nor a fare to average. */
+              count(*)::int n, round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue,
+              round(avg(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric,2) avg_fare
        FROM trip WHERE ${TW} AND distance_km IS NOT NULL GROUP BY 1,2 ORDER BY ord`, p);
     const one = (col) => q(
-      `SELECT coalesce(${col},'unknown') label, count(*)::int n, round(sum(price)::numeric, 2) revenue
+      `SELECT coalesce(${col},'unknown') label, count(*)::int n,
+              round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue
        FROM trip WHERE ${TW} GROUP BY 1 ORDER BY n DESC LIMIT 20`, p);
     const [product, payment, status, platform] = await Promise.all(
       [one('product'), one('payment_type'), one('status'), one('platform')]);

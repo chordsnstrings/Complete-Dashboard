@@ -477,4 +477,7 @@ export const SCHEMA_FILES = [
   /* cash_fare_day.at_most — the Bolt cash trips whose figure is a ceiling —
      and card_fare_day rebuilt from the new trip_cash (FIX-STATUS CASH). */
   'schema_v142.sql',
+  /* vehicle_driver_day.computed_at, so the custody rebuild can sweep the rows
+     custody_live stopped producing after it upserts (FIX-STATUS SIB4). */
+  'schema_v143.sql',
 ];
