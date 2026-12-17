@@ -211,6 +211,12 @@ check('…a closed week does not move: net 525, cash 70, tips 14', near(DEC.fare
 const TP = await get(`/api/earnings/tips?${OPEN}`);
 check('/api/earnings/tips: the running week is not a tip rate (fleet tips absent, not 2.14)',
   TP.totals?.tips == null && TP.totals?.running_week?.[0]?.days === 3, JSON.stringify(TP.totals));
+/* The Overview's Tips tile on such a window led with "no tip data collected
+   yet" before naming the running week — the tips WERE collected and are left
+   out on purpose (CAL-M1b review). */
+check('…and the Overview Tips tile does not call the running week "no tip data collected yet"',
+  /\(tipAll\?\.running_week \|\| \[\]\)\.length \? 'no filed statement in this range' : 'no tip data collected yet'/
+    .test(readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8')));
 
 const CE = await get(`/api/settlement/cash-exposure?${OPEN}`);
 const cr = (CE.drivers || []).find((r) => r.driver_ext_id === ID) || {};

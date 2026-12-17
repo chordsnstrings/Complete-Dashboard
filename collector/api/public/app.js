@@ -4263,7 +4263,11 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
             ? `, over all ${fmt(tipAll.drivers)} drivers with a statement in this range`
               + (tipAll.tipped_drivers ? ` — ${fmt(tipAll.tipped_drivers)} of them were tipped` : '')
             : '')
-        : 'no tip data collected yet')
+        /* Not "no tip data collected yet" where the only statement in range
+           is the running Uber week (CAL-M1b review): its REST tips WERE
+           collected and are left out on purpose, and the clause below says
+           why — leading with a reason that is not true would contradict it. */
+        : (tipAll?.running_week || []).length ? 'no filed statement in this range' : 'no tip data collected yet')
         /* The running Uber week is left out of both sides (CAL-M1b): its
            REST figures are only what is unpaid since the last daily payout. */
         + ((tipAll?.running_week || []).length
