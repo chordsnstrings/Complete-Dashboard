@@ -1479,7 +1479,15 @@ async function overviewContract(root) {
     why ? '' : `Each change sets ${esc(windowLabel().toLowerCase())} against ${esc(spanLabel(cmp.previous.from, cmp.previous.to))}, `
       + 'the same number of days immediately before, summed from the per-driver day table (driver_day) — '
       + `<b>${fmt(cmp.now?.trips)}</b> bookings there against the <b>${fmt(k.trips)}</b> the tiles count from the booking table, `
-      + 'so read a change as a direction and a size, not as the difference between two tiles.',
+      + 'so read a change as a direction and a size, not as the difference between two tiles.'
+      /* Not driver_day alone where an Uber week is open (CAL-R3, review):
+         /api/compare/period now moves Net earnings onto the tile's own basis
+         for those days, and a caption saying every change is summed from
+         driver_day would be untrue of exactly that one. */
+      + (cmp.now?.open_week_delta != null || cmp.before?.open_week_delta != null
+        ? ' Net earnings’ change counts the days of the Uber week not yet filed as the tile does — '
+          + 'each day’s own fares less Uber’s measured commission — rather than as driver_day’s share of a partial statement.'
+        : ''),
     complete.length
       ? `Each line is ${complete.length} complete ${complete.length === 1 ? per : pers}${live ? '; today is left out, still filling' : ''}.`
       : '',

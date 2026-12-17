@@ -747,9 +747,16 @@ app.get('/api/kpis', wrap(async (req, res) => {
           AED 17.80 each — so the Finance tile's "over 25,181 priced trips"
           was 64.03 where a completed priced trip averaged 65.12 (CAL-R10).
           The average stays what it is, over the priced bookings, and the
-          tile names them and how many of them are fees. */
+          tile names them and how many of them are fees.
+
+          outcome = 'not_completed', not "anything but completed" (review):
+          the tile calls these "a cancellation that carried only a fee", and
+          a priced ride whose status maps to 'other' — the hotel channel's
+          'started', one of November's 576 at AED 300, six over the year — is
+          not one. Counted as a cancellation it was a reason that is not the
+          true one; it stays in the priced bookings the average is over. */
        count(*) FILTER (WHERE n.is_booking AND n.has_fare
-         AND n.outcome IS DISTINCT FROM 'completed')::int priced_fee_bookings,
+         AND n.outcome = 'not_completed')::int priced_fee_bookings,
        round(sum(n.distance_km) FILTER (WHERE n.is_booking AND n.has_fare AND n.has_distance)::numeric,0) priced_km,
        /* The numerator of revenue_per_km, reported so the ratio can be checked.
           The revenue column covers every trip with a FARE; priced_km covers
@@ -1064,7 +1071,14 @@ app.get('/api/kpis', wrap(async (req, res) => {
        against a statement count. */
     payout_drivers: payPeople?.people ?? null,
     payout_accounts: payPeople?.accounts ?? null,
-    payout_platforms: payRows.map((r) => r.platform).sort(),
+    /* The channels that WIRED something, not the channels that filed a row
+       (CAL-M2, review). The Finance Bank-collection tile prints "wired by
+       ‹these›", and a Yango summary since mid-October 2026 is a row of trips
+       and hours carrying no money (earnings NULL since sql/schema_v139.sql),
+       so listing every platform with a row said "wired by Uber, Yango" of a
+       month Yango wired nothing we hold. Same test as fleetIncome's
+       reported_payout_platforms: a payout sum that exists. */
+    payout_platforms: payRows.filter((r) => r.payouts != null).map((r) => r.platform).sort(),
     /* How much of the fleet's working days the payout statements actually span.
        Three days of payout on thirty days of work is not a thirty-day figure,
        and without this the combined total reads as complete when it is a tenth

@@ -182,6 +182,10 @@ const K = await get(`/api/kpis?${NOV}`);
 check('/api/kpis payout_drivers counts the people a payout paid, not every account with a row',
   K.payout_drivers === 2, `${K.payout_drivers} (expected 2: u-p1, u-s1)`);
 check('…and payout_accounts the accounts', K.payout_accounts === 2, String(K.payout_accounts));
+/* Review: the Bank-collection tile prints "wired by ‹payout_platforms›", and
+   this listed every platform with a ROW — Yango's no-money week included. */
+check('/api/kpis payout_platforms names the channels that wired money, not every channel with a row',
+  JSON.stringify(K.payout_platforms) === '["uber"]', JSON.stringify(K.payout_platforms));
 const R = await get(`/api/revenue?${NOV}`);
 const ru = (R.platforms || []).find((p) => p.platform === 'uber') || {};
 check('/api/revenue Uber payout_drivers: 2, not the 3 accounts with a row',
@@ -316,6 +320,34 @@ check('components_span names the weeks wholly inside the window: Nov 2 to Nov 8'
   JSON.stringify(sp));
 const note = live('revenue.js', 'treeSpanNote')({ components_span: sp });
 check('…and the page prints it under the tree', /wholly inside this window/.test(note) && /7 of its 30 days/.test(note), note);
+
+/* ── Review: what the captions claim ─────────────────────────────────────── */
+console.log('Review — captions and the fee count');
+/* R10: a priced ride that is neither completed nor cancelled (the hotel
+   channel's 'started' maps to outcome 'other') stays in the priced bookings
+   and is NOT "a cancellation that carried only a fee". Added last so no
+   figure above moves. */
+await trip('hotel', 'h-9', 'Hotel Driver Nine', '2026-11-20', { price: 300, pay: 'offline', status: 'started' });
+const K10b = await get(`/api/kpis?${NOV}`);
+check('R10: a priced ride with outcome other is a priced booking but not a cancellation fee',
+  K10b.priced_trips === K10.priced_trips + 1 && K10b.priced_fee_bookings === 1,
+  `priced ${K10.priced_trips} → ${K10b.priced_trips}, fees ${K10b.priced_fee_bookings}`);
+/* R1's sibling on #unit: the people ledger carries everyone with a payout
+   ROW, and a zero row is not a payment — the caption must not call them paid
+   (u-p2 filed only zero rows and never drove). */
+const ED = await get(`/api/economics/drivers?${NOV}`);
+const p2 = (ED.rows || []).find((r) => (r.ids || []).includes('u-p2')) || {};
+check('a person with only zero payout rows is on the people ledger under No trip, not earning',
+  p2.band === 'idle', String(p2.band));
+const econSrc = readFileSync(new URL('../api/public/economics.js', import.meta.url), 'utf8');
+check('…and #unit never says the ledger\'s people "were paid" — it says they had a payout row',
+  !/who drove or were paid/.test(econSrc) && (econSrc.match(/who drove or had a platform payout row/g) || []).length === 2);
+/* R3: the Overview caption said every change is summed from driver_day; for
+   Net earnings it no longer is where an Uber week is open. */
+const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+check('the Overview change caption says when Net earnings is moved off driver_day for the open week',
+  /cmp\.now\?\.open_week_delta != null \|\| cmp\.before\?\.open_week_delta != null/.test(appSrc)
+    && CW.now?.open_week_delta != null);
 
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
