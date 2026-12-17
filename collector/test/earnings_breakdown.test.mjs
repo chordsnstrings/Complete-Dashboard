@@ -151,6 +151,28 @@ check('…and the no-show fee Bolt charged counts with them: 50 + 150 + 15.60',
   r2.body.bolt?.earned === 215.6 && r2.body.bolt.fees?.n === 1 && r2.body.bolt.fees.charged === 15.6, j(r2.body?.bolt));
 check('an unknown person is a 404', (await get('/api/driver/money-breakdown?person=999&from=2026-11-01&to=2026-11-30')).status === 404);
 
+/* THE RUNNING WEEK (CAL-M1). Uber's REST surface files only the tail since
+   the last daily payout for it (root_priced = false), so driver_day values
+   the day from its trips: fare + Uber's fee from the payments report. The
+   breakdown names that basis and the amount the tile took, and says the
+   week's statement is not filed yet beside the payouts so far. */
+await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, net, period_days, source, root_priced)
+         VALUES ('uber', 'egari', 'Test Money One', 'mu-1', '2026-12-15', 5, 7, 'uber_rest', false)`);
+await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, status, price, raw)
+         VALUES ('uber', 'ut-dec', 'egari', 'U1', 'mu-1', 'Test Money One', '2026-12-15T10:00:00+04:00', 'completed', 80,
+                 '{"uber_payments": {"fare": 80, "service_fee": -20}}'::jsonb)`);
+await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source, money_period_days)
+         VALUES ('mu-1', '2026-12-15', 'egari', '{uber}', 1, 1, 60, 'fares', 1)`);
+await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
+         VALUES ('uber', 'mu-1', '2026-12-15', '2026-12-15', '2026-12-15', 1, 45, 45, 'egari')`);
+const r3 = await get('/api/driver/money-breakdown?person=1&from=2026-12-14&to=2026-12-20');
+check('the running week is valued from its trips in the tile, and the breakdown says on what basis and how much (60: 80 less the fee 20)',
+  /from the trips themselves \(AED 60\): the fares, less Uber.s fee from its payments report on the 1 day of the week still running/.test(r3.body?.total?.why_different || ''),
+  r3.body?.total?.why_different);
+const runWk = (r3.body?.uber?.weeks || [])[0];
+check('…and the week shows its payouts so far beside a statement that is not filed yet, not the tail as its net',
+  runWk && runWk.net == null && runWk.paid === 45 && /has not filed this week.s statement yet/.test(runWk.why || ''), j(runWk));
+
 await api.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

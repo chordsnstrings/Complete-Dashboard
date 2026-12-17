@@ -320,10 +320,12 @@ const state = await rollupState(db);
 /* driver_first_online and cash_fare_day: the two day roll-ups /api/history
    reads for the hero sparklines (sql/schema_v119.sql, src/history_rollup.js).
    coverage_day: the per-day landed counts /api/coverage reads instead of
-   counting four whole tables per call (sql/schema_v131.sql, src/coverage_rollup.js). */
+   counting four whole tables per call (sql/schema_v131.sql, src/coverage_rollup.js).
+   vehicle_driver_day: custody, rebuilt over all history on a FULL pass so a
+   migration that changes trip money reaches it (CAL-R6); this refresh is full. */
 const PASSES = ['cash_fare_day', 'coverage_day', 'driver_day', 'driver_first_online', 'driver_lifetime', 'driver_online_hour',
   'driver_payout_day', 'driver_statement_day',
-  'money_event', 'rollup_day', 'rollup_month', 'rollup_person_month', 'rollup_week'];
+  'money_event', 'rollup_day', 'rollup_month', 'rollup_person_month', 'rollup_week', 'vehicle_driver_day'];
 const seen = state.map((s) => s.name).sort();
 check('every rollup pass records a state row',
   JSON.stringify(seen) === JSON.stringify(PASSES), JSON.stringify(seen));

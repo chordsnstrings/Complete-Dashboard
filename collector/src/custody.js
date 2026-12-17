@@ -39,6 +39,11 @@ export async function rebuildCustody({ from, to, db = pool } = {}) {
             trips, km, revenue, first_trip_at, last_trip_at, is_primary, last_end_at
      FROM custody_live
      WHERE day >= $1::date AND day <= $2::date
+     /* In key order. Two callers now write this table — the end of a
+        collection run over its window, and every full rollup over all of it
+        (src/rollup.js, CAL-R6) — and two upserts that lock the same rows in
+        different orders can deadlock. Both taking them in one order cannot. */
+     ORDER BY plate, day, driver_ext_id, platform
      ON CONFLICT (plate, day, driver_ext_id, platform) DO UPDATE SET
        driver_name = EXCLUDED.driver_name, fleet_id = EXCLUDED.fleet_id,
        trips = EXCLUDED.trips, km = EXCLUDED.km, revenue = EXCLUDED.revenue,

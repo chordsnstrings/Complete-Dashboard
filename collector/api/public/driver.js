@@ -1865,7 +1865,11 @@ function activityAbsence(root, shift, kept) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'A dropoff time', hl: noDrop > 0, fig: noDrop ? countOf(noDrop, 'booking') : null, none: 'Every one has one',
-      why: noDrop ? 'The channel sent no end time for these. They are hatched on the ribbon and left out of both totals rather than counted as waiting.'
+      /* "sent no end time" alone stopped being the whole truth when a hotel
+         booking left open for hours began to be stored with no end
+         (src/sources/hotel.js believableEnd, CAL-T2): the channel did send
+         one, and it is not a drop-off. */
+      why: noDrop ? 'The channel sent no end time for these, or — a hotel booking left open — one hours past any drive the booking could have been. They are hatched on the ribbon and left out of both totals rather than counted as waiting.'
         : 'Every booking in this window carries a dropoff time.' },
     { label: 'When the rider got in', fig: null, none: 'Not sent',
       why: 'No channel here reports a pickup time, so on job is request to dropoff and holds the drive to the rider.' },

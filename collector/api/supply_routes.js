@@ -288,9 +288,18 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
 
     /* The same split for time ON a job, so idle is a subtraction over
        identical slots rather than two differently-shaped numbers. */
+    /* Clamped to the window's end (2026-12-17, CAL-T2). The series was
+       spread from request to drop-off with no bound, so a booking requested
+       inside the window put every hour it ran past the window's end into
+       the per-weekday totals as well — one hotel booking left open for
+       114 h added 114 on-job hours. The open bookings themselves now carry
+       no end (src/sources/hotel.js believableEnd); this keeps the window's
+       arithmetic to the window either way. */
     const onJob = await q(
       `WITH j AS (
-         SELECT requested_at AS s, ended_at AS e FROM trip_norm
+         SELECT requested_at AS s,
+                least(ended_at, (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')) AS e
+           FROM trip_norm
           WHERE ${FB} AND is_booking AND ended_at IS NOT NULL AND ended_at > requested_at),
        slots AS (
          SELECT g AS slot,

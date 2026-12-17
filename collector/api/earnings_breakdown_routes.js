@@ -109,7 +109,13 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
       const kept = n0(w.net) - n0(w.cash);
       const residual = w.paid == null || w.net == null ? null : r2(n0(w.paid) - kept);
       return { ...w, owed_after_cash: w.net == null ? null : r2(kept), residual,
-        why: !w.whole
+        /* A week with payouts and no statement is the RUNNING week: the only
+           figure Uber's REST surface files for it is the tail still unpaid
+           since the last daily payout, which is not the week's net and is no
+           longer taken as one (src/rollup.js open_tail, CAL-M1). */
+        why: w.net == null
+          ? 'Uber has not filed this week\u2019s statement yet: it is still running, and what its payments surface files meanwhile is only what is unpaid since the last daily payout, not the week\u2019s net. Its payouts so far are here'
+          : !w.whole
           ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`
           : w.paid == null ? 'no payout row for this week has arrived'
             : `the payout carries tips (${r2(w.tips) ?? 0}), Salik (${r2(w.salik) ?? 0}) and Uber's own adjustments, which the statement's net leaves out` };
@@ -245,9 +251,23 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
     /* Measured from the Uber trips, not from driver_day's rows: driver_day
        lands a person's whole day on ONE account (the busiest), so an Uber
        account's row can carry another platform's fares. */
+    /* `valued` is what the tile actually took for those days: the fares, less
+       Uber's fee from its payments report on a day whose only statement is
+       the running week's unsettled tail (src/rollup.js open_tail, CAL-M1) —
+       the same join, so the sentence cannot describe a different sum. */
     const [uberAtFares] = uberIds.length ? await q(`
-      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares
+      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares,
+             round(sum(n.price + CASE WHEN ot.open AND jsonb_typeof(t.raw -> 'uber_payments' -> 'service_fee') = 'number'
+                                      THEN (t.raw -> 'uber_payments' ->> 'service_fee')::numeric ELSE 0 END)
+                   FILTER (WHERE n.has_fare)::numeric, 2)::float AS valued,
+             count(DISTINCT n.local_day) FILTER (WHERE ot.open)::int AS open_days
         FROM trip_norm n
+        JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
+        LEFT JOIN LATERAL (
+          SELECT true AS open FROM driver_statement_day s
+           WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.root_priced = false AND s.day = n.local_day
+             AND coalesce(nullif(s.person_key, ''), s.driver_ext_id) = coalesce(nullif(t.person_key, ''), t.driver_ext_id)
+           LIMIT 1) ot ON true
        WHERE n.platform = 'uber' AND n.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
          AND n.outcome = 'completed' AND n.has_fare
          AND NOT EXISTS (SELECT 1 FROM driver_day dd WHERE dd.driver_ext_id = ANY($4::text[]) AND dd.day = n.local_day
@@ -276,7 +296,9 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
             ? 'The Net earnings tile adds Bolt at its trip prices, BEFORE Bolt\'s commission, which Bolt states on every order; this total takes Bolt from those orders.'
             : bolt ? 'Both take Bolt at its trip prices, before a commission Bolt did not report, so Bolt is not the difference.' : null,
           uberAtFares?.days
-            ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no Uber statement covers yet at the trips\' fares (AED ${uberAtFares.fares}); this total takes Uber from its statements only.`
+            ? (uberAtFares.open_days
+              ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no filed Uber statement covers yet from the trips themselves (AED ${uberAtFares.valued}): the fares, less Uber\'s fee from its payments report on the ${countWord(uberAtFares.open_days, 'day')} of the week still running; this total takes Uber from its statements only.`
+              : `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no Uber statement covers yet at the trips\' fares (AED ${uberAtFares.fares}); this total takes Uber from its statements only.`)
             : null,
           beyond.length ? `This total also counts ${countWord(beyond.length, 'account')} (${[...new Set(beyond)].join(', ')}) `
             + 'that the person register files under this driver and the tile does not reach.' : null,
