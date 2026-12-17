@@ -8252,3 +8252,11 @@ true reason) likewise (7 of 7). The fold suites (`person_merge`, `fold_on_confir
 `identity_review_merge`) pass. `test/driver_category_ui.test.mjs`
 now 39 checks (the Tiers tab, a set, an override, the columns and filters, the badge). The classic skin's frozen
 record is re-taken for the 14 driver and Drivers-list routes the Tier column and badge move.
+
+**DCT and TIER LIVE since f1eac4b** (PR #90, deployed 2026-12-17 12:43 UTC; `/api/health` commit f1eac4b). On
+production, cache-busted: `/api/driver-category` 323 people, none categorised yet, 125 flagged "not yet set and
+driving" (the 125 with a booking in 60 days, as measured before shipping), every person on a fleet; thresholds 0;
+`/api/driver-category/tiers` "No month has been worked out yet…", the true reason. Screenshots through
+`bin/prod-mirror.mjs`: the category page and the Tiers tab (both skins), the Drivers list's Category and Tier columns
+and filters, the driver-page badge ("Not yet set · tier not worked out"), and the phone driver screen's badge.
+Unsigned POSTs were not sent to production (the 401s are proven in the suites).
