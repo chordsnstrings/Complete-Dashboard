@@ -474,7 +474,12 @@ async function settleCash(host) {
       + `${plural(blank, 'driver', 'drivers')}\u2019 completed cash trips has an amount yet`
       + (silent.length ? ` (${silent.map((pl) => esc(sourceLabel(pl))).join(' or ')})` : '')
       + `${c.caveat ? ` \u2014 ${esc(c.caveat)}` : '.'} Statement cash beside it is the same money `
-      + `seen from the payout side, and it is filled on ${fmt(stmt)} of them.`));
+      + `seen from the payout side, and it is filled on ${fmt(stmt)} of them.`
+      /* CAL-M1b: the running Uber week is not in that column, and why. */
+      + ((c.running_week || []).length
+        ? ` It leaves out ${c.running_week.map((w) => `${esc(sourceLabel(w.platform))} ${esc(dayStr(w.from))} to ${esc(dayStr(w.to))}`).join(', ')}: `
+          + `${esc(c.running_week[0].why)}.`
+        : '')));
   }
   /* The cap belongs with the table it caps, not adrift below it. */
   if (c.truncated) cp.body.append(note(

@@ -19,6 +19,7 @@
    which one is a measurement of THIS trip and which is not. */
 import { redactRaw } from './redact.js';
 import { occSourceLabel } from './occupancy_sql.js';
+import { filedStatement, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 
 /* The fold driver_statement_day's stored name_key uses: whitespace runs
    collapsed and lowercased (sql/schema_v25.sql:33), plus the trim the generated
@@ -228,13 +229,21 @@ export function tripRoutes(app, { q, wrap }) {
          for the same reason src/rollup.js:819 folds it that way — where two
          accounts fold into one person-day the coarsest window is the one that
          limits what may be claimed about it. */
+      /* FILED rows only, and the running week said (2026-12-17, CAL-M1b).
+         A row priced from Uber's REST net_fare alone is the running week's
+         tail — what is unpaid since the driver's last DAILY payout, spread
+         over seven days — and this panel printed a seventh of it as "Net fare
+         that day". `running` keeps the day apart from one Uber never filed:
+         statement_absent below says 'week_running', not that the channel
+         filed nothing. */
       (t.driver_ext_id || t.driver_name) && day ? q(
-        `SELECT round(sum(net)::numeric,2)   AS net,
-                round(sum(tips)::numeric,2)  AS tips,
-                round(sum(salik)::numeric,2) AS salik,
-                round(sum(cash)::numeric,2)  AS cash,
-                max(period_days) AS period_days,
-                min(source) AS source
+        `SELECT round(sum(net) FILTER (WHERE ${filedStatement()})::numeric,2)   AS net,
+                round(sum(tips) FILTER (WHERE ${filedStatement()})::numeric,2)  AS tips,
+                round(sum(salik) FILTER (WHERE ${filedStatement()})::numeric,2) AS salik,
+                round(sum(cash) FILTER (WHERE ${filedStatement()})::numeric,2)  AS cash,
+                max(period_days) FILTER (WHERE ${filedStatement()}) AS period_days,
+                min(source) FILTER (WHERE ${filedStatement()}) AS source,
+                bool_or(root_priced = false) AS running
          FROM driver_statement_day
          WHERE source <> 'ledger' AND NOT pseudo AND day = $2::date
            AND platform = $4
@@ -300,6 +309,7 @@ export function tripRoutes(app, { q, wrap }) {
     const statementAbsent = sd ? null
       : !(t.driver_ext_id || t.driver_name) ? 'no_driver_named'
         : !day ? 'no_day_on_record'
+          : statement[0]?.running ? 'week_running'
           : !channelWindow ? 'channel_files_none'
             : day < channelWindow.first_day ? 'before_channel_window'
               : day > channelWindow.last_day ? 'after_channel_window'
@@ -388,6 +398,8 @@ export function tripRoutes(app, { q, wrap }) {
          record or about how far our collection reaches, and the page must not
          report any of them as the provider having filed nothing. */
       statement_absent: statementAbsent,
+      /* The true reason for 'week_running', worded once (CAL-M1b). */
+      statement_absent_why: statementAbsent === 'week_running' ? RUNNING_WEEK_WHY : null,
       /* And the span itself, so the page can name the dates it is claiming a
          day falls outside of. `channel` is the slice the four figures are read
          from — every non-ledger source, which today is uber_rest — and null

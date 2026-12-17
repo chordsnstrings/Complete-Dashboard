@@ -32,6 +32,7 @@
 import { chooseBasis, fleetIncome, platformStatements, PAID_ROW, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { BOOKING_CHANNELS, channelHealthSql, channelHealth, healthFor } from './channels_sql.js';
+import { resolveOpenFill, applyFillToPlatforms, nameDerived, runningWeekSql, runningWeekOf, filedStatement } from './statement_fill_sql.js';
 
 /* ── the receipts register ────────────────────────────────────────────────
    "How much got into the account, which date, from the source exactly."
@@ -563,10 +564,14 @@ export function revenueRoutes(app, { q, wrap, range }) {
          driver_statement_day is those components with the overlap already
          settled to one row per driver-day (src/rollup.js), which also makes
          the window a range of DAYS rather than of report periods: a week whose
-         Monday fell outside the window used to drag all seven days in. */
+         Monday fell outside the window used to drag all seven days in.
+
+         Filed statements only (CAL-M1b): the running week's REST tail carries
+         the tips since the last daily payout, not the week's, and no fill
+         exists for tips — the week is named in running_week instead. */
       q(`SELECT platform, round(sum(tips)::numeric,2) tips
          FROM driver_statement_day
-         WHERE source <> 'ledger' AND day BETWEEN $1::date AND $2::date
+         WHERE source <> 'ledger' AND ${filedStatement()} AND day BETWEEN $1::date AND $2::date
            AND ($3::text IS NULL OR platform=$3)
            AND ($4::text IS NULL OR fleet_id=$4)
          GROUP BY 1`, p),
@@ -577,6 +582,23 @@ export function revenueRoutes(app, { q, wrap, range }) {
       /* What the collector last managed on each source, so a channel with no
          row can say why rather than not appear. See api/channels_sql.js. */
       q(channelHealthSql()),
+    ]);
+    /* THE OPEN STATEMENT WEEK, the way /api/kpis takes it (2026-12-17, CAL-M1b).
+       ─────────────────────────────────────────────────────────────────────
+       platformStatements() sums every statement row, and for the week still
+       running Uber's only rows are its REST tail — what is unpaid since each
+       driver's last DAILY payout. This page then counted Uber on that tail as
+       its "statement" while the Overview, running resolveOpenFill on the
+       same rows, put each day's own fares less the measured commission in its
+       place. Measured on production 2026-12-17 for 14–17 Dec: accounted here
+       AED 30,618.83 (Uber 16,657.19 on 4 statement days), /api/kpis
+       118,751.60 — the same rule in api/income_sql.js reaching two answers
+       because only one route was given the fill. Same call, same arguments,
+       before the basis is chosen; a window that does not reach the open week
+       gets nothing (resolveOpenFill clips to the intersection). */
+    const [fillRev, running] = await Promise.all([
+      resolveOpenFill({ q, from, to, platform: p[2], fleet: p[3] }),
+      q(runningWeekSql(), p),
     ]);
 
     const num = (v) => (v == null ? null : Number(v));
@@ -637,6 +659,19 @@ export function revenueRoutes(app, { q, wrap, range }) {
        It had grown its own — sum(fares) + sum(payouts) across everything — and
        that double-counts any platform reporting both, so the Overview and this
        page printed different totals for the same month. */
+    applyFillToPlatforms(byPlatform, fillRev.fill);
+    /* Which part of each row's statement_net is not a statement, said ON the
+       row: the "On-trip (net)" column and its basis note print statement_net,
+       and derived money must not sit there under a caption saying Uber filed
+       it. open_week_replaced is what the fill took out — the tail, or a
+       filed day's statement inside the open period. */
+    for (const x of fillRev.fill.byDay.values()) {
+      const r = byPlatform.get(x.platform);
+      if (!r) continue;
+      r.open_week_derived = +((r.open_week_derived || 0) + (x.now ?? 0)).toFixed(2);
+      r.open_week_replaced = +((r.open_week_replaced || 0) + x.was).toFixed(2);
+      r.open_week_days = (r.open_week_days || 0) + 1;
+    }
     for (const r of byPlatform.values()) {
       chooseBasis(r, windowDays);
       /* Per km follows the BASIS, like every other figure on this row.
@@ -717,6 +752,15 @@ export function revenueRoutes(app, { q, wrap, range }) {
     const totalBookings = rows.reduce((a, r) => a + (r.bookings || 0), 0);
     const darkBookings = dark.reduce((a, r) => a + (r.bookings || 0), 0);
 
+    /* fleetIncome re-runs chooseBasis on every row, so the open week's
+       clause goes onto each row's basis note AFTER it, or it is overwritten. */
+    const income = nameDerived(fleetIncome(rows, windowDays), fillRev);
+    for (const r of rows) {
+      if (r.open_week_derived == null && r.open_week_replaced == null) continue;
+      const n = fillRev.notes.find((x) => x.platform === r.platform);
+      if (n?.why && r.basis_note) r.basis_note = `${r.basis_note}. ${n.why}`;
+    }
+
     res.json({
       window: [from, to],
       platforms: rows,
@@ -741,8 +785,15 @@ export function revenueRoutes(app, { q, wrap, range }) {
            beside it. Computed by api/income_sql.js, which /api/kpis calls too —
            the two pages disagreed by AED 40 on a fixture and by a great deal
            more on a fleet where Yango reports both fares and payouts. */
-        ...fleetIncome(rows, windowDays),
+        ...income,
+        /* How much of statement_net above is the open week's derived money,
+           so the On-trip tile can take it back out of "from the platform
+           statement reports" (CAL-M1b). */
+        statement_derived: fillRev.fill.total || null,
       },
+      /* The days whose cash, tips and Salik are NOT in the statement figures
+         above, and why: the running week's REST tail, left out (CAL-M1b). */
+      running_week: runningWeekOf(running),
       components,
       /* WHICH DAYS THE PAYOUT TREE DESCRIBES (CAL-R9). The tree is read from
          report periods WHOLLY inside the window — the component table holds

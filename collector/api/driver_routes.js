@@ -33,6 +33,7 @@ const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -
 import { position } from './performance_sql.js';
 import { CANCEL_CASE, DECLINED_SQL } from './cancellation_sql.js';
 import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 /* The alerts-per-distance rule, shared with the fleet headline and both
    economics ledgers so this page cannot disagree with the tables that link
    to it. See api/alert_coverage_sql.js for the rule and its assumption. */
@@ -1848,15 +1849,30 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        workbook, and `source <> 'ledger'` excludes those anyway — for the
        reason api/income_sql.js:154 gives, and the one /api/day was caught
        breaking. */
-    const stmtByPlat = await q(
+    /* FILED statements, and the running week from the trips (2026-12-17,
+       CAL-M1b). The running week's rows are Uber's REST tail — what is unpaid
+       since the driver's last DAILY payout — and this Money in tile took them
+       as his week: one driver read AED 87.44 (153.00 × 4/7, his last two
+       trips) for a week whose 13 trips came to 508.03, the same figure CAL-M1
+       took off his Activity tab. Those days are now his own trips' fare plus
+       Uber's fee on each, the value driver_day gives them, so the tile and the
+       tab add up the same running week. */
+    const [stmtByPlat, openTail] = await Promise.all([q(
       `SELECT platform, round(sum(net)::numeric, 2) statement_net,
               count(DISTINCT day)::int statement_days
          FROM driver_statement_day
-        WHERE source <> 'ledger' AND driver_ext_id = ANY($3)
+        WHERE source <> 'ledger' AND driver_ext_id = ANY($3) AND ${filedStatement()}
           AND day BETWEEN $1::date AND $2::date AND net IS NOT NULL
-        GROUP BY 1`, p);
+        GROUP BY 1`, p),
+    q(openTailTripsSql('AND n.driver_ext_id = ANY($3)'), p.slice(0, 3))]);
     for (const t2 of stmtByPlat) Object.assign(plat(t2.platform), {
       statement_net: n(t2.statement_net), statement_days: t2.statement_days ?? 0 });
+    for (const t2 of openTail) {
+      const e = plat(t2.platform);
+      e.statement_net = n(Number(e.statement_net || 0) + Number(t2.open_net));
+      e.statement_days = (e.statement_days || 0) + (t2.open_days || 0);
+      e.open_week_from_trips = n(Number(e.open_week_from_trips || 0) + Number(t2.open_net));
+    }
     /* DAYS IN THE WINDOW, counted on the days and not on the timestamps.
        ─────────────────────────────────────────────────────────────────────
        win() widens the upper bound to 23:59:59.999 (see DAYWIN above), so the
@@ -2283,6 +2299,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const utilisation = hoursOnline && hoursOnJob != null
       ? +((hoursOnJob / hoursOnline) * 100).toFixed(1) : null;
     res.json({ ...t, ...shift, ...perf, ...fleetIncome([...byPlat.values()], windowDays),
+      /* How much of the statement money is the running Uber week valued from
+         his trips — Uber has not filed it yet (CAL-M1b). */
+      open_week_from_trips: [...byPlat.values()].reduce((a, r) => (r.open_week_from_trips == null ? a
+        : +((a || 0) + Number(r.open_week_from_trips)).toFixed(2)), null),
       /* The length of the window the caller asked for, so a tile can compare it
          with payout_period_days above and tell a whole payout from a share of
          one. The page knows its own dates, but the comparison is a statement
@@ -3902,22 +3922,35 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        leading space folds to " ali khan" and would miss a key built by
        canonSql, which trims. Cheap here — the day range bounds the scan. */
     const DSD_PERSON = `(driver_ext_id = ANY($3) OR 'name:' || btrim(name_key) = ANY($3))`;
+    /* THE RUNNING WEEK, LEFT OUT AND NAMED (2026-12-17, CAL-M1b). Its rows
+       are Uber's REST tail — net, cash, tips and Salik since the driver's last
+       DAILY payout, not the week's — so every sum here is over FILED rows
+       (F), and the tail's days are counted apart so the page can say which
+       days are missing and why rather than show a quieter week. */
+    const F = `FILTER (WHERE ${filedStatement()})`;
     const [tips] = await q(
-      `SELECT round(sum(tips)::numeric,2) tips, round(sum(net)::numeric,2) fare,
+      `SELECT round(sum(tips) ${F}::numeric,2) tips, round(sum(net) ${F}::numeric,2) fare,
               /* The Cash column on this page carried a note saying no statement
                  separates the cash a driver already took from the net figure.
                  driver_statement_day.cash is sql/schema_v25.sql:41, and this
                  very query reads that table. Selected now, so the column can
                  stop apologising for a value that was there all along. */
-              round(sum(cash)::numeric,2) cash,
-              round(sum(gross)::numeric,2) gross,
-              round(sum(fees)::numeric,2) fees,
-              round(sum(salik)::numeric,2) salik,
-              count(DISTINCT day)::int statement_days
+              round(sum(cash) ${F}::numeric,2) cash,
+              round(sum(gross) ${F}::numeric,2) gross,
+              round(sum(fees) ${F}::numeric,2) fees,
+              round(sum(salik) ${F}::numeric,2) salik,
+              count(DISTINCT day) ${F}::int statement_days,
+              to_char(min(day) FILTER (WHERE root_priced = false), 'YYYY-MM-DD') AS running_from,
+              to_char(max(day) FILTER (WHERE root_priced = false), 'YYYY-MM-DD') AS running_to,
+              count(DISTINCT day) FILTER (WHERE root_priced = false)::int AS running_days
        FROM driver_statement_day
        WHERE source <> 'ledger' AND NOT pseudo AND ${DSD_PERSON}
          AND day BETWEEN $1::date AND $2::date`, p);
     res.json({ components, periods,
+      running_week: tips?.running_days
+        ? { from: tips.running_from, to: tips.running_to, days: tips.running_days,
+            why: RUNNING_WEEK_WHY }
+        : null,
       /* The sum the caption prints, computed here rather than left to the page
          to add up — the two disagreed by AED 1,538 in production. */
       counted_total: periods.length

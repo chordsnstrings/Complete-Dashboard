@@ -3141,6 +3141,13 @@ async function tabEarnings(root, id, prof) {
         + 'rather than per payout period, so the two are two readings and not two amounts.'));
     }
   }
+  /* The running Uber week is left out of those figures (CAL-M1b), and said
+     to be, so a short week is not read as a quiet one. */
+  if (e.running_week?.days) {
+    per.body.append(el('p', 'cap',
+      `${dayStr(e.running_week.from)} to ${dayStr(e.running_week.to)} are not in the statement figures: `
+      + `${e.running_week.why}.`));
+  }
   if (ak) pageFoot({ colophon: [windowLabel(), 'earnings'] }, root);
 }
 

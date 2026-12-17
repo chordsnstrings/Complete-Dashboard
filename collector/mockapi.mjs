@@ -1656,6 +1656,8 @@ app.get('/api/driver/kpis', (req, r) => {
        a page that quietly showed only one still look right. */
     statement_net: null, statement_platforms: [],
     accounted: 9800 - i * 500 + Math.round(d.reduce((a, x) => a + x.revenue, 0)),
+    /* CAL-M1b: the running Uber week valued from his trips; none here. */
+    open_week_from_trips: null,
     accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)),
     accounted_payouts: 9800 - i * 500, accounted_fare_bookings: 40 + i,
     /* The statement basis api/income_sql.js now prefers, and the bank side
@@ -2371,6 +2373,8 @@ app.get('/api/driver/earnings', (req, r) => {
     counted_total: [0, 1, 2, 3].reduce((a, w) => a + (2350 - w * 120), 0),
     counted_periods: 4, counted_clipped: 0,
     tips: 286 - i * 20, fare: 8420 - i * 400, tip_pct: +(((286 - i * 20) / (8420 - i * 400)) * 100).toFixed(2),
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: null,
     /* The statement's own split, per day rather than per payout period. The
        endpoint read this table for tips alone and joined it on driver_ext_id,
        which the table leaves null — its identity is the name — so every one of
@@ -3666,6 +3670,8 @@ app.get('/api/earnings/tips', (_, r) => {
   const rankedTips = +rows.reduce((a, x) => a + x.tips, 0).toFixed(2);
   const rankedFare = rows.reduce((a, x) => a + x.fare, 0);
   r.json({ rows, fare_floor: 300, excluded_n: 11, total: rows.length,
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: [],
     shown: rows.length, truncated: false,
     totals: { tips: +(rankedTips + 1860.4).toFixed(2), fare: rankedFare + 96500,
       drivers: rows.length + 11, tipped_drivers: rows.length + 4,
@@ -4457,6 +4463,8 @@ app.get('/api/revenue', (_, r) => {
   r.json({
     window: [dayISO(30).slice(0, 10), dayISO(0).slice(0, 10)], window_days: 31,
     platforms, components,
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: [],
     components_span: { from: cspan.first_period, to: cspan.last_period, days: 31, window_days: 31,
       whole_window: true },
     /* Summed from the four rows above rather than typed, because the page
@@ -4525,6 +4533,8 @@ app.get('/api/reconcile', (req, r) => {
     return { platform: req.query.platform || '*', accrual: false, ...row,
       expected_payout: expected, expected_covered: expectedCovered, bank_covered: bankCovered,
       matched_pairs: matched, matched_drivers: row.matched_drivers || 0,
+      /* CAL-M1b: days whose only statement is the running week's REST tail. */
+      running_days: row.running_days || 0, running_why: row.running_why || null,
       matched_days: row.matched_days || 0, bank_drivers: row.bank_drivers || 0,
       ontrip_drivers: row.ontrip_drivers || 0, delta,
       /* Only a month row can hold an accrual: the day grain answers the same
@@ -4739,6 +4749,8 @@ app.get('/api/settlement/cash-exposure', (_, r) => r.json({
     last_cash_trip: new Date(Date.now() - i * 36e5).toISOString() })),
   total_cash_trips: 430, total_cash_value_known: 7300, value_known_pct: 20,
   total_statement_cash: 12034, statement_cash_drivers: 6,
+  /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+  running_week: [],
   caveat: '342 of 430 cash trips come from a channel that does not report a fare, so the value column is a floor, not the total.',
 }));
 /* One row per counterparty — the group key used to carry driver_ext_id, which
@@ -6329,6 +6341,8 @@ app.get('/api/trip', (req, r) => {
        carry instead are why the page no longer prints one sentence over every
        absence — see api/trip_routes.js. */
     statement_absent: null,
+    /* CAL-M1b: the reason for 'week_running', worded by the route. */
+    statement_absent_why: null,
     /* How far the statements collected for this channel actually reach, which
        is what lets the page tell "the channel filed nothing" from "our walk
        does not reach this date". The dates are production's on 2026-09-05:
@@ -8751,6 +8765,8 @@ app.get('/api/economics/drivers', (_, r) => {
        statement net now: the payout is the bank side and no longer the
        basis most of the money is counted on. */
       money, payouts, fares, statement_net: payouts,
+        /* CAL-M1b: the running Uber week valued from the person's trips; none here. */
+        open_week_from_trips: null,
         money_platforms: [payouts != null ? 'uber' : null,
           fares != null ? 'hotel' : null].filter(Boolean),
         money_basis: [payouts != null ? 'uber: payout' : null,

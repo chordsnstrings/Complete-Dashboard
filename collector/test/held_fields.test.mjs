@@ -139,6 +139,15 @@ await q(`INSERT INTO driver_earnings_component (platform, driver_ext_id, fleet_i
                 ('uber','tiny','ecosine','2026-08-01','2026-08-07','tip',10,'Tiny Base'),
                 ('uber','real','ecosine','2026-08-01','2026-08-07','net_fare',506.41,'Real Base'),
                 ('uber','real','ecosine','2026-08-01','2026-08-07','tip',30,'Real Base')`);
+/* A FILED week carries Uber's own root (your_earnings), as every closed week on
+   production does (2026-12-17, CAL-M1b): a period priced from REST net_fare
+   alone is root_priced = false — the running week's tail, unpaid since the
+   last daily payout — which every statement reader now leaves out. The root
+   equals the net line here, so no figure below moves. */
+await q(`INSERT INTO driver_earnings_component (platform, driver_ext_id, fleet_id, period_start,
+           period_end, category, amount, driver_name)
+         VALUES ('uber','tiny','ecosine','2026-08-01','2026-08-07','your_earnings',63.49,'Tiny Base'),
+                ('uber','real','ecosine','2026-08-01','2026-08-07','your_earnings',506.41,'Real Base')`);
 /* Insights: 3 findings under one code, one of them fleet-wide with refs, and
    one whose impact is the modelled idle-vehicle constant. */
 await q(`INSERT INTO insight (code, severity, category, entity_type, entity_id, title, detail,

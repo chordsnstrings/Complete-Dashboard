@@ -1487,6 +1487,14 @@ async function overviewContract(root) {
       + (cmp.now?.open_week_delta != null || cmp.before?.open_week_delta != null
         ? ' Net earnings’ change counts the days of the Uber week not yet filed as the tile does — '
           + 'each day’s own fares less Uber’s measured commission — rather than as driver_day’s share of a partial statement.'
+        : '')
+      /* …and where driver_day already holds the trips for those days
+         (CAL-M1b): the change is then on driver_day's own basis, which is
+         not the tile's, and the caption says which. */
+      + (cmp.now?.open_week_trip_days || cmp.before?.open_week_trip_days
+        ? ' Net earnings’ change counts the days of the Uber week not yet filed as driver_day does — '
+          + 'each trip’s own fare less Uber’s fee on it — while the tile values the same days at Uber’s '
+          + 'measured commission, so the two are close but not the same figure.'
         : ''),
     complete.length
       ? `Each line is ${complete.length} complete ${complete.length === 1 ? per : pers}${live ? '; today is left out, still filling' : ''}.`
@@ -4249,13 +4257,18 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
         tone: ch.value == null || ch.unvalued || ch.at_most ? 'warn' : null };
     })(),
     { label: 'Tips', value: tipTotal ? money(tipTotal) : '—',
-      sub: fareTotal
+      sub: (fareTotal
         ? `${((tipTotal / fareTotal) * 100).toFixed(2)}% of net fare`
           + (tipAll?.drivers
             ? `, over all ${fmt(tipAll.drivers)} drivers with a statement in this range`
               + (tipAll.tipped_drivers ? ` — ${fmt(tipAll.tipped_drivers)} of them were tipped` : '')
             : '')
-        : 'no tip data collected yet',
+        : 'no tip data collected yet')
+        /* The running Uber week is left out of both sides (CAL-M1b): its
+           REST figures are only what is unpaid since the last daily payout. */
+        + ((tipAll?.running_week || []).length
+          ? ` — not counted: ${tipAll.running_week.map((w) => `${sourceLabel(w.platform)} ${dayStr(w.from)} to ${dayStr(w.to)}`).join(', ')}, because ${tipAll.running_week[0].why}`
+          : ''),
       tone: fareTotal ? (tipTotal / fareTotal >= 0.03 ? 'good' : 'warn') : null },
   ];
 }

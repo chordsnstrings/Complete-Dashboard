@@ -88,6 +88,7 @@ import { personMap } from './person_map.js';
 import { aedText } from '../src/util.js';
 import { cardNet, applyCardNet, dubaiToday, NET_FROM } from '../src/card_notes.js';
 import { isPeriod, periodWindow } from './window.js';
+import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
@@ -161,6 +162,13 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
       `WITH live AS (
          SELECT * FROM driver_statement_day
           WHERE NOT pseudo
+            /* Filed rows only (2026-12-17, CAL-M1b): the running week's Uber
+               REST rows carry net and cash since each driver's last DAILY
+               payout, and summed here as "what the driver earned" and his
+               cash they read as a week's. The operator's own rows are NULL
+               and stay. The per-source counts above still show every row
+               held — they describe the table, not a person's money. */
+            AND ${filedStatement()}
             AND day >= coalesce($2::date, '1900-01-01'::date)
             AND day <= coalesce($1::date, (now() AT TIME ZONE 'Asia/Dubai')::date)
        ),
@@ -231,7 +239,7 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
         `SELECT to_char(day, 'YYYY-MM-DD') AS day, unremitted, cash, bank, network_cash,
                 net, trips, source
            FROM driver_statement_day
-          WHERE NOT pseudo AND name_key = $1
+          WHERE NOT pseudo AND name_key = $1 AND ${filedStatement()}
             AND day <= coalesce($2::date, (now() AT TIME ZONE 'Asia/Dubai')::date)
           ORDER BY day DESC LIMIT 60`, [who, to]);
       return res.json({
@@ -298,11 +306,15 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
     const totalUnremitted = held.length
       ? round2(held.reduce((n, p) => n + Number(p.unremitted_latest), 0)) : null;
 
+    /* The days the per-person sums leave out, and why (CAL-M1b). */
+    const running = runningWeekOf(await q(runningWeekSql(),
+      [from || '1900-01-01', to || dubaiToday(), null, null]));
     res.json({
       as_of: asOf,
       from,
       /* The bound the queries were actually given. */
       to,
+      running_week: running,
       /* Said in words at the top, because this is the number the advance
          ledger will lean on and the first question about it is always "for how
          many of our people?". */

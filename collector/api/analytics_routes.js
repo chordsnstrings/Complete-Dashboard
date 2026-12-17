@@ -23,6 +23,7 @@ import { dubaiDay, winDays } from './window.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
 import { spanGaps } from './coverage_gaps.js';
+import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
 
 /* A number that lives in a JSON blob is a number a provider can change into a
@@ -400,6 +401,11 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                   count(DISTINCT d.day)::int     AS statement_days
              FROM driver_statement_day d
             WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL
+              /* Filed statements only (2026-12-17, CAL-M1b): the running
+                 week's REST rows carry only the cash taken since the
+                 driver's last DAILY payout, spread over seven days — not the
+                 cash of his week. The week is named in running_week. */
+              AND ${filedStatement('d')}
               AND d.day BETWEEN $1::date AND $2::date
               AND ($3::text IS NULL OR d.platform = $3)
               AND ($4::text IS NULL OR d.fleet_id = $4)
@@ -505,6 +511,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          column double-counts every man this fleet spells two ways. */
       total_statement_cash: totals.stmt_cash == null ? null : round(NUM(totals.stmt_cash), 2),
       statement_cash_drivers: totals.stmt_drivers || 0,
+      /* The days the Statement cash column leaves out, and why (CAL-M1b). */
+      running_week: runningWeekOf(await q(runningWeekSql(), p)),
       value_known_pct: share(priced, cashTrips),
       /* The true reason (CAL-C1): a completed cash trip with no figure is
          one whose platform has not priced it yet — Uber publishes the amount

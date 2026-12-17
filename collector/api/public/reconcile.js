@@ -214,7 +214,9 @@ const withCompared = (full, compared, why) => {
    they call for three different actions — chase the statement, chase the
    payout, or look at who is missing from one of them. */
 const noMatchReason = (r) => {
-  if (r.ontrip_net == null) return 'no statement';
+  /* CAL-M1b: a day of the running Uber week has a REST figure and no filed
+     statement, which is not the same absence as nothing at all. */
+  if (r.ontrip_net == null) return r.running_days ? 'not filed by Uber yet' : 'no statement';
   if (r.bank_payout == null) return 'no payout reported';
   return 'no driver-day on both sides';
 };
@@ -224,7 +226,7 @@ const COLS = (keyCol) => [
   { label: 'Trips', key: 'trips', num: true,
     render: (r) => (r.trips == null ? '<span class="dim">—</span>' : fmt(r.trips)) },
   { label: 'On-trip net', key: 'ontrip_net', num: true,
-    render: (r) => orDash(r.ontrip_net, 'no statement') },
+    render: (r) => orDash(r.ontrip_net, r.running_days ? 'not filed by Uber yet' : 'no statement') },
   { label: 'Tips', key: 'tips', num: true, absent: MONEY_FROM, render: (r) => orDash(r.tips, '') },
   { label: 'Salik', key: 'salik', num: true, absent: MONEY_FROM, render: (r) => orDash(r.salik, '') },
   { label: 'Cash collected', key: 'cash_collected', num: true, absent: MONEY_FROM,

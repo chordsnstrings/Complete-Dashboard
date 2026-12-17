@@ -51,6 +51,7 @@
    the page prints it where the range control used to sit, and the tiles and
    the table describe the same thing because they are computed from the same
    rows. */
+import { filedStatement, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { personKeyStored } from './custody_sql.js';
 
 import { dubaiDay } from './window.js';
@@ -154,7 +155,11 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
                sum(s.net) + coalesce(sum(s.tips), 0) + coalesce(sum(s.salik), 0)
                  - coalesce(sum(s.cash), 0) AS expected
           FROM driver_statement_day s
-         WHERE s.source <> 'ledger' AND ${sideWhere('s')}${dayBound ? ` AND ${dayBound('s')}` : ''}
+         /* Filed statements only (CAL-M1b): a running-week REST row is what
+            is unpaid since the driver's last daily payout, which no bank
+            figure is meant to equal — the pair is not compared at all. */
+         WHERE s.source <> 'ledger' AND ${filedStatement('s')}
+           AND ${sideWhere('s')}${dayBound ? ` AND ${dayBound('s')}` : ''}
          GROUP BY 1, 2, 3
       /* The days a statement covers, folded ONCE.
          ─────────────────────────────────────────────────────────────────
@@ -252,6 +257,7 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
        is that a row stops presenting the two bases as one: min and max of
        period_days per row, so a reader can see a 7-day report spread across
        its days, and a row that mixes a 1-day report with a 7-day one. */
+    const STMT_FILED = `FILTER (WHERE ${filedStatement('s')})`;
     const BASIS = (a) => `min(${a}.period_days)::int AS basis_min,`
       + ` max(${a}.period_days)::int AS basis_max`;
 
@@ -274,12 +280,17 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
       }
       stmtRows = await q(
         `SELECT to_char(date_trunc('month', s.day), 'YYYY-MM') AS m,
-                round(sum(s.net)::numeric, 2) AS ontrip_net,
-                round(sum(s.tips)::numeric, 2) AS tips,
-                round(sum(s.salik)::numeric, 2) AS salik,
-                round(sum(s.cash)::numeric, 2) AS cash_collected,
-                count(DISTINCT s.day)::int AS ontrip_days,
-                count(DISTINCT ${personKeyStored('s')})::int AS ontrip_drivers,
+                /* FILED statements only, and the running week counted apart
+                   (2026-12-17, CAL-M1b): its REST rows are what is unpaid
+                   since each driver's last DAILY payout, so set against the
+                   bank they read as a shortfall nobody had. */
+                round(sum(s.net) ${STMT_FILED}::numeric, 2) AS ontrip_net,
+                round(sum(s.tips) ${STMT_FILED}::numeric, 2) AS tips,
+                round(sum(s.salik) ${STMT_FILED}::numeric, 2) AS salik,
+                round(sum(s.cash) ${STMT_FILED}::numeric, 2) AS cash_collected,
+                count(DISTINCT s.day) ${STMT_FILED}::int AS ontrip_days,
+                count(DISTINCT ${personKeyStored('s')}) ${STMT_FILED}::int AS ontrip_drivers,
+                count(DISTINCT s.day) FILTER (WHERE s.root_priced = false)::int AS running_days,
                 ${BASIS('s')}
          FROM driver_statement_day s
          WHERE s.source <> 'ledger' AND ${sideWhere('s')}
@@ -369,12 +380,13 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
       }
       stmtRows = await q(
         `SELECT to_char(s.day, 'YYYY-MM-DD') AS d,
-                round(sum(s.net)::numeric, 2) AS ontrip_net,
-                round(sum(s.tips)::numeric, 2) AS tips,
-                round(sum(s.salik)::numeric, 2) AS salik,
-                round(sum(s.cash)::numeric, 2) AS cash_collected,
-                1::int AS ontrip_days,
-                count(DISTINCT ${personKeyStored('s')})::int AS ontrip_drivers,
+                round(sum(s.net) ${STMT_FILED}::numeric, 2) AS ontrip_net,
+                round(sum(s.tips) ${STMT_FILED}::numeric, 2) AS tips,
+                round(sum(s.salik) ${STMT_FILED}::numeric, 2) AS salik,
+                round(sum(s.cash) ${STMT_FILED}::numeric, 2) AS cash_collected,
+                (count(*) ${STMT_FILED} > 0)::int AS ontrip_days,
+                count(DISTINCT ${personKeyStored('s')}) ${STMT_FILED}::int AS ontrip_drivers,
+                count(DISTINCT s.day) FILTER (WHERE s.root_priced = false)::int AS running_days,
                 ${BASIS('s')}
          FROM driver_statement_day s
          WHERE s.source <> 'ledger' AND ${sideWhere('s')} AND ${dayBound('s')}
@@ -502,6 +514,10 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
         salik,
         cash_collected: cash,
         ontrip_days: s ? s.ontrip_days : 0,
+        /* Days whose only statement is the running week's REST tail, left out
+           of ontrip_* above, with the reason (CAL-M1b). */
+        running_days: s ? s.running_days || 0 : 0,
+        running_why: s && s.running_days ? RUNNING_WEEK_WHY : null,
         ontrip_drivers: s ? s.ontrip_drivers : 0,
         expected_payout: expected,
         /* The provider report window behind each side's money, finest and

@@ -107,7 +107,13 @@ await q(`INSERT INTO driver_performance (platform,fleet_id,driver_ext_id,driver_
   [UBER]);
 await q(`INSERT INTO driver_earnings_component (platform,driver_ext_id,period_start,period_end,category,parent,amount,driver_name)
          VALUES ('uber',$1,'2026-08-10','2026-08-16','net_fare','earnings',1200,'Amina Rashid'),
-                ('uber',$1,'2026-08-10','2026-08-16','tip','earnings',96,'Amina Rashid')`, [UBER]);
+                ('uber',$1,'2026-08-10','2026-08-16','tip','earnings',96,'Amina Rashid'),
+                ('uber',$1,'2026-08-10','2026-08-16','your_earnings',NULL,1200,'Amina Rashid')`, [UBER]);
+/* A FILED week carries Uber's own root (your_earnings), as every closed week on
+   production does (2026-12-17, CAL-M1b): a period priced from REST net_fare
+   alone is root_priced = false — the running week's tail, unpaid since the
+   last daily payout — which every statement reader now leaves out. The root
+   equals the net line here, so no figure below moves. */
 /* The payout and statement tables are collector-filled (src/rollup.js); the
    fixture plays the collector. /api/driver/earnings reads the derived
    statement days rather than the raw components, because Uber answers this
@@ -242,7 +248,8 @@ check('payment mix includes cash from Yango', mix.payment.some((p) => p.label ==
 
 /* ── earnings ───────────────────────────────────────────────────────────── */
 const e = (await get(`/api/driver/earnings?id=${UBER}&${W}`)).body;
-check('earnings components returned', e.components.length === 2, String(e.components.length));
+/* Three since the week carries Uber's root (CAL-M1b): your_earnings, net_fare, tip. */
+check('earnings components returned', e.components.length === 3, String(e.components.length));
 check('tip rate computed against fare', e.tip_pct === 8, String(e.tip_pct));
 check('platform periods listed', e.periods.length === 1);
 
