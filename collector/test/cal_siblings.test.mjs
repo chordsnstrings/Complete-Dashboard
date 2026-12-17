@@ -359,8 +359,14 @@ console.log('\nSIB7  the payout tree covers the days its weeks cover');
      whole_window true, and the page prints no note at all. */
   const note = live('revenue.js', 'treeSpanNote')({ components_span: sp, window: R.window });
   check('…and the page names the missing days, without blaming an edge it does not cut',
-    /14 of its 28 days/.test(note) && /No statement week is filed for 14 of the days between/.test(note)
+    /14 of its 28 days/.test(note) && /holds no statement week for 14 of the days between/.test(note)
     && !/runs across either edge/.test(note), note);
+  /* Review of SIB7: the note may say what is held, not that Uber did not
+     file it — a week the collector did not reach is missing the same way. */
+  check('…and does not blame Uber for a week it cannot tell was unfiled or uncollected',
+    !/is filed/.test(note) && !/either\./.test(note), note);
+  /* REVERSION (review, 2026-12-17): the first version's "No statement week
+     is filed for … so they are not in this breakdown either." -> fails. */
 }
 
 /* ══ SIB8 ══════════════════════════════════════════════════════════════════ */
