@@ -461,4 +461,8 @@ export const SCHEMA_FILES = [
   /* cash_fare_day.at_most — the Bolt cash trips whose figure is a ceiling —
      and card_fare_day rebuilt from the new trip_cash (FIX-STATUS CASH). */
   'schema_v142.sql',
+  /* Charging: every session_plate row of a linked customer made eligible once
+     for the rule that checks the plate against who drove (FIX-STATUS CAL-K1,
+     src/sources/yocharge.js attributeSessions). */
+  'schema_v140.sql',
 ];

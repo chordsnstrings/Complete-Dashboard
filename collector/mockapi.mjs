@@ -2991,6 +2991,10 @@ app.get('/api/vehicle/kpis', (req, r) => {
     completion_pct: 96.1, cancel_pct: 3.4, drivers: 1 + (i % 3), platforms: 1 + (i % 2),
     utilisation: 0.58 - i * 0.04, hours_online: 512.4, hours_on_trip: 297.2,
     earnings_per_hour: 21.4, trips_per_online_hour: 0.41,
+    /* Whether vehicle_utilisation holds any row at all (CAL-T9). True here,
+       because this fixture fills the figures; production's table is empty,
+       and test/arkiv_fleet.test.mjs overrides it to false for that case. */
+    utilisation_feed: true,
     /* Car 2's every event is its tracker losing power — the shape L38439 and
        L39421 have on production, where they were ranked the two cleanest cars
        in the fleet. `alerts` is the DRIVING count, so it is 0, and the rate is
