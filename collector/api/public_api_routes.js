@@ -42,6 +42,11 @@
        driver's week-to-date net (found by the independent review);
      · a DAY never reads money: a seventh of a week is not today's money.
        Today's money is driver_day.fares, the fares actually priced so far.
+   SINCE CAL-M1 (2026-12-17) that spread is gone: the running week's REST
+   figure is only what is unpaid since the driver's last daily payout, so
+   driver_day values those days from their own trips (fare less Uber's fee)
+   and no row stands ahead of today. All-time still sums every row, which
+   is now the week to date itself.
 
    TODAY IS RANKED BY COMPLETED TRIPS ALONE (operator's choice of the
    recommended default, 2026-12-16). Uber's trip rows arrive every 30 minutes
@@ -133,7 +138,7 @@ const BOARD_SQL = `
            sum(dd.money) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to) AS lm_money,
            /* Read from the days that carry money (api/money_grain_sql.js, CAL-M6). */
            ${moneyGrainSql('dd', 'dd.day BETWEEN w.lm_from AND w.lm_to').source} AS lm_source,
-           -- every row: the running week's net is filed on its days still ahead (see the header)
+           -- every row (see the header: the running week to date is on its own days since CAL-M1)
            sum(dd.money) AS all_money,
            min(dd.day) FILTER (WHERE dd.money IS NOT NULL) AS all_since,
            ${moneyGrainSql('dd').source} AS all_source,
