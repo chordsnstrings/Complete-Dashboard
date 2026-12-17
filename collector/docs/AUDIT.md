@@ -3452,7 +3452,7 @@ expect" column of each FIX-STATUS row is what to check then.
 
 | id | status | how, or why not |
 |---|---|---|
-| CAL-M1 | fixed on branch (A) | `driver_statement_day.root_priced` (schema_v137); `driver_day` and the money breakdown leave the REST tail out and value the open week from its trips. **Direct readers of `driver_statement_day` still take the tail — in progress, CAL-M1b.** |
+| CAL-M1 | fixed on branch (A) | `driver_statement_day.root_priced` (schema_v137); `driver_day` and the money breakdown leave the REST tail out and value the open week from its trips. Direct readers of `driver_statement_day` took the tail too — fixed on branch as CAL-M1b, and the week's turnover (a closed week Uber has not filed yet) as CAL-M1c. |
 | CAL-M2 | fixed on branch (C) | NULL, not 0.00, in the collector and in the 70 stored rows (schema_v139); `PAYOUT_MONEY_DAY` on every payout_days that feeds a basis. |
 | CAL-M3 | fixed on branch (B) | the breakdown's Uber weeks read `driver_statement_day` on every Uber account of the person. |
 | CAL-M4 | fixed on branch (B) | a Yango part at the bookings' prices, as the tile adds them. |
@@ -3493,7 +3493,7 @@ expect" column of each FIX-STATUS row is what to check then.
 | CAL-K4 | fixed on branch (C) | follows from CAL-M2; a genuine zero payout is banded "Money unstated" with its set-aside fares. |
 | CAL-K5 | fixed on branch (B) | the column is "Money in", with its basis; netting Bolt and Yango in the tier base is the operator's choice. |
 
-**In progress on the same branch** (the reviewers' unfixed issues being fixed now; FIX-STATUS CAL-M1b and SIB1..SIB8):
+**Fixed on the same branch afterwards** (the reviewers' unfixed issues, each fixed and reviewed again; FIX-STATUS "CAL-M1b, CAL-M1c and SIB1..SIB8 — the follow-up", 2026-12-17). Also fixed there: CAL-M1c, the week's turnover — Monday until Uber files the week just closed, its tail was taken as the statement and the new week's commission measured over it:
 
 - **CAL-M1b** — readers that query `driver_statement_day` directly still take the running week's REST tail as the week's
   statement: `/api/revenue` statement_net (`platformStatements`, then `chooseBasis` "Money in"), `/api/economics` fleet
