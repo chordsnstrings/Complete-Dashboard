@@ -136,6 +136,16 @@ export async function phonePage(browser, {
               fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }] }) });
           return;
         }
+        /* The driver category (FIX-STATUS DCT) did not exist when these
+           answers were recorded, so it is answered as that server would have
+           answered: 404. The phone draws nothing for a 404
+           (public/category.js noCategories) — which is what the old skin's
+           #m must still equal. test/driver_category_ui.test.mjs draws the
+           badge itself, against the mock. */
+        if (path.startsWith('/api/driver-category') && !fixture?.answers?.[key]) {
+          await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
+          return;
+        }
         const hit = fixture?.answers?.[key];
         if (!hit) {
           misses.add(key);

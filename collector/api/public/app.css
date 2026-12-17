@@ -3593,3 +3593,14 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .cd-n{white-space:nowrap}
 .cd-low{color:var(--bad, #b3261e);font-weight:700;margin-left:1px}
 .cd-head{margin:18px 0 6px;font-size:var(--t6)}
+
+/* Driver category (drivercategory.js, FIX-STATUS DCT): the set form, the flag
+   row. Both skins read these. */
+.dcat-form .dcf-grid{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:6px 0}
+.dcat-form .dcf-grid label{display:flex;flex-direction:column;gap:4px;font-size:var(--t5);color:var(--grey-strong)}
+.dcat-form .dcf-grid label[hidden]{display:none}
+.dcat-form .dcf-grid label.wide{flex:1 1 320px}
+.dcat-form .dcf-grid select,.dcat-form .dcf-grid input{min-height:30px}
+.dcat-form .dcf-act{display:flex;gap:8px;margin-top:6px}
+.dcat-flagrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.dcat-flagrow a.on{outline:2px solid currentColor;outline-offset:1px}

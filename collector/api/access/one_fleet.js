@@ -109,6 +109,10 @@ const WHY = {
      answer for every fleet at once; a one-fleet reading is not built yet. */
   cards: 'Card-machine payments come from one Network International sheet for both fleets, placed on '
     + 'people by Emirates ID rather than by fleet account; a reading for one fleet alone is not built yet.' + ASK,
+  /* Driver category (api/driver_category_routes.js, FIX-STATUS DCT). */
+  category: 'A driver\'s category belongs to the person, and one person\'s accounts can sit in both fleets; '
+    + 'a change is set on people whichever fleet they drive in. Setting or reading it for one fleet\'s '
+    + 'accounts only is not built yet.' + ASK,
   watch: 'A low-performer watch list may follow both fleets, and its export and edits act on the list '
     + 'as saved, whichever fleet its members are in; narrowing them by fleet is not built yet.' + ASK,
   /* api/lowperf.js populationOf(): with a fleet chosen it still counts the
@@ -176,6 +180,7 @@ const BY_ROUTE = {
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],
   lowperf: ['GET /api/export/lowperf.xlsx'],
+  category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category'],
   watch: ['POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
   day: ['GET /api/day', 'GET /api/slot', 'GET /api/online-time'],

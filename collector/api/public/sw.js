@@ -122,6 +122,9 @@ const SHELL_FILES = [
      still written by hand, so test/tokens.test.mjs now walks the phone's
      static imports from /m/app.js and fails on any module it does not name. */
   '/tokens.js', '/deposit_core.js', '/today.js', '/onlinetime.js',
+  /* m/screens.js imports ../category.js for the driver category badge
+     (FIX-STATUS DCT, 2026-12-17). */
+  '/category.js',
   /* m/screens.js imports ../target.js for the revenue target (2026-10-02). */
   '/target.js',
   /* app.js imports it: the first page, the target hour by hour (2026-10-02). */

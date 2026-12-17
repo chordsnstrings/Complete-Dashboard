@@ -444,4 +444,7 @@ export const SCHEMA_FILES = [
   /* Network International's emailed card-machine reports: ni_report,
      ni_card_txn, and card_payment.bank_ref/id_basis (FIX-STATUS NIR). */
   'schema_v132.sql',
+  /* Driver category, set by a person from HR's information: the append-only
+     driver_category_change (docs/DRIVER-CATEGORY-PLAN.md, FIX-STATUS DCT). */
+  'schema_v133.sql',
 ];

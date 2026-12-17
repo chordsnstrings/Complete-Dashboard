@@ -9972,5 +9972,107 @@
   "cap": null,
   "public": true,
   "notes": "api/public_api_routes.js. The listed driver's photograph bytes from driver_photo (image/jpeg|png|webp|gif only, nosniff, ETag), addressed by public id only; 404 for a hidden or unlisted id or no photo on file."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-category",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "CASH",
+   "COND",
+   "HR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].last_trip",
+     "rows[].trips_recent",
+     "rows[].flags.drove_after",
+     "rows[].flags.not_set"
+    ]
+   },
+   {
+    "class": "COND",
+    "paths": [
+     "rows[].flags.still_live"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].flags.still_live.car"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "rows[].flags.owes"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "rows[].hr_employee_ids"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "rows",
+  "fleetRows": [
+   "rows[]"
+  ],
+  "fleetKey": "fleet_id",
+  "cap": null,
+  "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-category/:person/history",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_category_routes.js (FIX-STATUS DCT). One person's category changes, newest set first, each marked is_current / is_next, with new_since and day91 of the current row. Body {person_id, name, today, current, next, new_since, day91, rows[], rules}. Read by the Driver category page's history panel, the driver page badge and the phone driver screen."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Body {person_id | person_ids[] (at most 500), category company|investor|cancelled, subcategory new|commissioned|fixed_salary (company only), effective_from, new_since (New Driver only; left out, his current start if he is New, else the effective date), last_working_day + cancelled_on + cancel_reason (cancelled only, all three), note}. categoriserOf: 401 unsigned (even in open mode: every row records who set it), 403 without drivers.categorise (HRO, OPS, OWN). Appends one driver_category_change row per person, set_by = the signed-in email; a person whose latest row already says exactly this is left (unchanged[]). Never updates or deletes. Answers {ok, written, unchanged[], shadowed[] (saved but behind a later change), will_move[] (New since 90+ days ago: moved at the next pass), change}."
  }
 ]

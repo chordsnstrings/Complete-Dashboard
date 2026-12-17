@@ -9701,6 +9701,85 @@ app.get('/api/airport', (req, r) => {
     liveCheck: { checked: 1180, matched: 1032, confirmed_watched: 1490, caught: 1032 }, backfillDays: 30 }));
 });
 
+/* DRIVER CATEGORY (api/driver_category_routes.js, FIX-STATUS DCT). Eight of
+   the directory's people, one in each state the page draws: Company in all
+   three subcategories (one New Driver ten days from day 91, one with a
+   cancellation dated ahead), an Investor, a cancellation still driving and
+   still live, and two not yet set — one driving, one not. The directory
+   addresses them as 100+i and the person pages as 401+i (the mock's two id
+   spaces), so the history answers either. A save is kept in memory. */
+const DCAT_SEED = [
+  { category: 'company', subcategory: 'commissioned', since: -300 },
+  { category: 'company', subcategory: 'new', since: -80 },
+  { category: 'company', subcategory: 'fixed_salary', since: -200 },
+  { category: 'investor', since: -150 },
+  { category: 'cancelled', since: -15, lwd: -20, cancelled_on: -15, reason: 'resigned' },
+  null,
+  null,
+  { category: 'company', subcategory: 'new', since: -30, next: { category: 'cancelled', at: 5, lwd: 4, reason: 'end_of_contract' } },
+];
+const DCAT_SAVED = [];
+const dcatRow = (i) => {
+  const s = DCAT_SEED[i];
+  const pid = 100 + i;
+  const saved = DCAT_SAVED.filter((x) => x.person_id === pid).at(-1) || null;
+  const cur = saved || (s && { category: s.category, subcategory: s.subcategory || null, since: dayISO(-s.since),
+    last_working_day: s.lwd != null ? dayISO(-s.lwd) : null, cancelled_on: s.cancelled_on != null ? dayISO(-s.cancelled_on) : null,
+    cancel_reason: s.reason || null, set_by: 'hr@example.test', source: 'manual', note: null });
+  const newSince = cur?.category === 'company' && cur.subcategory === 'new' ? cur.since : null;
+  const day91 = newSince ? new Date(Date.parse(`${newSince}T00:00:00Z`) + 90 * 864e5).toISOString().slice(0, 10) : null;
+  const left = day91 ? Math.round((Date.parse(`${day91}T00:00:00Z`) - Date.parse(`${dayISO(0)}T00:00:00Z`)) / 864e5) : null;
+  const cancelled = cur?.category === 'cancelled';
+  return {
+    person_id: pid, name: drivers[i], fleet_id: i % 3 === 2 ? 'egari' : 'ecosine', platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
+    hr_employee_ids: i < 6 ? [`E-${1000 + i}`] : [], last_trip: i === 6 ? null : dayISO(i === 4 ? 5 : 1), trips_recent: i === 6 ? 0 : 40 + i,
+    category: cur?.category || null, subcategory: cur?.subcategory || null, since: cur?.since || null, set_by: cur?.set_by || null,
+    set_at: cur ? `${dayISO(1)}T09:00:00.000Z` : null, source: cur?.source || null,
+    last_working_day: cur?.last_working_day || null, cancelled_on: cur?.cancelled_on || null, cancel_reason: cur?.cancel_reason || null,
+    note: cur?.note || null, change_id: cur ? 9000 + i : null,
+    next: !saved && s?.next ? { category: s.next.category, subcategory: null, effective_from: dayISO(-s.next.at),
+      cancel_reason: s.next.reason, last_working_day: dayISO(-s.next.lwd) } : null,
+    new_since: newSince, day91,
+    flags: {
+      drove_after: cancelled && i === 4 ? { days: 3, trips: 14, first_day: dayISO(12), last_day: dayISO(5), last_working_day: cur.last_working_day } : null,
+      still_live: cancelled && i === 4 ? { accounts: [{ platform: 'uber', state: 'active', seen: dayISO(0) }], car: { plate: 'L45235', day: dayISO(5) }, last_working_day: cur.last_working_day } : null,
+      owes: cancelled ? { state: 'nothing_recorded', amount: null, entries: 0, reason: 'No advance or deduction has been recorded on his driver account, so what he owes is not known \u2014 not nought.' } : null,
+      not_set: !cur && i !== 6,
+      nearing_90: day91 && left <= 14 ? { day91, days_left: left } : null,
+    },
+  };
+};
+const DCAT_RULES = { categories: ['company', 'investor', 'cancelled'], subcategories: ['new', 'commissioned', 'fixed_salary'],
+  cancel_reasons: ['resigned', 'terminated', 'visa_cancelled', 'absconded', 'end_of_contract', 'other'],
+  new_days: 90, nearing_days: 14, not_set_days: 60 };
+app.get('/api/driver-category', (_, r) => r.json({ today: dayISO(0), rules: DCAT_RULES, rows: drivers.map((_, i) => dcatRow(i)),
+  notes: { owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it \u2014 that is the Cash page.',
+    still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',
+    fleet: 'A person\u2019s fleet is the one his most recent day of work says.' } }));
+app.get('/api/driver-category/:person/history', (req, r) => {
+  const n = Number(String(req.params.person).replace(/^p/i, ''));
+  const i = n >= 401 ? n - 401 : n - 100;
+  if (!(i >= 0 && i < drivers.length)) return r.status(404).json({ error: 'no such person', person_id: n });
+  const row = dcatRow(i);
+  const cur = row.category ? { id: row.change_id, category: row.category, subcategory: row.subcategory, effective_from: row.since,
+    last_working_day: row.last_working_day, cancelled_on: row.cancelled_on, cancel_reason: row.cancel_reason, note: row.note,
+    new_since: row.new_since, source: row.source, set_by: row.set_by, set_at: row.set_at, is_current: true, is_next: false } : null;
+  const next = row.next ? { id: 9100 + i, ...row.next, cancelled_on: row.next.effective_from, note: null, source: 'manual',
+    set_by: 'hr@example.test', set_at: `${dayISO(0)}T08:00:00.000Z`, is_current: false, is_next: true } : null;
+  r.json({ person_id: n, name: row.name, today: dayISO(0), current: cur, next, new_since: row.new_since, day91: row.day91,
+    rows: [next, cur].filter(Boolean), rules: DCAT_RULES });
+});
+app.post('/api/driver-category', express.json(), (req, r) => {
+  const b = req.body || {};
+  const ids = (b.person_ids || [b.person_id]).map(Number).filter((n) => n >= 100 && n < 100 + drivers.length);
+  if (!ids.length) return r.status(404).json({ error: 'no such person' });
+  if (!['company', 'investor', 'cancelled'].includes(b.category)) return r.status(400).json({ error: 'invalid', detail: 'category must be one of: company, investor, cancelled.' });
+  for (const id of ids) DCAT_SAVED.push({ person_id: id, category: b.category, subcategory: b.category === 'company' ? b.subcategory : null,
+    since: b.effective_from || (b.category === 'cancelled' ? b.cancelled_on : dayISO(0)), last_working_day: b.last_working_day || null,
+    cancelled_on: b.cancelled_on || null, cancel_reason: b.cancel_reason || null, set_by: 'you@example.test', source: 'manual', note: b.note || null });
+  r.json({ ok: true, written: ids.length, unchanged: [], shadowed: [], change: { ...b, set_by: 'you@example.test' } });
+});
+
 app.get(/^\/api\//, (_, r) => r.json([]));
 app.use(express.static(join(__dir, 'api', 'public')));
 app.get('*', (_, r) => r.sendFile(join(__dir, 'api', 'public', 'index.html')));

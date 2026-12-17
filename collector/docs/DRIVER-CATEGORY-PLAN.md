@@ -181,6 +181,23 @@ Each phase: tests, then an independent review, then deploy, then production veri
 
 The standing notes (FIX-STATUS, HANDOFF) are updated in the same commit as each phase.
 
+**Phase 1 as built (2026-12-17, FIX-STATUS DCT).** Three things differ from the text above, each on purpose:
+- **Setting needs sign-in, even in open mode.** Every row records who set it, and a typed name is not a who (the
+  watch lists' rule). The HR officer and the Operations manager each need an account (Access page) before they
+  can set a category; until then only the Owner can.
+- **Saved is not always in force.** A change dated before a later one is kept but sits behind it on the timeline;
+  the answer names what still applies today. To put a driver back to New after the 90-day move, set New dated
+  today (the form's default): his 90 days start again from today.
+- **"New since" is a date HR states.** A New Driver row carries the day his 90 days count from. Left empty, a
+  driver already New keeps his start; anyone else starts on the effective date. A start can be corrected either way,
+  and a re-hire gets his own 90 days. A start already 90 days gone is moved at the next daily run, and the save says so.
+- **What a role cannot see is said.** The HR officer holds no bookings and no cash, so on this page their last-trip
+  cells and the "drove after", "not yet set and driving" and "owes" flags read "not shown". The plan's "HR needs
+  owes for the final settlement" needs the Owner's decision on what the HR role sees.
+
+The fleet is read from his days, not from the person row (`driver.fleet_id` is NULL on all 323 rows), and the
+"still live" flag ignores the hotel channel (every hotel account reads `active`).
+
 ## 8. Left for later (not in this plan)
 
 - Salary per category: this reverses the "record, never calculate" rule in `sql/schema_v77.sql` and
