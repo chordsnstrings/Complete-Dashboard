@@ -10169,5 +10169,40 @@
   "fleetKey": "",
   "cap": "tiers.configure",
   "notes": "api/driver_category_routes.js (FIX-STATUS TIER). Body {person_id, month YYYY-MM (a finished month), tier A|B|C or empty to clear, reason (required)}. configurerOf: 401 unsigned, 403 without tiers.configure. Appends one driver_tier_override row; the computed tier is never rewritten. Answers {ok, id, person_id, month, tier}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver/money-breakdown",
+  "subject": "EARN",
+  "carries": [
+   "BK",
+   "CASH",
+   "EARN",
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "uber.cash",
+     "uber.weeks[].cash",
+     "bolt.cash",
+     "cash_trips"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "bolt.quoted_not_run"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/earnings_breakdown_routes.js (FIX-STATUS ERN). One driver's window, per platform: Uber week by week from its statements (gross, fee, net, cash) against the payout rows dated inside the window (daily grain only), with what is left and why; Bolt from Bolt's own orders (bolt_fi_order: price, commission, net; cash rides against in-app; fees; what Bolt owes the fleet) and the quoted prices on bookings that never ran; hotel fares; cash trips per platform; and the total earned beside the Net earnings tile's figure, with why they differ. Read by the Earnings tab's 'Where the money went'."
  }
 ]

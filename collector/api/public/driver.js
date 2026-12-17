@@ -64,6 +64,7 @@ import { actualEarningsTile } from './actualearnings.js';
 import { dubaiDay } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, catFailure, TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong } from './category.js';
+import { relabelEarnTiles, drawWhereMoneyWent } from './earnwhere.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { makeMap, fitTo } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
@@ -2342,6 +2343,10 @@ async function tabEarnings(root, id, prof) {
   const ak = contract();
   const AKB = ak ? glanceBand(root, windowLabel()) : null;
   const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  /* WHERE THE MONEY WENT (FIX-STATUS ERN): per platform, reconciled, right
+     under the tiles it explains. */
+  const where = panel('Where the money went', 'Per platform, on each platform\u2019s own terms: what the work earned, and where it went', 'earn-where');
+  root.append(where.panel); loading(where.body);
   const g = el('div', 'grid g2'); root.append(g);
   const comp = panel('What made up the pay', 'Fares, tips, tolls and adjustments, as the platform reports them'); g.append(comp.panel);
   const pay = panel('How riders paid', 'Card vs cash changes what actually reaches the fleet'); g.append(pay.panel);
@@ -2349,10 +2354,17 @@ async function tabEarnings(root, id, prof) {
   const per = panel('What each platform paid', 'The statements each platform published for this driver'); root.append(per.panel);
   [comp.body, pay.body, line.body, per.body].forEach(loading);
 
-  const [e, mix, daily, k] = await Promise.all([
+  const [e, mix, daily, k, bw] = await Promise.all([
     qAll('/api/driver/earnings', { id }), qAll('/api/driver/mix', { id }),
     qAll('/api/driver/daily', { id }), qAll('/api/driver/kpis', { id }),
+    /* Never holds the page: a failed read is said in its own panel. */
+    qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err })),
   ]);
+  const bwOk = Boolean(bw && !bw._err && bw.total);
+  where.body.innerHTML = '';
+  if (bwOk) drawWhereMoneyWent(where.body, bw);
+  else if (bw?._err && /^404\b/.test(String(bw._err.message || ''))) where.panel.remove();
+  else where.body.append(note(`Where the money went could not be read: ${bw?._err?.message || 'no answer'}`, 'bad'));
 
   /* Every cash label, summed — not the first one `.find` happens to hit.
      /api/driver/mix returns payment labels ordered by count, so `.find(/cash/i)`
@@ -2692,6 +2704,8 @@ async function tabEarnings(root, id, prof) {
           + `${fmt(k.priced_measured_trips)} trips reporting both`
         : 'no trip reports both a fare and a distance' },
   ];
+  /* Each tile's sub-line leads with what it covers (FIX-STATUS ERN). */
+  if (bwOk) relabelEarnTiles(EARN_TILES, bw, k);
   if (ak) { kpiHost.remove(); glance(AKB.tilesHost, bandTiles(EARN_TILES).tiles); }
   else kpiHost.replaceWith(kpiRow(EARN_TILES));
 

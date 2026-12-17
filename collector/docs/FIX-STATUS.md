@@ -8273,3 +8273,25 @@ trip, the booking flags and what a cancelled driver owes on the Driver category 
 Proven: `test/driver_category_access.test.mjs` (13 checks, through the real gate with real sessions: the HR officer
 sees bookings and owes; the Dispatcher and the Operations manager do not see cash; the HR officer is still refused
 `/api/ledger/exposure`). Reverting the manifest lift, the role filter or `sees` each turns it red (3 of 3).
+The mock answers `sees: null` (it has no gate and cannot know the reader), so the page judges by the reader's own
+levels there; without the key `test/mockapi`'s shape check went red on CI shard 4/4 at 6ecf4e4, fixed in the next push.
+
+## ERN – where a driver's money went, per platform (2026-12-17)
+
+The operator, on a driver whose Earnings tiles did not add up: "build the breakdown and fix the labels. also check
+the bank payout and check with bolt how the commission is kept." The measurements are in COVERAGE ("THE DRIVER
+EARNINGS TILES DO NOT ADD UP, BY CONSTRUCTION…"). The tiles' FIGURES are unchanged: the Bolt quoted-price rule
+moves every Bolt figure in the product and is the operator's call.
+
+| id | fix |
+|---|---|
+| ERN1 | **`GET /api/driver/money-breakdown?person=\|id=&from=&to=`** (`api/earnings_breakdown_routes.js`). Uber week by week from its statements (`driver_day.stmt_*`) and its payouts (`driver_payout_day`, the DAILY rows only — the Sunday's weekly row would count the week twice): a whole week closes as paid = net − cash + residual (tips, Salik, adjustments); a week the window cuts says so and has no payout here. Bolt from Bolt's own orders (`bolt_fi_order`): rides, riders paid, commission and its percent, the driver's share, no-show fees, cash rides (fare kept, commission booked against the fleet's balance), in-app share, what Bolt owes the fleet, and the bookings that never ran with the price the portal quoted. Falls back to trip prices, saying why, when any completed portal ride is missing from Bolt's feed. Hotel at its fares. The total beside the Net earnings tile, and why the two differ. Manifest: subject EARN, cash fields CASH, quoted bookings BK. |
+| ERN2 | **Accounts from the register, not only the page's match set.** The match set is folded from the names on trips, so an account with no trip of its own (Bolt's fleet-integration id, an Uber account seen only in statements) is not in it. The route unions every live `driver_platform_id` row of the person; when that reaches an account the tile does not, the difference text names it. |
+| ERN3 | **"Where the money went" on the Earnings tab** (`api/public/earnwhere.js`, `driver.js` tabEarnings): the corrected total on the face (figures in `b.num`, so Arkiv's focus pass keeps the lede), the Uber week table, Bolt's lines, a warning when Bolt came from trip prices and for the bookings that never ran. A 404 removes the panel; any other failure is said in it and never holds the tab. |
+| ERN4 | **Tile sub-lines lead with what each tile covers.** Gross revenue: the quoted amount on Bolt bookings that never ran. Net earnings: "Uber after its fee + Bolt at its trip prices, before its commission…; by platform it is AED X". Bank collection: Uber's payouts only, the whole and cut weeks, Bolt pays the fleet weekly in one sum. Cash in hand: by platform, and Uber's own statement figure. |
+
+Proven: `test/earnings_breakdown.test.mjs` (15 checks, PGlite through the real routes) and
+`test/earnings_breakdown_ui.test.mjs` (21 checks, both skins, the 404 and a 500). Reverting the daily-rows filter, the
+feed-completeness test for Bolt orders, the quoted-not-run figure, the tile relabel and the 404 removal each turns one
+red (5 of 5). On production (read-only, the route's SQL): person p80, November 2026 — Uber 8,210.65 + Bolt 823.78 =
+9,034.43 against the tile's 9,957.25. Not yet deployed.

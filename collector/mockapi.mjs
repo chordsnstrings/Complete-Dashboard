@@ -9701,6 +9701,31 @@ app.get('/api/airport', (req, r) => {
     liveCheck: { checked: 1180, matched: 1032, confirmed_watched: 1490, caught: 1032 }, backfillDays: 30 }));
 });
 
+/* WHERE THE MONEY WENT (api/earnings_breakdown_routes.js, FIX-STATUS ERN):
+   one driver's month in the shape production answered for a real one on
+   2026-12-17 — Uber four whole weeks and two cut ones, Bolt from Bolt's own
+   orders with ten bookings that never ran carrying a quoted price. */
+app.get('/api/driver/money-breakdown', (_req, r) => r.json({
+  from: dayISO(29), to: dayISO(0), person_id: 401,
+  uber: { weeks: [
+    { week_start: dayISO(35), week_end: dayISO(29), whole: false, days_in: 1, gross: 479.56, fees: 119.89, net: 359.66, cash: 60.13, tips: 1.14, salik: 0.6, paid: null, paid_days: 0, owed_after_cash: 299.53, residual: null, why: 'only 1 of this week\u2019s 7 days is in the window: the statement\u2019s share of it is here, its payout rows are dated in the window that holds the rest of the week' },
+    { week_start: dayISO(28), week_end: dayISO(22), whole: true, days_in: 7, gross: 3026.94, fees: 756.84, net: 2270.17, cash: 435.54, tips: null, salik: 4.2, paid: 1845.08, paid_days: 6, owed_after_cash: 1834.63, residual: 10.45, why: 'the payout carries tips (0), Salik (4.2) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(21), week_end: dayISO(15), whole: true, days_in: 7, gross: 2885.47, fees: 721.42, net: 2164.05, cash: 184.8, tips: 6.02, salik: 6.3, paid: 2005.57, paid_days: 7, owed_after_cash: 1979.25, residual: 26.32, why: 'the payout carries tips (6.02), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(14), week_end: dayISO(8), whole: true, days_in: 7, gross: 2225.86, fees: 556.5, net: 1669.36, cash: 223.93, tips: 55.37, salik: 8.4, paid: 1520.05, paid_days: 6, owed_after_cash: 1445.43, residual: 74.62, why: 'the payout carries tips (55.37), Salik (8.4) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(7), week_end: dayISO(1), whole: true, days_in: 7, gross: 2329.95, fees: 582.54, net: 1747.41, cash: 178.78, tips: 10.01, salik: 6.3, paid: 1614.54, paid_days: 6, owed_after_cash: 1568.63, residual: 45.91, why: 'the payout carries tips (10.01), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+  ], gross: 10947.78, fees: 2737.19, net: 8210.65, cash: 1083.18, tips: 72.54, salik: 25.8, paid: 6985.24, fee_pct: 25, whole_weeks: 4, cut_weeks: 1 },
+  bolt: { source: 'bolt_orders', rides: 9, price: 1088, commission: 275.73, commission_pct: 25.3, net: 812.27,
+    fees: { n: 1, commission: 4.1, net: 11.51 }, earned: 823.78,
+    cash: { rides: 3, kept: 439, commission_owed: 114.13 }, in_app: { rides: 6, price: 649, net: 498.91 },
+    owed_to_fleet: 384.78, quoted_not_run: { bookings: 10, amount: 638.6 }, why: null },
+  hotel: null,
+  cash_trips: [{ platform: 'bolt', trips: 3, cash: 454 }, { platform: 'uber', trips: 16, cash: 1023.02 }],
+  total: { earned: 9034.43, parts: [{ platform: 'uber', earned: 8210.65, basis: 'after Uber\u2019s fee (its statements)' },
+    { platform: 'bolt', earned: 823.78, basis: 'after Bolt\u2019s commission (its own orders)' }],
+  tile_net_earnings: 9957.25, difference: 922.82,
+  why_different: 'The Net earnings tile adds Uber after its fee to Bolt\u2019s trip prices BEFORE Bolt\u2019s commission, and counts Bolt bookings that never ran at the price quoted to the rider. This total takes Bolt from Bolt\u2019s own orders.' },
+}));
+
 /* DRIVER CATEGORY (api/driver_category_routes.js, FIX-STATUS DCT). Eight of
    the directory's people, one in each state the page draws: Company in all
    three subcategories (one New Driver ten days from day 91, one with a
@@ -9777,7 +9802,13 @@ const dcatRow = (i) => {
 const DCAT_RULES = { categories: ['company', 'investor', 'cancelled'], subcategories: ['new', 'commissioned', 'fixed_salary'],
   cancel_reasons: ['resigned', 'terminated', 'visa_cancelled', 'absconded', 'end_of_contract', 'other'],
   new_days: 90, nearing_days: 14, not_set_days: 60 };
-app.get('/api/driver-category', (_, r) => r.json({ today: dayISO(0), rules: DCAT_RULES, rows: drivers.map((_, i) => dcatRow(i)),
+/* `sees` is null here on purpose. The real route says what THIS reader sees
+   on it, from the access gate's judgement (req.fmLevels — the HR officer's
+   lift to bookings and cash, DCT7). The mock has no gate and cannot know who
+   is reading, so it says nothing, and the page falls back to the reader's own
+   levels (drivercategory.js hidden()) — the path test/driver_category_ui's
+   HR-without-cash case exercises. The key is present so the shape matches. */
+app.get('/api/driver-category', (_, r) => r.json({ today: dayISO(0), rules: DCAT_RULES, rows: drivers.map((_, i) => dcatRow(i)), sees: null,
   notes: { owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it \u2014 that is the Cash page.',
     still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',
     fleet: 'A person\u2019s fleet is the one his most recent day of work says.' } }));
