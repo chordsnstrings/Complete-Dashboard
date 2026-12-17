@@ -93,7 +93,19 @@ for (const { relname, attname } of tabs) {
     WHERE ${attname} = 'ecosine' AND ((ctid::text::point)[1])::int % 2 = 0`);
   moved += r.affectedRows || 0;
 }
+/* vehicle_driver_day is split with the rest, and a full rollup now rebuilds
+   it from the trips (CAL-R6, src/rollup.js) — from trips split by THEIR row
+   positions, which gives a plate-day custodian a fleet no other row of that
+   plate carries, a mix production never has (there custody is always the
+   trips' own fold, and the collection run already rebuilt it before the
+   rollup did). The table is put back to the split it was measured with. */
+await pg.exec(`CREATE TABLE vdd_split AS SELECT * FROM vehicle_driver_day`);
 await refreshRollups({ db: pg });
+const vddCols = (await pg.query(`SELECT column_name FROM information_schema.columns
+  WHERE table_name = 'vehicle_driver_day' AND is_generated = 'NEVER' ORDER BY ordinal_position`)).rows
+  .map((r) => r.column_name).join(', ');
+await pg.exec(`DELETE FROM vehicle_driver_day;
+  INSERT INTO vehicle_driver_day (${vddCols}) SELECT ${vddCols} FROM vdd_split; DROP TABLE vdd_split`);
 const db = { query: (t, p) => pg.query(t, p) };
 await secureFleetScope(db);
 const state = await probeFleetScope(db, pgliteRunner(pg));
