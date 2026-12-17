@@ -418,7 +418,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
     const windowDays = Math.max(1,
       Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1);
 
-    const [fares, payouts, components, tips, stmts, health] = await Promise.all([
+    const [fares, payouts, components, tips, stmts, health, [covered] = []] = await Promise.all([
       /* Per platform, over BOOKINGS only — a telematics journey is the same
          physical trip seen by the tracker and has no fare by definition. */
       q(`SELECT n.platform,
@@ -577,6 +577,15 @@ export function revenueRoutes(app, { q, wrap, range }) {
       /* What the collector last managed on each source, so a channel with no
          row can say why rather than not appear. See api/channels_sql.js. */
       q(channelHealthSql()),
+      /* The DAYS the tree's report periods cover, as a union (SIB7, at
+         components_span below): over the distinct periods, which is a few
+         rows per week, not the component rows. */
+      q(`SELECT count(DISTINCT g.d)::int AS days
+           FROM (SELECT DISTINCT period_start, period_end FROM driver_earnings_component
+                  WHERE period_start >= $1::date AND period_end <= $2::date
+                    AND ($3::text IS NULL OR platform=$3)
+                    AND ($4::text IS NULL OR fleet_id=$4)) pr,
+                generate_series(pr.period_start, pr.period_end, interval '1 day') AS g(d)`, p),
     ]);
 
     const num = (v) => (v == null ? null : Number(v));
@@ -754,14 +763,26 @@ export function revenueRoutes(app, { q, wrap, range }) {
          that cover all 30 days. A correct sum of 28 days, presented as the
          window's, is a coverage claim nobody made; so the span is returned
          and printed under the tree. Null when there is no tree. */
+      /* COVERED DAYS, NOT THE CALENDAR SPAN (FIX-STATUS SIB7, 2026-12-17).
+         `days` was first period to last, so a week missing from the middle —
+         a statement Uber never filed, a week the collector did not reach —
+         was counted as covered: Nov 2 – Nov 29 with Nov 16–22 absent read
+         "28 of its 30 days" over a tree holding 21, and a window whose first
+         and last weeks touched its edges read whole_window and printed no
+         note at all. `days` is now the union of the periods' days, `span_days`
+         the first-to-last span it used to report, and whole_window holds
+         only when every day of the window is covered. On production every
+         Uber week from 2026-09-07 to 12-13 is present, so the gap is latent
+         there today. */
       components_span: (() => {
         const firsts = components.map((c) => c.first_period).filter(Boolean).sort();
         const lasts = components.map((c) => c.last_period).filter(Boolean).sort();
         if (!firsts.length || !lasts.length) return null;
         const a = firsts[0], b = lasts[lasts.length - 1];
-        const days = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
-        return { from: a, to: b, days, window_days: windowDays,
-          whole_window: a <= String(from).slice(0, 10) && b >= String(to).slice(0, 10) };
+        const spanDays = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+        const days = covered && covered.days != null ? Number(covered.days) : spanDays;
+        return { from: a, to: b, days, span_days: spanDays, gap_days: spanDays - days, window_days: windowDays,
+          whole_window: a <= String(from).slice(0, 10) && b >= String(to).slice(0, 10) && days >= windowDays };
       })(),
       /* The sentence a reader needs before believing any figure above it. */
       caveat: darkBookings

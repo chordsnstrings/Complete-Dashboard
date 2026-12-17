@@ -94,6 +94,17 @@ export const COMPLETED_SQL = (col = 'status') =>
   `regexp_replace(lower(btrim(coalesce(${col}, ''))), '^optional_ride_', '')`
   + ` IN ('completed', 'finished', 'complete', 'closed', 'delivered')`;
 
+/* "is this a fare", for a query that reads `trip` rather than the view
+   (FIX-STATUS SIB1, 2026-12-17). Character for character sql/schema_v18.sql's
+   has_fare: a price, and not a complimentary ride, whose price is what the
+   ride would have cost and was charged to nobody. The driver page's heatmap,
+   mix and territory read `trip` under the person predicate and summed or
+   averaged price over every row — complimentary rides included — after
+   CAL-R8 had taken them out of /api/mix. test/cal_siblings.test.mjs asserts
+   this agrees with trip_norm.has_fare on every payment spelling it tries. */
+export const HAS_FARE_SQL = (a = '') =>
+  `(${a}price IS NOT NULL AND lower(coalesce(${a}payment_type, '')) NOT IN ('foc-complimentary', 'foc', 'complimentary'))`;
+
 /* Per-platform fares from the trip feed. `$1..$2` are the window bounds and
    `$3` an optional platform filter; the caller supplies the window predicate
    because trip_norm's is a Dubai-local day expression, not a bare column. */

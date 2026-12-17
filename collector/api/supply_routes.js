@@ -388,14 +388,28 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
        Everything below is therefore PER OCCURRENCE: what a typical Thursday
        at 18:00 looks like, which is the only form a rota can be built from.
        The Rota gaps page already learned this lesson; this one had to too. */
+    /* PER WEEKDAY-HOUR, AND NO LATER THAN THE HOUR UNDER WAY (FIX-STATUS
+       SIB5, 2026-12-17). This counted occurrences per weekday by DAY, so when
+       the feed's last day is today — every range chip ends today, and the
+       timeline is read every few minutes — each hour of today still to come
+       was one occurrence of its weekday-hour although nobody could yet have
+       been online or taken a job in it: Thursday 20:00 at 14:00 on a Thursday
+       was divided by five Thursdays on a 30-day window with four Thursday
+       20:00s behind it, and read 20% low. The review of CAL-T4 fixed exactly
+       this in /api/optimise's occurrence series (below); this is the same
+       series, the same cap, keyed the same way. A window ending before today
+       is unchanged: its last day ends before now. */
     const occ = await q(
-      `SELECT extract(dow FROM d)::int AS dow, count(*)::int AS n
-         FROM generate_series($1::date, $2::date, interval '1 day') AS g(d)
-        GROUP BY 1`, [String(bounded[0]).slice(0, 10), String(bounded[1]).slice(0, 10)]);
-    const occBy = new Map(occ.map((r) => [r.dow, r.n || 1]));
-    const per = (dow, v) => Math.round((v / (occBy.get(dow) || 1)) * 100) / 100;
-
+      `SELECT extract(dow FROM g)::int AS dow, extract(hour FROM g)::int AS h, count(*)::int AS n
+         FROM generate_series($1::date::timestamp,
+                              least($2::date::timestamp + interval '23 hours',
+                                    date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
+                              interval '1 hour') AS g
+        GROUP BY 1, 2`, [String(bounded[0]).slice(0, 10), String(bounded[1]).slice(0, 10)]);
     const key = (r) => `${r.dow}|${r.h}`;
+    const occBy = new Map(occ.map((r) => [key(r), r.n || 1]));
+    const per = (k, v) => Math.round((v / (occBy.get(k) || 1)) * 100) / 100;
+
     const jobBy = new Map(onJob.map((r) => [key(r), +r.on_job_h || 0]));
     const demBy = new Map(demand.map((r) => [key(r), r.jobs]));
     const cells = supply.map((r) => {
@@ -408,12 +422,12 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
       const idle = Math.max(0, on - busy);
       return {
         dow: r.dow, h: r.h,
-        occurrences: occBy.get(r.dow) || 1,
+        occurrences: occBy.get(key(r)) || 1,
         /* Per a typical occurrence of this weekday-hour. The raw totals are
            kept alongside because a reader checking the arithmetic needs them,
            but nothing is CHARTED off them. */
-        online_h: per(r.dow, on), on_job_h: per(r.dow, busy), idle_h: per(r.dow, idle),
-        jobs: per(r.dow, jobs),
+        online_h: per(key(r), on), on_job_h: per(key(r), busy), idle_h: per(key(r), idle),
+        jobs: per(key(r), jobs),
         /* Platform accounts online in this hour, NOT people — see the query.
            The old key is kept beside it, holding the same value, because it is
            on the wire today and removing a field is a separate change from

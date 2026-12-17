@@ -105,8 +105,13 @@ export function drawWhereMoneyWent(host, b) {
       : `In all: ${grossLine}the driver\u2019s net ${u.net == null ? 'is not filed' : esc(money(u.net))}; `
         + `${u.cash == null ? 'no cash figure is filed' : `${esc(money(u.cash))} was kept in cash`} `
         + `and ${u.paid == null ? 'no Uber payout is filed for the days in this window' : `Uber paid ${esc(money(u.paid))} into the bank for the days in this window`}. `
-        + 'A whole week closes: net less cash is what Uber '
-        + 'pays, plus the tips, Salik and adjustments it pays on top. A week the window cuts is paid in the window that holds the rest of it.'));
+        /* True of every whole week, whichever way its Left over goes
+           (SIB2): tips, Salik and adjustments only ever ADD to a payout, so
+           they are named for the weeks Uber paid more, and a week it paid
+           less, or one whose cash exceeded its net, says so in its own row. */
+        + 'A whole week closes on net less cash. Where Uber paid more, the rest is the tips, Salik and adjustments '
+        + 'it pays on top; where it paid less, or the cash kept was more than the net, the week\u2019s row says so. '
+        + 'A week the window cuts is paid in the window that holds the rest of it.'));
   }
 
   if (b.bolt) {

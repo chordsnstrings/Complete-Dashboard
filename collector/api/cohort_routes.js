@@ -17,6 +17,7 @@
    a few hundred rows. Every query below is `= ANY($1)` against an indexed
    column over that list, so this costs what one entity page costs, once. */
 import { winDays, dubaiSpanSql } from './window.js';
+import { PAYOUT_MONEY_DAY } from './income_sql.js';
 import { occSourceLabel, occCountsOnce, OCC_DEDUPE_RULE } from './occupancy_sql.js';
 
 const MAX_IDS = 400;
@@ -67,7 +68,12 @@ export function cohortRoutes(app, { q, wrap }) {
       q(`SELECT driver_ext_id AS id, platform,
                 round(sum(earnings)::numeric, 2) AS payout,
                 round(sum(cash_earnings)::numeric, 2) AS cash,
-                count(DISTINCT day)::int AS payout_days,
+                /* A day with a ROW is not a day with a payout (FIX-STATUS SIB6, CAL-M2's
+                   rule, PAYOUT_MONEY_DAY in api/income_sql.js): Yango's summary rows have
+                   carried trips and hours and no money since mid-October 2026, so counting
+                   rows said Yango paid on 87 of the 86 days it worked over the 90 days to
+                   2026-12-17 while money stood on 24 of them. */
+                count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int AS payout_days,
                 min(day) AS first_day, max(day) AS last_day
            FROM driver_payout_day
           WHERE driver_ext_id = ANY($1) AND day BETWEEN $2::date AND $3::date

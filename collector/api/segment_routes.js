@@ -538,9 +538,20 @@ export function slotRoutes(app, { q, wrap, range }) {
     /* How many times this weekday even OCCURRED in the window. Without it, a
        slot seen on 3 of 4 Tuesdays and a slot seen on 3 of 12 look identical,
        and the second is a coverage hole wearing an average. */
+    /* …and only the times it has HAPPENED (FIX-STATUS SIB5, 2026-12-17). The
+       window runs to today on every range chip, so on a Tuesday morning the
+       Tuesday 18:00 still to come counted as an occurrence with no bookings:
+       trips_per_occurrence and coverage_pct read low by one occurrence in
+       four on a 30-day window. The same cap as /api/optimise's and
+       /api/supply/balance's series: this weekday-hour on each day of the
+       window, no later than the Dubai hour under way. */
     const [{ n: possible } = { n: 0 }] = await q(
-      `SELECT count(*)::int n FROM generate_series($1::date, $2::date, interval '1 day') d
-       WHERE extract(dow from d)::int = $3::int`, [from, to, dow]);
+      `SELECT count(*)::int n
+         FROM generate_series($1::date::timestamp + make_interval(hours => $4::int),
+                              least($2::date::timestamp + make_interval(hours => $4::int),
+                                    date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
+                              interval '1 day') g
+       WHERE extract(dow from g)::int = $3::int`, [from, to, dow, hour]);
 
     /* Whether the window holds any bookings at all, anywhere. Two very
        different states both produce zero here and they must not read alike:

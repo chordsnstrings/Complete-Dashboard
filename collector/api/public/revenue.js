@@ -926,9 +926,21 @@ function revenueCharts(host, AK, d, live, t) {
 function treeSpanNote(d) {
   const sp = d.components_span;
   if (!sp || sp.whole_window) return '';
+  /* `days` is the days the weeks COVER, not first to last (SIB7): a week
+     missing from the middle is named as missing, not counted — and the edge
+     sentence is said only where an edge is cut, because a window whose first
+     and last weeks reach its edges is short for the gap alone. A response
+     without the window keeps the edge sentence, as before. */
+  const w = d.window || [];
+  const cut = !(w[0] && w[1]) || sp.from > String(w[0]).slice(0, 10) || sp.to < String(w[1]).slice(0, 10);
+  const gap = Number(sp.gap_days) > 0
+    ? ` No statement week is filed for ${fmt(sp.gap_days)} of the days between ${dayStr(sp.from)} and ${dayStr(sp.to)}, `
+      + 'so they are not in this breakdown either.' : '';
   return ` These are the statement weeks wholly inside this window, ${dayStr(sp.from)} to ${dayStr(sp.to)} — `
-    + `${fmt(sp.days)} of its ${fmt(sp.window_days)} days. A week that runs across either edge of the window `
-    + 'cannot be cut at a day, so it is not in this breakdown, though the payout and on-trip figures count its days.';
+    + `${fmt(sp.days)} of its ${fmt(sp.window_days)} days.`
+    + (cut ? ' A week that runs across either edge of the window '
+      + 'cannot be cut at a day, so it is not in this breakdown, though the payout and on-trip figures count its days.' : '')
+    + gap;
 }
 function revenueLeaves(host, d) {
   const comps = d.components || [];

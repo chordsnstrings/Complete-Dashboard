@@ -4457,8 +4457,10 @@ app.get('/api/revenue', (_, r) => {
   r.json({
     window: [dayISO(30).slice(0, 10), dayISO(0).slice(0, 10)], window_days: 31,
     platforms, components,
-    components_span: { from: cspan.first_period, to: cspan.last_period, days: 31, window_days: 31,
-      whole_window: true },
+    /* span_days and gap_days since SIB7: `days` is the days the weeks cover,
+       and this fixture's weeks leave none of the span out. */
+    components_span: { from: cspan.first_period, to: cspan.last_period, days: 31, span_days: 31, gap_days: 0,
+      window_days: 31, whole_window: true },
     /* Summed from the four rows above rather than typed, because the page
        divides them by each other: `accounted` is the CHOSEN figure per channel
        (hotel's fares 61,400 + yango's payout 3,210 + bolt's partial fares
