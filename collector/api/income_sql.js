@@ -225,16 +225,30 @@ export const payoutPeople = () => `
    Sourced from driver_statement_day, API sources only: the operator's imported
    workbook (source='ledger') is REFERENCE data — it taught the reconciliation
    and it verifies our numbers in tests, but the platform displays only what a
-   connected API returned. Same four parameters as the two queries beside it. */
+   connected API returned. Same four parameters as the two queries beside it.
+
+   THE RUNNING WEEK'S REST TAIL (2026-12-17, CAL-M1b). Rows priced from Uber's
+   REST net_fare alone (root_priced = false, sql/schema_v137.sql) are what is
+   still unpaid since each driver's last daily payout, not the week. Its NET
+   and its DAYS stay in this sum on purpose: every caller that counts a channel
+   on statement_net moves it by the open-period fill (resolveOpenFill /
+   applyFillToPlatforms in api/statement_fill_sql.js), which takes exactly
+   that tail back out by day and puts the derived money in — /api/kpis, the
+   daily series, the monthly report and, since CAL-M1b, /api/revenue — and the
+   days are the days the derived money covers. Its gross, fees, tips, Salik,
+   cash and bank have NO fill: the tail's are "since the last payout" too
+   (measured 14–20 Dec: cash 6,583.13, tips 455.38, Salik 1,491.80 against a
+   closed week's 42,737.59, 2,280.51 and 581.60), so they are left out and the
+   running week is named absent beside them (runningWeekSql). */
 export const platformStatements = () => `
   SELECT platform,
          round(sum(net)::numeric,2) statement_net,
-         round(sum(gross)::numeric,2) statement_gross,
-         round(sum(fees)::numeric,2) statement_fees,
-         round(sum(tips)::numeric,2) statement_tips,
-         round(sum(salik)::numeric,2) statement_salik,
-         round(sum(cash)::numeric,2) statement_cash,
-         round(sum(bank)::numeric,2) statement_bank,
+         round(sum(gross) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_gross,
+         round(sum(fees) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_fees,
+         round(sum(tips) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_tips,
+         round(sum(salik) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_salik,
+         round(sum(cash) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_cash,
+         round(sum(bank) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_bank,
          count(DISTINCT day)::int statement_days,
          /* Folded on the PERSON, not on name_key.
             ──────────────────────────────────────────────────────────────

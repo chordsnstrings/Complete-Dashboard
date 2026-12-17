@@ -51,7 +51,7 @@ import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS,
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { responseCache } from './cache.js';
 import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
-import { resolveOpenFill, applyFillToPlatforms } from './statement_fill_sql.js';
+import { resolveOpenFill, applyFillToPlatforms, nameDerived, heldFill, filedStatement, runningWeekSql, runningWeekOf, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { teslaRoutes } from './tesla_routes.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
 import { wageSheetRoutes } from './wage_sheet_routes.js';
@@ -1002,30 +1002,11 @@ app.get('/api/kpis', wrap(async (req, res) => {
      resolveOpenFill clips to the intersection and returns nothing. */
   const fillKpi = await resolveOpenFill({ q, from: p[0], to: p[1], platform: p[2], fleet: p[3] });
   applyFillToPlatforms(byPlat, fillKpi.fill);
-  const income = fleetIncome([...byPlat.values()], windowDays);
-  /* NAME THE HALF THAT IS NOT A STATEMENT.
-     ──────────────────────────────────────────────────────────────────────
-     accounted_statements sums the platform rows' statement_net, and those
-     rows have just had an open period's derived money added to them — so
-     without this, money the fleet derived from its own trips would be
-     reported under a figure whose caption says Uber filed it. The TOTAL is
-     right either way; which half it sits in is what has to be true. */
-  if (fillKpi.fill.total) {
-    income.accounted_derived = fillKpi.fill.total;
-    income.accounted_derived_note = fillKpi.notes.filter((n) => n.rate != null).map((n) => n.why);
-    if (income.accounted_statements != null) {
-      /* A REMAINDER IS NOT A STATEMENT (CAL-R4). When every statement day in
-         the window lies inside the open week, what is left after taking the
-         fill back out is the rounding of the per-day shares — period=week on
-         2026-12-17 left AED −0.01, and `|| null` keeps −0.01 because it is
-         truthy, so the Overview printed "AED −0.01 in statement net". Half a
-         fils per filled day is the most rounding can leave; under it there
-         is no filed statement in this figure at all. */
-      const left = +(income.accounted_statements - fillKpi.fill.total).toFixed(2);
-      income.accounted_statements = Math.abs(left) <= 0.005 * Math.max(1, fillKpi.fill.applied)
-        ? null : left;
-    }
-  }
+  /* NAME THE HALF THAT IS NOT A STATEMENT — and the remainder that is no
+     statement (CAL-R4). The rule and its measurements live in
+     api/statement_fill_sql.js nameDerived(), shared since CAL-M1b with
+     /api/revenue and /api/day so the three cannot word it apart. */
+  const income = nameDerived(fleetIncome([...byPlat.values()], windowDays), fillKpi);
 
   const share = (n, d) => (d ? +((n / d) * 100).toFixed(1) : null);
   const payoutDays = Math.max(0, ...payRows.map((r) => r.payout_days || 0));
@@ -1209,13 +1190,25 @@ app.get('/api/compare/period', wrap(async (req, res) => {
                      AND ($3::text IS NULL OR fleet_id = $3))
        SELECT ${SUMS} FROM d`, [a, b, fleet]);
     const f = await resolveOpenFill({ q, from: a, to: b, platform: null, fleet });
-    if (row && f.fill.applied && f.fill.delta) {
-      const move = (v) => (v == null ? v : +(Number(v) + f.fill.delta).toFixed(2));
+    /* ONLY OVER THE STATEMENT driver_day STILL HOLDS (CAL-M1b). A day whose
+       Uber statement is the running week's REST tail is, in driver_day, each
+       trip's fare less Uber's own fee (CAL-M1) — there is no tail in it to
+       take out, and the derived money laid on top counted those trips twice.
+       heldFill (api/statement_fill_sql.js) skips those days; they compare on
+       driver_day's own trip money, and the span says so. */
+    const h = heldFill(f);
+    if (row && h.days && h.delta) {
+      const move = (v) => (v == null ? v : +(Number(v) + h.delta).toFixed(2));
       row.money = move(row.money ?? 0);
       row.stmt_net = move(row.stmt_net ?? 0);
-      row.open_week_derived = f.fill.total;
-      row.open_week_delta = f.fill.delta;
+      row.open_week_derived = h.total;
+      row.open_week_delta = h.delta;
       row.open_week_note = f.notes.filter((n) => n.rate != null).map((n) => n.why);
+    }
+    if (row && h.tailDays) {
+      row.open_week_trip_days = h.tailDays;
+      row.open_week_trip_note = 'The days of the Uber week not yet filed are each trip’s own fare '
+        + 'less Uber’s fee on it, as driver_day holds them — ' + RUNNING_WEEK_WHY + '.';
     }
     return row;
   };
@@ -5437,10 +5430,13 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
        GROUP BY 1, 2`, [req.query.platform || null, trendFleet]),
     /* The statement view per month — the operator's ledger. Rides beside the
        payout, never inside it; see api/income_sql.js. */
+    /* Cash and bank from FILED statements only (CAL-M1b): the running
+       week's REST tail carries only what is unpaid since the last daily
+       payout. Its net stays: the open-period fill below takes it out by day. */
     q(`SELECT to_char(date_trunc('month', day), 'YYYY-MM') AS m, platform,
               round(sum(net)::numeric, 2) AS statement_net,
-              round(sum(cash)::numeric, 2) AS statement_cash,
-              round(sum(bank)::numeric, 2) AS statement_bank
+              round(sum(cash) FILTER (WHERE ${filedStatement()})::numeric, 2) AS statement_cash,
+              round(sum(bank) FILTER (WHERE ${filedStatement()})::numeric, 2) AS statement_bank
        FROM driver_statement_day
        WHERE source <> 'ledger' AND ($1::text IS NULL OR platform = $1)
          AND ($2::text IS NULL OR fleet_id = $2)
@@ -5476,10 +5472,35 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
       statement_net: r.statement_net == null ? null : Number(r.statement_net),
       statement_cash: r.statement_cash == null ? null : Number(r.statement_cash),
       statement_bank: r.statement_bank == null ? null : Number(r.statement_bank) });
+    /* THE OPEN UBER WEEK, per month, the way /api/kpis takes it (2026-12-17,
+       CAL-M1b). The month holding the running week summed its REST tail —
+       what is unpaid since each driver's last daily payout — as Uber's
+       statement for those days, so the current month's "money in" on #causes
+       read the tail where the Overview reads the days' own fares less the
+       measured commission. One call over the whole record: resolveOpenFill
+       clips to the open period itself, and each corrected day is moved onto
+       the month it falls in (a week can straddle two). */
+    const fillTrend = await resolveOpenFill({ q, from: '2000-01-01', to: '2100-01-01',
+      platform: req.query.platform || null, fleet: trendFleet });
+    const fillByMonth = new Map();
+    for (const x of fillTrend.fill.byDay.values()) {
+      const m = x.d.slice(0, 7);
+      const c = cell(m, x.platform);
+      c.statement_net = +((c.statement_net == null ? 0 : c.statement_net) + (x.now ?? 0) - x.was)
+        .toFixed(2);
+      if (!fillByMonth.has(m)) fillByMonth.set(m, { total: 0, applied: 0, byPlatform: new Map() });
+      const f = fillByMonth.get(m);
+      f.total = +(f.total + (x.now ?? 0)).toFixed(2);
+      f.applied++;
+      f.byPlatform.set(x.platform, true);
+    }
     for (const [m, inner] of acc) {
       const [y, mo] = m.split('-').map(Number);
       const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-      incomeByMonth.set(m, fleetIncome([...inner.values()], daysInMonth));
+      const f = fillByMonth.get(m);
+      incomeByMonth.set(m, f
+        ? nameDerived(fleetIncome([...inner.values()], daysInMonth), { fill: f, notes: fillTrend.notes })
+        : fleetIncome([...inner.values()], daysInMonth));
     }
   }
 
@@ -6809,8 +6830,13 @@ app.get('/api/earnings/tips', wrap(async (req, res) => {
      with that collision already resolved (src/rollup.js), so the rate here is
      over days rather than over overlapping report windows, and the window
      predicate is finally the days the reader asked for. */
+  /* Filed statements only (2026-12-17, CAL-M1b). The running week's rows are
+     Uber's REST tail — net and tips since each driver's last DAILY payout —
+     so a rate over them ranked a driver on two trips' worth of fare, and the
+     fleet's Tips tile counted the tail's tips as the week's. No fill exists
+     for a tip; the week is left out and named in `running_week`. */
   const STMT = `FROM driver_statement_day
-     WHERE source <> 'ledger' AND NOT pseudo
+     WHERE source <> 'ledger' AND NOT pseudo AND ${filedStatement()}
        AND day BETWEEN $1::date AND $2::date
        AND ($3::text IS NULL OR platform=$3) AND ($4::text IS NULL OR fleet_id=$4)`;
   const rows = await q(
@@ -6841,13 +6867,15 @@ app.get('/api/earnings/tips', wrap(async (req, res) => {
      wrong when the page is opened and right when it is investigated. A
      ranking's total is not a population's total, and the two must be selected
      separately. */
-  const [all] = await q(
+  const [[all], running] = await Promise.all([q(
     `SELECT round(sum(tips)::numeric,2) tips, round(sum(net)::numeric,2) fare,
             count(DISTINCT name_key)::int drivers,
             count(DISTINCT name_key) FILTER (WHERE tips > 0)::int tipped_drivers
-     ${STMT}`, p);
+     ${STMT}`, p), q(runningWeekSql(), p)]);
   res.json({
     rows,
+    /* The days left out above, and the true reason (CAL-M1b). */
+    running_week: runningWeekOf(running),
     /* Not derived from `rows`: see above. `ranked_tips` is what the table
        below the tile adds up to, kept so the page can say why the two differ
        rather than leaving a reader to find the gap. */
@@ -6857,6 +6885,8 @@ app.get('/api/earnings/tips', wrap(async (req, res) => {
       drivers: all?.drivers ?? 0,
       tipped_drivers: all?.tipped_drivers ?? 0,
       ranked_tips: rows.reduce((a, r) => a + Number(r.tips || 0), 0),
+      /* Beside the totals too: the Tips tile reads only `totals`. */
+      running_week: runningWeekOf(running),
     },
     fare_floor: FARE_FLOOR,
     /* Named so the page can say "11 drivers had less than AED 300 of fare in

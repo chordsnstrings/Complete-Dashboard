@@ -152,6 +152,21 @@ export const deltaPill = (r) => {
      53% of the week's bank total against two sevenths of the same week's
      statement. It read +111.2% over driver-days where both sides describe the
      same 229 people. Nothing is missing and nothing disagrees. */
+  /* THE RUNNING UBER WEEK IS LEFT OUT, NOT SPREAD (CAL-M1b review). Since
+     /api/reconcile takes only FILED statements, the open week's REST rows are
+     no longer on the expected side as a weekly figure spread across its days
+     — they are not on it at all, and its days are not compared. The sentence
+     below said the opposite of what the row now holds, so a month carrying
+     the running week says what it does hold. Counted days are not printed:
+     the week's rows run to its Sunday, so the count includes days that have
+     not happened. */
+  if (r.period_cut && r.running_days) {
+    return pill(body, 'dim',
+      'This month holds the Uber week not filed yet. '
+      + `${r.running_why || 'Uber has not filed a statement for this week yet'}, so its days are left `
+      + 'out of the expected side and are not compared: the gap here is over the days Uber has filed. '
+      + 'It settles when Uber files the week.');
+  }
   if (r.period_cut) {
     return pill(body, 'dim',
       'This month is still inside an open report period. One side of it is a weekly report '
@@ -214,7 +229,9 @@ const withCompared = (full, compared, why) => {
    they call for three different actions — chase the statement, chase the
    payout, or look at who is missing from one of them. */
 const noMatchReason = (r) => {
-  if (r.ontrip_net == null) return 'no statement';
+  /* CAL-M1b: a day of the running Uber week has a REST figure and no filed
+     statement, which is not the same absence as nothing at all. */
+  if (r.ontrip_net == null) return r.running_days ? 'not filed by Uber yet' : 'no statement';
   if (r.bank_payout == null) return 'no payout reported';
   return 'no driver-day on both sides';
 };
@@ -224,7 +241,7 @@ const COLS = (keyCol) => [
   { label: 'Trips', key: 'trips', num: true,
     render: (r) => (r.trips == null ? '<span class="dim">—</span>' : fmt(r.trips)) },
   { label: 'On-trip net', key: 'ontrip_net', num: true,
-    render: (r) => orDash(r.ontrip_net, 'no statement') },
+    render: (r) => orDash(r.ontrip_net, r.running_days ? 'not filed by Uber yet' : 'no statement') },
   { label: 'Tips', key: 'tips', num: true, absent: MONEY_FROM, render: (r) => orDash(r.tips, '') },
   { label: 'Salik', key: 'salik', num: true, absent: MONEY_FROM, render: (r) => orDash(r.salik, '') },
   { label: 'Cash collected', key: 'cash_collected', num: true, absent: MONEY_FROM,
@@ -776,7 +793,8 @@ function reconcileCharts(host, d, month, { coverage, withExpected, withBank }) {
   const held = d.rows.filter((r) => r.delta != null && !comparableRow(r));
   if (held.length) {
     p2.body.append(el('p', 'cap', esc(`Left out, as the endpoint leaves them out: ${held.map((r) => `${labelOf(r, month)} `
-      + `(${r.period_cut ? 'the window cuts it' : 'its statement is partial'})`).join(', ')}.`)));
+      + `(${r.period_cut ? (r.running_days ? 'the Uber week in it is not filed yet' : 'the window cuts it')
+        : 'its statement is partial'})`).join(', ')}.`)));
   }
   const parts = [['On-trip net', t.ontrip_net], ['Tips', t.tips], ['Salik', t.salik],
     ['Cash already taken', t.cash_collected == null ? null : -Math.abs(t.cash_collected)]].filter(([, v]) => v != null);

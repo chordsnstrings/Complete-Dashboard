@@ -269,7 +269,10 @@ export async function renderTrip(root, platform, id) {
   const chWin = d.statement_window?.channel || null;
   const ledWin = d.statement_window?.ledger || null;
   const span = (w) => `${dayStr(w.first_day)} → ${dayStr(w.last_day)}`;
-  const noStmt = A === 'no_driver_named'
+  const noStmt = A === 'week_running'
+    /* CAL-M1b: the running Uber week's REST figure is not its statement. */
+    ? 'Uber has not filed a statement for this week yet'
+    : A === 'no_driver_named'
     ? 'this record names no driver, and a day statement is filed per driver'
     : A === 'no_day_on_record'
       ? 'this record carries no Dubai day to look a statement up by'
@@ -487,6 +490,8 @@ export async function renderTrip(root, platform, id) {
                    fetch it later. */
                 : 'The provider serves a rolling window that has since moved past this date, '
                   + 'so no later collection will reach it.')
+            : A === 'week_running' && d.statement_absent_why
+              ? `${esc(d.statement_absent_why)}. So the day’s figures are absent rather than taken from it.`
             : chWin && A === 'after_channel_window'
               ? `The ${esc(sourceLabel(t.platform))} statements collected so far end `
                 + `${esc(dayStr(chWin.last_day))} and ${esc(dayName)} is after that — the report `

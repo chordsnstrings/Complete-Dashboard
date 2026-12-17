@@ -23,6 +23,7 @@ import { seedFleet } from './fixture.mjs';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { custodyOverWindow, custodyCountOverWindow, personKeyStored, personKey, NAMED } from '../api/custody_sql.js';
+import { filedStatement } from '../api/statement_fill_sql.js';
 
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
@@ -345,7 +346,10 @@ console.log('\ncash exposure aggregates the window once');
      TEXT, so every interpolation has to be filled in here, and the person fold
      is filled from the REAL helper rather than a copy of its output. */
   newSql = newSql.slice(0, newSql.indexOf('`, p)')).replace('${FB}', FB2)
-    .replaceAll('${personKey()}', personKey());
+    .replaceAll('${personKey()}', personKey())
+    /* The filed-statement predicate on the statement-cash join (CAL-M1b),
+       filled from the real helper. */
+    .replaceAll("${filedStatement('d')}", filedStatement('d'));
 
   const P = ['2026-08-01', '2026-08-31', null, null];
   /* The window aggregates ride on the rows, and so does the statement-cash

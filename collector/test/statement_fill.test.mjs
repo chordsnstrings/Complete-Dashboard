@@ -197,12 +197,17 @@ console.log('\nthe derived half is never reported as a statement');
     + 'what Uber reported needs the second one subtracted, not the first');
   const src = (await import('node:fs')).readFileSync(
     new URL('../api/server.js', import.meta.url), 'utf8');
+  /* The rule moved into api/statement_fill_sql.js nameDerived() (CAL-M1b), so
+     /api/revenue and /api/day name the derived money in the same words; the
+     checks are on the rule itself and on /api/kpis calling it. */
+  const { nameDerived } = await import('../api/statement_fill_sql.js');
+  const named = nameDerived({ accounted_statements: 1000 + r.fill.total }, r);
   check('/api/kpis moves the derived money out of accounted_statements',
-    /income\.accounted_statements - fillKpi\.fill\.total/.test(src),
+    /nameDerived\(fleetIncome\(\[\.\.\.byPlat\.values\(\)\], windowDays\), fillKpi\)/.test(src)
+      && named.accounted_statements === 1000,
     'otherwise money the fleet derived from its own trips is reported under a '
     + 'figure whose caption says Uber filed it');
-  check('…and names it in its own right',
-    /income\.accounted_derived = fillKpi\.fill\.total;/.test(src));
+  check('…and names it in its own right', named.accounted_derived === r.fill.total, String(named.accounted_derived));
   const app = (await import('node:fs')).readFileSync(
     new URL('../api/public/app.js', import.meta.url), 'utf8');
   check('the panel subtracts it before saying "reported earning on its own statements"',

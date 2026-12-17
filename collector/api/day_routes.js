@@ -25,6 +25,7 @@ import { isoDay } from '../src/sources/ledger.js';
    the spread live in one module since 2026-10-16, because #compare's hours
    and the Target page's hours value the same bookings with the same rule. */
 import { PRICING_LOOKBACK_DAYS, PRICING_RATE_SQL, projectUnpriced } from './projection_sql.js';
+import { resolveOpenFill, applyFillToPlatforms, nameDerived } from './statement_fill_sql.js';
 
 const round = (v, d = 1) => (v == null || !Number.isFinite(Number(v)) ? null
   : Math.round(Number(v) * 10 ** d) / 10 ** d);
@@ -434,7 +435,19 @@ export async function buildDay(q, day) {
       statement_days: y.statement_days ?? 0 });
     for (const y of ledgerByPlat) Object.assign(plat(y.platform), {
       ledger_net: y.ledger_net == null ? null : Number(y.ledger_net) });
-    const income = fleetIncome([...byPlat.values()], 1);
+    /* A DAY OF THE OPEN UBER WEEK, valued as /api/kpis values it (2026-12-17,
+       CAL-M1b). stmtByPlat above sums every statement row on the day, and on
+       a day of the week still running Uber's only rows are its REST tail —
+       what is unpaid since each driver's last daily payout, spread over seven
+       days. Measured on production for 15 Dec 2026: this headline read
+       accounted AED 6,846.95 (Uber's "statement" 4,164.30) against ~41,000
+       on a closed weekday, for a fleet that worked as usual. The same fill the
+       Overview runs replaces it with the day's own fares less the measured
+       commission, and the headline names the derived part. A closed day gets
+       nothing: resolveOpenFill clips to the open period. */
+    const fillDay = await resolveOpenFill({ q, from: day, to: day, platform: null, fleet: null });
+    applyFillToPlatforms(byPlat, fillDay.fill);
+    const income = nameDerived(fleetIncome([...byPlat.values()], 1), fillDay);
 
     /* WHAT THE DAY'S BOOKINGS WILL BE WORTH. Uber prices a day's trips on a
        weekly report walked overnight, so a day not yet walked holds hundreds

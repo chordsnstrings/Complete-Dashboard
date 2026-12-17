@@ -1139,7 +1139,16 @@ async function tipSignal() {
               sum(tips) AS tips, sum(net) AS fare
        FROM driver_statement_day
        WHERE source <> 'ledger' AND NOT pseudo
-       GROUP BY name_key, 3, 4)
+       GROUP BY name_key, 3, 4
+       /* A WEEK UBER HAS FILED, never the running one (2026-12-17, CAL-M1b).
+          The running week's rows are Uber's REST tail: net and tips since the
+          driver's last DAILY payout. A ratio over them is a ratio over the
+          last trip or two — and the tail's tip line arrives on its own
+          schedule (14–20 Dec: tips on 66 of 91 drivers' periods) — so a
+          driver could be told he "earns tips at 0.0% of fare" for a week
+          nobody has filed. Any week holding a tail day is left out whole: a
+          part-filed week is not a week's rate either. */
+       HAVING NOT coalesce(bool_or(root_priced = false), false))
      SELECT * FROM t WHERE fare > 200 ORDER BY (coalesce(tips,0)/nullif(fare,0)) ASC LIMIT 40`);
   if (rows.length < 4) return 0;
   const rates = rows.map((r) => Number(r.tips || 0) / Number(r.fare || 1));

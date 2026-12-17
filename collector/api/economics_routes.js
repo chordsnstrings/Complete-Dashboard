@@ -47,6 +47,7 @@
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
 import { fleetIncome, chooseBasis, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { vehiclesOverWindow } from './custody_sql.js';
+import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { CABMAN_MOVE_DAYS } from './telemetry_sql.js';
 /* The alerts-per-distance rule, in one place. Both tables on this page carry a
    safety rate and both were dividing a partial numerator by a whole-window
@@ -967,11 +968,18 @@ export function economicsRoutes(app, { q, wrap, range }) {
          driver_ext_id — src/rollup.js groups them by it when it writes them —
          so this join reaches them; the null-id rows are the workbook, which
          this predicate excludes anyway. */
+      /* FILED statements only (2026-12-17, CAL-M1b): the running week's rows
+         are Uber's REST tail — what is unpaid since the driver's last DAILY
+         payout — and this ledger took them as the week's statement. Measured
+         on production for 14–17 Dec: its people summed AED 30,827.73 where
+         the Overview read 118,751.60. Those days are valued below from the
+         person's own trips instead (openTailTripsSql), as driver_day values
+         them, so a person's running week is what he drove, not two trips. */
       q(`SELECT driver_ext_id, platform,
                 round(sum(net)::numeric,2) statement_net,
                 count(DISTINCT day)::int statement_days
            FROM driver_statement_day
-          WHERE source <> 'ledger' AND net IS NOT NULL
+          WHERE source <> 'ledger' AND net IS NOT NULL AND ${filedStatement()}
             AND driver_ext_id IS NOT NULL
             AND day BETWEEN $1::date AND $2::date
             AND ($3::text IS NULL OR platform=$3) AND ($4::text IS NULL OR fleet_id=$4)
@@ -1406,13 +1414,35 @@ export function economicsRoutes(app, { q, wrap, range }) {
       if (!stmtByAccount.has(t2.driver_ext_id)) stmtByAccount.set(t2.driver_ext_id, []);
       stmtByAccount.get(t2.driver_ext_id).push(t2);
     }
+    /* THE RUNNING WEEK, from the person's own trips (CAL-M1b). On each day
+       whose Uber statement is the REST tail, the account's trips at their
+       fare plus Uber's fee on each — the value driver_day gives the same day
+       since CAL-M1 — onto the same channel row the statement lands on, so
+       chooseBasis reads one statement-shaped figure for the window. */
+    const openTail = await q(openTailTripsSql(
+      'AND ($3::text IS NULL OR n.platform = $3) AND ($4::text IS NULL OR n.fleet_id = $4)'), p);
+    for (const t2 of openTail) {
+      if (!stmtByAccount.has(t2.driver_ext_id)) stmtByAccount.set(t2.driver_ext_id, []);
+      stmtByAccount.get(t2.driver_ext_id).push({ driver_ext_id: t2.driver_ext_id,
+        platform: t2.platform, statement_net: t2.open_net, statement_days: t2.open_days,
+        open_week_from_trips: t2.open_net });
+    }
     for (const y of pay) {
       const r = person(y.driver_name, y.driver_ext_id);
       r.payouts = add(r.payouts, y.payouts);
       for (const c of (stmtByAccount.get(y.driver_ext_id) || [])) {
         const e = chanOf(r, c.platform);
         e.statement_net = add(e.statement_net, Number(c.statement_net));
-        e.statement_days = Math.max(e.statement_days || 0, c.statement_days || 0);
+        /* Two accounts of one person cover the same days, so each kind takes
+           the larger; a filed day and a running-week day are DIFFERENT days,
+           so the two kinds add. */
+        if (c.open_week_from_trips != null) {
+          e.open_days = Math.max(e.open_days || 0, c.statement_days || 0);
+          r.open_week_from_trips = add(r.open_week_from_trips, Number(c.open_week_from_trips));
+        } else {
+          e.filed_days = Math.max(e.filed_days || 0, c.statement_days || 0);
+        }
+        e.statement_days = (e.filed_days || 0) + (e.open_days || 0);
       }
       for (const c of (y.channels || [])) {
         const e = chanOf(r, c.platform);
@@ -1531,6 +1561,9 @@ export function economicsRoutes(app, { q, wrap, range }) {
            driver_day. (That particular zero was never a payout at all — see
            src/sources/yango.js and sql/schema_v139.sql, CAL-M2 — but a
            genuine zero payout still lands here, and must still be said.) */
+        /* How much of `money` is the running Uber week valued from this
+           person's own trips — Uber has not filed that week yet (CAL-M1b). */
+        open_week_from_trips: r.open_week_from_trips ?? null,
         set_aside_fares: income.set_aside_fares ?? null,
         set_aside_fare_bookings: income.set_aside_fare_bookings ?? null,
         attributed_payouts: r.payouts, reported_fares: r.fares || null, cash: r.cash,
@@ -1629,6 +1662,13 @@ export function economicsRoutes(app, { q, wrap, range }) {
            drove_unpaid, and the fares beside it are the ones NOT in `money`. */
         money_unstated: rows.filter((r) => r.band === 'money_unstated').length,
         set_aside_fares: sum((r) => r.set_aside_fares) || null,
+        /* The part of `money` that is the running Uber week valued from the
+           trips, with the reason no statement stands for it (CAL-M1b). */
+        open_week_from_trips: sum((r) => r.open_week_from_trips) || null,
+        open_week_why: rows.some((r) => r.open_week_from_trips != null)
+          ? `${RUNNING_WEEK_WHY}. Those days are each trip’s own fare less Uber’s fee on it, as the `
+            + 'driver pages value them.'
+          : null,
         money, payouts: sum((r) => r.payouts), fares: sum((r) => r.fares),
         bookings: rows.reduce((a, r) => a + r.bookings, 0),
         km: sum((r) => r.km),

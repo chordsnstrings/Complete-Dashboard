@@ -848,6 +848,13 @@ async function moneyScreen(deck, ctx) {
           + `${fmt(k.trips)} bookings that carry a price. Net earnings is ${money(inAll)}, `
           + 'each channel counted once on the best report it files: '
           + [n(k.accounted_statements) ? `${money(n(k.accounted_statements))} on platform statements` : null,
+            /* The open Uber week's part, which /api/kpis names apart from the
+               statements (nameDerived); the desktop Overview names it since
+               CAL-R4 and this list did not, so on any window touching the
+               running week its parts fell short of the figure they explain
+               (CAL-M1b review). */
+            n(k.accounted_derived) ? `${money(n(k.accounted_derived))} worked out from the Uber week not `
+              + 'filed yet, at the commission measured on the weeks before' : null,
             n(k.accounted_fares) ? `${money(n(k.accounted_fares))} in fares` : null,
             n(k.accounted_payouts) ? `${money(n(k.accounted_payouts))} in payouts` : null,
           ].filter(Boolean).join(', ')

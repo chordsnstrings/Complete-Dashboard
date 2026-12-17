@@ -61,7 +61,13 @@ const comp = (drv, cat, parent, amount) => q(
      (platform, driver_ext_id, fleet_id, period_start, period_end, category, parent, amount, currency, driver_name)
    VALUES ('uber', $1, 'ecosine', '2026-08-10', '2026-08-16', $2, $3, $4, 'AED', $5)`,
   [drv, cat, parent, amount, `Drv ${drv}`]);
+/* A FILED week carries Uber's own root (your_earnings), as every closed week on
+   production does (2026-12-17, CAL-M1b): a period priced from REST net_fare
+   alone is root_priced = false — the running week's tail, unpaid since the
+   last daily payout — which every statement reader now leaves out. The root
+   equals the net line here, so no figure below moves. */
 for (const drv of ['u0', 'u1']) {
+  await comp(drv, 'your_earnings', null, 1400);
   await comp(drv, 'fare', 'your_earnings', 2000);
   await comp(drv, 'service_fee', 'your_earnings', -500);
   await comp(drv, 'net_fare', null, 1400);
