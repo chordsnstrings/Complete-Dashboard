@@ -25,7 +25,7 @@
    this page is generated — the sentences are composed from the same figures
    the tables show, so a reader can check any claim against the row under it. */
 import { el, esc, panel, loading, tableFrom, kpiRow, note, verdict, pill, plural, countOf,
-  sourceLine, money, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+  sourceLine, sourceLabel, money, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, heatmap, hbars, scatter } from './charts.js';
 import { q, href, windowLabel } from './data.js';
 
@@ -137,6 +137,10 @@ export async function renderOptimise(root) {
            from a week of evidence. */
         + `${fmt(Math.round(upside))} more ${plural(Math.round(upside), 'trip')} over this window `
         + `(${Math.round((upside / Math.max(1, jobsSeen)) * 100)}% on the ${fmt(Math.round(jobsSeen))} `
+        /* Which channel's bookings those are (CAL-T3): the route counts the
+           availability feed's own channels, not every channel this page's
+           footer speaks of (review, 2026-12-17). */
+        + `${(bal?.job_platforms || []).length ? `${bal.job_platforms.map(sourceLabel).join(' and ')} bookings ` : ''}`
         + 'this view covers) on hours already being paid for — no extra driver, no extra car.'
       : null,
   };

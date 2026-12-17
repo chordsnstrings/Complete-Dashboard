@@ -233,6 +233,23 @@ if (want('vehicle-overview')) {
     await ctx.close();
   }
   {
+    /* CAL-T9 (2026-12-17): production's vehicle_utilisation has never held a
+       row, and the route now says so (utilisation_feed false). The reason is
+       then that nothing collects the report, never that this WINDOW misses a
+       report that exists — on the tile and in the † cell alike (synthetic).
+       REVERSION (run 2026-12-17): utilAbsent's feed branch removed -> both
+       checks fail (the window wording comes back). */
+    const noFeed = (q, real) => ({ ...real, utilisation: null, hours_online: null, hours_on_trip: null, earnings_per_hour: null, trips_per_online_hour: null, utilisation_feed: false });
+    const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/vehicle/kpis': noFeed } });
+    const s = await shape(page);
+    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+    check('utilisation never collected: the tile says no feed is collected, not that this window misses a report',
+      /no per-vehicle utilisation feed is collected/.test(s.na.Utilisation || '') && !/in this window/.test(s.na.Utilisation || ''), JSON.stringify(s.na));
+    check('† utilisation carries the same reason, for every car', /No per-vehicle utilisation feed is collected/.test(ab.Utilisation?.why || '')
+      && /every car/.test(ab.Utilisation?.why || ''), JSON.stringify(ab.Utilisation));
+    await ctx.close();
+  }
+  {
     const { ctx, page } = await open('arkiv', H, { width: 390 });
     check('#vehicle/overview at 390: nothing scrolls sideways', (await shape(page)).overflowX <= 0);
     await ctx.close();

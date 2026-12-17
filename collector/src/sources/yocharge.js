@@ -471,7 +471,9 @@ export async function syncSessions({ q, ycGet, now = new Date(), watched, budget
 /* PowerDrive rarely knows the car: of the 142 vehicles our fleet-group
    customers registered on 2026-11-03, 34 carried a number and 15 equalled one
    of our plates. So a session is put on a car by, in order:
-     session_plate  its own vehicle number equals one of our plates;
+     session_plate  its own vehicle number equals one of our plates, and the
+                    linked driver's bookings near it do not name only other
+                    cars (CAL-K1, below);
      only_car       the linked driver drove one car (a booking with a plate)
                     that Dubai day;
      nearest_trip   they drove more than one; the car of the booking nearest
@@ -504,7 +506,34 @@ export async function syncSessions({ q, ycGet, now = new Date(), watched, budget
      · plates are counted once, grouped;
      · ATTRIBUTE_BATCH sessions a statement, stamped with the run
        (attributed_at) so a batch never picks up one this run already did.
-   A failure here does not fail the run (collect marks it partial). */
+   A failure here does not fail the run (collect marks it partial).
+
+   A SESSION'S OWN PLATE IS EVIDENCE, NOT PROOF (CAL-K1, 2026-12-17).
+   session_plate used to win outright: the PowerDrive account's registered
+   vehicle_number, matched to one of our plates, put the charge on that car
+   with no look at who drove what. Four accounts carry a COLLEAGUE'S plate
+   (a stale registration), so in November 2026 226 charges, 6,258.4 kWh and
+   AED 7,885.54 — 5.9% of all on-car kWh — sat on cars the linked driver did
+   not drive within ±12 h, while he drove another car the whole time
+   (measured on production by the auditor and again by the verifier to the
+   0.1 kWh). One account put 65 charges and 2,239.8 kWh on L44305 (60% of
+   its month) while its driver drove only L46194, which read 0 charges over
+   30 worked days; L73539 read 0 over 24. On 6 Nov L44305 showed two
+   simultaneous charges at two chargers — the stale plate's and the real
+   driver's.
+
+   So the session's plate is kept only when it AGREES with the linked
+   person's own plated bookings within ±NEAR_HOURS — it is one of their
+   plates — or when there are none to contradict it (no link, or a driver
+   with no plated booking near the charge, where the registration is the
+   only evidence there is). A contradicted plate falls through to only_car /
+   nearest_trip and the basis says which. Replayed on production November
+   2026: exactly the 328 rows (226 with energy) above move, and no other row
+   changes. Because a late booking can now contradict a plate, session_plate
+   is rechecked over RECHECK_DAYS like no_trip; sql/schema_v140.sql makes
+   every older session_plate row eligible once.
+   A charge naming no plate of ours ('MODEL Y' — a model, not a plate) is not
+   a contradiction and is attributed by the driver's bookings as before. */
 export const ATTRIBUTE_DAYS = 8;
 export const RECHECK_DAYS = 31;
 export const ATTRIBUTE_BATCH = 2000;
@@ -526,7 +555,7 @@ export async function attributeSessions(q, { days = ATTRIBUTE_DAYS, recheck = RE
            AND (cs.plate_basis IS NULL
                 OR cs.attributed_person IS DISTINCT FROM l.person_id
                 OR cs.started_at > now() - make_interval(days => $1::int)
-                OR (cs.plate_basis = 'no_trip' AND cs.started_at > now() - make_interval(days => $2::int)))
+                OR (cs.plate_basis IN ('no_trip', 'session_plate') AND cs.started_at > now() - make_interval(days => $2::int)))
          ORDER BY cs.started_at DESC, cs.id
          LIMIT $3),
       sp AS (
@@ -550,17 +579,25 @@ export async function attributeSessions(q, { days = ATTRIBUTE_DAYS, recheck = RE
       plates AS (SELECT id, count(DISTINCT plate)::int AS n FROM trips GROUP BY id),
       nt AS (
         SELECT DISTINCT ON (id) id, plate FROM trips
-         ORDER BY id, abs(extract(epoch FROM requested_at - started_at)), plate)
+         ORDER BY id, abs(extract(epoch FROM requested_at - started_at)), plate),
+      /* The session's own plate, kept only where the linked driver's own
+         bookings do not contradict it (CAL-K1) — see the note above. */
+      spk AS (
+        SELECT sp.id, sp.plate FROM sp
+         WHERE NOT EXISTS (SELECT 1 FROM trips x WHERE x.id = sp.id)
+            OR EXISTS (SELECT 1 FROM trips x WHERE x.id = sp.id
+                        AND upper(regexp_replace(x.plate, '[^A-Za-z0-9]', '', 'g'))
+                          = upper(regexp_replace(sp.plate, '[^A-Za-z0-9]', '', 'g'))))
       UPDATE charging_session cs SET
-        plate = coalesce(sp.plate, nt.plate),
-        plate_basis = CASE WHEN sp.plate IS NOT NULL THEN 'session_plate'
+        plate = coalesce(spk.plate, nt.plate),
+        plate_basis = CASE WHEN spk.plate IS NOT NULL THEN 'session_plate'
                            WHEN pl.n = 1 THEN 'only_car'
                            WHEN pl.n > 1 THEN 'nearest_trip'
                            WHEN t.person_id IS NULL THEN 'no_link'
                            ELSE 'no_trip' END,
         attributed_person = t.person_id,
         attributed_at = $4::timestamptz
-        FROM todo t LEFT JOIN sp ON sp.id = t.id LEFT JOIN nt ON nt.id = t.id LEFT JOIN plates pl ON pl.id = t.id
+        FROM todo t LEFT JOIN spk ON spk.id = t.id LEFT JOIN nt ON nt.id = t.id LEFT JOIN plates pl ON pl.id = t.id
        WHERE cs.id = t.id
       RETURNING cs.plate_basis`, [days, recheck, batch, runAt.toISOString(), NEAR_HOURS]);
     for (const x of r) n[x.plate_basis] = (n[x.plate_basis] || 0) + 1;
