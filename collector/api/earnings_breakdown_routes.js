@@ -71,35 +71,49 @@ const n0 = (v) => (v == null ? 0 : Number(v));
    (+160,414.48 in all, every one of them carrying tips or Salik); 66 within
    AED 1; 51 paid LESS by over AED 1 (−2,968.66, down to −301.25; 47 of them
    carried tips or Salik, which therefore cannot be the cause); and 6 where
-   the cash the driver kept exceeded the week's net — the driver owed Uber
-   the difference, and the "left over" beside that is the payout plus his
-   debt, not a tip. Nothing in the statement or the payout rows names what
+   the cash the driver kept exceeded the week's net, so the driver owed Uber
+   the difference. Nothing in the statement or the payout rows names what
    was taken off a short week (7 of 7 daily payouts are on record for most of
-   them), so the sentence says the shortfall and that its cause is not in
-   what Uber sends, rather than borrowing the positive case's reason.
+   them; none of the 51 follows a week the driver ended owing Uber), so the
+   sentence says the shortfall and that its cause is not in what Uber sends,
+   rather than borrowing the positive case's reason.
 
    Within AED 1 either way is rounding across seven daily payouts and is said
-   as agreement. The order matters: cash above net is checked first, because
-   its residual is positive by construction and would otherwise read as
-   tips. */
+   as agreement.
+
+   CASH ABOVE NET IS A CLAUSE, NOT A FOURTH SIGN (review of SIB2,
+   2026-12-17). The first version ended the sentence there — "what Uber paid
+   into the bank is set against that debt here, not against tips" — on the
+   premise that such a week's Left over is positive by construction. It is
+   not: Uber files the debt as NEGATIVE daily payouts. Of the 6 weeks on
+   production (2026-09-01..12-13), 5 have payout rows summing below zero
+   (−1.90 to −49.31 for the week), and the Left over is −4.59, −1.06, −0.71,
+   +20.74, +21.48 and +31.92: one agrees within AED 1, in two Uber took more
+   than the debt, in three less. So the debt is stated first, and the Left
+   over is then explained by its own sign like any other week's. */
 export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
   const aed = (v) => `AED ${Number(v).toFixed(2)}`;
   if (residual == null) return 'the payout cannot be set against this week\u2019s statement: its net is not filed';
-  if (net != null && cash != null && Number(cash) > Number(net)) {
-    return `the driver kept ${aed(cash)} in cash, ${aed(-kept)} more than the week\u2019s net of ${aed(net)}, `
-      + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; what Uber paid into the bank `
-      + 'is set against that debt here, not against tips';
-  }
+  const owed = net != null && cash != null && Number(cash) > Number(net)
+    ? `the driver kept ${aed(cash)} in cash, ${aed(-kept)} more than the week\u2019s net of ${aed(net)}, `
+      + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; `
+    : '';
   if (residual > 1) {
-    return `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
-      + 'which the statement\u2019s net leaves out';
+    /* With a debt the week's payout rows are often negative, and "the
+       payout carries tips" would describe money paid that was not; the
+       arithmetic is said instead, with the same three terms behind it. */
+    return owed
+      ? `${owed}Uber\u2019s payout rows come to ${aed(residual)} more than the net less the cash kept \u2014 `
+        + `tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, which the statement\u2019s net leaves out`
+      : `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
+        + 'which the statement\u2019s net leaves out';
   }
   if (residual < -1) {
-    return `Uber paid ${aed(-residual)} less than the statement\u2019s net less the cash kept. Tips and Salik only `
+    return `${owed}Uber paid ${aed(-residual)} less than the statement\u2019s net less the cash kept. Tips and Salik only `
       + 'add to a payout, so they do not explain it, and nothing Uber sends \u2014 statement or payout \u2014 '
       + 'says what was taken off';
   }
-  return 'the payout matches the statement\u2019s net less the cash kept, to within AED 1';
+  return `${owed}the payout matches the statement\u2019s net less the cash kept, to within AED 1`;
 }
 
 export function earningsBreakdownRoutes(app, { q, wrap }) {

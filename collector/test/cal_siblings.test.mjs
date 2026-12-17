@@ -200,11 +200,30 @@ check('paid LESS (−70): said as a shortfall, and tips are not offered as its c
   w2?.residual === -70 && /Uber paid AED 70\.00 less/.test(w2.why || '') && /do not explain it/.test(w2.why || '')
   && !/carries tips/.test(w2.why || ''), j(w2));
 check('cash above net: the driver owed Uber the 70, and the Left over beside it is not called tips',
-  w3?.owed_after_cash === -70 && w3.residual === 70 && /owed Uber AED 70\.00/.test(w3.why || '') && !/carries tips/.test(w3.why || ''), j(w3));
+  w3?.owed_after_cash === -70 && w3.residual === 70 && /owed Uber AED 70\.00/.test(w3.why || '') && !/carries tips/.test(w3.why || '')
+  && /payout rows come to AED 70\.00 more than the net less the cash kept/.test(w3.why || '') && !/paid into the bank/.test(w3.why || ''), j(w3));
 /* REVERSION (run 2026-12-17): the route's why back on the one sentence ->
    the second and third checks fail (both read "the payout carries tips …"). */
 check('within AED 1 either way is agreement, not tips',
   /matches .* to within AED 1/.test(wholeWeekWhy({ net: 700, cash: 70, kept: 630, residual: -0.4, tips: 3 })));
+/* Cash above net, the way Uber actually files it (review of SIB2): the debt
+   arrives as NEGATIVE daily payouts. Production week of 2026-11-23: net
+   42.81, cash 67.08 (owed 24.27), payouts −24.98, Left over −0.71; week of
+   2026-09-14: net 274.52, cash 319.24 (owed 44.72), payouts −49.31, Left
+   over −4.59. Nothing was paid into the bank in either, so the sentence may
+   not say what was paid "is set against that debt": it states the debt, then
+   explains the Left over by its own sign. */
+{
+  const settled = wholeWeekWhy({ net: 42.81, cash: 67.08, kept: -24.27, residual: -0.71 });
+  check('cash above net, debt taken back by negative payouts: the debt, then agreement — not money paid into the bank',
+    /owed Uber AED 24\.27/.test(settled) && /matches .* to within AED 1/.test(settled) && !/paid into the bank/.test(settled), settled);
+  const over = wholeWeekWhy({ net: 274.52, cash: 319.24, kept: -44.72, residual: -4.59 });
+  check('…and where Uber took more than the debt, the shortfall is said beside it',
+    /owed Uber AED 44\.72/.test(over) && /Uber paid AED 4\.59 less/.test(over) && !/paid into the bank/.test(over), over);
+  /* REVERSION (review, 2026-12-17): the first version's terminal sentence
+     for cash above net ("what Uber paid into the bank is set against that
+     debt here") -> both checks fail. */
+}
 {
   const src = readFileSync(new URL('../api/public/earnwhere.js', import.meta.url), 'utf8');
   check('the Uber caption no longer says every whole week is net less cash plus tips',
