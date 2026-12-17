@@ -943,8 +943,20 @@ function revenueCharts(host, AK, d, live, t) {
   else {
     const counted = { statement: 'statement_net', partial_statement: 'statement_net', payout: 'payouts',
       partial_payout: 'payouts', fares: 'fares', partial_fares: 'fares' }[u.basis];
+    /* THE OPEN WEEK IS NOT A STATEMENT LINE (CAL-M1b review). /api/revenue
+       fills the Uber week not filed yet, so u.statement_net carries that
+       week's derived money — 104,786.62 of 118,748.25 for 14–17 Dec 2026 on
+       production — and this bar printed all of it as "Statement net", the
+       caption nameDerived exists to keep derived money out from under, beside
+       gross, fees and cash that leave the same week out. The bar says how
+       much of it is worked out, and the caption which days and why. */
+    const derived = Number(u.open_week_derived) || 0;
+    const rw = (d.running_week || []).filter((w) => w && w.from && w.platform === 'uber');
     const ways = [
-      ['fares', 'Fares on the trips'], ['statement_gross', 'Statement gross'], ['statement_net', 'Statement net'],
+      ['fares', 'Fares on the trips'], ['statement_gross', 'Statement gross'],
+      ['statement_net', derived
+        ? `Statement net, ${money(derived)} of it worked out from the week not filed yet`
+        : 'Statement net'],
       ['payouts', 'Paid into the bank'], ['statement_fees', 'Service fee Uber kept'], ['statement_cash', 'Cash taken at the kerb'],
     ];
     const have = ways.filter(([k]) => u[k] != null && Number.isFinite(Number(u[k])));
@@ -954,7 +966,13 @@ function revenueCharts(host, AK, d, live, t) {
         { signed: false, color: '--c-uber', valueFmt: (v) => money(v) });
       const missing = ways.filter(([k]) => !have.some(([h]) => h === k)).map(([, l]) => l.toLowerCase());
       six.body.append(el('p', 'cap', esc(`One flow of money seen at six points; only the one marked "counted" is in Accounted for. `
-        + (missing.length ? `Not filed in this window: ${andList(missing)}.` : ''))));
+        + (missing.length ? `Not filed in this window: ${andList(missing)}.` : '')
+        + (rw.length
+          ? ` ${dateStr(rw[0].from)} → ${dateStr(rw[0].to)} is `
+            + (derived ? 'in the net only, worked out from its own fares less the commission measured on the '
+              + 'weeks before; every other statement line leaves it out' : 'left out of every statement line')
+            + `: ${rw[0].why}.`
+          : ''))));
     }
   }
 }

@@ -161,6 +161,11 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
   check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
+  /* "Uber's money, six ways" drew the filled statement_net as "Statement net"
+     beside gross, fees and cash that leave the running week out. */
+  check('…and its "six ways" panel does not print derived money as "Statement net"',
+    /\['statement_net', derived\s*\?/.test(revSrc) && /Number\(u\.open_week_derived\)/.test(revSrc)
+      && /in the net only, worked out from its own fares/.test(revSrc));
 }
 const DC = await get(`/api/day?day=${shift(C2[0], 2)}`);
 check('…and a closed day keeps Uber\u2019s statement (75), nothing derived',
