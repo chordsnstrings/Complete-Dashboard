@@ -337,9 +337,10 @@ const ev = (atT, status) => q2(
 await ev('2026-07-20T06:00:00+04', 'ONLINE');
 await ev('2026-07-27T23:30:00+04', 'OFFLINE');
 /* One job from 22:00 on the window's last day to 04:00 the next: two of its
-   six hours are inside the window. */
+   six hours are inside the window. An Uber job: the job half is read over
+   the feed's own channels only (CAL-T3), and the feed here is Uber's. */
 await q2(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, ended_at, status)
-          VALUES ('yango', 'sj1', 'ecosine', 's1', 'Test Supply', '2026-07-27T22:00:00+04', '2026-07-28T04:00:00+04', 'completed')`);
+          VALUES ('uber', 'sj1', 'ecosine', 's1', 'Test Supply', '2026-07-27T22:00:00+04', '2026-07-28T04:00:00+04', 'completed')`);
 const { get, server } = await mountAll(db2);
 const ua = await get('/api/unauthorized/attributed?from=2026-11-01&to=2026-11-30&limit=500');
 const uaRow = (ua.body?.rows || []).find((r) => r.plate === 'LH1');
