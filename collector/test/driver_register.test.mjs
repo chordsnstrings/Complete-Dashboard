@@ -133,8 +133,11 @@ check('a cash fare RAISES what the driver holds, at the trip',
 check('and it is the platform\'s payments figure, not the rider\'s fare',
   byRef['trip:t1'].fare === 29.83 && byRef['trip:t1'].cash_basis === 'payments_report',
   JSON.stringify(byRef['trip:t1']));
-check('a trip with no payments blob falls back to the fare and says so',
-  byRef['trip:t3'].cash_in === 50 && byRef['trip:t3'].cash_basis === 'fare_only',
+/* t3 is a Bolt trip: its fallback is Bolt's price, which is AT MOST what
+   the driver took (a cash discount Bolt did not report may be in it), so
+   the basis says bolt_price, not the fare floor (schema_v136.sql, CAL-C5). */
+check('a trip with no payments blob falls back to the price and says which kind',
+  byRef['trip:t3'].cash_in === 50 && byRef['trip:t3'].cash_basis === 'bolt_price',
   JSON.stringify(byRef['trip:t3']));
 
 /* THE ONE A BLANK CELL WOULD GET WRONG. */

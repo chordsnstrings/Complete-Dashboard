@@ -454,4 +454,8 @@ export const SCHEMA_FILES = [
      trip.price — a price is money only once Bolt finalised a fare
      (FIX-STATUS BQP; src/sources/bolt.js portalRow applies it from now on). */
   'schema_v135.sql',
+  /* trip_cash: Bolt cash is Bolt's own figure (price − cash discount) where
+     its order is held, at most the price where not; v80's columns unchanged
+     (FIX-STATUS CASH, CAL-C5). */
+  'schema_v136.sql',
 ];

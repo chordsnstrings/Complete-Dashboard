@@ -176,7 +176,7 @@ check('the most to collect comes first', cc[0]?.Driver === 'Test Driver B' && cc
 check('a card-only driver is not on the cash sheet', !cc.some((r) => r.Driver === 'Test Driver D' && r['Cash trips'] === 0));
 
 const rm = text(all.file, 'Read me');
-check('the notes give the definition in words', /To hand in = cash from trips \+ advances recorded − hand-ins recorded/.test(rm));
+check('the notes give the definition in words', /To hand in = cash from trips − what card payments paid of them \+ advances recorded − hand-ins recorded/.test(rm));
 check('…name the platform whose trips are not priced, and why', /Uber: 2 cash trips have no amount yet — Uber publishes a trip’s amount on its payments report hours after the ride/.test(rm) && /read every hour/.test(rm));
 check('…say a failed collection by name', /Bolt — Ecosine \| The latest collection \(2026-09-07 23:55\) FAILED; the last good one was 2026-09-06 00:00/.test(rm), rm.split('\n').filter((l) => /Bolt —/.test(l)).join(' / '));
 check('…say payouts are by the day they arrived', /Listed by the day the money ARRIVED/.test(rm) && /Yango \| Yango does not publish a transfer/.test(rm));

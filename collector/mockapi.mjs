@@ -4675,7 +4675,8 @@ app.get('/api/settlement/mix', (_, r) => r.json({
   total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'],
   pos_driver: { trips: 190, priced_trips: 190, revenue: 21400 },
   pos_card: { on_cash: 1200, from: '2026-08-01', to: '2026-11-21', absent: null },
-  cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600 },
+  cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600,
+    card_unplaced: { payments: 12, amount: 840.5 }, at_most: true },
   classes: [
     { settlement_class: 'card', label: 'Card', meaning: 'Cleared through a card processor at the end of the ride.',
       trips: 820, trip_share_pct: 38.3, priced_trips: 210, revenue: 24800, avg_fare: 118.1, km: 9800, foc_trips: 0, platforms: ['uber', 'hotel'], last_at: new Date().toISOString() },
@@ -9137,7 +9138,7 @@ const LEDGER_FLEET_EXPOSURE = ({
             + 'trips since that date over this person\'s accounts, minus deposits recorded '
             + 'since.' },
         total: 3500, total_absent_reason: null },
-      pay_book: -3500, earned: 10000, earned_absent_reason: null, earning_days: 21,
+      pay_book: -3500, earned: 10000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 21,
       exposure_pct: 35, exposure_absent_reason: null, policy_pct: 35, over_policy: false,
       verdict: 'within the 35% line', last_entry: '2026-09-15' },
     { person_id: 2, name: 'Mohammed Selim Shafiqur Rahman', cash_rule: 'net_against_pay',
@@ -9145,7 +9146,7 @@ const LEDGER_FLEET_EXPOSURE = ({
       accounts: 1, accounts_with_revenue: 1,
       owes: { advance: 2000, deduction: 300, cash: 500, cash_absent_reason: null,
         total: 2800, total_absent_reason: null },
-      pay_book: 0, earned: 5000, earned_absent_reason: null, earning_days: 19,
+      pay_book: 0, earned: 5000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 19,
       exposure_pct: 56, exposure_absent_reason: null, policy_pct: 35, over_policy: true,
       verdict: 'over the 35% line — an override is needed. Nothing is blocked: the approval '
         + 'flow arrives with user management.', last_entry: '2026-09-18' },
@@ -9160,7 +9161,7 @@ const LEDGER_FLEET_EXPOSURE = ({
         total: null,
         total_absent_reason: 'the cash component is unknown, and the policy counts cash the '
           + 'driver holds inside the 35%.' },
-      pay_book: 0, earned: 8000, earned_absent_reason: null, earning_days: 20,
+      pay_book: 0, earned: 8000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 20,
       exposure_pct: null,
       exposure_absent_reason: 'the cash component is unknown, and a figure without it would '
         + 'understate exposure, which is the dangerous direction.',

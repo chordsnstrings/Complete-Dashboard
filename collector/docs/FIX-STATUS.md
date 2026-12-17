@@ -8330,3 +8330,24 @@ Bolt rows priced with nothing finalised 778 → 0; the 263 fees (AED 4,155.60) k
 Bolt November 29,315.70; person p80's November `driver_day.money` 9,957.25 → 9,334.25, rebuilt by the boot full pass at
 14:52 UTC (it waited for the lock, BQP5).
 
+
+## CASH – the cash findings of the calculation audit (2026-12-17)
+
+The operator, after the calculation audit (docs/AUDIT.md, CAL-C1..C6): "fix the cash. Don't change identity" (the
+identity exposure, CAL-M9, stays as it is by the operator's decision; the other 33 findings were not taken up).
+
+| id | fix |
+|---|---|
+| CASH1 (CAL-C2) | **"To hand in" takes off what card payments paid of the cash fares** (`api/money_workbook.js` takeCardOff, run by `cashToCollect` and `buildMoneyWorkbook`; `src/card_notes.js` cardNet `withDays`). The Cash to collect and Cash by day sheets and the 07:00 report's list now carry the card part beside cash, booked on the fare's own day, from 1 Aug 2026 through the card sheet's last day — the rule Cash in hand already used (CARD-3c). Where the card part cannot be known (before 1 Aug, no Emirates ID, an account on no person, a fare after the sheet's last day, the sheet unread) nothing is taken off and the figure is AT MOST, with the reason on the row. November 2026: To hand in had been AED 44,445.74 above Cash in hand; the 07:00 list of 17 Dec named 46 drivers where 38 hold AED 500 or more. |
+| CASH2 (CAL-C1) | **The Settlement cash panel reads `trip_cash`** (`api/analytics_routes.js` cash-exposure, also the assistant's cash_trips): completed cash trips only, at the platform's own cash figure, windowed on Dubai days as the Finance tile is. November: 3,361 trips and AED 222,177.90 taken, not 4,380 "bookings" and 205,596.05; the caveat and the verdict (`api/public/settlement.js`) no longer call bookings that never ran "a channel that does not report a fare". |
+| CASH3 (CAL-C6) | **Finance's Cash in hand says AT MOST when card could not be placed** (`api/analytics_routes.js` settlement/mix `cash_in_hand.card_unplaced`, `at_most`; `api/public/app.js`). Card on a terminal with no driver, or on an Emirates ID no person holds, comes off nobody: November held 278 such payments, AED 22,043.80, beside a figure shown as exact. |
+| CASH4 (CAL-C5) | **Bolt cash is Bolt's own figure** (`sql/schema_v136.sql`): price − the rider's cash discount where Bolt's order is held (basis `bolt_order`, Egari), and AT MOST the price where not (`bolt_price`, Ecosine) — the opposite of the fare floor (`fare_only`), so the ledger no longer counts Bolt as a floor. No toll is added (Bolt files none in its cash figure). November: Bolt cash 10,667 → 10,583 (Egari 3,836 → 3,752, Bolt's own figure to the dirham). The view keeps v80's thirteen columns exactly (older files replay; `test/route_smoke.test.mjs` REDEFINED). `cash_fare_day` follows at the boot rollup, `card_fare_day` at its daily full rebuild. The view is about twice as slow to scan (a lateral lookup per row): a month 0.6 → 1.3 s, a person 11 ms; the all-time readers read the per-day tables. |
+| CASH5 (CAL-C3) | **"Generated" (#advances, #salary, the lending-line preview) is the work on every platform** (`api/ledger_routes.js` rev CTEs): `driver_day.money` over the person's accounts — Uber's statement net, Bolt, hotel and Yango at their prices — not Uber's payout report alone, with `earned_basis` saying so. November: 17 working people read 0.00 or "no earnings"; none do now (1,252,717.07 against 954,182.97). No policy is set, so no verdict moves. |
+| CASH6 (CAL-C4) | **The earnings breakdown's Bolt cash line is Bolt's own figure** (`api/earnings_breakdown_routes.js`): ride price + booking fee − cash discount, so it agrees with the Cash in hand split on the same panel (p80 November: 454, not 439). "Riders paid" for Bolt is labelled what it is, ride prices before Bolt's booking fee. |
+
+Also: the "Where the money went" panel no longer leads an ABSENT Net earnings tile with a figure (`api/public/earnwhere.js`;
+`test/arkiv_people`), and the phone harness answers the breakdown route 404 as an older server would (`test/phone_harness.mjs`)
+— two regressions of EBD that only the browser suites see.
+
+Proven: `test/cash_audit_fixes.test.mjs` (14 checks: C2 ×5, C5 ×4, C1 ×2, C6 ×2, C3 ×1) and `test/earnings_breakdown.test.mjs`
+(C4); reverting each fix turns its check red (6 of 6), and the absent-tile guard (arkiv_people driver-earnings). Not yet deployed.

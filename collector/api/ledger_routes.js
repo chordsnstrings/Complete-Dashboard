@@ -1421,17 +1421,30 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             AND ($2::date IS NULL OR e.effective_on <= $2::date)
           GROUP BY e.person_id
        ),
-       /* The denominator, summed over THE SAME account list. */
+       /* The denominator, summed over THE SAME account list.
+          ────────────────────────────────────────────────────────────────
+          WHAT THE PERSON'S WORK GENERATED, on every platform (2026-12-17,
+          CAL-C3). This summed driver_payout_day.earnings — Uber's payout
+          report (the bank wire, already net of the cash the driver kept) and
+          Yango's rows, which are all 0.00 — so hotel, Bolt and Yango work did
+          not exist here: a hotel-only driver with AED 55,105.30 of completed
+          work read as a measured 0.00, and in November 16 people with AED
+          97,650.85 of non-Uber fares read 0.00 or "none of this person's
+          linked accounts reported earnings" (the calculation audit). It is
+          now driver_day.money over the same accounts: Uber's statement net,
+          after Uber's fee, and the Bolt, hotel and Yango trips at their prices
+          — the money the Earnings tab shows, before any of it was paid out. */
        rev AS (
          SELECT a.driver_id AS person_id,
-                sum(p.earnings)      AS earned,
-                sum(p.cash_earnings) AS cash_earned,
-                count(DISTINCT p.day)::int AS days,
-                count(DISTINCT a.external_id)::int AS accounts_with_revenue
+                sum(dd.money)        AS earned,
+                NULL::numeric        AS cash_earned,
+                count(DISTINCT dd.day) FILTER (WHERE dd.money <> 0)::int AS days,
+                count(DISTINCT a.external_id) FILTER (WHERE dd.money <> 0)::int AS accounts_with_revenue
            FROM acct a
-           JOIN driver_payout_day p ON p.driver_ext_id = a.external_id
-          WHERE ($1::date IS NULL OR p.day >= $1::date)
-            AND ($2::date IS NULL OR p.day <= $2::date)
+           JOIN driver_day dd ON dd.driver_ext_id = a.external_id
+          WHERE dd.money IS NOT NULL
+            AND ($1::date IS NULL OR dd.day >= $1::date)
+            AND ($2::date IS NULL OR dd.day <= $2::date)
           GROUP BY a.driver_id
        ),
        n AS (SELECT driver_id, count(*)::int AS accounts FROM acct GROUP BY driver_id),
@@ -1542,7 +1555,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         : (r.accounts === 0
           ? 'this person has no platform account linked, so no revenue can be attributed to '
             + 'them. A new hire, or somebody paid only a salary.'
-          : 'none of this person\'s linked accounts reported earnings in this window.');
+          : 'none of this person\'s linked accounts carries money in this window — no platform '
+            + 'statement and no priced trip.');
 
       const measurable = owed != null && earned != null && earned > 0 && pct != null;
       const ratio = measurable ? round2((owed / earned) * 100) : null;
@@ -1625,6 +1639,9 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         },
         pay_book: r.pay == null ? null : round2(Number(r.pay)),
         earned: earned == null ? null : round2(earned),
+        /* What "earned" is, said with it (CAL-C3). */
+        earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; '
+          + 'Bolt, hotel and Yango trips at their prices, before any commission they did not report',
         earned_absent_reason: revReason,
         earning_days: r.days ?? null,
         exposure_pct: ratio,
@@ -1879,8 +1896,10 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
              book AS (SELECT person_id, sum(amount) AS owed FROM driver_ledger
                        WHERE entry_source <> 'verification' AND book IN ('advance','deduction')
                        GROUP BY person_id),
-             rev AS (SELECT a.driver_id AS person_id, sum(p.earnings) AS earned
-                       FROM acct a JOIN driver_payout_day p ON p.driver_ext_id = a.external_id
+             /* The same denominator as the exposure list (CAL-C3). */
+             rev AS (SELECT a.driver_id AS person_id, sum(dd.money) AS earned
+                       FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id
+                      WHERE dd.money IS NOT NULL
                       GROUP BY a.driver_id)
          SELECT count(*) FILTER (WHERE r.earned > 0
                   AND (b.owed / r.earned) * 100 > $1::numeric)::int AS over_new,

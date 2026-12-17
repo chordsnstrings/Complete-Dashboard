@@ -142,7 +142,10 @@ export async function phonePage(browser, {
            (public/category.js noCategories) — which is what the old skin's
            #m must still equal. test/driver_category_ui.test.mjs draws the
            badge itself, against the mock. */
-        if (path.startsWith('/api/driver-category') && !fixture?.answers?.[key]) {
+        /* …and so did the per-platform money breakdown (FIX-STATUS EBD,
+           2026-12-17): a 404 removes its panel (driver.js tabEarnings), as
+           on any server without the route. */
+        if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
           return;
         }

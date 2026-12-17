@@ -281,17 +281,21 @@ async function settleCash(host) {
     const blind = seen == null ? null : Math.round(100 - seen);
     if (ak) { AKC.band = el('section', 'cband'); AKC.band.append(secHead('00', 'At a glance', windowLabel())); host.append(AKC.band); }
     AKC.figure = money(known);
+    /* Completed cash trips only, at the platform's own cash figure where it
+       has one (the API reads trip_cash since CAL-C1). A trip with no amount
+       is one the platform has not priced YET — not a booking that never ran,
+       which put no cash in a hand and is no longer counted. */
     verdict(ak ? AKC.band : host, {
       claim: blind
-        ? `${blind}% of cash bookings carry no fare at all`
-        : known ? `${money(known)} is in drivers’ hands` : 'No cash booking in this window',
+        ? `${blind}% of cash trips have no amount yet`
+        : known ? `${money(known)} is in drivers’ hands` : 'No cash trip in this window',
       figure: money(known), unit: 'we can put a figure on',
       tone: blind != null && blind >= 40 ? 'warn' : null,
-      meta: `${fmt(c.total_cash_trips)} cash bookings`,
+      meta: `${fmt(c.total_cash_trips)} completed cash trips`,
       sub: blind
-        ? `The figure above is over the ${Math.round(seen)}% that report one — the rest is real money `
-          + 'with no number against it, so this is a floor and not a total.'
-        : 'Every cash booking in this window reports a fare.',
+        ? `The figure above is over the ${Math.round(seen)}% the platforms have priced — the rest are completed trips `
+          + 'whose amount the platform has not sent yet, so this is a floor and not a total.'
+        : 'Every completed cash trip in this window has an amount.',
       recommend: reported != null && reported > known
         ? `The platforms' own statements say ${money(reported)} — a different measurement of the same `
           + 'money, and the larger of the two.'

@@ -5724,6 +5724,25 @@ untouched, and nothing projected is ever added into `accounted`.
     the gap is Bolt's commission, which the tile still adds before (it says
     so in its first words).
 
+* **CASH IN A HAND HAS THREE BASES, AND ONE OF THEM IS A CEILING** (`trip_cash.cash_basis`,
+  schema_v136, 2026-12-17). `payments_report`: Uber's own cash_collected (booking fee and
+  tolls the rider paid included). `fare_only`: the fare, a FLOOR — a rider's tolls paid in
+  cash are not in it (Uber before its payments report, hotel, Yango). Bolt is neither:
+  its portal price is ride price + booking fee and Bolt subtracts the rider's CASH
+  DISCOUNT from what the driver took, so `bolt_order` (price − cash_discount, where
+  bolt_fi_order holds the order: Egari) is Bolt's own figure and `bolt_price` (Ecosine)
+  is AT MOST. Bolt files no toll in its cash figure — none is added. Card (POS) that
+  paid cash fares comes off from 1 Aug 2026 on every cash surface (CARD-3c); "To hand
+  in" missed it until CASH1.
+
+* **A VIEW DEFINED IN AN OLD FILE CAN ONLY CHANGE ITS EXPRESSIONS.** Old schema files
+  are never edited and the whole list replays (test/route_smoke runs it three boots
+  over), so the old file's `CREATE OR REPLACE VIEW` runs again after the new one — and
+  Postgres refuses to drop a view's columns. A redefinition in a new file must keep the
+  old output columns EXACTLY and be named, with its reason, in route_smoke's
+  `REDEFINED` list (trip_cash, schema_v136). A view that needs a new column needs a new
+  view.
+
 * **`vehicle_driver_day` IS NOT A ROLLUP TABLE.** The boot and nightly full rollups
   (`src/rollup.js` refreshRollups) never write it; only `rebuildCustody`
   (`src/run.js`) does, over each collection run's own window (3 days half-hourly,

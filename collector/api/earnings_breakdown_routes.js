@@ -42,6 +42,8 @@ import { driverScope } from './driver_routes.js';
 import { winDays, dubaiSpanSql } from './window.js';
 
 const countWord = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/* A number from a Bolt order's price block (raw->'order_price'), or NULL. */
+const ORDER_NUM = (k) => `(CASE WHEN o.raw->'order_price'->>'${k}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (o.raw->'order_price'->>'${k}')::numeric END)`;
 /* The portal's quoted price, from raw, as a number or NULL. */
 const QUOTE = `(CASE WHEN n.raw->>'price' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (n.raw->>'price')::numeric END)`;
 
@@ -134,7 +136,13 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
                        ELSE 'none' END AS kind,
                   coalesce(o.raw->>'payment_method', 'unknown') AS pay,
                   count(*)::int AS n, round(sum(o.ride_price), 2)::float AS price,
-                  round(sum(o.commission), 2)::float AS commission, round(sum(o.net_earnings), 2)::float AS net
+                  round(sum(o.commission), 2)::float AS commission, round(sum(o.net_earnings), 2)::float AS net,
+                  /* Bolt's booking fee and the rider's cash discount, from the
+                     order's own price block (CAL-C4): on a cash ride the
+                     driver takes ride_price + booking_fee − cash_discount,
+                     Bolt's "cash payments to drivers" basis. */
+                  round(sum(${ORDER_NUM('booking_fee')}), 2)::float AS booking_fee,
+                  round(sum(${ORDER_NUM('cash_discount')}), 2)::float AS cash_discount
              FROM bolt_fi_order o
             WHERE (o.driver_uuid = ANY($3::text[]) OR o.portal_driver_id = ANY($3::text[]))
               AND ${dubaiSpanSql('o.created_at')}
@@ -182,7 +190,17 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         fees: fromOrders ? { n: fees.reduce((a, o) => a + o.n, 0), commission: tot(fees, 'commission'), net: tot(fees, 'net') }
           : notRun.priced ? { n: notRun.priced, commission: null, net: null, charged: notRun.price } : null,
         earned: fromOrders ? net : (done.price == null && !notRun.priced ? null : r2(n0(done.price) + n0(notRun.price))),
-        cash: fromOrders ? { rides: cash.reduce((a, o) => a + o.n, 0), kept: tot(cash, 'price'), commission_owed: tot(cash, 'commission') } : null,
+        /* What the driver took in cash: Bolt's own figure, ride price +
+           booking fee − cash discount (CAL-C4). It was the ride price alone,
+           so this panel printed 439.00 here and 454.00 for the same rides in
+           the Cash in hand split below (trip_cash), and the booking fees the
+           driver also took — AED 5 a ride, 290 on Egari's 58 November cash
+           rides — were in neither line. Bolt files no toll in it, so none is
+           added. */
+        cash: fromOrders ? { rides: cash.reduce((a, o) => a + o.n, 0),
+          kept: r2(tot(cash, 'price') + tot(cash, 'booking_fee') - tot(cash, 'cash_discount')),
+          ride_price: tot(cash, 'price'), booking_fee: tot(cash, 'booking_fee'), cash_discount: tot(cash, 'cash_discount'),
+          commission_owed: tot(cash, 'commission') } : null,
         in_app: fromOrders ? { rides: app.reduce((a, o) => a + o.n, 0), price: tot(app, 'price'), net: r2(tot(app, 'net') + n0(tot(fees, 'net'))) } : null,
         /* What Bolt owes the fleet for this work: the in-app net less the
            commission on his cash rides, which Bolt takes from the same

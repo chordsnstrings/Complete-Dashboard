@@ -4201,9 +4201,15 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
           ? `${money(ch.cash)} of drivers’ cash trips (${fmt(ch.trips)} completed, the platform’s own cash figure where it filed one) `
             + `less ${money(ch.card)} that card payments (POS) paid of them, fares from ${ch.card_from}${ch.card_to ? ` to ${ch.card_to}` : ''}`
           : `at most this: ${money(ch.cash)} of drivers’ cash trips, card payments (POS) not taken off — ${ch.absent}`)
+          /* AT MOST, said, when card in the same days could not be placed on
+             a driver and so came off nobody (CAL-C6). */
+          + (ch.value != null && ch.at_most && ch.card_unplaced
+            ? ` · at most: ${money(ch.card_unplaced.amount)} of card payments (${fmt(ch.card_unplaced.payments)}) in those days could not `
+              + 'be placed on a driver, so none of it is taken off — Deposits lists them to place'
+            : '')
           + (ch.unvalued ? ` · ${fmt(ch.unvalued)} not valued yet` : '')
           + ' · the hotel’s card-machine fares were never cash',
-        tone: ch.value == null || ch.unvalued ? 'warn' : null };
+        tone: ch.value == null || ch.unvalued || ch.at_most ? 'warn' : null };
     })(),
     { label: 'Tips', value: tipTotal ? money(tipTotal) : '—',
       sub: fareTotal

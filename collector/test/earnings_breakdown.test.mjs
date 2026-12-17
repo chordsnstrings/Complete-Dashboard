@@ -68,6 +68,10 @@ const order = (ref, status, pay, price, commission, net) => q(
    VALUES ('egari', $1, '2026-11-03T10:00:00+04:00', $2, 'mb-uuid', 'mb-portal', $4, $5, $6, 'enriched', $3::jsonb)`,
   [ref, status, j({ payment_method: pay }), price, commission, net]);
 await order('o1', 'finished', 'cash', 100, 25, 75);
+/* Bolt's own price block on the cash ride: booking fee 5, cash discount 2,
+   toll 4.20 — the driver took 100 + 5 − 2 = 103 (CAL-C4); no toll is added. */
+await q(`UPDATE bolt_fi_order SET raw = raw || $1::jsonb WHERE order_reference = 'o1'`,
+  [j({ order_price: { ride_price: 100, booking_fee: 5, cash_discount: 2, toll_fee: 4.2 } })]);
 await order('o2', 'finished', 'in_app', 200, 50, 150);
 await order('o3', 'client_did_not_show', 'in_app', 0, 4, 12);
 await order('o4', 'client_cancelled', 'cash', null, null, null);
@@ -119,8 +123,9 @@ const o = b.bolt || {};
 check('Bolt from Bolt\u2019s own orders: 2 rides, riders paid 300, commission 75 (25%), his share 225',
   o.source === 'bolt_orders' && o.rides === 2 && o.price === 300 && o.commission === 75 && o.commission_pct === 25 && o.net === 225, j(o));
 check('…plus the no-show fee: his Bolt earnings 237', o.fees?.net === 12 && o.earned === 237, j(o));
-check('…cash ride: he kept 100, Bolt takes 25 from the fleet\u2019s balance; in-app share 162; Bolt owes the fleet 137',
-  o.cash?.kept === 100 && o.cash.commission_owed === 25 && o.in_app?.net === 162 && o.owed_to_fleet === 137, j(o));
+check('…cash ride: the driver kept Bolt\u2019s own cash figure, 100 + booking fee 5 − cash discount 2 = 103 (no toll); Bolt takes 25 from the fleet\u2019s balance; in-app share 162; Bolt owes the fleet 137',
+  o.cash?.kept === 103 && o.cash.booking_fee === 5 && o.cash.cash_discount === 2 && o.cash.commission_owed === 25
+  && o.in_app?.net === 162 && o.owed_to_fleet === 137, j(o));
 check('…the booking that never ran is listed with its quote, as left out — not money', o.quoted_not_run?.bookings === 1
   && o.quoted_not_run.amount === 80 && o.quoted_not_run.counted === false, j(o.quoted_not_run));
 

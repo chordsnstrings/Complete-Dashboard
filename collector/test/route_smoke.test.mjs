@@ -306,7 +306,17 @@ check('every route the source declares is actually registered on the app',
       (defs[m[1]] ||= []).push(f);
     }
   }
-  const dup = Object.entries(defs).filter(([, fs]) => fs.length > 1);
+  /* REDEFINED: the sanctioned exception, each with its reason. An old file
+     may not be edited (CLAUDE.md), so a view's DEFINITION can only change in
+     a new file. That is safe on replay only when the new definition keeps the
+     old one's output columns exactly — the older file's CREATE OR REPLACE
+     then succeeds on every later boot, and the three-boot replay check above
+     proves it. A view that needs new columns cannot be changed this way: it
+     needs a new view. */
+  const REDEFINED = {
+    trip_cash: 'schema_v136.sql keeps schema_v80.sql\'s thirteen columns; only Bolt\'s cash_amount and cash_basis change (CAL-C5)',
+  };
+  const dup = Object.entries(defs).filter(([v, fs]) => fs.length > 1 && !REDEFINED[v]);
   check('no view is defined in two schema files, which fails only on the second boot',
     dup.length === 0, dup.map(([v, fs]) => `${v}: ${fs.join(',')}`).join(' | '));
   await fresh.close();

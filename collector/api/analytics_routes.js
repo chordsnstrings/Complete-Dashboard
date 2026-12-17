@@ -130,6 +130,21 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
         .catch((e) => ({ by: new Map(), absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})` }));
       posCard = net.absent ? { on_cash: null, from: null, to: null, absent: net.absent }
         : { on_cash: round([...net.by.values()].reduce((a, r) => a + (r.on_cash || 0), 0), 2), from: net.from, to: net.card_to, absent: null };
+      /* CARD THAT COULD NOT BE PLACED (2026-12-17, CAL-C6). A card payment
+         comes off a driver's cash only once it is placed on a person; one on
+         a terminal with no driver, or on an Emirates ID no person holds, is
+         taken off nobody. The driver tile says "at most" for a driver whose
+         card part is unknown (CARD-3b/3c); the fleet figure said nothing,
+         and in November 2026 AED 22,043.80 of card (278 payments) sat
+         unplaced beside a Cash in hand shown as exact. So it is measured over
+         the same days the card was taken off for, and the figure becomes AT
+         MOST when any is there (the Deposits page lists them to place). */
+      if (!net.absent && net.from && net.card_to) {
+        const [u] = await q(`SELECT count(*)::int AS n, coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS amount
+            FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id
+           WHERE p.txn_day BETWEEN $1::date AND $2::date AND m.person_id IS NULL AND p.amount > 0`, [net.from, net.card_to]);
+        posCard.unplaced = { payments: u?.n || 0, amount: round(NUM(u?.amount) || 0, 2) };
+      }
     }
     /* CASH IN HAND, the fleet's (the operator, 2026-11-24: "add Cash In Hand
        to the Finance page too"): the driver tile's definition summed over the
@@ -148,7 +163,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     const chCash = chRow?.trips && chRow.unvalued < chRow.trips ? round(NUM(chRow.cash) || 0, 2) : (chRow?.trips ? null : 0);
     const cashInHand = { trips: chRow?.trips || 0, unvalued: chRow?.unvalued || 0, cash: chCash,
       card: posCard.on_cash, card_from: posCard.from, card_to: posCard.to, absent: posCard.absent,
-      value: chCash == null || posCard.on_cash == null ? null : round(chCash - posCard.on_cash, 2) };
+      value: chCash == null || posCard.on_cash == null ? null : round(chCash - posCard.on_cash, 2),
+      card_unplaced: posCard.unplaced || null,
+      at_most: Boolean(posCard.unplaced?.amount > 0) };
 
     const total = rows.reduce((a, r) => a + r.trips, 0);
     const labelled = rows.filter((r) => r.settlement_class);
@@ -253,11 +270,23 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        Being the CTE's own row count it can no longer drift from the list it
        describes, which the separate statement could always have done. */
     const rows = await q(
+      /* FROM trip_cash, the house rule for "cash in a hand" (2026-12-17,
+         CAL-C1). This read trip_ext WHERE driver_holds_cash with no
+         completed filter and summed the fare: in November 2026 it counted
+         4,380 "cash bookings" (1,019 of them cancelled, which put no cash
+         in any hand), valued Uber at the fare instead of Uber's own
+         cash-collected figure (205,596.05 against the 222,177.90 the driver
+         page, Finance and the 05:00 text all use), and called the 848
+         unpriced ones — every one a booking that never ran — "a channel that
+         does not report a fare". trip_cash is completed trips only, valued
+         at the platform's own cash figure where there is one, windowed here
+         on the same Dubai days, platform and fleet as the Finance tile's
+         Cash in hand (it has no local_day, so not through the F/FB filter). */
       `WITH holders AS (
          SELECT coalesce(driver_name, '(unnamed)') driver_name, driver_ext_id,
                 count(*)::int cash_trips,
-                count(*) FILTER (WHERE price IS NOT NULL)::int priced_cash_trips,
-                sum(price) AS cash_value,
+                count(*) FILTER (WHERE cash_amount IS NOT NULL)::int priced_cash_trips,
+                sum(cash_amount) AS cash_value,
                 array_agg(DISTINCT platform) platforms,
                 array_remove(array_agg(DISTINCT plate), NULL) plates,
                 max(requested_at) last_cash_trip,
@@ -296,8 +325,10 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                    here rather than once per statement-day inside the lateral —
                    which is the whole point of the paragraph above. */
                 max(${personKey()}) AS _pk
-           FROM trip_ext
-          WHERE ${FB} AND driver_holds_cash
+           FROM trip_cash
+          WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND requested_at <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4)
           GROUP BY 1, 2),
        /* HOW MANY PEOPLE, beside how many rows.
           ──────────────────────────────────────────────────────────────
@@ -455,10 +486,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       total_statement_cash: totals.stmt_cash == null ? null : round(NUM(totals.stmt_cash), 2),
       statement_cash_drivers: totals.stmt_drivers || 0,
       value_known_pct: share(priced, cashTrips),
+      /* The true reason (CAL-C1): a completed cash trip with no figure is
+         one whose platform has not priced it yet — Uber publishes the amount
+         on its payments report hours after the ride — not a channel that
+         never does. */
       caveat: priced < cashTrips
         ? `${(cashTrips - priced).toLocaleString('en-US')} of ${cashTrips.toLocaleString('en-US')} `
-          + 'cash trips come from a channel '
-          + 'that does not report a fare, so the value column is a floor, not the total.'
+          + 'completed cash trips have no amount yet (the platform has not priced them yet), '
+          + 'so the value column is a floor, not the total.'
         : null,
     });
   }));

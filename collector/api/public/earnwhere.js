@@ -20,7 +20,14 @@ const shortWeek = (a, b) => `${dateStr(`${a}T12:00:00`).replace(/,? \d{4}$/, '')
 /** Lead each tile's sub-line with what it covers. Mutates and returns tiles. */
 export function relabelEarnTiles(tiles, b, k = {}) {
   if (!b || !b.total) return tiles;
-  const lead = (t, text) => { if (t && text) t.sub = `${text} \u2014 ${t.sub || ''}`.replace(/ \u2014 $/, ''); };
+  /* Only a tile that HAS a figure is led: on an absent one ('—') the sub-line
+     is the reason it is absent, and a figure glued on front of it ("…by
+     platform it is AED 9,034.43 — no platform statement covers this window")
+     reads as a contradiction (test/arkiv_people, 2026-12-17). */
+  const lead = (t, text) => {
+    if (!t || !text || t.value == null || t.value === '\u2014' || t.value === '—') return;
+    t.sub = `${text} \u2014 ${t.sub || ''}`.replace(/ \u2014 $/, '');
+  };
   const net = tiles.find((t) => t.key === 'actual-earnings');
   if (net) {
     const parts = (b.total.parts || []).map((p) => (p.platform === 'uber' ? 'Uber after its fee'
@@ -85,12 +92,12 @@ export function drawWhereMoneyWent(host, b) {
     if (o.source === 'bolt_orders') {
       const lines = [
         ['Rides finished', fmt(o.rides)],
-        ['Riders paid', money(o.price)],
+        ['Ride prices, before Bolt\u2019s booking fee', money(o.price)],
         [`Bolt\u2019s commission${o.commission_pct != null ? ` (${fmt(o.commission_pct, 1)}%)` : ''}`, money(-o.commission)],
         ['Driver\u2019s share of the rides', money(o.net)],
         ...(o.fees?.n ? [[`No-show and cancellation fees (${fmt(o.fees.n)})`, money(o.fees.net)]] : []),
         ['Driver\u2019s Bolt earnings', money(o.earned)],
-        [`\u2026 cash rides (${fmt(o.cash.rides)}): the driver kept the whole fare`, money(o.cash.kept)],
+        [`\u2026 cash rides (${fmt(o.cash.rides)}): the driver kept the whole fare and the booking fee${o.cash.cash_discount ? ', less the rider\u2019s cash discount' : ''}`, money(o.cash.kept)],
         ['\u2026 Bolt takes its commission on those from the fleet\u2019s balance', money(-o.cash.commission_owed)],
         [`\u2026 in-app rides (${fmt(o.in_app.rides)}): the driver\u2019s share, held by Bolt`, money(o.in_app.net)],
         ['Bolt owes the fleet for this work (in-app share less the cash rides\u2019 commission)', money(o.owed_to_fleet)],

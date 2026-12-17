@@ -54,10 +54,14 @@ const entry = async (pid, name, type, dir, book, amt, o = {}) =>
         effective_on, entered_by, note, entry_source)
      VALUES ($1,$2,'human:ahsan',$3,$4,$5,$6,$7::date,'ahsan',$8,$9)`,
     [pid, name, type, dir, book, amt, o.on || '2026-09-10', o.note || 'test', o.src || 'manual']);
-const earn = async (ext, day, amt, cash = 0) =>
-  q(`INSERT INTO driver_payout_day
-       (platform, driver_ext_id, day, period_start, period_end, earnings, cash_earnings)
-     VALUES ('uber',$1,$2::date,$2::date,$2::date,$3,$4)`, [ext, day, amt, cash]);
+/* What the work generated on one account-day. Since CAL-C3 (2026-12-17) the
+   denominator is driver_day.money on every platform — it was Uber's payout
+   report alone, so hotel, Bolt and Yango work read as a measured 0.00. The
+   cash argument is kept for the call sites; the payout's cash split is no
+   longer part of the denominator. */
+const earn = async (ext, day, amt, _cash = 0) =>
+  q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source)
+     VALUES ($1, $2::date, 'ecosine', '{}', 1, 1, $3, 'statement')`, [ext, day, amt]);
 
 /* ── 1. ONE PERSON, TWO ACCOUNTS: both halves must see both ─────────────── */
 await person(1, 'Two Accounts');
@@ -245,7 +249,7 @@ const r5 = (await get('/api/ledger/exposure?from=2026-09-01&to=2026-09-30')).bod
 const noRev = Object.fromEntries(r5.people.map((p) => [p.name, p]))['No Revenue'];
 check('somebody who earned nothing has no ratio', noRev?.exposure_pct === null);
 check('and the reason says a missing denominator, not a zero one',
-  /none of this person's linked accounts reported earnings/i.test(
+  /none of this person's linked accounts carries money in this window/i.test(
     noRev?.earned_absent_reason || ''), noRev?.earned_absent_reason);
 
 /* A person with no account at all — the first-week salary advance case. */

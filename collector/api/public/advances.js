@@ -252,7 +252,9 @@ function advancesContract(AK, after, root, people, ex) {
       sub: `of what a driver generates, in force since ${pol.effective_from}` }
       : { label: 'The lending line', na: 'none stored — it is set on The lending line', to: href('policy') },
     gen.length ? { label: 'Generated', value: aed(gen.reduce((a, p) => a + (+p.earned || 0), 0)),
-      sub: `by ${fmt(gen.length)} of ${fmt(n)}` }
+      /* What it counts, from the API (CAL-C3: it was Uber's payout report
+         alone, and hotel, Bolt and Yango work read as nought). */
+      sub: `by ${fmt(gen.length)} of ${fmt(n)}${gen[0]?.earned_basis ? ` — ${gen[0].earned_basis}` : ''}` }
       : { label: 'Generated', na: firstReason(people, (p) => p.earned_absent_reason) || 'no driver here has a generated figure' },
   ]);
 

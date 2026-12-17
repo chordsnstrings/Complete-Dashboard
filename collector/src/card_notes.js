@@ -225,7 +225,7 @@ export async function cardSheet(q, { day = null } = {}) {
    the term the ceiling and the tiles take off. by: person_id → {on_cash,
    on_pos, card, unexplained}; a person absent from it had no card payment
    there (0 taken off). absent: the true reason nothing can be taken off. */
-export async function cardNet(q, personIds, { from = null, to, today = dubaiToday() }) {
+export async function cardNet(q, personIds, { from = null, to, today = dubaiToday(), withDays = false }) {
   const lo = from && from > NET_FROM ? from : NET_FROM;
   const out = { from: lo, to, card_to: null, absent: null, by: new Map(), noId: new Set() };
   if (!to || to < NET_FROM) return { ...out, absent: `card payments are taken off fares from ${dmy(NET_FROM)}, and these dates end before then` };
@@ -238,8 +238,11 @@ export async function cardNet(q, personIds, { from = null, to, today = dubaiToda
   const cardTo = sheet.covers_to && sheet.covers_to < to ? sheet.covers_to : to;
   if (cardTo < lo) return { ...out, absent: `the card payments sheet runs to ${sheet.covers_to}, before these dates` };
   out.card_to = cardTo;
-  for (const r of await notesByPerson(q, { from: lo, to: cardTo, personIds, today })) {
-    out.by.set(String(r.person_id), { on_cash: r.on_cash, on_pos: r.on_pos, card: r.card, unexplained: r.unexplained });
+  /* withDays: each day's allocation too, for a reader that nets day by day
+     (api/money_workbook.js takeCardOff, the Cash by day sheet). */
+  for (const r of await notesByPerson(q, { from: lo, to: cardTo, personIds, today, withDays })) {
+    out.by.set(String(r.person_id), { on_cash: r.on_cash, on_pos: r.on_pos, card: r.card, unexplained: r.unexplained,
+      ...(withDays ? { days: r.days || [] } : {}) });
   }
   /* A person with no Emirates ID known (not on the HR export, not linked) can
      have no card payment placed on them: their card part is unknown, never 0
