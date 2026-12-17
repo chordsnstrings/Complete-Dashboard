@@ -23,6 +23,9 @@ import { seatOf } from './where_routes.js';
 import { REAL_FIX } from './telemetry_sql.js';
 import { routePieces, parkingSpots, wholeDays, TRACK_FIX_CAP } from './movement_track.js';
 import { dayTrips, dayOnline, dayMovement, MOVEMENT_FLOOR_DAY } from './driver_day_core.js';
+import { moneyGrainSql } from './money_grain_sql.js';
+/* A window's money grain and label, from the days that carry money (CAL-M6). */
+const MG = moneyGrainSql();
 /* "L1 and L2" for a sentence; the page's own helper lives in the browser. */
 const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /* One definition of a driver's position among their peers — see the pct()
@@ -615,11 +618,9 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        SELECT driver_ext_id,
               round(sum(money)::numeric, 2) AS money,
               count(*) FILTER (WHERE money IS NOT NULL)::int AS money_days,
-              CASE WHEN bool_or(money IS NOT NULL AND money_period_days IS NULL) THEN NULL
-                   ELSE max(money_period_days) END AS money_period_days,
-              CASE WHEN count(DISTINCT money_source) FILTER (WHERE money_source <> 'none') > 1
-                   THEN 'mixed'
-                   ELSE max(money_source) FILTER (WHERE money_source <> 'none') END AS money_source
+              /* From the days that carry money (api/money_grain_sql.js, CAL-M6). */
+              ${MG.period} AS money_period_days,
+              ${MG.source} AS money_source
          FROM driver_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($4::text IS NULL OR fleet_id = $4)
@@ -871,6 +872,11 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
            and when what reported it could not say over what period, and only
            the second makes the person's total unstatable. */
         _grainUnknown: r.money != null && r.money_period_days == null,
+        /* The same, over the accounts that carry money (CAL-M6): an account
+           whose money in the window is nought — an idle Uber account's 0.00
+           weekly statement beside hotel fares — says nothing about the
+           grain or the label of the person's money. */
+        _nz: Number(r.money) ? { period: r.money_period_days, source: r.money_source, unknown: r.money_period_days == null } : null,
         _ratingTrips: r.platform_rating != null ? (r.platform_lifetime_trips || 0) : -1,
         /* WHICH account carries the face. A person with a hotel record and an
            Uber one has two rows here and only Uber files a photograph, so the
@@ -914,6 +920,14 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     }
     if (r.money_source && r.money_source !== cur.money_source) {
       cur.money_source = cur.money_source ? 'mixed' : r.money_source;
+    }
+    if (Number(r.money)) {
+      if (!cur._nz) cur._nz = { period: r.money_period_days, source: r.money_source, unknown: r.money_period_days == null };
+      else {
+        if (r.money_period_days == null) cur._nz.unknown = true;
+        else cur._nz.period = Math.max(cur._nz.period || 0, r.money_period_days);
+        if (r.money_source && r.money_source !== cur._nz.source) cur._nz.source = cur._nz.source ? 'mixed' : r.money_source;
+      }
     }
     /* The platform's own opinion of the person, folded across their
        accounts. NOT averaged: two platforms rating the same human are two
@@ -1004,6 +1018,12 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        here rather than in the fold so the flag cannot survive into the
        payload as a private field somebody starts reading. */
     if (p._grainUnknown) p.money_period_days = null;
+    /* Where any account carries money, the grain and label are those
+       accounts' alone (CAL-M6, and api/money_grain_sql.js for the rule). */
+    if (p._nz) {
+      p.money_period_days = p._nz.unknown ? null : (p._nz.period ?? null);
+      p.money_source = p._nz.source ?? p.money_source;
+    }
     /* This origin's address for the copy we hold, or null. Never Uber's
        signed URL — see photoHref in api/redact.js. */
     p.picture_url = photoHref(p._photo?.platform, p._photo?.id);
@@ -1015,7 +1035,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        field is that its presence means something. */
     delete p.photo_absent_reason;
     if (!p.picture_url && p._photoMiss) p.photo_absent_reason = p._photoMiss;
-    delete p._days; delete p._multiAccountDays; delete p._grainUnknown; delete p._ratingTrips;
+    delete p._days; delete p._multiAccountDays; delete p._grainUnknown; delete p._nz; delete p._ratingTrips;
     delete p._photo; delete p._photoMiss; delete p.has_photo; delete p.photo_platform;
     return {
       ...p,
@@ -2017,12 +2037,11 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               /* NULL, not 7, where any contributing statement does not record
                  its own window. Guessing the grain is the same class of
                  mistake as guessing the money (src/rollup.js:1133). */
-              CASE WHEN bool_or(money IS NOT NULL AND money_period_days IS NULL) THEN NULL
-                   ELSE max(money_period_days) END                 AS day_money_period_days,
-              CASE WHEN count(DISTINCT money_source) FILTER (WHERE money_source <> 'none') > 1
-                   THEN 'mixed'
-                   ELSE max(money_source) FILTER (WHERE money_source <> 'none') END
-                                                                   AS day_money_source,
+              /* …read from the days that carry money (api/money_grain_sql.js,
+                 CAL-M6): a 0.00 statement day says nothing about the grain of
+                 money that came from somewhere else. */
+              ${MG.period}                                         AS day_money_period_days,
+              ${MG.source}                                         AS day_money_source,
               /* The statement side. net is the platform's OWN net, not
                  gross - fees: several channels report all three and they do
                  not reconcile to each other, which is a fact about the feeds

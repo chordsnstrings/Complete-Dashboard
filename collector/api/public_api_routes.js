@@ -59,6 +59,7 @@
    a month with days driven but no money on file yet says how many; a measured
    AED 0 is published as 0 and its rank reason says that, not "no money". */
 import { createHash } from 'node:crypto';
+import { moneyGrainSql } from './money_grain_sql.js';
 
 /* The routes below spell this out literally, because test/access_manifest and
    test/endpoint_coverage find routes by the literal path string handed to Express. */
@@ -130,14 +131,12 @@ const BOARD_SQL = `
   agg AS (
     SELECT dd.person_key,
            sum(dd.money) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to) AS lm_money,
-           CASE WHEN count(DISTINCT dd.money_source) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.money_source <> 'none') > 1
-                THEN 'mixed'
-                ELSE max(dd.money_source) FILTER (WHERE dd.day BETWEEN w.lm_from AND w.lm_to AND dd.money_source <> 'none') END AS lm_source,
+           /* Read from the days that carry money (api/money_grain_sql.js, CAL-M6). */
+           ${moneyGrainSql('dd', 'dd.day BETWEEN w.lm_from AND w.lm_to').source} AS lm_source,
            -- every row: the running week's net is filed on its days still ahead (see the header)
            sum(dd.money) AS all_money,
            min(dd.day) FILTER (WHERE dd.money IS NOT NULL) AS all_since,
-           CASE WHEN count(DISTINCT dd.money_source) FILTER (WHERE dd.money_source <> 'none') > 1 THEN 'mixed'
-                ELSE max(dd.money_source) FILTER (WHERE dd.money_source <> 'none') END AS all_source,
+           ${moneyGrainSql('dd').source} AS all_source,
            sum(dd.fares) FILTER (WHERE dd.day = w.today) AS today_money,
            coalesce(sum(dd.completed) FILTER (WHERE dd.day = w.today), 0)::int AS today_completed,
            array_agg(DISTINCT dd.driver_ext_id) AS ext_ids

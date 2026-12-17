@@ -115,6 +115,42 @@ check('a day with only the 0.00 statement still says what it is: a statement, a 
   m11 && num(m11.money) === 0 && m11.money_source === 'statement' && m11.money_period_days === 7,
   JSON.stringify(m11 && { m: m11.money, s: m11.money_source, p: m11.money_period_days }));
 
+/* …AND A WINDOW OF SUCH DAYS (independent review of CAL-M6). Every reader
+   that folds the days took max(grain) and "mixed" over all of them, so the
+   0.00 statement days put the 7 and the "mixed" back on the person — the
+   Drivers page and money workbook, the leaderboard, the Earnings tab, the
+   public API (api/money_grain_sql.js). */
+{
+  /* One person on the spine with both accounts, as production files him. */
+  await q(`INSERT INTO driver (id, full_name) VALUES (234, 'Test Hotelmix')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES
+             ('uber', 'u-234', 234, 'human:test'), ('hotel', 'h-234', 234, 'human:test')`);
+  /* His Uber account is on Uber's roster, which is how it reaches the
+     directory with no trip in the window. */
+  await q(`INSERT INTO driver_platform_state (platform, driver_ext_id, fleet_id, full_name, state, can_earn)
+           VALUES ('uber', 'u-234', 'ecosine', 'Test Hotelmix', 'active', true)`);
+  /* …and drove for Uber once in October, so the Earnings tab's match set
+     (folded from the names on trips) reaches the account too. */
+  await trip({ acct: 'u-234', name: 'Test Hotelmix', at: '2026-10-01T09:00:00+04', price: null });
+  const { get, server } = await mountAll(db);
+  const W = 'from=2026-11-09&to=2026-11-15';
+  const dir = await get(`/api/drivers/directory?${W}`);
+  const drow = (dir.body?.rows || dir.body || []).find((r) => (r.ids || [r.driver_ext_id]).includes('h-234'));
+  check('the Drivers page (and the money workbook built from it) reads the person\u2019s fares as per-day fares, not 1/7 mixed',
+    drow && Number(drow.money) === 320 && drow.money_period_days === 1 && drow.money_source === 'fares',
+    JSON.stringify(drow && { m: drow.money, p: drow.money_period_days, s: drow.money_source, ids: drow.ids }));
+  check('…folded over both of his accounts, the 0.00 statement\u2019s included', drow && drow.ids?.includes('u-234'), JSON.stringify(drow?.ids));
+  const lb = await get(`/api/drivers/leaderboard?${W}`);
+  const lrow = (lb.body?.rows || lb.body?.drivers || []).find((r) => Number(r.money) === 320);
+  check('…the leaderboard too', lrow && lrow.money_period_days === 1 && lrow.money_source === 'fares',
+    JSON.stringify(lrow && { p: lrow.money_period_days, s: lrow.money_source }));
+  const pid = (await q(`SELECT person_key FROM driver_day WHERE driver_ext_id = 'h-234' LIMIT 1`))[0].person_key;
+  const kp = await get(`/api/driver/kpis?person=234&${W}`);
+  check('…and the Earnings tab', kp.body?.day_money_period_days === 1 && kp.body?.day_money_source === 'fares',
+    JSON.stringify({ st: kp.status, p: kp.body?.day_money_period_days, s: kp.body?.day_money_source, pid }));
+  server.close();
+}
+
 console.log('\nCAL-M5: a driver_day row the pass no longer produces is gone, so money is not counted twice');
 /* The statement-only day of an Uber account: its money lands on that account. */
 await dec('u-norah', 'Test Norah', '2026-11-16', '2026-11-22', 'your_earnings', 70, null);
