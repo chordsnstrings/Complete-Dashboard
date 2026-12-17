@@ -462,6 +462,13 @@ if (want('optimise')) {
     const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
       warn: [...document.querySelectorAll('#view .note.warn')].some((n) => /charging stations/.test(n.textContent)) }));
     check('old skin: no 00 band; the charger note is still a warning box', !r.band && r.warn, JSON.stringify(r));
+    /* CAL-T3 review (2026-12-17): the upside's denominator is the feed's own
+       channel's bookings, and the sentence says which. REVERSION: the
+       job_platforms clause removed from optimise.js -> "…on the N this view
+       covers", no channel, and this fails. */
+    const txt = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('old skin: the upside names whose bookings it is counted on', /on the [\d,]+ Uber bookings this view covers/.test(txt),
+      (txt.match(/on the [^)]{0,40}this view covers/) || ['(no upside sentence)'])[0]);
     await ctx.close();
   }
   {

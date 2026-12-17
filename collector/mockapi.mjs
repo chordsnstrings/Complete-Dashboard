@@ -4105,6 +4105,8 @@ app.get('/api/supply/balance', (req, r) => {
       uncovered: { reason: noFeed ? 'no-feed' : 'outside-window',
         platforms: SUPPLY_FEED.platforms },
       measured: null,
+      /* The job half's channels (CAL-T3): none, with no feed in the window. */
+      job_platforms: [],
       basis: SUPPLY_BASIS,
     });
     return;
@@ -4151,6 +4153,9 @@ app.get('/api/supply/balance', (req, r) => {
        it and nothing older. */
     measured: { from: SUPPLY_FEED.from, to: SUPPLY_FEED.to, days: SUPPLY_FEED.days,
       narrower_than_window: false },
+    /* The channels the job half is counted over (CAL-T3): the feed's own,
+       as the real route reads them from driver_timeline_event. */
+    job_platforms: SUPPLY_FEED.platforms,
     basis: SUPPLY_BASIS,
   });
 });

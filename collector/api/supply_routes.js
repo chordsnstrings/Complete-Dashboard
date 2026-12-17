@@ -535,6 +535,11 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
       /* Null when covered; {reason, platforms} when not — see the note above
          the probe that fills it. */
       uncovered,
+      /* The channels the job half is counted over (CAL-T3), as data, so a
+         sentence that states the basis can name them rather than say "every
+         channel" of figures that are one channel's (review, 2026-12-17:
+         api/public/answers.js did). Empty when no feed covers the window. */
+      job_platforms: feedPlatforms,
       /* The span every figure above is actually over, which is the
          availability feed's own reach inside the window rather than the window
          the reader picked. A page that prints a rate has to be able to say
@@ -581,7 +586,7 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
            time on a job and the jobs are counted over, read from the feed. */
         + (feedPlatforms.length
           ? ` Time on a job and the jobs are ${feedPlatforms.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' and ')}`
-            + '’s bookings only — the channels that report when a driver is online. A booking on '
+            + `’s bookings only — the ${feedPlatforms.length === 1 ? 'channel that reports' : 'channels that report'} when a driver is online. A booking on `
             + 'another channel is not subtracted from these online hours, so a driver who takes one '
             + 'while still logged in here counts as idle for that time.'
           : ''),
@@ -655,12 +660,22 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
           four occurrences against five Mondays of pickups, and every one of
           those slots' rates read 25% high (the same clock slip as CAL-T4 in
           /api/supply/balance above). Calendar arithmetic on local timestamps
-          is the same in every session time zone. */
+          is the same in every session time zone.
+          ...AND NO LATER THAN THE HOUR UNDER WAY (review of CAL-T4,
+          2026-12-17). Run to 23:00 on the last day, the series counted hours
+          that have not happened yet whenever the window ends today — the
+          default, since every range chip ends today — so each weekday-hour of
+          today after now had one occurrence more than it had pickups for, and
+          its rate read 20–25% low on a 30-day window (one in five Thursdays
+          that had not been driven yet). Capped at the current Dubai hour, a
+          slot is divided by the times it has actually occurred; the hour in
+          progress counts, as its pickups so far do. */
        occ AS (
          SELECT extract(dow FROM g)::int AS dow, extract(hour FROM g)::int AS h,
                 count(*)::int AS occurrences
            FROM generate_series($1::date::timestamp,
-                                $2::date::timestamp + interval '23 hours',
+                                least($2::date::timestamp + interval '23 hours',
+                                      date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
                                 interval '1 hour') AS g
           GROUP BY 1, 2)
        SELECT coalesce(p.area, a.area) AS area,

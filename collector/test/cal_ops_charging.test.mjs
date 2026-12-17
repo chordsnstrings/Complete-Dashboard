@@ -28,6 +28,7 @@ import { readFileSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import * as yc from '../src/sources/yocharge.js';
+import { dubaiIso } from '../src/util.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -70,6 +71,18 @@ for (let i = 0; i < 4; i++) {
     { plate: 'L90002', drv: 'u-opt', from: 'Shop 1 - Dubai Marina - Dubai - UAE', to: 'Villa 2 - Business Bay - Dubai - UAE' });
 }
 
+/* The review's case (2026-12-17): a window that runs past the current hour.
+   Every range chip ends today, so the occurrence series must stop at the hour
+   under way. Window: six days ago → tomorrow (Dubai), eight days, so the
+   weekday of six days ago comes round again tomorrow — which has not
+   happened. Three pickups at Jumeirah Lake Towers at 10:00 six days ago:
+   that slot has occurred once, not twice. */
+const dDay = (n) => dubaiIso(new Date(Date.now() + n * 864e5));
+for (let i = 0; i < 3; i++) {
+  await booking('uber', `${dDay(-6)}T10:05:00+04:00`, 20,
+    { plate: 'L90002', drv: 'u-opt', from: 'Tower 1 - Jumeirah Lake Towers - Dubai - UAE', to: 'Villa 2 - Business Bay - Dubai - UAE' });
+}
+
 /* ══ CAL-T7 / CAL-T9: the vehicle page ═════════════════════════════════════ */
 await q(`INSERT INTO vehicle (plate, fleet_id) VALUES ('L90003', 'ecosine'), ('L90004', 'ecosine')`);
 await q(`INSERT INTO telemetry_snapshot (source, plate, captured_at, lat, lng, speed, status)
@@ -83,6 +96,7 @@ const W = 'from=2026-11-02&to=2026-11-09';
 console.log('\nCAL-T4  the window is Dubai days, to the last one');
 const bal = (await get(`/api/supply/balance?${W}`)).body;
 const uberChip = (await get(`/api/supply/balance?${W}&platform=uber`)).body;
+const hotelChip0 = (await get(`/api/supply/balance?${W}&platform=hotel`)).body;
 const t = bal.totals || {};
 check('online hours include the last day: two 2-hour spans, 4 h', t.online_h === 4, j(t));
 /* REVERSION (run 2026-12-17): the span query and the span builder back on
@@ -107,6 +121,9 @@ check('no chip: the hotel booking inside the Uber span is not subtracted — on-
 check('…and the hotel booking is not one of the jobs sold per Uber online hour', t.jobs === 2 && t.jobs_per_online_h === 0.5, j(t));
 check('no chip answers what the Uber chip answers: one basis, not two',
   j(t) === j(uberChip.totals), j([t, uberChip.totals]));
+check('…and the channels as data, so a sentence elsewhere can name them (review, 2026-12-17)',
+  j(bal.job_platforms) === '["uber"]' && j(hotelChip0.job_platforms) === '[]', j([bal.job_platforms, hotelChip0.job_platforms]));
+/* REVERSION: job_platforms removed from the response -> undefined, fails. */
 check('the page is told the basis: Uber\'s bookings only, and why the others are not subtracted',
   /Uber’s bookings only/.test(bal.basis || '') && /counts as idle/.test(bal.basis || ''), bal.basis);
 const hotelChip = (await get(`/api/supply/balance?${W}&platform=hotel`)).body;
@@ -120,6 +137,13 @@ check('Monday 15:00 happened twice in the window, the last time on its last day'
 /* REVERSION (run 2026-12-17): occ back on $1::timestamptz AT TIME ZONE
    'Asia/Dubai' -> occurrences 1 (the last Monday's 15:00 is after 04:00 on the
    last day, outside the slipped series), per_occurrence 4. */
+const optNow = (await get(`/api/optimise?from=${dDay(-6)}&to=${dDay(1)}`)).body;
+const jlt = (optNow.slots || []).find((s) => s.area === 'Jumeirah Lake Towers' && s.h === 10);
+check('a weekday-hour that has not happened yet (tomorrow, inside the window) is not an occurrence',
+  jlt?.occurrences === 1 && jlt?.per_occurrence === 3, j(jlt));
+/* REVERSION (review, 2026-12-17): the series' end back on
+   $2::date::timestamp + interval '23 hours' alone, without least(…, now)
+   -> occurrences 2, per_occurrence 1.5: tomorrow's 10:00 counted. */
 
 console.log('\nCAL-T7  the last fix is the tracker\'s newest, whatever the window');
 const kNov = (await get('/api/vehicle/kpis?plate=L90003&from=2026-11-01&to=2026-11-30')).body;
