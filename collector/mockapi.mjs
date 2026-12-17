@@ -9701,10 +9701,11 @@ app.get('/api/airport', (req, r) => {
     liveCheck: { checked: 1180, matched: 1032, confirmed_watched: 1490, caught: 1032 }, backfillDays: 30 }));
 });
 
-/* WHERE THE MONEY WENT (api/earnings_breakdown_routes.js, FIX-STATUS ERN):
+/* WHERE THE MONEY WENT (api/earnings_breakdown_routes.js, FIX-STATUS EBD):
    one driver's month in the shape production answered for a real one on
    2026-12-17 — Uber four whole weeks and two cut ones, Bolt from Bolt's own
-   orders with ten bookings that never ran carrying a quoted price. */
+   orders with nine bookings that never ran whose quoted price is kept in raw and
+   counted nowhere (FIX-STATUS BQP). */
 app.get('/api/driver/money-breakdown', (_req, r) => r.json({
   from: dayISO(29), to: dayISO(0), person_id: 401,
   uber: { weeks: [
@@ -9717,13 +9718,13 @@ app.get('/api/driver/money-breakdown', (_req, r) => r.json({
   bolt: { source: 'bolt_orders', rides: 9, price: 1088, commission: 275.73, commission_pct: 25.3, net: 812.27,
     fees: { n: 1, commission: 4.1, net: 11.51 }, earned: 823.78,
     cash: { rides: 3, kept: 439, commission_owed: 114.13 }, in_app: { rides: 6, price: 649, net: 498.91 },
-    owed_to_fleet: 384.78, quoted_not_run: { bookings: 10, amount: 638.6 }, why: null },
+    owed_to_fleet: 384.78, quoted_not_run: { bookings: 9, amount: 623, counted: false }, why: null },
   hotel: null,
   cash_trips: [{ platform: 'bolt', trips: 3, cash: 454 }, { platform: 'uber', trips: 16, cash: 1023.02 }],
   total: { earned: 9034.43, parts: [{ platform: 'uber', earned: 8210.65, basis: 'after Uber\u2019s fee (its statements)' },
     { platform: 'bolt', earned: 823.78, basis: 'after Bolt\u2019s commission (its own orders)' }],
-  tile_net_earnings: 9957.25, difference: 922.82,
-  why_different: 'The Net earnings tile adds Uber after its fee to Bolt\u2019s trip prices BEFORE Bolt\u2019s commission, and counts Bolt bookings that never ran at the price quoted to the rider. This total takes Bolt from Bolt\u2019s own orders.' },
+  tile_net_earnings: 9334.25, difference: 299.82,
+  why_different: 'The Net earnings tile adds Uber after its fee to Bolt\u2019s trip prices BEFORE Bolt\u2019s commission, which Bolt states on every order. This total takes Bolt from Bolt\u2019s own orders.' },
 }));
 
 /* DRIVER CATEGORY (api/driver_category_routes.js, FIX-STATUS DCT). Eight of

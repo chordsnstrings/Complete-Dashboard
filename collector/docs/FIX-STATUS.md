@@ -8276,7 +8276,7 @@ sees bookings and owes; the Dispatcher and the Operations manager do not see cas
 The mock answers `sees: null` (it has no gate and cannot know the reader), so the page judges by the reader's own
 levels there; without the key `test/mockapi`'s shape check went red on CI shard 4/4 at 6ecf4e4, fixed in the next push.
 
-## ERN – where a driver's money went, per platform (2026-12-17)
+## EBD – where a driver's money went, per platform (2026-12-17)
 
 The operator, on a driver whose Earnings tiles did not add up: "build the breakdown and fix the labels. also check
 the bank payout and check with bolt how the commission is kept." The measurements are in COVERAGE ("THE DRIVER
@@ -8285,13 +8285,43 @@ moves every Bolt figure in the product and is the operator's call.
 
 | id | fix |
 |---|---|
-| ERN1 | **`GET /api/driver/money-breakdown?person=\|id=&from=&to=`** (`api/earnings_breakdown_routes.js`). Uber week by week from its statements (`driver_day.stmt_*`) and its payouts (`driver_payout_day`, the DAILY rows only — the Sunday's weekly row would count the week twice): a whole week closes as paid = net − cash + residual (tips, Salik, adjustments); a week the window cuts says so and has no payout here. Bolt from Bolt's own orders (`bolt_fi_order`): rides, riders paid, commission and its percent, the driver's share, no-show fees, cash rides (fare kept, commission booked against the fleet's balance), in-app share, what Bolt owes the fleet, and the bookings that never ran with the price the portal quoted. Falls back to trip prices, saying why, when any completed portal ride is missing from Bolt's feed. Hotel at its fares. The total beside the Net earnings tile, and why the two differ. Manifest: subject EARN, cash fields CASH, quoted bookings BK. |
-| ERN2 | **Accounts from the register, not only the page's match set.** The match set is folded from the names on trips, so an account with no trip of its own (Bolt's fleet-integration id, an Uber account seen only in statements) is not in it. The route unions every live `driver_platform_id` row of the person; when that reaches an account the tile does not, the difference text names it. |
-| ERN3 | **"Where the money went" on the Earnings tab** (`api/public/earnwhere.js`, `driver.js` tabEarnings): the corrected total on the face (figures in `b.num`, so Arkiv's focus pass keeps the lede), the Uber week table, Bolt's lines, a warning when Bolt came from trip prices and for the bookings that never ran. A 404 removes the panel; any other failure is said in it and never holds the tab. |
-| ERN4 | **Tile sub-lines lead with what each tile covers.** Gross revenue: the quoted amount on Bolt bookings that never ran. Net earnings: "Uber after its fee + Bolt at its trip prices, before its commission…; by platform it is AED X". Bank collection: Uber's payouts only, the whole and cut weeks, Bolt pays the fleet weekly in one sum. Cash in hand: by platform, and Uber's own statement figure. |
+| EBD1 | **`GET /api/driver/money-breakdown?person=\|id=&from=&to=`** (`api/earnings_breakdown_routes.js`). Uber week by week from its statements (`driver_day.stmt_*`) and its payouts (`driver_payout_day`, the DAILY rows only — the Sunday's weekly row would count the week twice): a whole week closes as paid = net − cash + residual (tips, Salik, adjustments); a week the window cuts says so and has no payout here. Bolt from Bolt's own orders (`bolt_fi_order`): rides, riders paid, commission and its percent, the driver's share, no-show fees, cash rides (fare kept, commission booked against the fleet's balance), in-app share, what Bolt owes the fleet, and the bookings that never ran with the price the portal quoted. Falls back to trip prices, saying why, when any completed portal ride is missing from Bolt's feed. Hotel at its fares. The total beside the Net earnings tile, and why the two differ. Manifest: subject EARN, cash fields CASH, quoted bookings BK. |
+| EBD2 | **Accounts from the register, not only the page's match set.** The match set is folded from the names on trips, so an account with no trip of its own (Bolt's fleet-integration id, an Uber account seen only in statements) is not in it. The route unions every live `driver_platform_id` row of the person; when that reaches an account the tile does not, the difference text names it. |
+| EBD3 | **"Where the money went" on the Earnings tab** (`api/public/earnwhere.js`, `driver.js` tabEarnings): the corrected total on the face (figures in `b.num`, so Arkiv's focus pass keeps the lede), the Uber week table, Bolt's lines, a warning when Bolt came from trip prices and for the bookings that never ran. A 404 removes the panel; any other failure is said in it and never holds the tab. |
+| EBD4 | **Tile sub-lines lead with what each tile covers.** Gross revenue: the quoted amount on Bolt bookings that never ran. Net earnings: "Uber after its fee + Bolt at its trip prices, before its commission…; by platform it is AED X". Bank collection: Uber's payouts only, the whole and cut weeks, Bolt pays the fleet weekly in one sum. Cash in hand: by platform, and Uber's own statement figure. |
 
 Proven: `test/earnings_breakdown.test.mjs` (15 checks, PGlite through the real routes) and
 `test/earnings_breakdown_ui.test.mjs` (21 checks, both skins, the 404 and a 500). Reverting the daily-rows filter, the
 feed-completeness test for Bolt orders, the quoted-not-run figure, the tile relabel and the 404 removal each turns one
 red (5 of 5). On production (read-only, the route's SQL): person p80, November 2026 — Uber 8,210.65 + Bolt 823.78 =
-9,034.43 against the tile's 9,957.25. Not yet deployed.
+9,034.43 against the tile's 9,957.25. **Deployed 2026-12-17 13:50 UTC as 6d7ea0e (PR #91)**; verified on production through
+`bin/prod-mirror.mjs`: `#driver/p80/earnings?from=2026-11-01&to=2026-11-30` in both skins, no page error, the panel's figures as
+measured. EBD4's Gross revenue lead and the "bookings that never ran included" clause were withdrawn by BQP, below: no tile
+counts a quote any more. (Filed as ERN in the PR #91 commits; renamed EBD, ERN being 2026-11-16's Actual earnings tile.)
+
+## BQP – Bolt bookings that never ran stop counting as fares (2026-12-17)
+
+The operator, after EBD showed the quotes: "fix the Bolt quoted-price rule everywhere." Measured on production 2026-12-17
+(COVERAGE, the earnings trap): from 3 Sep 2026 Bolt's portal writes the price QUOTED to the rider on a booking the rider
+cancelled; 778 such rows, AED 44,966, sat in `trip.price` and every revenue figure, driver_day.money, the leaderboards,
+the public API and the tiers counted them (November: 13,132.80 on 29,188.50 of real fares). Until August a priced
+cancellation was always the fee (180 of 180).
+
+| id | fix |
+|---|---|
+| BQP1 | **The rule, from the portal's own field.** `fare_finalised` (unix seconds, 0 = nothing charged) is set on every finished ride (23,796 of 23,796) and, on a ride that did not run, exactly when a cancellation or no-show fee was charged — and the price is then that fee (263 of 263). `portalRow` (`src/sources/bolt.js`) keeps a price only for a finished ride or a finalised fee; a quote stays in `raw.price`. |
+| BQP2 | **The stored quotes cleared** (`sql/schema_v135.sql`): Bolt rows the portal served (raw carries `fare_finalised`), not finished, nothing finalised, a price present → price NULL. Dry run on production: exactly the 778 client_cancelled quotes, 3 Sep – 17 Dec. Idempotent. The full rollup at boot rebuilds driver_day, rollup_*, vehicle_driver_day and money_event from the corrected rows. **Precondition for the operator: add no tier threshold set until that full pass has finished after the deploy** — a month past its 5th computed on stale driver_day is final for good (BQP5). |
+| BQP3 | **Fixed in the data, not in `has_fare`.** About forty queries sum `price` with only `NOT is_complimentary` (day, analytics, projection, driver and playbook routes); a view-level rule would have left every one of them counting quotes. Uber's priced cancellations (4,843 in 2026, ~AED 17.70 each) are Uber's cancellation fees and were left alone; Yango's carry ~0. |
+| BQP4 | **The earnings breakdown** reads the quote from `raw.price` and lists it as left out (`quoted_not_run.counted: false`, a plain note, no longer a warning); the tiles no longer say they include one; in the trip-price fallback a charged fee counts with the fares (`fees.charged`), and the Bolt section names it beside the rides with the sum the lede shows. |
+| BQP5 | **The boot pass waits for the rollup lock** (`src/rollup.js` withDbLock `wait`, `BOOT_LOCK_WAIT` 20 min, from `src/index.js` `refreshRollups({ waitForLock: true })`). It skipped when the lock was held — which a rolling deploy's outgoing worker can do — and it is the only FULL pass until 22:40 UTC, the one that carries a migration into months older than 14 days. The :15/:45 safety net, the run-end refresh and the nightly pass still skip. Found by the independent review of 2026-12-17: a November tier computed before the full pass would have been final with the quotes in it. |
+| BQP6 | **The fleet-integration feed never prices a booking that did not run** (`src/sources/bolt_orders.js` orderFacts, `ran` as for endedAt). A price it fills is protected from the portal's NULL for good (keepFiFills), so without the gate a feed that one day sends ride_price on a cancellation would put a quote back past BQP1. Not triggered by today's data (Bolt sends no ride_price on those). |
+| BQP7 | **The breakdown's "why the tile differs" names only the causes that apply**, each measured: Bolt's commission only when Bolt came from its orders ("Bolt is not the difference" when both sides take trip prices); the Uber days no statement covers yet, which the tile values at their fares (counted from the Uber trips, since driver_day lands a person's day on one account); accounts the tile's match set does not reach. It was one fixed sentence that blamed Bolt's commission in the fallback too. |
+
+Proven: `test/bolt_quoted_price.test.mjs` (26 checks: portalRow, the migration over a real schema and run twice, then
+`has_fare` and a bare `sum(price)`, the feed's gate, the waiting boot pass); reverting the ingest rule, emptying the
+migration, dropping either of its guards (finished rides; rows the portal served), the boot pass's wait (at the call or in
+withDbLock), the feed's gate, the measured "why" (earnings_breakdown, 18) or the fallback's fee line (earnings_breakdown_ui,
+24) each turns one red (9 of 9). Reviewed independently (two reviewers, one adversarial verifier): 3 of 4 findings real
+and fixed (BQP5, BQP7, BQP4's fee line), 1 hardening taken (BQP6). `bolt_zero_absence` now holds the finalised rule
+(its fixture's driver_did_not_respond row priced 27 with nothing finalised was a quote, not a charge). Not yet deployed.
+

@@ -1,4 +1,4 @@
-/* WHERE A DRIVER'S MONEY WENT — per platform, reconciled (FIX-STATUS ERN).
+/* WHERE A DRIVER'S MONEY WENT — per platform, reconciled (FIX-STATUS EBD).
    ─────────────────────────────────────────────────────────────────────────
    GET /api/driver/money-breakdown?person=|id=&from=&to= (the driver page's
    window). The operator, 2026-12-17, on one driver's Earnings tab: "the
@@ -40,6 +40,10 @@
    reported. */
 import { driverScope } from './driver_routes.js';
 import { winDays, dubaiSpanSql } from './window.js';
+
+const countWord = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/* The portal's quoted price, from raw, as a number or NULL. */
+const QUOTE = `(CASE WHEN n.raw->>'price' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (n.raw->>'price')::numeric END)`;
 
 const r2 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
 const n0 = (v) => (v == null ? 0 : Number(v));
@@ -139,6 +143,11 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         q(`SELECT n.outcome, count(*)::int AS n,
                   count(*) FILTER (WHERE n.has_fare)::int AS priced,
                   round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS price,
+                  /* The price the portal QUOTED on a booking that never ran,
+                     kept in raw and never in price (FIX-STATUS BQP): shown so
+                     the operator can see what was left out, and why. */
+                  count(*) FILTER (WHERE n.price IS NULL AND ${QUOTE} > 0)::int AS quoted,
+                  round(sum(${QUOTE}) FILTER (WHERE n.price IS NULL AND ${QUOTE} > 0)::numeric, 2)::float AS quoted_amount,
                   count(*) FILTER (WHERE t.raw ? 'fleet_integration')::int AS in_feed,
                   array_agg(DISTINCT t.fleet_id) FILTER (WHERE t.fleet_id IS NOT NULL) AS fleets
              FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
@@ -155,7 +164,10 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
       const app = rides.filter((o) => o.pay !== 'cash');
       const fees = pick('fee');
       const done = portal.find((p) => p.outcome === 'completed') || { n: 0, priced: 0, price: null, in_feed: 0 };
-      const notRun = portal.find((p) => p.outcome === 'not_completed') || { n: 0, priced: 0, price: null };
+      /* Since FIX-STATUS BQP a booking that never ran carries a price only
+         when Bolt charged a cancellation or no-show fee, so `priced` here is
+         fees and `quoted` is the quotes that are not money. */
+      const notRun = portal.find((p) => p.outcome === 'not_completed') || { n: 0, priced: 0, price: null, quoted: 0, quoted_amount: null };
       const fleets = [...new Set(portal.flatMap((p) => p.fleets || []))];
       const feedFleets = new Set(fiFleets.map((f) => f.fleet_id));
       const fromOrders = rides.length > 0 && done.in_feed >= done.n;
@@ -167,19 +179,20 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         commission: fromOrders ? tot(rides, 'commission') : null,
         commission_pct: fromOrders && tot(rides, 'price') ? r2((100 * tot(rides, 'commission')) / tot(rides, 'price')) : null,
         net: fromOrders ? r2(tot(rides, 'net')) : null,
-        fees: fromOrders ? { n: fees.reduce((a, o) => a + o.n, 0), commission: tot(fees, 'commission'), net: tot(fees, 'net') } : null,
-        earned: fromOrders ? net : done.price,
+        fees: fromOrders ? { n: fees.reduce((a, o) => a + o.n, 0), commission: tot(fees, 'commission'), net: tot(fees, 'net') }
+          : notRun.priced ? { n: notRun.priced, commission: null, net: null, charged: notRun.price } : null,
+        earned: fromOrders ? net : (done.price == null && !notRun.priced ? null : r2(n0(done.price) + n0(notRun.price))),
         cash: fromOrders ? { rides: cash.reduce((a, o) => a + o.n, 0), kept: tot(cash, 'price'), commission_owed: tot(cash, 'commission') } : null,
         in_app: fromOrders ? { rides: app.reduce((a, o) => a + o.n, 0), price: tot(app, 'price'), net: r2(tot(app, 'net') + n0(tot(fees, 'net'))) } : null,
         /* What Bolt owes the fleet for this work: the in-app net less the
            commission on his cash rides, which Bolt takes from the same
            balance. Paid weekly to the FLEET, in one sum for every driver. */
         owed_to_fleet: fromOrders ? r2(tot(app, 'net') + n0(tot(fees, 'net')) - n0(tot(cash, 'commission'))) : null,
-        quoted_not_run: { bookings: notRun.priced, amount: notRun.price },
+        quoted_not_run: { bookings: notRun.quoted || 0, amount: notRun.quoted_amount, counted: false },
         why: fromOrders ? null
           : fleets.some((f) => !feedFleets.has(f))
-            ? `Bolt's order feed did not answer for ${fleets.filter((f) => !feedFleets.has(f)).join(' and ')} in this window, so Bolt is the completed rides' prices, before a commission Bolt did not report`
-            : 'some completed Bolt rides are not in Bolt\'s order feed, so Bolt is the completed rides\' prices, before a commission Bolt did not report',
+            ? `Bolt's order feed did not answer for ${fleets.filter((f) => !feedFleets.has(f)).join(' and ')} in this window, so Bolt is the completed rides' prices and the fees Bolt charged, before a commission Bolt did not report`
+            : 'some completed Bolt rides are not in Bolt\'s order feed, so Bolt is the completed rides\' prices and the fees Bolt charged, before a commission Bolt did not report',
       };
     }
 
@@ -201,13 +214,26 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
          AND tc.cash_amount IS NOT NULL
        GROUP BY 1 ORDER BY 1`, [from, to, ids]);
 
-        /* ── the tile beside it, and the difference, explained ─────────────── */
+    /* ── the tile beside it, and the difference, explained ─────────────── */
     /* Over the page's own match set: exactly what the Net earnings tile sums.
-       An account the register files under him but the match set lacks is
-       named, because its money is in the breakdown and not in the tile. */
+       An account the register files under the driver but the match set lacks
+       is named, because its money is in the breakdown and not in the tile.
+       So are the Uber days the tile values at their FARES because no Uber
+       statement covers them yet (driver_day.money = the statement's net, else
+       the fares): this total takes Uber from its statements only. */
     const [tile] = await q(`SELECT round(sum(money)::numeric, 2)::float AS net_earnings
                               FROM driver_day WHERE driver_ext_id = ANY($3::text[]) AND day BETWEEN $1::date AND $2::date`,
     [from, to, keys]);
+    /* Measured from the Uber trips, not from driver_day's rows: driver_day
+       lands a person's whole day on ONE account (the busiest), so an Uber
+       account's row can carry another platform's fares. */
+    const [uberAtFares] = uberIds.length ? await q(`
+      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares
+        FROM trip_norm n
+       WHERE n.platform = 'uber' AND n.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
+         AND n.outcome = 'completed' AND n.has_fare
+         AND NOT EXISTS (SELECT 1 FROM driver_day dd WHERE dd.driver_ext_id = ANY($4::text[]) AND dd.day = n.local_day
+                            AND dd.stmt_net IS NOT NULL)`, [from, to, uberIds, keys]) : [null];
     const beyond = accts.filter((a) => !keys.includes(a.external_id)).map((a) => a.platform);
     const parts = [
       uber ? { platform: 'uber', earned: uber.net, basis: 'after Uber\'s fee (its statements)' } : null,
@@ -224,10 +250,19 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         earned, parts,
         tile_net_earnings: tile?.net_earnings ?? null,
         difference: tile?.net_earnings == null ? null : r2(tile.net_earnings - earned),
-        why_different: 'The Net earnings tile adds Uber after its fee to Bolt\'s trip prices BEFORE Bolt\'s commission, '
-          + 'and counts Bolt bookings that never ran at the price quoted to the rider. This total takes Bolt from Bolt\'s own orders.'
-          + (beyond.length ? ` It also counts ${beyond.length} account${beyond.length === 1 ? '' : 's'} (${[...new Set(beyond)].join(', ')}) `
-            + 'that the person register files under this driver and the tile does not reach.' : ''),
+        /* Only the causes that apply to THIS answer, each measured (the
+           review of 2026-12-17: a fixed sentence blamed Bolt's commission
+           where Bolt came from trip prices on both sides). */
+        why_different: [
+          bolt?.source === 'bolt_orders'
+            ? 'The Net earnings tile adds Bolt at its trip prices, BEFORE Bolt\'s commission, which Bolt states on every order; this total takes Bolt from those orders.'
+            : bolt ? 'Both take Bolt at its trip prices, before a commission Bolt did not report, so Bolt is not the difference.' : null,
+          uberAtFares?.days
+            ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no Uber statement covers yet at the trips\' fares (AED ${uberAtFares.fares}); this total takes Uber from its statements only.`
+            : null,
+          beyond.length ? `This total also counts ${countWord(beyond.length, 'account')} (${[...new Set(beyond)].join(', ')}) `
+            + 'that the person register files under this driver and the tile does not reach.' : null,
+        ].filter(Boolean).join(' '),
         accounts_beyond_tile: beyond.length,
       },
     });

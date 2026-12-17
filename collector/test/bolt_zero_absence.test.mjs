@@ -55,12 +55,18 @@ check('a ride that never happened has NO fare, rather than a fare of zero',
 check('and NO distance, rather than a distance of zero',
   gone.every((r) => r.distance_km === null || r.distance_km > 0));
 /* The whole point of nulling only the zeros: a no-show is charged, and that
-   money must survive. */
-const charged = rows.filter((r) => r.status !== 'finished' && Number(r.price) > 0);
-check('money genuinely charged on a ride that did not run is kept',
-  charged.length === 0
-  || charged.every((r) => portalRow(r, C).price === Number(r.price)),
-  `${charged.length} such rows in the fixture`);
+   money must survive. "Charged" is Bolt's own word for it since FIX-STATUS
+   BQP: fare_finalised is set. A price on a ride that did not run and was not
+   finalised is the QUOTE — this fixture's driver_did_not_respond row carries
+   27 with fare_finalised 0 and cancellation_fee 0 — and is not money. */
+const notRan = rows.filter((r) => r.status !== 'finished' && Number(r.price) > 0);
+const finalised = notRan.filter((r) => Number(r.fare_finalised) > 0);
+check('money genuinely charged on a ride that did not run (fare finalised) is kept',
+  finalised.every((r) => portalRow(r, C).price === Number(r.price)),
+  `${finalised.length} such rows in the fixture`);
+check('a price on a ride that did not run and was never finalised is a quote, and is not kept',
+  notRan.filter((r) => !(Number(r.fare_finalised) > 0)).every((r) => portalRow(r, C).price === null),
+  JSON.stringify(notRan.map((r) => [r.status, r.price, r.fare_finalised])));
 /* Absence must be null, never undefined: a JSON round-trip drops undefined and
    the column then takes its default rather than NULL. */
 check('absence is null, not undefined',
@@ -168,7 +174,7 @@ check('the request no longer carries a hand-kept state list',
   /const PORTAL_STATES = \[\];/.test(SRC),
   'an empty list means every state — measured 402 orders against the six-state list’s 401');
 check('and the zeros are nulled at the one place they enter',
-  /price: money\(o\.price\)/.test(SRC) && /distance_km: money\(o\.distance\)/.test(SRC));
+  /price: charged\(o\) \? money\(o\.price\) : null/.test(SRC) && /distance_km: money\(o\.distance\)/.test(SRC));
 check('the rule is stated once, not per field',
   (SRC.match(/const money = /g) || []).length === 1);
 
