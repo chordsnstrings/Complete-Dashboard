@@ -160,6 +160,8 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   const daySrc = readFileSync(new URL('../api/public/day.js', import.meta.url), 'utf8');
   const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
+  check('the phone overview\u2019s Net earnings parts name accounted_derived (the desktop has since CAL-R4)',
+    /n\(k\.accounted_derived\)\s*\?/.test(readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8')));
   check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
   /* "Uber's money, six ways" drew the filled statement_net as "Statement net"
      beside gross, fees and cash that leave the running week out. */
