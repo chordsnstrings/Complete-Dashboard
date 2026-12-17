@@ -1,4 +1,5 @@
 import { personFold, JOIN_TRIP } from './custody_sql.js';
+import { PAYOUT_MONEY_DAY } from './income_sql.js';
 
 /* One spelling for a channel — src/channels.js, which says why it is not
    defined here any more. */
@@ -207,7 +208,10 @@ export function rosterRoutes(app, { q, wrap, range }) {
             "this person earned" means when they drive for two channels. */
          SELECT a.person,
                 round(sum(d.earnings)::numeric, 2) AS payout,
-                count(DISTINCT d.day)::int AS payout_days
+                /* Days whose row carries money (CAL-M2): a Yango summary row
+                   since mid-October 2026 is trips and hours with no money,
+                   and its days are not days a payout reached anybody. */
+                count(DISTINCT d.day) FILTER (WHERE ${PAYOUT_MONEY_DAY('d.')})::int AS payout_days
          FROM driver_payout_day d
          JOIN (SELECT DISTINCT person, driver_ext_id FROM s
                 WHERE coalesce(btrim(driver_ext_id), '') <> '') a

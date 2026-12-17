@@ -39,6 +39,39 @@
    bills the property and keeps the invoice. */
 import { peopleCountStored } from './custody_sql.js';
 
+/* A PAYOUT ROW THAT CARRIES MONEY, and a payout DAY that is one.
+   ─────────────────────────────────────────────────────────────────────────
+   Two defects of one kind (CAL-R1 and CAL-M2, the calculation audit of
+   2026-12-17), both from treating "a row exists" as "money was reported".
+
+   PEOPLE PAID. Uber files a payout row and a statement row for EVERY account
+   in the organisation, every period, zero weeks included: November 2026 holds
+   7,260 Uber payout-day rows = 242 accounts × 30 days. Counting the people
+   with a row answered 240 "drivers paid" on the Revenue page and the Finance
+   Bank-collection tile, against 102 people whose payout was not zero (101
+   drove on Uber that month). Egari alone read 73 against 29, and Yango's 11
+   "paid" all received AED 0.00. The person fold was fixed long ago (FIX-STATUS
+   P8); the zero rows never were. So a person is PAID only on a row whose
+   earnings or cash is not zero — PAID_ROW below — and statement drivers the
+   same on net or gross (platformStatements).
+
+   PAYOUT DAYS. A payout covers DAYS, and coverage is what chooseBasis decides
+   a channel's basis on. Yango's driver summary has carried no money field
+   since the week of 2026-10-12 (src/sources/yango.js now stores those rows'
+   earnings as NULL, schema_v139 restates the history), but the rows still
+   arrive for their trips and hours — so counting the days that have a ROW
+   said Yango's payout covered 87 of the 86 days it worked over the 90 days to
+   2026-12-17, while money stood on 24 of them. That turned a payout over
+   part of the window into basis 'payout', complete, and dropped the rest of
+   Yango's fares without a word. A day is a payout day when its row carries
+   earnings or cash, or when schema_v58 withheld the money because the daily
+   grid already stated it (`grain_reason`) — that day IS covered, by the
+   finer report, and the driver earned nothing on it. */
+export const PAID_ROW = (a = '') =>
+  `(${a}earnings <> 0 OR ${a}cash_earnings <> 0)`;
+export const PAYOUT_MONEY_DAY = (a = '') =>
+  `(${a}earnings IS NOT NULL OR ${a}cash_earnings IS NOT NULL OR ${a}grain_reason IS NOT NULL)`;
+
 export const COMMISSION_CHANNELS = new Set(['uber', 'bolt', 'yango', 'careem']);
 
 /* "did this ride complete", for a query that reads `trip` rather than the view.
@@ -102,7 +135,7 @@ export const platformPayouts = () => `
   SELECT platform,
          round(sum(earnings)::numeric,2) payouts,
          round(sum(cash_earnings)::numeric,2) cash,
-         count(DISTINCT day)::int payout_days,
+         count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days,
          /* PEOPLE PAID, not statements filed against an account.
             ──────────────────────────────────────────────────────────────
             THE DEFECT. This was count(DISTINCT driver_ext_id) and it is
@@ -123,8 +156,10 @@ export const platformPayouts = () => `
             what a statement is — so how many accounts were paid is a real
             question and driver_accounts answers it. Folding it away would hide
             a true distinction; leaving only it called every account a driver. */
-         ${peopleCountStored('person_key', 'driver_ext_id')}::int drivers,
-         count(DISTINCT driver_ext_id)::int driver_accounts,
+         /* And only on a row that paid something — see PAID_ROW above. */
+         ${peopleCountStored('person_key', 'driver_ext_id')}
+           FILTER (WHERE ${PAID_ROW()})::int drivers,
+         count(DISTINCT driver_ext_id) FILTER (WHERE ${PAID_ROW()})::int driver_accounts,
          count(DISTINCT (period_start, period_end))::int periods
   FROM driver_payout_day
   WHERE day BETWEEN $1::date AND $2::date
@@ -151,8 +186,9 @@ export const platformPayouts = () => `
    reading, and a page can honestly say "151 people across 265 platform
    accounts" only if it is handed both. */
 export const payoutPeople = () => `
-  SELECT ${peopleCountStored('person_key', 'driver_ext_id')}::int people,
-         count(DISTINCT driver_ext_id)::int accounts
+  SELECT ${peopleCountStored('person_key', 'driver_ext_id')}
+           FILTER (WHERE ${PAID_ROW()})::int people,
+         count(DISTINCT driver_ext_id) FILTER (WHERE ${PAID_ROW()})::int accounts
   FROM driver_payout_day
   WHERE day BETWEEN $1::date AND $2::date
     AND ($3::text IS NULL OR platform=$3)
@@ -217,10 +253,14 @@ export const platformStatements = () => `
             a ledger row with no readable name and no platform id still has to
             count as itself rather than vanish, and that is the only case it
             now decides. Both readings come back and both are named. */
+         /* On a statement that says something (CAL-R1): Uber files one for
+            every account in the organisation, zero weeks included, and
+            November 2026 read 240 statement "drivers" against 107 whose net
+            or gross was not zero. */
          count(DISTINCT coalesce(nullif(person_key, ''), nullif(driver_ext_id, ''), name_key))
-           FILTER (WHERE NOT pseudo)::int statement_drivers,
+           FILTER (WHERE NOT pseudo AND (net <> 0 OR gross <> 0))::int statement_drivers,
          count(DISTINCT coalesce(nullif(driver_ext_id, ''), name_key))
-           FILTER (WHERE NOT pseudo)::int statement_accounts
+           FILTER (WHERE NOT pseudo AND (net <> 0 OR gross <> 0))::int statement_accounts
   FROM driver_statement_day
   WHERE source <> 'ledger'
     AND day BETWEEN $1::date AND $2::date

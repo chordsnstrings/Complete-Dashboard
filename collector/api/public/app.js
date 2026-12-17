@@ -1684,9 +1684,21 @@ function overviewTiles(k) {
         ? `what riders paid · ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings`
           + ` carry a price (${pct(k.priced_pct, 1)})`
         : 'no booking in this range carries a price'],
+    /* THE PARTS NAME THE WHOLE (CAL-R4). /api/kpis moves the open Uber
+       week's derived money out of accounted_statements into accounted_derived
+       (api/server.js, "NAME THE HALF THAT IS NOT A STATEMENT") and no page
+       read it, so this caption named statements and fares only: on
+       2026-12-17 at days=7 its parts added to 58% of the value beside them
+       and AED 98,329.58 went unnamed; on period=week 88% did, under "AED
+       −0.01 in statement net". The derived half is named for what it is,
+       and a part under half a fils is a rounding remainder, never printed. */
     ['Net earnings', k.accounted ? money(k.accounted) : '—',
       k.accounted
-        ? [k.accounted_statements ? `${money(k.accounted_statements)} in statement net` : null,
+        ? [Math.abs(Number(k.accounted_statements) || 0) >= 0.005
+          ? `${money(k.accounted_statements)} in statement net` : null,
+          Math.abs(Number(k.accounted_derived) || 0) >= 0.005
+            ? `${money(k.accounted_derived)} worked out from the open Uber week’s own fares at the `
+              + 'measured keep-rate, not yet filed' : null,
           k.accounted_fares ? `${money(k.accounted_fares)} in fares` : null,
           k.accounted_payouts ? `${money(k.accounted_payouts)} in platform payouts` : null,
         ].filter(Boolean).join(' · ')
@@ -4080,8 +4092,16 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
       sub: k.statement_net != null
         ? `gross − commission, from platform statements · ${(k.statement_platforms || []).map(sourceLabel).join(', ')}`
         : 'not collected for this range yet' },
+    /* Over priced BOOKINGS, and said so (CAL-R10): a cancellation that
+       charged a fee is one of them — 576 of November 2026's 25,181 — and
+       "priced trips" called those trips. */
     { label: 'Average fare', value: money(k.avg_fare, 'AED', 2),
-      sub: k.priced_trips ? `over ${fmt(k.priced_trips)} priced trips` : 'no fares in this range' },
+      sub: k.priced_trips
+        ? `over ${fmt(k.priced_trips)} priced bookings`
+          + (+k.priced_fee_bookings
+            ? `, ${fmt(k.priced_fee_bookings)} of them a cancellation that carried only a fee`
+            : '')
+        : 'no fares in this range' },
     /* The server divides priced_measured_revenue by priced_km — the fares of
        trips reporting BOTH a fare and a distance — and reports that numerator
        so the ratio can be checked. This tile printed only the denominator, so

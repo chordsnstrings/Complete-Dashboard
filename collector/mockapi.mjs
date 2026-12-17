@@ -322,6 +322,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
   alert_coverage: alertCoverage(30),
   // The two fields that stop the Trips and Revenue tiles overstating themselves.
   telematics_journeys: 2657, telematics_km: 31840, priced_trips: 187, avg_fare: 220.3,
+  priced_fee_bookings: 0,
   bookable_trips: 2043, priced_km: 3990, revenue_per_km: 10.32,
   // Coverage: how much of the headline each figure was actually measured over.
   completed_trips: 1818, cancelled_trips: 225, trips_with_distance: 1996, attributed_trips: 1930,
@@ -4431,15 +4432,22 @@ app.get('/api/revenue', (_, r) => {
       basis: 'partial_fares',
       basis_note: 'fares on only 121 of 618 bookings (19.6%) — the rest of this channel’s money is not collected' },
   ].map((x) => ({ ...x, ...health[x.platform] }));
+  /* first_period / last_period on each row and components_span beside them:
+     the tree is read from report weeks wholly inside the window, and the
+     route says which days that is (CAL-R9). This fixture's tree covers the
+     whole window. */
+  const cspan = { first_period: dayISO(30).slice(0, 10), last_period: dayISO(0).slice(0, 10) };
   const components = [
-    { platform: 'uber', category: 'net_fare', parent: null, amount: 41200, drivers: 58 },
-    { platform: 'uber', category: 'tip', parent: 'net_fare', amount: 1840, drivers: 34 },
-    { platform: 'uber', category: 'toll', parent: 'net_fare', amount: 610, drivers: 41 },
-    { platform: 'uber', category: 'cash_collected', parent: null, amount: -8300, drivers: 44 },
+    { platform: 'uber', category: 'net_fare', parent: null, amount: 41200, drivers: 58, ...cspan },
+    { platform: 'uber', category: 'tip', parent: 'net_fare', amount: 1840, drivers: 34, ...cspan },
+    { platform: 'uber', category: 'toll', parent: 'net_fare', amount: 610, drivers: 41, ...cspan },
+    { platform: 'uber', category: 'cash_collected', parent: null, amount: -8300, drivers: 44, ...cspan },
   ];
   r.json({
     window: [dayISO(30).slice(0, 10), dayISO(0).slice(0, 10)], window_days: 31,
     platforms, components,
+    components_span: { from: cspan.first_period, to: cspan.last_period, days: 31, window_days: 31,
+      whole_window: true },
     /* Summed from the four rows above rather than typed, because the page
        divides them by each other: `accounted` is the CHOSEN figure per channel
        (hotel's fares 61,400 + yango's payout 3,210 + bolt's partial fares
@@ -8778,6 +8786,7 @@ app.get('/api/economics/drivers', (_, r) => {
         platform_state: i === 3 ? 'suspended' : 'active', can_earn: i !== 3,
         licence_expires: '2026-11-30', licence_days_left: i === 1 ? -12 : 40 + i * 9,
         last_trip: new Date(Date.now() - i * 36e5).toISOString(),
+        set_aside_fares: null, set_aside_fare_bookings: null,
         band: money ? 'earning' : 'drove_unpaid',
       };
     }),
@@ -8796,7 +8805,8 @@ app.get('/api/economics/drivers', (_, r) => {
       telematics_journeys: null, device_alerts: 0,
       alerts_per_100km_absent: 'no distance was measured on the days the alert feed covered',
       state: 'active', platform_state: 'active', can_earn: true,
-      licence_expires: '2026-06-01', licence_days_left: -81, last_trip: null, band: 'idle' },
+      licence_expires: '2026-06-01', licence_days_left: -81, last_trip: null,
+      set_aside_fares: null, set_aside_fare_bookings: null, band: 'idle' },
   ].sort((a, b) => (b.money ?? 0) - (a.money ?? 0));
   const sum = (f) => Math.round(rows.reduce((a, x) => a + (Number(f(x)) || 0), 0) * 100) / 100;
   const money = sum((x) => x.money);
@@ -8810,6 +8820,7 @@ app.get('/api/economics/drivers', (_, r) => {
       earning: rows.filter((x) => x.band === 'earning').length,
       drove_unpaid: rows.filter((x) => x.band === 'drove_unpaid').length,
       idle: rows.filter((x) => x.band === 'idle').length,
+      money_unstated: 0, set_aside_fares: null,
       money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares),
       bookings, km: sum((x) => x.km), worked_days: worked,
       aed_per_day_worked: Math.round((money / worked) * 100) / 100,

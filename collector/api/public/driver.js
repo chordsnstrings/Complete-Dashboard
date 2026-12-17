@@ -2508,7 +2508,9 @@ async function tabEarnings(root, id, prof) {
        with one reads as the hole in the row rather than as the same answer. */
     { label: 'Average fare', value: money(k.avg_fare, 'AED', 2),
       sub: k.priced_trips
-        ? `over the ${fmt(k.priced_trips)} priced trips`
+        /* Bookings, not trips (CAL-R10): a cancellation that charged a fee
+           carries a price and is one of them. */
+        ? `over the ${fmt(k.priced_trips)} priced bookings, a cancellation fee included where one was charged`
         /* UBER_FARE_WHY, not a sixteenth hand-written copy of it.
            test/fare_reason_shared.test.mjs exists to catch exactly this: the
            first draft of this sub-line said "the Uber trip export has no fare

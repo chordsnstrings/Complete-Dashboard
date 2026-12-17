@@ -458,4 +458,7 @@ export const SCHEMA_FILES = [
      its order is held, at most the price where not; v80's columns unchanged
      (FIX-STATUS CASH, CAL-C5). */
   'schema_v136.sql',
+  /* Yango summaries with no money field restated from a false 0.00 to NULL,
+     and rollup_* gains chargeable_bookings (FIX-STATUS CAL-M2, CAL-R11). */
+  'schema_v139.sql',
 ];

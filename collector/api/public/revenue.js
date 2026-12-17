@@ -715,9 +715,13 @@ async function revenuePage(root, { ak = false } = {}) {
         valueFmt: (v) => money(v),
         legend: [['--mk-fill', 'paid to the fleet'], ['--mk-neg', 'taken back — cash already collected, fees']] });
       const net = top.reduce((a, c) => a + (Number(c.amount) || 0), 0);
+      /* The span the tree describes, when it is not the window (CAL-R9): it is
+         built from report weeks wholly inside the window, so a month shows
+         the weeks inside it and not the two that straddle its ends — while
+         the Payout and On-trip figures above cover every day. */
       cp.body.append(el('p', 'cap',
         `${countOf(top.length, 'top-level component')} netting to ${money(net)}. `
-        + 'Everything in the table below is INSIDE one of these and is not added again.'));
+        + 'Everything in the table below is INSIDE one of these and is not added again.' + treeSpanNote(d)));
     }
     if (kids.length) {
       /* Every component, not just the roots.
@@ -914,6 +918,18 @@ function revenueCharts(host, AK, d, live, t) {
     }
   }
 }
+/* The span the payout tree describes, when it is not the window (CAL-R9).
+   The tree is built from report weeks wholly inside the window, so a month
+   shows the weeks inside it and not the two that straddle its ends — while
+   the Payout and On-trip figures on this page cover every day. Empty when the
+   tree covers the whole window or there is no tree. */
+function treeSpanNote(d) {
+  const sp = d.components_span;
+  if (!sp || sp.whole_window) return '';
+  return ` These are the statement weeks wholly inside this window, ${dayStr(sp.from)} to ${dayStr(sp.to)} — `
+    + `${fmt(sp.days)} of its ${fmt(sp.window_days)} days. A week that runs across either edge of the window `
+    + 'cannot be cut at a day, so it is not in this breakdown, though the payout and on-trip figures count its days.';
+}
 function revenueLeaves(host, d) {
   const comps = d.components || [];
   if (!comps.length) return;
@@ -929,7 +945,7 @@ function revenueLeaves(host, d) {
       n: Math.abs(Number(c.amount)), platform: c.platform })),
     { signed: false, colorFor: (x) => sourceToken(x.platform), valueFmt: (v) => `${word === 'took out' ? '−' : ''}${money(v)}` });
     p.body.append(el('p', 'cap', esc(`The ${rows.length > 8 ? `8 largest of ${rows.length}` : fmt(rows.length)} lines with nothing nested `
-      + `under them, so none is counted twice. The table below carries every component and where it sits.`)));
+      + `under them, so none is counted twice. The table below carries every component and where it sits.${treeSpanNote(d)}`)));
   };
   draw(add, leaves.filter((c) => Number(c.amount) > 0).sort((a, b) => b.amount - a.amount), 'added');
   draw(took, leaves.filter((c) => Number(c.amount) < 0).sort((a, b) => a.amount - b.amount), 'took out');

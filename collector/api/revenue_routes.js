@@ -29,7 +29,7 @@
 
    A platform contributing nothing is the most important row on the page,
    because it is the one somebody can fix. */
-import { chooseBasis, fleetIncome, platformStatements } from './income_sql.js';
+import { chooseBasis, fleetIncome, platformStatements, PAID_ROW, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { BOOKING_CHANNELS, channelHealthSql, channelHealth, healthFor } from './channels_sql.js';
 
@@ -480,8 +480,13 @@ export function revenueRoutes(app, { q, wrap, range }) {
             generate_series. pay is already one row per day, so that expansion
             would now re-expand every day into a whole period and count the
             window several times over; the days are simply counted instead. */
+         /* A day with a ROW is not a day with a payout (CAL-M2): Yango's
+            summary rows have carried trips and hours and no money since
+            mid-October 2026. PAYOUT_MONEY_DAY (api/income_sql.js) is the one
+            definition, shared with platformPayouts. */
          covered AS (
-           SELECT platform, count(DISTINCT day)::int days FROM pay GROUP BY 1
+           SELECT platform, count(DISTINCT day)::int days FROM pay
+            WHERE ${PAYOUT_MONEY_DAY()} GROUP BY 1
          )
          SELECT pay.platform,
                 round(sum(pay.earnings)::numeric,2) payouts,
@@ -497,8 +502,14 @@ export function revenueRoutes(app, { q, wrap, range }) {
                    numbers for one fact. driver_payout_day has carried the
                    stored fold since sql/schema_v51.sql. Both readings, both
                    named — a payout is filed per account. */
-                ${peopleCountStored('pay.person_key', 'pay.driver_ext_id')}::int drivers,
-                count(DISTINCT pay.driver_ext_id)::int driver_accounts,
+                /* And only on a row that paid something (CAL-R1): Uber files
+                   a zero row for every account in the organisation, so this
+                   read 240 "drivers paid" for November 2026 against 102 people
+                   whose payout was not zero. PAID_ROW is the one definition,
+                   shared with platformPayouts and payoutPeople. */
+                ${peopleCountStored('pay.person_key', 'pay.driver_ext_id')}
+                  FILTER (WHERE ${PAID_ROW('pay.')})::int drivers,
+                count(DISTINCT pay.driver_ext_id) FILTER (WHERE ${PAID_ROW('pay.')})::int driver_accounts,
                 min(pay.period_start) first_period, max(pay.period_end) last_period,
                 max(covered.days) AS payout_days
            FROM pay LEFT JOIN covered ON covered.platform = pay.platform
@@ -527,7 +538,11 @@ export function revenueRoutes(app, { q, wrap, range }) {
       q(`SELECT platform, category, parent,
                 round(sum(amount)::numeric,2) amount,
                 count(DISTINCT driver_ext_id)::int drivers,
-                count(DISTINCT driver_ext_id)::int driver_accounts
+                count(DISTINCT driver_ext_id)::int driver_accounts,
+                /* The span these rows actually describe — see components_span
+                   in the response (CAL-R9). */
+                to_char(min(period_start), 'YYYY-MM-DD') first_period,
+                to_char(max(period_end), 'YYYY-MM-DD') last_period
          FROM driver_earnings_component
          WHERE period_start >= $1::date AND period_end <= $2::date
            AND ($3::text IS NULL OR platform=$3)
@@ -729,6 +744,25 @@ export function revenueRoutes(app, { q, wrap, range }) {
         ...fleetIncome(rows, windowDays),
       },
       components,
+      /* WHICH DAYS THE PAYOUT TREE DESCRIBES (CAL-R9). The tree is read from
+         report periods WHOLLY inside the window — the component table holds
+         weeks, not days, and a week cut at the window's edge cannot be cut
+         honestly — so a calendar month shows the weeks inside it and drops
+         the two that straddle its ends. November 2026's tree is Nov 2–29: the
+         weeks of Oct 26–Nov 1 (AED 224,074.92 top-level) and Nov 30–Dec 6
+         (162,312.40) are not in it, beside a Payout and an On-trip column
+         that cover all 30 days. A correct sum of 28 days, presented as the
+         window's, is a coverage claim nobody made; so the span is returned
+         and printed under the tree. Null when there is no tree. */
+      components_span: (() => {
+        const firsts = components.map((c) => c.first_period).filter(Boolean).sort();
+        const lasts = components.map((c) => c.last_period).filter(Boolean).sort();
+        if (!firsts.length || !lasts.length) return null;
+        const a = firsts[0], b = lasts[lasts.length - 1];
+        const days = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+        return { from: a, to: b, days, window_days: windowDays,
+          whole_window: a <= String(from).slice(0, 10) && b >= String(to).slice(0, 10) };
+      })(),
       /* The sentence a reader needs before believing any figure above it. */
       caveat: darkBookings
         ? `${dark.map((r) => r.platform).join(', ')} account for ${darkBookings} of `
