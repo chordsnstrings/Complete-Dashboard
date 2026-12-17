@@ -1,4 +1,4 @@
-/* DRIVER TIERS A / B / C — last month's net money in against the admin's thresholds.
+/* DRIVER TIERS A / B / C — last month's money in against the admin's thresholds.
    ─────────────────────────────────────────────────────────────────────────
    docs/DRIVER-CATEGORY-PLAN.md §1–2, phase 2; FIX-STATUS TIER;
    sql/schema_v134.sql. The operator, 2026-12-17: "Tier A, Tier B, Tier C,
@@ -7,8 +7,12 @@
 
    ── THE FIGURE ─────────────────────────────────────────────────────────
    Revenue is driver_day.money summed over the month across every account the
-   person RECORD holds (driver_platform_id) — the net money in the leaderboard
+   person RECORD holds (driver_platform_id) — the money in the leaderboard
    and the public API show, summed per person record as the category is kept.
+   NOT net throughout (CAL-K5, 2026-12-17): Uber is its statement's net, but
+   Bolt and Yango are their trip prices BEFORE their commission and the hotel
+   its fares (2.9% of November's base; 18% of one driver's). The Tiers tab
+   says so beside the figure and on the threshold form.
    The two differ only for a human still split across two records that each
    carry money (refreshPersons' needs_merge): each record is tiered on its
    own half until the merge. The month is over, so the running week's

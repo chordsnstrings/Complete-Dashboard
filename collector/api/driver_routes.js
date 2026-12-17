@@ -1685,8 +1685,24 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
           WHERE driver_ext_id = ANY($3) AND period_start = period_end
             AND period_start BETWEEN $1::date AND $2::date
           GROUP BY 1),
+       /* JOB TIME FROM THE ACCOUNTS THAT CARRY THE ONLINE TIME (CAL-T1).
+          ────────────────────────────────────────────────────────────────
+          online_min exists only on an Uber account — availability comes
+          from driver_timeline_event, which is Uber's alone — and this summed
+          on_job_min over EVERY account the person had on the day: the hotel
+          bookings, the Bolt and the Yango rides went over the top of the
+          ratio while only Uber's online time sat under it. On production for
+          November 2026 one driver read 246.6% — Uber job 543 min plus 4,310
+          min of hotel jobs on the same days, over 1,969 min online on Uber;
+          Uber over Uber is 27.6% — and 79 of the 102 people with
+          availability carried other channels' job time on their online days.
+          So the ratio's numerator is the job time on the accounts that carry
+          an online figure for the day; every account's job time is kept
+          beside it under its own name for the totals that want all work. */
        av AS (
-         SELECT day, sum(online_min) online_min, sum(on_job_min) on_job_min,
+         SELECT day, sum(online_min) online_min,
+                sum(on_job_min) FILTER (WHERE online_min IS NOT NULL) on_job_min,
+                sum(on_job_min) on_job_min_all,
                 sum(idle_online_min) idle_online_min
            FROM driver_day
           WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
@@ -1696,6 +1712,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                      ELSE av.online_min / 60.0 END AS online_h,
                 CASE WHEN ph.hours_online IS NOT NULL THEN ph.hours_on_trip
                      ELSE av.on_job_min / 60.0 END AS on_job_h,
+                CASE WHEN ph.hours_online IS NOT NULL THEN ph.hours_on_trip
+                     ELSE av.on_job_min_all / 60.0 END AS on_job_h_all,
                 /* Always the stored one: idle-online is online minus on-job
                    measured against the same clock, and no platform here
                    publishes it at all. */
@@ -1719,8 +1737,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
           of work rather than every day of measurement. */
        SELECT round(sum(online_h)::numeric,1) online_h,
               round(sum(on_job_h) FILTER (WHERE basis IS NOT NULL)::numeric,1) on_job_h,
-              round(sum(on_job_h)::numeric,1) on_job_h_all_days,
-              count(*) FILTER (WHERE on_job_h IS NOT NULL)::int on_job_days_all,
+              round(sum(on_job_h_all)::numeric,1) on_job_h_all_days,
+              count(*) FILTER (WHERE on_job_h_all IS NOT NULL)::int on_job_days_all,
               round(sum(idle_h) FILTER (WHERE basis IS NOT NULL)::numeric,1) idle_online_h,
               count(*) FILTER (WHERE basis IS NOT NULL)::int online_days,
               count(*) FILTER (WHERE basis = 'platform')::int platform_days,
@@ -1959,9 +1977,22 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
 
        Only the top of the tree is summed. little_fare, surge, wait_time,
        cancellation and the rest all carry parent 'fare' and are its
-       components; adding them would double the total. 'net_fare' is the same
-       line under the other platforms' vocabulary, a direct child of their
-       'earnings' root, and no child is named either thing. */
+       components; adding them would double the total.
+
+       And only 'fare' (CAL-M8, 2026-12-17). This summed category IN ('fare',
+       'net_fare') on the premise that net_fare was "the same line under the
+       other platforms' vocabulary". It is not: net_fare is the REST payments
+       surface's fare NET of Uber's fee (src/rollup.js: your_earnings − tip −
+       taxes IS net_fare), and since August both surfaces write the same Uber
+       periods, so a gross fare and a partial net were added together. One
+       driver's November read 10,642.53 against a fare line of 10,468.26 —
+       +174.27 of REST net_fare on the same four weeks; fleet-wide the periods
+       inside November carry AED 18,790.02 of it beside AED 1,385,038.42 of
+       fare, every one of 472 driver-periods holding both lines. The periods that hold net_fare ALONE are REST snapshots of
+       net (149 four-day windows in August, the running week in December):
+       not a fare line either, and a "Gross revenue" made of them is the
+       wrong figure under the right label. Hidden while Uber trips carry
+       prices — this shows only when none does — and right when it shows. */
     const [sfare] = await q(
       `SELECT round(sum(amount)::numeric, 2)                       AS statement_fares,
               count(DISTINCT (period_start, period_end))::int      AS statement_fare_periods,
@@ -1970,7 +2001,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               array_agg(DISTINCT category)                         AS statement_fare_lines
          FROM driver_earnings_component
         WHERE driver_ext_id = ANY($3)
-          AND category IN ('fare', 'net_fare')
+          AND category = 'fare'
           AND period_start >= $1::date AND period_end <= $2::date`, p);
 
     /* THE OTHER FIGURE THIS SAME PAGE PRINTS FOR THE SAME DAYS.
@@ -2192,6 +2223,52 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const num = (v) => (v == null ? null : Number(v));
     const hoursOnline = num(kept?.online_h);
     const hoursOnJob = num(kept?.on_job_h);
+    /* WHY THERE ARE NO HOURS, SAID BY THE SERVER (CAL-T8, 2026-12-17).
+       ─────────────────────────────────────────────────────────────────────
+       The tile printed one fixed sentence for every absence — "no channel
+       this driver works publishes availability" — and it was false twice
+       over. Yango DOES publish hours, by the week: one driver on production
+       had 57.4 + 162.5 + 30.5 = 250.4 h filed for 9–29 November and was told
+       no channel publishes any (two such drivers, 434 h, in November). And
+       Uber publishes availability: a driver with an Uber account and no
+       timeline in the window was told the same thing. The figure stays
+       absent — this tile counts DAILY figures, and a week divided by seven is
+       the arithmetic the ph CTE above refuses — but the reason is now the
+       true one, measured here. */
+    let hoursAbsent = null;
+    if (hoursOnline == null) {
+      const weekly = await q(
+        `SELECT platform, count(*)::int AS reports, round(sum(hours_online)::numeric, 1)::float AS hours,
+                array_agg(DISTINCT (period_end - period_start + 1) ORDER BY (period_end - period_start + 1)) AS lens
+           FROM driver_performance
+          WHERE driver_ext_id = ANY($3) AND period_start < period_end
+            AND period_end >= $1::date AND period_start <= $2::date AND hours_online > 0
+          GROUP BY 1 ORDER BY 1`, p);
+      const NAME = { uber: 'Uber', yango: 'Yango', bolt: 'Bolt', hotel: 'The hotel channel' };
+      const plats = new Set(d.platforms || []);
+      const said = [];
+      if (weekly.length) {
+        const who = weekly.map((w) => NAME[w.platform] || w.platform).join(' and ');
+        const h = Math.round(weekly.reduce((a, w) => a + Number(w.hours || 0), 0) * 10) / 10;
+        const n = weekly.reduce((a, w) => a + w.reports, 0);
+        /* "Weekly" only when every report IS a week (review of 2026-12-17):
+           Yango filed 31-day and 4-day reports with hours in July and August
+           2026 (18 and 22 rows on production), and calling those weekly is
+           the same kind of false reason this sentence exists to replace. */
+        const lens = [...new Set(weekly.flatMap((w) => (w.lens || []).map(Number)))].sort((a, b) => a - b);
+        said.push(lens.length === 1 && lens[0] === 7
+          ? `${who} reported this driver\u2019s hours by the week only \u2014 ${h} h over ${n} weekly report${n === 1 ? '' : 's'} touching these days `
+            + '\u2014 and this tile counts daily figures; the weekly ones are under What each platform paid on the Earnings tab'
+          : `${who} reported this driver\u2019s hours only in reports covering several days \u2014 ${h} h over ${n} report${n === 1 ? '' : 's'} `
+            + `of ${lens.join(' and ')} days touching these days \u2014 and this tile counts daily figures; those reports are under `
+            + 'What each platform paid on the Earnings tab');
+      }
+      if (plats.has('uber') && !weekly.some((w) => w.platform === 'uber')) {
+        said.push('Uber publishes availability, and its feed holds none for this driver on these days');
+      }
+      hoursAbsent = said.length ? said.join('; ')
+        : 'no channel this driver works publishes daily availability: Uber is the only one that does, and this driver has no Uber account';
+    }
     /* Both operands checked, and that is not pedantry.
        ─────────────────────────────────────────────────────────────────────
        This read `perf?.hours_online ? (perf.hours_on_trip / perf.hours_online)`
@@ -2269,6 +2346,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       cash_unvalued: taken?.cash_unvalued ?? 0,
       cash_booking_platforms: cashTrips?.cash_booking_platforms ?? [],
       hours_online: hoursOnline,
+      /* The true reason hours_online is absent (CAL-T8): null when it is not. */
+      hours_online_absent: hoursAbsent,
       /* on_job, not on_trip: request to dropoff, which contains the approach
          and the rider's wait. No feed here separates them. */
       hours_on_job: hoursOnJob,

@@ -83,6 +83,65 @@ check('the rides AND the fee Bolt charged are named, with the sum the lede gives
   && /2 finished rides at AED 200\.00 and 1 cancellation or no-show fee Bolt charged, AED 15\.60 \u2014 AED 215\.60 in all/.test(fb.where)
   && /work earned AED 215\.60/.test(fb.where) && fb.errs.length === 0, fb.where.slice(0, 500));
 
+console.log('the running week, a 7-day payout report and a Yango part (CAL-M4, CAL-M7):');
+/* The shapes the calculation audit of 2026-12-17 found printed wrong: the
+   running week has a net and no gross, so the caption read "riders paid AED
+   0.00, Uber kept AED 0.00"; a week paid by one 7-day report read as not
+   arrived; and a Yango driver's Yango money was in no part at all. */
+const wk = (week_start, week_end, x) => ({ week_start, week_end, whole: true, days_in: 7, gross: null, fees: null, net: null, cash: null,
+  tips: null, salik: null, paid: null, paid_days: 0, paid_basis: null, itemised: true, owed_after_cash: null, residual: null, why: '', ...x });
+const mixed = { from: '2026-11-30', to: '2026-12-17', person_id: 403, bolt: null, hotel: null, cash_trips: [],
+  uber: { weeks: [
+    wk('2026-11-30', '2026-12-06', { gross: 2000, fees: 500, net: 1500, cash: 100, paid: 0, paid_basis: 'weekly', owed_after_cash: 1400, residual: -1400,
+      why: 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; the payout carries tips (0), Salik (0) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' }),
+    wk('2026-12-07', '2026-12-13', { gross: 1000, fees: 250, net: 750, cash: 50, owed_after_cash: 700,
+      why: 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report' }),
+    wk('2026-12-14', '2026-12-20', { whole: false, days_in: 4, net: 87.44, cash: 10, itemised: false, owed_after_cash: 77.44,
+      why: 'only 4 of this week\u2019s 7 days are in the window: the statement\u2019s share of it is here, its payout rows are dated in the window that holds the rest of the week' }),
+  ], gross: 3000, fees: 750, net: 2337.44, cash: 160, tips: null, salik: null, paid: 0, fee_pct: 25,
+  unitemised_weeks: [{ week_start: '2026-12-14', week_end: '2026-12-20', net: 87.44 }], whole_weeks: 2, cut_weeks: 1 },
+  yango: { rides: 2, fares: 100, fees_n: 1, fees: 5, earned: 105 },
+  total: { earned: 2442.44, parts: [{ platform: 'uber', earned: 2337.44, basis: 'after Uber\u2019s fee (its statements)' },
+    { platform: 'yango', earned: 105, basis: 'the bookings\u2019 prices, before Yango\u2019s commission (as the tile adds them)' }],
+  tile_net_earnings: 2442.44, difference: 0, why_different: '', accounts_beyond_tile: 0 } };
+const mx = await open({ breakdown: { status: 200, json: mixed } });
+check('the caption sums riders paid and Uber\u2019s fee over the weeks Uber itemised, and names the one it did not',
+  /riders paid AED 3,000\.00, Uber kept AED 750\.00 \(25(\.0)?%\) over the weeks Uber has itemised \(not [^)]*(?:20 Dec|Dec 20)[^)]*, filed as the driver\u2019s net only so far\)/.test(mx.where)
+  && !/riders paid AED 0\.00/.test(mx.where), mx.where.slice(0, 1200));
+check('…a week paid by one 7-day report shows that report; a whole week with none says none was filed; the cut week keeps "none dated here"',
+  /one 7-day report/.test(mx.where) && /none filed/.test(mx.where) && /none dated here/.test(mx.where), mx.where.slice(0, 1200));
+check('…Yango is a part, with its bookings and the fee Yango charged, on the tile\u2019s basis',
+  /Yango AED 105\.00/.test(mx.where) && /2 completed bookings at AED 100\.00 and 1 cancellation fee, AED 5\.00 \u2014 AED 105\.00 in all/.test(mx.where)
+  && mx.errs.length === 0, mx.where.slice(0, 1500));
+const runOnly = { ...mixed, uber: { ...mixed.uber, weeks: [mixed.uber.weeks[2]], gross: null, fees: null, fee_pct: null, net: 87.44, cash: 10, paid: null,
+  whole_weeks: 0, cut_weeks: 1 }, yango: null,
+total: { ...mixed.total, earned: 87.44, parts: [{ ...mixed.total.parts[0], earned: 87.44 }], tile_net_earnings: 87.44 } };
+const ro = await open({ breakdown: { status: 200, json: runOnly } });
+check('a window holding only the running week: the caption says Uber has not itemised it — never "riders paid AED 0.00"',
+  /Uber has not itemised the riders\u2019 fares and its fee for the week of [^\u2014]*(?:20 Dec|Dec 20)/.test(ro.where) && !/riders paid AED/.test(ro.where)
+  && /no Uber payout is filed for the days in this window/.test(ro.where), ro.where.slice(0, 900));
+
+console.log('Hours online, absent: the server\u2019s reason (CAL-T8):');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+  const why = 'Yango reported this driver\u2019s hours by the week only \u2014 250.4 h over 3 weekly reports touching these days \u2014 and this tile counts daily figures';
+  await page.route('**/api/driver/kpis*', async (r) => {
+    const resp = await r.fetch();
+    const body = await resp.json();
+    await r.fulfill({ response: resp, json: { ...body, hours_online: null, hours_online_absent: why } });
+  });
+  await page.goto(`${base}/?ui=desktop&skin=classic#driver/drv-0`, { waitUntil: 'load' });
+  await page.waitForSelector('text=Hours online', { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(900);
+  const body = flat(await page.locator('body').innerText());
+  check('the tile prints the reason the server measured, not "no channel this driver works publishes availability"',
+    body.includes('Yango reported this driver\u2019s hours by the week only') && !/no channel this driver works publishes availability/.test(body)
+    && errs.length === 0, `${(body.match(/Hours online.{0,200}/) || [''])[0]} ${errs.join(' | ')}`);
+  await ctx.close();
+}
+
 console.log('failures:');
 const gone = await open({ breakdown: { status: 404, json: { error: 'not found' } } });
 check('a server without the route (404): no panel, no page error', gone.present === 0 && gone.errs.length === 0, gone.errs.join(' | '));

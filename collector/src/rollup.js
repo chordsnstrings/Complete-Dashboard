@@ -1286,9 +1286,26 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
        /* The furthest any earlier job in this driver-day ran to. A job with no
           dropoff contributes nothing to it — its end is unknown, not "now" —
           so it cannot close a gap, which is what a NULL end already does
-          inside max(). */
+          inside max().
+
+          Over the PERSON's jobs, not the account's (CAL-T6, 2026-12-17). This
+          partitioned by driver_ext_id, so a person driving two accounts in a
+          day had each account's waiting measured as if the other did not
+          exist: a Bolt job inside an Uber gap still counted as Uber waiting,
+          and /api/driver/days, which sums a person's accounts, overstated the
+          wait the shift panel beside it walks over the person's merged jobs
+          (api/driver_routes.js /api/driver/shift; the page says the two
+          "should agree"). One driver's November: 10,392 min stored against
+          9,978 walked, 9 of 25 days apart, 21 November 383 against 198.
+          Partitioned by the person, each job's wait is from the furthest any
+          of the person's earlier jobs ran to, and it lands on that job's own
+          account: the accounts' rows still sum to the person's day, nothing
+          is counted twice, and longest_wait_min's max over them is the
+          person's. The person is the stored key the money below folds by —
+          the same key the driver page's match set is read on (trip.person_key
+          in resolve()), so the two walk the same jobs. */
        SELECT j.*,
-              max(j.e) OVER (PARTITION BY j.driver_ext_id, j.day ORDER BY j.s
+              max(j.e) OVER (PARTITION BY j.person, j.day ORDER BY j.s
                              ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_end
          FROM jobs j),
      agg AS (

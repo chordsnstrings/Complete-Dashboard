@@ -1191,8 +1191,11 @@ async function tabOverview(root, id, prof) {
        a fortnight. */
     { label: 'Hours online',
       value: k.hours_online != null ? fmt(k.hours_online, 1) : '—',
+      /* The server's own reason (CAL-T8): this fixed sentence told a driver
+         Yango had filed 250 hours for that no channel publishes any. Kept
+         only for a server that does not send one. */
       sub: k.hours_online == null
-        ? 'no channel this driver works publishes availability'
+        ? (k.hours_online_absent || 'no channel this driver works publishes availability')
         : `${fmt(k.hours_on_job, 1)}h on job · ${countOf(k.hours_days, 'day')} with availability` },
     /* on-job ÷ online, and both halves from the stored record so the ratio is
        between two things measured the same way. It used to divide the
