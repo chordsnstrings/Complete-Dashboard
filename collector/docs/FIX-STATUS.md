@@ -8252,3 +8252,46 @@ true reason) likewise (7 of 7). The fold suites (`person_merge`, `fold_on_confir
 `identity_review_merge`) pass. `test/driver_category_ui.test.mjs`
 now 39 checks (the Tiers tab, a set, an override, the columns and filters, the badge). The classic skin's frozen
 record is re-taken for the 14 driver and Drivers-list routes the Tier column and badge move.
+
+**DCT and TIER LIVE since f1eac4b** (PR #90, deployed 2026-12-17 12:43 UTC; `/api/health` commit f1eac4b). On
+production, cache-busted: `/api/driver-category` 323 people, none categorised yet, 125 flagged "not yet set and
+driving" (the 125 with a booking in 60 days, as measured before shipping), every person on a fleet; thresholds 0;
+`/api/driver-category/tiers` "No month has been worked out yet…", the true reason. Screenshots through
+`bin/prod-mirror.mjs`: the category page and the Tiers tab (both skins), the Drivers list's Category and Tier columns
+and filters, the driver-page badge ("Not yet set · tier not worked out"), and the phone driver screen's badge.
+Unsigned POSTs were not sent to production (the 401s are proven in the suites).
+
+### DCT, continued — the HR officer sees bookings and driver cash on this page (2026-12-17)
+
+The operator, asked whether the HR officer (whose role holds neither bookings nor driver cash) should see the last
+trip, the booking flags and what a cancelled driver owes on the Driver category page: "Yes let HR see both".
+
+| id | fix |
+|---|---|
+| DCT7 | **A lift for one role** (`api/access/shape.js` liftForRoles, applied by the gate in `api/access/middleware.js`). The manifest entry for `GET /api/driver-category` says `liftForRoles: { HRO: { BK: 'ID', CASH: 'ID' } }`: a reader holding the HR officer role (or an Owner previewing it) sees bookings and driver cash on that route at his level of ID. The route-wide lift's rules hold — raise only, to the subject only, never above ID, this route only — and one more: only the role named. The Dispatcher and the Operations manager read the same route with the cash withheld. The answer's `sees` tells the page what this reader sees (the gate leaves the levels on `req.fmLevels`), so the page no longer draws "not shown" over figures it was sent. `test/access_manifest` holds the new field to the lift rules and allows it on this route alone. |
+
+Proven: `test/driver_category_access.test.mjs` (13 checks, through the real gate with real sessions: the HR officer
+sees bookings and owes; the Dispatcher and the Operations manager do not see cash; the HR officer is still refused
+`/api/ledger/exposure`). Reverting the manifest lift, the role filter or `sees` each turns it red (3 of 3).
+The mock answers `sees: null` (it has no gate and cannot know the reader), so the page judges by the reader's own
+levels there; without the key `test/mockapi`'s shape check went red on CI shard 4/4 at 6ecf4e4, fixed in the next push.
+
+## ERN – where a driver's money went, per platform (2026-12-17)
+
+The operator, on a driver whose Earnings tiles did not add up: "build the breakdown and fix the labels. also check
+the bank payout and check with bolt how the commission is kept." The measurements are in COVERAGE ("THE DRIVER
+EARNINGS TILES DO NOT ADD UP, BY CONSTRUCTION…"). The tiles' FIGURES are unchanged: the Bolt quoted-price rule
+moves every Bolt figure in the product and is the operator's call.
+
+| id | fix |
+|---|---|
+| ERN1 | **`GET /api/driver/money-breakdown?person=\|id=&from=&to=`** (`api/earnings_breakdown_routes.js`). Uber week by week from its statements (`driver_day.stmt_*`) and its payouts (`driver_payout_day`, the DAILY rows only — the Sunday's weekly row would count the week twice): a whole week closes as paid = net − cash + residual (tips, Salik, adjustments); a week the window cuts says so and has no payout here. Bolt from Bolt's own orders (`bolt_fi_order`): rides, riders paid, commission and its percent, the driver's share, no-show fees, cash rides (fare kept, commission booked against the fleet's balance), in-app share, what Bolt owes the fleet, and the bookings that never ran with the price the portal quoted. Falls back to trip prices, saying why, when any completed portal ride is missing from Bolt's feed. Hotel at its fares. The total beside the Net earnings tile, and why the two differ. Manifest: subject EARN, cash fields CASH, quoted bookings BK. |
+| ERN2 | **Accounts from the register, not only the page's match set.** The match set is folded from the names on trips, so an account with no trip of its own (Bolt's fleet-integration id, an Uber account seen only in statements) is not in it. The route unions every live `driver_platform_id` row of the person; when that reaches an account the tile does not, the difference text names it. |
+| ERN3 | **"Where the money went" on the Earnings tab** (`api/public/earnwhere.js`, `driver.js` tabEarnings): the corrected total on the face (figures in `b.num`, so Arkiv's focus pass keeps the lede), the Uber week table, Bolt's lines, a warning when Bolt came from trip prices and for the bookings that never ran. A 404 removes the panel; any other failure is said in it and never holds the tab. |
+| ERN4 | **Tile sub-lines lead with what each tile covers.** Gross revenue: the quoted amount on Bolt bookings that never ran. Net earnings: "Uber after its fee + Bolt at its trip prices, before its commission…; by platform it is AED X". Bank collection: Uber's payouts only, the whole and cut weeks, Bolt pays the fleet weekly in one sum. Cash in hand: by platform, and Uber's own statement figure. |
+
+Proven: `test/earnings_breakdown.test.mjs` (15 checks, PGlite through the real routes) and
+`test/earnings_breakdown_ui.test.mjs` (21 checks, both skins, the 404 and a 500). Reverting the daily-rows filter, the
+feed-completeness test for Bolt orders, the quoted-not-run figure, the tile relabel and the 404 removal each turns one
+red (5 of 5). On production (read-only, the route's SQL): person p80, November 2026 — Uber 8,210.65 + Bolt 823.78 =
+9,034.43 against the tile's 9,957.25. Not yet deployed.

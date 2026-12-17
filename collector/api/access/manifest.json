@@ -10034,7 +10034,13 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column."
+  "liftForRoles": {
+   "HRO": {
+    "BK": "ID",
+    "CASH": "ID"
+   }
+  },
+  "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column. liftForRoles (api/access/shape.js): the HR officer sees bookings (last trip, drove-after, not-yet-set) and driver cash (owes) on this route only, at his level of ID \u2014 the operator, 2026-12-17: \"Yes let HR see both\". Every other role keeps its own levels. The body's `sees` says which classes this reader sees."
  },
  {
   "method": "GET",
@@ -10163,5 +10169,40 @@
   "fleetKey": "",
   "cap": "tiers.configure",
   "notes": "api/driver_category_routes.js (FIX-STATUS TIER). Body {person_id, month YYYY-MM (a finished month), tier A|B|C or empty to clear, reason (required)}. configurerOf: 401 unsigned, 403 without tiers.configure. Appends one driver_tier_override row; the computed tier is never rewritten. Answers {ok, id, person_id, month, tier}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver/money-breakdown",
+  "subject": "EARN",
+  "carries": [
+   "BK",
+   "CASH",
+   "EARN",
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "uber.cash",
+     "uber.weeks[].cash",
+     "bolt.cash",
+     "cash_trips"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "bolt.quoted_not_run"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/earnings_breakdown_routes.js (FIX-STATUS ERN). One driver's window, per platform: Uber week by week from its statements (gross, fee, net, cash) against the payout rows dated inside the window (daily grain only), with what is left and why; Bolt from Bolt's own orders (bolt_fi_order: price, commission, net; cash rides against in-app; fees; what Bolt owes the fleet) and the quoted prices on bookings that never ran; hotel fares; cash trips per platform; and the total earned beside the Net earnings tile's figure, with why they differ. Read by the Earnings tab's 'Where the money went'."
  }
 ]

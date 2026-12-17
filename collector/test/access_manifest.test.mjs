@@ -12,7 +12,7 @@
    an entry" fails and names it. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { lookupEntry, allEntries, FOUR_EYES } from '../api/access/manifest.js';
-import { CLASS_CODES, CAP_CODES } from '../api/public/access_model.js';
+import { CLASS_CODES, CAP_CODES, ROLE } from '../api/public/access_model.js';
 import { parsePath } from '../api/access/shape.js';
 
 let pass = 0, fail = 0;
@@ -73,9 +73,22 @@ for (const e of allEntries()) {
     if (by !== e.subject) bad.push(`${k}: lift ${cls} to ${by}, not to the subject ${e.subject}`);
     if (!e.carries.includes(cls)) bad.push(`${k}: lifts ${cls} but does not carry it`);
   }
+  /* A lift for one role (api/access/shape.js liftForRoles) obeys the same
+     rules, and names a role that exists. */
+  for (const [role, lifts] of Object.entries(e.liftForRoles || {})) {
+    if (!ROLE[role]) bad.push(`${k}: liftForRoles names no role ${role}`);
+    for (const [cls, by] of Object.entries(lifts || {})) {
+      if (!CLASS_CODES.includes(cls)) bad.push(`${k}: liftForRoles ${role} ${cls}`);
+      if (by !== e.subject) bad.push(`${k}: liftForRoles ${role} lifts ${cls} to ${by}, not to the subject ${e.subject}`);
+      if (!e.carries.includes(cls)) bad.push(`${k}: liftForRoles ${role} lifts ${cls} but does not carry it`);
+    }
+  }
 }
 check('classes, grains, fleet rules and actions are all known values', bad.length === 0, bad.slice(0, 20).join('; '));
 const pub = allEntries().filter((e) => e.public).map((e) => e.path);
+const roleLifted = allEntries().filter((e) => e.liftForRoles).map((e) => `${e.method} ${e.path}`).sort();
+check('only the Driver category list lifts for one role (the HR officer: bookings and driver cash)',
+  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/driver-category']), roleLifted.join(', '));
 const lifted = allEntries().filter((e) => e.lift).map((e) => `${e.method} ${e.path}`).sort();
 check('only the two PowerDrive wallet reads lift a class (contact details, to the reader\'s driver cash)',
   JSON.stringify(lifted) === JSON.stringify(['GET /api/charging/driver', 'GET /api/charging/wallets'])

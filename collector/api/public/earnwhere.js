@@ -1,0 +1,121 @@
+/* WHERE THE MONEY WENT — the Earnings tab's per-platform account (FIX-STATUS ERN).
+   ─────────────────────────────────────────────────────────────────────────
+   The operator, 2026-12-17, on a driver whose tiles did not add up: "build
+   the breakdown and fix the labels". api/earnings_breakdown_routes.js answers
+   per platform on each platform's own terms; this draws it, and leads each
+   tile's sub-line with what that tile actually covers — the facts were in
+   the sentences already, at the end, where the tile cuts them off.
+
+   The tiles' FIGURES are not changed here. Net earnings still adds Bolt at
+   its trip prices (before Bolt's commission, cancelled bookings' quotes
+   included) — a rule every Bolt figure in the product shares, which is the
+   operator's to change. Until then the tile says so in its first words, and
+   the panel below it gives the corrected total beside it. */
+import { el, esc, note, tableFrom, money, fmt, countOf, dateStr } from './ui.js';
+
+const PLAT = { uber: 'Uber', bolt: 'Bolt', hotel: 'Hotel' };
+const shortWeek = (a, b) => `${dateStr(`${a}T12:00:00`).replace(/,? \d{4}$/, '')} – ${dateStr(`${b}T12:00:00`).replace(/,? \d{4}$/, '')}`;
+
+/** Lead each tile's sub-line with what it covers. Mutates and returns tiles. */
+export function relabelEarnTiles(tiles, b, k = {}) {
+  if (!b || !b.total) return tiles;
+  const lead = (t, text) => { if (t && text) t.sub = `${text} \u2014 ${t.sub || ''}`.replace(/ \u2014 $/, ''); };
+  const quoted = b.bolt?.quoted_not_run?.amount > 0 ? b.bolt.quoted_not_run : null;
+  const gross = tiles.find((t) => t.label === 'Gross revenue');
+  if (quoted) lead(gross, `includes ${money(quoted.amount)} quoted on ${countOf(quoted.bookings, 'Bolt booking')} that never ran`);
+  const net = tiles.find((t) => t.key === 'actual-earnings');
+  if (net) {
+    const parts = (b.total.parts || []).map((p) => (p.platform === 'uber' ? 'Uber after its fee'
+      : p.platform === 'bolt' ? 'Bolt at its trip prices, before its commission'
+        : `${PLAT[p.platform] || p.platform} at its fares`));
+    lead(net, `${parts.join(' + ')}${quoted ? ', Bolt bookings that never ran included' : ''}; `
+      + `by platform it is ${money(b.total.earned)} (Where the money went)`);
+  }
+  const bank = tiles.find((t) => t.label === 'Bank collection');
+  const payers = (k.reported_payout_platforms || []).map((p) => PLAT[p] || p);
+  if (bank && payers.length) {
+    const u = b.uber;
+    lead(bank, `${payers.join(' and ')}\u2019s payouts only${u && payers.includes('Uber')
+      ? `, dated in this window (${countOf(u.whole_weeks, 'whole week')}${u.cut_weeks ? `, ${u.cut_weeks} cut by it` : ''})` : ''}`
+      + `${b.bolt ? '; Bolt pays the fleet weekly in one sum' : ''}${b.hotel ? '; the hotel channel files no payout' : ''}`);
+  }
+  const cash = tiles.find((t) => t.label === 'Cash in hand');
+  if (cash && (b.cash_trips || []).length > 1) {
+    lead(cash, b.cash_trips.map((c) => `${PLAT[c.platform] || c.platform} ${money(c.cash)}`).join(' + ')
+      + (b.uber?.cash != null ? `, priced from the trips (Uber\u2019s own statement says ${money(b.uber.cash)})` : ''));
+  }
+  return tiles;
+}
+
+/** Draw the panel's body from the breakdown answer. */
+export function drawWhereMoneyWent(host, b) {
+  host.innerHTML = '';
+  const t = b.total || {};
+  /* The figures marked as figures (b.num): the focus pass (focus.js decide)
+     keeps a block that carries one on the face, and this sentence IS the
+     answer the panel exists to give — folded under ⓘ it would leave a table
+     with no conclusion above it. */
+  const parts = (t.parts || []).map((p) => `${PLAT[p.platform] || p.platform} <b class="num">${esc(money(p.earned))}</b> ${esc(p.basis)}`);
+  host.append(el('p', 'where-lede', `The driver\u2019s work earned <b class="num">${esc(money(t.earned))}</b> in this window: ${parts.join('; ')}.`
+    + (t.tile_net_earnings != null && Math.abs(t.difference || 0) >= 0.01
+      ? ` The Net earnings tile reads ${esc(money(t.tile_net_earnings))}, ${esc(money(Math.abs(t.difference)))} ${t.difference > 0 ? 'more' : 'less'}: ${esc(t.why_different || '')}`
+      : '')));
+
+  if (b.uber) {
+    const u = b.uber;
+    host.append(el('h4', null, 'Uber \u2014 week by week, from its statements and its payouts'));
+    const rows = u.weeks.map((w) => ({ ...w, _wk: shortWeek(w.week_start, w.week_end) }));
+    host.append(tableFrom(rows, [
+      { label: 'Week', key: 'week_start', render: (w) => `${esc(w._wk)}${w.whole ? '' : ` <small class="dim">${fmt(w.days_in)} of 7 days</small>`}` },
+      { label: 'Riders paid', key: 'gross', num: true, render: (w) => (w.gross == null ? '\u2014' : esc(money(w.gross))) },
+      { label: 'Uber\u2019s fee', key: 'fees', num: true, render: (w) => (w.fees == null ? '\u2014' : esc(money(-w.fees))) },
+      { label: 'Driver\u2019s net', key: 'net', num: true, render: (w) => (w.net == null ? '\u2014' : esc(money(w.net))) },
+      { label: 'Cash kept', key: 'cash', num: true, render: (w) => (w.cash == null ? '\u2014' : esc(money(w.cash))) },
+      { label: 'Paid to the bank', key: 'paid', num: true, render: (w) => (w.paid == null ? '<span class="ent-off">none dated here</span>' : esc(money(w.paid))) },
+      { label: 'Left over', key: 'residual', num: true, render: (w) => (w.residual == null ? '\u2014' : esc(money(w.residual))) },
+      { label: 'Why', key: 'why', render: (w) => `<small>${esc(w.why || '')}</small>` },
+    ]));
+    host.append(el('p', 'cap', `In all: riders paid ${esc(money(u.gross))}, Uber kept ${esc(money(u.fees))}`
+      + `${u.fee_pct != null ? ` (${esc(fmt(u.fee_pct, 1))}%)` : ''}, the driver\u2019s net ${esc(money(u.net))}; ${esc(money(u.cash))} was kept in cash `
+      + `and Uber paid ${esc(money(u.paid))} into the bank on the days in this window. A whole week closes: net less cash is what Uber `
+      + 'pays, plus the tips, Salik and adjustments it pays on top. A week the window cuts is paid in the window that holds the rest of it.'));
+  }
+
+  if (b.bolt) {
+    const o = b.bolt;
+    host.append(el('h4', null, o.source === 'bolt_orders' ? 'Bolt \u2014 from Bolt\u2019s own orders' : 'Bolt \u2014 from the trips\u2019 prices'));
+    if (o.source === 'bolt_orders') {
+      const lines = [
+        ['Rides finished', fmt(o.rides)],
+        ['Riders paid', money(o.price)],
+        [`Bolt\u2019s commission${o.commission_pct != null ? ` (${fmt(o.commission_pct, 1)}%)` : ''}`, money(-o.commission)],
+        ['Driver\u2019s share of the rides', money(o.net)],
+        ...(o.fees?.n ? [[`No-show and cancellation fees (${fmt(o.fees.n)})`, money(o.fees.net)]] : []),
+        ['Driver\u2019s Bolt earnings', money(o.earned)],
+        [`\u2026 cash rides (${fmt(o.cash.rides)}): the driver kept the whole fare`, money(o.cash.kept)],
+        ['\u2026 Bolt takes its commission on those from the fleet\u2019s balance', money(-o.cash.commission_owed)],
+        [`\u2026 in-app rides (${fmt(o.in_app.rides)}): the driver\u2019s share, held by Bolt`, money(o.in_app.net)],
+        ['Bolt owes the fleet for this work (in-app share less the cash rides\u2019 commission)', money(o.owed_to_fleet)],
+      ];
+      host.append(tableFrom(lines.map(([a, v]) => ({ a, v })), [
+        { label: 'Line', key: 'a', render: (x) => esc(x.a) }, { label: 'AED', key: 'v', num: true, render: (x) => esc(x.v) },
+      ]));
+      host.append(el('p', 'cap', 'Bolt states the price, its commission and the driver\u2019s share on every order. On a cash ride the driver '
+        + 'keeps the whole fare and Bolt books its commission against the fleet\u2019s balance; on an in-app ride Bolt keeps the commission and '
+        + 'owes the rest. Bolt pays the FLEET weekly, in one sum for every driver \u2014 there is no Bolt payout per driver to show.'));
+    } else {
+      host.append(note(`${fmt(o.rides)} finished rides at ${money(o.price)}: ${o.why}.`, 'warn'));
+    }
+    if (o.quoted_not_run?.amount > 0) {
+      host.append(note(`${countOf(o.quoted_not_run.bookings, 'Bolt booking')} that never ran carry the price quoted to the rider, `
+        + `${money(o.quoted_not_run.amount)} in all. That is not money: Bolt\u2019s own orders have no price on them. The Gross revenue and `
+        + 'Net earnings tiles count it, as every Bolt figure in the product does today.', 'warn'));
+    }
+  }
+
+  if (b.hotel) {
+    host.append(el('h4', null, 'Hotel'));
+    host.append(el('p', 'cap', `${countOf(b.hotel.rides, 'booking')} at ${esc(money(b.hotel.fares))}, the bookings\u2019 prices. `
+      + 'The hotel channel files no statement and no payout, and reports no commission.'));
+  }
+}

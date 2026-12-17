@@ -5646,6 +5646,58 @@ untouched, and nothing projected is ever added into `accounted`.
   in api/public/unbooked.js failed it in the full suite on 2026-10-14. Use
   `dubaiDay` / `dubaiClock` (api/public/tz.js).
 
+* **THE DRIVER EARNINGS TILES DO NOT ADD UP, BY CONSTRUCTION — AND BOLT'S
+  CANCELLED BOOKINGS ARE COUNTED AS FARES** (measured 2026-12-17, the operator
+  asked "what's wrong with the earning data"; one driver, person p80, November
+  2026, reconciled to the fil). On the Earnings tab:
+  - *Net earnings* (driver_day.money, 9,957.25) = Uber's statement net AFTER
+    commission (8,210.65) + Bolt's trip prices BEFORE commission (1,746.60).
+    Two sides of the commission in one figure.
+  - *Bank collection* (6,985.24) is Uber ONLY, and exactly Uber's four FULL
+    payout weeks inside the month (2–29 Nov: 1,845.08 + 2,005.57 + 1,520.05 +
+    1,614.54). The calendar-month net beside it carries 1 Nov — a seventh of
+    the week 26 Oct–1 Nov (net 359.66, cash 60.13), paid in that week's
+    payout. Bolt and hotel file no per-driver payout at all.
+  - Uber closes week by week: statement net 7,850.99 − statement cash 1,023.05
+    = 6,827.94, and Uber paid 6,985.24 — +157.30 = tips 73.25 + Salik 25.80 +
+    58.25 of Uber adjustments not broken out. Uber's statement gross
+    (10,468.22) equals our trip fares (10,468.26) over full weeks; fees are
+    25.0% of gross.
+  - `driver_payout_day` holds Uber payouts at TWO grains under one key
+    (platform, driver, day): daily rows (period_days 1) and a weekly row on the
+    week's Sunday (period_days 7) carrying the week's total. Mon–Sat dailies
+    sum to the weekly row; a Sunday's own daily row is displaced by the weekly
+    one. Never add both grains.
+  - *Cash in hand* (1,477.02) prices cash trips from trip fares on both
+    platforms (Uber 1,023.02 + Bolt 454.00); Uber's own statement cash for the
+    calendar month is 1,083.18.
+  - **The defect:** Bolt's portal writes the quoted price on bookings that never
+    ran (client_cancelled, did-not-show, driver cancelled), and trip_norm counts
+    them as priced (`has_fare`), so they enter gross revenue and driver_day
+    money as fares. p80: 10 such bookings, AED 638.60. Fleet, November: 241
+    not-completed Bolt bookings priced at AED 13,213.20 against 426 completed
+    at 29,188.50 — Bolt "gross" overstated by 45%. Bolt's own fleet-integration
+    order (`bolt_fi_order`) has price NULL on those; only a no-show fee carries
+    money (p80: commission 4.10, net 11.51).
+  - **How Bolt keeps its commission** (`bolt_fi_order`, Egari's November — the
+    fleet-integration feed answered Egari only): per finished order Bolt states
+    `ride_price`, `commission` and `net_earnings`, and ride_price − commission =
+    net_earnings on every order but one. Commission ≈ 25% (cash 25.31%, in-app
+    24.85%, median 26.25%, range 18.6–26.3%). In-app (card) rides: Bolt keeps
+    the commission and owes the rest. Cash rides: the driver keeps the whole
+    fare and Bolt books the commission against the FLEET's balance
+    (`commissions_cash`), taken out of in-app earnings before the WEEKLY
+    payout, which goes to the FLEET's bank, not the driver's
+    (`platform_balance_day`, fleet level: ecosine November payouts 7,555.32,
+    commissions in-app 2,854.77, cash 1,574.29, booking fees 1,420). p80's Bolt
+    month from Bolt's own orders: 9 rides, price 1,088, commission 275.73,
+    net 812.27, + no-show 11.51 = 823.78; of which cash kept 439, in-app net
+    498.91, and Bolt's payout for his work 498.91 − 114.13 (commission on his
+    cash rides) = 384.78.
+  - So p80's true November: Uber 8,210.65 + Bolt 823.78 = **9,034.43**, not
+    9,957.25 (−922.82: cancelled prices 638.60, Bolt commission 275.73, portal
+    vs Bolt price 20.00, less the no-show 11.51).
+
 * **EVERY TABLE THAT POINTS AT A PERSON MUST FOLLOW A FOLD.** Folds delete
   `driver` rows (`src/persons.js` twice, `api/person_merge_routes.js`). A new
   table with a foreign key to `driver(id)` blocks every fold of a person it
