@@ -26,6 +26,7 @@ import { refreshStatements, refreshDriverDays, refreshRollups } from '../src/rol
 import { rebuildCustody } from '../src/custody.js';
 import { portalRow } from '../src/sources/bolt.js';
 import { believableEnd, HOTEL_END_LIMIT } from '../src/sources/hotel.js';
+import { BOOKINGS_SQL, bookingWindow } from '../src/reconcile.js';
 import { mountAll } from './mount.mjs';
 
 let pass = 0, fail = 0;
@@ -262,6 +263,36 @@ await db2.exec(V138);
 const ht2 = await q2(`SELECT count(*)::int n FROM trip WHERE driver_ext_id = 'h-t2' AND ended_at IS NULL`);
 check('a second run changes nothing', ht2[0].n === 2);
 
+console.log('\nCAL-T2 (review): a booking left open still authorizes what it authorized before');
+/* The cleared end is right for time on a job and wrong for the readers that
+   ask whether a booking EXPLAINS the car's movement — each of those runs to
+   its short estimate on a NULL end, the direction of an accusation
+   (api/booking_close_sql.js). They take the portal's close back from raw. */
+const [cleared] = await q2(`SELECT external_id FROM trip WHERE driver_ext_id = 'h-t2' AND product = 'pick_and_drop'`);
+await q2(`UPDATE trip SET plate = 'LH1' WHERE external_id = $1`, [cleared.external_id]);
+await q2(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, plate, requested_at, status, raw)
+          VALUES ('hotel', 'ht-open', 'ecosine', 'h-run', 'Test Running', 'LH1', '2026-11-10T09:00:00Z', 'started', '{"endTime": null}'::jsonb),
+                 ('hotel', 'ht-bad', 'ecosine', 'h-run', 'Test Running', 'LH1', '2026-11-10T09:30:00Z', 'completed', '{"endTime": "soon"}'::jsonb)`);
+const bk = await q2(BOOKINGS_SQL, ['2026-11-10T00:00:00Z', '2026-11-11T00:00:00Z']);
+const bkOf = (id) => bk.find((b) => b.external_id === id);
+const closeAt = Date.parse(S) + 12.8 * 3600e3;
+check('the reconciler reads a cleared booking\u2019s recorded close, as it did before v138',
+  bkOf(cleared.external_id)?.ended_at && new Date(bkOf(cleared.external_id).ended_at).getTime() === closeAt,
+  JSON.stringify(bkOf(cleared.external_id)));
+const w = bookingWindow({ ...bkOf(cleared.external_id), outcome: 'completed' });
+check('…so its window still covers a journey five hours in (not cut to its 40-minute estimate)',
+  w[1] >= Date.parse(S) + 5 * 3600e3 && w[2] === 'ended_at', JSON.stringify(w));
+check('a booking still running keeps no end, and a malformed close neither throws nor invents one',
+  bkOf('ht-open')?.ended_at == null && bkOf('ht-bad')?.ended_at == null, JSON.stringify([bkOf('ht-open'), bkOf('ht-bad')]));
+/* The bracket's exclusion set: an Uber driver's trips either side of a
+   journey, and another person's hotel booking requested before the first of
+   them and left open through the gap. It refused the bracket before v138. */
+await q2(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status) VALUES
+          ('uber', 'ub-a', 'ecosine', 'u-br', 'Test Bracketed', 'LH1', '2026-11-10T06:40:00Z', '2026-11-10T07:10:00Z', 'completed'),
+          ('uber', 'ub-b', 'ecosine', 'u-br', 'Test Bracketed', 'LH1', '2026-11-10T08:40:00Z', '2026-11-10T09:10:00Z', 'completed')`);
+await q2(`INSERT INTO occupancy_segment (plate, started_at, ended_at, fleet_id, duration_min, distance_km, verdict, verdict_reason, low_confidence)
+          VALUES ('LH1', '2026-11-10T07:40:00Z', '2026-11-10T08:00:00Z', 'ecosine', 20, 8, 'unauthorized', 'no completed booking overlaps this window', false)`);
+
 console.log('\nCAL-T2: /api/supply/balance keeps on-job hours inside its window');
 const ev = (atT, status) => q2(
   `INSERT INTO driver_timeline_event (platform, fleet_id, driver_ext_id, at, kind, status, state)
@@ -274,6 +305,10 @@ await ev('2026-07-27T23:30:00+04', 'OFFLINE');
 await q2(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, ended_at, status)
           VALUES ('yango', 'sj1', 'ecosine', 's1', 'Test Supply', '2026-07-27T22:00:00+04', '2026-07-28T04:00:00+04', 'completed')`);
 const { get, server } = await mountAll(db2);
+const ua = await get('/api/unauthorized/attributed?from=2026-11-01&to=2026-11-30&limit=500');
+const uaRow = (ua.body?.rows || []).find((r) => r.plate === 'LH1');
+check('a hotel booking left open through the gap still refuses the Uber bracket',
+  uaRow && uaRow.attribution_tier !== 'bracketed', JSON.stringify(uaRow && { tier: uaRow.attribution_tier, st: ua.status }));
 const sb = await get('/api/supply/balance?from=2026-07-19&to=2026-07-28');
 const onJobH = sb.body?.totals?.on_job_h;
 check('the job\u2019s hours past the window\u2019s end are not on-job hours in it (2, not 6)', onJobH === 2, JSON.stringify(sb.body?.totals));

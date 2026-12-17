@@ -168,6 +168,7 @@
    not a tie, and the journey has to reach his profile whichever account is
    opened. */
 import { personKeyStored } from './custody_sql.js';
+import { authorizingEnd } from './booking_close_sql.js';
 
 /* HOW FAR EITHER SIDE A BOOKING MAY SIT AND STILL BRACKET A JOURNEY.
    ─────────────────────────────────────────────────────────────────────────
@@ -869,8 +870,12 @@ LEFT JOIN LATERAL (
        the car, and on this side the looser set refuses more brackets. Keyed on
        the person AND on the raw id, so a row of the bracketed driver's own
        account never counts against them however it folds. */
+    /* ended_at: the end the booking authorizes the car until — a hotel
+       booking CAL-T2 stores without a believable drop-off keeps its recorded
+       close here (api/booking_close_sql.js), so a booking left open still
+       refuses the brackets it refused before. */
     SELECT ${personKeyStored('t')} AS pkey, t.driver_ext_id AS id, t.platform,
-           t.driver_name AS name, t.requested_at, t.ended_at
+           t.driver_name AS name, t.requested_at, ${authorizingEnd('t')} AS ended_at
       FROM trip t
      WHERE t.plate = ${o}.plate
        AND coalesce(btrim(t.driver_name), '') <> ''

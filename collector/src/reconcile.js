@@ -18,6 +18,7 @@
 import { pool } from './db.js';
 import { log } from './log.js';
 import { config } from './config.js';
+import { authorizingEnd } from '../api/booking_close_sql.js';
 
 export const RULES = {
   pollMinutes: 5,
@@ -896,6 +897,17 @@ function segmentRow(seg, source, { verdict, reason, found }, { configured, inWin
   };
 }
 
+/* The bookings a pass judges movement against. ended_at is the end the
+   booking AUTHORIZES the car until (api/booking_close_sql.js): a hotel
+   booking CAL-T2 stores without a believable drop-off keeps the portal's
+   close here, so the reconciler's over-cover doctrine below is unchanged. */
+export const BOOKINGS_SQL = `SELECT platform, external_id, plate, requested_at,
+            ${authorizingEnd('trip_norm')} AS ended_at, duration_s, distance_km,
+            driver_name, driver_ext_id, outcome, status
+     FROM trip_norm
+     WHERE requested_at BETWEEN $1 AND $2 AND plate IS NOT NULL AND plate <> ''
+       AND is_booking`;
+
 export async function reconcile({ from, to }) {
   const { rows: fixes } = await pool.query(
     /* polled_at as well as captured_at. The clock check below needs the gap
@@ -942,12 +954,7 @@ export async function reconcile({ from, to }) {
      it was switched off by a platform list. Now that FMS is also a source of
      segments, the same line is what keeps it from authorizing ITSELF: an FMS
      journey judged against an FMS "booking" would match on every row. */
-  const { rows: bookings } = await pool.query(
-    `SELECT platform, external_id, plate, requested_at, ended_at, duration_s, distance_km,
-            driver_name, driver_ext_id, outcome, status
-     FROM trip_norm
-     WHERE requested_at BETWEEN $1 AND $2 AND plate IS NOT NULL AND plate <> ''
-       AND is_booking`,
+  const { rows: bookings } = await pool.query(BOOKINGS_SQL,
     [new Date(new Date(from).getTime() - 4 * 3600e3), new Date(new Date(to).getTime() + 4 * 3600e3)]);
 
   /* Which channels could actually have explained a trip in this window.
