@@ -299,8 +299,16 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const today = dubaiToday();
     const last = lastMonthOf(today);
     const rows = (await q(LIST_SQL, [today, last])).map((r) => shapeRow(r, last));
+    /* WHAT THIS READER SEES HERE, lifts included. The HR officer holds no
+       bookings and no cash anywhere else, but sees both on this route (the
+       manifest's liftForRoles), and the page cannot work that out from the
+       role's levels — it would draw "not shown" over figures it was sent. The
+       gate leaves the reader's levels on the request (req.fmLevels); a reader
+       the gate did not judge (a visitor while sign-in is optional) sees all. */
+    const L = req.fmLevels || null;
+    const sees = Object.fromEntries(['BK', 'CASH', 'HR', 'COND', 'VEH'].map((c) => [c, L ? L[c] === 'F' : true]));
     res.json({
-      today, rules: RULES, rows,
+      today, rules: RULES, rows, sees,
       notes: {
         owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it — that is the Cash page.',
         still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',

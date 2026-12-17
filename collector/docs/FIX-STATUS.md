@@ -8260,3 +8260,16 @@ driving" (the 125 with a booking in 60 days, as measured before shipping), every
 `bin/prod-mirror.mjs`: the category page and the Tiers tab (both skins), the Drivers list's Category and Tier columns
 and filters, the driver-page badge ("Not yet set · tier not worked out"), and the phone driver screen's badge.
 Unsigned POSTs were not sent to production (the 401s are proven in the suites).
+
+### DCT, continued — the HR officer sees bookings and driver cash on this page (2026-12-17)
+
+The operator, asked whether the HR officer (whose role holds neither bookings nor driver cash) should see the last
+trip, the booking flags and what a cancelled driver owes on the Driver category page: "Yes let HR see both".
+
+| id | fix |
+|---|---|
+| DCT7 | **A lift for one role** (`api/access/shape.js` liftForRoles, applied by the gate in `api/access/middleware.js`). The manifest entry for `GET /api/driver-category` says `liftForRoles: { HRO: { BK: 'ID', CASH: 'ID' } }`: a reader holding the HR officer role (or an Owner previewing it) sees bookings and driver cash on that route at his level of ID. The route-wide lift's rules hold — raise only, to the subject only, never above ID, this route only — and one more: only the role named. The Dispatcher and the Operations manager read the same route with the cash withheld. The answer's `sees` tells the page what this reader sees (the gate leaves the levels on `req.fmLevels`), so the page no longer draws "not shown" over figures it was sent. `test/access_manifest` holds the new field to the lift rules and allows it on this route alone. |
+
+Proven: `test/driver_category_access.test.mjs` (13 checks, through the real gate with real sessions: the HR officer
+sees bookings and owes; the Dispatcher and the Operations manager do not see cash; the HR officer is still refused
+`/api/ledger/exposure`). Reverting the manifest lift, the role filter or `sees` each turns it red (3 of 3).

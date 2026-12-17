@@ -19,7 +19,7 @@
                sign-in routes and the health check.
    The Owner flips it in Set up → Access. */
 import { fullAccess, fingerprintOf, computeAccess } from './principal.js';
-import { shapeBody, needsShaping, liftLevels } from './shape.js';
+import { shapeBody, needsShaping, liftLevels, liftForRoles } from './shape.js';
 import { lookupEntry } from './manifest.js';
 import { appendAudit } from './audit.js';
 import * as svc from './service.js';
@@ -402,6 +402,13 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        revealed, if at all, as itself (api/access/shape.js liftLevels: raise
        only, to the subject only, never above ID, on this route only). */
     liftLevels(L, entry);
+    /* …and a lift for one role (shape.js liftForRoles): the roles this reader
+       holds, or the one an Owner is previewing. */
+    liftForRoles(L, entry, fm.kind !== 'user' ? []
+      : fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code));
+    /* What this reader sees on this route, lifts included, for a handler
+       that must tell its page (api/driver_category_routes.js `sees`). */
+    req.fmLevels = L;
     let usedReveal = false;
     if (fm.kind === 'user' && fm.session) {
       for (const c of Object.keys(L)) if (L[c] === 'M' && revealed(fm.session.id, c)) { L[c] = 'F'; usedReveal = true; }

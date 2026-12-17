@@ -191,9 +191,10 @@ The standing notes (FIX-STATUS, HANDOFF) are updated in the same commit as each 
 - **"New since" is a date HR states.** A New Driver row carries the day his 90 days count from. Left empty, a
   driver already New keeps his start; anyone else starts on the effective date. A start can be corrected either way,
   and a re-hire gets his own 90 days. A start already 90 days gone is moved at the next daily run, and the save says so.
-- **What a role cannot see is said.** The HR officer holds no bookings and no cash, so on this page their last-trip
-  cells and the "drove after", "not yet set and driving" and "owes" flags read "not shown". The plan's "HR needs
-  owes for the final settlement" needs the Owner's decision on what the HR role sees.
+- **What a role cannot see is said.** Cells and flags built on a class the reader does not hold read "not shown".
+  The HR officer is the exception on this page: at the operator's word ("Yes let HR see both", 2026-12-17) he sees
+  bookings and driver cash on the Driver category list only (FIX-STATUS DCT7), so "owes" is there for the final
+  settlement.
 
 The fleet is read from his days, not from the person row (`driver.fleet_id` is NULL on all 323 rows), and the
 "still live" flag ignores the hotel channel (every hotel account reads `active`).

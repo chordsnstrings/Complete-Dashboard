@@ -241,6 +241,28 @@ export const atLeast = (l, min) => rank(l) >= rank(min);
        level of the lifted class (the Cash desk still gets no number from the
        Compliance page).
    Mutates and returns `levels`. */
+/* A LIFT FOR ONE ROLE (FIX-STATUS DCT, the operator 2026-12-17: "Yes let HR
+   see both" — bookings and driver cash, on the Driver category page only).
+   A manifest entry may say `liftForRoles: { HRO: { BK: 'ID', CASH: 'ID' } }`:
+   a reader who holds that role sees those classes on that route at their
+   level of the route's subject. The same four rules as the route-wide lift
+   above — raise only, to the subject only, never above ID, this route only —
+   and one more: only the roles named. Every other reader of the route keeps
+   their own levels; the Dispatcher, who also reads the category list, still
+   sees no driver cash on it. `roles` are the reader's role codes (an Owner
+   previewing a role passes that role alone). Mutates and returns `levels`. */
+export function liftForRoles(levels, entry, roles = []) {
+  const by = entry?.liftForRoles || {};
+  for (const role of roles) {
+    for (const [cls, to] of Object.entries(by[role] || {})) {
+      if (to !== entry.subject) continue;
+      const lvl = minLevel(levels[to] || '', levels.ID || '');
+      if (rank(lvl) > rank(levels[cls] || '')) levels[cls] = lvl;
+    }
+  }
+  return levels;
+}
+
 export function liftLevels(levels, entry) {
   for (const [cls, by] of Object.entries(entry?.lift || {})) {
     if (by !== entry.subject) continue;

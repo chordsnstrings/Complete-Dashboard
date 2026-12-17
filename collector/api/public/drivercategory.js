@@ -127,7 +127,11 @@ export async function renderDriverCategory(root, param = null, sub = null) {
      and from the role's levels (a class with nothing to hide in this answer
      is still not the reader's). */
   const wh = data._withheld || {};
-  const hidden = (cls) => Boolean(cls) && (cls in wh || levelOf(cls) !== 'F');
+  /* The route says what this reader sees on it (data.sees): the HR officer
+     sees bookings and driver cash HERE though his role holds neither
+     elsewhere. Failing that, the role's own levels. */
+  const hidden = (cls) => Boolean(cls) && (cls in wh
+    || (data.sees && cls in data.sees ? data.sees[cls] !== true : levelOf(cls) !== 'F'));
   const noBK = hidden('BK');
   const picked = new Set();
   const state = { term: '', everyone: noBK, tierK: '' };
