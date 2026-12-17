@@ -230,6 +230,16 @@ async function revenuePage(root, { ak = false } = {}) {
             + ((t.accounted_statement_platforms || []).length
               ? ` from ${t.accounted_statement_platforms.map(sourceLabel).join(', ')}` : '')
           : null,
+        /* THE OPEN WEEK'S PART, named where the halves are named (CAL-M1b
+           review). /api/revenue now fills the Uber week not filed yet as
+           /api/kpis does and moves that money out of accounted_statements
+           into accounted_derived; unread, the parts of this tile stopped
+           adding up to it — 14–17 Dec 2026 on production: 104,786.62 of
+           118,748.25 unnamed, the CAL-R4 defect the Overview was cured of. */
+        t.accounted_derived
+          ? `${money(t.accounted_derived)} worked out from the Uber week not filed yet — each day’s `
+            + 'own fares less the commission measured on the weeks before'
+          : null,
         t.accounted_payouts
           ? `${money(t.accounted_payouts)} in net payout over ${payoutSpan || 'the days it covers'}`
           : null,

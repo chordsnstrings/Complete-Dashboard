@@ -132,6 +132,36 @@ const D = await get(`/api/day?day=${shift(W0, 1)}`);
 check('/api/day on a running-week day is the day\u2019s fares at the measured commission (75), not 60/7',
   near(D.headline?.accounted, 75) && near(D.headline?.accounted_derived, 75),
   `${D.headline?.accounted} / ${D.headline?.accounted_derived}`);
+/* THE PARTS NAME THE WHOLE on the pages that read /api/day and /api/revenue
+   (CAL-M1b review). Both endpoints now move the running week's derived money
+   out of accounted_statements into accounted_derived, and no page read it:
+   the Today band (both shells), the day page and the revenue page printed
+   parts that no longer added up to the figure above them — 15 Dec 2026 on
+   production, 27,252.86 of 29,935.51 unnamed. Run through the Today band's
+   own builder, from the field mapping todayLive uses. */
+{
+  const todaySrc = readFileSync(new URL('../api/public/today.js', import.meta.url), 'utf8');
+  const { moneyHalves, wiredNote } = await import('../api/public/today.js');
+  const h = D.headline || {};
+  const num = (v) => (v == null ? null : Number(v));
+  const t = { money: num(h.accounted), moneyFares: num(h.accounted_fares),
+    moneyStatements: num(h.accounted_statements), moneyDerived: num(h.accounted_derived),
+    moneyPayouts: num(h.accounted_payouts), moneyWired: num(h.reported_payouts) ?? 60,
+    moneyWiredPlatforms: ['uber'] };
+  const halves = moneyHalves(t);
+  const parts = (halves.match(/[\d,]+\.\d\d/g) || []).map((x) => Number(x.replace(/,/g, '')));
+  check('the Today band reads accounted_derived off /api/day…', /moneyDerived: num\(h\.accounted_derived\)/.test(todaySrc));
+  check('…and its halves add up to the tile on a running-week day (75), naming the part not filed',
+    near(parts.reduce((a, b) => a + b, 0), Number(h.accounted)) && /week not filed yet/.test(halves),
+    `${JSON.stringify(halves)} vs ${h.accounted}`);
+  check('…and what Uber wired is still said not to be added, on the derived basis',
+    /worked out from the day\u2019s own fares already counts the same trips/.test(wiredNote(t) || ''),
+    String(wiredNote(t)));
+  const daySrc = readFileSync(new URL('../api/public/day.js', import.meta.url), 'utf8');
+  const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
+  check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
+  check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
+}
 const DC = await get(`/api/day?day=${shift(C2[0], 2)}`);
 check('…and a closed day keeps Uber\u2019s statement (75), nothing derived',
   near(DC.headline?.accounted, 75) && DC.headline?.accounted_derived == null, String(DC.headline?.accounted));
