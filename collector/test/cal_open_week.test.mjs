@@ -212,6 +212,20 @@ const cr = (CE.drivers || []).find((r) => r.driver_ext_id === ID) || {};
 check('cash in hand: no statement cash from the tail (not 12.86), and the week named',
   cr.statement_cash == null && CE.running_week?.[0]?.from === W0, JSON.stringify({ c: cr.statement_cash, w: CE.running_week }));
 
+/* …and the settlement cash page says so where its statement figures go
+   empty (CAL-M1b review): with the tail left out, a running-week window has
+   no statement cash at all on production (Uber's payouts carry none), and the
+   tile and column fell back on "no payout statement covers this window" and
+   "the platform statement feeds reach back about 192 days" — false reasons. */
+{
+  const setSrc = readFileSync(new URL('../api/public/settlement.js', import.meta.url), 'utf8');
+  check('settlement: "Cash the platforms report" names the running week, present or absent',
+    (setSrc.match(/\+ reportedRunning \}/g) || []).length === 2 && /sub: reportedNone/.test(setSrc)
+      && /na: reportedNone/.test(setSrc) && /rev\?\.running_week/.test(setSrc));
+  check('…and the Statement cash column and its cells give the running week as the reason',
+    /absent: colRunning\.length/.test(setSrc) && /title="\$\{esc\(colRunning\.length/.test(setSrc));
+}
+
 const [tr] = await q(`SELECT external_id FROM trip WHERE driver_ext_id = $1 AND requested_at::date = $2::date LIMIT 1`, [ID, shift(W0, 1)]);
 const TR = await get(`/api/trip?platform=uber&id=${tr?.external_id}`);
 check('/api/trip on a running-week day: no "net fare that day" from the tail, reason week_running',

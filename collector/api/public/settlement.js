@@ -269,6 +269,30 @@ async function settleCash(host) {
     ? (rev.totals.cash != null || rev.totals.statement_cash != null
       ? (+rev.totals.cash || 0) + (+rev.totals.statement_cash || 0) : null)
     : null;
+  /* THE RUNNING UBER WEEK IS NOT IN EITHER STATEMENT FIGURE (CAL-M1b review).
+     ─────────────────────────────────────────────────────────────────────────
+     /api/revenue and this page's own endpoint leave the week Uber has not
+     filed out of statement cash: its REST rows are only the cash taken since
+     each driver's last daily payout. The tile below and the Statement cash
+     column then fell back on their old absences — "no payout statement
+     covers this window", "the platform statement feeds reach back about 192
+     days" — neither of which is why. Measured on production for 14–17 Dec
+     2026: Uber's payouts carry no cash (0 rows) and the only statement rows
+     are the running week's REST rows (637 over 14–20 Dec), so with them left
+     out the tile would read "—" over a reason that is false. The running
+     week is named, with the true reason, on the tile, the column and the
+     row. */
+  const runningSpan = (ws) => ws.map((w) => `${sourceLabel(w.platform)} ${dayStr(w.from)} to ${dayStr(w.to)}`)
+    .join(', ') + (ws.length === 1 ? ' is' : ' are');
+  const revRunning = (rev?.running_week || []).filter((w) => w && w.from);
+  const reportedRunning = revRunning.length
+    ? `. ${runningSpan(revRunning)} not in it: ${revRunning[0].why}`
+    : '';
+  const reportedNone = revRunning.length
+    ? `no filed payout statement reports cash for this window — ${runningSpan(revRunning)} left out: `
+      + revRunning[0].why
+    : 'no payout statement covers this window';
+  const colRunning = (c.running_week || []).filter((w) => w && w.from);
   const AKC = {};
   /* Fields read off /api/settlement/cash-exposure on production:
      total_cash_trips, total_cash_value_known, value_known_pct, and the
@@ -332,9 +356,10 @@ async function settleCash(host) {
             ? `. The column below reads the same statements per person and comes to `
               + `${money(c.total_statement_cash)} across the `
               + `${countOf(c.statement_cash_drivers || 0, 'person', 'people')} on this list`
-            : '') }
+            : '')
+          + reportedRunning }
       : { label: 'Cash the platforms report', value: '—',
-        sub: 'no payout statement covers this window' },
+        sub: reportedNone },
     /* Counted in the database. This was c.drivers.length — the length of a
        list the endpoint caps at 200 — under a label that reads as a fleet
        fact. It is right until the fleet has more than 200 drivers taking cash,
@@ -365,8 +390,9 @@ async function settleCash(host) {
         ? { ...plat, hero: true, sub: 'from the payout statements, not from per-booking fares — a different measurement of the same money, '
           + `and ${cmpWord}` + (c.total_statement_cash != null
             ? `. The column below reads the same statements per person and comes to ${money(c.total_statement_cash)} across the `
-              + `${countOf(c.statement_cash_drivers || 0, 'person', 'people')} on this list` : '') }
-        : { label: 'Cash the platforms report', hero: true, na: 'no payout statement covers this window' },
+              + `${countOf(c.statement_cash_drivers || 0, 'person', 'people')} on this list` : '')
+          + reportedRunning }
+        : { label: 'Cash the platforms report', hero: true, na: reportedNone },
       byLabel['Cash trips (completed)'],
       byLabel['Drivers holding cash'],
     ], AKC.figure).tiles);
@@ -427,10 +453,18 @@ async function settleCash(host) {
        cash from opposite sides — one from the bookings, one from the payout —
        and adding them counts it twice. */
     { label: 'Statement cash', key: 'statement_cash', num: true,
-      absent: 'no payout statement in this window reports cash for anybody on this list — the '
-        + 'platform statement feeds reach back about 192 days',
+      /* The running Uber week is the true reason where it applies (CAL-M1b
+         review): its REST rows are in the window and deliberately not here. */
+      absent: colRunning.length
+        ? `no filed payout statement in this window reports cash for anybody on this list — `
+          + `${runningSpan(colRunning)} left out: ${colRunning[0].why}`
+        : 'no payout statement in this window reports cash for anybody on this list — the '
+          + 'platform statement feeds reach back about 192 days',
       render: (r) => (r.statement_cash == null
-        ? '<span class="ent-off" title="no payout statement in this window reports cash for this person">—</span>'
+        ? `<span class="ent-off" title="${esc(colRunning.length
+          ? `no filed payout statement in this window reports cash for this person; `
+            + `${runningSpan(colRunning)} left out: ${colRunning[0].why}`
+          : 'no payout statement in this window reports cash for this person')}">—</span>`
         : `${money(r.statement_cash)}<span class="dim" title="the platform's own weekly statement, over ${
           r.statement_days} day${r.statement_days === 1 ? '' : 's'} it covers"> stmt</span>${
           /* The statement is filed under the NAME, and this fleet spells one
