@@ -36,12 +36,13 @@
    driver "still live" on the hotel channel's word, nor on a platform row
    the latest roster read did not see. And a change dated behind a later one
    is SAVED but not in force; the page says which change still applies. */
-import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, fmt, money, countOf, dateStr, sourceLabel } from './ui.js';
+import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, fmt, money, countOf, dateStr, sourceLabel, tabBar } from './ui.js';
 import { api, href, currentGen, alive, personAddr } from './data.js';
 import { who, canDo, post, fleetLabel, levelOf } from './access.js';
 import { dubaiDay } from './tz.js';
 import {
   CAT_KEYS, CAT_KEY_LABEL, SUB_LONG, REASON_LABEL, catKey, catMatches, catText, catBadge, shortDay,
+  TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong,
 } from './category.js';
 
 const FLAGS = Object.freeze([
@@ -91,8 +92,14 @@ export function canCategorise() {
   return who.signedIn === true && who.kind === 'user' && !who.preview && canDo('drivers.categorise');
 }
 
+/* The two tabs: who is in which category, and the tiers. */
+const TABS = [{ id: 'categories', label: 'Categories' }, { id: 'tiers', label: 'Tiers' }];
+const tabs = (on) => tabBar(TABS, on, (id) => (id === 'tiers' ? href('driver-category', 'tiers') : href('driver-category')));
+
 export async function renderDriverCategory(root, param = null, sub = null) {
+  if (param === 'tiers') return renderTiers(root, sub);
   const gen = currentGen();
+  root.append(tabs('categories'));
   const want = CAT_KEYS.includes(param) ? param : 'all';
   const wantFlag = FLAG_KEYS.includes(sub) ? sub : null;
   const tilesP = panel('Who is in which category', 'Set by a person from HR\u2019s information. Click a count to show only those people.', 'dcat-counts');
@@ -123,7 +130,7 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   const hidden = (cls) => Boolean(cls) && (cls in wh || levelOf(cls) !== 'F');
   const noBK = hidden('BK');
   const picked = new Set();
-  const state = { term: '', everyone: noBK };
+  const state = { term: '', everyone: noBK, tierK: '' };
   const inScope = (r) => state.everyone || r.category || (r.last_trip && daysAgo(r.last_trip) <= ACTIVE_DAYS);
 
   /* ── the counts ───────────────────────────────────────────────────── */
@@ -292,8 +299,10 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   const bar = el('div', 'toolbar');
   bar.innerHTML = `<input id="dcq" type="search" placeholder="Search by name${hidden('HR') ? '' : ', HR ID'} or platform\u2026">
     <label class="cap"><input type="checkbox" id="dcall"${state.everyone ? ' checked' : ''}${noBK ? ' disabled' : ''}> everyone, not only people who drove in the last ${ACTIVE_DAYS} days or have a category${noBK ? ' (who drove is not shown to your role, so everyone is shown)' : ''}</label>
+    <select id="dctier" aria-label="Tier"><option value="">Every tier</option>${TIER_KEYS.map((k) => `<option value="${k}">${esc(TIER_KEY_LABEL[k])}</option>`).join('')}</select>
     <span class="cap" id="dcn"></span>`;
   tblP.panel.insertBefore(bar, tblP.body);
+  const tierMonth = rows.find((r) => r.tier)?.tier?.month || null;
   const cols = [
     ...(editable ? [{ label: '', key: '_pick', render: (r) => `<input type="checkbox" data-pick="${r.person_id}"${picked.has(r.person_id) ? ' checked' : ''} aria-label="choose ${esc(r.name || '')}">` }] : []),
     { label: 'Driver', key: 'name', render: (r) => entity('driver', personAddr(r.person_id), r.name || `p${r.person_id}`) },
@@ -309,12 +318,16 @@ export async function renderDriverCategory(root, param = null, sub = null) {
     { label: 'Category', key: '_cat', sortValue: (r) => CAT_KEYS.indexOf(catKey(r)),
       render: (r) => catBadge(r) + (r.category
         ? `<br><small class="dim">since ${esc(shortDay(r.since))} \u00b7 ${r.source === 'auto_90_day' ? 'the 90-day rule' : esc(r.set_by || 'unknown')}</small>` : '') },
+    /* Last month's tier: provisional until the 5th, then final. */
+    { label: tierMonth ? `Tier, ${monthLong(tierMonth)}` : 'Tier', key: '_tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier?.tier ?? 'none'),
+      render: (r) => tierBadge(r.tier) },
     { label: 'Flags', key: '_flags', sortValue: (r) => FLAG_KEYS.filter((k) => flagOn(r, k)).length, render: flagChips },
     { label: '', key: '_act', render: (r) => `<button type="button" class="btn" data-hist="${r.person_id}">History</button>`
       + (editable ? ` <button type="button" class="btn" data-set="${r.person_id}">Set</button>` : '') },
   ];
   const listNow = () => rows.filter((r) => (wantFlag || want !== 'all' ? true : inScope(r))
     && catMatches(r, want === 'all' ? null : want) && (!wantFlag || flagOn(r, wantFlag))
+    && (!state.tierK || (r.tier && tierKey(r.tier) === state.tierK))
     && (!state.term || `${r.name || ''} ${hidden('HR') ? '' : (r.hr_employee_ids || []).join(' ')} ${(r.platforms || []).join(' ')}`.toLowerCase().includes(state.term)));
   function drawTable() {
     const list = listNow();
@@ -337,5 +350,197 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   });
   bar.querySelector('#dcq').oninput = (e) => { state.term = e.target.value.trim().toLowerCase(); drawTable(); };
   bar.querySelector('#dcall').onchange = (e) => { state.everyone = e.target.checked; drawTable(); };
+  bar.querySelector('#dctier').onchange = (e) => { state.tierK = e.target.value; drawTable(); };
   drawTable();
+}
+
+/* ══ THE TIERS TAB (FIX-STATUS TIER) ═════════════════════════════════════
+   #driver-category/tiers[/YYYY-MM]. The threshold sets in force for the
+   month shown, adding one (or stopping a group's own), the month's tiers with
+   each reason, and the override. Writes need a signed-in holder of
+   tiers.configure (the Owner, the Access admin); everyone else reads. */
+export const canConfigureTiers = () => who.signedIn === true && who.kind === 'user' && !who.preview && canDo('tiers.configure');
+const groupLabel = (s) => [s.fleet_id ? fleetLabel(s.fleet_id) : 'Every fleet',
+  s.category ? (s.category === 'company' ? (s.subcategory ? `Company \u00b7 ${SUB_LONG[s.subcategory]}` : 'Company') : 'Investor') : 'every tiered driver']
+  .join(' \u00b7 ');
+const shiftMonth = (m, n) => {
+  const [y, mo] = m.split('-').map(Number);
+  return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7);
+};
+let tierFlash = null;
+
+export async function renderTiers(root, monthParam = null) {
+  const gen = currentGen();
+  root.append(tabs('tiers'));
+  const setsP = panel('Thresholds', null, 'tier-sets');
+  const addP = panel('Add a threshold set', null, 'tier-add');
+  const ovP = panel('Override a tier', null, 'tier-override');
+  const monthP = panel('Tiers', null, 'tier-month');
+  root.append(setsP.panel, addP.panel, ovP.panel, monthP.panel);
+  loading(setsP.body); loading(monthP.body);
+  const asked = /^\d{4}-\d{2}$/.test(String(monthParam || '')) ? monthParam : null;
+  const [th, tm] = await Promise.all([
+    api(`/api/driver-category/thresholds?${asked ? `month=${asked}&` : ''}_=${Date.now()}`).catch((e) => ({ _err: e })),
+    api(`/api/driver-category/tiers?${asked ? `month=${asked}&` : ''}_=${Date.now()}`).catch((e) => ({ _err: e })),
+  ]);
+  if (!alive(gen)) return;
+  const month = asked || th.last_month || tm.month;
+  const editable = canConfigureTiers();
+  const redraw = (text, tone) => { tierFlash = { text, tone }; if (alive(gen)) window.dispatchEvent(new HashChangeEvent('hashchange')); };
+
+  /* ── the sets in force ─────────────────────────────────────────────── */
+  setsP.body.innerHTML = '';
+  if (th._err) setsP.body.append(note(`The thresholds could not be read: ${th._err.message || th._err}`, 'bad'));
+  else {
+    setsP.panel.querySelector('h3').textContent = `Thresholds in force for ${monthLong(month)}`;
+    setsP.body.append(el('p', 'cap', esc(th.rule || '')));
+    const live = th.in_force?.[month] || [];
+    if (!live.length) {
+      setsP.body.append(note(`No threshold set is in force for ${monthLong(month)}, so nobody has a tier for it: each driver reads `
+        + '\u201cno threshold set matches his group yet\u201d. Add one below and the month is worked out at once.', 'warn'));
+    } else {
+      setsP.body.append(tableFrom(live, [
+        { label: 'Group', key: 'category', render: (x) => esc(groupLabel(x)) },
+        { label: 'A from', key: 'a_from', num: true, render: (x) => esc(money(x.a_from)) },
+        { label: 'B from', key: 'b_from', num: true, render: (x) => esc(money(x.b_from)) },
+        { label: 'Since', key: 'effective_month', render: (x) => esc(monthLong(x.effective_month)) },
+        { label: 'Set by', key: 'set_by', render: (x) => `${esc(x.set_by || '')}${x.note ? ` <small class="dim">${esc(x.note)}</small>` : ''}` },
+        ...(editable ? [{ label: '', key: '_stop', render: (x) => `<button type="button" class="btn" data-stop="${x.id}">Stop this group\u2019s own set</button>` }] : []),
+      ]));
+      setsP.body.addEventListener('click', async (e) => {
+        const b = e.target.closest?.('[data-stop]');
+        if (!b) return;
+        const x = live.find((s) => String(s.id) === b.dataset.stop);
+        try {
+          await post('/api/driver-category/thresholds', { effective_month: month, fleet_id: x.fleet_id, category: x.category,
+            subcategory: x.subcategory, retire: true, note: 'Stopped from the Tiers tab' });
+          redraw(`From ${monthLong(month)}, ${groupLabel(x)} uses the next broader set.`, 'ok');
+        } catch (err) { setsP.body.append(note(err.body?.detail || err.message || String(err), 'bad')); }
+      });
+    }
+    const older = (th.all || []).length;
+    if (older) setsP.body.append(el('p', 'cap', `${countOf(older, 'set has', 'sets have')} been added in all; every one is kept.`));
+  }
+
+  /* ── adding a set ──────────────────────────────────────────────────── */
+  addP.body.innerHTML = '';
+  if (!editable) {
+    addP.body.append(note(who.signedIn ? 'Your role reads the thresholds but does not set them. The Owner and the Access admin set them.'
+      : 'Sign in to set thresholds: every set records who added it. The Owner and the Access admin set them.'));
+  } else {
+    const f = el('form', 'dcat-form');
+    f.innerHTML = `<div class="dcf-grid">
+        <label>From the month <input type="month" name="effective_month" value="${esc(month)}" required></label>
+        <label>Fleet <select name="fleet_id"><option value="">Every fleet</option>${(th.fleets || []).map((x) => `<option value="${esc(x)}">${esc(fleetLabel(x))}</option>`).join('')}</select></label>
+        <label>Category <select name="category"><option value="">Every tiered driver</option><option value="company">Company</option><option value="investor">Investor</option></select></label>
+        <label data-for="company">Subcategory <select name="subcategory"><option value="">Every subcategory</option>${Object.entries(SUB_LONG).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+        <label>A from (AED) <input type="number" name="a_from" min="0" step="1" required></label>
+        <label>B from (AED) <input type="number" name="b_from" min="0" step="1" required></label>
+        <label class="wide">Note <input type="text" name="note" maxlength="500"></label>
+      </div>
+      <p class="cap">A is last month\u2019s net money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. The set applies from its month on; earlier months keep the set they were judged by.</p>
+      <div class="dcf-act"><button type="submit" class="btn primary">Add the set</button></div><div id="tsf-out"></div>`;
+    addP.body.append(f);
+    const $f = (n) => f.elements.namedItem(n);
+    const sync = () => { f.querySelector('[data-for="company"]').hidden = $f('category').value !== 'company'; };
+    f.oninput = sync; sync();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const body = { effective_month: $f('effective_month').value, fleet_id: $f('fleet_id').value || null, category: $f('category').value || null,
+        subcategory: $f('category').value === 'company' ? ($f('subcategory').value || null) : null,
+        a_from: $f('a_from').value, b_from: $f('b_from').value, note: $f('note').value || null };
+      try {
+        const r = await post('/api/driver-category/thresholds', body);
+        redraw(`Added for ${groupLabel(r.set)} from ${monthLong(r.set.effective_month)}.`
+          + (r.recomputed?.length ? ` Worked out again: ${r.recomputed.map((x) => monthLong(x.month)).join(', ')}.` : ''), 'ok');
+      } catch (e) { f.querySelector('#tsf-out').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+    };
+  }
+  if (tierFlash) { (editable ? addP.body : setsP.body).append(note(tierFlash.text, tierFlash.tone)); tierFlash = null; }
+
+  /* ── the month's tiers ─────────────────────────────────────────────── */
+  monthP.panel.querySelector('h3').textContent = `Tiers for ${monthLong(month)}`;
+  monthP.body.innerHTML = '';
+  const nav = el('p', 'cap', `<a href="${href('driver-category', 'tiers', shiftMonth(month, -1))}">\u2039 ${esc(monthLong(shiftMonth(month, -1)))}</a>`
+    + (shiftMonth(month, 1) <= (th.last_month || month) ? ` \u00b7 <a href="${href('driver-category', 'tiers', shiftMonth(month, 1))}">${esc(monthLong(shiftMonth(month, 1)))} \u203a</a>` : ''));
+  monthP.body.append(nav);
+  if (tm._err) {
+    monthP.body.append(note(`The tiers could not be read: ${tm._err.message || tm._err}`, 'bad'));
+    ovP.panel.remove();
+    return;
+  }
+  if (!tm.worked_out) { monthP.body.append(note(tm.not_worked_out || 'Not worked out yet.')); ovP.panel.remove(); return; }
+  const today = dubaiDay();
+  monthP.body.append(kpiRow([
+    { label: 'Tier A', value: fmt(tm.counts.A), key: 'tA' }, { label: 'Tier B', value: fmt(tm.counts.B), key: 'tB' },
+    { label: 'Tier C', value: fmt(tm.counts.C), key: 'tC' },
+    { label: 'No tier', value: fmt(tm.counts.none), key: 'tnone', sub: 'each with its reason below' },
+  ]));
+  monthP.body.append(el('p', 'cap', today >= tm.final_from
+    ? `Final since ${esc(shortDay(tm.final_from))}: a tier given then never changes. A driver with no tier is judged again when HR sets his category or a threshold set is added.`
+    : `Provisional until ${esc(shortDay(tm.final_from))}: worked out again at every run until then, because the month\u2019s last statements can still arrive.`));
+  const noEarn = levelOf('EARN') !== 'F';
+  const tstate = { term: '', k: '' };
+  const tbar = el('div', 'toolbar');
+  tbar.innerHTML = `<input id="tq" type="search" placeholder="Search by name\u2026">
+    <select id="tk" aria-label="Tier"><option value="">Every tier</option>${TIER_KEYS.map((k) => `<option value="${k}">${esc(TIER_KEY_LABEL[k])}</option>`).join('')}</select>
+    <span class="cap" id="tn"></span>`;
+  monthP.body.append(tbar);
+  const host = el('div'); monthP.body.append(host);
+  const cols = [
+    { label: 'Driver', key: 'name', render: (r) => entity('driver', personAddr(r.person_id), r.name || `p${r.person_id}`) },
+    { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '\u2014') },
+    { label: 'Group', key: 'category', render: (r) => esc(r.category ? catText({ category: r.category, subcategory: r.subcategory }) : 'Not yet set') },
+    { label: 'Net money in', key: 'revenue', num: true, render: (r) => (noEarn ? withheldCell('EARN')
+      : r.revenue == null ? '<span class="ent-off" title="no money on file for the month">\u2014</span>' : esc(money(r.revenue))) },
+    { label: 'Tier', key: 'tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier ?? 'none'), render: (r) => tierBadge(r) },
+    { label: 'Why', key: 'reason_text', render: (r) => (r.tier
+      ? (r.threshold && !noEarn ? `<small class="dim">A from ${esc(money(r.threshold.a_from))}, B from ${esc(money(r.threshold.b_from))}</small>` : '')
+        + (r.overridden ? `<br><small>${esc(r.override_reason || '')}</small>` : '')
+      : esc(r.reason_text || '')) },
+    ...(editable ? [{ label: '', key: '_ov', render: (r) => `<button type="button" class="btn" data-ov="${r.person_id}">Override</button>` }] : []),
+  ];
+  const drawT = () => {
+    const list = tm.rows.filter((r) => (!tstate.k || tierKey(r) === tstate.k)
+      && (!tstate.term || String(r.name || '').toLowerCase().includes(tstate.term)));
+    tbar.querySelector('#tn').textContent = `${countOf(list.length, 'person', 'people')} shown`;
+    host.innerHTML = '';
+    if (!list.length) { host.append(note('Nobody is in this view.')); return; }
+    host.append(tableFrom(list, cols, { sortable: true, sortId: 'tiers', defaultSort: { key: 'tier', dir: 'asc' } }));
+  };
+  tbar.querySelector('#tq').oninput = (e) => { tstate.term = e.target.value.trim().toLowerCase(); drawT(); };
+  tbar.querySelector('#tk').onchange = (e) => { tstate.k = e.target.value; drawT(); };
+  drawT();
+
+  /* ── the override ──────────────────────────────────────────────────── */
+  ovP.body.innerHTML = '';
+  if (!editable) { ovP.panel.remove(); return; }
+  const of = el('form', 'dcat-form');
+  of.innerHTML = `<p class="cap" id="ovw">Press <b>Override</b> on a row.</p>
+    <div class="dcf-grid">
+      <label>Tier <select name="tier"><option value="A">Tier A</option><option value="B">Tier B</option><option value="C">Tier C</option><option value="">Clear the override</option></select></label>
+      <label class="wide">Reason <input type="text" name="reason" maxlength="500" required placeholder="Required: why this tier and not the computed one"></label>
+    </div>
+    <div class="dcf-act"><button type="submit" class="btn primary" disabled>Save the override</button></div><div id="ovo"></div>`;
+  ovP.body.append(of);
+  let target = null;
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-ov]');
+    if (!b) return;
+    target = tm.rows.find((r) => String(r.person_id) === b.dataset.ov) || null;
+    of.querySelector('#ovw').innerHTML = target
+      ? `Overriding <b>${esc(target.name || `p${target.person_id}`)}</b> for ${esc(monthLong(month))}: computed ${target.computed ? `Tier ${esc(target.computed)}` : 'no tier'}${target.overridden ? `, now ${esc(`Tier ${target.tier}`)} by override` : ''}.`
+      : 'Press <b>Override</b> on a row.';
+    of.querySelector('button[type=submit]').disabled = !target;
+    ovP.panel.scrollIntoView({ block: 'nearest' });
+  });
+  of.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!target) return;
+    try {
+      const r = await post('/api/driver-category/tier-override', { person_id: target.person_id, month,
+        tier: of.elements.namedItem('tier').value || null, reason: of.elements.namedItem('reason').value });
+      redraw(`${target.name || `p${target.person_id}`}: ${r.tier?.overridden ? `Tier ${r.tier.tier} by override` : 'back to the computed tier'} for ${monthLong(month)}.`, 'ok');
+    } catch (e) { of.querySelector('#ovo').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+  };
 }

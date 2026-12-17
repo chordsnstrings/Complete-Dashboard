@@ -198,6 +198,15 @@ The standing notes (FIX-STATUS, HANDOFF) are updated in the same commit as each 
 The fleet is read from his days, not from the person row (`driver.fleet_id` is NULL on all 323 rows), and the
 "still live" flag ignores the hotel channel (every hotel account reads `active`).
 
+**Phase 2 as built (2026-12-17, FIX-STATUS TIER).** As planned, with three decisions made explicit:
+- **Only a tier is finalised.** A row with no tier stays provisional and is judged again on every run; otherwise the
+  first run after deploy would have frozen every November row at "not yet set" before HR had set anyone.
+- **Category outranks fleet** in "most specific": a set for Investors applies to investors in every fleet over a
+  fleet-wide set. Within that, subcategory, then category, then fleet.
+- **A subcategory change inside the month keeps it whole** (the 90-day move); a change of category does not.
+
+Nobody has a tier until the Owner (or the Access admin) adds a threshold set on the Tiers tab.
+
 ## 8. Left for later (not in this plan)
 
 - Salary per category: this reverses the "record, never calculate" rule in `sql/schema_v77.sql` and

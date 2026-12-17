@@ -42,7 +42,7 @@ import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../target
 import { GREY } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
-import { catBadge, noCategories, catFailure } from '../category.js';
+import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
   { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'overview', 'demand'] },
@@ -1967,7 +1967,7 @@ async function driver(deck, ctx) {
     const anchor = deck.lastElementChild;
     const put = (html) => { if (ctx.alive() && anchor?.isConnected) anchor.after(el('p', 'cap dcat-badge', html)); };
     api(`/api/driver-category/${encodeURIComponent(profile.person_id)}/history`)
-      .then((h) => put(`Category ${catBadge(h.current || {}, { next: h.next })}`))
+      .then((h) => put(`Category ${catBadge(h.current || {}, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''}`))
       .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
   }
 

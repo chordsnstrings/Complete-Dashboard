@@ -55,9 +55,43 @@ import {
   CATEGORIES, SUBCATEGORIES, CANCEL_REASONS, NEW_DAYS, NEARING_DAYS, NOT_SET_DAYS,
   CURRENT_CTE, validateChange, dubaiToday,
 } from '../src/driver_category.js';
+import {
+  TIERS, REASON_TEXT, SETS_IN_FORCE_SQL, computeTiers, lastMonthOf, monthStart, finalFrom, parseMonth, addMonths,
+} from '../src/driver_tiers.js';
+
+/* LAST MONTH'S TIER, for the list, the history and every badge: the computed
+   row and the latest override (FIX-STATUS TIER). An override with no tier
+   clears an earlier one. */
+const TIER_CTE = `
+  tm AS (SELECT * FROM driver_tier_month WHERE month = $2::date),
+  ov AS (
+    SELECT DISTINCT ON (person_id) person_id, tier, reason, set_by, set_at
+      FROM driver_tier_override WHERE month = $2::date
+     ORDER BY person_id, set_at DESC, id DESC)`;
+const TIER_COLS = `
+  tm.month IS NOT NULL AS tier_known, tm.tier AS tier_computed, tm.status AS tier_status,
+  tm.absent_reason AS tier_reason, ov.tier AS ov_tier, ov.reason AS ov_reason, ov.set_by AS ov_by,
+  (ov.person_id IS NOT NULL) AS ov_any`;
+/** The tier object a row carries: null when last month has not been worked out. */
+export function tierOf(r, month) {
+  if (!r.tier_known) return null;
+  const overridden = r.ov_any === true && r.ov_tier != null;
+  return {
+    month: String(month).slice(0, 7),
+    tier: overridden ? r.ov_tier : (r.tier_computed || null),
+    computed: r.tier_computed || null,
+    status: r.tier_status,
+    final_from: finalFrom(month),
+    reason: r.tier_computed ? null : r.tier_reason,
+    reason_text: r.tier_computed ? null : (REASON_TEXT[r.tier_reason] || r.tier_reason),
+    overridden,
+    override_reason: overridden ? r.ov_reason : null,
+    override_by: overridden ? r.ov_by : null,
+  };
+}
 
 const LIST_SQL = `
-  WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE},
+  WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE}, ${TIER_CTE},
   acct AS (
     SELECT driver_id AS person_id, platform, external_id
       FROM driver_platform_id WHERE detached_at IS NULL),
@@ -129,7 +163,7 @@ const LIST_SQL = `
            'first_day', after.first_day, 'last_day', after.last_day) END AS drove_after,
          live.accounts AS live_accounts,
          CASE WHEN car.person_id IS NOT NULL THEN jsonb_build_object('plate', car.plate, 'day', car.day) END AS live_car,
-         owes.amount AS owes_amount, owes.n AS owes_rows
+         owes.amount AS owes_amount, owes.n AS owes_rows, ${TIER_COLS}
     FROM driver d CROSS JOIN t
     LEFT JOIN cur ON cur.person_id = d.id
     LEFT JOIN nxt ON nxt.person_id = d.id
@@ -142,12 +176,14 @@ const LIST_SQL = `
     LEFT JOIN live ON live.person_id = d.id
     LEFT JOIN car ON car.person_id = d.id
     LEFT JOIN owes ON owes.person_id = d.id
+    LEFT JOIN tm ON tm.person_id = d.id
+    LEFT JOIN ov ON ov.person_id = d.id
    ORDER BY lower(coalesce(d.full_name, '')), d.id`;
 
 const num = (v) => (v == null ? null : Number(v));
 
 /** One SQL row → the row the page reads, flags gathered under `flags`. */
-export function shapeRow(r) {
+export function shapeRow(r, month = null) {
   const cancelled = r.has_cancellation === true;
   const liveAccounts = Array.isArray(r.live_accounts) && r.live_accounts.length ? r.live_accounts : null;
   const daysTo91 = num(r.days_to_91);
@@ -179,6 +215,7 @@ export function shapeRow(r) {
     next: r.next || null,
     new_since: r.new_since || null,
     day91: r.day91 || null,
+    tier: month ? tierOf(r, month) : null,
     flags: {
       drove_after: cancelled && r.drove_after ? { ...r.drove_after, last_working_day: r.judged_last_day } : null,
       still_live: cancelled && (liveAccounts || r.live_car)
@@ -205,6 +242,51 @@ export function categoriserOf(req) {
   return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
 
+/** May this caller set tier thresholds or override a tier? A signed-in
+    holder of tiers.configure (the Owner, the Access admin). */
+export function configurerOf(req) {
+  const fm = req.fm;
+  if (fm?.kind !== 'user') {
+    return { status: 401, error: 'signin', detail: 'Sign in to set tier thresholds or override a tier — every change records who made it.' };
+  }
+  if (!(fm.access?.caps || []).includes('tiers.configure')) {
+    return { status: 403, error: 'not_allowed', detail: 'Only the Owner and the Access admin set tier thresholds and override a tier.' };
+  }
+  return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
+}
+
+/** A threshold set from a POST body, or { error } in a sentence. */
+export function validateSet(body, today = dubaiToday()) {
+  const b = body || {};
+  const m = parseMonth(b.effective_month);
+  if (!m) return { error: 'The month the set applies from is written YYYY-MM.' };
+  if (m < '2025-01-01') return { error: 'The month is before 2025.' };
+  if (m > addMonths(monthStart(today), 12)) return { error: 'The month is more than a year ahead.' };
+  const opt = (v) => (v == null || v === '' || v === 'all' ? null : String(v));
+  const fleet = opt(b.fleet_id);
+  const category = opt(b.category);
+  const sub = opt(b.subcategory);
+  if (category != null && !['company', 'investor'].includes(category)) {
+    return { error: 'A set is for Company or Investor drivers, or for every tiered driver: Cancelled and Not yet set are never tiered.' };
+  }
+  if (sub != null && !SUBCATEGORIES.includes(sub)) return { error: `The subcategory must be one of: ${SUBCATEGORIES.join(', ')}.` };
+  if (sub != null && category !== 'company') return { error: 'A subcategory needs the Company category.' };
+  const note = b.note == null ? null : String(b.note).trim() || null;
+  if (note && note.length > 500) return { error: 'The note is longer than 500 characters.' };
+  if (b.retire === true) {
+    return { set: { effective_month: m, fleet_id: fleet, category, subcategory: sub, a_from: null, b_from: null, retired: true, note } };
+  }
+  const num = (v) => (v === '' || v == null ? NaN : Number(v));
+  const a = num(b.a_from);
+  const bb = num(b.b_from);
+  if (!Number.isFinite(a) || !Number.isFinite(bb)) return { error: 'Both figures are needed: A from and B from, in AED.' };
+  if (bb < 0) return { error: 'B from cannot be below zero.' };
+  if (a <= bb) return { error: 'A from must be more than B from.' };
+  if (a > 10000000) return { error: 'A from is more than AED 10,000,000.' };
+  return { set: { effective_month: m, fleet_id: fleet, category, subcategory: sub,
+    a_from: Math.round(a * 100) / 100, b_from: Math.round(bb * 100) / 100, retired: false, note } };
+}
+
 const RULES = Object.freeze({
   categories: CATEGORIES, subcategories: SUBCATEGORIES, cancel_reasons: CANCEL_REASONS,
   new_days: NEW_DAYS, nearing_days: NEARING_DAYS, not_set_days: NOT_SET_DAYS,
@@ -213,7 +295,8 @@ const RULES = Object.freeze({
 export function driverCategoryRoutes(app, { q, wrap }) {
   app.get('/api/driver-category', wrap(async (req, res) => {
     const today = dubaiToday();
-    const rows = (await q(LIST_SQL, [today])).map(shapeRow);
+    const last = lastMonthOf(today);
+    const rows = (await q(LIST_SQL, [today, last])).map((r) => shapeRow(r, last));
     res.json({
       today, rules: RULES, rows,
       notes: {
@@ -249,11 +332,17 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const nextId = cur?.next_id == null ? null : Number(cur.next_id);
     const out = rows.map((r) => ({ ...r, id: Number(r.id), set_at: new Date(r.set_at).toISOString(),
       is_current: Number(r.id) === curId, is_next: Number(r.id) === nextId }));
+    const last = lastMonthOf(today);
+    const [tr] = await q(`WITH ${TIER_CTE}
+      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
+        LEFT JOIN tm ON tm.person_id = me.person_id
+        LEFT JOIN ov ON ov.person_id = me.person_id`, [id, last]);
     res.json({
       person_id: id, name: p.full_name || null, today,
       current: out.find((r) => r.is_current) || null,
       next: out.find((r) => r.is_next) || null,
       new_since: cur?.new_since || null, day91: cur?.day91 || null,
+      tier: tr ? tierOf(tr, last) : null,
       rows: out, rules: RULES,
     });
   }));
@@ -321,5 +410,136 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       .map((r) => ({ person_id: Number(r.person_id), new_since: r.new_since, day91: addDay(r.new_since, NEW_DAYS) }));
     res.json({ ok: true, written: written.length, unchanged: personIds.filter((id) => !wrote.has(id)),
       shadowed, will_move: willMove, change: { ...row, set_by: who.by } });
+  }));
+
+  /* ── TIERS (FIX-STATUS TIER) ──────────────────────────────────────────
+     The threshold sets, a month's tiers, and the override. Writes need a
+     signed-in holder of tiers.configure (the Owner, the Access admin). */
+  const setRow = (r) => ({
+    id: Number(r.id), effective_month: String(r.effective_month).slice(0, 7),
+    fleet_id: r.fleet_id || null, category: r.category || null, subcategory: r.subcategory || null,
+    a_from: r.a_from == null ? null : Number(r.a_from), b_from: r.b_from == null ? null : Number(r.b_from),
+    retired: r.retired === true, note: r.note || null, set_by: r.set_by || null,
+    set_at: r.set_at ? new Date(r.set_at).toISOString() : null,
+  });
+  const MONTH_SQL = `to_char(effective_month, 'YYYY-MM-DD') AS effective_month`;
+
+  app.get('/api/driver-category/thresholds', wrap(async (req, res) => {
+    const today = dubaiToday();
+    const last = lastMonthOf(today);
+    const thisMonth = monthStart(today);
+    const inForce = async (m) => (await q(`SELECT s.*, ${MONTH_SQL} FROM (${SETS_IN_FORCE_SQL}) s
+      ORDER BY ((s.subcategory IS NOT NULL)::int * 4 + (s.category IS NOT NULL)::int * 2 + (s.fleet_id IS NOT NULL)::int), s.fleet_id NULLS FIRST, s.category NULLS FIRST, s.subcategory NULLS FIRST`, [m])).map(setRow);
+    const all = (await q(`SELECT *, ${MONTH_SQL} FROM tier_threshold_set ORDER BY set_at DESC, id DESC`)).map(setRow);
+    const fleets = (await q(`SELECT id FROM fleet ORDER BY id`).catch(() => [])).map((r) => r.id);
+    /* And any month the page is showing (?month=YYYY-MM). */
+    const asked = req.query.month ? parseMonth(req.query.month) : null;
+    if (req.query.month && !asked) return res.status(400).json({ error: 'month must be YYYY-MM' });
+    const months = [...new Set([last, thisMonth, ...(asked ? [asked] : [])])];
+    const inForceBy = {};
+    for (const m of months) inForceBy[m.slice(0, 7)] = await inForce(m);
+    res.json({
+      today, last_month: last.slice(0, 7), this_month: thisMonth.slice(0, 7), final_from: finalFrom(last),
+      in_force: inForceBy,
+      all, fleets, tiers: TIERS,
+      rule: 'For each group the latest set effective by the month counts; of those that match a driver, the most '
+        + 'specific wins (subcategory, then category, then fleet). A is at least "A from", B at least "B from", '
+        + 'otherwise C.',
+    });
+  }));
+
+  app.post('/api/driver-category/thresholds', wrap(async (req, res) => {
+    const who = configurerOf(req);
+    if (who.status) return res.status(who.status).json({ error: who.error, detail: who.detail });
+    const v = validateSet(req.body, dubaiToday());
+    if (v.error) return res.status(400).json({ error: 'invalid', detail: v.error });
+    const s0 = v.set;
+    if (s0.fleet_id) {
+      const [f] = await q(`SELECT id FROM fleet WHERE id = $1`, [s0.fleet_id]).catch(() => [null]);
+      if (!f) return res.status(400).json({ error: 'invalid', detail: `No fleet is called ${s0.fleet_id}.` });
+    }
+    if (s0.retired) {
+      const live = await q(`SELECT 1 FROM (${SETS_IN_FORCE_SQL}) s
+         WHERE s.fleet_id IS NOT DISTINCT FROM $2 AND s.category IS NOT DISTINCT FROM $3 AND s.subcategory IS NOT DISTINCT FROM $4`,
+      [s0.effective_month, s0.fleet_id, s0.category, s0.subcategory]);
+      if (!live.length) return res.status(400).json({ error: 'invalid', detail: 'That group has no set of its own in force for that month, so there is nothing to stop.' });
+    }
+    const [row] = await q(`
+      INSERT INTO tier_threshold_set (effective_month, fleet_id, category, subcategory, a_from, b_from, retired, note, set_by)
+      VALUES ($1::date, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *, ${MONTH_SQL}`,
+    [s0.effective_month, s0.fleet_id, s0.category, s0.subcategory, s0.a_from, s0.b_from, s0.retired, s0.note, who.by]);
+    /* Every finished month the set reaches that still has a person not judged
+       finally — and last month whatever — is worked out again now, so the
+       admin sees the effect at once rather than at the next daily run. */
+    const today = dubaiToday();
+    const last = lastMonthOf(today);
+    const open = (await q(`SELECT DISTINCT to_char(month, 'YYYY-MM-DD') AS m FROM driver_tier_month
+                            WHERE status = 'provisional' AND month >= $1::date AND month < $2::date ORDER BY 1`,
+    [s0.effective_month, last])).map((r) => r.m);
+    const months = s0.effective_month <= last ? [...open, last] : [];
+    const recomputed = [];
+    for (const m of months) {
+      const r = await computeTiers(q, { today, month: m });
+      recomputed.push({ month: m.slice(0, 7), rows: r.rows.length, status: r.status });
+    }
+    res.json({ ok: true, set: setRow(row), recomputed });
+  }));
+
+  app.get('/api/driver-category/tiers', wrap(async (req, res) => {
+    const today = dubaiToday();
+    const m = req.query.month ? parseMonth(req.query.month) : lastMonthOf(today);
+    if (!m) return res.status(400).json({ error: 'month must be YYYY-MM' });
+    const rows = await q(`
+      WITH ${TIER_CTE.replaceAll('$2', '$1')}
+      SELECT d.id AS person_id, d.full_name AS name, tm.category, tm.subcategory, tm.fleet_id,
+             tm.revenue::float AS revenue, tm.days_driven, tm.days_no_money, tm.threshold_set_id,
+             tm.a_from::float AS a_from, tm.b_from::float AS b_from, tm.computed_at, ${TIER_COLS}
+        FROM driver_tier_month tm JOIN driver d ON d.id = tm.person_id
+        LEFT JOIN ov ON ov.person_id = tm.person_id
+       WHERE tm.month = $1::date
+       ORDER BY lower(coalesce(d.full_name, '')), d.id`, [m]);
+    const out = rows.map((r) => ({
+      person_id: Number(r.person_id), name: r.name || null, fleet_id: r.fleet_id || null,
+      category: r.category || null, subcategory: r.subcategory || null,
+      revenue: r.revenue == null ? null : Number(r.revenue),
+      days_driven: r.days_driven == null ? null : Number(r.days_driven),
+      days_no_money: r.days_no_money == null ? null : Number(r.days_no_money),
+      threshold: r.threshold_set_id == null ? null : { id: Number(r.threshold_set_id), a_from: r.a_from, b_from: r.b_from },
+      ...tierOf(r, m),
+      computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
+    }));
+    const count = (t) => out.filter((r) => r.tier === t).length;
+    res.json({
+      month: m.slice(0, 7), today, final_from: finalFrom(m), worked_out: out.length > 0,
+      counts: { A: count('A'), B: count('B'), C: count('C'), none: out.filter((r) => !r.tier).length },
+      rows: out, reasons: REASON_TEXT,
+      not_worked_out: out.length ? null
+        : m >= monthStart(today) ? 'A month is tiered only once it is over.'
+          : 'This month has not been worked out yet: the daily job does it at 00:20 and 12:20 Dubai, and adding a threshold set does it at once.',
+    });
+  }));
+
+  app.post('/api/driver-category/tier-override', wrap(async (req, res) => {
+    const who = configurerOf(req);
+    if (who.status) return res.status(who.status).json({ error: who.error, detail: who.detail });
+    const b = req.body || {};
+    const id = typeof b.person_id === 'number' || /^\d+$/.test(String(b.person_id ?? '')) ? Number(b.person_id) : NaN;
+    const m = parseMonth(b.month);
+    const tier = b.tier == null || b.tier === '' ? null : String(b.tier).toUpperCase();
+    const reason = String(b.reason ?? '').trim();
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid', detail: 'person_id is required.' });
+    if (!m) return res.status(400).json({ error: 'invalid', detail: 'month is written YYYY-MM.' });
+    if (m >= monthStart(dubaiToday())) return res.status(400).json({ error: 'invalid', detail: 'Only a finished month has a tier to override.' });
+    if (tier != null && !TIERS.includes(tier)) return res.status(400).json({ error: 'invalid', detail: 'tier must be A, B or C, or empty to clear an override.' });
+    if (!reason) return res.status(400).json({ error: 'invalid', detail: 'An override needs a reason.' });
+    if (reason.length > 500) return res.status(400).json({ error: 'invalid', detail: 'The reason is longer than 500 characters.' });
+    const [p] = await q(`SELECT id FROM driver WHERE id = $1`, [id]);
+    if (!p) return res.status(404).json({ error: 'no such person', detail: `No person record p${id}.` });
+    const [row] = await q(`INSERT INTO driver_tier_override (person_id, month, tier, reason, set_by)
+      VALUES ($1, $2::date, $3, $4, $5) RETURNING id`, [id, m, tier, reason, who.by]);
+    const [tr] = await q(`WITH ${TIER_CTE}
+      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
+        LEFT JOIN tm ON tm.person_id = me.person_id LEFT JOIN ov ON ov.person_id = me.person_id`, [id, m]);
+    res.json({ ok: true, id: Number(row.id), person_id: id, month: m.slice(0, 7), tier: tr ? tierOf(tr, m) : null });
   }));
 }

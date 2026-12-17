@@ -37,7 +37,7 @@ const HRO_LEVELS = Object.fromEntries(['ID', 'CT', 'DOC', 'HR', 'MRG', 'COND', '
 const HRO = meAs(['drivers.categorise', 'hr.import', 'export', 'agent.ask'], HRO_LEVELS);
 
 const browser = await launchChromium();
-async function open(hash, { me = null, skin = 'classic', posts = null } = {}) {
+async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -47,6 +47,13 @@ async function open(hash, { me = null, skin = 'classic', posts = null } = {}) {
       if (r.request().method() !== 'POST') return r.fallback();
       posts.push(JSON.parse(r.request().postData() || '{}'));
       return r.fulfill({ json: { ok: true, written: 2, unchanged: [], shadowed: [], change: {} } });
+    });
+  }
+  if (tierPosts) {
+    await page.route('**/api/driver-category/{thresholds,tier-override}', async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      tierPosts.push({ path: new URL(r.request().url()).pathname, body: JSON.parse(r.request().postData() || '{}') });
+      return r.fulfill({ json: { ok: true, set: { id: 9, effective_month: '2026-11', fleet_id: 'egari', category: 'investor', subcategory: null }, recomputed: [], tier: { tier: 'C', overridden: true } } });
     });
   }
   await page.goto(`${base}/?ui=desktop&skin=${skin}#${hash}`, { waitUntil: 'networkidle' });
@@ -181,6 +188,61 @@ console.log('\n5. the phone driver screen shows the badge, read-only');
     /Category Company · Commissioned/i.test(b) && await page.locator('form.dcat-form, [data-set]').count() === 0 && errs.length === 0, `${b} ${errs.join(' | ')}`);
   await shot(page, 'dcat-phone-badge');
   await ctx.close();
+}
+
+console.log('\n5b. tiers: the column, the filter, the tab, a set and an override');
+{
+  const v = await open('driver-category');
+  const heads = await v.page.locator('[data-panel="dcat-people"] th').allInnerTexts();
+  check('the category table has last month\u2019s Tier column', heads.some((h) => /^Tier, /i.test(h.trim())), heads.join('|'));
+  await v.page.selectOption('#dctier', 'A');
+  const n = await text(v.page, '#dcn');
+  check('…and a tier filter (two people are Tier A, one by override)', /^2 /.test(n.trim()), n);
+  await v.close();
+  const d = await open('drivers');
+  const dh = await d.page.locator('th').allInnerTexts();
+  await d.page.selectOption('#dtierf', 'C');
+  check('the Drivers list has a Tier column and a tier filter', dh.some((h) => /^Tier, /i.test(h.trim())) && /^1 /.test((await text(d.page, '#dn')).trim()),
+    `${dh.slice(0, 6).join('|')} ${await text(d.page, '#dn')}`);
+  await d.close();
+  const b = await open('driver/p401');
+  check('the driver page badge carries the tier', /Tier A/i.test(await text(b.page, '.dcat-badge')), await text(b.page, '.dcat-badge'));
+  await b.close();
+  const t = await open('driver-category/tiers');
+  const sets = await text(t.page, '[data-panel="tier-sets"]');
+  check('the Tiers tab: the sets in force, each group in words', /Every fleet · every tiered driver/i.test(sets) && /AED 12,000/.test(sets)
+    && /Every fleet · Company · New Driver/i.test(sets), sets.slice(0, 400));
+  const mt = await text(t.page, '[data-panel="tier-month"]');
+  check('…the month\u2019s tiers with counts, each "no tier" with its reason, the override shown',
+    /Tier A\s*2/i.test(mt) && /cancelled on the month/i.test(mt) && /Investor paid the full EMI early/.test(mt), mt.slice(0, 500));
+  check('…and a visitor is told how to set thresholds, with no Override button',
+    /Sign in to set thresholds/.test(await text(t.page, '[data-panel="tier-add"]')) && await t.page.locator('[data-ov]').count() === 0);
+  check('no page error', t.errs.length === 0, t.errs.join(' | '));
+  await shot(t.page, 'tiers-visitor');
+  await t.close();
+  const OWN = meAs(['tiers.configure', 'drivers.categorise', 'export', 'agent.ask']);
+  const tierPosts = [];
+  const o = await open('driver-category/tiers', { me: OWN, tierPosts });
+  await o.page.selectOption('form.dcat-form select[name="fleet_id"]', 'egari');
+  await o.page.selectOption('form.dcat-form select[name="category"]', 'investor');
+  await o.page.fill('form.dcat-form input[name="a_from"]', '9000');
+  await o.page.fill('form.dcat-form input[name="b_from"]', '6000');
+  await shot(o.page, 'tiers-owner');
+  await o.page.locator('[data-panel="tier-add"] button[type=submit]').click();
+  await o.page.waitForTimeout(1200);
+  const p0 = tierPosts.find((x) => x.path.endsWith('/thresholds'));
+  check('the Owner adds a set: the POST carries the group and both figures',
+    p0 && p0.body.fleet_id === 'egari' && p0.body.category === 'investor' && p0.body.a_from === '9000' && p0.body.b_from === '6000' && p0.body.subcategory === null, JSON.stringify(tierPosts));
+  await o.page.locator('[data-ov="102"]').click();
+  await o.page.selectOption('[data-panel="tier-override"] select[name="tier"]', 'B');
+  await o.page.fill('[data-panel="tier-override"] input[name="reason"]', 'Two weeks off sick');
+  await o.page.locator('[data-panel="tier-override"] button[type=submit]').click();
+  await o.page.waitForTimeout(1200);
+  const p1 = tierPosts.find((x) => x.path.endsWith('/tier-override'));
+  check('…and overrides one person\u2019s tier, with the reason', p1 && p1.body.person_id === 102 && p1.body.tier === 'B'
+    && p1.body.reason === 'Two weeks off sick' && /^\d{4}-\d{2}$/.test(p1.body.month), JSON.stringify(p1));
+  check('no page error', o.errs.length === 0, o.errs.join(' | '));
+  await o.close();
 }
 
 console.log('\n6. the Arkiv skin draws the same page');

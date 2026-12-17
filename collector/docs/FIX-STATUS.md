@@ -8208,3 +8208,27 @@ double-click guard, the sign-in requirement, the verification-row exclusion, the
 the HR officer's view). The classic skin's frozen record is re-taken for the 15 driver and Drivers-list routes
 this moves (the badge and the column); `unit/drivers` differs in this sandbox at HEAD too and was left as recorded.
 The phone's frozen DOM is unchanged: its harness answers the category reads 404, as the recorded server would have.
+
+## TIER – driver tiers A / B / C (2026-12-17)
+
+Phase 2 of `docs/DRIVER-CATEGORY-PLAN.md`. The operator: "Tier A, Tier B, Tier C, based on revenue earned last month as
+set by admin", "There should be several thresholds", "Final on 5th". Built before phase 1 was deployed, at the
+operator's word ("Do phase 2 first"); both ship together.
+
+| id | fix |
+|---|---|
+| TIER1 | **Three tables** (`sql/schema_v134.sql`). `tier_threshold_set`: append-only, a group by fleet, category and subcategory (each optional), A from and B from, or `retired` to take a group's own set away. `driver_tier_month`: one row per person per month, revenue, the tier or the reason there is none, the set judged by (its figures copied), provisional or final; a trigger refuses any update or delete of a final row. `driver_tier_override`: append-only, a reason always; the latest is in force, an empty one clears it; the computed tier is never rewritten. |
+| TIER2 | **The calculation** (`src/driver_tiers.js`). Revenue = the month's `driver_day.money` over every account of the person. Most specific set wins (subcategory 4, category 2, fleet 1); per group the latest set effective by the month; a set dated later never reaches back. No tier, with the reason: not set or cancelled on the last day, not in a tiered category all month, no money, no threshold set. A subcategory change inside the month (the 90-day move) keeps the month whole. |
+| TIER3 | **Provisional, final.** Days 1–4 of the next month: provisional, recomputed each run. From the 5th: final, never changed. A row with **no** tier is never finalised: it is judged again on every pass, so HR backdating a category or the admin adding the first set gives the month its tiers. The pass (00:20 and 12:20 Dubai, after the 90-day move) does last month and every earlier month still holding a provisional row; adding a set does the months it reaches at once. |
+| TIER4 | **Routes.** `GET/POST /api/driver-category/thresholds` (read SYS; write cap `tiers.configure`: Owner, Access admin), `GET /api/driver-category/tiers?month=` (revenue EARN, days BK), `POST /api/driver-category/tier-override` (`tiers.configure`, a reason, a finished month). The category list and the history carry last month's tier. Writes need a signed-in holder of the cap. |
+| TIER5 | **Where it shows.** A Tiers tab on `#driver-category` (the sets in force, adding one, stopping a group's own, the month's tiers with each reason, month to month, the override). A Tier column and filter on the category table and on Drivers. The tier beside the category badge on the driver page and the phone. "Provisional" and "overridden" are written out; a month not yet worked out says so. |
+
+Measured on production, read-only, with the calculation's SQL over stand-in tables: 323 people in 1.0 s. November
+2026: 242 people with money, none with a driving day short of money; the middle driver AED 10,790 (a quarter below
+6,559, a quarter above 14,008).
+
+Proven: `test/driver_tiers.test.mjs` (41 checks) — reverting category-over-fleet, the final-row trigger, never
+finalising an untiered row, the whole-month rule, the month boundary, retired sets, clearing an override, the
+sign-in requirement or no-money-is-not-C each turns it red (measured, 9 of 9). `test/driver_category_ui.test.mjs`
+now 39 checks (the Tiers tab, a set, an override, the columns and filters, the badge). The classic skin's frozen
+record is re-taken for the 14 driver and Drivers-list routes the Tier column and badge move.

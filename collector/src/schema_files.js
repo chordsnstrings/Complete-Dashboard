@@ -447,4 +447,7 @@ export const SCHEMA_FILES = [
   /* Driver category, set by a person from HR's information: the append-only
      driver_category_change (docs/DRIVER-CATEGORY-PLAN.md, FIX-STATUS DCT). */
   'schema_v133.sql',
+  /* Driver tiers A / B / C: tier_threshold_set, driver_tier_month (a final
+     row never changes) and driver_tier_override (FIX-STATUS TIER). */
+  'schema_v134.sql',
 ];

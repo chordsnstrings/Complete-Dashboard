@@ -10,6 +10,7 @@ import { migrate, pool } from './db.js';
 import { refreshRollups } from './rollup.js';
 import { movementRollupTick } from './movement_rollup.js';
 import { autoCommission } from './driver_category.js';
+import { tierPass } from './driver_tiers.js';
 import { recordCredentialVisibility, withPinnedSettings, get } from './settings.js';
 import { runDiscovery } from './sources/discovery.js';
 import { liveMoneyTick } from './sources/uber_transactions.js';
@@ -282,10 +283,17 @@ async function main() {
        moved to Commissioned, effective day 91, with source 'auto_90_day'.
        00:20 Dubai so the move is in place for the day it belongs to, and again
        at 12:20 so a deploy or a restart never leaves a due move waiting a whole
-       day. Idempotent: a person it moved is no longer New. */
+       day. Idempotent: a person it moved is no longer New.
+       Then the tiers (src/driver_tiers.js, FIX-STATUS TIER): last month's,
+       provisional on days 1–4 and final from the 5th, plus any earlier month
+       still holding a person not yet judged — after the move, so a driver
+       moved on the 1st is judged in the group he is in. */
     cron.schedule('20 0,12 * * *', () => autoCommission(sq)
       .then((rows) => { if (rows.length) log.info('scheduler', 'driver category: 90-day moves', { moved: rows.length }); })
-      .catch((e) => log.error('scheduler', 'driver category 90-day', { err: String(e) })), { timezone: 'Asia/Dubai' });
+      .catch((e) => log.error('scheduler', 'driver category 90-day', { err: String(e) }))
+      .then(() => tierPass(sq))
+      .then((runs) => log.info('scheduler', 'driver tiers', { months: runs.map((r) => `${r.month.slice(0, 7)}:${r.rows.length}`).join(' ') }))
+      .catch((e) => log.error('scheduler', 'driver tiers', { err: String(e) })), { timezone: 'Asia/Dubai' });
     /* One driver's movement per day (src/movement_rollup.js, sql/schema_v129.sql)
        for the driver page's range view. Hourly at :47, clear of the :15/:45
        rollups and the :37 incremental tail: today each hour; yesterday at

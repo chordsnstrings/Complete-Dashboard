@@ -72,3 +72,29 @@ export function catBadge(r, { next = null } = {}) {
 export const noCategories = (e) => /^404\b/.test(String(e?.message || ''));
 /** A failed read in words, for where the badge would have been. */
 export const catFailure = (e) => `<span class="ent-off" title="${esc(String(e?.message || e || ''))}">category could not be read</span>`;
+
+/* ── TIERS (FIX-STATUS TIER) ─────────────────────────────────────────────
+   Last month's tier, as the list, the history and the badges carry it:
+   { month, tier, computed, status, final_from, reason, reason_text,
+     overridden, override_reason }. Null means last month has not been worked
+   out yet — said as that, never as "no tier". */
+export const TIER_KEYS = Object.freeze(['A', 'B', 'C', 'none']);
+export const TIER_KEY_LABEL = Object.freeze({ A: 'Tier A', B: 'Tier B', C: 'Tier C', none: 'No tier' });
+const MONTH_LONG = (m) => (m ? new Date(`${String(m).slice(0, 7)}-15T12:00:00Z`)
+  .toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
+export const monthLong = MONTH_LONG;
+export const tierKey = (t) => (t?.tier || 'none');
+/** The tier badge. */
+export function tierBadge(t) {
+  if (!t) return '<span class="ent-off" title="last month\u2019s tiers have not been worked out yet">tier not worked out</span>';
+  const when = MONTH_LONG(t.month);
+  if (!t.tier) {
+    return `<span class="ent-off" title="${esc(`${when}: ${t.reason_text || 'no tier'}`)}">no tier</span>`;
+  }
+  const bits = [when, t.status === 'final' ? 'final' : `provisional until ${shortDay(t.final_from)}`];
+  if (t.overridden) bits.push(`overridden from ${t.computed ? `Tier ${t.computed}` : 'no tier'}: ${t.override_reason || ''}`);
+  const tone = t.tier === 'A' ? 'ok' : t.tier === 'B' ? 'plat' : 'warn';
+  return pill(`Tier ${t.tier}`, tone, bits.join(' \u00b7 '))
+    + (t.status === 'final' ? '' : ' <small class="dim">provisional</small>')
+    + (t.overridden ? ' <small class="dim">overridden</small>' : '');
+}

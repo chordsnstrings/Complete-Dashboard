@@ -101,6 +101,10 @@ export const CAPS = Object.freeze([
      both should be able to do it" — the operator, 2026-12-17 — so the HR
      officer and the Operations manager hold it, and the Owner holds every cap. */
   { code: 'drivers.categorise', name: 'Set a driver\'s category', note: 'Every change is kept, dated, with who made it' },
+  /* Driver tiers (FIX-STATUS TIER): the threshold sets and a person's
+     override, "as set by admin" (the operator, 2026-12-17) — the Owner and
+     the Access admin, as the plan agreed. */
+  { code: 'tiers.configure', name: 'Set tier thresholds and override a tier', note: 'Every set and override is kept, with a reason for an override' },
 ]);
 export const CAP_CODES = Object.freeze(CAPS.map((c) => c.code));
 export const CAP = Object.freeze(Object.fromEntries(CAPS.map((c) => [c.code, c])));
@@ -159,7 +163,7 @@ export const ROLES = Object.freeze([
   { code: 'ACC', name: 'Access admin',
     desc: 'Manages who has access and reads the audit log. Sees no business data.',
     levels: lv('SYS AUDIT'),
-    caps: ['access.manage', 'agent.ask'] },
+    caps: ['access.manage', 'tiers.configure', 'agent.ask'] },
   { code: 'CON', name: 'Connections admin',
     desc: 'Manages platform logins and links accounts to fleets. Sees no driver.',
     levels: lv('CRED SYS'),

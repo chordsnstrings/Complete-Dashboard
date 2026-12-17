@@ -180,7 +180,7 @@ const BY_ROUTE = {
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],
   lowperf: ['GET /api/export/lowperf.xlsx'],
-  category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category'],
+  category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override'],
   watch: ['POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
   day: ['GET /api/day', 'GET /api/slot', 'GET /api/online-time'],

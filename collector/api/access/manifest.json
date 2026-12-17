@@ -10074,5 +10074,94 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Body {person_id | person_ids[] (at most 500), category company|investor|cancelled, subcategory new|commissioned|fixed_salary (company only), effective_from, new_since (New Driver only; left out, his current start if he is New, else the effective date), last_working_day + cancelled_on + cancel_reason (cancelled only, all three), note}. categoriserOf: 401 unsigned (even in open mode: every row records who set it), 403 without drivers.categorise (HRO, OPS, OWN). Appends one driver_category_change row per person, set_by = the signed-in email; a person whose latest row already says exactly this is left (unchanged[]). Never updates or deletes. Answers {ok, written, unchanged[], shadowed[] (saved but behind a later change), will_move[] (New since 90+ days ago: moved at the next pass), change}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-category/thresholds",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). The tier threshold sets: every row ever added (all[]), the sets in force for last month and this month (in_force, one per group, retired groups out; src/driver_tiers.js SETS_IN_FORCE_SQL), the fleets, the rule in words. Policy figures in AED, no person. Read by the Driver category page's Tiers tab."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category/thresholds",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "tiers.configure",
+  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). Body {effective_month YYYY-MM, fleet_id?, category? company|investor, subcategory? (company only), a_from, b_from (A from > B from >= 0), note} or {retire: true, effective_month, fleet_id?, category?, subcategory?, note}. configurerOf: 401 unsigned, 403 without tiers.configure (OWN, ACC). Appends one tier_threshold_set row, then works out again every finished month it reaches that still holds a provisional row, and last month. Answers {ok, set, recomputed[]}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-category/tiers",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "EARN",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "rows[].revenue",
+     "rows[].threshold"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].days_driven",
+     "rows[].days_no_money"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "rows",
+  "fleetRows": [
+   "rows[]"
+  ],
+  "fleetKey": "fleet_id",
+  "cap": null,
+  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). ?month=YYYY-MM (default last month). One row per person from driver_tier_month: revenue (driver_day.money over the month, EARN), the computed tier or the reason there is none, status provisional|final, the set judged by, and the latest override. Body {month, final_from, worked_out, counts, rows[], reasons, not_worked_out}. Read by the Tiers tab."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category/tier-override",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "tiers.configure",
+  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). Body {person_id, month YYYY-MM (a finished month), tier A|B|C or empty to clear, reason (required)}. configurerOf: 401 unsigned, 403 without tiers.configure. Appends one driver_tier_override row; the computed tier is never rewritten. Answers {ok, id, person_id, month, tier}."
  }
 ]

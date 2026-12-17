@@ -9719,6 +9719,30 @@ const DCAT_SEED = [
   { category: 'company', subcategory: 'new', since: -30, next: { category: 'cancelled', at: 5, lwd: 4, reason: 'end_of_contract' } },
 ];
 const DCAT_SAVED = [];
+/* Last month's tiers, one state each: final A, B and C, an override, no tier
+   for a cancellation, not set, and a New Driver who started inside the month. */
+const dcatLastMonth = () => { const d = new Date(`${dayISO(0).slice(0, 7)}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
+const DCAT_TIER_SEED = [
+  { tier: 'A', revenue: 16825.69 }, { tier: 'B', revenue: 9620 }, { tier: 'C', revenue: 4492 },
+  { tier: 'A', computed: 'B', revenue: 11200, override: 'Investor paid the full EMI early' },
+  { reason: 'cancelled', revenue: 7100 }, { reason: 'not_set', revenue: 13025.23 }, { reason: 'not_set', revenue: null },
+  { reason: 'not_whole_month', revenue: 5300 },
+];
+const DCAT_REASONS = { not_set: 'no category on the month\u2019s last day', cancelled: 'cancelled on the month\u2019s last day',
+  not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
+  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month' };
+const DCAT_SETS = [
+  { id: 1, effective_month: '2026-11', fleet_id: null, category: null, subcategory: null, a_from: 12000, b_from: 8000, retired: false, note: 'Opening thresholds', set_by: 'owner@example.test', set_at: '2026-12-17T09:00:00.000Z' },
+  { id: 2, effective_month: '2026-11', fleet_id: null, category: 'company', subcategory: 'new', a_from: 8000, b_from: 5000, retired: false, note: null, set_by: 'owner@example.test', set_at: '2026-12-17T09:05:00.000Z' },
+];
+function dcatTier(i) {
+  const t = DCAT_TIER_SEED[i];
+  const month = dcatLastMonth();
+  const finalFrom = `${(() => { const d = new Date(`${month}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 7); })()}-05`;
+  return { month, tier: t.tier || null, computed: t.computed || t.tier || null, status: 'final', final_from: finalFrom,
+    reason: t.reason || null, reason_text: t.reason ? DCAT_REASONS[t.reason] : null,
+    overridden: Boolean(t.override), override_reason: t.override || null, override_by: t.override ? 'owner@example.test' : null };
+}
 const dcatRow = (i) => {
   const s = DCAT_SEED[i];
   const pid = 100 + i;
@@ -9740,6 +9764,7 @@ const dcatRow = (i) => {
     next: !saved && s?.next ? { category: s.next.category, subcategory: null, effective_from: dayISO(-s.next.at),
       cancel_reason: s.next.reason, last_working_day: dayISO(-s.next.lwd) } : null,
     new_since: newSince, day91,
+    tier: dcatTier(i),
     flags: {
       drove_after: cancelled && i === 4 ? { days: 3, trips: 14, first_day: dayISO(12), last_day: dayISO(5), last_working_day: cur.last_working_day } : null,
       still_live: cancelled && i === 4 ? { accounts: [{ platform: 'uber', state: 'active', seen: dayISO(0) }], car: { plate: 'L45235', day: dayISO(5) }, last_working_day: cur.last_working_day } : null,
@@ -9766,8 +9791,45 @@ app.get('/api/driver-category/:person/history', (req, r) => {
     new_since: row.new_since, source: row.source, set_by: row.set_by, set_at: row.set_at, is_current: true, is_next: false } : null;
   const next = row.next ? { id: 9100 + i, ...row.next, cancelled_on: row.next.effective_from, note: null, source: 'manual',
     set_by: 'hr@example.test', set_at: `${dayISO(0)}T08:00:00.000Z`, is_current: false, is_next: true } : null;
-  r.json({ person_id: n, name: row.name, today: dayISO(0), current: cur, next, new_since: row.new_since, day91: row.day91,
+  r.json({ person_id: n, name: row.name, today: dayISO(0), current: cur, next, new_since: row.new_since, day91: row.day91, tier: row.tier,
     rows: [next, cur].filter(Boolean), rules: DCAT_RULES });
+});
+app.get('/api/driver-category/thresholds', (req, r) => {
+  const last = dcatLastMonth();
+  const inForce = DCAT_SETS.filter((x) => !x.retired && x.effective_month <= last);
+  const m = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? req.query.month : null;
+  r.json({ today: dayISO(0), last_month: last, this_month: dayISO(0).slice(0, 7), final_from: dcatTier(0).final_from,
+    in_force: { [last]: inForce, [dayISO(0).slice(0, 7)]: inForce, ...(m ? { [m]: DCAT_SETS.filter((x) => !x.retired && x.effective_month <= m) } : {}) },
+    all: [...DCAT_SETS].reverse(), fleets: ['ecosine', 'egari'], tiers: ['A', 'B', 'C'],
+    rule: 'For each group the latest set effective by the month counts; of those that match a driver, the most specific wins (subcategory, then category, then fleet). A is at least "A from", B at least "B from", otherwise C.' });
+});
+app.get('/api/driver-category/tiers', (req, r) => {
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? req.query.month : dcatLastMonth();
+  const worked = month === dcatLastMonth();
+  const rows = worked ? drivers.map((name, i) => {
+    const c = dcatRow(i); const t = c.tier; const seed = DCAT_TIER_SEED[i];
+    return { person_id: 100 + i, name, fleet_id: c.fleet_id, category: c.category, subcategory: c.subcategory,
+      revenue: seed.revenue, days_driven: seed.revenue == null ? 0 : 26, days_no_money: 0,
+      threshold: t.computed ? { id: c.subcategory === 'new' ? 2 : 1, a_from: c.subcategory === 'new' ? 8000 : 12000, b_from: c.subcategory === 'new' ? 5000 : 8000 } : null,
+      ...t, computed_at: `${dayISO(0)}T08:20:00.000Z` };
+  }) : [];
+  const count = (k) => rows.filter((x) => x.tier === k).length;
+  r.json({ month, today: dayISO(0), final_from: dcatTier(0).final_from, worked_out: rows.length > 0,
+    counts: { A: count('A'), B: count('B'), C: count('C'), none: rows.filter((x) => !x.tier).length }, rows, reasons: DCAT_REASONS,
+    not_worked_out: rows.length ? null : 'This month has not been worked out yet: the daily job does it at 00:20 and 12:20 Dubai, and adding a threshold set does it at once.' });
+});
+app.post('/api/driver-category/thresholds', express.json(), (req, r) => {
+  const b = req.body || {};
+  const row = { id: DCAT_SETS.length + 1, effective_month: String(b.effective_month || '').slice(0, 7), fleet_id: b.fleet_id || null,
+    category: b.category || null, subcategory: b.subcategory || null, a_from: b.retire ? null : Number(b.a_from), b_from: b.retire ? null : Number(b.b_from),
+    retired: b.retire === true, note: b.note || null, set_by: 'you@example.test', set_at: new Date().toISOString() };
+  DCAT_SETS.push(row);
+  r.json({ ok: true, set: row, recomputed: [{ month: dcatLastMonth(), rows: drivers.length, status: 'final' }] });
+});
+app.post('/api/driver-category/tier-override', express.json(), (req, r) => {
+  const b = req.body || {};
+  if (!String(b.reason || '').trim()) return r.status(400).json({ error: 'invalid', detail: 'An override needs a reason.' });
+  r.json({ ok: true, id: 1, person_id: b.person_id, month: b.month, tier: { ...dcatTier(0), tier: b.tier || 'A', overridden: Boolean(b.tier), override_reason: b.reason } });
 });
 app.post('/api/driver-category', express.json(), (req, r) => {
   const b = req.body || {};
