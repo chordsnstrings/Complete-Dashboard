@@ -322,6 +322,17 @@ console.log('\nSIB5  an hour of today still to come is not an occurrence');
   check('/api/slot, any time of day: the same hour has happened once', pd(slot10) === 1, j(pd(slot10)));
   /* REVERSION (run 2026-12-17, 23:xx Dubai): /api/slot back on
      generate_series by day -> 2. */
+  /* Review of SIB5: with possible_days counting only the turns that have
+     happened, "of the 1 Thursday in this window" would miscount a window
+     that holds 2; the route says how many are still to come and the page
+     words its tiles by it. */
+  check('/api/slot names the turn still to come, so the page does not miscount the window\'s weekdays',
+    slot10?.headline?.days_to_come === 1 && slot23?.headline?.days_to_come === (nowHour >= 23 ? 0 : 1)
+    && /that have reached \$\{hourStr\(hour\)\} \(\$\{fmt\(toCome\)\} still to come\)/
+      .test(readFileSync(new URL('../api/public/slot.js', import.meta.url), 'utf8')),
+    j([slot10?.headline?.days_to_come, slot23?.headline?.days_to_come]));
+  /* REVERSION (review, 2026-12-17): days_to_come removed from the route
+     -> undefined, and the check fails. */
 }
 
 /* ══ SIB6 ══════════════════════════════════════════════════════════════════ */

@@ -545,11 +545,16 @@ export function slotRoutes(app, { q, wrap, range }) {
        four on a 30-day window. The same cap as /api/optimise's and
        /api/supply/balance's series: this weekday-hour on each day of the
        window, no later than the Dubai hour under way. */
-    const [{ n: possible } = { n: 0 }] = await q(
-      `SELECT count(*)::int n
+    /* …and the ones still to come counted beside it (review of SIB5): the
+       page says "of the 4 Tuesdays in this window", and on a Tuesday morning
+       with this slot at 18:00 the window holds 5 — the fifth has not reached
+       this hour yet. days_to_come lets the sentence say so instead of
+       miscounting the window's Tuesdays. */
+    const [{ n: possible, n_all: possibleAll } = { n: 0, n_all: 0 }] = await q(
+      `SELECT count(*) FILTER (WHERE g <= date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai'))::int n,
+              count(*)::int n_all
          FROM generate_series($1::date::timestamp + make_interval(hours => $4::int),
-                              least($2::date::timestamp + make_interval(hours => $4::int),
-                                    date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
+                              $2::date::timestamp + make_interval(hours => $4::int),
                               interval '1 day') g
        WHERE extract(dow from g)::int = $3::int`, [from, to, dow, hour]);
 
@@ -591,6 +596,7 @@ export function slotRoutes(app, { q, wrap, range }) {
       headline: {
         ...head,
         possible_days: possible,
+        days_to_come: Math.max(0, (possibleAll || 0) - (possible || 0)),
         window_trips: measured,
         // Trips per occurrence of this weekday, not per day the slot happened
         // to fire. The second flatters an hour nobody covers.
