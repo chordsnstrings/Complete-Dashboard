@@ -50,7 +50,7 @@ import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS,
   isPeriod, periodPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { responseCache } from './cache.js';
-import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome } from './income_sql.js';
+import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { resolveOpenFill, applyFillToPlatforms } from './statement_fill_sql.js';
 import { teslaRoutes } from './tesla_routes.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
@@ -741,6 +741,23 @@ app.get('/api/kpis', wrap(async (req, res) => {
        round(sum(n.price) FILTER (WHERE n.is_booking AND n.has_fare)::numeric, 2) revenue,
        count(*) FILTER (WHERE n.is_booking AND n.has_fare)::int priced_trips,
        round(avg(n.price) FILTER (WHERE n.is_booking AND n.has_fare)::numeric,2) avg_fare,
+       /* The priced bookings that did NOT complete: a cancellation that
+          charged a fee is money (COVERAGE, BQP3) and so a priced booking, but
+          it is not a fare for a trip. November 2026 held 576 of them in the
+          25,181 priced bookings avg_fare is taken over — AED 10,262.20, about
+          AED 17.80 each — so the Finance tile's "over 25,181 priced trips"
+          was 64.03 where a completed priced trip averaged 65.12 (CAL-R10).
+          The average stays what it is, over the priced bookings, and the
+          tile names them and how many of them are fees.
+
+          outcome = 'not_completed', not "anything but completed" (review):
+          the tile calls these "a cancellation that carried only a fee", and
+          a priced ride whose status maps to 'other' — the hotel channel's
+          'started', one of November's 576 at AED 300, six over the year — is
+          not one. Counted as a cancellation it was a reason that is not the
+          true one; it stays in the priced bookings the average is over. */
+       count(*) FILTER (WHERE n.is_booking AND n.has_fare
+         AND n.outcome = 'not_completed')::int priced_fee_bookings,
        round(sum(n.distance_km) FILTER (WHERE n.is_booking AND n.has_fare AND n.has_distance)::numeric,0) priced_km,
        /* The numerator of revenue_per_km, reported so the ratio can be checked.
           The revenue column covers every trip with a FARE; priced_km covers
@@ -997,8 +1014,16 @@ app.get('/api/kpis', wrap(async (req, res) => {
     income.accounted_derived = fillKpi.fill.total;
     income.accounted_derived_note = fillKpi.notes.filter((n) => n.rate != null).map((n) => n.why);
     if (income.accounted_statements != null) {
-      income.accounted_statements =
-        +(income.accounted_statements - fillKpi.fill.total).toFixed(2) || null;
+      /* A REMAINDER IS NOT A STATEMENT (CAL-R4). When every statement day in
+         the window lies inside the open week, what is left after taking the
+         fill back out is the rounding of the per-day shares — period=week on
+         2026-12-17 left AED −0.01, and `|| null` keeps −0.01 because it is
+         truthy, so the Overview printed "AED −0.01 in statement net". Half a
+         fils per filled day is the most rounding can leave; under it there
+         is no filed statement in this figure at all. */
+      const left = +(income.accounted_statements - fillKpi.fill.total).toFixed(2);
+      income.accounted_statements = Math.abs(left) <= 0.005 * Math.max(1, fillKpi.fill.applied)
+        ? null : left;
     }
   }
 
@@ -1047,7 +1072,14 @@ app.get('/api/kpis', wrap(async (req, res) => {
        against a statement count. */
     payout_drivers: payPeople?.people ?? null,
     payout_accounts: payPeople?.accounts ?? null,
-    payout_platforms: payRows.map((r) => r.platform).sort(),
+    /* The channels that WIRED something, not the channels that filed a row
+       (CAL-M2, review). The Finance Bank-collection tile prints "wired by
+       ‹these›", and a Yango summary since mid-October 2026 is a row of trips
+       and hours carrying no money (earnings NULL since sql/schema_v139.sql),
+       so listing every platform with a row said "wired by Uber, Yango" of a
+       month Yango wired nothing we hold. Same test as fleetIncome's
+       reported_payout_platforms: a payout sum that exists. */
+    payout_platforms: payRows.filter((r) => r.payouts != null).map((r) => r.platform).sort(),
     /* How much of the fleet's working days the payout statements actually span.
        Three days of payout on thirty days of work is not a thirty-day figure,
        and without this the combined total reads as complete when it is a tenth
@@ -1112,9 +1144,19 @@ app.get('/api/compare/period', wrap(async (req, res) => {
      answers for the same window, and the people who only appear through money
      are counted beside it rather than folded in or dropped. */
   const PERSON = 'coalesce(person_key, driver_ext_id)';
+  /* paid_not_driving is a fact about a PERSON over the WINDOW (CAL-R11).
+     It was counted per driver-day — anyone with one no-trip day carrying a
+     money value, zeros included — so a man who drove 29 days and rested on
+     the 30th, with a statement day beside the rest, was "paid, not driving".
+     November 2026 read 202 such people; 4 had money and no trip at all
+     (65 with a nonzero no-trip day). The basis sentence below says "people
+     who appear only through money", and now that is what is counted: no
+     trip on any day of the window, and money that is not zero. */
   const SUMS = `count(DISTINCT ${PERSON}) FILTER (WHERE trips > 0)::int AS drivers,
                 count(DISTINCT driver_ext_id) FILTER (WHERE trips > 0)::int AS driver_accounts,
-                count(DISTINCT ${PERSON}) FILTER (WHERE trips = 0 AND money IS NOT NULL)::int
+                (SELECT count(*) FROM (
+                   SELECT ${PERSON} FROM d GROUP BY 1
+                   HAVING coalesce(sum(trips), 0) = 0 AND coalesce(sum(money), 0) <> 0) x)::int
                   AS paid_not_driving,
                 coalesce(sum(trips), 0)::int        AS trips,
                 coalesce(sum(completed), 0)::int    AS completed,
@@ -1141,10 +1183,42 @@ app.get('/api/compare/period', wrap(async (req, res) => {
       hint: 'drop ?platform= — /api/kpis answers a platform-filtered window',
     });
   }
-  const span = async (a, b) => (await q(
-    `SELECT ${SUMS} FROM driver_day
-      WHERE day BETWEEN $1::date AND $2::date
-        AND ($3::text IS NULL OR fleet_id = $3)`, [a, b, fleet]))[0];
+  /* THE TILE'S BASIS, NOT driver_day's (CAL-R3).
+     ─────────────────────────────────────────────────────────────────────
+     The Overview's Net earnings tile reads /api/kpis, which runs
+     resolveOpenFill: Uber files weekly, and for the week still open it puts
+     each day's own fares less Uber's measured commission in place of the
+     partial statement. This route summed raw driver_day.money, where that
+     partial statement is spread evenly over all seven days of the week — and
+     the days still ahead of today fall outside any window that ends today
+     (COVERAGE trap 1). So the tile printed one basis and its delta another:
+     on 2026-12-17, period=week compared Dec 14–17 against Dec 10–13 at
+     −81.2% (31,132.24 against 165,650.08) where the tile's own figures were
+     −32.2%; period=month read −26.8% against −15.2%. A delta reporting a
+     collapse that is only an unfiled statement.
+
+     Each span is moved by the same fill /api/kpis applies, for the same
+     platform and fleet, before anything is compared: money and stmt_net by
+     the fill's delta (derived money in, the spread statement out). A span
+     that does not touch an open week gets no correction — resolveOpenFill
+     clips to the intersection and returns nothing. */
+  const span = async (a, b) => {
+    const [row] = await q(
+      `WITH d AS (SELECT * FROM driver_day
+                   WHERE day BETWEEN $1::date AND $2::date
+                     AND ($3::text IS NULL OR fleet_id = $3))
+       SELECT ${SUMS} FROM d`, [a, b, fleet]);
+    const f = await resolveOpenFill({ q, from: a, to: b, platform: null, fleet });
+    if (row && f.fill.applied && f.fill.delta) {
+      const move = (v) => (v == null ? v : +(Number(v) + f.fill.delta).toFixed(2));
+      row.money = move(row.money ?? 0);
+      row.stmt_net = move(row.stmt_net ?? 0);
+      row.open_week_derived = f.fill.total;
+      row.open_week_delta = f.fill.delta;
+      row.open_week_note = f.notes.filter((n) => n.rate != null).map((n) => n.why);
+    }
+    return row;
+  };
 
   const [now, before] = await Promise.all([span(from, to), span(pFrom, pTo)]);
   /* A change is only reportable when BOTH sides carry the measure. Against a
@@ -1174,8 +1248,12 @@ app.get('/api/compare/period', wrap(async (req, res) => {
       + 'same number of days immediately before the window, not the whole previous calendar '
       + 'period, so a month-to-date is compared against the same slice of the month before it. '
       + '`drivers` counts PEOPLE who drove, folded across their platform accounts; '
-      + '`paid_not_driving` counts people who appear only through money, which a payout period '
-      + 'reaching back before the window will produce.',
+      + '`paid_not_driving` counts people with no trip on any day of the window and money that '
+      + 'is not zero, which a payout period reaching back before the window will produce. '
+      + 'Where a span reaches into an Uber statement week that has not closed, money and '
+      + 'stmt_net carry the same correction /api/kpis makes for it — the open days are each '
+      + 'day’s own fares less Uber’s measured commission, in place of the partial statement '
+      + '(open_week_derived and open_week_note on that side say so).',
   });
 }));
 
@@ -1606,10 +1684,23 @@ app.get('/api/mix', wrap(async (req, res) => {
   const p = range(req);
 
   const rows = await q(
+    /* has_fare, not price IS NOT NULL (CAL-R8; FIXLIST-2026-09-05 #8, #21).
+       A complimentary ride carries the price it would have cost and charged
+       nobody, so this channel bar counted 13 hotel FOC rides as AED 1,130 of
+       revenue in November 2026 — hotel 113,629.16 over 1,188 here against
+       112,499.16 over 1,175 on #revenue and /api/kpis, the fleet +1,130.
+       And per km is the revenue of the rows that HAVE a distance over that
+       distance — the same pairing /api/kpis makes with
+       priced_measured_revenue — because dividing all priced revenue by the km
+       of the few priced rows reporting one put 'hotel: hourly' at AED 350 a
+       km: ten charters' money over the 10 km of the one that filed a
+       distance. */
     `SELECT platform, ${dim.col} AS label, count(*)::int n,
-            round(sum(price)::numeric, 2) revenue,
-            count(*) FILTER (WHERE price IS NOT NULL)::int priced_n,
-            round(sum(distance_km) FILTER (WHERE price IS NOT NULL)::numeric,0) priced_km,
+            round(sum(price) FILTER (WHERE has_fare)::numeric, 2) revenue,
+            count(*) FILTER (WHERE has_fare)::int priced_n,
+            round(sum(distance_km) FILTER (WHERE has_fare AND has_distance)::numeric,0) priced_km,
+            round(sum(price) FILTER (WHERE has_fare AND has_distance)::numeric, 2) priced_km_revenue,
+            count(*) FILTER (WHERE has_fare AND has_distance)::int priced_km_n,
             -- FILTER (WHERE has_distance), like every other average of this
             -- column. has_distance is distance_km NOT NULL and > 0 and < 500:
             -- the zero that means the ride never ran, and the FMS odometer
@@ -1645,11 +1736,13 @@ app.get('/api/mix', wrap(async (req, res) => {
     for (const r of list) {
       const k = keyOf(r);
       const cur = m.get(k) || { label: k, platform: dim.per_platform ? r.platform : null,
-        n: 0, revenue: 0, priced_n: 0, priced_km: 0, _kmw: 0, _km: 0 };
+        n: 0, revenue: 0, priced_n: 0, priced_km: 0, _kmrev: 0, _kmn: 0, _kmw: 0, _km: 0 };
       cur.n += r.n;
       cur.revenue += +r.revenue || 0;
       cur.priced_n += r.priced_n;
       cur.priced_km += +r.priced_km || 0;
+      cur._kmrev += +r.priced_km_revenue || 0;
+      cur._kmn += r.priced_km_n || 0;
       if (r.avg_km != null) { cur._km += +r.avg_km * r.n; cur._kmw += r.n; }
       m.set(k, cur);
     }
@@ -1660,7 +1753,10 @@ app.get('/api/mix', wrap(async (req, res) => {
       avg_km: c._kmw ? +(c._km / c._kmw).toFixed(1) : null,
       // Per-trip money is only meaningful over the priced rows.
       revenue_per_trip: c.priced_n ? +(c.revenue / c.priced_n).toFixed(2) : null,
-      revenue_per_km: c.priced_km > 0 ? +(c.revenue / c.priced_km).toFixed(2) : null,
+      /* Same rows top and bottom, and only where they are most of the priced
+         rows: a per-km over one charter in ten describes that charter. */
+      revenue_per_km: c.priced_km > 0 && c._kmn * 2 >= c.priced_n
+        ? +(c._kmrev / c.priced_km).toFixed(2) : null,
     })).sort((a, b) => b.n - a.n);
   };
 
@@ -1684,10 +1780,13 @@ app.get('/api/mix/detail', wrap(async (req, res) => {
   const dim = MIX_DIMS[key];
   const p = range(req);
   const rows = await q(
+    /* has_fare and same-row per km, as /api/mix above (CAL-R8). */
     `SELECT platform, ${dim.col} AS label, count(*)::int n,
-            round(sum(price)::numeric, 2) revenue,
-            count(*) FILTER (WHERE price IS NOT NULL)::int priced_n,
-            round(sum(distance_km) FILTER (WHERE price IS NOT NULL)::numeric,0) priced_km
+            round(sum(price) FILTER (WHERE has_fare)::numeric, 2) revenue,
+            count(*) FILTER (WHERE has_fare)::int priced_n,
+            round(sum(distance_km) FILTER (WHERE has_fare AND has_distance)::numeric,0) priced_km,
+            round(sum(price) FILTER (WHERE has_fare AND has_distance)::numeric, 2) priced_km_revenue,
+            count(*) FILTER (WHERE has_fare AND has_distance)::int priced_km_n
      FROM trip_norm WHERE ${dim.col === 'platform' ? F : FB} GROUP BY platform, ${dim.col} ORDER BY n DESC`, p);
   const unlabelled = rows.filter((r) => r.label == null || r.label === '');
   const labelled = rows.filter((r) => r.label != null && r.label !== '');
@@ -1703,7 +1802,8 @@ app.get('/api/mix/detail', wrap(async (req, res) => {
       revenue: r.priced_n ? +r.revenue : null,
       priced_n: r.priced_n,
       revenue_per_trip: r.priced_n ? +(r.revenue / r.priced_n).toFixed(2) : null,
-      revenue_per_km: r.priced_km > 0 ? +(r.revenue / r.priced_km).toFixed(2) : null,
+      revenue_per_km: r.priced_km > 0 && r.priced_km_n * 2 >= r.priced_n
+        ? +(r.priced_km_revenue / r.priced_km).toFixed(2) : null,
     })),
   });
 }));
@@ -5266,12 +5366,21 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
      the same reason. Reading rollup_month unconditionally here meant that on a
      fresh database every month reported its payouts and none of its fares,
      because the fallback covered one of the two queries. */
+  /* chargeable_bookings rides along (CAL-R11): coverage() takes fare
+     coverage over the bookings that could carry a fare, and these cells
+     carried none, so it fell back to every offer — November 2026 read Bolt
+     as 434 priced of 873, basis partial_fares, dark_bookings 439, where
+     /api/kpis and /api/revenue both say 0. The rollup holds the count since
+     sql/schema_v139.sql; a row written before that pass reads NULL and the
+     cell falls back exactly as it did. */
   const platMonthSql = fromRollup
-    ? `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue
+    ? `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue,
+              chargeable_bookings
        FROM rollup_month
        WHERE fleet_id = coalesce($2, '*') AND platform <> '*'
          AND ($1::text IS NULL OR platform = $1)`
-    : `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue
+    : `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue,
+              chargeable_bookings
        FROM (${rollupGrainSql('month')}) g
        WHERE fleet_id = coalesce($2, '*') AND platform <> '*'
          AND ($1::text IS NULL OR platform = $1)`;
@@ -5317,9 +5426,12 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
        GROUP BY 1, 2`;
   const [platMonths, payMonths, stmtMonths, bookingDayMonths] = await Promise.all([
     q(platMonthSql, [req.query.platform || null, trendFleet]),
+    /* Payout DAYS are days whose row carries money (CAL-M2): Yango's rows
+       since mid-October 2026 carry trips and hours and no money, and a month
+       of them read as a month a payout covered. */
     q(`SELECT to_char(date_trunc('month', day), 'YYYY-MM') AS m, platform,
               round(sum(earnings)::numeric, 2) AS payouts,
-              count(DISTINCT day)::int AS payout_days
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int AS payout_days
        FROM driver_payout_day
        WHERE ($1::text IS NULL OR platform = $1) AND ($2::text IS NULL OR fleet_id = $2)
        GROUP BY 1, 2`, [req.query.platform || null, trendFleet]),
@@ -5353,6 +5465,7 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     };
     for (const r of platMonths) Object.assign(cell(r.m, r.platform), {
       bookings: r.bookings, priced_bookings: r.priced_trips,
+      ...(r.chargeable_bookings != null ? { chargeable_bookings: r.chargeable_bookings } : {}),
       fares: r.revenue == null ? null : Number(r.revenue) });
     for (const r of payMonths) Object.assign(cell(r.m, r.platform), {
       payouts: r.payouts == null ? null : Number(r.payouts),
@@ -5438,7 +5551,17 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
              every month before that has bookings, distance and drivers, and no
              money that can ever be collected for it. Said here, once, so no page
              has to infer it from a null. */
+          /* NO STATEMENT, not no payout (CAL-R5). This tested
+             accounted_payouts alone, written when every channel was counted
+             on its payout. Uber is counted on its STATEMENT now, and Yango's
+             payout went to nothing in November 2026, so accounted_payouts is
+             null for every month from then on — and #causes printed "no
+             platform statement covers this month; its money is not
+             recoverable" beside "AED 1,245,881.49 in" for November, whose
+             Uber statement covers 30 of 30 days (AED 1,104,066.63). The
+             sentence is about statements and payouts, so the test is both. */
           income_missing: !!(row.trips > 0 && inc.accounted_payouts == null
+            && inc.accounted_statements == null
             && (row.priced_trips || 0) < row.trips),
           // FMS-derived trips carry no driver id, so "0 drivers" on a month
           // that has trips means unattributable, not idle.

@@ -65,7 +65,14 @@ const MEASURES = `
   count(*) FILTER (WHERE n.has_distance AND n.is_booking)::int             AS measured_trips,
   count(*) FILTER (WHERE n.outcome = 'completed')::int                     AS completed,
   count(*) FILTER (WHERE n.outcome = 'not_completed')::int                 AS not_completed,
-  count(*) FILTER (WHERE n.outcome IS NOT NULL)::int                       AS outcome_n`;
+  count(*) FILTER (WHERE n.outcome IS NOT NULL)::int                       AS outcome_n,
+  /* The bookings that could carry a fare — completed, or charged one — which
+     is the denominator coverage() in api/income_sql.js takes fare coverage
+     over. Without it /api/trend/monthly fell back to every offer and read
+     Bolt's November 2026 as 439 dark bookings that /api/kpis and /api/revenue
+     both count as 0 (CAL-R11, sql/schema_v139.sql). */
+  count(*) FILTER (WHERE n.is_booking
+    AND (n.outcome = 'completed' OR n.has_fare))::int                      AS chargeable_bookings`;
 
 /* Every column qualified. trip_norm is SELECT t.* over trip, so the join puts
    two of every base column in scope and an unqualified `plate` is ambiguous —
@@ -129,7 +136,7 @@ export const rollupGrainSql = (bucket, where = '') =>
 
 const COLS = ['trips', 'bookings', 'telematics', 'drivers', 'vehicles', 'earning_vehicles',
   'attributed_trips', 'revenue', 'priced_trips', 'km', 'measured_trips',
-  'completed', 'not_completed', 'outcome_n'];
+  'completed', 'not_completed', 'outcome_n', 'chargeable_bookings'];
 
 /* A partial pass must never rebuild a bucket from part of it.
    The narrow refresh filters on local_day, but the month grain GROUPS by

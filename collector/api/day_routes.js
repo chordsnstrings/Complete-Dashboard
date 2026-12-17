@@ -13,7 +13,7 @@
    COLLECTING. A quiet Tuesday and a Tuesday nobody fetched produce the same
    chart, and only this page can tell them apart. */
 import { custodyNames, custodyRefs, peopleCount, personKey } from './custody_sql.js';
-import { fleetIncome } from './income_sql.js';
+import { fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { occSourceLabel } from './occupancy_sql.js';
 /* isoDay, for the neighbour days below. Imported rather than copied: it is not
    a cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
@@ -349,9 +349,10 @@ export async function buildDay(q, day) {
        — and the page says so. It is the right estimate for "what did this day
        bring in" and it is exactly wrong for "what did this driver earn on
        Tuesday", which is why nothing here reports per-driver day pay. */
+    /* payout_days over rows that carry money (CAL-M2, PAYOUT_MONEY_DAY). */
     const payByPlat = await q(
       `SELECT platform, round(sum(earnings)::numeric,2) payouts,
-              count(DISTINCT day)::int payout_days
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days
        FROM driver_payout_day WHERE day = $1::date GROUP BY 1`, p);
     /* And the operator's own import, which is the only money that exists for
        the months the platform APIs no longer serve.
@@ -414,8 +415,16 @@ export async function buildDay(q, day) {
       }
       return byPlat.get(name);
     };
-    for (const r of platforms) Object.assign(plat(r.platform), {
-      bookings: r.n, priced_bookings: r.revenue == null ? 0 : r.n,
+    /* BOOKINGS, and only from a channel that takes them (CAL-R11). This
+       read `r.n`, every row the channel produced — and FMS produces
+       telematics journeys and no booking at all, so its row reached
+       fleetIncome as 806 bookings with no money and the headline for
+       2026-11-15 reported dark_bookings 806, dark_pct 54.2, above the 680
+       bookings the same headline counted. A telematics journey is the same
+       car moving under a booking another channel reported (or none); it is
+       never income a channel failed to report. */
+    for (const r of platforms.filter((x) => (x.bookings || 0) > 0)) Object.assign(plat(r.platform), {
+      bookings: r.bookings, priced_bookings: r.revenue == null ? 0 : r.bookings,
       fares: r.revenue == null ? null : Number(r.revenue) });
     for (const y of payByPlat) Object.assign(plat(y.platform), {
       payouts: y.payouts == null ? null : Number(y.payouts),

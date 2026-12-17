@@ -467,6 +467,9 @@ export const SCHEMA_FILES = [
      on a booking that never ran (CAL-T5), and a hotel end time hours past
      any drive the booking could have been (CAL-T2). Lossless: raw keeps both. */
   'schema_v138.sql',
+  /* Yango summaries with no money field restated from a false 0.00 to NULL,
+     and rollup_* gains chargeable_bookings (FIX-STATUS CAL-M2, CAL-R11). */
+  'schema_v139.sql',
   /* cash_fare_day.at_most — the Bolt cash trips whose figure is a ceiling —
      and card_fare_day rebuilt from the new trip_cash (FIX-STATUS CASH). */
   'schema_v142.sql',

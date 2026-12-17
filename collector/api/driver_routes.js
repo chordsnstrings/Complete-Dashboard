@@ -32,7 +32,7 @@ const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -
    helper below, which used to be a second copy of it. */
 import { position } from './performance_sql.js';
 import { CANCEL_CASE, DECLINED_SQL } from './cancellation_sql.js';
-import { fleetIncome, COMPLETED_SQL } from './income_sql.js';
+import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
 /* The alerts-per-distance rule, shared with the fleet headline and both
    economics ledgers so this page cannot disagree with the tables that link
    to it. See api/alert_coverage_sql.js for the rule and its assumption. */
@@ -1785,8 +1785,11 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                    /api/economics/drivers have always selected it. */
                 count(DISTINCT local_day)::int booking_days
          FROM trip_norm WHERE ${TW} AND is_booking GROUP BY 1`, p),
+      /* payout_days over rows that carry money (CAL-M2, PAYOUT_MONEY_DAY in
+         api/income_sql.js): a Yango summary row since mid-October 2026 is
+         trips and hours with no money, and is not a day a payout covered. */
       q(`SELECT platform, round(sum(earnings)::numeric,2) payouts,
-                count(DISTINCT day)::int payout_days
+                count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days
          FROM driver_payout_day
          WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
          GROUP BY 1`, p),
