@@ -94,6 +94,20 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
          WHERE p.platform = 'uber' AND p.driver_ext_id = ANY($3::text[]) AND p.day BETWEEN $1::date AND $2::date
            AND p.period_days = 1
          GROUP BY 1),
+      /* Which kind of absence a week with no statement on these rows is
+         (independent review of CAL-M1): the running week, whose only filing
+         is the REST tail (root_priced = false); a week Uber did file, whose
+         days sit on another of the person's accounts (driver_day files a
+         person's day under the account that worked most that day — measured
+         on production, one account's four closed weeks); or none at all. */
+      st AS (
+        SELECT (s.day - (extract(isodow FROM s.day)::int - 1))::date AS wk,
+               bool_or(s.root_priced = false) AS open,
+               bool_or(s.root_priced IS NOT FALSE AND s.net IS NOT NULL) AS filed
+          FROM driver_statement_day s
+         WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.driver_ext_id = ANY($3::text[])
+           AND s.day BETWEEN $1::date AND $2::date
+         GROUP BY 1),
       wk AS (
         SELECT wk, count(*)::int AS days_in, round(sum(g)::numeric, 2) gross, round(sum(f)::numeric, 2) fees,
                round(sum(n)::numeric, 2) net, round(sum(c)::numeric, 2) cash,
@@ -102,8 +116,9 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
       SELECT to_char(wk.wk, 'YYYY-MM-DD') AS week_start, to_char(wk.wk + 6, 'YYYY-MM-DD') AS week_end,
              (wk.wk >= $1::date AND wk.wk + 6 <= $2::date) AS whole,
              wk.days_in, wk.gross::float, wk.fees::float, wk.net::float, wk.cash::float, wk.tips::float, wk.salik::float,
-             round(pay.paid::numeric, 2)::float AS paid, coalesce(pay.paid_days, 0) AS paid_days
-        FROM wk LEFT JOIN pay ON pay.wk = wk.wk
+             round(pay.paid::numeric, 2)::float AS paid, coalesce(pay.paid_days, 0) AS paid_days,
+             coalesce(st.open, false) AS open, coalesce(st.filed, false) AS filed
+        FROM wk LEFT JOIN pay ON pay.wk = wk.wk LEFT JOIN st ON st.wk = wk.wk
        ORDER BY wk.wk`, [from, to, uberIds]) : [];
     const uw = weeks.filter((w) => w.net != null || w.paid != null).map((w) => {
       const kept = n0(w.net) - n0(w.cash);
@@ -113,8 +128,11 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
            figure Uber's REST surface files for it is the tail still unpaid
            since the last daily payout, which is not the week's net and is no
            longer taken as one (src/rollup.js open_tail, CAL-M1). */
-        why: w.net == null
+        why: w.net == null && w.open
           ? 'Uber has not filed this week\u2019s statement yet: it is still running, and what its payments surface files meanwhile is only what is unpaid since the last daily payout, not the week\u2019s net. Its payouts so far are here'
+          : w.net == null && w.filed
+            ? 'Uber filed this week\u2019s statement, but each day of it sits on another of this person\u2019s accounts \u2014 a person\u2019s day is filed under the account that worked most that day \u2014 so its net is on that account\u2019s days, not on this Uber row'
+          : w.net == null ? 'no Uber statement for this week has arrived'
           : !w.whole
           ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`
           : w.paid == null ? 'no payout row for this week has arrived'

@@ -173,6 +173,26 @@ const runWk = (r3.body?.uber?.weeks || [])[0];
 check('…and the week shows its payouts so far beside a statement that is not filed yet, not the tail as its net',
   runWk && runWk.net == null && runWk.paid === 45 && /has not filed this week.s statement yet/.test(runWk.why || ''), j(runWk));
 
+/* …AND A CLOSED WEEK WITH NO STATEMENT ON THE UBER ROWS IS NOT "STILL
+   RUNNING" (independent review of CAL-M1). Measured on production: one
+   account's four closed weeks carry payouts and no stmt_net on its Uber
+   driver_day rows, because the person's days sit on his hotel account (the
+   busier one) and the filed statement with them. */
+await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, net, period_days, source, root_priced)
+         VALUES ('uber', 'egari', 'Test Money One', 'mu-1', '2026-11-24', 40, 7, 'uber_rest', true)`);
+await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source, money_period_days)
+         VALUES ('mu-1', '2026-11-24', 'egari', '{uber}', 1, 1, NULL, 'none', NULL),
+                ('mu-1', '2026-12-01', 'egari', '{uber}', 1, 1, NULL, 'none', NULL)`);
+await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
+         VALUES ('uber', 'mu-1', '2026-11-24', '2026-11-24', '2026-11-24', 1, 30, 30, 'egari'),
+                ('uber', 'mu-1', '2026-12-01', '2026-12-01', '2026-12-01', 1, 25, 25, 'egari')`);
+const r4 = await get('/api/driver/money-breakdown?person=1&from=2026-11-23&to=2026-12-06');
+const [filedWk, bareWk] = r4.body?.uber?.weeks || [];
+check('a closed week Uber filed, whose days sit on another account, says so — not that it is still running',
+  filedWk?.net == null && /Uber filed this week.s statement, but each day of it sits on another/.test(filedWk?.why || ''), j(filedWk));
+check('…and a closed week with no statement at all says none arrived', bareWk?.net == null
+  && /no Uber statement for this week has arrived/.test(bareWk?.why || ''), j(bareWk));
+
 await api.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
