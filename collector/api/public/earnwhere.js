@@ -14,7 +14,7 @@
    which took them out of trip.price at the source.) */
 import { el, esc, note, tableFrom, money, fmt, countOf, dateStr } from './ui.js';
 
-const PLAT = { uber: 'Uber', bolt: 'Bolt', hotel: 'Hotel' };
+const PLAT = { uber: 'Uber', bolt: 'Bolt', hotel: 'Hotel', yango: 'Yango' };
 const shortWeek = (a, b) => `${dateStr(`${a}T12:00:00`).replace(/,? \d{4}$/, '')} – ${dateStr(`${b}T12:00:00`).replace(/,? \d{4}$/, '')}`;
 
 /** Lead each tile's sub-line with what it covers. Mutates and returns tiles. */
@@ -32,7 +32,8 @@ export function relabelEarnTiles(tiles, b, k = {}) {
   if (net) {
     const parts = (b.total.parts || []).map((p) => (p.platform === 'uber' ? 'Uber after its fee'
       : p.platform === 'bolt' ? 'Bolt at its trip prices, before its commission'
-        : `${PLAT[p.platform] || p.platform} at its fares`));
+        : p.platform === 'yango' ? 'Yango at its trip prices, before its commission'
+          : `${PLAT[p.platform] || p.platform} at its fares`));
     lead(net, `${parts.join(' + ')}; `
       + `by platform it is ${money(b.total.earned)} (Where the money went)`);
   }
@@ -76,14 +77,36 @@ export function drawWhereMoneyWent(host, b) {
       { label: 'Uber\u2019s fee', key: 'fees', num: true, render: (w) => (w.fees == null ? '\u2014' : esc(money(-w.fees))) },
       { label: 'Driver\u2019s net', key: 'net', num: true, render: (w) => (w.net == null ? '\u2014' : esc(money(w.net))) },
       { label: 'Cash kept', key: 'cash', num: true, render: (w) => (w.cash == null ? '\u2014' : esc(money(w.cash))) },
-      { label: 'Paid to the bank', key: 'paid', num: true, render: (w) => (w.paid == null ? '<span class="ent-off">none dated here</span>' : esc(money(w.paid))) },
+      /* A whole week with no payout says none was FILED, and a week whose pay
+         Uber reported as one 7-day figure says so beside it (CAL-M7): "none
+         dated here" is the cut week's answer, and was printed for both. */
+      { label: 'Paid to the bank', key: 'paid', num: true, render: (w) => (w.paid == null
+        ? `<span class="ent-off">${w.whole ? 'none filed' : 'none dated here'}</span>`
+        : esc(money(w.paid)) + (w.paid_basis === 'weekly' ? ' <small class="dim">one 7-day report</small>' : '')) },
       { label: 'Left over', key: 'residual', num: true, render: (w) => (w.residual == null ? '\u2014' : esc(money(w.residual))) },
       { label: 'Why', key: 'why', render: (w) => `<small>${esc(w.why || '')}</small>` },
     ]));
-    host.append(el('p', 'cap', `In all: riders paid ${esc(money(u.gross))}, Uber kept ${esc(money(u.fees))}`
-      + `${u.fee_pct != null ? ` (${esc(fmt(u.fee_pct, 1))}%)` : ''}, the driver\u2019s net ${esc(money(u.net))}; ${esc(money(u.cash))} was kept in cash `
-      + `and Uber paid ${esc(money(u.paid))} into the bank on the days in this window. A whole week closes: net less cash is what Uber `
-      + 'pays, plus the tips, Salik and adjustments it pays on top. A week the window cuts is paid in the window that holds the rest of it.'));
+    /* NEVER A MEASURED ZERO FOR A LINE NOBODY FILED (CAL-M7). The running
+       week is filed as the driver's net alone, so its riders' fares and
+       Uber's fee are not in "riders paid" and "Uber kept": the sentence says
+       which weeks it covers, and names the ones it does not, instead of
+       printing AED 0.00 or a part of the window as the whole of it. */
+    const noItem = u.unitemised_weeks || [];
+    const noItemWords = noItem.map((w) => shortWeek(w.week_start, w.week_end)).join(', ');
+    const grossLine = u.gross != null
+      ? `riders paid ${esc(money(u.gross))}, Uber kept ${esc(money(u.fees))}${u.fee_pct != null ? ` (${esc(fmt(u.fee_pct, 1))}%)` : ''}`
+        + (noItem.length ? ` over the weeks Uber has itemised (not ${esc(noItemWords)}, filed as the driver\u2019s net only so far)` : '') + ', '
+      : noItem.length
+        ? `Uber has not itemised the riders\u2019 fares and its fee for ${noItem.length === 1 ? 'the week' : 'the weeks'} of ${esc(noItemWords)} `
+          + '\u2014 only the driver\u2019s net is filed so far; '
+        : '';
+    host.append(el('p', 'cap', !(u.weeks || []).length
+      ? 'No Uber statement and no Uber payout is filed for the days in this window.'
+      : `In all: ${grossLine}the driver\u2019s net ${u.net == null ? 'is not filed' : esc(money(u.net))}; `
+        + `${u.cash == null ? 'no cash figure is filed' : `${esc(money(u.cash))} was kept in cash`} `
+        + `and ${u.paid == null ? 'no Uber payout is filed for the days in this window' : `Uber paid ${esc(money(u.paid))} into the bank for the days in this window`}. `
+        + 'A whole week closes: net less cash is what Uber '
+        + 'pays, plus the tips, Salik and adjustments it pays on top. A week the window cuts is paid in the window that holds the rest of it.'));
   }
 
   if (b.bolt) {
@@ -121,6 +144,16 @@ export function drawWhereMoneyWent(host, b) {
       host.append(note(`${countOf(o.quoted_not_run.bookings, 'Bolt booking')} that never ran carried a price quoted to the rider, `
         + `${money(o.quoted_not_run.amount)} in all. Bolt charged nothing on them, so no figure here counts it.`));
     }
+  }
+
+  /* Yango, on the basis the Net earnings tile adds it on (CAL-M4): the
+     bookings' prices, before Yango's commission. */
+  if (b.yango) {
+    const y = b.yango;
+    host.append(el('h4', null, 'Yango'));
+    host.append(el('p', 'cap', `${countOf(y.rides, 'completed booking')} at ${esc(money(y.fares))}`
+      + (y.fees_n ? ` and ${countOf(y.fees_n, 'cancellation fee')}, ${esc(money(y.fees))} \u2014 ${esc(money(y.earned))} in all` : '')
+      + ', the bookings\u2019 prices, before Yango\u2019s commission: the same basis the Net earnings tile adds them on.'));
   }
 
   if (b.hotel) {

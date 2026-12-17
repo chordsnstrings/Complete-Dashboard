@@ -94,6 +94,16 @@ export function canCategorise() {
 
 /* The two tabs: who is in which category, and the tiers. */
 const TABS = [{ id: 'categories', label: 'Categories' }, { id: 'tiers', label: 'Tiers' }];
+/* WHAT THE TIER FIGURE IS (CAL-K5, 2026-12-17). The column was headed "Net
+   money in" and the threshold form told the people setting A and B that the
+   base was net. It is driver_day.money (src/driver_tiers.js): Uber's
+   statement net, but Bolt and Yango at their trip prices BEFORE their
+   commission — the Earnings tab labels the same figure so (EBD4). Measured
+   for November 2026: Bolt 29,315.70 + Yango 7,373.00 of the 1,253,287.96
+   tier base is gross (2.9%), and 18% of one driver's. A threshold typed as
+   a net figure lifts a Bolt or Yango driver over it by Bolt's or Yango's
+   commission, so the basis is said wherever the figure is named. */
+const TIER_BASIS = 'Money in is Uber after its fee, Bolt and Yango at their trip prices before their commission, and the hotel at its fares \u2014 the Net earnings tile\u2019s figure.';
 const tabs = (on) => tabBar(TABS, on, (id) => (id === 'tiers' ? href('driver-category', 'tiers') : href('driver-category')));
 
 export async function renderDriverCategory(root, param = null, sub = null) {
@@ -460,7 +470,7 @@ export async function renderTiers(root, monthParam = null) {
         <label>B from (AED) <input type="number" name="b_from" min="0" step="1" required></label>
         <label class="wide">Note <input type="text" name="note" maxlength="500"></label>
       </div>
-      <p class="cap">A is last month\u2019s net money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. The set applies from its month on; earlier months keep the set they were judged by.</p>
+      <p class="cap">A is last month\u2019s money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. ${TIER_BASIS} The set applies from its month on; earlier months keep the set they were judged by.</p>
       <div class="dcf-act"><button type="submit" class="btn primary">Add the set</button></div><div id="tsf-out"></div>`;
     addP.body.append(f);
     const $f = (n) => f.elements.namedItem(n);
@@ -517,6 +527,7 @@ export async function renderTiers(root, monthParam = null) {
   monthP.body.append(el('p', 'cap', today >= tm.final_from
     ? `Final since ${esc(shortDay(tm.final_from))}: a tier given then never changes. A driver with no tier is judged again when HR sets his category or a threshold set is added.`
     : `Provisional until ${esc(shortDay(tm.final_from))}: worked out again at every run until then, because the month\u2019s last statements can still arrive.`));
+  monthP.body.append(el('p', 'cap', esc(TIER_BASIS)));
   const noEarn = levelOf('EARN') !== 'F';
   const tstate = { term: '', k: '' };
   const tbar = el('div', 'toolbar');
@@ -529,7 +540,7 @@ export async function renderTiers(root, monthParam = null) {
     { label: 'Driver', key: 'name', render: (r) => entity('driver', personAddr(r.person_id), r.name || `p${r.person_id}`) },
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '\u2014') },
     { label: 'Group', key: 'category', render: (r) => esc(r.category ? catText({ category: r.category, subcategory: r.subcategory }) : 'Not yet set') },
-    { label: 'Net money in', key: 'revenue', num: true, render: (r) => (noEarn ? withheldCell('EARN')
+    { label: 'Money in', key: 'revenue', num: true, render: (r) => (noEarn ? withheldCell('EARN')
       : r.revenue == null ? '<span class="ent-off" title="no money on file for the month">\u2014</span>' : esc(money(r.revenue))) },
     { label: 'Tier', key: 'tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier ?? 'none'), render: (r) => tierBadge(r) },
     { label: 'Why', key: 'reason_text', render: (r) => (r.tier
