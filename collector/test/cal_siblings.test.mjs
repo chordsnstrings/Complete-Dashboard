@@ -199,6 +199,13 @@ check('paid more than net less cash (+14): the tips, Salik and adjustments, with
 check('paid LESS (−70): said as a shortfall, and tips are not offered as its cause',
   w2?.residual === -70 && /Uber paid AED 70\.00 less/.test(w2.why || '') && /do not explain it/.test(w2.why || '')
   && !/carries tips/.test(w2.why || ''), j(w2));
+/* Review of SIB2: on production the week after a short one is paid on
+   average AED 75 more above net less cash than other weeks, so a shortfall
+   may be pay dated into the next week; the sentence may not assert that
+   money was taken off. */
+check('…and it does not assert a deduction the data cannot show',
+  /whether it was taken off or paid in a later week/.test(w2?.why || '') && !/says what was taken off/.test(w2?.why || ''), j(w2?.why));
+/* REVERSION (review, 2026-12-17): "says what was taken off" restored -> fails. */
 check('cash above net: the driver owed Uber the 70, and the Left over beside it is not called tips',
   w3?.owed_after_cash === -70 && w3.residual === 70 && /owed Uber AED 70\.00/.test(w3.why || '') && !/carries tips/.test(w3.why || '')
   && /payout rows come to AED 70\.00 more than the net less the cash kept/.test(w3.why || '') && !/paid into the bank/.test(w3.why || ''), j(w3));

@@ -72,11 +72,19 @@ const n0 = (v) => (v == null ? 0 : Number(v));
    AED 1; 51 paid LESS by over AED 1 (−2,968.66, down to −301.25; 47 of them
    carried tips or Salik, which therefore cannot be the cause); and 6 where
    the cash the driver kept exceeded the week's net, so the driver owed Uber
-   the difference. Nothing in the statement or the payout rows names what
-   was taken off a short week (7 of 7 daily payouts are on record for most of
-   them; none of the 51 follows a week the driver ended owing Uber), so the
-   sentence says the shortfall and that its cause is not in what Uber sends,
-   rather than borrowing the positive case's reason.
+   the difference. Nothing in the statement or the payout rows names the
+   cause of a short week (7 of 7 daily payouts are on record for most of
+   them; none of the 51 follows a week the driver ended owing Uber; the
+   statement's bank, network_cash and unremitted columns are empty on every
+   uber_rest row), so the sentence says the shortfall and that its cause is
+   not in what Uber sends, rather than borrowing the positive case's reason.
+   Nor does it say anything was "taken off" (review of SIB2): over
+   2026-09-07..12-13 the week AFTER a short one was paid on average AED
+   197.49 above its net less cash, against 122.42 after every other week,
+   and 46 of the 48 short weeks with a following week are followed by one
+   paid more than the shortfall — so much of a shortfall looks like pay dated
+   into the next week, which one row cannot prove. The sentence names both
+   and chooses neither.
 
    Within AED 1 either way is rounding across seven daily payouts and is said
    as agreement.
@@ -111,7 +119,7 @@ export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
   if (residual < -1) {
     return `${owed}Uber paid ${aed(-residual)} less than the statement\u2019s net less the cash kept. Tips and Salik only `
       + 'add to a payout, so they do not explain it, and nothing Uber sends \u2014 statement or payout \u2014 '
-      + 'says what was taken off';
+      + 'says whether it was taken off or paid in a later week';
   }
   return `${owed}the payout matches the statement\u2019s net less the cash kept, to within AED 1`;
 }
