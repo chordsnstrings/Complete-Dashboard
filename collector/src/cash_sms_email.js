@@ -242,7 +242,7 @@ ${f.drivers.length ? `<tr><td class="pad" style="padding:8px 36px 8px 36px">
 </td></tr>` : ''}
 <tr><td class="pad" style="padding:24px 36px 36px 36px;font:400 12px/1.6 ${SANS};color:${T.grey}">
   ${foot ? `${esc(foot)}<br><br>` : ''}
-  Each amount is the one in the driver’s text: Uber’s own cash-collected figure where Uber reports it, the fare on the other platforms, for the Dubai day ${esc(f.day)}, less what card payments (Network International) paid of those fares that day. Only drivers with more than AED 99 left are texted.
+  Each amount is the one in the driver’s text: Uber’s own cash-collected figure where Uber reports it, Bolt’s price less the rider’s cash discount where Bolt’s order is held (at most the price where not), the fare on the other platforms, for the Dubai day ${esc(f.day)}, less what card payments (Network International) paid of those fares that day. Only drivers with more than AED 99 left are texted.
   Cash on a platform the text did not name is not in it and is listed under the driver.
   ${dashboard ? `<br><a href="${esc(dashboard)}/#messages" style="color:${T.ink}">Every text, and every one held back, on the dashboard</a>` : ''}
 </td></tr>

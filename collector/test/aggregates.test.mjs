@@ -356,8 +356,12 @@ console.log('\ncash exposure aggregates the window once');
      sees a row. _pk is the folded person key the tile's count is taken over —
      the tile reads "Drivers holding cash" and used to count ROWS, which on
      production answered 252 on a fleet of 151 people. */
+  /* _unv_* and _t_unv_* (2026-12-17, CAL-C1): the unpriced trips per
+     platform and their window totals, read for the caveat's true reason and
+     deleted before the page sees a row, like the rest of this list. */
   const strip = (rs) => rs.map(({ _drivers, _people, _cash_trips, _priced, _value, _stmt_cash,
     _stmt_drivers, _nk, _pk, _name_rows, _name_rn, _person_rows,
+    _unv_uber, _unv_bolt, _unv_yango, _unv_hotel, _t_unv_uber, _t_unv_bolt, _t_unv_yango, _t_unv_hotel,
     statement_cash, statement_days, ...r }) => r);
   const before = await cq(oldRows, P);
   const [beforeT] = await cq(oldTotals, P);

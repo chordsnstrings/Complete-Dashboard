@@ -18,12 +18,16 @@
    Synthetic people and numbers only. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
-import { cashToCollect } from '../api/money_workbook.js';
+import { cashToCollect, buildMoneyWorkbook } from '../api/money_workbook.js';
+import { loadDirectory } from '../api/driver_routes.js';
+import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
+import { cardNet } from '../src/card_notes.js';
 import { mountAll } from './mount.mjs';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 const j = (x) => JSON.stringify(x);
+const r2 = (n) => Math.round(Number(n) * 100) / 100;
 
 const pg = new PGlite();
 await applySchema(pg);
@@ -132,6 +136,74 @@ const h3 = (exp.body?.people || exp.body?.rows || []).find((p) => Number(p.perso
 check('a hotel-only driver\u2019s work is generated money (300), not a measured 0.00 or "no earnings reported"',
   exp.status === 200 && h3?.earned === 300 && h3.earned_absent_reason == null && /every platform/.test(h3.earned_basis || ''),
   j({ status: exp.status, earned: h3?.earned, why: h3?.earned_absent_reason, keys: exp.body && Object.keys(exp.body) }));
+
+console.log('\nthe review of 2026-12-17 — the workbook itself, a filtered sheet, the next morning, the ledger, the caveat');
+/* THE WORKBOOK, not only the 07:00 path: an older line reset To hand in to
+   the gross after the card came off, so Cash to collect printed the card
+   beside a To hand in that still held it. */
+const wbFor = async (o = {}) => {
+  const r = await buildMoneyWorkbook({ q, from: '2026-11-10', to: '2026-11-11', now: new Date('2026-11-12T08:00:00Z'),
+    directory: await loadDirectory(q, { from: '2026-11-10', to: '2026-11-11', platform: o.platform || null, fleet: null }), ...o });
+  return { ...r, file: readWorkbook(r.wb.toBuffer()) };
+};
+const rowsOf = (file, name) => (sheetNamed(file, name)?.rows || []);
+const full = await wbFor();
+const cc = rowsOf(full.file, 'Cash to collect');
+const hdr = cc.find((r) => r.includes('To hand in (AED)')) || [];
+const p1Row = cc.find((r) => String(r[0] || '').includes('Test Cash One')) || [];
+const toHand = Number(p1Row[hdr.indexOf('To hand in (AED)')]), cardCol = Number(p1Row[hdr.indexOf('Card paid of them (AED)')]);
+check('the workbook\u2019s Cash to collect: p1 card 60 off, To hand in 90 — not the gross 150', cardCol === 60 && toHand === 90, j({ cardCol, toHand }));
+const cd = rowsOf(full.file, 'Cash by day');
+const cdh = cd.find((r) => r.includes('To hand in so far (AED)')) || [];
+const p1Days = cd.filter((r) => String(r[1] || '').includes('Test Cash One'));
+const soFar = Number(p1Days[p1Days.length - 1]?.[cdh.indexOf('To hand in so far (AED)')]);
+check('…and Cash by day ends on the same 90, so the two sheets agree', soFar === 90, j({ soFar }));
+const rmTot = rowsOf(full.file, 'Read me').find((r) => r[0] === 'To hand in (AED)')?.[1];
+check('…and the Read me total is net of the card too', Number(rmTot) === r2(full.totals.toHandIn) && full.totals.card >= 60, j({ rmTot, tot: full.totals }));
+
+/* A SHEET FILTERED to one platform takes no card off: card is placed on a
+   person, not a platform, and would come off fares the sheet does not show. */
+const boltOnly = await wbFor({ platform: 'uber' });
+const bo = rowsOf(boltOnly.file, 'Cash to collect');
+const bh = bo.find((r) => r.includes('To hand in (AED)')) || [];
+const bp1 = bo.find((r) => String(r[0] || '').includes('Test Cash One')) || [];
+check('a platform-filtered workbook takes no card off and says at most, with the reason',
+  Number(bp1[bh.indexOf('To hand in (AED)')]) === 150 && /not taken off a filtered sheet/.test(String(bp1[bh.indexOf('About “To hand in”')] || '')),
+  j(bp1));
+
+/* CARD PAID THE NEXT MORNING for the last day's fares comes off, even when
+   it is the person's only card payment (notesByPerson kept only card inside
+   [from, to]). p4: cash 70 on 20 Nov, card 70 on 21 Nov just after midnight. */
+await q(`INSERT INTO driver (id, full_name) VALUES (4, 'Test Cash Four')`);
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','uc-4',4,'human:test')`);
+await trip('uc-4', 'Test Cash Four', '2026-11-20', 70);
+const EID4 = '784199012345674';
+await q(`INSERT INTO card_id_link (emirates_id, person_id, decided_by) VALUES ($1, 4, 'test')`, [EID4]);
+await q(`INSERT INTO card_payment (import_id, row_no, txn_day, fleet_id, terminal_id, amount, emirates_id)
+         VALUES (1, 4, '2026-11-21', 'ecosine', 'T4', 70, $1), (1, 5, '2026-11-22', 'ecosine', 'T5', 1, NULL)`, [EID4]);
+await q(`UPDATE card_import SET read_at = '2026-11-23T01:00:00Z', day_to = '2026-11-22' WHERE id = 1`);
+const nm = await cardNet(q, [4], { from: '2026-11-20', to: '2026-11-20', today: '2026-11-23' });
+check('card paid the next morning comes off the last day\u2019s fares, even as the person\u2019s only card payment',
+  nm.by.get('4')?.on_cash === 70, j([...nm.by.entries()]));
+
+/* THE LEDGER says AT MOST where collected cash is Bolt valued at Bolt's
+   price with no Bolt order held — a ceiling, the other way from a floor. */
+await q(`INSERT INTO driver (id, full_name) VALUES (5, 'Test Cash Five')`);
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('bolt','bc-5',5,'human:test')`);
+await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, entry_source)
+         VALUES (5, 'Test Cash Five', 'human:test', 'cash_opening', 1, 'cash', 10, '2026-11-01', 'test', 'test', 'manual')`);
+await trip('bc-5', 'Test Cash Five', '2026-11-15', 60, { platform: 'bolt' });
+const led = await get('/api/ledger/exposure?from=2026-11-01&to=2026-11-30');
+const p5 = (led.body?.people || []).find((p) => Number(p.person_id) === 5);
+check('the ledger: Bolt cash valued at Bolt\u2019s price is AT MOST, said, and not called a floor',
+  p5?.owes?.cash_basis?.is_at_most === true && p5.owes.cash_basis.is_a_floor === false
+  && /a cash discount Bolt did not report/.test(p5.owes.cash_basis.at_most_reason || ''), j(p5?.owes?.cash_basis));
+
+/* The caveat names each platform's own reason for an unpriced trip. */
+await trip('bc-2', 'Test Cash Two', '2026-11-14', null, { platform: 'bolt' });
+const ex2 = await get('/api/settlement/cash-exposure?from=2026-11-14&to=2026-11-14');
+check('an unpriced Bolt cash trip: the caveat says Bolt sent no price, not that a platform will price it later',
+  /1 on bolt: bolt sent no price for them/.test(ex2.body?.caveat || ''), ex2.body?.caveat);
 
 await api.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);

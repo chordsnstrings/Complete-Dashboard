@@ -8349,5 +8349,18 @@ Also: the "Where the money went" panel no longer leads an ABSENT Net earnings ti
 `test/arkiv_people`), and the phone harness answers the breakdown route 404 as an older server would (`test/phone_harness.mjs`)
 — two regressions of EBD that only the browser suites see.
 
-Proven: `test/cash_audit_fixes.test.mjs` (14 checks: C2 ×5, C5 ×4, C1 ×2, C6 ×2, C3 ×1) and `test/earnings_breakdown.test.mjs`
-(C4); reverting each fix turns its check red (6 of 6), and the absent-tile guard (arkiv_people driver-earnings). Not yet deployed.
+**The independent review (two reviewers, one adversarial verifier; 15 findings, all confirmed) and what it changed:**
+
+| id | fix |
+|---|---|
+| CASH7 | **C2 had not reached the workbook.** An older `toHandIn = cashTaken + advanced − handedIn` ran after the card came off and put the gross back on Cash to collect and the Read me, beside a "Card paid" column, while Cash by day was netted. takeCardOff now runs once, after every person is in, and nothing resets it. |
+| CASH8 | **A filtered workbook takes no card off.** Card is placed on a person, not a platform or fleet, and was allocated against all of a person's cash — on a Bolt-only sheet one driver's 1,621.19 of card would have come off 116 of Bolt cash. With a chip, nothing is taken off and every row says at most, with that reason (the Finance tile's rule). |
+| CASH9 | **Card paid the next morning** for the last day's fares came off nothing when it was the person's only card payment (`src/card_notes.js` notesByPerson dropped them). Predates this work; the 07:00 path now reaches it. |
+| CASH10 | **Bolt's "at most" is said where it is shown:** the workbook's "How the cash was valued" (it printed the codes) and Read me; the ledger counts the ceiling trips beside the floors (`cash_fare_day.at_most`, `sql/schema_v142.sql`; `collected_at_most_trips`, `is_at_most`) and the driver money page says "at most" or "may err either way"; the SMS, Messages and Access texts name the basis. |
+| CASH11 | **Settlement says what it counts:** "Cash trips (completed)", the cash amount, "was taken in cash" (not "in drivers' hands": no card, no hand-in), the true per-platform reason for an unpriced trip (on production: 21 Bolt trips Bolt never priced, one Uber trip awaiting its payments report), and why the mix tab counts more. |
+| CASH12 | **Finance's headline says at most** when its tile does; **the 07:00 email's cash line** names the card taken off and "at most" with its reason. |
+| CASH13 | **card_fare_day is rebuilt from the new trip_cash at once:** `schema_v142` clears `fares_full_at`, so the card allocation reads the trip views live until the next hourly read rebuilds the table in full. |
+
+Proven: `test/cash_audit_fixes.test.mjs` (21 checks) and `test/earnings_breakdown.test.mjs` (C4); reverting each fix turns its
+check red (11 of 11: the six first-pass fixes and the five review follow-ups), and the absent-tile guard (arkiv_people
+driver-earnings). Not yet deployed.

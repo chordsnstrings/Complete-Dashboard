@@ -99,7 +99,10 @@ check('…and counts the rows rather than leaving them to be counted',
    prices everything, so Uber is the one that can be named — and hotel must
    not be, because naming a channel that does publish fares would be a
    sentence the reader can disprove from the row above it. */
-check('…and names the channel that publishes no cash fare', /on Uber carries one/.test(cap), cap);
+/* Since CAL-C1 (2026-12-17) the panel counts completed cash trips and names
+   each platform's own reason for an unpriced one; the channel is still named
+   from the data. */
+check('…and names the channel that publishes no cash fare', /\(Uber\)/.test(cap) && /on uber: Uber publishes the amount on its payments report/.test(cap), cap);
 check('…and does not name the channel that does', !/Hotel/.test(cap), cap);
 /* The other side of the same money: the point of the sentence is that the
    figure is not simply missing, it is on the payout side. */

@@ -288,7 +288,11 @@ async function settleCash(host) {
     verdict(ak ? AKC.band : host, {
       claim: blind
         ? `${blind}% of cash trips have no amount yet`
-        : known ? `${money(known)} is in drivers’ hands` : 'No cash trip in this window',
+        /* TAKEN, not held (the review of the cash fixes): this is every
+           completed cash trip's amount, with no card taken off and no
+           hand-in, so it is what went INTO drivers' hands. What is still
+           there is Finance's Cash in hand. */
+        : known ? `${money(known)} was taken in cash` : 'No cash trip in this window',
       figure: money(known), unit: 'we can put a figure on',
       tone: blind != null && blind >= 40 ? 'warn' : null,
       meta: `${fmt(c.total_cash_trips)} completed cash trips`,
@@ -304,10 +308,11 @@ async function settleCash(host) {
   }
 
   const CASH_TILES = [
-    { label: 'Cash bookings', value: fmt(c.total_cash_trips), sub: 'driver collected the money directly' },
+    { label: 'Cash trips (completed)', value: fmt(c.total_cash_trips), sub: 'driver collected the money directly' },
     { label: 'Value we can see', value: money(c.total_cash_value_known),
-      sub: `over the ${pct(c.value_known_pct, 0)} of cash bookings that report a fare — the rest is real `
-        + 'money with no figure attached',
+      sub: `over the ${pct(c.value_known_pct, 0)} of completed cash trips with an amount: the platform’s own `
+        + 'cash-collected figure where it filed one, the price otherwise — taken in cash, before card and hand-ins '
+        + '(what is still held is Finance’s Cash in hand)',
       tone: c.value_known_pct != null && c.value_known_pct < 60 ? 'warn' : null },
     /* Two numbers for one thing on one page, again — this tile reads the
        whole fleet's statements and the Statement cash column below reads the
@@ -362,12 +367,12 @@ async function settleCash(host) {
             ? `. The column below reads the same statements per person and comes to ${money(c.total_statement_cash)} across the `
               + `${countOf(c.statement_cash_drivers || 0, 'person', 'people')} on this list` : '') }
         : { label: 'Cash the platforms report', hero: true, na: 'no payout statement covers this window' },
-      byLabel['Cash bookings'],
+      byLabel['Cash trips (completed)'],
       byLabel['Drivers holding cash'],
     ], AKC.figure).tiles);
     if (c.drivers.length) {
       const sp = panel('Two readings of the same cash, driver by driver',
-        'x is the value of the cash bookings that carry a fare; y is what the platform\u2019s own statement says they took. Never added.', 'cash-scatter');
+        'x is the cash amount of the completed cash trips; y is what the platform\u2019s own statement says they took. Never added.', 'cash-scatter');
       host.append(sp.panel);
       const both = c.drivers.filter((r) => r.cash_value != null && r.statement_cash != null);
       const one = c.drivers.length - both.length;
@@ -395,8 +400,9 @@ async function settleCash(host) {
   const cp = panel(`Who is holding it — ${countOf(c.drivers.length, 'row')}`
     + (c.driver_count && c.drivers.length > c.driver_count
       ? ` for ${fmt(c.driver_count)} ${c.driver_count === 1 ? 'person' : 'people'}` : ''),
-    'One row per person. Value known is the fares of that driver\u2019s cash bookings that carry one '
-    + 'and Coverage is the share of them that do; Statement cash is what the platform\u2019s own '
+    'One row per person. Value known is the cash amount of that driver\u2019s completed cash trips — the '
+    + 'platform\u2019s own cash-collected figure where it filed one, the price otherwise — and Coverage is the '
+    + 'share of them with an amount; Statement cash is what the platform\u2019s own '
     + 'weekly statement says they took. Two measurements of the same money from opposite sides — '
     + 'never added together. The statement is filed under the driver\u2019s name, so where this '
     + 'fleet spells one person two ways both rows show that person\u2019s money and are marked \u2020; '
@@ -404,11 +410,11 @@ async function settleCash(host) {
   host.append(cp.panel);
   cp.body.append(tableFrom(c.drivers, [
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-    { label: 'Cash bookings', key: 'cash_trips', num: true },
+    { label: 'Cash trips', key: 'cash_trips', num: true },
     { label: 'Value known', key: 'cash_value', num: true,
       render: (r) => (r.cash_value
         ? money(r.cash_value)
-        : '<span class="ent-off" title="none of this driver’s cash bookings reports a fare — the money is real and the figure is not recorded">—</span>') },
+        : '<span class="ent-off" title="none of this driver’s completed cash trips has an amount yet">—</span>') },
     { label: 'Coverage', key: 'value_known_pct', num: true, render: (r) => pct(r.value_known_pct, 0) },
     /* The column that answers the question this page is for. Value known is
        the fares of the cash bookings that carry one, and Uber's export carries
@@ -464,13 +470,10 @@ async function settleCash(host) {
       .flatMap((r) => r.platforms || []))].filter((pl) => !pricedOn.has(pl));
     const stmt = c.drivers.filter((r) => r.statement_cash != null).length;
     cp.body.append(el('p', 'cap',
-      `Value known is empty on ${blank} of these ${fmt(c.drivers.length)} rows: not one of those `
-      + `${plural(blank, 'driver', 'drivers')}\u2019 cash bookings reports a fare. `
-      + (silent.length
-        ? `No cash booking on ${silent.map((pl) => esc(sourceLabel(pl))).join(' or ')} carries one at `
-          + 'all in this window \u2014 the export does not publish a fare on a cash trip. '
-        : '')
-      + 'The money is real; the amount is not recorded. Statement cash beside it is the same money '
+      `Value known is empty on ${blank} of these ${fmt(c.drivers.length)} rows: none of those `
+      + `${plural(blank, 'driver', 'drivers')}\u2019 completed cash trips has an amount yet`
+      + (silent.length ? ` (${silent.map((pl) => esc(sourceLabel(pl))).join(' or ')})` : '')
+      + `${c.caveat ? ` \u2014 ${esc(c.caveat)}` : '.'} Statement cash beside it is the same money `
       + `seen from the payout side, and it is filled on ${fmt(stmt)} of them.`));
   }
   /* The cap belongs with the table it caps, not adrift below it. */
@@ -480,8 +483,9 @@ async function settleCash(host) {
   if (ak) { cashAbsence(host, c, hand); return; }
   host.append(note('A fare collected by a supervisor is deliberately excluded: this is the money a '
     + 'driver personally ends a shift holding, which is the number a cash-handling control is sized on. '
-    + 'It is also why this page counts fewer cash bookings than the mix tab beside it — the difference '
-    + 'is the supervisor-collected ones, which are the fleet\'s money already.'));
+    + 'It is also why this page counts fewer cash trips than the mix tab beside it — the difference '
+    + 'is the supervisor-collected ones, which are the fleet\'s money already, and the cash bookings that '
+    + 'never ran, which put no cash in anybody\'s hand.'));
 }
 function cashAbsence(host, c, hand) {
   const rows = hand?.totals?.rows || 0;
@@ -498,14 +502,14 @@ function cashAbsence(host, c, hand) {
         + `The hand-in record — a driver handing cash to the fleet — holds ${countOf(rows, 'entry', 'entries')} ${span}`
         + `${rows && handed != null ? `, ${money(Math.abs(handed))} in all` : ''}.`
         : 'The hand-in record did not answer, so not even the cash handed to the fleet is known here.' },
-    { label: 'Cash bookings with no fare', hl: true, fig: seen == null ? null : pct(100 - seen, 0), none: 'Not measured',
-      why: 'A cash booking with no fare on it is real money with no figure attached; the value we can see is a floor, not a total.' },
+    { label: 'Completed cash trips with no amount', hl: true, fig: seen == null ? null : pct(100 - seen, 0), none: 'Not measured',
+      why: 'A completed cash trip with no amount is real money with no figure against it yet; the value we can see is a floor, not a total.' },
     { label: 'Collected by a supervisor', fig: 'Left out',
       why: 'A fare collected by a supervisor is the fleet\u2019s money already, so it is excluded: this is what a driver personally ends a shift holding.' },
     { label: 'Statement cash, by name', fig: 'Filed by name',
       why: 'The platform\u2019s statement is filed under the driver\u2019s name; where one person is spelled two ways both rows show the same money (†) and it is counted once above.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(c.total_cash_trips)} cash bookings`] }, host);
+  pageFoot({ colophon: [windowLabel(), `${fmt(c.total_cash_trips)} completed cash trips`] }, host);
 }
 
 async function settleReceivables(host) {

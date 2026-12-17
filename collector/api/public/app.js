@@ -3961,9 +3961,13 @@ function financeVerdict(cash, k, settle = null) {
     const held = ch ? (+(ch.value ?? ch.cash) || 0) : (+cash?.revenue || 0);
     const accounted = +k?.accounted || 0;
     const pct = accounted ? Math.round((held / accounted) * 100) : 0;
+    /* AT MOST, said in the headline as well as on the tile (the review of the
+       cash fixes, 2026-12-17): card that could not be placed came off nobody
+       (CAL-C6), or the card part could not be read at all. */
+    const atMost = Boolean(ch && (ch.at_most || (ch.value == null && ch.cash != null)));
     return {
       claim: held
-        ? `${money(held)} of cash is in drivers’ hands and has to be handed in`
+        ? `${atMost ? 'At most ' : ''}${money(held)} of cash is in drivers’ hands and has to be handed in`
         : accounted ? `${money(accounted)} accounted for, none of it in cash`
           : 'No money accounted for in this window',
       figure: held ? `${pct}%` : (accounted ? money(accounted) : '—'),
@@ -3971,7 +3975,12 @@ function financeVerdict(cash, k, settle = null) {
       tone: pct >= 25 ? 'warn' : null,
       meta: accounted ? `${money(accounted)} in total` : null,
       sub: held
-        ? 'Cash in hand names who holds it. Every other settlement route lands in the bank on its own.'
+        ? (atMost
+          ? (ch.value != null && ch.card_unplaced
+            ? `${money(ch.card_unplaced.amount)} of card payments in these days could not be placed on a driver, so none of it is taken off. `
+            : `Card payments are not taken off: ${ch.absent || 'the card part is not known'}. `)
+          : '')
+          + 'Cash in hand names who holds it. Every other settlement route lands in the bank on its own.'
         : 'Payment mix below splits what is left by how it settles.',
     };
 }

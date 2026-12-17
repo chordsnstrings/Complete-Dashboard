@@ -4695,6 +4695,7 @@ app.get('/api/settlement/mix', (_, r) => r.json({
   ],
 }));
 app.get('/api/settlement/cash-exposure', (_, r) => r.json({
+  unvalued_by_platform: { uber: 2 },
   /* Two numbers, both true, both named: driver_count is PEOPLE (the tile) and
      driver_rows is the rows of the list under it, which still shows one row per
      platform account on purpose. On production these read 159 and 252. */

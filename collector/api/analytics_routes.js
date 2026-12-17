@@ -287,6 +287,13 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                 count(*)::int cash_trips,
                 count(*) FILTER (WHERE cash_amount IS NOT NULL)::int priced_cash_trips,
                 sum(cash_amount) AS cash_value,
+                /* The unpriced ones by platform, for the caveat's true
+                   reason — in this one pass (test/aggregates: the window is
+                   aggregated once). */
+                count(*) FILTER (WHERE cash_amount IS NULL AND platform = 'uber')::int  AS _unv_uber,
+                count(*) FILTER (WHERE cash_amount IS NULL AND platform = 'bolt')::int  AS _unv_bolt,
+                count(*) FILTER (WHERE cash_amount IS NULL AND platform = 'yango')::int AS _unv_yango,
+                count(*) FILTER (WHERE cash_amount IS NULL AND platform = 'hotel')::int AS _unv_hotel,
                 array_agg(DISTINCT platform) platforms,
                 array_remove(array_agg(DISTINCT plate), NULL) plates,
                 max(requested_at) last_cash_trip,
@@ -432,6 +439,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*) OVER ()::int AS _drivers,
               sum(cash_trips) OVER ()::int AS _cash_trips,
               sum(priced_cash_trips) OVER ()::int AS _priced,
+              sum(_unv_uber) OVER ()::int AS _t_unv_uber, sum(_unv_bolt) OVER ()::int AS _t_unv_bolt,
+              sum(_unv_yango) OVER ()::int AS _t_unv_yango, sum(_unv_hotel) OVER ()::int AS _t_unv_hotel,
               sum(cash_value) OVER () AS _value,
               sum(statement_cash) FILTER (WHERE _name_rn = 1) OVER () AS _stmt_cash,
               count(statement_cash) FILTER (WHERE _name_rn = 1) OVER ()::int AS _stmt_drivers
@@ -442,6 +451,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
           priced: rows[0]._priced, value: rows[0]._value,
           stmt_cash: rows[0]._stmt_cash, stmt_drivers: rows[0]._stmt_drivers }
       : { people: 0, drivers: 0, cash_trips: 0, priced: 0, value: null, stmt_cash: null, stmt_drivers: 0 };
+    /* Read before the loop below strips the window totals off the rows. */
+    const unvaluedBy = Object.fromEntries(['uber', 'bolt', 'yango', 'hotel']
+      .map((pl) => [pl, Number(rows[0]?.[`_t_unv_${pl}`]) || 0]).filter(([, n]) => n > 0));
     for (const r of rows) {
       r.statement_name_rows = r._name_rows || 1;
       /* How many rows on this page are this same human. 1 for most people; 2
@@ -452,10 +464,18 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       delete r._value;
       delete r._stmt_cash; delete r._stmt_drivers; delete r._name_rows;
       delete r._name_rn; delete r._nk; delete r._pk; delete r._person_rows;
+      for (const pl of ['uber', 'bolt', 'yango', 'hotel']) { delete r[`_unv_${pl}`]; delete r[`_t_unv_${pl}`]; }
     }
     const cashTrips = totals.cash_trips || 0;
     const priced = totals.priced || 0;
+    /* WHICH platform's trips have no amount, so the caveat can give each its
+       own true reason (the review of the cash fixes, 2026-12-17): on
+       production the unvalued completed cash trips were 21 Bolt trips of
+       Dec 2024 – Aug 2025, which Bolt will never price, and one Uber trip
+       whose payments report had not come yet. */
+
     res.json({
+      unvalued_by_platform: unvaluedBy,
       drivers: rows.map((r) => ({
         ...r, cash_value: r.priced_cash_trips ? round(r.cash_value, 2) : null,
         /* Beside the booking figure, never merged with it: one is the fares of
@@ -492,8 +512,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          never does. */
       caveat: priced < cashTrips
         ? `${(cashTrips - priced).toLocaleString('en-US')} of ${cashTrips.toLocaleString('en-US')} `
-          + 'completed cash trips have no amount yet (the platform has not priced them yet), '
-          + 'so the value column is a floor, not the total.'
+          + `completed cash trips have no amount (${Object.entries(unvaluedBy).map(([pl, n]) => `${n} on ${pl}: `
+            + (pl === 'uber' ? 'Uber publishes the amount on its payments report hours after the ride'
+              : `${pl} sent no price for them`)).join('; ')}), so the value column is a floor, not the total.`
         : null,
     });
   }));

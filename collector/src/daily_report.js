@@ -394,7 +394,13 @@ export function evidenceLines(f, weekday) {
     cars_idle: (i) => `${i.plate} — ${i.idle_days} days without a booking${i.last_driver ? `, last driven by ${i.last_driver}` : ''}`
       + `${i.moved_without_booking ? `; moved ${i.moved_without_booking} time${i.moved_without_booking === 1 ? '' : 's'} yesterday without one` : ''}`,
     hourly: (i) => `${i.name} — online ${i.online_hours} h, ${aedx(i.fares)} (${aedx(i.aed_per_hour)} an hour)`,
-    cash: (i) => `${i.name} — ${aedx(i.to_hand_in)} to hand in, ${i.cash_trips} cash trips, ${i.last_hand_in ? `last hand-in ${i.last_hand_in}` : 'no hand-in recorded'}`,
+    /* The card that paid the fares, and "at most" where it could not be known
+       (CAL-C2; the review of the cash fixes: the line read every figure as
+       exact and named no card). */
+    cash: (i) => `${i.name} — ${i.at_most ? 'at most ' : ''}${aedx(i.to_hand_in)} to hand in`
+      + `${i.card_paid ? `, after ${aedx(i.card_paid)} paid by card` : ''}, ${i.cash_trips} cash trips, `
+      + `${i.last_hand_in ? `last hand-in ${i.last_hand_in}` : 'no hand-in recorded'}`
+      + `${i.at_most && i.at_most_reason ? ` (${i.at_most_reason})` : ''}`,
     unregistered: (i) => `${i.name} — ${i.journeys} journey${i.journeys === 1 ? '' : 's'}, ${fmt(i.km)} km`,
     safety: (i) => `${i.plate} — ${i.alerts} alerts, mostly ${String(i.most_often || '').replace(/_/g, ' ')}`,
   }[f.kind];

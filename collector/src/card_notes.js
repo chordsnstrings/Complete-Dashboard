@@ -168,7 +168,13 @@ export async function notesByPerson(q, { from, to, personIds = null, withDays = 
   for (const c of card) {
     const p = people.get(c.person_id) || { person_id: c.person_id, name: c.name || null, pay: new Map(), chargebacks: 0, inWindow: false };
     p.pay.set(c.day, c.pay);
-    if (c.day >= from && c.day <= to) { p.chargebacks += c.chargebacks; p.inWindow = true; }
+    /* IN THE WINDOW includes the day after `to` (the review of 2026-12-17):
+       card just after midnight that paid `to`'s last fares is booked on `to`
+       (allocate's carry), and a driver whose ONLY card was that morning was
+       dropped here — so nothing came off his `to` fares at all. Chargebacks
+       stay those of [from, to]. */
+    if (c.day >= from) p.inWindow = true;
+    if (c.day >= from && c.day <= to) p.chargebacks += c.chargebacks;
     people.set(c.person_id, p);
   }
   for (const [k, p] of people) if (!p.inWindow) people.delete(k);

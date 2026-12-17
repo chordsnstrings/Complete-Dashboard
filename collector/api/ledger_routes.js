@@ -1253,12 +1253,13 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
           before) scanned every trip while the read was live (the review of
           2026-11-25). Inlined, each reference gets the filter. */
        cash_days AS NOT MATERIALIZED (
-         SELECT driver_ext_id, day, trips, valued, value, fare_only
+         SELECT driver_ext_id, day, trips, valued, value, fare_only, coalesce(at_most, 0) AS at_most
            FROM cash_fare_day WHERE day < $4::date
          UNION ALL
          SELECT t.driver_ext_id, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day,
                 count(*)::int, count(t.cash_amount)::int, sum(t.cash_amount),
-                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int
+                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int,
+                count(*) FILTER (WHERE t.cash_basis = 'bolt_price')::int
            FROM trip_cash t
           WHERE (t.requested_at AT TIME ZONE 'Asia/Dubai')::date >= $4::date  /* trip_econ_day_idx */
             AND coalesce(btrim(t.driver_ext_id), '') <> ''
@@ -1271,7 +1272,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             on production that day). 'collected' leaves it out, as it did:
             NULL > effective_on is not true. */
          SELECT t.driver_ext_id, NULL::date, count(*)::int, count(t.cash_amount)::int, sum(t.cash_amount),
-                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int
+                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int,
+                count(*) FILTER (WHERE t.cash_basis = 'bolt_price')::int
            FROM trip_cash t
           WHERE t.requested_at IS NULL AND coalesce(btrim(t.driver_ext_id), '') <> ''
           GROUP BY 1
@@ -1398,7 +1400,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
                 sum(c.value)            AS value,
                 sum(c.trips)::int       AS trips,
                 sum(c.valued)::int      AS priced,
-                sum(c.fare_only)::int   AS fare_only
+                sum(c.fare_only)::int   AS fare_only,
+                sum(c.at_most)::int     AS at_most
            FROM acct a
            JOIN opening o ON o.person_id = a.driver_id
            JOIN cash_days c ON c.driver_ext_id = a.external_id
@@ -1479,7 +1482,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
               to_char(tk.first_on,'YYYY-MM-DD') AS taken_first_on,
               to_char(tk.last_on,'YYYY-MM-DD')  AS taken_last_on,
               c.value AS collected_value, c.trips AS collected_trips,
-              c.priced AS collected_priced, c.fare_only AS collected_fare_only,
+              c.priced AS collected_priced, c.fare_only AS collected_fare_only, c.at_most AS collected_at_most,
               h.amount AS handed_amount, h.n AS handed_n
          FROM driver dr
          LEFT JOIN n   ON n.driver_id = dr.id
@@ -1543,6 +1546,11 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
       const unpriced = cashKnown && r.collected_trips
         ? r.collected_trips - r.collected_priced : 0;
       const fareOnly = cashKnown ? (Number(r.collected_fare_only) || 0) : 0;
+      /* THE OTHER DIRECTION (the review of the cash fixes, 2026-12-17): an
+         Ecosine Bolt cash trip is valued at Bolt's price, which a cash
+         discount Bolt did not report would reduce — a CEILING, where a
+         fare-only trip is a floor (sql/schema_v136.sql, 'bolt_price'). */
+      const atMostN = cashKnown ? (Number(r.collected_at_most) || 0) : 0;
 
       const owed = cashKnown ? round2(advance + deduction + cash) : null;
       const owedReason = cashKnown ? null
@@ -1611,6 +1619,15 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
             handed_in_entries: r.handed_n || 0,
+            collected_at_most_trips: atMostN,
+            is_at_most: atMostN > 0,
+            at_most_reason: atMostN > 0
+              ? `${atMostN} of them are Bolt cash trips with no Bolt order held, valued at Bolt\'s price, `
+                + 'which a cash discount Bolt did not report would reduce — so the collected half may be '
+                + 'ABOVE what was taken'
+                + ((unpriced > 0 || fareOnly > 0) ? '. With the floor terms as well, neither bound holds: '
+                  + 'the figure may err either way.' : ', and the true figure is at most this.')
+              : null,
             is_a_floor: unpriced > 0 || fareOnly > 0,
             floor_reason: (unpriced > 0 || fareOnly > 0)
               ? [
@@ -1629,9 +1646,10 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
               : null,
             from: 'an opening position stated by the accounts team, plus what cash-marked trips '
               + 'since that date put in this person\'s hands over their accounts, minus deposits '
-              + 'recorded since. The per-trip amount is the platform\'s own payments figure where '
-              + 'it survives and the fare otherwise — sql/schema_v80.sql\'s trip_cash view owns '
-              + 'that choice and the register prints the same lines. Trips and not '
+              + 'recorded since. The per-trip amount is the platform\'s own cash figure where it '
+              + 'survives — Uber\'s payments report; Bolt\'s price less the rider\'s cash discount '
+              + 'where Bolt\'s order is held — and the price otherwise; the trip_cash view '
+              + '(sql/schema_v136.sql) owns that choice and the register prints the same lines. Trips and not '
               + 'driver_statement_day.unremitted, which is keyed on a name and joinable to a '
               + 'person for only 16.3% of its value.',
           } : null,

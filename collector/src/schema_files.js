@@ -458,4 +458,7 @@ export const SCHEMA_FILES = [
      its order is held, at most the price where not; v80's columns unchanged
      (FIX-STATUS CASH, CAL-C5). */
   'schema_v136.sql',
+  /* cash_fare_day.at_most — the Bolt cash trips whose figure is a ceiling —
+     and card_fare_day rebuilt from the new trip_cash (FIX-STATUS CASH). */
+  'schema_v142.sql',
 ];

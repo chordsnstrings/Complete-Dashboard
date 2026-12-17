@@ -133,7 +133,7 @@ export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
     const e = entry(keyOf(t.platform, t.acct), t.driver_name, t.platform, t.acct);
     if (t.fleet_id) e.fleets.add(t.fleet_id);
     e.cashTrips += 1;
-    basisBy[t.platform] = basisBy[t.platform] || { payments_report: 0, fare_only: 0, unvalued: 0 };
+    basisBy[t.platform] = basisBy[t.platform] || { payments_report: 0, bolt_order: 0, bolt_price: 0, fare_only: 0, unvalued: 0 };
     basisBy[t.platform][t.cash_basis] = (basisBy[t.platform][t.cash_basis] || 0) + 1;
     const pd = `${e.key}|${t.day}`;
     if (!byPersonDay.has(pd)) byPersonDay.set(pd, { e, day: t.day, trips: 0, cash: 0, unpriced: 0, advanced: 0, handedIn: 0 });
@@ -186,8 +186,15 @@ export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
    person, a fare after the sheet's last day, the sheet unread — nothing is
    taken off and the figure is AT MOST this, with the reason (`atMost`,
    `cardAbsent`), never a silent gross. */
-export async function takeCardOff(q, who, byPersonDay, { from, to, today = dubaiToday() }) {
-  const ids = [...who.values()].filter((e) => e.person && e.cashTaken > 0).map((e) => e.person);
+export async function takeCardOff(q, who, byPersonDay, { from, to, fleet = null, platform = null, today = dubaiToday() }) {
+  /* A FILTERED SHEET takes nothing off (the review of 2026-12-17). A card
+     payment is placed on a person, never on a platform or a fleet, and is
+     allocated against all of that person's cash fares — so on a sheet of
+     one platform's cash it would come off fares the sheet does not show
+     (one driver's 1,621.19 of card against his 116 of Bolt cash). The
+     Finance tile already refuses to split it; so does this. */
+  const filtered = fleet || platform;
+  const ids = filtered ? [] : [...who.values()].filter((e) => e.person && e.cashTaken > 0).map((e) => e.person);
   const net = ids.length
     ? await cardNet(q, ids, { from, to: [to, today].sort()[0], today, withDays: true })
       .catch((err) => ({ from, to, card_to: null, by: new Map(), noId: new Set(),
@@ -200,7 +207,10 @@ export async function takeCardOff(q, who, byPersonDay, { from, to, today = dubai
     }
   }
   for (const e of who.values()) {
-    if (!(e.cashTaken > 0)) { e.card = 0; e.cardAbsent = null; } else if (!e.person) {
+    if (!(e.cashTaken > 0)) { e.card = 0; e.cardAbsent = null; } else if (filtered) {
+      e.card = null;
+      e.cardAbsent = 'card payments are placed on a person, not on a fleet or a platform, so they are not taken off a filtered sheet';
+    } else if (!e.person) {
       e.card = null; e.cardAbsent = 'this account is on no person, so no card payment can be placed on it';
     } else {
       const part = cardPartFor(net, e.person);
@@ -215,7 +225,7 @@ export async function takeCardOff(q, who, byPersonDay, { from, to, today = dubai
   for (const d of byPersonDay.values()) {
     const days = d.e.person ? net?.by?.get(String(d.e.person))?.days : null;
     const row = days ? days.find((r) => r.day === d.day) : null;
-    d.card = row ? r2(row.on_cash || 0) : (d.e.card == null || (net?.card_to && d.day > net.card_to) ? null : 0);
+    d.card = filtered ? null : row ? r2(row.on_cash || 0) : (d.e.card == null || (net?.card_to && d.day > net.card_to) ? null : 0);
   }
   return net;
 }
@@ -387,7 +397,6 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
      The cash half lives in assembleCash() so the 07:00 report's "to hand in"
      is this sheet's figure, not a second copy of the rule. */
   const { who, keyOf, entry, byPersonDay, unpricedBy, basisBy } = assembleCash({ cashRows, ledgerRows, personOf, driverRow });
-  const cardAll = await takeCardOff(q, who, byPersonDay, { from, to, today: dubaiToday(now.getTime()) });
 
   /* Everything else each person did in the dates. */
   for (const a of byAcct) {
@@ -402,7 +411,13 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     if (a.priced) e.faresBy[a.platform] = (e.faresBy[a.platform] || 0) + Number(a.fares || 0);
   }
   const everyone = [...who.values()];
-  for (const e of everyone) e.toHandIn = r2(e.cashTaken + e.advanced - e.handedIn);
+  /* To hand in, card taken off (CAL-C2) — once every person is in `who`.
+     This was a second, older `toHandIn = cashTaken + advanced − handedIn`
+     run after the card had been taken off, which put the gross back: the
+     Cash to collect sheet and the Read me printed the card beside a To hand
+     in that still held it, while Cash by day (its own running total) was
+     netted (the review of 2026-12-17). */
+  const cardAll = await takeCardOff(q, who, byPersonDay, { from, to, fleet, platform, today: dubaiToday(now.getTime()) });
 
   const contact = (e) => {
     if (e.placed) return mobileFor(book, e.person);
@@ -477,7 +492,8 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     : 'Card is taken off every driver’s cash fares in these dates.');
   rm.text('Cash from a trip is the platform’s own cash-collected figure where it has sent one — Uber, once its nightly catch-up '
     + 'has read the payments report; it includes the booking fee and the tolls the rider paid, so it is higher than the fare — '
-    + 'and the fare otherwise.');
+    + 'Bolt’s price less the rider’s cash discount where Bolt’s own order is held (at most the price where it is not: a discount '
+    + 'Bolt did not report would come off), and the fare otherwise.');
   rm.text(tot.handIns
     ? `${tot.handIns} hand-in${tot.handIns === 1 ? ' is' : 's are'} recorded in FleetMirror for these dates and subtracted.`
     : 'No cash hand-in is recorded in FleetMirror for these dates, so “To hand in” is all the cash taken. '
@@ -633,7 +649,12 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   const ct = wb.sheet('Cash trips', { widths: [17, 34, 10, 12, 12, 14, 26, 14, 22] });
   ct.header(['When', 'Driver', 'Platform', 'Fleet', 'Car', 'Cash (AED)', 'How the cash was valued', 'Fare (AED)', 'Trip id'],
     ['datetime', 'text', 'text', 'text', 'text', 'money', 'text', 'money', 'text']);
-  const HOW = { payments_report: 'the platform’s cash-collected figure', fare_only: 'the fare', unvalued: 'not priced yet' };
+  /* Every basis trip_cash can give (schema_v136, CAL-C5): Bolt's two read as
+     what they are, never as the internal code. */
+  const HOW = { payments_report: 'the platform’s cash-collected figure', fare_only: 'the fare',
+    bolt_order: 'Bolt’s price less the rider’s cash discount (Bolt’s own order)',
+    bolt_price: 'Bolt’s price — at most: a cash discount Bolt did not report would come off',
+    unvalued: 'not priced yet' };
   for (const t of cashRows) {
     ct.row([t.at, h('ID', nameOf(t.who)), plat(t.platform), fleetName(t.fleet_id), h('VEH', t.plate),
       h('CASH', r2(t.cash_amount)), HOW[t.cash_basis] || t.cash_basis, h('REV', r2(t.fare)), t.external_id]);
