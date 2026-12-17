@@ -5724,6 +5724,22 @@ untouched, and nothing projected is ever added into `accounted`.
     the gap is Bolt's commission, which the tile still adds before (it says
     so in its first words).
 
+* **`vehicle_driver_day` IS NOT A ROLLUP TABLE.** The boot and nightly full rollups
+  (`src/rollup.js` refreshRollups) never write it; only `rebuildCustody`
+  (`src/run.js`) does, over each collection run's own window (3 days half-hourly,
+  30 days at the 21:00 UTC catch-up, history on the Sunday backfill). A migration
+  that changes trip money reaches it only through that path: after BQP it still
+  held AED 54,928.50 of Bolt quotes for Sep – mid Nov (CAL-R6, 2026-12-17).
+
+* **ACCESS MODE `open` SERVES EVERYTHING TO AN ANONYMOUS VISITOR.** In `open` the
+  gate passes a caller with no session through unshaped (`api/access/middleware.js`,
+  "a visitor while sign-in is optional"), so the access manifest's classes (DOC,
+  CT, CASH …) protect nothing until the mode is `enforced`. With the operator's
+  2026-09-23 decision to show HR's numbers on the driver page, production served a
+  driver's Emirates ID and licence number, phone and email to anyone with the URL
+  (measured 2026-12-17, CAL-M9). Only the route's own `stripIdentity()` holds back
+  the platform-filed documents.
+
 * **EVERY TABLE THAT POINTS AT A PERSON MUST FOLLOW A FOLD.** Folds delete
   `driver` rows (`src/persons.js` twice, `api/person_merge_routes.js`). A new
   table with a foreign key to `driver(id)` blocks every fold of a person it
