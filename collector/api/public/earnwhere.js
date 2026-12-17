@@ -1,4 +1,4 @@
-/* WHERE THE MONEY WENT — the Earnings tab's per-platform account (FIX-STATUS ERN).
+/* WHERE THE MONEY WENT — the Earnings tab's per-platform account (FIX-STATUS EBD).
    ─────────────────────────────────────────────────────────────────────────
    The operator, 2026-12-17, on a driver whose tiles did not add up: "build
    the breakdown and fix the labels". api/earnings_breakdown_routes.js answers
@@ -7,10 +7,11 @@
    the sentences already, at the end, where the tile cuts them off.
 
    The tiles' FIGURES are not changed here. Net earnings still adds Bolt at
-   its trip prices (before Bolt's commission, cancelled bookings' quotes
-   included) — a rule every Bolt figure in the product shares, which is the
-   operator's to change. Until then the tile says so in its first words, and
-   the panel below it gives the corrected total beside it. */
+   its trip prices, before Bolt's commission — a rule every Bolt figure in the
+   product shares. The tile says so in its first words, and the panel below
+   it gives the total after commission beside it. (The quotes on Bolt
+   bookings that never ran were counted too until FIX-STATUS BQP, 2026-12-17,
+   which took them out of trip.price at the source.) */
 import { el, esc, note, tableFrom, money, fmt, countOf, dateStr } from './ui.js';
 
 const PLAT = { uber: 'Uber', bolt: 'Bolt', hotel: 'Hotel' };
@@ -20,15 +21,12 @@ const shortWeek = (a, b) => `${dateStr(`${a}T12:00:00`).replace(/,? \d{4}$/, '')
 export function relabelEarnTiles(tiles, b, k = {}) {
   if (!b || !b.total) return tiles;
   const lead = (t, text) => { if (t && text) t.sub = `${text} \u2014 ${t.sub || ''}`.replace(/ \u2014 $/, ''); };
-  const quoted = b.bolt?.quoted_not_run?.amount > 0 ? b.bolt.quoted_not_run : null;
-  const gross = tiles.find((t) => t.label === 'Gross revenue');
-  if (quoted) lead(gross, `includes ${money(quoted.amount)} quoted on ${countOf(quoted.bookings, 'Bolt booking')} that never ran`);
   const net = tiles.find((t) => t.key === 'actual-earnings');
   if (net) {
     const parts = (b.total.parts || []).map((p) => (p.platform === 'uber' ? 'Uber after its fee'
       : p.platform === 'bolt' ? 'Bolt at its trip prices, before its commission'
         : `${PLAT[p.platform] || p.platform} at its fares`));
-    lead(net, `${parts.join(' + ')}${quoted ? ', Bolt bookings that never ran included' : ''}; `
+    lead(net, `${parts.join(' + ')}; `
       + `by platform it is ${money(b.total.earned)} (Where the money went)`);
   }
   const bank = tiles.find((t) => t.label === 'Bank collection');
@@ -104,12 +102,17 @@ export function drawWhereMoneyWent(host, b) {
         + 'keeps the whole fare and Bolt books its commission against the fleet\u2019s balance; on an in-app ride Bolt keeps the commission and '
         + 'owes the rest. Bolt pays the FLEET weekly, in one sum for every driver \u2014 there is no Bolt payout per driver to show.'));
     } else {
-      host.append(note(`${fmt(o.rides)} finished rides at ${money(o.price)}: ${o.why}.`, 'warn'));
+      /* The fees Bolt charged count with the rides here (FIX-STATUS BQP), so
+         the sentence names them, and the sum the lede shows. */
+      host.append(note(`${fmt(o.rides)} finished rides at ${money(o.price)}`
+        + (o.fees?.charged ? ` and ${countOf(o.fees.n, 'cancellation or no-show fee')} Bolt charged, ${money(o.fees.charged)} \u2014 ${money(o.earned)} in all` : '')
+        + `: ${o.why}.`, 'warn'));
     }
+    /* Since FIX-STATUS BQP no figure counts a quote; this only says what
+       was left out, so it is a plain note, not a warning. */
     if (o.quoted_not_run?.amount > 0) {
-      host.append(note(`${countOf(o.quoted_not_run.bookings, 'Bolt booking')} that never ran carry the price quoted to the rider, `
-        + `${money(o.quoted_not_run.amount)} in all. That is not money: Bolt\u2019s own orders have no price on them. The Gross revenue and `
-        + 'Net earnings tiles count it, as every Bolt figure in the product does today.', 'warn'));
+      host.append(note(`${countOf(o.quoted_not_run.bookings, 'Bolt booking')} that never ran carried a price quoted to the rider, `
+        + `${money(o.quoted_not_run.amount)} in all. Bolt charged nothing on them, so no figure here counts it.`));
     }
   }
 

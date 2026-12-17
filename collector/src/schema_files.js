@@ -450,4 +450,8 @@ export const SCHEMA_FILES = [
   /* Driver tiers A / B / C: tier_threshold_set, driver_tier_month (a final
      row never changes) and driver_tier_override (FIX-STATUS TIER). */
   'schema_v134.sql',
+  /* Bolt: the price quoted on a booking that never ran is cleared from
+     trip.price — a price is money only once Bolt finalised a fare
+     (FIX-STATUS BQP; src/sources/bolt.js portalRow applies it from now on). */
+  'schema_v135.sql',
 ];

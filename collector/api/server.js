@@ -7464,7 +7464,7 @@ publicApiRoutes(app, { q, wrap });
 /* Driver category: the list with its flags, one person's history, and the set
    (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
 driverCategoryRoutes(app, { q, wrap });
-/* Where a driver's money went, per platform, reconciled (FIX-STATUS ERN). */
+/* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

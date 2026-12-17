@@ -2343,7 +2343,7 @@ async function tabEarnings(root, id, prof) {
   const ak = contract();
   const AKB = ak ? glanceBand(root, windowLabel()) : null;
   const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
-  /* WHERE THE MONEY WENT (FIX-STATUS ERN): per platform, reconciled, right
+  /* WHERE THE MONEY WENT (FIX-STATUS EBD): per platform, reconciled, right
      under the tiles it explains. */
   const where = panel('Where the money went', 'Per platform, on each platform\u2019s own terms: what the work earned, and where it went', 'earn-where');
   root.append(where.panel); loading(where.body);
@@ -2704,7 +2704,7 @@ async function tabEarnings(root, id, prof) {
           + `${fmt(k.priced_measured_trips)} trips reporting both`
         : 'no trip reports both a fare and a distance' },
   ];
-  /* Each tile's sub-line leads with what it covers (FIX-STATUS ERN). */
+  /* Each tile's sub-line leads with what it covers (FIX-STATUS EBD). */
   if (bwOk) relabelEarnTiles(EARN_TILES, bw, k);
   if (ak) { kpiHost.remove(); glance(AKB.tilesHost, bandTiles(EARN_TILES).tiles); }
   else kpiHost.replaceWith(kpiRow(EARN_TILES));

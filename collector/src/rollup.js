@@ -286,14 +286,39 @@ let inFlight = null;
    just happened. pg_try_advisory_lock returns false rather than waiting, which
    is what "skip, do not queue" needs. Skipped on PGlite, which has no pool. */
 const LOCK_KEY = 4711;
-async function withDbLock(db, fn) {
+/* THE BOOT PASS WAITS; EVERY OTHER PASS SKIPS (2026-12-17, FIX-STATUS BQP5).
+   ─────────────────────────────────────────────────────────────────────────
+   A pass that finds the lock held is skipped, which is right for the :15/:45
+   safety net and the run-end refresh: another pass is already doing the work.
+   It was wrong for the pass at BOOT. A deploy is the moment a migration has
+   just changed the rows the rollups are built from (sql/schema_v135.sql
+   cleared 778 Bolt quotes from trip.price), and during a rolling deploy the
+   outgoing worker can hold the lock — so the one FULL pass that would rebuild
+   driver_day for older months was dropped, and those months kept the old
+   figures until 22:40 UTC. A tier month past its 5th that was computed in
+   between is final and can never be recomputed (sql/schema_v134.sql's
+   trigger). So the boot pass waits for the lock — bounded, so a hung holder
+   cannot pin it forever: on timeout it is skipped with an error, as before,
+   and the 22:40 pass remains the backstop. */
+export const BOOT_LOCK_WAIT = '20min';
+export async function withDbLock(db, fn, { wait = null } = {}) {
   if (typeof db.connect !== 'function') return fn();
   const client = await db.connect();
   try {
-    const { rows } = await client.query('SELECT pg_try_advisory_lock($1) AS got', [LOCK_KEY]);
-    if (!rows[0]?.got) {
-      log.info(SRC, 'another process holds the rollup lock — skipped');
-      return null;
+    if (wait) {
+      try {
+        await client.query(`SET lock_timeout = '${wait}'`);
+        await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
+      } catch (e) {
+        log.error(SRC, `the rollup lock was not free within ${wait} — boot pass skipped`, { err: String(e) });
+        return null;
+      } finally { await client.query('RESET lock_timeout').catch(() => {}); }
+    } else {
+      const { rows } = await client.query('SELECT pg_try_advisory_lock($1) AS got', [LOCK_KEY]);
+      if (!rows[0]?.got) {
+        log.info(SRC, 'another process holds the rollup lock — skipped');
+        return null;
+      }
     }
     try { return await fn(); }
     finally { await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]); }
@@ -305,7 +330,7 @@ export async function refreshRollups(opts = {}) {
     log.info(SRC, 'refresh already running — skipped');
     return inFlight;
   }
-  inFlight = withDbLock(opts.db || pool, () => refreshRollupsInner(opts))
+  inFlight = withDbLock(opts.db || pool, () => refreshRollupsInner(opts), { wait: opts.waitForLock ? BOOT_LOCK_WAIT : null })
     .finally(() => { inFlight = null; });
   return inFlight;
 }

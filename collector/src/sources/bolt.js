@@ -650,6 +650,27 @@ const at = (v) => (Number(v) > 0 ? new Date(Number(v) * 1000).toISOString() : nu
    comes back with a real price and a cancellation fee, so nulling only the
    zeros keeps the money the rider was actually charged. */
 const money = (v) => (Number(v) > 0 ? Number(v) : null);
+/* A PRICE IS MONEY ONLY ONCE BOLT FINALISED A FARE (2026-12-17, FIX-STATUS BQP).
+   ─────────────────────────────────────────────────────────────────────────
+   From September 2026 the portal writes the price QUOTED to the rider on a
+   booking the rider cancelled — a ride nobody ran and nobody paid for — and
+   every figure that sums trip.price counted it as a fare. Measured on
+   production 2026-12-17 over every Bolt row the portal has served:
+
+     status            period       rows  priced  fare finalised  price = Bolt's cancellation_fee
+     finished          all        23,796  23,745          23,796  — (no cancellation fee on any)
+     client_cancelled  to Aug     10,265     180             180  180 of 180
+     client_cancelled  from Sep      819     796              18  18 of 18; the other 778 are quotes
+     client_did_not_show  all        611      65              65  65 of 65
+
+   Every other status carries no price. So `fare_finalised` (unix seconds,
+   0 when nothing was charged) is the portal's own word for "money changed
+   hands": on a ride that did not run it is set exactly when the rider paid a
+   cancellation or no-show fee, and the price is then that fee. The 778
+   quotes — AED 44,966, 3 Sep to 17 Dec — were 45% on top of Bolt's real
+   November fares. A quote is kept in raw (`raw.price`), never in `price`.
+   sql/schema_v135.sql clears the ones already stored. */
+const charged = (o) => String(o.status || '').toLowerCase() === 'finished' || Number(o.fare_finalised) > 0;
 
 export function portalRow(o, c, plates = null) {
   const route = Array.isArray(o.route) ? o.route : [];
@@ -688,8 +709,10 @@ export function portalRow(o, c, plates = null) {
     payment_type: o.payment_method || null,
     /* What the rider paid for the ride. The fees Bolt itemises beside it are
        kept in raw rather than folded in: a booking fee added to the fare would
-       silently change what every per-trip figure in this product means. */
-    price: money(o.price),
+       silently change what every per-trip figure in this product means. A
+       booking that never ran has a price only when Bolt charged a fee
+       (`charged` above); otherwise the portal's figure is a quote. */
+    price: charged(o) ? money(o.price) : null,
     currency: 'AED',
     raw: o,
   };

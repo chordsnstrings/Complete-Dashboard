@@ -5679,6 +5679,28 @@ untouched, and nothing projected is ever added into `accounted`.
     at 29,188.50 — Bolt "gross" overstated by 45%. Bolt's own fleet-integration
     order (`bolt_fi_order`) has price NULL on those; only a no-show fee carries
     money (p80: commission 4.10, net 11.51).
+  - **FIXED 2026-12-17 (FIX-STATUS BQP), at the data, not in the queries.**
+    It is a FEED CHANGE: until August 2026 a priced client_cancelled row was
+    always a fee (180 of 180 had price = `cancellation_fee`); from 3 Sep 2026
+    the portal writes the QUOTE (796 priced, 18 fees, 778 quotes, AED 44,966
+    to 17 Dec; Sep 9,823.80, Oct 13,076.20, Nov 13,132.80). The portal's own
+    `fare_finalised` (unix seconds, 0 = nothing charged) separates them
+    exactly: set on all 23,796 finished rides; on a ride that did not run set
+    exactly when a cancellation or no-show fee was charged, price = that fee
+    (263 of 263). `portalRow` keeps a price only for a finished ride or a
+    finalised fee; `sql/schema_v135.sql` cleared the 778 stored quotes; the
+    quote stays in `raw.price`. Fixed in trip.price, not in `has_fare`, because
+    ~40 queries sum `price` with only `NOT is_complimentary` and would have
+    kept counting quotes. **Uber's cancelled bookings are priced too** (4,843
+    in 2026, AED 85,862.82, ~17.70 each): those are Uber's cancellation fees,
+    real money, and were left alone. Yango's cancellations carry ~0 (AED 302
+    on 393).
+  - **A migration that changes trip money reaches months older than 14 days
+    only through a FULL rollup**, and until 2026-12-17 the boot pass skipped
+    when another process held the lock (a rolling deploy's old worker can).
+    It now waits (bounded, 20 min). A tier month past its 5th computed in that
+    gap is final for good — add no threshold set until the full pass after a
+    money-changing deploy has finished.
   - **How Bolt keeps its commission** (`bolt_fi_order`, Egari's November — the
     fleet-integration feed answered Egari only): per finished order Bolt states
     `ride_price`, `commission` and `net_earnings`, and ride_price − commission =
@@ -5696,7 +5718,11 @@ untouched, and nothing projected is ever added into `accounted`.
     cash rides) = 384.78.
   - So p80's true November: Uber 8,210.65 + Bolt 823.78 = **9,034.43**, not
     9,957.25 (−922.82: cancelled prices 638.60, Bolt commission 275.73, portal
-    vs Bolt price 20.00, less the no-show 11.51).
+    vs Bolt price 20.00, less the no-show 11.51). Correction: of the "10
+    bookings, 638.60" one was the 15.60 no-show FEE (fare finalised), so the
+    quotes were 9, AED 623.00. After BQP the tile reads 9,334.25; the rest of
+    the gap is Bolt's commission, which the tile still adds before (it says
+    so in its first words).
 
 * **EVERY TABLE THAT POINTS AT A PERSON MUST FOLLOW A FOLD.** Folds delete
   `driver` rows (`src/persons.js` twice, `api/person_merge_routes.js`). A new

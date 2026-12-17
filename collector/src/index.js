@@ -326,8 +326,10 @@ async function main() {
     });
     /* And once at boot. A fresh database, or a deploy that lands before the
        first collection, would otherwise serve empty months on every page that
-       reads a rollup until the quarter hour came round. */
-    refreshRollups().catch((e) => log.error('scheduler', 'rollup at boot', { err: String(e) }));
+       reads a rollup until the quarter hour came round. It WAITS for the
+       lock rather than skipping (src/rollup.js withDbLock, FIX-STATUS BQP5):
+       it is the full pass that carries a deploy's migration into every month. */
+    refreshRollups({ waitForLock: true }).catch((e) => log.error('scheduler', 'rollup at boot', { err: String(e) }));
     /* And record which credentials this process can actually see, so the
        Settings page — served by the API, which has a different environment —
        stops reporting the collector's working Uber session as missing. Names

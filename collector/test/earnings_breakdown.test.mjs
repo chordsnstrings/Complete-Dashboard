@@ -1,4 +1,4 @@
-/* WHERE A DRIVER'S MONEY WENT (api/earnings_breakdown_routes.js; FIX-STATUS ERN).
+/* WHERE A DRIVER'S MONEY WENT (api/earnings_breakdown_routes.js; FIX-STATUS EBD).
    ─────────────────────────────────────────────────────────────────────────
    A month shaped like the one the operator asked about on 2026-12-17
    (docs/COVERAGE.md, "THE DRIVER EARNINGS TILES DO NOT ADD UP…"), on a real
@@ -9,7 +9,7 @@
        row that displaces a Sunday is never added on top;
      · Bolt from Bolt's own orders: price, commission, net, the no-show fee,
        cash rides against in-app, and what Bolt owes the fleet;
-     · Bolt bookings that never ran but carry a quoted price are listed as
+     · Bolt bookings that never ran, whose quote raw keeps (FIX-STATUS BQP), are listed as
        that and are not money;
      · the total earned beside the Net earnings tile, and the difference;
      · a driver whose completed Bolt rides are not all in Bolt's feed falls
@@ -55,6 +55,12 @@ await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_sta
          VALUES ('uber', 'mu-1', '2026-11-08', '2026-11-02', '2026-11-08', 7, 605, NULL, 'egari'),
                 ('uber', 'mu-1', '2026-10-31', '2026-10-31', '2026-10-31', 1, 90, 90, 'egari')`);
 
+/* An Uber trip on a day no Uber statement covers (20 Nov): the Net earnings
+   tile values that day at its fare, and this total — Uber from its
+   statements only — does not, so the difference names it. */
+await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, status, price)
+         VALUES ('uber', 'ut-20', 'egari', 'U1', 'mu-1', 'Test Money One', '2026-11-20T10:00:00+04:00', 'completed', 40)`);
+
 /* ── Bolt: Bolt's own orders, and the portal's trip rows. ─────────────── */
 const order = (ref, status, pay, price, commission, net) => q(
   `INSERT INTO bolt_fi_order (fleet_id, order_reference, created_at, status, driver_uuid, portal_driver_id,
@@ -66,13 +72,16 @@ await order('o2', 'finished', 'in_app', 200, 50, 150);
 await order('o3', 'client_did_not_show', 'in_app', 0, 4, 12);
 await order('o4', 'client_cancelled', 'cash', null, null, null);
 let n = 0;
-const btrip = (ext, status, price, { inFeed = true, name = 'Test Money One' } = {}) => q(
+/* `quote` is the portal's raw price on a booking that never ran: since
+   FIX-STATUS BQP it is kept in raw and the row's price is NULL. */
+const btrip = (ext, status, price, { inFeed = true, name = 'Test Money One', quote = null } = {}) => q(
   `INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, status, price, raw)
    VALUES ('bolt', $1, 'egari', 'B1', $2, $6, '2026-11-03T10:00:00+04:00', $3, $4, $5::jsonb)`,
-  [`bt${++n}`, ext, status, price, j(inFeed ? { fleet_integration: { kind: 'test' } } : {}), name]);
+  [`bt${++n}`, ext, status, price, j({ ...(inFeed ? { fleet_integration: { kind: 'test' } } : {}),
+    ...(quote != null ? { price: quote, fare_finalised: 0 } : {}) }), name]);
 await btrip('mb-portal', 'finished', 100);
 await btrip('mb-portal', 'finished', 200);
-await btrip('mb-portal', 'client_cancelled', 80);           // the quoted price on a booking that never ran
+await btrip('mb-portal', 'client_cancelled', null, { quote: 80 });   // the quote on a booking that never ran: raw only
 await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source, fares)
          VALUES ('mb-portal', '2026-11-03', 'egari', '{bolt}', 3, 2, 380, 'fares', 380)`);
 /* p2: Bolt's feed returned ONE of his two finished rides (an order and its
@@ -85,6 +94,7 @@ await q(`INSERT INTO bolt_fi_order (fleet_id, order_reference, created_at, statu
 [j({ payment_method: 'cash' })]);
 await btrip('mb2-portal', 'finished', 50, { name: 'Test Money Two' });
 await btrip('mb2-portal', 'finished', 150, { inFeed: false, name: 'Test Money Two' });
+await btrip('mb2-portal', 'client_did_not_show', 15.6, { inFeed: false, name: 'Test Money Two' });   // a no-show fee Bolt charged
 
 const api = await mountAll(pg, {});
 const get = (path) => api.get(`${path}${path.includes('?') ? '&' : '?'}_=${Math.random()}`);
@@ -111,20 +121,29 @@ check('Bolt from Bolt\u2019s own orders: 2 rides, riders paid 300, commission 75
 check('…plus the no-show fee: his Bolt earnings 237', o.fees?.net === 12 && o.earned === 237, j(o));
 check('…cash ride: he kept 100, Bolt takes 25 from the fleet\u2019s balance; in-app share 162; Bolt owes the fleet 137',
   o.cash?.kept === 100 && o.cash.commission_owed === 25 && o.in_app?.net === 162 && o.owed_to_fleet === 137, j(o));
-check('…the booking that never ran is a quoted price, not money', o.quoted_not_run?.bookings === 1 && o.quoted_not_run.amount === 80, j(o.quoted_not_run));
+check('…the booking that never ran is listed with its quote, as left out — not money', o.quoted_not_run?.bookings === 1
+  && o.quoted_not_run.amount === 80 && o.quoted_not_run.counted === false, j(o.quoted_not_run));
 
 /* Total */
 check('the total earned is Uber\u2019s net plus Bolt from its orders: 787.5 + 237 = 1,024.5', b.total?.earned === 1024.5, j(b.total));
-check('…beside the Net earnings tile, and why they differ', b.total?.tile_net_earnings != null
+check('…beside the Net earnings tile, and why they differ — the commission, no longer any quote', b.total?.tile_net_earnings != null
   && b.total.difference === Math.round((b.total.tile_net_earnings - b.total.earned) * 100) / 100
-  && /BEFORE Bolt/.test(b.total.why_different || ''), j(b.total));
+  && /BEFORE Bolt/.test(b.total.why_different || '') && !/quoted/.test(b.total.why_different || ''), j(b.total));
+check('…an Uber day no statement covers is named as valued at fares in the tile, with its amount',
+  /The tile values 1 Uber day that no Uber statement covers yet at the trips\u2019 fares \(AED 40\)/.test(b.total?.why_different || '')
+  || /The tile values 1 Uber day that no Uber statement covers yet at the trips' fares \(AED 40\)/.test(b.total?.why_different || ''), b.total?.why_different);
 check('…an account the register files under the driver that the tile\u2019s match set does not reach is named, not silently added',
   b.total?.accounts_beyond_tile === 0 || /that the person register files under this driver/.test(b.total?.why_different || ''), j(b.total));
 
 /* Fallback */
 const r2 = await get('/api/driver/money-breakdown?person=2&from=2026-11-01&to=2026-11-30');
 check('a completed Bolt ride missing from Bolt\u2019s feed: Bolt is the trips\u2019 prices, before a commission nobody reported, and says why',
-  r2.status === 200 && r2.body.bolt?.source === 'trip_prices' && r2.body.bolt.earned === 200 && /not in Bolt/.test(r2.body.bolt.why || ''), j(r2.body?.bolt));
+  r2.status === 200 && r2.body.bolt?.source === 'trip_prices' && /not in Bolt/.test(r2.body.bolt.why || ''), j(r2.body?.bolt));
+check('…and the difference is not blamed on Bolt\u2019s commission: both sides take Bolt at trip prices',
+  /Bolt is not the difference/.test(r2.body.total?.why_different || '') && !/own orders|those orders|BEFORE/.test(r2.body.total?.why_different || ''),
+  r2.body.total?.why_different);
+check('…and the no-show fee Bolt charged counts with them: 50 + 150 + 15.60',
+  r2.body.bolt?.earned === 215.6 && r2.body.bolt.fees?.n === 1 && r2.body.bolt.fees.charged === 15.6, j(r2.body?.bolt));
 check('an unknown person is a 404', (await get('/api/driver/money-breakdown?person=999&from=2026-11-01&to=2026-11-30')).status === 404);
 
 await api.close?.();

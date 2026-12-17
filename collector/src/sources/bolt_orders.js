@@ -474,7 +474,12 @@ export function orderFacts(o, plates = null) {
        of stamps that disagree by more is a fault, not a ride. */
     durationS: ran && pickupS && dropS && dropS > pickupS && dropS - pickupS < 86400 ? dropS - pickupS : null,
     distanceRaw: positive(o.ride_distance),
-    price: positive(price.ride_price),
+    /* Only for an order that RAN, like endedAt above (FIX-STATUS BQP): a
+       booking that never ran has no fare, and a price filled here would be
+       protected from the portal's NULL by keepFiFills for good. A fee on a
+       no-show comes as ride_price 0 with commission and net, and the portal
+       row already carries it. */
+    price: ran ? positive(price.ride_price) : null,
     money: {
       ride_price: asNum(price.ride_price), commission: asNum(price.commission),
       net_earnings: asNum(price.net_earnings),
