@@ -8170,3 +8170,85 @@ Verified on production with cache-busted GETs:
 |---|---|
 | PUB6 | **Days, not account-days.** That first production answer said "90 of the 755 days he drove" for a driver whose first trip was 705 days earlier. `driver_day` has a row per ACCOUNT per day, and the counts behind `partial_reason` were per row. They are now per person-day, and a day has no money only when none of his accounts has any. Read-only on production with the fixed SQL: no impossible count, and the top earner has 665 driving days in 705. No driver's November is actually partial, so every `partial_reason` live today came from this bug. Money and ranks were never affected. Test: a day on Uber and Bolt is one day (`test/public_api.test.mjs`, 35 checks; the deployed module fails it). |
 
+**PUB6 LIVE since b59ba77** (PR #89, deployed 2026-12-16 08:52 UTC; `/api/health` commit b59ba77). On production: 113 listed; no `partial_reason` names more days than have passed; 4 remain, each "1 of the ~500 days he drove" with no money on file — real one-day gaps. The developer guide for the other site's developers (3-page PDF) was built from the live answer's structure with names, ids and amounts replaced by example values.
+
+## DCT – driver category, set by a person from HR (2026-12-17)
+
+The operator, 2026-12-17: "we categorize using HR inputs by a human in a new page Driver Category". Phase 1 of
+`docs/DRIVER-CATEGORY-PLAN.md`: the categories, the page, the flags, the 90-day move, the badges. Tiers are phase 2.
+
+| id | fix |
+|---|---|
+| DCT1 | **`driver_category_change`** (`sql/schema_v133.sql`): append-only, one row per change, keyed on the person (`driver.id`). Company carries exactly one subcategory (New Driver, Commissioned Driver, Fixed Salary Driver); a New Driver row carries its `new_since` date and only it may; a cancellation carries its last working day, cancellation date and a reason, and only a cancellation may; the last day is not after the cancellation; "Other" needs a note. The CHECKs hold these in the database, not only in the page. Nothing updates or deletes a row. |
+| DCT2 | **Category on a date** (`src/driver_category.js` `CURRENT_CTE`): the latest row effective on or before the day, ties by when it was set. A row dated ahead is *next*, shown as scheduled. **Not yet set** is a state, shown in amber, never defaulted. |
+| DCT3 | **The 90-day rule**: a Company · New Driver is moved to Commissioned on day 91 = `new_since` + 90 (`source auto_90_day`), by the collector at 00:20 and 12:20 Dubai (`src/index.js`). `new_since` is stated on the row, not inferred: a save that gives none keeps his current start if he is New, else takes the effective date, so a re-save does not restart his 90 days, a start can be corrected either way, and a re-hire or "back to New" gets its own 90 days. A save whose start is already 90 days gone answers `will_move` before the job moves him. Idempotent. |
+| DCT4 | **The routes** (`api/driver_category_routes.js`): `GET /api/driver-category` (every person record, current category, next, day 91, five flags), `GET /api/driver-category/:person/history`, `POST /api/driver-category` (one person or many). Setting needs a **signed-in** holder of the new cap `drivers.categorise` (HR officer, Operations manager, Owner), even while sign-in is optional, because every row records who set it — a departure from the plan's open-mode caveat, on purpose. A save repeated exactly writes nothing; a save dated behind a later change is kept and the answer names the change still in force. Never cached (`api/cache.js`). |
+| DCT5 | **The five flags.** Drove after his last working day; still live (an Uber, Bolt or Yango account `active` in that platform's latest roster read — seen within two days of its newest row — or a car on one of his accounts, same platform, after his last day; the hotel channel says `active` for every account and is not judged); still owes money (advances and deductions outstanding; in his favour reads "credit"; nothing recorded reads "nothing recorded", never 0; cash held is not in it); not yet set and driving (a booking in 60 days); New Driver nearing day 91 (14 days). The first three judge the cancellation in force, or else the first one dated ahead. |
+| DCT6 | **Where it shows.** The `#driver-category` page under People (counts and flags as filters in the address, a table, bulk and single set, history; a save redraws the whole page from a fresh read). What a role does not see — the HR officer holds no bookings or cash, the Operations manager no HR rows or cash — reads "not shown" in each cell and flag, never "never" or 0, and a role without bookings sees everyone by default. A badge on the driver page and, read-only, on the phone driver screen. A Category column and filter on the Drivers list. A read that answers 404 (a server with no categories) draws nothing; any other failure says "category could not be read", never "Not yet set". Not in the public API. |
+
+Measured on production, read-only, with the list's SQL over a stand-in table: 323 people in 0.9 s; every person
+resolves to a fleet and a name; 143 carry an HR employee ID; 125 drove in the last 60 days (all of them "not yet set"
+until HR starts).
+
+The independent review (2026-12-17) found:
+- the HR officer and the Operations manager were shown hidden fields as facts ("never", 0, the wrong reason);
+- "still live" fired on roster rows nothing ever removes (eleven Uber rows `active` last seen 1 October);
+- the inferred New-period start: a re-hire "kept New" for ever, a start that could not move later, a revert undone;
+- a history answer could land under another person's name, and a save left the counts stale;
+- names not maskable, booking- and standing-derived flags visible to roles without those classes;
+- a cancellation scheduled behind another change missed, `true` read as person 1, a credit read as "settled",
+  a car matched across platforms.
+
+All are fixed. The `held` inference is gone; `new_since` replaced it (migration v133 was not yet deployed).
+
+Proven: `test/driver_category.test.mjs` (58 checks) — reverting the hotel exclusion, the roster-freshness rule, the
+same-platform car, the credit state, the scheduled-cancellation rule, the keep-the-start rule, the person-id check, the
+double-click guard, the sign-in requirement, the verification-row exclusion, the "still in force" answer or
+`will_move` each turns it red (measured). `test/driver_category_ui.test.mjs` (28 checks, both skins, the phone badge,
+the HR officer's view). The classic skin's frozen record is re-taken for the 15 driver and Drivers-list routes
+this moves (the badge and the column); `unit/drivers` differs in this sandbox at HEAD too and was left as recorded.
+The phone's frozen DOM is unchanged: its harness answers the category reads 404, as the recorded server would have.
+
+## TIER – driver tiers A / B / C (2026-12-17)
+
+Phase 2 of `docs/DRIVER-CATEGORY-PLAN.md`. The operator: "Tier A, Tier B, Tier C, based on revenue earned last month as
+set by admin", "There should be several thresholds", "Final on 5th". Built before phase 1 was deployed, at the
+operator's word ("Do phase 2 first"); both ship together.
+
+| id | fix |
+|---|---|
+| TIER1 | **Three tables** (`sql/schema_v134.sql`). `tier_threshold_set`: append-only, a group by fleet, category and subcategory (each optional), A from and B from, or `retired` to take a group's own set away. `driver_tier_month`: one row per person per month, revenue, the tier or the reason there is none, the set judged by (its figures copied), provisional or final; a trigger refuses any update or delete of a final row. `driver_tier_override`: append-only, a reason always; the latest is in force, an empty one clears it; the computed tier is never rewritten. |
+| TIER2 | **The calculation** (`src/driver_tiers.js`). Revenue = the month's `driver_day.money` over every account of the person. Most specific set wins (subcategory 4, category 2, fleet 1); per group the latest set effective by the month; a set dated later never reaches back. No tier, with the reason: not set or cancelled on the last day, not in a tiered category all month, no money, no threshold set. A subcategory change inside the month (the 90-day move) keeps the month whole. |
+| TIER3 | **Provisional, final.** Days 1–4 of the next month: provisional, recomputed each run. From the 5th: final, never changed. A row with **no** tier is never finalised: it is judged again on every pass, so HR backdating a category or the admin adding the first set gives the month its tiers. The pass (00:20 and 12:20 Dubai, after the 90-day move) does last month and every earlier month still holding a provisional row; adding a set does the months it reaches at once. |
+| TIER4 | **Routes.** `GET/POST /api/driver-category/thresholds` (read SYS; write cap `tiers.configure`: Owner, Access admin), `GET /api/driver-category/tiers?month=` (revenue EARN, days BK), `POST /api/driver-category/tier-override` (`tiers.configure`, a reason, a finished month). The category list and the history carry last month's tier. Writes need a signed-in holder of the cap. |
+| TIER5 | **Where it shows.** A Tiers tab on `#driver-category` (the sets in force, adding one, stopping a group's own, the month's tiers with each reason, month to month, the override). A Tier column and filter on the category table and on Drivers. The tier beside the category badge on the driver page and the phone. "Provisional" and "overridden" are written out; a month not yet worked out says so. |
+
+Measured on production, read-only, with the calculation's SQL over stand-in tables: 323 people in 1.0 s. November
+2026: 242 people with money, none with a driving day short of money; the middle driver AED 10,790 (a quarter below
+6,559, a quarter above 14,008).
+
+The independent review (2026-12-17) found, and all are fixed:
+- **person folds were blocked**: the new tables' foreign keys to `driver` (phase 1's for categorised people, phase 2's
+  for everyone) made every fold and merge fail; `followCategoryFold` (`src/driver_category.js`) now moves category
+  history and overrides, drops undecided tier months and moves a final one where the survivor has none, and is called
+  by all three fold paths; `driver_tier_month` carries no key to `driver`, and its trigger lets a final row change
+  its person and nothing else;
+- the Access admin could not reach the Tiers tab (now `SYS`); the override stays the Owner's (it names a person);
+- a month before tiers began gave a false reason; navigation now stops at the first month worked out;
+- a category saved and corrected on the same date broke the month for good (only the last row of a date counts);
+- `/tiers` counts covered every fleet beside a one-fleet reader's rows (counts are now made on the page);
+- no hint told HR to backdate a category for last month's tier (the form says so now);
+- a tier could finalise on part of a month's money (`money_incomplete`, never finalised);
+- account ids shared across providers (a day matches its account's platform where the day names one);
+- an override of a month never worked out showed nowhere (refused); front-end gaps (an undefined month, a stale
+  message, double submits, the override's answer in the wrong panel); the pass now re-judges 12 months back at most
+  and the fleet lookup is bounded.
+
+Proven: `test/driver_tiers.test.mjs` (52 checks) — reverting category-over-fleet, the final-row trigger, never
+finalising an untiered row, the whole-month rule, the month boundary, retired sets, clearing an override, the
+sign-in requirement or no-money-is-not-C each turns it red (measured, 9 of 9); and each review fix (the fold-follow,
+the person-only trigger exception, the same-date rule, money incomplete, the platform guard, the override guard, the
+true reason) likewise (7 of 7). The fold suites (`person_merge`, `fold_on_confirm`, `persons_spine`,
+`identity_review_merge`) pass. `test/driver_category_ui.test.mjs`
+now 39 checks (the Tiers tab, a set, an override, the columns and filters, the badge). The classic skin's frozen
+record is re-taken for the 14 driver and Drivers-list routes the Tier column and badge move.

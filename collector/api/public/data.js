@@ -536,6 +536,10 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      who clicked a name into a driver page narrowed to a month that has
      nothing to do with why they clicked. */
   'same-person',
+  /* #driver-category is every person record and their category today: no
+     window, no fleet chip, no channel. A category is a fact on a date, not a
+     figure over a range. */
+  'driver-category',
   /* #deposits records one handover at a time and lists who is carrying cash.
      Neither is a windowed question: a cash position is a POSITION, and a fleet
      or channel chip would narrow the worklist while the form beside it wrote

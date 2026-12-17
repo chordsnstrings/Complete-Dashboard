@@ -169,6 +169,11 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      target as well as the data (SALTED below). It sat here whole until
      2026-10-20, and every open of the page was a 6-7 s aggregate. */
   '/api/lowperf/',
+  /* DRIVER CATEGORY (api/driver_category_routes.js, FIX-STATUS DCT): the same
+     failure again — a category set on the page advances no version, so a
+     cached list would redraw the driver as Not yet set straight after the
+     save. One read over 323 person records; live. Covers the history too. */
+  '/api/driver-category',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows

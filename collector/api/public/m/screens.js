@@ -42,6 +42,7 @@ import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../target
 import { GREY } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
+import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
   { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'overview', 'demand'] },
@@ -1956,6 +1957,19 @@ async function driver(deck, ctx) {
       + `${profile.span?.days_worked ? ` \u00b7 ${countOfDays(profile.span.days_worked)} worked` : ''}`
       + `${(profile.ids || []).length > 1 ? ` \u00b7 ${profile.ids.length} platform accounts` : ''}`,
   });
+  /* The driver category, READ-ONLY (FIX-STATUS DCT): set on the desktop
+     Driver category page, never here. Fetched after the lede and never
+     holding the screen; a 404 is a server with no categories (the recorded
+     answers the phone harness serves), and draws nothing. */
+  if (profile.person_id != null) {
+    /* Placed after the lede when it answers, never as a placeholder first:
+       an empty line waiting on a read is DOM the old skin never drew. */
+    const anchor = deck.lastElementChild;
+    const put = (html) => { if (ctx.alive() && anchor?.isConnected) anchor.after(el('p', 'cap dcat-badge', html)); };
+    api(`/api/driver-category/${encodeURIComponent(profile.person_id)}/history`)
+      .then((h) => put(`Category ${catBadge(h.current || {}, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''}`))
+      .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
+  }
 
   /* Reaching a driver is what a phone is FOR. On a desktop these sit in a row
      of identity facts; here they are the two things somebody standing in a

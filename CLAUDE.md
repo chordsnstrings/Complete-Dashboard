@@ -21,6 +21,8 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/docs/FIX-STATUS.md` | What is written vs. what is on production vs. what is *proven*, per fix. "Fixed" is four different states here. |
 | `collector/docs/FIXLIST-2026-09-05.md` | The standing defect list — what is wrong. |
 | `collector/README.md` | What each source gives, how to run the collector locally. |
+| `collector/docs/DRIVER-CATEGORY-PLAN.md` | Driver category (Company · New/Commissioned/Fixed Salary, Investor, Cancelled) and Tier A/B/C: the agreed plan, and what each phase built (FIX-STATUS DCT and TIER). |
+| `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |
 
 When you fix something or learn something new about an upstream API, append it
@@ -34,7 +36,7 @@ collector/
   api/           server.js (read API) + public/ (the front end, plain ESM)
   api/public/    one file per view; ui.js = shared components; charts.js = SVG
   sql/           schema_vNN.sql, replayed in order on every boot
-  test/          464 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
+  test/          467 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
   bin/           audit + local-serving tools
   docs/          the standing notes above
 ```
@@ -95,7 +97,7 @@ modal filled. The production API caches — always append `&_=$RANDOM`.
 
 ```bash
 cd collector
-npm test                        # all 464 suites; ONE run at a time (see traps)
+npm test                        # all 467 suites; ONE run at a time (see traps)
 node bin/live-ui.mjs            # :8100 — working-tree UI against production data
 node bin/prod-mirror.mjs        # :8200 — production bytes, exactly as deployed
 npm run audit:pages             # every endpoint behind every view, five windows

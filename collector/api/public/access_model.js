@@ -96,6 +96,15 @@ export const CAPS = Object.freeze([
      target on a day and follow them. The Owner and the Operations managers —
      the operator's ruling of 2026-10-19. */
   { code: 'watchlist.edit', name: 'Keep low-performer watch lists', note: 'Save, rename, add to, remove from and archive a list' },
+  /* Driver category (api/driver_category_routes.js, FIX-STATUS DCT): Company ·
+     New / Commissioned / Fixed Salary, Investor, Cancelled. "HR or operations
+     both should be able to do it" — the operator, 2026-12-17 — so the HR
+     officer and the Operations manager hold it, and the Owner holds every cap. */
+  { code: 'drivers.categorise', name: 'Set a driver\'s category', note: 'Every change is kept, dated, with who made it' },
+  /* Driver tiers (FIX-STATUS TIER): the threshold sets and a person's
+     override, "as set by admin" (the operator, 2026-12-17) — the Owner and
+     the Access admin, as the plan agreed. */
+  { code: 'tiers.configure', name: 'Set tier thresholds and override a tier', note: 'Every set and override is kept, with a reason for an override' },
 ]);
 export const CAP_CODES = Object.freeze(CAPS.map((c) => c.code));
 export const CAP = Object.freeze(Object.fromEntries(CAPS.map((c) => [c.code, c])));
@@ -126,7 +135,7 @@ export const ROLES = Object.freeze([
   { code: 'OPS', name: 'Operations manager',
     desc: 'Runs the fleets day to day: drivers, trips, conduct, earnings and the live map.',
     levels: lv('ID CT EARN COND ACCUSE REV BK LOC VEH SYS PAX:A'),
-    caps: ['collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'export', 'agent.ask'] },
+    caps: ['collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'export', 'agent.ask'] },
   { code: 'DSP', name: 'Dispatcher',
     desc: 'Live map, bookings and driver contact. Conduct as totals only; no money.',
     levels: lv('ID CT COND:A BK LOC VEH SYS PAX:A'),
@@ -134,7 +143,7 @@ export const ROLES = Object.freeze([
   { code: 'HRO', name: 'HR officer',
     desc: 'ID documents, the HR export, conduct, and deciding who is the same person.',
     levels: lv('ID CT DOC HR MRG COND ACCUSE VEH SYS'),
-    caps: ['hr.import', 'identity.decide', 'identity.merge', 'export', 'agent.ask'] },
+    caps: ['hr.import', 'identity.decide', 'identity.merge', 'drivers.categorise', 'export', 'agent.ask'] },
   { code: 'SAF', name: 'Safety & compliance',
     desc: 'Conduct, safety events, bookings and positions. ID documents masked.',
     levels: lv('ID CT DOC:M COND ACCUSE BK LOC VEH SYS'),
@@ -154,7 +163,7 @@ export const ROLES = Object.freeze([
   { code: 'ACC', name: 'Access admin',
     desc: 'Manages who has access and reads the audit log. Sees no business data.',
     levels: lv('SYS AUDIT'),
-    caps: ['access.manage', 'agent.ask'] },
+    caps: ['access.manage', 'tiers.configure', 'agent.ask'] },
   { code: 'CON', name: 'Connections admin',
     desc: 'Manages platform logins and links accounts to fleets. Sees no driver.',
     levels: lv('CRED SYS'),

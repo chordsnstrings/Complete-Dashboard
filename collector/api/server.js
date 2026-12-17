@@ -129,6 +129,7 @@ import { cardRoutes } from './card_routes.js';
 import { airportRoutes } from './airport_routes.js';
 import { uberLiveMoneyRoutes } from './uber_live_money_routes.js';
 import { publicApiRoutes, publicCors } from './public_api_routes.js';
+import { driverCategoryRoutes } from './driver_category_routes.js';
 import { registerRoutes } from './register_routes.js';
 /* Folding two people into one, and moving the money with them — the operation
    src/persons.js refuses to do by itself the moment either carries an entry. */
@@ -7459,6 +7460,9 @@ uberLiveMoneyRoutes(app, { q, wrap });
    photograph, money and rank for another site to read — a fixed list of
    fields, never a row. Outside the test slice like the module above. */
 publicApiRoutes(app, { q, wrap });
+/* Driver category: the list with its flags, one person's history, and the set
+   (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
+driverCategoryRoutes(app, { q, wrap });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

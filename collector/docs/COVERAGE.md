@@ -5646,6 +5646,47 @@ untouched, and nothing projected is ever added into `accounted`.
   in api/public/unbooked.js failed it in the full suite on 2026-10-14. Use
   `dubaiDay` / `dubaiClock` (api/public/tz.js).
 
+* **EVERY TABLE THAT POINTS AT A PERSON MUST FOLLOW A FOLD.** Folds delete
+  `driver` rows (`src/persons.js` twice, `api/person_merge_routes.js`). A new
+  table with a foreign key to `driver(id)` blocks every fold of a person it
+  holds: the merge rolls back, and `refreshPersons` leaves an empty person
+  behind (the review of 2026-12-17, driver category and tiers). Move the rows
+  in the fold — `followPersonFold` (charging), `followCategoryFold`
+  (category, overrides, tier months) — and test a fold with rows present. A
+  future merge MIGRATION must do the same by hand.
+
+* **`driver_day.platforms` IS EMPTY ON 41% OF ACCOUNT-DAYS** (53,859 of
+  131,418, measured 2026-12-17); where it is filled it always matches the
+  account. Guard an account join by platform only when the day names one
+  (`src/driver_tiers.js` SAME_PLATFORM) — requiring it drops four days in ten
+  of money.
+
+* **A PERSON ROW CARRIES NO FLEET.** `driver.fleet_id` is NULL on every one of
+  the 323 person records on production (measured 2026-12-17, FIX-STATUS DCT).
+  A person's fleet is what his accounts' most recent `driver_day` says, then
+  `driver_platform_state.fleet_id`. A route that filters a person list by
+  `driver.fleet_id` hands a one-fleet reader nobody.
+
+* **THE HOTEL CHANNEL'S ACCOUNT STATE IS ALWAYS 'active'.** All 193 hotel rows
+  in `driver_platform_state` read `active` (measured 2026-12-17): the channel
+  reports no account state, and the row is synthesised. Judge "still live on a
+  platform" on Uber, Bolt and Yango only, or every cancelled hotel driver is
+  flagged for nothing (FIX-STATUS DCT, `api/driver_category_routes.js`).
+
+* **mockapi.mjs ANSWERS EVERY UNKNOWN /api/ PATH WITH `[]`.** A catch-all
+  `app.get(/^\/api\//, …)` sits near the end of the file. A mock route added
+  after it is never reached, and the page under test reads `[]` as a real
+  answer (2026-12-17: the Driver category page drew "0 people"). Put new mock
+  routes above it.
+
+* **THE PHONE HARNESS COUNTS EVERY UNRECORDED API CALL AS A FAILURE.**
+  `test/phone_harness.mjs` serves recorded answers, and
+  `test/phone_classic.test.mjs` fails "every API call was answered from the
+  recording" on any call the recording lacks. A new read on a phone screen
+  needs either a recorded answer (which moves the frozen DOM) or a harness
+  answer saying what the recorded server would have said; `/api/auth/me` and
+  `/api/driver-category` are answered that way.
+
 ## The exact bank wire EXISTS — `REPORT_TYPE_PAYMENTS_ORGANIZATION`, probed 2026-09-16
 
 The product has never held the amount Uber actually sent to the bank. `bank_payout`

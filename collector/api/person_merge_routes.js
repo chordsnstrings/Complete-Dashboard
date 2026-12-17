@@ -32,6 +32,7 @@
 import { signedInActor } from './access/actor.js';
 import { mergedIds } from './identity_map.js';
 import { followPersonFold } from '../src/charging_links.js';
+import { followCategoryFold } from '../src/driver_category.js';
 
 const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
 
@@ -113,6 +114,9 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       /* A PowerDrive charging decision about the dropped person follows them
          (src/charging_links.js), inside this transaction. */
       await followPersonFold(tq, keep, [drop]);
+      /* …and the dropped person's category history, overrides and tier
+         months (src/driver_category.js followCategoryFold). */
+      await followCategoryFold(tq, keep, [drop]);
       /* The dropped row goes only once nothing points at it. */
       await tq(`DELETE FROM driver WHERE id = $1`, [drop]);
       return { moved: moving.length,

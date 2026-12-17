@@ -482,6 +482,7 @@ const VIEWS = [
   /* Beside Compliance, because it is where most of that page's documents now
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
+  { id: 'driver-category', label: 'Driver category', ic: '⌸', sec: 'People', sub: 'Who each driver is to the company — Company (New, Commissioned, Fixed Salary), Investor or Cancelled — set by HR or Operations, every change kept with its date and who made it' },
   { id: 'hr-roster', label: 'HR roster', ic: '⊟', sec: 'People', sub: 'The HR system’s driver export — every person’s passport, Emirates ID, licence, visa and RTA permit expiry, and the upload that brings a new export in' },
   /* Because the fold is now partly a RULE, and a rule that joins two humans
      has to be readable by the person who knows them. Under People rather than
@@ -970,6 +971,7 @@ const V = {};
    an already-queued timer, and a frame was painted in between 18 times in
    300 (the review of 2026-10-27). */
 const PAGE_OF = {
+  'driver-category': './drivercategory.js',
   'hr-roster': './hrroster.js',
   'import-sheet': './importsheet.js',
   'low-performers': './lowperf.js',
@@ -3175,6 +3177,7 @@ V.watchlist = async (root) => (await page('watchlist')).watchListPage(root, stat
 V.performance = async (root) => (await page('performance')).renderPerformance(root, state.param);
 V['same-person'] = async (root) => (await page('same-person')).renderSamePerson(root);
 V['hr-roster'] = async (root) => (await page('hr-roster')).renderHrRoster(root);
+V['driver-category'] = async (root) => (await page('driver-category')).renderDriverCategory(root, state.param, state.sub);
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);

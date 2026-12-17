@@ -63,6 +63,7 @@ import { actualEarningsTile } from './actualearnings.js';
    other views do not say. */
 import { dubaiDay } from './tz.js';
 import { unlessWithheld } from './access.js';
+import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, catFailure, TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong } from './category.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { makeMap, fitTo } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
@@ -4580,6 +4581,19 @@ export async function renderDriver(root, addr, tab = 'overview') {
   if (canon !== addr) rewriteParam(canon);
   head.innerHTML = '';
   head.append(identityCard(prof));
+  /* THE DRIVER CATEGORY BADGE (FIX-STATUS DCT): "Company · Commissioned",
+     "Cancelled · 12 Dec · Resigned", "Not yet set". Read beside the page and
+     never blocking it. A 404 is a server with no categories: nothing drawn.
+     Read-only here; the Driver category page sets it. */
+  if (prof.person_id != null) {
+    /* Placed after the card when it answers — never a placeholder first, which
+       would be DOM the old skin's frozen record never had. */
+    const card = head.lastElementChild;
+    const put = (html) => { if (alive(gen) && card?.isConnected) card.after(el('p', 'cap dcat-badge', html)); };
+    qAll(`/api/driver-category/${encodeURIComponent(prof.person_id)}/history`)
+      .then((h) => put(`Category ${catBadge(h.current || {}, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a href="${href('driver-category')}">every driver\u2019s category</a>`))
+      .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
+  }
   /* A PERSON WITH NO LIVE PLATFORM ACCOUNT stops here, and the card has
      already said why. Every endpoint below keys on a provider account id;
      there is none, so asking them would put nine "could not load this panel"
@@ -4684,6 +4698,10 @@ export async function renderDriverDirectory(root) {
   /* PowerDrive's wallets, read beside the directory rather than after it —
      the directory is the slow request here, so this one is free. */
   const walletsP = qAll('/api/charging/wallets').catch((e) => ({ _err: e }));
+  /* Each person's driver category (FIX-STATUS DCT), beside the directory for
+     the same reason. A 404 is a server with no categories (the frozen
+     harnesses' mock): no column and nothing said. */
+  const catsP = qAll('/api/driver-category').catch((e) => ({ _err: e }));
   const rows = (await qAll('/api/drivers/directory')).map((r) => ({
     ...r,
     /* TRUE OR NOTHING, never false.
@@ -4731,6 +4749,18 @@ export async function renderDriverDirectory(root) {
       else o.fleet = (o.fleet || 0) + w.fleet_limit_available;
     } else if (w.balance != null) { o.balance = (o.balance || 0) + w.balance; o.n += 1; }
     walletBy.set(k, o);
+  }
+  /* THE CATEGORY, joined on the person like the wallet. A person the
+     category list does not carry (a row of another fleet's, withheld from
+     this role) reads a dash with that reason — never "Not yet set", which
+     is a statement about him. */
+  const cats = await catsP;
+  const catOk = Boolean(cats && !cats._err && Array.isArray(cats.rows));
+  const catBy = new Map(catOk ? cats.rows.map((c) => [String(c.person_id), c]) : []);
+  const catTierMonth = catOk ? (cats.rows.find((c) => c.tier)?.tier?.month || null) : null;
+  for (const r of rows) {
+    r._cat = r.person_id != null ? catBy.get(String(r.person_id)) || null : null;
+    r._catk = r._cat ? catKey(r._cat) : null;
   }
   for (const r of rows) {
     const w = r.person_id != null ? walletBy.get(String(r.person_id)) : null;
@@ -4885,6 +4915,15 @@ export async function renderDriverDirectory(root) {
       render: (r) => (r.active_in_window
         ? pill('drove', 'ok')
         : r.ever_driven ? pill('no trip', 'warn') : pill('never driven', 'bad')) },
+    ...(catOk ? [{ label: 'Category', key: '_catk', sortValue: (r) => (r._cat ? CAT_KEYS.indexOf(r._catk) : 99),
+      render: (r) => (r._cat ? catBadge(r._cat)
+        : r.person_id == null
+          ? '<span class="ent-off" title="this account is not placed on a person, and a category belongs to a person">—</span>'
+          : '<span class="ent-off" title="this person is not on the category list your role reads">—</span>') },
+      /* Last month's tier (FIX-STATUS TIER), beside the category it is judged in. */
+      { label: catTierMonth ? `Tier, ${monthLong(catTierMonth)}` : 'Tier', key: '_tierk',
+        sortValue: (r) => (r._cat?.tier ? ['A', 'B', 'C', 'none'].indexOf(tierKey(r._cat.tier)) : 99),
+        render: (r) => (r._cat ? tierBadge(r._cat.tier) : '') }] : []),
     ...(anyState ? [{ label: 'Standing', key: 'platform_state',
       render: (r) => (r.platform_state
         ? pill(r.platform_state, STATE_TONE(r.platform_state))
@@ -5081,12 +5120,15 @@ export async function renderDriverDirectory(root) {
           + (ak && r.licence_expires ? `<small class="dim lic-d">${esc(dateStr(`${String(r.licence_expires).slice(0, 10)}T12:00:00`))}</small>` : '');
       } },
   ];
-  const draw = (list, term) => {
+  const draw = (list, term, catLabel = null) => {
     tblP.body.innerHTML = '';
     if (!list.length) {
       /* Names the search, not the date range. "No data for this range yet" on
-         a search with no match blames the window for a typo. */
-      tblP.body.append(note(`No driver matches “${term}”. Searching name, plate and platform across the `
+         a search with no match blames the window for a typo. A category
+         filter with nobody in it says that, not that a search failed. */
+      tblP.body.append(note(catLabel && !term
+        ? `Nobody on the books is in “${catLabel}”. Everyone is loaded, so this is the whole roster.`
+        : `No driver ${catLabel ? `in “${catLabel}” ` : ''}matches “${term}”. Searching name, plate and platform across the `
         + `${fmt(rows.length)} people on the books — everyone is loaded, so this is the whole roster and `
         + 'not a page of it.'));
       return;
@@ -5135,12 +5177,30 @@ export async function renderDriverDirectory(root) {
   }
 
   draw(rows, '');
-  bar.querySelector('#dq').oninput = (e) => {
-    const t = e.target.value.trim().toLowerCase();
-    const list = t ? rows.filter((r) => `${r.driver_name} ${r.plate} ${(r.platforms || []).join(' ')}`.toLowerCase().includes(t)) : rows;
+  /* The category filter sits beside the search and narrows with it. */
+  if (catOk) {
+    const sel = el('select', null, `<option value="">Every category</option>${CAT_KEYS.map((k) => `<option value="${k}">${esc(CAT_KEY_LABEL[k])}</option>`).join('')}`);
+    sel.id = 'dcatf'; sel.setAttribute('aria-label', 'Driver category');
+    bar.insertBefore(sel, bar.querySelector('#dn'));
+    const tsel = el('select', null, `<option value="">Every tier</option>${TIER_KEYS.map((k) => `<option value="${k}">${esc(TIER_KEY_LABEL[k])}</option>`).join('')}`);
+    tsel.id = 'dtierf'; tsel.setAttribute('aria-label', 'Tier');
+    bar.insertBefore(tsel, bar.querySelector('#dn'));
+  } else if (cats?._err && !noCategories(cats._err)) {
+    tblP.panel.append(el('p', 'cap', `Category: ${catFailure(cats._err)} — the column is left off.`));
+  }
+  const refilter = () => {
+    const t = bar.querySelector('#dq').value.trim().toLowerCase();
+    const k = bar.querySelector('#dcatf')?.value || '';
+    let list = t ? rows.filter((r) => `${r.driver_name} ${r.plate} ${(r.platforms || []).join(' ')}`.toLowerCase().includes(t)) : rows;
+    if (k) list = list.filter((r) => r._cat && catMatches(r._cat, k));
+    const tk = bar.querySelector('#dtierf')?.value || '';
+    if (tk) list = list.filter((r) => r._cat?.tier && tierKey(r._cat.tier) === tk);
     bar.querySelector('#dn').textContent = summary(list.length);
-    draw(list, t);
+    draw(list, t, [k ? CAT_KEY_LABEL[k] : null, tk ? TIER_KEY_LABEL[tk] : null].filter(Boolean).join(', ') || null);
   };
+  bar.querySelector('#dq').oninput = refilter;
+  bar.querySelector('#dcatf')?.addEventListener('change', refilter);
+  bar.querySelector('#dtierf')?.addEventListener('change', refilter);
   if (notFilled.length) {
     tblP.panel.append(note(`${countOf(notFilled.length, 'person', 'people')} here carry `
       + (inferredPlaceholder
