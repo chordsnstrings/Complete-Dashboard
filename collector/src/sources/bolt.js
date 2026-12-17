@@ -703,7 +703,22 @@ export function portalRow(o, c, plates = null) {
        arrival, which is why the two are read separately. */
     pickup_addr: route[0] || null,
     dropoff_addr: route.length > 1 ? route[route.length - 1] : null,
-    distance_km: money(o.distance),
+    /* A DISTANCE ONLY FOR A RIDE THAT RAN (2026-12-17, CAL-T5). The rule BQP
+       put on the price, applied to the distance it left behind: since
+       September the portal also writes the QUOTED route distance on a
+       booking that never ran, and every km sum filters only on has_distance.
+       Measured on production: not-run Bolt bookings carrying a distance went
+       from 18–21 a month in July and August to 260, 300 and 302 in
+       September, October and November — 2,976 km in November on top of
+       5,407 km of completed rides (+55%), up to 5% on one driver's km and
+       2.6–3.2% on a plate's. A car does not drive a route nobody rode, and a
+       fee Bolt charged for a cancellation or a no-show is money, not
+       kilometres, so `finished` alone carries one. The quote stays in
+       raw.distance; sql/schema_v138.sql clears the ones already stored.
+       (Bolt's fleet-integration feed sends no ride_distance on an order that
+       did not finish — 0 of 5,641 on production — so its fill cannot put one
+       back.) */
+    distance_km: String(o.status || '').toLowerCase() === 'finished' ? money(o.distance) : null,
     status: o.status || null,
     product: o.category || null,
     payment_type: o.payment_method || null,

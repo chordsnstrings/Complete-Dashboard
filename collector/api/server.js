@@ -422,6 +422,7 @@ function logPlan(text, params, ms) {
    with time zone"). The full error is logged; the caller gets a reference to
    quote. The real fix for this class of bug is test/route_smoke.test.mjs,
    which executes every route rather than grepping for it. */
+import { moneyGrainSql } from './money_grain_sql.js';
 import { custodyOverWindow, custodyCountOverWindow, vehicleLatest, peopleCount, peopleCountStored, personKeyStored, NAMED, JOIN_TRIP, personFold, custodyRefs, custodyNames } from './custody_sql.js';
 import { TELEMETRY_PLATES, LATEST_FIX, REAL_FIX, ROSTER_KEEP } from './telemetry_sql.js';
 /* The tracker roster's read side (FIXLIST C18): which CABMAN plates the
@@ -1815,11 +1816,9 @@ app.get('/api/drivers/leaderboard', wrap(async (req, res) => {
        SELECT person_key AS person,
               round(sum(money)::numeric, 2) AS money,
               count(*) FILTER (WHERE money IS NOT NULL)::int AS money_days,
-              CASE WHEN bool_or(money IS NOT NULL AND money_period_days IS NULL) THEN NULL
-                   ELSE max(money_period_days) END AS money_period_days,
-              CASE WHEN count(DISTINCT money_source) FILTER (WHERE money_source <> 'none') > 1
-                   THEN 'mixed'
-                   ELSE max(money_source) FILTER (WHERE money_source <> 'none') END AS money_source
+              /* From the days that carry money (api/money_grain_sql.js, CAL-M6). */
+              ${moneyGrainSql().period} AS money_period_days,
+              ${moneyGrainSql().source} AS money_source
          FROM driver_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($4::text IS NULL OR fleet_id = $4)

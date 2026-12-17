@@ -315,6 +315,7 @@ check('every route the source declares is actually registered on the app',
      needs a new view. */
   const REDEFINED = {
     trip_cash: 'schema_v136.sql keeps schema_v80.sql\'s thirteen columns; only Bolt\'s cash_amount and cash_basis change (CAL-C5)',
+    custody_live: 'schema_v137.sql keeps schema_v19.sql\'s thirteen columns; only revenue (has_fare: no complimentary ride) and km (has_distance\'s bounds) change (CAL-R7)',
   };
   const dup = Object.entries(defs).filter(([v, fs]) => fs.length > 1 && !REDEFINED[v]);
   check('no view is defined in two schema files, which fails only on the second boot',

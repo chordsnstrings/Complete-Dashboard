@@ -458,6 +458,15 @@ export const SCHEMA_FILES = [
      its order is held, at most the price where not; v80's columns unchanged
      (FIX-STATUS CASH, CAL-C5). */
   'schema_v136.sql',
+  /* driver_statement_day.root_priced (the running week's REST net_fare is
+     only the tail since the last daily payout, CAL-M1), and custody_live's
+     revenue and km on has_fare's and has_distance's rules — v19's thirteen
+     columns unchanged (CAL-R7). */
+  'schema_v137.sql',
+  /* Trip fields that are not what they claim: Bolt's quoted route distance
+     on a booking that never ran (CAL-T5), and a hotel end time hours past
+     any drive the booking could have been (CAL-T2). Lossless: raw keeps both. */
+  'schema_v138.sql',
   /* cash_fare_day.at_most — the Bolt cash trips whose figure is a ceiling —
      and card_fare_day rebuilt from the new trip_cash (FIX-STATUS CASH). */
   'schema_v142.sql',

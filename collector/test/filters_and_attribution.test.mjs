@@ -78,15 +78,18 @@ for (let d = 1; d <= 12; d++) {
 /* Custody, so alerts can be attributed. Rida holds ECO-1 on four days and Sana
    on sixteen — so ALPHABETICALLY Rida wins ("Rida" < "Sana"), while by event
    count Sana does. That inversion is the whole point of the fixture. */
-for (let d = 1; d <= 20; d++) {
+const layCustody = async () => {
+  for (let d = 1; d <= 20; d++) {
+    await q(`INSERT INTO vehicle_driver_day (plate, day, driver_ext_id, platform, driver_name,
+               fleet_id, trips, km, is_primary)
+             VALUES ('ECO-1',$1,$2,'uber',$3,'ecosine',5,60,true)`,
+    [D(d), d <= 4 ? 'e-rida' : 'e-sana', d <= 4 ? 'Rida Aslam' : 'Sana Iqbal']);
+  }
   await q(`INSERT INTO vehicle_driver_day (plate, day, driver_ext_id, platform, driver_name,
              fleet_id, trips, km, is_primary)
-           VALUES ('ECO-1',$1,$2,'uber',$3,'ecosine',5,60,true)`,
-  [D(d), d <= 4 ? 'e-rida' : 'e-sana', d <= 4 ? 'Rida Aslam' : 'Sana Iqbal']);
-}
-await q(`INSERT INTO vehicle_driver_day (plate, day, driver_ext_id, platform, driver_name,
-           fleet_id, trips, km, is_primary)
-         VALUES ('EGA-1','2026-08-05','g-omar','hotel','Omar Nasser','egari',3,40,true)`);
+           VALUES ('EGA-1','2026-08-05','g-omar','hotel','Omar Nasser','egari',3,40,true)`);
+};
+await layCustody();
 
 /* Alerts: four on Rida's days, sixteen on Sana's, all on the Ecosine plate;
    five on the Egari plate. One alert type falls in none of the four buckets,
@@ -140,6 +143,12 @@ await q(`INSERT INTO collection_run (source, fleet_id, mode, status, rows_writte
                 ('bolt','ecosine','incremental','partial',0,'2026-08-31T20:00:00Z',
                  'FI roster ecosine: code=503 NOT_AUTHORIZED hint=COMPANIES_NOT_ALLOWED')`);
 await refreshRollups({ db });
+/* A full rollup now rebuilds vehicle_driver_day from the trips (CAL-R6,
+   src/rollup.js), and this fixture's custody is deliberately NOT the trips'
+   (both drivers book ECO-1 every day; the custody inversion is the point),
+   so it is laid again over what the rollup derived. */
+await q('DELETE FROM vehicle_driver_day');
+await layCustody();
 
 const { server, get } = await mountAll(db);
 const body = async (path) => (await get(path)).body;

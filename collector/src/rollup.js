@@ -41,6 +41,7 @@ import { dubaiIso } from './util.js';
    writes, so the ordering argument below does not reach them. */
 import { refreshFirstOnline, refreshCashFareDay } from './history_rollup.js';
 import { refreshCoverageDay } from './coverage_rollup.js';
+import { rebuildCustody } from './custody.js';
 
 const SRC = 'rollup';
 
@@ -157,13 +158,32 @@ async function refreshGrain(db, { table, bucket, expr, since }) {
   const set = COLS.map((c) => `${c} = EXCLUDED.${c}`).join(', ');
   const from = since ? snapToBucket(since, bucket) : null;
   const where = from ? 'AND n.local_day >= $1::date' : '';
+  const [{ t0 }] = (await db.query('SELECT now()::text AS t0')).rows;
   const { rowCount } = await db.query(
     `INSERT INTO ${table} (${bucket}, platform, fleet_id, ${COLS.join(', ')}, computed_at)
      SELECT ${bucket}, platform, fleet_id, ${COLS.join(', ')}, now()
      FROM (${grainSql(expr, bucket, where)}) g
      ON CONFLICT (${bucket}, platform, fleet_id) DO UPDATE
        SET ${set}, computed_at = now()`, from ? [from] : []);
+  /* And the buckets this pass did not produce, gone — the sweep
+     refreshPersonMonth and refreshDriverDays carry (CAL-K2, CAL-M5). The
+     same upsert-never-delete shape left a person's re-keyed months standing
+     beside the new ones there; here a (bucket, platform, fleet) whose trips
+     all moved to another fleet or were withdrawn would keep its old counts.
+     None stood on production on 2026-12-17 (every row of the three was
+     written by that day's passes), so this changes no figure today — it is
+     the same defect, closed before it bites. */
+  await sweep(db, table, bucket, t0, from);
   return rowCount || 0;
+}
+
+/* Remove the rows of `table` inside the pass's window that the pass did not
+   write: every row it wrote carries computed_at = now() of a statement that
+   began after t0. `from` bounds a narrow pass; a full pass passes null. */
+async function sweep(db, table, col, t0, from) {
+  await db.query(
+    `DELETE FROM ${table} WHERE computed_at < $1::timestamptz ${from ? `AND ${col} >= $2::date` : ''}`,
+    from ? [t0, from] : [t0]);
 }
 
 /* Month bounds and the platform list, which the month grain also carries. Kept
@@ -188,6 +208,7 @@ async function refreshPersonMonth(db, since) {
   // Month-grained as well, so the same snap applies: a person's August row
   // rebuilt from five days of August is a person who worked five days.
   const from = since ? snapToBucket(since, 'month') : null;
+  const [{ t0 }] = (await db.query('SELECT now()::text AS t0')).rows;
   const { rowCount } = await db.query(
     /* fleets, beside the platforms already stored.
        ─────────────────────────────────────────────────────────────────────
@@ -222,6 +243,27 @@ async function refreshPersonMonth(db, since) {
            bookings = EXCLUDED.bookings, revenue = EXCLUDED.revenue, km = EXCLUDED.km,
            platforms = EXCLUDED.platforms, fleets = EXCLUDED.fleets, computed_at = now()`,
     from ? [from] : []);
+  /* A PERSON KEY THE REGISTER NO LONGER PRODUCES IS GONE (2026-12-17,
+     CAL-K2).
+     ─────────────────────────────────────────────────────────────────────
+     This was an upsert on (person_key, month) and nothing ever deleted. When
+     the identity register re-keys a person (the review of 2026-10-08 and
+     every ruling since), the new key's months are written and the old key's
+     stay for ever beside them: the same bookings twice, and a phantom person
+     who stops working the month the re-key landed. Measured on production
+     2026-12-17, after that day's full pass: 450 keys in this table against
+     277 on the trips; 172 keys (1,517 rows, 93,130 bookings) that appear on
+     no trip at all; Nov 2025 265 people / 51,963 bookings against 155 /
+     40,452. #retention read November's leavers as 34 against a true 13 — the
+     first name on its stopped list a key retired in October — and the
+     playbook's first-month ramp took min(month) from the same rows.
+     docs/COVERAGE.md said a full rebuild converges; for this table it never
+     did.
+
+     Swept as refreshOnlineHours sweeps: every row written above carries
+     computed_at = now() of a statement that began after t0, so a row older
+     than t0 in the months this pass covers is one it did not produce. */
+  await sweep(db, 'rollup_person_month', 'month', t0, from);
   return rowCount || 0;
 }
 
@@ -667,6 +709,28 @@ async function refreshRollupsInner({ db = pool, days = null } = {}) {
   /* What has landed per dataset, fleet and day, for /api/coverage
      (src/coverage_rollup.js). Reads the collector-written tables only. */
   out.push(await runOne(db, 'coverage_day', () => refreshCoverageDay(db, { since })));
+  /* vehicle_driver_day, ON EVERY FULL PASS (2026-12-17, CAL-R6).
+     ─────────────────────────────────────────────────────────────────────
+     FIX-STATUS BQP2 said the boot rollup rebuilds it, and nothing here did:
+     its only writer was rebuildCustody at the end of a collection run, over
+     that run's own window (3 days half-hourly, 30 at the 21:00 UTC catch-up,
+     history on the Sunday backfill). So a migration that changes trip money
+     never reached it — after sql/schema_v135.sql cleared Bolt's quotes from
+     trip.price it still held AED 54,928.50 of them over 1 Sep – 13 Dec, 95
+     plates: the vehicle page's "who drove it" read one plate's November at
+     15,477.31 beside its own daily revenue of 14,902.31, the same 278 trips.
+
+     A full pass (boot, the nightly 02:40 Dubai, a backfill) now rewrites it
+     from custody_live over everything held, so whatever changed trip — a
+     migration, a backfill, sql/schema_v137.sql's revenue rule (CAL-R7) —
+     reaches it the same day. Not on a narrow pass: the collection run that
+     triggers those already rebuilt its own window. Measured on production:
+     custody_live over all history is about 31 s and 77,834 rows, so it gets
+     the full pass's statement allowance, on one pinned client. */
+  if (!since) {
+    out.push(await runOne(db, 'vehicle_driver_day', () =>
+      withStatementTimeout(db, FULL_PASS_TIMEOUT_MS, (c) => rebuildCustody({ from: '1900-01-01', db: c }))));
+  }
   out.push(await runOne(db, 'driver_lifetime', () => refreshLifetime(db)));
   /* Last, and deliberately: it reads the collector-written tables, not the
      rollups, so it does not depend on this order — but running it here means
@@ -990,7 +1054,12 @@ export async function refreshStatements(db = pool) {
                p.days::int AS period_days,
                p.net / p.days AS net, p.tips / p.days AS tips,
                p.salik / p.days AS salik, p.cash / p.days AS cash,
-               p.gross / p.days AS gross, p.fees / p.days AS fees
+               p.gross / p.days AS gross, p.fees / p.days AS fees,
+               /* Kept, not only ranked on (sql/schema_v137.sql, CAL-M1): a
+                  day whose winner is net_fare alone is the running payment
+                  period's unsettled tail, and driver_day has to be able to
+                  tell that from Uber's filed net. */
+               p.root_priced
         FROM per p
         CROSS JOIN LATERAL generate_series(p.period_start, p.period_end, interval '1 day') AS d(day)
         ORDER BY p.platform, p.fleet_id, p.driver_ext_id, d.day,
@@ -1009,20 +1078,23 @@ export async function refreshStatements(db = pool) {
                -- limits what can be claimed about the day.
                max(period_days) AS period_days,
                sum(net) AS net, sum(tips) AS tips, sum(salik) AS salik, sum(cash) AS cash,
-               sum(gross) AS gross, sum(fees) AS fees
+               sum(gross) AS gross, sum(fees) AS fees,
+               -- Root-priced only when EVERY account folded in was: one
+               -- account's tail makes the folded figure part tail.
+               bool_and(root_priced) AS root_priced
         FROM resolved
         GROUP BY platform, fleet_id, lower(regexp_replace(driver_name, '\\s+', ' ', 'g')), day
       )
       INSERT INTO driver_statement_day
         (platform, fleet_id, driver_name, driver_ext_id, day,
-         net, tips, salik, cash, gross, fees, period_days, source, pseudo)
+         net, tips, salik, cash, gross, fees, period_days, source, pseudo, root_priced)
       SELECT platform, fleet_id, driver_name, driver_ext_id, day,
-             net, tips, salik, cash, gross, fees, period_days, 'uber_rest', false
+             net, tips, salik, cash, gross, fees, period_days, 'uber_rest', false, root_priced
       FROM folded
       ON CONFLICT (platform, fleet_id, name_key, day, source) DO UPDATE SET
         net = EXCLUDED.net, tips = EXCLUDED.tips, salik = EXCLUDED.salik,
         cash = EXCLUDED.cash, gross = EXCLUDED.gross, fees = EXCLUDED.fees,
-        period_days = EXCLUDED.period_days,
+        period_days = EXCLUDED.period_days, root_priced = EXCLUDED.root_priced,
         driver_ext_id = EXCLUDED.driver_ext_id,
         ingested_at = now()`);
     await db.query('COMMIT');
@@ -1083,6 +1155,22 @@ const PERSON = (nameCol, idCol) => personKey(idCol, nameCol);
    pass grows with the history it rebuilds. It runs at boot and nightly only,
    under the roll-up's advisory lock; quarter-hourly passes keep 120 s. */
 export const FULL_PASS_TIMEOUT_MS = 600000;
+/* One pinned client with a longer statement allowance, for a pass that
+   calls code taking a `db` handle (rebuildCustody). PGlite has no pool and
+   no timeout to lift, and is handed through as it is. */
+export async function withStatementTimeout(db, timeoutMs, fn) {
+  if (typeof db.connect !== 'function') return fn(db);
+  const client = await db.connect();
+  let broken = false;
+  try {
+    await client.query(`SET statement_timeout = ${Number(timeoutMs) | 0}`);
+    return await fn(client);
+  } finally {
+    await client.query('RESET statement_timeout').catch(() => { broken = true; });
+    client.release(broken);
+  }
+}
+
 export async function queryWithoutJit(db, sql, params, { timeoutMs = null } = {}) {
   if (typeof db.connect !== 'function') return db.query(sql, params);
   const client = await db.connect();
@@ -1113,8 +1201,54 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
      the narrow-refresh bound has to be spelled against each of them. */
   const dayBound = since ? 'AND day >= $1::date' : '';
 
+  /* M6: which platform terms a day's grain and label are read from — see the
+     money CTE below. A term that carries no money does not limit what can be
+     said about money that came from somewhere else. */
+  const TERM = 'coalesce(s2.net, f.trip_money)';
+  const STMT_ALL = 's2.net IS NOT NULL';
+  const FARE_ALL = 's2.net IS NULL AND f.trip_money IS NOT NULL';
+  const STMT_NZ = 's2.net <> 0';
+  const FARE_NZ = 's2.net IS NULL AND f.trip_money <> 0';
+  const ANY_NZ = `count(*) FILTER (WHERE ${TERM} <> 0) > 0`;
+  const grainOf = (st, fa) => `CASE WHEN bool_or(CASE WHEN ${st} THEN s2.period_days IS NULL
+                                                    WHEN ${fa} THEN false END) THEN NULL
+                   ELSE max(CASE WHEN ${st} THEN s2.period_days WHEN ${fa} THEN 1 END) END`;
+
+  /* THE PASS'S OWN CLOCK, for the sweep after the upsert (CAL-M5, below).
+     As text, so the microseconds survive the round trip through a JS Date. */
+  const [{ t0 }] = (await db.query('SELECT now()::text AS t0')).rows;
+
   await queryWithoutJit(db,
-    `WITH jobs AS (
+    `WITH
+     /* THE RUNNING WEEK'S UBER TAIL IS NOT THE WEEK (2026-12-17, CAL-M1).
+        ─────────────────────────────────────────────────────────────────
+        A statement day whose period was priced from REST net_fare alone
+        (driver_statement_day.root_priced = false, sql/schema_v137.sql) is
+        the CURRENT payment period, and every Uber driver here is paid daily:
+        it is what is still unpaid since his last payout, spread over seven
+        days. Measured on production 2026-12-17, open week 14–20 Dec: 91
+        drivers, statement net 31,596.37 against 97,175.82 of fare less
+        Uber's fee on their trips of 14–17 Dec; one driver 87.44 on the Net
+        earnings tile (153.00 × 4/7 — exactly his last two trips) for a week
+        whose 13 trips came to 508.03. The closed week before agrees with
+        its trips to 0.3%.
+
+        So such a day takes NO statement here (stmt_pf below) and is valued
+        from its trips — each Uber trip at its fare plus Uber's service fee
+        (negative) from Uber's own payments report, the same fare + fee the
+        statement's net is built from (NET_FARE_SQL). A trip the payments
+        report has not reached yet (the live feed prices it first, without a
+        fee — 52 in December, all of the last day) counts at its price, as
+        every Uber trip on a day with no statement always has. When the
+        week closes and Uber's root arrives, the statement takes the days
+        back and nothing here applies. Only these days: a day with no
+        statement at all keeps the trips' fares (money-breakdown says so),
+        because that is a different question with a history behind it. */
+     open_tail AS (
+       SELECT DISTINCT ${personKeyStored('driver_statement_day')} AS person, day
+         FROM driver_statement_day
+        WHERE source <> 'ledger' AND platform = 'uber' AND root_priced = false ${dayBound}),
+     jobs AS (
        SELECT n.driver_ext_id, n.driver_name, n.local_day AS day, n.fleet_id, n.platform, n.plate,
               n.outcome, n.distance_km, n.has_distance, n.price, n.has_fare, n.ended_at,
               ${MIN_OF('n.requested_at')} AS s,
@@ -1128,9 +1262,18 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
                  same register, and test/person_key.test.mjs compares the two
                  on every row), so it is read here once, by the primary key —
                  trip_norm's SELECT t.* was frozen before the column existed. */
-              ${personKeyStored('tk')} AS person
+              ${personKeyStored('tk')} AS person,
+              /* Uber's fee on this trip, read only on an open-tail day. Two
+                 WHENs, not one AND: CASE branches are evaluated in order and
+                 an AND's are not, so raw is never detoasted for the rest of
+                 history. */
+              CASE WHEN ot.person IS NULL THEN NULL
+                   WHEN jsonb_typeof(tk.raw -> 'uber_payments' -> 'service_fee') = 'number'
+                   THEN (tk.raw -> 'uber_payments' ->> 'service_fee')::numeric END AS open_fee
          FROM trip_norm n
          JOIN trip tk ON tk.platform = n.platform AND tk.external_id = n.external_id
+         LEFT JOIN open_tail ot
+           ON n.platform = 'uber' AND ot.person = ${personKeyStored('tk')} AND ot.day = n.local_day
         WHERE n.is_booking AND coalesce(btrim(n.driver_ext_id), '') <> '' ${bound}),
      gapped AS (
        /* The furthest any earlier job in this driver-day ran to. A job with no
@@ -1217,7 +1360,9 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
         disagreeing with the reconciliation about who earned what. */
      fare_pf AS (
        SELECT person, day, platform,
-              round(sum(price) FILTER (WHERE has_fare)::numeric, 2) AS fares
+              /* The trips' own money: the fares, less Uber's fee on an
+                 open-tail day (open_fee is NULL everywhere else). */
+              round(sum(price + coalesce(open_fee, 0)) FILTER (WHERE has_fare)::numeric, 2) AS trip_money
          FROM jobs GROUP BY person, day, platform),
      /* Which ext_id a person's day belongs to. driver_day is keyed on
         driver_ext_id, so a person working two platform accounts in one day has
@@ -1249,7 +1394,9 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
                  figure has to be able to say so. */
               max(period_days)              AS period_days
          FROM driver_statement_day
-        WHERE source <> 'ledger' ${dayBound}
+        /* root_priced = false is the running period's unsettled tail, not
+           the day's statement (open_tail above, CAL-M1). */
+        WHERE source <> 'ledger' AND root_priced IS NOT FALSE ${dayBound}
         /* Named, not positional. This was GROUP BY 1, 3, 4 and adding a column
            in the middle silently shifted an ordinal onto an aggregate. */
         GROUP BY person, day, platform),
@@ -1265,7 +1412,7 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
               sum(s2.trips)::int               AS stmt_trips,
               /* One term per platform, then summed. NULL only when no platform
                  on the day reported either kind of money. */
-              round(sum(coalesce(s2.net, f.fares))::numeric, 2) AS money,
+              round(sum(${TERM})::numeric, 2) AS money,
               /* And the grain that figure was measured at, taken the same way
                  round: a fare is priced on the booking, so its window is the
                  day itself; a statement carries whatever window it was filed
@@ -1277,19 +1424,33 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
                  sql/schema_v44.sql. Deliberately not defaulted to 7: guessing
                  the grain is the same class of mistake as guessing the money,
                  and max() alone would have silently dropped the unknown term
-                 and reported the day as measured. */
-              CASE WHEN bool_or(CASE WHEN s2.net IS NOT NULL THEN s2.period_days IS NULL
-                                     WHEN f.fares IS NOT NULL THEN false END) THEN NULL
-                   ELSE max(CASE WHEN s2.net IS NOT NULL THEN s2.period_days
-                                 WHEN f.fares IS NOT NULL THEN 1 END) END AS money_period_days,
+                 and reported the day as measured.
+
+                 ONLY THE TERMS THAT CARRY MONEY (2026-12-17, CAL-M6). A
+                 statement of 0.00 is not null, so a day of per-booking hotel
+                 fares beside an idle Uber account's 0.00 weekly statement was
+                 labelled a seventh of a week — 'Money on … days is a share of
+                 a longer statement' on the driver page, '7-day statements
+                 spread across their days' in the Excel. Measured on
+                 production, November 2026: 287 driver-days over 12 people,
+                 AED 79,830.85, of which 79,547.85 the rows' own fares. A term
+                 that adds nothing to the money says nothing about its grain,
+                 so the grain and the label (pf_statement / pf_fares below)
+                 are read from the non-zero terms; on a day where every term
+                 is zero they are read from all of them, so a 0.00 statement
+                 alone still says what it is. */
+              CASE WHEN ${ANY_NZ} THEN ${grainOf(STMT_NZ, FARE_NZ)}
+                   ELSE ${grainOf(STMT_ALL, FARE_ALL)} END AS money_period_days,
               /* The name the STATEMENT filed under, kept so a day with money
                  and no trips can still be attributed to a person. Without it
                  the fold falls back to the account id on exactly those days,
                  and one human becomes two the moment they are paid for a day
                  the trip feed missed. */
               max(s2.driver_name) AS driver_name,
-              count(*) FILTER (WHERE s2.net IS NOT NULL)::int AS pf_statement,
-              count(*) FILTER (WHERE s2.net IS NULL AND f.fares IS NOT NULL)::int AS pf_fares
+              (CASE WHEN ${ANY_NZ} THEN count(*) FILTER (WHERE ${STMT_NZ})
+                    ELSE count(*) FILTER (WHERE ${STMT_ALL}) END)::int AS pf_statement,
+              (CASE WHEN ${ANY_NZ} THEN count(*) FILTER (WHERE ${FARE_NZ})
+                    ELSE count(*) FILTER (WHERE ${FARE_ALL}) END)::int AS pf_fares
          FROM fare_pf f
          FULL OUTER JOIN stmt_pf s2
            ON s2.person = f.person AND s2.day = f.day AND s2.platform = f.platform
@@ -1451,6 +1612,33 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
        money_source = EXCLUDED.money_source,
        money_period_days = EXCLUDED.money_period_days, person_key = EXCLUDED.person_key,
        computed_at = now()`, p, since ? {} : { timeoutMs: FULL_PASS_TIMEOUT_MS });
+
+  /* UPSERT, THEN SWEEP — a row this pass did not produce is gone
+     (2026-12-17, CAL-M5).
+     ─────────────────────────────────────────────────────────────────────
+     This upserted and never deleted. A person-day's money lands on ONE of
+     his accounts (owner, above), and when that changes — a new booking on
+     another account, a fold, a statement re-keyed — the new owner's row
+     carries the money and the old (account, day) row kept it too. Measured
+     on production 2026-12-17 after a full pass: 2,391 rows untouched by it,
+     214 of them with money, AED 10,863.69 counted twice across 2026 (Mar
+     2,545.06, Jul 2,714.17; 33.72 over three people in November). By month
+     driver_day.stmt_net less driver_statement_day.net matched the stale
+     rows' stmt_net to within a dirham, which is what proves a double count
+     rather than a difference of basis. Rows ahead of today carrying only the
+     running week's spread statement go the same way now that open_tail
+     takes it off them.
+
+     The same shape as refreshOnlineHours and src/history_rollup.js: every
+     row this pass writes carries computed_at = now() of its own statement,
+     which is after t0, so a row older than t0 inside the window the pass
+     covers is one it did not produce. A narrow pass covers day >= since
+     (every source above is bounded there and nothing below it is read); a
+     full pass covers everything. A reader in between sees the previous
+     answer beside the new one, as before — never a hole. */
+  await db.query(
+    `DELETE FROM driver_day WHERE computed_at < $1::timestamptz ${since ? 'AND day >= $2::date' : ''}`,
+    since ? [t0, since] : [t0]);
 
   const { rows } = await db.query('SELECT count(*)::int n FROM driver_day');
   return rows[0].n;
