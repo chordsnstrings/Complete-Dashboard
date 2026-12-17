@@ -39,7 +39,7 @@
    HOTEL, from the bookings' prices: no statement, no payout, no commission
    reported. */
 import { driverScope } from './driver_routes.js';
-import { winDays } from './window.js';
+import { winDays, dubaiSpanSql } from './window.js';
 
 const r2 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
 const n0 = (v) => (v == null ? 0 : Number(v));
@@ -118,6 +118,10 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
     } : null;
 
     /* ── BOLT, from Bolt's own orders ───────────────────────────────────── */
+    /* The Dubai-day window on bolt_fi_order.created_at is written as a RANGE
+       on the column (dubaiSpanSql), not as (created_at AT TIME ZONE …)::date:
+       that form wraps the column, no index on bolt_fi_order can serve it, and
+       test/indexes.test.mjs refuses it (CI shard 3/4 at 4186bde). */
     let bolt = null;
     if (boltIds.length) {
       const [orders, portal, fiFleets] = await Promise.all([
@@ -129,7 +133,7 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
                   round(sum(o.commission), 2)::float AS commission, round(sum(o.net_earnings), 2)::float AS net
              FROM bolt_fi_order o
             WHERE (o.driver_uuid = ANY($3::text[]) OR o.portal_driver_id = ANY($3::text[]))
-              AND (o.created_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date
+              AND ${dubaiSpanSql('o.created_at')}
               AND o.disposition <> 'superseded'
             GROUP BY 1, 2`, [from, to, boltIds]),
         q(`SELECT n.outcome, count(*)::int AS n,
@@ -142,7 +146,7 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
               AND n.local_day BETWEEN $1::date AND $2::date AND n.is_booking
             GROUP BY 1`, [from, to, boltIds]),
         q(`SELECT DISTINCT fleet_id FROM bolt_fi_order
-            WHERE (created_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date`, [from, to]),
+            WHERE ${dubaiSpanSql('created_at')}`, [from, to]),
       ]);
       const pick = (kind, pay = null) => orders.filter((o) => o.kind === kind && (pay == null || o.pay === pay));
       const tot = (arr, k) => r2(arr.reduce((a, x) => a + n0(x[k]), 0));
