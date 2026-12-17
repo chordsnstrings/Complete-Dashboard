@@ -737,7 +737,15 @@ collector log should carry either `migrated schema_v93.sql` with no
 and a supervisor has to resolve them and fold through `POST /api/person/merge`.
 Rollups keyed on `person_key` (driver_day, rollup_person_month) converge at the
 next daily full rebuild; the directory reads trips and the spine directly and
-does not wait for it.
+does not wait for it. *Corrected 2026-12-17: that was not true. Both tables were
+upsert-only and nothing deleted a key the pass no longer wrote, so a re-keyed
+person's old months stayed beside the new ones — measured that day, 172 stale
+keys (1,517 rows, 93,130 bookings) in `rollup_person_month` (CAL-K2) and 2,391
+stale `driver_day` rows, AED 10,863.69 counted twice in 2026 (CAL-M5). Both now
+sweep what a pass did not write (written on branch
+`claude/practical-galileo-p92zg8`, not yet deployed); the sentence becomes true
+from the first full pass after that deploy (trap "A TABLE A ROLL-UP UPSERTS MUST
+ALSO SWEEP").*
 
 ### Yango has a second door, and it does not want a cookie — measured 2026-09-07
 
@@ -1144,10 +1152,26 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
   `api/public_api_routes.js` follows both, and `test/public_api.test.mjs` holds both.
 
+  **Corrected 2026-12-17 (CAL-M1; written on branch `claude/practical-galileo-p92zg8`, NOT yet on production).**
+  The premise above is wrong: the running week's net is NOT the week to date. Uber's REST payments surface answers
+  only for the current payment period, and every Uber driver here is paid daily, so its net for the open week is only
+  what is still unpaid since the driver's last daily payout — measured on 17 Dec, 30,609.72 over the 91 open-week
+  periods against 102,396.36 of trip fare + Uber fee over 14–17 Dec (trap "UBER'S REST NET FOR THE RUNNING WEEK IS
+  THE TAIL", below). Once CAL-M1 is deployed and its boot full pass has run, `driver_day` has **no rows ahead of
+  today any more**, and a running-week Uber day's money is **that day's own trips** (fare + Uber's `service_fee`
+  from the payments report; price alone where the report has not reached the trip), not a seventh of anything. The
+  two rules then have nothing left to catch, and cost nothing to keep: a total over rows ahead of today adds zero,
+  and `driver_day.fares` remains the right "so far today" figure (gross, as priced so far). Until the deploy both
+  rules stand exactly as written. Readers that query `driver_statement_day` directly still see the tail rows for
+  the open week (CAL-M1b, in progress on the same branch).
+
 * **`/api/kpis`' km is every BOOKING's, cancelled ones included** (2026-12-14, TDB). It sums `distance_km` over
   `is_booking AND has_distance`, not over completed trips: in November 2026 it was 349,334 km against 345,934 km
   for completed trips alone. The chat said "km across all completed trips"; `fleet_totals` now says which it is, and
-  `/api/trips/distance-bands` gives completed trips' km.
+  `/api/trips/distance-bands` gives completed trips' km. *(2026-12-17, CAL-T5, on branch, not deployed: most of
+  that gap was Bolt's QUOTED route on bookings that never ran — 302 rows, 2,976 km in November. `portalRow` keeps a
+  distance only on a finished ride and `schema_v138` clears the 1,160 stored ones (12,638.9 km). The trap still holds
+  for Uber's own cancelled bookings: 137 km on 42 of 2,395 in November.)*
 
 * **A deploy kills the collector's run in flight, and nothing says so** (2026-12-14, CCD). A deploy restarts both
   services. `collection_run` rows are written when a run ENDS, so a run cut off leaves no row, and every "last read"
@@ -5749,6 +5773,16 @@ untouched, and nothing projected is ever added into `accounted`.
   30 days at the 21:00 UTC catch-up, history on the Sunday backfill). A migration
   that changes trip money reaches it only through that path: after BQP it still
   held AED 54,928.50 of Bolt quotes for Sep – mid Nov (CAL-R6, 2026-12-17).
+  *Partly stale from the deploy of CAL-R6 (2026-12-17; written on branch
+  `claude/practical-galileo-p92zg8`, not yet on production):* every FULL roll-up
+  (boot, nightly, backfill) then runs `rebuildCustody` over all history as its
+  own pass, `runOne('vehicle_driver_day')` (about 31 s on production), so a
+  migration that changes trip money reaches it at the next full pass. NARROW
+  passes still do not write it — their collection run's own rebuild does, as
+  before. The rebuild is upsert-only, with no sweep: a custodian key
+  `custody_live` stops producing would stay (0 such rows on production today;
+  SIB4, in progress). Tests that lay custody by hand must lay it again after a
+  full roll-up (`filters_and_attribution`, `rls_routes`).
 
 * **ACCESS MODE `open` SERVES EVERYTHING TO AN ANONYMOUS VISITOR.** In `open` the
   gate passes a caller with no session through unshaped (`api/access/middleware.js`,
@@ -5799,6 +5833,93 @@ untouched, and nothing projected is ever added into `accounted`.
   needs either a recorded answer (which moves the frozen DOM) or a harness
   answer saying what the recorded server would have said; `/api/auth/me` and
   `/api/driver-category` are answered that way.
+
+* **A POWERDRIVE ACCOUNT'S REGISTERED PLATE CAN BE A COLLEAGUE'S CAR** (CAL-K1,
+  measured 2026-12-17). A PowerDrive customer carries a `vehicle_number`, and
+  `attributeSessions` (`src/sources/yocharge.js`) took it — matched to a fleet
+  plate — as the charge's car ahead of custody, without asking whether the
+  linked person drove that car. Four accounts name a colleague's plate. In
+  November 2026 that put 226 charges, 6,258.4 kWh and AED 7,885.54 on cars
+  their driver did not drive within ±12 h (L44305 overstated by 2,239.8 of its
+  3,713.7 kWh; L46194 and L73539 read 0 charges over 30 and 24 worked days).
+  The fix (on branch `claude/practical-galileo-p92zg8`, not deployed) keeps the
+  session's plate only where it is one of the linked driver's own plated
+  bookings within ±12 h, or where none contradict it, and rechecks
+  `session_plate` over `RECHECK_DAYS` because a late booking can overturn it.
+  **Its migration restates ALL history, not one month:** `schema_v140` makes
+  every linked `session_plate` row eligible once, and the rule moves **4,779 of
+  11,734 linked `session_plate` rows, 96,634.2 kWh, on 13 PowerDrive accounts,
+  Dec 2024 – Dec 2026** — every one an 'auto'-tier link (a unique UAE mobile
+  plus agreeing names) — of which November is only 328 rows / 6,258.4 kWh. The
+  commit and the code comment quantify November alone and say "no other row
+  changes", true of that month only. The rows move on the first PowerDrive
+  wallet pass after the deploy (every three hours), not at boot. Read a
+  provider's "registered vehicle" as a claim about an account, never as
+  evidence of who drove; and when a migration makes rows eligible again,
+  replay it over all of history before quoting what it moves.
+
+* **UBER'S REST NET FOR THE RUNNING WEEK IS THE TAIL SINCE THE LAST DAILY
+  PAYOUT, NOT THE WEEK** (CAL-M1, measured 2026-12-17). The REST payments
+  surface answers only for the current payment period, and every Uber driver
+  here is paid daily, so its `net_fare` for the open week is what is still
+  unpaid since the driver's last daily payout. On 17 Dec the 91 open-week
+  periods (none with a `your_earnings` root) summed 30,609.72 against
+  102,396.36 of trip fare + Uber fee over 14–17 Dec; person 80's read 17.95 a
+  day, and earlier that day 153.00 — exactly his last two trips' fare less
+  fee. On the closed week 7–13 Dec statement and trips agree to 0.3%, so the
+  defect is the open week only. `driver_statement_day.root_priced`
+  (`schema_v137`) says which rows those are: **false = priced only from the
+  REST surface** (the running week's tail); true or NULL = from a
+  `your_earnings` root, a CSV or another full statement. Any reader of
+  `driver_statement_day` that sums a week must leave `root_priced = false` rows
+  out or say the week is still running — `driver_day` and the money breakdown
+  do (on branch, not deployed); the direct readers are CAL-M1b. Do not delete
+  the rows: `statement_fill_sql`'s open-period detection, behind `/api/kpis`
+  and `/api/finance/daily`, finds the open week by them.
+
+* **A TABLE A ROLL-UP UPSERTS MUST ALSO SWEEP WHAT THE PASS NO LONGER WRITES**
+  (CAL-M5, CAL-K2, 2026-12-17). INSERT … ON CONFLICT DO UPDATE never removes a
+  key: when the owner of a person-day moves to another account, or the
+  register re-keys a person, the old row keeps its money beside the new one.
+  Measured: `driver_day` held 2,391 rows no pass wrote, AED 10,863.69 counted
+  twice in 2026; `rollup_person_month` held 450 keys against 277 on trips, so
+  #retention named 34 leavers in November where 13 left. The shape that works
+  (`refreshOnlineHours`, `history_rollup`, and now `refreshDriverDays`,
+  `refreshPersonMonth`, `refreshGrain` through `sweep()` in `src/rollup.js`):
+  read `t0 = now()` before the upsert; after it succeeds, `DELETE … WHERE
+  computed_at < t0`, bounded to the pass's window on a narrow pass; a failed
+  upsert throws before the delete. Two conditions: the upsert must touch every
+  row it produces (no "unchanged, skip" guard, or a live row looks stale), and
+  the pass must be the table's ONLY writer — a row another writer laid is
+  swept as stale. `vehicle_driver_day` is written by `rebuildCustody` from two
+  places (each collection run, over its window; every full roll-up, over all
+  history, since CAL-R6) and laid by hand in two test fixtures, so whether and
+  where it may sweep is SIB4's question, not a copy of this.
+
+* **HOTEL END TIMES HOURS PAST ANY POSSIBLE DRIVE ARE CLEARED AT THE SOURCE —
+  BUT A READER THAT ASKS WHAT A BOOKING AUTHORIZES RESTORES THE RECORDED
+  CLOSE** (CAL-T2 and its review, 2026-12-17). The hotel portal's `endTime` is
+  when a booking was CLOSED, not the drop-off: in November 93 drop-offs and 59
+  pick-and-drops ran over 3 h (averages 13.2 h and 12.8 h, max 114.1 h) where
+  the p50 is 16–24 min, and supply counted 2,348.9 h of hotel on-job time for
+  1–29 Nov. `believableEnd` (`src/sources/hotel.js`) keeps the end of a
+  non-hourly booking only while it lasted no more than max(3 h, 1 h + route km
+  at 40 km/h), else NULL with `raw.endTime` kept; `schema_v138` clears 503
+  stored ends. NULL is right for time on a job and wrong for the readers that
+  decide whether a booking EXPLAINS a car's movement — `bookingWindow`
+  (`src/reconcile.js`), the Uber-bracket exclusion set
+  (`api/unauthorized_sql.js`) and the CABMAN seat check (`api/feed_routes.js`):
+  on a NULL end each falls back to its short estimate, the direction of an
+  accusation (394 seat-sensor journeys on 25 plates were authorized by a
+  booking v138 clears; 132 by nothing else). They read
+  `authorizingEnd()` (`api/booking_close_sql.js`), which takes the recorded
+  close back from `raw.endTime` (ISO-shaped strings only; NULL stays NULL, a
+  booking still running). A new reader of hotel `ended_at` has to choose which
+  of the two it is. Not covered: `src/identity_link.js` (`clashingPairs`,
+  `carVerdict`) reads `trip.ended_at`, so an open booking no longer refutes a
+  "two cars at once" pair (proposals only, never merges). Hourly hires are not
+  bounded at all; some run far past their booked hours (14.6 h on a 2-hour
+  hire) — an operator question.
 
 ## The exact bank wire EXISTS — `REPORT_TYPE_PAYMENTS_ORGANIZATION`, probed 2026-09-16
 
