@@ -159,3 +159,47 @@ export async function autoCommission(q, { today = dubaiToday() } = {}) {
        AND cur.new_since + ${NEW_DAYS} <= t.today
     RETURNING person_id, to_char(effective_from, 'YYYY-MM-DD') AS effective_from`, [today, AUTO_BY]);
 }
+
+/* ── WHEN TWO PERSON RECORDS FOLD INTO ONE ───────────────────────────────
+   src/persons.js folds records found to be one human (and deletes the
+   folded person rows); api/person_merge_routes.js does the same for a merge
+   somebody authorises. driver_category_change and driver_tier_override point
+   at the person by a foreign key, so a folded record's rows must follow it
+   first, or the delete fails — the independent review of 2026-12-17 proved
+   a fold rolled back and refreshPersons left an empty person behind.
+
+     · category changes and overrides are re-pointed to the survivor. The
+       history is the union of both records' histories, on one timeline; the
+       append-only rule is about what a row says, not whose id it carries;
+     · the folded records' undecided (provisional) tier months are dropped:
+       the next pass works the month out again for the survivor, over every
+       account he now holds;
+     · a folded record's FINAL tier month is re-pointed when the survivor has
+       no final row for that month (replacing an undecided one); where both
+       were final, the survivor's stands and the other stays, under its old
+       id, as the judgment that was made — final never changes, and the
+       month was judged while the human was two records.
+   Returns a tally. `q` is (sql, params) => rows, inside the caller's
+   transaction where it has one. */
+export async function followCategoryFold(q, survivor, gone) {
+  const keep = Number(survivor);
+  const drop = [...new Set((gone || []).map(Number))].filter((n) => Number.isInteger(n) && n !== keep);
+  const tally = { categories: 0, overrides: 0, tiers_dropped: 0, tiers_moved: 0 };
+  if (!drop.length) return tally;
+  tally.categories = (await q(`UPDATE driver_category_change SET person_id = $1 WHERE person_id = ANY($2::bigint[]) RETURNING id`, [keep, drop])).length;
+  tally.overrides = (await q(`UPDATE driver_tier_override SET person_id = $1 WHERE person_id = ANY($2::bigint[]) RETURNING id`, [keep, drop])).length;
+  tally.tiers_dropped = (await q(`DELETE FROM driver_tier_month WHERE person_id = ANY($1::bigint[]) AND status = 'provisional' RETURNING month`, [drop])).length;
+  /* The survivor's undecided month gives way to a folded record's final one. */
+  await q(`DELETE FROM driver_tier_month s
+            WHERE s.person_id = $1 AND s.status = 'provisional'
+              AND EXISTS (SELECT 1 FROM driver_tier_month g WHERE g.person_id = ANY($2::bigint[]) AND g.month = s.month AND g.status = 'final')`,
+  [keep, drop]);
+  tally.tiers_moved = (await q(`
+    UPDATE driver_tier_month g SET person_id = $1
+     WHERE g.person_id = ANY($2::bigint[]) AND g.status = 'final'
+       AND NOT EXISTS (SELECT 1 FROM driver_tier_month s WHERE s.person_id = $1 AND s.month = g.month)
+       AND g.person_id = (SELECT min(x.person_id) FROM driver_tier_month x
+                           WHERE x.person_id = ANY($2::bigint[]) AND x.month = g.month AND x.status = 'final')
+    RETURNING month`, [keep, drop])).length;
+  return tally;
+}

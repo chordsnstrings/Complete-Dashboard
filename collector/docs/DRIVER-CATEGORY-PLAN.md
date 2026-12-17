@@ -205,7 +205,15 @@ The fleet is read from his days, not from the person row (`driver.fleet_id` is N
   fleet-wide set. Within that, subcategory, then category, then fleet.
 - **A subcategory change inside the month keeps it whole** (the 90-day move); a change of category does not.
 
-Nobody has a tier until the Owner (or the Access admin) adds a threshold set on the Tiers tab.
+- **The Access admin sets thresholds but does not override**: an override names a person, and that role sees no
+  driver. The Owner does both.
+- **A driving day with no money yet** gives no tier ("money incomplete") rather than a tier on part of the month.
+- **A fold of two person records** carries category history, overrides and tier months to the survivor; a final
+  month the survivor already has stays as judged.
+
+Nobody has a tier until the Owner (or the Access admin) adds a threshold set on the Tiers tab. For last month's tier,
+HR must date a driver's category from when he actually started: a category that starts this month covers no finished
+month yet.
 
 ## 8. Left for later (not in this plan)
 

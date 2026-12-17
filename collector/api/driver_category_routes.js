@@ -57,6 +57,7 @@ import {
 } from '../src/driver_category.js';
 import {
   TIERS, REASON_TEXT, SETS_IN_FORCE_SQL, computeTiers, lastMonthOf, monthStart, finalFrom, parseMonth, addMonths,
+  REJUDGE_MONTHS, SAME_PLATFORM,
 } from '../src/driver_tiers.js';
 
 /* LAST MONTH'S TIER, for the list, the history and every badge: the computed
@@ -102,7 +103,7 @@ const LIST_SQL = `
            max(dd.day) FILTER (WHERE dd.completed > 0 AND dd.day <= t.today) AS last_trip,
            coalesce(sum(dd.completed) FILTER (WHERE dd.day > t.today - ${NOT_SET_DAYS} AND dd.day <= t.today), 0)::int AS trips_recent,
            (array_agg(dd.fleet_id ORDER BY dd.day DESC) FILTER (WHERE dd.fleet_id IS NOT NULL AND dd.day <= t.today))[1] AS fleet_id
-      FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id CROSS JOIN t
+      FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')} CROSS JOIN t
      GROUP BY a.person_id),
   stfleet AS (
     SELECT DISTINCT ON (a.person_id) a.person_id, s.fleet_id
@@ -117,7 +118,7 @@ const LIST_SQL = `
     SELECT k.person_id, count(DISTINCT dd.day)::int AS days, sum(dd.completed)::int AS trips,
            to_char(min(dd.day), 'YYYY-MM-DD') AS first_day, to_char(max(dd.day), 'YYYY-MM-DD') AS last_day
       FROM canc k JOIN acct a ON a.person_id = k.person_id
-      JOIN driver_day dd ON dd.driver_ext_id = a.external_id CROSS JOIN t
+      JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')} CROSS JOIN t
      WHERE dd.day > k.last_working_day AND dd.day <= t.today AND dd.completed > 0
      GROUP BY k.person_id),
   latest AS (
@@ -250,7 +251,8 @@ export function configurerOf(req) {
     return { status: 401, error: 'signin', detail: 'Sign in to set tier thresholds or override a tier — every change records who made it.' };
   }
   if (!(fm.access?.caps || []).includes('tiers.configure')) {
-    return { status: 403, error: 'not_allowed', detail: 'Only the Owner and the Access admin set tier thresholds and override a tier.' };
+    return { status: 403, error: 'not_allowed',
+      detail: 'Only the Owner and the Access admin set tier thresholds; only the Owner overrides a tier (the Access admin sees no driver).' };
   }
   return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
@@ -474,8 +476,8 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const today = dubaiToday();
     const last = lastMonthOf(today);
     const open = (await q(`SELECT DISTINCT to_char(month, 'YYYY-MM-DD') AS m FROM driver_tier_month
-                            WHERE status = 'provisional' AND month >= $1::date AND month < $2::date ORDER BY 1`,
-    [s0.effective_month, last])).map((r) => r.m);
+                            WHERE status = 'provisional' AND month >= $1::date AND month < $2::date AND month >= $3::date ORDER BY 1`,
+    [s0.effective_month, last, addMonths(last, -REJUDGE_MONTHS)])).map((r) => r.m);
     const months = s0.effective_month <= last ? [...open, last] : [];
     const recomputed = [];
     for (const m of months) {
@@ -508,14 +510,19 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       ...tierOf(r, m),
       computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
     }));
-    const count = (t) => out.filter((r) => r.tier === t).length;
+    /* No counts here: a one-fleet reader's rows are narrowed by the gate, and
+       counts made over every fleet would sit beside rows that do not add up to
+       them (the review of 2026-12-17). The page counts what it was given. */
+    const [first] = await q(`SELECT to_char(min(month), 'YYYY-MM') AS m FROM driver_tier_month`);
+    const firstMonth = first?.m || null;
     res.json({
-      month: m.slice(0, 7), today, final_from: finalFrom(m), worked_out: out.length > 0,
-      counts: { A: count('A'), B: count('B'), C: count('C'), none: out.filter((r) => !r.tier).length },
+      month: m.slice(0, 7), today, final_from: finalFrom(m), worked_out: out.length > 0, first_month: firstMonth,
       rows: out, reasons: REASON_TEXT,
       not_worked_out: out.length ? null
         : m >= monthStart(today) ? 'A month is tiered only once it is over.'
-          : 'This month has not been worked out yet: the daily job does it at 00:20 and 12:20 Dubai, and adding a threshold set does it at once.',
+          : !firstMonth ? 'No month has been worked out yet. The first pass runs at 00:20 or 12:20 Dubai; adding a threshold set works out last month at once.'
+            : m.slice(0, 7) < firstMonth ? `Tiers begin with ${firstMonth}: months before it were never worked out.`
+              : 'This month has not been worked out yet: the daily pass does last month at 00:20 and 12:20 Dubai.',
     });
   }));
 
@@ -535,6 +542,10 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     if (reason.length > 500) return res.status(400).json({ error: 'invalid', detail: 'The reason is longer than 500 characters.' });
     const [p] = await q(`SELECT id FROM driver WHERE id = $1`, [id]);
     if (!p) return res.status(404).json({ error: 'no such person', detail: `No person record p${id}.` });
+    /* An override is of a month that was worked out: one for a month with no
+       row would be shown nowhere (the review of 2026-12-17). */
+    const [judged] = await q(`SELECT 1 FROM driver_tier_month WHERE person_id = $1 AND month = $2::date`, [id, m]);
+    if (!judged) return res.status(400).json({ error: 'invalid', detail: 'That month has not been worked out for this person, so there is no tier to override.' });
     const [row] = await q(`INSERT INTO driver_tier_override (person_id, month, tier, reason, set_by)
       VALUES ($1, $2::date, $3, $4, $5) RETURNING id`, [id, m, tier, reason, who.by]);
     const [tr] = await q(`WITH ${TIER_CTE}

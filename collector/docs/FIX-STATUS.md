@@ -8227,8 +8227,28 @@ Measured on production, read-only, with the calculation's SQL over stand-in tabl
 2026: 242 people with money, none with a driving day short of money; the middle driver AED 10,790 (a quarter below
 6,559, a quarter above 14,008).
 
-Proven: `test/driver_tiers.test.mjs` (41 checks) — reverting category-over-fleet, the final-row trigger, never
+The independent review (2026-12-17) found, and all are fixed:
+- **person folds were blocked**: the new tables' foreign keys to `driver` (phase 1's for categorised people, phase 2's
+  for everyone) made every fold and merge fail; `followCategoryFold` (`src/driver_category.js`) now moves category
+  history and overrides, drops undecided tier months and moves a final one where the survivor has none, and is called
+  by all three fold paths; `driver_tier_month` carries no key to `driver`, and its trigger lets a final row change
+  its person and nothing else;
+- the Access admin could not reach the Tiers tab (now `SYS`); the override stays the Owner's (it names a person);
+- a month before tiers began gave a false reason; navigation now stops at the first month worked out;
+- a category saved and corrected on the same date broke the month for good (only the last row of a date counts);
+- `/tiers` counts covered every fleet beside a one-fleet reader's rows (counts are now made on the page);
+- no hint told HR to backdate a category for last month's tier (the form says so now);
+- a tier could finalise on part of a month's money (`money_incomplete`, never finalised);
+- account ids shared across providers (a day matches its account's platform where the day names one);
+- an override of a month never worked out showed nowhere (refused); front-end gaps (an undefined month, a stale
+  message, double submits, the override's answer in the wrong panel); the pass now re-judges 12 months back at most
+  and the fleet lookup is bounded.
+
+Proven: `test/driver_tiers.test.mjs` (52 checks) — reverting category-over-fleet, the final-row trigger, never
 finalising an untiered row, the whole-month rule, the month boundary, retired sets, clearing an override, the
-sign-in requirement or no-money-is-not-C each turns it red (measured, 9 of 9). `test/driver_category_ui.test.mjs`
+sign-in requirement or no-money-is-not-C each turns it red (measured, 9 of 9); and each review fix (the fold-follow,
+the person-only trigger exception, the same-date rule, money incomplete, the platform guard, the override guard, the
+true reason) likewise (7 of 7). The fold suites (`person_merge`, `fold_on_confirm`, `persons_spine`,
+`identity_review_merge`) pass. `test/driver_category_ui.test.mjs`
 now 39 checks (the Tiers tab, a set, an override, the columns and filters, the badge). The classic skin's frozen
 record is re-taken for the 14 driver and Drivers-list routes the Tier column and badge move.

@@ -215,8 +215,10 @@ export async function renderDriverCategory(root, param = null, sub = null) {
       f.querySelector('#dcf-hint').textContent = c === 'cancelled'
         ? 'A cancellation takes effect on its cancellation date unless you give another date.'
         : isNew
-          ? `Day ${(rules.new_days || 90) + 1} is New since + ${rules.new_days || 90} days. Left empty: his current start if he is already a New Driver, otherwise the effective date. A start already ${rules.new_days || 90} days gone is moved to Commissioned at the next daily run.`
-          : 'Left empty, the effective date is today. A change dated before a later one is kept, but the later one still applies.';
+          ? `A tier needs the category to cover a whole month, so date it from when he actually started. Day ${(rules.new_days || 90) + 1} is New since + ${rules.new_days || 90} days. Left empty: his current start if he is already a New Driver, otherwise the effective date. A start already ${rules.new_days || 90} days gone is moved to Commissioned at the next daily run.`
+          : 'Left empty, the effective date is today. A change dated before a later one is kept, but the later one still applies.'
+            + (c === 'company' || c === 'investor'
+              ? ' A tier needs the category to cover a whole month: for last month\u2019s tier, date it from when he actually started.' : '');
       f.querySelector('button[type=submit]').disabled = !n;
     };
     f.oninput = sync;
@@ -384,9 +386,23 @@ export async function renderTiers(root, monthParam = null) {
     api(`/api/driver-category/tiers?${asked ? `month=${asked}&` : ''}_=${Date.now()}`).catch((e) => ({ _err: e })),
   ]);
   if (!alive(gen)) return;
-  const month = asked || th.last_month || tm.month;
+  /* The month shown: the address's, else last month — worked out here when
+     neither read answered, so a failed read is still said, not thrown. */
+  const month = asked || th.last_month || tm.month || shiftMonth(dubaiDay().slice(0, 7), -1);
   const editable = canConfigureTiers();
-  const redraw = (text, tone) => { tierFlash = { text, tone }; if (alive(gen)) window.dispatchEvent(new HashChangeEvent('hashchange')); };
+  /* A save's answer rides across the redraw, to the panel it belongs to —
+     and only while this render is still the page. */
+  const redraw = (text, tone, where) => {
+    if (!alive(gen)) return;
+    tierFlash = { text, tone, where };
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  /* One click, one write: a button is off while its POST is out. */
+  const once = async (btn, fn) => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try { await fn(); } finally { btn.disabled = false; }
+  };
 
   /* ── the sets in force ─────────────────────────────────────────────── */
   setsP.body.innerHTML = '';
@@ -411,11 +427,13 @@ export async function renderTiers(root, monthParam = null) {
         const b = e.target.closest?.('[data-stop]');
         if (!b) return;
         const x = live.find((s) => String(s.id) === b.dataset.stop);
-        try {
-          await post('/api/driver-category/thresholds', { effective_month: month, fleet_id: x.fleet_id, category: x.category,
-            subcategory: x.subcategory, retire: true, note: 'Stopped from the Tiers tab' });
-          redraw(`From ${monthLong(month)}, ${groupLabel(x)} uses the next broader set.`, 'ok');
-        } catch (err) { setsP.body.append(note(err.body?.detail || err.message || String(err), 'bad')); }
+        await once(b, async () => {
+          try {
+            await post('/api/driver-category/thresholds', { effective_month: month, fleet_id: x.fleet_id, category: x.category,
+              subcategory: x.subcategory, retire: true, note: 'Stopped from the Tiers tab' });
+            redraw(`From ${monthLong(month)}, ${groupLabel(x)} uses the next broader set.`, 'ok', 'sets');
+          } catch (err) { setsP.body.append(note(err.body?.detail || err.message || String(err), 'bad')); }
+        });
       });
     }
     const older = (th.all || []).length;
@@ -425,7 +443,7 @@ export async function renderTiers(root, monthParam = null) {
   /* ── adding a set ──────────────────────────────────────────────────── */
   addP.body.innerHTML = '';
   if (!editable) {
-    addP.body.append(note(who.signedIn ? 'Your role reads the thresholds but does not set them. The Owner and the Access admin set them.'
+    addP.body.append(note(who.signedIn ? 'Your role reads the thresholds but does not set them. The Owner and the Access admin set them; only the Owner overrides a tier.'
       : 'Sign in to set thresholds: every set records who added it. The Owner and the Access admin set them.'));
   } else {
     const f = el('form', 'dcat-form');
@@ -449,32 +467,48 @@ export async function renderTiers(root, monthParam = null) {
       const body = { effective_month: $f('effective_month').value, fleet_id: $f('fleet_id').value || null, category: $f('category').value || null,
         subcategory: $f('category').value === 'company' ? ($f('subcategory').value || null) : null,
         a_from: $f('a_from').value, b_from: $f('b_from').value, note: $f('note').value || null };
-      try {
-        const r = await post('/api/driver-category/thresholds', body);
-        redraw(`Added for ${groupLabel(r.set)} from ${monthLong(r.set.effective_month)}.`
-          + (r.recomputed?.length ? ` Worked out again: ${r.recomputed.map((x) => monthLong(x.month)).join(', ')}.` : ''), 'ok');
-      } catch (e) { f.querySelector('#tsf-out').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+      await once(f.querySelector('button[type=submit]'), async () => {
+        try {
+          const r = await post('/api/driver-category/thresholds', body);
+          redraw(`Added for ${groupLabel(r.set)} from ${monthLong(r.set.effective_month)}.`
+            + (r.recomputed?.length ? ` Worked out again: ${r.recomputed.map((x) => monthLong(x.month)).join(', ')}.` : ''), 'ok', 'add');
+        } catch (e) { f.querySelector('#tsf-out').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+      });
     };
   }
-  if (tierFlash) { (editable ? addP.body : setsP.body).append(note(tierFlash.text, tierFlash.tone)); tierFlash = null; }
+  const flashFor = (where) => {
+    if (!tierFlash || tierFlash.where !== where) return null;
+    const n = note(tierFlash.text, tierFlash.tone); tierFlash = null; return n;
+  };
+  { const n = flashFor('add') || flashFor('sets'); if (n) (editable ? addP.body : setsP.body).append(n); }
 
   /* ── the month's tiers ─────────────────────────────────────────────── */
   monthP.panel.querySelector('h3').textContent = `Tiers for ${monthLong(month)}`;
   monthP.body.innerHTML = '';
-  const nav = el('p', 'cap', `<a href="${href('driver-category', 'tiers', shiftMonth(month, -1))}">\u2039 ${esc(monthLong(shiftMonth(month, -1)))}</a>`
-    + (shiftMonth(month, 1) <= (th.last_month || month) ? ` \u00b7 <a href="${href('driver-category', 'tiers', shiftMonth(month, 1))}">${esc(monthLong(shiftMonth(month, 1)))} \u203a</a>` : ''));
+  /* Back no further than the first month ever worked out. */
+  const first = tm.first_month || null;
+  const back = first && shiftMonth(month, -1) >= first;
+  const fwd = shiftMonth(month, 1) <= (th.last_month || month);
+  const nav = el('p', 'cap', [
+    back ? `<a href="${href('driver-category', 'tiers', shiftMonth(month, -1))}">\u2039 ${esc(monthLong(shiftMonth(month, -1)))}</a>` : '',
+    fwd ? `<a href="${href('driver-category', 'tiers', shiftMonth(month, 1))}">${esc(monthLong(shiftMonth(month, 1)))} \u203a</a>` : '',
+  ].filter(Boolean).join(' \u00b7 '));
   monthP.body.append(nav);
   if (tm._err) {
-    monthP.body.append(note(`The tiers could not be read: ${tm._err.message || tm._err}`, 'bad'));
+    monthP.body.append(note(tm._err.name === 'WithheldError'
+      ? 'Your role does not see drivers, so the month\u2019s tiers are not shown here. The thresholds above are.'
+      : `The tiers could not be read: ${tm._err.message || tm._err}`, tm._err.name === 'WithheldError' ? null : 'bad'));
     ovP.panel.remove();
     return;
   }
   if (!tm.worked_out) { monthP.body.append(note(tm.not_worked_out || 'Not worked out yet.')); ovP.panel.remove(); return; }
   const today = dubaiDay();
+  /* Counted here, from the rows this reader was given. */
+  const cnt = (t) => tm.rows.filter((r) => (t ? r.tier === t : !r.tier)).length;
   monthP.body.append(kpiRow([
-    { label: 'Tier A', value: fmt(tm.counts.A), key: 'tA' }, { label: 'Tier B', value: fmt(tm.counts.B), key: 'tB' },
-    { label: 'Tier C', value: fmt(tm.counts.C), key: 'tC' },
-    { label: 'No tier', value: fmt(tm.counts.none), key: 'tnone', sub: 'each with its reason below' },
+    { label: 'Tier A', value: fmt(cnt('A')), key: 'tA' }, { label: 'Tier B', value: fmt(cnt('B')), key: 'tB' },
+    { label: 'Tier C', value: fmt(cnt('C')), key: 'tC' },
+    { label: 'No tier', value: fmt(cnt(null)), key: 'tnone', sub: 'each with its reason below' },
   ]));
   monthP.body.append(el('p', 'cap', today >= tm.final_from
     ? `Final since ${esc(shortDay(tm.final_from))}: a tier given then never changes. A driver with no tier is judged again when HR sets his category or a threshold set is added.`
@@ -534,13 +568,16 @@ export async function renderTiers(root, monthParam = null) {
     of.querySelector('button[type=submit]').disabled = !target;
     ovP.panel.scrollIntoView({ block: 'nearest' });
   });
+  { const n = flashFor('override'); if (n) of.querySelector('#ovo').append(n); }
   of.onsubmit = async (ev) => {
     ev.preventDefault();
     if (!target) return;
-    try {
-      const r = await post('/api/driver-category/tier-override', { person_id: target.person_id, month,
-        tier: of.elements.namedItem('tier').value || null, reason: of.elements.namedItem('reason').value });
-      redraw(`${target.name || `p${target.person_id}`}: ${r.tier?.overridden ? `Tier ${r.tier.tier} by override` : 'back to the computed tier'} for ${monthLong(month)}.`, 'ok');
-    } catch (e) { of.querySelector('#ovo').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+    await once(of.querySelector('button[type=submit]'), async () => {
+      try {
+        const r = await post('/api/driver-category/tier-override', { person_id: target.person_id, month,
+          tier: of.elements.namedItem('tier').value || null, reason: of.elements.namedItem('reason').value });
+        redraw(`${target.name || `p${target.person_id}`}: ${r.tier?.overridden ? `Tier ${r.tier.tier} by override` : 'back to the computed tier'} for ${monthLong(month)}.`, 'ok', 'override');
+      } catch (e) { of.querySelector('#ovo').append(note(e.body?.detail || e.message || String(e), 'bad')); }
+    });
   };
 }

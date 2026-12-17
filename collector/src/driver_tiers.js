@@ -7,8 +7,11 @@
 
    ── THE FIGURE ─────────────────────────────────────────────────────────
    Revenue is driver_day.money summed over the month across every account the
-   person holds (driver_platform_id) — the net money in the leaderboard and
-   the public API already show. The month is over, so the running week's
+   person RECORD holds (driver_platform_id) — the net money in the leaderboard
+   and the public API show, summed per person record as the category is kept.
+   The two differ only for a human still split across two records that each
+   carry money (refreshPersons' needs_merge): each record is tiered on its
+   own half until the merge. The month is over, so the running week's
    statement spread over days still ahead (COVERAGE, 2026-12-16) cannot be in
    it. Measured on production for November 2026: 242 people with money, none
    with a driving day short of money; the middle driver AED 10,790.
@@ -19,8 +22,12 @@
    is NOT YET SET or CANCELLED; when his tiered category did not cover the
    whole month (NOT WHOLE MONTH: no category in force on the 1st, or a change
    of category inside the month — "no tier until a driver's first full
-   month"); when no money is on file (NO MONEY); or when no threshold set
-   matches his group (NO THRESHOLD). A change of SUBCATEGORY inside the month
+   month"); when no money is on file (NO MONEY); when he drove on a day with
+   no money on file (MONEY INCOMPLETE — a tier on part of his money could
+   finalise him a tier too low, the review of 2026-12-17); or when no
+   threshold set matches his group (NO THRESHOLD). A change saved and then
+   corrected on the SAME effective date never counts as a change: only the
+   last row saved for a date was ever in force (the review again). A change of SUBCATEGORY inside the month
    (the 90-day move from New to Commissioned) does not break the month: he
    was Company all month, and he is judged by the group he ends it in.
 
@@ -45,6 +52,15 @@
    frozen every November row at "not yet set" before HR had set anyone. */
 import { dubaiToday } from './driver_category.js';
 
+/* An account's day, on the same platform. Account ids are unique only within
+   a provider (COVERAGE), so a day is matched to an account by id AND, where
+   the day names its platforms, by platform. 41% of account-days on
+   production name none (53,859 of 131,418, measured 2026-12-17) and where
+   they do, they always agree — so the platform is required only when it is
+   there; requiring it always would drop four days in ten of money. */
+export const SAME_PLATFORM = (dd, a) =>
+  `(${dd}.platforms IS NULL OR cardinality(${dd}.platforms) = 0 OR ${a}.platform = ANY(${dd}.platforms))`;
+
 export const TIERS = Object.freeze(['A', 'B', 'C']);
 export const FINAL_DAY = 5;
 export const REASON_TEXT = Object.freeze({
@@ -53,7 +69,10 @@ export const REASON_TEXT = Object.freeze({
   not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
   no_threshold: 'no threshold set matches his group yet',
   no_money: 'no money on file for the month',
+  money_incomplete: 'he drove on days with no money on file yet, so the month\u2019s figure is not complete',
 });
+/* The pass re-judges undecided rows this many months back, and no further. */
+export const REJUDGE_MONTHS = 12;
 
 /** 'YYYY-MM-01' of the month a day is in. */
 export const monthStart = (day) => `${String(day).slice(0, 7)}-01`;
@@ -102,12 +121,15 @@ export async function computeTiers(q, { today = dubaiToday(), month = null } = {
       SELECT DISTINCT ON (c.person_id) c.* FROM driver_category_change c, mm
        WHERE c.effective_from <= mm.m0
        ORDER BY c.person_id, c.effective_from DESC, c.set_at DESC, c.id DESC),
+    lastofday AS (
+      SELECT DISTINCT ON (person_id, effective_from) * FROM driver_category_change
+       ORDER BY person_id, effective_from, set_at DESC, id DESC),
     switched AS (
-      SELECT DISTINCT c.person_id FROM driver_category_change c JOIN ce ON ce.person_id = c.person_id, mm
+      SELECT DISTINCT c.person_id FROM lastofday c JOIN ce ON ce.person_id = c.person_id, mm
        WHERE c.effective_from > mm.m0 AND c.effective_from <= mm.m1 AND c.category <> ce.category),
     pd AS (
       SELECT a.person_id, dd.day, sum(dd.completed) AS c, sum(dd.money) AS money, bool_or(dd.money IS NOT NULL) AS has_money
-        FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id, mm
+        FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')}, mm
        WHERE dd.day BETWEEN mm.m0 AND mm.m1
        GROUP BY 1, 2),
     mon AS (
@@ -117,8 +139,8 @@ export async function computeTiers(q, { today = dubaiToday(), month = null } = {
         FROM pd GROUP BY 1),
     fl AS (
       SELECT DISTINCT ON (a.person_id) a.person_id, dd.fleet_id
-        FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id, mm
-       WHERE dd.day <= mm.m1 AND dd.fleet_id IS NOT NULL
+        FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')}, mm
+       WHERE dd.day <= mm.m1 AND dd.day > mm.m0 - 400 AND dd.fleet_id IS NOT NULL
        ORDER BY a.person_id, dd.day DESC),
     sfl AS (
       SELECT DISTINCT ON (a.person_id) a.person_id, s.fleet_id
@@ -152,6 +174,7 @@ export async function computeTiers(q, { today = dubaiToday(), month = null } = {
                   WHEN b.category = 'cancelled' THEN 'cancelled'
                   WHEN NOT b.whole_month THEN 'not_whole_month'
                   WHEN b.revenue IS NULL THEN 'no_money'
+                  WHEN coalesce(b.days_no_money, 0) > 0 THEN 'money_incomplete'
                   WHEN p.set_id IS NULL THEN 'no_threshold' END AS reason
         FROM base b LEFT JOIN pick p ON p.person_id = b.person_id),
     graded AS (
@@ -180,11 +203,15 @@ export async function computeTiers(q, { today = dubaiToday(), month = null } = {
 }
 
 /** The daily pass: last month, and every earlier month still holding a
-    provisional row (a person not yet judged — see the header). */
+    provisional row (a person not yet judged — see the header), back to
+    REJUDGE_MONTHS. Each month is one statement of about a second on
+    production (2026-12-17); unbounded, the pass would grow by one every
+    month for ever (the review). */
 export async function tierPass(q, { today = dubaiToday() } = {}) {
   const last = lastMonthOf(today);
   const older = (await q(`SELECT DISTINCT to_char(month, 'YYYY-MM-DD') AS m FROM driver_tier_month
-                           WHERE status = 'provisional' AND month < $1::date ORDER BY 1`, [last])).map((r) => r.m);
+                           WHERE status = 'provisional' AND month < $1::date AND month >= $2::date ORDER BY 1`,
+  [last, addMonths(last, -REJUDGE_MONTHS)])).map((r) => r.m);
   const out = [];
   for (const m of [...older, last]) out.push(await computeTiers(q, { today, month: m }));
   return out;

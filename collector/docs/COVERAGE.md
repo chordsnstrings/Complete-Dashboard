@@ -5646,6 +5646,21 @@ untouched, and nothing projected is ever added into `accounted`.
   in api/public/unbooked.js failed it in the full suite on 2026-10-14. Use
   `dubaiDay` / `dubaiClock` (api/public/tz.js).
 
+* **EVERY TABLE THAT POINTS AT A PERSON MUST FOLLOW A FOLD.** Folds delete
+  `driver` rows (`src/persons.js` twice, `api/person_merge_routes.js`). A new
+  table with a foreign key to `driver(id)` blocks every fold of a person it
+  holds: the merge rolls back, and `refreshPersons` leaves an empty person
+  behind (the review of 2026-12-17, driver category and tiers). Move the rows
+  in the fold — `followPersonFold` (charging), `followCategoryFold`
+  (category, overrides, tier months) — and test a fold with rows present. A
+  future merge MIGRATION must do the same by hand.
+
+* **`driver_day.platforms` IS EMPTY ON 41% OF ACCOUNT-DAYS** (53,859 of
+  131,418, measured 2026-12-17); where it is filled it always matches the
+  account. Guard an account join by platform only when the day names one
+  (`src/driver_tiers.js` SAME_PLATFORM) — requiring it drops four days in ten
+  of money.
+
 * **A PERSON ROW CARRIES NO FLEET.** `driver.fleet_id` is NULL on every one of
   the 323 person records on production (measured 2026-12-17, FIX-STATUS DCT).
   A person's fleet is what his accounts' most recent `driver_day` says, then

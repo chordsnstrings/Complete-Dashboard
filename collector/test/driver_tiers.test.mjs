@@ -24,7 +24,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { computeTiers, tierPass, lastMonthOf, addMonths, finalFrom, monthStart } from '../src/driver_tiers.js';
-import { dubaiToday } from '../src/driver_category.js';
+import { dubaiToday, followCategoryFold } from '../src/driver_category.js';
+import { readFileSync } from 'node:fs';
 import { validateSet } from '../api/driver_category_routes.js';
 
 let pass = 0; let fail = 0;
@@ -46,16 +47,20 @@ const nextDay = (n) => `${NEXT.slice(0, 8)}${String(n).padStart(2, '0')}`;
 const before = addMonths(M, -3);
 
 const people = [[1, 'Tier One'], [2, 'Tier Two'], [3, 'Tier Three'], [4, 'Tier Four'], [5, 'Tier Five'], [6, 'Tier Six'],
-  [7, 'Tier Seven'], [8, 'Tier Eight'], [9, 'Tier Nine'], [10, 'Tier Ten']];
+  [7, 'Tier Seven'], [8, 'Tier Eight'], [9, 'Tier Nine'], [10, 'Tier Ten'], [11, 'Tier Eleven'], [12, 'Tier Twelve'],
+  [13, 'Tier Thirteen'], [14, 'Tier Fourteen'], [15, 'Tier Fifteen'], [16, 'Tier Sixteen']];
 for (const [id, name] of people) {
   await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2)`, [id, name]);
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber', $1, $2, 'human:test')`, [`u-${id}`, id]);
 }
 await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('hotel', 'h-10', 10, 'human:test')`);
-const money = (ext, day, amt, { fleet = 'ecosine', completed = 5 } = {}) => q(
+/* Account ids are unique only within a provider: p15's hotel account and
+   p16's Bolt account share one id. */
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('hotel', 'x-777', 15, 'human:test'), ('bolt', 'x-777', 16, 'human:test')`);
+const money = (ext, day, amt, { fleet = 'ecosine', completed = 5, platforms = ['uber'] } = {}) => q(
   `INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source)
-   VALUES ($1, $2::date, $3, '{uber}', $4, $4, $5, 'statement')
-   ON CONFLICT (driver_ext_id, day) DO UPDATE SET money = EXCLUDED.money`, [ext, day, fleet, completed, amt]);
+   VALUES ($1, $2::date, $3, $6, $4, $4, $5, 'statement')
+   ON CONFLICT (driver_ext_id, day) DO UPDATE SET money = EXCLUDED.money`, [ext, day, fleet, completed, amt, platforms]);
 await money('u-1', dayIn(3), 7000); await money('u-1', dayIn(20), 8000);          // 15,000
 await money('u-2', dayIn(3), 9000);                                                // 9,000
 await money('u-3', dayIn(3), 3000, { fleet: 'egari' });                            // 3,000, Egari
@@ -64,7 +69,11 @@ await money('u-5', dayIn(3), 13000);
 await money('u-6', dayIn(3), 13000);
 await money('u-8', dayIn(3), 13000);
 await money('u-9', dayIn(3), 13000);
-await money('u-10', dayIn(3), 6000); await money('h-10', dayIn(4), 7000);          // 13,000 over two accounts
+await money('u-10', dayIn(3), 6000); await money('h-10', dayIn(4), 7000, { platforms: ['hotel'] });          // 13,000 over two accounts
+await money('u-11', dayIn(3), 13000);
+await money('u-12', dayIn(3), 13000); await money('u-12', dayIn(9), null);         // a driving day with no money yet
+await money('x-777', dayIn(3), 5000, { platforms: ['hotel'] });                     // the hotel account's day only
+await money('u-13', dayIn(3), 9000); await money('u-14', dayIn(4), 9000);
 /* Day 2 of the NEXT month carries the running week's spread: never in M. */
 await money('u-1', nextDay(2), 99999);
 
@@ -85,6 +94,15 @@ await cat(8, 'company', 'commissioned', dayIn(15));               // the 90-day 
 await cat(9, 'company', 'commissioned', before);
 await cat(9, 'investor', null, dayIn(12));                        // category changed inside the month
 await cat(10, 'company', 'fixed_salary', before);
+/* p11: a category saved and corrected on the SAME effective date. */
+await cat(11, 'company', 'commissioned', before);
+await q(`INSERT INTO driver_category_change (person_id, category, effective_from, set_by, set_at) VALUES (11, 'investor', $1::date, 'test', now() - interval '5 minutes')`, [dayIn(10)]);
+await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by, set_at) VALUES (11, 'company', 'commissioned', $1::date, 'test', now())`, [dayIn(10)]);
+await cat(12, 'company', 'commissioned', before);
+await cat(13, 'company', 'commissioned', before);
+await cat(14, 'company', 'commissioned', before);
+await cat(15, 'company', 'fixed_salary', before);
+await cat(16, 'company', 'commissioned', before);
 
 const row = async (pid) => (await q(`SELECT tier, absent_reason, status, revenue::float AS revenue, threshold_set_id, subcategory
   FROM driver_tier_month WHERE person_id = $1 AND month = $2::date`, [pid, M]))[0];
@@ -112,6 +130,11 @@ check('…no money on file → no money, never C', (await row(7)).absent_reason 
 check('…Company to Investor inside the month → not whole month', (await row(9)).absent_reason === 'not_whole_month');
 check('a SUBCATEGORY change inside the month (the 90-day move) keeps the month whole, judged by where he ends it',
   (await row(8)).tier === 'A' && (await row(8)).subcategory === 'commissioned', j(await row(8)));
+check('a change saved and corrected on the same date was never in force: the month stays whole', (await row(11)).tier === 'A', j(await row(11)));
+check('a driving day with no money yet: no tier, "money incomplete" — never a tier on part of his money',
+  (await row(12)).tier === null && (await row(12)).absent_reason === 'money_incomplete', j(await row(12)));
+check('an account id shared across providers credits only the account on the day\'s platform',
+  (await row(15)).revenue === 5000 && (await row(16)).absent_reason === 'no_money', j([await row(15), await row(16)]));
 
 /* ── most specific wins ───────────────────────────────────────────────── */
 const newSet = await set(M, 8000, 5000, { category: 'company', sub: 'new' });
@@ -146,13 +169,44 @@ check('the database itself refuses to change a final row', refused);
 refused = false;
 try { await q(`DELETE FROM driver_tier_month WHERE person_id = 2 AND month = $1::date`, [M]); } catch { refused = true; }
 check('…or to delete one', refused);
-check('a row with no tier is not finalised on the 5th', (await row(6)).status === 'provisional' && (await row(6)).absent_reason === 'not_set');
+check('a row with no tier is not finalised on the 5th', (await row(6)).status === 'provisional' && (await row(6)).absent_reason === 'not_set'
+  && (await row(12)).status === 'provisional');
 /* HR categorises p6 with a date covering the month, after the 5th: he is
    judged at the next pass, and final at once. */
 await cat(6, 'company', 'commissioned', before);
 const runs = await tierPass(q, { today: nextDay(9) });
 check('HR\'s backdated category is picked up by the next pass, and the new tier is final', (await row(6)).tier === 'A'
   && (await row(6)).status === 'final' && runs.some((r) => r.month === M), j(await row(6)));
+
+/* ── when two person records fold into one ───────────────────────────── */
+/* p13 and p14 are one human. p13's month is final (A); p14's too. Without the
+   fold-follow, deleting p14 fails on his category rows' foreign key. */
+await q(`INSERT INTO driver_tier_override (person_id, month, tier, reason, set_by) VALUES (14, $1::date, 'B', 'test', 'test')`, [M]);
+let blocked = false;
+try { await q(`DELETE FROM driver WHERE id = 14`); } catch { blocked = true; }
+check('a person with category rows cannot be deleted while they point at him', blocked);
+const fold = await followCategoryFold(q, 13, [14]);
+await q(`DELETE FROM driver_platform_id WHERE driver_id = 14`);
+let folded = true;
+try { await q(`DELETE FROM driver WHERE id = 14`); } catch (e) { folded = String(e.message); }
+check('after the fold-follow the folded person row can be deleted', folded === true, String(folded));
+check('…his category history and override moved to the survivor', fold.categories === 1 && fold.overrides === 1
+  && (await q(`SELECT count(*)::int n FROM driver_category_change WHERE person_id = 13`))[0].n === 2, j(fold));
+check('…the survivor\'s final month stands; the folded one\'s final month stays under its old id, unchanged',
+  (await row(13)).tier === 'B' && (await row(13)).status === 'final'
+  && (await q(`SELECT tier FROM driver_tier_month WHERE person_id = 14`)).length === 1, j([fold, await row(13)]));
+/* A provisional month of a folded record is dropped; a final one moves where
+   the survivor has none. */
+await q(`INSERT INTO driver_tier_month (person_id, month, tier, absent_reason, status, computed_at, finalised_at, revenue)
+         VALUES (14, $1::date, 'C', NULL, 'final', now(), now(), 100), (14, $2::date, NULL, 'no_money', 'provisional', now(), NULL, NULL)`,
+[addMonths(M, -1), addMonths(M, -2)]);
+const fold2 = await followCategoryFold(q, 13, [14]);
+check('…a folded final month moves to the survivor where he has none; a provisional one is dropped',
+  fold2.tiers_moved === 1 && fold2.tiers_dropped === 1
+  && (await q(`SELECT tier, status FROM driver_tier_month WHERE person_id = 13 AND month = $1::date`, [addMonths(M, -1)]))[0]?.tier === 'C', j(fold2));
+check('every fold path calls it: refreshPersons, the Same-person confirm, the authorised merge',
+  (readFileSync('src/persons.js', 'utf8').match(/followCategoryFold\(/g) || []).length === 2
+  && /followCategoryFold\(tq, keep, \[drop\]\)/.test(readFileSync('api/person_merge_routes.js', 'utf8')));
 
 /* ── validation ───────────────────────────────────────────────────────── */
 const vs = (b) => validateSet(b, TODAY).error || null;
@@ -197,7 +251,11 @@ const tiers = await api.get(`/api/driver-category/tiers?month=${mon}&_=${Math.ra
 const t3 = tiers.body.rows.find((r) => r.person_id === 3);
 check('GET tiers: the month\'s rows, the override in force, counts and each reason in words',
   tiers.status === 200 && t3.tier === 'A' && t3.computed === 'B' && t3.override_reason === 'Investor paid the full EMI early'
-  && tiers.body.rows.find((r) => r.person_id === 7).reason_text === 'no money on file for the month' && tiers.body.counts.A >= 1, j(tiers.body).slice(0, 400));
+  && tiers.body.rows.find((r) => r.person_id === 7).reason_text === 'no money on file for the month' && !('counts' in tiers.body), j(tiers.body).slice(0, 400));
+check('an override of a month never worked out for him is refused (it would show nowhere)',
+  (await post('/api/driver-category/tier-override', { person_id: 3, month: addMonths(M, -1).slice(0, 7), tier: 'A', reason: 'x' })).status === 400);
+const early = await api.get(`/api/driver-category/tiers?month=${addMonths(M, -6).slice(0, 7)}&_=${Math.random()}`);
+check('a month before tiers began says so, truly', /Tiers begin with/.test(early.body.not_worked_out || '') && early.body.first_month, j(early.body));
 const o2 = await post('/api/driver-category/tier-override', { person_id: 3, month: mon, tier: null, reason: 'Back to the computed tier' });
 check('an empty override clears it: the computed tier is in force again', o2.body.tier.tier === 'B' && o2.body.tier.overridden === false, j(o2.body));
 const list = await api.get(`/api/driver-category?_=${Math.random()}`);

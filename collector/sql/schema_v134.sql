@@ -25,6 +25,17 @@
 --                        reason, append-only; the latest is in force, and one
 --                        with no tier clears it. The computed tier is never
 --                        rewritten: both are shown.
+--
+-- WHEN TWO PERSON RECORDS FOLD INTO ONE (src/persons.js, the merge route), the
+-- folded record's rows follow it (src/driver_category.js followCategoryFold):
+-- category changes and overrides are re-pointed; undecided tier months are
+-- dropped and worked out again for the survivor; a FINAL month is re-pointed
+-- when the survivor has no final row for that month, and otherwise stays,
+-- under the folded record's old id, as the judgment that was made. So
+-- driver_tier_month carries NO foreign key to driver: a person row must be
+-- deletable once nothing live points at it, and the independent review of
+-- 2026-12-17 proved the key blocked every fold. The trigger lets a final row
+-- change its person_id and nothing else.
 
 CREATE TABLE IF NOT EXISTS tier_threshold_set (
   id               BIGSERIAL PRIMARY KEY,
@@ -45,7 +56,7 @@ CREATE TABLE IF NOT EXISTS tier_threshold_set (
 CREATE INDEX IF NOT EXISTS tts_month_idx ON tier_threshold_set (effective_month DESC, set_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS driver_tier_month (
-  person_id         BIGINT NOT NULL REFERENCES driver(id),
+  person_id         BIGINT NOT NULL,
   month             DATE NOT NULL CHECK (extract(day FROM month) = 1),
   category          TEXT,
   subcategory       TEXT,
@@ -54,7 +65,7 @@ CREATE TABLE IF NOT EXISTS driver_tier_month (
   days_driven       INT,
   days_no_money     INT,
   tier              TEXT CHECK (tier IN ('A', 'B', 'C')),
-  absent_reason     TEXT CHECK (absent_reason IN ('not_set', 'cancelled', 'not_whole_month', 'no_threshold', 'no_money')),
+  absent_reason     TEXT CHECK (absent_reason IN ('not_set', 'cancelled', 'not_whole_month', 'no_threshold', 'no_money', 'money_incomplete')),
   threshold_set_id  BIGINT REFERENCES tier_threshold_set(id),
   a_from            NUMERIC(12,2),
   b_from            NUMERIC(12,2),
@@ -71,6 +82,11 @@ CREATE OR REPLACE FUNCTION driver_tier_month_final_guard() RETURNS trigger
 LANGUAGE plpgsql AS $f$
 BEGIN
   IF OLD.status = 'final' THEN
+    /* A fold re-points a final month to the surviving person: the person
+       changes, the judgment does not. */
+    IF TG_OP = 'UPDATE' AND (to_jsonb(NEW) - 'person_id') = (to_jsonb(OLD) - 'person_id') THEN
+      RETURN NEW;
+    END IF;
     RAISE EXCEPTION 'driver_tier_month: a final row never changes (person %, month %)', OLD.person_id, OLD.month;
   END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;

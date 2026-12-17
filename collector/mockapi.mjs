@@ -9814,9 +9814,11 @@ app.get('/api/driver-category/tiers', (req, r) => {
       ...t, computed_at: `${dayISO(0)}T08:20:00.000Z` };
   }) : [];
   const count = (k) => rows.filter((x) => x.tier === k).length;
-  r.json({ month, today: dayISO(0), final_from: dcatTier(0).final_from, worked_out: rows.length > 0,
-    counts: { A: count('A'), B: count('B'), C: count('C'), none: rows.filter((x) => !x.tier).length }, rows, reasons: DCAT_REASONS,
-    not_worked_out: rows.length ? null : 'This month has not been worked out yet: the daily job does it at 00:20 and 12:20 Dubai, and adding a threshold set does it at once.' });
+  void count;
+  r.json({ month, today: dayISO(0), final_from: dcatTier(0).final_from, worked_out: rows.length > 0, first_month: dcatLastMonth(),
+    rows, reasons: DCAT_REASONS,
+    not_worked_out: rows.length ? null : month < dcatLastMonth() ? `Tiers begin with ${dcatLastMonth()}: months before it were never worked out.`
+      : 'A month is tiered only once it is over.' });
 });
 app.post('/api/driver-category/thresholds', express.json(), (req, r) => {
   const b = req.body || {};
