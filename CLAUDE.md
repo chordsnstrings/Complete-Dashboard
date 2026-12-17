@@ -21,6 +21,7 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/docs/FIX-STATUS.md` | What is written vs. what is on production vs. what is *proven*, per fix. "Fixed" is four different states here. |
 | `collector/docs/FIXLIST-2026-09-05.md` | The standing defect list — what is wrong. |
 | `collector/README.md` | What each source gives, how to run the collector locally. |
+| `collector/docs/DRIVER-CATEGORY-PLAN.md` | Driver category (Company · New/Commissioned/Fixed Salary, Investor, Cancelled) and Tier A/B/C: the agreed build plan, two phases, not yet built. |
 | `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |
 
