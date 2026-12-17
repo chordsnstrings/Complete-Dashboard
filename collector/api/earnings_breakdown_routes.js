@@ -161,8 +161,17 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         /* Whether Uber has itemised the riders' fares and its fee for this
            week: the running week is filed as the driver's net alone (on
            production all 637 statement rows of 14–20 December, gross and fee
-           NULL), and a total that adds it in as nothing is a wrong total. */
-        itemised: w.net == null || w.gross != null,
+           NULL), and a total that adds it in as nothing is a wrong total.
+           A week whose net is 0.00 is not one of them (review of
+           2026-12-17): Uber files a row for every account every day, and on
+           a week of no Uber work it is net 0.00 with gross and fee NULL — 585
+           person-weeks over 153 people in November, 12 of them beside weeks
+           Uber did itemise. Nothing was earned, so nothing waits to be
+           itemised, and naming such a week "filed as the driver's net only
+           so far" told the reader money was missing that never existed. Its
+           gross stays NULL in the row (the table draws '—'); it is only kept
+           out of the list of weeks the caption names. */
+        itemised: w.net == null || w.gross != null || Number(w.net) === 0,
         owed_after_cash: w.net == null ? null : r2(kept), residual,
         why: !w.whole
           ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, `

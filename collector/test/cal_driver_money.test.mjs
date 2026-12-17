@@ -124,6 +124,22 @@ await comp('2026-11-02', '2026-11-08', 'fare', 1000);
 await comp('2026-11-02', '2026-11-08', 'net_fare', 40);
 await comp('2026-11-09', '2026-11-15', 'net_fare', 500);
 
+/* ── M7, the idle week (review of 2026-12-17): Uber files a statement row
+   for every account every day, and on a week the driver did no Uber work it
+   is net 0.00 with gross and fee NULL — 585 person-weeks over 153 people in
+   November on production, 12 of them beside weeks Uber did itemise. Nothing
+   was earned, so nothing is waiting to be itemised: such a week is not named
+   as "filed as the driver's net only so far". 2–8 Nov itemised, 9–15 Nov
+   idle. ────────────────────────────────────────────────────────────────── */
+await person(9, 'Test Cal Nine', [['uber', 'cu-9']]);
+for (const day of days(2, 15)) {
+  const idle = day >= '2026-11-09';
+  await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, gross, fees, net, cash, source, period_days)
+           VALUES ('uber', 'egari', 'Test Cal Nine', 'cu-9', $1::date, $2, $3, $4, $5, 'uber_rest', 7)`,
+  [day, idle ? null : 100, idle ? null : 25, idle ? 0 : 75, idle ? 0 : 5]);
+  if (!idle) await trip('uber', 'cu-9', 'Test Cal Nine', `${day}T09:00:00+04:00`, { end: `${day}T09:30:00+04:00` });
+}
+
 /* ── T1: an Uber and a hotel account on one day. Uber: 120 min online,
    30 on a job; hotel: 240 min of jobs and no online figure (nothing but
    Uber publishes one). Uber over Uber is 25%; all jobs over Uber online is
@@ -143,6 +159,13 @@ await trip('uber', 'tu-7', 'Test Cal Seven', '2026-11-11T09:00:00+04:00', { end:
 await q(`INSERT INTO driver_performance (platform, driver_ext_id, driver_name, period_start, period_end, trips, hours_online, fleet_id)
          VALUES ('yango', 'ty-7', 'Test Cal Seven', '2026-11-09', '2026-11-15', 0, 57.4, 'egari'),
                 ('yango', 'ty-7', 'Test Cal Seven', '2026-11-16', '2026-11-22', 0, 162.5, 'egari')`);
+/* …and a Yango driver whose only hours are one 31-day report, as Yango
+   filed for 23 July – 22 August 2026 on production (18 such rows, and 22 of
+   4 days): not a week, and not to be called one. */
+await person(10, 'Test Cal Ten', [['yango', 'ty-10']]);
+await trip('yango', 'ty-10', 'Test Cal Ten', '2026-08-05T09:00:00+04:00', { end: '2026-08-05T09:30:00+04:00', price: 20 });
+await q(`INSERT INTO driver_performance (platform, driver_ext_id, driver_name, period_start, period_end, trips, hours_online, fleet_id)
+         VALUES ('yango', 'ty-10', 'Test Cal Ten', '2026-07-23', '2026-08-22', 1, 100, 'egari')`);
 await person(8, 'Test Cal Eight', [['hotel', 'th-8']]);
 await trip('hotel', 'th-8', 'Test Cal Eight', '2026-11-12T09:00:00+04:00', { end: '2026-11-12T09:40:00+04:00', price: 90 });
 
@@ -188,6 +211,11 @@ console.log('M7: no measured zero for a line nobody filed; a 7-day report is a r
   const only = (await get(`/api/driver/money-breakdown?person=4&from=2026-11-09&to=2026-11-15`)).body?.uber || {};
   check('a window holding only the unitemised week: riders paid and Uber\u2019s fee are ABSENT, not AED 0.00',
     only.gross === null && only.fees === null && only.fee_pct === null && only.net === 525, j(only));
+  const idle = (await get(`/api/driver/money-breakdown?person=9&from=2026-11-02&to=2026-11-15`)).body?.uber || {};
+  check('a week with a net of 0.00 and no gross is idle, not unitemised: no week is named as net-only',
+    j(idle.unitemised_weeks) === '[]' && idle.gross === 700 && idle.fee_pct === 25
+    && (idle.weeks || []).length === 2 && idle.weeks.every((w) => w.itemised === true),
+    j({ unitemised: idle.unitemised_weeks, gross: idle.gross, weeks: (idle.weeks || []).map((w) => [w.week_start, w.net, w.itemised]) }));
 }
 
 console.log('M8: statement_fares is the fare line, never net_fare');
@@ -229,6 +257,10 @@ console.log('T8: an absent Hours online says the true reason');
   const k8 = (await get(`/api/driver/kpis?person=8&${NOV}`)).body || {};
   check('a hotel-only driver: no channel he works publishes daily availability, and why',
     k8.hours_online === null && /no Uber account/.test(k8.hours_online_absent || ''), k8.hours_online_absent);
+  const k10 = (await get(`/api/driver/kpis?person=10&from=2026-08-01&to=2026-08-31`)).body || {};
+  check('…hours Yango filed as one 31-day report are not called weekly',
+    k10.hours_online === null && /Yango reported this driver\u2019s hours only in reports covering several days \u2014 100 h over 1 report of 31 days/.test(k10.hours_online_absent || '')
+    && !/week/.test(k10.hours_online_absent || ''), k10.hours_online_absent);
   const k5 = (await get(`/api/driver/kpis?person=5&${NOV}`)).body || {};
   check('…and a driver with hours has no absence reason', k5.hours_online === 2 && k5.hours_online_absent === null, j(k5.hours_online_absent));
 }

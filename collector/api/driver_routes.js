@@ -2216,7 +2216,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     let hoursAbsent = null;
     if (hoursOnline == null) {
       const weekly = await q(
-        `SELECT platform, count(*)::int AS reports, round(sum(hours_online)::numeric, 1)::float AS hours
+        `SELECT platform, count(*)::int AS reports, round(sum(hours_online)::numeric, 1)::float AS hours,
+                array_agg(DISTINCT (period_end - period_start + 1) ORDER BY (period_end - period_start + 1)) AS lens
            FROM driver_performance
           WHERE driver_ext_id = ANY($3) AND period_start < period_end
             AND period_end >= $1::date AND period_start <= $2::date AND hours_online > 0
@@ -2228,8 +2229,17 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         const who = weekly.map((w) => NAME[w.platform] || w.platform).join(' and ');
         const h = Math.round(weekly.reduce((a, w) => a + Number(w.hours || 0), 0) * 10) / 10;
         const n = weekly.reduce((a, w) => a + w.reports, 0);
-        said.push(`${who} reported this driver\u2019s hours by the week only \u2014 ${h} h over ${n} weekly report${n === 1 ? '' : 's'} touching these days `
-          + '\u2014 and this tile counts daily figures; the weekly ones are under What each platform paid on the Earnings tab');
+        /* "Weekly" only when every report IS a week (review of 2026-12-17):
+           Yango filed 31-day and 4-day reports with hours in July and August
+           2026 (18 and 22 rows on production), and calling those weekly is
+           the same kind of false reason this sentence exists to replace. */
+        const lens = [...new Set(weekly.flatMap((w) => (w.lens || []).map(Number)))].sort((a, b) => a - b);
+        said.push(lens.length === 1 && lens[0] === 7
+          ? `${who} reported this driver\u2019s hours by the week only \u2014 ${h} h over ${n} weekly report${n === 1 ? '' : 's'} touching these days `
+            + '\u2014 and this tile counts daily figures; the weekly ones are under What each platform paid on the Earnings tab'
+          : `${who} reported this driver\u2019s hours only in reports covering several days \u2014 ${h} h over ${n} report${n === 1 ? '' : 's'} `
+            + `of ${lens.join(' and ')} days touching these days \u2014 and this tile counts daily figures; those reports are under `
+            + 'What each platform paid on the Earnings tab');
       }
       if (plats.has('uber') && !weekly.some((w) => w.platform === 'uber')) {
         said.push('Uber publishes availability, and its feed holds none for this driver on these days');
