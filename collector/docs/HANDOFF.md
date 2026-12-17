@@ -23,7 +23,8 @@ stale document.
 
 | # | what | why now | who |
 |---|---|---|---|
-| 0.39 | **Calculation audit — 40 confirmed defects; the six CASH ones FIXED, NOT DEPLOYED (FIX-STATUS CASH); identity left as is by the operator; the other 33 not taken up (2026-12-17).** docs/AUDIT.md "Calculation audit — 2026-12-17": 92 figures recomputed from raw production data, 91 matched; 42 discrepancies, 40 confirmed by an adversarial verifier (CAL-M/R/C/T/K). **First, a decision outside the numbers:** production's access mode is `open`, so anyone with the URL reads drivers' Emirates IDs, licence numbers, phones and earnings (COVERAGE trap; CAL-M9). The largest money defects: the cash desk's "To hand in" ignores card payments (CAL-C2, Nov +44,445.74); the running week's Uber net is 60–85% low (CAL-M1); stale driver_day rows count AED 10,863.69 twice (CAL-M5); vehicle_driver_day still holds 54,928.50 of Bolt quotes (CAL-R6, a BQP leftover); leaderboards and unit economics fold people by name (CAL-R2/K3, 67 of 125 people split). | The operator, 2026-12-17. | The operator: the access mode, and which batches of the fix plan to run. |
+| 0.40 | **Calculation audit — the cash work AND the other 33 findings, in four areas, MERGED ON BRANCH `claude/practical-galileo-p92zg8`; NOTHING DEPLOYED (2026-12-17).** Draft PR chordsnstrings/complete-dashboard#93 (base `claude/ecosine-egari-tracking-apis-rf9ong`). On the branch: CASH1..13 (FIX-STATUS CASH, `fd9e4d8`), then the four areas — A roll-ups (`2dc58c2`), C revenue and economics (`901f375`), B a driver's money and hours (`7751117`), E operations, vehicles and charging (`cb1349b`) — each built in its own worktree with a revert-proven test per finding and an independent adversarial review that fixed what it found (FIX-STATUS "CAL – the calculation audit's other findings, in four areas"); integrated at `afa9467` (replay order, one cross-area test), CI follow-up `04b9a43`. New migrations `schema_v137`–`v140` and `v142`, none run on production (`v141`, `v143` reserved). **Still being written on the branch:** CAL-M1b (the readers that query `driver_statement_day` directly still take the running week's REST tail) and SIB1..SIB8 (the siblings the reviewers found and left) — docs/AUDIT.md "Status after the fix branch" lists them and what is left by decision. Identity — CAL-M9, the identity fields, the Emirates ID exposure, the access mode — stays exactly as it is, by the operator's instruction. **This deploy changes `driver_day.money`** (CAL-M1, CAL-M5), the tier base: add no tier threshold set until its boot full pass has finished (BQP5). | The operator, 2026-12-17. | The operator: review and merge PR #93 once it leaves draft, then approve the deploy (`node bin/deploy.mjs`). Then verify on production after the boot full pass ("0.40 — what to check" below), and answer the three questions there. |
+| 0.39 | **Calculation audit — 40 confirmed defects; the six CASH ones FIXED, NOT DEPLOYED (FIX-STATUS CASH); identity left as is by the operator; the other 33 not taken up (2026-12-17).** *Superseded later the same day: the other 33 were taken up and sit on the same branch, not deployed — 0.40.* docs/AUDIT.md "Calculation audit — 2026-12-17": 92 figures recomputed from raw production data, 91 matched; 42 discrepancies, 40 confirmed by an adversarial verifier (CAL-M/R/C/T/K). **First, a decision outside the numbers:** production's access mode is `open`, so anyone with the URL reads drivers' Emirates IDs, licence numbers, phones and earnings (COVERAGE trap; CAL-M9). The largest money defects: the cash desk's "To hand in" ignores card payments (CAL-C2, Nov +44,445.74); the running week's Uber net is 60–85% low (CAL-M1); stale driver_day rows count AED 10,863.69 twice (CAL-M5); vehicle_driver_day still holds 54,928.50 of Bolt quotes (CAL-R6, a BQP leftover); leaderboards and unit economics fold people by name (CAL-R2/K3, 67 of 125 people split). | The operator, 2026-12-17. | The operator: the access mode, and which batches of the fix plan to run. |
 | 0.38 | **Driver earnings — breakdown LIVE (6d7ea0e); Bolt quote fix LIVE (46ecd3a) (2026-12-17).** The operator: "build the breakdown and fix the labels. also check the bank payout and check with bolt how the commission is kept." Findings recorded in COVERAGE ("THE DRIVER EARNINGS TILES DO NOT ADD UP…"): Net earnings mixes Uber after commission with Bolt before it; Bank collection is Uber's four full payout weeks only; Uber reconciles week by week; Bolt keeps ~25% per order (`bolt_fi_order`) and pays the FLEET weekly; **Bolt bookings that never ran are counted as fares** (fleet November: AED 13,213 on 241 bookings). **Live (FIX-STATUS EBD, PR #91, 6d7ea0e, verified on p80):** `GET /api/driver/money-breakdown` and the "Where the money went" panel on the Earnings tab, tile sub-lines that say what each covers. **Live and verified (FIX-STATUS BQP, PR #92, 46ecd3a):** the operator said "fix the Bolt quoted-price rule everywhere" — `portalRow` keeps a Bolt price only once a fare was finalised, `sql/schema_v135.sql` clears the 778 stored quotes (AED 44,966). Every Bolt figure drops by them from September on. | The operator, 2026-12-17. | Done and verified 2026-12-17: 0 quotes left, 263 fees kept, November Bolt fares 42,401.70 → 29,315.70, p80 9,957.25 → 9,334.25; the boot full pass ran at 14:52 UTC, so threshold sets may be added. For any LATER money-changing migration the same rule holds: no threshold set until the full pass after it has finished (BQP5). |
 | 0.37 | **Driver category and tiers — phases 1 and 2 LIVE since f1eac4b** (PR #90, deployed 2026-12-17 12:43 UTC; `/api/health` commit f1eac4b; verified on production with screenshots) (FIX-STATUS DCT and TIER). Waiting on the operator: HR and Operations accounts (Access page) before they can set categories; the first threshold set (Tiers tab) before anyone has a tier; HR to date categories from each driver's real start for last month's tier. Phase 2: migration `schema_v134`, cap `tiers.configure` (OWN, ACC), a Tiers tab, Tier columns and badges; no tier for anyone until a threshold set is added. Phase 1: (FIX-STATUS DCT; `docs/DRIVER-CATEGORY-PLAN.md` "Phase 1 as built"). Migration `schema_v133` (`driver_category_change`), cap `drivers.categorise` (HRO, OPS, OWN), `#driver-category` page, badge on the driver page and phone, Category column and filter on Drivers, the 90-day move at 00:20 and 12:20 Dubai. Setting needs sign-in: HR and Operations need accounts first. Tiers (phase 2) not started. Originally: **Driver category and tier — PLANNED** (`docs/DRIVER-CATEGORY-PLAN.md`). Categories are set by HR or Operations on a new page: Company (New, Commissioned, Fixed Salary), Investor, or Cancelled (two dates and a reason). Every change is kept, with its date. The page shows five flags. A New Driver moves to Commissioned after 90 days. Tier A/B/C comes from last month's net revenue against several admin-set threshold sets: provisional from the 1st, final on the 5th. | The operator, 2026-12-17: "go with your suggestions and write the build plan". | Phase 1 (categories) then phase 2 (tiers), each tested, reviewed, deployed and verified. |
 | 0.36 | **UAE PASS sign-in — PARKED, nothing built** (`docs/UAEPASS-PLAN.md`). Audited 2026-12-17: sign-in is optional on production (one account, no sign-ins in 30 days), and two-step is already "admins only". UAE PASS is OAuth 2.0 plus userinfo, so it needs its own small adapter beside `oidc.js`; link on `uuid`, refuse SOP1. Onboarding with UAE PASS (trade licence, use case, agreement, assessment videos) is the long pole. | The operator, 2026-12-17: "UAE pass let's pin it till we get to it." | The operator's six decisions in the plan; then build against the UAE PASS sandbox while onboarding runs. |
@@ -91,6 +92,69 @@ Next check: the 27 Nov report (for 26 Nov), about 09:20 Dubai, is read once the 
 | 0.7 | **CABMAN vs FMS audit, 60 days (2026-10-21; COVERAGE "CABMAN vs FMS against 60 days of bookings").** L45243's CABMAN unit is in L26356, and L44251's is in an unknown car. 13 CABMAN pads over-read; 9 CABMAN and 11 FMS units miss most or all passengers. | Each wrong-car CABMAN reading feeds `#feeds`, the seat table and unauthorized-trip verdicts for the wrong plate. | Operator: ask CABMAN to re-map the units. The car lists are in the PDF delivered that day. |
 | 0.6 | ~~ntfy phone alerts~~ **Live 2026-10-20** (FIX-STATUS NTFY): the banner's verdicts are pushed when a row changes, and the run clock is fixed (BCL). The first message reached the topic at 12:06:31Z. | The topic is a secret: the app env holds `NTFY_TOPIC`, and the Settings page can override it. It is never in the repo. The operator subscribes in the ntfy app. | NT6 ("At risk" wording) has been on production since `cb6407aa`. The operator still has to subscribe to the topic in the ntfy app. |
 | 0.5 | **The operator has an unanswered question from 2026-10-19 14:29Z** (garage history, §5). | They asked for the garage audit, plan and build to come straight after LPG. The session asked how the existing garage history should reach production and got no answer, because the session died. **2026-10-20:** the two source files were re-supplied (session uploads; the log is also a live Google Sheet), the distinct invoices reproduce at 239 / AED 423,841.96, and a printable six-garage price sheet was made (GARAGE-PLAN.md, "The work done most often"). The import-route question was put again and is still open. | Ask again, in the same terms (§5). |
+
+### 0.40 — what to check on production after the deploy, and the operator's three questions
+
+Every figure below was measured on production on 2026-12-17 (read-only) and replayed with the fixed SQL; each is the
+"after deploy, expect" column of its FIX-STATUS row, where the full reasoning sits. Check them after the deploy's boot
+FULL roll-up has finished (`rollup_state`; it waits for the lock, BQP5), always with `&_=$RANDOM`, and take screenshots of
+the touched pages — Overview, Finance, Revenue, #unit, #supply, #optimise, #retention, a driver's Earnings and Overview
+tabs, a vehicle page, Charging, the Tiers tab — every modal filled. Figures for the running week (14–20 Dec) hold only
+while that week is still open; after it, check the then-running week the same way.
+
+- **Deployed at all:** `/api/health` names the merged commit; the collector log has `migrated schema_v137.sql` …
+  `schema_v140.sql`, `schema_v142.sql` (and v141/v143 if they land); `rollup_state` has a `vehicle_driver_day` row, ok.
+- **Roll-ups (A).** Person 80's Net earnings for 14–17 Dec ≈ 561.50, not 100.80; open-week Uber money on `driver_day`
+  ≈ 102,396 over 91 people, not 30,610; no `driver_day` row after today; open-week Uber days `stmt_net` NULL,
+  `money_source` 'fares', period 1 (CAL-M1). No `driver_day` row older than the boot pass; November fleet money ≈
+  1,253,254 (−33.72); person 131's November 6,627.36 (CAL-M5). The 287 November rows read fares / 1; persons 234, 27
+  and 288 show no period 7 on Drivers (CAL-M6). `/api/retention` people_total ≈ 277 (was 450), October active 126,
+  November left 13 / joined 8 / returning 4 (CAL-K2). 503 hotel `ended_at` cleared with `raw.endTime` kept;
+  `/api/supply/balance` hotel on-job 1–29 Nov ≈ 496 h (was 2,348.9); person 292's on-job time about 33 h lower; and
+  the next backfill changes NO unauthorized verdict (the 394 seat-sensor journeys stay authorized) (CAL-T2).
+  `vehicle_driver_day` Bolt equals trip Bolt for Sep–Dec; `/api/vehicle/drivers-detail` November L40948 14,902.31,
+  L46706 19,050.00; hotel November in `vehicle_driver_day` 112,499.16 (CAL-R6, R7). 1,160 Bolt rows carry
+  `distance_km` NULL; person 80's November km ≈ 2,568, L36125's ≈ 3,772 (CAL-T5).
+- **Revenue and economics (C).** November `/api/kpis` payout_drivers 102 (was 240); `/api/revenue` Uber payout_drivers
+  102 and statement_drivers 107, Egari ≈ 29; the Bank collection tile names Uber only (CAL-R1, M2). 70 Yango
+  `driver_performance` rows NULL; Yango November payout_days 0, counted on its fares, 7,373.00; Drivers page Paid shows a
+  dash (CAL-M2). `/api/economics/drivers` November totals.fares = the asset ledger; #unit People ≈ 242, Earning ≈ 123,
+  "Drove, no money" 0; person 80 one row at 9,334.22 (CAL-K4, R2, K3). Overview Net earnings change (period=week) about
+  −30%, not −81% (the 17 Dec figure; recompute on the day), and its caption names the derived open-week money with no
+  "−0.01 in statement net" (CAL-R3, R4). `/api/trend/monthly` 2026-11 and 2026-12 `income_missing` false and
+  dark_bookings 0 (CAL-R5, R11). `/api/mix?by=platform` November hotel 112,499.16 over 1,175, the channels summing to
+  `/api/kpis` fares 1,612,446.31 (CAL-R8 — then strike FIXLIST #8, #21, #68). `/api/revenue` November
+  `components_span` 2026-11-02..29, 28 of 30 days, said under the payout tree (CAL-R9). Finance Average fare "over 25,181
+  priced bookings, 576 of them a cancellation that carried only a fee" (CAL-R10). `/api/day?day=2026-11-15`
+  dark_bookings 0; `/api/compare/period` November paid_not_driving 4 (CAL-R11).
+- **A driver's money and hours (B).** "Where the money went", November: person 96 Uber 9,679.23 (was 9,094.24), person
+  131 6,085.36 (CAL-M3); person 181 a Yango part of 3,133.00 and a difference to the tile of 0 (CAL-M4). Person 80,
+  days=7 in the open week: Uber gross and fees absent, the caption saying Uber has not itemised the week, no AED 0.00;
+  person 131, week 16–22 Nov: paid 0.00 by "one 7-day report" (CAL-M7). Person 80's November `statement_fares`
+  10,468.26 (CAL-M8). Utilisation, November: person 77 27.6% (was 246.6%), person 81 30.7%, person 80 18.8% (CAL-T1).
+  `/api/driver/days?person=80` November wait 9,978 min, 21 Nov 198 — equal to the shift panel (CAL-T6). Person 288's
+  Hours online tile names Yango's weekly hours, about 250.5 h over 3 reports (CAL-T8). The Tiers tab heads "Money in"
+  with its basis (CAL-K5).
+- **Operations, vehicles, charging (E).** `/api/supply/balance?from=2026-11-01&to=2026-11-30`: online ≈ 30,611 h,
+  on-job ≈ 9,424 h, jobs 25,302, idle ≈ 69%, 0.83 jobs per online hour, measured to 2026-11-30 over 30 days, and the
+  basis says Uber's bookings only (CAL-T4, T3). `/api/vehicle/kpis?plate=L36125` for November: hours_since_fix ≈ 0.2,
+  fixes 6,394 (CAL-T7). Every vehicle page's Utilisation says no per-vehicle utilisation feed is collected (CAL-T9).
+  **Only after the first PowerDrive wallet pass after the deploy** (every three hours): `/api/charging/car-days`
+  November L44305 ≈ 1,474 kWh / 91 charges, L46194 ≈ 2,240 / 65, L73539 ≈ 1,353 / 35;
+  `/api/charging/vehicle?plate=L46194` no longer 0 — and across all history about 96,634 kWh on 4,779 charge rows
+  change car (CAL-K1; COVERAGE trap "A POWERDRIVE ACCOUNT'S REGISTERED PLATE CAN BE A COLLEAGUE'S CAR").
+
+**Questions left to the operator** (each a basis decision, not a defect; the product labels the current basis truthfully):
+
+1. **Uber days with no statement at all, October 2025 – February 2026** (about AED 1.7M of gross fares a month) are
+   valued at gross fares in `driver_day.money` — labelled so. On the payments report's net they would be about 25%
+   lower. Move that history to net (−25% of it), or keep it at gross? (CAL-M1.)
+2. **The tier base takes Bolt and Yango before their commission** (Uber after its fee). It is now labelled "Money in"
+   with that basis (CAL-K5). Net Bolt and Yango by their commission in the tier base, or keep it as labelled? Decide
+   before the first threshold set.
+3. **Hourly hotel hires that run long.** CAL-T2 bounds every other hotel booking's end; hourly hires keep the portal's
+   close, and some run far past their booked hours (one 2-hour hire 14.6 h), all of it counted as time on a job. Bound
+   them too, or leave them (a hire can genuinely be extended)?
 
 ---
 

@@ -19,7 +19,13 @@ badge.
 **New Driver after 90 days:** moved to Commissioned Driver automatically.
 
 **Tier A / B / C** is calculated from last month's revenue against thresholds the admin sets:
-- revenue = net money in (the dashboard's income rule, as on the leaderboard and the public API);
+- revenue = ~~net money in~~ **money in** (the dashboard's income rule, as on the leaderboard and the public API) —
+  *corrected 2026-12-17 (CAL-K5): it is not net.* The base is `driver_day.money`: Uber's statement net, after Uber's
+  fee; Bolt and Yango at their trip prices, BEFORE their commission; the hotel at its fares — the Net earnings tile's
+  figure. In November 2026 Bolt 29,315.70 + Yango 7,373.00 of the 1,253,287.96 base was gross (2.9%; for person
+  181, 18% of his base). The Tiers tab now heads it "Money in" and prints this basis under the month and
+  in the threshold form (on branch `claude/practical-galileo-p92zg8`, not yet deployed). Netting Bolt and Yango by
+  their commission in the base is the operator's choice;
 - **several threshold sets**, by driver group;
 - **provisional from the 1st, final on the 5th**;
 - no tier until a driver's first full month;
@@ -76,7 +82,9 @@ All keyed on the **person** (`driver.id`): the unit the Drivers page, the driver
 
 **Revenue:** `driver_day.money` for the month, over all of the person's accounts (through
 `driver_platform_id`). It is the same figure as the leaderboard and public API, and the month is closed, so
-the running-week trap does not apply.
+the running-week trap does not apply. *Its basis (corrected 2026-12-17, CAL-K5): money in, not net — Uber after its
+fee, Bolt and Yango at their trip prices before their commission, the hotel at its fares. A threshold set as a net
+figure lifts a Bolt or Yango driver over it by the commission; the Tiers tab and its threshold form now say so.*
 
 **No tier, with the reason saved:**
 - Cancelled, or Not yet set, on the month's last day;
