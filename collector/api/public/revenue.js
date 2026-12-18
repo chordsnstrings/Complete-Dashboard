@@ -17,7 +17,7 @@
 import { empty, fmt, hbars } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, money, pct,
   dayStr, dateStr, dtStr, sourceLabel, countOf, plural, verdict, andList,
-  contract, glance, secHead, absenceBand, pageFoot, swatch, sourceToken, notRepeated } from './ui.js';
+  contract, glance, secHead, absenceBand, pageFoot, swatch, sourceToken, notRepeated, fareMoneyWord, inFaresWord } from './ui.js';
 import { channelKey } from './tokens.js';
 import { q, href, hrefFilter, state, currentGen, alive, windowLabel } from './data.js';
 import { revenueVerdict } from './verdicts.js';
@@ -218,7 +218,7 @@ async function revenuePage(root, { ak = false } = {}) {
            that prices every booking can still be counted on its payout, and
            its bookings do not belong under a fares figure they are not in. */
         t.accounted_fares
-          ? `${money(t.accounted_fares)} in fares over `
+          ? `${money(t.accounted_fares)} ${inFaresWord(t)} over `
             + `${fmt(t.accounted_fare_bookings ?? t.priced_bookings)} priced bookings`
           : null,
         /* The statement half, named beside the other two. It is the largest of
@@ -546,7 +546,7 @@ async function revenuePage(root, { ak = false } = {}) {
       render: (r) => (r.revenue_per_km != null
         ? `${money(r.revenue_per_km, 'AED', 2)}<span class="dim"><br>${
           r.per_km_basis === 'payout' ? 'net payout'
-            : r.per_km_basis === 'statement' ? 'statement net' : 'gross fare'} over ${
+            : r.per_km_basis === 'statement' ? 'statement net' : fareMoneyWord(r)} over ${
           fmt(r.per_km_km ?? r.priced_km)} km</span>`
         : '—') },
     { label: 'Basis', key: 'basis',

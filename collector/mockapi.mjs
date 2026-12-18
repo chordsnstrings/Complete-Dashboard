@@ -364,7 +364,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
      237,366. Production's own shape is a large statement, a modest fares half
      and a small payout residual: August 2026 was 490,401.55 + 88,810.38 +
      5,846.06 = 585,057.99 exactly. */
-  accounted: 237366, accounted_fares: 41188, accounted_payouts: 6178,
+  accounted: 237366, accounted_fares: 41188, accounted_fares_uber_fee: null, accounted_payouts: 6178,
   /* The statement basis api/income_sql.js now prefers, and the bank side
      under its own name: accounted_payouts sums only the rows COUNTED on
      their payout, which is no longer where most of the money is. */
@@ -1658,7 +1658,7 @@ app.get('/api/driver/kpis', (req, r) => {
     accounted: 9800 - i * 500 + Math.round(d.reduce((a, x) => a + x.revenue, 0)),
     /* CAL-M1b: the running Uber week valued from his trips; none here. */
     open_week_from_trips: null,
-    accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)),
+    accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)), accounted_fares_uber_fee: null,
     accounted_payouts: 9800 - i * 500, accounted_fare_bookings: 40 + i,
     /* The statement basis api/income_sql.js now prefers, and the bank side
        under its own name. accounted_payouts sums only the rows COUNTED on
@@ -2551,6 +2551,8 @@ app.get('/api/vehicles/directory', (_, r) => r.json(plates.map((pl, i) => ({
   payout_days: i === 6 ? 0 : Math.max(1, 27 - i),
   attributed_days: i === 6 ? 0 : Math.max(1, 27 - i) + (i === 1 || i === 4 ? 1 : 0),
   fares_platforms: i === 1 || i === 4 ? ['hotel', 'yango'] : [],
+  /* Uber's own fee taken off `revenue` (FIX-STATUS UNS): none in this fixture. */
+  fares_uber_fee: null,
   payout_platforms: i === 6 ? [] : ['uber'],
   payout_even_split: i === 3,
   drivers: i === 6 ? 0 : 1 + (i % 3), platforms: 1 + (i % 2),
@@ -2968,7 +2970,7 @@ app.get('/api/vehicle/kpis', (req, r) => {
        its payout, so accounted is their sum and not fares + every payout. */
     statement_net: null, statement_platforms: [],
     accounted: 5082.65 + Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)),
-    accounted_fares: Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)),
+    accounted_fares: Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)), accounted_fares_uber_fee: null,
     accounted_payouts: 5082.65, accounted_fare_bookings: 62, accounted_platforms: ['hotel', 'uber'],
     /* The statement basis api/income_sql.js now prefers, and the bank side
        under its own name: accounted_payouts sums only the rows COUNTED on
@@ -3451,7 +3453,7 @@ app.get('/api/trend/monthly', (_, r) => {
              ever cover. Uber's earnings API serves roughly the last six, so the
              older half of this record has work and no recoverable money, which
              is a fact the page has to state rather than draw as a flat line. */
-          accounted_fares: Math.round(row.trips * 0.35 * 96),
+          accounted_fares: Math.round(row.trips * 0.35 * 96), accounted_fares_uber_fee: null,
           statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: i >= MONTH_KEYS.length - 6 ? Math.round(row.trips * 26) : null, accounted_fare_bookings: i >= MONTH_KEYS.length - 6 ? Math.round(row.trips * 0.1) : null,
           /* The statement basis api/income_sql.js now prefers, and the bank side
              under its own name: accounted_payouts sums only the rows COUNTED on
@@ -3478,7 +3480,7 @@ app.get('/api/trend/monthly', (_, r) => {
           drivers_known: row.attributed_trips > 0 }
       : { m: k, trips: 0, telematics_journeys: 0, drivers: null, vehicles: 0, earning_vehicles: 0,
           km: null, measured_trips: 0, revenue: null, priced_trips: 0, cancel_pct: null,
-          accounted: null, accounted_fares: null, statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: null, accounted_fare_bookings: null,
+          accounted: null, accounted_fares: null, accounted_fares_uber_fee: null, statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: null, accounted_fare_bookings: null,
           /* The statement basis api/income_sql.js now prefers, and the bank side
              under its own name: accounted_payouts sums only the rows COUNTED on
              their payout, which is no longer where most of the money is. */
@@ -4395,7 +4397,10 @@ app.get('/api/revenue', (_, r) => {
       collection_error: 'FI roster ecosine: code=503 NOT_AUTHORIZED hint=COMPANIES_NOT_ALLOWED' },
   };
   const platforms = [
+    /* uber_fees / uber_fee_bookings: Uber's own fee on the priced fares and
+       how many carry it (FIX-STATUS UNS); null and 0 where nothing is priced. */
     { platform: 'uber', bookings: 6142, priced_bookings: 0, chargeable_bookings: 4422, uncharged_bookings: 1720, fares: null, priced_km: null,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 78400, drivers: 61, vehicles: 74, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 0, revenue_per_km: null,
       per_km_basis: null, per_km_km: null,
@@ -4407,6 +4412,7 @@ app.get('/api/revenue', (_, r) => {
       statement_salik: 2400, statement_cash: 12400, statement_bank: 46200, statement_days: 31,
       statement_drivers: 58 },
     { platform: 'hotel', bookings: 1267, priced_bookings: 1267, chargeable_bookings: 1267, uncharged_bookings: 0, fares: 61400, priced_km: 15600,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 15600, drivers: 22, vehicles: 31, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 100, revenue_per_km: 3.94,
       per_km_basis: 'fares', per_km_km: 15600,
@@ -4426,6 +4432,7 @@ app.get('/api/revenue', (_, r) => {
        never be inside `dark_bookings`. The fixture had no partial_payout row
        at all, so neither branch of that split was reachable from the mock. */
     { platform: 'yango', bookings: 214, priced_bookings: 96, chargeable_bookings: 154, uncharged_bookings: 60, fares: 4180, priced_km: 1180,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 2640, drivers: 9, vehicles: 11, payouts: 3210, cash: 640, payout_periods: 12,
       components: null, tips: null, fare_coverage_pct: 44.9, revenue_per_km: 1.22,
       per_km_basis: 'payout', per_km_km: 2640,
@@ -4442,6 +4449,7 @@ app.get('/api/revenue', (_, r) => {
       statement_salik: 40, statement_cash: 480, statement_bank: 3020, statement_days: 17,
       statement_drivers: 9 },
     { platform: 'bolt', bookings: 618, priced_bookings: 121, chargeable_bookings: 445, uncharged_bookings: 173, fares: 5100, priced_km: 1490,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 7300, drivers: 14, vehicles: 18, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 19.6, revenue_per_km: 3.42,
       first_at: dayISO(30), last_at: dayISO(0), best: 5100, payout_drivers: 0, payout_accounts: 0,
@@ -4483,7 +4491,7 @@ app.get('/api/revenue', (_, r) => {
     totals: { bookings: 8241, priced_bookings: 1484, chargeable_bookings: 5934, uncharged_bookings: 2307, fares: 70680, payouts: 3210, cash: 640,
       statement_net: 78800, statement_cash: 12880, statement_bank: 63420,
       tips: 1840,
-      accounted: 69710, accounted_fares: 66500, accounted_payouts: 3210, accounted_fare_bookings: 812,
+      accounted: 69710, accounted_fares: 66500, accounted_fares_uber_fee: null, accounted_payouts: 3210, accounted_fare_bookings: 812,
       /* The statement basis api/income_sql.js now prefers, and the bank side
          under its own name: accounted_payouts sums only the rows COUNTED on
          their payout, which is no longer where most of the money is. */
@@ -5768,7 +5776,7 @@ app.get('/api/day', (req, r) => {
       /* The day's income: fares from the hotel channel plus a share of the
          weekly Uber statements covering this day. payout_basis is what stops
          that share reading as something measured on the day itself. */
-      accounted: 10430, accounted_fares: 4180, accounted_payouts: 6250, accounted_fare_bookings: 51,
+      accounted: 10430, accounted_fares: 4180, accounted_fares_uber_fee: null, accounted_payouts: 6250, accounted_fare_bookings: 51,
       accounted_platforms: ['hotel', 'uber'], accounted_bookings: TODAY.bookings,
       dark_bookings: 0, dark_pct: 0,
       undercovered_bookings: 0, undercovered_pct: 0,
@@ -5806,9 +5814,9 @@ app.get('/api/day', (req, r) => {
        api/day_routes.js deliberately does not give (there it is a coverage
        flag). The projection above is computed from exactly these three. */
     platforms: [
-      { platform: 'uber', n: 168, bookings: 168, priced: 0, completed: 160, complimentary: 0, bookable: 168, revenue: null, km: 2100, completion_pct: 95.2 },
-      { platform: 'hotel', n: 41, bookings: 41, priced: 41, completed: 41, complimentary: 0, bookable: 41, revenue: 4180, km: 690, completion_pct: 100 },
-      { platform: 'yango', n: 6, bookings: 6, priced: 6, completed: 5, complimentary: 0, bookable: 6, revenue: 210, km: 90, completion_pct: 83.3 },
+      { platform: 'uber', n: 168, bookings: 168, priced: 0, completed: 160, complimentary: 0, bookable: 168, revenue: null, uber_fees: null, uber_fee_bookings: 0, km: 2100, completion_pct: 95.2 },
+      { platform: 'hotel', n: 41, bookings: 41, priced: 41, completed: 41, complimentary: 0, bookable: 41, revenue: 4180, uber_fees: null, uber_fee_bookings: 0, km: 690, completion_pct: 100 },
+      { platform: 'yango', n: 6, bookings: 6, priced: 6, completed: 5, complimentary: 0, bookable: 6, revenue: 210, uber_fees: null, uber_fee_bookings: 0, km: 90, completion_pct: 83.3 },
     ],
     /* One row per PERSON — accounts says how many platform records that one
        row stands for, so a reader can see the fold rather than only its
@@ -8695,11 +8703,12 @@ app.get('/api/economics/assets', (_, r) => {
     /* FIXLIST V3: days a car moved that only CABMAN saw (above walking pace),
        carried beside days_moved. Zero here: every fixture car's movement is
        on its FMS journeys. */
-    rows: uAssets.map((x) => ({ cab_days_moved: 0, ...x })),
+    rows: uAssets.map((x) => ({ cab_days_moved: 0, fares_uber_fee: null, ...x })),
     by_platform: [
       { platform: 'uber', bookings: Math.round(bookings * 0.92), priced_bookings: 0, booking_days: 30,
         chargeable_bookings: Math.round(bookings * 0.82), uncharged_bookings: Math.round(bookings * 0.10),
-        fares: null, km: Math.round(km * 0.94), payouts: sum((x) => x.payouts), payout_days: 30,
+        fares: null, uber_fees: null, uber_fee_bookings: 0, uber_fee_scope_priced: 0,
+        km: Math.round(km * 0.94), payouts: sum((x) => x.payouts), payout_days: 30,
         vehicles: 6, basis: 'payout',
         basis_note: 'net payout, after the platform commission — this channel reports no fare at all',
         money: sum((x) => x.payouts), aed_per_km: 2.74, best: sum((x) => x.payouts),
@@ -8710,6 +8719,7 @@ app.get('/api/economics/assets', (_, r) => {
         payout_coverage_base: 30 },
       { platform: 'hotel', bookings: Math.round(bookings * 0.08),
         priced_bookings: Math.round(bookings * 0.08), booking_days: 22, fares: sum((x) => x.fares),
+        uber_fees: null, uber_fee_bookings: 0, uber_fee_scope_priced: 0,
         chargeable_bookings: Math.round(bookings * 0.08), uncharged_bookings: 0,
         km: Math.round(km * 0.06), payouts: null, payout_days: 0, vehicles: 3, basis: 'fares',
         basis_note: 'fares reported on every booking', money: sum((x) => x.fares), aed_per_km: 9.42,
@@ -8723,7 +8733,7 @@ app.get('/api/economics/assets', (_, r) => {
       moved_unpaid: uAssets.filter((x) => x.band === 'moved_unpaid').length,
       still: uAssets.filter((x) => x.band === 'still').length,
       idle_but_documented: uAssets.filter((x) => !x.money && x.doc_days_left >= 0).length,
-      money, fares: sum((x) => x.fares), payouts: sum((x) => x.payouts),
+      money, fares: sum((x) => x.fares), payouts: sum((x) => x.payouts), fares_uber_fee: null,
       attributed: sum((x) => x.attributed),
       km, bookings,
       earning_vehicle_days: earningDays,
@@ -8766,7 +8776,7 @@ app.get('/api/economics/drivers', (_, r) => {
         /* Beside the payouts, because api/economics_routes.js emits the
        statement net now: the payout is the bank side and no longer the
        basis most of the money is counted on. */
-      money, payouts, fares, statement_net: payouts,
+      money, payouts, fares, fares_uber_fee: null, statement_net: payouts,
         /* CAL-M1b: the running Uber week valued from the person's trips; none here. */
         open_week_from_trips: null,
         money_platforms: [payouts != null ? 'uber' : null,
@@ -8851,7 +8861,7 @@ app.get('/api/economics/drivers', (_, r) => {
       drove_unpaid: rows.filter((x) => x.band === 'drove_unpaid').length,
       idle: rows.filter((x) => x.band === 'idle').length,
       money_unstated: 0, set_aside_fares: null,
-      money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares),
+      money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares), fares_uber_fee: null,
       bookings, km: sum((x) => x.km), worked_days: worked,
       aed_per_day_worked: Math.round((money / worked) * 100) / 100,
       aed_per_booking: Math.round((money / bookings) * 100) / 100,
@@ -9800,7 +9810,8 @@ const DCAT_TIER_SEED = [
 ];
 const DCAT_REASONS = { not_set: 'no category on the month\u2019s last day', cancelled: 'cancelled on the month\u2019s last day',
   not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
-  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month' };
+  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month',
+  commission_unmeasured: 'part of his money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so his money after commission is not known' };
 const DCAT_SETS = [
   { id: 1, effective_month: '2026-11', fleet_id: null, category: null, subcategory: null, a_from: 12000, b_from: 8000, retired: false, note: 'Opening thresholds', set_by: 'owner@example.test', set_at: '2026-12-17T09:00:00.000Z' },
   { id: 2, effective_month: '2026-11', fleet_id: null, category: 'company', subcategory: 'new', a_from: 8000, b_from: 5000, retired: false, note: null, set_by: 'owner@example.test', set_at: '2026-12-17T09:05:00.000Z' },
@@ -9885,7 +9896,11 @@ app.get('/api/driver-category/tiers', (req, r) => {
   const rows = worked ? drivers.map((name, i) => {
     const c = dcatRow(i); const t = c.tier; const seed = DCAT_TIER_SEED[i];
     return { person_id: 100 + i, name, fleet_id: c.fleet_id, category: c.category, subcategory: c.subcategory,
-      revenue: seed.revenue, days_driven: seed.revenue == null ? 0 : 26, days_no_money: 0,
+      /* TIERNET: revenue is after Bolt's and Yango's commission; the people
+         with a Yango account (every third) carry a Bolt and a Yango share. */
+      revenue: seed.revenue, money_gross: seed.revenue == null ? null : (i % 3 === 0 ? seed.revenue + 412.5 + 96.2 : seed.revenue),
+      bolt_off: seed.revenue != null && i % 3 === 0 ? 412.5 : null, yango_off: seed.revenue != null && i % 3 === 0 ? 96.2 : null,
+      days_driven: seed.revenue == null ? 0 : 26, days_no_money: 0,
       threshold: t.computed ? { id: c.subcategory === 'new' ? 2 : 1, a_from: c.subcategory === 'new' ? 8000 : 12000, b_from: c.subcategory === 'new' ? 5000 : 8000 } : null,
       ...t, computed_at: `${dayISO(0)}T08:20:00.000Z` };
   }) : [];
@@ -9893,6 +9908,7 @@ app.get('/api/driver-category/tiers', (req, r) => {
   void count;
   r.json({ month, today: dayISO(0), final_from: dcatTier(0).final_from, worked_out: rows.length > 0, first_month: dcatLastMonth(),
     rows, reasons: DCAT_REASONS,
+    commission: rows.length ? { bolt: { kept: 0.3034, bookings: 144 }, yango: { kept: 0.2209, bookings: 106 } } : null,
     not_worked_out: rows.length ? null : month < dcatLastMonth() ? `Tiers begin with ${dcatLastMonth()}: months before it were never worked out.`
       : 'A month is tiered only once it is over.' });
 });

@@ -58,7 +58,20 @@
    compute; every number in what it writes must be one it was given, or its
    text is dropped, the email says so, and a summary built from the figures
    alone stands in. */
-import { platformFares, platformPayouts, platformStatements, fleetIncome } from '../api/income_sql.js';
+import { platformFares, platformPayouts, platformStatements, fleetIncome, uberFeeFields } from '../api/income_sql.js';
+
+/* The basis a platform's `earned` was counted on, as the comparison reads it.
+   An Uber row counted on its fares with Uber's fee on file is NOT on
+   "fares (before commission)" any more (FIX-STATUS UNS, 2026-12-18):
+   chooseBasis takes Uber's own fee off each trip (api/income_sql.js
+   faresMoney), so the word says so. It stays a basis of its own and is still
+   not compared with a statement month — the two are the same quantity from
+   two Uber reports, and the rule here is that two months are compared only
+   on the same one. */
+const basisOf = (r) => {
+  const b = r.basis.replace(/^partial_/, '');
+  return b === 'fares' && r.platform === 'uber' && r.uber_fees != null ? 'fares_net' : b;
+};
 import { resolveOpenFill, applyFillToPlatforms } from '../api/statement_fill_sql.js';
 import { personKey } from '../api/custody_sql.js';
 import { http as realHttp } from './http.js';
@@ -134,6 +147,7 @@ export async function companyMonth(q, m, fleet = null) {
   };
   for (const f of fareRows) Object.assign(plat(f.platform), {
     bookings: f.bookings, priced_bookings: f.priced_bookings, fares: num(f.fares),
+    ...uberFeeFields(f),
     chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings, booking_days: f.booking_days });
   for (const y of payRows) Object.assign(plat(y.platform), {
     payouts: num(y.payouts), payout_days: y.payout_days ?? 0, payout_drivers: y.drivers, payout_cash: num(y.cash) });
@@ -155,7 +169,7 @@ export async function companyMonth(q, m, fleet = null) {
     earned: round2(income.accounted),
     /* Which basis each platform's money was counted on — the test of
        whether two months' `earned` measure the same thing. */
-    earned_basis: Object.fromEntries(rows.filter((r) => r.best != null).map((r) => [r.platform, r.basis.replace(/^partial_/, '')])),
+    earned_basis: Object.fromEntries(rows.filter((r) => r.best != null).map((r) => [r.platform, basisOf(r)])),
     earned_partial: rows.filter((r) => /^partial_/.test(r.basis)).map((r) => r.platform).sort(),
     bank: round2(income.reported_payouts), bank_platforms: income.reported_payout_platforms || [],
     cash: cash?.trips ? round2(cash.amount) : 0, cash_trips: cash?.trips ?? 0, cash_unvalued: cash?.unvalued ?? 0,
@@ -167,7 +181,8 @@ export async function companyMonth(q, m, fleet = null) {
 }
 
 /* ── the comparisons, each with its reason when it cannot be made ─────────── */
-const BASIS_WORD = { statement: 'its statement (after commission)', payout: 'its payout', fares: 'fares (before commission)' };
+const BASIS_WORD = { statement: 'its statement (after commission)', payout: 'its payout', fares: 'fares (before commission)',
+  fares_net: 'its fares less its own fee on each trip (its payments report)' };
 const pct = (cur, base) => (cur == null || base == null || Number(base) === 0 ? null : round1(((cur - base) / Math.abs(base)) * 100));
 
 const fareOk = (x) => x.fare_coverage_pct != null && x.fare_coverage_pct >= FARE_COVERAGE_MIN;

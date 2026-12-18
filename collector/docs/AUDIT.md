@@ -3491,7 +3491,7 @@ expect" column of each FIX-STATUS row is what to check then.
 | CAL-K2 | fixed on branch (A) | `rollup_person_month` and the trip grains sweep what a pass no longer writes. |
 | CAL-K3 | fixed on branch (C) | the people ledger and its standing fold on the spine (FIXLIST-2026-09-05 "#unit's person fold" to be struck when deployed). |
 | CAL-K4 | fixed on branch (C) | follows from CAL-M2; a genuine zero payout is banded "Money unstated" with its set-aside fares. |
-| CAL-K5 | fixed on branch (B) | the column is "Money in", with its basis; netting Bolt and Yango in the tier base is the operator's choice. |
+| CAL-K5 | fixed (B, live `254faa2`); netted on branch (TIERNET) | the column is "Money in", with its basis; the operator chose (2026-12-18) to net Bolt and Yango of their commission in the tier base — FIX-STATUS TIERNET. |
 
 **Fixed on the same branch afterwards** (the reviewers' unfixed issues, each fixed and reviewed again; FIX-STATUS "CAL-M1b, CAL-M1c and SIB1..SIB8 — the follow-up", 2026-12-17). Also fixed there: CAL-M1c, the week's turnover — Monday until Uber files the week just closed, its tail was taken as the statement and the new week's commission measured over it:
 
@@ -3527,8 +3527,10 @@ expect" column of each FIX-STATUS row is what to check then.
 - `test/page_contract.test.mjs` (94/2) and `test/truncation.test.mjs` (23/1) fail identically at `c4bf5fc`, before this
   branch; `arkiv_classic_frozen` fails 25 routes at `c4bf5fc` and `fd9e4d8`, for reasons outside this work. Not calculations.
 - Left by decision, with the reason recorded in FIX-STATUS: Uber days with NO statement at all (Oct 2025 – Feb 2026,
-  about 1.7M gross a month) are still valued at gross fares in `driver_day.money` (CAL-M1; an operator question); hourly
-  hotel hires that run far past their booked hours are not bounded (CAL-T2; an operator question); `only_car` ignores a
+  about 1.7M gross a month) are still valued at gross fares in `driver_day.money` (CAL-M1; an operator question) —
+  *answered 2026-12-18: valued at each fare less Uber's own fee, FIX-STATUS UNS (on branch)*; hourly
+  hotel hires that run far past their booked hours are not bounded (CAL-T2; an operator question) — *answered
+  2026-12-18: kept at the booked amount, PINNED to revisit (HANDOFF 0.41)*; `only_car` ignores a
   session naming a non-fleet vehicle ("MODEL Y" is not a plate, CAL-K1); 24 person-days over 6 people where the spine
   folds two person_keys can still differ between stored waiting and the shift panel (a register gap, CAL-T6); Uber's own
   cancelled bookings still carry km (137 km in November, CAL-T5).

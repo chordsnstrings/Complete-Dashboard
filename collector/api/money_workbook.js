@@ -539,7 +539,8 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     ['Cash trips', 'Every trip on which a driver took cash: when, which car, how much, and how the amount was valued.'],
     ['Hand-ins & advances', 'Every cash hand-in and cash advance recorded in FleetMirror in these dates.'],
     ...(person ? [] : [
-      ['Drivers', 'The Drivers page for these dates, row for row, for everyone with a booking or with Money or Paid: the same names, bookings, fares, money, paid, km and days, with cash, commission and fares by platform beside them.'],
+      ['Drivers', 'The Drivers page for these dates, row for row, for everyone with a booking or with Money or Paid: the same names, bookings, fares, money, paid, km and days, with cash, commission and fares by platform beside them. '
+        + 'Money is each platform’s statement net where it filed one; on a day with none it is the trips’ fares — an Uber trip’s less Uber’s own fee on it, from Uber’s payments report.'],
       ['Money by day', 'Per day, fleet and platform: bookings, fares, cash taken, commission.'],
       ['Bank payouts', 'Every transfer a platform made to the company’s bank in these dates.'],
       ['Platform statements', 'Each platform’s own daily account figures, where it publishes them.'],
@@ -701,7 +702,8 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     const moneyIs = (r) => (r.money == null ? ''
       : r.money_period_days == null ? 'part from a statement that does not say its period'
         : r.money_period_days > 1 ? `${r.money_period_days}-day statements spread across their days`
-          : r.money_source === 'fares' ? 'fares' : r.money_source === 'mixed' ? 'statements and fares' : 'filed per day');
+          : r.money_source === 'fares' ? 'fares (Uber\u2019s less its fee)'
+            : r.money_source === 'mixed' ? 'statements and fares (Uber\u2019s less its fee)' : 'filed per day');
     /* A row with no booking still carries the page's Money (a statement
        spread across its days) or Paid when either is not nought — dropping it
        left those figures on the page and out of the file (independent review,

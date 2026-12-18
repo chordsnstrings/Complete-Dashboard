@@ -50,7 +50,8 @@ import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS,
   isPeriod, periodPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { responseCache } from './cache.js';
-import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY,
+  uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
 import { resolveOpenFill, applyFillToPlatforms, nameDerived, heldFill, filedStatement, runningWeekSql, runningWeekOf, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { teslaRoutes } from './tesla_routes.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
@@ -931,6 +932,9 @@ app.get('/api/kpis', wrap(async (req, res) => {
   };
   for (const f of fareRows) Object.assign(plat(f.platform), {
     bookings: f.bookings, priced_bookings: f.priced_bookings, fares: num(f.fares),
+    /* Uber's own fee on those fares (FIX-STATUS UNS): chooseBasis takes it off
+       an Uber row counted on its fares — a window Uber filed no statement for. */
+    ...uberFeeFields(f),
     /* The denominator fare coverage is taken over — see platformFares. Carried
        explicitly rather than left to coverage()'s fallback, which divides by
        every offer and made Bolt read 63.8% covered on a month where it priced
@@ -2988,6 +2992,7 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
   };
   for (const f of fareRows) Object.assign(plat(f.platform), {
     bookings: f.bookings, priced_bookings: f.priced_bookings, fares: num(f.fares),
+    ...uberFeeFields(f),
     chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
     booking_days: f.booking_days });
   for (const y of payRows) Object.assign(plat(y.platform), {
@@ -3021,7 +3026,7 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
     .filter((r) => r.basis === 'statement' || r.basis === 'partial_statement')
     .map((r) => r.platform));
 
-  const [cal, dayFare, dayPay, dayStmt, led] = await Promise.all([
+  const [cal, dayFare, dayFee, dayPay, dayStmt, led] = await Promise.all([
     q(`SELECT to_char(d, 'YYYY-MM-DD') AS d
        FROM generate_series($1::date, $2::date, interval '1 day') AS d`, [from, to]),
     /* to_char, not the raw DATE. node-postgres hands a DATE back as a JS Date
@@ -3035,6 +3040,9 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
               count(*) FILTER (WHERE has_fare)::int priced_trips,
               round(sum(price) FILTER (WHERE has_fare)::numeric, 2) fares
        FROM trip_norm WHERE ${W()} AND is_booking GROUP BY 1, 2`, p),
+    /* Uber's own fee per day, from the roll-up the window total reads it from
+       (api/income_sql.js uberFeesFromRollup, FIX-STATUS UNS). */
+    q(uberFeesFromRollup({ expr: "to_char(day, 'YYYY-MM-DD')", as: 'd' }), p),
     /* period_days is the provider's own report window for the row. 7 means the
        day's share is a week's statement divided across its days — an
        allocation, not a measurement of that day — and the page has to say so
@@ -3097,8 +3105,15 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
     o.bookings += r.bookings; o.priced_trips += r.priced_trips;
     add(o, 'revenue', r.fares);
     o.nothing_recorded = false;
-    /* Only the channels this window counts on fares contribute to the money. */
-    if (USES_FARES.has(r.platform)) { add(o, 'fares_part', r.fares); add(o, 'money', r.fares); }
+    /* Only the channels this window counts on fares contribute to the money —
+       and on the same basis the window total counts them: Uber's fares less
+       Uber's own fee (api/income_sql.js faresMoney, FIX-STATUS UNS), so the
+       bars still add up to the tile. `revenue` above stays the gross. */
+    if (USES_FARES.has(r.platform)) {
+      const v = faresMoney({ platform: r.platform, fares: r.fares,
+        ...uberFeeFields(dayFee.find((x) => x.d === r.d && x.platform === r.platform)) });
+      add(o, 'fares_part', v); add(o, 'money', v);
+    }
   }
   let unknownGrain = false;
   for (const r of dayPay) {
@@ -3183,7 +3198,10 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
       priced_trips: rows.reduce((a, r) => a + (r.priced_trips || 0), 0),
       /* The window figure this series must add up to, from the identical call
          /api/kpis makes. A caller can check the two rather than trust them. */
-      accounted: income.accounted },
+      accounted: income.accounted,
+      /* Uber's own fee inside money_fares_part (FIX-STATUS UNS review), so
+         the caption can say Uber's fares there are not gross. */
+      accounted_fares_uber_fee: income.accounted_fares_uber_fee ?? null },
     /* Which channel each half came from, so the caption can name them. */
     money_basis: [...byPlat.values()].map((r) => ({ platform: r.platform, basis: r.basis,
       best: r.best })),
@@ -5374,12 +5392,15 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
      cell falls back exactly as it did. */
   const platMonthSql = fromRollup
     ? `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue,
-              chargeable_bookings
+              chargeable_bookings, uber_fees, uber_fee_bookings
        FROM rollup_month
        WHERE fleet_id = coalesce($2, '*') AND platform <> '*'
          AND ($1::text IS NULL OR platform = $1)`
+    /* No fee where the roll-up has never run (sql/schema_v144.sql): the
+       grain SQL does not carry it, and a month then keeps its fares under the
+       old wording rather than borrowing a figure nothing measured. */
     : `SELECT to_char(month, 'YYYY-MM') AS m, platform, bookings, priced_trips, revenue,
-              chargeable_bookings
+              chargeable_bookings, NULL::numeric AS uber_fees, NULL::int AS uber_fee_bookings
        FROM (${rollupGrainSql('month')}) g
        WHERE fleet_id = coalesce($2, '*') AND platform <> '*'
          AND ($1::text IS NULL OR platform = $1)`;
@@ -5468,6 +5489,9 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     for (const r of platMonths) Object.assign(cell(r.m, r.platform), {
       bookings: r.bookings, priced_bookings: r.priced_trips,
       ...(r.chargeable_bookings != null ? { chargeable_bookings: r.chargeable_bookings } : {}),
+      /* Uber's own fee per month (sql/schema_v144.sql, FIX-STATUS UNS): a
+         month Uber filed no statement for is counted at its fares less it. */
+      ...uberFeeFields(r),
       fares: r.revenue == null ? null : Number(r.revenue) });
     for (const r of payMonths) Object.assign(cell(r.m, r.platform), {
       payouts: r.payouts == null ? null : Number(r.payouts),

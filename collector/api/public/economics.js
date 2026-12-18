@@ -40,7 +40,7 @@
 import { areaChart, hbars, scatter, barChart, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, entity,
   dayStr, money, pct, sourceLabel, sourceToken, countOf, plural, verdict,
-  alertRateFigure, contract, glance, secHead, absenceBand, pageFoot, highlight, chanChip } from './ui.js';
+  alertRateFigure, contract, glance, secHead, absenceBand, pageFoot, highlight, chanChip, fareMoneyWord, inFaresWord } from './ui.js';
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 import { makeMap, fitTo } from './map.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
@@ -252,7 +252,9 @@ function moneyTiles(A, K) {
        gives a number a few thousand dirhams away from what Finance reports,
        and until now neither page mentioned the other. The tile names both. */
     { label: 'Money placed on cars', value: money(t.money),
-      sub: `${money(t.fares || 0)} in fares · ${money(t.payouts || 0)} of platform payouts placed `
+      /* "in fares" says whose are not gross where Uber's are its fares less
+         Uber's own fee (FIX-STATUS UNS follow-up; the same word as Overview). */
+      sub: `${money(t.fares || 0)} ${inFaresWord({ accounted_fares_uber_fee: t.fares_uber_fee })} · ${money(t.payouts || 0)} of platform payouts placed `
         + `on the days each driver actually drove · over ${fmt(A.window_days)} days`
         /* The reason, not the aside. This clause used to offer unplaced_payouts
            as the explanation for the whole difference, and on production
@@ -398,7 +400,9 @@ function drawYields(chan, A) {
     chan.body.append(tableFrom(yields, [
       { label: 'Channel', key: 'platform',
         render: (r) => `${esc(sourceLabel(r.platform))}<br>`
-          + pill(r.basis === 'fares' || r.basis === 'partial_fares' ? 'gross fare' : 'net payout',
+          /* Uber's fares are counted less Uber's own fee where it filed no
+             statement (FIX-STATUS UNS): ui.js fareMoneyWord. */
+          + pill(r.basis === 'fares' || r.basis === 'partial_fares' ? fareMoneyWord(r) : 'net payout',
             r.basis === 'fares' ? 'ok' : null)
           + (String(r.basis || '').startsWith('partial') ? ' ' + pill('partial', 'warn') : '') },
       { label: 'Net earnings', key: 'money', num: true, render: (r) => money(r.money) },
@@ -975,7 +979,7 @@ async function driversTab(root, { contract: ak = false } = {}) {
        and 452,441, against AED 567,164 on the vehicle ledger for the same
        fleet and window. */
     { label: 'Money to drivers', value: money(t.money),
-      sub: `${money(t.payouts || 0)} in payouts · ${money(t.fares || 0)} in fares they collected` },
+      sub: `${money(t.payouts || 0)} in payouts · ${money(t.fares || 0)} ${inFaresWord({ accounted_fares_uber_fee: t.fares_uber_fee })} they collected` },
     { label: 'Per day worked', value: money(t.aed_per_day_worked),
       sub: `${fmt(t.worked_days)} person-days` },
     { label: 'Per booking', value: money(t.aed_per_booking, 'AED', 2),

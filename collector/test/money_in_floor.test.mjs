@@ -38,7 +38,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { moneyInTile } from '../api/public/ui.js';
+import { moneyInTile } from '../api/public/moneytiles.js';
 import { actualEarningsTile } from '../api/public/actualearnings.js';
 
 let pass = 0, fail = 0;

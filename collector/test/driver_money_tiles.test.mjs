@@ -53,8 +53,9 @@
    overturned: they policed a caption whose job was to explain why the fares
    were not added to a Money in that was the payout basis. Money in is the
    gross now, so that sentence is about a rule the page no longer follows. */
-import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile, avgKmSub }
-  from '../api/public/ui.js';
+/* The four tiles left ui.js on 2026-12-18 for the first screen's sake (FIX-STATUS LAZY10). */
+import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile } from '../api/public/moneytiles.js';
+import { avgKmSub } from '../api/public/ui.js';
 import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
@@ -142,7 +143,7 @@ console.log('\nthe grain: a week shared across its days is not a day');
      them, on three sampled drivers. That is the signature of a weekly figure
      spread evenly, and it is why this clause exists at all. */
   check('the measurement behind the clause is written down',
-    /signature/.test(readFileSync('api/public/ui.js', 'utf8')));
+    /signature/.test(readFileSync('api/public/moneytiles.js', 'utf8')));
 
   /* A SEVEN-DAY WINDOW THAT IS NOT THE FILING WEEK is still apportioned at
      both ends, and the first clause cannot see it: 09-01..09-07 is seven days
@@ -329,7 +330,8 @@ console.log('\nFares: the trip-side view of the same money, said so');
     /the same money, before the platform took its commission/.test(f.sub), f.sub);
   check('…and names the part that IS money in',
     // Was "AED 503" — to the fils since the money ruling of 2026-09-23.
-    /AED 503\.00 of it is money no statement covered and is inside Net earnings/.test(f.sub), f.sub);
+    // "of it" → "of Net earnings" since FIX-STATUS UNS: an Uber trip there is its fare less Uber's fee.
+    /AED 503\.00 of Net earnings is money no statement covered, from these fares/.test(f.sub), f.sub);
   check('…with the denominator it was priced over',
     /priced on 86 of 95 bookings/.test(f.sub), f.sub);
   /* Uber's trip export carries no fare column, so revenue is null for most of
@@ -447,7 +449,7 @@ console.log('\nthe server returns the parts, so the cards are not inventing them
 
 console.log('\nwhat the feeds do not report, said in the source that depends on it');
 {
-  const ui = readFileSync('api/public/ui.js', 'utf8');
+  const ui = readFileSync('api/public/moneytiles.js', 'utf8');
   check('the bank card knows there is no reported bank line',
     /cash_collected` totals −1,731\.19|cash_collected. totals/.test(ui)
       || /exactly one child/.test(ui));

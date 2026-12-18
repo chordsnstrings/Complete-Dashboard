@@ -13,7 +13,7 @@
    COLLECTING. A quiet Tuesday and a Tuesday nobody fetched produce the same
    chart, and only this page can tell them apart. */
 import { custodyNames, custodyRefs, peopleCount, personKey } from './custody_sql.js';
-import { fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { fleetIncome, PAYOUT_MONEY_DAY, UBER_FEE_COLS, uberFeeFields } from './income_sql.js';
 import { occSourceLabel } from './occupancy_sql.js';
 /* isoDay, for the neighbour days below. Imported rather than copied: it is not
    a cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
@@ -140,6 +140,10 @@ export async function buildDay(q, day) {
                 count(*) FILTER (WHERE outcome = 'completed' AND is_complimentary)::int complimentary,
                 count(*) FILTER (WHERE outcome IS NOT NULL)::int bookable,
                 sum(price) FILTER (WHERE NOT is_complimentary) revenue,
+                /* Uber's own fee on the same priced rows (FIX-STATUS UNS):
+                   a day Uber filed no statement for is counted at its fares
+                   less it (api/income_sql.js faresMoney). */
+                ${UBER_FEE_COLS('', 'price IS NOT NULL AND NOT is_complimentary')},
                 round(sum(distance_km) FILTER (WHERE has_distance)::numeric, 0) km
          FROM trip_ext WHERE ${D} GROUP BY 1 ORDER BY n DESC`, p),
       /* ONE ROW PER PERSON, under a caption that says people.
@@ -426,7 +430,10 @@ export async function buildDay(q, day) {
        never income a channel failed to report. */
     for (const r of platforms.filter((x) => (x.bookings || 0) > 0)) Object.assign(plat(r.platform), {
       bookings: r.bookings, priced_bookings: r.revenue == null ? 0 : r.bookings,
-      fares: r.revenue == null ? null : Number(r.revenue) });
+      fares: r.revenue == null ? null : Number(r.revenue),
+      /* priced_bookings above is a coverage flag, not a count, so the fee
+         note is told the real number of priced rows. */
+      ...uberFeeFields(r), fee_priced: r.priced });
     for (const y of payByPlat) Object.assign(plat(y.platform), {
       payouts: y.payouts == null ? null : Number(y.payouts),
       payout_days: y.payout_days ?? 0 });

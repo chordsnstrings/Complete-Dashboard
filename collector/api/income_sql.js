@@ -105,10 +105,157 @@ export const COMPLETED_SQL = (col = 'status') =>
 export const HAS_FARE_SQL = (a = '') =>
   `(${a}price IS NOT NULL AND lower(coalesce(${a}payment_type, '')) NOT IN ('foc-complimentary', 'foc', 'complimentary'))`;
 
+/* UBER'S OWN FEE ON ONE TRIP, from Uber's payments report (FIX-STATUS UNS,
+   2026-12-18).
+   ─────────────────────────────────────────────────────────────────────────
+   THE DECISION. The operator, 2026-12-18: Uber days with no statement at all
+   (October 2025 to February 2026) were valued at the trips' gross fares,
+   about 25% above what the drivers earned — "calculate real figures based on
+   Uber commission". Uber files no statement before 9 February 2026
+   (driver_statement_day's first filed Uber day on production), so on every
+   Uber day before it — and on any later person-day with no filed statement —
+   the money was sum(price): what the RIDERS paid.
+
+   THE FIGURE IS EXACT, NOT A RATE. Every Uber trip with a price since April
+   2025 carries Uber's own fee on that trip, negative, in
+   raw.uber_payments.service_fee, written by the payments walk
+   (src/sources/uber.js FARE_WRITE_SQL). Measured on production 2026-12-18:
+   October 2025, 29,153 trips, gross 1,705,648, fee −426,567; January 2026,
+   27,857 / 1,620,233 / −404,831; the trips carrying a fee equal the trips
+   carrying a price in every month from April 2025 to May 2026. fare + fee is
+   exactly what Uber's statement net is built from (src/rollup.js
+   NET_FARE_SQL: your_earnings − tip − taxes = fare + service_fee), so a day
+   valued this way is on the statement's own basis, not on an assumed 25%.
+
+   A TRIP THE REPORT HAS NOT REACHED keeps its price: the live transactions
+   feed prices a trip within minutes and the payments walk adds the fee hours
+   later (the last day of the running week). NULL here, and every caller
+   counts such trips (uber_fee_bookings below) so the page can name them.
+
+   READ FROM raw WITH A PATH OPERATOR, NOT A STORED COLUMN, AND NOT `->`.
+   Measured on production 2026-12-18. trip.raw is stored inline and
+   uncompressed (pg_column_compression NULL, 912 bytes average, TOAST 11 MB of
+   a 2.3 GB table), so nothing is detoasted. What costs is the walk: written
+   `raw -> 'uber_payments' -> 'service_fee'` (each `->` builds a new jsonb
+   value) with the same chain again for the number, the per-platform fare sum
+   over the 207,138 Uber bookings of the last 365 days went from 3.4–4.2 s to
+   8.0–8.5 s with the fee and its count beside it. With `#>` / `#>>` (one
+   walk, no intermediate value) the fee alone adds 0.3–0.9 s and the fee with
+   its count 0.6–1.5 s, inside production's own run-to-run noise. Every
+   stored fee is a JSON number (356,674 of 356,674), and the typeof test
+   keeps a stray string from failing the whole statement. A stored column
+   would need trip_norm to carry it (it cannot: the view's column list is
+   frozen, COVERAGE "A VIEW DEFINED IN AN OLD FILE…") and a backfill
+   rewriting 356,674 rows of a 1.1 GB heap — the bloat sql/schema_v117.sql
+   declined for price_source.
+
+   The platform test comes FIRST and alone: CASE branches are evaluated in
+   order, so a Bolt, Yango or hotel row never has its raw walked. `a` is the
+   alias prefix of a row carrying `platform` and `raw` (trip or trip_norm). */
+const FEE_PATH = "'{uber_payments,service_fee}'";
+export const UBER_FEE_SQL = (a = '') => `CASE WHEN ${a}platform <> 'uber' THEN NULL
+         WHEN jsonb_typeof(${a}raw #> ${FEE_PATH}) = 'number'
+         THEN (${a}raw #>> ${FEE_PATH})::numeric END`;
+
+/* The two columns every per-platform fare query carries beside `fares`:
+   Uber's fee summed over the priced bookings (NULL on every other channel,
+   and on an Uber window no payments report has reached), and how many of
+   those bookings carry one. `fare` is the caller's own "has a fare" test.
+   The count asks only the type, one walk; AND is evaluated left to right
+   inside a FILTER, so a non-Uber row stops at the platform. */
+export const UBER_FEE_COLS = (a = '', fare = `${a}has_fare`) =>
+  `round(sum(${UBER_FEE_SQL(a)}) FILTER (WHERE ${fare})::numeric, 2) uber_fees,
+         count(*) FILTER (WHERE ${fare} AND ${a}platform = 'uber'
+                          AND jsonb_typeof(${a}raw #> ${FEE_PATH}) = 'number')::int uber_fee_bookings`;
+
+/* The same two fields onto a platform row, numbers rather than NUMERIC
+   strings, for the row objects every caller hands to chooseBasis. A count
+   that is NULL stays NULL: count() never returns one, so it means the source
+   did not measure the fee at all (a rollup row written before
+   sql/schema_v144.sql's first pass), not that no trip carries one. */
+export const uberFeeFields = (f) => ({
+  uber_fees: f?.uber_fees == null ? null : Number(f.uber_fees),
+  uber_fee_bookings: f?.uber_fee_bookings == null ? null : Number(f.uber_fee_bookings),
+});
+
+/* UBER'S FEE OVER A WINDOW, FROM THE ROLLUP (FIX-STATUS UNS).
+   ─────────────────────────────────────────────────────────────────────────
+   The fleet-level money routes (/api/kpis, /api/revenue, the daily series,
+   the monthly report) read Uber's fee per platform from rollup_day, which
+   the roll-up pass sums from the same trips and the same has_fare test
+   (src/rollup.js uberFeeSql), and never from trip.raw on the request path:
+   measured on production 2026-12-18, adding the fee read from raw to the
+   per-platform fare sum over 365 days took it from 3.4–4.2 s to 10–16 s (the
+   rows carried raw into the sort count(DISTINCT local_day) needs, 195 MB to
+   disk). The fee matters only on a window Uber filed no statement for, and
+   those days are history the pass has long since rolled up; on a window
+   with a statement it is read and not used. A bucket the pass has not
+   written reads NULL, and the row keeps its fares under the old wording.
+
+   Parameters $1 from, $2 to, $3 platform, $4 fleet — the four every fleet
+   money query here takes. `by` adds a grouping key (the daily series). */
+export const uberFeesFromRollup = (by = null) => `
+  SELECT platform${by ? `, ${by.expr} AS ${by.as}` : ''},
+         round(sum(uber_fees)::numeric, 2) AS uber_fees,
+         sum(uber_fee_bookings)::int AS uber_fee_bookings
+    FROM rollup_day
+   WHERE day BETWEEN $1::date AND $2::date AND platform = 'uber'
+     AND ($3::text IS NULL OR platform = $3) AND fleet_id = coalesce($4::text, '*')
+   GROUP BY platform${by ? `, ${by.expr}` : ''}`;
+
+/* THE DAYS OF A WINDOW UBER FILED NO STATEMENT FOR, AT ALL (FIX-STATUS UNS).
+   ─────────────────────────────────────────────────────────────────────────
+   The fleet-wide ledgers that choose a basis per car or per person
+   (/api/vehicles/directory, /api/economics/assets, /api/economics/drivers)
+   read a covering index (trip_econ_day_idx) that does not hold raw, and
+   reading raw there cost the directory's per-plate grain 3.3 s → 12.2 s over
+   365 days on production (2026-12-18). So they read Uber's fee in a second,
+   narrow query and only on the days this returns — the days the operator's
+   decision is about ("Uber days with no statement at all"): every day before
+   9 February 2026, and the running week, whose REST tail is not a filed
+   statement. On any other day a car's or a person's Uber channel is counted
+   on its statement or its payout, so its fee would be read and not used; a
+   window entirely after 9 February 2026 outside the running week runs no fee
+   query at all. $1 from, $2 to. */
+export const unfiledUberDaysSql = () => `
+  SELECT to_char(g.d, 'YYYY-MM-DD') AS d
+    FROM generate_series($1::date, $2::date, interval '1 day') AS g(d)
+   WHERE NOT EXISTS (SELECT 1 FROM driver_statement_day s
+                      WHERE s.day = g.d::date AND s.platform = 'uber' AND s.source <> 'ledger'
+                        AND s.root_priced IS NOT FALSE)`;
+
+/* The fee of each entity's Uber trips on those days, keyed by `key` (an
+   expression over trip `t`), plus how many priced Uber trips those days
+   hold, so the basis note speaks only of the days the fee was read for.
+   $1 the days (date[]), then whatever `where` references. Read from trip,
+   not trip_norm, with the view's own has_fare test (HAS_FARE_SQL). */
+export const uberFeesOnDaysSql = (key, where = '') => `
+  SELECT ${key} AS k, ${UBER_FEE_COLS('t.', HAS_FARE_SQL('t.'))},
+         count(*) FILTER (WHERE ${HAS_FARE_SQL('t.')})::int AS uber_fee_scope_priced
+    FROM trip t
+   WHERE t.platform = 'uber'
+     AND (t.requested_at AT TIME ZONE 'Asia/Dubai')::date = ANY($1::date[])
+     ${where}
+   GROUP BY 1`;
+
+/* An entity's Uber channel fields from uberFeesOnDaysSql's row — or, where
+   the window holds no day Uber left unfiled (no row was asked for), a fee
+   of nothing read over none of its trips, so the note says every trip is on
+   a filed day rather than that nothing was measured. */
+export const feeFields = (x) => ({
+  uber_fees: x?.uber_fees == null ? null : Number(x.uber_fees),
+  uber_fee_bookings: x ? Number(x.uber_fee_bookings) || 0 : 0,
+  uber_fee_scope_priced: x ? Number(x.uber_fee_scope_priced) || 0 : 0,
+});
+
 /* Per-platform fares from the trip feed. `$1..$2` are the window bounds and
    `$3` an optional platform filter; the caller supplies the window predicate
-   because trip_norm's is a Dubai-local day expression, not a bare column. */
+   because trip_norm's is a Dubai-local day expression, not a bare column.
+   Uber's fee rides beside the fares from the roll-up (uberFeesFromRollup
+   above), so the caller must pass the same four parameters every fleet
+   query here takes: [from, to, platform, fleet]. */
 export const platformFares = (windowPredicate) => `
+  WITH f AS (
   SELECT platform,
          count(*)::int bookings,
          count(*) FILTER (WHERE has_fare)::int priced_bookings,
@@ -135,7 +282,11 @@ export const platformFares = (windowPredicate) => `
          count(DISTINCT local_day)::int booking_days
   FROM trip_norm
   WHERE ${windowPredicate} AND is_booking
-  GROUP BY 1`;
+  GROUP BY 1)
+  /* Uber's own fee on those fares: what chooseBasis takes off them where
+     Uber filed no statement for the window. */
+  SELECT f.*, fee.uber_fees, fee.uber_fee_bookings
+    FROM f LEFT JOIN (${uberFeesFromRollup()}) fee USING (platform)`;
 
 /* Per-platform payouts, from the view that resolves overlapping report
    windows — never from driver_performance directly. See sql/schema_v23.sql.
@@ -395,6 +546,68 @@ const faresBesidePayout = (r, { whole = false } = {}) => {
    between the two. That is now the second branch rather than the first.
 
    Mutates the row, because both callers want the reasoning on it. */
+/* WHAT A FARES-BASIS ROW IS WORTH (FIX-STATUS UNS, 2026-12-18).
+   ───────────────────────────────────────────────────────────
+   Uber reaches the fares branches below only on a window with no statement
+   net and no payout — every window before 9 February 2026, when Uber's
+   statements begin here — and there `best` was the fares: the gross the
+   riders paid. Measured on production 2026-12-18, /api/revenue for October
+   2025: uber basis 'fares', best 1,705,647.78, "the GROSS the rider was
+   charged". Uber's own fee on each of those trips is on file (UBER_FEE_SQL
+   above, −426,567 that month), so the row is worth the fares PLUS the fee
+   (negative): the same fare + service_fee Uber's statement net is built
+   from. `fares` itself stays the gross — it is what the riders paid and is
+   printed as that — and the fee rides beside it as `uber_fees`.
+
+   A row whose caller supplied no fee (uber_fees NULL: no trip in the window
+   is in Uber's payments report yet) keeps its fares, and uberFeeNote says
+   so. Bolt, Yango and the hotel desk are untouched: their fee is not on
+   file per trip (Bolt's sits on its own orders, Yango's is taken at
+   collection), and the operator's decision is about Uber. */
+export function faresMoney(r) {
+  if (r.platform !== 'uber' || r.fares == null || r.uber_fees == null) return r.fares;
+  return Math.round((Number(r.fares) + Number(r.uber_fees)) * 100) / 100;
+}
+
+/* The sentence an Uber fares row carries instead of "the GROSS…": which fee
+   came off, from where, and how many priced trips the payments report has
+   not reached yet (they count at their fare). NULL for any other channel and
+   for a row whose caller did not count the fee at all, so the old wording
+   stands there. */
+export function uberFeeNote(r) {
+  if (r.platform !== 'uber' || r.uber_fee_bookings == null) return null;
+  /* fee_priced where a caller's priced_bookings is a coverage flag rather
+     than a count (api/day_routes.js); uber_fee_scope_priced where the fee
+     was read only on the days Uber filed no statement (unfiledUberDaysSql),
+     and the trips on the other days are named apart. */
+  const priced = Number(r.uber_fee_scope_priced ?? r.fee_priced ?? r.priced_bookings) || 0;
+  const filedOut = r.uber_fee_scope_priced == null ? 0
+    : Math.max(0, (Number(r.priced_bookings) || 0) - Number(r.uber_fee_scope_priced));
+  const withFee = Number(r.uber_fee_bookings) || 0;
+  const fee = r.uber_fees == null ? null : Math.abs(Number(r.uber_fees));
+  const s = (n, one, many) => (n === 1 ? one : many);
+  const lead = filedOut ? 'on the days Uber filed no statement for,' : 'Uber filed no statement for this window, so';
+  const leadNone = filedOut ? 'on the days Uber filed no statement for,' : 'Uber filed no statement for this window and';
+  const parts = [];
+  if (priced && withFee && fee != null) {
+    parts.push(`${lead} this is the fares LESS Uber’s own fee on each trip, from Uber’s payments report `
+      + `(AED ${fee.toFixed(2)} on ${withFee} of the ${priced} priced ${s(priced, 'trip', 'trips')})`);
+    if (withFee < priced) {
+      parts.push(`the other ${priced - withFee} ${s(priced - withFee,
+        'is not in that report yet and counts at its fare', 'are not in that report yet and count at their fare')}`);
+    }
+  } else if (priced) {
+    parts.push(`${leadNone} none of these trips is in Uber’s payments report yet, so `
+      + `${s(priced, 'it counts', 'they count')} at the GROSS the riders were charged, before Uber’s fee`);
+  }
+  if (filedOut) {
+    parts.push(`${filedOut} priced ${s(filedOut, 'trip is', 'trips are')} on days Uber filed a statement for, `
+      + `which this row is not counted on, and ${s(filedOut, 'counts at its', 'count at their')} fare, `
+      + 'before Uber’s fee');
+  }
+  return parts.length ? parts.join('; ') : null;
+}
+
 export function chooseBasis(r, windowDays) {
   Object.assign(r, coverage(r, windowDays));
   /* THE STATEMENT'S NET IS WHAT THE PLATFORM SAYS THE WORK EARNED, and it goes
@@ -607,7 +820,7 @@ export function chooseBasis(r, windowDays) {
      The guard is what makes it true; the wording did not need softening. */
   } else if (r.payouts == null && r.priced_bookings && r.fare_coverage_pct >= 80) {
     r.basis = 'fares';
-    r.best = r.fares;
+    r.best = faresMoney(r);
     /* "nothing takes a commission out of this money" is a claim about the
        CHANNEL, and it was made from the absence of a payout row. It is true of
        the hotel desk, which invoices the property and keeps what it bills. It
@@ -620,10 +833,11 @@ export function chooseBasis(r, windowDays) {
     r.basis_note = `fares reported on ${r.priced_bookings} of ${r.chargeable_bookings ?? r.bookings} `
       + `bookings that could `
       + `carry one, and this channel reports no payout covering the window — `
-      + (COMMISSION_CHANNELS.has(r.platform)
-        ? 'so this is the GROSS the rider was charged, and the commission this channel takes '
-          + 'out of it before the fleet is paid is not published to us'
-        : 'and nothing takes a commission out of this money between the booking and the bank');
+      + (uberFeeNote(r)
+        ?? (COMMISSION_CHANNELS.has(r.platform)
+          ? 'so this is the GROSS the rider was charged, and the commission this channel takes '
+            + 'out of it before the fleet is paid is not published to us'
+          : 'and nothing takes a commission out of this money between the booking and the bank'));
   } else if (r.payouts != null) {
     /* The payout is real and covers a fraction of the window. Reporting it as
        the channel's revenue would understate the month by however much of it
@@ -664,9 +878,10 @@ export function chooseBasis(r, windowDays) {
       + faresBesidePayout(r, { whole: true });
   } else if (r.priced_bookings) {
     r.basis = 'partial_fares';
-    r.best = r.fares;
+    r.best = faresMoney(r);
     r.basis_note = `fares on only ${r.priced_bookings} of ${r.bookings} bookings `
-      + `(${r.fare_coverage_pct}%) — the rest of this channel’s money is not collected`;
+      + `(${r.fare_coverage_pct}%) — the rest of this channel’s money is not collected`
+      + (uberFeeNote(r) ? `; ${uberFeeNote(r)}` : '');
   } else if (!r.bookings) {
     /* Nothing arrived at all — which is a different fact from "money is dark",
        and the difference is what makes it fixable. A channel with bookings and
@@ -753,8 +968,16 @@ export function fleetIncome(rows, windowDays) {
     /* Both halves of it, so a reader can see which kind of money moved.
        These sum the CHOSEN figure only — a platform counted on its payout does
        not also contribute its fares, or the total would exceed itself. */
+    /* `best`, not `fares` (UNS): an Uber fares row is worth its fares less
+       Uber's fee, and the three halves must still add back to `accounted`. */
     accounted_fares: sum(rows.filter((r) => r.basis === 'fares' || r.basis === 'partial_fares')
-      .map((r) => r.fares)) || null,
+      .map((r) => r.best)) || null,
+    /* Uber's own fee inside accounted_fares (negative), so a page that says
+       "in fares" beside it can say whose are not gross (FIX-STATUS UNS,
+       review of 2026-12-18). Null where no fee was taken off — every window
+       Uber filed for, and every window with no Uber row on its fares. */
+    accounted_fares_uber_fee: sum(rows.filter((r) => (r.basis === 'fares' || r.basis === 'partial_fares')
+      && faresMoney(r) !== r.fares).map((r) => r.uber_fees)) || null,
     accounted_payouts: sum(rows.filter((r) => r.basis === 'payout' || r.basis === 'partial_payout')
       .map((r) => r.payouts)) || null,
     /* The third half, now that there is one. Same shape as the two above and

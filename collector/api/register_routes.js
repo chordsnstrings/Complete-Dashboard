@@ -591,7 +591,8 @@ export function registerRoutes(app, { q, wrap, winDays }) {
         from, to,
         earned: income?.money == null ? null : round2(Number(income.money)),
         earned_basis: 'the platform\'s own statement net where a channel filed one, and the '
-          + 'summed per-trip fares where it did not — what the work earned, before it is split '
+          + 'summed per-trip fares where it did not (Uber\'s less its own fee on each trip, from its '
+          + 'payments report) — what the work earned, before it is split '
           + 'into cash in hand and a bank transfer',
         earning_days: Number(income?.money_days) || 0,
         earning_accounts: Number(income?.accounts_with_money) || 0,

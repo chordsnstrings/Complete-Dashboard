@@ -5676,6 +5676,7 @@ pages (account, access, fleet names, approvals, the map) already loaded on deman
 | LAZY8 | A page left before its module arrived is dropped when it arrives (`alive(gen)`, taken before the fetch): it read the NEXT render's generation after the await and believed itself current — #target's 60 s and #month-target's 5 min polling ran on into a detached view for as long as the tab stayed open, and every stale page fired its full set of requests | yes | **on production** `f3b7e97` (`f47907cb`), 2026-10-27 | `lazy_pages` §8 |
 | LAZY9 | A module already in hand is returned at once — no placeholder, no task in between — so a redraw (data:refreshed) stays one task as it was. Re-importing a loaded module is not that: in Chromium 141 it resolved after an already-queued timer, and a frame painted in between 18 times in 300 (the "Loading…" placeholder, in an emptied view, scrolled to the top) | yes | **on production** `f3b7e97` (`f47907cb`), 2026-10-27 | `lazy_pages` §7 |
 | LAZY6 | The motion boot sheet's sentence names the wait it is in: index.html stamps `data-boot="code"`, app.js turns it to `"who"` once its own code runs ("waiting for the server to answer"). Its old sentence, "the dashboard loads most of its pages before it shows the first one", stopped being true with LAZY1 | yes | **on production** `f3b7e97` (`f47907cb`), 2026-10-27 | `arkiv_motion` §4 (56/0) |
+| LAZY10 | **The first screen had grown past its 1.3 MB cap (2026-12-18).** `test/lazy_pages` check 1 failed: 19 modules, 1,303,461 bytes at the UNS branch, and already 1,300,122 on the base `254faa2` (over by 122 — `lazy_pages` needs a browser, so CI's no-browser shards never run it; the full local suite at `afa9467` had it passing, so #93's follow-up commits crossed the line). Not answered by raising the cap: `moneyParts`, `grainClause` and the four driver money tiles (`moneyInTile`, `cashOnHandTile`, `bankDepositTile`, `faresTile`) move VERBATIM from `ui.js` to `api/public/moneytiles.js` (new). Only `driver.js`, `actualearnings.js` and `m/screens.js` call them, none on the first screen, so they now load with those modules; `ui.js` 179,015 → 148,229 bytes. The phone imports the new file statically, so `sw.js` precaches `/moneytiles.js` (`tokens.test` walks the phone's static graph). Tests that imported the tiles or read their source from `ui.js` now read `moneytiles.js`. | on the UNS branch (PR chordsnstrings/complete-dashboard#94), 2026-12-18 | with #94 | `lazy_pages` 27/27 (was 26/1); `tokens`, `driver_money_tiles`, `actual_earnings_tile`, `money_in_floor`, the phone suites green; moving the tiles back into `ui.js` puts the first screen over the cap again |
 
 **Revert proof** (`test/lazy_pages.test.mjs`; each file restored and its md5 checked): a page
 module put back as a static import of app.js → 11/6 (the first screen 20 modules, 1,313 KB, and
@@ -8564,3 +8565,147 @@ Corrected the same day in other notes: the CASH heading's "the other 33 findings
 `vehicle_driver_day` sentence, COVERAGE's first trap (the running week), COVERAGE:738 (roll-ups converge), the trap
 "`vehicle_driver_day` IS NOT A ROLLUP TABLE", and DRIVER-CATEGORY-PLAN's "net money in" — each marked in place, dated.
 Four COVERAGE traps added (the PowerDrive plate, the REST tail, upsert-then-sweep, hotel ends that still authorize).
+
+### On production — CASH, the four CAL areas and the follow-up, deployed `254faa2` (2026-12-18)
+
+PR chordsnstrings/complete-dashboard#93 squash-merged as `254faa2`; deployment ACTIVE 2026-12-18 01:32:51 UTC,
+`/api/health` names `254faa2`. Migrations v136–v140, v142, v143 in `schema_applied` by 01:32:02 (v138 5.1 s, v140 2.4 s).
+**Proven on production** (read-only SQL and cache-busted GETs, 01:35–03:15 UTC):
+
+| check | measured |
+|---|---|
+| boot roll-up | `root_priced` 637 false / 1,666 true since 7 Dec; `driver_day` rows dated after today 0 (were 182); `cash_fare_day.at_most` filled (3,004 rows, 228 at-most trips since Nov); `vehicle_driver_day` 77,854 of 77,854 stamped (custody rebuilt, SIB4) |
+| person 80, 14–17 Dec | Net earnings 561.50 = Uber 532.50 from trips (fare less Uber's fee) + Bolt 29 (was 100.80) |
+| `/api/revenue` vs `/api/kpis`, 14–17 Dec | both accounted 119,973.15, derived 106,011.50, the running week named |
+| November | kpis = revenue = 1,253,254.49; +7,373.00 against 1,245,881.49 = exactly CAL-M2's Yango fares no longer set aside |
+| people ledger, November | 1,253,254.24 over 323 people, 81 absent, each with its reason |
+| Bolt cash basis, November | Egari `bolt_order` 58 trips / 3,752.00; Ecosine `bolt_price` 114 / 6,831.00 |
+| settlement mix | `at_most` true; card payments not placed on a trip 278 / AED 22,043.80 |
+| Yango | 70 rows NULL where Yango sent no money field |
+| charging (CAL-K1), after the 02:17 UTC PowerDrive read | every LINKED `session_plate` row has a person again (6,957, 0 without); the 3,066 without one are customers linked to nobody, which the rule leaves alone; November per plate exactly the replay: L44305 1,474.0 kWh, L46194 2,239.8, L73539 1,353.3 (1,314.6 `only_car` + 38.7 `nearest_trip`) |
+| daily report, 18 Dec 03:00 UTC | sent to 3 recipients; the cash finding reads "cash from trips − what card payments paid of them + advances − hand-ins recorded" and "For 26 of them the card part is not known, so the figure is at most this" (CASH) |
+
+Found on production and fixed on the next branch: the driver page's "Where the money went" took Uber from statements
+only, so person 80's 14–17 Dec read "by platform it is AED 17.70" under a correct tile of 561.50 (EBD-OPEN, below).
+
+## UNS – Uber days with no statement, at Uber's own fee (2026-12-18)
+
+**Decision:** the operator, 2026-12-18: "Uber days with no statement at all (Oct 2025 – Feb 2026): these are valued at
+gross fares, about 25% above net. Calculate real figures based on uber commission. We know that." Uber files no
+statement here before **9 February 2026**; since then it files a row for every account every day, so "an Uber day with
+no filed statement" is every day before that date plus the running week's REST tail (a 365-day window ending 18 Dec
+holds 58 such days). Every priced Uber trip carries Uber's own fee in `raw.uber_payments.service_fee` — October 2025:
+29,153 of 29,153 trips, fee −426,567.40 on gross 1,705,647.78 — so the real figure is exact, not a rate: **fare +
+service_fee**, the sum Uber's statement net is built from.
+
+**Written** `7a938f4`; adversarial review `e4df523`, `95c0030`, `1ee31f5`, `d8af316`; follow-up on the integration
+branch (Economics captions, below). Schema `schema_v144.sql` (ADD COLUMN only). **Not deployed.**
+
+| | before (`254faa2`) | after (computed on production rows, read-only) |
+|---|---|---|
+| `driver_day`, October 2025 | 1,779,252.38, all `fares` | 1,352,684.98 (−426,567.40) |
+| `driver_day`, January 2026 | 1,742,126.30 | 1,337,294.90 (−404,831.40) |
+| `driver_day`, November 2026 | 1,253,254.24 | unchanged (every November day has a statement) |
+| fleet routes, October 2025 | Uber 1,705,647.78 "the GROSS the rider was charged", accounted 1,776,480.33 | Uber 1,279,080.38, accounted 1,349,912.93 |
+| fleet routes, January 2026 | Uber 1,620,233.30, accounted 1,740,355.74 | Uber 1,215,401.90, accounted 1,335,524.34 |
+| one driver's October 2025 (most Uber fares) | 27,910.62 | 21,173.94 |
+
+**Change.** `src/rollup.js` `refreshDriverDays`: CAL-M1's `open_tail` becomes one rule — every Uber trip carries
+`uber_fee` (`api/income_sql.js` `UBER_FEE_SQL`, read with `#>>`) and a person-day with no filed statement values its
+Uber trips at price + fee; a filed person-day keeps its statement; a trip the payments report has not reached keeps its
+price, and every sentence that names the basis counts those trips. `chooseBasis`: an Uber `fares`/`partial_fares` row is
+worth fares + `uber_fees` (`faresMoney`), named in `uberFeeNote`; `accounted_fares` sums `best`, and
+`accounted_fares_uber_fee` carries the fee inside it so "in fares" can say whose are not gross (`ui.js inFaresWord`,
+`fareMoneyWord`). **Performance is part of the fix:** reading `trip.raw` on the request path put raw in the row width
+(platformFares over 365 days 3.4–4.2 s → 10–16 s, 195 MB spilled; vehicle directory 3.3 → 12.2 s, the index-only scan
+lost — COVERAGE trap). So the fleet routes (`/api/kpis`, `/api/revenue`, `/api/finance/daily`, the monthly report,
+`/api/trend/monthly`) read the fee from `rollup_day`/`rollup_month.uber_fees` (`schema_v144`; filled by the roll-up from an
+`OFFSET 0` scalar subquery, 3.0–4.0 s over all history); the fleet-wide per-car and per-person ledgers read it in a second
+narrow query on unfiled days only (`unfiledUberDaysSql`, 0.36–2.1 s over 365 days; none on a window Uber filed every
+day of); per-person and per-car routes read raw directly. Not changed: `statement_fill` `commissionSql` (both sides on
+closed, filed days). `money_source` values are unchanged; their words now say "an Uber trip's less Uber's fee".
+
+**Review fixed:** the car page took the fee on every trip while the directory took it only on unfiled days (150 vs 200
+on a filed day) — the page now makes the directory's two reads (`e4df523`); four page words still called the figure
+"gross fare" / "a rider's charge" (Revenue per km, Economics pill, Vehicles money tile, fare-only scatter) (`95c0030`);
+every "AED X in fares" sub-line and the Finance Fares tile (`d8af316`); three classic frozen routes moved by the driver
+tooltips, re-recorded alone (`1ee31f5`). **Integration follow-up:** the Economics "Money placed on cars" and "Money to
+drivers" captions said "in fares" over Uber's fares less its fee — `/api/economics/assets` and `/drivers` rows and
+totals now carry `fares_uber_fee` and the captions use `inFaresWord` (check in `uber_nostatement_net`, red with the
+route reverted).
+
+**Proof:** `test/uber_nostatement_net.test.mjs` 41/41 — `driver_day`, `/api/revenue`, `/api/kpis`, `/api/finance/daily`,
+`/api/trend/monthly`, `/api/day`, the monthly report, the vehicle directory, `/api/economics/assets` and `/drivers`, the
+Money in tile, the people ledger and the breakdown all agree on 315 for a synthetic driver (Uber 2×100 and 1×100 at
+fee −25, 1×40 with no fee yet, Bolt 50); ten revert proofs R1–R10 each red (R2, `faresMoney` returning fares: 12 red).
+
+**Left, recorded:** on the fleet routes the fee comes from `rollup_day` while fares come live; on a window the roll-up
+has not reached, `uberFeeNote` would blame "not in Uber's payments report yet" — reachable since February only at a
+payment-week boundary before the new tail is fetched.
+
+## TIERNET – the tier base after Bolt's and Yango's commission (2026-12-18)
+
+**Decision:** the operator, 2026-12-18, on whether Bolt and Yango should count after their commission in the tier
+calculation: "yes it should". **Written** `86bb791`; review `8055ad9`, `35a06fe`; `schema_v145.sql`. **Not deployed.**
+
+**Change** (`src/driver_tiers.js`). `driver_tier_month.revenue` is `driver_day.money` over the month LESS, per Bolt or
+Yango booking whose price is in that money (a priced booking on a day the platform filed no statement):
+- **Bolt**, where Bolt sent the order (`bolt_fi_order`, fleet + trip id, not superseded): the price less Bolt's own
+  `net_earnings` — commission plus the rider's AED 5 booking fee, less any tip the price had already taken out. Bolt's
+  net, not `ride_price − commission`: they agree on raw values on 3,880 of 3,899 orders, but on a fee-only order the
+  difference gives −4.10 where Bolt paid 11.51 (COVERAGE trap).
+- **Yango**: its fee per order from its payment ledger (`ledger_entry`, `raw.order_id` = trip id, groups
+  `platform_fees`/`partner_fees` = ride fee + VAT); the mandatory fee is not commission. Departure from the brief, on
+  evidence: the ledger is what the weekly summary's commission was built from, and it still arrives (103 of 103
+  completed November bookings carry it).
+- **Otherwise** the share the platform kept of the price of that month's priced bookings it did send a figure for (all
+  fleets) — Ecosine has no Bolt order feed. A month with no such booking: no tier, reason `commission_unmeasured`,
+  revenue NULL.
+- The commission lands on the `driver_day` row the money landed on (the roll-up's owner account). Each row keeps
+  `money_gross`, `bolt_off`, `yango_off` and the month's `commission_basis`, frozen with a final row. Uber is after its
+  fee (UNS); the hotel stays at its fares and the page says its platform fee is not taken off.
+
+**Measured on production (read-only), November 2026:** base 1,253,254.24 → 1,242,730.50 (−10,523.74, −0.84%). Bolt
+−8,895.33 over 78 people (3,158.64 from Bolt's own orders; 5,736.69 at the share on 290 Ecosine bookings, AED 18,906);
+Bolt's share 30.343% on 144 priced bookings (7,251.06 net of 10,409.70). Yango −1,628.41 over 8 people, share 22.09% on
+106 priced bookings (7,373.00). 0 people unmeasured. Records at or above AED 3,000: median 11,447.06 → 11,352.39.
+Largest movers: person 181 −787.00; person 27 1,905.00 → 1,450.48 (−23.9%). Person 80 comes to 9,034.43, exactly the
+reconciliation COVERAGE worked by hand. **No tier changes:** production holds 0 threshold sets and 0 tiered rows (323
+provisional November rows). Bolt's share moved (25.8–28.4% Jul–Sep 2025, 30.3–32.6% since), so it is measured per month.
+
+**Review fixed:** right after a deploy the November rows still hold the old figures with no `commission_basis`, and the
+tab claimed the netted rule over gross figures — a month with no basis now says it was worked out before Bolt and Yango
+counted after commission, and that the next tier pass (00:20 / 12:20 Dubai) works it out again; "the 144 bookings it
+sent orders for" (Bolt sent 298, 154 unpriced) → "priced"; `commission_unmeasured` said "sent no order", wrong for
+Yango; a Money in cell said "see Why" while Why showed another reason; the row tooltip "Bolt kept AED X" was short by
+the tip → "AED X off for Bolt" (`8055ad9`, `35a06fe`). Integration: the `schema_v145` header and the access manifest
+said "kept" for `bolt_off` too; now "taken off for" (v145 had run nowhere).
+
+**Proof:** `test/tier_net_commission.test.mjs` 17/17 (real `refreshDriverDays` → `computeTiers` → route); six revert
+proofs 6/2/6/3/1/1 red; `driver_category_ui` 44/44, three red with the old page.
+
+**Left, recorded:** `YANGO_FEE_GROUPS` includes `partner_fees` (`partner_ride_fee`, the park's own fee); no row after
+2026-04-20 and no month before November 2026 is ever tiered — the operator rules if older months are. Ecosine's Bolt at
+Egari's measured share (30.34%) where Ecosine's own fleet balance implies 30.94% (AED 112 in November). Bolt's in-app
+tips are not in the base (they were not in the gross either).
+
+## EBD-OPEN – "Where the money went" takes Uber's unfiled days into its total (2026-12-18)
+
+**Defect, on production after `254faa2`:** the breakdown (`/api/driver/money-breakdown`) took Uber from its statements
+only and explained the tile's extra in a sentence. Person 80, 14–17 Dec: "by platform it is AED 17.70" under a correct
+Net earnings tile of 561.50 — the whole running week's Uber work (532.50) missing from the answer the panel exists to
+give. After UNS every day with no filed statement — the running week and every day before 9 February 2026 — is worth
+the same thing in the roll-up, so the gap would have covered every early window.
+
+**Fix** (`api/earnings_breakdown_routes.js`, `api/public/earnwhere.js`): the Uber part is its statements' net **plus** the
+days no filed statement covers, from the trips — each fare less Uber's own fee from its payments report, a trip not in
+that report at its fare — and its basis says so; `uber.unfiled` carries days, trips, fares, fees and the value, drawn as
+one line under the Uber table. The why-sentence about those days is gone (nothing left to explain). "No filed
+statement" is read on the SAME rows the weekly table reads (`driver_statement_day` on the person's Uber accounts,
+`root_priced IS NOT FALSE`, not `ledger`), so a day is in the statement's net or in the trips' sum, never both: reading
+`driver_day.stmt_net` on the tile's match set counted twice a filed day whose person-day sat on another account.
+
+**Proof:** `earnings_breakdown` 24/24 (total 1,064.5 = Uber 787.5 + 40 + Bolt 237; running week Uber 60 = tile 60,
+difference 0; a trip on a filed day not added again) — the route reverted gives 4 red, the double-count guard reverted
+gives 1; `earnings_breakdown_ui` 30/30 (the line drawn with its three figures; the panel reverted gives 1 red); `uber_nostatement_net` (Uber 265, tile
+315, difference 0).

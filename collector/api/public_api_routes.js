@@ -76,8 +76,10 @@ const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif
 
 export const BASIS = {
   statement: "Uber's weekly statement net, after Uber's fee",
-  fares: 'trip fares as booked',
-  mixed: "Uber's statement net where we hold one, trip fares for the rest",
+  /* An Uber day with no filed statement is its trips' fares LESS Uber's own
+     fee on each, from Uber's payments report (FIX-STATUS UNS, 2026-12-18). */
+  fares: "trip fares as booked; an Uber trip's less Uber's fee on it (Uber's payments report)",
+  mixed: "Uber's statement net where we hold one, trip fares for the rest (an Uber trip's less Uber's fee)",
 };
 const TODAY_BASIS = "gross trip fares priced so far today, before Uber's fee";
 const FARE_LAG = 'Uber prices a trip some hours after it ends, so money for today keeps rising after the trips are done.';

@@ -1381,7 +1381,8 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const DK = '/api/driver/kpis?period=month&id=drv-0&grain=auto';
   const DQ = '/api/driver/quality?period=month&id=drv-0&grain=auto';
   const DS = '/api/driver/standing?period=month&id=drv-0&grain=auto';
-  const H = await import('../api/public/ui.js');
+  /* The four money tiles left ui.js for ./moneytiles.js (FIX-STATUS LAZY10). */
+  const H = { ...(await import('../api/public/ui.js')), ...(await import('../api/public/moneytiles.js')) };
   const k = ans(DK);
   const st = ans(DS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({

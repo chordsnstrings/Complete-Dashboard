@@ -1670,7 +1670,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         pay_book: r.pay == null ? null : round2(Number(r.pay)),
         earned: earned == null ? null : round2(earned),
         /* What "earned" is, said with it (CAL-C3). */
-        earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; '
+        earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee '
+          + '(on a day Uber filed no statement, its fares less Uber\'s own fee on each trip, from its payments report); '
           + 'Bolt, hotel and Yango trips at their prices, before any commission they did not report',
         earned_absent_reason: revReason,
         earning_days: r.days ?? null,
