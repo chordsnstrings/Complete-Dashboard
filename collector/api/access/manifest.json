@@ -10156,7 +10156,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). ?month=YYYY-MM (default last month). One row per person from driver_tier_month: revenue (money in after Bolt's and Yango's commission, EARN; FIX-STATUS TIERNET), money_gross (driver_day.money over the month), bolt_off and yango_off (what each platform kept), the computed tier or the reason there is none, status provisional|final, the set judged by, and the latest override. Body {month, final_from, worked_out, counts, rows[], reasons, commission {bolt, yango: {kept, bookings}} (the month's measured shares, EARN), not_worked_out}. Read by the Tiers tab."
+  "notes": "api/driver_category_routes.js (FIX-STATUS TIER). ?month=YYYY-MM (default last month). One row per person from driver_tier_month: revenue (money in after Bolt's and Yango's commission, EARN; FIX-STATUS TIERNET), money_gross (driver_day.money over the month), bolt_off and yango_off (what was taken off for each platform: Bolt's price less its own net per order, Yango's ledger fee, or the month's measured share), the computed tier or the reason there is none, status provisional|final, the set judged by, and the latest override. Body {month, final_from, worked_out, counts, rows[], reasons, commission {bolt, yango: {kept, bookings}} (the month's measured shares, EARN), not_worked_out}. Read by the Tiers tab."
  },
  {
   "method": "POST",

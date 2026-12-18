@@ -231,11 +231,21 @@ check('…which is driver_day\u2019s own figure for the same days', near(DK.acco
 const ED = await get(`/api/economics/drivers?${W}`);
 const er = (ED.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(A)) || {};
 check('the people ledger: 315', near(er.money, 315), j({ m: er.money }));
+/* Economics says whose fares are not gross: its rows and totals carry
+   Uber's fee inside `fares`, which the page's "in fares" reads (UNS
+   follow-up, 2026-12-18). */
+check('/api/economics/assets and /drivers: the totals carry Uber\u2019s fee inside fares (\u221275)',
+  near(EA.totals?.fares_uber_fee, -75) && near(ED.totals?.fares_uber_fee, -75),
+  j({ a: EA.totals?.fares_uber_fee, d: ED.totals?.fares_uber_fee }));
+/* EBD-OPEN (2026-12-18): Where the money went takes those days INTO its Uber
+   part, on the tile's basis, so the two agree and no sentence has to explain
+   a gap. */
 const MB = await get(`/api/driver/money-breakdown?person=901&${W}`);
-const why = MB.total?.why_different || '';
-check('Where the money went: the tile\u2019s Uber days are said to be valued at fares less Uber\u2019s fee (265)',
-  /AED 265/.test(why) && /fares less Uber's own fee on each trip, from Uber's payments report/.test(why)
-    && /1 trip not in that report yet at its fare/.test(why) && !/at the trips' fares/.test(why), why);
+const mbU = (MB.total?.parts || []).find((p) => p.platform === 'uber') || {};
+check('Where the money went: Uber is 265, its days with no statement valued at fares less Uber\u2019s fee, and it agrees with the tile (315)',
+  near(mbU.earned, 265) && /from the trips, each fare less Uber's own fee on it from its payments report \(1 trip not in that report yet at its fare\)/.test(mbU.basis || '')
+    && near(MB.total?.tile_net_earnings, 315) && near(MB.total?.difference, 0) && !/Uber day/.test(MB.total?.why_different || ''),
+  j({ mbU, t: MB.total?.tile_net_earnings, d: MB.total?.difference, w: MB.total?.why_different }));
 
 /* ── (d) the pure rule ─────────────────────────────────────────────────── */
 console.log('(d) the rule itself');

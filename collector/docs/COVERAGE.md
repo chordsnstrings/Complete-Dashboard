@@ -13104,3 +13104,38 @@ deleted.
 - **An IMAP reply is complete at the line that starts with its tag**, and that line can be the first thing in the
   buffer. A reader that only looks for "\r\n" + tag hangs on a short reply. Literals (`{n}\r\n` then n bytes) must be
   skipped whole, or a message body containing the tag ends the read early.
+
+### Traps learned 2026-12-18 — Uber's fee, Bolt's and Yango's commission (FIX-STATUS UNS, TIERNET, EBD-OPEN)
+
+These belong with "Traps that have cost time more than once".
+
+- **Uber's statements begin on 9 February 2026.** Before that date no Uber day has a filed statement; since then Uber files
+  a row for every account every day (net 0.00 with gross and fee NULL on a day of no work). So "an Uber day with no
+  statement" means every day before 9 Feb 2026 plus the running week's REST tail. Every priced Uber trip since April 2025
+  carries Uber's own fee in `raw.uber_payments.service_fee` (negative, always a JSON number — 356,674 of 356,674), so those
+  days are valued EXACTLY at fare + fee, never at a rate (UNS).
+- **`trip.raw` in a request-path aggregate puts raw in the row width.** A sort under `count(DISTINCT …)` or GROUPING SETS
+  then carries 755–807-byte rows and spills (platformFares over 365 days 3.4–4.2 s → 10–16 s, 195 MB to disk), and a
+  covering-index scan (`trip_econ_day_idx`) turns into heap reads (vehicle directory 3.3 → 12.2 s). Read it in the
+  roll-up, or in a narrow second query; an `OFFSET 0` subquery that computes the scalar keeps raw out of the sort.
+- **`raw -> 'a' -> 'b'` builds a jsonb value at every step.** Use `#>` / `#>>`: over 207k rows the fee read fell from
+  about +4.5 s to +0.3–0.9 s.
+- **"Yango sends no money field since 12 Oct" is true of the weekly summary only.** Its payment ledger (`ledger_entry`,
+  platform `yango`) still carries the commission per order: `raw.order_id` = `trip.external_id`, group `platform_fees` =
+  `platform_ride_fee` + `platform_ride_vat`. The `platform_mandatory_fee` (−5 on a cash order) is offset by a +5
+  `cash_collected` and sits outside the trip price — it is not commission.
+- **`bolt_fi_order`'s NUMERIC(12,2) columns are rounded from Bolt's 3–4-decimal raw values.** At 2 decimals `ride_price −
+  commission ≠ net_earnings` on 216 of 899 finished orders (Jun–Dec 2026) from rounding alone; on raw values it holds on
+  3,880 of 3,899. On a fee-only order `ride_price − commission` gives −4.10 where Bolt paid 11.51: take Bolt's own
+  `net_earnings`.
+- **A Bolt trip price is ride + booking fee + cancellation fee − tip** (all 64 tipped orders on production). So price less
+  Bolt's net is commission + booking fee − tip, not "what Bolt kept"; "Bolt keeps ~25%" is of the RIDE price, and of the
+  trip price we hold it is 30–32% — and it moved (≈20% of the ride price Jul–Aug 2025, ≈25% from Oct 2025): measure it
+  per month.
+- **Every hotel booking now carries `computedPrice`**, plus `platformFees`, `netEarnings` and `netEarningsRate`. The
+  comment in `src/sources/hotel.js` that `computedPrice` "across 1,254 bookings it never has" is stale.
+- **"No filed statement" must be read on the rows the total itself sums.** The breakdown read the statements per Uber
+  account (`driver_statement_day`) and the unfiled days off `driver_day.stmt_net` on the tile's match set, which lands a
+  person's whole day on one account — so a filed day whose person-day sat on another account was in both (EBD-OPEN).
+- **`test/fixtures/arkiv_classic_frozen.json` holds hashes, not text.** A text search for a changed sentence finds
+  nothing in it and proves nothing; run the frozen suite and compare its failing set with the parent commit's.

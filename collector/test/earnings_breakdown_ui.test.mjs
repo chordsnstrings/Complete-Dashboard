@@ -121,6 +121,18 @@ check('a window holding only the running week: the caption says Uber has not ite
   /Uber has not itemised the riders\u2019 fares and its fee for the week of [^\u2014]*(?:20 Dec|Dec 20)/.test(ro.where) && !/riders paid AED/.test(ro.where)
   && /no Uber payout is filed for the days in this window/.test(ro.where), ro.where.slice(0, 900));
 
+/* EBD-OPEN (2026-12-18): the days no filed Uber statement covers are in the
+   total from the trips; the panel says so with the three figures. */
+const withOpen = { ...runOnly, uber: { ...runOnly.uber, weeks: [{ ...runOnly.uber.weeks[0], open: true }],
+  unfiled: { days: 3, trips: 9, fares: 710, fees: -177.5, valued: 532.5, unreported: 0 } },
+total: { ...runOnly.total, earned: 619.94, parts: [{ platform: 'uber', earned: 619.94,
+  basis: 'after Uber\u2019s fee: its statements, and 3 days no filed Uber statement covers from the trips, each fare less Uber\u2019s own fee on it from its payments report' }],
+tile_net_earnings: 619.94 } };
+const wo = await open({ breakdown: { status: 200, json: withOpen } });
+check('days no filed Uber statement covers: the panel says the total takes them from the trips, riders paid less Uber\u2019s fee, and the running week files later',
+  /On 3 days no filed Uber statement covers, the total takes Uber from the trips themselves: riders paid AED 710\.00, less Uber\u2019s own fee on each trip from its payments report, AED 177\.50 \u2014 AED 532\.50 to the driver\. The running week\u2019s statement is filed when the week closes\./.test(wo.where)
+  && /Uber AED 619\.94 after Uber\u2019s fee: its statements, and 3 days/.test(wo.where) && wo.errs.length === 0, wo.where.slice(0, 1600));
+
 console.log('Hours online, absent: the server\u2019s reason (CAL-T8):');
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });

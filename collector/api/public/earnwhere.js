@@ -112,6 +112,19 @@ export function drawWhereMoneyWent(host, b) {
         + 'A whole week closes on net less cash. Where Uber paid more, the rest is the tips, Salik and adjustments '
         + 'it pays on top; where it paid less, or the cash kept was more than the net, the week\u2019s row says so. '
         + 'A week the window cuts is paid in the window that holds the rest of it.'));
+    /* The days no filed Uber statement covers — the running week's, and every
+       day before Uber's statements begin on 9 February 2026 — are in the
+       total from the trips themselves (EBD-OPEN, 2026-12-18): say so, with
+       the three figures, so the Uber part above is not read as the weeks'
+       statements alone. */
+    const nf = u.unfiled;
+    if (nf && nf.days) {
+      host.append(el('p', 'cap', `On ${esc(countOf(nf.days, 'day'))} no filed Uber statement covers, the total takes Uber from the trips themselves: `
+        + `riders paid ${esc(money(nf.fares))}${nf.fees != null ? `, less Uber\u2019s own fee on each trip from its payments report, ${esc(money(-nf.fees))}` : ''}`
+        + ` \u2014 <b class="num">${esc(money(nf.valued))}</b> to the driver`
+        + (nf.unreported ? `; ${esc(countOf(nf.unreported, 'trip'))} not in that report yet ${nf.unreported === 1 ? 'counts' : 'count'} at ${nf.unreported === 1 ? 'its' : 'their'} fare` : '')
+        + ((u.weeks || []).some((w) => w.open) ? '. The running week\u2019s statement is filed when the week closes.' : '.')));
+    }
   }
 
   if (b.bolt) {

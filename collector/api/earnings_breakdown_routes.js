@@ -447,39 +447,55 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
     /* ── the tile beside it, and the difference, explained ─────────────── */
     /* Over the page's own match set: exactly what the Net earnings tile sums.
        An account the register files under the driver but the match set lacks
-       is named, because its money is in the breakdown and not in the tile.
-       So are the Uber days the tile values at their FARES because no Uber
-       statement covers them yet (driver_day.money = the statement's net, else
-       the fares): this total takes Uber from its statements only. */
+       is named, because its money is in the breakdown and not in the tile. */
     const [tile] = await q(`SELECT round(sum(money)::numeric, 2)::float AS net_earnings
                               FROM driver_day WHERE driver_ext_id = ANY($3::text[]) AND day BETWEEN $1::date AND $2::date`,
     [from, to, keys]);
-    /* Measured from the Uber trips, not from driver_day's rows: driver_day
-       lands a person's whole day on ONE account (the busiest), so an Uber
-       account's row can carry another platform's fares. */
-    /* `valued` is what the tile actually took for those days: each fare less
-       Uber's own fee on it from its payments report — src/rollup.js values
-       every Uber day with no filed statement that way, the running week's
-       tail (CAL-M1) and every day before Uber's statements begin (UNS,
-       2026-12-18) alike. The sentence said "at the trips' fares" for the
-       second kind: one driver's October 2025 would have read the gross where
-       the tile beside it now holds the fares less Uber's fee. `unreported`
-       is the trips the payments report has not reached yet, which count at
-       their fare. */
-    const [uberAtFares] = uberIds.length ? await q(`
-      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares,
-             round(sum(n.price + coalesce(${UBER_FEE_SQL('t.')}, 0))
-                   FILTER (WHERE n.has_fare)::numeric, 2)::float AS valued,
-             count(*) FILTER (WHERE n.has_fare AND (${UBER_FEE_SQL('t.')}) IS NULL)::int AS unreported
+    /* UBER DAYS NO FILED STATEMENT COVERS ARE IN THE TOTAL (EBD-OPEN,
+       2026-12-18). This total took Uber from its statements only, and named
+       the days the tile valued from the trips in a sentence. Measured on
+       production after 254faa2: one driver's 14–17 December read "by platform
+       it is AED 17.70" under a Net earnings tile of 561.50 — the whole running
+       week's Uber work (532.50, the fares less Uber's fee) missing from the
+       answer the panel exists to give, and the tile beside it right. Since
+       UNS every such day — the running week's REST tail and every day before
+       Uber's statements begin on 9 February 2026 — is worth the same thing in
+       the roll-up: each fare less Uber's own fee on it, from Uber's payments
+       report (a trip that report has not reached yet counts at its fare).
+       So the Uber part is its statements' net PLUS those days, the basis
+       named, and the sentence that explained the gap has no gap to explain.
+
+       "No filed statement" is read on the SAME rows the weeks above read —
+       driver_statement_day on the person's Uber accounts, root_priced IS NOT
+       FALSE, source <> 'ledger' — so a day is in the statements' net or in
+       this sum, never both and never neither. (It read driver_day.stmt_net
+       on the tile's match set, which lands a person's whole day on one
+       account: a day whose busiest account is one the match set lacks had no
+       such row, and its filed Uber net would have been added twice.) Measured
+       from the Uber trips, not from driver_day's rows, for the reason above. */
+    const [unfiled] = uberIds.length ? await q(`
+      SELECT count(DISTINCT n.local_day)::int AS days, count(*)::int AS trips,
+             round(sum(n.price)::numeric, 2)::float AS fares,
+             round(sum(${UBER_FEE_SQL('t.')})::numeric, 2)::float AS fees,
+             round(sum(n.price + coalesce(${UBER_FEE_SQL('t.')}, 0))::numeric, 2)::float AS valued,
+             count(*) FILTER (WHERE (${UBER_FEE_SQL('t.')}) IS NULL)::int AS unreported
         FROM trip_norm n
         JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
        WHERE n.platform = 'uber' AND n.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
          AND n.outcome = 'completed' AND n.has_fare
-         AND NOT EXISTS (SELECT 1 FROM driver_day dd WHERE dd.driver_ext_id = ANY($4::text[]) AND dd.day = n.local_day
-                            AND dd.stmt_net IS NOT NULL)`, [from, to, uberIds, keys]) : [null];
+         AND NOT EXISTS (SELECT 1 FROM driver_statement_day s
+                          WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.root_priced IS NOT FALSE
+                            AND s.driver_ext_id = ANY($3::text[]) AND s.day = n.local_day)`, [from, to, uberIds]) : [null];
+    if (uber && unfiled?.days) uber.unfiled = unfiled;
+    const uberEarned = !uber ? null
+      : uber.net == null && !unfiled?.days ? null : r2(n0(uber.net) + (unfiled?.days ? n0(unfiled.valued) : 0));
+    const uberBasis = !unfiled?.days ? 'after Uber\'s fee (its statements)'
+      : `after Uber\'s fee: ${uber.net == null ? '' : 'its statements, and '}`
+        + `${countWord(unfiled.days, 'day')} no filed Uber statement covers from the trips, each fare less Uber\'s own fee on it from its payments report`
+        + (unfiled.unreported ? ` (${countWord(unfiled.unreported, 'trip')} not in that report yet at ${unfiled.unreported === 1 ? 'its' : 'their'} fare)` : '');
     const beyond = accts.filter((a) => !keys.includes(a.external_id)).map((a) => a.platform);
     const parts = [
-      uber ? { platform: 'uber', earned: uber.net, basis: 'after Uber\'s fee (its statements)' } : null,
+      uber ? { platform: 'uber', earned: uberEarned, basis: uberBasis } : null,
       bolt ? { platform: 'bolt', earned: bolt.earned,
         basis: bolt.source === 'bolt_orders' ? 'after Bolt\'s commission (its own orders)' : 'before Bolt\'s commission (not reported)' } : null,
       hotel?.rides ? { platform: 'hotel', earned: hotel.fares, basis: 'the bookings\' prices; no commission reported' } : null,
@@ -501,14 +517,6 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
           bolt?.source === 'bolt_orders'
             ? 'The Net earnings tile adds Bolt at its trip prices, BEFORE Bolt\'s commission, which Bolt states on every order; this total takes Bolt from those orders.'
             : bolt ? 'Both take Bolt at its trip prices, before a commission Bolt did not report, so Bolt is not the difference.' : null,
-          uberAtFares?.days
-            ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no filed Uber statement covers from the trips themselves (AED ${uberAtFares.valued}): `
-              + `the fares less Uber\'s own fee on each trip, from Uber\'s payments report`
-              + (uberAtFares.unreported
-                ? ` (${countWord(uberAtFares.unreported, 'trip')} not in that report yet at ${uberAtFares.unreported === 1 ? 'its' : 'their'} fare)`
-                : '')
-              + '; this total takes Uber from its statements only.'
-            : null,
           beyond.length ? `This total also counts ${countWord(beyond.length, 'account')} (${[...new Set(beyond)].join(', ')}) `
             + 'that the person register files under this driver and the tile does not reach.' : null,
         ].filter(Boolean).join(' '),

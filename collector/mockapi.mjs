@@ -8703,7 +8703,7 @@ app.get('/api/economics/assets', (_, r) => {
     /* FIXLIST V3: days a car moved that only CABMAN saw (above walking pace),
        carried beside days_moved. Zero here: every fixture car's movement is
        on its FMS journeys. */
-    rows: uAssets.map((x) => ({ cab_days_moved: 0, ...x })),
+    rows: uAssets.map((x) => ({ cab_days_moved: 0, fares_uber_fee: null, ...x })),
     by_platform: [
       { platform: 'uber', bookings: Math.round(bookings * 0.92), priced_bookings: 0, booking_days: 30,
         chargeable_bookings: Math.round(bookings * 0.82), uncharged_bookings: Math.round(bookings * 0.10),
@@ -8733,7 +8733,7 @@ app.get('/api/economics/assets', (_, r) => {
       moved_unpaid: uAssets.filter((x) => x.band === 'moved_unpaid').length,
       still: uAssets.filter((x) => x.band === 'still').length,
       idle_but_documented: uAssets.filter((x) => !x.money && x.doc_days_left >= 0).length,
-      money, fares: sum((x) => x.fares), payouts: sum((x) => x.payouts),
+      money, fares: sum((x) => x.fares), payouts: sum((x) => x.payouts), fares_uber_fee: null,
       attributed: sum((x) => x.attributed),
       km, bookings,
       earning_vehicle_days: earningDays,
@@ -8776,7 +8776,7 @@ app.get('/api/economics/drivers', (_, r) => {
         /* Beside the payouts, because api/economics_routes.js emits the
        statement net now: the payout is the bank side and no longer the
        basis most of the money is counted on. */
-      money, payouts, fares, statement_net: payouts,
+      money, payouts, fares, fares_uber_fee: null, statement_net: payouts,
         /* CAL-M1b: the running Uber week valued from the person's trips; none here. */
         open_week_from_trips: null,
         money_platforms: [payouts != null ? 'uber' : null,
@@ -8861,7 +8861,7 @@ app.get('/api/economics/drivers', (_, r) => {
       drove_unpaid: rows.filter((x) => x.band === 'drove_unpaid').length,
       idle: rows.filter((x) => x.band === 'idle').length,
       money_unstated: 0, set_aside_fares: null,
-      money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares),
+      money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares), fares_uber_fee: null,
       bookings, km: sum((x) => x.km), worked_days: worked,
       aed_per_day_worked: Math.round((money / worked) * 100) / 100,
       aed_per_booking: Math.round((money / bookings) * 100) / 100,

@@ -694,6 +694,9 @@ export function economicsRoutes(app, { q, wrap, range }) {
            money. What this row wants is the bank side, which is every row's
            payout whatever basis it was counted on. */
         money, fares: income.accounted_fares, payouts: income.reported_payouts,
+        /* Uber's own fee inside `fares` (negative), so the page's "in fares"
+           can say whose are not gross (FIX-STATUS UNS follow-up). */
+        fares_uber_fee: income.accounted_fares_uber_fee ?? null,
         statement_net: income.accounted_statements,
         attributed: attributedAll,
         money_platforms: income.accounted_platforms,
@@ -842,6 +845,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
           && r.doc_days_left >= 0).length,
         money: placed,
         fares: sum((r) => r.fares), payouts: sum((r) => r.payouts),
+        fares_uber_fee: sum((r) => r.fares_uber_fee) || null,
         attributed: attributedAll,
         km: sum((r) => r.km), bookings: rows.reduce((a, r) => a + r.bookings, 0),
         earning_vehicle_days: earningDays,
@@ -1586,6 +1590,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
            money. What this row wants is the bank side, which is every row's
            payout whatever basis it was counted on. */
         payouts: income.reported_payouts, fares: income.accounted_fares,
+        fares_uber_fee: income.accounted_fares_uber_fee ?? null,
         statement_net: income.accounted_statements,
         money_platforms: income.accounted_platforms,
         money_basis: [...r.chan.values()].map((c) => `${c.platform}: ${c.basis}`).sort().join(', ')
@@ -1709,6 +1714,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
             + 'driver pages value them.'
           : null,
         money, payouts: sum((r) => r.payouts), fares: sum((r) => r.fares),
+        fares_uber_fee: sum((r) => r.fares_uber_fee) || null,
         bookings: rows.reduce((a, r) => a + r.bookings, 0),
         km: sum((r) => r.km),
         worked_days: workedDays,

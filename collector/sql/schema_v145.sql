@@ -14,18 +14,24 @@
    what measured share:
 
      money_gross        driver_day.money summed, as revenue was before
-     bolt_off           what Bolt kept of his Bolt money (commission and
-                        booking fee), NULL where he had none
-     yango_off          what Yango kept of his Yango money (its fee and the
-                        VAT on it), NULL where he had none
-     commission_basis   the month's measured shares, for the bookings the
-                        platform sent no order for: {"bolt": {"kept", "bookings",
-                        "price"}, "yango": {...}} — the same on every row of one
-                        computation, and frozen with the row once it is final
+     bolt_off           what was taken off his Bolt money for Bolt: each
+                        price less Bolt's own net on the order (commission
+                        and booking fee, less any tip the price had already
+                        taken out — so not quite "what Bolt kept"), or the
+                        month's measured share; NULL where he had none
+     yango_off          what was taken off his Yango money for Yango (its fee
+                        and the VAT on it, from its payment ledger, or the
+                        month's share), NULL where he had none
+     commission_basis   the month's measured shares, for the bookings that
+                        carry no figure of the platform's own: {"bolt":
+                        {"kept", "bookings", "price"}, "yango": {...}} — the
+                        same on every row of one computation, and frozen with
+                        the row once it is final
 
    A new reason a person has no tier: commission_unmeasured — part of his
-   money is on Bolt or Yango bookings with no order from the platform, and
-   that platform sent no order at all for the month to measure its share on.
+   money is on Bolt or Yango bookings with no figure of the platform's own
+   (Bolt's order, Yango's ledger fee), and no priced booking that month
+   carried one to measure the platform's share on.
    The figure is then not known, and a tier on a figure not known is not
    given (the house rule: absent, with the true reason).
 

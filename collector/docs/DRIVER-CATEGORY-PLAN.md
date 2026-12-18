@@ -86,6 +86,17 @@ the running-week trap does not apply. *Its basis (corrected 2026-12-17, CAL-K5):
 fee, Bolt and Yango at their trip prices before their commission, the hotel at its fares. A threshold set as a net
 figure lifts a Bolt or Yango driver over it by the commission; the Tiers tab and its threshold form now say so.*
 
+**The tier base is money in AFTER each platform's commission (TIERNET, 2026-12-18; the operator: "yes it should").**
+*This supersedes the CAL-K5 basis just above for every month computed from then on.* `driver_tier_month.revenue` is
+`driver_day.money`, less, per Bolt or Yango booking in it, what was taken off for the platform — Bolt's own net per
+order where Bolt sent the order (commission and the rider's booking fee, less any tip the price had taken out), Yango's
+own fee per order from its payment ledger, otherwise the share the platform kept of that month's priced bookings that
+carry such a figure (measured per month; none measurable → no tier, reason `commission_unmeasured`). Uber is after its
+fee (on a day with no filed statement, each fare less Uber's own fee — FIX-STATUS UNS); the hotel stays at its fares.
+Each row keeps `money_gross`, `bolt_off`, `yango_off` and the month's measured shares (`commission_basis`); a month
+computed before this rule says so on the Tiers tab until the next tier pass works it out again. November 2026 on
+production: base 1,253,254.24 → 1,242,730.50 (−0.84%); no threshold set exists yet, so no tier moved. FIX-STATUS TIERNET.
+
 **No tier, with the reason saved:**
 - Cancelled, or Not yet set, on the month's last day;
 - not in a tiered category for the whole month (the "first full month" rule: a driver who started, or

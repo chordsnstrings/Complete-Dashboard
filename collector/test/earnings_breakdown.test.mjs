@@ -136,16 +136,21 @@ check('…the booking that never ran is listed with its quote, as left out — n
   && o.quoted_not_run.amount === 80 && o.quoted_not_run.counted === false, j(o.quoted_not_run));
 
 /* Total */
-check('the total earned is Uber\u2019s net plus Bolt from its orders: 787.5 + 237 = 1,024.5', b.total?.earned === 1024.5, j(b.total));
+/* EBD-OPEN (2026-12-18): the Uber day no filed statement covers (20 Nov,
+   40) is IN the total, valued as the tile values it, not left to a sentence. */
+check('the total earned is Uber\u2019s net, the day no statement covers, and Bolt from its orders: 787.5 + 40 + 237 = 1,064.5',
+  b.total?.earned === 1064.5, j(b.total));
+const uPart = (b.total?.parts || []).find((p) => p.platform === 'uber');
+check('…Uber\u2019s part is its statements plus that day, and its basis names the day and the trip not in Uber\u2019s payments report yet',
+  uPart?.earned === 827.5 && /its statements, and 1 day no filed Uber statement covers from the trips, each fare less Uber.s own fee on it from its payments report \(1 trip not in that report yet at its fare\)/.test(uPart.basis || '')
+  && b.uber?.unfiled?.days === 1 && b.uber.unfiled.valued === 40 && b.uber.unfiled.unreported === 1, j({ uPart, unfiled: b.uber?.unfiled }));
 check('…beside the Net earnings tile, and why they differ — the commission, no longer any quote', b.total?.tile_net_earnings != null
   && b.total.difference === Math.round((b.total.tile_net_earnings - b.total.earned) * 100) / 100
   && /BEFORE Bolt/.test(b.total.why_different || '') && !/quoted/.test(b.total.why_different || ''), j(b.total));
-/* FIX-STATUS UNS (2026-12-18): every Uber day with no filed statement is valued
-   at its fares less Uber's own fee, so the sentence names that basis — and the
-   one trip here that carries no fee yet, which counts at its fare. */
-check('…an Uber day no statement covers is named as valued in the tile, on its basis, with its amount',
-  /The tile values 1 Uber day that no filed Uber statement covers from the trips themselves \(AED 40\): the fares less Uber.s own fee on each trip, from Uber.s payments report \(1 trip not in that report yet at its fare\)/.test(b.total?.why_different || ''),
-  b.total?.why_different);
+/* …and since the total now holds that day, the difference no longer has an
+   Uber sentence to give (it named the day the total left out). */
+check('…the difference is no longer blamed on an Uber day the total left out',
+  !/Uber day|statements only/.test(b.total?.why_different || ''), b.total?.why_different);
 check('…an account the register files under the driver that the tile\u2019s match set does not reach is named, not silently added',
   b.total?.accounts_beyond_tile === 0 || /that the person register files under this driver/.test(b.total?.why_different || ''), j(b.total));
 
@@ -175,9 +180,10 @@ await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips,
 await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
          VALUES ('uber', 'mu-1', '2026-12-15', '2026-12-15', '2026-12-15', 1, 45, 45, 'egari')`);
 const r3 = await get('/api/driver/money-breakdown?person=1&from=2026-12-14&to=2026-12-20');
-check('the running week is valued from its trips in the tile, and the breakdown says on what basis and how much (60: 80 less the fee 20)',
-  /from the trips themselves \(AED 60\): the fares less Uber.s own fee on each trip, from Uber.s payments report;/.test(r3.body?.total?.why_different || ''),
-  r3.body?.total?.why_different);
+check('the running week is valued from its trips on both sides: the breakdown\u2019s Uber part is 60 (80 less the fee 20), the same as the tile',
+  r3.body?.total?.earned === 60 && r3.body.total.tile_net_earnings === 60 && r3.body.total.difference === 0
+  && /^after Uber.s fee: 1 day no filed Uber statement covers from the trips/.test(r3.body.total.parts?.[0]?.basis || '')
+  && r3.body.uber?.unfiled?.fares === 80 && r3.body.uber.unfiled.fees === -20, j(r3.body?.total));
 const runWk = (r3.body?.uber?.weeks || [])[0];
 check('…and the week shows its payouts so far beside a statement that is not filed yet, not the tail as its net',
   runWk && runWk.net == null && runWk.paid === 45 && /has not filed this week.s statement yet/.test(runWk.why || ''), j(runWk));
@@ -197,7 +203,17 @@ await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips,
 await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
          VALUES ('uber', 'mu-1', '2026-11-24', '2026-11-24', '2026-11-24', 1, 30, 30, 'egari'),
                 ('uber', 'mu-1', '2026-12-01', '2026-12-01', '2026-12-01', 1, 25, 25, 'egari')`);
+/* A trip on 24 Nov, a day Uber FILED (net 40) whose driver_day row on the
+   match set carries no stmt_net (the person's day sits on another account):
+   it is in the statement's net, so it must not be added again from the
+   trips. Reading "no filed statement" off driver_day.stmt_net counted it
+   twice (EBD-OPEN). */
+await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, status, price, raw)
+         VALUES ('uber', 'ut-24', 'egari', 'U1', 'mu-1', 'Test Money One', '2026-11-24T10:00:00+04:00', 'completed', 52,
+                 '{"uber_payments": {"fare": 52, "service_fee": -13}}'::jsonb)`);
 const r4 = await get('/api/driver/money-breakdown?person=1&from=2026-11-23&to=2026-12-06');
+check('a trip on a day Uber filed is in the statement\u2019s net only, not added again from the trips',
+  r4.body?.total?.parts?.[0]?.earned === 40 && r4.body.uber?.unfiled == null, j({ parts: r4.body?.total?.parts, unfiled: r4.body?.uber?.unfiled }));
 const [filedWk, bareWk] = r4.body?.uber?.weeks || [];
 check('a closed week Uber filed, whose days sit on another account, shows the net Uber filed — not that it is still running',
   filedWk?.net === 40 && filedWk?.paid === 30 && !/still running/.test(filedWk?.why || ''), j(filedWk));
