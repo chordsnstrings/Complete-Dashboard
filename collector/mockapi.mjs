@@ -9801,7 +9801,7 @@ const DCAT_TIER_SEED = [
 const DCAT_REASONS = { not_set: 'no category on the month\u2019s last day', cancelled: 'cancelled on the month\u2019s last day',
   not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
   no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month',
-  commission_unmeasured: 'part of his money is on Bolt or Yango bookings that platform sent no order for, and it sent none for the month to measure its commission on, so his money after commission is not known' };
+  commission_unmeasured: 'part of his money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so his money after commission is not known' };
 const DCAT_SETS = [
   { id: 1, effective_month: '2026-11', fleet_id: null, category: null, subcategory: null, a_from: 12000, b_from: 8000, retired: false, note: 'Opening thresholds', set_by: 'owner@example.test', set_at: '2026-12-17T09:00:00.000Z' },
   { id: 2, effective_month: '2026-11', fleet_id: null, category: 'company', subcategory: 'new', a_from: 8000, b_from: 5000, retired: false, note: null, set_by: 'owner@example.test', set_at: '2026-12-17T09:05:00.000Z' },

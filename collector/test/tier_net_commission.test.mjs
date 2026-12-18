@@ -186,7 +186,11 @@ const r8 = await row(8, OCT);
 check('p8 (October, Bolt sent no order): no tier, reason commission_unmeasured, revenue NULL — never the gross',
   r8.tier === null && r8.absent_reason === 'commission_unmeasured' && r8.revenue === null && near(r8.gross, 100), j(r8));
 check('…and October\u2019s basis says Bolt\u2019s share is unknown, over 0 bookings', r8.basis?.bolt?.kept === null && r8.basis?.bolt?.bookings === 0, j(r8.basis));
-check('the reason has words', /sent no order/.test(REASON_TEXT.commission_unmeasured));
+/* Both platforms' missing figure named: for Yango it is a ledger fee, not
+   an order (the review of TIERNET). */
+check('the reason has words, true for both platforms',
+  /no Bolt order/.test(REASON_TEXT.commission_unmeasured) && /Yango\u2019s payment ledger/.test(REASON_TEXT.commission_unmeasured)
+  && /priced booking/.test(REASON_TEXT.commission_unmeasured), REASON_TEXT.commission_unmeasured);
 
 console.log('\n8. the fee groups are Yango\u2019s commission head');
 const heads = Object.entries(LEDGER_GROUPS).filter(([, h]) => h === 'commission').map(([g]) => g).sort();

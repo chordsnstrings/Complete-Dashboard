@@ -132,7 +132,7 @@ export const REASON_TEXT = Object.freeze({
   no_threshold: 'no threshold set matches his group yet',
   no_money: 'no money on file for the month',
   money_incomplete: 'he drove on days with no money on file yet, so the month\u2019s figure is not complete',
-  commission_unmeasured: 'part of his money is on Bolt or Yango bookings that platform sent no order for, and it sent none for the month to measure its commission on, so his money after commission is not known',
+  commission_unmeasured: 'part of his money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so his money after commission is not known',
 });
 /* The platforms whose trip prices are in driver_day.money BEFORE the
    platform's commission, and so come off in the tier base (header). */

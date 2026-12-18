@@ -37,7 +37,7 @@ const HRO_LEVELS = Object.fromEntries(['ID', 'CT', 'DOC', 'HR', 'MRG', 'COND', '
 const HRO = meAs(['drivers.categorise', 'hr.import', 'export', 'agent.ask'], HRO_LEVELS);
 
 const browser = await launchChromium();
-async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts = null } = {}) {
+async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts = null, tiersPatch = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -54,6 +54,14 @@ async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts
       if (r.request().method() !== 'POST') return r.fallback();
       tierPosts.push({ path: new URL(r.request().url()).pathname, body: JSON.parse(r.request().postData() || '{}') });
       return r.fulfill({ json: { ok: true, set: { id: 9, effective_month: '2026-11', fleet_id: 'egari', category: 'investor', subcategory: null }, recomputed: [], tier: { tier: 'C', overridden: true } } });
+    });
+  }
+  /* The mock's month of tiers, changed by the test before the page reads it. */
+  if (tiersPatch) {
+    await page.route('**/api/driver-category/tiers*', async (r) => {
+      if (r.request().method() !== 'GET') return r.fallback();
+      const resp = await r.fetch();
+      return r.fulfill({ response: resp, json: tiersPatch(await resp.json()) });
     });
   }
   await page.goto(`${base}/?ui=desktop&skin=${skin}#${hash}`, { waitUntil: 'networkidle' });
@@ -222,7 +230,7 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   const tHeads = await t.page.locator('[data-panel="tier-month"] th').allInnerTexts();
   check('…the money column is "Money in", never "Net money in", and its basis is said beside it — after commission, with the month\u2019s shares',
     tHeads.some((h) => /^Money in/i.test(h.trim())) && !tHeads.some((h) => /net money/i.test(h))
-    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% Bolt kept of the price of the 144 /.test(mt)
+    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% Bolt kept of the price of the 144 priced /.test(mt)
     && /less the 22\.1% Yango kept/.test(mt) && /hotel at its fares, its platform fee not taken off/.test(mt)
     && !/before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 900)}`);
   const cellTitle = await t.page.locator('[data-panel="tier-month"] td span[title*="before commission"]').first().getAttribute('title').catch(() => null);
@@ -233,6 +241,34 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   check('no page error', t.errs.length === 0, t.errs.join(' | '));
   await shot(t.page, 'tiers-visitor');
   await t.close();
+  /* The review of TIERNET. A month worked out BEFORE the base was netted
+     carries no basis (the route's commission is null): production's
+     November from the deploy to the next pass. Its figures are Bolt and
+     Yango at their trip prices, so the page must say that — not the netted
+     sentence over gross figures. */
+  const gross = await open('driver-category/tiers', { tiersPatch: (b) => {
+    b.commission = null;
+    for (const r of b.rows) Object.assign(r, { money_gross: null, bolt_off: null, yango_off: null });
+    return b;
+  } });
+  const gt = await text(gross.page, '[data-panel="tier-month"]');
+  check('a month worked out before the base was netted says its figures are Bolt and Yango at their trip prices, not after commission',
+    /was worked out before Bolt and Yango counted after their commission/.test(gt) && /Bolt and Yango at their trip prices before their commission/.test(gt)
+    && !/Money in is after each platform/.test(gt) && gross.errs.length === 0, gt.slice(0, 900));
+  await gross.close();
+  /* A figure not known after commission, on a driver whose Why gives an
+     EARLIER reason (not the whole month): the cell says its own reason,
+     never "see Why". */
+  const un = await open('driver-category/tiers', { tiersPatch: (b) => {
+    const r = b.rows.find((x) => x.revenue != null);
+    Object.assign(r, { revenue: null, money_gross: 5000, bolt_off: null, yango_off: null, tier: null, computed: null,
+      overridden: false, reason: 'not_whole_month', reason_text: b.reasons.not_whole_month, threshold: null });
+    return b;
+  } });
+  const unTitle = await un.page.locator('[data-panel="tier-month"] td span[title^="not known after commission"]').first().getAttribute('title').catch(() => null);
+  check('…a Money in not known after commission says why in its own words, not "see Why" over another reason',
+    /no Bolt order/.test(unTitle || '') && /Yango\u2019s payment ledger/.test(unTitle || '') && !/see Why/.test(unTitle || '') && un.errs.length === 0, String(unTitle));
+  await un.close();
   const OWN = meAs(['tiers.configure', 'drivers.categorise', 'export', 'agent.ask']);
   const tierPosts = [];
   const o = await open('driver-category/tiers', { me: OWN, tierPosts });
