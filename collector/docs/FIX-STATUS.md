@@ -8709,3 +8709,27 @@ statement" is read on the SAME rows the weekly table reads (`driver_statement_da
 difference 0; a trip on a filed day not added again) — the route reverted gives 4 red, the double-count guard reverted
 gives 1; `earnings_breakdown_ui` 30/30 (the line drawn with its three figures; the panel reverted gives 1 red); `uber_nostatement_net` (Uber 265, tile
 315, difference 0).
+
+### On production — UNS, TIERNET, EBD-OPEN and LAZY10, deployed `449e7bf` (2026-12-18)
+
+PR chordsnstrings/complete-dashboard#94 squash-merged as `449e7bf`; deployment ACTIVE 2026-12-18 04:02:27 UTC,
+`/api/health` names `449e7bf`. `schema_v144` and `schema_v145` in `schema_applied` at 04:01:38 (30 ms, 33 ms). The boot
+FULL roll-up ran 04:01:41–04:12:34 (`rollup_day` 49 s, `driver_day` 93 s, `money_event` 149 s, all `ok`).
+**Proven on production** (read-only SQL, cache-busted GETs, and the production mirror at 1440 × 2):
+
+| check | measured |
+|---|---|
+| `rollup_day` Uber fee (`platform='uber'`, `fleet_id='*'`) | Oct 2025 −426,567.40 on 29,153 trips; Jan 2026 −404,831.40 on 27,857 — exactly the replay |
+| `driver_day` | Oct 2025 1,352,684.98 (was 1,779,252.38); Jan 2026 1,337,294.90 (was 1,742,126.30); Nov 2026 unchanged 1,253,254.24 |
+| `/api/revenue`, Oct 2025 | Uber on `fares`, best 1,279,080.38 = fares 1,705,647.78 + fee −426,567.40 on 29,153 trips, the note naming the basis; the page's "Fares charged AED 1,779,252.38 gross" stays the riders' charge |
+| `/api/kpis` and `/api/trend/monthly`, Oct 2025 | accounted 1,349,912.93; `accounted_fares_uber_fee` −426,567.40 |
+| Overview, Oct 2025 | Net earnings 1,349,912.93, "AED 1,339,615.98 in fares (Uber's less Uber's own fee) · AED 10,296.95 in platform payouts" |
+| Economics (`#unit`), Oct 2025 | "AED 1,339,530.48 in fares (Uber's less Uber's own fee)"; totals `fares_uber_fee` −426,538.90 (the per-car ledger, trips placed on cars) |
+| person 80, 14–17 Dec (EBD-OPEN) | "The driver's work earned AED 550.20: Uber AED 532.50 after Uber's fee: 4 days no filed Uber statement covers from the trips…; Bolt AED 17.70 after Bolt's commission"; tile 561.50, the 11.30 named as Bolt's commission; under the table "riders paid AED 714.49, less Uber's own fee … AED 181.99 — AED 532.50 to the driver" (was "by platform it is AED 17.70") |
+| LAZY10 | `/moneytiles.js` fetched on the driver page only — not on Overview, Revenue, Economics or the Tiers tab; no script error on any of the five pages |
+| Tiers tab, November | rows still the pre-TIERNET pass of 17 Dec 20:20 UTC (323 provisional, no tier, `commission_basis` NULL); the caption says "Money in for November 2026 was worked out before Bolt and Yango counted after their commission…" — true until the next tier pass |
+
+**Not yet proven:** the tier pass at 12:20 Dubai (08:20 UTC) — `tierPass` always recomputes last month and every
+November row is provisional (no tier), so it re-works November after commission: expect `commission_basis` on 323 rows
+and a base of about 1,242,730.50 (Bolt 30.3%, Yango 22.1%). One wording gap meanwhile: November is past its `final_from`,
+so the caption leaves out "worked out again at the next run" although the no-tier rows will be.
