@@ -13160,3 +13160,8 @@ These belong with "Traps that have cost time more than once".
   is slow" can be ONE route. Look at the `slow query` lines in the API's run log first
   (`GET /v2/apps/$APP_ID/components/api/logs?type=RUN`; DigitalOcean keeps no logs for superseded deployments), and
   group them by statement head.
+- **Deploy outside Dubai business hours.** A deploy restarts the collector, whose boot runs a FULL roll-up over all
+  history while the API's warm pass and the day's page traffic share the same 2-vCPU database. At 04:01 UTC on
+  2026-12-18 every step finished. At 10:19 UTC the same day, five steps (`rollup_day`, `rollup_month`, `rollup_week`,
+  `rollup_person_month`, `driver_online_hour`) hit the 120 s `statement_timeout` and recorded `error`. Prefer
+  roughly 22:00–04:00 UTC, which is also clear of the PowerDrive read windows at :17–:40 past 02, 08, 14 and 20.
