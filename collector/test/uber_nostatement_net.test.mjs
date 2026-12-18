@@ -160,6 +160,17 @@ const efu = (EF.by_platform || []).find((r) => r.platform === 'uber') || {};
 check('a car\u2019s Uber trips on a day Uber FILED stay at their fares (200), named as on a filed day',
   near(efu.money, 200) && /2 priced trips are on days Uber filed a statement for/.test(efu.basis_note || '')
     && !/not in that report yet/.test(efu.basis_note || ''), j({ m: efu.money, n: efu.basis_note }));
+/* The car's own page reads the fee on the same days as the directory row it
+   opens from (review of UNS): it read it over every trip of the window and
+   put the filed-day car at 150 beside the directory's 200. */
+const VK1 = await get(`/api/vehicle/kpis?plate=NS1&${W}`);
+check('/api/vehicle/kpis on the unfiled days: the car\u2019s money is 315, as its directory row',
+  near(VK1.accounted, 315) && near(VK1.accounted, vr.revenue), j({ page: VK1.accounted, dir: vr.revenue }));
+const VDF = await get('/api/vehicles/directory?from=2026-02-10&to=2026-02-10');
+const vrf = (Array.isArray(VDF) ? VDF : VDF.rows || []).find((r) => r.plate === 'NS2') || {};
+const VKF = await get('/api/vehicle/kpis?plate=NS2&from=2026-02-10&to=2026-02-10');
+check('…and on a day Uber FILED it agrees with its directory row (200), not 150',
+  near(vrf.revenue, 200) && near(VKF.accounted, 200), j({ page: VKF.accounted, dir: vrf.revenue }));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);
 check('the week grain sums the day grain\u2019s fee (−75 on 3 trips)', near(rw?.f, -75) && rw?.n === 3, j(rw));

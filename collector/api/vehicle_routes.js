@@ -18,7 +18,7 @@ import { placeAt, placeAtArea } from './place_sql.js';
 import { fleetRoster, excludedPlates } from './fleet_roster.js';
 import { winDays, dubaiSpanSql } from './window.js';
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
-import { fleetIncome, COMPLETED_SQL, UBER_FEE_COLS, uberFeeFields, unfiledUberDaysSql,
+import { fleetIncome, COMPLETED_SQL, unfiledUberDaysSql,
   uberFeesOnDaysSql, feeFields } from './income_sql.js';
 import { occCountsOnce, occSourceLabel, OCC_DEDUPE_RULE } from './occupancy_sql.js';
 /* Where the car was, every minute of a day (WHR, 2026-11-16) — the arithmetic
@@ -1165,7 +1165,29 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        is what is left of those same fares after commission. The rule is the one
        /api/kpis and /api/revenue use (api/income_sql.js), so a car's Money in
        is built the same way as the fleet's. */
-    const [fareByPlat, attByPlat] = await Promise.all([
+    /* UBER'S FEE ON THE DIRECTORY'S DAYS, NOT ON EVERY DAY (FIX-STATUS UNS,
+       review of 2026-12-18).
+       ─────────────────────────────────────────────────────────────────────
+       The first cut read Uber's fee over every trip of the window here
+       (UBER_FEE_COLS), while /api/vehicles/directory and
+       /api/economics/assets read it only on the days Uber filed no statement
+       for at all (api/income_sql.js unfiledUberDaysSql) — and the paragraph
+       below exists because this tile and the directory row it opens from
+       must agree to the cent. They did not: a car whose Uber channel carries
+       no attributed payout on a day Uber DID file (the operator's open
+       question in FIX-STATUS UNS) read its fares less Uber's fee here and its
+       gross fares in the directory. On the synthetic filed day of
+       test/uber_nostatement_net.test.mjs that was AED 150 on this page
+       against AED 200 on the directory row. Measured on production
+       2026-12-18 no plate is in that state for November or March 2026 (every
+       plate with Uber fares has an attributed payout), so no figure moves
+       today; the rule is one rule again before one does. The same two
+       narrow reads as the directory, chained so they run beside the fare
+       query rather than ahead of it. */
+    const feeOnUnfiled = q(unfiledUberDaysSql(), [p[0], p[1]]).then((ds) => (ds.length
+      ? q(uberFeesOnDaysSql('t.platform', 'AND t.plate = $2'), [ds.map((x) => x.d), plate])
+      : []));
+    const [fareByPlat, attByPlat, [feeK] = []] = await Promise.all([
       q(`SELECT platform, count(*)::int bookings,
                 count(*) FILTER (WHERE has_fare)::int priced_bookings,
                 /* The denominator fare coverage is taken over — see
@@ -1176,7 +1198,6 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
                 count(*) FILTER (WHERE ${COMPLETED_SQL()} OR has_fare)::int chargeable_bookings,
                 count(*) FILTER (WHERE NOT (${COMPLETED_SQL()}) AND NOT has_fare)::int uncharged_bookings,
                 round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
-                ${UBER_FEE_COLS()},
                 /* The days this channel actually WORKED on this car, which is
                    the denominator chooseBasis measures payout coverage against
                    — and this SELECT, with its twin in api/driver_routes.js,
@@ -1219,6 +1240,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       q(`SELECT platform, round(sum(attributed)::numeric,2) payouts,
                 count(DISTINCT day)::int payout_days
          FROM (${attributedEarnings({ extra: 'AND vd.plate = $3' })}) att GROUP BY 1`, p),
+      feeOnUnfiled,
     ]);
     const byPlat = new Map();
     const plat = (name) => {
@@ -1231,7 +1253,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
     const n = (v) => (v == null ? null : Number(v));
     for (const f of fareByPlat) Object.assign(plat(f.platform), {
       bookings: f.bookings, priced_bookings: f.priced_bookings, fares: n(f.fares),
-      ...uberFeeFields(f),
+      ...(f.platform === 'uber' ? feeFields(feeK) : {}),
       chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       /* Carried onto the row, not merely selected — the default above seeds it
          at 0, and 0 is exactly the value that sends coverage() to the calendar
