@@ -13,7 +13,7 @@
    COLLECTING. A quiet Tuesday and a Tuesday nobody fetched produce the same
    chart, and only this page can tell them apart. */
 import { custodyNames, custodyRefs, peopleCount, personKey } from './custody_sql.js';
-import { fleetIncome } from './income_sql.js';
+import { fleetIncome, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { occSourceLabel } from './occupancy_sql.js';
 /* isoDay, for the neighbour days below. Imported rather than copied: it is not
    a cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
@@ -25,6 +25,7 @@ import { isoDay } from '../src/sources/ledger.js';
    the spread live in one module since 2026-10-16, because #compare's hours
    and the Target page's hours value the same bookings with the same rule. */
 import { PRICING_LOOKBACK_DAYS, PRICING_RATE_SQL, projectUnpriced } from './projection_sql.js';
+import { resolveOpenFill, applyFillToPlatforms, nameDerived } from './statement_fill_sql.js';
 
 const round = (v, d = 1) => (v == null || !Number.isFinite(Number(v)) ? null
   : Math.round(Number(v) * 10 ** d) / 10 ** d);
@@ -349,9 +350,10 @@ export async function buildDay(q, day) {
        — and the page says so. It is the right estimate for "what did this day
        bring in" and it is exactly wrong for "what did this driver earn on
        Tuesday", which is why nothing here reports per-driver day pay. */
+    /* payout_days over rows that carry money (CAL-M2, PAYOUT_MONEY_DAY). */
     const payByPlat = await q(
       `SELECT platform, round(sum(earnings)::numeric,2) payouts,
-              count(DISTINCT day)::int payout_days
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days
        FROM driver_payout_day WHERE day = $1::date GROUP BY 1`, p);
     /* And the operator's own import, which is the only money that exists for
        the months the platform APIs no longer serve.
@@ -414,8 +416,16 @@ export async function buildDay(q, day) {
       }
       return byPlat.get(name);
     };
-    for (const r of platforms) Object.assign(plat(r.platform), {
-      bookings: r.n, priced_bookings: r.revenue == null ? 0 : r.n,
+    /* BOOKINGS, and only from a channel that takes them (CAL-R11). This
+       read `r.n`, every row the channel produced — and FMS produces
+       telematics journeys and no booking at all, so its row reached
+       fleetIncome as 806 bookings with no money and the headline for
+       2026-11-15 reported dark_bookings 806, dark_pct 54.2, above the 680
+       bookings the same headline counted. A telematics journey is the same
+       car moving under a booking another channel reported (or none); it is
+       never income a channel failed to report. */
+    for (const r of platforms.filter((x) => (x.bookings || 0) > 0)) Object.assign(plat(r.platform), {
+      bookings: r.bookings, priced_bookings: r.revenue == null ? 0 : r.bookings,
       fares: r.revenue == null ? null : Number(r.revenue) });
     for (const y of payByPlat) Object.assign(plat(y.platform), {
       payouts: y.payouts == null ? null : Number(y.payouts),
@@ -425,7 +435,19 @@ export async function buildDay(q, day) {
       statement_days: y.statement_days ?? 0 });
     for (const y of ledgerByPlat) Object.assign(plat(y.platform), {
       ledger_net: y.ledger_net == null ? null : Number(y.ledger_net) });
-    const income = fleetIncome([...byPlat.values()], 1);
+    /* A DAY OF THE OPEN UBER WEEK, valued as /api/kpis values it (2026-12-17,
+       CAL-M1b). stmtByPlat above sums every statement row on the day, and on
+       a day of the week still running Uber's only rows are its REST tail —
+       what is unpaid since each driver's last daily payout, spread over seven
+       days. Measured on production for 15 Dec 2026: this headline read
+       accounted AED 6,846.95 (Uber's "statement" 4,164.30) against ~41,000
+       on a closed weekday, for a fleet that worked as usual. The same fill the
+       Overview runs replaces it with the day's own fares less the measured
+       commission, and the headline names the derived part. A closed day gets
+       nothing: resolveOpenFill clips to the open period. */
+    const fillDay = await resolveOpenFill({ q, from: day, to: day, platform: null, fleet: null });
+    applyFillToPlatforms(byPlat, fillDay.fill);
+    const income = nameDerived(fleetIncome([...byPlat.values()], 1), fillDay);
 
     /* WHAT THE DAY'S BOOKINGS WILL BE WORTH. Uber prices a day's trips on a
        weekly report walked overnight, so a day not yet walked holds hundreds

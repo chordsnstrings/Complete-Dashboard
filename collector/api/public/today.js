@@ -121,6 +121,16 @@ export async function todayLive({ quiet = false } = {}) {
        question and it gets its own sentence below the tiles rather than a
        slot inside the tile's arithmetic. */
     moneyStatements: num(h.accounted_statements),
+    /* THE FOURTH PART, since /api/day fills the open Uber week (2026-12-17,
+       CAL-M1b review). Today is always a day of the week Uber has not filed,
+       and /api/day now values it as /api/kpis does — the day's own fares at
+       the commission measured on the closed weeks — and moves that money out
+       of accounted_statements into accounted_derived (api/statement_fill_sql.js
+       nameDerived). Not read, the halves under the tile named only the other
+       channels: on production for 15 Dec they would have accounted for
+       AED 2,682.65 of a tile reading 29,935.51, with the 27,252.86 that is
+       most of it unnamed — the CAL-R4 defect, on the band opened first. */
+    moneyDerived: num(h.accounted_derived),
     moneyPayouts: num(h.accounted_payouts),
     moneyWired: num(h.reported_payouts),
     moneyWiredPlatforms: h.uncounted_payout_platforms || h.reported_payout_platforms || [],
@@ -268,6 +278,9 @@ export const tripValue = (t, fmt, label = (x) => x) => {
    could pass would be right here. */
 export const moneyHalves = (t) => [
   t.moneyStatements ? `${fils(t.moneyStatements)} statement` : null,
+  /* Not a statement, and not the fares either: the open Uber week's own
+     fares at the measured commission (CAL-M1b review, see moneyDerived). */
+  t.moneyDerived ? `${fils(t.moneyDerived)} worked out, week not filed yet` : null,
   t.moneyFares ? `${fils(t.moneyFares)} fares` : null,
   t.moneyPayouts ? `${fils(t.moneyPayouts)} payouts` : null,
 ].filter(Boolean).join(' \u00b7 ');
@@ -277,9 +290,17 @@ export const moneyHalves = (t) => [
    payout sitting invisibly beside a five-figure total is the kind of gap that
    gets a dashboard disbelieved. Printed through money(), to the fils, like
    every money figure on both shells. */
-export const wiredNote = (t, label = (x) => x) => (t.moneyWired && t.moneyStatements
+/* On a day of the week Uber has not filed (CAL-M1b review) the money above
+   is the day's own fares at the measured commission rather than a statement,
+   and what was wired is still the same trips: the note stays, and says which
+   of the two already counts them, instead of vanishing because the statement
+   half did. */
+export const wiredNote = (t, label = (x) => x) => (t.moneyWired && (t.moneyStatements || t.moneyDerived)
   ? `${(t.moneyWiredPlatforms || []).map(label).join(', ') || 'The platform'} also wired `
     + `${money(t.moneyWired)} against the week this day falls in. It is not added above: `
-    + 'the statement net already counts the same trips, and adding both would count the '
-    + 'week twice.'
+    + (t.moneyStatements
+      ? 'the statement net already counts the same trips, and adding both would count the '
+        + 'week twice.'
+      : 'the money worked out from the day\u2019s own fares already counts the same trips, and '
+        + 'adding both would count them twice.')
   : null);

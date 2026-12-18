@@ -14,15 +14,19 @@
 
    UBER, WEEK BY WEEK. Uber files a statement per Monday–Sunday week (gross,
    its fee, net, the cash the driver collected) and pays the bank per week.
-   driver_day spreads each week over its seven days, so a calendar window
-   that cuts a week carries a share of it. For every Uber week the window
-   touches: the statement's net and cash over the days inside the window, and
-   the payout rows dated inside it. A whole week closes — net − cash ≈ payout,
-   the rest being tips, Salik and Uber's adjustments, which the statement's
-   net leaves out and the payout carries. A cut week does not, and says so:
-   its payout is dated in the other window. driver_payout_day holds two grains
-   under one key (daily rows, and a weekly row displacing the Sunday's): only
-   the DAILY rows are summed here, as the Bank collection tile sums them.
+   driver_statement_day spreads each week over its seven days, so a calendar
+   window that cuts a week carries a share of it. For every Uber week the
+   window touches: the statement's net and cash over the days inside the
+   window, and the payout rows dated inside it. A whole week closes — net −
+   cash ≈ payout; where the payout is higher the rest is tips, Salik and
+   Uber's adjustments, which the statement's net leaves out and the payout
+   carries, and where it is lower, or the cash exceeded the net, the week
+   says that instead (SIB2, wholeWeekWhy below). A cut week does not,
+   and says so: its payout is dated in the other window. driver_payout_day
+   holds two grains under one key (daily rows, and a weekly row on the days
+   no daily row covers): the DAILY rows are summed, as the Bank collection
+   tile sums them, and a week Uber reported ONLY as one 7-day figure is taken
+   from that figure, once (CAL-M7, below).
 
    BOLT, FROM BOLT'S OWN ORDERS. Bolt's fleet-integration feed states, per
    order, the price, its commission and the driver's net (bolt_fi_order;
@@ -37,16 +41,88 @@
    rides' prices, before a commission nobody reported — said.
 
    HOTEL, from the bookings' prices: no statement, no payout, no commission
-   reported. */
+   reported.
+
+   YANGO, from the bookings' prices, before Yango's commission — the basis the
+   Net earnings tile adds them on (CAL-M4, below). */
 import { driverScope } from './driver_routes.js';
 import { winDays, dubaiSpanSql } from './window.js';
 
 const countWord = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/* A number from a Bolt order's price block (raw->'order_price'), or NULL. */
+const ORDER_NUM = (k) => `(CASE WHEN o.raw->'order_price'->>'${k}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (o.raw->'order_price'->>'${k}')::numeric END)`;
 /* The portal's quoted price, from raw, as a number or NULL. */
 const QUOTE = `(CASE WHEN n.raw->>'price' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (n.raw->>'price')::numeric END)`;
 
 const r2 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
 const n0 = (v) => (v == null ? 0 : Number(v));
+
+/* WHY A WHOLE UBER WEEK'S PAYOUT DIFFERS FROM NET LESS CASH, BY SIGN
+   (FIX-STATUS SIB2, 2026-12-17).
+   ─────────────────────────────────────────────────────────────────────────
+   Every whole week with a payout was explained the same way: "the payout
+   carries tips, Salik and Uber's own adjustments, which the statement's net
+   leaves out". Tips and Salik can only RAISE a payout above net less cash, so
+   that sentence explains a Left over above zero and nothing else — and it
+   was printed under shortfalls as well. Measured on production over the
+   whole Monday–Sunday weeks of 2026-09-01..12-13, per person on his Uber
+   accounts (driver_statement_day, source <> 'ledger', against the DAILY
+   payout rows): 1,237 weeks paid more than net less cash by over AED 1
+   (+160,414.48 in all, every one of them carrying tips or Salik); 66 within
+   AED 1; 51 paid LESS by over AED 1 (−2,968.66, down to −301.25; 47 of them
+   carried tips or Salik, which therefore cannot be the cause); and 6 where
+   the cash the driver kept exceeded the week's net, so the driver owed Uber
+   the difference. Nothing in the statement or the payout rows names the
+   cause of a short week (7 of 7 daily payouts are on record for most of
+   them; none of the 51 follows a week the driver ended owing Uber; the
+   statement's bank, network_cash and unremitted columns are empty on every
+   uber_rest row), so the sentence says the shortfall and that its cause is
+   not in what Uber sends, rather than borrowing the positive case's reason.
+   Nor does it say anything was "taken off" (review of SIB2): over
+   2026-09-07..12-13 the week AFTER a short one was paid on average AED
+   197.49 above its net less cash, against 122.42 after every other week,
+   and 46 of the 48 short weeks with a following week are followed by one
+   paid more than the shortfall — so much of a shortfall looks like pay dated
+   into the next week, which one row cannot prove. The sentence names both
+   and chooses neither.
+
+   Within AED 1 either way is rounding across seven daily payouts and is said
+   as agreement.
+
+   CASH ABOVE NET IS A CLAUSE, NOT A FOURTH SIGN (review of SIB2,
+   2026-12-17). The first version ended the sentence there — "what Uber paid
+   into the bank is set against that debt here, not against tips" — on the
+   premise that such a week's Left over is positive by construction. It is
+   not: Uber files the debt as NEGATIVE daily payouts. Of the 6 weeks on
+   production (2026-09-01..12-13), 5 have payout rows summing below zero
+   (−1.90 to −49.31 for the week), and the Left over is −4.59, −1.06, −0.71,
+   +20.74, +21.48 and +31.92: one agrees within AED 1, in two Uber took more
+   than the debt, in three less. So the debt is stated first, and the Left
+   over is then explained by its own sign like any other week's. */
+export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
+  const aed = (v) => `AED ${Number(v).toFixed(2)}`;
+  if (residual == null) return 'the payout cannot be set against this week\u2019s statement: its net is not filed';
+  const owed = net != null && cash != null && Number(cash) > Number(net)
+    ? `the driver kept ${aed(cash)} in cash, ${aed(-kept)} more than the week\u2019s net of ${aed(net)}, `
+      + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; `
+    : '';
+  if (residual > 1) {
+    /* With a debt the week's payout rows are often negative, and "the
+       payout carries tips" would describe money paid that was not; the
+       arithmetic is said instead, with the same three terms behind it. */
+    return owed
+      ? `${owed}Uber\u2019s payout rows come to ${aed(residual)} more than the net less the cash kept \u2014 `
+        + `tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, which the statement\u2019s net leaves out`
+      : `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
+        + 'which the statement\u2019s net leaves out';
+  }
+  if (residual < -1) {
+    return `${owed}Uber paid ${aed(-residual)} less than the statement\u2019s net less the cash kept. Tips and Salik only `
+      + 'add to a payout, so they do not explain it, and nothing Uber sends \u2014 statement or payout \u2014 '
+      + 'says whether it was taken off or paid in a later week';
+  }
+  return `${owed}the payout matches the statement\u2019s net less the cash kept, to within AED 1`;
+}
 
 export function earningsBreakdownRoutes(app, { q, wrap }) {
   const { resolve } = driverScope({ q, wrap });
@@ -78,46 +154,154 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
     const boltIds = idsOf('bolt');
 
     /* ── UBER, week by week ─────────────────────────────────────────────── */
+    /* FROM UBER'S STATEMENTS, NOT FROM driver_day's ROWS (CAL-M3, 2026-12-17).
+       ───────────────────────────────────────────────────────────────────
+       This read driver_day.stmt_* on the person's UBER accounts only. The
+       roll-up lands a person's whole day — every platform's statement with it
+       — on ONE account, the day's busiest by booking count (src/rollup.js,
+       the owner CTE), and on a day with more Bolt, hotel or Yango bookings
+       than Uber ones that account is not an Uber account. Those days' Uber
+       net sat in driver_day on a Bolt or hotel row: in the Net earnings tile,
+       which sums every account, and missing here. Measured on production for
+       November 2026: AED 4,176.23 of Uber statement net over 12 people on
+       non-Uber rows (Bolt 1,942.45, hotel 1,971.21, Yango 262.57); one
+       driver's Uber read 9,094.24 against 9,679.23 filed, and the lede blamed
+       the whole 963.47 gap on Bolt's commission, whose real share was 378.45.
+
+       So the Uber weeks are read from driver_statement_day itself, on the
+       Uber accounts (every Uber statement row carries its account id —
+       7,230 of 7,230 in November, all in the register), and the owner choice
+       cannot move them. `source <> 'ledger'` for the reason the roll-up and
+       /api/driver/kpis give: the operator's workbook is reference data. The
+       tile beside it still reads driver_day, which is what it is. */
     const weeks = uberIds.length ? await q(`
       WITH days AS (
-        SELECT dd.day, (dd.day - (extract(isodow FROM dd.day)::int - 1))::date AS wk,
-               sum(dd.stmt_gross) g, sum(dd.stmt_fees) f, sum(dd.stmt_net) n, sum(dd.stmt_cash) c,
-               sum(dd.stmt_tips) tips, sum(dd.stmt_salik) salik
-          FROM driver_day dd
-         WHERE dd.driver_ext_id = ANY($3::text[]) AND dd.day BETWEEN $1::date AND $2::date
-         GROUP BY dd.day),
-      pay AS (
-        SELECT (p.day - (extract(isodow FROM p.day)::int - 1))::date AS wk, sum(p.earnings) AS paid, count(*)::int AS paid_days
+        SELECT s.day, (s.day - (extract(isodow FROM s.day)::int - 1))::date AS wk,
+               sum(s.gross) FILTER (WHERE s.root_priced IS NOT FALSE) g,
+               sum(s.fees) FILTER (WHERE s.root_priced IS NOT FALSE) f,
+               sum(s.net) FILTER (WHERE s.root_priced IS NOT FALSE) n,
+               sum(s.cash) FILTER (WHERE s.root_priced IS NOT FALSE) c,
+               sum(s.tips) FILTER (WHERE s.root_priced IS NOT FALSE) tips,
+               sum(s.salik) FILTER (WHERE s.root_priced IS NOT FALSE) salik
+          FROM driver_statement_day s
+         WHERE s.platform = 'uber' AND s.source <> 'ledger'
+           AND s.driver_ext_id = ANY($3::text[]) AND s.day BETWEEN $1::date AND $2::date
+         GROUP BY s.day),
+      /* A WEEK UBER REPORTED ONLY AS ONE 7-DAY FIGURE IS A REPORT (CAL-M7).
+         This summed period_days = 1 rows alone, so a week whose pay Uber
+         filed only as a 7-day report — period_earnings on the week's rows,
+         earnings NULL there so no day-sum counts it twice — read "no payout
+         row for this week has arrived", even when the report said AED 0.00
+         (one driver's 16–22 November, 7 rows of it on production). Per
+         account: its daily rows where it has any in the week; otherwise its
+         7-day report for that Monday-to-Sunday, taken ONCE — period_earnings
+         repeats on each of the week's rows. */
+      pay_acct AS (
+        SELECT p.driver_ext_id, (p.day - (extract(isodow FROM p.day)::int - 1))::date AS wk,
+               sum(p.earnings) FILTER (WHERE p.period_days = 1) AS daily,
+               count(*) FILTER (WHERE p.period_days = 1)::int AS daily_n,
+               max(p.period_earnings) FILTER (WHERE p.period_days = 7
+                 AND p.period_start = (p.day - (extract(isodow FROM p.day)::int - 1))::date) AS weekly
           FROM driver_payout_day p
          WHERE p.platform = 'uber' AND p.driver_ext_id = ANY($3::text[]) AND p.day BETWEEN $1::date AND $2::date
-           AND p.period_days = 1
+         GROUP BY 1, 2),
+      pay AS (
+        SELECT wk, sum(daily) AS paid, sum(daily_n)::int AS paid_days,
+               sum(weekly) FILTER (WHERE daily_n = 0) AS paid_weekly
+          FROM pay_acct GROUP BY wk),
+      /* THE RUNNING WEEK (CAL-M1, kept through CAL-M3). The only Uber filing
+         for it is the REST tail still unpaid since the last daily payout
+         (root_priced = false) — not the week's net — so the days CTE leaves those
+         rows out of every sum and the week is named as running. Review of
+         CAL-M1 also named a closed week whose statement sat on another of the
+         person's accounts in driver_day; reading driver_statement_day on
+         every Uber account of the person (CAL-M3, above) shows that week's
+         net, so that case no longer arises here. */
+      st AS (
+        SELECT (s.day - (extract(isodow FROM s.day)::int - 1))::date AS wk,
+               bool_or(s.root_priced = false) AS open
+          FROM driver_statement_day s
+         WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.driver_ext_id = ANY($3::text[])
+           AND s.day BETWEEN $1::date AND $2::date
          GROUP BY 1),
       wk AS (
         SELECT wk, count(*)::int AS days_in, round(sum(g)::numeric, 2) gross, round(sum(f)::numeric, 2) fees,
                round(sum(n)::numeric, 2) net, round(sum(c)::numeric, 2) cash,
                round(sum(tips)::numeric, 2) tips, round(sum(salik)::numeric, 2) salik
           FROM days GROUP BY wk)
-      SELECT to_char(wk.wk, 'YYYY-MM-DD') AS week_start, to_char(wk.wk + 6, 'YYYY-MM-DD') AS week_end,
-             (wk.wk >= $1::date AND wk.wk + 6 <= $2::date) AS whole,
-             wk.days_in, wk.gross::float, wk.fees::float, wk.net::float, wk.cash::float, wk.tips::float, wk.salik::float,
-             round(pay.paid::numeric, 2)::float AS paid, coalesce(pay.paid_days, 0) AS paid_days
-        FROM wk LEFT JOIN pay ON pay.wk = wk.wk
-       ORDER BY wk.wk`, [from, to, uberIds]) : [];
-    const uw = weeks.filter((w) => w.net != null || w.paid != null).map((w) => {
+      SELECT to_char(w.wk, 'YYYY-MM-DD') AS week_start, to_char(w.wk + 6, 'YYYY-MM-DD') AS week_end,
+             (w.wk >= $1::date AND w.wk + 6 <= $2::date) AS whole,
+             /* a week with payout rows and no statement row is still a week
+                in the window: its days in the window, not none */
+             coalesce(wk.days_in, least(w.wk + 6, $2::date) - greatest(w.wk, $1::date) + 1) AS days_in, wk.gross::float, wk.fees::float, wk.net::float, wk.cash::float, wk.tips::float, wk.salik::float,
+             round(pay.paid::numeric, 2)::float AS paid, coalesce(pay.paid_days, 0) AS paid_days,
+             round(pay.paid_weekly::numeric, 2)::float AS paid_weekly,
+             coalesce(st.open, false) AS open
+        FROM (SELECT wk FROM wk UNION SELECT wk FROM pay) w
+        LEFT JOIN wk ON wk.wk = w.wk LEFT JOIN pay ON pay.wk = w.wk LEFT JOIN st ON st.wk = w.wk
+       ORDER BY w.wk`, [from, to, uberIds]) : [];
+    const uw = weeks.filter((w) => w.net != null || w.paid != null || w.paid_weekly != null).map((w) => {
+      /* A whole week takes its 7-day report where no daily row covers it; a
+         cut week cannot take a share of a figure Uber filed for the whole
+         week, and names it instead. */
+      const weekly = w.whole && w.paid_weekly != null;
+      const paid = weekly ? r2(n0(w.paid) + w.paid_weekly) : w.paid;
       const kept = n0(w.net) - n0(w.cash);
-      const residual = w.paid == null || w.net == null ? null : r2(n0(w.paid) - kept);
-      return { ...w, owed_after_cash: w.net == null ? null : r2(kept), residual,
-        why: !w.whole
-          ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`
-          : w.paid == null ? 'no payout row for this week has arrived'
-            : `the payout carries tips (${r2(w.tips) ?? 0}), Salik (${r2(w.salik) ?? 0}) and Uber's own adjustments, which the statement's net leaves out` };
+      const residual = paid == null || w.net == null ? null : r2(n0(paid) - kept);
+      const { paid_weekly: weeklyReport, ...row } = w;
+      return { ...row, paid, paid_basis: paid == null ? null : weekly ? (w.paid_days ? 'daily_and_weekly' : 'weekly') : 'daily',
+        /* Whether Uber has itemised the riders' fares and its fee for this
+           week: a week filed as the driver's net alone (on production all
+           637 statement rows of 14–20 December, gross and fee NULL) cannot
+           be added in as nothing. The running week itself is no longer one
+           of them here — its REST tail is left out of the sums above and the
+           week is named as running (CAL-M1) — but a root-priced week filed
+           net-only would be, so the rule stays.
+           A week whose net is 0.00 is not one of them (review of
+           2026-12-17): Uber files a row for every account every day, and on
+           a week of no Uber work it is net 0.00 with gross and fee NULL — 585
+           person-weeks over 153 people in November, 12 of them beside weeks
+           Uber did itemise. Nothing was earned, so nothing waits to be
+           itemised, and naming such a week "filed as the driver's net only
+           so far" told the reader money was missing that never existed. Its
+           gross stays NULL in the row (the table draws '—'); it is only kept
+           out of the list of weeks the caption names. */
+        itemised: w.net == null || w.gross != null || Number(w.net) === 0,
+        owed_after_cash: w.net == null ? null : r2(kept), residual,
+        /* A week with payouts and no statement is the RUNNING week: the only
+           figure Uber's REST surface files for it is the tail still unpaid
+           since the last daily payout, which is not the week's net and is no
+           longer taken as one (src/rollup.js open_tail, CAL-M1). */
+        why: w.net == null && w.open
+          ? 'Uber has not filed this week\u2019s statement yet: it is still running, and what its payments surface files meanwhile is only what is unpaid since the last daily payout, not the week\u2019s net. Its payouts so far are here'
+          : w.net == null && w.whole ? 'no Uber statement for this week has arrived'
+          : !w.whole
+          ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, `
+            + (weeklyReport != null && !w.paid_days
+              ? `and Uber reported this week\u2019s pay as one 7-day figure, AED ${weeklyReport.toFixed(2)} for the whole week, which has no share by day`
+              : `its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`)
+          : paid == null ? 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report'
+            : `${weekly && !w.paid_days ? 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; ' : ''}`
+              + wholeWeekWhy({ net: w.net, cash: w.cash, tips: w.tips, salik: w.salik, kept, residual }) };
     });
-    const sum = (arr, k) => r2(arr.reduce((a, x) => a + n0(x[k]), 0));
+    /* NULL WHEN NO TERM WAS REPORTED (CAL-M7). This summed through n0, so a
+       window whose weeks carry no gross — the running week, filed as net
+       alone — printed "riders paid AED 0.00, Uber kept AED 0.00" (one
+       driver, days=7: his trips that week priced 681.42 with fees 173.39),
+       while the table beside it drew the same weeks as '—'. */
+    const sum = (arr, k) => {
+      const xs = arr.map((x) => x[k]).filter((v) => v != null);
+      return xs.length ? r2(xs.reduce((a, v) => a + Number(v), 0)) : null;
+    };
+    const itemised = uw.filter((w) => w.gross != null && w.fees != null);
     const uber = uberIds.length ? {
       weeks: uw,
+      /* Riders paid and Uber's fee over the weeks Uber itemised, and those
+         weeks named apart, so the caption never states a part as the whole. */
       gross: sum(uw, 'gross'), fees: sum(uw, 'fees'), net: sum(uw, 'net'), cash: sum(uw, 'cash'),
       tips: sum(uw, 'tips'), salik: sum(uw, 'salik'), paid: sum(uw, 'paid'),
-      fee_pct: sum(uw, 'gross') ? r2((100 * sum(uw, 'fees')) / sum(uw, 'gross')) : null,
+      fee_pct: sum(itemised, 'gross') ? r2((100 * sum(itemised, 'fees')) / sum(itemised, 'gross')) : null,
+      unitemised_weeks: uw.filter((w) => !w.itemised).map((w) => ({ week_start: w.week_start, week_end: w.week_end, net: w.net })),
       whole_weeks: uw.filter((w) => w.whole).length, cut_weeks: uw.filter((w) => !w.whole).length,
     } : null;
 
@@ -134,7 +318,13 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
                        ELSE 'none' END AS kind,
                   coalesce(o.raw->>'payment_method', 'unknown') AS pay,
                   count(*)::int AS n, round(sum(o.ride_price), 2)::float AS price,
-                  round(sum(o.commission), 2)::float AS commission, round(sum(o.net_earnings), 2)::float AS net
+                  round(sum(o.commission), 2)::float AS commission, round(sum(o.net_earnings), 2)::float AS net,
+                  /* Bolt's booking fee and the rider's cash discount, from the
+                     order's own price block (CAL-C4): on a cash ride the
+                     driver takes ride_price + booking_fee − cash_discount,
+                     Bolt's "cash payments to drivers" basis. */
+                  round(sum(${ORDER_NUM('booking_fee')}), 2)::float AS booking_fee,
+                  round(sum(${ORDER_NUM('cash_discount')}), 2)::float AS cash_discount
              FROM bolt_fi_order o
             WHERE (o.driver_uuid = ANY($3::text[]) OR o.portal_driver_id = ANY($3::text[]))
               AND ${dubaiSpanSql('o.created_at')}
@@ -182,7 +372,17 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         fees: fromOrders ? { n: fees.reduce((a, o) => a + o.n, 0), commission: tot(fees, 'commission'), net: tot(fees, 'net') }
           : notRun.priced ? { n: notRun.priced, commission: null, net: null, charged: notRun.price } : null,
         earned: fromOrders ? net : (done.price == null && !notRun.priced ? null : r2(n0(done.price) + n0(notRun.price))),
-        cash: fromOrders ? { rides: cash.reduce((a, o) => a + o.n, 0), kept: tot(cash, 'price'), commission_owed: tot(cash, 'commission') } : null,
+        /* What the driver took in cash: Bolt's own figure, ride price +
+           booking fee − cash discount (CAL-C4). It was the ride price alone,
+           so this panel printed 439.00 here and 454.00 for the same rides in
+           the Cash in hand split below (trip_cash), and the booking fees the
+           driver also took — AED 5 a ride, 290 on Egari's 58 November cash
+           rides — were in neither line. Bolt files no toll in it, so none is
+           added. */
+        cash: fromOrders ? { rides: cash.reduce((a, o) => a + o.n, 0),
+          kept: r2(tot(cash, 'price') + tot(cash, 'booking_fee') - tot(cash, 'cash_discount')),
+          ride_price: tot(cash, 'price'), booking_fee: tot(cash, 'booking_fee'), cash_discount: tot(cash, 'cash_discount'),
+          commission_owed: tot(cash, 'commission') } : null,
         in_app: fromOrders ? { rides: app.reduce((a, o) => a + o.n, 0), price: tot(app, 'price'), net: r2(tot(app, 'net') + n0(tot(fees, 'net'))) } : null,
         /* What Bolt owes the fleet for this work: the in-app net less the
            commission on his cash rides, which Bolt takes from the same
@@ -203,6 +403,35 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
         FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
        WHERE n.platform = 'hotel' AND t.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
          AND n.is_booking`, [from, to, ids]);
+
+    /* ── YANGO (CAL-M4, 2026-12-17) ─────────────────────────────────────────
+       There was no Yango part at all. Yango files no statement here, so the
+       Net earnings tile (driver_day.money, coalesce(statement net, fares) per
+       platform) adds Yango at its bookings' prices — every priced booking,
+       a cancellation fee included — and the "corrected total" beside it
+       silently dropped the whole platform, then explained the gap with a
+       sentence about Bolt. Measured on production for November 2026: one
+       driver's tile 19,127.87 against a breakdown of 15,994.87, the 3,133.00
+       his Yango fares; fleet-wide AED 7,373.00 over 8 drivers (completed
+       bookings 7,337.00, cancellation fees 36.00).
+
+       So Yango is a part, on the basis the tile adds it on and said so:
+       the bookings' prices, before Yango's commission. */
+    const [yango] = await q(`
+      SELECT count(*) FILTER (WHERE n.outcome = 'completed')::int AS rides,
+             round(sum(n.price) FILTER (WHERE n.outcome = 'completed' AND n.has_fare)::numeric, 2)::float AS fares,
+             /* A booking that did not run carries money only where Yango charged
+                a fee: 11 of one driver's November cancellations carry a price of
+                0, which is no fee and is not counted as one. */
+             count(*) FILTER (WHERE n.outcome IS DISTINCT FROM 'completed' AND n.has_fare AND n.price > 0)::int AS fees_n,
+             round(sum(n.price) FILTER (WHERE n.outcome IS DISTINCT FROM 'completed' AND n.has_fare AND n.price > 0)::numeric, 2)::float AS fees
+        FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
+       WHERE n.platform = 'yango' AND t.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
+         AND n.is_booking`, [from, to, ids]);
+    const yangoPart = yango && (yango.rides || yango.fees_n) ? {
+      ...yango,
+      earned: yango.fares == null && yango.fees == null ? null : r2(n0(yango.fares) + n0(yango.fees)),
+    } : null;
 
     /* ── cash trips priced from the trips, per platform (the Cash in hand
        tile's figure, split) ─────────────────────────────────────────────── */
@@ -227,9 +456,23 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
     /* Measured from the Uber trips, not from driver_day's rows: driver_day
        lands a person's whole day on ONE account (the busiest), so an Uber
        account's row can carry another platform's fares. */
+    /* `valued` is what the tile actually took for those days: the fares, less
+       Uber's fee from its payments report on a day whose only statement is
+       the running week's unsettled tail (src/rollup.js open_tail, CAL-M1) —
+       the same join, so the sentence cannot describe a different sum. */
     const [uberAtFares] = uberIds.length ? await q(`
-      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares
+      SELECT count(DISTINCT n.local_day)::int AS days, round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2)::float AS fares,
+             round(sum(n.price + CASE WHEN ot.open AND jsonb_typeof(t.raw -> 'uber_payments' -> 'service_fee') = 'number'
+                                      THEN (t.raw -> 'uber_payments' ->> 'service_fee')::numeric ELSE 0 END)
+                   FILTER (WHERE n.has_fare)::numeric, 2)::float AS valued,
+             count(DISTINCT n.local_day) FILTER (WHERE ot.open)::int AS open_days
         FROM trip_norm n
+        JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
+        LEFT JOIN LATERAL (
+          SELECT true AS open FROM driver_statement_day s
+           WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.root_priced = false AND s.day = n.local_day
+             AND coalesce(nullif(s.person_key, ''), s.driver_ext_id) = coalesce(nullif(t.person_key, ''), t.driver_ext_id)
+           LIMIT 1) ot ON true
        WHERE n.platform = 'uber' AND n.driver_ext_id = ANY($3::text[]) AND n.local_day BETWEEN $1::date AND $2::date
          AND n.outcome = 'completed' AND n.has_fare
          AND NOT EXISTS (SELECT 1 FROM driver_day dd WHERE dd.driver_ext_id = ANY($4::text[]) AND dd.day = n.local_day
@@ -240,11 +483,12 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
       bolt ? { platform: 'bolt', earned: bolt.earned,
         basis: bolt.source === 'bolt_orders' ? 'after Bolt\'s commission (its own orders)' : 'before Bolt\'s commission (not reported)' } : null,
       hotel?.rides ? { platform: 'hotel', earned: hotel.fares, basis: 'the bookings\' prices; no commission reported' } : null,
+      yangoPart ? { platform: 'yango', earned: yangoPart.earned, basis: 'the bookings\' prices, before Yango\'s commission (as the tile adds them)' } : null,
     ].filter(Boolean);
     const earned = r2(parts.reduce((a, p) => a + n0(p.earned), 0));
     res.json({
       from, to, person_id: d.person_id ?? null,
-      uber, bolt, hotel: hotel?.rides ? hotel : null,
+      uber, bolt, hotel: hotel?.rides ? hotel : null, yango: yangoPart,
       cash_trips: cashRows,
       total: {
         earned, parts,
@@ -258,7 +502,9 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
             ? 'The Net earnings tile adds Bolt at its trip prices, BEFORE Bolt\'s commission, which Bolt states on every order; this total takes Bolt from those orders.'
             : bolt ? 'Both take Bolt at its trip prices, before a commission Bolt did not report, so Bolt is not the difference.' : null,
           uberAtFares?.days
-            ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no Uber statement covers yet at the trips\' fares (AED ${uberAtFares.fares}); this total takes Uber from its statements only.`
+            ? (uberAtFares.open_days
+              ? `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no filed Uber statement covers yet from the trips themselves (AED ${uberAtFares.valued}): the fares, less Uber\'s fee from its payments report on the ${countWord(uberAtFares.open_days, 'day')} of the week still running; this total takes Uber from its statements only.`
+              : `The tile values ${countWord(uberAtFares.days, 'Uber day')} that no Uber statement covers yet at the trips\' fares (AED ${uberAtFares.fares}); this total takes Uber from its statements only.`)
             : null,
           beyond.length ? `This total also counts ${countWord(beyond.length, 'account')} (${[...new Set(beyond)].join(', ')}) `
             + 'that the person register files under this driver and the tile does not reach.' : null,

@@ -1479,7 +1479,23 @@ async function overviewContract(root) {
     why ? '' : `Each change sets ${esc(windowLabel().toLowerCase())} against ${esc(spanLabel(cmp.previous.from, cmp.previous.to))}, `
       + 'the same number of days immediately before, summed from the per-driver day table (driver_day) — '
       + `<b>${fmt(cmp.now?.trips)}</b> bookings there against the <b>${fmt(k.trips)}</b> the tiles count from the booking table, `
-      + 'so read a change as a direction and a size, not as the difference between two tiles.',
+      + 'so read a change as a direction and a size, not as the difference between two tiles.'
+      /* Not driver_day alone where an Uber week is open (CAL-R3, review):
+         /api/compare/period now moves Net earnings onto the tile's own basis
+         for those days, and a caption saying every change is summed from
+         driver_day would be untrue of exactly that one. */
+      + (cmp.now?.open_week_delta != null || cmp.before?.open_week_delta != null
+        ? ' Net earnings’ change counts the days of the Uber week not yet filed as the tile does — '
+          + 'each day’s own fares less Uber’s measured commission — rather than as driver_day’s share of a partial statement.'
+        : '')
+      /* …and where driver_day already holds the trips for those days
+         (CAL-M1b): the change is then on driver_day's own basis, which is
+         not the tile's, and the caption says which. */
+      + (cmp.now?.open_week_trip_days || cmp.before?.open_week_trip_days
+        ? ' Net earnings’ change counts the days of the Uber week not yet filed as driver_day does — '
+          + 'each trip’s own fare less Uber’s fee on it — while the tile values the same days at Uber’s '
+          + 'measured commission, so the two are close but not the same figure.'
+        : ''),
     complete.length
       ? `Each line is ${complete.length} complete ${complete.length === 1 ? per : pers}${live ? '; today is left out, still filling' : ''}.`
       : '',
@@ -1684,9 +1700,21 @@ function overviewTiles(k) {
         ? `what riders paid · ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings`
           + ` carry a price (${pct(k.priced_pct, 1)})`
         : 'no booking in this range carries a price'],
+    /* THE PARTS NAME THE WHOLE (CAL-R4). /api/kpis moves the open Uber
+       week's derived money out of accounted_statements into accounted_derived
+       (api/server.js, "NAME THE HALF THAT IS NOT A STATEMENT") and no page
+       read it, so this caption named statements and fares only: on
+       2026-12-17 at days=7 its parts added to 58% of the value beside them
+       and AED 98,329.58 went unnamed; on period=week 88% did, under "AED
+       −0.01 in statement net". The derived half is named for what it is,
+       and a part under half a fils is a rounding remainder, never printed. */
     ['Net earnings', k.accounted ? money(k.accounted) : '—',
       k.accounted
-        ? [k.accounted_statements ? `${money(k.accounted_statements)} in statement net` : null,
+        ? [Math.abs(Number(k.accounted_statements) || 0) >= 0.005
+          ? `${money(k.accounted_statements)} in statement net` : null,
+          Math.abs(Number(k.accounted_derived) || 0) >= 0.005
+            ? `${money(k.accounted_derived)} worked out from the open Uber week’s own fares at the `
+              + 'measured keep-rate, not yet filed' : null,
           k.accounted_fares ? `${money(k.accounted_fares)} in fares` : null,
           k.accounted_payouts ? `${money(k.accounted_payouts)} in platform payouts` : null,
         ].filter(Boolean).join(' · ')
@@ -3961,9 +3989,13 @@ function financeVerdict(cash, k, settle = null) {
     const held = ch ? (+(ch.value ?? ch.cash) || 0) : (+cash?.revenue || 0);
     const accounted = +k?.accounted || 0;
     const pct = accounted ? Math.round((held / accounted) * 100) : 0;
+    /* AT MOST, said in the headline as well as on the tile (the review of the
+       cash fixes, 2026-12-17): card that could not be placed came off nobody
+       (CAL-C6), or the card part could not be read at all. */
+    const atMost = Boolean(ch && (ch.at_most || (ch.value == null && ch.cash != null)));
     return {
       claim: held
-        ? `${money(held)} of cash is in drivers’ hands and has to be handed in`
+        ? `${atMost ? 'At most ' : ''}${money(held)} of cash is in drivers’ hands and has to be handed in`
         : accounted ? `${money(accounted)} accounted for, none of it in cash`
           : 'No money accounted for in this window',
       figure: held ? `${pct}%` : (accounted ? money(accounted) : '—'),
@@ -3971,7 +4003,12 @@ function financeVerdict(cash, k, settle = null) {
       tone: pct >= 25 ? 'warn' : null,
       meta: accounted ? `${money(accounted)} in total` : null,
       sub: held
-        ? 'Cash in hand names who holds it. Every other settlement route lands in the bank on its own.'
+        ? (atMost
+          ? (ch.value != null && ch.card_unplaced
+            ? `${money(ch.card_unplaced.amount)} of card payments in these days could not be placed on a driver, so none of it is taken off. `
+            : `Card payments are not taken off: ${ch.absent || 'the card part is not known'}. `)
+          : '')
+          + 'Cash in hand names who holds it. Every other settlement route lands in the bank on its own.'
         : 'Payment mix below splits what is left by how it settles.',
     };
 }
@@ -4080,8 +4117,16 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
       sub: k.statement_net != null
         ? `gross − commission, from platform statements · ${(k.statement_platforms || []).map(sourceLabel).join(', ')}`
         : 'not collected for this range yet' },
+    /* Over priced BOOKINGS, and said so (CAL-R10): a cancellation that
+       charged a fee is one of them — 576 of November 2026's 25,181 — and
+       "priced trips" called those trips. */
     { label: 'Average fare', value: money(k.avg_fare, 'AED', 2),
-      sub: k.priced_trips ? `over ${fmt(k.priced_trips)} priced trips` : 'no fares in this range' },
+      sub: k.priced_trips
+        ? `over ${fmt(k.priced_trips)} priced bookings`
+          + (+k.priced_fee_bookings
+            ? `, ${fmt(k.priced_fee_bookings)} of them a cancellation that carried only a fee`
+            : '')
+        : 'no fares in this range' },
     /* The server divides priced_measured_revenue by priced_km — the fares of
        trips reporting BOTH a fare and a distance — and reports that numerator
        so the ratio can be checked. This tile printed only the denominator, so
@@ -4201,18 +4246,33 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
           ? `${money(ch.cash)} of drivers’ cash trips (${fmt(ch.trips)} completed, the platform’s own cash figure where it filed one) `
             + `less ${money(ch.card)} that card payments (POS) paid of them, fares from ${ch.card_from}${ch.card_to ? ` to ${ch.card_to}` : ''}`
           : `at most this: ${money(ch.cash)} of drivers’ cash trips, card payments (POS) not taken off — ${ch.absent}`)
+          /* AT MOST, said, when card in the same days could not be placed on
+             a driver and so came off nobody (CAL-C6). */
+          + (ch.value != null && ch.at_most && ch.card_unplaced
+            ? ` · at most: ${money(ch.card_unplaced.amount)} of card payments (${fmt(ch.card_unplaced.payments)}) in those days could not `
+              + 'be placed on a driver, so none of it is taken off — Deposits lists them to place'
+            : '')
           + (ch.unvalued ? ` · ${fmt(ch.unvalued)} not valued yet` : '')
           + ' · the hotel’s card-machine fares were never cash',
-        tone: ch.value == null || ch.unvalued ? 'warn' : null };
+        tone: ch.value == null || ch.unvalued || ch.at_most ? 'warn' : null };
     })(),
     { label: 'Tips', value: tipTotal ? money(tipTotal) : '—',
-      sub: fareTotal
+      sub: (fareTotal
         ? `${((tipTotal / fareTotal) * 100).toFixed(2)}% of net fare`
           + (tipAll?.drivers
             ? `, over all ${fmt(tipAll.drivers)} drivers with a statement in this range`
               + (tipAll.tipped_drivers ? ` — ${fmt(tipAll.tipped_drivers)} of them were tipped` : '')
             : '')
-        : 'no tip data collected yet',
+        /* Not "no tip data collected yet" where the only statement in range
+           is the running Uber week (CAL-M1b review): its REST tips WERE
+           collected and are left out on purpose, and the clause below says
+           why — leading with a reason that is not true would contradict it. */
+        : (tipAll?.running_week || []).length ? 'no filed statement in this range' : 'no tip data collected yet')
+        /* The running Uber week is left out of both sides (CAL-M1b): its
+           REST figures are only what is unpaid since the last daily payout. */
+        + ((tipAll?.running_week || []).length
+          ? ` — not counted: ${tipAll.running_week.map((w) => `${sourceLabel(w.platform)} ${dayStr(w.from)} to ${dayStr(w.to)}`).join(', ')}, because ${tipAll.running_week[0].why}`
+          : ''),
       tone: fareTotal ? (tipTotal / fareTotal >= 0.03 ? 'good' : 'warn') : null },
   ];
 }

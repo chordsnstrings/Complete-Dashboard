@@ -555,7 +555,7 @@ if (want('settlement')) {
     const word = reported > known ? 'the larger of the two' : reported < known ? 'the smaller of the two' : 'the same figure';
     check('…and its comparative is computed from the two numbers (the plan\'s finding: it always said "larger")',
       s.subs['Cash the platforms report'].includes(word), s.subs['Cash the platforms report']);
-    check('Cash bookings and Drivers holding cash keep the old figures and the cohort link', s.values['Cash bookings'] === C.total_cash_trips.toLocaleString('en-US')
+    check('Cash trips (completed) and Drivers holding cash keep the old figures and the cohort link', s.values['Cash trips (completed)'] === C.total_cash_trips.toLocaleString('en-US')
       && s.hrefs['Drivers holding cash']?.startsWith('#cohort/settlement-cash'), JSON.stringify([s.values, s.hrefs]));
     const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="cash-scatter"] svg circle').length);
     const both = C.drivers.filter((r) => r.cash_value != null && r.statement_cash != null).length;
@@ -563,7 +563,7 @@ if (want('settlement')) {
     check('01: one dot per row that carries both readings, and the rows with one are counted', dots === both
       && sc.includes(`${both} of ${C.drivers.length} rows carry both readings`), `${dots} vs ${both}: ${sc.slice(-160)}`);
     const tbl = await page.evaluate(() => [...document.querySelectorAll('#view th')].map((t) => t.textContent.replace(/[↓↑\s]+$/g, '').trim()));
-    check('the table keeps its eight columns', ['Driver', 'Cash bookings', 'Value known', 'Coverage', 'Statement cash', 'Channels', 'Vehicles', 'Last cash trip']
+    check('the table keeps its eight columns', ['Driver', 'Cash trips', 'Value known', 'Coverage', 'Statement cash', 'Channels', 'Vehicles', 'Last cash trip']
       .every((h) => tbl.includes(h)), JSON.stringify(tbl));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     check('† Cash banked is absent, and says what the hand-in record holds from its own answer',

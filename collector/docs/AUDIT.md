@@ -3374,3 +3374,167 @@ The operator asked for "a complete audit now … audit pass only", then "check e
 - `node bin/live-ui.mjs &`, then each harness with `BASE=http://localhost:8100`. The smoke test reads `SMOKE_BASE`.
 - Run them one at a time, and not at a busy hour: this pass restarted the API twice.
 - Run `cap-audit` at a quiet hour, or with `DAYS=90`.
+
+## Calculation audit — 2026-12-17 (production at `46ecd3a`), audit only
+
+The operator: "can you check if all calculations are actually correct? go for comprehensive audit". Unlike the passes
+above (does the page show what the API returned), this asked whether each figure is the RIGHT number for its label.
+
+**How it was run.** After the BQP deploy and its full rollup. Five domains, each with an auditor that recomputed its
+figures from the rawest production tables (read-only SQL through the collector container, `BEGIN READ ONLY`, one
+savepoint per query) and compared them with the production API for November 2026, a 7-day window, and sampled
+people (p80 and one Ecosine-Bolt, one hotel, one Yango driver), vehicles and plates; then an adversarial verifier per
+domain re-derived every finding with its own queries. Eight of the findings were reproduced a third time by hand.
+The raw report (it carries driver names) was kept out of the repository.
+
+**Result.** 92 figures checked against raw data, 91 matched: fleet bookings, outcomes and rates, gross
+revenue on all seven surfaces, revenue by platform and fleet, the Day and Compare pages, ISO-week rollups, the
+leaderboard order and values, Uber's statement against its component tree, revenue per km, month-to-date. 42
+discrepancies reported, **40 confirmed** (2 refuted: VAT on Uber's fee is not a defect of "net after fee";
+`abs()` on Uber cash_collected does not turn a reversal into cash in hand). Nothing was fixed in this pass.
+
+**Outside the calculations, the first thing to decide:** production runs access mode `open`, in which the gate passes
+an anonymous visitor through unshaped (`api/access/middleware.js:359`). With the operator's 2026-09-23 decision to show
+HR's numbers on the driver page, anyone with the URL reads a driver's Emirates ID and licence number (and phone, email,
+earnings) from `/api/driver/profile` — while the same response says they are withheld (CAL-M9).
+
+| id | kind | finding | where |
+|---|---|---|---|
+| CAL-M1 | wrong number | The running week's Uber 'statement net' is only what is still unpaid since the last daily payout, so Net earnings for the current week is 60-85% too low | `src/rollup.js:830` |
+| CAL-M2 | wrong number | Yango payouts are stored as a measured AED 0.00 that was never measured: Paid shows 0.00 and Yango income is set aside for a reason that is not the true one | `src/sources/yango.js:881` |
+| CAL-M3 | wrong number | Where the money went: the Uber section drops Uber statement days that the rollup filed on the person's Bolt, hotel or Yango account, and the explanation names the wrong cause | `api/earnings_breakdown_routes.js:87` |
+| CAL-M4 | wrong number | Where the money went has no Yango part, so a Yango driver's total is short by all of his Yango money, with no reason given | `api/earnings_breakdown_routes.js:238` |
+| CAL-M5 | wrong number | driver_day keeps rows the rollup no longer produces, so money is counted twice | `src/rollup.js:1438` |
+| CAL-M6 | false label | Money made entirely of per-booking fares is labelled a 1/7 share of a weekly statement | `src/rollup.js:1283` |
+| CAL-M7 | wrong number | The breakdown prints AED 0.00 for Uber gross, fees and bank payouts that were never reported | `api/earnings_breakdown_routes.js:115` |
+| CAL-M8 | fragile | statement_fares adds Uber's REST net_fare to the GraphQL fare line for the same weeks | `api/driver_routes.js:1950` |
+| CAL-M9 | false label | Outside the money domain: the profile says the Emirates ID and licence number are withheld while returning both | `api/driver_routes.js:1444` |
+| CAL-R1 | wrong number | 'N drivers paid' counts every Uber account with a zero payout row: 240 shown, 102 paid | `api/income_sql.js:154` |
+| CAL-R2 | wrong number | Top/Low performers and Unit economics fold people by name, not by the merge register: 67 of 125 November drivers split across rows | `api/economics_routes.js:1208` |
+| CAL-R3 | wrong number | Overview Net-earnings delta compares unfilled driver_day.money while the tile shows the filled figure: −81.2% shown for the week, −32.2% on the tile's own basis | `api/server.js:1143` |
+| CAL-R4 | false label | Net earnings tile sub-line omits the derived open-week money: the parts it names add to 58% of the figure | `api/public/app.js:1687` |
+| CAL-R5 | false label | #causes says Nov and Dec 2026 have 'no platform statement … money not recoverable' although Uber statements cover every day | `api/server.js:5442` |
+| CAL-R6 | pages disagree | vehicle_driver_day still holds AED 54,928.50 of the cleared Bolt quotes; the boot rollup does not rebuild it | `src/run.js:263` |
+| CAL-R7 | pages disagree | vehicle_driver_day revenue includes complimentary rides, so the vehicle page's per-driver revenue disagrees with its daily revenue | `sql/schema_v19.sql:42` |
+| CAL-R8 | pages disagree | /api/mix still counts complimentary rides as revenue (Platforms page vs Revenue page) | `api/server.js:1609` |
+| CAL-R9 | false label | The payout tree ('The payout, broken down') covers only weeks wholly inside the window: November shows Nov 2–29 | `api/revenue_routes.js:532` |
+| CAL-R10 | false label | 'Average fare over N priced trips' includes 576 cancelled bookings that carry only a cancellation fee | `api/server.js:770` |
+| CAL-R11 | fragile | API-only inconsistencies (not rendered today): dark_bookings and paid_not_driving disagree with their definitions | `api/day_routes.js:428` |
+| CAL-C1 | false label | Settlement 'Cash' panel (and the assistant's cash_trips tool) counts cancelled cash bookings, values Uber at the fare, and wrongly says the unpriced ones are a channel that reports no fare | `api/analytics_routes.js:300` |
+| CAL-C2 | pages disagree | 'To hand in' on the money workbook and the 07:00 report ignores card (POS) payments, so it disagrees with Cash in hand in the same file | `api/money_workbook.js:162` |
+| CAL-C3 | wrong number | Exposure denominator 'Generated' is Uber's payout report only: hotel, Bolt and Yango work reads as AED 0.00 or as absent with a false reason | `api/ledger_routes.js:1427` |
+| CAL-C4 | pages disagree | Bolt cash: the same panel prints two different Bolt cash figures, and neither is what the rider paid | `api/earnings_breakdown_routes.js:185` |
+| CAL-C5 | wrong number | Bolt cash in hand leaves out the toll the rider paid, unlike Uber's basis, which includes Salik | `sql/schema_v80.sql:95` |
+| CAL-C6 | fragile | Finance Cash in hand is stated as a value, but card that could not be placed on a driver is not taken off and not mentioned | `api/analytics_routes.js:129` |
+| CAL-T1 | wrong number | Driver Utilisation divides every channel's job time by Uber-only online time and reaches 246.6% | `api/driver_routes.js:1668` |
+| CAL-T2 | wrong number | Hotel bookings whose end time is many hours late are counted as hours on a job | `src/rollup.js:1107` |
+| CAL-T3 | wrong number | /api/supply/balance computes idle share and jobs per online hour from all channels' jobs over Uber-only online hours | `api/supply_routes.js:292` |
+| CAL-T4 | wrong number | /api/supply/balance drops the last day of the window and shifts online hours to UTC days | `api/supply_routes.js:176` |
+| CAL-T5 | wrong number | Driver km includes the quoted route distance of Bolt bookings that never ran | `src/sources/bolt.js:706` |
+| CAL-T6 | pages disagree | Driver page's stored waiting time disagrees with the shift panel for anyone driving two accounts | `src/rollup.js:1141` |
+| CAL-T7 | false label | Vehicle 'Last fix' tile measures a past window's last fix against now and colours it critical | `api/vehicle_routes.js:1073` |
+| CAL-T8 | false label | Driver page says no channel publishes availability for a driver Yango reports 250 hours online for | `api/public/driver.js:1195` |
+| CAL-T9 | false label | Vehicle Utilisation's absent reason implies a report exists for other windows; the table has never held a row | `api/public/vehicle.js:475` |
+| CAL-K1 | wrong number | Charging is put on the car named on the driver's PowerDrive account even when he drove another car all day | `src/sources/yocharge.js:555` |
+| CAL-K2 | wrong number | Retention and new-hire ramp read a person-month rollup that never deletes stale person keys | `src/rollup.js:220` |
+| CAL-K3 | wrong number | The economics driver ledger folds people by spelling of name, not by the person spine, so one person is several rows | `api/economics_routes.js:1208` |
+| CAL-K4 | pages disagree | The people ledger drops Yango fares on a zero payout; the asset ledger, the tiers and driver_day.money count them | `api/income_sql.js:473` |
+| CAL-K5 | false label | The Tiers tab calls driver_day.money 'Net money in', but Bolt and Yango in it are before commission | `api/public/drivercategory.js:532` |
+
+### Status after the fix branch (2026-12-17, `claude/practical-galileo-p92zg8`, NOT deployed)
+
+Every finding below except CAL-M9 was fixed on branch `claude/practical-galileo-p92zg8` (draft PR
+chordsnstrings/complete-dashboard#93): the six cash findings first (FIX-STATUS CASH, review follow-ups CASH7..13), then the
+other 33 in four areas, each with a test that goes red with its fix reverted and an independent review per area
+(FIX-STATUS "CAL – the calculation audit's other findings, in four areas"). **Nothing here is on production.** Most
+figures move at the deploy's boot full roll-up, CAL-K1 at the first PowerDrive wallet pass after it; the "after deploy,
+expect" column of each FIX-STATUS row is what to check then.
+
+| id | status | how, or why not |
+|---|---|---|
+| CAL-M1 | fixed on branch (A) | `driver_statement_day.root_priced` (schema_v137); `driver_day` and the money breakdown leave the REST tail out and value the open week from its trips. Direct readers of `driver_statement_day` took the tail too — fixed on branch as CAL-M1b, and the week's turnover (a closed week Uber has not filed yet) as CAL-M1c. |
+| CAL-M2 | fixed on branch (C) | NULL, not 0.00, in the collector and in the 70 stored rows (schema_v139); `PAYOUT_MONEY_DAY` on every payout_days that feeds a basis. |
+| CAL-M3 | fixed on branch (B) | the breakdown's Uber weeks read `driver_statement_day` on every Uber account of the person. |
+| CAL-M4 | fixed on branch (B) | a Yango part at the bookings' prices, as the tile adds them. |
+| CAL-M5 | fixed on branch (A) | upsert then sweep in `refreshDriverDays`. |
+| CAL-M6 | fixed on branch (A, and its review) | grain and label from the money-bearing terms per day, and from the days with money per window (`api/money_grain_sql.js`). |
+| CAL-M7 | fixed on branch (B, and its review) | NULL where no week reported a term; unitemised weeks named (an idle 0.00 week is not); a week paid by one 7-day report read once. |
+| CAL-M8 | fixed on branch (B) | `statement_fares` is category 'fare' only. |
+| CAL-M9 | **not fixed — by the operator's instruction** | identity (the profile's Emirates ID and licence number, the identity fields, the access mode) stays exactly as it is. |
+| CAL-R1 | fixed on branch (C, and its review) | `PAID_ROW` for people and accounts paid; statement drivers on a non-zero net or gross; #unit's captions say "had a platform payout row". |
+| CAL-R2 | fixed on branch (C) | rows keyed on the person spine, then the stored person_key, never a name. |
+| CAL-R3 | fixed on branch (C, and its review) | `/api/compare/period` applies `resolveOpenFill` per span; the change caption says so. |
+| CAL-R4 | fixed on branch (C) | the caption names `accounted_derived`; a sub-fils remainder is no statement. |
+| CAL-R5 | fixed on branch (C) | `income_missing` needs no payout AND no statement. |
+| CAL-R6 | fixed on branch (A) | every full roll-up rebuilds `vehicle_driver_day` from `custody_live`. |
+| CAL-R7 | fixed on branch (A) | `custody_live` on has_fare and has_distance (schema_v137, same thirteen columns). |
+| CAL-R8 | fixed on branch (C) | `/api/mix` and `/api/mix/detail` on has_fare; per km from the same rows. FIXLIST-2026-09-05 #8, #21, #68 to be struck when deployed. |
+| CAL-R9 | fixed on branch as a coverage label (C) | the tree says which weeks it covers; not prorated by day (it would need a day-grain component table). |
+| CAL-R10 | fixed on branch by relabelling (C, and its review) | "priced bookings, N of them a cancellation that carried only a fee"; the value was right for bookings. |
+| CAL-R11 | fixed on branch (C) | `/api/day` bookings from channels that take them; `rollup_*.chargeable_bookings` (schema_v139); `paid_not_driving` per person. |
+| CAL-C1 | fixed on branch (CASH2, CASH11) | Settlement's cash panel reads `trip_cash`. |
+| CAL-C2 | fixed on branch (CASH1, CASH7, CASH8, CASH9) | card comes off To hand in; at most where it cannot be placed. |
+| CAL-C3 | fixed on branch (CASH5) | Generated is `driver_day.money` over every platform. |
+| CAL-C4 | fixed on branch (CASH6) | Bolt's cash line is Bolt's own figure. |
+| CAL-C5 | fixed on branch (CASH4, CASH10, CASH13) | Bolt cash is price − cash discount where Bolt's order is held, at most the price where not (schema_v136, v142); Bolt files no toll, so none is added. |
+| CAL-C6 | fixed on branch (CASH3, CASH12) | Cash in hand says at most when card could not be placed. |
+| CAL-T1 | fixed on branch (B) | the utilisation numerator is the Uber accounts' job time. |
+| CAL-T2 | fixed on branch (A, and its blocking review) | hotel ends left open cleared at the source (schema_v138); readers that ask what a booking authorizes restore the recorded close (`authorizingEnd`). Hourly hires untouched — an operator question. |
+| CAL-T3 | fixed on branch (E, and its review) | the job half is the feed's own channels, named wherever the basis is stated. The opposite error (another channel's job while logged into Uber counts as idle) is stated and bounded at about 2 points. |
+| CAL-T4 | fixed on branch (E, and its review) | Dubai-midnight bounds; the same slip fixed in `/api/optimise`, capped at the hour under way. |
+| CAL-T5 | fixed on branch (A) | Bolt distance only on a finished ride; 1,160 stored quotes cleared (schema_v138). |
+| CAL-T6 | fixed on branch (B) | waiting partitioned by the person, not the account. |
+| CAL-T7 | fixed on branch (E) | the plate's newest fix ever. |
+| CAL-T8 | fixed on branch (B, and its review) | the server names the true reason the hours are absent. |
+| CAL-T9 | fixed on branch (E) | `utilisation_feed`: no per-vehicle feed is collected, for every car. |
+| CAL-K1 | fixed on branch (E) | the account's plate stands only where the driver's own bookings agree or none contradict it. **schema_v140 restates all history: 4,779 of 11,734 linked `session_plate` rows, 96,634.2 kWh, 13 accounts, Dec 2024 – Dec 2026** (COVERAGE trap). |
+| CAL-K2 | fixed on branch (A) | `rollup_person_month` and the trip grains sweep what a pass no longer writes. |
+| CAL-K3 | fixed on branch (C) | the people ledger and its standing fold on the spine (FIXLIST-2026-09-05 "#unit's person fold" to be struck when deployed). |
+| CAL-K4 | fixed on branch (C) | follows from CAL-M2; a genuine zero payout is banded "Money unstated" with its set-aside fares. |
+| CAL-K5 | fixed on branch (B) | the column is "Money in", with its basis; netting Bolt and Yango in the tier base is the operator's choice. |
+
+**Fixed on the same branch afterwards** (the reviewers' unfixed issues, each fixed and reviewed again; FIX-STATUS "CAL-M1b, CAL-M1c and SIB1..SIB8 — the follow-up", 2026-12-17). Also fixed there: CAL-M1c, the week's turnover — Monday until Uber files the week just closed, its tail was taken as the statement and the new week's commission measured over it:
+
+- **CAL-M1b** — readers that query `driver_statement_day` directly still take the running week's REST tail as the week's
+  statement: `/api/revenue` statement_net (`platformStatements`, then `chooseBasis` "Money in"), `/api/economics` fleet
+  and per-driver statement_net, `/api/day`, the insights tip ratio, the analytics statement cash. Only `/api/kpis`, the
+  daily series and `/api/compare/period` apply the open-period fill.
+- **SIB1** (CAL-R8 sibling) — `/api/driver/mix` and `/api/driver/heatmap` sum `trip.price` including complimentary rides.
+- **SIB2** — for a whole Uber week a NEGATIVE "Left over" (paid less than net less cash) is explained as "the payout
+  carries tips, Salik and Uber's own adjustments", which can only raise a payout (about 58 daily-paid whole weeks since
+  September below −1; 9 weeks where cash exceeded net carry the driver's debt to Uber under the same words). Predates
+  this branch.
+- **SIB3** — the #optimise footer says every figure is over the channels selected, while with no chip the supply-balance
+  figures are Uber's only.
+- **SIB4** — the `vehicle_driver_day` rebuild (CAL-R6) is upsert-only with no sweep (0 stale rows on production today).
+- **SIB5** — `/api/supply/balance` counts occurrences per weekday by DAY, today included on a window ending today.
+- **SIB6** — `payout_days` at `cohort_routes:70`, `performer_routes:149`, `server.js:1885/2102` ("N paid days") and
+  `driver_routes:588` count days with any row, Yango's money-less days included (visible under a Yango-only filter).
+- **SIB7** — `/api/revenue` `components_span.days` counts the calendar span, so a missing inner week would overstate it.
+- **SIB8** (latent) — the kpis "unstated bookings" floor (`api/driver_routes.js` ~2110) checks `driver_day.stmt_net` on
+  the booking's own account, CAL-M3's cause; matches 0 bookings on production today.
+
+**Known remaining, not being fixed** (each with why):
+
+- `/api/compare/period`'s `stmt_net` now carries the derived open-week money under that name (CAL-R3). Disclosed in the
+  route's basis text; no page renders it.
+- For a week paid by one 7-day report the breakdown's "paid" includes it once, while the Bank collection tile sums only
+  `driver_payout_day.earnings`, NULL on days the fleet's daily grid ran (CAL-M7). On production that has differed once
+  ever, by AED 27.18.
+- `src/identity_link.js` `clashingPairs` and `carVerdict` read `trip.ended_at`, so a hotel booking left open no longer
+  refutes a "two cars at once" pair and more pairs may reach #same-person (CAL-T2). Proposals only, never merges; toward
+  fewer false refutations; identity is left as is by the operator's instruction.
+- `test/page_contract.test.mjs` (94/2) and `test/truncation.test.mjs` (23/1) fail identically at `c4bf5fc`, before this
+  branch; `arkiv_classic_frozen` fails 25 routes at `c4bf5fc` and `fd9e4d8`, for reasons outside this work. Not calculations.
+- Left by decision, with the reason recorded in FIX-STATUS: Uber days with NO statement at all (Oct 2025 – Feb 2026,
+  about 1.7M gross a month) are still valued at gross fares in `driver_day.money` (CAL-M1; an operator question); hourly
+  hotel hires that run far past their booked hours are not bounded (CAL-T2; an operator question); `only_car` ignores a
+  session naming a non-fleet vehicle ("MODEL Y" is not a plate, CAL-K1); 24 person-days over 6 people where the spine
+  folds two person_keys can still differ between stored waiting and the shift panel (a register gap, CAL-T6); Uber's own
+  cancelled bookings still carry km (137 km in November, CAL-T5).
+- Noticed by the implementers, not in a finding and not reviewed: the driver page's daily chart legend "gap … logged in
+  with no job running" still subtracts every account's job time from Uber online time (`/api/driver/daily`, a CAL-T1
+  sibling); the hotel part of the money breakdown counts completed bookings only, while the tile adds any priced hotel
+  booking.
+- Recorded by this note (was a review issue against the docs): CAL-K1's restatement of all history — FIX-STATUS CAL-K1
+  and the COVERAGE trap "A POWERDRIVE ACCOUNT'S REGISTERED PLATE CAN BE A COLLEAGUE'S CAR".

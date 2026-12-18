@@ -93,6 +93,15 @@ export async function renderDay(root, day, onDetail) {
     { label: 'Net earnings', value: h.accounted ? money(h.accounted) : '—',
       sub: h.accounted
         ? [h.accounted_statements ? `${money(h.accounted_statements)} in statement net` : null,
+          /* A day of the Uber week not filed yet (CAL-M1b review): /api/day
+             now values it as the Overview does and names that part
+             accounted_derived. Unread, the parts here stopped adding up to
+             the figure above them — 15 Dec 2026 on production: 27,252.86 of
+             29,935.51 unnamed. */
+          h.accounted_derived
+            ? `${money(h.accounted_derived)} worked out from the Uber week not filed yet — the day’s `
+              + 'own fares less the commission measured on the weeks before'
+            : null,
           h.accounted_fares ? `${money(h.accounted_fares)} in fares` : null,
           h.accounted_payouts
             ? `${money(h.accounted_payouts)} `

@@ -236,6 +236,15 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     check(`#supply: not covered (${why || 'outside the window'}) → absent with that reason`, want.test(run('supply', { bal: { covered: false, uncovered: { reason: why } } }).absent || ''));
   }
   check('#supply: no idle split → absent, not "0%"', /no idle split/.test(run('supply', { bal: { covered: true, totals: { online_h: 5, idle_h: null } } }).absent || ''));
+  /* CAL-T3 review (2026-12-17): the job half is the feed's own channels, so
+     the basis names them and no longer says "every channel" of them.
+     REVERSION: the job_platforms branch removed -> "…the jobs they completed,
+     in the window (every channel, both fleets)." and both checks fail. */
+  const jb = run('supply', { bal: { ...bal, job_platforms: ['uber'] } }).basis || '';
+  check('#supply: the basis names the channel the job half is counted over, not "every channel"',
+    /bookings on Uber — the channel that feed carries/.test(jb) && !/every channel/.test(jb), jb);
+  const jbf = run('supply', { bal: { ...bal, job_platforms: ['uber'] } }, { ...ctx, fleet: 'egari' }).basis || '';
+  check('…and keeps the fleet chip\'s scope', /\(Egari only\)/.test(jbf), jbf);
 }
 
 /* ── #live ── */

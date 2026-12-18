@@ -32,6 +32,7 @@
       that is what is returned — labelled as what it is, never as "online". */
 
 import { isoDay } from '../src/sources/ledger.js';
+import { PAYOUT_MONEY_DAY } from './income_sql.js';
 
 export function performerRoutes(app, { q, wrap }) {
   const num = (v) => (v == null ? null : Number(v));
@@ -146,7 +147,8 @@ export function performerRoutes(app, { q, wrap }) {
 
       q(`SELECT platform, driver_ext_id,
                 round(sum(earnings)::numeric, 2) payout,
-                count(DISTINCT day)::int payout_days,
+                /* Days whose row carries money (SIB6, PAYOUT_MONEY_DAY). */
+                count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days,
                 min(period_start) period_start, max(period_end) period_end
            FROM driver_payout_day
           WHERE day BETWEEN $1::date AND $2::date AND driver_ext_id = $3

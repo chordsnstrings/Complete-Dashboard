@@ -56,6 +56,50 @@ const deadheadKm = (t) => legKm(t.driverStartLat, t.driverStartLon, t.startLat, 
    work is the expensive kind. */
 const returnDeadheadKm = (t) => legKm(t.endLat, t.endLon, t.driverEndLat, t.driverEndLon);
 
+/* AN END TIME HOURS PAST ANY DRIVE THE BOOKING COULD HAVE BEEN IS NOT A
+   DROP-OFF (2026-12-17, the calculation audit, CAL-T2).
+   ─────────────────────────────────────────────────────────────────────────
+   The portal's endTime is when the booking was CLOSED, and on a drop-off or
+   pick-and-drop that is the drop-off only when the driver closes it there.
+   Some are left open for hours. Measured on production, November 2026,
+   non-hourly bookings: p50 15.8 min for a drop-off and 23.8 for a
+   pick-and-drop, while 93 drop-offs ran longer than 3 h at an average of
+   13.2 h (one 114.1 h; 35.6 km and AED 153 on average) and 59
+   pick-and-drops at 12.8 h (one 60 h). Stored as the drop-off, they were
+   80% of the channel's on-job time: /api/supply/balance read 2,348.9 hotel
+   on-job hours for 1–29 Nov, 1,880 of them from those bookings; one driver's
+   on-job time was 2.7 times his normal trips', and driver_day stretched his
+   day to a last drop-off of midnight on four days.
+
+   THE RULE. A booking that is not an hourly hire keeps the portal's end
+   only while the booking lasted no longer than the longer of 3 hours and
+   1 hour plus its route at 40 km/h. Measured on production over June –
+   December 2026, the 24 non-hourly bookings between 3 h and that limit are
+   every one an intercity run — 93 to 313 km, AED 170 to 1,500 — while the
+   ones beyond it average 26 to 55 km. November: 146 of 1,177 non-hourly
+   bookings fall outside it, 1,958 of their 2,433 hours.
+
+   Beyond it the end is stored as UNKNOWN (NULL), the state every reader
+   already handles: the booking counts, its time on job and the waiting
+   after it are left out rather than invented, and the day's span ends at
+   the last drop-off that is believable. Not capped to the limit — a capped
+   end is a time nobody recorded. The portal's own endTime stays in raw,
+   so nothing is lost. An hourly hire is left alone: its end is the hire's
+   end, and the channel files the hours booked beside it.
+
+   sql/schema_v138.sql clears the ends already stored with the same three
+   numbers; test/cal_rollups.test.mjs holds the two to each other. */
+export const HOTEL_END_LIMIT = Object.freeze({ minHours: 3, slackHours: 1, kmh: 40 });
+export function believableEnd({ start, end, product, km }) {
+  if (end == null || end === '') return null;
+  if (String(product || '').toLowerCase() === 'hourly') return end;
+  const s = new Date(start).getTime(), e = new Date(end).getTime();
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return end;
+  const d = Number(km) > 0 ? Number(km) : 0;
+  const limitH = Math.max(HOTEL_END_LIMIT.minHours, HOTEL_END_LIMIT.slackHours + d / HOTEL_END_LIMIT.kmh);
+  return (e - s) / 3600e3 > limitH ? null : end;
+}
+
 /* The provider's record, minus what should never have been written down.
    ──────────────────────────────────────────────────────────────────────────
    Measured on production 2026-09-05, with curl and NO credentials — this
@@ -291,7 +335,10 @@ async function collectAccount(c, { from, to, mode }) {
         plate: normPlate(t.car?.licenseNumber),
         driver_ext_id: t.driver?._id,
         driver_name: [t.driver?.firstName, t.driver?.lastName].filter((x) => x && x !== '.').join(' ').trim() || null,
-        requested_at: t.startTime, ended_at: t.endTime,
+        requested_at: t.startTime,
+        /* NULL where the booking was left open past any drive it could have
+           been (believableEnd above, CAL-T2); raw keeps endTime. */
+        ended_at: believableEnd({ start: t.startTime, end: t.endTime, product: t.type, km: t.totalDistance }),
         pickup_addr: t.pickLocation, pickup_lat: t.startLat, pickup_lng: t.startLon,
         dropoff_addr: t.dropOffLocation, dropoff_lat: t.endLat, dropoff_lng: t.endLon,
         distance_km: t.totalDistance,

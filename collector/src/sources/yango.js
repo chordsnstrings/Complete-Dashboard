@@ -878,8 +878,28 @@ async function pullDrivers(from, to, chunks = [], now = new Date()) {
 
          RESTATING HISTORY NEEDS A BACKFILL: rows already stored keep the
          gross until this window is collected again. */
-      earnings: (Number(it.price_cash) || 0) + (Number(it.price_cashless) || 0)
-        + (Number(it.price_platform_commission) || 0),
+      /* A SUMMARY THAT CARRIES NO MONEY FIELD IS NOT A ZERO (CAL-M2).
+         ─────────────────────────────────────────────────────────────────
+         This summed the three with `|| 0`, so a field that was never sent
+         became a measured 0.00 — the opposite of the promise in the paragraph
+         above, which said an omitted field falls back to the gross "rather
+         than to nothing". Since the week of 2026-10-12 Yango's driver summary
+         carries none of the three: measured on production 2026-12-17, rows
+         with price_cash, price_cashless or price_platform_commission ran Sep
+         13 of 13, Oct 4 of 22, Nov 0 of 44, Dec 0 of 8, and the last one is
+         the week starting 2026-10-05. The rows still pass the trips filter
+         below, so November held 255 Yango payout-days over 11 drivers, every
+         one at AED 0.00, beside AED 7,373 of Yango fares on 133 bookings —
+         and api/income_sql.js then set those fares aside because "the payout
+         rows sum to exactly zero", which is true and is not the reason.
+
+         NULL when the summary carries none of the three: the platform
+         reported trips and hours and no money, and that is what is stored.
+         A row carrying any of them is summed as before, the missing ones
+         counting nothing (a commission with no price is still a real figure
+         to subtract from a price that was zero). Rows already stored are
+         restated by sql/schema_v139.sql. */
+      earnings: summaryEarnings(it),
       /* Unchanged, and deliberately: cash is what the driver was handed, which
          is a fact about custody rather than about commission. */
       cash_earnings: it.price_cash, raw: it,
@@ -895,6 +915,16 @@ async function pullDrivers(from, to, chunks = [], now = new Date()) {
     chunks.push({ from: iso(start), to: iso(end), rows: rows.length, error: null });
   }
   return total;
+}
+
+/* One driver-week's net from Yango's summary, or NULL where the summary
+   reports no money at all — see the CAL-M2 paragraph where it is used.
+   Exported so test/cal_revenue_economics.test.mjs can hold it. */
+export function summaryEarnings(it) {
+  const keys = ['price_cash', 'price_cashless', 'price_platform_commission'];
+  if (!keys.some((k) => it?.[k] != null && it[k] !== '')) return null;
+  return (Number(it.price_cash) || 0) + (Number(it.price_cashless) || 0)
+    + (Number(it.price_platform_commission) || 0);
 }
 
 /* The roster snapshot rides on the summary response; one pass is enough and it

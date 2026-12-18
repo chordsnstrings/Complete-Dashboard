@@ -36,11 +36,17 @@ await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis
 
 /* ── Uber: 1 Nov 2026 is a Sunday, so the window 1–30 Nov opens on the last
    day of the week 26 Oct–1 Nov (cut) and holds the whole week 2–8 Nov. */
-const uday = (day, { gross, fees, net, cash, tips = null, salik = null }) => q(
-  `INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source,
-                          stmt_gross, stmt_fees, stmt_net, stmt_cash, stmt_tips, stmt_salik)
-   VALUES ('mu-1', $1::date, 'egari', '{uber}', 5, 5, $4, 'statement', $2, $3, $4, $5, $6, $7)`,
+/* The Uber week is read from Uber's statement itself (driver_statement_day,
+   CAL-M3); driver_day carries the same day for the Net earnings tile. */
+const uday = async (day, { gross, fees, net, cash, tips = null, salik = null }) => {
+  await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source,
+                                  stmt_gross, stmt_fees, stmt_net, stmt_cash, stmt_tips, stmt_salik)
+           VALUES ('mu-1', $1::date, 'egari', '{uber}', 5, 5, $4, 'statement', $2, $3, $4, $5, $6, $7)`,
   [day, gross, fees, net, cash, tips, salik]);
+  await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, gross, fees, net, cash, tips, salik, source, period_days)
+           VALUES ('uber', 'egari', 'Test Money One', 'mu-1', $1::date, $2, $3, $4, $5, $6, $7, 'uber_rest', 7)`,
+  [day, gross, fees, net, cash, tips, salik]);
+};
 await uday('2026-11-01', { gross: 70, fees: 17.5, net: 52.5, cash: 10 });
 for (const dd of ['02', '03', '04', '05', '06', '07', '08']) {
   await uday(`2026-11-${dd}`, { gross: 140, fees: 35, net: 105, cash: 20, tips: dd === '04' ? 3 : null, salik: 0.5 });
@@ -68,6 +74,10 @@ const order = (ref, status, pay, price, commission, net) => q(
    VALUES ('egari', $1, '2026-11-03T10:00:00+04:00', $2, 'mb-uuid', 'mb-portal', $4, $5, $6, 'enriched', $3::jsonb)`,
   [ref, status, j({ payment_method: pay }), price, commission, net]);
 await order('o1', 'finished', 'cash', 100, 25, 75);
+/* Bolt's own price block on the cash ride: booking fee 5, cash discount 2,
+   toll 4.20 — the driver took 100 + 5 − 2 = 103 (CAL-C4); no toll is added. */
+await q(`UPDATE bolt_fi_order SET raw = raw || $1::jsonb WHERE order_reference = 'o1'`,
+  [j({ order_price: { ride_price: 100, booking_fee: 5, cash_discount: 2, toll_fee: 4.2 } })]);
 await order('o2', 'finished', 'in_app', 200, 50, 150);
 await order('o3', 'client_did_not_show', 'in_app', 0, 4, 12);
 await order('o4', 'client_cancelled', 'cash', null, null, null);
@@ -119,8 +129,9 @@ const o = b.bolt || {};
 check('Bolt from Bolt\u2019s own orders: 2 rides, riders paid 300, commission 75 (25%), his share 225',
   o.source === 'bolt_orders' && o.rides === 2 && o.price === 300 && o.commission === 75 && o.commission_pct === 25 && o.net === 225, j(o));
 check('…plus the no-show fee: his Bolt earnings 237', o.fees?.net === 12 && o.earned === 237, j(o));
-check('…cash ride: he kept 100, Bolt takes 25 from the fleet\u2019s balance; in-app share 162; Bolt owes the fleet 137',
-  o.cash?.kept === 100 && o.cash.commission_owed === 25 && o.in_app?.net === 162 && o.owed_to_fleet === 137, j(o));
+check('…cash ride: the driver kept Bolt\u2019s own cash figure, 100 + booking fee 5 − cash discount 2 = 103 (no toll); Bolt takes 25 from the fleet\u2019s balance; in-app share 162; Bolt owes the fleet 137',
+  o.cash?.kept === 103 && o.cash.booking_fee === 5 && o.cash.cash_discount === 2 && o.cash.commission_owed === 25
+  && o.in_app?.net === 162 && o.owed_to_fleet === 137, j(o));
 check('…the booking that never ran is listed with its quote, as left out — not money', o.quoted_not_run?.bookings === 1
   && o.quoted_not_run.amount === 80 && o.quoted_not_run.counted === false, j(o.quoted_not_run));
 
@@ -145,6 +156,50 @@ check('…and the difference is not blamed on Bolt\u2019s commission: both sides
 check('…and the no-show fee Bolt charged counts with them: 50 + 150 + 15.60',
   r2.body.bolt?.earned === 215.6 && r2.body.bolt.fees?.n === 1 && r2.body.bolt.fees.charged === 15.6, j(r2.body?.bolt));
 check('an unknown person is a 404', (await get('/api/driver/money-breakdown?person=999&from=2026-11-01&to=2026-11-30')).status === 404);
+
+/* THE RUNNING WEEK (CAL-M1). Uber's REST surface files only the tail since
+   the last daily payout for it (root_priced = false), so driver_day values
+   the day from its trips: fare + Uber's fee from the payments report. The
+   breakdown names that basis and the amount the tile took, and says the
+   week's statement is not filed yet beside the payouts so far. */
+await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, net, period_days, source, root_priced)
+         VALUES ('uber', 'egari', 'Test Money One', 'mu-1', '2026-12-15', 5, 7, 'uber_rest', false)`);
+await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, status, price, raw)
+         VALUES ('uber', 'ut-dec', 'egari', 'U1', 'mu-1', 'Test Money One', '2026-12-15T10:00:00+04:00', 'completed', 80,
+                 '{"uber_payments": {"fare": 80, "service_fee": -20}}'::jsonb)`);
+await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source, money_period_days)
+         VALUES ('mu-1', '2026-12-15', 'egari', '{uber}', 1, 1, 60, 'fares', 1)`);
+await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
+         VALUES ('uber', 'mu-1', '2026-12-15', '2026-12-15', '2026-12-15', 1, 45, 45, 'egari')`);
+const r3 = await get('/api/driver/money-breakdown?person=1&from=2026-12-14&to=2026-12-20');
+check('the running week is valued from its trips in the tile, and the breakdown says on what basis and how much (60: 80 less the fee 20)',
+  /from the trips themselves \(AED 60\): the fares, less Uber.s fee from its payments report on the 1 day of the week still running/.test(r3.body?.total?.why_different || ''),
+  r3.body?.total?.why_different);
+const runWk = (r3.body?.uber?.weeks || [])[0];
+check('…and the week shows its payouts so far beside a statement that is not filed yet, not the tail as its net',
+  runWk && runWk.net == null && runWk.paid === 45 && /has not filed this week.s statement yet/.test(runWk.why || ''), j(runWk));
+
+/* …AND A CLOSED WEEK IS NOT "STILL RUNNING" (independent review of
+   CAL-M1). Measured on production: one account's four closed weeks carry
+   payouts and no stmt_net on its Uber driver_day rows, because the person's
+   days sit on his hotel account (the busier one) and the filed statement
+   with them. The Uber weeks are read from driver_statement_day itself
+   (CAL-M3), so such a week shows the net Uber filed; and a closed week with
+   payouts and no statement at all is listed, saying none arrived. */
+await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, net, period_days, source, root_priced)
+         VALUES ('uber', 'egari', 'Test Money One', 'mu-1', '2026-11-24', 40, 7, 'uber_rest', true)`);
+await q(`INSERT INTO driver_day (driver_ext_id, day, fleet_id, platforms, trips, completed, money, money_source, money_period_days)
+         VALUES ('mu-1', '2026-11-24', 'egari', '{uber}', 1, 1, NULL, 'none', NULL),
+                ('mu-1', '2026-12-01', 'egari', '{uber}', 1, 1, NULL, 'none', NULL)`);
+await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_start, period_end, period_days, period_earnings, earnings, fleet_id)
+         VALUES ('uber', 'mu-1', '2026-11-24', '2026-11-24', '2026-11-24', 1, 30, 30, 'egari'),
+                ('uber', 'mu-1', '2026-12-01', '2026-12-01', '2026-12-01', 1, 25, 25, 'egari')`);
+const r4 = await get('/api/driver/money-breakdown?person=1&from=2026-11-23&to=2026-12-06');
+const [filedWk, bareWk] = r4.body?.uber?.weeks || [];
+check('a closed week Uber filed, whose days sit on another account, shows the net Uber filed — not that it is still running',
+  filedWk?.net === 40 && filedWk?.paid === 30 && !/still running/.test(filedWk?.why || ''), j(filedWk));
+check('…and a closed week with no statement at all says none arrived', bareWk?.net == null
+  && /no Uber statement for this week has arrived/.test(bareWk?.why || ''), j(bareWk));
 
 await api.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);

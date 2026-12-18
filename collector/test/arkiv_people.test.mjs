@@ -358,7 +358,9 @@ if (want('driver-earnings')) {
       return { ring: !!p?.querySelector('svg.donut'), segs, txt: p?.textContent || '' }; });
     check('how riders paid: one 100% bar in an achromatic ramp — payment types are not channels', !bar.ring
       && (mix.payment || []).slice(0, 3).every((x) => bar.txt.includes(x.label)) && !bar.segs.some((f) => /--c-/.test(f || '')), JSON.stringify(bar.segs.slice(0, 6)));
-    check('every panel kept, the colophon set', s.heads.join('|') === 'At a glance|What made up the pay|How riders paid|Revenue by day|What each platform paid'
+    /* "Where the money went" since 2026-12-17 (FIX-STATUS EBD): the
+       per-platform account, between the glance and the pay. */
+    check('every panel kept, the colophon set', s.heads.join('|') === 'At a glance|Where the money went|What made up the pay|How riders paid|Revenue by day|What each platform paid'
       && /earnings/.test(s.colophon), JSON.stringify(s.heads));
     await ctx.close();
   }

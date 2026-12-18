@@ -168,7 +168,13 @@ export async function notesByPerson(q, { from, to, personIds = null, withDays = 
   for (const c of card) {
     const p = people.get(c.person_id) || { person_id: c.person_id, name: c.name || null, pay: new Map(), chargebacks: 0, inWindow: false };
     p.pay.set(c.day, c.pay);
-    if (c.day >= from && c.day <= to) { p.chargebacks += c.chargebacks; p.inWindow = true; }
+    /* IN THE WINDOW includes the day after `to` (the review of 2026-12-17):
+       card just after midnight that paid `to`'s last fares is booked on `to`
+       (allocate's carry), and a driver whose ONLY card was that morning was
+       dropped here — so nothing came off his `to` fares at all. Chargebacks
+       stay those of [from, to]. */
+    if (c.day >= from) p.inWindow = true;
+    if (c.day >= from && c.day <= to) p.chargebacks += c.chargebacks;
     people.set(c.person_id, p);
   }
   for (const [k, p] of people) if (!p.inWindow) people.delete(k);
@@ -225,7 +231,7 @@ export async function cardSheet(q, { day = null } = {}) {
    the term the ceiling and the tiles take off. by: person_id → {on_cash,
    on_pos, card, unexplained}; a person absent from it had no card payment
    there (0 taken off). absent: the true reason nothing can be taken off. */
-export async function cardNet(q, personIds, { from = null, to, today = dubaiToday() }) {
+export async function cardNet(q, personIds, { from = null, to, today = dubaiToday(), withDays = false }) {
   const lo = from && from > NET_FROM ? from : NET_FROM;
   const out = { from: lo, to, card_to: null, absent: null, by: new Map(), noId: new Set() };
   if (!to || to < NET_FROM) return { ...out, absent: `card payments are taken off fares from ${dmy(NET_FROM)}, and these dates end before then` };
@@ -238,8 +244,11 @@ export async function cardNet(q, personIds, { from = null, to, today = dubaiToda
   const cardTo = sheet.covers_to && sheet.covers_to < to ? sheet.covers_to : to;
   if (cardTo < lo) return { ...out, absent: `the card payments sheet runs to ${sheet.covers_to}, before these dates` };
   out.card_to = cardTo;
-  for (const r of await notesByPerson(q, { from: lo, to: cardTo, personIds, today })) {
-    out.by.set(String(r.person_id), { on_cash: r.on_cash, on_pos: r.on_pos, card: r.card, unexplained: r.unexplained });
+  /* withDays: each day's allocation too, for a reader that nets day by day
+     (api/money_workbook.js takeCardOff, the Cash by day sheet). */
+  for (const r of await notesByPerson(q, { from: lo, to: cardTo, personIds, today, withDays })) {
+    out.by.set(String(r.person_id), { on_cash: r.on_cash, on_pos: r.on_pos, card: r.card, unexplained: r.unexplained,
+      ...(withDays ? { days: r.days || [] } : {}) });
   }
   /* A person with no Emirates ID known (not on the HR export, not linked) can
      have no card payment placed on them: their card part is unknown, never 0

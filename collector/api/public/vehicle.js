@@ -279,7 +279,8 @@ async function tabOverview(root, plate, prof) {
         : `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one`
           + (k.revenue_per_km ? ` · ${money(k.revenue_per_km, 'AED', 2)} per km over those` : ''),
       tone: k.priced_trips && k.trips && k.priced_trips / k.trips < 0.5 ? 'warn' : null },
-    { label: 'Utilisation', value: k.utilisation != null ? pct(k.utilisation * 100, 1) : '—', sub: 'platform-reported, share of online time earning',
+    { label: 'Utilisation', value: k.utilisation != null ? pct(k.utilisation * 100, 1) : '—',
+      sub: k.utilisation != null ? 'platform-reported, share of online time earning' : utilAbsent(k),
       tone: k.utilisation == null ? null : k.utilisation >= 0.5 ? 'good' : k.utilisation >= 0.3 ? 'warn' : 'critical' },
     /* Zero records is not zero idle days. A vehicle with nothing at all on it
        in this window scored "Idle days 0" and was painted GREEN — the best
@@ -443,6 +444,18 @@ async function tabOverviewAk(root, plate, prof) {
   vovAbsence(root, k, mv, dd);
 }
 const allNull = (k) => ['utilisation', 'hours_online', 'hours_on_trip', 'earnings_per_hour', 'trips_per_online_hour'].every((f) => k[f] == null);
+/* WHY the utilisation figures are absent — the true reason, of three (CAL-T9,
+   2026-12-17). The tile said "no utilisation report in this window covers this
+   vehicle" for every car on every window, which says a report exists for other
+   windows. None does: vehicle_utilisation has held no row ever on production
+   (measured 2026-12-17), because nothing the collector reads writes it. The
+   route now says whether the table holds anything at all (utilisation_feed),
+   and only when it does is the window the reason. */
+const utilAbsent = (k) => (k.utilisation_feed === false
+  ? 'no per-vehicle utilisation feed is collected — nothing this product reads reports a car\u2019s online hours yet (Uber\u2019s fleet analytics report carries them and is not read), so utilisation, hours online, hours on trip, earnings per hour and trips per online hour are empty for every car'
+  : allNull(k)
+    ? 'no utilisation report in this window covers this vehicle — utilisation, hours online, hours on trip, earnings per hour and trips per online hour are all empty for it'
+    : 'the utilisation report for this vehicle carries hours but no utilisation share');
 function vovTiles(AKB, k, fleet) {
   AKB.tilesHost.innerHTML = '';
   const a = alertRateFigure(k);
@@ -471,9 +484,7 @@ function vovTiles(AKB, k, fleet) {
       : { label: 'Harsh events per 100 km', na: a.title || 'not measured in this window' },
     k.utilisation != null
       ? { label: 'Utilisation', value: pct(k.utilisation * 100, 1), sub: 'platform-reported, share of online time earning' }
-      : { label: 'Utilisation', na: allNull(k)
-        ? 'no utilisation report in this window covers this vehicle — utilisation, hours online, hours on trip, earnings per hour and trips per online hour are all empty for it'
-        : 'the utilisation report for this vehicle carries hours but no utilisation share' },
+      : { label: 'Utilisation', na: utilAbsent(k) },
     /* The Fares tile is shown as the classic skin shows it (accounted_fares),
        under the caption the classic skin gives it. The plan found the caption
        describes k.revenue's basis and asks for an owner ruling; that ruling
@@ -504,7 +515,9 @@ function vovIdentityLine(root, k) {
   if (!facts) return;
   const x = el('span');
   x.className = 'vov-range';
-  x.innerHTML = `<b>In range</b> ${fmt(k.fixes)} fixes${k.hours_since_fix != null ? `, the last ${fmt(k.hours_since_fix, 1)} h ago` : ''}`
+  /* hours_since_fix is the tracker's newest fix EVER, not the range's last
+     (CAL-T7): said so, beside the range's count. */
+  x.innerHTML = `<b>In range</b> ${fmt(k.fixes)} fixes${k.hours_since_fix != null ? ` · the tracker\u2019s newest ${fmt(k.hours_since_fix, 1)} h ago` : ''}`
     + ` · ${countOf(k.drivers || 0, 'driver')} across ${countOf(k.platforms || 0, 'platform')}`;
   facts.append(x);
 }
@@ -648,8 +661,9 @@ function vovAbsence(root, k, mv, dd) {
      would be a reason that is not the true one. */
   const cells = [
     ...(k.utilisation == null ? [{ label: 'Utilisation', fig: null, none: 'Not reported',
-      why: allNull(k) ? 'No utilisation report in this window covers this vehicle: utilisation, hours online, hours on trip, earnings per hour and trips per online hour are all empty for it.'
-        : 'The utilisation report carries some hours for this vehicle and no utilisation share.' }] : []),
+      why: k.utilisation_feed === false ? 'No per-vehicle utilisation feed is collected: nothing this product reads reports a car\u2019s online hours yet (Uber\u2019s fleet analytics report carries them and is not read), so these figures are empty for every car, not only this one.'
+        : allNull(k) ? 'No utilisation report in this window covers this vehicle: utilisation, hours online, hours on trip, earnings per hour and trips per online hour are all empty for it.'
+          : 'The utilisation report carries some hours for this vehicle and no utilisation share.' }] : []),
     { label: 'A channel statement for this car', fig: null, none: k.accounted_statements ? 'Counted' : 'None',
       why: k.accounted_statements ? `${money(k.accounted_statements)} of statement net reaches this car and is in Net earnings.`
         : 'No channel\u2019s statement net reaches this car in this window; its Net earnings is fares and attributed payouts.' },

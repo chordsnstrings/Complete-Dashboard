@@ -71,6 +71,7 @@
    but draws on the same register and link table. */
 import { config } from '../src/config.js';
 import { onlyFleet } from './access/one_fleet.js';
+import { authorizingEnd } from './booking_close_sql.js';
 
 /* THE WINDOW, and why it is a day and not a poll.
    ─────────────────────────────────────────────────────────────────────────
@@ -459,12 +460,16 @@ export const CAB_FIXES_SQL = `
    WHERE source = 'cabman' AND ($1::text[] IS NULL OR plate = ANY($1::text[]))
      AND captured_at > now() - make_interval(days => $2::int) AND captured_at <= now()
    ORDER BY plate, captured_at`;
+/* ended_at is the booking's recorded close for a hotel booking CAL-T2 stores
+   without a believable drop-off (api/booking_close_sql.js): bookingEnd above
+   clamps a hotel close to three hours anyway, and dropping those bookings
+   would change which bookings this check judges. */
 export const CAB_BOOKINGS_SQL = `
-  SELECT plate, platform, requested_at, ended_at, distance_km
+  SELECT plate, platform, requested_at, ${authorizingEnd('trip_norm')} AS ended_at, distance_km
     FROM trip_norm
    WHERE is_booking AND outcome = 'completed' AND plate = ANY($1::text[])
      AND requested_at > now() - make_interval(days => $2::int) AND requested_at <= now()
-     AND ended_at IS NOT NULL AND ended_at >= requested_at
+     AND ${authorizingEnd('trip_norm')} IS NOT NULL AND ${authorizingEnd('trip_norm')} >= requested_at
    ORDER BY plate, requested_at`;
 /* Whether a plate CABMAN stopped listing ever had a booking with us — the
    check that says those plates were never ours. */

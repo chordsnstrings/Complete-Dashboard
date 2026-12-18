@@ -25,9 +25,9 @@
    this page is generated — the sentences are composed from the same figures
    the tables show, so a reader can check any claim against the row under it. */
 import { el, esc, panel, loading, tableFrom, kpiRow, note, verdict, pill, plural, countOf,
-  sourceLine, money, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+  sourceLine, sourceLabel, money, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, heatmap, hbars, scatter } from './charts.js';
-import { q, href, windowLabel } from './data.js';
+import { q, href, windowLabel, state } from './data.js';
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const D3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -44,6 +44,37 @@ const median = (xs) => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+
+/* THE FOOTER, TRUE OF EVERY FIGURE ABOVE IT (FIX-STATUS SIB3, 2026-12-17).
+   ─────────────────────────────────────────────────────────────────────────
+   It said "Every figure on this page is over the window and channels
+   selected above". With no platform chip that is false of everything this
+   page takes from /api/supply/balance: online hours come from the one
+   availability feed there is (Uber's driver timeline), and since CAL-T3 the
+   time on a job and the jobs set against them are that feed's own channels
+   too — so the idle share in the verdict, the online and on-job hours, the
+   best and worst hour, the upside and the "Best hours to be online" heatmap
+   are Uber's alone while the waits and the place-hours below are every
+   channel's. The route names those channels in job_platforms; the sentence
+   now names them as the exception, and over the days the feed covers when
+   that is less than the window. Under a chip that IS the feed's one channel
+   there is no exception to state; under a chip with no feed the balance
+   figures are absent with their own reason and job_platforms is empty. */
+function optimiseFoot(opt, bal, chip) {
+  const jp = (bal && bal.job_platforms) || [];
+  const own = jp.length > 0 && !(chip && jp.length === 1 && jp[0] === String(chip).toLowerCase());
+  const narrow = bal && bal.measured && bal.measured.narrower_than_window;
+  return 'Every figure on this page is over the window and channels selected above'
+    + (own
+      ? `, except what is measured against drivers\u2019 online hours \u2014 the idle share, the online and on-job hours, `
+        + 'the jobs per online hour and the upside sized on them \u2014 which are over '
+        + `${jp.map(sourceLabel).join(' and ')} alone, the ${jp.length === 1 ? 'channel that reports' : 'channels that report'} `
+        + `when a driver is online, and ${jp.length === 1 ? 'its' : 'their'} bookings`
+        + (narrow ? `, over the ${countOf(bal.measured.days, 'day')} that feed covers` : '')
+      : '')
+    + '. '
+    + `${countOf(opt.areas_seen || 0, 'area')} and ${countOf(opt.slots_seen || 0, 'place-hour')} were read.`;
+}
 
 export async function renderOptimise(root) {
   root.innerHTML = '';
@@ -137,6 +168,10 @@ export async function renderOptimise(root) {
            from a week of evidence. */
         + `${fmt(Math.round(upside))} more ${plural(Math.round(upside), 'trip')} over this window `
         + `(${Math.round((upside / Math.max(1, jobsSeen)) * 100)}% on the ${fmt(Math.round(jobsSeen))} `
+        /* Which channel's bookings those are (CAL-T3): the route counts the
+           availability feed's own channels, not every channel this page's
+           footer speaks of (review, 2026-12-17). */
+        + `${(bal?.job_platforms || []).length ? `${bal.job_platforms.map(sourceLabel).join(' and ')} bookings ` : ''}`
         + 'this view covers) on hours already being paid for — no extra driver, no extra car.'
       : null,
   };
@@ -295,9 +330,7 @@ export async function renderOptimise(root) {
   } else empty(m.body, 'No area produced enough bookings to rank.');
 
   if (ak) optimiseAfter(root, opt);
-  root.append(el('p', 'cap',
-    'Every figure on this page is over the window and channels selected above. '
-    + `${countOf(opt.areas_seen || 0, 'area')} and ${countOf(opt.slots_seen || 0, 'place-hour')} were read.`));
+  root.append(el('p', 'cap', optimiseFoot(opt, bal, state.platform)));
   /* Which feeds these numbers came from. An audit of production found this
      page naming no source at all — and on a fleet that is 93% one channel,
      a reader has no way to tell whether an area ranking covers the business

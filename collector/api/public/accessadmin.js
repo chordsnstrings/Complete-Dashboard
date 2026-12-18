@@ -1409,7 +1409,8 @@ function settingsTab(host, ctx) {
   };
   smsSwitch('sms_cash', 'Driver text: cash to deposit (from 05:00)',
     'Every day from 05:00 Dubai, each driver who took cash the day before is texted: “Please deposit AED X of Uber cash you '
-    + 'received on 23 Nov. Talk to your supervisor on WhatsApp.” X is Uber’s own cash-collected figure and the fare on '
+    + 'received on 23 Nov. Talk to your supervisor on WhatsApp.” X is Uber’s own cash-collected figure, Bolt’s price less '
+    + 'the rider’s cash discount where Bolt’s order is held (at most the price where not) and the fare on '
     + 'the other channels, less what card payments (Network International) paid of them that day, and the message names '
     + 'the channels it covers (“Uber and Yango cash”) and the day. Only a driver with more than AED 99 left is texted. A '
     + 'channel that did not collect — Bolt, say — is left out and the rest is still sent. It waits until Uber’s figures '

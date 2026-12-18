@@ -66,6 +66,10 @@ const BAND = {
 const PBAND = {
   earning: { label: 'Earning', tone: 'ok' },
   drove_unpaid: { label: 'Drove, no money', tone: 'bad' },
+  /* The platform's payout rows sum to exactly zero beside fares that were
+     charged: the money exists and cannot be stated, which is not "no money"
+     (CAL-K4, api/economics_routes.js). */
+  money_unstated: { label: 'Money unstated', tone: 'warn' },
   idle: { label: 'No trip', tone: 'warn' },
 };
 
@@ -980,8 +984,13 @@ async function driversTab(root, { contract: ak = false } = {}) {
        populations, and this one never said which it was. It is everyone who
        drove OR was paid inside the window, which is the only population the
        money on this page can be divided by. */
+    /* "or had a payout ROW", not "or were paid" (CAL-R1, review): Uber
+       files a payout row for every account it holds, zero weeks included, so
+       this population carries people the platform paid nothing — the
+       "Earned nothing" tile two along counts them, under "no booking and no
+       payout". Calling all of them paid contradicted that tile. */
     { label: 'Earning', value: fmt(t.earning), tone: 'good',
-      sub: `of ${fmt(t.people)} who drove or were paid in this window` },
+      sub: `of ${fmt(t.people)} who drove or had a platform payout row in this window` },
     { label: 'Drove, no money', value: fmt(t.drove_unpaid),
       tone: t.drove_unpaid ? 'critical' : 'good',
       sub: 'took bookings, no payout statement reaches them',
@@ -1084,8 +1093,11 @@ async function driversTab(root, { contract: ak = false } = {}) {
     return null;
   };
   const chips = bar.querySelector('#udb');
+  /* money_unstated only when it holds someone: a chip reading "Money
+     unstated 0" on every window would be a filter for nobody. */
   const bands = [['', 'All', D.rows.length],
-    ...Object.entries(PBAND).map(([k, b]) => [k, b.label, D.rows.filter((r) => r.band === k).length])];
+    ...Object.entries(PBAND).map(([k, b]) => [k, b.label, D.rows.filter((r) => r.band === k).length])
+      .filter(([k, , n]) => k !== 'money_unstated' || n > 0)];
   chips.innerHTML = bands.map(([k, label, n]) =>
     `<button class="chip" data-b="${k}">${esc(label)} ${fmt(n)}</button>`).join('');
   chips.querySelectorAll('button').forEach((btn) => {
@@ -1253,9 +1265,19 @@ async function moneyTabContract(root) {
   hbars(ppl.body, [
     { label: 'Earning', n: +dt.earning || 0 },
     { label: 'Drove, no money', n: +dt.drove_unpaid || 0 },
+    /* Only when there is one, so the three bars a reader knows stay three. */
+    ...(+dt.money_unstated ? [{ label: 'Money unstated', n: +dt.money_unstated }] : []),
     { label: 'No trip', n: +dt.idle || 0 },
   ], { signed: false, shareOf: (d) => share(d.n, +dt.people || 0) });
-  ppl.body.append(el('p', 'cap', esc(`${countOf(dt.people, 'person', 'people')} who drove or were paid in this window.`)));
+  /* A payout ROW is not a payment (CAL-R1, review): Uber files one for every
+     account it holds, zero weeks included, and the No trip bar is the people
+     who had such a row and no booking. */
+  ppl.body.append(el('p', 'cap', esc(`${countOf(dt.people, 'person', 'people')} who drove or had a platform payout row in this window`
+    + (+dt.idle ? ` — Uber files a payout row for every account it holds, zero weeks included, so the ${fmt(+dt.idle)} under No trip took no booking and were paid nothing.` : '.')
+    + (+dt.money_unstated && dt.set_aside_fares
+      ? ` ${countOf(+dt.money_unstated, 'person', 'people')} drove for ${money(dt.set_aside_fares)} of fares on a channel `
+        + 'whose payout rows sum to exactly zero — that money is set aside, not counted and not stated as nothing.'
+      : ''))));
   const onH = num(dt.measured_hours_online), idleH = num(dt.measured_idle_h);
   if (!onH) {
     empty(hrs.body, 'No online hours were collected for anyone in this window — Uber’s availability feed serves '

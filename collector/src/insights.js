@@ -9,6 +9,7 @@ import { isoDay } from './sources/ledger.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
 import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
+import { HAS_FARE_SQL } from '../api/income_sql.js';
 
 const SRC = 'insights';
 const q = (t, p) => pool.query(t, p).then((r) => r.rows);
@@ -924,7 +925,10 @@ async function weatherOutlook() {
 /* ─────────────────── 10. Partner concentration: dependency risk ─────────────────── */
 async function partnerMix(from, to) {
   const rows = await q(
-    `SELECT partner_name, count(*)::int trips, sum(price) revenue
+    /* revenue is the finding's impact_aed, so it is what the property was
+       CHARGED: has_fare's money (SIB1, HAS_FARE_SQL), not the price of the
+       complimentary rides a hotel books on the same account. */
+    `SELECT partner_name, count(*)::int trips, sum(price) FILTER (WHERE ${HAS_FARE_SQL()}) revenue
      FROM trip WHERE requested_at BETWEEN $1 AND $2 AND partner_name IS NOT NULL
      GROUP BY 1 ORDER BY 2 DESC`, [from, to]);
   const total = rows.reduce((a, r) => a + r.trips, 0);
@@ -1139,7 +1143,16 @@ async function tipSignal() {
               sum(tips) AS tips, sum(net) AS fare
        FROM driver_statement_day
        WHERE source <> 'ledger' AND NOT pseudo
-       GROUP BY name_key, 3, 4)
+       GROUP BY name_key, 3, 4
+       /* A WEEK UBER HAS FILED, never the running one (2026-12-17, CAL-M1b).
+          The running week's rows are Uber's REST tail: net and tips since the
+          driver's last DAILY payout. A ratio over them is a ratio over the
+          last trip or two — and the tail's tip line arrives on its own
+          schedule (14–20 Dec: tips on 66 of 91 drivers' periods) — so a
+          driver could be told he "earns tips at 0.0% of fare" for a week
+          nobody has filed. Any week holding a tail day is left out whole: a
+          part-filed week is not a week's rate either. */
+       HAVING NOT coalesce(bool_or(root_priced = false), false))
      SELECT * FROM t WHERE fare > 200 ORDER BY (coalesce(tips,0)/nullif(fare,0)) ASC LIMIT 40`);
   if (rows.length < 4) return 0;
   const rates = rows.map((r) => Number(r.tips || 0) / Number(r.fare || 1));

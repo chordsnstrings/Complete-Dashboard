@@ -215,6 +215,12 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   const mt = await text(t.page, '[data-panel="tier-month"]');
   check('…the month\u2019s tiers with counts, each "no tier" with its reason, the override shown',
     /Tier A\s*2/i.test(mt) && /cancelled on the month/i.test(mt) && /Investor paid the full EMI early/.test(mt), mt.slice(0, 500));
+  /* CAL-K5: the figure is driver_day.money — Bolt and Yango at their trip
+     prices BEFORE commission — and was headed "Net money in". */
+  const tHeads = await t.page.locator('[data-panel="tier-month"] th').allInnerTexts();
+  check('…the money column is "Money in", never "Net money in", and its basis is said beside it',
+    tHeads.some((h) => /^Money in/i.test(h.trim())) && !tHeads.some((h) => /net money/i.test(h))
+    && /Bolt and Yango at their trip prices before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 300)}`);
   check('…and a visitor is told how to set thresholds, with no Override button',
     /Sign in to set thresholds/.test(await text(t.page, '[data-panel="tier-add"]')) && await t.page.locator('[data-ov]').count() === 0);
   check('no page error', t.errs.length === 0, t.errs.join(' | '));
@@ -227,6 +233,10 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   await o.page.selectOption('form.dcat-form select[name="category"]', 'investor');
   await o.page.fill('form.dcat-form input[name="a_from"]', '9000');
   await o.page.fill('form.dcat-form input[name="b_from"]', '6000');
+  const formCap = await text(o.page, '[data-panel="tier-add"]');
+  check('the threshold form tells the person setting A and B what the base is: not net for Bolt and Yango (CAL-K5)',
+    /last month\u2019s money in at or above/.test(formCap) && !/net money in/i.test(formCap)
+    && /Bolt and Yango at their trip prices before their commission/.test(formCap), formCap.slice(0, 400));
   await shot(o.page, 'tiers-owner');
   await o.page.locator('[data-panel="tier-add"] button[type=submit]').click();
   await o.page.waitForTimeout(1200);

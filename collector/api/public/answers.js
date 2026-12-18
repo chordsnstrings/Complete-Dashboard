@@ -618,9 +618,20 @@ export const RULES = {
     }
     const A = areas?.areas || [];
     if (A.length) acts.push(act(`Waiting between jobs, area by area: ${C(A.length, 'area')} measured — see where drivers wait longest`, ctx.href('supply'), 'Where the waiting happens'));
+    /* The job half is the availability feed's own channels (CAL-T3), and the
+       route names them in job_platforms. This line said "against the jobs
+       they completed … (every channel, both fleets)" — every channel's jobs,
+       completed ones — of figures that are Uber's bookings only, cancelled
+       ones among them (review, 2026-12-17). A response without the field
+       (cached before it) keeps the scope words, which the chips decide. */
+    const jp = (bal.job_platforms || []).map(sourceLabel);
     return { text,
-      basis: `Basis: drivers’ online and on-job hours from the availability feed, against the jobs they completed, `
-        + `in the window (${scopeWords(ctx)}).`,
+      basis: jp.length
+        ? `Basis: drivers’ online hours from the availability feed, against the time on a job and the bookings on `
+          + `${jp.join(' and ')} — the ${jp.length === 1 ? 'channel' : 'channels'} that feed carries — in the window `
+          + `(${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}).`
+        : `Basis: drivers’ online and on-job hours from the availability feed, against the jobs they completed, `
+          + `in the window (${scopeWords(ctx)}).`,
       acts, none: 'Nothing to act on: no hour with real supply behind it sells below the average.' };
   },
 

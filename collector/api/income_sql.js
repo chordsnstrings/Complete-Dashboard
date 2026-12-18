@@ -39,6 +39,39 @@
    bills the property and keeps the invoice. */
 import { peopleCountStored } from './custody_sql.js';
 
+/* A PAYOUT ROW THAT CARRIES MONEY, and a payout DAY that is one.
+   ─────────────────────────────────────────────────────────────────────────
+   Two defects of one kind (CAL-R1 and CAL-M2, the calculation audit of
+   2026-12-17), both from treating "a row exists" as "money was reported".
+
+   PEOPLE PAID. Uber files a payout row and a statement row for EVERY account
+   in the organisation, every period, zero weeks included: November 2026 holds
+   7,260 Uber payout-day rows = 242 accounts × 30 days. Counting the people
+   with a row answered 240 "drivers paid" on the Revenue page and the Finance
+   Bank-collection tile, against 102 people whose payout was not zero (101
+   drove on Uber that month). Egari alone read 73 against 29, and Yango's 11
+   "paid" all received AED 0.00. The person fold was fixed long ago (FIX-STATUS
+   P8); the zero rows never were. So a person is PAID only on a row whose
+   earnings or cash is not zero — PAID_ROW below — and statement drivers the
+   same on net or gross (platformStatements).
+
+   PAYOUT DAYS. A payout covers DAYS, and coverage is what chooseBasis decides
+   a channel's basis on. Yango's driver summary has carried no money field
+   since the week of 2026-10-12 (src/sources/yango.js now stores those rows'
+   earnings as NULL, schema_v139 restates the history), but the rows still
+   arrive for their trips and hours — so counting the days that have a ROW
+   said Yango's payout covered 87 of the 86 days it worked over the 90 days to
+   2026-12-17, while money stood on 24 of them. That turned a payout over
+   part of the window into basis 'payout', complete, and dropped the rest of
+   Yango's fares without a word. A day is a payout day when its row carries
+   earnings or cash, or when schema_v58 withheld the money because the daily
+   grid already stated it (`grain_reason`) — that day IS covered, by the
+   finer report, and the driver earned nothing on it. */
+export const PAID_ROW = (a = '') =>
+  `(${a}earnings <> 0 OR ${a}cash_earnings <> 0)`;
+export const PAYOUT_MONEY_DAY = (a = '') =>
+  `(${a}earnings IS NOT NULL OR ${a}cash_earnings IS NOT NULL OR ${a}grain_reason IS NOT NULL)`;
+
 export const COMMISSION_CHANNELS = new Set(['uber', 'bolt', 'yango', 'careem']);
 
 /* "did this ride complete", for a query that reads `trip` rather than the view.
@@ -60,6 +93,17 @@ export const COMPLETED_SQL = (col = 'status') =>
      on ' Finished ' — which the view reads as completed and this did not. */
   `regexp_replace(lower(btrim(coalesce(${col}, ''))), '^optional_ride_', '')`
   + ` IN ('completed', 'finished', 'complete', 'closed', 'delivered')`;
+
+/* "is this a fare", for a query that reads `trip` rather than the view
+   (FIX-STATUS SIB1, 2026-12-17). Character for character sql/schema_v18.sql's
+   has_fare: a price, and not a complimentary ride, whose price is what the
+   ride would have cost and was charged to nobody. The driver page's heatmap,
+   mix and territory read `trip` under the person predicate and summed or
+   averaged price over every row — complimentary rides included — after
+   CAL-R8 had taken them out of /api/mix. test/cal_siblings.test.mjs asserts
+   this agrees with trip_norm.has_fare on every payment spelling it tries. */
+export const HAS_FARE_SQL = (a = '') =>
+  `(${a}price IS NOT NULL AND lower(coalesce(${a}payment_type, '')) NOT IN ('foc-complimentary', 'foc', 'complimentary'))`;
 
 /* Per-platform fares from the trip feed. `$1..$2` are the window bounds and
    `$3` an optional platform filter; the caller supplies the window predicate
@@ -102,7 +146,7 @@ export const platformPayouts = () => `
   SELECT platform,
          round(sum(earnings)::numeric,2) payouts,
          round(sum(cash_earnings)::numeric,2) cash,
-         count(DISTINCT day)::int payout_days,
+         count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days,
          /* PEOPLE PAID, not statements filed against an account.
             ──────────────────────────────────────────────────────────────
             THE DEFECT. This was count(DISTINCT driver_ext_id) and it is
@@ -123,8 +167,10 @@ export const platformPayouts = () => `
             what a statement is — so how many accounts were paid is a real
             question and driver_accounts answers it. Folding it away would hide
             a true distinction; leaving only it called every account a driver. */
-         ${peopleCountStored('person_key', 'driver_ext_id')}::int drivers,
-         count(DISTINCT driver_ext_id)::int driver_accounts,
+         /* And only on a row that paid something — see PAID_ROW above. */
+         ${peopleCountStored('person_key', 'driver_ext_id')}
+           FILTER (WHERE ${PAID_ROW()})::int drivers,
+         count(DISTINCT driver_ext_id) FILTER (WHERE ${PAID_ROW()})::int driver_accounts,
          count(DISTINCT (period_start, period_end))::int periods
   FROM driver_payout_day
   WHERE day BETWEEN $1::date AND $2::date
@@ -151,8 +197,9 @@ export const platformPayouts = () => `
    reading, and a page can honestly say "151 people across 265 platform
    accounts" only if it is handed both. */
 export const payoutPeople = () => `
-  SELECT ${peopleCountStored('person_key', 'driver_ext_id')}::int people,
-         count(DISTINCT driver_ext_id)::int accounts
+  SELECT ${peopleCountStored('person_key', 'driver_ext_id')}
+           FILTER (WHERE ${PAID_ROW()})::int people,
+         count(DISTINCT driver_ext_id) FILTER (WHERE ${PAID_ROW()})::int accounts
   FROM driver_payout_day
   WHERE day BETWEEN $1::date AND $2::date
     AND ($3::text IS NULL OR platform=$3)
@@ -189,16 +236,30 @@ export const payoutPeople = () => `
    Sourced from driver_statement_day, API sources only: the operator's imported
    workbook (source='ledger') is REFERENCE data — it taught the reconciliation
    and it verifies our numbers in tests, but the platform displays only what a
-   connected API returned. Same four parameters as the two queries beside it. */
+   connected API returned. Same four parameters as the two queries beside it.
+
+   THE RUNNING WEEK'S REST TAIL (2026-12-17, CAL-M1b). Rows priced from Uber's
+   REST net_fare alone (root_priced = false, sql/schema_v137.sql) are what is
+   still unpaid since each driver's last daily payout, not the week. Its NET
+   and its DAYS stay in this sum on purpose: every caller that counts a channel
+   on statement_net moves it by the open-period fill (resolveOpenFill /
+   applyFillToPlatforms in api/statement_fill_sql.js), which takes exactly
+   that tail back out by day and puts the derived money in — /api/kpis, the
+   daily series, the monthly report and, since CAL-M1b, /api/revenue — and the
+   days are the days the derived money covers. Its gross, fees, tips, Salik,
+   cash and bank have NO fill: the tail's are "since the last payout" too
+   (measured 14–20 Dec: cash 6,583.13, tips 455.38, Salik 1,491.80 against a
+   closed week's 42,737.59, 2,280.51 and 581.60), so they are left out and the
+   running week is named absent beside them (runningWeekSql). */
 export const platformStatements = () => `
   SELECT platform,
          round(sum(net)::numeric,2) statement_net,
-         round(sum(gross)::numeric,2) statement_gross,
-         round(sum(fees)::numeric,2) statement_fees,
-         round(sum(tips)::numeric,2) statement_tips,
-         round(sum(salik)::numeric,2) statement_salik,
-         round(sum(cash)::numeric,2) statement_cash,
-         round(sum(bank)::numeric,2) statement_bank,
+         round(sum(gross) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_gross,
+         round(sum(fees) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_fees,
+         round(sum(tips) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_tips,
+         round(sum(salik) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_salik,
+         round(sum(cash) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_cash,
+         round(sum(bank) FILTER (WHERE root_priced IS NOT FALSE)::numeric,2) statement_bank,
          count(DISTINCT day)::int statement_days,
          /* Folded on the PERSON, not on name_key.
             ──────────────────────────────────────────────────────────────
@@ -217,10 +278,14 @@ export const platformStatements = () => `
             a ledger row with no readable name and no platform id still has to
             count as itself rather than vanish, and that is the only case it
             now decides. Both readings come back and both are named. */
+         /* On a statement that says something (CAL-R1): Uber files one for
+            every account in the organisation, zero weeks included, and
+            November 2026 read 240 statement "drivers" against 107 whose net
+            or gross was not zero. */
          count(DISTINCT coalesce(nullif(person_key, ''), nullif(driver_ext_id, ''), name_key))
-           FILTER (WHERE NOT pseudo)::int statement_drivers,
+           FILTER (WHERE NOT pseudo AND (net <> 0 OR gross <> 0))::int statement_drivers,
          count(DISTINCT coalesce(nullif(driver_ext_id, ''), name_key))
-           FILTER (WHERE NOT pseudo)::int statement_accounts
+           FILTER (WHERE NOT pseudo AND (net <> 0 OR gross <> 0))::int statement_accounts
   FROM driver_statement_day
   WHERE source <> 'ledger'
     AND day BETWEEN $1::date AND $2::date

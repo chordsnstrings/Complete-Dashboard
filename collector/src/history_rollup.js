@@ -89,16 +89,19 @@ export async function refreshCashFareDay(db = pool, { since = null } = {}) {
   const bound = since ? `AND (t.requested_at AT TIME ZONE '${TZ}')::date >= $1::date` : '';
   const p = since ? [since] : [];
   await db.query(
-    `INSERT INTO cash_fare_day (platform, driver_ext_id, day, fleet_id, trips, valued, value, fare_only, computed_at)
+    `INSERT INTO cash_fare_day (platform, driver_ext_id, day, fleet_id, trips, valued, value, fare_only, at_most, computed_at)
      SELECT t.platform, t.driver_ext_id, (t.requested_at AT TIME ZONE '${TZ}')::date AS day,
             min(t.fleet_id), count(*)::int, count(t.cash_amount)::int, sum(t.cash_amount),
-            count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int, now()
+            count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int,
+            /* The ceilings beside the floors (schema_v142): Bolt cash valued
+               at Bolt's price where no Bolt order is held. */
+            count(*) FILTER (WHERE t.cash_basis = 'bolt_price')::int, now()
        FROM trip_cash t
       WHERE coalesce(btrim(t.driver_ext_id), '') <> '' AND t.requested_at IS NOT NULL ${bound}
       GROUP BY 1, 2, 3
      ON CONFLICT (platform, driver_ext_id, day) DO UPDATE SET
        fleet_id = EXCLUDED.fleet_id, trips = EXCLUDED.trips, valued = EXCLUDED.valued,
-       value = EXCLUDED.value, fare_only = EXCLUDED.fare_only, computed_at = EXCLUDED.computed_at`, p);
+       value = EXCLUDED.value, fare_only = EXCLUDED.fare_only, at_most = EXCLUDED.at_most, computed_at = EXCLUDED.computed_at`, p);
   await db.query(
     `DELETE FROM cash_fare_day WHERE computed_at < $1::timestamptz
        ${since ? 'AND day >= $2::date' : ''}`, since ? [t0, since] : [t0]);

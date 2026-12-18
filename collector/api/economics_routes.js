@@ -45,8 +45,9 @@
    computed from what this database holds. */
 
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
-import { fleetIncome, chooseBasis, COMPLETED_SQL } from './income_sql.js';
+import { fleetIncome, chooseBasis, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { vehiclesOverWindow } from './custody_sql.js';
+import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { CABMAN_MOVE_DAYS } from './telemetry_sql.js';
 /* The alerts-per-distance rule, in one place. Both tables on this page carry a
    safety rate and both were dividing a partial numerator by a whole-window
@@ -878,8 +879,9 @@ export function economicsRoutes(app, { q, wrap, range }) {
      an Uber id and a Yango id, and summing per account ranks somebody who did
      half the work twice above somebody who did all of it once.
 
-     Folded on the canonical name, the same fold the driver directory and
-     vehicle_driver_day use, so a person's row here and their own page agree. */
+     Folded on the PERSON SPINE (driver_platform_id), then the merge
+     register's stored person_key — never on a spelling of the name. See
+     "WHO IS ONE PERSON" below (CAL-R2, CAL-K3). */
   app.get('/api/economics/drivers', wrap(async (req, res) => {
     const p = range(req);
     const [from, to] = p;
@@ -912,17 +914,21 @@ export function economicsRoutes(app, { q, wrap, range }) {
        never anything to join TO. */
     const PK = `coalesce(nullif(btrim(t.driver_ext_id), ''), 'name:' || t.person_key)`;
 
-    const [pay, stmt, avail, work, who, custody, tele, held, coverage] = await Promise.all([
+    const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine] = await Promise.all([
       /* What each account was actually paid, at day grain with the overlapping
          report windows already resolved — never driver_performance directly,
          where one driver's twenty-eight weeks were held as sixty-seven rows.
          See sql/schema_v23.sql. */
       q(`SELECT driver_ext_id, max(driver_name) driver_name,
+                /* The register fold, for an account the person spine does not
+                   hold (CAL-R2/K3, where the rows are folded below). */
+                max(person_key) person_key,
                 array_agg(DISTINCT platform) platforms,
                 min(fleet_id) fleet_id,
                 round(sum(earnings)::numeric,2) payouts,
                 round(sum(cash_earnings)::numeric,2) cash,
-                count(DISTINCT day)::int payout_days,
+                /* Days whose row carries money (CAL-M2, PAYOUT_MONEY_DAY). */
+                count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days,
                 round(sum(trips)::numeric,0)::int reported_trips,
                 round(sum(distance_km)::numeric,0) reported_km,
                 round(sum(hours_online)::numeric,1) hours_online,
@@ -932,7 +938,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
                    SELECT platform,
                           round(sum(earnings)::numeric,2) payouts,
                           round(sum(cash_earnings)::numeric,2) cash,
-                          count(DISTINCT day)::int payout_days
+                          count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY('d2.')})::int payout_days
                      FROM driver_payout_day d2
                     WHERE d2.driver_ext_id = d.driver_ext_id
                       AND d2.day BETWEEN $1::date AND $2::date
@@ -962,11 +968,18 @@ export function economicsRoutes(app, { q, wrap, range }) {
          driver_ext_id — src/rollup.js groups them by it when it writes them —
          so this join reaches them; the null-id rows are the workbook, which
          this predicate excludes anyway. */
+      /* FILED statements only (2026-12-17, CAL-M1b): the running week's rows
+         are Uber's REST tail — what is unpaid since the driver's last DAILY
+         payout — and this ledger took them as the week's statement. Measured
+         on production for 14–17 Dec: its people summed AED 30,827.73 where
+         the Overview read 118,751.60. Those days are valued below from the
+         person's own trips instead (openTailTripsSql), as driver_day values
+         them, so a person's running week is what he drove, not two trips. */
       q(`SELECT driver_ext_id, platform,
                 round(sum(net)::numeric,2) statement_net,
                 count(DISTINCT day)::int statement_days
            FROM driver_statement_day
-          WHERE source <> 'ledger' AND net IS NOT NULL
+          WHERE source <> 'ledger' AND net IS NOT NULL AND ${filedStatement()}
             AND driver_ext_id IS NOT NULL
             AND day BETWEEN $1::date AND $2::date
             AND ($3::text IS NULL OR platform=$3) AND ($4::text IS NULL OR fleet_id=$4)
@@ -1017,7 +1030,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
          and has_distance — so this is the same set of rows carrying the same
          values, read from the table the window predicate can actually narrow. */
       q(`WITH w AS (
-           SELECT ${PK} AS pk, t.driver_name, t.platform, t.plate, t.price,
+           SELECT ${PK} AS pk, t.person_key, t.driver_name, t.platform, t.plate, t.price,
                   t.distance_km, t.requested_at, t.fleet_id,
                   (t.platform <> 'fms') AS is_booking,
                   /* A FOURTH copy of trip_norm's status list lived here, and
@@ -1051,6 +1064,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
              AND coalesce(btrim(t.driver_name), '') <> ''
          )
          SELECT pk AS driver_ext_id, max(driver_name) driver_name,
+                max(person_key) person_key,
                 count(*) FILTER (WHERE is_booking)::int bookings,
                 count(*) FILTER (WHERE outcome = 'completed')::int completed,
                 count(*) FILTER (WHERE outcome IS NOT NULL)::int bookable,
@@ -1114,12 +1128,14 @@ export function economicsRoutes(app, { q, wrap, range }) {
          multiplies a driver with two platform rows into four, and every
          aggregate downstream inherits the duplication. Projected to one shape
          and folded on the person in JS instead. */
-      q(`SELECT full_name, state, licence_expires,
+      /* driver_ext_id rides along so the standing folds onto the PERSON the
+         way the money does (CAL-K3), rather than onto a spelling of a name. */
+      q(`SELECT driver_ext_id, full_name, state, licence_expires,
                 (licence_expires - now()::date) licence_days_left,
                 NULL::text platform_state, NULL::boolean can_earn
          FROM driver_compliance WHERE coalesce(btrim(full_name), '') <> ''
          UNION ALL
-         SELECT full_name, NULL, NULL::date, NULL::int, state, can_earn
+         SELECT driver_ext_id, full_name, NULL, NULL::date, NULL::int, state, can_earn
          FROM driver_platform_state WHERE coalesce(btrim(full_name), '') <> ''`),
 
       /* Harsh-driving events belong to a vehicle, and are this person's only
@@ -1200,13 +1216,68 @@ export function economicsRoutes(app, { q, wrap, range }) {
                WHERE day BETWEEN $1::date AND $2::date) d`, [from, to]),
 
       moneyCoverage(from, to),
+      /* THE PERSON SPINE — which accounts are one human (src/persons.js).
+         886 rows on production; read whole because every row this ledger
+         builds is an account that has to be looked up in it. */
+      q(`SELECT external_id, driver_id::text AS person
+           FROM driver_platform_id WHERE detached_at IS NULL`),
     ]);
 
-    /* The canonical name is the fold key. Two accounts under one spelling are
-       one person; an account nobody named keys on its own id, which keeps it
-       visible rather than merging every unnamed account into one ghost. */
+    /* The register's name fold, kept for ONE job only: keying a standing row
+       for an account neither the spine nor this window's money and work
+       resolved — where, for an account the register does not hold, it is
+       what the stored person_key would say. It is no longer the people key
+       (see below). */
     const canon = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim()
       .replace(/\b(\w+)( \1)+\b/g, '$1');
+    /* WHO IS ONE PERSON: the spine, then the register, never a spelling.
+       ─────────────────────────────────────────────────────────────────────
+       THE DEFECT (CAL-R2 and CAL-K3, the calculation audit of 2026-12-17).
+       Rows were folded on canon(driver_name) above — lowercase, collapsed
+       whitespace and a repeated word — which is a NAME RULE, and CLAUDE.md's
+       rule is that who is one person is the hand-reviewed register and never
+       a name rule. Every register merge spelled differently stayed apart:
+       'Tariq Afzal Afzal' and 'Tariq Afzal Said Afzal', 'Zohaib Khan Usman'
+       and 'Zohaib Khan Muhammad Usman', 'Muhammad Khalid' and 'Muhammad
+       Khalifa Afzal Khalid'. Measured on production for November 2026: the
+       331 rows of this ledger were 242 spine persons (0 rows spanning two),
+       81 persons split over two or more rows and 62 of them with money on
+       more than one; the totals read 331 people, 190 earning and 10 "drove,
+       no money" against 242, 123 and 0 — every one of the ten was paid on
+       another row of the same page (one AED 26,051.80 on his Uber row). On
+       the ranked week 2026-12-07..13, 55 of 111 people were split, so Top and
+       Low performers ranked each of them on part of their money: one moved
+       from rank 14 to 10 once his Bolt and hotel money joined his Uber row.
+
+       So the key is the PERSON SPINE (driver_platform_id, not detached) —
+       the one table src/persons.js keeps so every surface asks "who is this"
+       the same way, and the one the tiers and the target page fold on. An
+       account the spine does not hold yet (a pass behind, or a test
+       database) falls back to its STORED person_key, which carries the merge
+       register (sql/schema_v53.sql), and only an account with neither keys
+       on its own id. The name is never consulted. An id filed against two
+       persons (none on production: 886 ids, 886 persons-of-id) is treated
+       as unheld rather than guessed. */
+    const spineOf = new Map();
+    for (const x of spine) {
+      if (!x.external_id) continue;
+      spineOf.set(x.external_id, spineOf.has(x.external_id) && spineOf.get(x.external_id) !== x.person
+        ? null : x.person);
+    }
+    const keyOf = (id, personKey) => {
+      const sp = id ? spineOf.get(id) : null;
+      if (sp) return `p:${sp}`;
+      const pk = String(personKey || '').trim();
+      if (pk) return `k:${pk}`;
+      return id ? `id:${id}` : null;
+    };
+    /* Each account's key, as the money and work rows resolved it — so the
+       standing rows below land on the same person without a name. */
+    const accountKey = new Map();
+    for (const w of work) accountKey.set(w.driver_ext_id, keyOf(w.driver_ext_id, w.person_key));
+    for (const y of pay) {
+      if (!accountKey.has(y.driver_ext_id)) accountKey.set(y.driver_ext_id, keyOf(y.driver_ext_id, y.person_key));
+    }
     const alerts = new Map(custody.map((a) => [a.driver_ext_id, a.alerts]));
     /* The hardware half, folded onto the person exactly as the driving half is.
        Without it every person reaches alertRate() with device undefined, and a
@@ -1220,7 +1291,13 @@ export function economicsRoutes(app, { q, wrap, range }) {
        earn" is the answer for the whole person, for the same reason. */
     const standing = new Map();
     for (const s of who) {
-      const k = canon(s.full_name);
+      /* The account's own person where the money or the work resolved one;
+         else the spine; else the register's fold of the filed name, which
+         for an account the register does not hold IS canon() — the same key
+         keyOf falls back to through the stored person_key. */
+      const k = (s.driver_ext_id && accountKey.get(s.driver_ext_id))
+        || (s.driver_ext_id && spineOf.get(s.driver_ext_id) ? `p:${spineOf.get(s.driver_ext_id)}` : null)
+        || (canon(s.full_name) ? `k:${canon(s.full_name)}` : null);
       if (!k) continue;
       const cur = standing.get(k);
       if (!cur) { standing.set(k, { ...s }); continue; }
@@ -1246,7 +1323,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
       return r.chan.get(name);
     };
     const person = (name, id) => {
-      const k = canon(name) || `id:${id}`;
+      const k = accountKey.get(id) || keyOf(id, canon(name)) || `id:${id}`;
       if (!people.has(k)) {
         people.set(k, { key: k, driver_name: name || id, driver_ext_id: id, ids: [],
           platforms: new Set(), payouts: null, cash: null, payout_days: 0,
@@ -1337,13 +1414,35 @@ export function economicsRoutes(app, { q, wrap, range }) {
       if (!stmtByAccount.has(t2.driver_ext_id)) stmtByAccount.set(t2.driver_ext_id, []);
       stmtByAccount.get(t2.driver_ext_id).push(t2);
     }
+    /* THE RUNNING WEEK, from the person's own trips (CAL-M1b). On each day
+       whose Uber statement is the REST tail, the account's trips at their
+       fare plus Uber's fee on each — the value driver_day gives the same day
+       since CAL-M1 — onto the same channel row the statement lands on, so
+       chooseBasis reads one statement-shaped figure for the window. */
+    const openTail = await q(openTailTripsSql(
+      'AND ($3::text IS NULL OR n.platform = $3) AND ($4::text IS NULL OR n.fleet_id = $4)'), p);
+    for (const t2 of openTail) {
+      if (!stmtByAccount.has(t2.driver_ext_id)) stmtByAccount.set(t2.driver_ext_id, []);
+      stmtByAccount.get(t2.driver_ext_id).push({ driver_ext_id: t2.driver_ext_id,
+        platform: t2.platform, statement_net: t2.open_net, statement_days: t2.open_days,
+        open_week_from_trips: t2.open_net });
+    }
     for (const y of pay) {
       const r = person(y.driver_name, y.driver_ext_id);
       r.payouts = add(r.payouts, y.payouts);
       for (const c of (stmtByAccount.get(y.driver_ext_id) || [])) {
         const e = chanOf(r, c.platform);
         e.statement_net = add(e.statement_net, Number(c.statement_net));
-        e.statement_days = Math.max(e.statement_days || 0, c.statement_days || 0);
+        /* Two accounts of one person cover the same days, so each kind takes
+           the larger; a filed day and a running-week day are DIFFERENT days,
+           so the two kinds add. */
+        if (c.open_week_from_trips != null) {
+          e.open_days = Math.max(e.open_days || 0, c.statement_days || 0);
+          r.open_week_from_trips = add(r.open_week_from_trips, Number(c.open_week_from_trips));
+        } else {
+          e.filed_days = Math.max(e.filed_days || 0, c.statement_days || 0);
+        }
+        e.statement_days = (e.filed_days || 0) + (e.open_days || 0);
       }
       for (const c of (y.channels || [])) {
         const e = chanOf(r, c.platform);
@@ -1452,6 +1551,21 @@ export function economicsRoutes(app, { q, wrap, range }) {
         money_platforms: income.accounted_platforms,
         money_basis: [...r.chan.values()].map((c) => `${c.platform}: ${c.basis}`).sort().join(', ')
           || null,
+        /* SET ASIDE, said — never silently dropped (CAL-K4). chooseBasis
+           leaves a channel whose payout rows sum to exactly zero unstated and
+           names its fares as set aside; this ledger applied the rule and
+           returned neither the fares nor the reason, so a person whose only
+           money was such a channel printed as "Drove, no money". Measured on
+           November 2026: 11 Yango accounts, AED 7,373.00 of fares on 133
+           bookings, counted as money one tab over on the asset ledger and in
+           driver_day. (That particular zero was never a payout at all — see
+           src/sources/yango.js and sql/schema_v139.sql, CAL-M2 — but a
+           genuine zero payout still lands here, and must still be said.) */
+        /* How much of `money` is the running Uber week valued from this
+           person's own trips — Uber has not filed that week yet (CAL-M1b). */
+        open_week_from_trips: r.open_week_from_trips ?? null,
+        set_aside_fares: income.set_aside_fares ?? null,
+        set_aside_fare_bookings: income.set_aside_fare_bookings ?? null,
         attributed_payouts: r.payouts, reported_fares: r.fares || null, cash: r.cash,
         bookings: r.bookings, completed: r.completed,
         completion_pct: r.bookable ? round((r.completed / r.bookable) * 100, 0) : null,
@@ -1512,7 +1626,12 @@ export function economicsRoutes(app, { q, wrap, range }) {
         licence_expires: st.licence_expires ?? null,
         licence_days_left: st.licence_days_left ?? null,
         last_trip: r.last_trip,
-        band: money > 0 ? 'earning' : r.bookings > 0 ? 'drove_unpaid' : 'idle',
+        /* money_unstated: the money exists and cannot be stated (a zero
+           payout beside real fares, above) — not "drove, no money", which
+           states it as nothing (CAL-K4). */
+        band: money > 0 ? 'earning'
+          : income.set_aside_fares ? 'money_unstated'
+            : r.bookings > 0 ? 'drove_unpaid' : 'idle',
       };
     }).sort((a, b) => (b.money ?? 0) - (a.money ?? 0)
       || String(a.driver_name).localeCompare(String(b.driver_name)));
@@ -1539,6 +1658,17 @@ export function economicsRoutes(app, { q, wrap, range }) {
         earning: rows.filter((r) => r.band === 'earning').length,
         drove_unpaid: rows.filter((r) => r.band === 'drove_unpaid').length,
         idle: rows.filter((r) => r.band === 'idle').length,
+        /* The fourth band and the money behind it (CAL-K4): never folded into
+           drove_unpaid, and the fares beside it are the ones NOT in `money`. */
+        money_unstated: rows.filter((r) => r.band === 'money_unstated').length,
+        set_aside_fares: sum((r) => r.set_aside_fares) || null,
+        /* The part of `money` that is the running Uber week valued from the
+           trips, with the reason no statement stands for it (CAL-M1b). */
+        open_week_from_trips: sum((r) => r.open_week_from_trips) || null,
+        open_week_why: rows.some((r) => r.open_week_from_trips != null)
+          ? `${RUNNING_WEEK_WHY}. Those days are each trip’s own fare less Uber’s fee on it, as the `
+            + 'driver pages value them.'
+          : null,
         money, payouts: sum((r) => r.payouts), fares: sum((r) => r.fares),
         bookings: rows.reduce((a, r) => a + r.bookings, 0),
         km: sum((r) => r.km),

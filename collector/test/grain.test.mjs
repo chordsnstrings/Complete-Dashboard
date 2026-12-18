@@ -279,8 +279,14 @@ check('…and reports the account count beside it, unfolded',
    not nothing. */
 check('someone paid in the window but not driving in it is not a driver',
   typeof cmp.now.paid_not_driving === 'number', String(cmp.now.paid_not_driving));
-check('…and Ann, paid on a day her trips did not reach us, is one of them',
-  cmp.now.paid_not_driving >= 1, String(cmp.now.paid_not_driving));
+/* Ann drove in this window and was also paid on a day her trips did not
+   reach. This check used to require her to be COUNTED as paid-not-driving,
+   which pinned the per-day reading the calculation audit found false
+   (CAL-R11, 2026-12-17): November 2026 read 202 "paid, not driving" where 4
+   people had money and no trip all month, under a basis sentence that says
+   "people who appear only through money". She appears through her trips. */
+check('…and Ann, who drove in the window, is not one of them for a day her trips missed',
+  cmp.now.paid_not_driving === 0, String(cmp.now.paid_not_driving));
 /* No prior data at all. "+100%" against nothing is not growth, it is a
    division that should not have happened. */
 check('a change against an empty span is null, not infinity',

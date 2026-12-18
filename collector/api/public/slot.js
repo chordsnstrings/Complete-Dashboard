@@ -55,12 +55,18 @@ export async function renderSlot(root, dow, hour) {
      (the plan's fix); the channel and settlement rings as ranked bars with
      their money; the outcome as a three-part bar above its table; a † band. */
   const ak = contract();
+  /* possible_days counts only the turns of this hour that have HAPPENED
+     (SIB5); on this weekday before the hour, or a window running past today,
+     the window holds more of the weekday than that, and the sentences say
+     which ones they mean rather than miscount the window. */
+  const toCome = Number(h.days_to_come) || 0;
+  const reached = toCome ? ` that have reached ${hourStr(hour)} (${fmt(toCome)} still to come)` : '';
   const SLOT_TILES = [
     { label: 'Trips in this slot', value: fmt(h.trips),
-      sub: `across ${fmt(h.days_seen)} of the ${countOf(h.possible_days, `${DOW[dow]}`)} in this window` },
+      sub: `across ${fmt(h.days_seen)} of the ${countOf(h.possible_days, `${DOW[dow]}`)} in this window${reached}` },
     thin
       ? { label: 'Typical', value: '—',
-        sub: `this window holds only ${countOf(h.possible_days, `${DOW[dow]}`)} — widen the range before `
+        sub: `this window holds only ${countOf(h.possible_days, `${DOW[dow]}`)}${reached} — widen the range before `
           + 'reading an average off it' }
       : { label: 'Typical', value: h.trips_per_occurrence != null ? fmt(h.trips_per_occurrence, 1) : '—',
         sub: `per ${DOW[dow]}, counting the ones with nothing as zero` },
@@ -68,7 +74,7 @@ export async function renderSlot(root, dow, hour) {
       ? { label: 'Covered', value: '—',
         sub: `${fmt(h.days_seen)} of ${fmt(h.possible_days)} — too few occurrences to be a rate` }
       : { label: 'Covered', value: h.coverage_pct != null ? pct(h.coverage_pct) : '—',
-        sub: `of the ${fmt(h.possible_days)} ${DOW[dow]}s had any work in this hour`,
+        sub: `of the ${fmt(h.possible_days)} ${DOW[dow]}s${toCome ? ' that have reached it' : ''} had any work in this hour`,
         tone: h.coverage_pct == null ? null : h.coverage_pct >= 80 ? 'good' : h.coverage_pct >= 40 ? 'warn' : 'critical' },
     { label: 'People covering it', value: fmt(h.drivers),
       sub: h.drivers <= 2 ? 'this hour depends on very few people' : `${countOf(h.vehicles, 'vehicle')}`,

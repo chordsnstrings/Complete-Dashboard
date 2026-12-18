@@ -28,6 +28,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import {
   openPeriods, commissionOf, fillOpenDays, applyFillToPlatforms, fillNote, resolveOpenFill,
+  openStatementSql,
 } from '../api/statement_fill_sql.js';
 
 const db = new PGlite();
@@ -197,18 +198,84 @@ console.log('\nthe derived half is never reported as a statement');
     + 'what Uber reported needs the second one subtracted, not the first');
   const src = (await import('node:fs')).readFileSync(
     new URL('../api/server.js', import.meta.url), 'utf8');
+  /* The rule moved into api/statement_fill_sql.js nameDerived() (CAL-M1b), so
+     /api/revenue and /api/day name the derived money in the same words; the
+     checks are on the rule itself and on /api/kpis calling it. */
+  const { nameDerived } = await import('../api/statement_fill_sql.js');
+  const named = nameDerived({ accounted_statements: 1000 + r.fill.total }, r);
   check('/api/kpis moves the derived money out of accounted_statements',
-    /income\.accounted_statements - fillKpi\.fill\.total/.test(src),
+    /nameDerived\(fleetIncome\(\[\.\.\.byPlat\.values\(\)\], windowDays\), fillKpi\)/.test(src)
+      && named.accounted_statements === 1000,
     'otherwise money the fleet derived from its own trips is reported under a '
     + 'figure whose caption says Uber filed it');
-  check('…and names it in its own right',
-    /income\.accounted_derived = fillKpi\.fill\.total;/.test(src));
+  check('…and names it in its own right', named.accounted_derived === r.fill.total, String(named.accounted_derived));
   const app = (await import('node:fs')).readFileSync(
     new URL('../api/public/app.js', import.meta.url), 'utf8');
   check('the panel subtracts it before saying "reported earning on its own statements"',
     /t\.money_statement_part - \(t\.money_derived_part \|\| 0\)/.test(app));
   check('…and gives the open week its own clause',
     /is the open week, worked out from those/.test(app));
+}
+
+/* A CLOSED WEEK UBER HAS NOT FILED YET (independent review of CAL-M1b).
+   Monday after the week closes, until the evening catch-up stores Uber's
+   root for it, the week's rows are still the REST tail (root_priced =
+   false). Before this, no period was open (its last day is behind today),
+   so /api/kpis and every fill reader counted the tail as Uber's statement;
+   and once a row of the new week existed, the commission for it was
+   measured over the tail days as if they were closed. */
+console.log('\na closed week Uber has not filed yet is still filled, not taken as its statement');
+{
+  const db2 = new PGlite();
+  const q2 = (t, p = []) => db2.query(t, p).then((r) => r.rows);
+  await applySchema(db2);
+  let n2 = 0;
+  const trip2 = (day) => q2(
+    `INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name,
+       requested_at, distance_km, status, price)
+     VALUES ('uber',$1,'ecosine','L1','d1','Test Turnover', $2::timestamptz, 10, 'completed', 1000)`,
+    [`tt${n2++}`, `${day}T09:00:00+04:00`]);
+  const stmt2 = (day, net, root) => q2(
+    `INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day,
+       net, period_days, source, pseudo, root_priced)
+     VALUES ('uber','ecosine','Test Turnover','d1',$1::date,$2,7,'uber_rest',false,$3)`,
+    [day, net, root]);
+  for (const d of days('2026-11-30', 14)) { await trip2(d); await stmt2(d, 750, true); }
+  /* 14–20 Dec: driven, closed, and only the tail on file — 200 a day. */
+  for (const d of days('2026-12-14', 7)) { await trip2(d); await stmt2(d, 200, false); }
+
+  const mon = openPeriods(await q2(openStatementSql(), [null, null]), '2026-12-21');
+  const per = mon.get('uber');
+  check('on the Monday, the unfiled week is still an open period: 14–20 Dec, closed',
+    per && per.open_start === '2026-12-14' && per.open_end === '2026-12-20' && per.closed === true,
+    JSON.stringify(per));
+  const r = await resolveOpenFill({ q: q2, from: '2026-12-14', to: '2026-12-20', platform: null, fleet: null,
+    today: '2026-12-21' });
+  check('…filled from its own trips at the commission of the weeks Uber filed: 7 × 750, not 7 × 200',
+    r.rates.get('uber') === RATE && Math.abs(r.fill.total - 5250) < 0.01 && Math.abs(r.fill.delta - 3850) < 0.01,
+    JSON.stringify({ rate: r.rates.get('uber'), total: r.fill.total, delta: r.fill.delta }));
+  check('…and its note says the week closed and is not filed — never that it is still running',
+    /has not yet filed its statement for the week to 2026-12-20/.test(r.notes[0]?.why || '')
+      && !/has not closed/.test(r.notes[0]?.why || ''), r.notes[0]?.why);
+
+  /* A row of the new week arrives before the root for the old one does. */
+  await stmt2('2026-12-21', 50, false);
+  for (const d of days('2026-12-22', 6)) await stmt2(d, 50, false);
+  const tue = openPeriods(await q2(openStatementSql(), [null, null]), '2026-12-22');
+  check('with the new week begun, the open period reaches back over the unfiled one: 14–27 Dec',
+    tue.get('uber')?.open_start === '2026-12-14' && tue.get('uber')?.open_end === '2026-12-27'
+      && tue.get('uber')?.unfiled_before === true, JSON.stringify(tue.get('uber')));
+  const r2 = await resolveOpenFill({ q: q2, from: '2026-12-14', to: '2026-12-21', platform: null, fleet: null,
+    today: '2026-12-22' });
+  check('…so the commission is measured over the weeks Uber filed, not over the tail (0.75, not ≈ 0.6)',
+    r2.rates.get('uber') === RATE, String(r2.rates.get('uber')));
+  check('…and once Uber files the week, it is a statement again and the open period is the new week alone',
+    await (async () => {
+      await q2(`UPDATE driver_statement_day SET root_priced = true, net = 760 WHERE day BETWEEN '2026-12-14' AND '2026-12-20'`);
+      const w = openPeriods(await q2(openStatementSql(), [null, null]), '2026-12-22').get('uber');
+      return w?.open_start === '2026-12-21' && w?.open_end === '2026-12-27' && !w.unfiled_before;
+    })());
+  await db2.close();
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

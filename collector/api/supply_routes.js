@@ -168,22 +168,75 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
        one. An absent figure with the RIGHT reason beside it is the honest
        answer here; a fabricated 99% was never one, and neither is an absence
        explained by something that did not happen. */
+    /* THE WINDOW IS DUBAI DAYS, AND IT ENDED A DAY EARLY (CAL-T4, 2026-12-17).
+       ─────────────────────────────────────────────────────────────────────
+       This query and the span builder below bound the timeline with
+       `at >= $1::timestamptz AND at <= $2::timestamptz` on the bare date
+       strings range() returns. Production's session TimeZone is GMT, so
+       ?from=2026-11-01&to=2026-11-30 read 2026-11-01T00:00Z → 2026-11-30T00:00Z:
+       04:00 Dubai on the first day to 04:00 Dubai on the last. `bounded` then
+       handed the last event's INSTANT (2026-11-29T23:44:44Z) to the job and
+       demand queries, whose local_day BETWEEN cast it to 2026-11-29 — so jobs
+       and on-job hours ended one Dubai day early. Measured on production:
+       jobs 26,736 = the bookings of Dubai 1–29 Nov exactly (1–30 is 27,496,
+       760 more); online 29,704 h against 30,627 h of driver_day for Dubai
+       1–30 Nov (−3.0%); on 10–16 Dec, −12% of online hours and −13% of jobs.
+       The occurrence counts were built over 29 days while "30" was printed.
+
+       Now the timeline is bound on Dubai midnights — the DAYWIN shape
+       api/server.js uses for every raw-timestamp table — and `bounded` carries
+       the DUBAI CALENDAR DAYS of the feed's first and last event, so local_day
+       BETWEEN reads exactly the days the online half covers. The clamp to the
+       feed's reach (the 12-month-window defect above) is kept: on a window the
+       feed covers end to end those days ARE the window, and on a wider one
+       they are the part of it the feed reaches.
+
+       `platforms` is which channels the feed carries in this window: the job
+       half is read over those and nothing else (CAL-T3, below). */
     const [span] = await q(
       `SELECT min(at) AS from_at, max(at) AS to_at,
-              count(DISTINCT (at AT TIME ZONE 'Asia/Dubai')::date)::int AS days
+              count(DISTINCT (at AT TIME ZONE 'Asia/Dubai')::date)::int AS days,
+              array_agg(DISTINCT platform ORDER BY platform) AS platforms
          FROM driver_timeline_event
         WHERE kind = 'status' AND status <> ''
-          AND at >= $1::timestamptz AND at <= $2::timestamptz
+          AND at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
+          AND at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
           AND ($3::text IS NULL OR platform = $3)
           AND ($4::text IS NULL OR fleet_id = $4)`, p);
     /* Where the feed has nothing, leave the window alone: every query then
        returns nothing and `covered` already says so. */
-    /* ISO strings, not the driver's Date objects: the occurrence query below
-       slices these to a date, and String(Date) is "Thu Aug 07 2026 …". */
-    const iso = (v) => (v instanceof Date ? v.toISOString() : String(v));
+    /* Dubai calendar days, not instants: local_day BETWEEN casts an instant to
+       its UTC date in a GMT session, which is what dropped the last day. */
     const bounded = span && span.from_at
-      ? [iso(span.from_at), iso(span.to_at), ...p.slice(2)]
+      ? [dubaiIso(span.from_at), dubaiIso(span.to_at), ...p.slice(2)]
       : p;
+    /* THE JOB HALF IS THE FEED'S OWN CHANNELS (CAL-T3, 2026-12-17).
+       ─────────────────────────────────────────────────────────────────────
+       The chip fix above made each chip honest and left the DEFAULT view
+       mixing two bases: online hours come only from Uber's timeline (the one
+       availability feed), while on-job hours and jobs were read over every
+       channel's bookings. idle is online minus on-job per slot, so 2,555 h of
+       hotel, Bolt and Yango job time — 1,880 h of it hotel timers left
+       running for hours — was subtracted from Uber's online hours, whether or
+       not the driver was logged into Uber at the time. Measured on production,
+       ?from=2026-11-01&to=2026-11-30: no chip idle 61%, 0.90 jobs per online
+       hour, 11,729 h on a job, 26,736 jobs; &platform=uber over the same
+       hours idle 69%, 0.83, 9,175 h, 24,615 jobs. The headline understated
+       idle by 8 points and overstated sell-through by 8%, and #optimise sized
+       its upside off it.
+
+       So with no platform chip the job half is the bookings of the channels
+       the feed carries (read from the table, so a second feed joins without a
+       code change), and `basis` says so. A booking on another channel taken
+       while still logged into Uber is counted idle on Uber's clock — the
+       opposite error, bounded on production at about two points (the
+       verifier: even if every non-Uber hour but the >3 h hotel timers fell
+       inside Uber online time, idle would be 66.9%). Taking it out properly
+       means intersecting each person's other-channel bookings with his own
+       Uber spans — a person join across accounts this query does not make —
+       and subtracting them unclipped is what produced the 61%: a hotel
+       timer's length is not time anybody was in the car. */
+    const feedPlatforms = (span && span.platforms) || [];
 
     /* Online minutes land in the hour they were online IN, not the hour the
        span started — a shift from 18:00 to 02:00 is eight hours of supply
@@ -241,7 +294,11 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
        direction that flatters the fleet. */
     const supply = await q(
       `WITH ${onlineSpansSql({
-    where: 'at >= $1::timestamptz AND at <= $2::timestamptz',
+    /* Dubai midnights, as the span query above (CAL-T4). A span that opens on
+       the last day is closed at its own Dubai midnight by the builder, so
+       nothing here runs past the window. */
+    where: `at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`,
     keep: `($3::text IS NULL OR platform = $3)
               AND ($4::text IS NULL OR fleet_id = $4)`,
   })},
@@ -288,10 +345,20 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
 
     /* The same split for time ON a job, so idle is a subtraction over
        identical slots rather than two differently-shaped numbers. */
+    /* Clamped to the window's end (2026-12-17, CAL-T2). The series was
+       spread from request to drop-off with no bound, so a booking requested
+       inside the window put every hour it ran past the window's end into
+       the per-weekday totals as well — one hotel booking left open for
+       114 h added 114 on-job hours. The open bookings themselves now carry
+       no end (src/sources/hotel.js believableEnd); this keeps the window's
+       arithmetic to the window either way. */
     const onJob = await q(
       `WITH j AS (
-         SELECT requested_at AS s, ended_at AS e FROM trip_norm
-          WHERE ${FB} AND is_booking AND ended_at IS NOT NULL AND ended_at > requested_at),
+         SELECT requested_at AS s,
+                least(ended_at, (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')) AS e
+           FROM trip_norm
+          WHERE ${FB} AND is_booking AND ended_at IS NOT NULL AND ended_at > requested_at
+            AND platform = ANY($5::text[])),
        slots AS (
          SELECT g AS slot,
                 extract(epoch FROM (
@@ -302,11 +369,12 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
                   j.e AT TIME ZONE 'Asia/Dubai', interval '1 hour') AS g)
        SELECT extract(dow FROM slot)::int AS dow, extract(hour FROM slot)::int AS h,
               round(sum(greatest(0, mins))::numeric / 60, 1) AS on_job_h
-         FROM slots GROUP BY 1, 2`, bounded);
+         FROM slots GROUP BY 1, 2`, [...bounded, feedPlatforms]);
 
+    /* The feed's channels only, for the reason at feedPlatforms (CAL-T3). */
     const demand = await q(
       `SELECT local_dow AS dow, local_hour AS h, count(*)::int AS jobs
-         FROM trip_norm WHERE ${FB} GROUP BY 1, 2`, bounded);
+         FROM trip_norm WHERE ${FB} AND platform = ANY($5::text[]) GROUP BY 1, 2`, [...bounded, feedPlatforms]);
 
     /* How many times each weekday actually OCCURRED in the window.
        ─────────────────────────────────────────────────────────────────────
@@ -320,14 +388,28 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
        Everything below is therefore PER OCCURRENCE: what a typical Thursday
        at 18:00 looks like, which is the only form a rota can be built from.
        The Rota gaps page already learned this lesson; this one had to too. */
+    /* PER WEEKDAY-HOUR, AND NO LATER THAN THE HOUR UNDER WAY (FIX-STATUS
+       SIB5, 2026-12-17). This counted occurrences per weekday by DAY, so when
+       the feed's last day is today — every range chip ends today, and the
+       timeline is read every few minutes — each hour of today still to come
+       was one occurrence of its weekday-hour although nobody could yet have
+       been online or taken a job in it: Thursday 20:00 at 14:00 on a Thursday
+       was divided by five Thursdays on a 30-day window with four Thursday
+       20:00s behind it, and read 20% low. The review of CAL-T4 fixed exactly
+       this in /api/optimise's occurrence series (below); this is the same
+       series, the same cap, keyed the same way. A window ending before today
+       is unchanged: its last day ends before now. */
     const occ = await q(
-      `SELECT extract(dow FROM d)::int AS dow, count(*)::int AS n
-         FROM generate_series($1::date, $2::date, interval '1 day') AS g(d)
-        GROUP BY 1`, [String(bounded[0]).slice(0, 10), String(bounded[1]).slice(0, 10)]);
-    const occBy = new Map(occ.map((r) => [r.dow, r.n || 1]));
-    const per = (dow, v) => Math.round((v / (occBy.get(dow) || 1)) * 100) / 100;
-
+      `SELECT extract(dow FROM g)::int AS dow, extract(hour FROM g)::int AS h, count(*)::int AS n
+         FROM generate_series($1::date::timestamp,
+                              least($2::date::timestamp + interval '23 hours',
+                                    date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
+                              interval '1 hour') AS g
+        GROUP BY 1, 2`, [String(bounded[0]).slice(0, 10), String(bounded[1]).slice(0, 10)]);
     const key = (r) => `${r.dow}|${r.h}`;
+    const occBy = new Map(occ.map((r) => [key(r), r.n || 1]));
+    const per = (k, v) => Math.round((v / (occBy.get(k) || 1)) * 100) / 100;
+
     const jobBy = new Map(onJob.map((r) => [key(r), +r.on_job_h || 0]));
     const demBy = new Map(demand.map((r) => [key(r), r.jobs]));
     const cells = supply.map((r) => {
@@ -340,12 +422,12 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
       const idle = Math.max(0, on - busy);
       return {
         dow: r.dow, h: r.h,
-        occurrences: occBy.get(r.dow) || 1,
+        occurrences: occBy.get(key(r)) || 1,
         /* Per a typical occurrence of this weekday-hour. The raw totals are
            kept alongside because a reader checking the arithmetic needs them,
            but nothing is CHARTED off them. */
-        online_h: per(r.dow, on), on_job_h: per(r.dow, busy), idle_h: per(r.dow, idle),
-        jobs: per(r.dow, jobs),
+        online_h: per(key(r), on), on_job_h: per(key(r), busy), idle_h: per(key(r), idle),
+        jobs: per(key(r), jobs),
         /* Platform accounts online in this hour, NOT people — see the query.
            The old key is kept beside it, holding the same value, because it is
            on the wire today and removing a field is a separate change from
@@ -415,7 +497,8 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
         `SELECT count(*)::int AS n
            FROM driver_timeline_event
           WHERE kind = 'status' AND status <> ''
-            AND at >= $1::timestamptz AND at < ($2::date + 1)::timestamptz
+            AND at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
             AND ($3::text IS NULL OR platform = $3)
             AND ($4::text IS NULL OR fleet_id = $4)`, p);
       const feed = await q(
@@ -475,6 +558,11 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
       /* Null when covered; {reason, platforms} when not — see the note above
          the probe that fills it. */
       uncovered,
+      /* The channels the job half is counted over (CAL-T3), as data, so a
+         sentence that states the basis can name them rather than say "every
+         channel" of figures that are one channel's (review, 2026-12-17:
+         api/public/answers.js did). Empty when no feed covers the window. */
+      job_platforms: feedPlatforms,
       /* The span every figure above is actually over, which is the
          availability feed's own reach inside the window rather than the window
          the reader picked. A page that prints a rate has to be able to say
@@ -484,8 +572,8 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
            ─────────────────────────────────────────────────────────────────────
            from_at/to_at are min(at)/max(at) over driver_timeline_event.at, a
            bare timestamptz (sql/schema_v37.sql:29): no to_char, no ::text, so
-           node-postgres hands back a Date, and iso() above turns an INSTANT
-           into its UTC calendar day. `days` in the same row is
+           node-postgres hands back a Date, and the iso() helper that stood
+           above (gone since CAL-T4) turned an INSTANT into its UTC calendar day. `days` in the same row is
            count(DISTINCT (at AT TIME ZONE 'Asia/Dubai')::date) — Dubai days.
            Two clocks in one object, and production printed the contradiction:
            GET /api/supply/balance?from=2026-07-28&to=2026-07-29 answered
@@ -504,7 +592,7 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
            is the case the pages have to caption.
            Both sides have to be on ONE clock. p[0] is a Dubai calendar date
            string from winDays (api/server.js range → api/window.js), which
-           iso()'s String(v) branch passed through untouched, while the left
+           the old iso()'s String(v) branch passed through untouched, while the left
            side was the UTC day of an instant — and the UTC day of an instant
            is never LATER than its Dubai day, so the error could only bias this
            flag toward false. That suppresses "Availability is only reported
@@ -516,7 +604,15 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
         + 'to the hour a shift started; time on a job is split the same way, so idle is a '
         + 'subtraction over identical slots. Every per-hour figure is PER OCCURRENCE of that '
         + 'weekday — a 30-day window holds five of two weekdays and four of the rest, and summing '
-        + 'raw hours makes those two look 25% busier for reasons that are the calendar’s.',
+        + 'raw hours makes those two look 25% busier for reasons that are the calendar’s.'
+        /* The job half's basis, said on the page (CAL-T3): which channels the
+           time on a job and the jobs are counted over, read from the feed. */
+        + (feedPlatforms.length
+          ? ` Time on a job and the jobs are ${feedPlatforms.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' and ')}`
+            + `’s bookings only — the ${feedPlatforms.length === 1 ? 'channel that reports' : 'channels that report'} when a driver is online. A booking on `
+            + 'another channel is not subtracted from these online hours, so a driver who takes one '
+            + 'while still logged in here counts as idle for that time.'
+          : ''),
     });
   }));
 
@@ -579,11 +675,30 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
            FROM t WHERE to_area IS NOT NULL AND e IS NOT NULL GROUP BY 1, 2, 3),
        /* How many times this weekday-hour happened in the window, so a slot
           is a RATE rather than a count that rewards the longer window. */
+       /* Every Dubai hour of the window's Dubai days: 00:00 on the first to
+          23:00 on the last. This read $1::timestamptz AT TIME ZONE
+          'Asia/Dubai', which in production's GMT session is UTC midnight
+          moved onto the Dubai clock — 04:00 on the first day to 04:00 on the
+          last — so on ?from=2026-11-01&to=2026-11-30 Monday 05:00–23:00 held
+          four occurrences against five Mondays of pickups, and every one of
+          those slots' rates read 25% high (the same clock slip as CAL-T4 in
+          /api/supply/balance above). Calendar arithmetic on local timestamps
+          is the same in every session time zone.
+          ...AND NO LATER THAN THE HOUR UNDER WAY (review of CAL-T4,
+          2026-12-17). Run to 23:00 on the last day, the series counted hours
+          that have not happened yet whenever the window ends today — the
+          default, since every range chip ends today — so each weekday-hour of
+          today after now had one occurrence more than it had pickups for, and
+          its rate read 20–25% low on a 30-day window (one in five Thursdays
+          that had not been driven yet). Capped at the current Dubai hour, a
+          slot is divided by the times it has actually occurred; the hour in
+          progress counts, as its pickups so far do. */
        occ AS (
          SELECT extract(dow FROM g)::int AS dow, extract(hour FROM g)::int AS h,
                 count(*)::int AS occurrences
-           FROM generate_series($1::timestamptz AT TIME ZONE 'Asia/Dubai',
-                                $2::timestamptz AT TIME ZONE 'Asia/Dubai',
+           FROM generate_series($1::date::timestamp,
+                                least($2::date::timestamp + interval '23 hours',
+                                      date_trunc('hour', now() AT TIME ZONE 'Asia/Dubai')),
                                 interval '1 hour') AS g
           GROUP BY 1, 2)
        SELECT coalesce(p.area, a.area) AS area,

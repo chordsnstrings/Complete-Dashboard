@@ -307,11 +307,17 @@ export async function reportFindings(q, day, { facts = null } = {}) {
     add({ kind: 'cash', owner: 'Cash desk', severity: 3,
       title: `${owing.length} driver${owing.length === 1 ? '' : 's'} hold AED ${T.cashToHandIn} or more to hand in over the last 7 days`,
       numbers: { drivers: owing.length, total: r2(owing.reduce((a, e) => a + e.toHandIn, 0)), hand_ins_recorded: cash.handIns },
-      evidence: [`To hand in = cash from trips + advances − hand-ins recorded, ${addDays(day, -6)} to ${day}. `
+      /* Card payments that paid the cash fares went to the bank and are taken
+         off (api/money_workbook.js takeCardOff, CAL-C2): the 07:00 list of
+         17 Dec 2026 named eight drivers whose card had already paid it. */
+      evidence: [`To hand in = cash from trips − what card payments paid of them + advances − hand-ins recorded, ${addDays(day, -6)} to ${day}. `
         + (cash.handIns ? `${cash.handIns} hand-in${cash.handIns === 1 ? ' is' : 's are'} recorded in those days.`
-          : 'No hand-in is recorded in FleetMirror in those days: record each on Money → Cash handed in, or this list is all the cash taken.')],
+          : 'No hand-in is recorded in FleetMirror in those days: record each on Money → Cash handed in, or this list is all the cash taken.'),
+      ...(owing.some((e) => e.atMost) ? [`For ${owing.filter((e) => e.atMost).length} of them the card part is not known, so the figure is at most this.`] : [])],
       items: owing.slice(0, 10).map((e) => ({ ref: tk.driver(e.key, e.name), name: e.name,
-        to_hand_in: r2(e.toHandIn), cash_trips: e.cashTrips, last_hand_in: e.lastHandIn || null })) });
+        to_hand_in: r2(e.toHandIn), card_paid: e.card == null ? null : r2(e.card), at_most: Boolean(e.atMost),
+        at_most_reason: e.atMost ? e.cardAbsent : null,
+        cash_trips: e.cashTrips, last_hand_in: e.lastHandIn || null })) });
   }
 
   /* ── unregistered journeys the 07:00 trip messages were about ─────────── */

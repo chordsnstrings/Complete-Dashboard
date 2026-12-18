@@ -173,8 +173,11 @@ const SRC = readFileSync('src/sources/bolt.js', 'utf8')
 check('the request no longer carries a hand-kept state list',
   /const PORTAL_STATES = \[\];/.test(SRC),
   'an empty list means every state — measured 402 orders against the six-state list’s 401');
+/* The distance is kept only on a finished ride since CAL-T5 (a quoted route
+   on a booking that never ran is not km), and still passes through money(). */
 check('and the zeros are nulled at the one place they enter',
-  /price: charged\(o\) \? money\(o\.price\) : null/.test(SRC) && /distance_km: money\(o\.distance\)/.test(SRC));
+  /price: charged\(o\) \? money\(o\.price\) : null/.test(SRC)
+    && /distance_km: String\(o\.status \|\| ''\)\.toLowerCase\(\) === 'finished' \? money\(o\.distance\) : null/.test(SRC));
 check('the rule is stated once, not per field',
   (SRC.match(/const money = /g) || []).length === 1);
 

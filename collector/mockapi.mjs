@@ -322,6 +322,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
   alert_coverage: alertCoverage(30),
   // The two fields that stop the Trips and Revenue tiles overstating themselves.
   telematics_journeys: 2657, telematics_km: 31840, priced_trips: 187, avg_fare: 220.3,
+  priced_fee_bookings: 0,
   bookable_trips: 2043, priced_km: 3990, revenue_per_km: 10.32,
   // Coverage: how much of the headline each figure was actually measured over.
   completed_trips: 1818, cancelled_trips: 225, trips_with_distance: 1996, attributed_trips: 1930,
@@ -1522,6 +1523,8 @@ app.get('/api/driver/kpis', (req, r) => {
     vehicles: 2, platforms: i % 3 === 0 ? 2 : 1,
     median_start_h: 6.5 + (i % 3), median_end_h: 18.4, avg_span_h: 10.6, start_consistency_h: 0.8 + i * 0.15,
     hours_online: +d.reduce((a, x) => a + x.hours_online, 0).toFixed(1),
+    /* The server's reason when hours_online is absent (CAL-T8); null here. */
+    hours_online_absent: null,
     /* on_job, not on_trip: request to dropoff, which contains the approach and
        the rider's wait. Nothing this fleet collects separates the ride out of
        it, and the tile no longer claims otherwise. */
@@ -1653,6 +1656,8 @@ app.get('/api/driver/kpis', (req, r) => {
        a page that quietly showed only one still look right. */
     statement_net: null, statement_platforms: [],
     accounted: 9800 - i * 500 + Math.round(d.reduce((a, x) => a + x.revenue, 0)),
+    /* CAL-M1b: the running Uber week valued from his trips; none here. */
+    open_week_from_trips: null,
     accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)),
     accounted_payouts: 9800 - i * 500, accounted_fare_bookings: 40 + i,
     /* The statement basis api/income_sql.js now prefers, and the bank side
@@ -2368,6 +2373,8 @@ app.get('/api/driver/earnings', (req, r) => {
     counted_total: [0, 1, 2, 3].reduce((a, w) => a + (2350 - w * 120), 0),
     counted_periods: 4, counted_clipped: 0,
     tips: 286 - i * 20, fare: 8420 - i * 400, tip_pct: +(((286 - i * 20) / (8420 - i * 400)) * 100).toFixed(2),
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: null,
     /* The statement's own split, per day rather than per payout period. The
        endpoint read this table for tips alone and joined it on driver_ext_id,
        which the table leaves null — its identity is the name — so every one of
@@ -2991,6 +2998,10 @@ app.get('/api/vehicle/kpis', (req, r) => {
     completion_pct: 96.1, cancel_pct: 3.4, drivers: 1 + (i % 3), platforms: 1 + (i % 2),
     utilisation: 0.58 - i * 0.04, hours_online: 512.4, hours_on_trip: 297.2,
     earnings_per_hour: 21.4, trips_per_online_hour: 0.41,
+    /* Whether vehicle_utilisation holds any row at all (CAL-T9). True here,
+       because this fixture fills the figures; production's table is empty,
+       and test/arkiv_fleet.test.mjs overrides it to false for that case. */
+    utilisation_feed: true,
     /* Car 2's every event is its tracker losing power — the shape L38439 and
        L39421 have on production, where they were ranked the two cleanest cars
        in the fleet. `alerts` is the DRIVING count, so it is 0, and the rate is
@@ -3659,6 +3670,8 @@ app.get('/api/earnings/tips', (_, r) => {
   const rankedTips = +rows.reduce((a, x) => a + x.tips, 0).toFixed(2);
   const rankedFare = rows.reduce((a, x) => a + x.fare, 0);
   r.json({ rows, fare_floor: 300, excluded_n: 11, total: rows.length,
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: [],
     shown: rows.length, truncated: false,
     totals: { tips: +(rankedTips + 1860.4).toFixed(2), fare: rankedFare + 96500,
       drivers: rows.length + 11, tipped_drivers: rows.length + 4,
@@ -4101,6 +4114,8 @@ app.get('/api/supply/balance', (req, r) => {
       uncovered: { reason: noFeed ? 'no-feed' : 'outside-window',
         platforms: SUPPLY_FEED.platforms },
       measured: null,
+      /* The job half's channels (CAL-T3): none, with no feed in the window. */
+      job_platforms: [],
       basis: SUPPLY_BASIS,
     });
     return;
@@ -4147,6 +4162,9 @@ app.get('/api/supply/balance', (req, r) => {
        it and nothing older. */
     measured: { from: SUPPLY_FEED.from, to: SUPPLY_FEED.to, days: SUPPLY_FEED.days,
       narrower_than_window: false },
+    /* The channels the job half is counted over (CAL-T3): the feed's own,
+       as the real route reads them from driver_timeline_event. */
+    job_platforms: SUPPLY_FEED.platforms,
     basis: SUPPLY_BASIS,
   });
 });
@@ -4431,15 +4449,26 @@ app.get('/api/revenue', (_, r) => {
       basis: 'partial_fares',
       basis_note: 'fares on only 121 of 618 bookings (19.6%) — the rest of this channel’s money is not collected' },
   ].map((x) => ({ ...x, ...health[x.platform] }));
+  /* first_period / last_period on each row and components_span beside them:
+     the tree is read from report weeks wholly inside the window, and the
+     route says which days that is (CAL-R9). This fixture's tree covers the
+     whole window. */
+  const cspan = { first_period: dayISO(30).slice(0, 10), last_period: dayISO(0).slice(0, 10) };
   const components = [
-    { platform: 'uber', category: 'net_fare', parent: null, amount: 41200, drivers: 58 },
-    { platform: 'uber', category: 'tip', parent: 'net_fare', amount: 1840, drivers: 34 },
-    { platform: 'uber', category: 'toll', parent: 'net_fare', amount: 610, drivers: 41 },
-    { platform: 'uber', category: 'cash_collected', parent: null, amount: -8300, drivers: 44 },
+    { platform: 'uber', category: 'net_fare', parent: null, amount: 41200, drivers: 58, ...cspan },
+    { platform: 'uber', category: 'tip', parent: 'net_fare', amount: 1840, drivers: 34, ...cspan },
+    { platform: 'uber', category: 'toll', parent: 'net_fare', amount: 610, drivers: 41, ...cspan },
+    { platform: 'uber', category: 'cash_collected', parent: null, amount: -8300, drivers: 44, ...cspan },
   ];
   r.json({
     window: [dayISO(30).slice(0, 10), dayISO(0).slice(0, 10)], window_days: 31,
     platforms, components,
+    /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+    running_week: [],
+    /* span_days and gap_days since SIB7: `days` is the days the weeks cover,
+       and this fixture's weeks leave none of the span out. */
+    components_span: { from: cspan.first_period, to: cspan.last_period, days: 31, span_days: 31, gap_days: 0,
+      window_days: 31, whole_window: true },
     /* Summed from the four rows above rather than typed, because the page
        divides them by each other: `accounted` is the CHOSEN figure per channel
        (hotel's fares 61,400 + yango's payout 3,210 + bolt's partial fares
@@ -4506,6 +4535,8 @@ app.get('/api/reconcile', (req, r) => {
     return { platform: req.query.platform || '*', accrual: false, ...row,
       expected_payout: expected, expected_covered: expectedCovered, bank_covered: bankCovered,
       matched_pairs: matched, matched_drivers: row.matched_drivers || 0,
+      /* CAL-M1b: days whose only statement is the running week's REST tail. */
+      running_days: row.running_days || 0, running_why: row.running_why || null,
       matched_days: row.matched_days || 0, bank_drivers: row.bank_drivers || 0,
       ontrip_drivers: row.ontrip_drivers || 0, delta,
       /* Only a month row can hold an accrual: the day grain answers the same
@@ -4675,7 +4706,8 @@ app.get('/api/settlement/mix', (_, r) => r.json({
   total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'],
   pos_driver: { trips: 190, priced_trips: 190, revenue: 21400 },
   pos_card: { on_cash: 1200, from: '2026-08-01', to: '2026-11-21', absent: null },
-  cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600 },
+  cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600,
+    card_unplaced: { payments: 12, amount: 840.5 }, at_most: true },
   classes: [
     { settlement_class: 'card', label: 'Card', meaning: 'Cleared through a card processor at the end of the ride.',
       trips: 820, trip_share_pct: 38.3, priced_trips: 210, revenue: 24800, avg_fare: 118.1, km: 9800, foc_trips: 0, platforms: ['uber', 'hotel'], last_at: new Date().toISOString() },
@@ -4694,6 +4726,7 @@ app.get('/api/settlement/mix', (_, r) => r.json({
   ],
 }));
 app.get('/api/settlement/cash-exposure', (_, r) => r.json({
+  unvalued_by_platform: { uber: 2 },
   /* Two numbers, both true, both named: driver_count is PEOPLE (the tile) and
      driver_rows is the rows of the list under it, which still shows one row per
      platform account on purpose. On production these read 159 and 252. */
@@ -4718,6 +4751,8 @@ app.get('/api/settlement/cash-exposure', (_, r) => r.json({
     last_cash_trip: new Date(Date.now() - i * 36e5).toISOString() })),
   total_cash_trips: 430, total_cash_value_known: 7300, value_known_pct: 20,
   total_statement_cash: 12034, statement_cash_drivers: 6,
+  /* CAL-M1b: the running Uber week's REST tail, left out and named; empty here. */
+  running_week: [],
   caveat: '342 of 430 cash trips come from a channel that does not report a fare, so the value column is a floor, not the total.',
 }));
 /* One row per counterparty — the group key used to carry driver_ext_id, which
@@ -6308,6 +6343,8 @@ app.get('/api/trip', (req, r) => {
        carry instead are why the page no longer prints one sentence over every
        absence — see api/trip_routes.js. */
     statement_absent: null,
+    /* CAL-M1b: the reason for 'week_running', worded by the route. */
+    statement_absent_why: null,
     /* How far the statements collected for this channel actually reach, which
        is what lets the page tell "the channel filed nothing" from "our walk
        does not reach this date". The dates are production's on 2026-09-05:
@@ -8730,6 +8767,8 @@ app.get('/api/economics/drivers', (_, r) => {
        statement net now: the payout is the bank side and no longer the
        basis most of the money is counted on. */
       money, payouts, fares, statement_net: payouts,
+        /* CAL-M1b: the running Uber week valued from the person's trips; none here. */
+        open_week_from_trips: null,
         money_platforms: [payouts != null ? 'uber' : null,
           fares != null ? 'hotel' : null].filter(Boolean),
         money_basis: [payouts != null ? 'uber: payout' : null,
@@ -8777,6 +8816,7 @@ app.get('/api/economics/drivers', (_, r) => {
         platform_state: i === 3 ? 'suspended' : 'active', can_earn: i !== 3,
         licence_expires: '2026-11-30', licence_days_left: i === 1 ? -12 : 40 + i * 9,
         last_trip: new Date(Date.now() - i * 36e5).toISOString(),
+        set_aside_fares: null, set_aside_fare_bookings: null,
         band: money ? 'earning' : 'drove_unpaid',
       };
     }),
@@ -8795,7 +8835,8 @@ app.get('/api/economics/drivers', (_, r) => {
       telematics_journeys: null, device_alerts: 0,
       alerts_per_100km_absent: 'no distance was measured on the days the alert feed covered',
       state: 'active', platform_state: 'active', can_earn: true,
-      licence_expires: '2026-06-01', licence_days_left: -81, last_trip: null, band: 'idle' },
+      licence_expires: '2026-06-01', licence_days_left: -81, last_trip: null,
+      set_aside_fares: null, set_aside_fare_bookings: null, band: 'idle' },
   ].sort((a, b) => (b.money ?? 0) - (a.money ?? 0));
   const sum = (f) => Math.round(rows.reduce((a, x) => a + (Number(f(x)) || 0), 0) * 100) / 100;
   const money = sum((x) => x.money);
@@ -8809,6 +8850,7 @@ app.get('/api/economics/drivers', (_, r) => {
       earning: rows.filter((x) => x.band === 'earning').length,
       drove_unpaid: rows.filter((x) => x.band === 'drove_unpaid').length,
       idle: rows.filter((x) => x.band === 'idle').length,
+      money_unstated: 0, set_aside_fares: null,
       money, payouts: sum((x) => x.payouts), fares: sum((x) => x.fares),
       bookings, km: sum((x) => x.km), worked_days: worked,
       aed_per_day_worked: Math.round((money / worked) * 100) / 100,
@@ -9137,7 +9179,7 @@ const LEDGER_FLEET_EXPOSURE = ({
             + 'trips since that date over this person\'s accounts, minus deposits recorded '
             + 'since.' },
         total: 3500, total_absent_reason: null },
-      pay_book: -3500, earned: 10000, earned_absent_reason: null, earning_days: 21,
+      pay_book: -3500, earned: 10000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 21,
       exposure_pct: 35, exposure_absent_reason: null, policy_pct: 35, over_policy: false,
       verdict: 'within the 35% line', last_entry: '2026-09-15' },
     { person_id: 2, name: 'Mohammed Selim Shafiqur Rahman', cash_rule: 'net_against_pay',
@@ -9145,7 +9187,7 @@ const LEDGER_FLEET_EXPOSURE = ({
       accounts: 1, accounts_with_revenue: 1,
       owes: { advance: 2000, deduction: 300, cash: 500, cash_absent_reason: null,
         total: 2800, total_absent_reason: null },
-      pay_book: 0, earned: 5000, earned_absent_reason: null, earning_days: 19,
+      pay_book: 0, earned: 5000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 19,
       exposure_pct: 56, exposure_absent_reason: null, policy_pct: 35, over_policy: true,
       verdict: 'over the 35% line — an override is needed. Nothing is blocked: the approval '
         + 'flow arrives with user management.', last_entry: '2026-09-18' },
@@ -9160,7 +9202,7 @@ const LEDGER_FLEET_EXPOSURE = ({
         total: null,
         total_absent_reason: 'the cash component is unknown, and the policy counts cash the '
           + 'driver holds inside the 35%.' },
-      pay_book: 0, earned: 8000, earned_absent_reason: null, earning_days: 20,
+      pay_book: 0, earned: 8000, earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; Bolt, hotel and Yango trips at their prices, before any commission they did not report', earned_absent_reason: null, earning_days: 20,
       exposure_pct: null,
       exposure_absent_reason: 'the cash component is unknown, and a figure without it would '
         + 'understate exposure, which is the dangerous direction.',
@@ -9714,12 +9756,14 @@ app.get('/api/driver/money-breakdown', (_req, r) => r.json({
     { week_start: dayISO(21), week_end: dayISO(15), whole: true, days_in: 7, gross: 2885.47, fees: 721.42, net: 2164.05, cash: 184.8, tips: 6.02, salik: 6.3, paid: 2005.57, paid_days: 7, owed_after_cash: 1979.25, residual: 26.32, why: 'the payout carries tips (6.02), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
     { week_start: dayISO(14), week_end: dayISO(8), whole: true, days_in: 7, gross: 2225.86, fees: 556.5, net: 1669.36, cash: 223.93, tips: 55.37, salik: 8.4, paid: 1520.05, paid_days: 6, owed_after_cash: 1445.43, residual: 74.62, why: 'the payout carries tips (55.37), Salik (8.4) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
     { week_start: dayISO(7), week_end: dayISO(1), whole: true, days_in: 7, gross: 2329.95, fees: 582.54, net: 1747.41, cash: 178.78, tips: 10.01, salik: 6.3, paid: 1614.54, paid_days: 6, owed_after_cash: 1568.63, residual: 45.91, why: 'the payout carries tips (10.01), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
-  ], gross: 10947.78, fees: 2737.19, net: 8210.65, cash: 1083.18, tips: 72.54, salik: 25.8, paid: 6985.24, fee_pct: 25, whole_weeks: 4, cut_weeks: 1 },
+  ].map((w) => ({ ...w, paid_basis: w.paid == null ? null : 'daily', itemised: true })),
+  gross: 10947.78, fees: 2737.19, net: 8210.65, cash: 1083.18, tips: 72.54, salik: 25.8, paid: 6985.24, fee_pct: 25,
+  unitemised_weeks: [], whole_weeks: 4, cut_weeks: 1 },
   bolt: { source: 'bolt_orders', rides: 9, price: 1088, commission: 275.73, commission_pct: 25.3, net: 812.27,
     fees: { n: 1, commission: 4.1, net: 11.51 }, earned: 823.78,
     cash: { rides: 3, kept: 439, commission_owed: 114.13 }, in_app: { rides: 6, price: 649, net: 498.91 },
     owed_to_fleet: 384.78, quoted_not_run: { bookings: 9, amount: 623, counted: false }, why: null },
-  hotel: null,
+  hotel: null, yango: null,
   cash_trips: [{ platform: 'bolt', trips: 3, cash: 454 }, { platform: 'uber', trips: 16, cash: 1023.02 }],
   total: { earned: 9034.43, parts: [{ platform: 'uber', earned: 8210.65, basis: 'after Uber\u2019s fee (its statements)' },
     { platform: 'bolt', earned: 823.78, basis: 'after Bolt\u2019s commission (its own orders)' }],

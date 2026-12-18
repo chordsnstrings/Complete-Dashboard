@@ -1,4 +1,5 @@
 import { personFold, JOIN_TRIP } from './custody_sql.js';
+import { PAYOUT_MONEY_DAY } from './income_sql.js';
 
 /* One spelling for a channel — src/channels.js, which says why it is not
    defined here any more. */
@@ -207,7 +208,10 @@ export function rosterRoutes(app, { q, wrap, range }) {
             "this person earned" means when they drive for two channels. */
          SELECT a.person,
                 round(sum(d.earnings)::numeric, 2) AS payout,
-                count(DISTINCT d.day)::int AS payout_days
+                /* Days whose row carries money (CAL-M2): a Yango summary row
+                   since mid-October 2026 is trips and hours with no money,
+                   and its days are not days a payout reached anybody. */
+                count(DISTINCT d.day) FILTER (WHERE ${PAYOUT_MONEY_DAY('d.')})::int AS payout_days
          FROM driver_payout_day d
          JOIN (SELECT DISTINCT person, driver_ext_id FROM s
                 WHERE coalesce(btrim(driver_ext_id), '') <> '') a
@@ -227,7 +231,14 @@ export function rosterRoutes(app, { q, wrap, range }) {
           hang off 'fare' as its components, and summing the category column
           without regard to parent nearly doubles the total. Kept in its own
           column and never added to the revenue — this is the gross the rider was
-          charged and the payout beside it came out of it. */
+          charged and the payout beside it came out of it.
+
+          'fare' alone, never 'net_fare' (CAL-M8, 2026-12-17): net_fare is the
+          REST surface's fare net of Uber's fee, written for the same Uber
+          periods as the fare line since August, and adding it put a partial
+          net on top of the gross (AED 18,790.02 of it on the periods inside
+          November).
+          The same change as /api/driver/kpis' statement_fares. */
        fare_line AS (
          SELECT a.person,
                 round(sum(c.amount)::numeric, 2) AS statement_fares,
@@ -236,7 +247,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
          JOIN (SELECT DISTINCT person, driver_ext_id FROM s
                 WHERE coalesce(btrim(driver_ext_id), '') <> '') a
            ON a.driver_ext_id = c.driver_ext_id
-        WHERE c.category IN ('fare', 'net_fare')
+        WHERE c.category = 'fare'
           AND c.period_start >= $1::date AND c.period_end <= $2::date
         GROUP BY 1
        )

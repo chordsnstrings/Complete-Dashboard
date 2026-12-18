@@ -92,7 +92,13 @@ await q(`INSERT INTO driver_earnings_component (platform,fleet_id,driver_ext_id,
    2026-02-15, each with a net and a null salik. */
 await q(`INSERT INTO driver_earnings_component (platform,fleet_id,driver_ext_id,driver_name,
            period_start,period_end,category,parent,amount,currency)
-         VALUES ('uber','ecosine','d-2','Bilal Noor','2026-08-18','2026-08-24','net_fare',NULL,700,'AED')`);
+         VALUES ('uber','ecosine','d-2','Bilal Noor','2026-08-18','2026-08-24','net_fare',NULL,700,'AED'),
+                ('uber','ecosine','d-2','Bilal Noor','2026-08-18','2026-08-24','your_earnings',NULL,700,'AED')`);
+/* A FILED week carries Uber's own root (your_earnings), as every closed week on
+   production does (2026-12-17, CAL-M1b): a period priced from REST net_fare
+   alone is root_priced = false — the running week's tail, unpaid since the
+   last daily payout — which every statement reader now leaves out. The root
+   equals the net line here, so no figure below moves. */
 /* Trips either side of the collected span, and one inside it. The span these
    fixtures build is 2026-08-18 → 2026-08-24: everything before it is a date
    our walk has not reached, everything after is a report not yet collected,

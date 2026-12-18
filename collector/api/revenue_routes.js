@@ -29,9 +29,10 @@
 
    A platform contributing nothing is the most important row on the page,
    because it is the one somebody can fix. */
-import { chooseBasis, fleetIncome, platformStatements } from './income_sql.js';
+import { chooseBasis, fleetIncome, platformStatements, PAID_ROW, PAYOUT_MONEY_DAY } from './income_sql.js';
 import { peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { BOOKING_CHANNELS, channelHealthSql, channelHealth, healthFor } from './channels_sql.js';
+import { resolveOpenFill, applyFillToPlatforms, nameDerived, runningWeekSql, runningWeekOf, filedStatement } from './statement_fill_sql.js';
 
 /* ── the receipts register ────────────────────────────────────────────────
    "How much got into the account, which date, from the source exactly."
@@ -418,7 +419,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
     const windowDays = Math.max(1,
       Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1);
 
-    const [fares, payouts, components, tips, stmts, health] = await Promise.all([
+    const [fares, payouts, components, tips, stmts, health, [covered] = []] = await Promise.all([
       /* Per platform, over BOOKINGS only — a telematics journey is the same
          physical trip seen by the tracker and has no fare by definition. */
       q(`SELECT n.platform,
@@ -480,8 +481,13 @@ export function revenueRoutes(app, { q, wrap, range }) {
             generate_series. pay is already one row per day, so that expansion
             would now re-expand every day into a whole period and count the
             window several times over; the days are simply counted instead. */
+         /* A day with a ROW is not a day with a payout (CAL-M2): Yango's
+            summary rows have carried trips and hours and no money since
+            mid-October 2026. PAYOUT_MONEY_DAY (api/income_sql.js) is the one
+            definition, shared with platformPayouts. */
          covered AS (
-           SELECT platform, count(DISTINCT day)::int days FROM pay GROUP BY 1
+           SELECT platform, count(DISTINCT day)::int days FROM pay
+            WHERE ${PAYOUT_MONEY_DAY()} GROUP BY 1
          )
          SELECT pay.platform,
                 round(sum(pay.earnings)::numeric,2) payouts,
@@ -497,8 +503,14 @@ export function revenueRoutes(app, { q, wrap, range }) {
                    numbers for one fact. driver_payout_day has carried the
                    stored fold since sql/schema_v51.sql. Both readings, both
                    named — a payout is filed per account. */
-                ${peopleCountStored('pay.person_key', 'pay.driver_ext_id')}::int drivers,
-                count(DISTINCT pay.driver_ext_id)::int driver_accounts,
+                /* And only on a row that paid something (CAL-R1): Uber files
+                   a zero row for every account in the organisation, so this
+                   read 240 "drivers paid" for November 2026 against 102 people
+                   whose payout was not zero. PAID_ROW is the one definition,
+                   shared with platformPayouts and payoutPeople. */
+                ${peopleCountStored('pay.person_key', 'pay.driver_ext_id')}
+                  FILTER (WHERE ${PAID_ROW('pay.')})::int drivers,
+                count(DISTINCT pay.driver_ext_id) FILTER (WHERE ${PAID_ROW('pay.')})::int driver_accounts,
                 min(pay.period_start) first_period, max(pay.period_end) last_period,
                 max(covered.days) AS payout_days
            FROM pay LEFT JOIN covered ON covered.platform = pay.platform
@@ -527,7 +539,11 @@ export function revenueRoutes(app, { q, wrap, range }) {
       q(`SELECT platform, category, parent,
                 round(sum(amount)::numeric,2) amount,
                 count(DISTINCT driver_ext_id)::int drivers,
-                count(DISTINCT driver_ext_id)::int driver_accounts
+                count(DISTINCT driver_ext_id)::int driver_accounts,
+                /* The span these rows actually describe — see components_span
+                   in the response (CAL-R9). */
+                to_char(min(period_start), 'YYYY-MM-DD') first_period,
+                to_char(max(period_end), 'YYYY-MM-DD') last_period
          FROM driver_earnings_component
          WHERE period_start >= $1::date AND period_end <= $2::date
            AND ($3::text IS NULL OR platform=$3)
@@ -548,10 +564,14 @@ export function revenueRoutes(app, { q, wrap, range }) {
          driver_statement_day is those components with the overlap already
          settled to one row per driver-day (src/rollup.js), which also makes
          the window a range of DAYS rather than of report periods: a week whose
-         Monday fell outside the window used to drag all seven days in. */
+         Monday fell outside the window used to drag all seven days in.
+
+         Filed statements only (CAL-M1b): the running week's REST tail carries
+         the tips since the last daily payout, not the week's, and no fill
+         exists for tips — the week is named in running_week instead. */
       q(`SELECT platform, round(sum(tips)::numeric,2) tips
          FROM driver_statement_day
-         WHERE source <> 'ledger' AND day BETWEEN $1::date AND $2::date
+         WHERE source <> 'ledger' AND ${filedStatement()} AND day BETWEEN $1::date AND $2::date
            AND ($3::text IS NULL OR platform=$3)
            AND ($4::text IS NULL OR fleet_id=$4)
          GROUP BY 1`, p),
@@ -562,6 +582,32 @@ export function revenueRoutes(app, { q, wrap, range }) {
       /* What the collector last managed on each source, so a channel with no
          row can say why rather than not appear. See api/channels_sql.js. */
       q(channelHealthSql()),
+      /* The DAYS the tree's report periods cover, as a union (SIB7, at
+         components_span below): over the distinct periods, which is a few
+         rows per week, not the component rows. */
+      q(`SELECT count(DISTINCT g.d)::int AS days
+           FROM (SELECT DISTINCT period_start, period_end FROM driver_earnings_component
+                  WHERE period_start >= $1::date AND period_end <= $2::date
+                    AND ($3::text IS NULL OR platform=$3)
+                    AND ($4::text IS NULL OR fleet_id=$4)) pr,
+                generate_series(pr.period_start, pr.period_end, interval '1 day') AS g(d)`, p),
+    ]);
+    /* THE OPEN STATEMENT WEEK, the way /api/kpis takes it (2026-12-17, CAL-M1b).
+       ─────────────────────────────────────────────────────────────────────
+       platformStatements() sums every statement row, and for the week still
+       running Uber's only rows are its REST tail — what is unpaid since each
+       driver's last DAILY payout. This page then counted Uber on that tail as
+       its "statement" while the Overview, running resolveOpenFill on the
+       same rows, put each day's own fares less the measured commission in its
+       place. Measured on production 2026-12-17 for 14–17 Dec: accounted here
+       AED 30,618.83 (Uber 16,657.19 on 4 statement days), /api/kpis
+       118,751.60 — the same rule in api/income_sql.js reaching two answers
+       because only one route was given the fill. Same call, same arguments,
+       before the basis is chosen; a window that does not reach the open week
+       gets nothing (resolveOpenFill clips to the intersection). */
+    const [fillRev, running] = await Promise.all([
+      resolveOpenFill({ q, from, to, platform: p[2], fleet: p[3] }),
+      q(runningWeekSql(), p),
     ]);
 
     const num = (v) => (v == null ? null : Number(v));
@@ -622,6 +668,19 @@ export function revenueRoutes(app, { q, wrap, range }) {
        It had grown its own — sum(fares) + sum(payouts) across everything — and
        that double-counts any platform reporting both, so the Overview and this
        page printed different totals for the same month. */
+    applyFillToPlatforms(byPlatform, fillRev.fill);
+    /* Which part of each row's statement_net is not a statement, said ON the
+       row: the "On-trip (net)" column and its basis note print statement_net,
+       and derived money must not sit there under a caption saying Uber filed
+       it. open_week_replaced is what the fill took out — the tail, or a
+       filed day's statement inside the open period. */
+    for (const x of fillRev.fill.byDay.values()) {
+      const r = byPlatform.get(x.platform);
+      if (!r) continue;
+      r.open_week_derived = +((r.open_week_derived || 0) + (x.now ?? 0)).toFixed(2);
+      r.open_week_replaced = +((r.open_week_replaced || 0) + x.was).toFixed(2);
+      r.open_week_days = (r.open_week_days || 0) + 1;
+    }
     for (const r of byPlatform.values()) {
       chooseBasis(r, windowDays);
       /* Per km follows the BASIS, like every other figure on this row.
@@ -702,6 +761,15 @@ export function revenueRoutes(app, { q, wrap, range }) {
     const totalBookings = rows.reduce((a, r) => a + (r.bookings || 0), 0);
     const darkBookings = dark.reduce((a, r) => a + (r.bookings || 0), 0);
 
+    /* fleetIncome re-runs chooseBasis on every row, so the open week's
+       clause goes onto each row's basis note AFTER it, or it is overwritten. */
+    const income = nameDerived(fleetIncome(rows, windowDays), fillRev);
+    for (const r of rows) {
+      if (r.open_week_derived == null && r.open_week_replaced == null) continue;
+      const n = fillRev.notes.find((x) => x.platform === r.platform);
+      if (n?.why && r.basis_note) r.basis_note = `${r.basis_note}. ${n.why}`;
+    }
+
     res.json({
       window: [from, to],
       platforms: rows,
@@ -726,9 +794,47 @@ export function revenueRoutes(app, { q, wrap, range }) {
            beside it. Computed by api/income_sql.js, which /api/kpis calls too —
            the two pages disagreed by AED 40 on a fixture and by a great deal
            more on a fleet where Yango reports both fares and payouts. */
-        ...fleetIncome(rows, windowDays),
+        ...income,
+        /* How much of statement_net above is the open week's derived money,
+           so the On-trip tile can take it back out of "from the platform
+           statement reports" (CAL-M1b). */
+        statement_derived: fillRev.fill.total || null,
       },
+      /* The days whose cash, tips and Salik are NOT in the statement figures
+         above, and why: the running week's REST tail, left out (CAL-M1b). */
+      running_week: runningWeekOf(running),
       components,
+      /* WHICH DAYS THE PAYOUT TREE DESCRIBES (CAL-R9). The tree is read from
+         report periods WHOLLY inside the window — the component table holds
+         weeks, not days, and a week cut at the window's edge cannot be cut
+         honestly — so a calendar month shows the weeks inside it and drops
+         the two that straddle its ends. November 2026's tree is Nov 2–29: the
+         weeks of Oct 26–Nov 1 (AED 224,074.92 top-level) and Nov 30–Dec 6
+         (162,312.40) are not in it, beside a Payout and an On-trip column
+         that cover all 30 days. A correct sum of 28 days, presented as the
+         window's, is a coverage claim nobody made; so the span is returned
+         and printed under the tree. Null when there is no tree. */
+      /* COVERED DAYS, NOT THE CALENDAR SPAN (FIX-STATUS SIB7, 2026-12-17).
+         `days` was first period to last, so a week missing from the middle —
+         a statement Uber never filed, a week the collector did not reach —
+         was counted as covered: Nov 2 – Nov 29 with Nov 16–22 absent read
+         "28 of its 30 days" over a tree holding 21, and a window whose first
+         and last weeks touched its edges read whole_window and printed no
+         note at all. `days` is now the union of the periods' days, `span_days`
+         the first-to-last span it used to report, and whole_window holds
+         only when every day of the window is covered. On production every
+         Uber week from 2026-09-07 to 12-13 is present, so the gap is latent
+         there today. */
+      components_span: (() => {
+        const firsts = components.map((c) => c.first_period).filter(Boolean).sort();
+        const lasts = components.map((c) => c.last_period).filter(Boolean).sort();
+        if (!firsts.length || !lasts.length) return null;
+        const a = firsts[0], b = lasts[lasts.length - 1];
+        const spanDays = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
+        const days = covered && covered.days != null ? Number(covered.days) : spanDays;
+        return { from: a, to: b, days, span_days: spanDays, gap_days: spanDays - days, window_days: windowDays,
+          whole_window: a <= String(from).slice(0, 10) && b >= String(to).slice(0, 10) && days >= windowDays };
+      })(),
       /* The sentence a reader needs before believing any figure above it. */
       caveat: darkBookings
         ? `${dark.map((r) => r.platform).join(', ')} account for ${darkBookings} of `

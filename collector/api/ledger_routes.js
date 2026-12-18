@@ -88,6 +88,7 @@ import { personMap } from './person_map.js';
 import { aedText } from '../src/util.js';
 import { cardNet, applyCardNet, dubaiToday, NET_FROM } from '../src/card_notes.js';
 import { isPeriod, periodWindow } from './window.js';
+import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
@@ -161,6 +162,13 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
       `WITH live AS (
          SELECT * FROM driver_statement_day
           WHERE NOT pseudo
+            /* Filed rows only (2026-12-17, CAL-M1b): the running week's Uber
+               REST rows carry net and cash since each driver's last DAILY
+               payout, and summed here as "what the driver earned" and his
+               cash they read as a week's. The operator's own rows are NULL
+               and stay. The per-source counts above still show every row
+               held — they describe the table, not a person's money. */
+            AND ${filedStatement()}
             AND day >= coalesce($2::date, '1900-01-01'::date)
             AND day <= coalesce($1::date, (now() AT TIME ZONE 'Asia/Dubai')::date)
        ),
@@ -231,7 +239,7 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
         `SELECT to_char(day, 'YYYY-MM-DD') AS day, unremitted, cash, bank, network_cash,
                 net, trips, source
            FROM driver_statement_day
-          WHERE NOT pseudo AND name_key = $1
+          WHERE NOT pseudo AND name_key = $1 AND ${filedStatement()}
             AND day <= coalesce($2::date, (now() AT TIME ZONE 'Asia/Dubai')::date)
           ORDER BY day DESC LIMIT 60`, [who, to]);
       return res.json({
@@ -298,11 +306,15 @@ export function ledgerRoutes(app, { q, wrap, tx }) {
     const totalUnremitted = held.length
       ? round2(held.reduce((n, p) => n + Number(p.unremitted_latest), 0)) : null;
 
+    /* The days the per-person sums leave out, and why (CAL-M1b). */
+    const running = runningWeekOf(await q(runningWeekSql(),
+      [from || '1900-01-01', to || dubaiToday(), null, null]));
     res.json({
       as_of: asOf,
       from,
       /* The bound the queries were actually given. */
       to,
+      running_week: running,
       /* Said in words at the top, because this is the number the advance
          ledger will lean on and the first question about it is always "for how
          many of our people?". */
@@ -1253,12 +1265,13 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
           before) scanned every trip while the read was live (the review of
           2026-11-25). Inlined, each reference gets the filter. */
        cash_days AS NOT MATERIALIZED (
-         SELECT driver_ext_id, day, trips, valued, value, fare_only
+         SELECT driver_ext_id, day, trips, valued, value, fare_only, coalesce(at_most, 0) AS at_most
            FROM cash_fare_day WHERE day < $4::date
          UNION ALL
          SELECT t.driver_ext_id, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day,
                 count(*)::int, count(t.cash_amount)::int, sum(t.cash_amount),
-                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int
+                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int,
+                count(*) FILTER (WHERE t.cash_basis = 'bolt_price')::int
            FROM trip_cash t
           WHERE (t.requested_at AT TIME ZONE 'Asia/Dubai')::date >= $4::date  /* trip_econ_day_idx */
             AND coalesce(btrim(t.driver_ext_id), '') <> ''
@@ -1271,7 +1284,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             on production that day). 'collected' leaves it out, as it did:
             NULL > effective_on is not true. */
          SELECT t.driver_ext_id, NULL::date, count(*)::int, count(t.cash_amount)::int, sum(t.cash_amount),
-                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int
+                count(*) FILTER (WHERE t.cash_basis = 'fare_only')::int,
+                count(*) FILTER (WHERE t.cash_basis = 'bolt_price')::int
            FROM trip_cash t
           WHERE t.requested_at IS NULL AND coalesce(btrim(t.driver_ext_id), '') <> ''
           GROUP BY 1
@@ -1398,7 +1412,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
                 sum(c.value)            AS value,
                 sum(c.trips)::int       AS trips,
                 sum(c.valued)::int      AS priced,
-                sum(c.fare_only)::int   AS fare_only
+                sum(c.fare_only)::int   AS fare_only,
+                sum(c.at_most)::int     AS at_most
            FROM acct a
            JOIN opening o ON o.person_id = a.driver_id
            JOIN cash_days c ON c.driver_ext_id = a.external_id
@@ -1421,17 +1436,30 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             AND ($2::date IS NULL OR e.effective_on <= $2::date)
           GROUP BY e.person_id
        ),
-       /* The denominator, summed over THE SAME account list. */
+       /* The denominator, summed over THE SAME account list.
+          ────────────────────────────────────────────────────────────────
+          WHAT THE PERSON'S WORK GENERATED, on every platform (2026-12-17,
+          CAL-C3). This summed driver_payout_day.earnings — Uber's payout
+          report (the bank wire, already net of the cash the driver kept) and
+          Yango's rows, which are all 0.00 — so hotel, Bolt and Yango work did
+          not exist here: a hotel-only driver with AED 55,105.30 of completed
+          work read as a measured 0.00, and in November 16 people with AED
+          97,650.85 of non-Uber fares read 0.00 or "none of this person's
+          linked accounts reported earnings" (the calculation audit). It is
+          now driver_day.money over the same accounts: Uber's statement net,
+          after Uber's fee, and the Bolt, hotel and Yango trips at their prices
+          — the money the Earnings tab shows, before any of it was paid out. */
        rev AS (
          SELECT a.driver_id AS person_id,
-                sum(p.earnings)      AS earned,
-                sum(p.cash_earnings) AS cash_earned,
-                count(DISTINCT p.day)::int AS days,
-                count(DISTINCT a.external_id)::int AS accounts_with_revenue
+                sum(dd.money)        AS earned,
+                NULL::numeric        AS cash_earned,
+                count(DISTINCT dd.day) FILTER (WHERE dd.money <> 0)::int AS days,
+                count(DISTINCT a.external_id) FILTER (WHERE dd.money <> 0)::int AS accounts_with_revenue
            FROM acct a
-           JOIN driver_payout_day p ON p.driver_ext_id = a.external_id
-          WHERE ($1::date IS NULL OR p.day >= $1::date)
-            AND ($2::date IS NULL OR p.day <= $2::date)
+           JOIN driver_day dd ON dd.driver_ext_id = a.external_id
+          WHERE dd.money IS NOT NULL
+            AND ($1::date IS NULL OR dd.day >= $1::date)
+            AND ($2::date IS NULL OR dd.day <= $2::date)
           GROUP BY a.driver_id
        ),
        n AS (SELECT driver_id, count(*)::int AS accounts FROM acct GROUP BY driver_id),
@@ -1466,7 +1494,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
               to_char(tk.first_on,'YYYY-MM-DD') AS taken_first_on,
               to_char(tk.last_on,'YYYY-MM-DD')  AS taken_last_on,
               c.value AS collected_value, c.trips AS collected_trips,
-              c.priced AS collected_priced, c.fare_only AS collected_fare_only,
+              c.priced AS collected_priced, c.fare_only AS collected_fare_only, c.at_most AS collected_at_most,
               h.amount AS handed_amount, h.n AS handed_n
          FROM driver dr
          LEFT JOIN n   ON n.driver_id = dr.id
@@ -1530,6 +1558,11 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
       const unpriced = cashKnown && r.collected_trips
         ? r.collected_trips - r.collected_priced : 0;
       const fareOnly = cashKnown ? (Number(r.collected_fare_only) || 0) : 0;
+      /* THE OTHER DIRECTION (the review of the cash fixes, 2026-12-17): an
+         Ecosine Bolt cash trip is valued at Bolt's price, which a cash
+         discount Bolt did not report would reduce — a CEILING, where a
+         fare-only trip is a floor (sql/schema_v136.sql, 'bolt_price'). */
+      const atMostN = cashKnown ? (Number(r.collected_at_most) || 0) : 0;
 
       const owed = cashKnown ? round2(advance + deduction + cash) : null;
       const owedReason = cashKnown ? null
@@ -1542,7 +1575,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         : (r.accounts === 0
           ? 'this person has no platform account linked, so no revenue can be attributed to '
             + 'them. A new hire, or somebody paid only a salary.'
-          : 'none of this person\'s linked accounts reported earnings in this window.');
+          : 'none of this person\'s linked accounts carries money in this window — no platform '
+            + 'statement and no priced trip.');
 
       const measurable = owed != null && earned != null && earned > 0 && pct != null;
       const ratio = measurable ? round2((owed / earned) * 100) : null;
@@ -1597,6 +1631,15 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
             handed_in_entries: r.handed_n || 0,
+            collected_at_most_trips: atMostN,
+            is_at_most: atMostN > 0,
+            at_most_reason: atMostN > 0
+              ? `${atMostN} of them are Bolt cash trips with no Bolt order held, valued at Bolt\'s price, `
+                + 'which a cash discount Bolt did not report would reduce — so the collected half may be '
+                + 'ABOVE what was taken'
+                + ((unpriced > 0 || fareOnly > 0) ? '. With the floor terms as well, neither bound holds: '
+                  + 'the figure may err either way.' : ', and the true figure is at most this.')
+              : null,
             is_a_floor: unpriced > 0 || fareOnly > 0,
             floor_reason: (unpriced > 0 || fareOnly > 0)
               ? [
@@ -1615,9 +1658,10 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
               : null,
             from: 'an opening position stated by the accounts team, plus what cash-marked trips '
               + 'since that date put in this person\'s hands over their accounts, minus deposits '
-              + 'recorded since. The per-trip amount is the platform\'s own payments figure where '
-              + 'it survives and the fare otherwise — sql/schema_v80.sql\'s trip_cash view owns '
-              + 'that choice and the register prints the same lines. Trips and not '
+              + 'recorded since. The per-trip amount is the platform\'s own cash figure where it '
+              + 'survives — Uber\'s payments report; Bolt\'s price less the rider\'s cash discount '
+              + 'where Bolt\'s order is held — and the price otherwise; the trip_cash view '
+              + '(sql/schema_v136.sql) owns that choice and the register prints the same lines. Trips and not '
               + 'driver_statement_day.unremitted, which is keyed on a name and joinable to a '
               + 'person for only 16.3% of its value.',
           } : null,
@@ -1625,6 +1669,9 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         },
         pay_book: r.pay == null ? null : round2(Number(r.pay)),
         earned: earned == null ? null : round2(earned),
+        /* What "earned" is, said with it (CAL-C3). */
+        earned_basis: 'what the work generated on every platform: Uber\'s statement net, after Uber\'s fee; '
+          + 'Bolt, hotel and Yango trips at their prices, before any commission they did not report',
         earned_absent_reason: revReason,
         earning_days: r.days ?? null,
         exposure_pct: ratio,
@@ -1879,8 +1926,10 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
              book AS (SELECT person_id, sum(amount) AS owed FROM driver_ledger
                        WHERE entry_source <> 'verification' AND book IN ('advance','deduction')
                        GROUP BY person_id),
-             rev AS (SELECT a.driver_id AS person_id, sum(p.earnings) AS earned
-                       FROM acct a JOIN driver_payout_day p ON p.driver_ext_id = a.external_id
+             /* The same denominator as the exposure list (CAL-C3). */
+             rev AS (SELECT a.driver_id AS person_id, sum(dd.money) AS earned
+                       FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id
+                      WHERE dd.money IS NOT NULL
                       GROUP BY a.driver_id)
          SELECT count(*) FILTER (WHERE r.earned > 0
                   AND (b.owed / r.earned) * 100 > $1::numeric)::int AS over_new,

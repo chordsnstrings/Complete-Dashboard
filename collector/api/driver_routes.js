@@ -23,13 +23,17 @@ import { seatOf } from './where_routes.js';
 import { REAL_FIX } from './telemetry_sql.js';
 import { routePieces, parkingSpots, wholeDays, TRACK_FIX_CAP } from './movement_track.js';
 import { dayTrips, dayOnline, dayMovement, MOVEMENT_FLOOR_DAY } from './driver_day_core.js';
+import { moneyGrainSql } from './money_grain_sql.js';
+/* A window's money grain and label, from the days that carry money (CAL-M6). */
+const MG = moneyGrainSql();
 /* "L1 and L2" for a sentence; the page's own helper lives in the browser. */
 const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 /* One definition of a driver's position among their peers — see the pct()
    helper below, which used to be a second copy of it. */
 import { position } from './performance_sql.js';
 import { CANCEL_CASE, DECLINED_SQL } from './cancellation_sql.js';
-import { fleetIncome, COMPLETED_SQL } from './income_sql.js';
+import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY, HAS_FARE_SQL } from './income_sql.js';
+import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 /* The alerts-per-distance rule, shared with the fleet headline and both
    economics ledgers so this page cannot disagree with the tables that link
    to it. See api/alert_coverage_sql.js for the rule and its assumption. */
@@ -585,7 +589,12 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
      pay AS (
        SELECT driver_ext_id,
               round(sum(earnings)::numeric, 2) AS payout,
-              count(DISTINCT day)::int AS payout_days
+              /* A day with a ROW is not a day with a payout (FIX-STATUS SIB6, CAL-M2's
+                 rule, PAYOUT_MONEY_DAY in api/income_sql.js): Yango's summary rows have
+                 carried trips and hours and no money since mid-October 2026, so counting
+                 rows said Yango paid on 87 of the 86 days it worked over the 90 days to
+                 2026-12-17 while money stood on 24 of them. */
+              count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int AS payout_days
          FROM driver_payout_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($3::text IS NULL OR platform = $3)
@@ -615,11 +624,9 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        SELECT driver_ext_id,
               round(sum(money)::numeric, 2) AS money,
               count(*) FILTER (WHERE money IS NOT NULL)::int AS money_days,
-              CASE WHEN bool_or(money IS NOT NULL AND money_period_days IS NULL) THEN NULL
-                   ELSE max(money_period_days) END AS money_period_days,
-              CASE WHEN count(DISTINCT money_source) FILTER (WHERE money_source <> 'none') > 1
-                   THEN 'mixed'
-                   ELSE max(money_source) FILTER (WHERE money_source <> 'none') END AS money_source
+              /* From the days that carry money (api/money_grain_sql.js, CAL-M6). */
+              ${MG.period} AS money_period_days,
+              ${MG.source} AS money_source
          FROM driver_day
         WHERE day BETWEEN $1::date AND $2::date
           AND ($4::text IS NULL OR fleet_id = $4)
@@ -871,6 +878,11 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
            and when what reported it could not say over what period, and only
            the second makes the person's total unstatable. */
         _grainUnknown: r.money != null && r.money_period_days == null,
+        /* The same, over the accounts that carry money (CAL-M6): an account
+           whose money in the window is nought — an idle Uber account's 0.00
+           weekly statement beside hotel fares — says nothing about the
+           grain or the label of the person's money. */
+        _nz: Number(r.money) ? { period: r.money_period_days, source: r.money_source, unknown: r.money_period_days == null } : null,
         _ratingTrips: r.platform_rating != null ? (r.platform_lifetime_trips || 0) : -1,
         /* WHICH account carries the face. A person with a hotel record and an
            Uber one has two rows here and only Uber files a photograph, so the
@@ -914,6 +926,14 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     }
     if (r.money_source && r.money_source !== cur.money_source) {
       cur.money_source = cur.money_source ? 'mixed' : r.money_source;
+    }
+    if (Number(r.money)) {
+      if (!cur._nz) cur._nz = { period: r.money_period_days, source: r.money_source, unknown: r.money_period_days == null };
+      else {
+        if (r.money_period_days == null) cur._nz.unknown = true;
+        else cur._nz.period = Math.max(cur._nz.period || 0, r.money_period_days);
+        if (r.money_source && r.money_source !== cur._nz.source) cur._nz.source = cur._nz.source ? 'mixed' : r.money_source;
+      }
     }
     /* The platform's own opinion of the person, folded across their
        accounts. NOT averaged: two platforms rating the same human are two
@@ -1004,6 +1024,12 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        here rather than in the fold so the flag cannot survive into the
        payload as a private field somebody starts reading. */
     if (p._grainUnknown) p.money_period_days = null;
+    /* Where any account carries money, the grain and label are those
+       accounts' alone (CAL-M6, and api/money_grain_sql.js for the rule). */
+    if (p._nz) {
+      p.money_period_days = p._nz.unknown ? null : (p._nz.period ?? null);
+      p.money_source = p._nz.source ?? p.money_source;
+    }
     /* This origin's address for the copy we hold, or null. Never Uber's
        signed URL — see photoHref in api/redact.js. */
     p.picture_url = photoHref(p._photo?.platform, p._photo?.id);
@@ -1015,7 +1041,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
        field is that its presence means something. */
     delete p.photo_absent_reason;
     if (!p.picture_url && p._photoMiss) p.photo_absent_reason = p._photoMiss;
-    delete p._days; delete p._multiAccountDays; delete p._grainUnknown; delete p._ratingTrips;
+    delete p._days; delete p._multiAccountDays; delete p._grainUnknown; delete p._nz; delete p._ratingTrips;
     delete p._photo; delete p._photoMiss; delete p.has_photo; delete p.photo_platform;
     return {
       ...p,
@@ -1665,8 +1691,24 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
           WHERE driver_ext_id = ANY($3) AND period_start = period_end
             AND period_start BETWEEN $1::date AND $2::date
           GROUP BY 1),
+       /* JOB TIME FROM THE ACCOUNTS THAT CARRY THE ONLINE TIME (CAL-T1).
+          ────────────────────────────────────────────────────────────────
+          online_min exists only on an Uber account — availability comes
+          from driver_timeline_event, which is Uber's alone — and this summed
+          on_job_min over EVERY account the person had on the day: the hotel
+          bookings, the Bolt and the Yango rides went over the top of the
+          ratio while only Uber's online time sat under it. On production for
+          November 2026 one driver read 246.6% — Uber job 543 min plus 4,310
+          min of hotel jobs on the same days, over 1,969 min online on Uber;
+          Uber over Uber is 27.6% — and 79 of the 102 people with
+          availability carried other channels' job time on their online days.
+          So the ratio's numerator is the job time on the accounts that carry
+          an online figure for the day; every account's job time is kept
+          beside it under its own name for the totals that want all work. */
        av AS (
-         SELECT day, sum(online_min) online_min, sum(on_job_min) on_job_min,
+         SELECT day, sum(online_min) online_min,
+                sum(on_job_min) FILTER (WHERE online_min IS NOT NULL) on_job_min,
+                sum(on_job_min) on_job_min_all,
                 sum(idle_online_min) idle_online_min
            FROM driver_day
           WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
@@ -1676,6 +1718,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                      ELSE av.online_min / 60.0 END AS online_h,
                 CASE WHEN ph.hours_online IS NOT NULL THEN ph.hours_on_trip
                      ELSE av.on_job_min / 60.0 END AS on_job_h,
+                CASE WHEN ph.hours_online IS NOT NULL THEN ph.hours_on_trip
+                     ELSE av.on_job_min_all / 60.0 END AS on_job_h_all,
                 /* Always the stored one: idle-online is online minus on-job
                    measured against the same clock, and no platform here
                    publishes it at all. */
@@ -1699,8 +1743,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
           of work rather than every day of measurement. */
        SELECT round(sum(online_h)::numeric,1) online_h,
               round(sum(on_job_h) FILTER (WHERE basis IS NOT NULL)::numeric,1) on_job_h,
-              round(sum(on_job_h)::numeric,1) on_job_h_all_days,
-              count(*) FILTER (WHERE on_job_h IS NOT NULL)::int on_job_days_all,
+              round(sum(on_job_h_all)::numeric,1) on_job_h_all_days,
+              count(*) FILTER (WHERE on_job_h_all IS NOT NULL)::int on_job_days_all,
               round(sum(idle_h) FILTER (WHERE basis IS NOT NULL)::numeric,1) idle_online_h,
               count(*) FILTER (WHERE basis IS NOT NULL)::int online_days,
               count(*) FILTER (WHERE basis = 'platform')::int platform_days,
@@ -1765,8 +1809,11 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                    /api/economics/drivers have always selected it. */
                 count(DISTINCT local_day)::int booking_days
          FROM trip_norm WHERE ${TW} AND is_booking GROUP BY 1`, p),
+      /* payout_days over rows that carry money (CAL-M2, PAYOUT_MONEY_DAY in
+         api/income_sql.js): a Yango summary row since mid-October 2026 is
+         trips and hours with no money, and is not a day a payout covered. */
       q(`SELECT platform, round(sum(earnings)::numeric,2) payouts,
-                count(DISTINCT day)::int payout_days
+                count(DISTINCT day) FILTER (WHERE ${PAYOUT_MONEY_DAY()})::int payout_days
          FROM driver_payout_day
          WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
          GROUP BY 1`, p),
@@ -1807,15 +1854,30 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        workbook, and `source <> 'ledger'` excludes those anyway — for the
        reason api/income_sql.js:154 gives, and the one /api/day was caught
        breaking. */
-    const stmtByPlat = await q(
+    /* FILED statements, and the running week from the trips (2026-12-17,
+       CAL-M1b). The running week's rows are Uber's REST tail — what is unpaid
+       since the driver's last DAILY payout — and this Money in tile took them
+       as his week: one driver read AED 87.44 (153.00 × 4/7, his last two
+       trips) for a week whose 13 trips came to 508.03, the same figure CAL-M1
+       took off his Activity tab. Those days are now his own trips' fare plus
+       Uber's fee on each, the value driver_day gives them, so the tile and the
+       tab add up the same running week. */
+    const [stmtByPlat, openTail] = await Promise.all([q(
       `SELECT platform, round(sum(net)::numeric, 2) statement_net,
               count(DISTINCT day)::int statement_days
          FROM driver_statement_day
-        WHERE source <> 'ledger' AND driver_ext_id = ANY($3)
+        WHERE source <> 'ledger' AND driver_ext_id = ANY($3) AND ${filedStatement()}
           AND day BETWEEN $1::date AND $2::date AND net IS NOT NULL
-        GROUP BY 1`, p);
+        GROUP BY 1`, p),
+    q(openTailTripsSql('AND n.driver_ext_id = ANY($3)'), p.slice(0, 3))]);
     for (const t2 of stmtByPlat) Object.assign(plat(t2.platform), {
       statement_net: n(t2.statement_net), statement_days: t2.statement_days ?? 0 });
+    for (const t2 of openTail) {
+      const e = plat(t2.platform);
+      e.statement_net = n(Number(e.statement_net || 0) + Number(t2.open_net));
+      e.statement_days = (e.statement_days || 0) + (t2.open_days || 0);
+      e.open_week_from_trips = n(Number(e.open_week_from_trips || 0) + Number(t2.open_net));
+    }
     /* DAYS IN THE WINDOW, counted on the days and not on the timestamps.
        ─────────────────────────────────────────────────────────────────────
        win() widens the upper bound to 23:59:59.999 (see DAYWIN above), so the
@@ -1936,9 +1998,22 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
 
        Only the top of the tree is summed. little_fare, surge, wait_time,
        cancellation and the rest all carry parent 'fare' and are its
-       components; adding them would double the total. 'net_fare' is the same
-       line under the other platforms' vocabulary, a direct child of their
-       'earnings' root, and no child is named either thing. */
+       components; adding them would double the total.
+
+       And only 'fare' (CAL-M8, 2026-12-17). This summed category IN ('fare',
+       'net_fare') on the premise that net_fare was "the same line under the
+       other platforms' vocabulary". It is not: net_fare is the REST payments
+       surface's fare NET of Uber's fee (src/rollup.js: your_earnings − tip −
+       taxes IS net_fare), and since August both surfaces write the same Uber
+       periods, so a gross fare and a partial net were added together. One
+       driver's November read 10,642.53 against a fare line of 10,468.26 —
+       +174.27 of REST net_fare on the same four weeks; fleet-wide the periods
+       inside November carry AED 18,790.02 of it beside AED 1,385,038.42 of
+       fare, every one of 472 driver-periods holding both lines. The periods that hold net_fare ALONE are REST snapshots of
+       net (149 four-day windows in August, the running week in December):
+       not a fare line either, and a "Gross revenue" made of them is the
+       wrong figure under the right label. Hidden while Uber trips carry
+       prices — this shows only when none does — and right when it shows. */
     const [sfare] = await q(
       `SELECT round(sum(amount)::numeric, 2)                       AS statement_fares,
               count(DISTINCT (period_start, period_end))::int      AS statement_fare_periods,
@@ -1947,7 +2022,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               array_agg(DISTINCT category)                         AS statement_fare_lines
          FROM driver_earnings_component
         WHERE driver_ext_id = ANY($3)
-          AND category IN ('fare', 'net_fare')
+          AND category = 'fare'
           AND period_start >= $1::date AND period_end <= $2::date`, p);
 
     /* THE OTHER FIGURE THIS SAME PAGE PRINTS FOR THE SAME DAYS.
@@ -2017,12 +2092,11 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               /* NULL, not 7, where any contributing statement does not record
                  its own window. Guessing the grain is the same class of
                  mistake as guessing the money (src/rollup.js:1133). */
-              CASE WHEN bool_or(money IS NOT NULL AND money_period_days IS NULL) THEN NULL
-                   ELSE max(money_period_days) END                 AS day_money_period_days,
-              CASE WHEN count(DISTINCT money_source) FILTER (WHERE money_source <> 'none') > 1
-                   THEN 'mixed'
-                   ELSE max(money_source) FILTER (WHERE money_source <> 'none') END
-                                                                   AS day_money_source,
+              /* …read from the days that carry money (api/money_grain_sql.js,
+                 CAL-M6): a 0.00 statement day says nothing about the grain of
+                 money that came from somewhere else. */
+              ${MG.period}                                         AS day_money_period_days,
+              ${MG.source}                                         AS day_money_source,
               /* The statement side. net is the platform's OWN net, not
                  gross - fees: several channels report all three and they do
                  not reconcile to each other, which is a fact about the feeds
@@ -2072,9 +2146,25 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        covers: an Uber booking on a day its weekly statement has not reached
        yet (the case the floor was written for — 2026-09-10, nine Uber
        bookings before the week's report landed), or a booking on a channel
-       that files no statement and sent no fare. Keyed on the booking's own
-       account and Dubai day against driver_day.stmt_net, the column that
-       decides whether driver_day.money took the statement for that day. */
+       that files no statement and sent no fare. Keyed on the booking's Dubai
+       day against driver_day.stmt_net, the column that decides whether
+       driver_day.money took the statement for that day.
+
+       ON ANY OF THE PERSON'S ROWS, not the booking's own account's
+       (FIX-STATUS SIB8, 2026-12-17). src/rollup.js puts a person-day's money
+       — his statement with it — on ONE of his accounts' driver_day rows: the
+       owner, his busiest account that day on any channel. So an Uber booking
+       on an account that was not the owner found stmt_net NULL on its own row
+       and was counted as money missing from day_money, although day_money
+       (the query above, over the same $3) holds that statement on the
+       owner's row, and Money in read "at least" — the owner-account cause
+       CAL-M3 fixed in the money breakdown. Over the same $3 as day_money, so
+       the floor and the total it qualifies are read off one set of rows.
+       driver_day.stmt_net is Uber's alone: the rollup builds it from
+       driver_statement_day without the operator's ledger, and every other
+       row there is Uber's REST statement ('uber_rest'), so a non-null
+       stmt_net on any of his rows is Uber's statement reaching that day.
+       Matches no booking on production today. */
     const [unstated] = await q(
       `SELECT count(*)::int AS n,
               count(*) FILTER (WHERE n.platform = 'uber')::int AS uber
@@ -2082,7 +2172,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         WHERE ${TW} AND n.is_booking AND (${COMPLETED_SQL('n.status')}) AND NOT n.has_fare
           AND NOT (n.platform = 'uber' AND EXISTS (
                 SELECT 1 FROM driver_day dd
-                 WHERE dd.driver_ext_id = n.driver_ext_id AND dd.day = n.local_day
+                 WHERE dd.driver_ext_id = ANY($3) AND dd.day = n.local_day
                    AND dd.stmt_net IS NOT NULL))`, p);
 
     /* THE CASH THE TRIP FEED KNOWS ABOUT, which is not the cash the statements
@@ -2170,6 +2260,52 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const num = (v) => (v == null ? null : Number(v));
     const hoursOnline = num(kept?.online_h);
     const hoursOnJob = num(kept?.on_job_h);
+    /* WHY THERE ARE NO HOURS, SAID BY THE SERVER (CAL-T8, 2026-12-17).
+       ─────────────────────────────────────────────────────────────────────
+       The tile printed one fixed sentence for every absence — "no channel
+       this driver works publishes availability" — and it was false twice
+       over. Yango DOES publish hours, by the week: one driver on production
+       had 57.4 + 162.5 + 30.5 = 250.4 h filed for 9–29 November and was told
+       no channel publishes any (two such drivers, 434 h, in November). And
+       Uber publishes availability: a driver with an Uber account and no
+       timeline in the window was told the same thing. The figure stays
+       absent — this tile counts DAILY figures, and a week divided by seven is
+       the arithmetic the ph CTE above refuses — but the reason is now the
+       true one, measured here. */
+    let hoursAbsent = null;
+    if (hoursOnline == null) {
+      const weekly = await q(
+        `SELECT platform, count(*)::int AS reports, round(sum(hours_online)::numeric, 1)::float AS hours,
+                array_agg(DISTINCT (period_end - period_start + 1) ORDER BY (period_end - period_start + 1)) AS lens
+           FROM driver_performance
+          WHERE driver_ext_id = ANY($3) AND period_start < period_end
+            AND period_end >= $1::date AND period_start <= $2::date AND hours_online > 0
+          GROUP BY 1 ORDER BY 1`, p);
+      const NAME = { uber: 'Uber', yango: 'Yango', bolt: 'Bolt', hotel: 'The hotel channel' };
+      const plats = new Set(d.platforms || []);
+      const said = [];
+      if (weekly.length) {
+        const who = weekly.map((w) => NAME[w.platform] || w.platform).join(' and ');
+        const h = Math.round(weekly.reduce((a, w) => a + Number(w.hours || 0), 0) * 10) / 10;
+        const n = weekly.reduce((a, w) => a + w.reports, 0);
+        /* "Weekly" only when every report IS a week (review of 2026-12-17):
+           Yango filed 31-day and 4-day reports with hours in July and August
+           2026 (18 and 22 rows on production), and calling those weekly is
+           the same kind of false reason this sentence exists to replace. */
+        const lens = [...new Set(weekly.flatMap((w) => (w.lens || []).map(Number)))].sort((a, b) => a - b);
+        said.push(lens.length === 1 && lens[0] === 7
+          ? `${who} reported this driver\u2019s hours by the week only \u2014 ${h} h over ${n} weekly report${n === 1 ? '' : 's'} touching these days `
+            + '\u2014 and this tile counts daily figures; the weekly ones are under What each platform paid on the Earnings tab'
+          : `${who} reported this driver\u2019s hours only in reports covering several days \u2014 ${h} h over ${n} report${n === 1 ? '' : 's'} `
+            + `of ${lens.join(' and ')} days touching these days \u2014 and this tile counts daily figures; those reports are under `
+            + 'What each platform paid on the Earnings tab');
+      }
+      if (plats.has('uber') && !weekly.some((w) => w.platform === 'uber')) {
+        said.push('Uber publishes availability, and its feed holds none for this driver on these days');
+      }
+      hoursAbsent = said.length ? said.join('; ')
+        : 'no channel this driver works publishes daily availability: Uber is the only one that does, and this driver has no Uber account';
+    }
     /* Both operands checked, and that is not pedantry.
        ─────────────────────────────────────────────────────────────────────
        This read `perf?.hours_online ? (perf.hours_on_trip / perf.hours_online)`
@@ -2184,6 +2320,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const utilisation = hoursOnline && hoursOnJob != null
       ? +((hoursOnJob / hoursOnline) * 100).toFixed(1) : null;
     res.json({ ...t, ...shift, ...perf, ...fleetIncome([...byPlat.values()], windowDays),
+      /* How much of the statement money is the running Uber week valued from
+         his trips — Uber has not filed it yet (CAL-M1b). */
+      open_week_from_trips: [...byPlat.values()].reduce((a, r) => (r.open_week_from_trips == null ? a
+        : +((a || 0) + Number(r.open_week_from_trips)).toFixed(2)), null),
       /* The length of the window the caller asked for, so a tile can compare it
          with payout_period_days above and tell a whole payout from a share of
          one. The page knows its own dates, but the comparison is a statement
@@ -2247,6 +2387,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       cash_unvalued: taken?.cash_unvalued ?? 0,
       cash_booking_platforms: cashTrips?.cash_booking_platforms ?? [],
       hours_online: hoursOnline,
+      /* The true reason hours_online is absent (CAL-T8): null when it is not. */
+      hours_online_absent: hoursAbsent,
       /* on_job, not on_trip: request to dropoff, which contains the approach
          and the rider's wait. No feed here separates them. */
       hours_on_job: hoursOnJob,
@@ -3009,10 +3151,23 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
   }));
 
   /* ── weekday × hour: when this person actually works ───────────────── */
+  /* REVENUE IS has_fare'S MONEY HERE TOO (FIX-STATUS SIB1, 2026-12-17).
+     ─────────────────────────────────────────────────────────────────────
+     This read `trip` and summed price over every row, so a complimentary
+     ride — which carries the price it would have cost and charged nobody —
+     was revenue in this person's weekday-hour cells. CAL-R8 moved /api/mix
+     and /api/mix/detail onto has_fare (sql/schema_v18.sql: a price, and not
+     a complimentary payment type); the driver page's heatmap, mix, standing
+     and territory kept the old sum. Measured on production: 13 complimentary
+     hotel rides worth AED 1,130.00 across 7 accounts in November 2026, and
+     49 worth AED 2,814.64 from September to mid-December — each one counted
+     as that driver's revenue on his own page while #revenue and the tiles
+     above it left it out. It still reads `trip` (the person predicate is on
+     trip's own columns), with the view's rule as HAS_FARE_SQL. */
   app.get('/api/driver/heatmap', withDriver(async (req, res, d, p) => res.json(await q(
     `SELECT extract(dow from requested_at AT TIME ZONE 'Asia/Dubai')::int dow,
             extract(hour from requested_at AT TIME ZONE 'Asia/Dubai')::int h,
-            count(*)::int trips, round(sum(price)::numeric, 2) revenue
+            count(*)::int trips, round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue
      FROM trip WHERE ${TW} GROUP BY 1,2 ORDER BY 1,2`, p))));
 
   /* ── standing against the fleet, as percentiles ────────────────────── */
@@ -3069,7 +3224,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               max(driver_name) AS driver_name,
               count(*)::int trips,
               count(DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date)::int days,
-              sum(distance_km) km, sum(price) revenue,
+              /* has_fare (SIB1): "Revenue booked" ranks what was charged,
+                 and a complimentary ride charged nobody. */
+              sum(distance_km) km, sum(price) FILTER (WHERE has_fare) revenue,
               avg(distance_km) FILTER (WHERE has_distance) avg_km,
               100.0*count(*) FILTER (WHERE outcome='completed')
                    /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) completion,
@@ -3236,7 +3393,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               -- has_distance is not in scope: the same three conditions the
               -- view's column is made of.
               round(avg(distance_km) FILTER (WHERE distance_km > 0 AND distance_km < 500)::numeric,1) avg_km,
-              round(avg(price)::numeric,2) avg_fare
+              -- has_fare, inline for the same reason (SIB1, HAS_FARE_SQL): a
+              -- complimentary ride's price is not a fare to average.
+              round(avg(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric,2) avg_fare
        FROM trip WHERE ${TW} AND pickup_lat IS NOT NULL AND pickup_lat <> 0
        GROUP BY 1,2 ORDER BY n DESC LIMIT 400`, p);
     const dropoffs = await q(
@@ -3296,9 +3455,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        the caption says so. */
     const placedAt = async (end, extra = '') => {
       const PLACED = `
-      SELECT t.distance_km, t.price,
+      SELECT t.distance_km, t.price, t.fare_ok,
              ${placedArea(end)} AS area, ${placedBasis(end)} AS basis, ${placedReason(end)} AS reason
-        FROM (SELECT platform, external_id, ${end}_addr, distance_km, price FROM trip WHERE ${TW}${extra}) t
+        FROM (SELECT platform, external_id, ${end}_addr, distance_km, price, ${HAS_FARE_SQL()} AS fare_ok
+                FROM trip WHERE ${TW}${extra}) t
         ${placeJoin()}`;
       const rows = await q(
         `SELECT area, CASE WHEN area IS NULL THEN reason END AS reason, count(*)::int n,
@@ -3308,7 +3468,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                 count(*) FILTER (WHERE basis = 'coordinates')::int AS n_coordinates,
                 count(*) FILTER (WHERE basis = 'tracker')::int AS n_tracker,
                 round(avg(distance_km) FILTER (WHERE distance_km > 0 AND distance_km < 500)::numeric,1) avg_km,
-                round(avg(price)::numeric,2) avg_fare
+                round(avg(price) FILTER (WHERE fare_ok)::numeric,2) avg_fare
          FROM (${PLACED}) r
          GROUP BY 1, 2 ORDER BY n DESC, area NULLS LAST LIMIT 25`, p);
       const list = rows.map(({ n_address, n_address_name, n_plus_code, n_coordinates, n_tracker, ...r }) => (r.area
@@ -3649,11 +3809,14 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                    ELSE '60 km+' END label,
               CASE WHEN distance_km < 3 THEN 1 WHEN distance_km < 7 THEN 2 WHEN distance_km < 15 THEN 3
                    WHEN distance_km < 30 THEN 4 WHEN distance_km < 60 THEN 5 ELSE 6 END ord,
-              count(*)::int n, round(sum(price)::numeric, 2) revenue,
-              round(avg(price)::numeric,2) avg_fare
+              /* has_fare, as /api/mix (SIB1, at /api/driver/heatmap above):
+                 a complimentary ride is neither revenue nor a fare to average. */
+              count(*)::int n, round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue,
+              round(avg(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric,2) avg_fare
        FROM trip WHERE ${TW} AND distance_km IS NOT NULL GROUP BY 1,2 ORDER BY ord`, p);
     const one = (col) => q(
-      `SELECT coalesce(${col},'unknown') label, count(*)::int n, round(sum(price)::numeric, 2) revenue
+      `SELECT coalesce(${col},'unknown') label, count(*)::int n,
+              round(sum(price) FILTER (WHERE ${HAS_FARE_SQL()})::numeric, 2) revenue
        FROM trip WHERE ${TW} GROUP BY 1 ORDER BY n DESC LIMIT 20`, p);
     const [product, payment, status, platform] = await Promise.all(
       [one('product'), one('payment_type'), one('status'), one('platform')]);
@@ -3801,22 +3964,35 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        leading space folds to " ali khan" and would miss a key built by
        canonSql, which trims. Cheap here — the day range bounds the scan. */
     const DSD_PERSON = `(driver_ext_id = ANY($3) OR 'name:' || btrim(name_key) = ANY($3))`;
+    /* THE RUNNING WEEK, LEFT OUT AND NAMED (2026-12-17, CAL-M1b). Its rows
+       are Uber's REST tail — net, cash, tips and Salik since the driver's last
+       DAILY payout, not the week's — so every sum here is over FILED rows
+       (F), and the tail's days are counted apart so the page can say which
+       days are missing and why rather than show a quieter week. */
+    const F = `FILTER (WHERE ${filedStatement()})`;
     const [tips] = await q(
-      `SELECT round(sum(tips)::numeric,2) tips, round(sum(net)::numeric,2) fare,
+      `SELECT round(sum(tips) ${F}::numeric,2) tips, round(sum(net) ${F}::numeric,2) fare,
               /* The Cash column on this page carried a note saying no statement
                  separates the cash a driver already took from the net figure.
                  driver_statement_day.cash is sql/schema_v25.sql:41, and this
                  very query reads that table. Selected now, so the column can
                  stop apologising for a value that was there all along. */
-              round(sum(cash)::numeric,2) cash,
-              round(sum(gross)::numeric,2) gross,
-              round(sum(fees)::numeric,2) fees,
-              round(sum(salik)::numeric,2) salik,
-              count(DISTINCT day)::int statement_days
+              round(sum(cash) ${F}::numeric,2) cash,
+              round(sum(gross) ${F}::numeric,2) gross,
+              round(sum(fees) ${F}::numeric,2) fees,
+              round(sum(salik) ${F}::numeric,2) salik,
+              count(DISTINCT day) ${F}::int statement_days,
+              to_char(min(day) FILTER (WHERE root_priced = false), 'YYYY-MM-DD') AS running_from,
+              to_char(max(day) FILTER (WHERE root_priced = false), 'YYYY-MM-DD') AS running_to,
+              count(DISTINCT day) FILTER (WHERE root_priced = false)::int AS running_days
        FROM driver_statement_day
        WHERE source <> 'ledger' AND NOT pseudo AND ${DSD_PERSON}
          AND day BETWEEN $1::date AND $2::date`, p);
     res.json({ components, periods,
+      running_week: tips?.running_days
+        ? { from: tips.running_from, to: tips.running_to, days: tips.running_days,
+            why: RUNNING_WEEK_WHY }
+        : null,
       /* The sum the caption prints, computed here rather than left to the page
          to add up — the two disagreed by AED 1,538 in production. */
       counted_total: periods.length

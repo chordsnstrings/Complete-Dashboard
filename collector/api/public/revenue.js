@@ -105,6 +105,15 @@ async function revenuePage(root, { ak = false } = {}) {
   }
 
   const t = d.totals;
+  /* THE RUNNING UBER WEEK, absent from the statement cash and tips (CAL-M1b).
+     The endpoint leaves the week's REST tail out of them — it is only what is
+     unpaid since each driver's last daily payout — and names the days here, so
+     a smaller figure is not read as a quieter week. */
+  const rw = (d.running_week || []).filter((w) => w && w.from);
+  const runningNote = rw.length
+    ? ` Not in it: ${rw.map((w) => `${sourceLabel(w.platform)} ${dateStr(w.from)} → ${dateStr(w.to)}`).join(', ')} — `
+      + `${rw[0].why}.`
+    : '';
 
   /* What the accounted total is actually measured OVER, per channel.
      ─────────────────────────────────────────────────────────────────────────
@@ -221,6 +230,16 @@ async function revenuePage(root, { ak = false } = {}) {
             + ((t.accounted_statement_platforms || []).length
               ? ` from ${t.accounted_statement_platforms.map(sourceLabel).join(', ')}` : '')
           : null,
+        /* THE OPEN WEEK'S PART, named where the halves are named (CAL-M1b
+           review). /api/revenue now fills the Uber week not filed yet as
+           /api/kpis does and moves that money out of accounted_statements
+           into accounted_derived; unread, the parts of this tile stopped
+           adding up to it — 14–17 Dec 2026 on production: 104,786.62 of
+           118,748.25 unnamed, the CAL-R4 defect the Overview was cured of. */
+        t.accounted_derived
+          ? `${money(t.accounted_derived)} worked out from the Uber week not filed yet — each day’s `
+            + 'own fares less the commission measured on the weeks before'
+          : null,
         t.accounted_payouts
           ? `${money(t.accounted_payouts)} in net payout over ${payoutSpan || 'the days it covers'}`
           : null,
@@ -256,6 +275,9 @@ async function revenuePage(root, { ak = false } = {}) {
     { label: 'On-trip revenue', value: t.statement_net != null ? money(t.statement_net) : '—',
       sub: t.statement_net != null
         ? 'gross minus commission, from the platform statement reports'
+          /* CAL-M1b: the open week's part is not from a report. */
+          + (t.statement_derived ? ` — ${money(t.statement_derived)} of it worked out from the Uber `
+            + 'week not filed yet: each day’s own fares less the commission measured on the weeks before' : '')
         : 'not yet collected for this window — comes from the platform statement reports' },
     /* Two sources of cash, added, with both named. This tile was `t.cash`
        alone — Yango's, because Uber's cash_earnings is null — so it read
@@ -270,9 +292,9 @@ async function revenuePage(root, { ak = false } = {}) {
       sub: [t.cash != null ? `${money(t.cash)} in the payout tree` : null,
         t.statement_cash != null ? `${money(t.statement_cash)} in the statements` : null]
         .filter(Boolean).join(' · ')
-        + ' — already in a driver’s hand. Cash in hand lists who holds it.' },
+        + ' — already in a driver’s hand. Cash in hand lists who holds it.' + runningNote },
     { label: 'Tips', value: t.tips != null ? money(t.tips) : '—',
-      sub: 'never appears in a trip feed — it comes from the channel’s own statement' },
+      sub: 'never appears in a trip feed — it comes from the channel’s own statement' + runningNote },
     /* Bookings with NO money, and separately bookings whose money does not
        reach across the window. These were one number and it contradicted the
        tile four places to its left.
@@ -495,8 +517,14 @@ async function revenuePage(root, { ak = false } = {}) {
          The rate is fees over gross and NOT (gross − net) / gross — the
          component tree carries taxes, surcharges and promotions the fold does
          not name, so only one of those two is a commission. */
+      /* The open week's derived money is named under the figure it sits in
+         (CAL-M1b, api/revenue_routes.js): Uber has not filed that week, so
+         this much of the cell is each day's own fares less the commission
+         measured on the weeks before, not a statement. */
       render: (r) => (r.statement_net == null ? '<span class="dim">not collected</span>'
-        : `${money(r.statement_net)}<span class="dim"><br>cash ${r.statement_cash != null ? money(r.statement_cash) : '—'}`
+        : `${money(r.statement_net)}<span class="dim">`
+          + `${r.open_week_derived ? `<br>${money(r.open_week_derived)} of it worked out from the week Uber has not filed yet` : ''}`
+          + `<br>cash ${r.statement_cash != null ? money(r.statement_cash) : '—'}`
           + `${r.statement_days != null ? ` · ${r.statement_days} of ${d.window_days} days` : ''}`
           + `${r.statement_drivers != null ? `, ${fmt(r.statement_drivers)} drivers` : ''}`
           + `${r.statement_fees != null
@@ -580,7 +608,15 @@ async function revenuePage(root, { ak = false } = {}) {
   const nn = (v) => (Number.isFinite(+v) ? +v : 0);
   const bothSides = live.filter((r) => r.statement_net != null && r.payouts != null);
   const round2 = (v) => Math.round(v * 100) / 100;
-  const expected = round2(bothSides.reduce((a, r) => a + nn(r.statement_net) + nn(r.statement_tips)
+  /* THE FILED STATEMENT ONLY (CAL-M1b). Since /api/revenue fills the open
+     Uber week, statement_net carries that week's derived money; the identity
+     below is about what the statements FILED, so it is taken back out, and
+     the open week's days come off the statement-day count with it. Its cash,
+     tips and Salik are already left out by the endpoint. */
+  const filedNet = (r) => nn(r.statement_net) - nn(r.open_week_derived);
+  const filedDays = (r) => Math.max(0, nn(r.statement_days) - nn(r.open_week_days));
+  const openOnWired = bothSides.filter((r) => nn(r.open_week_days) > 0);
+  const expected = round2(bothSides.reduce((a, r) => a + filedNet(r) + nn(r.statement_tips)
     + nn(r.statement_salik) - nn(r.statement_cash), 0));
   const wired = round2(bothSides.reduce((a, r) => a + nn(r.payouts), 0));
   const gap = round2(wired - expected);
@@ -601,8 +637,12 @@ async function revenuePage(root, { ak = false } = {}) {
            the 365-day window at 2026-09-02T13:16Z. A reader owed the gap is
            owed the two denominators with it, or a coverage difference reads
            as money. */
-        + `, over ${andList(bothSides.map((r) => `${fmt(r.statement_days ?? 0)} statement days and `
+        + `, over ${andList(bothSides.map((r) => `${fmt(filedDays(r))} statement days and `
           + `${fmt(r.payout_days ?? 0)} payout days on ${sourceLabel(r.platform)}`))}. `
+        + (openOnWired.length
+          ? `The ${andList(openOnWired.map((r) => sourceLabel(r.platform)))} week still running is on the wired `
+            + 'side only: it has no filed statement to set against its payouts yet. '
+          : '')
         + (gapPct >= 1
           ? 'That is a gap to explain, not a rounding — '
           : 'They close to within a percent here — ')
@@ -715,9 +755,13 @@ async function revenuePage(root, { ak = false } = {}) {
         valueFmt: (v) => money(v),
         legend: [['--mk-fill', 'paid to the fleet'], ['--mk-neg', 'taken back — cash already collected, fees']] });
       const net = top.reduce((a, c) => a + (Number(c.amount) || 0), 0);
+      /* The span the tree describes, when it is not the window (CAL-R9): it is
+         built from report weeks wholly inside the window, so a month shows
+         the weeks inside it and not the two that straddle its ends — while
+         the Payout and On-trip figures above cover every day. */
       cp.body.append(el('p', 'cap',
         `${countOf(top.length, 'top-level component')} netting to ${money(net)}. `
-        + 'Everything in the table below is INSIDE one of these and is not added again.'));
+        + 'Everything in the table below is INSIDE one of these and is not added again.' + treeSpanNote(d)));
     }
     if (kids.length) {
       /* Every component, not just the roots.
@@ -899,8 +943,20 @@ function revenueCharts(host, AK, d, live, t) {
   else {
     const counted = { statement: 'statement_net', partial_statement: 'statement_net', payout: 'payouts',
       partial_payout: 'payouts', fares: 'fares', partial_fares: 'fares' }[u.basis];
+    /* THE OPEN WEEK IS NOT A STATEMENT LINE (CAL-M1b review). /api/revenue
+       fills the Uber week not filed yet, so u.statement_net carries that
+       week's derived money — 104,786.62 of 118,748.25 for 14–17 Dec 2026 on
+       production — and this bar printed all of it as "Statement net", the
+       caption nameDerived exists to keep derived money out from under, beside
+       gross, fees and cash that leave the same week out. The bar says how
+       much of it is worked out, and the caption which days and why. */
+    const derived = Number(u.open_week_derived) || 0;
+    const rw = (d.running_week || []).filter((w) => w && w.from && w.platform === 'uber');
     const ways = [
-      ['fares', 'Fares on the trips'], ['statement_gross', 'Statement gross'], ['statement_net', 'Statement net'],
+      ['fares', 'Fares on the trips'], ['statement_gross', 'Statement gross'],
+      ['statement_net', derived
+        ? `Statement net, ${money(derived)} of it worked out from the week not filed yet`
+        : 'Statement net'],
       ['payouts', 'Paid into the bank'], ['statement_fees', 'Service fee Uber kept'], ['statement_cash', 'Cash taken at the kerb'],
     ];
     const have = ways.filter(([k]) => u[k] != null && Number.isFinite(Number(u[k])));
@@ -910,9 +966,44 @@ function revenueCharts(host, AK, d, live, t) {
         { signed: false, color: '--c-uber', valueFmt: (v) => money(v) });
       const missing = ways.filter(([k]) => !have.some(([h]) => h === k)).map(([, l]) => l.toLowerCase());
       six.body.append(el('p', 'cap', esc(`One flow of money seen at six points; only the one marked "counted" is in Accounted for. `
-        + (missing.length ? `Not filed in this window: ${andList(missing)}.` : ''))));
+        + (missing.length ? `Not filed in this window: ${andList(missing)}.` : '')
+        + (rw.length
+          ? ` ${dateStr(rw[0].from)} → ${dateStr(rw[0].to)} is `
+            + (derived ? 'in the net only, worked out from its own fares less the commission measured on the '
+              + 'weeks before; every other statement line leaves it out' : 'left out of every statement line')
+            + `: ${rw[0].why}.`
+          : ''))));
     }
   }
+}
+/* The span the payout tree describes, when it is not the window (CAL-R9).
+   The tree is built from report weeks wholly inside the window, so a month
+   shows the weeks inside it and not the two that straddle its ends — while
+   the Payout and On-trip figures on this page cover every day. Empty when the
+   tree covers the whole window or there is no tree. */
+function treeSpanNote(d) {
+  const sp = d.components_span;
+  if (!sp || sp.whole_window) return '';
+  /* `days` is the days the weeks COVER, not first to last (SIB7): a week
+     missing from the middle is named as missing, not counted — and the edge
+     sentence is said only where an edge is cut, because a window whose first
+     and last weeks reach its edges is short for the gap alone. A response
+     without the window keeps the edge sentence, as before. */
+  const w = d.window || [];
+  const cut = !(w[0] && w[1]) || sp.from > String(w[0]).slice(0, 10) || sp.to < String(w[1]).slice(0, 10);
+  /* What is HELD, not why (review of SIB7): driver_earnings_component
+     missing a week means Uber did not file it OR the collector did not reach
+     it, and nothing on this response says which — "No statement week is
+     filed" named the first. And no "either": with no edge cut there is no
+     sentence before it for the word to lean on. */
+  const gap = Number(sp.gap_days) > 0
+    ? ` This breakdown holds no statement week for ${fmt(sp.gap_days)} of the days between ${dayStr(sp.from)} `
+      + `and ${dayStr(sp.to)}, so those days are not in it.` : '';
+  return ` These are the statement weeks wholly inside this window, ${dayStr(sp.from)} to ${dayStr(sp.to)} — `
+    + `${fmt(sp.days)} of its ${fmt(sp.window_days)} days.`
+    + (cut ? ' A week that runs across either edge of the window '
+      + 'cannot be cut at a day, so it is not in this breakdown, though the payout and on-trip figures count its days.' : '')
+    + gap;
 }
 function revenueLeaves(host, d) {
   const comps = d.components || [];
@@ -929,7 +1020,7 @@ function revenueLeaves(host, d) {
       n: Math.abs(Number(c.amount)), platform: c.platform })),
     { signed: false, colorFor: (x) => sourceToken(x.platform), valueFmt: (v) => `${word === 'took out' ? '−' : ''}${money(v)}` });
     p.body.append(el('p', 'cap', esc(`The ${rows.length > 8 ? `8 largest of ${rows.length}` : fmt(rows.length)} lines with nothing nested `
-      + `under them, so none is counted twice. The table below carries every component and where it sits.`)));
+      + `under them, so none is counted twice. The table below carries every component and where it sits.${treeSpanNote(d)}`)));
   };
   draw(add, leaves.filter((c) => Number(c.amount) > 0).sort((a, b) => b.amount - a.amount), 'added');
   draw(took, leaves.filter((c) => Number(c.amount) < 0).sort((a, b) => a.amount - b.amount), 'took out');

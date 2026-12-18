@@ -285,7 +285,9 @@ export async function renderDriverLedger(root, id, prof) {
        in it", and only the second of those answers to "where they stand". */
     { label: 'Still held', value: p.owes?.cash == null ? '—' : aed(p.owes.cash),
       sub: p.owes?.cash == null ? p.owes?.cash_absent_reason
-        : (p.owes?.cash_basis?.is_a_floor ? 'at least this — see below' : 'counted from a stated '
+        : (p.owes?.cash_basis?.is_a_floor && p.owes.cash_basis.is_at_most ? 'may err either way — see below'
+          : p.owes?.cash_basis?.is_at_most ? 'at most this — see below'
+            : p.owes?.cash_basis?.is_a_floor ? 'at least this — see below' : 'counted from a stated '
           + 'opening position') },
     { label: 'Deductions', value: aed(p.owes?.deduction) || '—',
       sub: 'tolls, fines, damage' },
@@ -308,6 +310,7 @@ export async function renderDriverLedger(root, id, prof) {
       + `${esc(aed(cb.handed_in_since))} handed in over ${esc(String(cb.handed_in_entries))} `
       + 'deposits.'));
     if (cb.is_a_floor) head.body.append(note(cb.floor_reason, 'warn'));
+    if (cb.is_at_most) head.body.append(note(cb.at_most_reason, 'warn'));
   } else if (p.owes?.cash_absent_reason) {
     head.body.append(note(p.owes.cash_absent_reason, 'warn'));
   }

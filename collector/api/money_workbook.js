@@ -97,9 +97,12 @@ function mobileFor(book, person) {
    trips (trip_cash), advances and hand-ins (driver_ledger), keyed exactly as
    the workbook keys them. Shared by buildMoneyWorkbook and the 07:00 daily
    report (src/report_findings.js), so "to hand in" is one rule in one place:
-   cash from trips + advances recorded − hand-ins recorded (the operator's
-   definition, 2026-09-22). Returns the map the workbook goes on to fill with
-   bookings, and the helpers it uses to do so. */
+   cash from trips − card that paid them + advances recorded − hand-ins
+   recorded (the operator's definition, 2026-09-22, with card payments taken
+   off from 1 Aug 2026 by the operator's rule of 24 Nov, CARD-3c). The card
+   term is takeCardOff() below, which every caller runs after this; the
+   toHandIn set here is the gross figure until it does. Returns the map the
+   workbook goes on to fill with bookings, and the helpers it uses to do so. */
 export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
   const who = new Map();
   const keyOf = (platformId, acct) => {
@@ -130,7 +133,7 @@ export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
     const e = entry(keyOf(t.platform, t.acct), t.driver_name, t.platform, t.acct);
     if (t.fleet_id) e.fleets.add(t.fleet_id);
     e.cashTrips += 1;
-    basisBy[t.platform] = basisBy[t.platform] || { payments_report: 0, fare_only: 0, unvalued: 0 };
+    basisBy[t.platform] = basisBy[t.platform] || { payments_report: 0, bolt_order: 0, bolt_price: 0, fare_only: 0, unvalued: 0 };
     basisBy[t.platform][t.cash_basis] = (basisBy[t.platform][t.cash_basis] || 0) + 1;
     const pd = `${e.key}|${t.day}`;
     if (!byPersonDay.has(pd)) byPersonDay.set(pd, { e, day: t.day, trips: 0, cash: 0, unpriced: 0, advanced: 0, handedIn: 0 });
@@ -163,6 +166,70 @@ export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
   return { who, keyOf, entry, byPersonDay, unpricedBy, basisBy };
 }
 
+/* CARD THAT PAID THE CASH FARES IS NOT TO HAND IN (2026-12-17, CAL-C2).
+   ─────────────────────────────────────────────────────────────────────────
+   Card (POS) payments go straight to the bank, so the operator's rule since
+   24 Nov 2026 (CARD-3c) is that what card paid of a driver's cash fares from
+   1 Aug is not in his hand. The driver page, the Money tab, this file's
+   Driver sheet, the exposure ceiling and the 05:00 text all took it off
+   (src/card_notes.js); "To hand in" — the Cash to collect and Cash by day
+   sheets, and the 07:00 report's list — did not. Measured on production
+   (the calculation audit, 2026-12-17): November's To hand in was AED
+   44,445.74 above Cash in hand for the same people and days, one driver's
+   3,044.18 against 2,082.51 on the Driver sheet of the same file, and the
+   07:00 report of 17 Dec listed 46 drivers holding AED 500 or more where 38
+   did — eight of them had paid it to the bank by card.
+
+   The same allocation as every other surface (cardNet: on_cash, booked on
+   the FARE's day, through the card sheet's last day). Where the card part
+   cannot be known — before 1 Aug, no Emirates ID on file, an account on no
+   person, a fare after the sheet's last day, the sheet unread — nothing is
+   taken off and the figure is AT MOST this, with the reason (`atMost`,
+   `cardAbsent`), never a silent gross. */
+export async function takeCardOff(q, who, byPersonDay, { from, to, fleet = null, platform = null, today = dubaiToday() }) {
+  /* A FILTERED SHEET takes nothing off (the review of 2026-12-17). A card
+     payment is placed on a person, never on a platform or a fleet, and is
+     allocated against all of that person's cash fares — so on a sheet of
+     one platform's cash it would come off fares the sheet does not show
+     (one driver's 1,621.19 of card against his 116 of Bolt cash). The
+     Finance tile already refuses to split it; so does this. */
+  const filtered = fleet || platform;
+  const ids = filtered ? [] : [...who.values()].filter((e) => e.person && e.cashTaken > 0).map((e) => e.person);
+  const net = ids.length
+    ? await cardNet(q, ids, { from, to: [to, today].sort()[0], today, withDays: true })
+      .catch((err) => ({ from, to, card_to: null, by: new Map(), noId: new Set(),
+        absent: `the card payments could not be read (${String(err.message || err).slice(0, 120)})` }))
+    : null;
+  const cashAfter = new Map();
+  if (net?.card_to) {
+    for (const d of byPersonDay.values()) {
+      if (d.day > net.card_to && d.cash > 0) cashAfter.set(d.e.key, (cashAfter.get(d.e.key) || 0) + d.cash);
+    }
+  }
+  for (const e of who.values()) {
+    if (!(e.cashTaken > 0)) { e.card = 0; e.cardAbsent = null; } else if (filtered) {
+      e.card = null;
+      e.cardAbsent = 'card payments are placed on a person, not on a fleet or a platform, so they are not taken off a filtered sheet';
+    } else if (!e.person) {
+      e.card = null; e.cardAbsent = 'this account is on no person, so no card payment can be placed on it';
+    } else {
+      const part = cardPartFor(net, e.person);
+      e.card = part.card; e.cardAbsent = part.absent;
+      if (part.card != null && cashAfter.get(e.key) > 0) {
+        e.cardAbsent = `card is taken off through ${net.card_to}, the card sheet's last day; a fare after it has no card figure yet`;
+      }
+    }
+    e.atMost = e.cashTaken > 0 && e.cardAbsent != null;
+    e.toHandIn = r2(e.cashTaken - (e.card || 0) + e.advanced - e.handedIn);
+  }
+  for (const d of byPersonDay.values()) {
+    const days = d.e.person ? net?.by?.get(String(d.e.person))?.days : null;
+    const row = days ? days.find((r) => r.day === d.day) : null;
+    d.card = filtered ? null : row ? r2(row.on_cash || 0) : (d.e.card == null || (net?.card_to && d.day > net.card_to) ? null : 0);
+  }
+  return net;
+}
+
 /** "To hand in" per person over [from, to] — the Cash to collect sheet's
     rows, without building a workbook. */
 export async function cashToCollect({ q, from, to }) {
@@ -187,8 +254,9 @@ export async function cashToCollect({ q, from, to }) {
   ]);
   const personOf = new Map(acctRows.map((a) => [`${a.platform}:${a.external_id}`, a.person]));
   const driverRow = new Map(drivers.map((d) => [d.id, d]));
-  const { who } = assembleCash({ cashRows, ledgerRows, personOf, driverRow });
-  return { people: [...who.values()].filter((e) => e.cashTrips || e.advanced || e.handedIn),
+  const { who, byPersonDay } = assembleCash({ cashRows, ledgerRows, personOf, driverRow });
+  await takeCardOff(q, who, byPersonDay, { from, to });
+  return { byPersonDay, people: [...who.values()].filter((e) => e.cashTrips || e.advanced || e.handedIn),
     handIns: ledgerRows.filter((l) => l.type_code !== 'cash_advance').length };
 }
 
@@ -343,7 +411,13 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     if (a.priced) e.faresBy[a.platform] = (e.faresBy[a.platform] || 0) + Number(a.fares || 0);
   }
   const everyone = [...who.values()];
-  for (const e of everyone) e.toHandIn = r2(e.cashTaken + e.advanced - e.handedIn);
+  /* To hand in, card taken off (CAL-C2) — once every person is in `who`.
+     This was a second, older `toHandIn = cashTaken + advanced − handedIn`
+     run after the card had been taken off, which put the gross back: the
+     Cash to collect sheet and the Read me printed the card beside a To hand
+     in that still held it, while Cash by day (its own running total) was
+     netted (the review of 2026-12-17). */
+  const cardAll = await takeCardOff(q, who, byPersonDay, { from, to, fleet, platform, today: dubaiToday(now.getTime()) });
 
   const contact = (e) => {
     if (e.placed) return mobileFor(book, e.person);
@@ -377,6 +451,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     people: cashPeople.length,
     taken: sum(cashPeople, (e) => e.cashTaken), advanced: sum(cashPeople, (e) => e.advanced),
     handedIn: sum(cashPeople, (e) => e.handedIn), toHandIn: sum(cashPeople, (e) => e.toHandIn),
+    card: sum(cashPeople, (e) => e.card), atMost: cashPeople.filter((e) => e.atMost).length,
     trips: cashRows.length, unpriced: cashRows.filter((t) => t.cash_amount == null).length,
     handIns: ledgerRows.filter((l) => l.type_code !== 'cash_advance').length,
   };
@@ -398,6 +473,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   rm.text('Summary', 'bold');
   rm.pair('Drivers with cash in these dates', tot.people, 'int');
   rm.pair('Cash from trips (AED)', h('CASH', tot.taken), 'money');
+  rm.pair('…of which card paid, to the bank (AED)', h('CASH', tot.card), 'money');
   rm.pair('Advances recorded (AED)', h('CASH', tot.advanced), 'money');
   rm.pair('Hand-ins recorded (AED)', h('CASH', tot.handedIn), 'money');
   rm.push([['To hand in (AED)', 'bold'], [h('CASH', tot.toHandIn), 'moneyBold']]);
@@ -405,11 +481,19 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   rm.pair('…of which not priced yet', tot.unpriced, 'int');
   rm.blank();
   rm.text('How “To hand in” is worked out', 'bold');
-  rm.text('To hand in = cash from trips + advances recorded − hand-ins recorded, over these dates only. '
-    + 'It is the operator’s own definition of cash taken (22 September 2026).');
+  rm.text('To hand in = cash from trips − what card payments paid of them + advances recorded − hand-ins recorded, over these dates only. '
+    + 'It is the operator’s own definition of cash taken (22 September 2026), with card payments (Network International), which go '
+    + 'straight to the bank, taken off the cash fares from 1 August 2026 (the operator, 24 November 2026) — the same as Cash in hand '
+    + 'on the driver page.');
+  rm.text(tot.atMost
+    ? `For ${tot.atMost} driver${tot.atMost === 1 ? '' : 's'} the card part could not be known, so their To hand in is AT MOST the figure `
+      + '— the reason is on their row in “Cash to collect”.'
+      + (cardAll?.card_to && cardAll.card_to < to ? ` The card payments sheet runs to ${cardAll.card_to}; a fare after it has no card figure yet.` : '')
+    : 'Card is taken off every driver’s cash fares in these dates.');
   rm.text('Cash from a trip is the platform’s own cash-collected figure where it has sent one — Uber, once its nightly catch-up '
     + 'has read the payments report; it includes the booking fee and the tolls the rider paid, so it is higher than the fare — '
-    + 'and the fare otherwise.');
+    + 'Bolt’s price less the rider’s cash discount where Bolt’s own order is held (at most the price where it is not: a discount '
+    + 'Bolt did not report would come off), and the fare otherwise.');
   rm.text(tot.handIns
     ? `${tot.handIns} hand-in${tot.handIns === 1 ? ' is' : 's are'} recorded in FleetMirror for these dates and subtracted.`
     : 'No cash hand-in is recorded in FleetMirror for these dates, so “To hand in” is all the cash taken. '
@@ -450,7 +534,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   rm.text('The sheets', 'bold');
   const guide = [
     ...(person ? [['Driver', 'This driver as their own page shows them for these dates: bookings, gross revenue, bank collection, money, cash trips (including POS), km and days.']] : []),
-    ['Cash to collect', 'One row per driver: cash from trips, advanced, handed in, and to hand in, with the mobile.'],
+    ['Cash to collect', 'One row per driver: cash from trips, what card paid of them, advanced, handed in, and to hand in, with the mobile.'],
     ['Cash by day', 'The same, per driver per day, with a running total to hand in across the dates.'],
     ['Cash trips', 'Every trip on which a driver took cash: when, which car, how much, and how the amount was valued.'],
     ['Hand-ins & advances', 'Every cash hand-in and cash advance recorded in FleetMirror in these dates.'],
@@ -531,37 +615,46 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   }
 
   /* ── Cash to collect ─────────────────────────────────────────────────── */
-  const cc = wb.sheet('Cash to collect', { widths: [34, 16, 20, 44, 20, 11, 16, 14, 14, 16, 12, 18, 14] });
+  const cc = wb.sheet('Cash to collect', { widths: [34, 16, 20, 44, 20, 11, 16, 14, 14, 14, 16, 44, 12, 18, 14] });
   cc.header(['Driver', 'Fleet', 'Mobile', 'About the mobile', 'Platforms', 'Cash trips', 'Cash from trips (AED)',
-    'Advances recorded (AED)', 'Hand-ins recorded (AED)', 'To hand in (AED)', 'Not priced yet', 'Last cash trip', 'Last hand-in'],
-  ['text', 'text', 'text', 'wrap', 'text', 'int', 'money', 'money', 'money', 'money', 'int', 'datetime', 'date']);
+    'Card paid of them (AED)', 'Advances recorded (AED)', 'Hand-ins recorded (AED)', 'To hand in (AED)', 'About “To hand in”',
+    'Not priced yet', 'Last cash trip', 'Last hand-in'],
+  ['text', 'text', 'text', 'wrap', 'text', 'int', 'money', 'money', 'money', 'money', 'money', 'wrap', 'int', 'datetime', 'date']);
   for (const e of cashPeople) {
     const c = contact(e);
     cc.row([h('ID', nameOf(e)), fleetsOf(e), h('CT', c.mobile), h('CT', c.note), platsOf(e), e.cashTrips,
-      h('CASH', r2(e.cashTaken)), h('CASH', r2(e.advanced)), h('CASH', r2(e.handedIn)), h('CASH', e.toHandIn),
+      h('CASH', r2(e.cashTaken)), h('CASH', e.card == null ? null : r2(e.card)), h('CASH', r2(e.advanced)), h('CASH', r2(e.handedIn)),
+      h('CASH', e.toHandIn), e.atMost ? `At most: card payments are not taken off in full — ${e.cardAbsent}.` : '',
       e.unpriced, e.lastCash, e.lastHandIn]);
   }
   if (!cashPeople.length) cc.text('No driver took cash, was advanced cash or handed any in during these dates.', 'dim');
 
   /* ── Cash by day ─────────────────────────────────────────────────────── */
-  const cd = wb.sheet('Cash by day', { widths: [12, 34, 16, 11, 16, 14, 14, 16, 18, 12] });
-  cd.header(['Day', 'Driver', 'Fleet', 'Cash trips', 'Cash from trips (AED)', 'Advances recorded (AED)', 'Hand-ins recorded (AED)',
-    'To hand in that day (AED)', 'To hand in so far (AED)', 'Not priced yet'],
-  ['date', 'text', 'text', 'int', 'money', 'money', 'money', 'money', 'money', 'int']);
+  const cd = wb.sheet('Cash by day', { widths: [12, 34, 16, 11, 16, 14, 14, 14, 16, 18, 12] });
+  cd.header(['Day', 'Driver', 'Fleet', 'Cash trips', 'Cash from trips (AED)', 'Card paid of them (AED)', 'Advances recorded (AED)',
+    'Hand-ins recorded (AED)', 'To hand in that day (AED)', 'To hand in so far (AED)', 'Not priced yet'],
+  ['date', 'text', 'text', 'int', 'money', 'money', 'money', 'money', 'money', 'money', 'int']);
   const pdRows = [...byPersonDay.values()].sort((a, b) => a.e.name.localeCompare(b.e.name) || a.e.key.localeCompare(b.e.key) || a.day.localeCompare(b.day));
   const running = new Map();
   for (const d of pdRows) {
-    const net = d.cash + d.advanced - d.handedIn;
+    /* The card part of THIS day's cash fares (null where it cannot be
+       known: the day is then at most, as the person's row says). */
+    const net = d.cash - (d.card || 0) + d.advanced - d.handedIn;
     running.set(d.e.key, (running.get(d.e.key) || 0) + net);
-    cd.row([d.day, h('ID', nameOf(d.e)), fleetsOf(d.e), d.trips, h('CASH', r2(d.cash)), h('CASH', r2(d.advanced)),
-      h('CASH', r2(d.handedIn)), h('CASH', r2(net)), h('CASH', r2(running.get(d.e.key))), d.unpriced]);
+    cd.row([d.day, h('ID', nameOf(d.e)), fleetsOf(d.e), d.trips, h('CASH', r2(d.cash)), h('CASH', d.card == null ? null : r2(d.card)),
+      h('CASH', r2(d.advanced)), h('CASH', r2(d.handedIn)), h('CASH', r2(net)), h('CASH', r2(running.get(d.e.key))), d.unpriced]);
   }
 
   /* ── Cash trips ──────────────────────────────────────────────────────── */
   const ct = wb.sheet('Cash trips', { widths: [17, 34, 10, 12, 12, 14, 26, 14, 22] });
   ct.header(['When', 'Driver', 'Platform', 'Fleet', 'Car', 'Cash (AED)', 'How the cash was valued', 'Fare (AED)', 'Trip id'],
     ['datetime', 'text', 'text', 'text', 'text', 'money', 'text', 'money', 'text']);
-  const HOW = { payments_report: 'the platform’s cash-collected figure', fare_only: 'the fare', unvalued: 'not priced yet' };
+  /* Every basis trip_cash can give (schema_v136, CAL-C5): Bolt's two read as
+     what they are, never as the internal code. */
+  const HOW = { payments_report: 'the platform’s cash-collected figure', fare_only: 'the fare',
+    bolt_order: 'Bolt’s price less the rider’s cash discount (Bolt’s own order)',
+    bolt_price: 'Bolt’s price — at most: a cash discount Bolt did not report would come off',
+    unvalued: 'not priced yet' };
   for (const t of cashRows) {
     ct.row([t.at, h('ID', nameOf(t.who)), plat(t.platform), fleetName(t.fleet_id), h('VEH', t.plate),
       h('CASH', r2(t.cash_amount)), HOW[t.cash_basis] || t.cash_basis, h('REV', r2(t.fare)), t.external_id]);

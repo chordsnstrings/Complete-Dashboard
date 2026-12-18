@@ -1059,7 +1059,17 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
               round(sum(hours_online)::numeric,1) hours_online,
               round(sum(hours_on_trip)::numeric,1) hours_on_trip,
               round(avg(earnings_per_hour)::numeric,2) earnings_per_hour,
-              round(avg(trips_per_online_hour)::numeric,2) trips_per_online_hour
+              round(avg(trips_per_online_hour)::numeric,2) trips_per_online_hour,
+              /* WHETHER ANYTHING HAS EVER FILLED THE TABLE (CAL-T9, 2026-12-17).
+                 The page's reason for an empty Utilisation tile was "no
+                 utilisation report in this window covers this vehicle", which
+                 says a report exists for other windows. None does:
+                 vehicle_utilisation has held 0 rows ever on production
+                 (max(period_end) NULL, measured 2026-12-17) because nothing in
+                 the collector writes it (src/insights.js says so for
+                 /api/insights). The page needs to tell that apart from a
+                 window the report misses, so the route says which it is. */
+              EXISTS (SELECT 1 FROM vehicle_utilisation) utilisation_feed
        FROM vehicle_utilisation
        WHERE plate = $3 AND period_start >= $1::date AND period_end <= $2::date`, p);
     /* Narrowed to the covered days too. It changes no count — a day with no
@@ -1070,8 +1080,22 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        WHERE plate = $3 AND ${TS('occurred_at')}
          AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY($4::date[])`,
       [...p, cov.days]);
+    /* THE TRACKER'S LAST FIX IS NOT BOUNDED TO THE WINDOW (CAL-T7, 2026-12-17).
+       ─────────────────────────────────────────────────────────────────────
+       hours_since_fix was now() − max(captured_at) with the max bounded to the
+       window by TS(captured_at). On any window ending before today that is the
+       age of the window's END, not the tracker's health — and the Last fix
+       tile (api/public/vehicle.js) colours it as tracker health, critical past
+       24 h. Measured on production: L36125 and L72481 on ?from=2026-11-01&
+       to=2026-11-30 read "403.4h ago", critical, while their newest fixes were
+       minutes old (2026-12-17T15:08Z); 403 h was only the age of their last
+       November fix (2026-11-30T19:57Z).
+       So the age is taken over the plate's newest fix ever — the
+       (plate, captured_at DESC) index answers it with one row — and the count
+       beside it stays the window's, which is what "fixes in range" says. */
     const [gap] = await q(
-      `SELECT extract(epoch from (now() - max(captured_at)))/3600 hours_since_fix,
+      `SELECT (SELECT extract(epoch from (now() - max(l.captured_at)))/3600
+                 FROM telemetry_snapshot l WHERE l.plate = $3) hours_since_fix,
               count(*)::int fixes
        FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')}`, p);
     // Idle days: days the tracker reported but no platform recorded a trip —
