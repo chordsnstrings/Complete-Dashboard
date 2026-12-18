@@ -900,6 +900,30 @@ export const custodyAsOf = (ref) => (ref && ref.name
 export const pill = (text, tone, title = null) => `<span class="pill${tone ? ` ${tone}` : ''}"${
   title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
 
+/* THE WORD FOR MONEY COUNTED ON FARES, NOW THAT UBER'S IS NOT GROSS
+   (FIX-STATUS UNS, review of 2026-12-18).
+   ─────────────────────────────────────────────────────────────────────────
+   api/income_sql.js chooseBasis counts an Uber channel on its fares only
+   where Uber filed no statement — every window before 9 February 2026 — and
+   since UNS at those fares LESS Uber's own fee on each trip (faresMoney):
+   October 2025's Uber row is AED 1,279,080 on production, not the riders'
+   1,705,648. The API rows say so (basis_note); four places on the pages did
+   not, because they named a fare-basis figure from its basis alone: the
+   Revenue page's Per km ("gross fare"), the Economics channel pill ("gross
+   fare"), and the Vehicles page's money tile and fare-only scatter ("a
+   rider's charge, not what the fleet kept", "a rider's fare before
+   commission") — on every window of that era, over a figure that is no
+   longer what the riders were charged.
+
+   A channel row (/api/revenue, /api/economics/assets by_platform) carries
+   Uber's fee as `uber_fees`, set only where it was taken off; a car row
+   (/api/vehicles/directory) carries `fares_uber_fee`, the fee taken off its
+   Fares figure. Any other channel's fare is still the gross a rider paid. */
+export const uberNetOnFares = (r) => r?.platform === 'uber' && r?.uber_fees != null;
+export const fareMoneyWord = (r) => (uberNetOnFares(r) ? 'fares less Uber\u2019s fee' : 'gross fare');
+export const carFaresNetOfUberFee = (rows) => (rows || [])
+  .some((r) => Number(r?.revenue) > 0 && r?.fares_uber_fee != null);
+
 /* A CHANNEL CHIP — the platform pill under the page contract.
    ─────────────────────────────────────────────────────────────────────────
    docs/UI-REDESIGN-PLAN.md §3 Components: ".pill.plat becomes a channel chip

@@ -19,7 +19,8 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   custodyAsOf, sourceLabel, plural, countOf, asList, UBER_FARE, UBER_FARE_WHY,
   noneChosen, verdict, foldRows,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
-  segSourceLabel, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch } from './ui.js';
+  segSourceLabel, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
+  carFaresNetOfUberFee } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { membersOf } from './cohorts.js';
 import { dubaiDay } from './tz.js';
@@ -2196,12 +2197,19 @@ function vdirGlance(AKB, tiles, rows) {
   const payout = paid.reduce((a, r) => a + Number(r.payout), 0);
   const km = paid.reduce((a, r) => a + (Number(r.km) || 0), 0);
   const fares = rows.filter((r) => Number(r.revenue) > 0).reduce((a, r) => a + Number(r.revenue), 0);
+  /* Uber's part of that figure is its fares LESS Uber's own fee on the days
+     Uber filed no statement for (FIX-STATUS UNS, ui.js
+     carFaresNetOfUberFee), so it is not "a rider's charge" there. */
+  const netUber = carFaresNetOfUberFee(rows);
   const moneyTile = paid.length
     ? { label: 'Money the cars brought in', value: money(payout),
       sub: `the payout of ${countOf(paid.length, 'earning car')}, the median ${money(med(paid.map((r) => Number(r.payout))))}`
-        + (fares ? ` · ${money(fares)} of fares on fare-basis channels beside it, not added` : '') }
+        + (fares ? ` · ${money(fares)} of fares on fare-basis channels${netUber ? ' (Uber\u2019s less Uber\u2019s own fee)' : ''} beside it, not added` : '') }
     : { label: 'Money the cars brought in',
-      na: fares ? `no payout reaches any car in this window; ${money(fares)} of fares on fare-basis channels is a rider's charge, not what the fleet kept`
+      na: fares
+        ? (netUber
+          ? `no payout reaches any car in this window; ${money(fares)} on fare-basis channels is counted from the fares \u2014 Uber\u2019s less Uber\u2019s own fee on each trip, any other channel\u2019s a rider\u2019s charge before its commission \u2014 and is not a payout`
+          : `no payout reaches any car in this window; ${money(fares)} of fares on fare-basis channels is a rider's charge, not what the fleet kept`)
         : 'no payout and no fare reaches any car in this window' };
   const perKm = paid.length && km
     ? { label: 'A kilometre returns', value: money(payout / km), sub: `that payout over the ${fmt(km)} booked km of the cars it reached` }
@@ -2254,7 +2262,12 @@ function vdirMoney(host1, host2, rows) {
     const box = el('div'); host1.append(box);
     scatter(box, fareOnly, { x: 'km', y: 'fares', label: 'plate', xLabel: 'booked km', yLabel: 'fares',
       yFmt: (v) => money(v), xFmt: (v) => fmt(v), onClick: go });
-    host1.append(el('p', 'cap', `${countOf(fareOnly.length, 'car')} earning on fare-basis channels only: a rider's fare before commission, drawn apart so it is never read as a payout.`));
+    /* Uber's fares there are less Uber's own fee (FIX-STATUS UNS). */
+    const netUber = carFaresNetOfUberFee(rows.filter((r) => fareOnly.some((x) => x.plate === r.plate)));
+    host1.append(el('p', 'cap', `${countOf(fareOnly.length, 'car')} earning on fare-basis channels only: `
+      + (netUber ? 'the fares, Uber\u2019s less Uber\u2019s own fee on each trip and any other channel\u2019s before its commission'
+        : 'a rider\'s fare before commission')
+      + ', drawn apart so it is never read as a payout.'));
   }
   const floor = 100;
   const per = dots.filter((r) => r.km >= floor).map((r) => ({ plate: r.plate, label: r.plate, n: Math.round((r.payout / r.km) * 100) / 100 }))

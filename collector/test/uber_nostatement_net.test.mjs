@@ -31,6 +31,8 @@ import { mountAll } from './mount.mjs';
 import { refreshRollups } from '../src/rollup.js';
 import { companyMonth } from '../src/monthly_report.js';
 import { chooseBasis, faresMoney } from '../api/income_sql.js';
+import { readFileSync } from 'node:fs';
+import { fareMoneyWord, carFaresNetOfUberFee } from '../api/public/ui.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -171,6 +173,24 @@ const vrf = (Array.isArray(VDF) ? VDF : VDF.rows || []).find((r) => r.plate === 
 const VKF = await get('/api/vehicle/kpis?plate=NS2&from=2026-02-10&to=2026-02-10');
 check('…and on a day Uber FILED it agrees with its directory row (200), not 150',
   near(vrf.revenue, 200) && near(VKF.accounted, 200), j({ page: VKF.accounted, dir: vrf.revenue }));
+/* The words the pages put on those figures (review of UNS). Four places
+   named a fare-basis figure from its basis alone — "gross fare", "a rider's
+   charge, not what the fleet kept", "a rider's fare before commission" —
+   over an Uber figure that is now the fares less Uber's fee. */
+check('the pages\u2019 word for Uber\u2019s fares-basis money is "fares less Uber\u2019s fee", Bolt\u2019s still "gross fare"',
+  fareMoneyWord(ru) === 'fares less Uber\u2019s fee' && fareMoneyWord(ea) === 'fares less Uber\u2019s fee'
+    && fareMoneyWord(rb) === 'gross fare', j([fareMoneyWord(ru), fareMoneyWord(ea), fareMoneyWord(rb)]));
+check('a directory row carries the fee taken off its Fares (\u221275 on the unfiled days, none on the filed day)',
+  near(vr.fares_uber_fee, -75) && vrf.fares_uber_fee === null
+    && carFaresNetOfUberFee([vr]) && !carFaresNetOfUberFee([vrf]), j([vr.fares_uber_fee, vrf.fares_uber_fee]));
+const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
+const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicle.js');
+check('the Revenue page\u2019s Per km and the Economics channel pill take the word from fareMoneyWord',
+  /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc)
+    && /'partial_fares' \? fareMoneyWord\(r\) : 'net payout'/.test(ecoSrc) && !/\? 'gross fare' : 'net payout'/.test(ecoSrc));
+check('the Vehicles page says "a rider\u2019s charge" / "before commission" only where no Uber fee was taken',
+  (vehSrc.match(/carFaresNetOfUberFee\(rows/g) || []).length === 2
+    && /netUber\s*\? 'the fares, Uber/.test(vehSrc) && /\(netUber\s*\? `no payout reaches any car in this window; \$\{money\(fares\)\} on fare-basis channels is counted from the fares/.test(vehSrc));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);
 check('the week grain sums the day grain\u2019s fee (−75 on 3 trips)', near(rw?.f, -75) && rw?.n === 3, j(rw));

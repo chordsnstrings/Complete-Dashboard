@@ -666,6 +666,12 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
         attributed_days: r.payout_days || 0,
         /* Which channels each half came from, so the column can say it. */
         fares_platforms: chosenFare.map((c) => c.platform).sort(),
+        /* Uber's own fee taken off `revenue` (negative): an Uber channel
+           counted on its fares is worth them less that fee on the days Uber
+           filed no statement for (FIX-STATUS UNS). Null where none was taken,
+           so the page can say which fares are still a rider's charge
+           (ui.js carFaresNetOfUberFee). */
+        fares_uber_fee: chosenFare.find((c) => c.platform === 'uber')?.uber_fees ?? null,
         payout_platforms: chosenPay.map((c) => c.platform).sort(),
         alert_km: ak,
         /* `tracked` is the third unmeasured case, and this column was the last

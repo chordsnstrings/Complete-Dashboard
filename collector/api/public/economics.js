@@ -40,7 +40,7 @@
 import { areaChart, hbars, scatter, barChart, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, entity,
   dayStr, money, pct, sourceLabel, sourceToken, countOf, plural, verdict,
-  alertRateFigure, contract, glance, secHead, absenceBand, pageFoot, highlight, chanChip } from './ui.js';
+  alertRateFigure, contract, glance, secHead, absenceBand, pageFoot, highlight, chanChip, fareMoneyWord } from './ui.js';
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 import { makeMap, fitTo } from './map.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
@@ -398,7 +398,9 @@ function drawYields(chan, A) {
     chan.body.append(tableFrom(yields, [
       { label: 'Channel', key: 'platform',
         render: (r) => `${esc(sourceLabel(r.platform))}<br>`
-          + pill(r.basis === 'fares' || r.basis === 'partial_fares' ? 'gross fare' : 'net payout',
+          /* Uber's fares are counted less Uber's own fee where it filed no
+             statement (FIX-STATUS UNS): ui.js fareMoneyWord. */
+          + pill(r.basis === 'fares' || r.basis === 'partial_fares' ? fareMoneyWord(r) : 'net payout',
             r.basis === 'fares' ? 'ok' : null)
           + (String(r.basis || '').startsWith('partial') ? ' ' + pill('partial', 'warn') : '') },
       { label: 'Net earnings', key: 'money', num: true, render: (r) => money(r.money) },
