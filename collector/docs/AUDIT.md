@@ -3354,7 +3354,8 @@ The operator asked for "a complete audit now … audit pass only", then "check e
   - The cash text for 24 Nov went at 07:45 UTC, once the card sheet had the day: 59 people, 16 sent, 43 held (37 under AED 99, 5 shared number, 1 identity held).
   - Delivery receipts: 2 of 16 confirmed by 08:40.
 - **Database.**
-  - `fleet-dashboard-db`: PG 16, `db-s-2vcpu-4gb`, one node with no standby, 60 GB.
+  - `fleet-dashboard-db`: PG 16, `db-s-2vcpu-4gb`, one node with no standby, 60 GB. *(Resized 2026-12-18 to
+    `db-s-4vcpu-8gb`, 140 GiB; docs/BACKUP-RESTORE.md.)*
   - A maintenance update is pending (window Wednesday 04:29 UTC).
   - 8 daily backups; the newest is 24 Nov 19:09, 6.9 GB.
   - No connection pool; no trusted sources set.

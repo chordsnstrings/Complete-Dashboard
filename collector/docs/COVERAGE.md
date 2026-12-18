@@ -11412,7 +11412,8 @@ it again.
   - There are no app alerts, no uptime checks and no `log_destinations`.
   - Run logs cover only the current container. The worker restarted at 21:44Z on 11-02 and on 11-09 with no deploy, and nothing records why.
 - **The database, `fleet-dashboard-db`.**
-  - PG 16, `db-s-2vcpu-4gb`, one node, 60 GiB, 8 daily backups (the newest 5.95 GB).
+  - PG 16, `db-s-2vcpu-4gb`, one node, 60 GiB, 8 daily backups (the newest 5.95 GB). *Resized 2026-12-18 11:05 UTC to
+    `db-s-4vcpu-8gb`, 140 GiB — see "The database was too small" below.*
   - **No trusted sources**: it accepts connections from any address that has the password.
   - DigitalOcean's default CPU, memory and disk alerts are on.
 - **Memory over 14 days.** The API peaked at 81.9% of 512 MB and did not restart. The worker peaked at 34.8%.
@@ -13165,3 +13166,27 @@ These belong with "Traps that have cost time more than once".
   2026-12-18 every step finished. At 10:19 UTC the same day, five steps (`rollup_day`, `rollup_month`, `rollup_week`,
   `rollup_person_month`, `driver_online_hour`) hit the 120 s `statement_timeout` and recorded `error`. Prefer
   roughly 22:00–04:00 UTC, which is also clear of the PowerDrive read windows at :17–:40 past 02, 08, 14 and 20.
+
+### The database was too small, and was resized (2026-12-18)
+
+- **`fleet-dashboard-db` is `db-s-4vcpu-8gb`, 140 GiB, one node, since 2026-12-18 11:05 UTC** (it was `db-s-2vcpu-4gb`,
+  60 GiB). The operator chose it after DRVQ, saying "Resize the database". On 2 vCPU / 4 GB the `trip` table alone (2.3 GB) did not stay in
+  memory, so any few heavy statements at once saturated it. `SELECT min(at) FROM driver_status_event`, an index read,
+  averaged 6.3 s, and the boot roll-up's steps hit the 120 s timeout at 10:19 UTC.
+- **A 4 vCPU plan needs 140–280 GiB of disk.** `PUT /v2/databases/$ID/resize` with the old 60 GiB returns 422 and
+  names the range. The disk grows to 140 GiB and **cannot be shrunk**, so the cluster cannot go back to the 2 vCPU
+  plan, and a restore needs a size that takes 140 GiB (docs/BACKUP-RESTORE.md).
+- **The resize took 12 minutes (10:53–11:05 UTC) and the dashboard stayed up.** Every 30-second `/api/health` check
+  returned 200. The collector kept collecting: every source ran at 11:01–11:04. The roll-up pass at 10:45–10:53 was all
+  `ok`. One API statement timed out during it (`/api/economics/drivers`, 10:51).
+- **Before → after** (same requests, cache-busted, quiet database each time; 10:36 → 11:05 UTC):
+
+  | Request | Before | After |
+  |---|---|---|
+  | `/api/driver/unauthorized`, 30 days | 14.5 s | 2.8–4.9 s |
+  | `/api/driver/unauthorized`, last month | 33.4 s | 3.6–4.0 s |
+  | `/api/kpis`, 30 days | 18.4 s | 4.2–4.8 s |
+  | `/api/revenue` | 5.0 s | 1.4–2.4 s |
+  | `/api/vehicles/directory` | 17.4 s | 3.0–6.3 s |
+  | `/api/drivers/directory` | 8.2 s | 1.6 s |
+  | `/api/trend/monthly` | 6.6 s | 1.3–1.8 s |

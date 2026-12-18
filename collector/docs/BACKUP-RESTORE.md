@@ -21,7 +21,7 @@ Every statement about DigitalOcean is marked:
 
 | | |
 |---|---|
-| Cluster | `fleet-dashboard-db`, PostgreSQL 16, `db-s-2vcpu-4gb`, **one node (no standby)**, region fra1, 60 GiB disk **[verified]** |
+| Cluster | `fleet-dashboard-db`, PostgreSQL 16, `db-s-4vcpu-8gb`, **one node (no standby)**, region fra1, 140 GiB disk **[verified 2026-12-18]**. Resized that day from `db-s-2vcpu-4gb` / 60 GiB. The 4 vCPU plan's disk range is 140–280 GiB, and a disk cannot be shrunk: the old size can no longer hold this cluster's data, and a restore needs at least 140 GiB. |
 | Backups | daily, taken by DigitalOcean. The backup list read on 2026-11-12 held 8 entries (the audit's working notes say "7 kept"); the newest was **5.95 GB** **[verified]**. DigitalOcean keeps daily backups for **7 days** **[knowledge]** — the eighth entry is most likely today's beside seven older ones. |
 | Point-in-time restore | DigitalOcean can restore a PostgreSQL cluster to any moment inside the backup retention window, from its write-ahead log **[knowledge]** |
 | Where a restore goes | always into a **new** cluster; DigitalOcean does not restore over the running one **[knowledge]** |
@@ -61,13 +61,14 @@ values. Keep the file beside the export. The session is READ ONLY.
    in the control panel or the API reference]**:
    - Control panel: Databases → `fleet-dashboard-db` → Backups → choose a
      backup or a point in time → Restore. Same engine (PG 16), region fra1,
-     size at least `db-s-2vcpu-4gb`, a new name such as
+     size at least `db-s-4vcpu-8gb` with 140 GiB (the source's disk, since
+     2026-12-18 — a smaller plan cannot take it), a new name such as
      `fleet-dashboard-db-restore-YYYYMMDD`.
    - Or the API: `POST /v2/databases` with the usual cluster fields plus
      `"backup_restore": {"database_name": "fleet-dashboard-db",
      "backup_created_at": "<ISO time>"}`.
    - Or `doctl databases create <new-name> --engine pg --version 16
-     --region fra1 --size db-s-2vcpu-4gb --num-nodes 1
+     --region fra1 --size db-s-4vcpu-8gb --num-nodes 1 --storage-size-mib 143360
      --restore-from-cluster-name fleet-dashboard-db
      --restore-from-timestamp "<YYYY-MM-DD HH:MM:SS +0000 UTC>"`.
    - **Add trusted sources now**: the App Platform app `fleet-dashboard`
