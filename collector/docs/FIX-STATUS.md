@@ -8729,7 +8729,7 @@ FULL roll-up ran 04:01:41–04:12:34 (`rollup_day` 49 s, `driver_day` 93 s, `mon
 | LAZY10 | `/moneytiles.js` fetched on the driver page only — not on Overview, Revenue, Economics or the Tiers tab; no script error on any of the five pages |
 | Tiers tab, November | rows still the pre-TIERNET pass of 17 Dec 20:20 UTC (323 provisional, no tier, `commission_basis` NULL); the caption says "Money in for November 2026 was worked out before Bolt and Yango counted after their commission…" — true until the next tier pass |
 
-**Not yet proven:** the tier pass at 12:20 Dubai (08:20 UTC) — `tierPass` always recomputes last month and every
+**Proven at 08:20:00 UTC the same day:** the tier pass re-worked November — 323 of 323 rows with `commission_basis` (Bolt 0.3034 on 144 priced bookings / 10,409.70; Yango 0.2209 on 106 / 7,373.00), revenue 1,242,730.53 against `money_gross` 1,253,254.24, `bolt_off` 8,895.30, `yango_off` 1,628.41; all 323 `not_set`. What was written before it ran: the tier pass at 12:20 Dubai (08:20 UTC) — `tierPass` always recomputes last month and every
 November row is provisional (no tier), so it re-works November after commission: expect `commission_basis` on 323 rows
 and a base of about 1,242,730.50 (Bolt 30.3%, Yango 22.1%). One wording gap meanwhile: November is past its `final_from`,
 so the caption leaves out "worked out again at the next run" although the no-tier rows will be.
