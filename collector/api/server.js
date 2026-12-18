@@ -3198,7 +3198,10 @@ app.get('/api/finance/daily', wrap(async (req, res) => {
       priced_trips: rows.reduce((a, r) => a + (r.priced_trips || 0), 0),
       /* The window figure this series must add up to, from the identical call
          /api/kpis makes. A caller can check the two rather than trust them. */
-      accounted: income.accounted },
+      accounted: income.accounted,
+      /* Uber's own fee inside money_fares_part (FIX-STATUS UNS review), so
+         the caption can say Uber's fares there are not gross. */
+      accounted_fares_uber_fee: income.accounted_fares_uber_fee ?? null },
     /* Which channel each half came from, so the caption can name them. */
     money_basis: [...byPlat.values()].map((r) => ({ platform: r.platform, basis: r.basis,
       best: r.best })),

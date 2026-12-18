@@ -972,6 +972,12 @@ export function fleetIncome(rows, windowDays) {
        Uber's fee, and the three halves must still add back to `accounted`. */
     accounted_fares: sum(rows.filter((r) => r.basis === 'fares' || r.basis === 'partial_fares')
       .map((r) => r.best)) || null,
+    /* Uber's own fee inside accounted_fares (negative), so a page that says
+       "in fares" beside it can say whose are not gross (FIX-STATUS UNS,
+       review of 2026-12-18). Null where no fee was taken off — every window
+       Uber filed for, and every window with no Uber row on its fares. */
+    accounted_fares_uber_fee: sum(rows.filter((r) => (r.basis === 'fares' || r.basis === 'partial_fares')
+      && faresMoney(r) !== r.fares).map((r) => r.uber_fees)) || null,
     accounted_payouts: sum(rows.filter((r) => r.basis === 'payout' || r.basis === 'partial_payout')
       .map((r) => r.payouts)) || null,
     /* The third half, now that there is one. Same shape as the two above and

@@ -32,7 +32,7 @@ import { refreshRollups } from '../src/rollup.js';
 import { companyMonth } from '../src/monthly_report.js';
 import { chooseBasis, faresMoney } from '../api/income_sql.js';
 import { readFileSync } from 'node:fs';
-import { fareMoneyWord, carFaresNetOfUberFee } from '../api/public/ui.js';
+import { fareMoneyWord, carFaresNetOfUberFee, inFaresWord } from '../api/public/ui.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -191,6 +191,29 @@ check('the Revenue page\u2019s Per km and the Economics channel pill take the wo
 check('the Vehicles page says "a rider\u2019s charge" / "before commission" only where no Uber fee was taken',
   (vehSrc.match(/carFaresNetOfUberFee\(rows/g) || []).length === 2
     && /netUber\s*\? 'the fares, Uber/.test(vehSrc) && /\(netUber\s*\? `no payout reaches any car in this window; \$\{money\(fares\)\} on fare-basis channels is counted from the fares/.test(vehSrc));
+/* The fares half of every Money in / Net earnings / Accounted tile says
+   "in fares" beside accounted_fares; its Uber part is not gross any more, so
+   the fleet income carries the fee inside it and the tiles say so. */
+const RF = await get('/api/revenue?from=2026-02-10&to=2026-02-10');
+check('fleetIncome names Uber\u2019s fee inside accounted_fares (\u221275) on every money route, none on a filed day',
+  near(R.totals?.accounted_fares_uber_fee, -75) && near(K.accounted_fares_uber_fee, -75)
+    && near(FD.totals?.accounted_fares_uber_fee, -75) && near(DY.headline?.accounted_fares_uber_fee, -50)
+    && near(VK1.accounted_fares_uber_fee, -75)
+    && VKF.accounted_fares_uber_fee == null && RF.totals?.accounted_fares_uber_fee == null,
+  j([R.totals?.accounted_fares_uber_fee, K.accounted_fares_uber_fee, FD.totals?.accounted_fares_uber_fee,
+    DY.headline?.accounted_fares_uber_fee, VK1.accounted_fares_uber_fee, VKF.accounted_fares_uber_fee,
+    RF.totals?.accounted_fares_uber_fee]));
+check('\u2026and the tiles\u2019 words follow it: "in fares (Uber\u2019s less Uber\u2019s own fee)" there, "in fares" on the filed day',
+  inFaresWord(K) === 'in fares (Uber\u2019s less Uber\u2019s own fee)' && inFaresWord(VKF) === 'in fares',
+  j([inFaresWord(K), inFaresWord(VKF)]));
+const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
+const bare = /\$\{money\(n?\(?[a-z]\.accounted_fares\)?\)\} in fares/;
+check('every Net earnings / Accounted sub-line takes the word from inFaresWord, none says a bare "in fares"',
+  [appSrc, daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x))
+    && (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 2
+    && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
+    && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 2
+    && /sub: k\.accounted_fares_uber_fee != null/.test(appSrc));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);
 check('the week grain sums the day grain\u2019s fee (−75 on 3 trips)', near(rw?.f, -75) && rw?.n === 3, j(rw));

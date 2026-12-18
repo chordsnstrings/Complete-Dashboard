@@ -13,7 +13,7 @@ import { TZ } from './tz.js';
 import { barChart, donut, hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, entity,
   dayStr, dtStr, timeStr, money, pct, custody, sourceLabel, tierLabel, payRoute, signed,
-  UBER_FARE, segSourceLabel, sourceToken, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+  UBER_FARE, segSourceLabel, sourceToken, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, inFaresWord } from './ui.js';
 import { api, href, state } from './data.js';
 
 /* Why a fare column on this page can be almost entirely empty. Shared between
@@ -102,7 +102,7 @@ export async function renderDay(root, day, onDetail) {
             ? `${money(h.accounted_derived)} worked out from the Uber week not filed yet — the day’s `
               + 'own fares less the commission measured on the weeks before'
             : null,
-          h.accounted_fares ? `${money(h.accounted_fares)} in fares` : null,
+          h.accounted_fares ? `${money(h.accounted_fares)} ${inFaresWord(h)}` : null,
           h.accounted_payouts
             ? `${money(h.accounted_payouts)} `
               + (h.payout_basis ? 'estimated from the weekly platform statements' : 'in payouts')

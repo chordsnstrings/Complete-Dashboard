@@ -12,7 +12,7 @@ import { $, el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, enti
   markTallTables, kpiTile, kpiTiles, fitKpis, UBER_FARE_WHY,
   contract, glance, secHead, absenceBand, pageFoot, clearPageFoot, highlight, swatch, delta, notRepeated,
   glanceBand, bandTiles,
-  SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine } from './ui.js';
+  SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine, inFaresWord } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, TZ_LABEL } from './tz.js';
 import { todayLive, todayLede, FARES_LAG, tripValue, moneyHalves, wiredNote } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, navigate, store, setFilter,
@@ -1715,7 +1715,7 @@ function overviewTiles(k) {
           Math.abs(Number(k.accounted_derived) || 0) >= 0.005
             ? `${money(k.accounted_derived)} worked out from the open Uber week’s own fares at the `
               + 'measured keep-rate, not yet filed' : null,
-          k.accounted_fares ? `${money(k.accounted_fares)} in fares` : null,
+          k.accounted_fares ? `${money(k.accounted_fares)} ${inFaresWord(k)}` : null,
           k.accounted_payouts ? `${money(k.accounted_payouts)} in platform payouts` : null,
         ].filter(Boolean).join(' · ')
           + ` · ${(k.accounted_platforms || []).map(sourceLabel).join(', ') || 'no platform'}`
@@ -4030,7 +4030,11 @@ function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }
        both fares and payouts contributes only the one it is counted on — the
        payout is what is left of those same fares after commission — so these
        two tiles add to the one above them and the raw sums do not. */
-    { label: 'Fares', value: money(k.accounted_fares), sub: coverage,
+    { label: 'Fares', value: money(k.accounted_fares),
+      /* Uber's part is its fares less Uber's own fee where it filed no
+         statement (FIX-STATUS UNS): said, or the tile reads as the gross. */
+      sub: k.accounted_fares_uber_fee != null
+        ? ['Uber\u2019s less Uber\u2019s own fee on each trip', coverage].filter(Boolean).join(' \u00b7 ') : coverage,
       tone: k.priced_pct != null && k.priced_pct < 40 ? 'warn' : null },
     /* The caption named two platforms over a figure containing one.
        ─────────────────────────────────────────────────────────────────────
@@ -4347,7 +4351,10 @@ function financeDaily(rev, fin, { color = '--s3', hatchIf = null, hatchNote = ''
         if (t.money_fares_part != null) {
           bits.push(`${money(t.money_fares_part)}`
             + (fareShare != null ? ` (${fareShare}%)` : '')
-            + ` is metered fares from ${andList(onFares)}`);
+            + ` is metered fares from ${andList(onFares)}`
+            /* Uber's less Uber's own fee where it filed no statement
+               (FIX-STATUS UNS): the bars take it off, so the words do. */
+            + (t.accounted_fares_uber_fee != null ? ', Uber\u2019s less Uber\u2019s own fee on each trip' : ''));
         }
         if (t.money_payout_part != null) {
           bits.push(`${money(t.money_payout_part)} is what ${andList(onPayout)} reported paying, `

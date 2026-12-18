@@ -364,7 +364,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
      237,366. Production's own shape is a large statement, a modest fares half
      and a small payout residual: August 2026 was 490,401.55 + 88,810.38 +
      5,846.06 = 585,057.99 exactly. */
-  accounted: 237366, accounted_fares: 41188, accounted_payouts: 6178,
+  accounted: 237366, accounted_fares: 41188, accounted_fares_uber_fee: null, accounted_payouts: 6178,
   /* The statement basis api/income_sql.js now prefers, and the bank side
      under its own name: accounted_payouts sums only the rows COUNTED on
      their payout, which is no longer where most of the money is. */
@@ -1658,7 +1658,7 @@ app.get('/api/driver/kpis', (req, r) => {
     accounted: 9800 - i * 500 + Math.round(d.reduce((a, x) => a + x.revenue, 0)),
     /* CAL-M1b: the running Uber week valued from his trips; none here. */
     open_week_from_trips: null,
-    accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)),
+    accounted_fares: Math.round(d.reduce((a, x) => a + x.revenue, 0)), accounted_fares_uber_fee: null,
     accounted_payouts: 9800 - i * 500, accounted_fare_bookings: 40 + i,
     /* The statement basis api/income_sql.js now prefers, and the bank side
        under its own name. accounted_payouts sums only the rows COUNTED on
@@ -2551,6 +2551,8 @@ app.get('/api/vehicles/directory', (_, r) => r.json(plates.map((pl, i) => ({
   payout_days: i === 6 ? 0 : Math.max(1, 27 - i),
   attributed_days: i === 6 ? 0 : Math.max(1, 27 - i) + (i === 1 || i === 4 ? 1 : 0),
   fares_platforms: i === 1 || i === 4 ? ['hotel', 'yango'] : [],
+  /* Uber's own fee taken off `revenue` (FIX-STATUS UNS): none in this fixture. */
+  fares_uber_fee: null,
   payout_platforms: i === 6 ? [] : ['uber'],
   payout_even_split: i === 3,
   drivers: i === 6 ? 0 : 1 + (i % 3), platforms: 1 + (i % 2),
@@ -2968,7 +2970,7 @@ app.get('/api/vehicle/kpis', (req, r) => {
        its payout, so accounted is their sum and not fares + every payout. */
     statement_net: null, statement_platforms: [],
     accounted: 5082.65 + Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)),
-    accounted_fares: Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)),
+    accounted_fares: Math.round(d.reduce((a, x) => a + (x.revenue || 0), 0)), accounted_fares_uber_fee: null,
     accounted_payouts: 5082.65, accounted_fare_bookings: 62, accounted_platforms: ['hotel', 'uber'],
     /* The statement basis api/income_sql.js now prefers, and the bank side
        under its own name: accounted_payouts sums only the rows COUNTED on
@@ -3451,7 +3453,7 @@ app.get('/api/trend/monthly', (_, r) => {
              ever cover. Uber's earnings API serves roughly the last six, so the
              older half of this record has work and no recoverable money, which
              is a fact the page has to state rather than draw as a flat line. */
-          accounted_fares: Math.round(row.trips * 0.35 * 96),
+          accounted_fares: Math.round(row.trips * 0.35 * 96), accounted_fares_uber_fee: null,
           statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: i >= MONTH_KEYS.length - 6 ? Math.round(row.trips * 26) : null, accounted_fare_bookings: i >= MONTH_KEYS.length - 6 ? Math.round(row.trips * 0.1) : null,
           /* The statement basis api/income_sql.js now prefers, and the bank side
              under its own name: accounted_payouts sums only the rows COUNTED on
@@ -3478,7 +3480,7 @@ app.get('/api/trend/monthly', (_, r) => {
           drivers_known: row.attributed_trips > 0 }
       : { m: k, trips: 0, telematics_journeys: 0, drivers: null, vehicles: 0, earning_vehicles: 0,
           km: null, measured_trips: 0, revenue: null, priced_trips: 0, cancel_pct: null,
-          accounted: null, accounted_fares: null, statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: null, accounted_fare_bookings: null,
+          accounted: null, accounted_fares: null, accounted_fares_uber_fee: null, statement_net: 96480, statement_cash: 18200, statement_bank: 74100, statement_platforms: ['uber'], accounted_payouts: null, accounted_fare_bookings: null,
           /* The statement basis api/income_sql.js now prefers, and the bank side
              under its own name: accounted_payouts sums only the rows COUNTED on
              their payout, which is no longer where most of the money is. */
@@ -4489,7 +4491,7 @@ app.get('/api/revenue', (_, r) => {
     totals: { bookings: 8241, priced_bookings: 1484, chargeable_bookings: 5934, uncharged_bookings: 2307, fares: 70680, payouts: 3210, cash: 640,
       statement_net: 78800, statement_cash: 12880, statement_bank: 63420,
       tips: 1840,
-      accounted: 69710, accounted_fares: 66500, accounted_payouts: 3210, accounted_fare_bookings: 812,
+      accounted: 69710, accounted_fares: 66500, accounted_fares_uber_fee: null, accounted_payouts: 3210, accounted_fare_bookings: 812,
       /* The statement basis api/income_sql.js now prefers, and the bank side
          under its own name: accounted_payouts sums only the rows COUNTED on
          their payout, which is no longer where most of the money is. */
@@ -5774,7 +5776,7 @@ app.get('/api/day', (req, r) => {
       /* The day's income: fares from the hotel channel plus a share of the
          weekly Uber statements covering this day. payout_basis is what stops
          that share reading as something measured on the day itself. */
-      accounted: 10430, accounted_fares: 4180, accounted_payouts: 6250, accounted_fare_bookings: 51,
+      accounted: 10430, accounted_fares: 4180, accounted_fares_uber_fee: null, accounted_payouts: 6250, accounted_fare_bookings: 51,
       accounted_platforms: ['hotel', 'uber'], accounted_bookings: TODAY.bookings,
       dark_bookings: 0, dark_pct: 0,
       undercovered_bookings: 0, undercovered_pct: 0,

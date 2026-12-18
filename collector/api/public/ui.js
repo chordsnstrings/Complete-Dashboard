@@ -923,6 +923,11 @@ export const uberNetOnFares = (r) => r?.platform === 'uber' && r?.uber_fees != n
 export const fareMoneyWord = (r) => (uberNetOnFares(r) ? 'fares less Uber\u2019s fee' : 'gross fare');
 export const carFaresNetOfUberFee = (rows) => (rows || [])
   .some((r) => Number(r?.revenue) > 0 && r?.fares_uber_fee != null);
+/* And the fares half of a Money in / Net earnings / Accounted tile
+   (api/income_sql.js fleetIncome accounted_fares), whose Uber part is its
+   fares less Uber's fee wherever accounted_fares_uber_fee is set. */
+export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null
+  ? 'in fares (Uber\u2019s less Uber\u2019s own fee)' : 'in fares');
 
 /* A CHANNEL CHIP — the platform pill under the page contract.
    ─────────────────────────────────────────────────────────────────────────

@@ -17,7 +17,7 @@ import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search,
    redesign"), the desktop's own: the numbered section head and the absence
    band, so a phone section and a desktop panel are one form, and the reason
    the desktop gives for an unpriced booking is the sentence the phone gives. */
-import { secHead, absenceBand, UBER_FARE_WHY, swatch } from '../ui.js';
+import { secHead, absenceBand, UBER_FARE_WHY, swatch, inFaresWord } from '../ui.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
@@ -855,7 +855,7 @@ async function moneyScreen(deck, ctx) {
                (CAL-M1b review). */
             n(k.accounted_derived) ? `${money(n(k.accounted_derived))} worked out from the Uber week not `
               + 'filed yet, at the commission measured on the weeks before' : null,
-            n(k.accounted_fares) ? `${money(n(k.accounted_fares))} in fares` : null,
+            n(k.accounted_fares) ? `${money(n(k.accounted_fares))} ${inFaresWord(k)}` : null,
             n(k.accounted_payouts) ? `${money(n(k.accounted_payouts))} in payouts` : null,
           ].filter(Boolean).join(', ')
           + '.'

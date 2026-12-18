@@ -20,7 +20,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   noneChosen, verdict, foldRows,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
   segSourceLabel, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
-  carFaresNetOfUberFee } from './ui.js';
+  carFaresNetOfUberFee, inFaresWord } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { membersOf } from './cohorts.js';
 import { dubaiDay } from './tz.js';
@@ -268,7 +268,7 @@ async function tabOverview(root, plate, prof) {
     { label: 'Net earnings', value: k.accounted ? money(k.accounted) : '—',
       sub: k.accounted
         ? [k.accounted_statements ? `${money(k.accounted_statements)} in statement net` : null,
-          k.accounted_fares ? `${money(k.accounted_fares)} in fares` : null,
+          k.accounted_fares ? `${money(k.accounted_fares)} ${inFaresWord(k)}` : null,
           k.accounted_payouts
             ? `${money(k.accounted_payouts)} attributed from platform payouts` : null,
         ].filter(Boolean).join(' · ')
@@ -277,7 +277,8 @@ async function tabOverview(root, plate, prof) {
     { label: 'Fares', value: k.priced_trips ? money(k.accounted_fares) : '—',
       sub: !k.priced_trips
         ? 'no booking on this vehicle carries a fare'
-        : `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one`
+        : `${k.accounted_fares_uber_fee != null ? 'Uber\u2019s less Uber\u2019s own fee on each trip \u00b7 ' : ''}`
+          + `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one`
           + (k.revenue_per_km ? ` · ${money(k.revenue_per_km, 'AED', 2)} per km over those` : ''),
       tone: k.priced_trips && k.trips && k.priced_trips / k.trips < 0.5 ? 'warn' : null },
     { label: 'Utilisation', value: k.utilisation != null ? pct(k.utilisation * 100, 1) : '—',
@@ -466,7 +467,7 @@ function vovTiles(AKB, k, fleet) {
     k.accounted
       ? { label: 'Net earnings', value: money(k.accounted), hero: true,
         sub: [k.accounted_statements ? `${money(k.accounted_statements)} in statement net` : null,
-          k.accounted_fares ? `${money(k.accounted_fares)} in fares` : null,
+          k.accounted_fares ? `${money(k.accounted_fares)} ${inFaresWord(k)}` : null,
           k.accounted_payouts ? `${money(k.accounted_payouts)} attributed from platform payouts` : null,
         ].filter(Boolean).join(' · ') + ` · ${(k.accounted_platforms || []).map(sourceLabel).join(', ')}` }
       : { label: 'Net earnings', hero: true, na: 'no fare and no payout reaches this vehicle in this range' },
@@ -492,7 +493,8 @@ function vovTiles(AKB, k, fleet) {
        is not made here. */
     k.priced_trips
       ? { label: 'Fares', value: money(k.accounted_fares),
-        sub: `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one` }
+        sub: `${k.accounted_fares_uber_fee != null ? 'Uber\u2019s less Uber\u2019s own fee on each trip \u00b7 ' : ''}`
+          + `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one` }
       : { label: 'Fares', na: 'no booking on this vehicle carries a fare' },
     known ? { label: 'Idle days', value: fmt(k.idle_days), sub: 'reported a position, earned nothing' }
       : { label: 'Idle days', na: 'no booking and no tracker fix in this window — nothing to judge either way' },
