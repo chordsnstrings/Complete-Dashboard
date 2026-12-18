@@ -94,16 +94,56 @@ export function canCategorise() {
 
 /* The two tabs: who is in which category, and the tiers. */
 const TABS = [{ id: 'categories', label: 'Categories' }, { id: 'tiers', label: 'Tiers' }];
-/* WHAT THE TIER FIGURE IS (CAL-K5, 2026-12-17). The column was headed "Net
-   money in" and the threshold form told the people setting A and B that the
-   base was net. It is driver_day.money (src/driver_tiers.js): Uber's
-   statement net, but Bolt and Yango at their trip prices BEFORE their
-   commission — the Earnings tab labels the same figure so (EBD4). Measured
-   for November 2026: Bolt 29,315.70 + Yango 7,373.00 of the 1,253,287.96
-   tier base is gross (2.9%), and 18% of one driver's. A threshold typed as
-   a net figure lifts a Bolt or Yango driver over it by Bolt's or Yango's
-   commission, so the basis is said wherever the figure is named. */
-const TIER_BASIS = 'Money in is Uber after its fee, Bolt and Yango at their trip prices before their commission, and the hotel at its fares \u2014 the Net earnings tile\u2019s figure.';
+/* WHAT THE TIER FIGURE IS (CAL-K5, 2026-12-17; TIERNET, 2026-12-18). The
+   column was headed "Net money in" while Bolt and Yango sat in it at their
+   trip prices BEFORE their commission (2.9% of November's base, 18% of one
+   driver's). The operator then decided Bolt and Yango count AFTER their
+   commission (src/driver_tiers.js header): Bolt's own net per booking it
+   sent an order for, Yango's own fee per booking from its payment ledger,
+   and otherwise the share each platform kept of the month's bookings it did
+   send orders for — measured per month and sent by the route as
+   `commission` {bolt, yango: {kept, bookings}}. The figure is said wherever
+   it is named: the month's sentence states the month's measured shares, the
+   threshold form (which serves every month) the rule. The hotel stays at its
+   fares, and the sentence says its own platform fee is not taken off —
+   that was not part of the decision. */
+/* Each sentence says exactly what the share was measured on (the review of
+   TIERNET, 2026-12-18). Bolt sent orders for 298 November 2026 bookings, but
+   the share is over the 144 of them that carry a price (src/driver_tiers.js
+   kept: priced, in the money); "the 144 bookings it did send orders for" was
+   not true. Yango's own figure is a fee in its payment ledger, not an order,
+   so the rule names both sources. And Bolt's share is said as what it is,
+   1 − Σ Bolt's net / Σ price, not "what Bolt kept": a Bolt trip price is
+   ride + booking fee − tip, so on tipped orders the two part (November
+   2026: 30.34% against 30.36% for commission + booking fee, which rounds
+   to a different figure). */
+const TIER_BASIS_RULE = 'Money in is after each platform\u2019s commission: Uber after its fee; Bolt and Yango after theirs \u2014 the platform\u2019s own figure for every booking it gave one for (Bolt\u2019s order, Yango\u2019s payment ledger), otherwise less the share it kept of that month\u2019s priced bookings it did give one for; the hotel at its fares, its platform fee not taken off.';
+/* A MONTH WORKED OUT BEFORE THE BASE WAS NETTED (the review of TIERNET).
+   Its rows carry no commission basis, so the route's `commission` is null,
+   and their figure is driver_day.money: Bolt and Yango at their trip PRICES.
+   This fell through to the netted rule, so the page said "after each
+   platform's commission" over gross figures. On production that is every
+   November 2026 row from the deploy until the next tier pass (00:20 or 12:20
+   Dubai) works the month out again. A month not yet final is last month,
+   and the pass works last month out at every run. */
+const tierBasisBefore = (m, final) => `Money in for ${m} was worked out before Bolt and Yango counted after their commission: Uber after its fee, Bolt and Yango at their trip prices before their commission, the hotel at its fares.${final ? '' : ' It is worked out again, after their commission, at the next run (00:20 or 12:20 Dubai).'}`;
+const pctOf = (k) => `${(Number(k) * 100).toFixed(1)}%`;
+/* `c` is the route's month basis; null either because the reader does not
+   hold EARN (shaped away: the rule, with no figures behind it) or because
+   the month was worked out before the base was netted (above). */
+function tierBasis(c, month, { noEarn = false, final = false } = {}) {
+  if (noEarn) return TIER_BASIS_RULE;
+  if (!c) return tierBasisBefore(monthLong(month), final);
+  const m = monthLong(month);
+  const part = (x, have, none) => (!x || x.kept == null ? none : have(pctOf(x.kept), fmt(x.bookings)));
+  const bolt = part(c.bolt,
+    (p, n) => `Bolt after its commission \u2014 Bolt\u2019s own net for each booking it sent an order for (its commission and the rider\u2019s booking fee off), otherwise less the ${p} by which Bolt\u2019s own net fell short of the price on the ${n} priced ${m} bookings it did send orders for`,
+    `Bolt sent no order for a priced ${m} booking, so its commission could not be measured \u2014 a driver with Bolt money it sent no order for has no tier`);
+  const yango = part(c.yango,
+    (p, n) => `Yango after its commission \u2014 less its own fee for each booking its payment ledger carries one for, otherwise less the ${p} Yango kept of the price of the ${n} priced ${m} bookings the ledger carries a fee for`,
+    `Yango\u2019s payment ledger carries no fee for a priced ${m} booking, so its commission could not be measured \u2014 a driver with Yango money it carries no fee for has no tier`);
+  return `Money in is after each platform\u2019s commission: Uber after its fee; ${bolt}; ${yango}; the hotel at its fares, its platform fee not taken off.`;
+}
 const tabs = (on) => tabBar(TABS, on, (id) => (id === 'tiers' ? href('driver-category', 'tiers') : href('driver-category')));
 
 export async function renderDriverCategory(root, param = null, sub = null) {
@@ -470,7 +510,7 @@ export async function renderTiers(root, monthParam = null) {
         <label>B from (AED) <input type="number" name="b_from" min="0" step="1" required></label>
         <label class="wide">Note <input type="text" name="note" maxlength="500"></label>
       </div>
-      <p class="cap">A is last month\u2019s money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. ${TIER_BASIS} The set applies from its month on; earlier months keep the set they were judged by.</p>
+      <p class="cap">A is last month\u2019s money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. ${TIER_BASIS_RULE} The set applies from its month on; earlier months keep the set they were judged by.</p>
       <div class="dcf-act"><button type="submit" class="btn primary">Add the set</button></div><div id="tsf-out"></div>`;
     addP.body.append(f);
     const $f = (n) => f.elements.namedItem(n);
@@ -527,8 +567,8 @@ export async function renderTiers(root, monthParam = null) {
   monthP.body.append(el('p', 'cap', today >= tm.final_from
     ? `Final since ${esc(shortDay(tm.final_from))}: a tier given then never changes. A driver with no tier is judged again when HR sets his category or a threshold set is added.`
     : `Provisional until ${esc(shortDay(tm.final_from))}: worked out again at every run until then, because the month\u2019s last statements can still arrive.`));
-  monthP.body.append(el('p', 'cap', esc(TIER_BASIS)));
   const noEarn = levelOf('EARN') !== 'F';
+  monthP.body.append(el('p', 'cap', esc(tierBasis(tm.commission, month, { noEarn, final: today >= tm.final_from }))));
   const tstate = { term: '', k: '' };
   const tbar = el('div', 'toolbar');
   tbar.innerHTML = `<input id="tq" type="search" placeholder="Search by name\u2026">
@@ -541,7 +581,20 @@ export async function renderTiers(root, monthParam = null) {
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '\u2014') },
     { label: 'Group', key: 'category', render: (r) => esc(r.category ? catText({ category: r.category, subcategory: r.subcategory }) : 'Not yet set') },
     { label: 'Money in', key: 'revenue', num: true, render: (r) => (noEarn ? withheldCell('EARN')
-      : r.revenue == null ? '<span class="ent-off" title="no money on file for the month">\u2014</span>' : esc(money(r.revenue))) },
+      /* Not "see Why": an earlier reason (not set, not the whole month, a day
+         short of money) is what Why gives when one applies, so the cell says
+         its own reason (the review of TIERNET). */
+      : r.revenue == null ? `<span class="ent-off" title="${esc(r.money_gross == null ? 'no money on file for the month'
+        : `not known after commission: ${tm.reasons?.commission_unmeasured || 'the platform\u2019s commission on part of it could not be measured'}`)}">\u2014</span>`
+        : (r.bolt_off != null || r.yango_off != null)
+          /* What came OFF, not "what Bolt kept" (the review of TIERNET): a Bolt
+             trip price is ride + booking fee − tip (all 64 tipped orders
+             held), so price less Bolt's own net understates Bolt's take by
+             the tip on a tipped order (November 2026: 7 orders, AED 82). The
+             figure after is Bolt's own net either way. */
+          ? `<span title="${esc([`${money(r.money_gross)} before commission`, r.bolt_off != null ? `${money(r.bolt_off)} off for Bolt` : '',
+            r.yango_off != null ? `${money(r.yango_off)} off for Yango` : ''].filter(Boolean).join(' \u00b7 '))}">${esc(money(r.revenue))}</span>`
+          : esc(money(r.revenue))) },
     { label: 'Tier', key: 'tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier ?? 'none'), render: (r) => tierBadge(r) },
     { label: 'Why', key: 'reason_text', render: (r) => (r.tier
       ? (r.threshold && !noEarn ? `<small class="dim">A from ${esc(money(r.threshold.a_from))}, B from ${esc(money(r.threshold.b_from))}</small>` : '')

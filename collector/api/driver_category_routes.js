@@ -73,6 +73,26 @@ const TIER_COLS = `
   tm.month IS NOT NULL AS tier_known, tm.tier AS tier_computed, tm.status AS tier_status,
   tm.absent_reason AS tier_reason, ov.tier AS ov_tier, ov.reason AS ov_reason, ov.set_by AS ov_by,
   (ov.person_id IS NOT NULL) AS ov_any`;
+/* THE MONTH'S COMMISSION BASIS, for the sentence under the month's tiers
+   (FIX-STATUS TIERNET). Every row of one computation carries the same
+   measured shares; a final row keeps the ones it was judged on, so a month
+   whose undecided rows were judged again later can hold two. The basis said
+   is the one the TIERED rows carry (that is what a tier was given on), else
+   the latest computation's. Shares and booking counts only: the price total
+   behind a share is one fleet's money (Bolt sends orders for Egari alone),
+   so it stays in the table. EARN in the access manifest, as the figure it
+   explains. Null for a month worked out before the base was netted (no row
+   carries one). */
+export function commissionBasis(rows) {
+  const pick = rows.filter((r) => r.commission_basis && r.tier_computed).at(0)
+    || [...rows].filter((r) => r.commission_basis)
+      .sort((a, b) => new Date(b.computed_at) - new Date(a.computed_at)).at(0);
+  const b = pick?.commission_basis;
+  if (!b) return null;
+  const one = (x) => (x ? { kept: x.kept == null ? null : Number(x.kept), bookings: Number(x.bookings) || 0 } : null);
+  return { bolt: one(b.bolt), yango: one(b.yango) };
+}
+
 /** The tier object a row carries: null when last month has not been worked out. */
 export function tierOf(r, month) {
   if (!r.tier_known) return null;
@@ -502,7 +522,8 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const rows = await q(`
       WITH ${TIER_CTE.replaceAll('$2', '$1')}
       SELECT d.id AS person_id, d.full_name AS name, tm.category, tm.subcategory, tm.fleet_id,
-             tm.revenue::float AS revenue, tm.days_driven, tm.days_no_money, tm.threshold_set_id,
+             tm.revenue::float AS revenue, tm.money_gross::float AS money_gross, tm.bolt_off::float AS bolt_off,
+             tm.yango_off::float AS yango_off, tm.commission_basis, tm.days_driven, tm.days_no_money, tm.threshold_set_id,
              tm.a_from::float AS a_from, tm.b_from::float AS b_from, tm.computed_at, ${TIER_COLS}
         FROM driver_tier_month tm JOIN driver d ON d.id = tm.person_id
         LEFT JOIN ov ON ov.person_id = tm.person_id
@@ -512,6 +533,11 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       person_id: Number(r.person_id), name: r.name || null, fleet_id: r.fleet_id || null,
       category: r.category || null, subcategory: r.subcategory || null,
       revenue: r.revenue == null ? null : Number(r.revenue),
+      /* What the figure was built from (FIX-STATUS TIERNET): driver_day's
+         money before commission, and what Bolt and Yango kept of it. */
+      money_gross: r.money_gross == null ? null : Number(r.money_gross),
+      bolt_off: r.bolt_off == null ? null : Number(r.bolt_off),
+      yango_off: r.yango_off == null ? null : Number(r.yango_off),
       days_driven: r.days_driven == null ? null : Number(r.days_driven),
       days_no_money: r.days_no_money == null ? null : Number(r.days_no_money),
       threshold: r.threshold_set_id == null ? null : { id: Number(r.threshold_set_id), a_from: r.a_from, b_from: r.b_from },
@@ -525,7 +551,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const firstMonth = first?.m || null;
     res.json({
       month: m.slice(0, 7), today, final_from: finalFrom(m), worked_out: out.length > 0, first_month: firstMonth,
-      rows: out, reasons: REASON_TEXT,
+      rows: out, reasons: REASON_TEXT, commission: commissionBasis(rows),
       not_worked_out: out.length ? null
         : m >= monthStart(today) ? 'A month is tiered only once it is over.'
           : !firstMonth ? 'No month has been worked out yet. The first pass runs at 00:20 or 12:20 Dubai; adding a threshold set works out last month at once.'

@@ -483,4 +483,8 @@ export const SCHEMA_FILES = [
   /* rollup_* gains Uber's own fee per bucket, so /api/trend/monthly values a
      month with no Uber statement at fares less Uber's fee (FIX-STATUS UNS). */
   'schema_v144.sql',
+  /* Driver tiers: the base is money in AFTER Bolt's and Yango's commission —
+     driver_tier_month.money_gross / bolt_off / yango_off / commission_basis
+     and the commission_unmeasured reason (FIX-STATUS TIERNET). */
+  'schema_v145.sql',
 ];
