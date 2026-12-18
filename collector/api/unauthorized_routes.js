@@ -525,7 +525,17 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
        because the driver UI reaches this through qAll(), which strips the
        chip — which made it a trap set for the next caller rather than a bug
        that announces itself. */
-    const params = [...p, verdict, fleet];
+    /* THE PERSON'S KEYS ONCE, NOT THREE TIMES (DRVQ, 2026-12-18). Each of the
+       three reads below opened with WITH me AS (personKeysForDriver('$3')),
+       so one page asked trip the same question three times in parallel — on
+       production 33.6 s apiece, and four open driver pages were twelve of them
+       holding every connection the API has. Resolved here, then handed to the
+       three as $3 in place of the driver's raw keys, which nothing else in
+       them reads: the same set, so the same rows. */
+    const [{ keys: meKeys }] = await q(
+      `SELECT coalesce(array_agg(pkey), ARRAY[]::text[]) AS keys FROM (${personKeysForDriver('$1')}) k`, [p[2]]);
+    const ME = 'SELECT unnest($3::text[]) AS pkey';
+    const params = [p[0], p[1], meKeys, verdict, fleet];
 
     /* No index exists from a person to a segment, and there cannot be one: the
        attribution is COMPUTED, not stored. So this asks the same question of
@@ -534,7 +544,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
        is about 120 rows over a quarter — the cost of not storing an inference
        that would go stale the moment a trip arrived late. */
     const rowsP = q(
-      `WITH me AS (${personKeysForDriver('$3')}),
+      `WITH me AS (${ME}),
        /* The journeys first, fenced: MATERIALIZED so the planner cannot run
           the ladder before the plate filter. On production after acd0196 one
           of these two statements still took 30–121 s while its twin took
@@ -575,7 +585,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
        car carried two readings of one trip. `n` counts through
        occCountsOnce(); `by_source` counts each provider's segments. */
     const tallyP = q(
-      `WITH me AS (${personKeysForDriver('$3')}),
+      `WITH me AS (${ME}),
        /* The journeys first, fenced: MATERIALIZED so the planner cannot run
           the ladder before the plate filter. On production after acd0196 one
           of these two statements still took 30–121 s while its twin took
@@ -598,11 +608,11 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
     /* THE CARS THIS PERSON ACTUALLY HELD, so the coverage note below is a
        statement about them rather than about the fleet. See coverageOf(). */
     const heldP = q(
-      `WITH me AS (${personKeysForDriver('$3')})
+      `WITH me AS (${ME})
        SELECT DISTINCT v.plate FROM vehicle_driver_day v
         WHERE v.day BETWEEN $1::date AND $2::date
           AND ${personKeyStored('v')} = ANY(coalesce((SELECT array_agg(pkey) FROM me),
-                                                     ARRAY[]::text[]))`, p.slice(0, 3));
+                                                     ARRAY[]::text[]))`, params.slice(0, 3));
     /* Three independent reads, so they run together (SPD, 2026-10-05): one
        after another they cost 10.2 s for 6628822 at a month, each under the
        5 s at which a plan is logged. */

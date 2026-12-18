@@ -8733,3 +8733,59 @@ FULL roll-up ran 04:01:41–04:12:34 (`rollup_day` 49 s, `driver_day` 93 s, `mon
 November row is provisional (no tier), so it re-works November after commission: expect `commission_basis` on 323 rows
 and a base of about 1,242,730.50 (Bolt 30.3%, Yango 22.1%). One wording gap meanwhile: November is past its `final_from`,
 so the caption leaves out "worked out again at the next run" although the no-tier rows will be.
+
+## DRVQ – the driver page's person-key lookup stops reading the whole of trip (2026-12-18)
+
+**Reported:** the operator, 2026-12-18 09:2x UTC: "the fleet mirror became extremely slow. what's the reason?"
+
+**Measured on production (read-only), 2026-12-18:**
+- The API's run log since the 04:01 boot holds 2,336 `slow query` lines. One statement head dominates:
+  `WITH me AS (SELECT DISTINCT pkey …`, 103 runs, mean 33.6 s, max 81.2 s, about an hour of database time in five
+  and a half hours. It is `/api/driver/unauthorized`, which every driver page's Overview and Trips tabs ask for.
+- From 09:24 the slow lines climb from 6 to 17 a minute. 09:20–09:30 holds 704 of them and about 9,190 s of
+  database time.
+- At 09:36 `pg_stat_activity` showed 12 copies of that statement running at once, 17–29 s each: about four driver
+  pages open together. The API holds 8 connections per process (`src/db.js`), so every other page queued behind them.
+  `/api/kpis` at 30 days answered in 60 s at the peak and in 12.4 s once the database had cleared.
+- `api/warm.js` warms no driver route, so these were page opens.
+
+**Cause:** `api/unauthorized_sql.js` `personKeysForDriver()`. It matched a driver's resolved keys against
+`trip.driver_ext_id`, `'name:' || person_key` and the plain fold of `driver_name` in ONE OR. No index can serve
+that, so every call read the whole `trip_econ_day_idx`: 764,238 trips (2.3 GB). Alone it took 33.6 s for one
+driver's 6 keys, and the route ran it in each of its three statements. The code dates from 2026-10-16 (`834bcb4`),
+not from today's deploys. The table has grown under it, and four pages at once tip the database over.
+
+**Change (written on branch, not deployed):**
+- `personKeysForDriver` is one branch per way in, under UNION ALL then DISTINCT, which is the OR's own answer:
+  - (a) the account, on `trip_driver_requested_idx`;
+  - (b) the collapsing fold as `person_key = substr(k, 6)`, on `trip_person_key_idx`;
+  - (b′) the degenerate key `'name:'`, kept so the answer is the old one exactly; a one-time filter, so it reads
+    nothing unless asked;
+  - (c) the plain fold, on the new `trip_name_fold_idx`.
+- `sql/schema_v146.sql` adds `trip_name_fold_idx`, partial on `driver_name IS NOT NULL`, on the expression
+  `NAME_FOLD` spells.
+- `/api/driver/unauthorized` resolves the keys once and hands them to its three reads as `$3`. Nothing else in
+  them read `$3`.
+
+**Proof:**
+- `test/driver_person_keys.test.mjs`, 20/20:
+  - the old single-scan SQL, kept verbatim, and the new branches return the same keys for ten key arrays that
+    reach every branch (ids, both folds, a repeated-word name, odd spacing, an id-less hotel row, `'name:'`, a NULL
+    element, no match, an empty array);
+  - with sequential scans off, the plan reaches trip only through the three indexes, never
+    `trip_econ_day_idx`;
+  - v146's expression equals `NAME_FOLD` and v146 is registered;
+  - the handler calls the lookup once.
+- Reverted, one at a time:
+  - the old lookup: 4 red;
+  - the old route: 2 red;
+  - the collapsing-fold branch dropped: 2 red;
+  - the degenerate branch dropped: 1 red.
+- Also green: `unauthorized_attribution` 221, `spd_attribution` 10, `indexes` 12, `migrate` 34, `route_smoke` 60,
+  `endpoint_coverage` 4.
+- **On production (read-only, 2026-12-18), the same keys.** The old OR form, evaluated row by row, and the new
+  branch decomposition, evaluated branch by branch, were run over every trip in 11 time slices (764,267 trips). The
+  key arrays are the ones the page builds: each driver's account ids, plus both folds of the names on their November
+  2026 trips. That covers 117 drivers and 446 keys, 217 of them name keys. Both give 684 driver–key pairs, with 0 only
+  in the old and 0 only in the new. The degenerate key `'name:'` is left to the local test: on production it would
+  match every trip without a person key.

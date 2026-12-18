@@ -13145,3 +13145,18 @@ These belong with "Traps that have cost time more than once".
   module (`app.js`, `ui.js`, `data.js`, `shell.js`, `today.js`, `pagemeta.js`, …) costs every page; a helper only some
   pages call belongs in its own module (LAZY10 moved the driver money tiles to `moneytiles.js`). Run `lazy_pages` locally
   before merging a front-end change.
+
+### Trap learned 2026-12-18 — one OR across an id and computed names reads the whole of trip (FIX-STATUS DRVQ)
+
+- **An OR between an indexed column and computed expressions cannot use any index.** `personKeysForDriver`
+  (`api/unauthorized_sql.js`) matched `driver_ext_id = ANY(keys) OR 'name:'||person_key = ANY(keys) OR
+  'name:'||<plain fold of driver_name> = ANY(keys)` in one scan. Postgres read the whole `trip_econ_day_idx` each
+  time: 764,238 trips (2.3 GB), and 33.6 s for one driver's 6 keys on 2026-12-18. Write each way in as its own
+  branch under UNION ALL, and give each computed one an index on the EXACT expression the query spells
+  (`trip_name_fold_idx`, `sql/schema_v146.sql`).
+- **The API has 8 database connections per process (`src/db.js` `max: 8`).** One slow statement that a common page
+  fires several times — the driver page's Overview and Trips tabs ran that lookup three times per request — fills
+  the pool after a few page opens, and every page in the product then waits for a connection. "The whole dashboard
+  is slow" can be ONE route. Look at the `slow query` lines in the API's run log first
+  (`GET /v2/apps/$APP_ID/components/api/logs?type=RUN`; DigitalOcean keeps no logs for superseded deployments), and
+  group them by statement head.

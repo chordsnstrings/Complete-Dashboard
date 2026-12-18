@@ -487,4 +487,7 @@ export const SCHEMA_FILES = [
      driver_tier_month.money_gross / bolt_off / yango_off / commission_basis
      and the commission_unmeasured reason (FIX-STATUS TIERNET). */
   'schema_v145.sql',
+  /* trip's plain name fold, indexed for the driver page's person-key lookup
+     (api/unauthorized_sql.js personKeysForDriver; FIX-STATUS DRVQ). */
+  'schema_v146.sql',
 ];
