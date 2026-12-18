@@ -8789,3 +8789,27 @@ not from today's deploys. The table has grown under it, and four pages at once t
   2026 trips. That covers 117 drivers and 446 keys, 217 of them name keys. Both give 684 driver–key pairs, with 0 only
   in the old and 0 only in the new. The degenerate key `'name:'` is left to the local test: on production it would
   match every trip without a person key.
+
+### DRVQ on production — deployed `39c3d50` (2026-12-18 10:19 UTC)
+
+PR chordsnstrings/complete-dashboard#97 squash-merged as `39c3d50`. The deployment was ACTIVE at 10:19 UTC.
+`schema_v146` applied at 10:19:37 and took **42.3 s** (the index build). `trip_name_fold_idx` is 3.3 MB.
+
+**Proven:**
+- One driver's person-key lookup takes **1.55 s, down from 33.6 s**. EXPLAIN shows `trip_driver_requested_idx`,
+  `trip_person_key_idx` and `trip_name_fold_idx`, and no read of `trip_econ_day_idx`.
+- The driver route's three statements now open with `WITH me AS (SELECT unnest($3…))`. The old
+  `WITH me AS (SELECT DISTINCT pkey …` no longer appears in the run log.
+
+**Not solved by this, measured:** `/api/driver/unauthorized` still answers in 14.5 s for 30 days and 33.4 s for
+last month on a quiet database. The rest of it is the attribution ladder: the tally and rows statements, about 20 s,
+with the planner estimating 200,924 segment rows into the per-segment lateral. The held-plates read is another
+~5 s, because `vehicle_driver_day` is filtered on an expression. `/api/kpis` at 30 days took 18.4 s and
+`/api/vehicles/directory` 17.4 s, both on the quiet database.
+
+**Found at this deploy:** the collector's boot full roll-up ran into business-hour load (Dubai afternoon). Five
+steps hit the 120 s `statement_timeout` and recorded `error`: `rollup_day`, `rollup_month`, `rollup_week`,
+`rollup_person_month` and `driver_online_hour`. At the 04:01 boot the first four took 14–49 s, and
+`driver_online_hour` 120.0 s. Nothing in this deploy changes those tables, so the stored figures stand and the
+regular incremental passes refresh recent days. The database is a `db-s-2vcpu-4gb` single node, with `trip`
+alone at 2.3 GB.
