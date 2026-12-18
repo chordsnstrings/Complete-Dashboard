@@ -1714,10 +1714,14 @@ async function tabActivity(root, id, prof) {
                 + 'about that week, not a day anybody measured'
               : `a ${n}-day statement divided across its days \u2014 right for the period, not `
                 + 'measured on this day')
+            /* An Uber day with no filed statement is its fares LESS Uber's own
+               fee on each trip, from Uber's payments report (FIX-STATUS UNS). */
             : r.money_source === 'fares'
-              ? 'the channel priced each booking on this day'
+              ? 'no statement covers this day, so it is the bookings\u2019 own fares \u2014 an Uber '
+                + 'trip\u2019s less Uber\u2019s fee on it, from Uber\u2019s payments report'
               : r.money_source === 'mixed'
-                ? 'one channel filed a statement and another reported only fares'
+                ? 'one channel filed a statement and another reported only fares (an Uber trip\u2019s '
+                  + 'less Uber\u2019s fee)'
                 : 'the channel filed this day';
         return money(r.money) + `<span class="dim" title="${esc(why)}"> \u00b7 ${esc(tag)}</span>`;
       } },
@@ -5059,9 +5063,11 @@ export async function renderDriverDirectory(root) {
             ? `mostly ${n}-day statements divided across their days \u2014 right for the period, `
               + 'not measured on any one day inside it'
             : r.money_source === 'fares'
-              ? 'the channels priced these bookings'
+              ? 'no statement covers these days, so it is the bookings\u2019 own fares \u2014 an Uber '
+                + 'trip\u2019s less Uber\u2019s fee on it, from Uber\u2019s payments report'
               : r.money_source === 'mixed'
-                ? 'one channel filed statements and another reported only fares'
+                ? 'one channel filed statements and another reported only fares (an Uber trip\u2019s '
+                  + 'less Uber\u2019s fee)'
                 : 'filed per day by the channel';
         return money(r.money)
           + `<span class="dim" title="${esc(why)}"> \u00b7 ${esc(tag)}</span>`;

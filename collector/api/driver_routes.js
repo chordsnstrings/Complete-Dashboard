@@ -32,7 +32,7 @@ const listWordsPlain = (xs) => (xs.length < 2 ? (xs[0] || '') : `${xs.slice(0, -
    helper below, which used to be a second copy of it. */
 import { position } from './performance_sql.js';
 import { CANCEL_CASE, DECLINED_SQL } from './cancellation_sql.js';
-import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY, HAS_FARE_SQL } from './income_sql.js';
+import { fleetIncome, COMPLETED_SQL, PAYOUT_MONEY_DAY, HAS_FARE_SQL, UBER_FEE_COLS, uberFeeFields } from './income_sql.js';
 import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 /* The alerts-per-distance rule, shared with the fleet headline and both
    economics ledgers so this page cannot disagree with the tables that link
@@ -1770,6 +1770,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                 count(*) FILTER (WHERE ${COMPLETED_SQL()} OR has_fare)::int chargeable_bookings,
                 count(*) FILTER (WHERE NOT (${COMPLETED_SQL()}) AND NOT has_fare)::int uncharged_bookings,
                 round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
+                /* Uber's own fee on those fares (FIX-STATUS UNS): the Money in
+                   tile counts an Uber window with no statement at fares less
+                   it (api/income_sql.js faresMoney), as driver_day does. */
+                ${UBER_FEE_COLS()},
                 /* The days this channel actually WORKED for this person, which
                    is the denominator chooseBasis measures payout coverage
                    against — the identical omission /api/vehicle/kpis carried,
@@ -1828,7 +1832,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     };
     const n = (v) => (v == null ? null : Number(v));
     for (const f of fareByPlat) Object.assign(plat(f.platform), {
-      bookings: f.bookings, priced_bookings: f.priced_bookings, fares: n(f.fares),
+      bookings: f.bookings, priced_bookings: f.priced_bookings, fares: n(f.fares), ...uberFeeFields(f),
       chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       /* Copied onto the row, not merely selected — the default above seeds
          booking_days at 0, and 0 is the exact value that sends coverage() back

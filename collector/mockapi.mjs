@@ -4395,7 +4395,10 @@ app.get('/api/revenue', (_, r) => {
       collection_error: 'FI roster ecosine: code=503 NOT_AUTHORIZED hint=COMPANIES_NOT_ALLOWED' },
   };
   const platforms = [
+    /* uber_fees / uber_fee_bookings: Uber's own fee on the priced fares and
+       how many carry it (FIX-STATUS UNS); null and 0 where nothing is priced. */
     { platform: 'uber', bookings: 6142, priced_bookings: 0, chargeable_bookings: 4422, uncharged_bookings: 1720, fares: null, priced_km: null,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 78400, drivers: 61, vehicles: 74, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 0, revenue_per_km: null,
       per_km_basis: null, per_km_km: null,
@@ -4407,6 +4410,7 @@ app.get('/api/revenue', (_, r) => {
       statement_salik: 2400, statement_cash: 12400, statement_bank: 46200, statement_days: 31,
       statement_drivers: 58 },
     { platform: 'hotel', bookings: 1267, priced_bookings: 1267, chargeable_bookings: 1267, uncharged_bookings: 0, fares: 61400, priced_km: 15600,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 15600, drivers: 22, vehicles: 31, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 100, revenue_per_km: 3.94,
       per_km_basis: 'fares', per_km_km: 15600,
@@ -4426,6 +4430,7 @@ app.get('/api/revenue', (_, r) => {
        never be inside `dark_bookings`. The fixture had no partial_payout row
        at all, so neither branch of that split was reachable from the mock. */
     { platform: 'yango', bookings: 214, priced_bookings: 96, chargeable_bookings: 154, uncharged_bookings: 60, fares: 4180, priced_km: 1180,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 2640, drivers: 9, vehicles: 11, payouts: 3210, cash: 640, payout_periods: 12,
       components: null, tips: null, fare_coverage_pct: 44.9, revenue_per_km: 1.22,
       per_km_basis: 'payout', per_km_km: 2640,
@@ -4442,6 +4447,7 @@ app.get('/api/revenue', (_, r) => {
       statement_salik: 40, statement_cash: 480, statement_bank: 3020, statement_days: 17,
       statement_drivers: 9 },
     { platform: 'bolt', bookings: 618, priced_bookings: 121, chargeable_bookings: 445, uncharged_bookings: 173, fares: 5100, priced_km: 1490,
+      uber_fees: null, uber_fee_bookings: 0,
       km: 7300, drivers: 14, vehicles: 18, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 19.6, revenue_per_km: 3.42,
       first_at: dayISO(30), last_at: dayISO(0), best: 5100, payout_drivers: 0, payout_accounts: 0,
@@ -5806,9 +5812,9 @@ app.get('/api/day', (req, r) => {
        api/day_routes.js deliberately does not give (there it is a coverage
        flag). The projection above is computed from exactly these three. */
     platforms: [
-      { platform: 'uber', n: 168, bookings: 168, priced: 0, completed: 160, complimentary: 0, bookable: 168, revenue: null, km: 2100, completion_pct: 95.2 },
-      { platform: 'hotel', n: 41, bookings: 41, priced: 41, completed: 41, complimentary: 0, bookable: 41, revenue: 4180, km: 690, completion_pct: 100 },
-      { platform: 'yango', n: 6, bookings: 6, priced: 6, completed: 5, complimentary: 0, bookable: 6, revenue: 210, km: 90, completion_pct: 83.3 },
+      { platform: 'uber', n: 168, bookings: 168, priced: 0, completed: 160, complimentary: 0, bookable: 168, revenue: null, uber_fees: null, uber_fee_bookings: 0, km: 2100, completion_pct: 95.2 },
+      { platform: 'hotel', n: 41, bookings: 41, priced: 41, completed: 41, complimentary: 0, bookable: 41, revenue: 4180, uber_fees: null, uber_fee_bookings: 0, km: 690, completion_pct: 100 },
+      { platform: 'yango', n: 6, bookings: 6, priced: 6, completed: 5, complimentary: 0, bookable: 6, revenue: 210, uber_fees: null, uber_fee_bookings: 0, km: 90, completion_pct: 83.3 },
     ],
     /* One row per PERSON — accounts says how many platform records that one
        row stands for, so a reader can see the fold rather than only its
@@ -8699,7 +8705,8 @@ app.get('/api/economics/assets', (_, r) => {
     by_platform: [
       { platform: 'uber', bookings: Math.round(bookings * 0.92), priced_bookings: 0, booking_days: 30,
         chargeable_bookings: Math.round(bookings * 0.82), uncharged_bookings: Math.round(bookings * 0.10),
-        fares: null, km: Math.round(km * 0.94), payouts: sum((x) => x.payouts), payout_days: 30,
+        fares: null, uber_fees: null, uber_fee_bookings: 0, uber_fee_scope_priced: 0,
+        km: Math.round(km * 0.94), payouts: sum((x) => x.payouts), payout_days: 30,
         vehicles: 6, basis: 'payout',
         basis_note: 'net payout, after the platform commission — this channel reports no fare at all',
         money: sum((x) => x.payouts), aed_per_km: 2.74, best: sum((x) => x.payouts),
@@ -8710,6 +8717,7 @@ app.get('/api/economics/assets', (_, r) => {
         payout_coverage_base: 30 },
       { platform: 'hotel', bookings: Math.round(bookings * 0.08),
         priced_bookings: Math.round(bookings * 0.08), booking_days: 22, fares: sum((x) => x.fares),
+        uber_fees: null, uber_fee_bookings: 0, uber_fee_scope_priced: 0,
         chargeable_bookings: Math.round(bookings * 0.08), uncharged_bookings: 0,
         km: Math.round(km * 0.06), payouts: null, payout_days: 0, vehicles: 3, basis: 'fares',
         basis_note: 'fares reported on every booking', money: sum((x) => x.fares), aed_per_km: 9.42,

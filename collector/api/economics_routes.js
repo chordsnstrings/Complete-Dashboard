@@ -45,7 +45,8 @@
    computed from what this database holds. */
 
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
-import { fleetIncome, chooseBasis, COMPLETED_SQL, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { fleetIncome, chooseBasis, COMPLETED_SQL, PAYOUT_MONEY_DAY, unfiledUberDaysSql,
+  uberFeesOnDaysSql, feeFields } from './income_sql.js';
 import { vehiclesOverWindow } from './custody_sql.js';
 import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { CABMAN_MOVE_DAYS } from './telemetry_sql.js';
@@ -159,6 +160,17 @@ export function economicsRoutes(app, { q, wrap, range }) {
        See api/alert_coverage_sql.js for why this exists and what it assumes. */
     const cov = await alertCoverage(q, from, to);
     const pd = [...p, cov.days];
+    /* Uber's own fee per car, on the days Uber filed no statement for at
+       all (FIX-STATUS UNS, api/income_sql.js unfiledUberDaysSql): an Uber
+       channel counted on its fares is worth them less that fee. A second,
+       narrow read so the ledger's own query keeps its index-only scan on
+       trip_econ_day_idx; none at all on a window Uber filed every day of. */
+    const unfiledA = (await q(unfiledUberDaysSql(), [from, to])).map((x) => x.d);
+    const assetFee = new Map(unfiledA.length
+      ? (await q(uberFeesOnDaysSql('t.plate',
+        "AND ($2::text IS NULL OR t.fleet_id = $2) AND t.plate IS NOT NULL AND t.plate <> ''"), [unfiledA, p[3]]))
+        .map((x) => [x.k, x])
+      : []);
 
     /* CABMAN files positions, not journeys, so its cars' movement was missing
        from days_moved and a car driven every day without a booking read
@@ -630,6 +642,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
         Object.assign(plat(row(w.plate), c.platform), {
           bookings: c.bookings, priced_bookings: c.priced_bookings,
           fares: n(c.fares), km: n(c.km), booking_days: c.booking_days,
+          ...(c.platform === 'uber' ? feeFields(assetFee.get(w.plate)) : {}),
         });
       }
     }
@@ -754,12 +767,18 @@ export function economicsRoutes(app, { q, wrap, range }) {
     for (const r of byPlate.values()) {
       for (const x of r.platforms.values()) {
         const c = chan.get(x.platform) || { platform: x.platform, bookings: 0,
-          priced_bookings: 0, booking_days: 0, fares: null, km: null, payouts: null,
-          payout_days: 0, vehicles: 0 };
+          priced_bookings: 0, booking_days: 0, fares: null, uber_fees: null, uber_fee_bookings: null,
+          uber_fee_scope_priced: null,
+          km: null, payouts: null, payout_days: 0, vehicles: 0 };
         c.bookings += x.bookings; c.priced_bookings += x.priced_bookings;
         c.booking_days = Math.max(c.booking_days, x.booking_days);
         c.payout_days = Math.max(c.payout_days, x.payout_days);
         if (x.fares != null) c.fares = (c.fares || 0) + x.fares;
+        if (x.uber_fees != null) c.uber_fees = (c.uber_fees || 0) + x.uber_fees;
+        if (x.uber_fee_bookings != null) c.uber_fee_bookings = (c.uber_fee_bookings || 0) + x.uber_fee_bookings;
+        if (x.uber_fee_scope_priced != null) {
+          c.uber_fee_scope_priced = (c.uber_fee_scope_priced || 0) + x.uber_fee_scope_priced;
+        }
         if (x.km != null) c.km = (c.km || 0) + x.km;
         if (x.payouts != null) c.payouts = (c.payouts || 0) + x.payouts;
         if (x.bookings || x.payouts) c.vehicles += 1;
@@ -913,6 +932,17 @@ export function economicsRoutes(app, { q, wrap, range }) {
        query's page traffic. person_key is a column of `trip`, so there was
        never anything to join TO. */
     const PK = `coalesce(nullif(btrim(t.driver_ext_id), ''), 'name:' || t.person_key)`;
+    /* Uber's own fee per account, on the days Uber filed no statement for at
+       all (FIX-STATUS UNS, api/income_sql.js unfiledUberDaysSql): an Uber
+       channel counted on its fares is worth them less that fee. A second,
+       narrow read so the ledger's own query keeps its index-only scan on
+       trip_econ_day_idx; none at all on a window Uber filed every day of. */
+    const unfiledD = (await q(unfiledUberDaysSql(), [from, to])).map((x) => x.d);
+    const driverFee = new Map(unfiledD.length
+      ? (await q(uberFeesOnDaysSql(PK,
+        "AND ($2::text IS NULL OR t.fleet_id = $2) AND coalesce(btrim(t.driver_name), '') <> ''"), [unfiledD, p[3]]))
+        .map((x) => [x.k, x])
+      : []);
 
     const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine] = await Promise.all([
       /* What each account was actually paid, at day grain with the overlapping
@@ -1387,6 +1417,15 @@ export function economicsRoutes(app, { q, wrap, range }) {
         e.chargeable_bookings += c.chargeable_bookings || 0;
         e.uncharged_bookings += c.uncharged_bookings || 0;
         e.fares = add(e.fares, c.fares);
+        /* Uber's own fee on the days Uber filed no statement for, folded
+           across the person's accounts the same way (FIX-STATUS UNS):
+           chooseBasis takes it off an Uber channel counted on its fares. */
+        if (c.platform === 'uber') {
+          const f = feeFields(driverFee.get(w.driver_ext_id));
+          e.uber_fees = add(e.uber_fees ?? null, f.uber_fees);
+          e.uber_fee_bookings = add(e.uber_fee_bookings ?? null, f.uber_fee_bookings);
+          e.uber_fee_scope_priced = add(e.uber_fee_scope_priced ?? null, f.uber_fee_scope_priced);
+        }
         e.km = add(e.km, c.km);
         /* The same load-bearing field as on the asset ledger above, and the
            same guard at the foot of test/economics.test.mjs: without it this

@@ -2142,8 +2142,11 @@ export function moneyInTile(k, { label = 'Net earnings' } = {}) {
   const parts = [
     Number.isFinite(p.net) && p.net
       ? `${money(p.net)} from the platform statements, after their commission` : null,
+    /* An Uber trip no statement covers counts at its fare LESS Uber's own fee
+       on it, from Uber's payments report (FIX-STATUS UNS, src/rollup.js), so
+       "before any commission" is said of the other channels only. */
     Number.isFinite(p.priced) && p.priced > 0
-      ? `${money(p.priced)} priced on the bookings themselves, before any commission` : null,
+      ? `${money(p.priced)} priced on the bookings themselves \u2014 an Uber trip after Uber\u2019s own fee on it, any other channel before any commission` : null,
   ].filter(Boolean);
   /* HOW MUCH OF THE WORK THIS FIGURE ACTUALLY COVERS, which the tile did not
      say and which can be most of it.
@@ -2422,8 +2425,13 @@ export function faresTile(k) {
       + 'this short the two do not line up'
     : !bigger
       ? ' — the same rides as Net earnings, measured on the trip feed instead of the statement'
+      /* "of it" was true while the part no statement covered was taken at its
+         fares. Since FIX-STATUS UNS an Uber trip there counts at its fare less
+         Uber's own fee, so the figure is what Net earnings holds for those
+         fares, not a slice of them, and the sentence says which. */
       : Number.isFinite(p.priced) && p.priced > 0
-        ? ` — ${money(p.priced)} of it is money no statement covered and is inside Net earnings; `
+        ? ` — ${money(p.priced)} of Net earnings is money no statement covered, from these fares `
+          + '(an Uber trip\u2019s less Uber\u2019s fee on it); '
           + 'the rest is the same money, before the platform took its commission'
         : ' — the same money as Net earnings, before the platform took its commission';
   if (Number.isFinite(priced) && priced > 0) {

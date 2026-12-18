@@ -134,10 +134,13 @@ export function actualEarningsTile(k, { worked = false, bookingsN = 0 } = {}) {
   const priced = stmt ? p.priced : p.gross;
   const parts = stmt && priced > 0
     ? `${money(p.net)} from the platform statements, after their commission, and `
-      + `${money(priced)} priced on bookings no statement covers, before any`
+      + `${money(priced)} priced on bookings no statement covers \u2014 an Uber trip after Uber\u2019s own fee on it, any other channel before any commission`
     : stmt
       ? 'all of it from the platform statements, after their commission'
-      : 'all of it priced on the bookings themselves, before any commission — no platform '
+      /* An Uber trip here is its fare LESS Uber's own fee, from Uber's
+         payments report (FIX-STATUS UNS); only the other channels are before
+         any commission. */
+      : 'all of it priced on the bookings themselves (an Uber trip after Uber\u2019s own fee on it, any other channel before any commission) — no platform '
         + 'statement covers these dates';
   /* The same floor as Money in, from the same count — the two tiles are one
      figure, and "at least" on one beside a bare figure on the other would be

@@ -81,7 +81,8 @@ console.log('\n3 · its parts are said');
   check('statement half after commission, with its amount',
     /AED 20,951\.83 from the platform statements, after their commission/.test(s), s);
   check('priced half before commission, with its amount (21,699.83 − 20,951.83)',
-    /AED 748\.00 priced on bookings no statement covers, before any/.test(s), s);
+    // FIX-STATUS UNS: an Uber trip there is after Uber's own fee; the other channels before any commission.
+    /AED 748\.00 priced on bookings no statement covers \u2014 an Uber trip after Uber\u2019s own fee on it, any other channel before any commission/.test(s), s);
   check('cash in hand is included, not netted off', /the driver\u2019s cash in hand included, not netted off/.test(s), s);
   check('the statements\' tips are not in it', /the statements’ tips not/.test(s), s);
   check('the weekly grain is named, in Money in\'s words', /filed every 7 days and shared evenly across them/.test(s), s);
@@ -90,7 +91,7 @@ console.log('\n3 · its parts are said');
   const p = actualEarningsTile({ ...OCT, day_stmt_net: null, day_money: 420, day_money_period_days: 1,
     window_days: 7, day_stmt_days: 0 }, W);
   check('priced only: before any commission, no statement covers these dates, no tip claim',
-    p.value === 'AED 420.00' && /all of it priced on the bookings themselves, before any commission — no platform statement covers these dates/.test(p.sub)
+    p.value === 'AED 420.00' && /all of it priced on the bookings themselves \(an Uber trip after Uber\u2019s own fee on it, any other channel before any commission\) — no platform statement covers these dates/.test(p.sub)
       && !/tips/.test(p.sub), JSON.stringify(p));
   const n = actualEarningsTile({ ...OCT, day_money: OCT.day_stmt_net }, W);
   check('statement only: all of it after commission, no priced half invented',

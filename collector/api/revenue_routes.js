@@ -29,7 +29,8 @@
 
    A platform contributing nothing is the most important row on the page,
    because it is the one somebody can fix. */
-import { chooseBasis, fleetIncome, platformStatements, PAID_ROW, PAYOUT_MONEY_DAY } from './income_sql.js';
+import { chooseBasis, fleetIncome, platformStatements, PAID_ROW, PAYOUT_MONEY_DAY,
+  uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
 import { peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { BOOKING_CHANNELS, channelHealthSql, channelHealth, healthFor } from './channels_sql.js';
 import { resolveOpenFill, applyFillToPlatforms, nameDerived, runningWeekSql, runningWeekOf, filedStatement } from './statement_fill_sql.js';
@@ -419,7 +420,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
     const windowDays = Math.max(1,
       Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1);
 
-    const [fares, payouts, components, tips, stmts, health, [covered] = []] = await Promise.all([
+    const [fares, payouts, components, tips, stmts, health, [covered] = [], uberFee] = await Promise.all([
       /* Per platform, over BOOKINGS only — a telematics journey is the same
          physical trip seen by the tracker and has no fare by definition. */
       q(`SELECT n.platform,
@@ -591,6 +592,10 @@ export function revenueRoutes(app, { q, wrap, range }) {
                     AND ($3::text IS NULL OR platform=$3)
                     AND ($4::text IS NULL OR fleet_id=$4)) pr,
                 generate_series(pr.period_start, pr.period_end, interval '1 day') AS g(d)`, p),
+      /* Uber's own fee on the window's fares, from the roll-up (FIX-STATUS
+         UNS, api/income_sql.js uberFeesFromRollup): what chooseBasis takes
+         off an Uber row counted on its fares. */
+      q(uberFeesFromRollup(), p),
     ]);
     /* THE OPEN STATEMENT WEEK, the way /api/kpis takes it (2026-12-17, CAL-M1b).
        ─────────────────────────────────────────────────────────────────────
@@ -620,8 +625,10 @@ export function revenueRoutes(app, { q, wrap, range }) {
       }
       return byPlatform.get(pl);
     };
+    const feeOf = new Map((uberFee || []).map((x) => [x.platform, x]));
     for (const f of fares) Object.assign(row(f.platform), {
       bookings: f.bookings, booking_days: f.booking_days, priced_bookings: f.priced_bookings, fares: num(f.fares),
+      ...uberFeeFields(feeOf.get(f.platform)),
       chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       priced_km: num(f.priced_km), km: num(f.km), drivers: f.drivers, vehicles: f.vehicles,
       first_at: f.first_at, last_at: f.last_at,
@@ -725,7 +732,9 @@ export function revenueRoutes(app, { q, wrap, range }) {
         r.per_km_basis = 'payout';
         r.per_km_km = r.km;
       } else if (r.fares != null && r.priced_km) {
-        r.revenue_per_km = r2(r.fares / r.priced_km);
+        /* On the fares the row is counted on: Uber's less its own fee
+           (faresMoney, FIX-STATUS UNS), every other channel's as they are. */
+        r.revenue_per_km = r2(faresMoney(r) / r.priced_km);
         r.per_km_basis = 'fares';
         r.per_km_km = r.priced_km;
       } else {

@@ -27,6 +27,7 @@
       exposes it, so a page reading a cached answer can date it.  */
 import { pool } from './db.js';
 import { personKey, personKeyStored } from '../api/custody_sql.js';
+import { UBER_FEE_SQL } from '../api/income_sql.js';
 /* One definition of an online span, shared with the three read endpoints that
    draw one. This module is the writer and they are the readers, so a fifth
    private copy here is a fifth answer to "how long was this person available"
@@ -161,17 +162,66 @@ const snapToBucket = (since, bucket) => {
   return since;
 };
 
+/* UBER'S OWN FEE PER BUCKET (FIX-STATUS UNS, sql/schema_v144.sql).
+   ─────────────────────────────────────────────────────────────────────────
+   /api/kpis, /api/revenue, the daily series, the monthly report and
+   /api/trend/monthly count an Uber window Uber filed no statement for — every
+   window before 9 February 2026 — on its fares, and since the operator's
+   decision of 2026-12-18 at those fares LESS Uber's own fee on each trip
+   (api/income_sql.js faresMoney). Those routes read the fee from here, not
+   from trip.raw, because reading raw on the request path costs more than the
+   rest of the query: measured on production 2026-12-18, the per-platform fare
+   sum over 365 days went from 3.4–4.2 s to 10–16 s (the rows carry raw into
+   the sort that count(DISTINCT local_day) needs, 195 MB to disk), and the
+   vehicle directory's per-plate grain from 3.3 s to 12.2 s (raw is not in
+   trip_econ_day_idx, so its index-only scan became heap reads).
+
+   Not in MEASURES either, for the same reason: the grain's GROUPING SETS sort
+   carried raw, and the month grain over all history went from 5.5–6.6 s to
+   16–31 s. So the fee is aggregated on its own, over the Uber trips with a
+   fare only, and joined onto the 'uber' and '*' rows of the same bucket and
+   fleet — one statement, so a reader never sees a bucket's fares without its
+   fee. The fee is taken off each trip in a subquery held apart by OFFSET 0,
+   so the grouping's sort carries a number and not raw: written inline, the
+   plan sorted 755-byte rows. Measured on production 2026-12-18, serial, over
+   all history: 3.0–4.0 s, against 3.6–5.4 s with raw in the sort. The day
+   grain reads the trips; week and month sum the day grain the same pass has
+   just written (rollup_day runs first, see refreshRollups). A row with no
+   priced Uber trip carries NULL. */
+const uberFeeSql = (bucket, from) => (bucket === 'day'
+  ? `SELECT x.day AS b,
+            CASE WHEN GROUPING(x.fleet_id) = 1 THEN '*' ELSE coalesce(x.fleet_id, 'unknown') END AS fleet_id,
+            round(sum(x.fee)::numeric, 2) AS uber_fees,
+            count(x.fee)::int AS uber_fee_bookings
+       FROM (SELECT n.local_day AS day, n.fleet_id, ${UBER_FEE_SQL('n.')} AS fee
+               FROM trip_norm n
+              WHERE n.platform = 'uber' AND n.has_fare AND n.requested_at IS NOT NULL
+                    ${from ? 'AND n.local_day >= $1::date' : ''}
+             OFFSET 0) x
+      GROUP BY GROUPING SETS ((x.day, x.fleet_id), (x.day))`
+  : `SELECT date_trunc('${bucket}', d.day)::date AS b, d.fleet_id,
+            round(sum(d.uber_fees)::numeric, 2) AS uber_fees,
+            sum(d.uber_fee_bookings)::int AS uber_fee_bookings
+       FROM rollup_day d
+      WHERE d.platform = 'uber' ${from ? 'AND d.day >= $1::date' : ''}
+      GROUP BY 1, 2`);
+
 async function refreshGrain(db, { table, bucket, expr, since }) {
   const set = COLS.map((c) => `${c} = EXCLUDED.${c}`).join(', ');
   const from = since ? snapToBucket(since, bucket) : null;
   const where = from ? 'AND n.local_day >= $1::date' : '';
   const [{ t0 }] = (await db.query('SELECT now()::text AS t0')).rows;
   const { rowCount } = await db.query(
-    `INSERT INTO ${table} (${bucket}, platform, fleet_id, ${COLS.join(', ')}, computed_at)
-     SELECT ${bucket}, platform, fleet_id, ${COLS.join(', ')}, now()
+    `INSERT INTO ${table} (${bucket}, platform, fleet_id, ${COLS.join(', ')},
+                           uber_fees, uber_fee_bookings, computed_at)
+     SELECT g.${bucket}, g.platform, g.fleet_id, ${COLS.map((c) => `g.${c}`).join(', ')},
+            f.uber_fees, f.uber_fee_bookings, now()
      FROM (${grainSql(expr, bucket, where)}) g
+     LEFT JOIN (${uberFeeSql(bucket, from)}) f
+       ON f.b = g.${bucket} AND f.fleet_id = g.fleet_id AND g.platform IN ('uber', '*')
      ON CONFLICT (${bucket}, platform, fleet_id) DO UPDATE
-       SET ${set}, computed_at = now()`, from ? [from] : []);
+       SET ${set}, uber_fees = EXCLUDED.uber_fees, uber_fee_bookings = EXCLUDED.uber_fee_bookings,
+           computed_at = now()`, from ? [from] : []);
   /* And the buckets this pass did not produce, gone — the sweep
      refreshPersonMonth and refreshDriverDays carry (CAL-K2, CAL-M5). The
      same upsert-never-delete shape left a person's re-keyed months standing
@@ -1227,34 +1277,51 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
 
   await queryWithoutJit(db,
     `WITH
-     /* THE RUNNING WEEK'S UBER TAIL IS NOT THE WEEK (2026-12-17, CAL-M1).
+     /* AN UBER DAY WITH NO FILED STATEMENT IS VALUED AT UBER'S OWN FEE
+        (2026-12-17 CAL-M1 for the running week; 2026-12-18 UNS for the rest).
         ─────────────────────────────────────────────────────────────────
-        A statement day whose period was priced from REST net_fare alone
-        (driver_statement_day.root_priced = false, sql/schema_v137.sql) is
-        the CURRENT payment period, and every Uber driver here is paid daily:
-        it is what is still unpaid since his last payout, spread over seven
-        days. Measured on production 2026-12-17, open week 14–20 Dec: 91
-        drivers, statement net 31,596.37 against 97,175.82 of fare less
-        Uber's fee on their trips of 14–17 Dec; one driver 87.44 on the Net
-        earnings tile (153.00 × 4/7 — exactly his last two trips) for a week
-        whose 13 trips came to 508.03. The closed week before agrees with
-        its trips to 0.3%.
+        The money CTE below takes, per person-day-platform, the statement's
+        net where Uber FILED one and the trips' own money where it did not.
+        That trip money was sum(price): the fares the riders paid, gross of
+        Uber's fee. Two kinds of Uber day have no filed statement:
 
-        So such a day takes NO statement here (stmt_pf below) and is valued
-        from its trips — each Uber trip at its fare plus Uber's service fee
-        (negative) from Uber's own payments report, the same fare + fee the
-        statement's net is built from (NET_FARE_SQL). A trip the payments
-        report has not reached yet (the live feed prices it first, without a
-        fee — 52 in December, all of the last day) counts at its price, as
-        every Uber trip on a day with no statement always has. When the
-        week closes and Uber's root arrives, the statement takes the days
-        back and nothing here applies. Only these days: a day with no
-        statement at all keeps the trips' fares (money-breakdown says so),
-        because that is a different question with a history behind it. */
-     open_tail AS (
-       SELECT DISTINCT ${personKeyStored('driver_statement_day')} AS person, day
-         FROM driver_statement_day
-        WHERE source <> 'ledger' AND platform = 'uber' AND root_priced = false ${dayBound}),
+          THE RUNNING WEEK (CAL-M1). A statement day priced from REST
+          net_fare alone (driver_statement_day.root_priced = false,
+          sql/schema_v137.sql) is the CURRENT payment period, and every Uber
+          driver here is paid daily: it is what is still unpaid since the
+          last payout, not the week, so stmt_pf leaves it out. Measured
+          2026-12-17, open week 14–20 Dec: 91 drivers, tail net 31,596.37
+          against 97,175.82 of fare less Uber's fee on their trips; the closed
+          week before agrees with its trips to 0.3%.
+
+          EVERY UBER DAY BEFORE UBER'S STATEMENTS BEGIN (UNS). Uber's first
+          filed statement day here is 9 February 2026; before it there is no
+          statement at all. The operator, 2026-12-18: those days "are valued
+          at gross fares, about 25% above net. Calculate real figures based
+          on Uber commission." Measured on production: driver_day held
+          October 2025 at 1,779,252.38 of 'fares' money (Uber's share gross,
+          fee −426,567 on file), January 2026 at 1,742,126.30.
+
+        One rule covers both, which is why open_tail is gone rather than
+        joined by a second CTE: every Uber trip carries Uber's fee on it here
+        (uber_fee, from Uber's own payments report — the fare + service_fee
+        the statement net is built from, src/rollup.js NET_FARE_SQL), and
+        fare_pf values the trips at price + fee. On a person-day Uber DID
+        file, stmt_pf's net wins per platform (TERM below) and the trips'
+        money is never read, so a filed day is valued exactly as before. A
+        trip the payments report has not reached yet (the live feed prices it
+        first, without a fee: the last hours of the running week) counts at
+        its price, as it always has. The fares column stays sum(price): the gross,
+        what the trips priced, read by the "so far today" readers.
+
+        COST, measured on production 2026-12-18 (read-only, serial, warm):
+        this statement already carried tk.raw for CAL-M1's tail, and reading
+        the fee for every Uber trip of history over that shape ran 10.5–12.6 s
+        against 9.4–14.4 s for the tail days alone — inside the run-to-run
+        noise. The full pass's driver_day step took 77 s at the boot of
+        254faa2 against its 600 s allowance (FULL_PASS_TIMEOUT_MS). raw is
+        stored inline and uncompressed (912 bytes average, 11 MB of TOAST),
+        so nothing is detoasted. */
      jobs AS (
        SELECT n.driver_ext_id, n.driver_name, n.local_day AS day, n.fleet_id, n.platform, n.plate,
               n.outcome, n.distance_km, n.has_distance, n.price, n.has_fare, n.ended_at,
@@ -1270,17 +1337,13 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
                  on every row), so it is read here once, by the primary key —
                  trip_norm's SELECT t.* was frozen before the column existed. */
               ${personKeyStored('tk')} AS person,
-              /* Uber's fee on this trip, read only on an open-tail day. Two
-                 WHENs, not one AND: CASE branches are evaluated in order and
-                 an AND's are not, so raw is never detoasted for the rest of
-                 history. */
-              CASE WHEN ot.person IS NULL THEN NULL
-                   WHEN jsonb_typeof(tk.raw -> 'uber_payments' -> 'service_fee') = 'number'
-                   THEN (tk.raw -> 'uber_payments' ->> 'service_fee')::numeric END AS open_fee
+              /* Uber's fee on this trip (negative), from its payments
+                 report; NULL on every other channel — the platform is tested
+                 first and alone, so their raw is never walked — and on an
+                 Uber trip the report has not reached yet. */
+              ${UBER_FEE_SQL('tk.')} AS uber_fee
          FROM trip_norm n
          JOIN trip tk ON tk.platform = n.platform AND tk.external_id = n.external_id
-         LEFT JOIN open_tail ot
-           ON n.platform = 'uber' AND ot.person = ${personKeyStored('tk')} AND ot.day = n.local_day
         WHERE n.is_booking AND coalesce(btrim(n.driver_ext_id), '') <> '' ${bound}),
      gapped AS (
        /* The furthest any earlier job in this driver-day ran to. A job with no
@@ -1384,9 +1447,11 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
         disagreeing with the reconciliation about who earned what. */
      fare_pf AS (
        SELECT person, day, platform,
-              /* The trips' own money: the fares, less Uber's fee on an
-                 open-tail day (open_fee is NULL everywhere else). */
-              round(sum(price + coalesce(open_fee, 0)) FILTER (WHERE has_fare)::numeric, 2) AS trip_money
+              /* The trips' own money: the fares, less Uber's own fee on
+                 each Uber trip (uber_fee is NULL on every other channel). It
+                 is read only where no statement was filed — see the head of
+                 this statement. */
+              round(sum(price + coalesce(uber_fee, 0)) FILTER (WHERE has_fare)::numeric, 2) AS trip_money
          FROM jobs GROUP BY person, day, platform),
      /* Which ext_id a person's day belongs to. driver_day is keyed on
         driver_ext_id, so a person working two platform accounts in one day has
@@ -1419,7 +1484,7 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
               max(period_days)              AS period_days
          FROM driver_statement_day
         /* root_priced = false is the running period's unsettled tail, not
-           the day's statement (open_tail above, CAL-M1). */
+           the day's statement (the head of this statement, CAL-M1). */
         WHERE source <> 'ledger' AND root_priced IS NOT FALSE ${dayBound}
         /* Named, not positional. This was GROUP BY 1, 3, 4 and adding a column
            in the middle silently shifted an ordinal onto an aggregate. */
@@ -1650,8 +1715,8 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
      driver_day.stmt_net less driver_statement_day.net matched the stale
      rows' stmt_net to within a dirham, which is what proves a double count
      rather than a difference of basis. Rows ahead of today carrying only the
-     running week's spread statement go the same way now that open_tail
-     takes it off them.
+     running week's spread statement go the same way now that the tail is no
+     longer taken as a statement.
 
      The same shape as refreshOnlineHours and src/history_rollup.js: every
      row this pass writes carries computed_at = now() of its own statement,

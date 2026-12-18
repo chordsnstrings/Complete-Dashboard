@@ -18,7 +18,8 @@ import { placeAt, placeAtArea } from './place_sql.js';
 import { fleetRoster, excludedPlates } from './fleet_roster.js';
 import { winDays, dubaiSpanSql } from './window.js';
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
-import { fleetIncome, COMPLETED_SQL } from './income_sql.js';
+import { fleetIncome, COMPLETED_SQL, UBER_FEE_COLS, uberFeeFields, unfiledUberDaysSql,
+  uberFeesOnDaysSql, feeFields } from './income_sql.js';
 import { occCountsOnce, occSourceLabel, OCC_DEDUPE_RULE } from './occupancy_sql.js';
 /* Where the car was, every minute of a day (WHR, 2026-11-16) — the arithmetic
    is pure and lives beside the route that feeds it. */
@@ -116,6 +117,16 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        73-day hole. The rate is computed here now, from the same module the
        vehicle page uses, so the directory and the page a row opens agree. */
     const cov = await alertCoverage(q, from, to);
+    /* Uber's own fee per car, on the days Uber filed no statement for at all
+       (FIX-STATUS UNS, api/income_sql.js unfiledUberDaysSql): a car's Uber
+       channel counted on its fares is worth them less that fee. A second,
+       narrow read so the query below keeps its index-only scan; none at all
+       on a window Uber filed every day of. */
+    const unfiled = (await q(unfiledUberDaysSql(), [from, to])).map((x) => x.d);
+    const feeByPlate = new Map(unfiled.length
+      ? (await q(uberFeesOnDaysSql('t.plate', "AND t.plate IS NOT NULL AND t.plate <> ''"), [unfiled]))
+        .map((x) => [x.k, x])
+      : []);
     const rows = await q(
       `WITH RECURSIVE driven AS (
          /* Which plates has this fleet ever put on the road? The question has
@@ -518,7 +529,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       };
       for (const c of (r.fare_channels || [])) {
         Object.assign(at(c.platform), { bookings: c.bookings, priced_bookings: c.priced_bookings,
-          fares: num(c.fares), booking_days: c.booking_days });
+          fares: num(c.fares), booking_days: c.booking_days,
+          ...(c.platform === 'uber' ? feeFields(feeByPlate.get(r.plate)) : {}) });
       }
       for (const c of (r.payout_channels || [])) {
         Object.assign(at(c.platform), { payouts: num(c.payouts),
@@ -1164,6 +1176,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
                 count(*) FILTER (WHERE ${COMPLETED_SQL()} OR has_fare)::int chargeable_bookings,
                 count(*) FILTER (WHERE NOT (${COMPLETED_SQL()}) AND NOT has_fare)::int uncharged_bookings,
                 round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
+                ${UBER_FEE_COLS()},
                 /* The days this channel actually WORKED on this car, which is
                    the denominator chooseBasis measures payout coverage against
                    — and this SELECT, with its twin in api/driver_routes.js,
@@ -1218,6 +1231,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
     const n = (v) => (v == null ? null : Number(v));
     for (const f of fareByPlat) Object.assign(plat(f.platform), {
       bookings: f.bookings, priced_bookings: f.priced_bookings, fares: n(f.fares),
+      ...uberFeeFields(f),
       chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       /* Carried onto the row, not merely selected — the default above seeds it
          at 0, and 0 is exactly the value that sends coverage() to the calendar

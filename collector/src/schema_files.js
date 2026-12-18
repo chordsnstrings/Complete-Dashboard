@@ -480,4 +480,7 @@ export const SCHEMA_FILES = [
   /* vehicle_driver_day.computed_at, so the custody rebuild can sweep the rows
      custody_live stopped producing after it upserts (FIX-STATUS SIB4). */
   'schema_v143.sql',
+  /* rollup_* gains Uber's own fee per bucket, so /api/trend/monthly values a
+     month with no Uber statement at fares less Uber's fee (FIX-STATUS UNS). */
+  'schema_v144.sql',
 ];

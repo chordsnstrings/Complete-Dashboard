@@ -329,7 +329,8 @@ console.log('\nFares: the trip-side view of the same money, said so');
     /the same money, before the platform took its commission/.test(f.sub), f.sub);
   check('…and names the part that IS money in',
     // Was "AED 503" — to the fils since the money ruling of 2026-09-23.
-    /AED 503\.00 of it is money no statement covered and is inside Net earnings/.test(f.sub), f.sub);
+    // "of it" → "of Net earnings" since FIX-STATUS UNS: an Uber trip there is its fare less Uber's fee.
+    /AED 503\.00 of Net earnings is money no statement covered, from these fares/.test(f.sub), f.sub);
   check('…with the denominator it was priced over',
     /priced on 86 of 95 bookings/.test(f.sub), f.sub);
   /* Uber's trip export carries no fare column, so revenue is null for most of

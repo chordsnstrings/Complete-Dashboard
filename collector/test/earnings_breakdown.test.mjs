@@ -140,9 +140,12 @@ check('the total earned is Uber\u2019s net plus Bolt from its orders: 787.5 + 23
 check('…beside the Net earnings tile, and why they differ — the commission, no longer any quote', b.total?.tile_net_earnings != null
   && b.total.difference === Math.round((b.total.tile_net_earnings - b.total.earned) * 100) / 100
   && /BEFORE Bolt/.test(b.total.why_different || '') && !/quoted/.test(b.total.why_different || ''), j(b.total));
-check('…an Uber day no statement covers is named as valued at fares in the tile, with its amount',
-  /The tile values 1 Uber day that no Uber statement covers yet at the trips\u2019 fares \(AED 40\)/.test(b.total?.why_different || '')
-  || /The tile values 1 Uber day that no Uber statement covers yet at the trips' fares \(AED 40\)/.test(b.total?.why_different || ''), b.total?.why_different);
+/* FIX-STATUS UNS (2026-12-18): every Uber day with no filed statement is valued
+   at its fares less Uber's own fee, so the sentence names that basis — and the
+   one trip here that carries no fee yet, which counts at its fare. */
+check('…an Uber day no statement covers is named as valued in the tile, on its basis, with its amount',
+  /The tile values 1 Uber day that no filed Uber statement covers from the trips themselves \(AED 40\): the fares less Uber.s own fee on each trip, from Uber.s payments report \(1 trip not in that report yet at its fare\)/.test(b.total?.why_different || ''),
+  b.total?.why_different);
 check('…an account the register files under the driver that the tile\u2019s match set does not reach is named, not silently added',
   b.total?.accounts_beyond_tile === 0 || /that the person register files under this driver/.test(b.total?.why_different || ''), j(b.total));
 
@@ -173,7 +176,7 @@ await q(`INSERT INTO driver_payout_day (platform, driver_ext_id, day, period_sta
          VALUES ('uber', 'mu-1', '2026-12-15', '2026-12-15', '2026-12-15', 1, 45, 45, 'egari')`);
 const r3 = await get('/api/driver/money-breakdown?person=1&from=2026-12-14&to=2026-12-20');
 check('the running week is valued from its trips in the tile, and the breakdown says on what basis and how much (60: 80 less the fee 20)',
-  /from the trips themselves \(AED 60\): the fares, less Uber.s fee from its payments report on the 1 day of the week still running/.test(r3.body?.total?.why_different || ''),
+  /from the trips themselves \(AED 60\): the fares less Uber.s own fee on each trip, from Uber.s payments report;/.test(r3.body?.total?.why_different || ''),
   r3.body?.total?.why_different);
 const runWk = (r3.body?.uber?.weeks || [])[0];
 check('…and the week shows its payouts so far beside a statement that is not filed yet, not the tail as its net',

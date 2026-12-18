@@ -1020,7 +1020,7 @@ async function people(deck, ctx) {
         : 'no fare on any booking and no statement covers this window';
     }
     const src = { statement: 'from the platform statements',
-      fares: 'from the fares on the bookings',
+      fares: 'from the fares on the bookings (Uber\u2019s less its fee)',
       mixed: 'statements and fares' }[d.money_source] || 'from the daily ledger';
     return src + (d.money_period_days > 1
       ? `, weekly figures split across days` : '');

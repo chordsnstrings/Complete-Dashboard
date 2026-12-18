@@ -95,7 +95,12 @@ check('a day ahead with no work carries no share of the tail any more', d18 == n
   JSON.stringify(d18 && { money: d18.money }));
 check('a CLOSED week keeps Uber\u2019s own statement (675 / 7)',
   num(d09?.money) === 96.43 && num(d09?.stmt_net) === 96.43 && d09?.money_period_days === 7, JSON.stringify(d09 && { m: d09.money, s: d09.stmt_net }));
-check('a day no statement covers keeps the trips\u2019 fares, unchanged (80, not 60)', num(d02?.money) === 80, String(d02?.money));
+/* Was "keeps the trips' fares, unchanged (80, not 60)". The operator's decision
+   of 2026-12-18 (FIX-STATUS UNS): an Uber day with no statement at all is
+   valued like the running week, at fare + Uber's own fee from its payments
+   report — the open_tail rule generalised, not a second one. */
+check('a day no statement covers is its fares less Uber\u2019s own fee (60: 80 less 20), not the gross 80',
+  num(d02?.money) === 60, String(d02?.money));
 const [wk] = await q(`SELECT round(sum(money)::numeric,2) AS m FROM driver_day WHERE driver_ext_id = 'u-80' AND day BETWEEN '2026-12-14' AND '2026-12-20'`);
 check('the running week to date is the trips\u2019 money (324.13), not 4/7 of the tail', num(wk.m) === 324.13, String(wk.m));
 
