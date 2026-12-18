@@ -2121,42 +2121,87 @@ export const statusNote = (statuses, historyFrom, startedAt) => {
    $1 is the resolved key array (d.keys). Both forms are matched because
    d.keys holds provider ids AND the synthesised `name:<fold>` keys for the
    spellings a channel names without numbering. */
+/* THE PLAIN FOLD OF A TRIP'S DRIVER NAME, as an expression the planner can
+   match to sql/schema_v146.sql trip_name_fold_idx. Index and query must spell
+   it identically — an index on a different expression over the same column is
+   no index at all (test/indexes.test.mjs records the same rule for the
+   Dubai-day filters, and test/driver_person_keys.test.mjs checks this one). */
+export const NAME_FOLD = (a) => `('name:' || lower(regexp_replace(btrim(${a}.driver_name), '\\s+', ' ', 'g')))`;
+
 export const personKeysForDriver = (keys = '$3') => `
   SELECT DISTINCT pkey FROM (
+    /* EACH WAY IN IS ITS OWN BRANCH, SO EACH CAN USE AN INDEX (DRVQ,
+       2026-12-18). This was ONE scan of trip under three ORed conditions —
+       the account id, the collapsing fold, the plain fold — and no index can
+       serve an OR across an id and two computed names, so every call read the
+       whole trip_econ_day_idx: 764,238 trips, 2.3 GB of table. Measured on
+       production 2026-12-18: 33.6 s to return one driver's 6 keys, run three
+       times per /api/driver/unauthorized request, and 12 of them at once at
+       09:36 UTC (four driver pages open) held every connection the API has —
+       the whole dashboard waited behind them. The same rows, a branch apiece:
+       (a) the account itself on trip_driver_requested_idx; (b) the collapsing
+       fold on trip_person_key_idx; (b′) the degenerate key 'name:' alone; (c)
+       the plain fold on trip_name_fold_idx (sql/schema_v146.sql). UNION ALL
+       then DISTINCT is the OR's own answer — a row two branches find is one
+       key — and test/driver_person_keys.test.mjs compares the two forms key
+       for key. */
     SELECT ${personKeyStored('t')} AS pkey
       FROM trip t
      WHERE t.driver_ext_id = ANY(${keys})
-        /* THE PLAIN FOLD ON BOTH SIDES, WHICH IS WHAT THE REST OF THE PRODUCT
-           COMPARES. This read trip.person_key — built with custody_sql.js
-           personFold, which collapses repeated adjacent words via
-           '(\\m\\w+)( \\1)+' — against keys built by driver_routes.js
-           nameKey() out of canonSql(), the PLAIN fold, which does not collapse
-           repeats. Two different folds, compared for equality. driver_routes.js
-           states the rule outright: "Never build a name: key with
-           canonName()", and reading person_key here does the equivalent.
+    UNION ALL
+    /* THE PLAIN FOLD ON BOTH SIDES, WHICH IS WHAT THE REST OF THE PRODUCT
+       COMPARES. This read trip.person_key — built with custody_sql.js
+       personFold, which collapses repeated adjacent words via
+       '(\\m\\w+)( \\1)+' — against keys built by driver_routes.js
+       nameKey() out of canonSql(), the PLAIN fold, which does not collapse
+       repeats. Two different folds, compared for equality. driver_routes.js
+       states the rule outright: "Never build a name: key with
+       canonName()", and reading person_key here does the equivalent.
 
-           MEASURED RATHER THAN ASSUMED, because the obvious story here is not
-           quite the true one: driverScope() puts BOTH forms into 'keys' — the
-           collapsing fold arrives through 'ids' (which renders an id-less row
-           as 'name:' || person_key) and the plain fold through nameKey() — so
-           the single-fold comparison did in fact match on the fixture that was
-           built to break it. The defect is therefore latent rather than live:
-           the comparison was correct only because the OTHER side happened to
-           be a superset. Both forms are compared now, so this branch no longer
-           depends on which of a person's spellings reached which list. */
-        /* BOTH FOLDS, because driverScope() builds 'keys' out of both and the
-           two are not the same string. 'ids' carries 'name:' || person_key for
-           every row the provider named without numbering — the COLLAPSING fold,
-           which turns 'Sajid Gul Gul Muhammad' into 'sajid gul muhammad' —
-           while nameKey() adds 'name:' || CANON(driver_name), the PLAIN fold,
-           which leaves the repeat in. Matching on one of the two is matching on
-           whichever of a person's spellings happened to reach that branch, and
-           driver_routes.js records the cost of getting this wrong: the
-           Unauthorized tab shows a different person from the Trips tab beside
-           it. A key that matches nothing costs one comparison — the same
-           reasoning driverScope() gives for building 'keys' as a superset. */
-        OR ('name:' || coalesce(t.person_key, '')) = ANY(${keys})
-        OR ('name:' || lower(regexp_replace(btrim(t.driver_name), '\\s+', ' ', 'g'))) = ANY(${keys})
+       MEASURED RATHER THAN ASSUMED, because the obvious story here is not
+       quite the true one: driverScope() puts BOTH forms into 'keys' — the
+       collapsing fold arrives through 'ids' (which renders an id-less row
+       as 'name:' || person_key) and the plain fold through nameKey() — so
+       the single-fold comparison did in fact match on the fixture that was
+       built to break it. The defect is therefore latent rather than live:
+       the comparison was correct only because the OTHER side happened to
+       be a superset. Both forms are compared now, so this branch no longer
+       depends on which of a person's spellings reached which list. */
+    /* BOTH FOLDS, because driverScope() builds 'keys' out of both and the
+       two are not the same string. 'ids' carries 'name:' || person_key for
+       every row the provider named without numbering — the COLLAPSING fold,
+       which turns 'Sajid Gul Gul Muhammad' into 'sajid gul muhammad' —
+       while nameKey() adds 'name:' || CANON(driver_name), the PLAIN fold,
+       which leaves the repeat in. Matching on one of the two is matching on
+       whichever of a person's spellings happened to reach that branch, and
+       driver_routes.js records the cost of getting this wrong: the
+       Unauthorized tab shows a different person from the Trips tab beside
+       it. A key that matches nothing costs one comparison — the same
+       reasoning driverScope() gives for building 'keys' as a superset. */
+    /* (b) 'name:' || coalesce(person_key, '') = k is person_key = the rest of
+       k, for every k that is 'name:' and something — which the person_key
+       index answers. */
+    SELECT ${personKeyStored('t')}
+      FROM trip t
+     WHERE t.person_key = ANY(ARRAY(SELECT substr(k, 6) FROM unnest(${keys}::text[]) k
+                                     WHERE left(k, 5) = 'name:' AND length(k) > 5))
+       AND t.person_key <> ''
+    UNION ALL
+    /* (b′) …and k = 'name:' itself, which the single comparison matched on
+       every trip whose person_key is NULL or empty. Kept so the answer is the
+       old one exactly; the key test needs no row, so the planner makes it a
+       one-time filter and the branch reads nothing unless such a key is asked
+       for. */
+    SELECT ${personKeyStored('t')}
+      FROM trip t
+     WHERE 'name:' = ANY(${keys}) AND coalesce(t.person_key, '') = ''
+    UNION ALL
+    /* (c) the plain fold, driver_routes.js nameKey()'s own spelling. A NULL
+       name folds to NULL and matches no key, so IS NOT NULL changes nothing —
+       it is what lets the partial index answer. */
+    SELECT ${personKeyStored('t')}
+      FROM trip t
+     WHERE t.driver_name IS NOT NULL AND ${NAME_FOLD('t')} = ANY(${keys})
     UNION ALL
     /* The resolved keys themselves. A custody row whose driver_name is present
        always carries a folded person_key, but a person key FALLS BACK to the
