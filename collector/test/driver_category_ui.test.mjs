@@ -215,12 +215,19 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   const mt = await text(t.page, '[data-panel="tier-month"]');
   check('…the month\u2019s tiers with counts, each "no tier" with its reason, the override shown',
     /Tier A\s*2/i.test(mt) && /cancelled on the month/i.test(mt) && /Investor paid the full EMI early/.test(mt), mt.slice(0, 500));
-  /* CAL-K5: the figure is driver_day.money — Bolt and Yango at their trip
-     prices BEFORE commission — and was headed "Net money in". */
+  /* CAL-K5: the column was headed "Net money in" over a figure with Bolt
+     and Yango BEFORE commission. TIERNET (2026-12-18): the figure is now
+     after each platform's commission, and the month's sentence names the
+     shares measured for it (the mock: Bolt 30.34% on 144, Yango 22.09%). */
   const tHeads = await t.page.locator('[data-panel="tier-month"] th').allInnerTexts();
-  check('…the money column is "Money in", never "Net money in", and its basis is said beside it',
+  check('…the money column is "Money in", never "Net money in", and its basis is said beside it — after commission, with the month\u2019s shares',
     tHeads.some((h) => /^Money in/i.test(h.trim())) && !tHeads.some((h) => /net money/i.test(h))
-    && /Bolt and Yango at their trip prices before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 300)}`);
+    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% Bolt kept of the price of the 144 /.test(mt)
+    && /less the 22\.1% Yango kept/.test(mt) && /hotel at its fares, its platform fee not taken off/.test(mt)
+    && !/before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 900)}`);
+  const cellTitle = await t.page.locator('[data-panel="tier-month"] td span[title*="before commission"]').first().getAttribute('title').catch(() => null);
+  check('…a driver\u2019s Money in carries what it was before commission and what each platform kept',
+    /before commission/.test(cellTitle || '') && /Bolt kept AED 412/.test(cellTitle || '') && /Yango kept AED 96/.test(cellTitle || ''), String(cellTitle));
   check('…and a visitor is told how to set thresholds, with no Override button',
     /Sign in to set thresholds/.test(await text(t.page, '[data-panel="tier-add"]')) && await t.page.locator('[data-ov]').count() === 0);
   check('no page error', t.errs.length === 0, t.errs.join(' | '));
@@ -234,9 +241,9 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   await o.page.fill('form.dcat-form input[name="a_from"]', '9000');
   await o.page.fill('form.dcat-form input[name="b_from"]', '6000');
   const formCap = await text(o.page, '[data-panel="tier-add"]');
-  check('the threshold form tells the person setting A and B what the base is: not net for Bolt and Yango (CAL-K5)',
+  check('the threshold form tells the person setting A and B what the base is: after each platform\u2019s commission (CAL-K5, TIERNET)',
     /last month\u2019s money in at or above/.test(formCap) && !/net money in/i.test(formCap)
-    && /Bolt and Yango at their trip prices before their commission/.test(formCap), formCap.slice(0, 400));
+    && /after each platform\u2019s commission/.test(formCap) && /Bolt and Yango after theirs/.test(formCap), formCap.slice(0, 500));
   await shot(o.page, 'tiers-owner');
   await o.page.locator('[data-panel="tier-add"] button[type=submit]').click();
   await o.page.waitForTimeout(1200);

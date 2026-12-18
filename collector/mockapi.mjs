@@ -9800,7 +9800,8 @@ const DCAT_TIER_SEED = [
 ];
 const DCAT_REASONS = { not_set: 'no category on the month\u2019s last day', cancelled: 'cancelled on the month\u2019s last day',
   not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
-  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month' };
+  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month',
+  commission_unmeasured: 'part of his money is on Bolt or Yango bookings that platform sent no order for, and it sent none for the month to measure its commission on, so his money after commission is not known' };
 const DCAT_SETS = [
   { id: 1, effective_month: '2026-11', fleet_id: null, category: null, subcategory: null, a_from: 12000, b_from: 8000, retired: false, note: 'Opening thresholds', set_by: 'owner@example.test', set_at: '2026-12-17T09:00:00.000Z' },
   { id: 2, effective_month: '2026-11', fleet_id: null, category: 'company', subcategory: 'new', a_from: 8000, b_from: 5000, retired: false, note: null, set_by: 'owner@example.test', set_at: '2026-12-17T09:05:00.000Z' },
@@ -9885,7 +9886,11 @@ app.get('/api/driver-category/tiers', (req, r) => {
   const rows = worked ? drivers.map((name, i) => {
     const c = dcatRow(i); const t = c.tier; const seed = DCAT_TIER_SEED[i];
     return { person_id: 100 + i, name, fleet_id: c.fleet_id, category: c.category, subcategory: c.subcategory,
-      revenue: seed.revenue, days_driven: seed.revenue == null ? 0 : 26, days_no_money: 0,
+      /* TIERNET: revenue is after Bolt's and Yango's commission; the people
+         with a Yango account (every third) carry a Bolt and a Yango share. */
+      revenue: seed.revenue, money_gross: seed.revenue == null ? null : (i % 3 === 0 ? seed.revenue + 412.5 + 96.2 : seed.revenue),
+      bolt_off: seed.revenue != null && i % 3 === 0 ? 412.5 : null, yango_off: seed.revenue != null && i % 3 === 0 ? 96.2 : null,
+      days_driven: seed.revenue == null ? 0 : 26, days_no_money: 0,
       threshold: t.computed ? { id: c.subcategory === 'new' ? 2 : 1, a_from: c.subcategory === 'new' ? 8000 : 12000, b_from: c.subcategory === 'new' ? 5000 : 8000 } : null,
       ...t, computed_at: `${dayISO(0)}T08:20:00.000Z` };
   }) : [];
@@ -9893,6 +9898,7 @@ app.get('/api/driver-category/tiers', (req, r) => {
   void count;
   r.json({ month, today: dayISO(0), final_from: dcatTier(0).final_from, worked_out: rows.length > 0, first_month: dcatLastMonth(),
     rows, reasons: DCAT_REASONS,
+    commission: rows.length ? { bolt: { kept: 0.3034, bookings: 144 }, yango: { kept: 0.2209, bookings: 106 } } : null,
     not_worked_out: rows.length ? null : month < dcatLastMonth() ? `Tiers begin with ${dcatLastMonth()}: months before it were never worked out.`
       : 'A month is tiered only once it is over.' });
 });

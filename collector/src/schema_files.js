@@ -480,4 +480,8 @@ export const SCHEMA_FILES = [
   /* vehicle_driver_day.computed_at, so the custody rebuild can sweep the rows
      custody_live stopped producing after it upserts (FIX-STATUS SIB4). */
   'schema_v143.sql',
+  /* Driver tiers: the base is money in AFTER Bolt's and Yango's commission —
+     driver_tier_month.money_gross / bolt_off / yango_off / commission_basis
+     and the commission_unmeasured reason (FIX-STATUS TIERNET). */
+  'schema_v145.sql',
 ];
