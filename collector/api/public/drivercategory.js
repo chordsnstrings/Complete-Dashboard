@@ -112,7 +112,11 @@ const TABS = [{ id: 'categories', label: 'Categories' }, { id: 'tiers', label: '
    the share is over the 144 of them that carry a price (src/driver_tiers.js
    kept: priced, in the money); "the 144 bookings it did send orders for" was
    not true. Yango's own figure is a fee in its payment ledger, not an order,
-   so the rule names both sources. */
+   so the rule names both sources. And Bolt's share is said as what it is,
+   1 − Σ Bolt's net / Σ price, not "what Bolt kept": a Bolt trip price is
+   ride + booking fee − tip, so on tipped orders the two part (November
+   2026: 30.34% against 30.36% for commission + booking fee, which rounds
+   to a different figure). */
 const TIER_BASIS_RULE = 'Money in is after each platform\u2019s commission: Uber after its fee; Bolt and Yango after theirs \u2014 the platform\u2019s own figure for every booking it gave one for (Bolt\u2019s order, Yango\u2019s payment ledger), otherwise less the share it kept of that month\u2019s priced bookings it did give one for; the hotel at its fares, its platform fee not taken off.';
 /* A MONTH WORKED OUT BEFORE THE BASE WAS NETTED (the review of TIERNET).
    Its rows carry no commission basis, so the route's `commission` is null,
@@ -133,7 +137,7 @@ function tierBasis(c, month, { noEarn = false, final = false } = {}) {
   const m = monthLong(month);
   const part = (x, have, none) => (!x || x.kept == null ? none : have(pctOf(x.kept), fmt(x.bookings)));
   const bolt = part(c.bolt,
-    (p, n) => `Bolt after its commission \u2014 Bolt\u2019s own net for each booking it sent an order for (its commission and the rider\u2019s booking fee off), otherwise less the ${p} Bolt kept of the price of the ${n} priced ${m} bookings it did send orders for`,
+    (p, n) => `Bolt after its commission \u2014 Bolt\u2019s own net for each booking it sent an order for (its commission and the rider\u2019s booking fee off), otherwise less the ${p} by which Bolt\u2019s own net fell short of the price on the ${n} priced ${m} bookings it did send orders for`,
     `Bolt sent no order for a priced ${m} booking, so its commission could not be measured \u2014 a driver with Bolt money it sent no order for has no tier`);
   const yango = part(c.yango,
     (p, n) => `Yango after its commission \u2014 less its own fee for each booking its payment ledger carries one for, otherwise less the ${p} Yango kept of the price of the ${n} priced ${m} bookings the ledger carries a fee for`,
@@ -583,8 +587,13 @@ export async function renderTiers(root, monthParam = null) {
       : r.revenue == null ? `<span class="ent-off" title="${esc(r.money_gross == null ? 'no money on file for the month'
         : `not known after commission: ${tm.reasons?.commission_unmeasured || 'the platform\u2019s commission on part of it could not be measured'}`)}">\u2014</span>`
         : (r.bolt_off != null || r.yango_off != null)
-          ? `<span title="${esc([`${money(r.money_gross)} before commission`, r.bolt_off != null ? `Bolt kept ${money(r.bolt_off)}` : '',
-            r.yango_off != null ? `Yango kept ${money(r.yango_off)}` : ''].filter(Boolean).join(' \u00b7 '))}">${esc(money(r.revenue))}</span>`
+          /* What came OFF, not "what Bolt kept" (the review of TIERNET): a Bolt
+             trip price is ride + booking fee − tip (all 64 tipped orders
+             held), so price less Bolt's own net understates Bolt's take by
+             the tip on a tipped order (November 2026: 7 orders, AED 82). The
+             figure after is Bolt's own net either way. */
+          ? `<span title="${esc([`${money(r.money_gross)} before commission`, r.bolt_off != null ? `${money(r.bolt_off)} off for Bolt` : '',
+            r.yango_off != null ? `${money(r.yango_off)} off for Yango` : ''].filter(Boolean).join(' \u00b7 '))}">${esc(money(r.revenue))}</span>`
           : esc(money(r.revenue))) },
     { label: 'Tier', key: 'tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier ?? 'none'), render: (r) => tierBadge(r) },
     { label: 'Why', key: 'reason_text', render: (r) => (r.tier

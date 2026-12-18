@@ -230,12 +230,12 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   const tHeads = await t.page.locator('[data-panel="tier-month"] th').allInnerTexts();
   check('…the money column is "Money in", never "Net money in", and its basis is said beside it — after commission, with the month\u2019s shares',
     tHeads.some((h) => /^Money in/i.test(h.trim())) && !tHeads.some((h) => /net money/i.test(h))
-    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% Bolt kept of the price of the 144 priced /.test(mt)
+    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% by which Bolt\u2019s own net fell short of the price on the 144 priced /.test(mt)
     && /less the 22\.1% Yango kept/.test(mt) && /hotel at its fares, its platform fee not taken off/.test(mt)
     && !/before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 900)}`);
   const cellTitle = await t.page.locator('[data-panel="tier-month"] td span[title*="before commission"]').first().getAttribute('title').catch(() => null);
-  check('…a driver\u2019s Money in carries what it was before commission and what each platform kept',
-    /before commission/.test(cellTitle || '') && /Bolt kept AED 412/.test(cellTitle || '') && /Yango kept AED 96/.test(cellTitle || ''), String(cellTitle));
+  check('…a driver\u2019s Money in carries what it was before commission and what came off for each platform',
+    /before commission/.test(cellTitle || '') && /AED 412\.50 off for Bolt/.test(cellTitle || '') && /AED 96\.20 off for Yango/.test(cellTitle || '') && !/kept/.test(cellTitle || ''), String(cellTitle));
   check('…and a visitor is told how to set thresholds, with no Override button',
     /Sign in to set thresholds/.test(await text(t.page, '[data-panel="tier-add"]')) && await t.page.locator('[data-ov]').count() === 0);
   check('no page error', t.errs.length === 0, t.errs.join(' | '));

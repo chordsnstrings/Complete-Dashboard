@@ -29,6 +29,11 @@
             in-app and booking fees 710.00, the orders' own sums to the fil.
             ride_price − commission was NOT used: on a fee-only order
             (ride_price 0) it gives −4.10 where Bolt paid 11.51.
+            A tipped order's trip price is ride + booking fee − TIP (all
+            64 tipped orders held, the review of TIERNET), so price − net
+            there is commission + booking fee − tip: bolt_off is what came
+            off, not exactly what Bolt kept (November 2026: 7 orders, AED
+            82). The figure after is Bolt's own net either way.
      Yango  where Yango's payment ledger carries the booking's fee
             (ledger_entry, raw.order_id = the trip's external_id, the groups
             YANGO_FEE_GROUPS — its ride fee and the 5% VAT on it): the fee.
