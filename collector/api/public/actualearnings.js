@@ -98,7 +98,8 @@
    earnings figure named where one exists, because a payout with no earnings
    beside it reads as the earnings. A published nought (Uber filing 0.00
    statements) stays a number, through moneyInTile's own branch for it. */
-import { money, fmt, countOf, plural, moneyInTile, moneyParts, grainClause } from './ui.js';
+import { money, fmt, countOf, plural } from './ui.js';
+import { moneyInTile, moneyParts, grainClause } from './moneytiles.js';
 
 const LABEL = 'Net earnings';
 

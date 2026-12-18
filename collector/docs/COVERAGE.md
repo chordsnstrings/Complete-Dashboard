@@ -13139,3 +13139,9 @@ These belong with "Traps that have cost time more than once".
   person's whole day on one account — so a filed day whose person-day sat on another account was in both (EBD-OPEN).
 - **`test/fixtures/arkiv_classic_frozen.json` holds hashes, not text.** A text search for a changed sentence finds
   nothing in it and proves nothing; run the frozen suite and compare its failing set with the parent commit's.
+- **CI never runs `test/lazy_pages`** (it needs a browser; CI's four shards are "no browser, no external Postgres"),
+  so the first-screen cap — 20 modules and 1.3 MB from `app.js`'s static graph — can be crossed with CI green. It was:
+  `254faa2` sat at 1,300,122 bytes, 122 over, and the UNS wording took it to 1,303,461. Anything added to a first-screen
+  module (`app.js`, `ui.js`, `data.js`, `shell.js`, `today.js`, `pagemeta.js`, …) costs every page; a helper only some
+  pages call belongs in its own module (LAZY10 moved the driver money tiles to `moneytiles.js`). Run `lazy_pages` locally
+  before merging a front-end change.

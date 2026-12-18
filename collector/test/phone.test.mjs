@@ -457,8 +457,11 @@ check('the driver and vehicle charts drop the part-day as the other two do',
 check('…and say what they dropped and how far it has got',
   /today excluded, it is still filling — \$\{countOf\(n\(partialTripDay\.trips\)/.test(scr),
   'a chart that silently drops a day is a chart with a hole in it');
+/* Read as "countOf is in an import from ../ui.js", not as its neighbours on
+   the import line: the tiles beside it moved to ../moneytiles.js
+   (FIX-STATUS LAZY10) and the literal neighbours went with them. */
 check('…with countOf in scope, since it is the shared helper',
-  /cashOnHandTile, bankDepositTile, countOf,/.test(scr),
+  /import \{[^}]*\bcountOf\b[^}]*\} from '\.\.\/ui\.js'/.test(scr),
   'it was used in the caption before it was imported, which throws at render');
 
 /* ── the money a phone shows, and a note that went stale under it ─────────

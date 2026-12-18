@@ -19,10 +19,12 @@ import { barChart, gapBars, areaChart, donut, hbars, heatmap, empty } from './ch
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   dayStr, dateStr, dtStr, timeStr, hourStr, money, pct, fmt, tripTime,
   sourceLabel, completionTone, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen, verdict, foldRows,
-  avatar, moneyInTile, cashOnHandTile, bankDepositTile, faresTile,
+  avatar,
   alertRateFigure, splitAlerts, standingNote,
   UBER_FARE_WHY, dialable, segSourceLabel,
   contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, sourceToken, chanChip } from './ui.js';
+/* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
+import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile } from './moneytiles.js';
 import { CHANNEL_ORDER } from './tokens.js';
 /* personAddr/personIdOf/rewriteParam: the person id as an address, and the
    in-place rewrite that leaves the reader holding the canonical one. See the

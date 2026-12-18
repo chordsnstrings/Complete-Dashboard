@@ -31,7 +31,7 @@
    Synthetic otherwise: no name, no id. */
 import { readFileSync } from 'node:fs';
 import { actualEarningsTile } from '../api/public/actualearnings.js';
-import { moneyInTile } from '../api/public/ui.js';
+import { moneyInTile } from '../api/public/moneytiles.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };

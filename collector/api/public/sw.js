@@ -125,6 +125,10 @@ const SHELL_FILES = [
   /* m/screens.js imports ../category.js for the driver category badge
      (FIX-STATUS DCT, 2026-12-17). */
   '/category.js',
+  /* …and ../moneytiles.js for the four driver money tiles, which left ui.js
+     on 2026-12-18 to keep the desktop's first screen under its cap
+     (FIX-STATUS LAZY10). */
+  '/moneytiles.js',
   /* m/screens.js imports ../target.js for the revenue target (2026-10-02). */
   '/target.js',
   /* app.js imports it: the first page, the target hour by hour (2026-10-02). */

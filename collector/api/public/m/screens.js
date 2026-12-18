@@ -18,6 +18,8 @@ import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search,
    band, so a phone section and a desktop panel are one form, and the reason
    the desktop gives for an unpriced booking is the sentence the phone gives. */
 import { secHead, absenceBand, UBER_FARE_WHY, swatch, inFaresWord } from '../ui.js';
+/* The driver money tiles left ../ui.js for the desktop first screen's sake (FIX-STATUS LAZY10). */
+import { moneyInTile, faresTile, cashOnHandTile, bankDepositTile } from '../moneytiles.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
@@ -29,8 +31,8 @@ import { compress, putReceipt, submitEntry, SUPERVISORS, recorders, defaultRecor
    copied, so 'fms' is "FMS telematics" on both screens and 13:00Z is 17:00 on
    both: timeStr and dtStr pass timeZone: TZ, which is what makes the phone's
    collector-health times equal the ones on the desktop page beside them. */
-import { sourceLabel, segSourceLabel, timeStr, dtStr, custodyText, moneyInTile, faresTile, standingNote, dialable,
-  cashOnHandTile, bankDepositTile, countOf, TIER_SHORT,
+import { sourceLabel, segSourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
+  countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay } from '../tz.js';
 import { who, roleNames, signOut, fleetNames } from '../access.js';
