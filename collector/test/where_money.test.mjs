@@ -22,7 +22,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { assembleWhere, assembleDriver, payMonday, settleOf, addDays, hotelSplit } from '../api/where_money_routes.js';
+import { assembleWhere, assembleDriver, payMonday, settleOf, addDays, hotelSplit, flagsOf } from '../api/where_money_routes.js';
 import { settlesWeek } from '../src/sources/uber_payout.js';
 
 let pass = 0, fail = 0;
@@ -167,6 +167,16 @@ console.log('\n3. Bolt, Yango, the hotel, the card machine, hand-ins');
   check('a recorded hand-in moves cash from drivers to the office', close(H.office.value, 80) && close(H.drivers.value, 70) && !H.office.at_least);
   check('still balanced', close(placeSum(withHand), withHand.top.earned));
 
+  /* PHASE 2: a cash advance is the company's money with the driver — not
+     earned — so it adds to With drivers and the check adds it to Earned. */
+  const adv = assembleWhere({ ...base, handins: { ever: 3, amount: 30 }, advances: { ever: 1, amount: 500 } });
+  const A = Object.fromEntries(adv.places.map((p) => [p.key, p]));
+  check('a cash advance is with the driver', close(A.drivers.value, 70 + 500) && close(A.drivers.parts.find((x) => x.key === 'advanced').value, 500));
+  check('and the check adds it to what was earned, so nothing is unexplained by it',
+    close(placeSum(adv), adv.top.earned + 500) && close(adv.check.cash_advanced, 500), `${placeSum(adv)} vs ${adv.top.earned} + 500`);
+  check('an advance never recorded is absent with the reason, not 0',
+    o.places.find((p) => p.key === 'drivers').parts.find((x) => x.key === 'advanced').value === null && o.top.cash_advanced === null);
+
   const filtered = assembleWhere({ ...base, fleet: 'ecosine', card: { absent: 'card payments are placed on a person, not on a fleet or a platform, so they are not split here' } });
   const Fb = filtered.places.find((p) => p.key === 'bank').parts.find((x) => x.key === 'card');
   check('a fleet-filtered answer: card absent with the true reason', Fb.value === null && /placed on a person/.test(Fb.absent_reason));
@@ -198,6 +208,22 @@ console.log('\n3. Bolt, Yango, the hotel, the card machine, hand-ins');
     { pt: 'pos-supervisor', fares: 3 }, { pt: 'room-charge', fares: 20 }, { pt: 'posted-for-salary', fares: 4 }]);
   check('hotel payment types fall in the right classes', hs.cash === 10 && hs.cash_supervisor === 5 && hs.card === 10
     && hs.on_account === 20 && hs.salary === 4, JSON.stringify(hs));
+}
+
+console.log('\n3b. the daily check (Phase 3)');
+{
+  const out = { check: { unexplained: -80.5 },
+    collect: { people: [{ oldest_open_day: '2026-12-18', with_driver: 1500 }, { oldest_open_day: '2026-12-23', with_driver: 300 }] },
+    places: [{ key: 'owed_platforms', lands: [{ platform: 'uber', fleet: 'egari', on: '2026-12-21', amount: 900, overdue: true },
+      { platform: 'bolt', fleet: 'egari', on: '2026-12-28', amount: 40, overdue: false }] }] };
+  const f = flagsOf(out, { today: '2026-12-24', handinsEver: 0 });
+  const k = (x) => f.find((y) => y.key === x);
+  check('unexplained money is flagged, at its size', /AED 80\.50 is unexplained/.test(k('unexplained')?.text || ''), JSON.stringify(f));
+  check('cash held longer than 3 days is flagged, counting only those drivers', k('stale_cash')?.count === 1 && close(k('stale_cash').amount, 1500));
+  check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
+  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(egari\) was due/.test(k('overdue').text));
+  check('until a hand-in is recorded, that is said too', !!k('no_handins'));
+  check('nothing to flag, nothing flagged', flagsOf({ check: { unexplained: 0.4 }, collect: { people: [] }, places: [] }, { today: '2026-12-24', handinsEver: 3 }).length === 0);
 }
 
 console.log('\n4. one driver');
@@ -241,7 +267,12 @@ console.log('\n5. the routes, on the real tables');
   const db = new PGlite();
   await applySchema(db);
   const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
-  const { get } = await mountAll(db);
+  const { get, port } = await mountAll(db);
+  const post = async (path, body) => {
+    const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const t = await r.text();
+    try { return { status: r.status, body: JSON.parse(t) }; } catch { return { status: r.status, body: null, raw: t.slice(0, 160) }; }
+  };
   await q(`INSERT INTO driver (id, full_name) VALUES (1, 'Sample Driver')`);
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber', 'U-1', 1, 'human')`);
   const trip = (ext, price, fee, pay, cash = null) => q(
@@ -303,6 +334,55 @@ console.log('\n5. the routes, on the real tables');
   const twin = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
   const twinBolt = (twin.by_platform || []).find((b) => b.platform === 'bolt');
   check('the person’s own statement takes the same commission off', close(twinBolt?.fee, -30), JSON.stringify(twin.by_platform));
+
+  const wl0 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)
+           VALUES (1, 'Sample Driver', 'human:ahsan', 'cash_advance', 1, 'advance', 500, '2026-12-08', 'ahsan', 'n', NULL),
+                  (1, 'Sample Driver', 'human:ahsan', 'cash_deposit', -1, 'cash', -150, '2026-12-08', 'ahsan', 'n', NULL)`);
+  const withLedger = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
+  check('the driver statement: cash collected + advanced − handed in = with the driver (the operator’s cash-taken rule)',
+    close(withLedger.places?.driver?.value, 50 + 500 - 150) && close(withLedger.places?.office?.handed_in, 150)
+    && close(withLedger.cash_advanced, 500), JSON.stringify(withLedger.places?.driver));
+  check('and it still balances, the advance added to what was earned', close(withLedger.check?.unexplained, 0), JSON.stringify(withLedger.check));
+  check('cash day by day carries the advance and the hand-in on their day',
+    close(withLedger.days?.[0]?.advanced, 500) && close(withLedger.days?.[0]?.handed_in, 150) && close(withLedger.days?.[0]?.with_driver, 400),
+    JSON.stringify(withLedger.days));
+  const wl = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  const wlD = wl.places.find((p) => p.key === 'drivers');
+  check('the fleet: the same advance and hand-in move With drivers and With the office',
+    close(wlD.value, 50 + 500 - 150) && close(wl.places.find((p) => p.key === 'office').value, 150), JSON.stringify(wlD));
+  check('and recording them leaves Unexplained exactly where it was', close(wl.check?.unexplained, wl0.check?.unexplained),
+    `${wl0.check?.unexplained} → ${wl.check?.unexplained}`);
+  await q(`DELETE FROM driver_ledger WHERE person_id = 1`);
+
+  /* PHASE 2 — A HOTEL PAYMENT, recorded against the bookings it settles
+     (sql/schema_v147.sql). Two bookings charged to a room. */
+  for (const [ext, price] of [['h-1', 100], ['h-2', 50]]) {
+    await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
+             VALUES ('hotel', 'ecosine', $1, 'H-1', 'Hotel Driver', 'L5', '2026-12-08T12:00:00+04', '2026-12-08T12:30:00+04', 'completed', $2, 'room-charge', 'AED')`, [ext, price]);
+  }
+  const owedOf = (w) => w.places.find((p) => p.key === 'owed_hotels').value;
+  const h0 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  check('two room-charge bookings are owed by hotels', close(owedOf(h0), 150), owedOf(h0));
+  const hp = (body) => post('/api/money/hotel-payment', { settlement_class: 'on_account', covers_from: '2026-12-08', covers_to: '2026-12-08',
+    paid_on: '2026-12-20', entered_by: 'ahsan', reference: 'INV-1', ...body });
+  const wrong = await hp({ amount: 140 });
+  check('a payment that does not match its bookings is refused, with both figures', wrong.status === 422
+    && /come to AED 150\.00 and the payment says AED 140\.00/.test(JSON.stringify(wrong.body)), JSON.stringify(wrong.body));
+  const dry = await hp({ amount: 150 });
+  check('the dry run says what would happen', dry.status === 200 && dry.body.dry_run === true && /Would record a hotel payment of AED 150\.00/.test(dry.body.sentence),
+    JSON.stringify(dry.body));
+  check('…and records nothing', close(owedOf((await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body), 150));
+  const done = await hp({ amount: 150, dry_run: false });
+  check('the save records it', done.status === 200 && done.body.dry_run === false && Number(done.body.id) > 0, JSON.stringify(done.body));
+  const h1 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  check('paid bookings leave Owed by hotels', close(owedOf(h1), 0), owedOf(h1));
+  check('…and count In the bank as Hotel payments', close(h1.places.find((p) => p.key === 'bank').parts.find((x) => x.key === 'hotels')?.value, 150));
+  check('…and the check is where it was', close(h1.check.unexplained, h0.check.unexplained), `${h0.check.unexplained} → ${h1.check.unexplained}`);
+  const again = await hp({ dry_run: false });
+  check('the same bookings cannot be settled twice', again.status === 422 && /nothing for this payment to settle/.test(JSON.stringify(again.body)));
+  const nobody = await hp({ entered_by: 'stranger' });
+  check('a recorder the ledger does not know is refused', nobody.status === 422 && /not one of the people who may record money/.test(JSON.stringify(nobody.body)));
 
   const d = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
   check('the driver route answers over the person’s accounts', d.person_id === 1 && d.accounts?.length === 1, JSON.stringify(d).slice(0, 300));

@@ -62,6 +62,9 @@ export const onlyFleet = (req) => {
 const ASK = ' Ask the Owner or an Access admin if you need it for every fleet.';
 
 const WHY = {
+  hotels: 'A hotel payment settles bookings by their dates across the hotel channel — the bookings name no '
+    + 'hotel and no fleet the payment could be cut by (the feed leaves the property blank), so recording '
+    + 'one is not split by fleet.' + ASK,
   person: 'This page is about one person across every account they hold, and one person\'s accounts '
     + 'can sit in both fleets — so its days, totals and money are the person\'s, both fleets together. '
     + 'Counting only the accounts in your fleet is not built for this page yet.' + ASK,
@@ -154,6 +157,7 @@ const BY_ROUTE = {
     'GET /api/driver/shift', 'GET /api/driver/standing', 'GET /api/driver/territory', 'GET /api/driver/movement', 'GET /api/driver/movement/track', 'GET /api/driver/trips',
     'GET /api/driver/unauthorized', 'GET /api/driver/vehicles', 'GET /api/performer', 'GET /api/status/driver',
     'GET /api/driver/money-breakdown'],
+  hotels: ['POST /api/money/hotel-payment'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/receipt/:sha',
     'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],

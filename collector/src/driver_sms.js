@@ -731,7 +731,11 @@ export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {
       WHERE status = 'queued' AND (not_before IS NULL OR not_before <= $1) ORDER BY id LIMIT 200`, [now.toISOString()]);
   let sent = 0; let held = 0;
   for (const m of due) {
-    const off = (m.kind === 'trip_register' && cfg.sms_trip === 'off') || (m.kind === 'cash_deposit' && cfg.sms_cash === 'off');
+    /* The hand-in receipt is the one kind that is OFF unless switched on
+       (D5, src/cash_receipt_sms.js): re-checked here, so a receipt queued
+       before the switch went off is held rather than sent. */
+    const off = (m.kind === 'trip_register' && cfg.sms_trip === 'off') || (m.kind === 'cash_deposit' && cfg.sms_cash === 'off')
+      || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on');
     let reason = off ? 'switched_off' : null;
     /* Re-read before sending: a later pass may have found the booking. */
     if (!reason && m.kind === 'trip_register') {

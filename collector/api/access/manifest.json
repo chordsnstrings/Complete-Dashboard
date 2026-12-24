@@ -6706,6 +6706,22 @@
   "notes": "api/where_money_routes.js. One person's money statement over the window, over every account the person spine holds (driver_platform_id, detached_at IS NULL): per platform riders paid, fee, tips/tolls, earned; in the bank (the driver's share of Uber's Monday wires from driver_payout_day daily rows, Bolt by the Monday rule, card on cash and on card-at-the-car fares), with the office, with the driver, owed, owed by hotels, Unexplained by reason; and cash day by day. ?person is the spine driver.id; a person with no account answers absent_reason. A person can hold both fleets' accounts, so it is mixed like /api/driver/money-breakdown. Read-only."
  },
  {
+  "method": "POST",
+  "path": "/api/money/hotel-payment",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/where_money_routes.js (docs/WHERE-THE-MONEY-PLAN.md Phase 2). Records a hotel payment against the unpaid bookings it settles: settlement_class on_account (room-charge, hotel-charge) or salary (posted-for-salary), covers_from..covers_to, paid_on, optional amount (refused unless it equals the bookings' own total to the fils), reference. Dry run by default (dry_run !== false); the same transaction is rolled back. Recorded by a signed-in person or one of the ledger's SUPERVISORS. sql/schema_v147.sql: a booking is paid at most once."
+ },
+ {
   "method": "GET",
   "path": "/api/settlement/receivables",
   "subject": "REV",

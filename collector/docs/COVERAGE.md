@@ -1137,6 +1137,15 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **The Today page is at its module cap: a new module on #overview fails `lazy_pages`** (2026-12-24, WTM3). The
+  test requires #overview to fetch fewer than 22 modules and it fetched 21; a lazily imported helper for the daily
+  money line made 22. Bytes had room (about 27 KB under 1.3e6), modules did not — so a small first-screen
+  addition goes inline in app.js, not into a new module, however lazy.
+* **Three suites are red on the base by date or hour, not by a change** (2026-12-24, measured by stashing the
+  change and running each). `phone_classic` (6 screens: today, money, people, people+money, driver/drv-0,
+  today+sheet — byte-identity against a recording), `arkiv_fils` (#deposits: "allowing AED 5 a day for tips"), and
+  `truncation` at some hours (`/api/trips/hourly` returns 14 rows and 14 is a LIMIT elsewhere). Check the base
+  before chasing one of them.
 * **Uber pays the FLEET weekly, on Mondays — not daily** (2026-12-24, WTM1). Every December 2026 wire, both
   fleets, landed on Mon 7, 14 and 21 Dec for the Mon–Sun week before (`settlesWeek`), and every Bolt payment on
   record (205 of 205) also fell on a Monday. What is "daily" about Uber is its per-driver `netOutstanding`

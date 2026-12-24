@@ -647,7 +647,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       users, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
-      config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target,
+      config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',
         low_trips_min: cfg.low_trips_min,
         idle_minutes: cfg.idle_minutes, session_days: cfg.session_days,
         single_owner_delay_hours: cfg.single_owner_delay_hours },
@@ -1079,7 +1079,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     }
     /* The two driver messages by SMS (src/driver_sms.js): on or off, each.
        Off stops new messages AND the ones waiting for 07:00. */
-    for (const k of ['sms_cash', 'sms_trip']) {
+    for (const k of ['sms_cash', 'sms_trip', 'sms_receipt']) {
       if (req.body?.[k] === undefined) continue;
       if (!['on', 'off'].includes(req.body[k])) return fail(res, 400, 'bad_switch', 'Choose on or off.');
       changes[k] = req.body[k];

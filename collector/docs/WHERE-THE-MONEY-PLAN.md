@@ -1,7 +1,10 @@
 # Where the money is — build plan
 
-Status (2026-12-24): **Phase 1 BUILT ON BRANCH, NOT DEPLOYED** — the fleet page and the driver Money tab
-(FIX-STATUS WTM1). **Phase 1b** (the Earnings tab's At a glance, D6) is next, as its own change. Two
+Status (2026-12-24): **Phases 1, 2 and 3 BUILT ON BRANCH, NOT DEPLOYED** (FIX-STATUS WTM1, WTM1b, WTM2,
+WTM3). Phase 0 is the operator's (a start-day cash count, then the desk recording hand-ins). The open decisions
+were taken at their defaults below (D3 required, D4 supervisors + signed-in, D5 OFF, D6 yes, D7 per booking by
+dates); D1 and D2 are the operator's to answer. The Money tab's Over panel was retired in Phase 2 once cash
+advances moved into the statement. Two
 departures from the plan below, both recorded in FIX-STATUS WTM1: the Money tab's "Over [dates]" panel is KEPT
 (it carries the operator's cash-taken composition, cash fares + cash advanced − cash handed back, which the
 statement does not hold yet), and Uber is paid WEEKLY on Mondays, not daily (COVERAGE trap 2026-12-24).

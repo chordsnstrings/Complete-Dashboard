@@ -15,13 +15,18 @@
    tile, and "With drivers" says AT MOST for exactly that reason. Nothing
    here prints 0.00 for a figure nobody recorded.
 
-   Read-only in Phase 1: the Received button and hotel "Mark paid" are
-   Phase 2 and reuse the existing hand-in form (entry_form.js). */
+   RECORDING (Phase 2). "Received" on a row of the cash list opens the one
+   hand-in form the product has (./entry_form.js, shared with Cash handed in,
+   Advances and the phone), already on that driver and the amount they hold:
+   the dry run, the receipt photograph the type requires (D3) and the save
+   are the form's own, never a shortcut around them. */
 import { el, esc, panel, loading, note, kpiRow, tableFrom, money, contract, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, countOf } from './ui.js';
 import { q, windowLabel, href, personAddr } from './data.js';
-import { canOpenView } from './access.js';
+import { canOpenView, confirmIdentity } from './access.js';
 import { NEUTRAL } from './tokens.js';
+import { entryForm } from './entry_form.js';
+import { loadPeople, recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const COLOURS = { bank: NEUTRAL.ink, office: NEUTRAL.ink2, drivers: NEUTRAL.grey, owed_platforms: NEUTRAL.grey2, owed_hotels: NEUTRAL.hair };
@@ -69,6 +74,67 @@ function placeBar(places, earned) {
   return bar;
 }
 
+/* RECORD A HOTEL PAYMENT (Phase 2, sql/schema_v147.sql). The bookings a
+   payment settles are chosen by kind and dates — the hotel feed leaves the
+   property blank, so there is no hotel to choose. Check first: the server
+   says what it would record, the same transaction rolled back; only then can
+   it be saved. The amount, when given, must equal the bookings' own total. */
+async function postHotel(body, again = true) {
+  const r = await fetch('/api/money/hotel-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403 && j.error === 'stepup' && again) {
+    try { await confirmIdentity(); } catch { return { error: 'Not recorded: confirming it was you was cancelled.' }; }
+    return postHotel(body, false);
+  }
+  if (!r.ok || j.ok === false) return { error: (j.refused || []).join(' ') || j.error || `refused (${r.status})` };
+  return j;
+}
+function hotelPaymentPanel(d, onSaved) {
+  const p = panel('Record a hotel payment', 'Settles the unpaid bookings of one kind over a span of dates', 'where-hotelpay');
+  const f = el('div', 'depform');
+  const row = (label, input) => { const w = el('div', 'depfield'); w.append(el('label', 'deplabel', esc(label)), input); f.append(w); return input; };
+  const input = (type, value = '') => { const i = el('input', 'depinput'); i.type = type; i.value = value; return i; };
+  const kind = el('select', 'depinput');
+  kind.innerHTML = '<option value="on_account">Charged to a room or a hotel</option><option value="salary">Posted for a salary deduction</option>';
+  row('Kind of booking', kind);
+  const from = row('Bookings from', input('date', d.from || ''));
+  const to = row('Bookings to', input('date', d.to || ''));
+  const paid = row('Paid on', input('date', d.today || ''));
+  const amount = row('Amount, AED (leave empty to take the bookings’ total)', input('text'));
+  amount.inputMode = 'decimal';
+  const ref = row('Invoice or bank reference', input('text'));
+  const by = el('select', 'depinput');
+  by.innerHTML = recorders().map((x) => `<option value="${esc(x)}"${x === defaultRecorder() ? ' selected' : ''}>${esc(recorderLabel(x))}</option>`).join('');
+  row('Recorded by', by);
+  const verdict = el('div', 'depverdict');
+  const check = el('button', 'btn', 'Check');
+  const save = el('button', 'btn primary', 'Record');
+  check.type = 'button'; save.type = 'button'; save.disabled = true;
+  const body = () => ({ settlement_class: kind.value, covers_from: from.value, covers_to: to.value, paid_on: paid.value,
+    amount: amount.value.trim() === '' ? null : Number(amount.value.replace(/,/g, '')), reference: ref.value.trim() || null, entered_by: by.value });
+  for (const i of [kind, from, to, paid, amount, ref, by]) i.addEventListener('input', () => { save.disabled = true; verdict.innerHTML = ''; });
+  check.onclick = async () => {
+    verdict.innerHTML = '';
+    const out = await postHotel({ ...body(), dry_run: true });
+    if (out.error) { verdict.append(note(out.error, 'bad')); return; }
+    verdict.append(el('div', 'depsentence', esc(out.sentence)), note('Nothing has been recorded yet.', 'ok'));
+    save.disabled = false;
+  };
+  save.onclick = async () => {
+    save.disabled = true;
+    const out = await postHotel({ ...body(), dry_run: false });
+    verdict.innerHTML = '';
+    if (out.error) { verdict.append(note(out.error, 'bad')); save.disabled = false; return; }
+    verdict.append(note(out.sentence, 'ok'));
+    if (onSaved) await onSaved(out);
+  };
+  const btns = el('div', 'depactions');
+  btns.append(check, save);
+  f.append(btns, verdict);
+  p.body.append(f);
+  return p.panel;
+}
+
 export async function renderWhere(root) {
   root.innerHTML = '';
   loading(root);
@@ -105,11 +171,21 @@ export async function renderWhere(root) {
   if (d.check?.unexplained != null) {
     const parts = (d.places || []).filter((p) => p.key !== 'unexplained').map((p) => `<b class="num">${esc(p.value == null ? '—' : money(p.value))}</b>`);
     checkLine.innerHTML = `Check: ${parts.join(' + ')} + unexplained <b class="num">${esc(money(d.check.unexplained))}</b>`
-      + ` = <b class="num">${esc(money(d.check.earned))}</b> earned`;
+      + ` = <b class="num">${esc(money(d.check.earned))}</b> earned`
+      + (d.check.cash_advanced ? ` + <b class="num">${esc(money(d.check.cash_advanced))}</b> cash advanced` : '');
   } else {
     checkLine.textContent = `No check line: ${top.earned_absent_reason || 'what was earned is not measured for these dates'}.`;
   }
   root.append(placeBar(d.places || [], top.earned), checkLine);
+  /* THE DAILY CHECK (Phase 3): what needs someone, from this same answer. */
+  if ((d.flags || []).length) {
+    const box = el('div', 'where-flags');
+    box.append(el('h3', '', 'Needs attention'));
+    const ul = el('ul', '');
+    for (const f of d.flags) ul.append(el('li', '', esc(f.text)));
+    box.append(ul);
+    root.append(box);
+  }
 
   /* ── 01 From riders to earned ───────────────────────────────────── */
   const p1 = panel('From riders to earned, by platform', 'Each platform on its own terms: what riders paid, what it kept, what it passed on', 'where-top');
@@ -153,22 +229,52 @@ export async function renderWhere(root) {
     ], { compact: true }));
   }
   root.append(p2.panel);
+  if (canOpenView('settlement', 'receivables') && (P.owed_hotels?.value > 0 || (P.bank?.parts || []).some((x) => x.key === 'hotels'))) {
+    root.append(hotelPaymentPanel(d, () => renderWhere(root)));
+  }
 
   /* ── 03 Who is holding cash ─────────────────────────────────────── */
   const people = d.collect?.people || [];
   const p3 = panel('Who is holding cash', 'Oldest cash first. The desk collects from the top of this list', 'where-collect');
   p3.body.append(note(d.collect?.note || '', 'warn'));
   const canDriver = canOpenView('driver', 'money');
+  const canRecord = canOpenView('deposits');
+  const formHost = el('div', 'where-handin');
+  p3.body.append(formHost);
+  let peopleP = null;
+  const openHandIn = async (r) => {
+    formHost.innerHTML = '';
+    loading(formHost);
+    peopleP = peopleP || loadPeople();
+    const lp = await peopleP;
+    formHost.innerHTML = '';
+    if (!lp.ok) { formHost.append(note(lp.error || 'the list of drivers could not be read', 'bad')); return; }
+    formHost.append(el('h3', '', `Cash handed in by ${esc(r.name || 'this driver')}`));
+    const list = (lp.people || []).filter((x) => x.name);
+    if (!list.some((x) => String(x.person_id) === String(r.person_id))) list.push({ person_id: r.person_id, name: r.name, accounts: 0, on_the_ledger: false });
+    entryForm(formHost, { types: [{ code: 'cash_deposit', label: 'Cash handed in' }], people: list,
+      settlesVia: 'cash', preset: { person_id: r.person_id, amount: r.with_driver }, onSaved: () => renderWhere(root) });
+    formHost.scrollIntoView?.({ block: 'nearest' });
+  };
+  p3.body.addEventListener('click', (e) => {
+    const b = e.target.closest?.('.where-recv');
+    if (!b) return;
+    const r = people.find((x) => String(x.person_id) === b.dataset.pid);
+    if (r) openHandIn(r);
+  });
   p3.body.append(tableFrom(people.slice(0, 200), [
     { label: 'Driver', key: 'name', render: (r) => (canDriver && r.person_id
       ? `<a href="${esc(href('driver', personAddr(r.person_id), 'money'))}">${esc(r.name || 'Driver')}</a>` : esc(r.name || 'Driver'))
       + `<div class="dim">${esc((r.platforms || []).map((x) => PLATFORM[x] || x).join(' · '))}</div>` },
     { label: 'Fleet', key: 'fleet_id' },
     { label: 'Cash collected', key: 'collected', num: true, render: (r) => esc(money(r.collected)) },
+    ...(people.some((r) => r.advanced > 0) ? [{ label: 'Advanced', key: 'advanced', num: true, render: (r) => esc(money(r.advanced || 0)) }] : []),
     { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(money(r.paid_by_card))) },
     { label: 'Handed in', key: 'handed_in', num: true, render: (r) => esc(money(r.handed_in)) },
     { label: 'With driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
     { label: 'Oldest from', key: 'oldest_open_day', render: (r) => esc(dm(r.oldest_open_day)) },
+    ...(canRecord ? [{ label: 'Record', key: 'person_id', render: (r) => (r.person_id
+      ? `<button class="btn btn-sm where-recv" type="button" data-pid="${esc(r.person_id)}">Received</button>` : '') }] : []),
   ], { compact: true, sortable: true }));
   if (people.length > 200) p3.body.append(note(`${people.length - 200} more drivers hold cash; the first 200 are shown, oldest cash first.`));
   if (d.collect?.unplaced_cash > 0) {

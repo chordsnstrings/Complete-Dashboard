@@ -8879,3 +8879,57 @@ some hours of the day and 14 is a LIMIT elsewhere; it fails identically on the b
 
 **On production:** not deployed. Needs the operator's approval; verify with `&_=$RANDOM` and screenshots of
 #where and a driver's Money tab at desktop and phone width.
+
+## WTM2 – Where the money is, Phase 2: recording, so the places fill (2026-12-24)
+
+**Asked:** the operator, 2026-12-24: "complete all phases" (docs/WHERE-THE-MONEY-PLAN.md). Open decisions taken
+at their stated defaults: D3 the receipt photograph stays required for a hand-in (the type's own rule); D4 the
+ledger's four supervisors and anyone signed in record; D5 the SMS receipt is built and OFF; D7 hotel payments are
+recorded against bookings by kind and dates (an invoice is a span of bookings), because the hotel is not known.
+
+**Built (on branch, NOT deployed):**
+- **Cash advances in the statement.** A `cash_advance` is the company's money with the driver: it adds to With
+  drivers (fleet and person) and the check adds it to Earned; cash day by day carries it. The driver Money tab's
+  "Over <window>" panel is RETIRED: its income figure is Earned and its cash-taken composition (the operator's rule
+  of 2026-09-22, cash fares + cash advanced − cash handed back) is With the driver, both asserted on the statement
+  (`test/driver_money_tab.test.mjs`).
+- **Recording a hand-in from the money pages.** `api/public/entry_form.js` gains `preset` / `set()`: "Received"
+  on Where the money is and "Record a hand-in" on the driver Money tab open the one hand-in form already on that
+  driver and the amount they hold; its dry run, receipt photograph and save are unchanged. The phone's Cash handed
+  in screen lists "Collect today" (over AED 99 of this month's cash, oldest first) as its LAST card, Arkiv only, so
+  the five steps keep their places and the classic phone is byte-identical; a tap fills steps 02–03.
+- **Hotel payments.** `sql/schema_v147.sql`: `hotel_payment` and `hotel_payment_booking` (a booking is paid at most
+  once). `POST /api/money/hotel-payment`: kind (on account / salary), dates, paid on, optional amount (refused
+  unless it equals the bookings' own total, with both figures), reference; dry run by default, the same
+  transaction rolled back. Paid bookings leave Owed by hotels and count In the bank as Hotel payments. The fleet
+  page's "Record a hotel payment" form checks before it can save. Access: subject PAY, cap `cash.record`, mixed
+  with its own reason (`api/access/one_fleet.js` hotels).
+- **The hand-in SMS receipt (D5, OFF).** `src/cash_receipt_sms.js` queues "FleetMirror: we received AED X of cash
+  from you on 24 Dec. Thank you." after a SAVED `cash_deposit` (the ledger write route's new `onCommitted` hook,
+  wired in `api/server.js`), only while access config `sms_receipt` is 'on' (default 'off',
+  `api/access/service.js`; the admin page has the switch). New sms_outbox kind `cash_receipt` (schema_v147). The
+  five-minute flush re-checks the switch, so one queued before it went off is held, not sent. No number, or a
+  shared one: held with the reason.
+
+**Proved:** `test/where_money.test.mjs` 105/0 (advances; the hotel payment refused, dry-run, saved, never twice,
+an unknown recorder refused); `test/cash_receipt_sms.test.mjs` 11/0, failing under both reverts (receipt on by
+default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_money_tab` 57/0, `arkiv_people`
+246/0, `phone_arkiv` 271/0, `deposit_ui` 43/0, `arkiv_ledger` 63/0; `driver_sms` 76/0, `cash_sms_email` 39/0.
+
+**Not deployed.**
+
+## WTM3 – Where the money is, Phase 3: the daily check (2026-12-24)
+
+**Built (on branch, NOT deployed):**
+- `flagsOf` (api/where_money_routes.js): from the statement itself — Unexplained money (≥ AED 1), drivers holding
+  cash longer than N days (3 by default, `?stale_days=`, the operator's to change), a platform payment whose Monday
+  passed without it, and "no hand-in ever recorded" until one is. `/api/money/where` returns them as `flags`.
+- Where the money is lists them under "Needs attention".
+- Today (Arkiv) carries one line, after it has drawn: "Yesterday's money: earned · in the bank · with drivers ·
+  owed · N to look at — Where the money is →", inline in app.js because the first screen is at its module cap.
+- The 08:00 cash email links to yesterday's statement (`#where?period=yesterday`) rather than recomputing it.
+
+**Proved:** `where_money` §3b (flags), `where_page` (Needs attention), `arkiv_today` 103/0, `lazy_pages` 27/0 (a
+first version in its own module took #overview to 22 modules and failed the cap), `cash_sms_email` 39/0.
+
+**Not deployed.**

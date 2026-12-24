@@ -3411,21 +3411,53 @@ async function deposits(deck, ctx) {
         + (p.on_the_ledger ? '' : ' <span class="m-pickhint">new</span>')
         + (p.ext_id ? ` <span class="m-pickhint">${esc(p.platform || '')} ${esc(p.ext_id)}</span>` : ''));
       b.type = 'button';
-      b.onclick = () => {
-        chosen = p;
-        hits.innerHTML = ''; input.value = '';
-        chosenLine.style.display = '';
-        chosenLine.innerHTML = `<strong>${esc(p.name)}</strong><span>${p.on_the_ledger
-          ? `${p.accounts} account${p.accounts === 1 ? '' : 's'} · a deposit reduces what they `
-            + 'hold whichever one it is entered against'
-          : `on the ${esc(p.platform || 'platform')} roster as ${esc(p.ext_id)} · nothing has `
-            + 'been recorded against them yet, so this opens their record'}</span>`;
-        say('');
-      };
+      b.onclick = () => choose(p);
       hits.append(b);
     });
   });
+  function choose(p) {
+    chosen = p;
+    hits.innerHTML = ''; input.value = '';
+    chosenLine.style.display = '';
+    chosenLine.innerHTML = `<strong>${esc(p.name)}</strong><span>${p.on_the_ledger
+      ? `${p.accounts} account${p.accounts === 1 ? '' : 's'} · a deposit reduces what they `
+        + 'hold whichever one it is entered against'
+      : `on the ${esc(p.platform || 'platform')} roster as ${esc(p.ext_id || '')} · nothing has `
+        + 'been recorded against them yet, so this opens their record'}</span>`;
+    say('');
+  }
   fromCard.body.append(hits, chosenLine);
+
+  /* ── COLLECT TODAY (docs/WHERE-THE-MONEY-PLAN.md, Phase 2) ──────────────
+     The drivers holding more than AED 99 of this month's cash, oldest cash
+     first — the list the supervisor works from at the cars. A tap picks the
+     driver and fills in what they hold; the photograph and the two-step save
+     below are unchanged. Read from /api/money/where, the fleet page's own
+     answer, so the phone and the desk never disagree about who holds what. */
+  /* Under the Arkiv skin only: the classic phone is kept byte for byte
+     (test/phone_classic.test.mjs), and a new card is a new look. */
+  const collectCard = AK ? card('Collect today', 'over AED 99 of this month’s cash, oldest first') : null;
+  /* LAST in the deck, after the save: the five steps keep their places and
+     their numbers, and a tap here fills steps 02–03 and scrolls to them. */
+  if (collectCard) api('/api/money/where?period=month').then((w) => {
+    if (!ctx.alive()) return;
+    const due = (w.collect?.people || []).filter((x) => x.with_driver > 99).slice(0, 12);
+    if (!due.length) { collectCard.body.append(el('div', 'm-fieldnote', 'Nobody holds more than AED 99 of this month’s cash.')); return; }
+    for (const x of due) {
+      const b = el('button', 'm-collect', `${esc(x.name || 'Driver')} <span class="m-pickhint">${esc(aed(x.with_driver) || '')}`
+        + `${x.oldest_open_day ? ` · since ${esc(x.oldest_open_day.slice(5))}` : ''}</span>`);
+      b.type = 'button';
+      b.onclick = () => {
+        const p = people.find((y) => String(y.person_id) === String(x.person_id))
+          || { person_id: x.person_id, name: x.name, accounts: 0, on_the_ledger: false };
+        choose(p);
+        amt.value = Number(x.with_driver).toFixed(2);
+        amt.oninput?.();
+        amtCard.card.scrollIntoView?.({ block: 'center' });
+      };
+      collectCard.body.append(b);
+    }
+  }).catch(() => { if (ctx.alive()) collectCard.body.append(el('div', 'm-fieldnote', 'The list of who holds cash could not be read just now.')); });
   deck.append(fromCard.card);
 
   /* ── how much ───────────────────────────────────────────────────────── */
@@ -3544,4 +3576,5 @@ async function deposits(deck, ctx) {
     shot = null; sha = null; chosen = null;
     chosenLine.style.display = 'none';
   };
+  if (collectCard) deck.append(collectCard.card);
 }

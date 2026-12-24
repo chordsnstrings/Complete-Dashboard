@@ -134,6 +134,8 @@ import { driverCategoryRoutes } from './driver_category_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
+/* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
+import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
 /* Folding two people into one, and moving the money with them — the operation
    src/persons.js refuses to do by itself the moment either carries an entry. */
@@ -7371,7 +7373,7 @@ ledgerRoutes(app, { q, wrap });
    else in this API has needed: resolving a person, inserting the entry and
    inserting the audit row are three statements that must land together or not
    at all, and the dry run is that same transaction rolled back. */
-ledgerWriteRoutes(app, { wrap, tx: pgTx(pool) });
+ledgerWriteRoutes(app, { wrap, tx: pgTx(pool), onCommitted: async (entry) => queueCashReceipt({ q, cfg: await smsAccess.getConfig(), entry }) });
 /* The receipt bytes. A PER-ROUTE raw parser at 1MB — never a raised global
    limit, which is the DoS budget for every other route in this process. The
    phone compresses with a canvas before the POST: a basic-xxs instance is
@@ -7650,7 +7652,7 @@ publicApiRoutes(app, { q, wrap });
 driverCategoryRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
-whereMoneyRoutes(app, { q, wrap, range, F });
+whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

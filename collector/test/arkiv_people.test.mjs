@@ -485,7 +485,9 @@ if (want('driver-money')) {
     const s = await shape(page);
     const ex = answer('/api/ledger/exposure');
     const p = (ex.people || [])[0];
-    const inPanels = await page.evaluate(() => ['driver-money', 'driver-money-window'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
+    /* driver-money-window was the retired Over panel (2026-12-24, WTM2a):
+       its flows are the money statement's now, checked on drv-0 below. */
+    const inPanels = await page.evaluate(() => ['driver-money'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
     check('restyle only: each tile row stays in the panel it sits in, drawn as glance tiles', inPanels.every(Boolean), JSON.stringify(inPanels));
     check('the positions are the ledger\'s own figures', s.values['Owed in total'] === aedOf(p.owes.total)
       && s.values['Advances outstanding'] === aedOf(p.owes.advance), JSON.stringify(s.values));
@@ -495,9 +497,12 @@ if (want('driver-money')) {
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
     const s = await shape(page);
-    check('a flow nobody wrote down is ABSENT with its reason in the value slot — never a dash with the reason underneath',
-      /nothing written down/.test(s.na['Cash advanced'] || '') && /nothing written down/.test(s.na['Cash handed back'] || '') && !s.bare.length,
-      JSON.stringify(s.na));
+    /* The flows moved from the retired Over panel into the money statement
+       (WTM2a): its tiles are glance tiles inside their panel, with no bare
+       dash — a place not measured prints its reason in the value slot. */
+    const where = await page.evaluate(() => !!document.querySelector('[data-panel="driver-money-where"] .kpis.glance'));
+    check('the money statement’s places are glance tiles in their panel, none a bare dash', where && !s.bare.length,
+      JSON.stringify({ where, bare: s.bare }));
     check('every path sets the colophon, the no-record one included', /positions as of today/.test(s.colophon), s.colophon);
     await ctx.close();
   }

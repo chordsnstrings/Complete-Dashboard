@@ -1331,8 +1331,11 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
   const dark = await run('arkiv', { theme: 'dark' });
   const bad = await run('arkiv', { refuse: true });
 
-  check('the same five steps in the order of the handover, each a ruled section numbered from the deck’s counter',
-    a.heads.map((h) => h.t).join('|') === 'Recorded by|From|Amount handed in|Photograph of the receipt|Note'
+  /* …and then Collect today (docs/WHERE-THE-MONEY-PLAN.md, Phase 2): the
+     drivers holding cash, last in the deck so the five steps keep their
+     places and their numbers; a tap fills steps 02–03. */
+  check('the same five steps in the order of the handover, then Collect today, each a ruled section numbered from the deck’s counter',
+    a.heads.map((h) => h.t).join('|') === 'Recorded by|From|Amount handed in|Photograph of the receipt|Note|Collect today'
       && a.heads.every((h) => /counter\(arkiv-sec/.test(h.idx)), JSON.stringify(a.heads));
   check('…the same entry reaches the server from both skins: the receipt, the dry run, the commit, byte for byte',
     a.posts.length === 3 && JSON.stringify(a.posts) === JSON.stringify(old.posts)
