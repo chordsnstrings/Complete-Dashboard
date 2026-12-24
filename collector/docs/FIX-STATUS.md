@@ -8916,7 +8916,7 @@ an unknown recorder refused); `test/cash_receipt_sms.test.mjs` 11/0, failing und
 default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_money_tab` 57/0, `arkiv_people`
 246/0, `phone_arkiv` 271/0, `deposit_ui` 43/0, `arkiv_ledger` 63/0; `driver_sms` 76/0, `cash_sms_email` 39/0.
 
-**Not deployed.**
+**Deployed 2026-12-24 15:12 UTC** (d4e176b, PR 99; /api/health commit d4e176b). Verified on production through bin/prod-mirror.mjs with screenshots: Where the money is (4 weeks: the check line closes; Needs attention lists unexplained AED 17,526.56, 108 drivers holding cash more than 3 days, no hand-in ever recorded), Received opens on that driver with the amount, the hotel form's Record stays disabled until a check, the Today line, a driver's Money and Earnings tabs (Earned equal on both, Unexplained AED 0.00), the phone's Collect today (12). Nothing was saved on production.
 
 ## WTM3 – Where the money is, Phase 3: the daily check (2026-12-24)
 
@@ -8932,7 +8932,7 @@ default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_mon
 **Proved:** `where_money` §3b (flags), `where_page` (Needs attention), `arkiv_today` 103/0, `lazy_pages` 27/0 (a
 first version in its own module took #overview to 22 modules and failed the cap), `cash_sms_email` 39/0.
 
-**Not deployed.**
+**Deployed 2026-12-24 15:12 UTC** (d4e176b, PR 99; /api/health commit d4e176b). Verified on production through bin/prod-mirror.mjs with screenshots: Where the money is (4 weeks: the check line closes; Needs attention lists unexplained AED 17,526.56, 108 drivers holding cash more than 3 days, no hand-in ever recorded), Received opens on that driver with the amount, the hotel form's Record stays disabled until a check, the Today line, a driver's Money and Earnings tabs (Earned equal on both, Unexplained AED 0.00), the phone's Collect today (12). Nothing was saved on production.
 
 ### WTM2/WTM3 — the independent review (2026-12-24), every finding acted on
 
