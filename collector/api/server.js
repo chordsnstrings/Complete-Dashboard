@@ -7373,7 +7373,10 @@ ledgerRoutes(app, { q, wrap });
    else in this API has needed: resolving a person, inserting the entry and
    inserting the audit row are three statements that must land together or not
    at all, and the dry run is that same transaction rolled back. */
-ledgerWriteRoutes(app, { wrap, tx: pgTx(pool), onCommitted: async (entry) => queueCashReceipt({ q, cfg: await smsAccess.getConfig(), entry }) });
+/* After a saved ledger entry: the hand-in SMS receipt, queued only while
+   sms_receipt is on (src/cash_receipt_sms.js; D5, off by default). */
+const receiptOnCommit = async (entry) => queueCashReceipt({ q, cfg: await smsAccess.getConfig(), entry });
+ledgerWriteRoutes(app, { wrap, tx: pgTx(pool), onCommitted: receiptOnCommit });
 /* The receipt bytes. A PER-ROUTE raw parser at 1MB — never a raised global
    limit, which is the DoS budget for every other route in this process. The
    phone compresses with a canvas before the POST: a basic-xxs instance is
