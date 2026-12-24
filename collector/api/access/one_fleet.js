@@ -154,7 +154,7 @@ const BY_ROUTE = {
     'GET /api/driver/shift', 'GET /api/driver/standing', 'GET /api/driver/territory', 'GET /api/driver/movement', 'GET /api/driver/movement/track', 'GET /api/driver/trips',
     'GET /api/driver/unauthorized', 'GET /api/driver/vehicles', 'GET /api/performer', 'GET /api/status/driver',
     'GET /api/driver/money-breakdown'],
-  cash: ['GET /api/driver/register', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
+  cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/receipt/:sha',
     'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
   identity: ['GET /api/drivers/identity-links', 'GET /api/person/merge', 'GET /api/same-person',

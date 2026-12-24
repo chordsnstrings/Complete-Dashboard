@@ -6630,6 +6630,83 @@
  },
  {
   "method": "GET",
+  "path": "/api/money/where",
+  "subject": "CASH",
+  "carries": [
+   "BK",
+   "CASH",
+   "EARN",
+   "ID",
+   "PAY",
+   "REV"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "collect.people[].person_id",
+     "collect.people[].name"
+    ]
+   },
+   {
+    "class": "REV",
+    "paths": [
+     "top.riders_paid",
+     "top.fees",
+     "top.adjustments",
+     "top.by_platform[].riders_paid",
+     "top.by_platform[].fee",
+     "top.by_platform[].fee_parts",
+     "top.by_platform[].adjustments",
+     "top.by_platform[].adjustment_parts"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/where_money_routes.js (docs/WHERE-THE-MONEY-PLAN.md Phase 1). The fleet's money statement over the window: riders paid − fees + tips/refunds = earned (top), against in the bank (Uber wires by Uber's own daily fleet statement, Bolt payments by the Monday rule, card machine matched to fares), with the office (cash_deposit hand-ins; supervisor cash at the hotel), with drivers (trip_cash − card − hand-ins), owed by platforms, owed by hotels, and Unexplained itemised by reason. collect.people[] is per person: cash collected, paid by card, handed in, with driver, oldest open day. Honours ?fleet and ?platform; card payments are absent with a reason on a filtered answer (they are placed on a person). Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver/money-statement",
+  "subject": "CASH",
+  "carries": [
+   "BK",
+   "CASH",
+   "EARN",
+   "ID",
+   "REV"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "accounts"
+    ]
+   },
+   {
+    "class": "REV",
+    "paths": [
+     "by_platform[].riders_paid",
+     "by_platform[].fee"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/where_money_routes.js. One person's money statement over the window, over every account the person spine holds (driver_platform_id, detached_at IS NULL): per platform riders paid, fee, tips/tolls, earned; in the bank (the driver's share of Uber's Monday wires from driver_payout_day daily rows, Bolt by the Monday rule, card on cash and on card-at-the-car fares), with the office, with the driver, owed, owed by hotels, Unexplained by reason; and cash day by day. ?person is the spine driver.id; a person with no account answers absent_reason. A person can hold both fleets' accounts, so it is mixed like /api/driver/money-breakdown. Read-only."
+ },
+ {
+  "method": "GET",
   "path": "/api/settlement/receivables",
   "subject": "REV",
   "carries": [

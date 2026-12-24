@@ -8813,3 +8813,69 @@ steps hit the 120 s `statement_timeout` and recorded `error`: `rollup_day`, `rol
 `driver_online_hour` 120.0 s. Nothing in this deploy changes those tables, so the stored figures stand and the
 regular incremental passes refresh recent days. The database is a `db-s-2vcpu-4gb` single node, with `trip`
 alone at 2.3 GB.
+
+## WTM1 – Where the money is, Phase 1: the fleet page and the driver Money tab (2026-12-24)
+
+**Asked:** the operator, 2026-12-24: "we need an easy option for the operations to understand where the money
+is", after a mock-up of the fleet page, the driver Earnings and Money tabs and a phone list. Plan:
+docs/WHERE-THE-MONEY-PLAN.md.
+
+**Built (written on branch, NOT deployed):**
+- `api/where_money_routes.js`: `GET /api/money/where` (the fleet, honours ?fleet and ?platform) and
+  `GET /api/driver/money-statement?person=` (one person over every account the spine holds). Two pure
+  assemblers (`assembleWhere`, `assembleDriver`) do all the arithmetic: TOP riders paid − fees + tips/refunds =
+  earned; BOTTOM in the bank, with the office, with drivers, owed by platforms, owed by hotels; Unexplained is the
+  difference, itemised by reason. Sources: Uber's daily fleet statement by the telescoping opening (COVERAGE
+  trap, 2026-12-24), Uber's per-trip fee, Bolt/Yango commission by the tiers' `COMMISSION_CTES`, `trip_cash`,
+  `cardNet`, `driver_ledger` hand-ins, the hotel's payment types, and `ALL_PAYOUTS` for which weeks are paid
+  (the Monday rule, applied to Bolt and said to be). Absent with the reason: hand-ins (none ever recorded), the
+  card machine on a filtered answer, Bolt/Yango earned when no order or fee arrived.
+- Access: both routes in `api/access/manifest.json` (subject CASH); the driver route is `mixed` with the cash
+  reason in `api/access/one_fleet.js`.
+- `api/public/where.js`: Money › Where the money is, first in the Money menu and the Money section's landing
+  page; `access.js` where: CASH; the phone lists it under Money.
+- `api/public/driverledger.js`: Where their money is, The statement, Cash day by day at the top of the Money
+  tab; the register renamed "Entries for …".
+
+**Kept, against the plan:** the Money tab's "Over <window>" panel. It carries the cash-taken composition the
+operator asked for on 2026-09-22 (cash fares + cash advanced − cash handed back), which the statement does not
+hold yet; the new section names how its Net earnings differs from Earned. Folding cash advances into the
+statement is Phase 2.
+
+**Not in this change:** the Earnings tab's At a glance (D6) — Phase 1b, its own change: it is hash-frozen under
+classic (`arkiv_classic_frozen`) and pinned by `arkiv_people`, `actual_earnings_tile` and
+`caption_matches_figure`.
+
+**Independent review (read-only, before commit) — 8 bugs, 4 risks, 6 nits; fixed in the same change:**
+- Bolt/Yango commission was booked on the fleet of the person-day's busiest account (usually their Uber
+  account), so a fleet chip moved Bolt's commission to the other fleet. Now keyed on the Bolt/Yango trip's own
+  fleet (`pf`), and per person by the persons who hold the accounts; the redistribution block is gone.
+- Uber's wire-against-balance check was itemised as an Unexplained reason and cancelled by an equal "not traced"
+  line: In the bank counts what Uber CREDITED, so it is now a note.
+- A day with no statement (fleet) or no daily payout row (driver: all of Uber before 2026-02-06) was "owed" even
+  when its week's wire had arrived; it now follows its week's wire and is in the bank, valued from the trips.
+- In the bank read 0 with no reason when its only part (the card machine) was absent; now absent with the
+  reason, or AT LEAST when only some parts are known.
+- Supervisor card-machine fares (pos-supervisor) are never matched by cardNet; they get their own reason
+  instead of "not yet matched".
+- Absent driver tiles took their sub-line ("nothing waiting") as the reason; the server now sends the true one.
+- Hand-ins under a fleet or platform chip: the true reason, and never another platform's hand-ins subtracted.
+- Yango owed absent with its reason; per-driver Uber days keyed by fleet AND day; the oldest open day nets each
+  day of its own card before hand-ins (FIFO); priced Uber trips with no fee yet are counted and named; days
+  credited by a closing balance are named; Ecosine Bolt's share basis is said; unvalued cash trips are counted;
+  the hotel query reads hotel accounts only; classic tiles carry the reason; two double escapes removed.
+- Left, said: two Uber wires on one Monday, and a Bolt ledger payment dated before its Monday — neither occurs in
+  the 324 payouts on record.
+
+**Proved:** `test/where_money.test.mjs` (81 checks, PGlite routes included — a two-fleet person's Bolt
+commission among them) fails under each of seven reverts: the closing instead of the telescoping opening (5
+fail), the Monday rule off by a day (5), hand-ins treated as known (4), the hotel card reason dropped (1),
+commission on the owner account's fleet (1), an absent bank read as 0 (1), a wired statement gap counted as owed
+(1). Browser: `driver_money_tab` 65/0, `arkiv_people` 246/0, `lazy_pages` 27/0, `nav_sections` 17/0; access:
+`access_manifest` 21/0, `access_one_fleet` 115/0; `reachability` 19/0 (the route answers ?id= like every driver
+route), `pinned_identity` 113/0. Full suite without the browser: 374 of 377 files passed before these fixes;
+the three failures were two of this change's (fixed) and `truncation` — `/api/trips/hourly` returns 14 rows at
+some hours of the day and 14 is a LIMIT elsewhere; it fails identically on the base, not this change's.
+
+**On production:** not deployed. Needs the operator's approval; verify with `&_=$RANDOM` and screenshots of
+#where and a driver's Money tab at desktop and phone width.

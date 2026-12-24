@@ -38,6 +38,7 @@ import { cabmanSeat } from './api/feed_routes.js';
    day at a time — so the mock's landings have Dubai's real hourly shape and
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
+import { assembleWhere, assembleDriver, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -4767,6 +4768,73 @@ app.get('/api/settlement/cash-exposure', (_, r) => r.json({
    split one hotel into eight rows — and an ageing measured over the debt
    rather than over the selected window, which is why oldest_days here exceeds
    any range the page offers. */
+/* WHERE THE MONEY IS (docs/WHERE-THE-MONEY-PLAN.md): built by the route's
+   own assembler from sample parts, so the mock's figures add up exactly the
+   way the real answer's do. Sample drivers, sample money. */
+const wmParts = (from, to, today) => {
+  const days = [];
+  for (let d = from; d <= to && days.length < 31; d = wmAddDays(d, 1)) days.push(d);
+  const uberDays = [];
+  for (const fleet of ['ecosine', 'egari']) {
+    const k = fleet === 'ecosine' ? 1 : 0.45;
+    let open = 4000 * k;
+    for (const day of days) {
+      const monday = wmMonday(day) === wmAddDays(day, 7);
+      const bank = monday && day !== from ? -open : 0;
+      const credited = 16000 * k;
+      const next = open + credited + bank;
+      uberDays.push({ fleet, day, fares: 26000 * k, fee: -6600 * k, cash: 3600 * k,
+        st: day < today ? { opening: open, closing: next + 40, bank, tips: 210 * k, taxes: -330 * k, refunds: 320 * k } : null,
+        nextOpening: day < wmAddDays(today, -1) ? next : null });
+      open = next;
+    }
+  }
+  const wireDays = new Map();
+  for (const d of days) if (wmMonday(d) <= today) for (const f of ['ecosine', 'egari']) {
+    if (wmMonday(d) < today) wireDays.set(`uber|${f}|${wmMonday(d)}`, 1); }
+  for (const d of days) if (wmMonday(d) < today) wireDays.set(`bolt|egari|${wmMonday(d)}`, 1);
+  const others = days.flatMap((day) => [
+    { platform: 'bolt', fleet: 'egari', day, fares: 1020, off: 300, cash: 470 },
+    { platform: 'yango', fleet: 'ecosine', day, fares: 160, off: 35, cash: 50 },
+    { platform: 'hotel', fleet: 'ecosine', day, fares: 3100, off: 0, cash: 570 }]);
+  const n = days.length;
+  return { from, to, today, uberDays, others, wireDays,
+    commission: { bolt: { measured: true, kept: 0.294 }, yango: { measured: true, kept: 0.221 } },
+    hotel: { cash_supervisor: 280 * n, card: 900 * n, on_account: 1090 * n, salary: 260 * n },
+    card: { on_cash: 1020 * n, on_pos: 410 * n, unmatched: 670 * n, card_to: to < today ? to : wmAddDays(today, -1) },
+    handins: { ever: 0, amount: 0 }, cashBasis: { bolt_price: 330 * n, fare_only: 0 } };
+};
+const WM_PEOPLE = ['Driver A', 'Driver B', 'Driver C', 'Driver D', 'Driver E', 'Driver F', 'Driver G', 'Driver H'];
+app.get('/api/money/where', (req, r) => {
+  const today = dubaiDay(Date.now());
+  const to = req.query.to || today;
+  const from = req.query.from || `${to.slice(0, 7)}-01`;
+  const out = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null });
+  out.collect = { from, to, unplaced_cash: 140,
+    note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded`,
+    people: WM_PEOPLE.map((name, i) => ({ person_id: String(100 + i), name, fleet_id: i % 3 ? 'ecosine' : 'egari',
+      platforms: i % 2 ? ['uber'] : ['bolt', 'uber'], collected: 2400 - 210 * i, paid_by_card: 120 + 10 * i, handed_in: 0,
+      with_driver: 2280 - 220 * i, oldest_open_day: wmAddDays(from, Math.min(i, 5)), cash_trips: 40 - 3 * i })) };
+  r.json(out);
+});
+app.get('/api/driver/money-statement', (req, r) => {
+  const today = dubaiDay(Date.now());
+  const to = req.query.to || today;
+  const from = req.query.from || `${to.slice(0, 7)}-01`;
+  const days = [];
+  for (let d = from; d <= to && days.length < 31; d = wmAddDays(d, 1)) days.push(d);
+  const wireDays = new Map();
+  for (const d of days) if (wmMonday(d) < today) { wireDays.set(`uber|ecosine|${wmMonday(d)}`, 1); wireDays.set(`bolt|egari|${wmMonday(d)}`, 1); }
+  const out = assembleDriver({ from, to, today, wireDays,
+    uberDays: days.map((day, i) => ({ fleet: 'ecosine', day, fares: 560 + 20 * (i % 4), fee: -140, cash: 120, tips: 6, salik: 4,
+      payout: day < today ? 440 + 20 * (i % 4) - 120 + 10 : 0, payout_rows: day < today ? 1 : 0 })),
+    others: days.filter((_, i) => i % 3 === 0).map((day) => ({ platform: 'bolt', fleet: 'egari', day, fares: 160, off: 47, cash: 60 })),
+    commission: { bolt: { measured: true }, yango: { measured: true } },
+    card: { on_cash: 25 * days.length, on_pos: 0, days: days.map((day) => ({ day, on_cash: 25 })) },
+    handins: { ever: 0, amount: 0, byDay: new Map() },
+    cashDays: days.map((day, i) => ({ day, trips: 3, cash: 120 + (i % 3 === 0 ? 60 : 0) })) });
+  r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
+});
 app.get('/api/settlement/receivables', (_, r) => r.json({
   counterparties: 41, priced_trips: 180, oldest_days: 96, shown: 8, truncated: true,
   /* RECV_TO_DATE binds only the upper end, so the oldest debt really is the

@@ -108,6 +108,37 @@ await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 
+console.log('\nwhere their money is (a driver placed on a person)');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/?skin=classic#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  /* WHERE THEIR MONEY IS (docs/WHERE-THE-MONEY-PLAN.md, Phase 1): the money
+     statement leads the tab — earned, and where every dirham of it is now,
+     with the check line that adds the places back up to it. */
+  await page.waitForSelector('[data-panel="driver-money-statement"] table', { timeout: 20000 });
+  const whereTxt = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
+  check('the money statement leads the tab, before what they owe',
+    await page.evaluate(() => {
+      const ks = [...document.querySelectorAll('[data-panel]')].map((e) => e.dataset.panel);
+      return ks.indexOf('driver-money-where') > -1 && ks.indexOf('driver-money-where') < ks.indexOf('driver-money');
+    }));
+  check('it says what was earned and that this is where all of it is now', /Earned AED [\d,.]+ over .*where all of it is now/.test(whereTxt), whereTxt.slice(0, 200));
+  check('the six places are tiles', ['In the bank', 'With the office', 'With the driver', 'Owed by platforms', 'Owed by hotels', 'Unexplained']
+    .every((l) => new RegExp(l, 'i').test(whereTxt)), whereTxt.slice(0, 400));
+  check('With the driver says AT MOST while no hand-in is recorded', /at most AED/i.test(whereTxt), whereTxt.slice(0, 400));
+  check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ earned/.test(whereTxt));
+  check('the difference from the Over panel’s Net earnings is named, not left to look like a contradiction',
+    /Net earnings in the Over panel/.test(whereTxt));
+  const stmtTxt = await page.$eval('[data-panel="driver-money-statement"]', (e) => e.innerText);
+  check('the statement runs from riders paid to where it is now', /Riders paid/.test(stmtTxt) && /Earned/.test(stmtTxt)
+    && /still with the driver/.test(stmtTxt) && /Owed by the platform/.test(stmtTxt), stmtTxt.slice(0, 300));
+  check('cash, day by day, says what it is counted from',
+    /Counted from .*no starting count/.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.innerText)));
+
+  await ctx.close();
+}
+
 console.log('\na driver who has a record');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -135,10 +166,16 @@ console.log('\na driver who has a record');
   /* THE WINDOW GOVERNS THE REGISTER AND NOT THE BALANCES, and the page has to
      be readable on that point or the two halves look like a contradiction:
      an empty list under a tile reading AED 3,500. */
-  check('the register heading names the window it is over',
-    /Statement for /.test(await page.$eval('[data-panel="driver-money-register"]',
+  check('the register heading names the window it is over (renamed Entries: "statement" is the money statement now)',
+    /Entries for /.test(await page.$eval('[data-panel="driver-money-register"]',
       (e) => e.innerText)),
     (await page.$eval('[data-panel="driver-money-register"]', (e) => e.innerText)).slice(0, 80));
+
+  /* An account not placed on a person has no money statement — a statement
+     is over every account a person holds — and the panel says so rather than
+     drawing an empty one (docs/WHERE-THE-MONEY-PLAN.md). */
+  check('an unplaced account: Where their money is says why there is no statement',
+    /not placed on a person yet/.test(await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText)));
 
   /* THE TWO CASH TILES. This was one tile, "Cash in hand", reading an em dash
      for every driver — correct, since no opening has been stated anywhere on
@@ -374,7 +411,7 @@ console.log('\nthe empty-window banner');
      taken tiles they can see changing are not governed by the dates that
      changed them. */
   check('while still crediting the window with what it does govern',
-    /The windowed panel and the register of entries below are measured over those dates/
+    /Where their money is, the statement, cash day by day, the windowed panel and the register of entries below are measured over those dates/
       .test(src.replace(/'\s*\+\s*'/g, '').replace(/\s+/g, ' ')), 'the money branch does not '
       + 'name both windowed surfaces');
   check('and still says which half the window does NOT move',

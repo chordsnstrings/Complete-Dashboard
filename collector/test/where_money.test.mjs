@@ -1,0 +1,327 @@
+/* WHERE THE MONEY IS — the statement's arithmetic and its two routes.
+   ─────────────────────────────────────────────────────────────────────
+   docs/WHERE-THE-MONEY-PLAN.md, Phase 1; api/where_money_routes.js.
+
+   What must hold, and why each is here:
+   1. The Monday rule is the inverse of settlesWeek: a day's money is paid by
+      the Monday after its own Mon–Sun week — the same Monday whose wire
+      settlesWeek says settles that week. Two definitions of one rule drift.
+   2. Uber's day is credited by the TELESCOPING opening balance, so a week of
+      days sums to the next Monday's wire to the fils. REVERSION: compute it
+      as closing − opening − bank and the week no longer sums to the wire
+      when the closing does not chain (it does not, on production).
+   3. Both sides of the check are measured, and every scenario balances:
+      earned = the sum of every place, Unexplained included, with
+      Unexplained itemised so its reasons add up to it.
+   4. A place nobody recorded is ABSENT with its reason, never 0: hand-ins
+      before any is recorded, card on a fleet-filtered answer, Bolt's
+      earnings when no Bolt order arrived.
+   5. The routes read the real tables: an Uber card trip and a cash trip, a
+      statement, a wire — and the fleet answer and the driver answer both
+      close. */
+import { PGlite } from '@electric-sql/pglite';
+import { applySchema } from './schema.mjs';
+import { mountAll } from './mount.mjs';
+import { assembleWhere, assembleDriver, payMonday, settleOf, addDays, hotelSplit } from '../api/where_money_routes.js';
+import { settlesWeek } from '../src/sources/uber_payout.js';
+
+let pass = 0, fail = 0;
+const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
+const close = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.005;
+const placeSum = (out) => out.places.reduce((a, p) => a + (p.value || 0), 0);
+
+console.log('\n1. the Monday rule');
+{
+  let ok = true, bad = '';
+  for (let i = 0; i < 28; i++) {
+    const d = addDays('2026-11-30', i);
+    const w = settlesWeek(payMonday(d));
+    if (!(w.period_start <= d && d <= w.period_end)) { ok = false; bad = `${d} → ${payMonday(d)} ${JSON.stringify(w)}`; }
+  }
+  check('every day is paid by the Monday whose wire settlesWeek says covers it', ok, bad);
+  check('a Monday’s own money waits for the NEXT Monday', payMonday('2026-12-07') === '2026-12-14');
+  check('a Sunday’s money is paid the next day', payMonday('2026-12-13') === '2026-12-14');
+  const wires = new Map([['uber|ecosine|2026-12-14', 3850], ['bolt|egari|2026-12-15', 35]]);
+  check('a wire on the Monday pays the week', settleOf(wires, 'uber', 'ecosine', '2026-12-09', '2026-12-24').paid === true);
+  check('a Bolt payment a day late (its ledger and register drift) still pays it',
+    settleOf(wires, 'bolt', 'egari', '2026-12-09', '2026-12-24').paid === true);
+  const s = settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-13');
+  check('no wire yet: owed, landing that Monday, not overdue before it', !s.paid && s.on === '2026-12-14' && !s.overdue, JSON.stringify(s));
+  check('no wire after the Monday has passed: overdue', settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-20').overdue === true);
+}
+
+/* One clean Uber week, built so the answer is known: each day 1,000 of
+   fares, Uber's fee −250, VAT −12.50, tips 10, refunds 2.50 (earned 750),
+   200 of it in cash, so Uber credits the fleet 550 a day. The Monday
+   opening carries last week's 300, wired that morning. */
+const uberWeek = ({ dropStatement = null, closingDrift = 0 } = {}) => {
+  const days = [];
+  let open = 300;
+  for (let i = 0; i < 7; i++) {
+    const day = addDays('2026-12-07', i);
+    const bank = i === 0 ? -300 : 0;
+    const nextOpen = open + 550 + bank;
+    days.push({ fleet: 'ecosine', day, fares: 1000, fee: -250, cash: 200,
+      st: dropStatement === day ? null : { opening: open, closing: nextOpen + closingDrift, bank, tips: 10, taxes: -12.5, refunds: 2.5 },
+      nextOpening: null });
+    open = nextOpen;
+  }
+  for (let i = 0; i < 6; i++) if (days[i + 1].st) days[i].nextOpening = days[i + 1].st.opening;
+  days[6].nextOpening = open;           // the next Monday's opening = the wire
+  return { days, wire: open };
+};
+
+console.log('\n2. Uber: the telescoping opening balance');
+{
+  const { days, wire } = uberWeek({ closingDrift: 37 });
+  check('the week was built to sum to its wire', wire === 3850, wire);
+  const paid = assembleWhere({ from: '2026-12-07', to: '2026-12-13', today: '2026-12-24', uberDays: days,
+    wireDays: new Map([['uber|ecosine|2026-12-14', wire]]) });
+  const bank = paid.places.find((p) => p.key === 'bank');
+  check('the whole week is in the bank, to the fils, though the closing drifts',
+    close(bank.parts.find((x) => x.key === 'uber').value, 3850), JSON.stringify(bank.parts));
+  check('the top line: riders paid − fee − VAT + tips + refunds', close(paid.top.earned, 5250) && close(paid.top.riders_paid, 7000), JSON.stringify(paid.top));
+  check('Uber’s fee carries the VAT on it', close(paid.top.by_platform[0].fee, -1837.5), paid.top.by_platform[0].fee);
+  check('with drivers: the cash they took', close(paid.places.find((p) => p.key === 'drivers').value, 1400));
+  check('the check closes with nothing unexplained', close(paid.check.unexplained, 0) && close(placeSum(paid), paid.top.earned),
+    JSON.stringify(paid.places.find((p) => p.key === 'unexplained')));
+
+  const waiting = assembleWhere({ from: '2026-12-07', to: '2026-12-13', today: '2026-12-13', uberDays: days, wireDays: new Map() });
+  const owed = waiting.places.find((p) => p.key === 'owed_platforms');
+  check('before the Monday, the same money is owed by Uber', close(owed.parts.find((x) => x.key === 'uber').value, 3850), JSON.stringify(owed.parts));
+  check('and it lands on Monday 14 Dec', owed.lands.length === 1 && owed.lands[0].on === '2026-12-14' && close(owed.lands[0].amount, 3850),
+    JSON.stringify(owed.lands));
+  check('still balanced', close(placeSum(waiting), waiting.top.earned));
+
+  /* REVERSION GUARD for 2: credited from the drifting closing would put
+     7 × 37 too much in the bank. */
+  check('the drift is not credited', !close(bank.parts.find((x) => x.key === 'uber').value, 3850 + 7 * 37));
+
+  const gap = uberWeek({ dropStatement: '2026-12-13' });
+  const g = assembleWhere({ from: '2026-12-07', to: '2026-12-13', today: '2026-12-13', uberDays: gap.days, wireDays: new Map() });
+  const gOwed = g.places.find((p) => p.key === 'owed_platforms');
+  check('a day Uber has not stated yet is valued from its trips (fare + fee − cash)',
+    close(gOwed.parts.find((x) => x.key === 'uber_unstated')?.value, 550), JSON.stringify(gOwed.parts));
+  check('and the day before it uses its own closing', close(gOwed.parts.find((x) => x.key === 'uber').value, 3300));
+  check('without the VAT, tips and refunds Uber has not stated', close(g.top.earned, 5250 - 0.5 * 0 - (-12.5 + 10 + 2.5)));
+  check('still balanced', close(placeSum(g), g.top.earned));
+
+  const wired = assembleWhere({ from: '2026-12-07', to: '2026-12-13', today: '2026-12-24', uberDays: days,
+    wireDays: new Map([['uber|ecosine|2026-12-14', 3800]]),
+    wireChecks: [{ fleet: 'ecosine', paid_on: '2026-12-14', amount: 3800, opening: 3850 }] });
+  /* REVIEW OF WTM1, finding 2: In the bank counts what Uber CREDITED, so a
+     wire that differs from Uber's balance is not a gap between the two sides —
+     itemised as one it was cancelled by an equal "not traced" line. It is a
+     note, and Unexplained stays what it is. */
+  check('a wire that differs from Uber’s own balance is said, with the difference',
+    wired.notes.some((n) => /differed from its own balance that morning by AED -50\.00/.test(n)), JSON.stringify(wired.notes));
+  check('and it is not dressed as an Unexplained reason cancelled by "not traced"',
+    close(wired.check.unexplained, 0) && !wired.places.find((p) => p.key === 'unexplained').reasons.length,
+    JSON.stringify(wired.places.find((p) => p.key === 'unexplained')));
+  /* Finding 3: a day missing from Uber's statement whose week was wired is
+     in the bank, not owed. */
+  const gapPaid = assembleWhere({ from: '2026-12-07', to: '2026-12-13', today: '2026-12-24', uberDays: gap.days,
+    wireDays: new Map([['uber|ecosine|2026-12-14', 3850]]) });
+  const gpBank = gapPaid.places.find((p) => p.key === 'bank').parts.find((x) => x.key === 'uber');
+  check('a statement gap in a week Uber has wired is in the bank, valued from the trips',
+    close(gpBank.value, 3850) && /valued from the trips/.test(gpBank.note || '')
+    && !gapPaid.places.find((p) => p.key === 'owed_platforms').parts.some((x) => x.key === 'uber_unstated'), JSON.stringify(gpBank));
+}
+
+console.log('\n3. Bolt, Yango, the hotel, the card machine, hand-ins');
+{
+  const base = { from: '2026-12-07', to: '2026-12-13', today: '2026-12-24',
+    others: [
+      { platform: 'bolt', fleet: 'egari', day: '2026-12-09', fares: 100, off: 25, cash: 40 },
+      { platform: 'yango', fleet: 'ecosine', day: '2026-12-09', fares: 60, off: 13, cash: 20 },
+      { platform: 'hotel', fleet: 'ecosine', day: '2026-12-09', fares: 500, off: 0, cash: 100 }],
+    commission: { bolt: { measured: true, kept: 0.25 }, yango: { measured: true, kept: 0.22 } },
+    hotel: { cash_supervisor: 50, card: 150, on_account: 150, salary: 50 },
+    card: { on_cash: 60, on_pos: 100, unmatched: 12, card_to: '2026-12-13' },
+    wireDays: new Map([['bolt|egari|2026-12-14', 35]]) };
+  const o = assembleWhere(base);
+  const P = Object.fromEntries(o.places.map((p) => [p.key, p]));
+  check('earned: Bolt and Yango after commission, the hotel at its fares', close(o.top.earned, 75 + 47 + 500), o.top.earned);
+  check('Bolt’s due (fares − commission − cash) is in the bank once its Monday payment arrives',
+    close(P.bank.parts.find((x) => x.key === 'bolt').value, 35));
+  check('Yango’s due is owed and said to be untracked',
+    close(P.owed_platforms.parts.find((x) => x.key === 'yango').value, 27)
+    && /not measured/.test(P.owed_platforms.parts.find((x) => x.key === 'yango').note));
+  check('the card machine is in the bank: card on cash trips + card at the car', close(P.bank.parts.find((x) => x.key === 'card').value, 160));
+  check('card on cash trips comes off what drivers hold', close(P.drivers.value, 160 - 60), P.drivers.value);
+  check('hotel on account and salary postings are owed by hotels', close(P.owed_hotels.value, 200));
+  check('supervisor cash is with the office, and only AT LEAST while no hand-in is recorded',
+    close(P.office.value, 50) && P.office.at_least === true);
+  check('hand-ins never recorded: absent with the reason, never 0',
+    P.office.parts.find((x) => x.key === 'handins').value === null
+    && /no hand-in has ever been recorded/.test(P.office.parts.find((x) => x.key === 'handins').absent_reason));
+  check('so With drivers is at most, saying why', P.drivers.at_most && P.drivers.at_most_reasons.some((r) => /hand-in/.test(r)));
+  check('card at the car not yet matched is an itemised reason', P.unexplained.reasons.some((x) => x.key === 'hotel_card' && close(x.amount, 50)),
+    JSON.stringify(P.unexplained.reasons));
+  check('the unmatched card payments are shown and kept out of the sum', o.not_in_sum.some((x) => x.key === 'card_unmatched' && close(x.amount, 12)));
+  check('Unexplained is its reasons, to the fils', close(P.unexplained.value, P.unexplained.reasons.reduce((a, x) => a + x.amount, 0)));
+  check('balanced', close(placeSum(o), o.top.earned), `${placeSum(o)} vs ${o.top.earned}`);
+
+  const withHand = assembleWhere({ ...base, handins: { ever: 3, amount: 30 } });
+  const H = Object.fromEntries(withHand.places.map((p) => [p.key, p]));
+  check('a recorded hand-in moves cash from drivers to the office', close(H.office.value, 80) && close(H.drivers.value, 70) && !H.office.at_least);
+  check('still balanced', close(placeSum(withHand), withHand.top.earned));
+
+  const filtered = assembleWhere({ ...base, fleet: 'ecosine', card: { absent: 'card payments are placed on a person, not on a fleet or a platform, so they are not split here' } });
+  const Fb = filtered.places.find((p) => p.key === 'bank').parts.find((x) => x.key === 'card');
+  check('a fleet-filtered answer: card absent with the true reason', Fb.value === null && /placed on a person/.test(Fb.absent_reason));
+  check('and With drivers is at most for it', filtered.places.find((p) => p.key === 'drivers').at_most);
+  check('still balanced (the card fares are an itemised reason, not lost)', close(placeSum(filtered), filtered.top.earned));
+
+  const onlyHotel = assembleWhere({ ...base, platform: 'hotel', card: { absent: 'card payments are placed on a person, not on a fleet or a platform, so they are not split here' } });
+  const ohBank = onlyHotel.places.find((p) => p.key === 'bank');
+  check('a platform whose only bank part is the card: In the bank absent with the reason, not 0 (finding 4)',
+    ohBank.value === null && /placed on a person/.test(ohBank.absent_reason || ''), JSON.stringify(ohBank));
+  const someBank = filtered.places.find((p) => p.key === 'bank');
+  check('a fleet chip: In the bank is AT LEAST, because the card part is not split', someBank.at_least === true && someBank.value > 0);
+  const sup = assembleWhere({ ...base, hotel: { cash_supervisor: 50, card_driver: 120, card_supervisor: 30, card: 150, on_account: 150, salary: 50 } });
+  const supWhy = sup.places.find((p) => p.key === 'unexplained').reasons;
+  check('supervisor card-machine fares get their own true reason (finding 5)',
+    supWhy.some((x) => x.key === 'hotel_card_supervisor' && close(x.amount, 30) && /supervisor’s card machine/.test(x.why))
+    && supWhy.some((x) => x.key === 'hotel_card' && close(x.amount, 20)), JSON.stringify(supWhy));
+  check('still balanced', close(placeSum(sup), sup.top.earned));
+  const handF = assembleWhere({ ...base, platform: 'bolt', handins: { ever: 2, amount: 30, absent: 'a hand-in is recorded against a person, not a fleet or a platform, so it is not split here' } });
+  check('hand-ins under a filter: the TRUE reason, not "none recorded" (finding 7)',
+    handF.places.find((p) => p.key === 'drivers').at_most_reasons[0].startsWith('a hand-in is recorded against a person'));
+  const nob = assembleWhere({ ...base, commission: { bolt: { measured: false, kept: null }, yango: { measured: true, kept: 0.22 } } });
+  check('no Bolt order for these dates: Bolt’s earnings absent with the reason',
+    nob.top.by_platform.find((b) => b.platform === 'bolt').earned === null
+    && /no Bolt order/.test(nob.top.by_platform.find((b) => b.platform === 'bolt').absent_reason));
+  check('so nothing is totalled as if it were known', nob.top.earned === null && nob.places.find((p) => p.key === 'unexplained').value === null);
+
+  const hs = hotelSplit([{ pt: 'cash-driver', fares: 10 }, { pt: 'cash-supervisor', fares: 5 }, { pt: 'pos-driver', fares: 7 },
+    { pt: 'pos-supervisor', fares: 3 }, { pt: 'room-charge', fares: 20 }, { pt: 'posted-for-salary', fares: 4 }]);
+  check('hotel payment types fall in the right classes', hs.cash === 10 && hs.cash_supervisor === 5 && hs.card === 10
+    && hs.on_account === 20 && hs.salary === 4, JSON.stringify(hs));
+}
+
+console.log('\n4. one driver');
+{
+  const out = assembleDriver({ from: '2026-12-08', to: '2026-12-09', today: '2026-12-24',
+    uberDays: [{ fleet: 'ecosine', day: '2026-12-08', fares: 150, fee: -37.5, cash: 50, tips: 0, salik: 0, payout: 62.5, payout_rows: 1 },
+      { fleet: 'ecosine', day: '2026-12-09', fares: 80, fee: -20, cash: 0, tips: 0, salik: 0, payout: 0, payout_rows: 0 }],
+    card: { on_cash: 20, on_pos: 0, days: [{ day: '2026-12-08', on_cash: 20 }] },
+    handins: { ever: 0, amount: 0, byDay: new Map() },
+    wireDays: new Map([['uber|ecosine|2026-12-14', 1000]]),
+    cashDays: [{ day: '2026-12-08', trips: 1, cash: 50 }] });
+  check('their share of Uber’s Monday wire is their daily payout, and a day with no payout row in a wired week is paid, valued from the trips',
+    close(out.places.bank.parts.uber, 122.5) && out.places.bank.unstated_paid_days === 1 && /share/.test(out.places.bank.uber_share_note));
+  const unwired = assembleDriver({ from: '2026-12-08', to: '2026-12-09', today: '2026-12-10',
+    uberDays: [{ fleet: 'ecosine', day: '2026-12-09', fares: 80, fee: -20, cash: 0, tips: 0, salik: 0, payout: 0, payout_rows: 0 }],
+    card: { absent: 'no Emirates ID is known for this driver, so no card payment can be placed on them' }, wireDays: new Map(), cashDays: [] });
+  check('before its Monday, the same day is owed', close(unwired.places.owed_platforms.uber_unstated, 60));
+  check('card not known: In the bank is AT LEAST, with the reason (finding 4)', unwired.places.bank.at_least === true
+    && /Emirates ID/.test(unwired.places.bank.at_least_reason || ''));
+  const nobolt = assembleDriver({ from: '2026-12-08', to: '2026-12-09', today: '2026-12-24',
+    others: [{ platform: 'bolt', fleet: 'egari', day: '2026-12-08', fares: 100, off: 0, cash: 10 }],
+    commission: { bolt: { measured: false }, yango: { measured: true } }, wireDays: new Map(), cashDays: [] });
+  check('Bolt unmeasured: owed and unexplained are absent WITH that reason, not "nothing waiting" (finding 6)',
+    nobolt.places.owed_platforms.value === null && /not measured/.test(nobolt.places.owed_platforms.absent_reason || '')
+    && nobolt.places.unexplained.value === null && /not measured/.test(nobolt.places.unexplained.absent_reason || ''));
+  /* Finding 10: card is booked on its fare's own day, so a later day's card
+     never covers an earlier day's cash. */
+  const fifo = assembleDriver({ from: '2026-12-07', to: '2026-12-08', today: '2026-12-24',
+    uberDays: [], card: { on_cash: 50, on_pos: 0, days: [{ day: '2026-12-08', on_cash: 50 }] },
+    cashDays: [{ day: '2026-12-07', trips: 1, cash: 50 }, { day: '2026-12-08', trips: 1, cash: 50 }], wireDays: new Map() });
+  check('the oldest open day is the day whose own cash is uncovered', fifo.places.driver.oldest_open_day === '2026-12-07',
+    fifo.places.driver.oldest_open_day);
+  check('cash with them: collected less what card paid', close(out.places.driver.value, 30) && out.places.driver.oldest_open_day === '2026-12-08');
+  check('cash day by day runs to what they hold', out.days.length === 1 && close(out.days[0].with_driver, 30) && out.days[0].handed_in === null,
+    JSON.stringify(out.days));
+  check('balanced', close(out.check.unexplained, 0), JSON.stringify(out.check));
+}
+
+console.log('\n5. the routes, on the real tables');
+{
+  const db = new PGlite();
+  await applySchema(db);
+  const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
+  const { get } = await mountAll(db);
+  await q(`INSERT INTO driver (id, full_name) VALUES (1, 'Sample Driver')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber', 'U-1', 1, 'human')`);
+  const trip = (ext, price, fee, pay, cash = null) => q(
+    `INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, raw)
+     VALUES ('uber', 'ecosine', $1, 'U-1', 'Sample Driver', 'L1', '2026-12-08T10:00:00+04', '2026-12-08T10:20:00+04', 'completed', $2, $3, 'AED', $4::jsonb)`,
+    [ext, price, pay, JSON.stringify({ uber_payments: { service_fee: fee, ...(cash != null ? { cash_collected: -cash } : {}) } })]);
+  await trip('u-card', 100, -25, 'card');
+  await trip('u-cash', 50, -12.5, 'cash', 50);
+  await q(`INSERT INTO platform_account_day (platform, fleet_id, day, basis, opening_balance, closing_balance, bank_transferred, cash_collected, tips, taxes, refunds_expenses)
+           VALUES ('uber', 'ecosine', '2026-12-08', 'statement', 0, 60.62, 0, -50, 0, -1.88, 0),
+                  ('uber', 'ecosine', '2026-12-09', 'statement', 60.62, 60.62, 0, 0, 0, 0, 0)`);
+  await q(`INSERT INTO platform_payout (platform, fleet_id, payout_ext_id, paid_on, amount, currency, period_start, period_end, method, source)
+           VALUES ('uber', 'ecosine', 'ecosine:2026-12-14', '2026-12-14', 60.62, 'AED', '2026-12-07', '2026-12-13', 'bank', 'test')`);
+  await q(`INSERT INTO driver_payout_day (platform, fleet_id, driver_ext_id, driver_name, day, period_start, period_end, period_days, earnings)
+           VALUES ('uber', 'ecosine', 'U-1', 'Sample Driver', '2026-12-08', '2026-12-08', '2026-12-08', 1, 62.5)`);
+
+  const w = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  const P = Object.fromEntries((w.places || []).map((p) => [p.key, p]));
+  check('the fleet route answers', Array.isArray(w.places) && w.places.length === 6, JSON.stringify(w).slice(0, 300));
+  check('riders paid and Uber’s fee read off the trips', close(w.top?.riders_paid, 150) && close(w.top?.by_platform?.[0]?.fee_parts?.service_fee, -37.5),
+    JSON.stringify(w.top));
+  check('earned: after the fee and the VAT on it', close(w.top?.earned, 110.62), w.top?.earned);
+  check('the day is in the bank by Uber’s statement and the Monday wire', close(P.bank?.parts?.find((x) => x.key === 'uber')?.value, 60.62),
+    JSON.stringify(P.bank?.parts));
+  check('the cash trip is with the driver', close(P.drivers?.value, 50));
+  check('the card machine is absent with the reason (the sheet was never read)', P.bank.parts.find((x) => x.key === 'card').value === null
+    && /never been read/.test(P.bank.parts.find((x) => x.key === 'card').absent_reason), JSON.stringify(P.bank.parts));
+  check('no hand-in recorded: absent with the reason', P.office.value === null && /no hand-in has ever been recorded/.test(P.office.absent_reason || ''));
+  check('balanced', close(w.check?.unexplained, 0), JSON.stringify(w.check));
+  check('the collect list names the driver, what they hold and since when',
+    w.collect?.people?.length === 1 && close(w.collect.people[0].with_driver, 50) && w.collect.people[0].oldest_open_day === '2026-12-08',
+    JSON.stringify(w.collect));
+  const ff = (await get('/api/money/where?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
+  check('a fleet chip: the card is absent because it is placed on a person',
+    /placed on a person/.test(ff.places?.find((p) => p.key === 'bank')?.parts?.find((x) => x.key === 'card')?.absent_reason || ''));
+
+  /* REVIEW OF WTM1, finding 1: one person, Uber in ecosine (their busiest
+     account that day) and Bolt in egari. The tiers' CTEs land the person-day's
+     commission on the busiest account; this statement must put Bolt's
+     commission on the Bolt trip's own fleet. REVERSION: key it on `cmo`'s
+     owner account and egari's Bolt shows no commission. */
+  await q(`INSERT INTO driver (id, full_name) VALUES (2, 'Twin Fleet')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber', 'U-2', 2, 'human'), ('bolt', 'B-2', 2, 'human')`);
+  for (let i = 0; i < 3; i++) {
+    await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, raw)
+             VALUES ('uber', 'ecosine', $1, 'U-2', 'Twin Fleet', 'L3', $2::timestamptz, $2::timestamptz + interval '15 minutes', 'completed', 30, 'card', 'AED', '{"uber_payments":{"service_fee":-7.5}}'::jsonb)`,
+    [`u2-${i}`, `2026-12-08T0${i + 1}:00:00+04`]);
+  }
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
+           VALUES ('bolt', 'egari', 'b2-1', 'B-2', 'Twin Fleet', 'L4', '2026-12-08T09:00:00+04', '2026-12-08T09:20:00+04', 'completed', 100, 'in_app', 'AED')`);
+  await q(`INSERT INTO bolt_fi_order (fleet_id, order_reference, created_at, status, ride_price, commission, net_earnings, disposition, trip_external_id, raw)
+           VALUES ('egari', 'ord-b2-1', now(), 'finished', 95, 30, 70, 'enriched', 'b2-1', '{}'::jsonb)`);
+  const eg = (await get('/api/money/where?from=2026-12-08&to=2026-12-08&fleet=egari')).body;
+  const egBolt = (eg.top?.by_platform || []).find((b) => b.platform === 'bolt');
+  check('Bolt’s commission lands on the Bolt trip’s fleet, not on the busiest account’s', close(egBolt?.fee, -30) && close(egBolt?.earned, 70),
+    JSON.stringify(eg.top?.by_platform));
+  const ec = (await get('/api/money/where?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
+  check('and the other fleet carries none of it', !(ec.top?.by_platform || []).some((b) => b.platform === 'bolt'), JSON.stringify(ec.top?.by_platform));
+  const twin = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
+  const twinBolt = (twin.by_platform || []).find((b) => b.platform === 'bolt');
+  check('the person’s own statement takes the same commission off', close(twinBolt?.fee, -30), JSON.stringify(twin.by_platform));
+
+  const d = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
+  check('the driver route answers over the person’s accounts', d.person_id === 1 && d.accounts?.length === 1, JSON.stringify(d).slice(0, 300));
+  check('their earned: fares less Uber’s fee', close(d.earned, 112.5), d.earned);
+  check('their share of the wire: Uber’s daily payout for them', close(d.places?.bank?.parts?.uber, 62.5), JSON.stringify(d.places?.bank));
+  check('and balanced', close(d.check?.unexplained, 0), JSON.stringify(d.check));
+  const none = (await get('/api/driver/money-statement?person=99&from=2026-12-08&to=2026-12-08')).body;
+  check('a person with no account: absent with the reason, not an empty statement', /no account is held/.test(none.absent_reason || ''));
+  const byAcct = (await get('/api/driver/money-statement?id=U-1&from=2026-12-08&to=2026-12-08')).body;
+  check('addressed by an account, like every driver route', byAcct.person_id === 1 && close(byAcct.earned, 112.5), JSON.stringify(byAcct).slice(0, 160));
+  check('or by a person address', (await get('/api/driver/money-statement?id=p1&from=2026-12-08&to=2026-12-08')).body.person_id === 1);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
+           VALUES ('uber', 'ecosine', 'u-loose', 'U-LOOSE', 'Loose Account', 'L2', '2026-12-08T11:00:00+04', '2026-12-08T11:20:00+04', 'completed', 40, 'card', 'AED')`);
+  const loose = await get('/api/driver/money-statement?id=U-LOOSE&from=2026-12-08&to=2026-12-08');
+  check('an account with trips but on no person: answered, with the reason', loose.status === 200 && /not placed on a person yet/.test(loose.body.absent_reason || ''), JSON.stringify(loose.body));
+  check('an id nothing has seen is refused, not answered with zeros', (await get('/api/driver/money-statement?id=no-such-person')).status === 404);
+  const bad = await get('/api/driver/money-statement?person=abc');
+  check('a malformed person is refused, not widened to everyone', bad.status === 400);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

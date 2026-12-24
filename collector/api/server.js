@@ -132,6 +132,8 @@ import { uberLiveMoneyRoutes } from './uber_live_money_routes.js';
 import { publicApiRoutes, publicCors } from './public_api_routes.js';
 import { driverCategoryRoutes } from './driver_category_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
+/* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
+import { whereMoneyRoutes } from './where_money_routes.js';
 import { registerRoutes } from './register_routes.js';
 /* Folding two people into one, and moving the money with them — the operation
    src/persons.js refuses to do by itself the moment either carries an entry. */
@@ -7648,6 +7650,7 @@ publicApiRoutes(app, { q, wrap });
 driverCategoryRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
+whereMoneyRoutes(app, { q, wrap, range, F });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

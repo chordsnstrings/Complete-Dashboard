@@ -49,7 +49,7 @@ import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 export const TABS = [
   { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'overview', 'demand'] },
   { id: 'money', route: 'money', label: 'Money', ic: '◈',
-    owns: ['money', 'finance', 'receipts', 'platforms', 'payouts', 'deposits',
+    owns: ['money', 'where', 'finance', 'receipts', 'platforms', 'payouts', 'deposits',
       /* The Money-section pages that have no phone screen of their own still
          belong to this tab. Left out, opening one from a desktop link on a
          phone shows the fallback under NO tab marked — which reads as having
@@ -116,6 +116,7 @@ export function titleFor(view, param) {
        bank. The subtitle says whose money it is. */
     payouts: ['To the bank', 'Every transfer a platform made to the company'],
     deposits: ['Cash handed in', 'Record a driver handing cash back'],
+    where: ['Where the money is', 'Every dirham riders paid, and where it is now'],
     identity: ['One person, two records', 'Records the roster proves are one driver'],
     compliance: ['Compliance', 'Built for a bigger screen'],
     demand: ['Demand', 'Built for a bigger screen'],

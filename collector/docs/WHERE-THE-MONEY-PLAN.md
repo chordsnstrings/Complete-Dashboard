@@ -1,6 +1,12 @@
 # Where the money is — build plan
 
-Status: **PLANNED, nothing built.** Written 2026-12-24 from the operator's ask:
+Status (2026-12-24): **Phase 1 BUILT ON BRANCH, NOT DEPLOYED** — the fleet page and the driver Money tab
+(FIX-STATUS WTM1). **Phase 1b** (the Earnings tab's At a glance, D6) is next, as its own change. Two
+departures from the plan below, both recorded in FIX-STATUS WTM1: the Money tab's "Over [dates]" panel is KEPT
+(it carries the operator's cash-taken composition, cash fares + cash advanced − cash handed back, which the
+statement does not hold yet), and Uber is paid WEEKLY on Mondays, not daily (COVERAGE trap 2026-12-24).
+
+Written 2026-12-24 from the operator's ask:
 "we need an easy option for the operations to understand where the money is",
 and the mock-up they reviewed (a private Design canvas: fleet page, driver
 Earnings tab, driver Money tab, phone "Collect today"; sample figures, no real
@@ -94,6 +100,10 @@ Tests (each proved by reverting the fix and watching it fail)
 - Route suites through `test/mount.mjs`.
 
 ## Phase 2 — recording, so the places fill
+
+- **Cash advances in the statement**: a cash advance is company money now with the driver. Add it to With the
+  driver (and to the check line as "plus cash advanced"), then retire the Money tab's Over panel, whose
+  cash-taken tile is the only place that composition lives today.
 
 - **Collect today → Received** (fleet page) and **Record a hand-in** (driver
   Money tab): mount the existing `entry_form.js` with type `cash_deposit`,

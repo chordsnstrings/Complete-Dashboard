@@ -88,6 +88,116 @@ function moneyTiles(tiles, reasons = {}) {
   return g;
 }
 
+/* WHERE THEIR MONEY IS — the three panels at the top of the tab.
+   ─────────────────────────────────────────────────────────────
+   /api/driver/money-statement (api/where_money_routes.js): what this person
+   earned over the window after every platform's fee, and where each dirham
+   of it is now — the platform's transfer (their share of the fleet's Monday
+   wire), the card machine, the office, still with them, still owed — with
+   Unexplained itemised. A place nobody recorded is said to be, in the tile:
+   before any hand-in is recorded "With the driver" is AT MOST and says why. */
+const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
+const dmy = (iso) => {
+  const [, m, d] = String(iso || '').split('-').map(Number);
+  return d ? `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}` : '—';
+};
+async function drawWhereTheirMoney(whereP, stmtP, daysP, prof) {
+  if (prof?.person_id == null) {
+    whereP.body.innerHTML = '';
+    whereP.body.append(note('This account is not placed on a person yet, so there is no money statement for it: '
+      + 'a statement is over every account a person holds.', 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove();
+    return;
+  }
+  const d = await qAll('/api/driver/money-statement', { person: prof.person_id });
+  whereP.body.innerHTML = '';
+  if (d.absent_reason) {
+    whereP.body.append(note(d.absent_reason, 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove();
+    return;
+  }
+  const pl = d.places || {};
+  const owedNext = (pl.owed_platforms?.lands || [])[0];
+  const tiles = [
+    { label: 'In the bank', value: `${pl.bank?.at_least ? 'at least ' : ''}${aed(pl.bank?.value) || '—'}`, who: false,
+      sub: pl.bank?.at_least ? `card machine not counted: ${pl.bank.at_least_reason}` : [pl.bank?.parts?.uber ? `Uber ${aed(pl.bank.parts.uber)}` : null, pl.bank?.parts?.bolt ? `Bolt ${aed(pl.bank.parts.bolt)}` : null,
+        pl.bank?.parts?.card_on_cash != null ? `card machine ${aed((pl.bank.parts.card_on_cash || 0) + (pl.bank.parts.card_on_pos || 0))}` : null]
+        .filter(Boolean).join(' · ') || 'nothing paid in yet' },
+    pl.office?.value == null
+      ? { label: 'With the office', value: '—', who: false, sub: pl.office?.absent_reason }
+      : { label: 'With the office', value: `${pl.office.at_least ? 'at least ' : ''}${aed(pl.office.value)}`, who: false,
+        sub: pl.office.at_least ? 'cash a supervisor took at the hotel; no hand-in is recorded yet' : 'handed in, as recorded' },
+    { label: 'With the driver', value: `${pl.driver?.at_most ? 'at most ' : ''}${aed(pl.driver?.value) || '—'}`, who: false,
+      sub: pl.driver?.oldest_open_day ? `oldest cash from ${dmy(pl.driver.oldest_open_day)}${pl.driver.at_most ? ` · ${pl.driver.at_most_reasons[0]}` : ''}`
+        : (pl.driver?.at_most ? pl.driver.at_most_reasons[0] : 'nothing held') },
+    { label: 'Owed by platforms', value: aed(pl.owed_platforms?.value) || '—', who: false,
+      sub: pl.owed_platforms?.value == null ? (pl.owed_platforms?.absent_reason || 'not measured for these dates') : owedNext ? `${aed(owedNext.amount)} lands ${dmy(owedNext.on)}${owedNext.overdue ? ' · overdue' : ''}` : 'nothing waiting' },
+    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'charged to a room or a salary; nothing records a payment' },
+    { label: 'Unexplained', value: aed(pl.unexplained?.value) || '—', who: false,
+      sub: pl.unexplained?.value == null ? (pl.unexplained?.absent_reason || 'not measured for these dates') : (pl.unexplained?.reasons || []).length ? `${countOf(pl.unexplained.reasons.length, 'reason')} below` : 'everything is placed' },
+  ];
+  whereP.body.append(el('p', 'cap', d.earned == null
+    ? `What this driver earned over ${windowLabel()} is not measured: ${esc(d.earned_absent_reason || '')}`
+    : `Earned <b class="num">${esc(aed(d.earned))}</b> over ${esc(windowLabel())}, after every platform’s fee. This is where all of it is now.`));
+  whereP.body.append(moneyTiles(tiles, Object.fromEntries(tiles.filter((t) => t.value === '—').map((t) => [t.label, t.sub]))));
+  if (d.check?.unexplained != null) {
+    whereP.body.append(el('p', 'cap', `Check: in the bank <b class="num">${esc(aed(pl.bank.value))}</b> + office `
+      + `<b class="num">${esc(aed(pl.office.value || 0))}</b> + with the driver <b class="num">${esc(aed(pl.driver.value))}</b> + owed `
+      + `<b class="num">${esc(aed(pl.owed_platforms.value || 0))}</b> + hotels <b class="num">${esc(aed(pl.owed_hotels.value || 0))}</b>`
+      + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> earned.`));
+  }
+  if (pl.bank?.uber_share_note) whereP.body.append(el('p', 'cap', esc(pl.bank.uber_share_note) + '.'));
+  whereP.body.append(el('p', 'cap', 'Earned here takes every platform’s fee off. Net earnings in the Over panel further '
+    + 'down is the platforms’ own figure, which leaves Bolt and Yango before their commission where no statement was '
+    + 'filed — the two differ by that commission.'));
+  for (const r of pl.unexplained?.reasons || []) whereP.body.append(el('p', 'cap', `Unexplained <b class="num">${esc(aed(r.amount))}</b>: ${esc(r.why)}.`));
+
+  /* The statement: one column per platform the person worked, then total. */
+  const rows = d.by_platform || [];
+  const cols = [{ label: 'Line', key: 'line' }, ...rows.map((r) => ({ label: PL[r.platform] || r.platform, key: r.platform, num: true })),
+    { label: 'Total, AED', key: 'total', num: true }];
+  const line = (label, f, total) => {
+    const o = { line: label };
+    for (const r of rows) { const v = f(r); o[r.platform] = v === undefined ? '' : v == null ? '—' : aed(v); }
+    o.total = total == null ? '—' : aed(total);
+    return o;
+  };
+  const sumOf = (f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+  const table = [
+    line('Riders paid', (r) => r.riders_paid, sumOf((r) => r.riders_paid)),
+    line('Less the platform’s fee or commission', (r) => r.fee, rows.some((r) => r.fee == null) ? null : sumOf((r) => r.fee)),
+    line('Plus tips and tolls', (r) => r.adjustments, sumOf((r) => r.adjustments)),
+    line('Earned', (r) => r.earned, d.earned),
+    line('Paid into the bank by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
+    line('Cash the driver collected', (r) => r.cash, pl.driver?.collected),
+    line('… paid by card on the card machine', () => undefined, pl.bank?.parts?.card_on_cash),
+    line('… handed in at the office', () => undefined, pl.office?.handed_in),
+    line('… still with the driver', () => undefined, pl.driver?.value),
+    line('Card-at-the-car fares paid on the machine', () => undefined, pl.bank?.parts?.card_on_pos),
+    line('Owed by the platform, not paid yet', (r) => (r.platform === 'hotel' ? undefined : r.owed), pl.owed_platforms?.value),
+    line('Owed by hotels', () => undefined, pl.owed_hotels?.value),
+    line('Unexplained', () => undefined, pl.unexplained?.value),
+  ];
+  stmtP.body.innerHTML = '';
+  stmtP.body.append(tableFrom(table, cols.map((c) => ({ ...c, render: (r) => (c.key === 'line' ? esc(r.line) : esc(r[c.key] ?? '')) })), { compact: true }));
+
+  /* Cash, day by day. */
+  daysP.body.innerHTML = '';
+  const days = (d.days || []).slice().reverse();
+  if (!days.length) daysP.body.append(note(`No cash was collected over ${windowLabel()}.`));
+  else {
+    daysP.body.append(tableFrom(days, [
+      { label: 'Day', key: 'day', render: (r) => esc(dmy(r.day)) },
+      { label: 'Cash trips', key: 'cash_trips', num: true },
+      { label: 'Collected', key: 'collected', num: true, render: (r) => esc(aed(r.collected) || aed(0)) },
+      { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(aed(r.paid_by_card) || aed(0))) },
+      { label: 'Handed in', key: 'handed_in', num: true, render: (r) => (r.handed_in == null ? '<span class="dim">none recorded</span>' : esc(aed(r.handed_in) || aed(0))) },
+      { label: 'With the driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(aed(r.with_driver) || aed(0))}</b>` },
+    ], { compact: true }));
+    daysP.body.append(el('p', 'cap', `Counted from ${esc(dmy(d.from))}: cash from before these dates is not in it, because no starting count of what this driver held is recorded.`));
+  }
+}
+
 /* THE CHARGING WALLET — PowerDrive, linked to this person.
    ─────────────────────────────────────────────────────────────────────────
    The operator, 2026-11-03: "show charging wallet balance for the drivers that
@@ -178,13 +288,28 @@ export async function renderDriverLedger(root, id, prof) {
      the toolbar governs and the tiles above it are not. A reader who cannot
      tell which half moved when they changed the window has two figures that
      appear to contradict each other. */
-  const regPanel = panel(`Statement for ${windowLabel()}`, null, 'driver-money-register');
+  const regPanel = panel(`Entries for ${windowLabel()}`, null, 'driver-money-register');
   const pdP = panel('Charging wallet — PowerDrive', null, 'driver-charging');
   /* Card-machine payments (FIX-STATUS CARD-1): every one on record, each
      with its terminal, so a figure traces back to the device. Beside the
      position, not inside it, until phase 3 (./card_panel.js). */
   const cardP = panel('Card machine — Network International', null, 'driver-card');
-  root.append(head.panel, pdP.panel, cardP.panel, winP.panel, regPanel.panel);
+  /* WHERE THEIR MONEY IS, first (docs/WHERE-THE-MONEY-PLAN.md, Phase 1):
+     the same statement as Money › Where the money is, over this person's
+     accounts — earned, and where every dirham of it sits now. A read of its
+     own, so a slow ledger never holds it up and its failure is its own. The
+     "Over <window>" panel stays below it: it carries the cash-taken
+     composition the operator asked for (cash fares + cash advanced − cash
+     handed back), which the statement does not hold yet — Phase 2. */
+  const whereP = panel('Where their money is', null, 'driver-money-where');
+  const stmtP = panel(`The statement for ${windowLabel()}`, null, 'driver-money-statement');
+  const daysP = panel('Cash, day by day', null, 'driver-money-days');
+  root.append(whereP.panel, stmtP.panel, daysP.panel, head.panel, pdP.panel, cardP.panel, winP.panel, regPanel.panel);
+  loading(whereP.body);
+  drawWhereTheirMoney(whereP, stmtP, daysP, prof).catch((e) => {
+    whereP.body.innerHTML = '';
+    whereP.body.append(note(`Where their money is could not be drawn: ${String(e.message || e)}`, 'bad'));
+  });
   loading(head.body);
   loading(pdP.body);
   loading(cardP.body);
