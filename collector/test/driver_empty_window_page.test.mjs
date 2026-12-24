@@ -54,6 +54,9 @@
    that proves it is written beside it. */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
+/* The money statement the Earnings tab's At a glance draws since WTM1b, built
+   by the route's own arithmetic from each fixture's parts below. */
+import { assembleDriver } from '../api/where_money_routes.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -110,7 +113,8 @@ const F = {
   /* The same empty window with NOTHING measured anywhere — no statement reached
      us at all. Nothing on this tab may render as a money nought. */
   bare: {
-    profile: { name: 'Bare Window', id: 'bare', platforms: ['uber'], ids: ['x1'],
+    statement: {},
+    profile: { person_id: 9102, name: 'Bare Window', id: 'bare', platforms: ['uber'], ids: ['x1'],
       accounts: [UBER_ACC(412, '2025-11-02T04:00:00Z', '2026-04-11T09:10:00Z')],
       span: { trips: 0, days_worked: 0, vehicles: 0, first_trip: null, last_trip: null },
       compliance: [], standing: [], vehicles: [], identity_withheld: [], identity_held: [],
@@ -140,7 +144,8 @@ const F = {
   /* WORKED, AND TOOK NO CASH. 84 bookings, every one of them on a card. AED 0
      is the right answer here and must survive the fix. */
   cardonly: {
-    profile: { name: 'Card Only', id: 'cardonly', platforms: ['uber'], ids: ['z1'],
+    statement: { uberDays: [{ fleet: 'ecosine', day: '2026-09-01', fares: 12400, fee: -3100, cash: 0, tips: 0, salik: 0, payout: 9300, payout_rows: 1 }] },
+    profile: { person_id: 9104, name: 'Card Only', id: 'cardonly', platforms: ['uber'], ids: ['z1'],
       accounts: [UBER_ACC(1290, '2025-10-17T04:00:00Z', '2026-09-15T18:00:00Z')],
       span: { trips: 84, days_worked: 19, vehicles: 1, first_trip: '2026-09-01T05:00:00Z',
         last_trip: '2026-09-15T18:00:00Z' },
@@ -171,7 +176,8 @@ const F = {
      in as many words that the cash taken was AED 0.00. "not reported" about a
      figure the platform reported is the same defect facing the other way. */
   zerocash: {
-    profile: { name: 'Zero Cash', id: 'zerocash', platforms: ['uber'], ids: ['z2'],
+    statement: { uberDays: [{ fleet: 'ecosine', day: '2026-09-01', fares: 12400, fee: -3100, cash: 0, tips: 0, salik: 0, payout: 9300, payout_rows: 1 }], cashDays: [{ day: '2026-09-01', trips: 12, cash: 0 }] },
+    profile: { person_id: 9105, name: 'Zero Cash', id: 'zerocash', platforms: ['uber'], ids: ['z2'],
       accounts: [UBER_ACC(900, '2025-10-17T04:00:00Z', '2026-09-15T18:00:00Z')],
       span: { trips: 84, days_worked: 19, vehicles: 1, first_trip: '2026-09-01T05:00:00Z',
         last_trip: '2026-09-15T18:00:00Z' },
@@ -194,7 +200,8 @@ const F = {
      cash-collected figure. The tile read AED 2,310.58 — the fares of all 56 —
      where "Excel ⤓ this driver" read AED 2,445.99 over 44. */
   cashtaken: {
-    profile: { name: 'Cash Taken', id: 'cashtaken', platforms: ['uber'], ids: ['z9'],
+    statement: { uberDays: [{ fleet: 'ecosine', day: '2026-09-01', fares: 8644.3, fee: -2161.08, cash: 2445.99, tips: 0, salik: 0, payout: 4037.23, payout_rows: 1 }], cashDays: [{ day: '2026-09-01', trips: 44, cash: 2445.99 }] },
+    profile: { person_id: 9106, name: 'Cash Taken', id: 'cashtaken', platforms: ['uber'], ids: ['z9'],
       accounts: [UBER_ACC(900, '2025-10-17T04:00:00Z', '2026-09-15T18:00:00Z')],
       span: { trips: 165, days_worked: 19, vehicles: 1, first_trip: '2026-09-01T05:00:00Z',
         last_trip: '2026-09-15T18:00:00Z' },
@@ -217,7 +224,9 @@ const F = {
      and so must the tile — it printed AED 1,585 of card fares for one such
      driver on 1-20 October. */
   posonly: {
-    profile: { name: 'Pos Only', id: 'posonly', platforms: ['hotel'], ids: ['z10'],
+    statement: { others: [{ platform: 'hotel', fleet: 'ecosine', day: '2026-09-01', fares: 3640, off: 0, cash: 0 }],
+      hotel: { cash_supervisor: 355, card_driver: 1230, on_account: 2055, salary: 0 }, card: { on_cash: 0, on_pos: 1230, days: [] } },
+    profile: { person_id: 9107, name: 'Pos Only', id: 'posonly', platforms: ['hotel'], ids: ['z10'],
       accounts: [UBER_ACC(900, '2025-10-17T04:00:00Z', '2026-09-15T18:00:00Z')],
       span: { trips: 60, days_worked: 12, vehicles: 1, first_trip: '2026-09-01T05:00:00Z',
         last_trip: '2026-09-15T18:00:00Z' },
@@ -240,7 +249,8 @@ const F = {
      matches CASH_LABEL. AED 0 here claims a measurement over rows where none
      was taken. */
   unknownpay: {
-    profile: { name: 'Unknown Pay', id: 'unknownpay', platforms: ['uber'], ids: ['z3'],
+    statement: { uberDays: [{ fleet: 'ecosine', day: '2026-09-01', fares: 12400, fee: -3100, cash: 0, tips: 0, salik: 0, payout: 9300, payout_rows: 1 }] },
+    profile: { person_id: 9108, name: 'Unknown Pay', id: 'unknownpay', platforms: ['uber'], ids: ['z3'],
       accounts: [UBER_ACC(900, '2025-10-17T04:00:00Z', '2026-09-15T18:00:00Z')],
       span: { trips: 84, days_worked: 19, vehicles: 1, first_trip: '2026-09-01T05:00:00Z',
         last_trip: '2026-09-15T18:00:00Z' },
@@ -291,6 +301,14 @@ app.get('/api/driver/kpis', send('kpis'));
 app.get('/api/driver/mix', send('mix'));
 app.get('/api/driver/daily', send('daily'));
 app.get('/api/driver/earnings', send('earnings'));
+/* Keyed on the person, as the route is. A fixture with no person_id is an
+   account nobody placed on one, and the tab never asks. */
+app.get('/api/driver/money-statement', (req, res) => {
+  const f = Object.values(F).find((x) => x.profile.person_id != null && String(x.profile.person_id) === String(req.query.person));
+  if (!f) return res.status(404).json({ error: 'driver not found' });
+  return res.json({ person_id: f.profile.person_id,
+    ...assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16', ...f.statement }) });
+});
 /* Everything the tab does not read, answered emptily rather than 404'd, so a
    failed request never masquerades as an empty window. */
 app.get('/api/status/driver', (req, res) => res.json({ absent: 'not collected in this test' }));
@@ -374,19 +392,32 @@ console.log('\nthe reported defect: a money figure over an empty population');
 const quiet = await render('quiet', 'earnings');
 const bare = await render('bare', 'earnings');
 
-/* REVERSION THAT PROVES THIS: restore
-     return v ? money(v) : (cashTrips ? 'not reported' : money(0));
-   at api/public/driver.js's Cash collected tile. The value becomes "AED 0" and
-   this assertion fails. */
-const qc = tile(quiet, 'Cash trips (including POS)');
+/* THE CASH TILE IS "Cash collected by the driver" SINCE WTM1b (2026-12-24):
+   the Earnings tab's At a glance reads the money statement
+   (api/public/earnglance.js), and Cash trips (including POS), POS payments
+   and Cash in hand moved to the Money tab. Every guard this file held on the
+   old tile is held on the new one, on the same fixtures.
+
+   `bare` is placed on a person and its statement has no line at all.
+   REVERSION THAT PROVES THIS: in earnglance.js, return a figure for
+   `!worked` in cashWhy (or let statementState treat an empty by_platform as
+   a statement). The value becomes "AED 0.00" and this assertion fails. */
+const qc = tile(bare, 'Cash collected by the driver');
 check('cash collected on an empty window draws no figure at all',
   qc && qc.value === '—', JSON.stringify(qc));
-/* REVERSION: restore `: 'no cash booking in this window'` as the sub. The
+/* REVERSION: make the not-worked reason 'no cash trip in this window'. The
    sentence still reads true-but-narrow and this assertion fails. */
 check('…and the reason names the WIDER fact, not the narrow one',
   qc && /no booking of any kind in this window/.test(qc.sub), qc && qc.sub);
 check('…so it never claims the fleet looked at this person’s bookings',
-  qc && !/^no cash booking in this window$/.test(qc.sub), qc && qc.sub);
+  qc && !/^no cash (booking|trip) in this window$/.test(qc.sub), qc && qc.sub);
+/* `quiet` is an account nobody placed on a person: there is no statement,
+   and the tab says so on every money tile rather than reading it as nought.
+   REVERSION: drop the person_id test in statementState. */
+const quietMoney = ['Riders paid', 'Platform fees', 'Tips, tolls and adjustments', 'Earned',
+  'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'].map((l) => tile(quiet, l));
+check('an account not placed on a person: every money tile absent, saying why',
+  quietMoney.every((t) => t && t.value === '—' && /not placed on a person yet/.test(t.sub)), JSON.stringify(quietMoney.map((t) => t && [t.label, t.value])));
 
 /* The whole tab, on the fixture where genuinely nothing was measured. This is
    the assertion the brief asks for in as many words: no money figure anywhere
@@ -455,13 +486,14 @@ check('the Counted column prunes itself rather than borrowing the Statement colu
 console.log('\na measurement of nought is still a measurement');
 
 const card = await render('cardonly', 'earnings');
-const cc = tile(card, 'Cash trips (including POS)');
+const cc = tile(card, 'Cash collected by the driver');
 /* THE BRANCH THAT MUST NOT CHANGE. 84 bookings, none of them cash: AED 0 is a
    real measurement of the cash this driver took, and rendering it as an absence
    would be this same defect facing the other way.
 
-   REVERSION: change the fix's `worked ? money(0) : '—'` to a bare `'—'` and
-   this driver's genuine nought disappears. */
+   REVERSION: make earnglance.js's cashWhy refuse every nought (`: 'not
+   measured'` in place of its final `: null`) and this driver's genuine
+   nought disappears. */
 // Was 'AED 0': a measured nought now carries its fils like every money figure.
 check('a driver who worked and took no cash still reads AED 0.00',
   cc && cc.value === 'AED 0.00', JSON.stringify(cc));
@@ -489,42 +521,52 @@ console.log('\na nought the PLATFORM published is not a figure nobody reported')
    publishes 0.00 lines for this fleet routinely — the driver in this very
    defect gets `payouts 0.00` back from /api/driver/earnings.
 
-   REVERSION THAT PROVES THIS: restore `if (v) return money(v);` in place of
-   `if (v != null) return money(v);`. The value becomes "not reported" and both
-   assertions below fail. */
+   Since WTM1b the figure is the statement's cash collected over the 12 cash
+   trips trip_cash holds, valued at nought. REVERSION THAT PROVES THIS: test
+   `nonZero(collected)` alone (drop `|| cashTrips`) in earnglance.js's
+   cashWhy. A nought over twelve cash trips is then read as "no cash trip",
+   the value becomes a reason and both assertions below fail. */
 const zc = await render('zerocash', 'earnings');
-const zt = tile(zc, 'Cash trips (including POS)');
+const zt = tile(zc, 'Cash collected by the driver');
 // Was 'AED 0': a published nought now carries its fils like every money figure.
 check('a cash figure the platform published AT nought still reads AED 0.00',
   zt && zt.value === 'AED 0.00', JSON.stringify(zt));
 check('…and is never described as not reported',
   zt && zt.value !== 'not reported', zt && zt.value);
 
-/* REVERSION (run 2026-10-20): take the `if (cashTakenKnown)` branch
-   out of the tile — "the tile reads cash taken" fails with AED 2,310.58, and
-   the sub returns to "56 cash trips". */
-const ct = tile(await render('cashtaken', 'earnings'), 'Cash trips (including POS)');
+/* CASH TAKEN, as the driver's Excel states it (2026-10-20, docs/FIXLIST DR3):
+   trip_cash, completed cash trips at the platform's own cash figure — which
+   is what the money statement's cash collected is (api/where_money_routes.js
+   reads trip_cash). REVERSION: drop the `openCash` clause from the sub and
+   the second check fails. */
+const ct = tile(await render('cashtaken', 'earnings'), 'Cash collected by the driver');
 check('the tile reads cash taken, as the driver\u2019s Excel does: AED 2,445.99',
   ct && ct.value === 'AED 2,445.99', JSON.stringify(ct));
 check('…over the 44 completed cash trips, and says the 12 not completed are not counted',
   ct && /44 completed cash trips/.test(ct.sub) && /12 cash bookings not completed, not counted/.test(ct.sub), ct && ct.sub);
 
-/* REVERSION (run 2026-10-20): the first cut's guard, `k.cash_trips != null
-   && !(+k.cash_trips === 0 && !(+k.cash_bookings) && cashTrips > 0)` — both
-   checks fail: AED 1,585.00 over "38 cash trips". */
-/* The operator, 2026-11-24: "Cash Trips (including POS)" counts the hotel's
-   fares paid on the driver's card machine (POS goes straight to the bank);
-   "Cash in hand" beside it is what is left in notes — nothing here. */
+/* CASH-LIKE LABELS THAT ARE NOT CASH IN HAND (independent review,
+   2026-10-20): pos-driver is the driver's card machine and cash-supervisor is
+   collected by a supervisor; trip_cash counts neither, the driver's Excel
+   reads 0.00, and so does the tile — naming them rather than saying none was
+   "paid in cash". The card-machine fares and the supervisor's cash are not
+   lost: they are terms of the check line, which closes on Earned. POS
+   payments and Cash in hand left this tab in WTM1b (they are the Money
+   tab's). REVERSION: drop the cashLabels branch in earnglance.js — the
+   sentence claims a supervisor's cash fares were not cash and the first
+   check fails; drop card_on_pos from the check line's terms and the second
+   fails. */
 const poPage = await render('posonly', 'earnings');
-const po = tile(poPage, 'Cash trips (including POS)');
-check('card-machine (POS) fares are cash trips including POS: AED 1,230.00 from the 29 pos-driver fares; supervisor cash is not the driver\'s',
-  po && po.value === 'AED 1,230.00' && /plus AED 1,230.00 from 29 hotel fares paid on the driver’s card machine \(POS\)/.test(po.sub), JSON.stringify(po));
-const pp = tile(poPage, 'POS payments');
-check('…POS payments, its own tile: the AED 1,230.00 that went to the bank on the card machine',
-  pp && pp.value === 'AED 1,230.00' && /AED 1,230\.00 from 29 hotel fares on the driver’s card machine/.test(pp.sub), JSON.stringify(pp));
-const ih = tile(poPage, 'Cash in hand');
-check('…and cash in hand is AED 0.00: every one was paid on the card machine, which goes to the bank',
-  ih && ih.value === 'AED 0.00' && /card machine, which goes to the bank/.test(ih.sub), JSON.stringify(ih));
+const po = tile(poPage, 'Cash collected by the driver');
+check('card-machine (POS) and supervisor fares are not cash in the driver\'s hand: AED 0.00, naming both',
+  po && po.value === 'AED 0.00' && /none of these bookings was cash in the driver’s hand: 29 pos-driver, 9 cash-supervisor/.test(po.sub)
+  && !/was paid in cash/.test(po.sub), JSON.stringify(po));
+const poCheck = poPage.caps.find((c) => /^Check:/.test(c)) || '';
+check('…the AED 1,230.00 on the card machine and the AED 355.00 a supervisor took are named in the check, which closes on Earned',
+  /hotel fares paid on the driver’s card machine AED 1,230\.00/.test(poCheck) && /cash a supervisor took at the hotel AED 355\.00/.test(poCheck)
+  && /= AED 3,640\.00 earned/.test(poCheck) && (tile(poPage, 'Earned') || {}).value === 'AED 3,640.00', poCheck);
+check('…and POS payments and Cash in hand are not on this tab any more', !tile(poPage, 'POS payments') && !tile(poPage, 'Cash in hand')
+  && !tile(poPage, 'Cash trips (including POS)'));
 
 console.log('\na population is not coverage: nobody recorded how any of it was paid');
 
@@ -535,12 +577,12 @@ console.log('\na population is not coverage: nobody recorded how any of it was p
    repaired sentence was STRONGER than the one it replaced — "none of their 84
    bookings in this window was paid in cash" — with no extra test behind it.
 
-   REVERSION THAT PROVES THIS: drop `&& labelledTrips` from the tile's value and
-   collapse the sub back to the two-branch `worked ? … : …`. The value returns
-   to AED 0 and the sentence returns to claiming a measurement over 84 bookings
-   nobody classified. */
+   REVERSION THAT PROVES THIS (since WTM1b, on Cash collected by the driver):
+   drop the `!labelledTrips` branch from earnglance.js's cashWhy. The value
+   returns to AED 0.00 and the sentence returns to claiming a measurement over
+   84 bookings nobody classified. */
 const up = await render('unknownpay', 'earnings');
-const ut = tile(up, 'Cash trips (including POS)');
+const ut = tile(up, 'Cash collected by the driver');
 check('a window whose every booking is unlabelled draws no cash figure at all',
   ut && ut.value === '\u2014', JSON.stringify(ut));
 check('…and says nobody recorded how it was paid, not that none of it was cash',

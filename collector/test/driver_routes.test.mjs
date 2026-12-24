@@ -563,9 +563,20 @@ console.log('\nthe account fold closes, whichever door it is entered by');
   const ck = (await get('/api/driver/kpis?id=u-cashy&from=2026-08-20&to=2026-08-20')).body;
   check('Cash collected: one completed cash trip, the cancelled cash booking not counted', ck.cash_trips === 1 && ck.cash_bookings === 2, JSON.stringify(ck));
   check('…at Uber\u2019s own cash-collected figure, not the fare', Number(ck.cash_taken) === 45, String(ck.cash_taken));
-  const page = readFileSync('api/public/driver.js', 'utf8');
-  check('the Earnings tile reads cash_trips and cash_taken before any older figure',
-    /if \(cashTakenKnown\) \{\s*const pos = [^\n]+\n\s*if \(\+k\.cash_trips > 0\) return k\.cash_taken != null \? money\(\+k\.cash_taken \+ pos\)/.test(page));
+  /* Since WTM1b (2026-12-24) the Earnings tab's cash tile is "Cash collected
+     by the driver", the money statement's places.driver.collected
+     (api/public/earnglance.js) — which the route sums from the same trip_cash
+     view (api/where_money_routes.js), so the tile still reads cash TAKEN, the
+     Excel's figure, and never the cash bookings' fares. REVERSION: read the
+     tile from k.cash_booking_value, or the route from trip_ext's cash
+     bookings, and one of the two checks fails. */
+  const glanceSrc = readFileSync('api/public/earnglance.js', 'utf8');
+  const routeSrc = readFileSync('api/where_money_routes.js', 'utf8');
+  const stmt = routeSrc.slice(routeSrc.indexOf("app.get('/api/driver/money-statement'"));
+  check('the Earnings tile reads the statement\u2019s cash collected, not any older figure',
+    /const collected = N\(P\.driver\?\.collected\);/.test(glanceSrc) && /value: money\(collected\)/.test(glanceSrc)
+    && !/cash_booking_value|cash_earnings/.test(glanceSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
+  check('…which the money statement sums from trip_cash, cash taken', /sum\(cash_amount\) AS cash, count\(\*\)::int AS trips\s+FROM trip_cash/.test(stmt));
 }
 
 server.close();

@@ -16,7 +16,9 @@
    /api/driver/kpis now returns `unpriced_unstated` (completed, no fare, and —
    for Uber — on a day no statement reaches) and `unpriced_unstated_uber`, and
    both tiles that print this figure (Money in on the Overview and phone,
-   Actual earnings on Earnings) gate "at least" on it. Held here:
+   Actual earnings — on the Earnings tab until WTM1b, 2026-12-24, which put
+   the money statement's Earned there; the module and its rule stand) gate
+   "at least" on it. Held here:
 
      1. the route, on PGlite: an Uber booking inside a statement day is not
         counted; one on a day no statement reaches is; a cancelled one is not;
