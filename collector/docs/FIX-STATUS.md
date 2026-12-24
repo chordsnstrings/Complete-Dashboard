@@ -8813,3 +8813,191 @@ steps hit the 120 s `statement_timeout` and recorded `error`: `rollup_day`, `rol
 `driver_online_hour` 120.0 s. Nothing in this deploy changes those tables, so the stored figures stand and the
 regular incremental passes refresh recent days. The database is a `db-s-2vcpu-4gb` single node, with `trip`
 alone at 2.3 GB.
+
+## WTM1 – Where the money is, Phase 1: the fleet page and the driver Money tab (2026-12-24)
+
+**Asked:** the operator, 2026-12-24: "we need an easy option for the operations to understand where the money
+is", after a mock-up of the fleet page, the driver Earnings and Money tabs and a phone list. Plan:
+docs/WHERE-THE-MONEY-PLAN.md.
+
+**Built (written on branch, NOT deployed):**
+- `api/where_money_routes.js`: `GET /api/money/where` (the fleet, honours ?fleet and ?platform) and
+  `GET /api/driver/money-statement?person=` (one person over every account the spine holds). Two pure
+  assemblers (`assembleWhere`, `assembleDriver`) do all the arithmetic: TOP riders paid − fees + tips/refunds =
+  earned; BOTTOM in the bank, with the office, with drivers, owed by platforms, owed by hotels; Unexplained is the
+  difference, itemised by reason. Sources: Uber's daily fleet statement by the telescoping opening (COVERAGE
+  trap, 2026-12-24), Uber's per-trip fee, Bolt/Yango commission by the tiers' `COMMISSION_CTES`, `trip_cash`,
+  `cardNet`, `driver_ledger` hand-ins, the hotel's payment types, and `ALL_PAYOUTS` for which weeks are paid
+  (the Monday rule, applied to Bolt and said to be). Absent with the reason: hand-ins (none ever recorded), the
+  card machine on a filtered answer, Bolt/Yango earned when no order or fee arrived.
+- Access: both routes in `api/access/manifest.json` (subject CASH); the driver route is `mixed` with the cash
+  reason in `api/access/one_fleet.js`.
+- `api/public/where.js`: Money › Where the money is, first in the Money menu and the Money section's landing
+  page; `access.js` where: CASH; the phone lists it under Money.
+- `api/public/driverledger.js`: Where their money is, The statement, Cash day by day at the top of the Money
+  tab; the register renamed "Entries for …".
+
+**Kept, against the plan:** the Money tab's "Over <window>" panel. It carries the cash-taken composition the
+operator asked for on 2026-09-22 (cash fares + cash advanced − cash handed back), which the statement does not
+hold yet; the new section names how its Net earnings differs from Earned. Folding cash advances into the
+statement is Phase 2.
+
+**Not in this change:** the Earnings tab's At a glance (D6) — Phase 1b, its own change: it is hash-frozen under
+classic (`arkiv_classic_frozen`) and pinned by `arkiv_people`, `actual_earnings_tile` and
+`caption_matches_figure`.
+
+**Independent review (read-only, before commit) — 8 bugs, 4 risks, 6 nits; fixed in the same change:**
+- Bolt/Yango commission was booked on the fleet of the person-day's busiest account (usually their Uber
+  account), so a fleet chip moved Bolt's commission to the other fleet. Now keyed on the Bolt/Yango trip's own
+  fleet (`pf`), and per person by the persons who hold the accounts; the redistribution block is gone.
+- Uber's wire-against-balance check was itemised as an Unexplained reason and cancelled by an equal "not traced"
+  line: In the bank counts what Uber CREDITED, so it is now a note.
+- A day with no statement (fleet) or no daily payout row (driver: all of Uber before 2026-02-06) was "owed" even
+  when its week's wire had arrived; it now follows its week's wire and is in the bank, valued from the trips.
+- In the bank read 0 with no reason when its only part (the card machine) was absent; now absent with the
+  reason, or AT LEAST when only some parts are known.
+- Supervisor card-machine fares (pos-supervisor) are never matched by cardNet; they get their own reason
+  instead of "not yet matched".
+- Absent driver tiles took their sub-line ("nothing waiting") as the reason; the server now sends the true one.
+- Hand-ins under a fleet or platform chip: the true reason, and never another platform's hand-ins subtracted.
+- Yango owed absent with its reason; per-driver Uber days keyed by fleet AND day; the oldest open day nets each
+  day of its own card before hand-ins (FIFO); priced Uber trips with no fee yet are counted and named; days
+  credited by a closing balance are named; Ecosine Bolt's share basis is said; unvalued cash trips are counted;
+  the hotel query reads hotel accounts only; classic tiles carry the reason; two double escapes removed.
+- Left, said: two Uber wires on one Monday, and a Bolt ledger payment dated before its Monday — neither occurs in
+  the 324 payouts on record.
+
+**Proved:** `test/where_money.test.mjs` (81 checks, PGlite routes included — a two-fleet person's Bolt
+commission among them) fails under each of seven reverts: the closing instead of the telescoping opening (5
+fail), the Monday rule off by a day (5), hand-ins treated as known (4), the hotel card reason dropped (1),
+commission on the owner account's fleet (1), an absent bank read as 0 (1), a wired statement gap counted as owed
+(1). Browser: `driver_money_tab` 65/0, `arkiv_people` 246/0, `lazy_pages` 27/0, `nav_sections` 17/0; access:
+`access_manifest` 21/0, `access_one_fleet` 115/0; `reachability` 19/0 (the route answers ?id= like every driver
+route), `pinned_identity` 113/0. Full suite without the browser: 374 of 377 files passed before these fixes;
+the three failures were two of this change's (fixed) and `truncation` — `/api/trips/hourly` returns 14 rows at
+some hours of the day and 14 is a LIMIT elsewhere; it fails identically on the base, not this change's.
+
+**On production:** not deployed. Needs the operator's approval; verify with `&_=$RANDOM` and screenshots of
+#where and a driver's Money tab at desktop and phone width.
+
+## WTM2 – Where the money is, Phase 2: recording, so the places fill (2026-12-24)
+
+**Asked:** the operator, 2026-12-24: "complete all phases" (docs/WHERE-THE-MONEY-PLAN.md). Open decisions taken
+at their stated defaults: D3 the receipt photograph stays required for a hand-in (the type's own rule); D4 the
+ledger's four supervisors and anyone signed in record; D5 the SMS receipt is built and OFF; D7 hotel payments are
+recorded against bookings by kind and dates (an invoice is a span of bookings), because the hotel is not known.
+
+**Built (on branch, NOT deployed):**
+- **Cash advances in the statement.** A `cash_advance` is the company's money with the driver: it adds to With
+  drivers (fleet and person) and the check adds it to Earned; cash day by day carries it. The driver Money tab's
+  "Over <window>" panel is RETIRED: its income figure is Earned and its cash-taken composition (the operator's rule
+  of 2026-09-22, cash fares + cash advanced − cash handed back) is With the driver, both asserted on the statement
+  (`test/driver_money_tab.test.mjs`).
+- **Recording a hand-in from the money pages.** `api/public/entry_form.js` gains `preset` / `set()`: "Received"
+  on Where the money is and "Record a hand-in" on the driver Money tab open the one hand-in form already on that
+  driver and the amount they hold; its dry run, receipt photograph and save are unchanged. The phone's Cash handed
+  in screen lists "Collect today" (over AED 99 of this month's cash, oldest first) as its LAST card, Arkiv only, so
+  the five steps keep their places and the classic phone is byte-identical; a tap fills steps 02–03.
+- **Hotel payments.** `sql/schema_v147.sql`: `hotel_payment` and `hotel_payment_booking` (a booking is paid at most
+  once). `POST /api/money/hotel-payment`: kind (on account / salary), dates, paid on, optional amount (refused
+  unless it equals the bookings' own total, with both figures), reference; dry run by default, the same
+  transaction rolled back. Paid bookings leave Owed by hotels and count In the bank as Hotel payments. The fleet
+  page's "Record a hotel payment" form checks before it can save. Access: subject PAY, cap `cash.record`, mixed
+  with its own reason (`api/access/one_fleet.js` hotels).
+- **The hand-in SMS receipt (D5, OFF).** `src/cash_receipt_sms.js` queues "FleetMirror: we received AED X of cash
+  from you on 24 Dec. Thank you." after a SAVED `cash_deposit` (the ledger write route's new `onCommitted` hook,
+  wired in `api/server.js`), only while access config `sms_receipt` is 'on' (default 'off',
+  `api/access/service.js`; the admin page has the switch). New sms_outbox kind `cash_receipt` (schema_v147). The
+  five-minute flush re-checks the switch, so one queued before it went off is held, not sent. No number, or a
+  shared one: held with the reason.
+
+**Proved:** `test/where_money.test.mjs` 105/0 (advances; the hotel payment refused, dry-run, saved, never twice,
+an unknown recorder refused); `test/cash_receipt_sms.test.mjs` 11/0, failing under both reverts (receipt on by
+default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_money_tab` 57/0, `arkiv_people`
+246/0, `phone_arkiv` 271/0, `deposit_ui` 43/0, `arkiv_ledger` 63/0; `driver_sms` 76/0, `cash_sms_email` 39/0.
+
+**Not deployed.**
+
+## WTM3 – Where the money is, Phase 3: the daily check (2026-12-24)
+
+**Built (on branch, NOT deployed):**
+- `flagsOf` (api/where_money_routes.js): from the statement itself — Unexplained money (≥ AED 1), drivers holding
+  cash longer than N days (3 by default, `?stale_days=`, the operator's to change), a platform payment whose Monday
+  passed without it, and "no hand-in ever recorded" until one is. `/api/money/where` returns them as `flags`.
+- Where the money is lists them under "Needs attention".
+- Today (Arkiv) carries one line, after it has drawn: "Yesterday's money: earned · in the bank · with drivers ·
+  owed · N to look at — Where the money is →", inline in app.js because the first screen is at its module cap.
+- The 08:00 cash email links to yesterday's statement (`#where?period=yesterday`) rather than recomputing it.
+
+**Proved:** `where_money` §3b (flags), `where_page` (Needs attention), `arkiv_today` 103/0, `lazy_pages` 27/0 (a
+first version in its own module took #overview to 22 modules and failed the cap), `cash_sms_email` 39/0.
+
+**Not deployed.**
+
+### WTM2/WTM3 — the independent review (2026-12-24), every finding acted on
+
+A read-only review of 7d5cbfb..2258acd found 6 bugs, 3 risks, 5 nits and gaps in 6 tests. Fixed on branch:
+1. **Every save redrew the figures from before it.** `/api/money/` and `/api/driver/money-statement` were served from
+   the response cache, whose version (VERSION_SQL) no hand-in or hotel payment moves — so "Received" redrew the
+   driver still holding the cash and invited the desk to record it again. Both are on `NEVER` now (api/cache.js).
+2. **A receipt for a verification entry.** `queueCashReceipt` skips `entry_source = 'verification'`, a back-entry
+   (effective more than 2 days ago), and a hand-in recorded 22:00–07:00 Dubai waits for 07:00 (`not_before`).
+3. **A mistyped hotel amount was silently replaced by the bookings' total** ("12 500" → NaN → null → "take the
+   total"). The page sends what was typed; the server refuses it. Saving must name the amount the check showed
+   (the page sends it), so the large-amount re-confirmation (middleware, `cash_stepup_aed`) now covers
+   `/api/money/hotel-payment` too.
+4. **False "overdue" flags**: a negative or fils-sized Bolt "due" (no positive wire can settle it), and a payment
+   flagged late on the Tuesday though a wire is accepted to Monday + 2. Overdue is `monday + 2 < today`, and only an
+   amount ≥ AED 1 is flagged.
+5. **The daily check over one day could never find stale cash or a late payment.** The Today line is over the last
+   4 weeks with the page's own chips (in the fetch and the link); the 08:00 email links to `#where?days=28`; a
+   window too short to see them says so (`flags_note`) rather than reading as "nothing late".
+6. **After the first hotel payment two pages disagreed.** Settlement › Receivables leaves out a booking a payment
+   settled (`hotel_payment_booking`) and its note says so; the tiles no longer say "nothing records a payment".
+7. **A repaid advance stayed "with the driver"**: repayments (stored negative) net the advance everywhere.
+8. **The cash list ignored advances** in its oldest-day walk and left out a driver holding only an advance; both
+   fixed, so it agrees with the Money tab.
+9. **Hotel route edges**: a calendar-impossible date (2026-02-30) is a 422, not a 500; paid_on may not be in the
+   future; saves are serialised by a transaction advisory lock, so overlapping saves cannot meet the primary key.
+10–14. The Today line states why Earned is absent; the Messages page filters, switches and counts `cash_receipt`;
+   a driver a money page adds to the picker reads as a known person (not "on the roster as undefined"); the With
+   drivers tile says "and advanced".
+15. Tests now pin the driver Received opens (by name, not "someone"), the typed amount, the saved amount, every
+   flag rule, the window note, repayments, advance-only holders, the receivables exclusion, the calendar date,
+   the cache rule, and the receipt's three skips. The mock's collect ids no longer collide with fixture people.
+
+**Proved by revert** (each fix undone, its test fails): overdue rule, repayment netting, negative due, receivables
+exclusion, verification receipt, the typed hotel amount. where_money 118/0, cash_receipt_sms 15/0, where_page 25/0.
+
+## WTM1b – the Earnings tab's At a glance adds up, and is the Money tab's Earned (D6, 2026-12-24)
+
+**Built (merged into this branch from wtm-1b 58753a6; not deployed).** The Earnings tab led with nine tiles from
+four records that did not sum to one another (Gross revenue, Average fare, Bank collection, Net earnings, Tips, Cash
+trips incl. POS, POS payments, Cash in hand, Revenue per km), and Net earnings (driver_day.money) took a commission
+off only where a platform filed a statement — so the Earnings tab and the Money tab printed two "earned" for one
+person over one window. D6: Earned takes every platform's fee off. At a glance is now three rows read from
+`/api/driver/money-statement` (api/public/earnglance.js, pure, lazy through driver.js):
+- **What they earned**: Riders paid − Platform fees + Tips, tolls and adjustments = **Earned** (the hero; under Arkiv
+  the page's one glance band).
+- **How they worked**: Trips (new), Average fare, Tips, Revenue per km — readers unchanged; a plain row.
+- **How the earnings reached the fleet**: Paid to the bank by platforms, Cash collected by the driver, Not paid yet
+  by platforms, Where it is now → the Money tab; then a check line: bank + cash + not paid yet (+ card-machine hotel
+  fares, + cash a supervisor took, + owed by hotels, + Unexplained, each where not nought) = Earned.
+Absent with the true reason, never AED 0.00: not placed on a person; a read that failed; a role refused or revenue
+withheld (`_withheld.REV`); no line on the statement; lines of noughts nobody published; no booking reporting a fare
+(the platform statement's own fare line kept in the reason); a commission not measured; cash over bookings nobody
+labelled (the old cash tile's guards). POS payments and Cash in hand left this tab for the Money tab.
+`arkiv_classic_frozen` driver/drv-0/earnings re-recorded alone (36c220c1492b81ab → 4250c6a89809fed8).
+
+**The Money tab got the same guard** (driverledger.js, `statementState`): over a window with nothing in it it said
+"Earned AED 0.00"; it now says not measured, with the reason, unless an advance or a hand-in is in the window.
+
+**Proved.** earn_glance 41/0 on assembleDriver's own output; reverts: trusting any statement fails 3, Earned from
+day_money fails 3, noFare off fails 3, revHeld off fails 1, HEAD's tabEarnings fails earn_glance §4 and arkiv_people
+driver-earnings. Money tab guard: driver_money_tab 59/0, the guard removed fails 2. Browser suites run by the
+builder: arkiv_people 255/0, earnings_breakdown_ui 28/0, driver_empty_window_page 69/0, driver_fares 19/0,
+phone_arkiv 271/0, phone_focus_motion 103/0, person_address 32/0, lazy_pages 27/0.
+
+**Open:** Where the money went's "the driver's work earned" (money-breakdown, Uber from weekly statements) can
+differ from the Earned hero (money-statement) and does not say why; `api/public/actualearnings.js` is now imported
+by no page.

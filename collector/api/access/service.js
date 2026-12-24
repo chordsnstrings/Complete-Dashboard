@@ -25,6 +25,10 @@ export const DEFAULTS = Object.freeze({
      ruling, 2026-09-28 ("live immediately"), with this switch as the brake. */
   sms_cash: 'on',          // 05:00 Dubai: "Please deposit AED X of cash you received yesterday…"
   sms_trip: 'on',          // an unexplained journey: "Please Register your trip from X to Y - z km…"
+  /* The receipt texted to a driver when a cash hand-in is recorded
+     (src/cash_receipt_sms.js). OFF until the operator decides (D5,
+     docs/WHERE-THE-MONEY-PLAN.md): every message costs money. */
+  sms_receipt: 'off',      // "FleetMirror: we received AED X of cash from you on 24 Dec. Thank you."
   /* The 13:00 / 18:00 goal texts (src/target_sms.js). Dry run first, by the
      operator's ruling of 2026-10-06: 'dry' decides and records, sends nothing. */
   sms_target: 'dry',       // 'off' | 'dry' | 'on'

@@ -777,7 +777,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
   }));
 }
 
-export function ledgerWriteRoutes(app, { wrap, tx }) {
+export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
   /* POST /api/ledger/entry
      ─────────────────────────────────────────────────────────────────────
      DRY RUN IS THE DEFAULT. A caller must send `dry_run: false` to write. The
@@ -969,6 +969,10 @@ export function ledgerWriteRoutes(app, { wrap, tx }) {
       }, { rollback: dryRun });
 
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });
+      /* After a SAVED entry only, and never awaited into the answer: what the
+         server wires here (the hand-in SMS receipt, src/cash_receipt_sms.js)
+         must not make a recorded entry look refused. */
+      if (!dryRun && onCommitted && out?.entry?.id) Promise.resolve().then(() => onCommitted(out.entry)).catch(() => {});
       return res.json({
         ok: true,
         dry_run: dryRun,

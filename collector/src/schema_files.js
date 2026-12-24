@@ -490,4 +490,8 @@ export const SCHEMA_FILES = [
   /* trip's plain name fold, indexed for the driver page's person-key lookup
      (api/unauthorized_sql.js personKeysForDriver; FIX-STATUS DRVQ). */
   'schema_v146.sql',
+  /* Where the money is, Phase 2: hotel payments recorded against the bookings
+     they settle, and the sms_outbox kind for a hand-in receipt (D5, off by
+     default) (docs/WHERE-THE-MONEY-PLAN.md; FIX-STATUS WTM2). */
+  'schema_v147.sql',
 ];

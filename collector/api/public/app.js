@@ -402,6 +402,7 @@ const VIEWS = [
      hour, and the relationship over a window (./airport.js, /api/airport). */
   { id: 'airport', label: 'Airport', ic: '✈', sec: 'Today', sub: 'Flights landing at DXB and DWC hour by hour, the fleet’s airport pickups, and how the two move together' },
   { id: 'analyst', label: 'Analyst', ic: '◑', sec: 'Today', sub: 'Claims the model made, checked against the database, with the numbers behind each' },
+  { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Money', sub: 'Every dirham riders paid, and where it is now: the bank, the office, drivers, platforms and hotels' },
   { id: 'unit', label: 'Money per car and driver', ic: '◆', sec: 'Money', sub: 'What each car and driver earned per day, per km and per trip, including zero earners' },
   { id: 'revenue', label: 'Money by platform', ic: '◇', sec: 'Money', sub: 'What each platform reports about money, and which ones report nothing' },
   { id: 'corporate', label: 'Corporate & hotels', ic: '❖', sec: 'Money', sub: 'Hotel and company bookings, with the cost of each ride as well as its price' },
@@ -582,7 +583,7 @@ const VIEWS = [
    strip about utilisation. */
 const SECTIONS = [
   { id: 'Today', ic: '◉', to: 'target' },
-  { id: 'Money', ic: '◆', to: 'unit' },
+  { id: 'Money', ic: '◆', to: 'where' },
   { id: 'Finance', ic: '⑆', to: 'finance' },
   { id: 'Work', ic: '◱', to: 'demand' },
   { id: 'People', ic: '◧', to: 'drivers' },
@@ -994,6 +995,7 @@ const PAGE_OF = {
   coverage: './coverage.js',
   day: './day.js',
   deposits: './deposits.js',
+  where: './where.js',
   driver: './driver.js',
   drivers: './driver.js',
   feeds: './feeds.js',
@@ -1635,6 +1637,32 @@ async function overviewContract(root) {
           + 'what riders paid, booking by booking.'
         : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
   ]);
+
+  /* The money check (WTM3): one line from /api/money/where, after Today has
+     drawn; a failed read leaves it out. Over the LAST 4 WEEKS, not yesterday:
+     cash held longer than 3 days and a late platform payment can only be found
+     in days that old (review of 2026-12-24 — over one day "N to look at" could
+     never count them). The page's own fleet and platform chips, in the fetch
+     and in the link, so both show the same figures. Inline: the first screen
+     is at its module cap (test/lazy_pages.test.mjs). */
+  const wc = el('div');
+  root.append(wc);
+  if (canOpenView('where')) {
+    const wq = new URLSearchParams({ days: '28' });
+    if (state.platform) wq.set('platform', state.platform);
+    if (state.fleet) wq.set('fleet', state.fleet);
+    api(`/api/money/where?${wq}`).then((d) => {
+      const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
+      const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
+      const n = (d.flags || []).filter((x) => x.key !== 'no_handins').length;
+      const earned = d.top?.earned == null
+        ? `earned not measured (${esc(d.top?.earned_absent_reason || 'no reason given')})`
+        : `earned <b class="num">${esc(money(d.top.earned))}</b>`;
+      wc.append(el('p', 'cap where-check-line', `The last 4 weeks’ money: ${earned}`
+        + ` · in the bank <b class="num">${esc(f(P.bank))}</b> · with drivers <b class="num">${esc(f(P.drivers))}</b> · owed <b class="num">${esc(f(P.owed_platforms))}</b>`
+        + `${n ? ` · <b>${n} to look at</b>` : ''} — <a href="#where?${esc(wq.toString())}">Where the money is →</a>`));
+    }).catch(() => {});
+  }
 
   /* ── the footer's colophon (the basis is the provenance line, which the
      shell's stampSource writes under the contract) ──────────────────────── */
@@ -3207,6 +3235,7 @@ V['same-person'] = async (root) => (await page('same-person')).renderSamePerson(
 V['hr-roster'] = async (root) => (await page('hr-roster')).renderHrRoster(root);
 V['driver-category'] = async (root) => (await page('driver-category')).renderDriverCategory(root, state.param, state.sub);
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
+V.where = async (root) => (await page('where')).renderWhere(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);

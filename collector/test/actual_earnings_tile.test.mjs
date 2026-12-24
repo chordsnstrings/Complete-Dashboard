@@ -148,16 +148,26 @@ console.log('\n5 · absent with the true reason, never nought');
     z.value === 'AED 0.00' && /published/.test(z.sub) && /13 days/.test(z.sub) && z.key === 'actual-earnings', JSON.stringify(z));
 }
 
-console.log('\n6 · on the Earnings tab, directly after Platform earnings');
+console.log('\n6 · off the Earnings tab since WTM1b, still the Overview\u2019s figure');
 {
-  /* The browser half is test/arkiv_people.test.mjs (both skins). This holds
-     the source order, so a reshuffle of EARN_TILES fails here first.
-     REVERSION: delete the actualEarningsTile(...) line from driver.js. */
+  /* Until 2026-12-24 this held the tile's place on the Earnings tab, right
+     after Bank collection. WTM1b (the operator's D6) took both off that tab's
+     At a glance: Earned there is the money statement's, every platform's fee
+     off (api/public/earnglance.js, test/earn_glance.test.mjs), where this
+     figure leaves Bolt and Yango before a commission nobody filed. What stays
+     true is held instead: the tile is not drawn on that tab, the figure it
+     prints is still the Overview's Net earnings (moneyInTile, the same
+     driver_day.money), and the tab's "no money figure" banner still counts
+     day_money, which Where the money went's lede prints.
+     REVERSION: put \`actualEarningsTile(k, { worked, bookingsN })\` back in
+     tabEarnings and the first check fails. */
   const src = readFileSync(new URL('../api/public/driver.js', import.meta.url), 'utf8');
-  const a = src.indexOf("{ label: 'Bank collection'");
-  const b = src.indexOf('actualEarningsTile(k, { worked, bookingsN })');
-  const c = src.indexOf("{ label: 'Tips'");
-  check('EARN_TILES: Platform earnings, then Actual earnings, then Tips', a > 0 && b > a && c > b, JSON.stringify([a, b, c]));
+  const a = src.indexOf('async function tabEarnings(');
+  const body = src.slice(a, src.indexOf('\nasync function ', a + 10)).replace(/\/\*[\s\S]*?\*\//g, '');
+  check('the Earnings tab no longer draws this tile; its Earned is the money statement\u2019s',
+    !/actualEarningsTile\(/.test(body) && /earnGlance\(S, prof,/.test(body), '');
+  check('…the same figure is still the Overview\u2019s Net earnings', actualEarningsTile(OCT, W).value === moneyInTile(OCT).value,
+    JSON.stringify([actualEarningsTile(OCT, W).value, moneyInTile(OCT).value]));
   check('the tab\'s "no money figure" banner counts day_money too', /moneyMeasured = [^;]*k\.day_money != null/.test(src));
 }
 

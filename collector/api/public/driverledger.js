@@ -39,16 +39,13 @@ import { el, esc, panel, note, loading, tableFrom, kpiRow, empty, countOf,
 import { api, qAll, windowLabel } from './data.js';
 import { aed } from './deposit_core.js';
 import { cardMachineDriver } from './card_panel.js';
+import { entryForm } from './entry_form.js';
+import { loadPeople } from './deposit_core.js';
+import { canOpenView } from './access.js';
+import { statementState } from './earnglance.js';
 
 const BOOK_LABEL = { advance: 'Advances', cash: 'Cash', deduction: 'Deductions', pay: 'Pay' };
 
-/* windowLabel() is written to be a HEADING, and it has five shapes: "This
-   month", "Last 30 days", "September 2026", "Q3 2026" and "3 Aug 2026 – 19 Aug
-   2026". Two of those read wrong in the middle of a sentence — production
-   printed "over This month" — and the other three must keep the case they
-   have: lowercasing a month name or a quarter would be a new defect in place
-   of the old one. So only the two deictic prefixes are touched. */
-const midSentence = (s) => (/^(This|Last) /.test(String(s)) ? s[0].toLowerCase() + s.slice(1) : s);
 
 /* FOUR proof states, in one cell, said in words on hover rather than encoded
    in a colour — and the cell links only where the product will actually serve
@@ -86,6 +83,152 @@ function moneyTiles(tiles, reasons = {}) {
   g.querySelector('.is-hero')?.classList.remove('is-hero');
   g.querySelectorAll('.hl').forEach((h) => h.replaceWith(...h.childNodes));
   return g;
+}
+
+/* WHERE THEIR MONEY IS — the three panels at the top of the tab.
+   ─────────────────────────────────────────────────────────────
+   /api/driver/money-statement (api/where_money_routes.js): what this person
+   earned over the window after every platform's fee, and where each dirham
+   of it is now — the platform's transfer (their share of the fleet's Monday
+   wire), the card machine, the office, still with them, still owed — with
+   Unexplained itemised. A place nobody recorded is said to be, in the tile:
+   before any hand-in is recorded "With the driver" is AT MOST and says why. */
+const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
+const dmy = (iso) => {
+  const [, m, d] = String(iso || '').split('-').map(Number);
+  return d ? `${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}` : '—';
+};
+async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, redraw = null) {
+  if (prof?.person_id == null) {
+    whereP.body.innerHTML = '';
+    whereP.body.append(note('This account is not placed on a person yet, so there is no money statement for it: '
+      + 'a statement is over every account a person holds.', 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove(); handP?.panel.remove();
+    return;
+  }
+  const d = await qAll('/api/driver/money-statement', { person: prof.person_id });
+  whereP.body.innerHTML = '';
+  if (d.absent_reason) {
+    whereP.body.append(note(d.absent_reason, 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove(); handP?.panel.remove();
+    return;
+  }
+  /* Over a window with nothing in it assembleDriver answers earned 0 and
+     places of 0, and this tab printed "Earned AED 0.00" where the Earnings
+     tab says it is not measured (WTM1b's finding; COVERAGE trap). The same
+     guard as that tab (./earnglance.js); an advance or a hand-in in the
+     window is still money to place, so it keeps the statement. */
+  const st = statementState(d, prof, { worked: (d.days || []).some((x) => x.cash_trips > 0) });
+  if (!st.ok && !d.cash_advanced && !d.places?.office?.handed_in) {
+    whereP.body.append(note(`Where their money is over ${windowLabel()} is not measured: ${st.why}.`, 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove();
+    return;
+  }
+  const pl = d.places || {};
+  const owedNext = (pl.owed_platforms?.lands || [])[0];
+  const tiles = [
+    { label: 'In the bank', value: `${pl.bank?.at_least ? 'at least ' : ''}${aed(pl.bank?.value) || '—'}`, who: false,
+      sub: pl.bank?.at_least ? `card machine not counted: ${pl.bank.at_least_reason}` : [pl.bank?.parts?.uber ? `Uber ${aed(pl.bank.parts.uber)}` : null, pl.bank?.parts?.bolt ? `Bolt ${aed(pl.bank.parts.bolt)}` : null,
+        pl.bank?.parts?.card_on_cash != null ? `card machine ${aed((pl.bank.parts.card_on_cash || 0) + (pl.bank.parts.card_on_pos || 0))}` : null]
+        .filter(Boolean).join(' · ') || 'nothing paid in yet' },
+    pl.office?.value == null
+      ? { label: 'With the office', value: '—', who: false, sub: pl.office?.absent_reason }
+      : { label: 'With the office', value: `${pl.office.at_least ? 'at least ' : ''}${aed(pl.office.value)}`, who: false,
+        sub: pl.office.at_least ? 'cash a supervisor took at the hotel; no hand-in is recorded yet' : 'handed in, as recorded' },
+    { label: 'With the driver', value: `${pl.driver?.at_most ? 'at most ' : ''}${aed(pl.driver?.value) || '—'}`, who: false,
+      sub: pl.driver?.oldest_open_day ? `oldest cash from ${dmy(pl.driver.oldest_open_day)}${pl.driver.at_most ? ` · ${pl.driver.at_most_reasons[0]}` : ''}`
+        : (pl.driver?.at_most ? pl.driver.at_most_reasons[0] : 'nothing held') },
+    { label: 'Owed by platforms', value: aed(pl.owed_platforms?.value) || '—', who: false,
+      sub: pl.owed_platforms?.value == null ? (pl.owed_platforms?.absent_reason || 'not measured for these dates') : owedNext ? `${aed(owedNext.amount)} lands ${dmy(owedNext.on)}${owedNext.overdue ? ' · overdue' : ''}` : 'nothing waiting' },
+    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'charged to a room or a salary, and not yet recorded as paid' },
+    { label: 'Unexplained', value: aed(pl.unexplained?.value) || '—', who: false,
+      sub: pl.unexplained?.value == null ? (pl.unexplained?.absent_reason || 'not measured for these dates') : (pl.unexplained?.reasons || []).length ? `${countOf(pl.unexplained.reasons.length, 'reason')} below` : 'everything is placed' },
+  ];
+  whereP.body.append(el('p', 'cap', d.earned == null
+    ? `What this driver earned over ${windowLabel()} is not measured: ${esc(d.earned_absent_reason || '')}`
+    : `Earned <b class="num">${esc(aed(d.earned))}</b> over ${esc(windowLabel())}, after every platform’s fee`
+      + (d.cash_advanced ? `, and <b class="num">${esc(aed(d.cash_advanced))}</b> of cash advanced to them` : '')
+      + '. This is where all of it is now.'));
+  whereP.body.append(moneyTiles(tiles, Object.fromEntries(tiles.filter((t) => t.value === '—').map((t) => [t.label, t.sub]))));
+  if (d.check?.unexplained != null) {
+    whereP.body.append(el('p', 'cap', `Check: in the bank <b class="num">${esc(aed(pl.bank.value))}</b> + office `
+      + `<b class="num">${esc(aed(pl.office.value || 0))}</b> + with the driver <b class="num">${esc(aed(pl.driver.value))}</b> + owed `
+      + `<b class="num">${esc(aed(pl.owed_platforms.value || 0))}</b> + hotels <b class="num">${esc(aed(pl.owed_hotels.value || 0))}</b>`
+      + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> earned`
+      + (d.cash_advanced ? ` + <b class="num">${esc(aed(d.cash_advanced))}</b> cash advanced.` : '.')));
+  }
+  if (pl.bank?.uber_share_note) whereP.body.append(el('p', 'cap', esc(pl.bank.uber_share_note) + '.'));
+
+  for (const r of pl.unexplained?.reasons || []) whereP.body.append(el('p', 'cap', `Unexplained <b class="num">${esc(aed(r.amount))}</b>: ${esc(r.why)}.`));
+
+  /* The statement: one column per platform the person worked, then total. */
+  const rows = d.by_platform || [];
+  const cols = [{ label: 'Line', key: 'line' }, ...rows.map((r) => ({ label: PL[r.platform] || r.platform, key: r.platform, num: true })),
+    { label: 'Total, AED', key: 'total', num: true }];
+  const line = (label, f, total) => {
+    const o = { line: label };
+    for (const r of rows) { const v = f(r); o[r.platform] = v === undefined ? '' : v == null ? '—' : aed(v); }
+    o.total = total == null ? '—' : aed(total);
+    return o;
+  };
+  const sumOf = (f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+  const table = [
+    line('Riders paid', (r) => r.riders_paid, sumOf((r) => r.riders_paid)),
+    line('Less the platform’s fee or commission', (r) => r.fee, rows.some((r) => r.fee == null) ? null : sumOf((r) => r.fee)),
+    line('Plus tips and tolls', (r) => r.adjustments, sumOf((r) => r.adjustments)),
+    line('Earned', (r) => r.earned, d.earned),
+    line('Paid into the bank by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
+    line('Cash the driver collected', (r) => r.cash, pl.driver?.collected),
+    line('… plus cash advanced to them', () => undefined, pl.driver?.advanced),
+    line('… paid by card on the card machine', () => undefined, pl.bank?.parts?.card_on_cash),
+    line('… handed in at the office', () => undefined, pl.office?.handed_in),
+    line('… still with the driver', () => undefined, pl.driver?.value),
+    line('Card-at-the-car fares paid on the machine', () => undefined, pl.bank?.parts?.card_on_pos),
+    line('Owed by the platform, not paid yet', (r) => (r.platform === 'hotel' ? undefined : r.owed), pl.owed_platforms?.value),
+    line('Owed by hotels', () => undefined, pl.owed_hotels?.value),
+    line('Unexplained', () => undefined, pl.unexplained?.value),
+  ];
+  stmtP.body.innerHTML = '';
+  stmtP.body.append(tableFrom(table, cols.map((c) => ({ ...c, render: (r) => (c.key === 'line' ? esc(r.line) : esc(r[c.key] ?? '')) })), { compact: true }));
+
+  /* Cash, day by day. */
+  daysP.body.innerHTML = '';
+  const days = (d.days || []).slice().reverse();
+  if (!days.length) daysP.body.append(note(`No cash was collected over ${windowLabel()}.`));
+  else {
+    daysP.body.append(tableFrom(days, [
+      { label: 'Day', key: 'day', render: (r) => esc(dmy(r.day)) },
+      { label: 'Cash trips', key: 'cash_trips', num: true },
+      { label: 'Collected', key: 'collected', num: true, render: (r) => esc(aed(r.collected) || aed(0)) },
+      ...(days.some((r) => r.advanced) ? [{ label: 'Advanced', key: 'advanced', num: true, render: (r) => esc(aed(r.advanced) || aed(0)) }] : []),
+      { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(aed(r.paid_by_card) || aed(0))) },
+      { label: 'Handed in', key: 'handed_in', num: true, render: (r) => (r.handed_in == null ? '<span class="dim">none recorded</span>' : esc(aed(r.handed_in) || aed(0))) },
+      { label: 'With the driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(aed(r.with_driver) || aed(0))}</b>` },
+    ], { compact: true }));
+    daysP.body.append(el('p', 'cap', `Counted from ${esc(dmy(d.from))}: cash from before these dates is not in it, because no starting count of what this driver held is recorded.`));
+  }
+
+  if (handP) {
+    handP.body.innerHTML = '';
+    loading(handP.body);
+    const lp = await loadPeople();
+    handP.body.innerHTML = '';
+    if (!lp.ok) handP.body.append(note(lp.error || 'the list of drivers could not be read', 'bad'));
+    else {
+      /* The picker is the spine's list of people; this page's person is on it
+         on production, but a list that does not hold them must not leave the
+         form on nobody — the entry is keyed on the person id either way
+         (personRef in ./deposit_core.js). */
+      const list = (lp.people || []).filter((x) => x.name);
+      if (!list.some((x) => String(x.person_id) === String(prof.person_id))) {
+        list.push({ person_id: prof.person_id, name: prof.name || prof.display_name || `Person ${prof.person_id}`,
+          accounts: (prof.accounts || []).length, on_the_ledger: false });
+      }
+      entryForm(handP.body, { types: [{ code: 'cash_deposit', label: 'Cash handed in' }], people: list,
+        settlesVia: 'cash', preset: { person_id: prof.person_id, amount: pl.driver?.value > 0 ? pl.driver.value : null },
+        onSaved: redraw || undefined });
+    }
+  }
 }
 
 /* THE CHARGING WALLET — PowerDrive, linked to this person.
@@ -173,22 +316,41 @@ export async function renderDriverLedger(root, id, prof) {
      policy line would silently move with them if it did. The answer is that
      a flow belongs in a panel that NAMES its window, so the two can never be
      read as one number disagreeing with itself. */
-  const winP = panel(`Over ${midSentence(windowLabel())}`, null, 'driver-money-window');
   /* The heading says the window, because this list is the one thing on the tab
      the toolbar governs and the tiles above it are not. A reader who cannot
      tell which half moved when they changed the window has two figures that
      appear to contradict each other. */
-  const regPanel = panel(`Statement for ${windowLabel()}`, null, 'driver-money-register');
+  const regPanel = panel(`Entries for ${windowLabel()}`, null, 'driver-money-register');
   const pdP = panel('Charging wallet — PowerDrive', null, 'driver-charging');
   /* Card-machine payments (FIX-STATUS CARD-1): every one on record, each
      with its terminal, so a figure traces back to the device. Beside the
      position, not inside it, until phase 3 (./card_panel.js). */
   const cardP = panel('Card machine — Network International', null, 'driver-card');
-  root.append(head.panel, pdP.panel, cardP.panel, winP.panel, regPanel.panel);
+  /* WHERE THEIR MONEY IS, first (docs/WHERE-THE-MONEY-PLAN.md, Phase 1):
+     the same statement as Money › Where the money is, over this person's
+     accounts — earned, and where every dirham of it sits now. A read of its
+     own, so a slow ledger never holds it up and its failure is its own.
+     The "Over <window>" panel that stood below was retired on 2026-12-24
+     (Phase 2): its income figure is Earned here, and its cash-taken
+     composition — cash fares + cash advanced − cash handed back, the
+     operator's rule of 2026-09-22 — is "With the driver" in the statement. */
+  const whereP = panel('Where their money is', null, 'driver-money-where');
+  const stmtP = panel(`The statement for ${windowLabel()}`, null, 'driver-money-statement');
+  const daysP = panel('Cash, day by day', null, 'driver-money-days');
+  /* RECORD A HAND-IN, here (Phase 2): the one hand-in form the product has
+     (./entry_form.js), opened on this driver and on what they hold. Its dry
+     run, its receipt photograph (the type requires one, D3) and its save are
+     the form's own. Only for a reader who may record cash. */
+  const handP = canOpenView('deposits') && prof?.person_id != null ? panel('Record a hand-in', null, 'driver-money-handin') : null;
+  root.append(whereP.panel, stmtP.panel, daysP.panel, ...(handP ? [handP.panel] : []), head.panel, pdP.panel, cardP.panel, regPanel.panel);
+  loading(whereP.body);
+  drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP, () => renderDriverLedger(root, id, prof)).catch((e) => {
+    whereP.body.innerHTML = '';
+    whereP.body.append(note(`Where their money is could not be drawn: ${String(e.message || e)}`, 'bad'));
+  });
   loading(head.body);
   loading(pdP.body);
   loading(cardP.body);
-  loading(winP.body);
   loading(regPanel.body);
   chargingWallet(pdP.body, prof).catch((e) => { pdP.body.innerHTML = ''; pdP.body.append(note(`The charging wallet could not be drawn: ${e.message}`, 'bad')); });
   cardMachineDriver(cardP.body, prof).catch((e) => { cardP.body.innerHTML = ''; cardP.body.append(note(`The card payments could not be drawn: ${e.message}`, 'bad')); });
@@ -339,74 +501,11 @@ export async function renderDriverLedger(root, id, prof) {
      still be in its temporal dead zone. A driver whose exposure read failed
      still drove, and this panel still has an answer for them. */
   function renderWindow() {
-  /* Every path through this tab reaches here, the early returns included. */
+  /* Every path through this tab reaches here, the early returns included.
+     It drew the "Over <window>" panel until 2026-12-24; the statement at the
+     top of the tab now says what moved over these dates. What is left is the
+     colophon, which says which half of the tab the toolbar moves. */
   if (contract()) pageFoot({ colophon: [windowLabel(), 'positions as of today, flows over the window'] }, root);
-  winP.body.innerHTML = '';
-  const ow = st?.over_window;
-  if (!ow) {
-    winP.body.append(note('The windowed figures could not be read just now, so this panel cannot '
-      + 'say what moved over these dates. The position tiles above are unaffected — they come '
-      + 'from a different read.', 'warn'));
-  } else {
-    const t = ow.cash_taken_terms || {};
-    winP.body.append(moneyTiles([
-      /* THE SUB-LINE SAID "what the platforms say this driver generated",
-         PLURAL, WHENEVER THERE WAS A FIGURE AT ALL — and measured on
-         production a driver with four accounts had ONE reporting. Nothing on
-         the page named the other three. So the caption now says which
-         channels are in it and which are missing from it, and the value
-         carries "at least" when any channel is silent, because a figure that
-         omits a channel the driver worked is a floor and not a total. */
-      { label: 'Net earnings',
-        value: ow.earned == null ? '—'
-          : ((ow.accounts_silent || []).length ? 'at least ' : '') + aed(ow.earned),
-        sub: ow.earned == null ? ow.earned_absent_reason
-          : `${esc(ow.earned_basis)}, over ${esc(midSentence(windowLabel()))} — `
-            + `${countOf(ow.earning_days, 'day')} carried money`
-            + (ow.earned_days_from_fares
-              ? `, ${ow.earned_days_from_fares} of them priced from the bookings because the `
-                + 'channel filed no statement' : '')
-            + ((ow.accounts_silent || []).length
-              ? `. ${esc([...new Set(ow.accounts_silent)].join(' and '))} reported nothing for `
-                + 'these dates, so their work on it is MISSING from this figure rather than '
-                + 'nought — which is why this reads "at least".'
-              : '.') },
-      { label: 'Cash taken', value: ow.cash_taken == null ? '—' : aed(ow.cash_taken),
-        sub: ow.cash_taken_means },
-      { label: 'Cash fares', value: aed(t.cash_fares) || '—',
-        sub: `over ${countOf(t.cash_fare_trips, 'cash trip')} in this window` },
-      { label: 'Cash advanced', value: t.cash_advance_rows ? aed(t.cash_advance) : '—',
-        sub: t.cash_advance_rows
-          ? `over ${countOf(t.cash_advance_rows, 'entry')}`
-          : 'no cash advance is recorded between these dates. Not nought advanced — nothing '
-            + 'written down.' },
-      { label: 'Cash handed back', value: t.cash_deposit_rows ? aed(t.cash_deposit) : '—',
-        sub: t.cash_deposit_rows
-          ? `over ${countOf(t.cash_deposit_rows, 'deposit')}`
-          : 'no deposit is recorded between these dates, so nothing comes off. Not nought '
-            + 'handed back — nothing written down.' },
-    ]));
-    /* THE DERIVATION, SPELLED OUT, for the same reason the cash-in-hand term
-       above is shown as its parts: this is the other figure on this page that
-       is computed rather than recorded, and a reader who cannot see the terms
-       can only trust the total. */
-    winP.body.append(el('p', 'cap', `Cash taken is ${esc(aed(t.cash_fares))} of cash fares`
-      + (t.cash_advance_rows ? `, plus ${esc(aed(t.cash_advance))} advanced` : '')
-      + (t.cash_deposit_rows ? `, less ${esc(aed(Math.abs(Number(t.cash_deposit))))} handed back` : '')
-      /* CARD-3b: what card payments settled of the cash fares from 1 Aug 2026. */
-      + (+t.card_paid > 0 ? `, less ${esc(aed(t.card_paid))} that card payments settled of the fares from ${esc(t.card_paid_from)}` : '')
-      + `, over ${esc(midSentence(windowLabel()))}. It is what moved between these dates — not a balance, and `
-      + 'not what they are holding now, which is the Still held tile above.'));
-    if (!t.cash_advance_rows && !t.cash_deposit_rows) {
-      /* CARD-3b: card is a term too (the review of 2026-11-24: "cash fares
-         alone" was said of a figure card had been taken off). */
-      winP.body.append(note('Nothing is recorded in the cash book for these dates, so this figure is cash fares'
-        + (+t.card_paid > 0 ? ' less what card paid of them' : ' alone')
-        + (t.card_paid == null && t.card_absent_reason ? ` (card payments not taken off: ${t.card_absent_reason})` : '')
-        + '. It is therefore a CEILING on what they took, not a net — an advance nobody entered would raise it and a '
-        + 'deposit nobody entered would lower it.', 'warn'));
-    }
-  }
   }
 
   /* ── the register ─────────────────────────────────────────────────────── */

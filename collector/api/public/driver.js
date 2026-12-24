@@ -46,12 +46,11 @@ import { renderDriverRecord } from './driverrecord.js';
    profile page". Its own module, like record and day, because this file is
    already the longest view in the product. */
 import { renderDriverLedger } from './driverledger.js';
-/* The Earnings tab's Actual earnings tile (the operator, 2026-11-16: "another
-   modal for actual earning just after platform share"). Its own module so its
-   every branch can be tested in Node without a browser, and so it stays off
-   the first screen — see the block at the top of that file for what the
-   figure is, the alternatives refused, and the production measurements. */
-import { actualEarningsTile } from './actualearnings.js';
+/* The Earnings tab's Actual earnings tile (the operator, 2026-11-16) was
+   imported here from ./actualearnings.js. It left the tab's At a glance in
+   WTM1b, when Earned became the money statement's (./earnglance.js): its
+   figure, driver_day.money, is still the Overview's Net earnings tile
+   (moneyInTile), and the module keeps its tests. */
 
 /* Why a whole column is empty, in the words the page prints under it.
    ─────────────────────────────────────────────────────────────────────────
@@ -66,7 +65,9 @@ import { actualEarningsTile } from './actualearnings.js';
 import { dubaiDay } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, catFailure, TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong } from './category.js';
-import { relabelEarnTiles, drawWhereMoneyWent } from './earnwhere.js';
+import { drawWhereMoneyWent } from './earnwhere.js';
+/* The Earnings tab's At a glance, from the money statement (FIX-STATUS WTM1b). */
+import { earnGlance, statementCarriesMoney } from './earnglance.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { makeMap, fitTo } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
@@ -2367,11 +2368,17 @@ async function tabEarnings(root, id, prof) {
   const per = panel('What each platform paid', 'The statements each platform published for this driver'); root.append(per.panel);
   [comp.body, pay.body, line.body, per.body].forEach(loading);
 
-  const [e, mix, daily, k, bw] = await Promise.all([
+  const [e, mix, daily, k, bw, S] = await Promise.all([
     qAll('/api/driver/earnings', { id }), qAll('/api/driver/mix', { id }),
     qAll('/api/driver/daily', { id }), qAll('/api/driver/kpis', { id }),
     /* Never holds the page: a failed read is said in its own panel. */
     qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err })),
+    /* THE MONEY STATEMENT (FIX-STATUS WTM1b): the Money tab's own answer, so
+       the two tabs print one Earned. Keyed on a person, so an account nobody
+       placed on one is not asked about at all — earnGlance says why, in the
+       tiles — and a failed read is said in the tiles, never holds the tab. */
+    prof?.person_id == null ? Promise.resolve(null)
+      : qAll('/api/driver/money-statement', { person: prof.person_id }).catch((err) => ({ _err: err })),
   ]);
   const bwOk = Boolean(bw && !bw._err && bw.total);
   where.body.innerHTML = '';
@@ -2388,21 +2395,8 @@ async function tabEarnings(root, id, prof) {
      AED 343 the fleet was owed. */
   const CASH_LABEL = /(^|[^a-z])cash([^a-z]|$)|cash-driver|cash-supervisor|pos-driver/i;
   const cashRows = (mix.payment || []).filter((p) => CASH_LABEL.test(String(p.label || '')));
-  const cashTrips = cashRows.reduce((a, p) => a + (+p.n || 0), 0);
   const cashKnown = cashRows.filter((p) => p.revenue != null);
   const cashValue = cashKnown.length ? cashKnown.reduce((a, p) => a + (+p.revenue || 0), 0) : null;
-  /* Whether the Cash collected tile can state cash TAKEN (trip_cash, as the
-     driver's Excel does — see the tile): whenever the API sends it. trip_cash
-     counts the bookings the driver holds the cash of — `cash` and
-     `cash-driver` (trip_ext.driver_holds_cash, sql/schema_v62.sql:57).
-     `cash-supervisor` is collected by a supervisor and `pos-driver` is paid
-     by card at the driver's terminal, so a driver whose only cash-LIKE labels
-     are those took AED 0 in hand — the 0.00 the Excel shows. A first cut kept
-     the older label reading for that case, which printed the card fares
-     under "Cash collected" (independent review of 2026-10-20: AED 1,585 for
-     one driver, AED 1,620 for another, both 0.00 in their files). An older
-     API without cash_trips still takes the older chain. */
-  const cashTakenKnown = k.cash_trips != null;
   /* A POPULATION IS NOT COVERAGE, AND cashTrips === 0 HAS A THIRD CAUSE.
      ─────────────────────────────────────────────────────────────────────────
      The cash tile was repaired by gating on whether the driver WORKED, which
@@ -2467,15 +2461,19 @@ async function tabEarnings(root, id, prof) {
      sentence. Not reachable on the current production window — 0 of 136
      working drivers have empty `periods` with a non-null `fare` — which is
      exactly the kind of latency that ships. */
-  /* k.day_money joined 2026-11-16 with the Actual earnings tile, which prints
+  /* k.day_money joined 2026-11-16 with the Actual earnings tile, which printed
      it: a figure this tab renders has to be in the test that decides whether
-     the tab may say none of its work carries one. */
+     the tab may say none of its work carries one. The tile left in WTM1b;
+     the same figure is still printed here, by Where the money went's lede
+     (tile_net_earnings is driver_day.money), so it stays. */
   const moneyMeasured = k.revenue != null || k.reported_earnings != null || k.day_money != null
     || k.statement_fares != null || k.cash_earnings != null || cashValue != null
     || e.tips != null || e.fare != null || e.statement_cash != null
     || e.statement_gross != null || (e.components || []).some((c) => c.amount != null)
     || (e.periods || []).some((r) => r.earnings != null || r.counted != null
-      || r.cash_earnings != null);
+      || r.cash_earnings != null)
+    /* and the money statement's rows (WTM1b), which At a glance prints. */
+    || statementCarriesMoney(S, prof, { k, worked, bookingsN, lastWorked });
   if (worked && !moneyMeasured) {
     root.prepend(note(
       `This driver worked in ${windowLabel()} — ${countOf(k.trips, 'trip')}`
@@ -2488,33 +2486,25 @@ async function tabEarnings(root, id, prof) {
         : 'no statement covering these dates has reached us, so ')
       + 'every money figure below is absent rather than nought.'));
   }
-  const EARN_TILES = [
-    /* Every money figure here is over the trips that CARRY a fare, which on a
-       driver working mostly Uber is a small fraction of their work — the Uber
-       trip export has no fare column at all. Presented against the trip count
-       it reads as what they earned, which is the single most misread number in
-       this product. */
-    /* Same rule as the overview's Fares tile, and the same reason: the trips
-       report nothing, the statement reports the fare, and the two must not be
-       added. Where neither exists the tile still says which is missing. */
-    /* And it is BOOKED revenue, which is not this driver's money. A fare is
-       the gross the rider was charged; Uber's service fee is exactly a quarter
-       of it, measured on 29 of 29 priced trips. Now that Uber's payments
-       report is filling these in, this tile sits beside a payout that is the
-       same money minus the commission, and a reader who adds the two counts
-       the fare twice. The sentence says so rather than leaving the tile to be
-       read as earnings. */
-    (k.priced_trips
-      ? { label: 'Gross revenue', value: money(k.revenue),
-          sub: `the gross the riders were charged, over ${fmt(k.priced_trips)} of `
-            + `${fmt(k.trips)} trips that report a fare — the Bank collection below is what was left `
-            + 'of it after the platform’s commission, not an addition to it',
-          tone: k.trips && k.priced_trips / k.trips < 0.5 ? 'warn' : null }
-      : { label: 'Gross revenue', value: k.statement_fares ? money(k.statement_fares) : '—',
-          sub: k.statement_fares
-            ? `no trip of theirs reports a fare — this is the statement's own fare line, over `
-              + `${countOf(k.statement_fare_periods, 'period')}, and the Bank collection below came out of it`
-            : 'no trip of theirs reports a fare, and no statement reports one either' }),
+  /* AT A GLANCE, IN THREE ROWS THAT ADD UP (FIX-STATUS WTM1b, the operator's
+     decision D6). The nine tiles this replaced — Gross revenue, Average fare,
+     Bank collection, Net earnings, Tips, Cash trips (including POS), POS
+     payments, Cash in hand, Revenue per km — were figures from four records
+     that did not sum to one another, and Net earnings took a commission off
+     only where a platform filed a statement. The money rows are now the
+     Money tab's own statement (api/public/earnglance.js says how, and every
+     shape of it that is not a figure); the work row keeps its readers.
+     POS and Cash in hand live on the Money tab, which the last tile opens. */
+  const G = earnGlance(S, prof, { k, worked, bookingsN, labelledTrips, lastWorked, cashLabels: cashRows,
+    moneyHref: href('driver', addressOf(prof, id), 'money') });
+  const WORK_TILES = [
+    /* A count of nought stays a count: a person who did not work made 0
+       trips, which is true, where a money figure over them is not measured. */
+    { label: 'Trips', value: fmt(k.trips), key: 'earn-trips',
+      sub: worked
+        ? `${countOf(bookingsN, 'booking')}, ${fmt(+k.priced_trips || 0)} of them with a fare`
+          + (k.days_worked ? ` \u00b7 ${countOf(+k.days_worked, 'day')} worked` : '')
+        : 'no booking of any kind in this window' },
     /* The only tile in this row with no sub-line at all: `sub: … : null`, so a
        driver with no priced trip got a bare em dash while its five siblings
        each said why they were absent. An absence with no reason beside five
@@ -2534,181 +2524,8 @@ async function tabEarnings(root, id, prof) {
             + `is nothing to average — ${UBER_FARE_WHY}, and an average over the statement would be `
             + 'a week divided by trips it does not count'
           : 'no booking of any kind in this window, so there is no fare to average' },
-    /* POS payments come into the bank too (the operator, 2026-11-24: "Bank
-       Collection should add POS payment as well"), so they are added to what
-       the platform reported. */
-    { label: 'Bank collection', value: k.reported_earnings == null && !(+k.pos_payments > 0) ? money(k.reported_earnings)
-      : money((k.reported_earnings == null ? 0 : +k.reported_earnings) + (+k.pos_payments || 0)),
-    sub: +k.pos_payments > 0
-      ? `${k.reported_earnings == null ? 'at least: no platform statement for these dates, so only' : `${money(+k.reported_earnings)} as the platform reported it, plus`} `
-        + `the ${money(+k.pos_payments)} of POS payments (the card machine), which come into the bank`
-      : 'as the platform reported it' },
-    /* WHAT ACTUALLY CAME IN, directly after the payout the operator reads as
-       "platform share" (2026-11-16). Platform earnings is driver_payout_day —
-       for Uber the bank transfer, after the cash the driver already took — so
-       it is one of the two places the money lands, not the money. This is
-       driver_day.money, the figure the Overview prints as Money in and the
-       Money tab as Income: statement net after commission, priced bookings
-       before it, cash in hand included, tips not. Absent with its reason
-       where nothing reached these dates; a floor only where a channel
-       reports no money for bookings at all. api/public/actualearnings.js
-       carries the definition, the four alternatives refused and why, and
-       the October 2026 production measurements. */
-    actualEarningsTile(k, { worked, bookingsN }),
     { label: 'Tips', value: money(e.tips), sub: e.tip_pct != null ? `${pct(e.tip_pct, 1)} of net fare` : 'no tip data yet',
       tone: e.tip_pct == null ? null : e.tip_pct >= 3 ? 'good' : e.tip_pct >= 1 ? 'warn' : null },
-    /* AED 0 AND \u2014 ARE TWO DIFFERENT ANSWERS, AND THIS TILE PRINTED THE
-       FIRST FOR BOTH.
-       ═══════════════════════════════════════════════════════════════════════
-       It read `v ? money(v) : (cashTrips ? 'not reported' : money(0))`. The
-       final branch is reached whenever no cash label appears in /api/driver/mix
-       \u2014 and cashTrips === 0 has TWO causes that the expression cannot tell
-       apart:
-
-         (a) the driver WORKED in this window and none of their bookings was
-             cash. Nothing was collected in cash. AED 0 is a real measurement
-             and is the correct thing to print.
-         (b) the driver did NOT WORK in this window at all. Nothing was
-             measured. AED 0 asserts a measurement that was never taken.
-
-       MEASURED on production for e3cd308b2b5f48e19877b924b48bbb9d over
-       2026-09-01..09-16: /api/driver/mix returns {distance:[], product:[],
-       payment:[], status:[], platform:[]} \u2014 payment is EMPTY, so cashRows is
-       empty, so cashTrips is 0 by case (b). /api/driver/kpis for the same
-       window returns trips 0, bookings 0, days_worked 0. The tile printed
-       `CASH COLLECTED  AED 0` beside five siblings correctly reading \u2014, on a
-       page whose stated principle is that a figure which cannot be measured
-       renders absent with a reason and never as zero.
-
-       The population count is the thing that separates them, and it was already
-       in scope: `k` is /api/driver/kpis, fetched by this same Promise.all. A
-       count of nought is still a true count \u2014 TRIPS 0 stays 0 on the overview
-       \u2014 but a MONEY figure over an empty population is not a figure. */
-    { label: 'Cash trips (including POS)', value: (() => {
-      /* CASH TAKEN, AS THE MONEY WORKBOOK STATES IT (2026-10-20).
-         ─────────────────────────────────────────────────────────────────
-         Completed cash trips at the platform's own cash-collected figure,
-         the fare otherwise: trip_cash, the operator's definition of cash
-         taken (2026-09-22), read by /api/driver/kpis as cash_trips and
-         cash_taken. This tile read the fare of every cash-PAID booking,
-         cancelled ones included — "AED 2,310.58 · 56 cash trips" on p51 for
-         1-20 October where "Excel ⤓ this driver" said AED 2,445.99 over 44,
-         and both were right about different things
-         (docs/FIXLIST-2026-09-05.md DR3). The older chain below stays for
-         an API that does not yet send cash_trips.
-         "INCLUDING POS" (the operator, 2026-11-24): the hotel's fares paid on
-         the driver's own card machine (pos_fares) are added — every cash trip,
-         whichever way the rider paid at the car. What is still in the
-         driver's hand is the Cash in hand tile beside it. */
-      if (cashTakenKnown) {
-        const pos = +k.pos_trips > 0 ? (+k.pos_fares || 0) : 0;
-        if (+k.cash_trips > 0) return k.cash_taken != null ? money(+k.cash_taken + pos) : 'not reported';
-        if (+k.pos_trips > 0) return money(pos);
-        return worked && labelledTrips ? money(0) : '\u2014';
-      }
-      // The clawback line in the payout breakdown is the same money seen from
-      // the other side, and is the only figure present when no cash trip
-      // carries a fare.
-      /* A PUBLISHED NOUGHT IS A MEASUREMENT AND THIS DISCARDED IT.
-         ───────────────────────────────────────────────────────────────────
-         The repaired expression opened `if (v) return money(v);` — a
-         TRUTHINESS test on the end of a `??` chain that exists precisely to
-         tell null from zero. `v === 0` fell straight through it, and with cash
-         trips present the tile then printed "not reported": the page asserting
-         that the platform reported nothing about a figure the platform
-         reported. Uber publishes 0.00 lines for this fleet routinely — the
-         very driver in this defect gets `payouts 0.00` and `your_earnings
-         0.00` back from /api/driver/earnings — so this is not a hypothetical.
-         `(fromComponents || null)` collapsed a published 0.00 clawback to null
-         for the same reason, which is why the components are split into valued
-         and unvalued here rather than summed from a zero seed. */
-      const cashComps = (e.components || []).filter((c) => /cash/i.test(c.category));
-      const valuedCash = cashComps.filter((c) => c.amount != null);
-      const fromComponents = valuedCash.length
-        ? valuedCash.reduce((a, c) => a + Math.abs(+c.amount || 0), 0) : null;
-      const v = k.cash_earnings ?? cashValue ?? fromComponents;
-      if (v != null) return money(v);
-      if (cashTrips) return 'not reported';
-      /* Three ways to have no cash row, and only one of them is AED 0. */
-      return worked && labelledTrips ? money(0) : '\u2014';
-    })(),
-    /* "73 cash trips across cash" — the label list is usually the single word
-       "cash", and naming it after "across" made the sentence eat itself. */
-    sub: cashTakenKnown && (+k.cash_trips > 0 || +k.cash_bookings > 0 || +k.pos_trips > 0)
-      ? (() => {
-        const open = Math.max(0, (+k.cash_bookings || 0) - (+k.cash_trips || 0));
-        return `${countOf(+k.cash_trips, 'completed cash trip')}`
-          + (+k.pos_trips > 0 ? ` \u00b7 plus ${money(+k.pos_fares || 0)} from ${countOf(+k.pos_trips, 'hotel fare')} paid on the driver\u2019s card machine (POS)` : '')
-          + (+k.cash_unvalued ? ` \u00b7 ${countOf(+k.cash_unvalued, 'not valued yet', 'not valued yet')}` : '')
-          + (open ? ` \u00b7 ${countOf(open, 'cash booking')} not completed, not counted` : '')
-          + ' \u00b7 the platform\u2019s own cash figure where it has filed one, the fare otherwise';
-      })()
-      : cashTakenKnown && cashTrips
-      ? `none of these bookings was cash in the driver\u2019s hand: ${cashRows.map((p) => `${fmt(+p.n)} ${p.label}`).join(', ')}`
-        + ' \u2014 cash-supervisor is collected by a supervisor and pos-driver is paid by card at the driver\u2019s terminal'
-      : cashTrips
-      ? (() => {
-        const labels = cashRows.map((p) => p.label);
-        const named = labels.length > 1 ? `, across ${labels.join(', ')}`
-          : (labels.length === 1 && !/^cash$/i.test(labels[0]) ? `, labelled ${labels[0]}` : '');
-        const short = cashKnown.length < cashRows.length
-          ? ` — ${countOf(cashRows.length - cashKnown.length, 'of those labels reports',
-            'of those labels report')} no fare at all`
-          : '';
-        return `${countOf(cashTrips, 'cash trip')}${named}${short}`;
-      })()
-      /* THE REASON HAS TO BE TRUE FOR THE CASE IT IS PRINTED IN.
-         "no cash booking in this window" was printed for both cases above. In
-         case (a) it is the whole truth. In case (b) it is true and NARROW: no
-         booking of ANY kind was in this window, and a sentence about cash
-         implies the fleet looked through this person's bookings and found none
-         of them cash. It did not; there were none to look through. The wider
-         fact is the one that explains the rest of the page, so it is the one
-         printed. */
-      : worked && labelledTrips
-        ? `none of the ${countOf(labelledTrips, 'booking')} in this window whose payment method was `
-          + 'recorded was paid in cash'
-          + (bookingsN > labelledTrips
-            ? ` \u2014 the other ${fmt(bookingsN - labelledTrips)} record no method at all and are `
-              + 'left out rather than counted as not-cash'
-            : '')
-        : worked
-          ? `not one of their ${countOf(bookingsN, 'booking')} in this window records how it was paid, `
-            + 'so whether any of it was cash is not something anybody measured'
-          : 'no booking of any kind in this window, so no cash was measured either way'
-            + (lastWorked ? ` \u2014 this person\u2019s last trip was ${dateStr(lastWorked)}` : ''),
-    tone: cashTakenKnown ? (+k.cash_unvalued ? 'warn' : null)
-      : (cashTrips && cashKnown.length < cashRows.length ? 'warn' : null) },
-    /* POS PAYMENTS (the operator, 2026-11-24: "driver page should have POS
-       payment as a separate modal"): what went straight to the bank by card
-       machine, between the two cash tiles so the sum reads across them —
-       Cash trips (including POS) − POS payments = Cash in hand. */
-    ...(cashTakenKnown && k.pos_payments !== undefined ? [{ label: 'POS payments',
-      value: +k.pos_trips > 0 || k.cash_in_hand_card != null ? money(+k.pos_payments || 0) : '\u2014',
-      sub: [
-        +k.pos_trips > 0 ? `${money(+k.pos_fares || 0)} from ${countOf(+k.pos_trips, 'hotel fare')} on the driver\u2019s card machine` : null,
-        k.cash_in_hand_card != null
-          ? `${money(+k.cash_in_hand_card)} of card payments (Network International) that paid cash trips, fares from ${k.cash_in_hand_card_from}`
-            + `${k.cash_in_hand_card_to ? ` to ${k.cash_in_hand_card_to}` : ''}`
-          : (k.cash_in_hand_card_absent_reason ? `card payments not known: ${k.cash_in_hand_card_absent_reason}` : null),
-        +k.pos_card_unmatched > 0 ? `${money(+k.pos_card_unmatched)} more on the card sheet matched no fare and is not counted` : null,
-      ].filter(Boolean).join(' \u00b7 ') || 'no card-machine payment in this window',
-      tone: k.cash_in_hand_card == null && +k.cash_trips > 0 ? 'warn' : null }] : []),
-    /* CASH IN HAND (the operator, 2026-11-24): "Cash Trips - POS deposits".
-       POS goes straight to the bank: the hotel's card-machine fares were never
-       cash, and card payments (Network International) that paid cash fares
-       come off — from 1 Aug 2026, as approved (src/card_notes.js). Where the
-       card part cannot be known, the figure is a ceiling and says why. */
-    ...(cashTakenKnown && (k.cash_in_hand !== undefined) ? [{ label: 'Cash in hand',
-      value: +k.cash_trips > 0 ? (k.cash_in_hand != null ? money(k.cash_in_hand) : 'not reported')
-        : (+k.pos_trips > 0 || (worked && labelledTrips) ? money(0) : '\u2014'),
-      sub: !(+k.cash_trips > 0) ? (+k.pos_trips > 0 ? 'no cash trip: every one was paid on the card machine, which goes to the bank' : 'no cash trip in this window')
-        : k.cash_in_hand_card != null
-          ? `cash trips less ${money(+k.cash_in_hand_card)} that card payments (POS) paid of them, fares from ${k.cash_in_hand_card_from}`
-            + `${k.cash_in_hand_card_to ? ` to ${k.cash_in_hand_card_to}` : ''}`
-            + (+k.pos_trips > 0 ? `; the ${money(+k.pos_fares || 0)} of hotel fares on the card machine were never cash` : '')
-          : `at most this: card payments (POS) not taken off \u2014 ${k.cash_in_hand_card_absent_reason || 'not known'}`,
-      tone: +k.cash_trips > 0 && k.cash_in_hand_card == null ? 'warn' : null }] : []),
     // Priced fares over the distance of the priced trips. Dividing by the whole
     // distance mixes two populations and understates it by however much of the
     // work carries no fare.
@@ -2719,10 +2536,28 @@ async function tabEarnings(root, id, prof) {
           + `${fmt(k.priced_measured_trips)} trips reporting both`
         : 'no trip reports both a fare and a distance' },
   ];
-  /* Each tile's sub-line leads with what it covers (FIX-STATUS EBD). */
-  if (bwOk) relabelEarnTiles(EARN_TILES, bw, k);
-  if (ak) { kpiHost.remove(); glance(AKB.tilesHost, bandTiles(EARN_TILES).tiles); }
-  else kpiHost.replaceWith(kpiRow(EARN_TILES));
+  const ROWS = [['What they earned', G.earned], ['How they worked', WORK_TILES],
+    ['How the earnings reached the fleet', G.reached]];
+  const rowHead = (t) => el('h4', 'earn-row', esc(t));
+  const checkLine = () => el('p', 'cap earn-check', G.check);
+  if (ak) {
+    /* ONE 00 BAND, ONE HERO. glance() draws the earned row as the band, with
+       Earned leading; the other two rows are plain tile rows inside the same
+       band — the glance tile, so an absence prints its reason in the value
+       slot, but no hero and no highlight (the band carries its one). */
+    kpiHost.remove();
+    AKB.tilesHost.before(rowHead(ROWS[0][0]));
+    glance(AKB.tilesHost, bandTiles(G.earned).tiles);
+    for (const [t, tiles] of ROWS.slice(1)) {
+      AKB.band.append(rowHead(t), kpiRow(bandTiles(tiles).tiles.map((x) => ({ ...x, glance: true, hero: false }))));
+    }
+    if (G.check) AKB.band.append(checkLine());
+  } else {
+    const box = el('div', 'stack earn-glance');
+    for (const [t, tiles] of ROWS) box.append(rowHead(t), kpiRow(tiles));
+    if (G.check) box.append(checkLine());
+    kpiHost.replaceWith(box);
+  }
 
   comp.body.innerHTML = '';
   if (!e.components.length) {
@@ -4531,7 +4366,7 @@ export function emptyWindowNote(prof, tab) {
       + 'this person’s work, so what this tab shows is governed by what has been built for them '
       + 'and not by the window on the toolbar.'
     : tab === 'money'
-      ? 'The windowed panel and the register of entries below are measured over those dates; '
+      ? 'Where their money is, the statement, cash day by day, the windowed panel and the register of entries below are measured over those dates; '
         + 'the tiles under "Where they stand" are not. What somebody owes is '
         + 'a POSITION and not a figure over a span — an advance taken in June is still '
         + 'outstanding in a window they did not work, and a balance that went quiet is not a '

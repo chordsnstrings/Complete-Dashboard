@@ -308,50 +308,76 @@ if (want('driver-territory')) {
 /* ══ #driver/earnings ═════════════════════════════════════════════════════ */
 if (want('driver-earnings')) {
   console.log('\n#driver/earnings');
+  /* AT A GLANCE IN THREE ROWS THAT ADD UP (FIX-STATUS WTM1b, the operator's
+     D6). Until 2026-12-24 this held nine tiles — Gross revenue the hero,
+     Net earnings after Bank collection, Cash trips (including POS), POS
+     payments and Cash in hand in a row — from four records that did not
+     sum to one another. The money rows are now /api/driver/money-statement,
+     the Money tab's own answer; the work row keeps its readers.
+     REVERSION: restore the old EARN_TILES block in api/public/driver.js and
+     every check in this block but the panels, the ring and the 390 fails. */
+  const OLD = ['Gross revenue', 'Bank collection', 'Net earnings', 'Cash trips (including POS)', 'POS payments', 'Cash in hand'];
+  const ROW1 = ['Riders paid', 'Platform fees', 'Tips, tolls and adjustments', 'Earned'];
+  const ROW2 = ['Trips', 'Average fare', 'Tips', 'Revenue per km'];
+  const ROW3 = ['Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
+  const rows = (page) => page.evaluate(() => {
+    const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
+    return { heads: [...document.querySelectorAll('#view h4.earn-row')].map(t),
+      rows: [...document.querySelectorAll('#view .kpis')].slice(0, 3).map((k) => [...k.querySelectorAll(':scope > .kpi')].map((x) => ({
+        l: t(x.querySelector('.l')), v: t(x.querySelector('.n')), s: t(x.querySelector('.s')), na: !!x.querySelector('.t-na'),
+        hero: x.classList.contains('is-hero'), hl: !!x.querySelector('.hl'), href: x.getAttribute('href'),
+        inBand: !!x.closest('.cband') }))),
+      check: document.querySelector('#view .earn-check')?.innerHTML || '',
+      checkShown: (() => { const c = document.querySelector('#view .earn-check'); return !!c && c.getClientRects().length > 0 && getComputedStyle(c).display !== 'none'; })() };
+  });
+  const S_OF = (answer) => answer('/api/driver/money-statement');
   {
     const { ctx, page } = await open('classic', 'driver/drv-0/earnings');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), rings: document.querySelectorAll('#view svg.donut').length,
-      labels: [...document.querySelectorAll('#view .kpis:not(.glance) > .kpi .l')].map((l) => l.textContent.trim()) }));
+    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), rings: document.querySelectorAll('#view svg.donut').length }));
     check('old skin: no 00 band, how riders paid still a ring', !r.band && r.rings === 1, JSON.stringify(r));
-    /* ERN (2026-11-16): the operator asked for it on production, which can
-       still draw this skin, so the old row carries it too. REVERSION: delete
-       the actualEarningsTile(...) line from driver.js. */
-    /* Eight since 2026-11-24: Cash in hand beside Cash trips (including POS)
-       (the operator: "Cash In Hand which is Cash Trips - POS deposits"). */
-    check('old skin: nine tiles, Net earnings directly after Bank collection; Cash trips (including POS), POS payments, Cash in hand in a row',
-      r.labels.length === 9 && r.labels.indexOf('Net earnings') === r.labels.indexOf('Bank collection') + 1
-      && r.labels.indexOf('POS payments') === r.labels.indexOf('Cash trips (including POS)') + 1
-      && r.labels.indexOf('Cash in hand') === r.labels.indexOf('POS payments') + 1
-      && r.labels.indexOf('Bank collection') >= 0, JSON.stringify(r.labels));
+    const R = await rows(page);
+    check('old skin: three rows of four under their names — what they earned, how they worked, how it reached the fleet',
+      R.heads.join('|') === 'What they earned|How they worked|How the earnings reached the fleet'
+      && JSON.stringify(R.rows.map((x) => x.map((y) => y.l))) === JSON.stringify([ROW1, ROW2, ROW3]), JSON.stringify([R.heads, R.rows.map((x) => x.map((y) => y.l))]));
+    check('…and the old tiles have left it', !R.rows.flat().some((x) => OLD.includes(x.l)));
     await ctx.close();
   }
+  let earnedHere = null;
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings');
     const s = await shape(page);
+    const S = S_OF(answer);
     const k = answer('/api/driver/kpis');
-    /* Seven since 2026-11-16 (ERN): Actual earnings, the operator's "actual
-       earning just after platform share". It is k.day_money — the figure the
-       Overview prints as Money in — and not the payout beside it.
-       REVERSION: delete the actualEarningsTile(...) line from driver.js and
-       the count, the order and the value all fail; read k.reported_earnings
-       for its value and the third fails. */
-    check('00: the nine tiles, gross revenue the hero, the same figures, untoned', s.glance === 9 && s.hero === 'Gross revenue'
-      && s.values['Gross revenue'] === aedOf(k.revenue) && (await toned(page)).length === 0, JSON.stringify(s.values));
-    check('00: cash trips include the hotel\'s card-machine fares; cash in hand is the cash trips less the card that paid them',
-      s.values['Cash trips (including POS)'] === aedOf(+k.cash_taken + +k.pos_fares) && s.values['Cash in hand'] === aedOf(k.cash_in_hand)
-      && /less AED 100\.00 that card payments \(POS\) paid of them/.test(s.subs['Cash in hand'] || '')
-      && s.values['POS payments'] === aedOf(k.pos_payments) && /AED 50\.00 more on the card sheet matched no fare/.test(s.subs['POS payments'] || '')
-      && s.values['Bank collection'] === aedOf(+k.reported_earnings + +k.pos_payments)
-      && /plus the AED 370\.00 of POS payments \(the card machine\), which come into the bank/.test(s.subs['Bank collection'] || ''),
-    JSON.stringify([s.values['Bank collection'], s.subs['Bank collection'], s.values['Cash trips (including POS)'], s.values['POS payments'], s.subs['POS payments'], s.values['Cash in hand'], s.subs['Cash in hand']]));
-    check('00: Actual earnings sits directly after Platform earnings',
-      s.labels.indexOf('Bank collection') >= 0 && s.labels.indexOf('Net earnings') === s.labels.indexOf('Bank collection') + 1,
-      JSON.stringify(s.labels));
-    check('…reading day_money (Money in\'s figure), not the payout, and saying what is in it',
-      s.values['Net earnings'] === aedOf(k.day_money) && s.values['Net earnings'] !== aedOf(k.reported_earnings)
-      && /the driver\u2019s cash in hand included, not netted off/.test(s.subs['Net earnings'] || '')
-      && /It is Net earnings on the Overview, the same figure/.test(s.subs['Net earnings'] || ''),
-      JSON.stringify([s.values['Net earnings'], aedOf(k.day_money), (s.subs['Net earnings'] || '').slice(0, 90)]));
+    const sumOf = (f) => S.by_platform.reduce((a, r) => a + r[f], 0);
+    earnedHere = s.values.Earned;
+    check('the tab asked for the money statement by the profile\u2019s person', !!S && answer('/api/driver/money-statement') && S.person_id === 401, JSON.stringify(S && S.person_id));
+    check('00: one glance band, four tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 4 && s.hero === 'Earned'
+      && JSON.stringify(s.labels) === JSON.stringify(ROW1) && (await toned(page)).length === 0
+      && (await page.evaluate(() => document.querySelectorAll('#view .cband .hl').length)) === 1, JSON.stringify([s.glanceBands, s.labels, s.hero]));
+    check('00: the statement\u2019s own figures — riders paid, every platform\u2019s fee, tips and tolls, Earned',
+      s.values['Riders paid'] === aedOf(sumOf('riders_paid')) && s.values['Platform fees'] === aedOf(sumOf('fee'))
+      && s.values['Tips, tolls and adjustments'] === aedOf(sumOf('adjustments')) && s.values.Earned === aedOf(S.earned), JSON.stringify(s.values));
+    const num = (v) => Number(String(v).replace(/[^\d.\u2212]/g, '').replace('\u2212', '-'));
+    check('…which add up: riders paid + fees + tips and tolls = Earned',
+      Math.abs(num(s.values['Riders paid']) + num(s.values['Platform fees']) + num(s.values['Tips, tolls and adjustments']) - num(s.values.Earned)) < 0.015, JSON.stringify(s.values));
+    const R = await rows(page);
+    const [, work, reach] = R.rows;
+    check('the other two rows are plain rows in the same 00 band: no hero, no highlight',
+      [work, reach].every((x) => x.every((y) => y.inBand && !y.hero && !y.hl)) && R.heads.join('|') === 'What they earned|How they worked|How the earnings reached the fleet',
+      JSON.stringify(R.rows.map((x) => x.map((y) => [y.l, y.inBand, y.hero, y.hl]))));
+    check('how they worked: trips, average fare, tips, revenue per km, from the kpis as before',
+      JSON.stringify(work.map((x) => x.l)) === JSON.stringify(ROW2) && work[0].v === Number(k.trips).toLocaleString('en-US')
+      && work[1].v === aedOf(k.avg_fare), JSON.stringify(work.map((x) => [x.l, x.v])));
+    const P = S.places;
+    check('how it reached the fleet: the platforms\u2019 transfers, the cash collected, what is not paid yet — and a door to the Money tab',
+      JSON.stringify(reach.map((x) => x.l)) === JSON.stringify(ROW3)
+      && reach[0].v === aedOf(P.bank.parts.uber + P.bank.parts.bolt) && reach[1].v === aedOf(P.driver.collected)
+      && reach[2].v === aedOf(P.owed_platforms.value) && /^#driver\/[^/]+\/money/.test(reach[3].href || ''), JSON.stringify(reach.map((x) => [x.l, x.v, x.href])));
+    const figs = [...R.check.matchAll(/<b class="num">([^<]+)<\/b>/g)].map((m) => num(m[1]));
+    const total = figs.pop();
+    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values.Earned)
+      && Math.abs(figs.reduce((a, b) => a + b, 0) - total) < 0.015, R.check.replace(/<[^>]+>/g, ''));
+    check('…and none of the old tiles is left', !s.labels.concat(R.rows.flat().map((x) => x.l)).some((l) => OLD.includes(l)));
     const mix = answer('/api/driver/mix');
     const bar = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /How riders paid/.test(x.querySelector('h3')?.textContent || ''));
       const segs = p ? [...p.querySelectorAll('svg rect[data-share], svg rect')].map((r) => r.getAttribute('fill') || r.style.fill) : [];
@@ -365,21 +391,43 @@ if (want('driver-earnings')) {
     await ctx.close();
   }
   {
+    /* ONE EARNED, TWO TABS: the Money tab's statement prints the same figure
+       (the reason the tile reads the route instead of driver_day.money). */
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
+    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Earned /.test(t)) || '');
+    check('Earned here is the Money tab\u2019s Earned', !!earnedHere && cap.startsWith(`Earned ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
+    await ctx.close();
+  }
+  {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/earnings', { width: 390 });
     check('#driver/earnings at 390: nothing scrolls sideways', (await shape(page)).overflowX <= 0);
     await ctx.close();
   }
   {
-    /* NOTHING REACHED THESE DATES: day_money null. The tile is ABSENT with its
-       reason in the value slot (bandTiles' na), never AED 0 — and the payout
-       beside it is named as not the earnings. REVERSION: render the absent
-       branch as money(0) in api/public/actualearnings.js. */
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
-      '/api/driver/kpis': (_q, real) => ({ ...real, day_money: null, day_stmt_net: null, day_cash: null }) } });
+    /* NOT PLACED ON A PERSON: the statement is over a person's accounts, so
+       there is none — every money tile ABSENT with that reason in the value
+       slot, never AED 0.00. REVERSION: drop the person_id test at the top of
+       statementState (api/public/earnglance.js). */
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
+      '/api/driver/profile': (_q, real) => ({ ...real, person_id: null, person_ids: [] }) } });
     const s = await shape(page);
-    check('no money record: Actual earnings absent with the true reason, not nought',
-      /^no platform statement and no priced booking covers this window, so what their \d[\d,]* bookings earned is not measured — the AED [\d,.]+ under Bank collection is the payout report/.test(s.na['Net earnings'] || '')
-      && !/AED 0/.test(s.values['Net earnings'] || ''), JSON.stringify([s.na['Net earnings'], s.values['Net earnings']]));
+    const R = await rows(page);
+    const money = R.rows.flat().filter((x) => ROW1.includes(x.l) || (ROW3.includes(x.l) && x.l !== 'Where it is now'));
+    check('not placed on a person: every money tile absent, saying so', money.length === 7 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
+      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na.Earned || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
+    check('…the statement was not even asked for, and no check line is drawn', !answer('/api/driver/money-statement') && !R.check);
+    await ctx.close();
+  }
+  {
+    /* NOTHING ON THE STATEMENT: no line at all. The route answers earned 0
+       (the sum of an empty list); the tile is ABSENT with the true reason.
+       REVERSION: let statementState treat an empty by_platform as a figure. */
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
+      '/api/driver/money-statement': (_q, real) => ({ ...real, by_platform: [], earned: 0 }) } });
+    const s = await shape(page);
+    check('no line on the statement: Earned absent with the true reason, not nought',
+      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na.Earned || '') && !/AED 0/.test(s.values.Earned || ''),
+      JSON.stringify([s.na.Earned, s.values.Earned]));
     await ctx.close();
   }
 }
@@ -485,7 +533,9 @@ if (want('driver-money')) {
     const s = await shape(page);
     const ex = answer('/api/ledger/exposure');
     const p = (ex.people || [])[0];
-    const inPanels = await page.evaluate(() => ['driver-money', 'driver-money-window'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
+    /* driver-money-window was the retired Over panel (2026-12-24, WTM2a):
+       its flows are the money statement's now, checked on drv-0 below. */
+    const inPanels = await page.evaluate(() => ['driver-money'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
     check('restyle only: each tile row stays in the panel it sits in, drawn as glance tiles', inPanels.every(Boolean), JSON.stringify(inPanels));
     check('the positions are the ledger\'s own figures', s.values['Owed in total'] === aedOf(p.owes.total)
       && s.values['Advances outstanding'] === aedOf(p.owes.advance), JSON.stringify(s.values));
@@ -495,9 +545,12 @@ if (want('driver-money')) {
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
     const s = await shape(page);
-    check('a flow nobody wrote down is ABSENT with its reason in the value slot — never a dash with the reason underneath',
-      /nothing written down/.test(s.na['Cash advanced'] || '') && /nothing written down/.test(s.na['Cash handed back'] || '') && !s.bare.length,
-      JSON.stringify(s.na));
+    /* The flows moved from the retired Over panel into the money statement
+       (WTM2a): its tiles are glance tiles inside their panel, with no bare
+       dash — a place not measured prints its reason in the value slot. */
+    const where = await page.evaluate(() => !!document.querySelector('[data-panel="driver-money-where"] .kpis.glance'));
+    check('the money statement’s places are glance tiles in their panel, none a bare dash', where && !s.bare.length,
+      JSON.stringify({ where, bare: s.bare }));
     check('every path sets the colophon, the no-record one included', /positions as of today/.test(s.colophon), s.colophon);
     await ctx.close();
   }

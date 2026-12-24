@@ -30,7 +30,7 @@ const TABS = [
   { id: 'next', label: 'What the next run would do' },
 ];
 const KIND = {
-  cash_deposit: 'Cash to deposit', trip_register: 'Register a trip',
+  cash_deposit: 'Cash to deposit', cash_receipt: 'Cash received (receipt)', trip_register: 'Register a trip',
   reset_code: 'Staff reset code', phone_code: 'Staff mobile check', cash_run: 'The daily cash run',
   target_nudge: 'Trip goal', target_run: 'A goal-text run',
 };

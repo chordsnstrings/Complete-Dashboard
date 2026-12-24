@@ -135,7 +135,7 @@ console.log('\n4 · every page still draws, and fetches its module only then');
      so the classic skin's frozen record (arkiv_classic_frozen) is not
      re-recorded by a page that did not exist when it was taken. */
   const EXTRA = ['hr-roster', 'import-sheet', 'same-person', 'advances', 'cancellations', 'charging', 'deposits', 'messages',
-    'opening', 'payouts', 'policy', 'salary', 'supply', 'target', 'trip', 'airport'];
+    'opening', 'payouts', 'policy', 'salary', 'supply', 'target', 'trip', 'airport', 'where'];
   const routes = [...ROUTES.filter((r) => PAGE_OF[r.split(/[/?]/)[0]]), ...EXTRA];
   const broke = [], late = [], slow = [];
   for (const r of routes) {

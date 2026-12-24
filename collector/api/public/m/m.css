@@ -403,7 +403,7 @@ a.m-stat:active{ transform:scale(.985) }
 /* The search result list: full-width rows, because a name in a list of eight
    is a target and not a link. */
 .m-picklist { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.m-pick { min-height: 44px; padding: 0 14px; text-align: left; font: inherit; font-size: var(--t8);
+.m-pick, .m-collect { min-height: 44px; padding: 0 14px; text-align: left; font: inherit; font-size: var(--t8);
   color: var(--fg); background: var(--card); border: 1px solid var(--line);
   border-radius: 10px; }
 /* WHICH ACCOUNT, beside the name. Two drivers sharing a name is the case

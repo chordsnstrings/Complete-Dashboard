@@ -11,47 +11,20 @@
    product shares. The tile says so in its first words, and the panel below
    it gives the total after commission beside it. (The quotes on Bolt
    bookings that never ran were counted too until FIX-STATUS BQP, 2026-12-17,
-   which took them out of trip.price at the source.) */
+   which took them out of trip.price at the source.)
+
+   Since WTM1b (2026-12-24) the tiles above this panel are the money
+   statement's (api/public/earnglance.js) and no longer the four records
+   this panel explained them against; the panel itself is unchanged. */
 import { el, esc, note, tableFrom, money, fmt, countOf, dateStr } from './ui.js';
 
 const PLAT = { uber: 'Uber', bolt: 'Bolt', hotel: 'Hotel', yango: 'Yango' };
 const shortWeek = (a, b) => `${dateStr(`${a}T12:00:00`).replace(/,? \d{4}$/, '')} – ${dateStr(`${b}T12:00:00`).replace(/,? \d{4}$/, '')}`;
 
-/** Lead each tile's sub-line with what it covers. Mutates and returns tiles. */
-export function relabelEarnTiles(tiles, b, k = {}) {
-  if (!b || !b.total) return tiles;
-  /* Only a tile that HAS a figure is led: on an absent one ('—') the sub-line
-     is the reason it is absent, and a figure glued on front of it ("…by
-     platform it is AED 9,034.43 — no platform statement covers this window")
-     reads as a contradiction (test/arkiv_people, 2026-12-17). */
-  const lead = (t, text) => {
-    if (!t || !text || t.value == null || t.value === '\u2014' || t.value === '—') return;
-    t.sub = `${text} \u2014 ${t.sub || ''}`.replace(/ \u2014 $/, '');
-  };
-  const net = tiles.find((t) => t.key === 'actual-earnings');
-  if (net) {
-    const parts = (b.total.parts || []).map((p) => (p.platform === 'uber' ? 'Uber after its fee'
-      : p.platform === 'bolt' ? 'Bolt at its trip prices, before its commission'
-        : p.platform === 'yango' ? 'Yango at its trip prices, before its commission'
-          : `${PLAT[p.platform] || p.platform} at its fares`));
-    lead(net, `${parts.join(' + ')}; `
-      + `by platform it is ${money(b.total.earned)} (Where the money went)`);
-  }
-  const bank = tiles.find((t) => t.label === 'Bank collection');
-  const payers = (k.reported_payout_platforms || []).map((p) => PLAT[p] || p);
-  if (bank && payers.length) {
-    const u = b.uber;
-    lead(bank, `${payers.join(' and ')}\u2019s payouts only${u && payers.includes('Uber')
-      ? `, dated in this window (${countOf(u.whole_weeks, 'whole week')}${u.cut_weeks ? `, ${u.cut_weeks} cut by it` : ''})` : ''}`
-      + `${b.bolt ? '; Bolt pays the fleet weekly in one sum' : ''}${b.hotel ? '; the hotel channel files no payout' : ''}`);
-  }
-  const cash = tiles.find((t) => t.label === 'Cash in hand');
-  if (cash && (b.cash_trips || []).length > 1) {
-    lead(cash, b.cash_trips.map((c) => `${PLAT[c.platform] || c.platform} ${money(c.cash)}`).join(' + ')
-      + (b.uber?.cash != null ? `, priced from the trips (Uber\u2019s own statement says ${money(b.uber.cash)})` : ''));
-  }
-  return tiles;
-}
+/* relabelEarnTiles lived here: it led the Net earnings, Bank collection and
+   Cash in hand tiles' sub-lines with what each covered. Those tiles left the
+   Earnings tab's At a glance in WTM1b (api/public/earnglance.js), whose
+   tiles say what they cover in their own first words, so it went with them. */
 
 /** Draw the panel's body from the breakdown answer. */
 export function drawWhereMoneyWent(host, b) {
@@ -64,7 +37,11 @@ export function drawWhereMoneyWent(host, b) {
   const parts = (t.parts || []).map((p) => `${PLAT[p.platform] || p.platform} <b class="num">${esc(money(p.earned))}</b> ${esc(p.basis)}`);
   host.append(el('p', 'where-lede', `The driver\u2019s work earned <b class="num">${esc(money(t.earned))}</b> in this window: ${parts.join('; ')}.`
     + (t.tile_net_earnings != null && Math.abs(t.difference || 0) >= 0.01
-      ? ` The Net earnings tile reads ${esc(money(t.tile_net_earnings))}, ${esc(money(Math.abs(t.difference)))} ${t.difference > 0 ? 'more' : 'less'}: ${esc(t.why_different || '')}`
+      /* "on the Overview" since WTM1b: the Net earnings tile left this tab's
+         At a glance, and a sentence naming a tile that is not on the page
+         sends the reader looking for it. The Overview's tile is the same
+         figure (moneyInTile, driver_day.money), so the comparison stands. */
+      ? ` The Net earnings tile on the Overview reads ${esc(money(t.tile_net_earnings))}, ${esc(money(Math.abs(t.difference)))} ${t.difference > 0 ? 'more' : 'less'}: ${esc(t.why_different || '')}`
       : '')));
 
   if (b.uber) {

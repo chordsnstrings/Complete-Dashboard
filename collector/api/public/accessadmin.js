@@ -1403,7 +1403,8 @@ function settingsTab(host, ctx) {
   const smsSwitch = (key, title, sentence, what) => {
     const sel = h('select', { class: 'depinput acx-in', 'data-acx': key },
       h('option', { value: 'on' }, 'On — messages are sent'), h('option', { value: 'off' }, 'Off — nothing is sent'));
-    sel.value = cfg[key] === 'off' ? 'off' : 'on';
+    /* sms_receipt is the one switch that is OFF unless set (D5). */
+    sel.value = key === 'sms_receipt' ? (cfg[key] === 'on' ? 'on' : 'off') : (cfg[key] === 'off' ? 'off' : 'on');
     one(title, key, sel, sentence, () => sel.value,
       (v) => (v === 'off' ? `${what} are switched off. Nothing more is sent until you switch them on.` : `${what} are on.`), 'Sending');
   };
@@ -1422,6 +1423,12 @@ function settingsTab(host, ctx) {
     + 'however long ago their last Uber trip was — the trip is 4 km or more, no booking is within 30 minutes and both '
     + 'places have a readable name. Found at night, it waits until 07:00.',
     'Trip messages');
+  smsSwitch('sms_receipt', 'Driver text: receipt for cash handed in',
+    'When a cash hand-in is recorded (Cash handed in, a driver’s Money tab, Where the money is), the driver is texted: '
+    + '“FleetMirror: we received AED X of cash from you on 24 Dec. Thank you.” One receipt per recorded entry, to the number '
+    + 'the other driver texts use; a driver with no number, or a number two people share, is held with that reason. Off '
+    + 'until switched on: every message costs money.',
+    'Hand-in receipts');
   /* The goal texts (src/target_sms.js): three states, dry run by default. */
   {
     const sel = h('select', { class: 'depinput acx-in', 'data-acx': 'sms_target' },

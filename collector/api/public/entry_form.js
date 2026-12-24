@@ -40,8 +40,12 @@ export const currentSupervisor = () => SUP;
  * @param people    [{ person_id, name, accounts, platform, ext_id, on_the_ledger }]
  *                  person_id is null for somebody on a platform roster who has no
  *                  ledger record yet — see loadPeople() in ./deposit_core.js.
+ * @param preset    { person_id, amount } — the form opens on this driver and this
+ *                  amount (Money › Where the money is "Received", the driver Money
+ *                  tab's "Record a hand-in"). Only fills the fields: the dry run,
+ *                  the proof and the save are the same as anywhere else.
  */
-export function entryForm(host, { types, people, onSaved, settlesVia = null }) {
+export function entryForm(host, { types, people, onSaved, settlesVia = null, preset = null }) {
   const form = el('div', 'depform');
   host.append(form);
 
@@ -173,7 +177,10 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null }) {
     const p = chosen();
     let msg = '';
     if (p && p.on_the_ledger) {
-      msg = `${p.accounts} account${p.accounts === 1 ? '' : 's'} on this person — an entry counts `
+      /* accounts is null for a person a money page added to the list itself
+         (Where the money is, the phone's Collect today): known, not counted. */
+      msg = p.accounts == null ? 'An entry counts against this person whichever account it is made through.'
+        : `${p.accounts} account${p.accounts === 1 ? '' : 's'} on this person — an entry counts `
         + 'against them whichever account it is made through.';
     } else if (p) {
       /* SAID BEFORE THE MONEY MOVES, not discovered afterwards. Recording
@@ -266,5 +273,13 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null }) {
     if (onSaved) await onSaved(out);
   };
 
-  return { form, reset };
+  /* Fill the fields as a person would, then let the same handlers run, so a
+     preset driver is checked exactly like a typed one. */
+  const set = ({ person_id = null, amount = null } = {}) => {
+    const p = person_id == null ? null : people.find((x) => String(x.person_id) === String(person_id));
+    if (p) { pick.value = labelOf(p); pick.oninput?.(); }
+    if (amount != null && Number(amount) > 0) { amt.value = Number(amount).toFixed(2); amt.oninput?.(); }
+  };
+  if (preset) set(preset);
+  return { form, reset, set };
 }

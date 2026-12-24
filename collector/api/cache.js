@@ -202,7 +202,12 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      review, 2026-11-12, and proven in test/access_one_fleet.test.mjs §15.
      LIMIT 200 over one indexed table; the preview is a dry run of the next
      batch, which a cached copy would freeze. Neither is worth a cache. */
-  '/api/sms/'];
+  '/api/sms/',
+  /* WHERE THE MONEY IS (api/where_money_routes.js). A hand-in or a hotel
+     payment moves none of VERSION_SQL's inputs, so a cached statement redrew
+     the driver still holding the cash after "Received" — and invited the desk
+     to record it again (review of 2026-12-24). Read fresh every time. */
+  '/api/money/', '/api/driver/money-statement'];
 
 /* ONE DAY OF ONE DRIVER, WHEN THE DAY IS TODAY (2026-10-13).
    /api/driver/day for a past day only changes when a collection lands, which

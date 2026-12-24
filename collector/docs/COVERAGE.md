@@ -1137,6 +1137,50 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **A write that moves none of the cache's version inputs is invisible to cached reads** (2026-12-24, WTM review).
+  `api/cache.js` VERSION_SQL moves on a collection run, a rollup or a card link. A ledger hand-in or a hotel payment
+  moves none of them, so a page that reads its own write back (record, then redraw) got the cached answer from
+  before the write. A read whose figures a desk action changes goes on `NEVER`, or VERSION_SQL learns the table.
+* **`assembleDriver` answers `earned: 0` over an empty `by_platform`, and a fareless Uber booking is a key that
+  pushes a line of noughts** (2026-12-24, WTM1b). Printing `earned` raw shows AED 0.00 for a driver who did not
+  work. `statementState` (api/public/earnglance.js) decides: a figure only if a line carries a non-zero amount or
+  the platforms published zero. The Money tab (driverledger.js) uses it too since 2026-12-24.
+* **The money statement's riders paid is trip fares only**: an Uber window whose payments report has not arrived
+  reads 0 while `driver_earnings_component 'fare'` holds the fare. And its `riders_paid` / `fee` are REV: a role
+  without REV gets nulls plus `_withheld.REV`, and nulls summed are 0 — read `_withheld` first.
+* **The Today page is at its module cap: a new module on #overview fails `lazy_pages`** (2026-12-24, WTM3). The
+  test requires #overview to fetch fewer than 22 modules and it fetched 21; a lazily imported helper for the daily
+  money line made 22. Bytes had room (about 27 KB under 1.3e6), modules did not — so a small first-screen
+  addition goes inline in app.js, not into a new module, however lazy.
+* **Three suites are red on the base by date or hour, not by a change** (2026-12-24, measured by stashing the
+  change and running each). `phone_classic` (6 screens: today, money, people, people+money, driver/drv-0,
+  today+sheet — byte-identity against a recording), `arkiv_fils` (#deposits: "allowing AED 5 a day for tips"), and
+  `truncation` at some hours (`/api/trips/hourly` returns 14 rows and 14 is a LIMIT elsewhere). Check the base
+  before chasing one of them.
+* **Uber pays the FLEET weekly, on Mondays — not daily** (2026-12-24, WTM1). Every December 2026 wire, both
+  fleets, landed on Mon 7, 14 and 21 Dec for the Mon–Sun week before (`settlesWeek`), and every Bolt payment on
+  record (205 of 205) also fell on a Monday. What is "daily" about Uber is its per-driver `netOutstanding`
+  (`driver_payout_day`) and its daily fleet statement, not the money reaching the bank. The first mock-up of Where
+  the money is said "Uber, paid daily, lands 24–26 Dec"; it lands on Mon 28 Dec.
+* **Uber's daily fleet statement does not chain: `opening(d+1)` is not `closing(d)`** (2026-12-24, WTM1). Over
+  30 Nov → 23 Dec the jumps summed to AED 10,486.13 (ecosine) and 7,523.80 (egari), 55–1,141 a day, always
+  upward for ecosine. A day is credited exactly by the TELESCOPING opening —
+  `credited(d) = opening(d+1) − opening(d) − bank_transferred(d)` — whose seven days sum to the next Monday's
+  opening, which is the wire (balance_delta 0 on every December wire). `closing − opening − bank` under-credits.
+  Measured, with Uber's per-trip fee and the trips' own cash, 1–23 Dec closed to AED 174 of AED 699,688
+  (`api/where_money_routes.js`; `test/where_money.test.mjs` §2 fails if the closing is used).
+* **Three Uber cash figures, and they disagree by 5–15%** (2026-12-24, WTM1). 1–23 Dec: Uber's fleet statement
+  `cash_collected` ecosine 82,276.35 / egari 33,423.87; `trip_cash` (the payments report's per-trip
+  `cash_collected`) 86,259.01 / 36,123.97; `driver_statement_day.cash` 75,278.49 / 32,508.75 (filed weeks only,
+  not the running week). Where the money is uses `trip_cash` for what drivers hold — it is the figure
+  /api/settlement/mix calls Cash in hand — and Uber's own statement for what Uber credited; the gap lands in
+  Unexplained, itemised, never hidden.
+* **Nothing has ever been recorded in `driver_ledger` on production** (2026-12-24). No hand-in (`cash_deposit`),
+  no starting balance (`cash_opening`), no advance: every `/api/ledger/entries?type_code=…` answers 0 people.
+  The forms exist (Cash handed in, Starting balances, Advances, the phone's deposits screen). The operator's
+  accounts workbook (`driver_statement_day`, `source='ledger'`) covers 2025-09-01 → 2026-08-21 only and was a
+  one-off import. So "With the office" is absent with that reason and "With drivers" is AT MOST until the desk
+  records hand-ins (docs/WHERE-THE-MONEY-PLAN.md, Phase 0).
 * **`driver_day.money` on today — and on days still ahead — is the running week's Uber statement spread over
   seven days, not money earned that day** (2026-12-16, PUB). Measured on production before the public API shipped:
   - On 16 Dec, 34 people had money today with no trip at all.
