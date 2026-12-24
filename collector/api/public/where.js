@@ -47,9 +47,9 @@ export function placeTile(p) {
   if (p.key === 'bank') sub = p.at_least ? `not counted: ${p.at_least_reason}`
     : p.parts.filter((x) => x.value != null).map((x) => `${x.label.replace(/ for these days$/, '')} ${money(x.value)}`).join(' · ');
   else if (p.key === 'office') sub = p.at_least ? 'cash a supervisor took at the hotel; no driver hand-in is recorded yet' : 'cash handed in, as recorded';
-  else if (p.key === 'drivers') sub = p.at_most ? p.at_most_reasons[0] : 'cash collected, less card and hand-ins';
+  else if (p.key === 'drivers') sub = p.at_most ? p.at_most_reasons[0] : 'cash collected and advanced, less card and hand-ins';
   else if (p.key === 'owed_platforms') sub = (p.lands || []).length ? `next lands ${dm(p.lands[0].on)} · ${p.lands.length} payment${p.lands.length === 1 ? '' : 's'} due` : 'nothing waiting';
-  else if (p.key === 'owed_hotels') sub = 'charged to a room or a salary; nothing records a payment';
+  else if (p.key === 'owed_hotels') sub = 'charged to a room or a salary, and not yet recorded as paid';
   else if (p.key === 'unexplained') sub = p.reasons.length ? `${countOf(p.reasons.length, 'reason')} itemised below` : 'everything is placed';
   return { label: p.label, value: `${prefix}${money(p.value)}`, sub, who: false, key: `where-${p.key}` };
 }
@@ -111,18 +111,25 @@ function hotelPaymentPanel(d, onSaved) {
   const save = el('button', 'btn primary', 'Record');
   check.type = 'button'; save.type = 'button'; save.disabled = true;
   const body = () => ({ settlement_class: kind.value, covers_from: from.value, covers_to: to.value, paid_on: paid.value,
-    amount: amount.value.trim() === '' ? null : Number(amount.value.replace(/,/g, '')), reference: ref.value.trim() || null, entered_by: by.value });
-  for (const i of [kind, from, to, paid, amount, ref, by]) i.addEventListener('input', () => { save.disabled = true; verdict.innerHTML = ''; });
+    /* Sent as typed (thousands commas aside), so "12 500" or "AED 500" is
+       refused by the server rather than turned into NaN, sent as null, and
+       silently replaced by the bookings' total (review of 2026-12-24). */
+    amount: amount.value.trim() === '' ? null : amount.value.replace(/,/g, '').trim(), reference: ref.value.trim() || null, entered_by: by.value });
+  let checked = null;
+  for (const i of [kind, from, to, paid, amount, ref, by]) i.addEventListener('input', () => { save.disabled = true; checked = null; verdict.innerHTML = ''; });
   check.onclick = async () => {
     verdict.innerHTML = '';
     const out = await postHotel({ ...body(), dry_run: true });
     if (out.error) { verdict.append(note(out.error, 'bad')); return; }
     verdict.append(el('div', 'depsentence', esc(out.sentence)), note('Nothing has been recorded yet.', 'ok'));
+    checked = out.total;
     save.disabled = false;
   };
   save.onclick = async () => {
     save.disabled = true;
-    const out = await postHotel({ ...body(), dry_run: false });
+    /* Saving names the total the check showed: the server refuses a save
+       without one, so the large-amount re-confirmation can see it. */
+    const out = await postHotel({ ...body(), amount: body().amount ?? checked, dry_run: false });
     verdict.innerHTML = '';
     if (out.error) { verdict.append(note(out.error, 'bad')); save.disabled = false; return; }
     verdict.append(note(out.sentence, 'ok'));
@@ -184,8 +191,9 @@ export async function renderWhere(root) {
     const ul = el('ul', '');
     for (const f of d.flags) ul.append(el('li', '', esc(f.text)));
     box.append(ul);
+    if (d.flags_note) box.append(el('p', 'cap dim', esc(d.flags_note)));
     root.append(box);
-  }
+  } else if (d.flags_note) root.append(el('p', 'cap dim where-flags-note', esc(d.flags_note)));
 
   /* ── 01 From riders to earned ───────────────────────────────────── */
   const p1 = panel('From riders to earned, by platform', 'Each platform on its own terms: what riders paid, what it kept, what it passed on', 'where-top');
@@ -251,7 +259,7 @@ export async function renderWhere(root) {
     if (!lp.ok) { formHost.append(note(lp.error || 'the list of drivers could not be read', 'bad')); return; }
     formHost.append(el('h3', '', `Cash handed in by ${esc(r.name || 'this driver')}`));
     const list = (lp.people || []).filter((x) => x.name);
-    if (!list.some((x) => String(x.person_id) === String(r.person_id))) list.push({ person_id: r.person_id, name: r.name, accounts: 0, on_the_ledger: false });
+    if (!list.some((x) => String(x.person_id) === String(r.person_id))) list.push({ person_id: r.person_id, name: r.name, accounts: null, on_the_ledger: true });
     entryForm(formHost, { types: [{ code: 'cash_deposit', label: 'Cash handed in' }], people: list,
       settlesVia: 'cash', preset: { person_id: r.person_id, amount: r.with_driver }, onSaved: () => renderWhere(root) });
     formHost.scrollIntoView?.({ block: 'nearest' });

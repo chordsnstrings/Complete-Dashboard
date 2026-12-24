@@ -1638,21 +1638,32 @@ async function overviewContract(root) {
         : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
   ]);
 
-  /* Yesterday's money (WTM3): one line from /api/money/where, after Today has
-     drawn; a failed read leaves it out. Inline: the first screen is at its
-     module cap (test/lazy_pages.test.mjs). */
+  /* The money check (WTM3): one line from /api/money/where, after Today has
+     drawn; a failed read leaves it out. Over the LAST 4 WEEKS, not yesterday:
+     cash held longer than 3 days and a late platform payment can only be found
+     in days that old (review of 2026-12-24 — over one day "N to look at" could
+     never count them). The page's own fleet and platform chips, in the fetch
+     and in the link, so both show the same figures. Inline: the first screen
+     is at its module cap (test/lazy_pages.test.mjs). */
   const wc = el('div');
   root.append(wc);
   if (canOpenView('where')) {
-    api('/api/money/where?period=yesterday').then((d) => {
+    const wq = new URLSearchParams({ days: '28' });
+    if (state.platform) wq.set('platform', state.platform);
+    if (state.fleet) wq.set('fleet', state.fleet);
+    api(`/api/money/where?${wq}`).then((d) => {
       const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
       const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
       const n = (d.flags || []).filter((x) => x.key !== 'no_handins').length;
-      wc.append(el('p', 'cap', `Yesterday’s money: ${d.top?.earned == null ? '' : `earned <b class="num">${esc(money(d.top.earned))}</b> · `}`
-        + `in the bank <b class="num">${esc(f(P.bank))}</b> · with drivers <b class="num">${esc(f(P.drivers))}</b> · owed <b class="num">${esc(f(P.owed_platforms))}</b>`
-        + `${n ? ` · <b>${n} to look at</b>` : ''} — <a href="${esc(href('where', null, null, { period: 'yesterday' }))}">Where the money is →</a>`));
+      const earned = d.top?.earned == null
+        ? `earned not measured (${esc(d.top?.earned_absent_reason || 'no reason given')})`
+        : `earned <b class="num">${esc(money(d.top.earned))}</b>`;
+      wc.append(el('p', 'cap where-check-line', `The last 4 weeks’ money: ${earned}`
+        + ` · in the bank <b class="num">${esc(f(P.bank))}</b> · with drivers <b class="num">${esc(f(P.drivers))}</b> · owed <b class="num">${esc(f(P.owed_platforms))}</b>`
+        + `${n ? ` · <b>${n} to look at</b>` : ''} — <a href="#where?${esc(wq.toString())}">Where the money is →</a>`));
     }).catch(() => {});
   }
+
   /* ── the footer's colophon (the basis is the provenance line, which the
      shell's stampSource writes under the contract) ──────────────────────── */
   pageFoot({ colophon: [

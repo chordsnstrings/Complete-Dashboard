@@ -128,7 +128,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
         : (pl.driver?.at_most ? pl.driver.at_most_reasons[0] : 'nothing held') },
     { label: 'Owed by platforms', value: aed(pl.owed_platforms?.value) || '—', who: false,
       sub: pl.owed_platforms?.value == null ? (pl.owed_platforms?.absent_reason || 'not measured for these dates') : owedNext ? `${aed(owedNext.amount)} lands ${dmy(owedNext.on)}${owedNext.overdue ? ' · overdue' : ''}` : 'nothing waiting' },
-    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'charged to a room or a salary; nothing records a payment' },
+    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'charged to a room or a salary, and not yet recorded as paid' },
     { label: 'Unexplained', value: aed(pl.unexplained?.value) || '—', who: false,
       sub: pl.unexplained?.value == null ? (pl.unexplained?.absent_reason || 'not measured for these dates') : (pl.unexplained?.reasons || []).length ? `${countOf(pl.unexplained.reasons.length, 'reason')} below` : 'everything is placed' },
   ];

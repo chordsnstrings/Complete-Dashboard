@@ -55,6 +55,22 @@ console.log('\n2. on: one receipt per entry');
   check('only a hand-in gets a receipt', other.skipped === true && (await rows()).length === 1);
 }
 
+console.log('\n2b. never for money nobody handed in, never at night');
+{
+  const noon = new Date('2026-12-24T08:00:00Z');   // 12:00 Dubai
+  const v = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: { ...entry(21), entry_source: 'verification' }, now: noon });
+  check('a verification entry (proving the form on production) gets no receipt', v.skipped === true && v.why === 'verification', JSON.stringify(v));
+  const old = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: { ...entry(22), effective_on: '2026-12-01' }, now: noon });
+  check('a back-entry of an old hand-in gets no receipt', old.skipped === true && old.why === 'back_entry', JSON.stringify(old));
+  await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(23), now: new Date('2026-12-24T19:30:00Z') });   // 23:30 Dubai
+  const [night] = await q(`SELECT not_before FROM sms_outbox WHERE dedupe_key = 'cash_receipt:23'`);
+  check('recorded at 23:30 Dubai, it waits for 07:00', new Date(night?.not_before).toISOString() === '2026-12-25T03:00:00.000Z', JSON.stringify(night));
+  await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(24), now: noon });
+  const [day] = await q(`SELECT not_before FROM sms_outbox WHERE dedupe_key = 'cash_receipt:24'`);
+  check('recorded at noon, it goes at once', day && day.not_before === null, JSON.stringify(day));
+  await q(`DELETE FROM sms_outbox WHERE dedupe_key IN ('cash_receipt:23', 'cash_receipt:24')`);
+}
+
 console.log('\n3. no number: held, with the reason');
 {
   const r = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(14, 2) });

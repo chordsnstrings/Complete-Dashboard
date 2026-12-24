@@ -3449,7 +3449,7 @@ async function deposits(deck, ctx) {
       b.type = 'button';
       b.onclick = () => {
         const p = people.find((y) => String(y.person_id) === String(x.person_id))
-          || { person_id: x.person_id, name: x.name, accounts: 0, on_the_ledger: false };
+          || { person_id: x.person_id, name: x.name, accounts: null, on_the_ledger: true };
         choose(p);
         amt.value = Number(x.with_driver).toFixed(2);
         amt.oninput?.();

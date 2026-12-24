@@ -8933,3 +8933,38 @@ default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_mon
 first version in its own module took #overview to 22 modules and failed the cap), `cash_sms_email` 39/0.
 
 **Not deployed.**
+
+### WTM2/WTM3 — the independent review (2026-12-24), every finding acted on
+
+A read-only review of 7d5cbfb..2258acd found 6 bugs, 3 risks, 5 nits and gaps in 6 tests. Fixed on branch:
+1. **Every save redrew the figures from before it.** `/api/money/` and `/api/driver/money-statement` were served from
+   the response cache, whose version (VERSION_SQL) no hand-in or hotel payment moves — so "Received" redrew the
+   driver still holding the cash and invited the desk to record it again. Both are on `NEVER` now (api/cache.js).
+2. **A receipt for a verification entry.** `queueCashReceipt` skips `entry_source = 'verification'`, a back-entry
+   (effective more than 2 days ago), and a hand-in recorded 22:00–07:00 Dubai waits for 07:00 (`not_before`).
+3. **A mistyped hotel amount was silently replaced by the bookings' total** ("12 500" → NaN → null → "take the
+   total"). The page sends what was typed; the server refuses it. Saving must name the amount the check showed
+   (the page sends it), so the large-amount re-confirmation (middleware, `cash_stepup_aed`) now covers
+   `/api/money/hotel-payment` too.
+4. **False "overdue" flags**: a negative or fils-sized Bolt "due" (no positive wire can settle it), and a payment
+   flagged late on the Tuesday though a wire is accepted to Monday + 2. Overdue is `monday + 2 < today`, and only an
+   amount ≥ AED 1 is flagged.
+5. **The daily check over one day could never find stale cash or a late payment.** The Today line is over the last
+   4 weeks with the page's own chips (in the fetch and the link); the 08:00 email links to `#where?days=28`; a
+   window too short to see them says so (`flags_note`) rather than reading as "nothing late".
+6. **After the first hotel payment two pages disagreed.** Settlement › Receivables leaves out a booking a payment
+   settled (`hotel_payment_booking`) and its note says so; the tiles no longer say "nothing records a payment".
+7. **A repaid advance stayed "with the driver"**: repayments (stored negative) net the advance everywhere.
+8. **The cash list ignored advances** in its oldest-day walk and left out a driver holding only an advance; both
+   fixed, so it agrees with the Money tab.
+9. **Hotel route edges**: a calendar-impossible date (2026-02-30) is a 422, not a 500; paid_on may not be in the
+   future; saves are serialised by a transaction advisory lock, so overlapping saves cannot meet the primary key.
+10–14. The Today line states why Earned is absent; the Messages page filters, switches and counts `cash_receipt`;
+   a driver a money page adds to the picker reads as a known person (not "on the roster as undefined"); the With
+   drivers tile says "and advanced".
+15. Tests now pin the driver Received opens (by name, not "someone"), the typed amount, the saved amount, every
+   flag rule, the window note, repayments, advance-only holders, the receivables exclusion, the calendar date,
+   the cache rule, and the receipt's three skips. The mock's collect ids no longer collide with fixture people.
+
+**Proved by revert** (each fix undone, its test fails): overdue rule, repayment netting, negative due, receivables
+exclusion, verification receipt, the typed hotel amount. where_money 118/0, cash_receipt_sms 15/0, where_page 25/0.

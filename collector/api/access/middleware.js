@@ -478,7 +478,9 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            unattended signed-in cash desk could record a million (security
            review, 2026-09-28). Only the recording itself — dry_run false —
            asks; a preview changes nothing. */
-        if (cap === 'cash.record' && req.path === '/api/ledger/entry' && req.body?.dry_run === false) {
+        /* A hotel payment too (review of 2026-12-24): the same cap, and an
+           AED 273,000 settlement is the largest single entry the desk makes. */
+        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment'].includes(req.path) && req.body?.dry_run === false) {
           const limit = Number((await svc.getConfig(db)).cash_stepup_aed);
           const amount = Math.abs(Number(req.body?.amount));
           if (Number.isFinite(limit) && limit >= 0 && Number.isFinite(amount) && amount > limit && stale()) {

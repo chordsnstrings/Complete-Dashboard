@@ -529,6 +529,12 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
 
   /* What is owed, and by whom. */
   app.get('/api/settlement/receivables', wrap(async (req, res) => {
+    /* A booking a recorded hotel payment settled (POST /api/money/hotel-payment,
+       sql/schema_v147.sql) is no longer outstanding. Before it, this page said
+       "nothing records a receivable being settled" and kept counting a booking
+       the fleet's money page had moved to In the bank (review of 2026-12-24). */
+    const RECV_OPEN = ' AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb'
+      + ' WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)';
     const p = range(req);
     /* One counterparty, one row.
        ─────────────────────────────────────────────────────────────────────
@@ -583,7 +589,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               sum(price) AS amount,
               min(requested_at) oldest, max(requested_at) newest
        FROM trip_ext
-       WHERE ${FB} AND is_receivable
+       WHERE ${FB} AND is_receivable${RECV_OPEN}
        GROUP BY 1, 2 ORDER BY amount DESC NULLS LAST LIMIT 200`, p);
     // Same rule: the outstanding total is a sum over the table, not over the
     // page. A receivables figure that quietly excludes its own tail is worse
@@ -595,9 +601,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
               sum(price) AS amount,
               (SELECT count(*)::int FROM (
-                 SELECT 1 FROM trip_ext WHERE ${FB} AND is_receivable
+                 SELECT 1 FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}
                  GROUP BY ${KEY}) g) AS counterparties
-       FROM trip_ext WHERE ${FB} AND is_receivable`, p);
+       FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}`, p);
 
     /* ── how old the debt is, over the DEBT rather than over the window ────
        oldest_days was min(requested_at) inside the same window as everything
@@ -616,7 +622,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     /* Bound with [to, platform, fleet] rather than the usual four: there is no
        lower bound to bind, and a $1 nothing references is a parameter Postgres
        cannot infer a type for. */
-    const RECV_TO_DATE = `local_day <= $1::date AND is_booking AND is_receivable
+    const RECV_TO_DATE = `local_day <= $1::date AND is_booking AND is_receivable${RECV_OPEN}
        AND ($2::text IS NULL OR platform=$2) AND ($3::text IS NULL OR fleet_id=$3)`;
     const AGE = (lo, hi) => `($1::date - local_day) >= ${lo}`
       + (hi == null ? '' : ` AND ($1::date - local_day) <= ${hi}`);
@@ -670,8 +676,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       ages_over_all_time: true,
       ageing: {
         as_at: p[1],
-        note: 'Nothing in this data records a receivable being settled, so every '
-          + 'receivable booking up to the end of the selected window is counted as '
+        note: 'A receivable leaves this list only when a hotel payment recorded on Where the money is settles '
+          + 'its booking; every other receivable booking up to the end of the selected window is counted as '
           + 'outstanding. Ageing is measured from the booking date.',
         total_trips: age?.trips || 0,
         buckets: [

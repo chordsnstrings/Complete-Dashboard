@@ -245,7 +245,7 @@ ${f.drivers.length ? `<tr><td class="pad" style="padding:8px 36px 8px 36px">
   Each amount is the one in the driver’s text: Uber’s own cash-collected figure where Uber reports it, Bolt’s price less the rider’s cash discount where Bolt’s order is held (at most the price where not), the fare on the other platforms, for the Dubai day ${esc(f.day)}, less what card payments (Network International) paid of those fares that day. Only drivers with more than AED 99 left are texted.
   Cash on a platform the text did not name is not in it and is listed under the driver.
   ${dashboard ? `<br><a href="${esc(dashboard)}/#messages" style="color:${T.ink}">Every text, and every one held back, on the dashboard</a>` : ''}
-  ${dashboard ? `<br><a href="${esc(dashboard)}/#where?period=yesterday" style="color:${T.ink}">Where yesterday’s money is now — the bank, the office, drivers, platforms and hotels</a>` : ''}
+  ${dashboard ? `<br><a href="${esc(dashboard)}/#where?days=28" style="color:${T.ink}">Where the last 4 weeks’ money is now — the bank, the office, drivers, platforms and hotels, and what needs looking at</a>` : ''}
 </td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
@@ -263,9 +263,9 @@ ${f.drivers.length ? `<tr><td class="pad" style="padding:8px 36px 8px 36px">
     f.drivers.length ? `\nTotal: AED ${aed(f.total)}` : null,
     foot ? `\n${foot}` : null,
     /* The daily check (docs/WHERE-THE-MONEY-PLAN.md, Phase 3): the morning
-       report links to yesterday's money statement rather than recomputing it
+       report links to the last 4 weeks' money statement rather than recomputing it
        here, where it could disagree with the page. */
-    dashboard ? `\nWhere yesterday’s money is now: ${dashboard}/#where?period=yesterday` : null,
+    dashboard ? `\nWhere the last 4 weeks’ money is now, and what needs looking at: ${dashboard}/#where?days=28` : null,
   ].filter((l) => l != null).join('\n');
   const dm = new Date(`${f.day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const subject = f.drivers.length

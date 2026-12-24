@@ -109,7 +109,10 @@ export function settleOf(wireDays, platform, fleet, day, today) {
     const w = wireDays.get(`${platform}|${fleet}|${addDays(monday, k)}`);
     if (w) return { paid: true, on: addDays(monday, k), wire: w };
   }
-  return { paid: false, on: monday, overdue: monday < today };
+  /* Overdue only once the last day a wire is looked for (Monday + 2) has
+     passed: on the Tuesday a Bolt payment is still on time (review of
+     2026-12-24 found it flagged as late). */
+  return { paid: false, on: monday, overdue: addDays(monday, 2) < today };
 }
 
 /* ══ THE FLEET STATEMENT, AS ARITHMETIC ═════════════════════════════════
@@ -666,8 +669,11 @@ async function readFleet(q, p, F, W, today) {
     q(`SELECT count(*) FILTER (WHERE type_code = 'cash_deposit')::int AS ever,
               -coalesce(sum(amount) FILTER (WHERE type_code = 'cash_deposit' AND effective_on BETWEEN $1::date AND $2::date), 0) AS amount,
               count(*) FILTER (WHERE type_code = 'cash_advance')::int AS adv_ever,
-              coalesce(sum(amount) FILTER (WHERE type_code = 'cash_advance' AND effective_on BETWEEN $1::date AND $2::date), 0) AS adv_amount
-         FROM driver_ledger WHERE type_code IN ('cash_deposit', 'cash_advance') AND entry_source <> 'verification'`, [from, to]),
+              /* Net of repayments (stored negative, sql/schema_v78.sql): an
+                 advance given back is no longer company money with the
+                 driver, and must not be asked for again. */
+              coalesce(sum(amount) FILTER (WHERE type_code IN ('cash_advance', 'repayment') AND effective_on BETWEEN $1::date AND $2::date), 0) AS adv_amount
+         FROM driver_ledger WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND entry_source <> 'verification'`, [from, to]),
     readWires(q, fleet),
   ]);
   return { fareRows, feeRows, cashRows, stRows, commission, hotelRows, handRow: handRow[0], wires };
@@ -709,13 +715,25 @@ async function readCollect(q, p, card) {
        AND c.requested_at <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
        AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)
      GROUP BY dp.driver_id, 5`, p);
-  const hand = await q(`SELECT person_id::text AS person_id,
-         -coalesce(sum(amount) FILTER (WHERE type_code = 'cash_deposit'), 0) AS amount,
-         coalesce(sum(amount) FILTER (WHERE type_code = 'cash_advance'), 0) AS advanced
-      FROM driver_ledger WHERE type_code IN ('cash_deposit', 'cash_advance') AND entry_source <> 'verification'
-       AND effective_on BETWEEN $1::date AND $2::date GROUP BY 1`, [from, to]);
-  const handBy = new Map(hand.map((h) => [h.person_id, Number(h.amount) || 0]));
-  const advBy = new Map(hand.map((h) => [h.person_id, Number(h.advanced) || 0]));
+  /* By day, so an advance is money with the driver FROM ITS DAY — the same
+     walk as the driver Money tab's — and a person holding only an advance is
+     listed (review of 2026-12-24: the list left them out, and its oldest day
+     disagreed with the Money tab's). Repayments net the advance. */
+  const hand = await q(`SELECT l.person_id::text AS person_id, to_char(l.effective_on, 'YYYY-MM-DD') AS day,
+         max(d.full_name) AS name,
+         -coalesce(sum(l.amount) FILTER (WHERE l.type_code = 'cash_deposit'), 0) AS amount,
+         coalesce(sum(l.amount) FILTER (WHERE l.type_code IN ('cash_advance', 'repayment')), 0) AS advanced
+      FROM driver_ledger l LEFT JOIN driver d ON d.id = l.person_id
+     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND l.entry_source <> 'verification'
+       AND l.effective_on BETWEEN $1::date AND $2::date GROUP BY 1, 2`, [from, to]);
+  const handBy = new Map();
+  const advBy = new Map();
+  const advDays = new Map();
+  for (const h of hand) {
+    handBy.set(h.person_id, (handBy.get(h.person_id) || 0) + (Number(h.amount) || 0));
+    advBy.set(h.person_id, (advBy.get(h.person_id) || 0) + (Number(h.advanced) || 0));
+    if (Number(h.advanced)) advDays.set(`${h.person_id}|${h.day}`, Number(h.advanced));
+  }
   const people = new Map();
   let unplaced = 0;
   for (const r of rows) {
@@ -724,6 +742,12 @@ async function readCollect(q, p, card) {
     for (const pl of r.platforms || []) x.platforms.add(pl);
     x.days.push({ day: r.day, cash: Number(r.cash) || 0, trips: r.trips });
     people.set(r.person_id, x);
+  }
+  for (const h of hand) {
+    if (!Number(h.advanced)) continue;
+    const x = people.get(h.person_id) || { person_id: h.person_id, name: h.name, fleet_id: null, platforms: new Set(), days: [] };
+    if (!x.days.some((d) => d.day === h.day)) x.days.push({ day: h.day, cash: 0, trips: 0 });
+    people.set(h.person_id, x);
   }
   const cardOk = card && !card.absent;
   const out = [];
@@ -740,7 +764,7 @@ async function readCollect(q, p, card) {
     const cardDay = new Map((cp?.days || []).map((d) => [d.day, Number(d.on_cash) || 0]));
     let handLeft = handed, oldest = null;
     for (const d of x.days) {
-      const net = d.cash - (cardDay.get(d.day) || 0);
+      const net = d.cash - (cardDay.get(d.day) || 0) + (advDays.get(`${x.person_id}|${d.day}`) || 0);
       if (net <= 0.005) continue;
       if (handLeft >= net - 0.005) { handLeft -= net; continue; }
       oldest = d.day; break;
@@ -760,9 +784,11 @@ async function readCollect(q, p, card) {
    N days (3 by default — the operator's to change, ?stale_days=); a platform
    payment whose Monday has passed without it; and, until the desk records
    one, that no hand-in has ever been recorded. */
+const FLAG_KEYS = ['key', 'text', 'amount', 'count', 'days', 'platform', 'fleet', 'on'];
 export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
-  const flags = [];
-  const n = Math.max(1, Math.min(60, Number(staleDays) || 3));
+  const raw = [];
+  const flags = { push: (f) => raw.push(Object.fromEntries(FLAG_KEYS.map((k) => [k, f[k] ?? null]))) };
+  const n = staleDays3(staleDays);
   const u = out.check?.unexplained;
   if (u != null && Math.abs(u) >= 1) {
     flags.push({ key: 'unexplained', amount: r2(u), text: `AED ${f2(Math.abs(u))} is unexplained for these dates` });
@@ -774,14 +800,28 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
     flags.push({ key: 'stale_cash', count: stale.length, amount: amt, days: n,
       text: `${stale.length} driver${stale.length === 1 ? ' has' : 's have'} held cash for more than ${n} days (AED ${f2(amt)})` });
   }
+  /* A late payment of a few fils, or a negative "due" (a cash-heavy Bolt
+     week, which no positive wire can ever settle), is not a payment anybody
+     is waiting for (review of 2026-12-24). */
   for (const l of (out.places || []).find((p) => p.key === 'owed_platforms')?.lands || []) {
-    if (l.overdue) flags.push({ key: 'overdue', platform: l.platform, fleet: l.fleet || null, on: l.on, amount: l.amount,
+    if (l.overdue && Number(l.amount) >= 1) flags.push({ key: 'overdue', platform: l.platform, fleet: l.fleet || null, on: l.on, amount: l.amount,
       text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet})` : ''} was due to pay AED ${f2(l.amount)} on ${l.on} and has not` });
   }
   if (!Number(handinsEver)) {
     flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so With the office cannot be measured and With drivers is a ceiling' });
   }
-  return flags;
+  return raw;
+}
+const staleDays3 = (v) => Math.max(1, Math.min(60, Number(v) || 3));
+/* What the flags cannot see: cash older than N days, and a payment whose
+   Monday + 2 has passed, both need days that old INSIDE the window. Over
+   "yesterday" neither can ever be found (review of 2026-12-24), so the window
+   says so rather than reading as "nothing late". */
+export function flagsNote(from, today, staleDays) {
+  const n = staleDays3(staleDays);
+  return from >= addDays(today, -Math.max(n, 3) - 1)
+    ? `Cash held longer than ${n} days and late platform payments are found only in days inside the window, and this one starts on ${from}: choose the last 4 weeks to check them.`
+    : null;
 }
 
 /* Who a driver-route request is about: a person id, or an account that
@@ -936,6 +976,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     out.collect = { people: collect.people.filter((x) => x.with_driver > 0), unplaced_cash: collect.unplaced_cash,
       from, to, note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
     out.flags = flagsOf(out, { today, staleDays: req.query.stale_days, handinsEver: r.handRow?.ever || 0 });
+    out.flags_note = flagsNote(from, today, req.query.stale_days);
     res.json(out);
   }));
 
@@ -959,16 +1000,29 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     if (!['on_account', 'salary'].includes(cls)) {
       refused.push('settlement_class must be on_account (charged to a room or a hotel) or salary (posted for a salary deduction)');
     }
-    const day = /^\d{4}-\d{2}-\d{2}$/;
-    for (const k of ['covers_from', 'covers_to', 'paid_on']) if (!day.test(String(b[k] || ''))) refused.push(`${k} must be a YYYY-MM-DD date`);
+    /* A real calendar day, not only its shape: 2026-02-30 matched the
+       pattern and reached Postgres as a 500 (review of 2026-12-24). */
+    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
+      && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === String(v);
+    const day = { test: isDay };
+    for (const k of ['covers_from', 'covers_to', 'paid_on']) if (!isDay(b[k])) refused.push(`${k} must be a real YYYY-MM-DD date`);
+    if (isDay(b.paid_on) && b.paid_on > addDays(dubaiToday(), 1)) refused.push('paid_on is in the future');
     if (day.test(String(b.covers_from || '')) && day.test(String(b.covers_to || '')) && b.covers_to < b.covers_from) {
       refused.push('covers_to is before covers_from');
     }
     const amount = b.amount == null || b.amount === '' ? null : Number(b.amount);
     if (amount != null && !(Number.isFinite(amount) && amount > 0)) refused.push('amount must be a positive number, or left out to take the bookings’ own total');
+    /* Saving names the amount the check showed, so the large-amount
+       re-confirmation (api/access/middleware.js, cash_stepup_aed) can see
+       what is being recorded — an omitted amount slipped past it. */
+    if (!dryRun && amount == null) refused.push('saving needs the amount the check showed; run the check first');
     if (refused.length) return res.status(422).json({ ok: false, refused });
     const types = cls === 'on_account' ? ['room-charge', 'hotel-charge'] : ['posted-for-salary', 'salary'];
     const out = await tx(async (tq) => {
+      /* One save at a time: two people settling overlapping dates would
+         otherwise both pass NOT EXISTS and the second meet the primary key
+         as a 500 (review of 2026-12-24). The lock is the transaction's. */
+      await tq(`SELECT pg_advisory_xact_lock(hashtext('hotel_payment'))`);
       const rows = await tq(`SELECT t.platform, t.external_id, round(t.price::numeric, 2)::float AS price
           FROM trip_ext t
          WHERE t.platform = 'hotel' AND t.is_booking AND t.has_fare
@@ -1058,7 +1112,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       readWires(q, null),
       q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, sum(amount) FILTER (WHERE effective_on BETWEEN $2::date AND $3::date) AS amount,
                 (SELECT count(*)::int FROM driver_ledger WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification') AS ever
-           FROM driver_ledger WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification'
+           FROM driver_ledger WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment') AND entry_source <> 'verification'
             AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
     ]);
     const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger

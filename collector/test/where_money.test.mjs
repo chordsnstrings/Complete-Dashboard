@@ -22,7 +22,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { assembleWhere, assembleDriver, payMonday, settleOf, addDays, hotelSplit, flagsOf } from '../api/where_money_routes.js';
+import { assembleWhere, assembleDriver, payMonday, settleOf, addDays, hotelSplit, flagsOf, flagsNote } from '../api/where_money_routes.js';
+import { NEVER } from '../api/cache.js';
 import { settlesWeek } from '../src/sources/uber_payout.js';
 
 let pass = 0, fail = 0;
@@ -48,6 +49,10 @@ console.log('\n1. the Monday rule');
   const s = settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-13');
   check('no wire yet: owed, landing that Monday, not overdue before it', !s.paid && s.on === '2026-12-14' && !s.overdue, JSON.stringify(s));
   check('no wire after the Monday has passed: overdue', settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-20').overdue === true);
+  /* A wire is accepted up to Monday + 2, so the Tuesday is not late
+     (review of 2026-12-24). REVERSION: overdue = monday < today fails this. */
+  check('on the Tuesday and the Wednesday a missing payment is not yet late', settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-15').overdue === false
+    && settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-16').overdue === false && settleOf(wires, 'uber', 'egari', '2026-12-09', '2026-12-17').overdue === true);
 }
 
 /* One clean Uber week, built so the answer is known: each day 1,000 of
@@ -223,8 +228,21 @@ console.log('\n3b. the daily check (Phase 3)');
   check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
   check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(egari\) was due/.test(k('overdue').text));
   check('until a hand-in is recorded, that is said too', !!k('no_handins'));
+  const neg = flagsOf({ check: { unexplained: 0 }, collect: { people: [] }, places: [{ key: 'owed_platforms', lands: [
+    { platform: 'bolt', fleet: 'ecosine', on: '2026-12-14', amount: -150, overdue: true }, { platform: 'bolt', fleet: 'egari', on: '2026-12-14', amount: 0.01, overdue: true }] }] },
+  { today: '2026-12-24', handinsEver: 3 });
+  check('a negative or fils-sized "due" is not a late payment', neg.length === 0, JSON.stringify(neg));
+  check('every flag carries one key set (test/mockapi.test.mjs compares rows by keys)',
+    new Set(f.map((x) => Object.keys(x).sort().join())).size === 1, JSON.stringify(f.map((x) => Object.keys(x))));
+  check('over one day the window says it cannot see stale cash or late payments', /choose the last 4 weeks/.test(flagsNote('2026-12-23', '2026-12-24') || ''));
+  check('…and over four weeks says nothing', flagsNote('2026-11-27', '2026-12-24') === null);
   check('nothing to flag, nothing flagged', flagsOf({ check: { unexplained: 0.4 }, collect: { people: [] }, places: [] }, { today: '2026-12-24', handinsEver: 3 }).length === 0);
 }
+
+/* A save moves none of the cache's version inputs, so a cached statement
+   redrew the driver still holding the cash (review of 2026-12-24). */
+check('the money statements are never served from the response cache',
+  ['/api/money/where', '/api/driver/money-statement'].every((r) => NEVER.some((n) => r.startsWith(n))));
 
 console.log('\n4. one driver');
 {
@@ -353,7 +371,25 @@ console.log('\n5. the routes, on the real tables');
     close(wlD.value, 50 + 500 - 150) && close(wl.places.find((p) => p.key === 'office').value, 150), JSON.stringify(wlD));
   check('and recording them leaves Unexplained exactly where it was', close(wl.check?.unexplained, wl0.check?.unexplained),
     `${wl0.check?.unexplained} → ${wl.check?.unexplained}`);
-  await q(`DELETE FROM driver_ledger WHERE person_id = 1`);
+  /* A REPAYMENT nets the advance (review of 2026-12-24): money given back is
+     not with the driver, and must not be asked for again.
+     REVERSION: sum cash_advance alone and these fail. */
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, settles_via, effective_on, entered_by, note, receipt_sha)
+           VALUES (1, 'Sample Driver', 'human:ahsan', 'repayment', -1, 'advance', -200, 'cash', '2026-12-08', 'ahsan', 'n', NULL)`);
+  const rp = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
+  const rpW = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  const rpC = (rpW.collect?.people || []).find((x) => x.person_id === '1');
+  check('a repayment comes off what the driver holds, on the Money tab, the fleet page and the cash list',
+    close(rp.places?.driver?.value, 50 + 500 - 150 - 200) && close(rpW.places.find((x) => x.key === 'drivers').value, 50 + 500 - 150 - 200)
+    && close(rpC?.with_driver, 200), JSON.stringify([rp.places?.driver?.value, rpC]));
+  check('…and both still balance', close(rp.check?.unexplained, 0) && close(rpW.check?.unexplained, wl0.check?.unexplained));
+  /* A person holding ONLY an advance is on the cash list, from its day. */
+  await q(`INSERT INTO driver (id, full_name) VALUES (77, 'Advance Only')`);
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)
+           VALUES (77, 'Advance Only', 'human:ahsan', 'cash_advance', 1, 'advance', 300, '2026-12-08', 'ahsan', 'n', NULL)`);
+  const ao = ((await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body.collect?.people || []).find((x) => x.person_id === '77');
+  check('a driver holding only an advance is on the cash list, from the advance’s day', close(ao?.with_driver, 300) && ao?.oldest_open_day === '2026-12-08', JSON.stringify(ao));
+  await q(`DELETE FROM driver_ledger WHERE person_id IN (1, 77)`);
 
   /* PHASE 2 — A HOTEL PAYMENT, recorded against the bookings it settles
      (sql/schema_v147.sql). Two bookings charged to a room. */
@@ -364,6 +400,8 @@ console.log('\n5. the routes, on the real tables');
   const owedOf = (w) => w.places.find((p) => p.key === 'owed_hotels').value;
   const h0 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
   check('two room-charge bookings are owed by hotels', close(owedOf(h0), 150), owedOf(h0));
+  const recvBefore = (await get('/api/settlement/receivables?from=2026-12-08&to=2026-12-08')).body;
+  check('…and Settlement › Receivables counts them outstanding before the payment', recvBefore.total_trips === 2, JSON.stringify(recvBefore).slice(0, 300));
   const hp = (body) => post('/api/money/hotel-payment', { settlement_class: 'on_account', covers_from: '2026-12-08', covers_to: '2026-12-08',
     paid_on: '2026-12-20', entered_by: 'ahsan', reference: 'INV-1', ...body });
   const wrong = await hp({ amount: 140 });
@@ -379,8 +417,15 @@ console.log('\n5. the routes, on the real tables');
   check('paid bookings leave Owed by hotels', close(owedOf(h1), 0), owedOf(h1));
   check('…and count In the bank as Hotel payments', close(h1.places.find((p) => p.key === 'bank').parts.find((x) => x.key === 'hotels')?.value, 150));
   check('…and the check is where it was', close(h1.check.unexplained, h0.check.unexplained), `${h0.check.unexplained} → ${h1.check.unexplained}`);
-  const again = await hp({ dry_run: false });
+  const again = await hp({ amount: 150, dry_run: false });
   check('the same bookings cannot be settled twice', again.status === 422 && /nothing for this payment to settle/.test(JSON.stringify(again.body)));
+  const recvAfter = (await get('/api/settlement/receivables?from=2026-12-08&to=2026-12-08')).body;
+  check('Settlement › Receivables no longer counts the paid bookings outstanding', recvAfter.total_trips === 0
+    && !/Nothing in this data records a receivable being settled/.test(JSON.stringify(recvAfter)), JSON.stringify(recvAfter).slice(0, 300));
+  const badDay = await hp({ covers_to: '2026-02-30' });
+  check('a date that is not on the calendar is refused, not a 500', badDay.status === 422 && /covers_to must be a real/.test(JSON.stringify(badDay.body)), JSON.stringify(badDay.body));
+  const noAmt = await hp({ covers_from: '2026-12-01', dry_run: false });
+  check('saving without the amount the check showed is refused', noAmt.status === 422 && /needs the amount/.test(JSON.stringify(noAmt.body)), JSON.stringify(noAmt.body));
   const nobody = await hp({ entered_by: 'stranger' });
   check('a recorder the ledger does not know is refused', nobody.status === 422 && /not one of the people who may record money/.test(JSON.stringify(nobody.body)));
 

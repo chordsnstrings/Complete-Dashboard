@@ -38,7 +38,7 @@ import { cabmanSeat } from './api/feed_routes.js';
    day at a time — so the mock's landings have Dubai's real hourly shape and
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
-import { assembleWhere, assembleDriver, flagsOf as wmFlags, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
+import { assembleWhere, assembleDriver, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -4812,10 +4812,13 @@ app.get('/api/money/where', (req, r) => {
   const out = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null });
   out.collect = { from, to, unplaced_cash: 140,
     note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded`,
-    people: WM_PEOPLE.map((name, i) => ({ person_id: String(1 + i), name, fleet_id: i % 3 ? 'ecosine' : 'egari',
+    /* Ids no fixture person carries: ids 1..8 are other people in the people
+       fixture, and Received opened the form on one of them. */
+    people: WM_PEOPLE.map((name, i) => ({ person_id: String(9001 + i), name, fleet_id: i % 3 ? 'ecosine' : 'egari',
       platforms: i % 2 ? ['uber'] : ['bolt', 'uber'], collected: 2400 - 210 * i, paid_by_card: 120 + 10 * i, handed_in: 0,
       with_driver: 2280 - 220 * i, oldest_open_day: wmAddDays(from, Math.min(i, 5)), cash_trips: 40 - 3 * i })) };
   out.flags = wmFlags(out, { today, staleDays: req.query.stale_days, handinsEver: 0 });
+  out.flags_note = wmFlagsNote(from, today, req.query.stale_days);
   r.json(out);
 });
 app.get('/api/driver/money-statement', (req, r) => {

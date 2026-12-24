@@ -1137,6 +1137,17 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **A write that moves none of the cache's version inputs is invisible to cached reads** (2026-12-24, WTM review).
+  `api/cache.js` VERSION_SQL moves on a collection run, a rollup or a card link. A ledger hand-in or a hotel payment
+  moves none of them, so a page that reads its own write back (record, then redraw) got the cached answer from
+  before the write. A read whose figures a desk action changes goes on `NEVER`, or VERSION_SQL learns the table.
+* **`assembleDriver` answers `earned: 0` over an empty `by_platform`, and a fareless Uber booking is a key that
+  pushes a line of noughts** (2026-12-24, WTM1b). Printing `earned` raw shows AED 0.00 for a driver who did not
+  work. `statementState` (api/public/earnglance.js) decides: a figure only if a line carries a non-zero amount or
+  the platforms published zero. The Money tab (driverledger.js) still prints it raw — open.
+* **The money statement's riders paid is trip fares only**: an Uber window whose payments report has not arrived
+  reads 0 while `driver_earnings_component 'fare'` holds the fare. And its `riders_paid` / `fee` are REV: a role
+  without REV gets nulls plus `_withheld.REV`, and nulls summed are 0 — read `_withheld` first.
 * **The Today page is at its module cap: a new module on #overview fails `lazy_pages`** (2026-12-24, WTM3). The
   test requires #overview to fetch fewer than 22 modules and it fetched 21; a lazily imported helper for the daily
   money line made 22. Bytes had room (about 27 KB under 1.3e6), modules did not — so a small first-screen

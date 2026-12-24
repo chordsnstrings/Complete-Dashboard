@@ -64,7 +64,10 @@ console.log('\nthe page under Arkiv');
       amount: f.querySelector('.depamount')?.value || '' };
   });
   const first = d.collect.people[0];
-  check('Received opens the hand-in form on that driver', /Cash handed in by/.test(form.heading) && form.person.length > 0, JSON.stringify(form));
+  /* On THAT driver, not merely on somebody (review of 2026-12-24: a
+     non-empty picker passed whoever it named). */
+  check('Received opens the hand-in form on that driver', form.heading.includes(first.name) && form.person.startsWith(first.name)
+    && !/new to the ledger/.test(form.person), JSON.stringify(form));
   check('…with the amount they hold already in it', form.amount === Number(first.with_driver).toFixed(2), `${form.amount} vs ${first.with_driver}`);
 
   /* PHASE 2: a hotel payment is checked before it can be saved, and the
@@ -86,6 +89,20 @@ console.log('\nthe page under Arkiv');
   check('…having sent a dry run with the kind, the dates and the reference', sent.length === 1 && sent[0].dry_run === true
     && sent[0].settlement_class === 'on_account' && sent[0].covers_from === '2026-12-01' && sent[0].covers_to === '2026-12-23'
     && sent[0].reference === 'INV-DEC', JSON.stringify(sent[0]));
+  /* A mistyped amount goes to the server as typed, to be refused — never as
+     NaN → null → "take the bookings' total" (review of 2026-12-24). */
+  await page.fill(`${hp} input[type="text"] >> nth=0`, '12 500');
+  await page.click(`${hp} .btn:not(.primary)`);
+  await page.waitForFunction((n) => window.__hpSent >= n, 2, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  check('a mistyped amount is sent as typed, not dropped', sent.length === 2 && sent[1].amount === '12 500', JSON.stringify(sent[1]));
+  await page.fill(`${hp} input[type="text"] >> nth=0`, '');
+  await page.click(`${hp} .btn:not(.primary)`);
+  await page.waitForTimeout(300);
+  await page.click(`${hp} .btn.primary`);
+  await page.waitForTimeout(500);
+  check('Record saves with the total the check showed, so the large-amount re-confirmation can see it',
+    sent.length === 4 && sent[3].dry_run === false && sent[3].amount === 25070, JSON.stringify(sent.slice(2)));
   await ctx.close();
 }
 

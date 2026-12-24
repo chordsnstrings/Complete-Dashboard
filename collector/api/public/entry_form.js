@@ -177,7 +177,10 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     const p = chosen();
     let msg = '';
     if (p && p.on_the_ledger) {
-      msg = `${p.accounts} account${p.accounts === 1 ? '' : 's'} on this person — an entry counts `
+      /* accounts is null for a person a money page added to the list itself
+         (Where the money is, the phone's Collect today): known, not counted. */
+      msg = p.accounts == null ? 'An entry counts against this person whichever account it is made through.'
+        : `${p.accounts} account${p.accounts === 1 ? '' : 's'} on this person — an entry counts `
         + 'against them whichever account it is made through.';
     } else if (p) {
       /* SAID BEFORE THE MONEY MOVES, not discovered afterwards. Recording
