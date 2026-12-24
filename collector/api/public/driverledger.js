@@ -42,6 +42,7 @@ import { cardMachineDriver } from './card_panel.js';
 import { entryForm } from './entry_form.js';
 import { loadPeople } from './deposit_core.js';
 import { canOpenView } from './access.js';
+import { statementState } from './earnglance.js';
 
 const BOOK_LABEL = { advance: 'Advances', cash: 'Cash', deduction: 'Deductions', pay: 'Pay' };
 
@@ -110,6 +111,17 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   if (d.absent_reason) {
     whereP.body.append(note(d.absent_reason, 'warn'));
     stmtP.panel.remove(); daysP.panel.remove(); handP?.panel.remove();
+    return;
+  }
+  /* Over a window with nothing in it assembleDriver answers earned 0 and
+     places of 0, and this tab printed "Earned AED 0.00" where the Earnings
+     tab says it is not measured (WTM1b's finding; COVERAGE trap). The same
+     guard as that tab (./earnglance.js); an advance or a hand-in in the
+     window is still money to place, so it keeps the statement. */
+  const st = statementState(d, prof, { worked: (d.days || []).some((x) => x.cash_trips > 0) });
+  if (!st.ok && !d.cash_advanced && !d.places?.office?.handed_in) {
+    whereP.body.append(note(`Where their money is over ${windowLabel()} is not measured: ${st.why}.`, 'warn'));
+    stmtP.panel.remove(); daysP.panel.remove();
     return;
   }
   const pl = d.places || {};

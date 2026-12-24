@@ -289,6 +289,26 @@ console.log('\na driver who has a record');
   await ctx.close();
 }
 
+console.log('\nan empty statement is not measured, never AED 0.00 (WTM1b finding)');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.route('**/api/driver/money-statement*', async (r) => {
+    const res = await r.fetch();
+    const b = await res.json();
+    b.by_platform = []; b.earned = 0; b.days = []; b.cash_advanced = null;
+    for (const k of Object.keys(b.places || {})) if (b.places[k] && 'value' in b.places[k]) b.places[k].value = 0;
+    if (b.places?.office) b.places.office.handed_in = 0;
+    return r.fulfill({ response: res, json: b });
+  });
+  await page.goto(`${base}/?skin=classic#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="driver-money-where"] .note, [data-panel="driver-money-where"] .kpi', { timeout: 20000 });
+  const w = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
+  check('Where their money is says not measured, with the reason', /is not measured: /.test(w), w.slice(0, 300));
+  check('…and prints no Earned AED 0.00', !/Earned\s+AED\s*0\.00/i.test(w) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
+  await ctx.close();
+}
+
 console.log('\na driver who has no record — which is most of them');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

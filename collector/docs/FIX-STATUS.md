@@ -8968,3 +8968,36 @@ A read-only review of 7d5cbfb..2258acd found 6 bugs, 3 risks, 5 nits and gaps in
 
 **Proved by revert** (each fix undone, its test fails): overdue rule, repayment netting, negative due, receivables
 exclusion, verification receipt, the typed hotel amount. where_money 118/0, cash_receipt_sms 15/0, where_page 25/0.
+
+## WTM1b – the Earnings tab's At a glance adds up, and is the Money tab's Earned (D6, 2026-12-24)
+
+**Built (merged into this branch from wtm-1b 58753a6; not deployed).** The Earnings tab led with nine tiles from
+four records that did not sum to one another (Gross revenue, Average fare, Bank collection, Net earnings, Tips, Cash
+trips incl. POS, POS payments, Cash in hand, Revenue per km), and Net earnings (driver_day.money) took a commission
+off only where a platform filed a statement — so the Earnings tab and the Money tab printed two "earned" for one
+person over one window. D6: Earned takes every platform's fee off. At a glance is now three rows read from
+`/api/driver/money-statement` (api/public/earnglance.js, pure, lazy through driver.js):
+- **What they earned**: Riders paid − Platform fees + Tips, tolls and adjustments = **Earned** (the hero; under Arkiv
+  the page's one glance band).
+- **How they worked**: Trips (new), Average fare, Tips, Revenue per km — readers unchanged; a plain row.
+- **How the earnings reached the fleet**: Paid to the bank by platforms, Cash collected by the driver, Not paid yet
+  by platforms, Where it is now → the Money tab; then a check line: bank + cash + not paid yet (+ card-machine hotel
+  fares, + cash a supervisor took, + owed by hotels, + Unexplained, each where not nought) = Earned.
+Absent with the true reason, never AED 0.00: not placed on a person; a read that failed; a role refused or revenue
+withheld (`_withheld.REV`); no line on the statement; lines of noughts nobody published; no booking reporting a fare
+(the platform statement's own fare line kept in the reason); a commission not measured; cash over bookings nobody
+labelled (the old cash tile's guards). POS payments and Cash in hand left this tab for the Money tab.
+`arkiv_classic_frozen` driver/drv-0/earnings re-recorded alone (36c220c1492b81ab → 4250c6a89809fed8).
+
+**The Money tab got the same guard** (driverledger.js, `statementState`): over a window with nothing in it it said
+"Earned AED 0.00"; it now says not measured, with the reason, unless an advance or a hand-in is in the window.
+
+**Proved.** earn_glance 41/0 on assembleDriver's own output; reverts: trusting any statement fails 3, Earned from
+day_money fails 3, noFare off fails 3, revHeld off fails 1, HEAD's tabEarnings fails earn_glance §4 and arkiv_people
+driver-earnings. Money tab guard: driver_money_tab 59/0, the guard removed fails 2. Browser suites run by the
+builder: arkiv_people 255/0, earnings_breakdown_ui 28/0, driver_empty_window_page 69/0, driver_fares 19/0,
+phone_arkiv 271/0, phone_focus_motion 103/0, person_address 32/0, lazy_pages 27/0.
+
+**Open:** Where the money went's "the driver's work earned" (money-breakdown, Uber from weekly statements) can
+differ from the Earned hero (money-statement) and does not say why; `api/public/actualearnings.js` is now imported
+by no page.

@@ -1144,7 +1144,7 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 * **`assembleDriver` answers `earned: 0` over an empty `by_platform`, and a fareless Uber booking is a key that
   pushes a line of noughts** (2026-12-24, WTM1b). Printing `earned` raw shows AED 0.00 for a driver who did not
   work. `statementState` (api/public/earnglance.js) decides: a figure only if a line carries a non-zero amount or
-  the platforms published zero. The Money tab (driverledger.js) still prints it raw — open.
+  the platforms published zero. The Money tab (driverledger.js) uses it too since 2026-12-24.
 * **The money statement's riders paid is trip fares only**: an Uber window whose payments report has not arrived
   reads 0 while `driver_earnings_component 'fare'` holds the fare. And its `riders_paid` / `fee` are REV: a role
   without REV gets nulls plus `_withheld.REV`, and nulls summed are 0 — read `_withheld` first.
