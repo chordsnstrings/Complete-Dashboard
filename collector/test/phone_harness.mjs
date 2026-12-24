@@ -145,7 +145,12 @@ export async function phonePage(browser, {
         /* …and so did the per-platform money breakdown (FIX-STATUS EBD,
            2026-12-17): a 404 removes its panel (driver.js tabEarnings), as
            on any server without the route. */
-        if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')) && !fixture?.answers?.[key]) {
+        /* …and the money statement (FIX-STATUS WTM1/WTM1b, 2026-12-24),
+           which the Earnings tab's At a glance reads since WTM1b: a 404 is
+           said in its tiles, each absent with "the money statement could not
+           be read (404 …)" (api/public/earnglance.js) — never a nought. */
+        if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
+          || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
           return;
         }

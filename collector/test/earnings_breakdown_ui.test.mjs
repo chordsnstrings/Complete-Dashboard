@@ -4,9 +4,11 @@
        face (not folded under ⓘ in Arkiv — the focus pass folds prose), the
        Uber week table with a cut week said as such, Bolt's commission and
        what Bolt owes the fleet, and the bookings that never ran;
-     · the tiles keep their FIGURES and lead their sub-lines with what they
-       cover: Net earnings names Bolt at its trip prices, Bank collection
-       names Uber's payouts only, Cash in hand splits by platform;
+     · the tiles above it are the money statement's since WTM1b
+       (api/public/earnglance.js, test/earn_glance.test.mjs): the three
+       tiles this panel used to relabel (Net earnings, Bank collection, Cash
+       in hand) have left the tab, so nothing relabels a tile any more, and
+       the lede names the Net earnings tile where it still is — the Overview;
      · a server without the route (404) removes the panel and leaves the
        tiles as they were; any other failure is said in the panel, in words,
        and never holds the rest of the tab.
@@ -28,7 +30,7 @@ async function open({ skin = 'classic', breakdown = null } = {}) {
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
   if (breakdown) await page.route('**/api/driver/money-breakdown*', (r) => r.fulfill(breakdown));
   await page.goto(`${base}/?ui=desktop&skin=${skin}#driver/drv-0/earnings`, { waitUntil: 'load' });
-  await page.waitForSelector('text=Net earnings', { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('text=Earned', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(900);
   const where = page.locator('[data-panel="earn-where"]');
   const out = {
@@ -41,6 +43,9 @@ async function open({ skin = 'classic', breakdown = null } = {}) {
     quote: await where.locator('text=/never ran carried a price quoted/').count(),
     quoteText: flat(await where.locator('text=/never ran carried a price quoted/').first().textContent().catch(() => '')),
     body: flat(await page.locator('body').innerText()),
+    /* textContent, not innerText: the labels are uppercased by CSS. */
+    tiles: flat(await page.evaluate(() => [...document.querySelectorAll('#view .kpis > .kpi')]
+      .map((k) => `${k.querySelector('.l')?.textContent || ''} ${k.querySelector('.n')?.textContent || ''}`).join(' | '))),
   };
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/earn-where-${skin}${breakdown ? `-${breakdown.status}` : ''}.png`, fullPage: true });
   await ctx.close();
@@ -53,7 +58,7 @@ for (const skin of ['classic', 'arkiv']) {
   check('the tab draws without a page error', v.errs.length === 0, v.errs.join(' | '));
   check('the panel is drawn', v.present === 1);
   check('…its lede gives the corrected total on the face, beside the tile and why they differ', v.ledeShown
-    && /work earned AED 9,034\.43/.test(v.where) && /Net earnings tile reads AED 9,334\.25, AED 299\.82 more/.test(v.where), v.where.slice(0, 400));
+    && /work earned AED 9,034\.43/.test(v.where) && /Net earnings tile on the Overview reads AED 9,334\.25, AED 299\.82 more/.test(v.where), v.where.slice(0, 400));
   check('…Uber week by week: the cut week says so; a whole week shows its bank payout', /1 of 7 days/.test(v.where)
     && /none dated here/.test(v.where) && /1,845\.08/.test(v.where), v.where.slice(0, 600));
   check('…Bolt from its own orders: commission, the cash rides kept, and what Bolt owes the fleet',
@@ -61,10 +66,12 @@ for (const skin of ['classic', 'arkiv']) {
   check('…the bookings that never ran are named with their quote, as counted nowhere', v.quote === 1
     && /9 Bolt bookings that never ran carried a price quoted to the rider, AED 623\.00 in all\. Bolt charged nothing on them/.test(v.quoteText), v.quoteText);
   check('…no gendered wording about the driver', !/\b(his|he|him)\b/i.test(v.where), (v.where.match(/.{30}\b(his|he|him)\b.{30}/i) || [''])[0]);
-  check('the Net earnings tile leads with what it adds: Uber after its fee + Bolt at its trip prices',
-    /Uber after its fee \+ Bolt at its trip prices, before its commission/.test(v.body), '');
+  /* WTM1b: the tiles it led are gone, so no tile carries its lead. REVERSION:
+     put relabelEarnTiles back on EARN_TILES with a Net earnings tile and the
+     lead returns. */
+  check('no tile on the tab is relabelled by this panel any more (the tiles it led have left)',
+    !/by platform it is AED/.test(v.body) && !/payouts only, dated in this window/.test(v.body) && !/Net earnings\s*AED/.test(v.tiles), v.tiles.slice(0, 300));
   check('…and no tile claims to include a quote any more', !/quoted on|never ran included/.test(v.body));
-  check('the Bank collection tile says it is Uber\u2019s payouts only, and how Bolt pays', /Uber\u2019s payouts only/.test(v.body) && /Bolt pays the fleet weekly in one sum/.test(v.body), '');
 }
 
 console.log('Bolt from trip prices (its order feed did not answer):');
@@ -157,10 +164,11 @@ console.log('Hours online, absent: the server\u2019s reason (CAL-T8):');
 console.log('failures:');
 const gone = await open({ breakdown: { status: 404, json: { error: 'not found' } } });
 check('a server without the route (404): no panel, no page error', gone.present === 0 && gone.errs.length === 0, gone.errs.join(' | '));
-check('…and the tiles are left as they were', !/Uber\u2019s payouts only/.test(gone.body) && !/Bolt at its trip prices/.test(gone.body) && /Net earnings/.test(gone.body));
+check('…and the tiles are left as they were: the money statement\u2019s, Earned among them', !/Uber\u2019s payouts only/.test(gone.body) && !/Bolt at its trip prices/.test(gone.body)
+  && /Riders paid/.test(gone.tiles) && /Earned\s*AED [\d,]+\.\d\d/.test(gone.tiles), gone.tiles.slice(0, 300));
 const bad = await open({ breakdown: { status: 500, json: { error: 'boom' } } });
 check('any other failure is said in the panel, in words, and the tab still draws', bad.present === 1
-  && /Where the money went could not be read/.test(bad.where) && /Net earnings/.test(bad.body) && bad.errs.length === 0, bad.where);
+  && /Where the money went could not be read/.test(bad.where) && /Earned\s*AED [\d,]+\.\d\d/.test(bad.tiles) && bad.errs.length === 0, bad.where);
 
 await browser.close(); srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

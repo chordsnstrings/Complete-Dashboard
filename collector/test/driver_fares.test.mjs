@@ -166,12 +166,21 @@ check('a priced channel still shows its trip fares, unchanged',
   num(find(hv, /^Fares$/i)?.v) === 2400, JSON.stringify(find(hv, /^Fares$/i)));
 
 const earn = await tiles(`#driver/${RIDE}/earnings?${W}`);
-const booked = find(earn, /^Gross revenue$/i);
-check('the Earnings tab’s Booked revenue tile shows it too',
-  num(booked?.v) === 1200, JSON.stringify(booked));
-check('…and says it is the statement’s line, not the trips’',
-  /statement/i.test(booked?.s || '') && /no trip of theirs reports a fare/i.test(booked?.s || ''),
-  (booked?.s || '').slice(0, 200));
+/* SINCE WTM1b the Earnings tab's money is the money statement
+   (api/public/earnglance.js), built from the bookings' own fares so that its
+   row adds up to Earned. Rania's bookings carry none, and her account is not
+   placed on a person here, so there is no statement — Riders paid there
+   cannot be AED 1,200 (a figure from another record, in a row that must
+   sum), and must not be a dash or a nought either: it is ABSENT, with its
+   reason in the value slot (Arkiv), and the reason keeps the statement's
+   fare line, AED 1,200.00, which is the fact this file exists to keep on the
+   page. REVERSION: drop the statementFares clause from the absent Riders
+   paid in earnglance.js and the second check fails. */
+const booked = find(earn, /^Riders paid$/i);
+check('the Earnings tab\u2019s Riders paid is not a figure the bookings do not carry',
+  booked && !/^AED/.test(booked.v) && !/^(—|\u2014)$/.test(booked.v), JSON.stringify(booked));
+check('…and still says the platform\u2019s statement reports the fare, AED 1,200.00',
+  /own statement reports AED 1,200\.00 of fares over 1 period/.test(booked?.s || ''), (booked?.s || '').slice(0, 300));
 
 await browser.close();
 server.close();
