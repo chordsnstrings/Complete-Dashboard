@@ -9039,4 +9039,10 @@ closes to the fils). Reverts: no Bolt tips read fails 4; tips not owed by the pl
 fails 1; the Tolls tile removed breaks earn_glance. earn_glance 41/0, driver_empty_window_page 69/0, arkiv_people
 driver-earnings 20/0, where_page 26/0, driver_money_tab 60/0, mockapi 10/0.
 
-**Not deployed.**
+**Deployed 2026-12-24 15:50 UTC** (5cd6add, PR 100; /api/health commit 5cd6add). On production, last 4 weeks: Uber tips
+AED 7,320.95 (tolls in refunds and expenses, AED 41,267.86, said so); Bolt tips AED 21.00 and tolls AED 313.00, "at
+least" — 341 of 486 Bolt trips are Ecosine's, outside the order feed; Yango tips AED 16.75, tolls AED 151.20; hotel
+absent with its reason. Per driver: a hotel driver absent with the reason; an Uber driver AED 26.14 / 21.60; an
+Ecosine Bolt account "none of these 5 Bolt trips is in Bolt's order feed"; an Egari Bolt driver AED 0.00 / 30.50; a
+Yango driver AED 4.00 / 35.70. Screenshot of a mixed driver's Earnings tab: Tips and Tolls (Salik) apart, Tip rate in
+the work row, and the row closes on Earned (13,375.33 − 3,176.52 + 87.09 + 62.70 = 10,348.60).
