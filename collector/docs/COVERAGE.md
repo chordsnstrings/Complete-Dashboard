@@ -1137,6 +1137,12 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **Tips and tolls per driver live in three different places, and nowhere for the hotel** (2026-12-24, TIPS). Uber:
+  `driver_statement_day.tips` / `.salik` (daily statements; the fleet statement hides tolls in refunds_expenses).
+  Bolt: `bolt_fi_order.raw->'order_price'->>'tip'` / `'toll_fee'`, outside the portal price, Egari only (Ecosine's
+  orders are refused to this client). Yango: `ledger_entry` category `tip` / `card_toll_road`, per driver_profile_id —
+  every transaction is stored even though `platform_account_day` keeps only daily fleet totals. Hotel: no field.
+  Read them from those; never sum a platform you did not read into a nought.
 * **A write that moves none of the cache's version inputs is invisible to cached reads** (2026-12-24, WTM review).
   `api/cache.js` VERSION_SQL moves on a collection run, a rollup or a card link. A ledger hand-in or a hotel payment
   moves none of them, so a page that reads its own write back (record, then redraw) got the cached answer from

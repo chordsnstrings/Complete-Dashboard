@@ -175,7 +175,11 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   const table = [
     line('Riders paid', (r) => r.riders_paid, sumOf((r) => r.riders_paid)),
     line('Less the platform’s fee or commission', (r) => r.fee, rows.some((r) => r.fee == null) ? null : sumOf((r) => r.fee)),
-    line('Plus tips and tolls', (r) => r.adjustments, sumOf((r) => r.adjustments)),
+    /* Tips and tolls, each its own line (the operator, 2026-12-24); a
+       platform that files neither (the hotel) reads —, and "at least" marks
+       a line read in part. The reasons are under the table. */
+    line('Plus tips', (r) => r.tips, rows.every((r) => r.tips == null) ? null : sumOf((r) => r.tips)),
+    line('Plus tolls (Salik)', (r) => r.tolls, rows.every((r) => r.tolls == null) ? null : sumOf((r) => r.tolls)),
     line('Earned', (r) => r.earned, d.earned),
     line('Paid into the bank by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
     line('Cash the driver collected', (r) => r.cash, pl.driver?.collected),
@@ -190,6 +194,10 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   ];
   stmtP.body.innerHTML = '';
   stmtP.body.append(tableFrom(table, cols.map((c) => ({ ...c, render: (r) => (c.key === 'line' ? esc(r.line) : esc(r[c.key] ?? '')) })), { compact: true }));
+  for (const r of rows) {
+    const why = r.tips_tolls_absent_reason || r.tips_tolls_at_least_reason;
+    if (why) stmtP.body.append(el('p', 'cap dim', `${esc(PL[r.platform] || r.platform)} tips and tolls${r.tips_tolls_absent_reason ? ' are not shown' : ' are at least these'}: ${esc(why)}.`));
+  }
 
   /* Cash, day by day. */
   daysP.body.innerHTML = '';

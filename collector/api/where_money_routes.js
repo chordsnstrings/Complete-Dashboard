@@ -130,10 +130,32 @@ export function settleOf(wireDays, platform, fleet, day, today) {
      wireDays     Map 'platform|fleet|day' → amount
      wireChecks[] {fleet, paid_on, amount, opening}     Uber's own check
      collect[]    the per-person rows (passed through, already worked out) */
+/* Bolt's and Yango's tips and tolls into the platform totals: the fleet is
+   owed them like the fare (Bolt credits them to its balance and pays them
+   with the Monday wire; Yango sends no record of paying, so they stay owed).
+   `byFleet` keys Bolt's landings by fleet, as the fleet page does. */
+function addTipsTolls(P, tt, wireDays, today, lands, byFleet) {
+  for (const r of tt?.rows || []) {
+    const x = P[r.platform];
+    if (!x) continue;
+    const v = (N(r.tips) || 0) + (N(r.tolls) || 0);
+    x.tips += N(r.tips) || 0; x.tolls += N(r.tolls) || 0;
+    if (!v) continue;
+    if (r.platform === 'yango') { x.owed += v; continue; }
+    const s = settleOf(wireDays, 'bolt', r.fleet, r.day, today);
+    if (s.paid) x.paid += v;
+    else {
+      x.owed += v;
+      const k = byFleet ? `bolt|${r.fleet}|${s.on}` : `bolt|${s.on}`;
+      lands.set(k, { platform: 'bolt', ...(byFleet ? { fleet: r.fleet } : {}), on: s.on, overdue: s.overdue, amount: (lands.get(k)?.amount || 0) + v });
+    }
+  }
+}
+
 export function assembleWhere(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null,
     card = null, handins = { ever: 0, amount: 0 }, advances = { ever: 0, amount: 0 }, wireDays = new Map(), wireChecks = [],
-    cashBasis = {}, platform = null, fleet = null } = parts;
+    cashBasis = {}, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];          // unexplained, itemised
   const notes = [];
 
@@ -199,7 +221,8 @@ export function assembleWhere(parts) {
 
   /* ── Bolt, Yango, the hotel ───────────────────────────────────────── */
   const P = {};
-  for (const p of ['bolt', 'yango', 'hotel']) P[p] = { riders: 0, off: 0, cash: 0, paid: 0, owed: 0 };
+  for (const p of ['bolt', 'yango', 'hotel']) P[p] = { riders: 0, off: 0, cash: 0, paid: 0, owed: 0, tips: 0, tolls: 0 };
+  addTipsTolls(P, tipsTolls, wireDays, today, lands, true);
   for (const d of others) {
     const x = P[d.platform];
     if (!x) continue;
@@ -226,6 +249,9 @@ export function assembleWhere(parts) {
     byPlatform.push({ platform: 'uber', riders_paid: r2(U.riders), fee: r2(U.fee + U.vat),
       fee_parts: { service_fee: r2(U.fee), vat_on_fee: r2(U.vat) },
       adjustments: r2(U.tips + U.refunds), adjustment_parts: { tips: r2(U.tips), refunds_expenses: r2(U.refunds) },
+      tips: r2(U.tips), tolls: null, refunds: r2(U.refunds),
+      tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null,
+      tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here: see Refunds and tolls',
       earned: r2(uberEarned),
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
         + (U.unstatedDays ? ` — ${U.unstatedDays} day(s) not on it are valued from the trips alone` : '')
@@ -234,8 +260,10 @@ export function assembleWhere(parts) {
   for (const p of ['bolt', 'yango']) {
     if (!want(p) || !P[p].riders) continue;
     const c = commission[p] || {};
+    const tt = tipsTollsFields(p, P[p], tipsTolls);
     byPlatform.push({ platform: p, riders_paid: r2(P[p].riders), fee: unmeasured(p) ? null : r2(-P[p].off),
-      adjustments: 0, earned: unmeasured(p) ? null : r2(P[p].riders - P[p].off),
+      ...tt, adjustments: r2((tt.tips || 0) + (tt.tolls || 0)),
+      earned: unmeasured(p) ? null : r2(P[p].riders - P[p].off + (tt.tips || 0) + (tt.tolls || 0)),
       absent_reason: unmeasured(p)
         ? `no ${p === 'bolt' ? 'Bolt order' : 'Yango fee'} was received for any of these dates, so what ${p === 'bolt' ? 'Bolt' : 'Yango'} kept cannot be measured` : null,
       basis: c.kept != null
@@ -244,7 +272,7 @@ export function assembleWhere(parts) {
         : `${p === 'bolt' ? 'Bolt’s own orders' : 'Yango’s ledger fee'}` });
   }
   if (want('hotel') && P.hotel.riders) {
-    byPlatform.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, adjustments: 0,
+    byPlatform.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, ...tipsTollsFields('hotel', P.hotel), adjustments: 0,
       earned: r2(P.hotel.riders), basis: 'the hotel’s fares; the fleet’s own channel keeps no fee' });
   }
   const anyEarnedNull = byPlatform.some((b) => b.earned == null);
@@ -419,7 +447,7 @@ export function assembleWhere(parts) {
 export function assembleDriver(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null, card = null,
     handins = { ever: 0, amount: 0, byDay: new Map() }, advances = { ever: 0, amount: 0, byDay: new Map() },
-    wireDays = new Map(), cashDays = [] } = parts;
+    wireDays = new Map(), cashDays = [], tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];
   const U = { riders: 0, fee: 0, tips: 0, salik: 0, paid: 0, owed: 0, unstated: 0, cash: 0, unstatedDays: 0, unstatedPaidDays: 0 };
   const lands = new Map();
@@ -450,7 +478,8 @@ export function assembleDriver(parts) {
     }
   }
   const P = {};
-  for (const p of ['bolt', 'yango', 'hotel']) P[p] = { riders: 0, off: 0, cash: 0, paid: 0, owed: 0 };
+  for (const p of ['bolt', 'yango', 'hotel']) P[p] = { riders: 0, off: 0, cash: 0, paid: 0, owed: 0, tips: 0, tolls: 0 };
+  addTipsTolls(P, tipsTolls, wireDays, today, lands, false);
   for (const d of others) {
     const x = P[d.platform];
     if (!x) continue;
@@ -470,21 +499,28 @@ export function assembleDriver(parts) {
 
   const rows = [];
   if (U.riders || uberDays.length) {
+    /* Tips and tolls apart (the operator, 2026-12-24). Uber files both per
+       driver only on its daily statement: a day without one is valued from
+       the trips, which carry neither, so the two are then "at least". */
     rows.push({ platform: 'uber', riders_paid: r2(U.riders), fee: r2(U.fee), adjustments: r2(U.tips + U.salik),
+      tips: r2(U.tips), tolls: r2(U.salik), tips_tolls_absent_reason: null,
+      tips_tolls_at_least_reason: U.unstatedDays ? `${U.unstatedDays} Uber day(s) have no daily statement for this driver yet, and only the statement files tips and tolls` : null,
       earned: r2(U.riders + U.fee + U.tips + U.salik),
       bank: r2(U.paid), cash: r2(U.cash), owed: r2(U.owed + U.unstated) });
   }
   for (const p of ['bolt', 'yango']) {
     if (!P[p].riders) continue;
     const um = unmeasured(p);
-    rows.push({ platform: p, riders_paid: r2(P[p].riders), fee: um ? null : r2(-P[p].off), adjustments: 0,
-      earned: um ? null : r2(P[p].riders - P[p].off), bank: p === 'bolt' ? (um ? null : r2(P[p].paid)) : null,
+    const tt = tipsTollsFields(p, P[p], tipsTolls);
+    const extra = (tt.tips || 0) + (tt.tolls || 0);
+    rows.push({ platform: p, riders_paid: r2(P[p].riders), fee: um ? null : r2(-P[p].off), adjustments: r2(extra), ...tt,
+      earned: um ? null : r2(P[p].riders - P[p].off + extra), bank: p === 'bolt' ? (um ? null : r2(P[p].paid)) : null,
       bank_absent_reason: p === 'yango' ? 'Yango sends no record of paying the fleet' : null,
       cash: r2(P[p].cash), owed: um ? null : r2(P[p].owed),
       absent_reason: um ? `what ${p === 'bolt' ? 'Bolt' : 'Yango'} kept is not measured for these dates` : null });
   }
   if (P.hotel.riders) {
-    rows.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, adjustments: 0, earned: r2(P.hotel.riders),
+    rows.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, adjustments: 0, ...tipsTollsFields('hotel', P.hotel), earned: r2(P.hotel.riders),
       bank: null, cash: r2(P.hotel.cash), owed: null });
   }
   const earnedNull = rows.some((x) => x.earned == null);
@@ -636,6 +672,88 @@ async function readCommission(q, from, to, accounts = null) {
 }
 
 const keyFD = (f, d) => `${f}|${d}`;
+
+/* TIPS AND TOLLS, EACH ITS OWN LINE, ON EVERY PLATFORM THAT FILES THEM
+   ───────────────────────────────────────────────────────────────────
+   The operator, 2026-12-24, over a driver whose month was all hotel trips:
+   "how come there's no tips or tolls? and each should be separated. And also
+   update driver api for others". The statement read tips and Salik from
+   Uber's daily statements only, as one "tips, tolls and adjustments" figure,
+   and printed AED 0.00 for every other platform — a nought nobody measured.
+   What each platform actually files, measured on production's own API probe
+   (/api/probe/results, 2026-12-24):
+     Uber   per driver per day in its daily statements: driver_statement_day
+            .tips and .salik. (The fleet statement files tips apart and tolls
+            inside "refunds and expenses".)
+     Bolt   per ORDER: order_price.tip and order_price.toll_fee (filled on the
+            finished orders), outside the portal's price (ride_price +
+            booking_fee) and credited to the fleet's Bolt balance, so paid
+            with the weekly wire. Kept whole in bolt_fi_order.raw. Only orders
+            carry them, and this client may read Egari's orders only (Ecosine
+            answers COMPANIES_NOT_ALLOWED): a Bolt trip not in the order feed
+            has no tip or toll to read, and the line says how many.
+     Yango  per TRANSACTION, with driver_profile_id: category tip and
+            card_toll_road ("Toll road payment by card"), outside the card
+            fare. Every transaction is kept in ledger_entry.
+     Hotel  the trip report has no tip or toll field at all. */
+const ORDER_PRICE = (k) => `(CASE WHEN o.raw->'order_price'->>'${k}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (o.raw->'order_price'->>'${k}')::numeric END)`;
+export async function readTipsTolls(q, { from, to, fleet = null, platform = null, boltIds = null, yangoIds = null }) {
+  const want = (x) => platform == null || platform === x;
+  const none = Promise.resolve([]);
+  const [boltRows, boltCover, yangoRows, yangoHeld] = await Promise.all([
+    /* On the TRIP's day and fleet, the ones its fare is counted on. */
+    want('bolt') && boltIds !== false ? q(`SELECT 'bolt' AS platform, t.fleet_id, to_char((t.requested_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day,
+           round(coalesce(sum(${ORDER_PRICE('tip')}), 0), 2)::float AS tips, round(coalesce(sum(${ORDER_PRICE('toll_fee')}), 0), 2)::float AS tolls
+      FROM bolt_fi_order o JOIN trip t ON t.platform = 'bolt' AND t.external_id = o.trip_external_id
+     WHERE o.status = 'finished' AND o.disposition IN ('enriched', 'inserted')
+       AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+       AND ($3::text IS NULL OR t.fleet_id = $3) AND ($4::text[] IS NULL OR t.driver_ext_id = ANY($4::text[]))
+     GROUP BY 1, 2, 3`, [from, to, fleet, boltIds]) : none,
+    want('bolt') && boltIds !== false ? q(`SELECT count(*) FILTER (WHERE n.has_fare)::int AS priced,
+           count(*) FILTER (WHERE n.has_fare AND t.raw ? 'fleet_integration')::int AS in_feed
+      FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
+     WHERE n.platform = 'bolt' AND n.is_booking AND n.local_day BETWEEN $1::date AND $2::date
+       AND ($3::text IS NULL OR n.fleet_id = $3) AND ($4::text[] IS NULL OR t.driver_ext_id = ANY($4::text[]))`, [from, to, fleet, boltIds]) : none,
+    want('yango') && yangoIds !== false ? q(`SELECT 'yango' AS platform, fleet_id, to_char((event_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day,
+           round(coalesce(sum(amount) FILTER (WHERE category = 'tip'), 0), 2)::float AS tips,
+           round(coalesce(sum(amount) FILTER (WHERE category = 'card_toll_road'), 0), 2)::float AS tolls
+      FROM ledger_entry WHERE platform = 'yango' AND category IN ('tip', 'card_toll_road')
+       AND event_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND event_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+       AND ($3::text IS NULL OR fleet_id = $3) AND ($4::text[] IS NULL OR driver_ext_id = ANY($4::text[]))
+     GROUP BY 1, 2, 3`, [from, to, fleet, yangoIds]) : none,
+    /* Whether Yango's ledger was collected over the window at all: any row of
+       any driver. An empty answer for THIS driver is then a real nought. */
+    want('yango') && yangoIds !== false ? q(`SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE platform = 'yango'
+       AND event_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND event_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')) AS held`, [from, to]) : none,
+  ]);
+  return { rows: [...boltRows, ...yangoRows].map((r) => ({ platform: r.platform, fleet: r.fleet_id, day: r.day, tips: Number(r.tips) || 0, tolls: Number(r.tolls) || 0 })),
+    bolt: { priced: Number(boltCover[0]?.priced) || 0, in_feed: Number(boltCover[0]?.in_feed) || 0 },
+    yango: { held: Boolean(yangoHeld[0]?.held) } };
+}
+
+/* The tips and tolls fields of one platform's line: a value, or null with
+   the true reason, and "at least" where part of the platform is not read. */
+export function tipsTollsFields(platform, x, tt = {}) {
+  const out = { tips: r2(x.tips || 0), tolls: r2(x.tolls || 0), tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null };
+  if (platform === 'hotel') {
+    return { tips: null, tolls: null, tips_tolls_absent_reason: 'the hotel trip report has no tip or toll field, so none can be shown', tips_tolls_at_least_reason: null };
+  }
+  if (platform === 'bolt') {
+    const b = tt.bolt || { priced: 0, in_feed: 0 };
+    if (b.priced > 0 && b.in_feed === 0) {
+      return { tips: null, tolls: null, tips_tolls_at_least_reason: null,
+        tips_tolls_absent_reason: `none of these ${b.priced} Bolt trip(s) is in Bolt’s order feed, and only an order carries its tip and toll (this client may read Egari’s orders, not Ecosine’s)` };
+    }
+    if (b.priced > b.in_feed) {
+      out.tips_tolls_at_least_reason = `${b.priced - b.in_feed} of ${b.priced} Bolt trips are not in Bolt’s order feed (this client may read Egari’s orders, not Ecosine’s), so their tips and tolls are not counted`;
+    }
+  }
+  if (platform === 'yango' && !(tt.yango || {}).held) {
+    return { tips: null, tolls: null, tips_tolls_at_least_reason: null,
+      tips_tolls_absent_reason: 'Yango’s ledger, which files tips and card tolls, was not collected for these dates' };
+  }
+  return out;
+}
 
 async function readFleet(q, p, F, W, today) {
   const [from, to, platform, fleet] = p;
@@ -963,8 +1081,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
         off: off.get(k) || 0, cash: cash.get(k) || 0 };
     }).filter((d) => d.day >= from && d.day <= to && (fleet == null || d.fleet === fleet));
     const collect = await readCollect(q, p, card);
+    const tipsTolls = await readTipsTolls(q, { from, to: [to, today].sort()[0], fleet, platform });
     const out = assembleWhere({
-      from, to, today, fleet, platform, uberDays, others,
+      from, to, today, fleet, platform, uberDays, others, tipsTolls,
       commission: { bolt: { measured: !boltUnmeasured, ...(kept.bolt || {}) }, yango: { measured: !yangoUnmeasured, ...(kept.yango || {}) } },
       cashBasis, hotel: hotelSplit(r.hotelRows), card,
       handins: { ever: r.handRow?.ever || 0, amount: Number(r.handRow?.amount) || 0,
@@ -1161,8 +1280,12 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       return { platform: pl, fleet: f || null, day, fares: fares.get(k) || 0, off: off.get(k) || 0, cash: cash.get(k) || 0 };
     }).filter((o) => o.day >= from && o.day <= to);
 
+    /* Tips and tolls of THIS person's Bolt and Yango accounts; a platform
+       they hold no account on is not asked (false). */
+    const idsOf = (pl) => { const xs = accts.filter((a) => a.platform === pl).map((a) => a.external_id); return xs.length ? xs : false; };
+    const tipsTolls = await readTipsTolls(q, { from, to: tripTo, boltIds: idsOf('bolt'), yangoIds: idsOf('yango') });
     const out = assembleDriver({
-      from, to, today, uberDays, others,
+      from, to, today, uberDays, others, tipsTolls,
       commission: { bolt: { measured: !unm.bolt }, yango: { measured: !unm.yango } },
       hotel: hotelSplit(hotelRows), card,
       handins: { ever: everRow?.ever || 0, amount: sum(hand, (h) => h.amount), byDay: new Map(hand.map((h) => [h.day, Number(h.amount) || 0])) },

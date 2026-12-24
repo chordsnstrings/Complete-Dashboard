@@ -280,6 +280,26 @@ console.log('\n4. one driver');
   check('balanced', close(out.check.unexplained, 0), JSON.stringify(out.check));
 }
 
+console.log('\n4b. tips and tolls flow into Earned and into what the platform owes');
+{
+  const base = { from: '2026-12-08', to: '2026-12-08', today: '2026-12-20', uberDays: [],
+    others: [{ platform: 'yango', fleet: 'ecosine', day: '2026-12-08', fares: 60, off: 15, cash: 0 },
+      { platform: 'bolt', fleet: 'egari', day: '2026-12-08', fares: 100, off: 30, cash: 0 }],
+    commission: { bolt: { measured: true }, yango: { measured: true } }, wireDays: new Map([['bolt|egari|2026-12-14', 79]]) };
+  const tt = { rows: [{ platform: 'yango', fleet: 'ecosine', day: '2026-12-08', tips: 3, tolls: 4.5 }, { platform: 'bolt', fleet: 'egari', day: '2026-12-08', tips: 5, tolls: 4 }],
+    bolt: { priced: 1, in_feed: 1 }, yango: { held: true } };
+  const a = assembleDriver({ ...base, tipsTolls: tt });
+  const y = a.by_platform.find((b) => b.platform === 'yango');
+  const b = a.by_platform.find((x) => x.platform === 'bolt');
+  check('Yango: Earned = riders paid − commission + tips + tolls', close(y?.earned, 60 - 15 + 7.5) && close(y?.tips, 3) && close(y?.tolls, 4.5), JSON.stringify(y));
+  check('Bolt: the tips and tolls ride the Monday wire into the bank', close(b?.earned, 79) && close(a.places.bank.parts.bolt, 79), JSON.stringify([b, a.places.bank.parts]));
+  check('Yango’s owed carries its tips and tolls (it sends no record of paying)', close(a.places.owed_platforms.value, 52.5), a.places.owed_platforms.value);
+  check('…and the statement closes to the fils', close(a.check.unexplained, 0), JSON.stringify(a.check));
+  const none = assembleDriver({ ...base, tipsTolls: { rows: [], bolt: { priced: 1, in_feed: 0 }, yango: { held: false } } });
+  check('nothing read: both lines absent with their reasons, Earned without them, still closing',
+    none.by_platform.every((x) => x.tips === null && x.tips_tolls_absent_reason) && close(none.check.unexplained, 0), JSON.stringify(none.by_platform));
+}
+
 console.log('\n5. the routes, on the real tables');
 {
   const db = new PGlite();
@@ -353,6 +373,58 @@ console.log('\n5. the routes, on the real tables');
   const twinBolt = (twin.by_platform || []).find((b) => b.platform === 'bolt');
   check('the person’s own statement takes the same commission off', close(twinBolt?.fee, -30), JSON.stringify(twin.by_platform));
 
+  /* TIPS AND TOLLS, EACH ITS OWN LINE, ON EVERY PLATFORM THAT FILES THEM
+     (the operator, 2026-12-24). Bolt: the order's own tip and toll_fee,
+     outside the price, credited to Bolt's balance — so they add to Earned
+     and to what Bolt pays, and the check still closes.
+     REVERSION: drop the Bolt tips query and the line reads 0 tips; drop
+     addTipsTolls and the check stops closing by AED 9. */
+  await q(`UPDATE trip SET raw = '{"fleet_integration":{"kind":"enriched"}}'::jsonb WHERE external_id = 'b2-1'`);
+  await q(`UPDATE bolt_fi_order SET raw = '{"order_price":{"ride_price":95,"tip":5,"toll_fee":4}}'::jsonb WHERE order_reference = 'ord-b2-1'`);
+  const tt = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
+  const ttBolt = (tt.by_platform || []).find((b) => b.platform === 'bolt');
+  check('Bolt: tips and tolls are two lines, read off the order', close(ttBolt?.tips, 5) && close(ttBolt?.tolls, 4), JSON.stringify(ttBolt));
+  check('…they are part of Earned', close(ttBolt?.earned, 70 + 9), ttBolt?.earned);
+  check('…and the statement still balances', close(tt.check?.unexplained, twin.check?.unexplained), `${twin.check?.unexplained} → ${tt.check?.unexplained}`);
+  const ttUber = (tt.by_platform || []).find((b) => b.platform === 'uber');
+  check('Uber: tips and tolls apart too (here noughts the statement measured, or at least with the reason)',
+    ttUber && 'tips' in ttUber && 'tolls' in ttUber && (ttUber.tips_tolls_at_least_reason == null || /daily statement/.test(ttUber.tips_tolls_at_least_reason)), JSON.stringify(ttUber));
+  const egTT = (await get('/api/money/where?from=2026-12-08&to=2026-12-08&fleet=egari')).body;
+  const egTTBolt = (egTT.top?.by_platform || []).find((b) => b.platform === 'bolt');
+  check('the fleet page carries the same Bolt tips and tolls, and balances', close(egTTBolt?.tips, 5) && close(egTTBolt?.tolls, 4)
+    && close(egTT.check?.unexplained, eg.check?.unexplained), JSON.stringify([egTTBolt, egTT.check]));
+  /* A Bolt trip not in Bolt's order feed (Ecosine's orders are refused to
+     this client): its tip and toll are not read, and the line says so. */
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
+           VALUES ('bolt', 'ecosine', 'b2-2', 'B-2', 'Twin Fleet', 'L4', '2026-12-08T11:00:00+04', '2026-12-08T11:20:00+04', 'completed', 40, 'in_app', 'AED')`);
+  const tt2 = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
+  const tt2Bolt = (tt2.by_platform || []).find((b) => b.platform === 'bolt');
+  check('a Bolt trip outside the order feed makes tips and tolls "at least", with how many and why',
+    close(tt2Bolt?.tips, 5) && /1 of 2 Bolt trips are not in Bolt’s order feed/.test(tt2Bolt?.tips_tolls_at_least_reason || ''), JSON.stringify(tt2Bolt));
+  await q(`DELETE FROM trip WHERE external_id = 'b2-2'`);
+  /* Yango: the ledger's tip and card_toll_road, per driver profile. */
+  await q(`INSERT INTO driver (id, full_name) VALUES (3, 'Yango Driver')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('yango', 'Y-3', 3, 'human')`);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
+           VALUES ('yango', 'ecosine', 'y3-1', 'Y-3', 'Yango Driver', 'L6', '2026-12-08T13:00:00+04', '2026-12-08T13:20:00+04', 'completed', 60, 'card', 'AED')`);
+  const y0 = (await get('/api/driver/money-statement?person=3&from=2026-12-08&to=2026-12-08')).body;
+  const y0Line = (y0.by_platform || []).find((b) => b.platform === 'yango');
+  check('Yango with no ledger collected for the dates: tips and tolls absent, with the reason, not AED 0.00',
+    y0Line && y0Line.tips === null && y0Line.tolls === null && /Yango’s ledger/.test(y0Line.tips_tolls_absent_reason || ''), JSON.stringify(y0Line));
+  await q(`INSERT INTO ledger_entry (platform, external_id, fleet_id, driver_ext_id, event_at, category, amount)
+           VALUES ('yango', 'yt-1', 'ecosine', 'Y-3', '2026-12-08T13:30:00+04', 'tip', 3),
+                  ('yango', 'yt-2', 'ecosine', 'Y-3', '2026-12-08T13:30:00+04', 'card_toll_road', 4.5),
+                  ('yango', 'yt-3', 'ecosine', 'Y-OTHER', '2026-12-08T14:00:00+04', 'tip', 99)`);
+  const y1 = (await get('/api/driver/money-statement?person=3&from=2026-12-08&to=2026-12-08')).body;
+  const y1Line = (y1.by_platform || []).find((b) => b.platform === 'yango');
+  check('Yango: this driver’s tips and card tolls from the ledger, another driver’s left out', close(y1Line?.tips, 3) && close(y1Line?.tolls, 4.5),
+    JSON.stringify(y1Line));
+  check('…measured even where Yango’s commission is not (Earned then absent with that reason, never a guess)',
+    y1Line?.earned === null && /not measured/.test(y1Line?.absent_reason || ''), JSON.stringify(y1Line));
+  await q(`DELETE FROM ledger_entry WHERE platform = 'yango'`);
+  await q(`DELETE FROM trip WHERE external_id = 'y3-1'`);
+  await q(`UPDATE bolt_fi_order SET raw = '{}'::jsonb WHERE order_reference = 'ord-b2-1'`);
+
   const wl0 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
   await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)
            VALUES (1, 'Sample Driver', 'human:ahsan', 'cash_advance', 1, 'advance', 500, '2026-12-08', 'ahsan', 'n', NULL),
@@ -400,6 +472,9 @@ console.log('\n5. the routes, on the real tables');
   const owedOf = (w) => w.places.find((p) => p.key === 'owed_hotels').value;
   const h0 = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
   check('two room-charge bookings are owed by hotels', close(owedOf(h0), 150), owedOf(h0));
+  const h0Hotel = (h0.top?.by_platform || []).find((b) => b.platform === 'hotel');
+  check('the hotel line: tips and tolls absent with the reason (its trip report has no such field), never AED 0.00',
+    h0Hotel && h0Hotel.tips === null && h0Hotel.tolls === null && /no tip or toll field/.test(h0Hotel.tips_tolls_absent_reason || ''), JSON.stringify(h0Hotel));
   const recvBefore = (await get('/api/settlement/receivables?from=2026-12-08&to=2026-12-08')).body;
   check('…and Settlement › Receivables counts them outstanding before the payment', recvBefore.total_trips === 2, JSON.stringify(recvBefore).slice(0, 300));
   const hp = (body) => post('/api/money/hotel-payment', { settlement_class: 'on_account', covers_from: '2026-12-08', covers_to: '2026-12-08',

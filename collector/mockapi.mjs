@@ -4837,7 +4837,10 @@ app.get('/api/driver/money-statement', (req, r) => {
     card: { on_cash: 25 * days.length, on_pos: 0, days: days.map((day) => ({ day, on_cash: 25 })) },
     handins: { ever: 1, amount: 150, byDay: new Map([[days[1] || days[0], 150]]) },
     advances: { ever: 1, amount: 500, byDay: new Map([[days[0], 500]]) },
-    cashDays: days.map((day, i) => ({ day, trips: 3, cash: 120 + (i % 3 === 0 ? 60 : 0) })) });
+    cashDays: days.map((day, i) => ({ day, trips: 3, cash: 120 + (i % 3 === 0 ? 60 : 0) })),
+    /* Bolt's tips and tolls off its orders, every trip in the feed. */
+    tipsTolls: { rows: days.filter((_, i) => i % 3 === 0).map((day) => ({ platform: 'bolt', fleet: 'egari', day, tips: 2, tolls: 4 })),
+      bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } } });
   r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
 });
 app.get('/api/settlement/receivables', (_, r) => r.json({

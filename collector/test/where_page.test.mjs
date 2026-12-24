@@ -47,6 +47,9 @@ console.log('\nthe page under Arkiv');
   check('Unexplained, and why, lists every reason the API itemised',
     (d.places.find((p) => p.key === 'unexplained').reasons || []).every((r) => txt.includes(r.why.slice(0, 40))));
   check('owed money says when it lands', /When the owed money lands/.test(txt));
+  const heads = await page.$$eval('[data-panel="where-top"] th', (ths) => ths.map((t) => t.textContent.trim().toLowerCase()));
+  check('tips, tolls and refunds are three columns, not one (the operator, 2026-12-24)',
+    ['tips', 'tolls (salik)', 'refunds and expenses'].every((h) => heads.includes(h)) && !heads.includes('tips and refunds'), JSON.stringify(heads));
   check('the daily check lists every flag the API raised, under Needs attention (Phase 3)',
     /Needs attention/.test(txt) && (d.flags || []).every((f) => txt.includes(f.text)), JSON.stringify(d.flags));
   check('nothing on the page threw', errors.length === 0, errors.join(' | '));
