@@ -372,10 +372,17 @@ export function assembleWhere(parts) {
     notInSum.push({ key: 'card_unmatched', amount: r2(card.unmatched),
       why: 'card payments that reached the bank without matching a fare (no driver on the terminal, an Emirates ID nobody holds, or more than the day’s fares). Matching them would lower With drivers or the card-at-the-car line' });
   }
+  /* One shape for every place, whatever this window held: a key that only
+     appears when it applies makes the answer's shape depend on the data, and
+     a reader (or the mock, test/mockapi.test.mjs) cannot rely on it. */
+  const PLACE_KEYS = { parts: [], absent_reason: null, at_least: false, at_least_reason: null, at_most: false,
+    at_most_reasons: [], note: null, lands: [], reasons: [] };
+  const places = [bank, office, drivers, owedPlatforms, owedHotels, unexplained]
+    .map((pl) => ({ ...PLACE_KEYS, ...Object.fromEntries(Object.entries(pl).filter(([, v]) => v !== undefined)) }));
   return {
     from, to, fleet, platform, today,
     top,
-    places: [bank, office, drivers, owedPlatforms, owedHotels, unexplained],
+    places,
     check: { earned: top.earned, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,
