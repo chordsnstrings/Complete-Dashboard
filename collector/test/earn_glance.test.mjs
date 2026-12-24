@@ -60,8 +60,8 @@ console.log('\n1 · the rows add up, on the route\u2019s own arithmetic');
   const S = assembleDriver(parts());
   const G = earnGlance(S, PROF, CTX);
   const v = (l) => num(tile(G.earned, l).value);
-  check('Riders paid + Platform fees + Tips, tolls and adjustments = Earned',
-    Math.abs(v('Riders paid') + v('Platform fees') + v('Tips, tolls and adjustments') - v('Earned')) < 0.015,
+  check('Riders paid + Platform fees + Tips + Tolls = Earned',
+    Math.abs(v('Riders paid') + v('Platform fees') + v('Tips') + v('Tolls (Salik)') - v('Earned')) < 0.015,
     j(G.earned.map((t) => [t.label, t.value])));
   check('…Earned is the statement\u2019s earned, to the fils', tile(G.earned, 'Earned').value === money(S.earned), tile(G.earned, 'Earned').value);
   check('…and Earned is the one hero', G.earned.filter((t) => t.hero).map((t) => t.label).join() === 'Earned');
@@ -100,7 +100,7 @@ console.log('\n2 · Earned takes every platform\u2019s fee off (D6)');
 }
 
 console.log('\n3 · absent, with the true reason, never nought');
-const MONEY = ['Riders paid', 'Platform fees', 'Tips, tolls and adjustments', 'Earned',
+const MONEY = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned',
   'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'];
 const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l) || {}).value === '\u2014');
 {
@@ -173,7 +173,7 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   check('no fare: riders paid, the fees, Earned and what is owed are absent', ['Riders paid', 'Platform fees', 'Earned'].every((l) => tile(G.earned, l).value === '\u2014')
     && tile(G.reached, 'Not paid yet by platforms').value === '\u2014', j(G.earned.map((t) => t.value)));
   check('…riders paid names the Uber statement\u2019s own fare line', /reports AED 1,200\.00 of fares over 1 period/.test(tile(G.earned, 'Riders paid').sub), tile(G.earned, 'Riders paid').sub);
-  check('…while the tips and the transfers, measured, stand', tile(G.earned, 'Tips, tolls and adjustments').value === 'AED 30.00'
+  check('…while the tips and the transfers, measured, stand', tile(G.earned, 'Tips').value === 'AED 30.00'
     && tile(G.reached, 'Paid to the bank by platforms').value === money(S.places.bank.parts.uber) && G.check === null);
 }
 {

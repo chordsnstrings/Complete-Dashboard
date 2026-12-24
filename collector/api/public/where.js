@@ -163,7 +163,7 @@ export async function renderWhere(root) {
     top.earned == null
       ? { label: 'Earned', value: null, na: top.earned_absent_reason || 'not measured for these dates', hero: true, who: false }
       : { label: 'Earned', value: money(top.earned), hero: true, who: false, key: 'where-earned',
-        sub: `riders paid ${money(top.riders_paid)}, less fees ${money(Math.abs(top.fees || 0))}, plus tips and refunds ${money(top.adjustments || 0)}` },
+        sub: `riders paid ${money(top.riders_paid)}, less fees ${money(Math.abs(top.fees || 0))}, plus tips, tolls and refunds ${money(top.adjustments || 0)}` },
     ...['bank', 'office', 'drivers', 'owed_platforms', 'owed_hotels', 'unexplained'].map((k) => placeTile(P[k])).filter(Boolean),
   ];
   const reasons = Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na]));
@@ -201,13 +201,22 @@ export async function renderWhere(root) {
     { label: 'Platform', key: 'name' },
     { label: 'Riders paid', key: 'riders_paid', num: true, render: (r) => aed(r.riders_paid) },
     { label: 'Fee or commission', key: 'fee', num: true, render: (r) => (r.fee == null ? `<span class="dim">${esc(r.absent_reason || 'not measured')}</span>` : aed(r.fee)) },
-    { label: 'Tips and refunds', key: 'adjustments', num: true, render: (r) => aed(r.adjustments) },
+    /* Tips, tolls and Uber's refunds, each its own column (the operator,
+       2026-12-24). — is a platform that does not file the line, with the
+       reason under the table; never a nought nobody measured. */
+    { label: 'Tips', key: 'tips', num: true, render: (r) => (r.tips == null ? '—' : `${r.tips_tolls_at_least_reason ? 'at least ' : ''}${aed(r.tips)}`) },
+    { label: 'Tolls (Salik)', key: 'tolls', num: true, render: (r) => (r.tolls == null ? (r.platform === 'uber' && r.refunds != null ? 'in refunds' : '—') : `${r.tips_tolls_at_least_reason ? 'at least ' : ''}${aed(r.tolls)}`) },
+    { label: 'Refunds and expenses', key: 'refunds', num: true, render: (r) => (r.refunds == null ? '' : aed(r.refunds)) },
     { label: 'Earned', key: 'earned', num: true, render: (r) => (r.earned == null ? '—' : `<b>${esc(money(r.earned))}</b>`) },
   ], { compact: true }));
   /* How each is measured, under the table rather than as a column: a column
      of sentences made every row a paragraph tall at phone width. */
   const basis = el('ul', 'where-basis');
   for (const b of top.by_platform || []) if (b.basis) basis.append(el('li', 'dim', `${esc(PLATFORM[b.platform] || b.platform)}: ${esc(b.basis)}`));
+  for (const b of top.by_platform || []) {
+    const why = b.tips_tolls_absent_reason || b.tips_tolls_at_least_reason || b.tolls_absent_reason;
+    if (why) basis.append(el('li', 'dim', `${esc(PLATFORM[b.platform] || b.platform)} tips and tolls: ${esc(why)}`));
+  }
   if (basis.children.length) p1.body.append(basis);
   root.append(p1.panel);
 

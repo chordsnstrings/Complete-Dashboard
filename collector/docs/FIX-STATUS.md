@@ -8916,7 +8916,7 @@ an unknown recorder refused); `test/cash_receipt_sms.test.mjs` 11/0, failing und
 default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_money_tab` 57/0, `arkiv_people`
 246/0, `phone_arkiv` 271/0, `deposit_ui` 43/0, `arkiv_ledger` 63/0; `driver_sms` 76/0, `cash_sms_email` 39/0.
 
-**Not deployed.**
+**Deployed 2026-12-24 15:12 UTC** (d4e176b, PR 99; /api/health commit d4e176b). Verified on production through bin/prod-mirror.mjs with screenshots: Where the money is (4 weeks: the check line closes; Needs attention lists unexplained AED 17,526.56, 108 drivers holding cash more than 3 days, no hand-in ever recorded), Received opens on that driver with the amount, the hotel form's Record stays disabled until a check, the Today line, a driver's Money and Earnings tabs (Earned equal on both, Unexplained AED 0.00), the phone's Collect today (12). Nothing was saved on production.
 
 ## WTM3 – Where the money is, Phase 3: the daily check (2026-12-24)
 
@@ -8932,7 +8932,7 @@ default: 4 fail; no flush guard: 2 fail); browser `where_page` 23/0, `driver_mon
 **Proved:** `where_money` §3b (flags), `where_page` (Needs attention), `arkiv_today` 103/0, `lazy_pages` 27/0 (a
 first version in its own module took #overview to 22 modules and failed the cap), `cash_sms_email` 39/0.
 
-**Not deployed.**
+**Deployed 2026-12-24 15:12 UTC** (d4e176b, PR 99; /api/health commit d4e176b). Verified on production through bin/prod-mirror.mjs with screenshots: Where the money is (4 weeks: the check line closes; Needs attention lists unexplained AED 17,526.56, 108 drivers holding cash more than 3 days, no hand-in ever recorded), Received opens on that driver with the amount, the hotel form's Record stays disabled until a check, the Today line, a driver's Money and Earnings tabs (Earned equal on both, Unexplained AED 0.00), the phone's Collect today (12). Nothing was saved on production.
 
 ### WTM2/WTM3 — the independent review (2026-12-24), every finding acted on
 
@@ -9001,3 +9001,42 @@ phone_arkiv 271/0, phone_focus_motion 103/0, person_address 32/0, lazy_pages 27/
 **Open:** Where the money went's "the driver's work earned" (money-breakdown, Uber from weekly statements) can
 differ from the Earned hero (money-statement) and does not say why; `api/public/actualearnings.js` is now imported
 by no page.
+
+## TIPS – tips and tolls, each its own line, on every platform that files them (2026-12-24)
+
+**Asked:** the operator, over a driver whose 30 days were hotel trips and whose Earnings tab read "Tips, tolls and
+adjustments AED 0.00": "how come there's no tips or tolls? and each should be separated. And also update driver api
+for others".
+
+**The defect.** The money statement (api/where_money_routes.js) read tips and Salik from Uber's daily statements only,
+summed them into one `adjustments` figure, and gave every other platform `adjustments: 0` — a nought nobody measured,
+against the house rule.
+
+**What each platform files, measured** on production's API probe (/api/probe/results, 2026-12-24): Uber per driver per
+day on its daily statements (`driver_statement_day.tips`, `.salik`; its FLEET statement files tolls inside "refunds and
+expenses"); Bolt per order, `order_price.tip` and `order_price.toll_fee` (filled on finished orders), outside the portal
+price (ride_price + booking_fee) and credited to the fleet's Bolt balance — kept whole in `bolt_fi_order.raw`; this
+client may read Egari's orders only (Ecosine: COMPANIES_NOT_ALLOWED); Yango per transaction with `driver_profile_id`,
+categories `tip` and `card_toll_road`, every transaction kept in `ledger_entry`; the hotel trip report has no tip or
+toll field.
+
+**Built:**
+- `readTipsTolls` reads Bolt's (on the TRIP's day and fleet, the ones its fare is counted on) and Yango's per driver or
+  per fleet; `tipsTollsFields` gives each platform line `tips`, `tolls`, and either `tips_tolls_absent_reason` (hotel;
+  no Bolt trip in the order feed; Yango's ledger not collected for the dates) or `tips_tolls_at_least_reason` (some
+  Bolt trips outside the feed, "N of M"; Uber days with no daily statement yet). No collector change and no backfill:
+  both sources were already stored.
+- Bolt's and Yango's tips and tolls are part of Earned and of what the platform owes (Bolt: paid with the Monday wire;
+  Yango: owed, it sends no record of paying), so the check line still closes.
+- Earnings tab: "Tips" and "Tolls (Salik)" tiles in place of "Tips, tolls and adjustments", each split by platform and
+  naming any platform not read; the work row's tip tile is now "Tip rate" (tips as a share of net fare), so no label
+  repeats. Money tab statement: "Plus tips" and "Plus tolls (Salik)" lines, reasons under the table. Where the money is:
+  Tips, Tolls (Salik) and Refunds and expenses columns (Uber's tolls read "in refunds", with the reason).
+
+**Proved:** where_money 133/0 (Bolt off the order, in Earned, balanced; "1 of 2 Bolt trips are not in Bolt's order
+feed"; Yango absent until its ledger is held, then this driver's only; hotel absent with its reason; the assembly
+closes to the fils). Reverts: no Bolt tips read fails 4; tips not owed by the platform fails 4; hotel read as nought
+fails 1; the Tolls tile removed breaks earn_glance. earn_glance 41/0, driver_empty_window_page 69/0, arkiv_people
+driver-earnings 20/0, where_page 26/0, driver_money_tab 60/0, mockapi 10/0.
+
+**Not deployed.**

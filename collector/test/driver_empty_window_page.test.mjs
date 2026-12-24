@@ -414,7 +414,7 @@ check('…so it never claims the fleet looked at this person’s bookings',
 /* `quiet` is an account nobody placed on a person: there is no statement,
    and the tab says so on every money tile rather than reading it as nought.
    REVERSION: drop the person_id test in statementState. */
-const quietMoney = ['Riders paid', 'Platform fees', 'Tips, tolls and adjustments', 'Earned',
+const quietMoney = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned',
   'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'].map((l) => tile(quiet, l));
 check('an account not placed on a person: every money tile absent, saying why',
   quietMoney.every((t) => t && t.value === '—' && /not placed on a person yet/.test(t.sub)), JSON.stringify(quietMoney.map((t) => t && [t.label, t.value])));

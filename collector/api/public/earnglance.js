@@ -130,7 +130,7 @@ export function earnGlance(S, prof, ctx = {}) {
     return {
       state: st,
       earned: [na('Riders paid', 'earn-riders', statementFares(k) ? `${st.short} \u2014 ${statementFares(k)}` : st.short), na('Platform fees', 'earn-fees'),
-        na('Tips, tolls and adjustments', 'earn-adjust'), { ...na('Earned', 'earn-earned', st.why), hero: true }],
+        na('Tips', 'earn-tips'), na('Tolls (Salik)', 'earn-tolls'), { ...na('Earned', 'earn-earned', st.why), hero: true }],
       reached: [na('Paid to the bank by platforms', 'earn-bank'), na('Cash collected by the driver', 'earn-cash'),
         na('Not paid yet by platforms', 'earn-owed'), link],
       check: null,
@@ -147,7 +147,24 @@ export function earnGlance(S, prof, ctx = {}) {
   const riders = r2(sum(rows.map((r) => r.riders_paid)));
   const feeNull = rows.find((r) => r.fee == null);
   const fees = feeNull ? null : r2(sum(rows.map((r) => r.fee)));
-  const adjust = r2(sum(rows.map((r) => r.adjustments)));
+  /* TIPS AND TOLLS, EACH ITS OWN FIGURE (the operator, 2026-12-24: "how
+     come there's no tips or tolls? and each should be separated"). Every
+     platform line carries both, or null with the true reason — the hotel's
+     trip report has no such field; a Bolt trip outside Bolt's order feed has
+     none to read — so a nought here is a measured nought, and a platform not
+     read is named, never summed in as zero. */
+  const partTile = (f, label, key, what) => {
+    const read = rows.filter((r) => r[f] != null);
+    const notRead = rows.filter((r) => r[f] === null);
+    const atLeast = rows.map((r) => r.tips_tolls_at_least_reason).filter(Boolean);
+    const why = notRead.map((r) => `${PL[r.platform] || r.platform}: ${r.tips_tolls_absent_reason || 'not read for these dates'}`);
+    if (!read.length) return { label, key, value: '\u2014', sub: why.join(' \u00b7 ') || 'no platform files it for these dates' };
+    const v = r2(sum(read.map((r) => r[f])));
+    const split = each((r) => r[f]);
+    const partial = notRead.length || atLeast.length;
+    return { label, key, value: `${partial ? 'at least ' : ''}${money(v)}`,
+      sub: [`${what}${split ? `: ${split}` : ''}`, ...atLeast, ...(notRead.length ? [`not counted \u2014 ${why.join(' \u00b7 ')}`] : [])].join(' \u2014 ') };
+  };
   /* RIDERS PAID IS BUILT FROM THE FARES ON THE BOOKINGS. Where none of the
      person's bookings reports one, its nought is not a measurement — and
      neither is anything computed from it. The statement's own lines with
@@ -173,8 +190,8 @@ export function earnGlance(S, prof, ctx = {}) {
         : { label: 'Platform fees', key: 'earn-fees', value: money(fees),
           sub: `Uber\u2019s service fee on each trip, Bolt\u2019s and Yango\u2019s commission${each((r) => r.fee) ? `: ${each((r) => r.fee)}` : ''}`
             + ' \u2014 the VAT on Uber\u2019s fee is not itemised for one driver, so it sits in the payout difference on the Money tab' },
-    { label: 'Tips, tolls and adjustments', key: 'earn-adjust', value: money(adjust),
-      sub: 'Uber\u2019s tips and Salik tolls, from its daily statements \u2014 the only platform whose adjustments this statement reads' },
+    partTile('tips', 'Tips', 'earn-tips', 'what riders added for the driver, as each platform files it'),
+    partTile('tolls', 'Tolls (Salik)', 'earn-tolls', 'Salik and toll roads the riders paid back, as each platform files them'),
     noFare ? { label: 'Earned', key: 'earn-earned', hero: true, value: '\u2014',
       sub: 'what riders paid is not measured for these dates (no booking of theirs reports a fare), so neither is what they earned' }
       : S.earned == null ? { label: 'Earned', key: 'earn-earned', hero: true, value: '\u2014',

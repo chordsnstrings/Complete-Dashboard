@@ -133,6 +133,8 @@ console.log('\nwhere their money is (a driver placed on a person)');
     /With the driver\s+AED [\d,.]+/i.test(whereTxt) && !/With the driver\s+at most/i.test(whereTxt), whereTxt.slice(0, 400));
   check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ earned/.test(whereTxt));
   const stmtTxt = await page.$eval('[data-panel="driver-money-statement"]', (e) => e.innerText);
+  check('the statement gives tips and tolls a line each (the operator, 2026-12-24)', /Plus tips/.test(stmtTxt) && /Plus tolls \(Salik\)/.test(stmtTxt)
+    && !/Plus tips and tolls/.test(stmtTxt), stmtTxt.slice(0, 400));
   check('the statement runs from riders paid to where it is now', /Riders paid/.test(stmtTxt) && /Earned/.test(stmtTxt)
     && /still with the driver/.test(stmtTxt) && /Owed by the platform/.test(stmtTxt), stmtTxt.slice(0, 300));
   /* THE OPERATOR'S CASH-TAKEN RULE, now the statement's (it lived in the

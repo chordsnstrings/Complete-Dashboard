@@ -1,6 +1,6 @@
 # Where the money is — build plan
 
-Status (2026-12-24): **Phases 1, 2 and 3 BUILT ON BRANCH, NOT DEPLOYED** (FIX-STATUS WTM1, WTM1b, WTM2,
+Status (2026-12-24): **Phases 1, 1b, 2 and 3 DEPLOYED 2026-12-24 15:12 UTC (d4e176b) and verified on production** (FIX-STATUS WTM1, WTM1b, WTM2,
 WTM3). Phase 0 is the operator's (a start-day cash count, then the desk recording hand-ins). The open decisions
 were taken at their defaults below (D3 required, D4 supervisors + signed-in, D5 OFF, D6 yes, D7 per booking by
 dates); D1 and D2 are the operator's to answer. The Money tab's Over panel was retired in Phase 2 once cash

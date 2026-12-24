@@ -317,8 +317,10 @@ if (want('driver-earnings')) {
      REVERSION: restore the old EARN_TILES block in api/public/driver.js and
      every check in this block but the panels, the ring and the 390 fails. */
   const OLD = ['Gross revenue', 'Bank collection', 'Net earnings', 'Cash trips (including POS)', 'POS payments', 'Cash in hand'];
-  const ROW1 = ['Riders paid', 'Platform fees', 'Tips, tolls and adjustments', 'Earned'];
-  const ROW2 = ['Trips', 'Average fare', 'Tips', 'Revenue per km'];
+  /* Tips and Tolls apart (the operator, 2026-12-24); the work row's tip
+     tile is the Tip rate, so no label repeats on the page. */
+  const ROW1 = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned'];
+  const ROW2 = ['Trips', 'Average fare', 'Tip rate', 'Revenue per km'];
   const ROW3 = ['Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
   const rows = (page) => page.evaluate(() => {
     const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
@@ -348,18 +350,22 @@ if (want('driver-earnings')) {
     const s = await shape(page);
     const S = S_OF(answer);
     const k = answer('/api/driver/kpis');
-    const sumOf = (f) => S.by_platform.reduce((a, r) => a + r[f], 0);
+    const sumOf = (f) => S.by_platform.reduce((a, r) => a + (r[f] || 0), 0);
+    /* "at least" exactly when a line is not read or is read in part (here:
+       today's Uber day, which has no daily statement yet). */
+    const partial = S.by_platform.some((r) => r.tips === null || r.tips_tolls_at_least_reason);
     earnedHere = s.values.Earned;
     check('the tab asked for the money statement by the profile\u2019s person', !!S && answer('/api/driver/money-statement') && S.person_id === 401, JSON.stringify(S && S.person_id));
-    check('00: one glance band, four tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 4 && s.hero === 'Earned'
+    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Earned'
       && JSON.stringify(s.labels) === JSON.stringify(ROW1) && (await toned(page)).length === 0
       && (await page.evaluate(() => document.querySelectorAll('#view .cband .hl').length)) === 1, JSON.stringify([s.glanceBands, s.labels, s.hero]));
     check('00: the statement\u2019s own figures — riders paid, every platform\u2019s fee, tips and tolls, Earned',
       s.values['Riders paid'] === aedOf(sumOf('riders_paid')) && s.values['Platform fees'] === aedOf(sumOf('fee'))
-      && s.values['Tips, tolls and adjustments'] === aedOf(sumOf('adjustments')) && s.values.Earned === aedOf(S.earned), JSON.stringify(s.values));
+      && s.values.Tips === `${partial ? 'at least ' : ''}${aedOf(sumOf('tips'))}` && s.values['Tolls (Salik)'] === `${partial ? 'at least ' : ''}${aedOf(sumOf('tolls'))}`
+      && s.values.Earned === aedOf(S.earned), JSON.stringify(s.values));
     const num = (v) => Number(String(v).replace(/[^\d.\u2212]/g, '').replace('\u2212', '-'));
     check('…which add up: riders paid + fees + tips and tolls = Earned',
-      Math.abs(num(s.values['Riders paid']) + num(s.values['Platform fees']) + num(s.values['Tips, tolls and adjustments']) - num(s.values.Earned)) < 0.015, JSON.stringify(s.values));
+      Math.abs(num(s.values['Riders paid']) + num(s.values['Platform fees']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values.Earned)) < 0.015, JSON.stringify(s.values));
     const R = await rows(page);
     const [, work, reach] = R.rows;
     check('the other two rows are plain rows in the same 00 band: no hero, no highlight',
@@ -413,7 +419,7 @@ if (want('driver-earnings')) {
     const s = await shape(page);
     const R = await rows(page);
     const money = R.rows.flat().filter((x) => ROW1.includes(x.l) || (ROW3.includes(x.l) && x.l !== 'Where it is now'));
-    check('not placed on a person: every money tile absent, saying so', money.length === 7 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
+    check('not placed on a person: every money tile absent, saying so', money.length === 8 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
       && /^this account is not placed on a person yet, so it has no money statement/.test(s.na.Earned || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
     check('…the statement was not even asked for, and no check line is drawn', !answer('/api/driver/money-statement') && !R.check);
     await ctx.close();

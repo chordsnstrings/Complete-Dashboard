@@ -2524,7 +2524,12 @@ async function tabEarnings(root, id, prof) {
             + `is nothing to average — ${UBER_FARE_WHY}, and an average over the statement would be `
             + 'a week divided by trips it does not count'
           : 'no booking of any kind in this window, so there is no fare to average' },
-    { label: 'Tips', value: money(e.tips), sub: e.tip_pct != null ? `${pct(e.tip_pct, 1)} of net fare` : 'no tip data yet',
+    /* TIP RATE, not a second "Tips": the money is in the first row now, one
+       line per platform (the operator, 2026-12-24), and two tiles both named
+       Tips, from two sources, could disagree on one page. This one is how the
+       driver works — tips as a share of the net fare. */
+    { label: 'Tip rate', value: e.tip_pct != null ? pct(e.tip_pct, 1) : '—',
+      sub: e.tip_pct != null ? `${money(e.tips)} of tips against the net fare` : 'no tip data yet',
       tone: e.tip_pct == null ? null : e.tip_pct >= 3 ? 'good' : e.tip_pct >= 1 ? 'warn' : null },
     // Priced fares over the distance of the priced trips. Dividing by the whole
     // distance mixes two populations and understates it by however much of the
