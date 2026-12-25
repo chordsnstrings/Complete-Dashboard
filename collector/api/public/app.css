@@ -3590,7 +3590,7 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 /* Charging by car, day by day (api/public/charging.js drawCarDays, CCD):
    one narrow column a day, so the count and its low-battery mark sit tight. */
 .cd-n{white-space:nowrap}
-.cd-low{color:var(--bad, #b3261e);font-weight:700;margin-left:1px}
+.cd-low{color:var(--ink);font-weight:700;margin-left:1px}
 .cd-head{margin:18px 0 6px;font-size:var(--t6)}
 /* The grid fits the page: thirty days at the ordinary cell padding ran 200px
    past a 1500px screen, and the last four days were off the edge (the UI
