@@ -154,7 +154,7 @@ export async function renderPapersDue(root) {
       const when = [[(d) => d != null && d <= 7, 'this week'], [(d) => d != null && d > 7 && d <= 30, 'in the 30 days before'], [(d) => d != null && d > 30 && d <= 90, 'in the 90 days before'], [(d) => d != null && d > 90, 'longer ago']]
         .map(([f, w]) => [list.filter((p) => f(since(p))).length, w]).filter(([n]) => n).map(([n, w]) => `${fmt(n)} ${w}`);
       const never = list.filter((p) => since(p) == null).length;
-      B.body.append(mustRead(`Last booking: ${[...when, never ? `${fmt(never)} with none we can match` : null].filter(Boolean).join(', ')}. ${drv.hr_roster ? `HR\u2019s list of ${esc(dateStr(drv.hr_roster.export_date))} decides wherever it has a date. ` : ''}A renewed licence is recorded on <a class="lnk" href="${href('hr-roster')}">HR documents</a>, which counts only HR\u2019s own dates, so its number is smaller.`, 'cap'));
+      B.body.append(mustRead(`${byPerson && drv.totals?.expired ? `${countOf(list.length, 'driver')}, ${countOf(drv.totals.expired, 'licence record')} past ${drv.totals.expired === 1 ? 'its' : 'their'} date. ` : ''}Last booking: ${[...when, never ? `${fmt(never)} with none we can match` : null].filter(Boolean).join(', ')}. ${drv.hr_roster ? `HR\u2019s list of ${esc(dateStr(drv.hr_roster.export_date))} decides wherever it has a date. ` : ''}A renewed licence is recorded on <a class="lnk" href="${href('hr-roster')}">HR documents</a>, which counts only HR\u2019s own dates, so its number is smaller.`, 'cap'));
     }
   }
 

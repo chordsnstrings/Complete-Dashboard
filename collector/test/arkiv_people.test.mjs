@@ -1421,59 +1421,47 @@ if (want('retention')) {
 }
 
 /* ══ #compliance ══════════════════════════════════════════════════════════ */
+/* REWRITTEN 2026-12-25 with the page, now Papers due (papersdue.js; audit of
+   the day, compliance 1 to 15). Its arithmetic on a real database is
+   test/papers_due.test.mjs; this is the page's contract: cars and drivers never
+   in one figure, the ones who worked this week first, and every licence figure
+   the old page had. */
 if (want('compliance')) {
   console.log('\n#compliance');
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'compliance');
     const s = await shape(page);
-    const V = answer('/api/compliance/vehicles');
-    const D = answer('/api/compliance/drivers');
-    const P = D.people || [];
-    const pt = D.people_totals || {};
-    const dt = D.totals || {};
-    const n = (v) => (+v || 0).toLocaleString('en-US');
-    check('00: the verdict in the band; the record-level tiles are not tiles', s.vdctIn00
-      && !('Licence dates that are a default' in s.values) && !('No licence date on file' in s.values), JSON.stringify(s.values));
-    const f = await vfig(page);
-    const vExp = (V.totals || {}).expired ?? 0;
-    const dExp = pt.expired ?? 0;
-    const folded = vExp || dExp ? (!vExp ? 'Drivers who cannot legally work' : !dExp ? 'Vehicle docs expired' : null) : null;
-    check('ruling 7 by name: the tile the verdict IS folds into it; the rest stay', (!folded || !(folded in s.values))
-      && (folded === 'Vehicle docs expired' || s.values['Vehicle docs expired'] === n(vExp))
-      && (folded === 'Drivers who cannot legally work' || !P.length || s.values['Drivers who cannot legally work'] === n(dExp)), JSON.stringify([f, folded, s.values]));
-    check('the hero is never a nought at display size', s.values[s.hero] !== '0', JSON.stringify([s.hero, s.values[s.hero]]));
+    const D = answer('/api/compliance/drivers'); const C = answer('/api/cars/papers');
+    const P = D.people || []; const n = (v) => (+v || 0).toLocaleString('en-US');
+    const kpi = (k) => page.evaluate((x) => document.querySelector(`[data-kpi="${x}"] .n`)?.textContent.trim() ?? null, k);
+    const exp = P.filter((x) => x.licence_status !== 'unknown' && x.days_left != null && +x.days_left < 0);
+    const set = (x) => (C.licence_exceptions || []).some((y) => String(y.person_id) === String(x.person_id));
+    const live = exp.filter((x) => !set(x));
+    const drove = live.filter((x) => x.days_since_trip != null && +x.days_since_trip <= 7).length;
+    const stopped = C.cars.filter((c) => !c.may_work);
+    check('drivers and cars are two groups; each figure counts one of them', JSON.stringify([await kpi('papers-drove'), await kpi('papers-cars')]) === JSON.stringify([n(drove), n(stopped.length)]),
+      JSON.stringify([await kpi('papers-drove'), drove, await kpi('papers-cars'), stopped.length]));
+    check('…expired and not driving is the rest of the expired, so the two add up to them', +(await kpi('papers-idle')) + +(await kpi('papers-drove')) === live.length, JSON.stringify([await kpi('papers-idle'), live.length]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    const past = await page.evaluate(() => [...document.querySelectorAll('[data-panel="papers-past"] tbody tr')].map((tr) => tr.textContent.replace(/\s+/g, ' ').trim()));
+    check('every car past its date is on the first list, with a paper marked expired and no date among them', past.length === stopped.reduce((a, c) => a + Object.values(c.papers).filter((p) => p.state === 'expired' && !p.exception).length, 0)
+      && stopped.every((c) => past.some((t) => t.includes(c.plate))), JSON.stringify(past));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const rec = (k) => (k === 1 ? '1 record' : `${n(k)} records`);
-    check('†: the default dates and the dateless records sized, in records; the basis and withheld-number notes moved there',
-      (D.placeholder_rows ? ab['Licence dates that are a default']?.fig === rec(D.placeholder_rows) : ab['Licence dates that are a default']?.none)
-      && (dt.no_date_at_all ? ab['No licence date on file']?.fig === rec(dt.no_date_at_all) : ab['No licence date on file']?.none)
-      && (!D.person_basis_note || ab['Who is a person']?.why === D.person_basis_note), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const loose = await page.evaluate(() => [...document.querySelectorAll('#view > .note')].map((x) => x.textContent.slice(0, 50)));
-    check('those notes are not also printed loose above the tables', !D.person_basis_note || !loose.some((x) => D.person_basis_note.startsWith(x.slice(0, 40))), JSON.stringify(loose));
-    const cells = await page.evaluate(() => ({ tags: document.querySelectorAll('#view td .tag.err, #view td .tag.warn, #view td .tag.ok').length,
-      expired: [...document.querySelectorAll('#view td span[style*="--sem-neg"]')].map((x) => x.textContent).slice(0, 3) }));
-    const anyExp = P.some((x) => x.licence_status !== 'unknown' && +x.days_left < 0) || (V.rows || []).some((r) => +r.days_left < 0);
-    check('Due and State as words: "expired · −N d" in the negative colour, no coloured tags', cells.tags === 0
-      && (!anyExp || cells.expired.every((t) => /^expired( · −[\d,]+ d)?$/.test(t)) && cells.expired.length > 0), JSON.stringify(cells));
-    const exp = P.filter((x) => x.licence_status !== 'unknown' && +x.days_left < 0);
-    const eb = await page.evaluate(() => [...document.querySelectorAll('[data-panel="compl-expired"] .hb .v')].map((v) => +v.textContent.replace(/,/g, '')));
-    check('01 (new): the expired people by when each last drove — every one of them in a bar', !exp.length || eb.reduce((a, x) => a + x, 0) === exp.length, JSON.stringify([eb, exp.length]));
+    check('†: the default dates and the dateless records sized, in words, and how the records were joined', (ab['Drivers nobody can check']?.why || '').includes(`${n(D.placeholder_rows)} records carry a date`)
+      && !!ab['Who is one driver'], JSON.stringify(s.abs.map((a) => [a.label, a.fig, a.why])));
+    const cells = await page.evaluate(() => ({ codes: /\bd ago\b|−\d+ d\b|STALE/.test(document.querySelector('#view').innerText), tags: document.querySelectorAll('#view td .tag.err, #view td .tag.ok').length }));
+    check('a date past or to come is said in words: no "−N d", no "STALE"', !cells.codes && cells.tags === 0, JSON.stringify(cells));
     const ch = await page.evaluate(() => [...document.querySelectorAll('[data-panel="compl-chan"] tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim())));
     const recs = P.reduce((a, x) => a + (x.accounts || []).length, 0);
-    check('02 (new): licence records by channel — dated, the default, none — summing to every record listed', ch.length > 0
+    check('licence records by platform: a real date, the placeholder, none, summing to every record listed', ch.length > 0
       && ch.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === recs && ch.every((r) => +r[2] + +r[3] + +r[4] === +r[1]), JSON.stringify(ch));
     const ok = P.filter((x) => x.licence_status !== 'unknown' && x.days_left != null).length;
     const db = await page.evaluate(() => [...document.querySelectorAll('[data-panel="compl-dates"] .hb .v')].map((v) => +v.textContent.replace(/,/g, '')));
-    check('03 (new): the checkable dates, past and future — every checkable person once', db.reduce((a, x) => a + x, 0) === ok, JSON.stringify([db, ok]));
-    const order = s.heads.indexOf('Driver licences, by person') >= 0 ? s.heads.indexOf('Driver licences, by person') : s.heads.indexOf('Driver licences, by record');
-    check('order: the driver table, then the papers by month (new), then the vehicle table', order > 0
-      && s.heads.indexOf('Vehicle papers, by the month they run out') === order + 1 && s.heads.indexOf('Vehicle documents') === order + 2, JSON.stringify(s.heads));
-    const handles = await page.evaluate(() => ({ drv: !!document.querySelector('[data-panel="compliance-people"]') }));
-    check('the data-panel handle kept', handles.drv);
+    check('the checkable dates, past and to come: every checkable person once', db.reduce((a, x) => a + x, 0) === ok, JSON.stringify([db, ok]));
+    const phones = P.map((x) => String(x.phone || '').replace(/\D/g, '')).filter((x) => x.length > 6);
+    const words = (await page.evaluate(() => document.querySelector('#view').textContent)).replace(/[ -]/g, '');
+    check('no driver\'s phone number is printed whole to a reader who is not signed in', !phones.some((x) => words.includes(x)), '');
+    check('the data-panel handle kept', await page.evaluate(() => !!document.querySelector('[data-panel="compliance-people"]')));
     await ctx.close();
   }
   {

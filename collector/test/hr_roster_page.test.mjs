@@ -162,8 +162,13 @@ console.log('\n#compliance shows HR’s documents, HR’s date first');
   await page.waitForSelector('[data-panel="compliance-people"] table', { timeout: 20000 });
   const t = await text('[data-panel="compliance-people"]');
   check('an HR documents column', /HR documents/i.test(t));
-  check('…with each document and whether a number is on file', /Passport/i.test(t) && /RTA permit/i.test(t)
-    && /number on file/i.test(t));
+  /* Since 2026-12-25 the cell names the paper that needs somebody, and the
+     row opens with every paper HR holds. */
+  check('…with the paper that needs somebody', /Licence: Expired/i.test(t), t.slice(0, 300));
+  await page.click('[data-panel="compliance-people"] tbody button, [data-panel="compliance-people"] tbody summary');
+  const opened = await text('[data-panel="compliance-people"]');
+  check('…and every document, with whether a number is on file, when the row is opened', /Passport/i.test(opened) && /RTA driver permit/i.test(opened)
+    && /number/i.test(opened), opened.slice(0, 900));
   check('HR’s date is marked where it leads', /HR’s date/.test(t));
   check('…and the platform’s different date is kept beside it', /Hotel says/i.test(t));
   check('a person on HR’s list with no account is not called an unplaced account', /on HR’s list only/.test(t));
@@ -172,7 +177,7 @@ console.log('\n#compliance shows HR’s documents, HR’s date first');
      it or not depending on whether the fold has run yet (seen both ways on
      2026-12-25). Folded is not absent. */
   const body = await page.evaluate(() => document.getElementById('view').textContent);
-  check('the page says HR’s date is the one counted', /that date is the one this page counts/.test(body));
+  check('the page says HR’s date is the one counted', /decides wherever it has a date/.test(body));
 }
 
 console.log('\n#same-person carries HR’s proposals and contradictions');
