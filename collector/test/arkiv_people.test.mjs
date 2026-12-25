@@ -1437,7 +1437,7 @@ if (want('compliance')) {
     const exp = P.filter((x) => x.licence_status !== 'unknown' && x.days_left != null && +x.days_left < 0);
     const set = (x) => (C.licence_exceptions || []).some((y) => String(y.person_id) === String(x.person_id));
     const live = exp.filter((x) => !set(x));
-    const drove = live.filter((x) => x.days_since_trip != null && +x.days_since_trip <= 7).length;
+    const drove = live.filter((x) => (x.days_since_last_trip ?? (x.last_ever ? (Date.now() - Date.parse(x.last_ever)) / 864e5 : 99)) <= 7).length;
     const stopped = C.cars.filter((c) => !c.may_work);
     check('drivers and cars are two groups; each figure counts one of them', JSON.stringify([await kpi('papers-drove'), await kpi('papers-cars')]) === JSON.stringify([n(drove), n(stopped.length)]),
       JSON.stringify([await kpi('papers-drove'), drove, await kpi('papers-cars'), stopped.length]));

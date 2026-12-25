@@ -371,7 +371,7 @@ console.log('\nthe page renders people, and says that is what it is counting');
      expired people over 3 records, and its rows held one of them. */
   await page.route('**/api/compliance/drivers*', async (r) => {
     const res = await r.fetch(); const b = await res.json();
-    Object.assign(b.people[1], { licence_status: 'expired', days_left: -40, licence_expires: new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), days_since_trip: 3, last_ever: new Date(Date.now() - 3 * 864e5).toISOString() });
+    Object.assign(b.people[1], { licence_status: 'expired', days_left: -40, licence_expires: new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), days_since_last_trip: 3, last_ever: new Date(Date.now() - 3 * 864e5).toISOString() });
     return r.fulfill({ response: res, json: b });
   });
   await page.goto(`${base}/#compliance`, { waitUntil: 'networkidle' });
