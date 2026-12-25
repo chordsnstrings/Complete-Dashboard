@@ -19,7 +19,7 @@ import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, fmt, plural,
 import { href } from './data.js';
 import { whoField, input, select, choice, digits, today } from './garage_ui.js';
 import { read, recorder, aed, monthName, sendCost, sendFile, mustRead, whoName, plainDays, checkLine, heading, reasonForm, spanWords, asked } from './cost_ui.js';
-import { nameForm, monthPick, redrawer, acts, onAct, lnk, small, asMonth, mayLoadBank, mayMatch } from './company_ui.js';
+import { nameForm, monthPick, redrawer, acts, onAct, lnk, linkBtn, small, asMonth, mayLoadBank, mayMatch } from './company_ui.js';
 
 const ST = { ok: 'in use', refused: 'refused, counts in nothing', withdrawn: 'taken out, counts in nothing' };
 const inOut = (v) => `<span class="g-nw">${esc(aed(Math.abs(v)))}</span>${small(v > 0 ? 'in' : 'out')}`;
@@ -93,7 +93,7 @@ function accountForm(host, d, { done, cancel }) {
 async function matchForm(host, l, { done, cancel }) {
   loading(host); let c; try { c = await read(`/api/costs/bank/line?id=${l.id}`); } catch (e) { host.innerHTML = ''; host.append(note(e.message, 'err')); return; } if (!host.isConnected) return; host.innerHTML = '';
   const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(`${aed(Math.abs(l.amount))} ${l.amount > 0 ? 'in' : 'out'} on ${dayStr(l.booked_on)}: what is it?`)));
-  const opts = c.choices.map((r, i) => ({ code: `r${i}`, label: `${r.words}, ${aed(Math.abs(r.amount))}, ${dayStr(r.on)}${r.difference ? ` (${aed(Math.abs(r.difference))} ${r.difference > 0 ? 'less' : 'more'} than the bank)` : ''}` })); const nm = c.named.map((n) => ({ code: `n${n.code}`, label: n.label }));
+  const opts = c.choices.map((r, i) => ({ code: `r${i}`, label: `${plainDays(r.words)}, ${aed(Math.abs(r.amount))}, ${dayStr(r.on)}${r.difference ? ` (${aed(Math.abs(r.difference))} ${r.difference > 0 ? 'less' : 'more'} than the bank)` : ''}` })); const nm = c.named.map((n) => ({ code: `n${n.code}`, label: n.label }));
   const s = select(f, 'It is', [{ code: '', label: 'Choose' }, ...opts, ...(l.amount > 0 ? [{ code: 'cash', label: 'Cash the office put into the bank' }] : []), ...nm], { key: 'match-to', hint: `${opts.length ? `${countOf(opts.length, 'row')} of ours near it, the nearest amount first${c.more ? `, and ${c.more} further away that are not listed` : ''}. ` : 'No row of ours within 60 days could be this money. '}The last ones on the list are names only: they change no figure.` });
   const why = input(f, 'Why, in a few words', { key: 'match-why', hint: 'Needed when the amounts differ, and for a line that is only named.' }); whoField(f);
   const need = () => { const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; return !r || r.difference !== 0; };
@@ -114,13 +114,13 @@ export async function renderBankMatch(root, param = null) {
     { key: 'bk-none', label: 'No match', value: none ? null : fmt(L.none), na: none, sub: L.none ? 'somebody must say what they are' : 'every line is known' }, { key: 'bk-acc', label: 'Bank accounts', value: d.accounts.filter((a) => !a.retired_on).length, sub: d.accounts.length ? d.accounts.filter((a) => !a.retired_on).map((a) => a.name).join(', ') : 'add the first one below' },
   ]);
 
-  const p1 = panel('Does the statement add up?', 'Opening balance, plus what came in, less what went out. A file that does not come to the closing balance the bank printed is refused.', 'bank-statements'); root.append(p1.panel);
+  const p1 = panel('Does the statement add up?', 'A file that does not come to the closing balance the bank printed is refused.', 'bank-statements'); root.append(p1.panel);
   monthPick(p1.body, d.months.map((m) => ({ code: m.month, label: `${m.name}${m.loaded ? '' : ', nothing loaded'}` })), d.month, (m) => href('bank-match', m.slice(0, 7)));
   const good = d.statements.filter((s) => s.status === 'ok'); const bad = d.statements.filter((s) => s.status !== 'ok');
   for (const s of good) {
     p1.body.append(heading(`${s.account}, ${spanWords(s.covers_from, s.covers_to)}`), statement([{ label: 'Opening balance', value: aed(s.opening) }, { label: 'Money in', value: aed(s.money_in), note: countOf(s.in_lines, 'line') }, { label: 'Money out', value: aed(-s.money_out), note: countOf(s.out_lines, 'line') }, { label: 'Closing balance', value: aed(s.closing), kind: 'total', note: 'as the bank printed it' }]));
     p1.body.append(mustRead(esc(`“${s.file_name}”, ${s.format_label}, loaded by ${whoName(s.loaded_by)} on ${dayStr(s.loaded_on)}. ${fmt(s.matched)} of its ${countOf(s.lines, 'line')} ${plural(s.matched, 'is', 'are')} matched.`)));
-    if (mayLoadBank()) { const u = el('div', 'g-under'); const b = el('button', 'btn', 'Take it out'); b.type = 'button'; b.onclick = () => { if (u.childElementCount) { u.innerHTML = ''; return; } const R = reasonForm(u, { title: `Take “${s.file_name}” out`, hint: 'Its lines stop counting and its matches are undone. The file can be loaded again.', save: 'Take it out', done: redraw, cancel: () => { u.innerHTML = ''; }, send: (x) => sendCost('/api/costs/bank/statement/withdraw', { ...x, id: s.id }) }); whoField(R.who); }; p1.body.append(b, u); }
+    if (mayLoadBank()) { const u = el('div', 'g-under'); const b = el('button', 'btn g-act', 'Take it out'); b.type = 'button'; b.onclick = () => { if (u.childElementCount) { u.innerHTML = ''; return; } const R = reasonForm(u, { title: `Take “${s.file_name}” out`, hint: 'Its lines stop counting and its matches are undone. The file can be loaded again.', save: 'Take it out', done: redraw, cancel: () => { u.innerHTML = ''; }, send: (x) => sendCost('/api/costs/bank/statement/withdraw', { ...x, id: s.id }) }); whoField(R.who); }; const row = el('div', 'g-acts'); row.append(b); p1.body.append(row, u); }
   }
   if (!good.length) p1.body.append(note(d.accounts.length ? `No statement is loaded for ${d.month_name}.` : 'No bank account is on the list yet. Add it below, then load its statement.'));
   for (const h of d.holes) p1.body.append(note(`${h.account}: no statement covers ${spanWords(h.from, h.to)}.${h.moved ? ` The balance moved by ${aed(h.moved)} in those days.` : ''}`, 'warn'));
@@ -131,27 +131,27 @@ export async function renderBankMatch(root, param = null) {
   if (!d.none.length) p2.body.append(note(none ? 'There is no bank line to look at.' : 'Every line is matched or has a suggestion.', none ? undefined : 'ok'));
   else p2.body.append(onAct(tableFrom(d.none, [
     { label: 'Day', key: 'booked_on', render: (l) => `<b class="g-nw">${esc(dayStr(l.booked_on))}</b>` }, { label: 'The bank says', key: 'words', render: (l) => `${esc(l.words || 'nothing')}${small(esc([l.reference, d.accounts.length > 1 ? l.account : null].filter(Boolean).join(' \u00b7 ')))}` }, { label: 'Amount', key: 'amount', num: true, render: (l) => inOut(l.amount) },
-    { label: 'What it may be', key: 'could_be', render: (l) => (!l.could_be ? '<span class="g-none">nothing of ours is near it</span>' : `${esc(l.could_be.words)}${small(esc([l.could_be.on ? dayStr(l.could_be.on) : null, l.could_be.difference ? `${aed(Math.abs(l.could_be.difference))} ${l.could_be.difference > 0 ? 'more' : 'less'} at the bank` : null].filter(Boolean).join(', ')))}`) },
+    { label: 'What it may be', key: 'could_be', render: (l) => (!l.could_be ? '<span class="g-none">nothing of ours is near it</span>' : `${esc(plainDays(l.could_be.words))}${small(esc([l.could_be.on ? dayStr(l.could_be.on) : null, l.could_be.difference ? `${aed(Math.abs(l.could_be.difference))} ${l.could_be.difference > 0 ? 'more' : 'less'} at the bank` : null].filter(Boolean).join(', ')))}`) },
     { label: 'Action', render: (l) => acts(l.id, [mayMatch() ? ['match', 'Say what it is', true] : null], 'view only') },
   ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-none' }), d.none, (l) => l.id, (_w, l, host, cancel) => matchForm(host, l, { done: redraw, cancel })));
 
-  const p3 = panel('Suggested: the same amount, and the days fit', 'There is one such row on our side and one such line at the bank. It is only a suggestion until you confirm it.', 'bank-suggested'); root.append(p3.panel);
+  const p3 = panel('Suggested: the same amount, and the days fit', 'One such row of ours, one such line at the bank. Nothing is matched until you confirm it.', 'bank-suggested'); root.append(p3.panel);
   if (!d.suggested.length) p3.body.append(note('Nothing is suggested.'));
   else {
     if (mayMatch()) { const u = el('div', 'g-under'); const b = el('button', 'btn primary g-add', esc(`Confirm the ${countOf(d.suggested.length, 'suggestion')}`)); b.type = 'button';
       b.onclick = () => { if (u.childElementCount) { u.innerHTML = ''; return; } nameForm(u, { title: `Confirm ${countOf(d.suggested.length, 'match', 'matches')}? Each can be undone.`, save: 'Yes, they are right', done: redraw, cancel: () => { u.innerHTML = ''; }, send: (x) => sendCost('/api/costs/bank/match', { ...x, suggested: true, matches: d.suggested.map((l) => ({ line_id: l.id, kind: l.suggestion.kind, target: l.suggestion.target })) }) }); }; p3.body.append(b, u); }
     const t = onAct(tableFrom(d.suggested, [
       { label: 'Day', key: 'booked_on', render: (l) => `<b class="g-nw">${esc(dayStr(l.booked_on))}</b>` }, { label: 'The bank says', key: 'words', render: (l) => esc(l.words || 'nothing') }, { label: 'Amount', key: 'amount', num: true, render: (l) => inOut(l.amount) },
-      { label: 'It looks like', key: 'suggestion', render: (l) => `${esc(l.suggestion.words)}${small(esc(dayStr(l.suggestion.on)))}` }, { label: 'Action', render: (l) => acts(l.id, [mayMatch() ? ['yes', 'Confirm', true] : null, mayMatch() ? ['match', 'It is something else'] : null], 'view only') },
+      { label: 'It looks like', key: 'suggestion', render: (l) => `${esc(plainDays(l.suggestion.words))}${small(esc(dayStr(l.suggestion.on)))}` }, { label: 'Action', render: (l) => acts(l.id, [mayMatch() ? ['yes', 'Confirm', true] : null, mayMatch() ? ['match', 'It is something else'] : null], 'view only') },
     ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-suggested' }), d.suggested, (l) => l.id, (w, l, host, cancel) => (w === 'match' ? matchForm(host, l, { done: redraw, cancel })
-      : nameForm(host, { title: `${aed(Math.abs(l.amount))} is ${l.suggestion.words}`, save: 'Confirm', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/match', { ...x, suggested: true, matches: [{ line_id: l.id, kind: l.suggestion.kind, target: l.suggestion.target }] }) }))); foldRows(p3.body, t, { shown: 12, total: d.suggested.length, noun: 'suggestion', key: 'bank-suggested' });
+      : nameForm(host, { title: `${aed(Math.abs(l.amount))} is ${plainDays(l.suggestion.words)}`, save: 'Confirm', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/match', { ...x, suggested: true, matches: [{ line_id: l.id, kind: l.suggestion.kind, target: l.suggestion.target }] }) }))); foldRows(p3.body, t, { shown: 12, total: d.suggested.length, noun: 'suggestion', key: 'bank-suggested' });
   }
 
-  const p4 = panel('Platform settlements against the bank', `What each platform and the card company says it paid in ${d.month_name}, and what the bank shows for those that are matched.`, 'bank-platforms'); root.append(p4.panel);
+  const p4 = panel('Platform settlements against the bank', `What each says it paid in ${d.month_name}, and what the bank shows for the matched ones.`, 'bank-platforms'); root.append(p4.panel);
   if (!d.platforms.length) p4.body.append(note(`No platform reports a settlement in ${d.month_name}.`));
   else p4.body.append(tableFrom(d.platforms, [{ label: 'Platform', key: 'label', render: (g) => `<b>${esc(g.label)}</b>${small(esc(countOf(g.rows, 'settlement')))}` }, { label: 'It says it paid', key: 'said', num: true, render: (g) => esc(aed(g.said)) }, { label: 'The bank received', key: 'bank', num: true, render: (g) => (g.bank == null ? '<span class="g-none">nothing is matched</span>' : esc(aed(g.bank))) },
     { label: 'Difference', key: 'difference', num: true, render: (g) => (g.difference == null ? '\u2014' : `${esc(aed(g.difference))}${small('on the matched ones')}`) }, { label: 'Not found at the bank', key: 'not_found', num: true, render: (g) => (g.not_found ? esc(`${g.not_found} of ${g.rows}`) : 'none') }], { cards: true, cardLead: 'label' }));
-  p4.body.append(mustRead(`${lnk('payouts', null, 'Settlements received')} says “the bank has it” only for a matched line. A payout of the last days of a month can be on the next month\u2019s statement.`));
+  p4.body.append(mustRead(`${lnk('payouts', null, 'Settlements received')} shows a settlement as at the bank only when its line is matched here. A payout of the last days of a month can be on the next month\u2019s statement.`));
 
   const p5 = panel('Cash handed in against cash put into the bank', null, 'bank-cash'); root.append(p5.panel);
   p5.body.append(statement([{ label: 'Drivers handed in to the office', value: aed(d.cash.handed_in), note: d.month_name }, { label: 'Put into the bank', value: aed(d.cash.banked), note: 'the lines a person named as cash' }]));
@@ -162,12 +162,12 @@ export async function renderBankMatch(root, param = null) {
   else {
     const t = onAct(tableFrom(d.matched, [
       { label: 'Day', key: 'booked_on', render: (m) => `<b class="g-nw">${esc(dayStr(m.booked_on))}</b>` }, { label: 'The bank says', key: 'words', render: (m) => esc(m.words || 'nothing') }, { label: 'Amount', key: 'amount', num: true, render: (m) => inOut(m.amount) },
-      { label: 'It is', key: 'is', render: (m) => `${esc(m.is)}${m.gone ? ` ${pill('our row was undone', 'warn')}` : ''}${small(esc([m.kind_label, m.difference ? `${aed(Math.abs(m.difference))} ${m.difference > 0 ? 'more' : 'less'} at the bank` : null, m.why].filter(Boolean).join(' \u00b7 ')))}` },
+      { label: 'It is', key: 'is', render: (m) => `${esc(plainDays(m.is))}${m.gone ? ` ${pill('our row was undone', 'warn')}` : ''}${small(esc([m.kind_label, m.difference ? `${aed(Math.abs(m.difference))} ${m.difference > 0 ? 'more' : 'less'} at the bank` : null, m.why].filter(Boolean).join(' \u00b7 ')))}` },
       { label: 'Said by', key: 'by_whom', render: (m) => `${esc(whoName(m.by_whom))}${small(esc(`${dayStr(m.matched_on)}${m.how === 'suggested' ? ', a suggestion confirmed' : ''}`))}` }, { label: 'Action', render: (m) => acts(m.id, [mayMatch() ? ['undo', 'Undo'] : null], 'view only') },
-    ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-matched' }), d.matched, (m) => m.id, (_w, m, host, cancel) => { const R = reasonForm(host, { title: `This line is not ${m.is}`, hint: 'It goes back to the list. The old match is kept with your reason.', save: 'Undo the match', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/unmatch', { ...x, line_id: m.id }) }); whoField(R.who); });
+    ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-matched' }), d.matched, (m) => m.id, (_w, m, host, cancel) => { const R = reasonForm(host, { title: `This line is not ${plainDays(m.is)}`, hint: 'It goes back to the list. The old match is kept with your reason.', save: 'Undo the match', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/unmatch', { ...x, line_id: m.id }) }); whoField(R.who); });
     foldRows(p6.body, t, { shown: 12, total: d.matched.length, noun: 'line', key: 'bank-matched' });
   }
-  if (d.undone.length) { const ul = el('ul', 'c-checks'); ul.innerHTML = d.undone.map((u) => `<li data-fx="keep">${esc(`${dayStr(u.booked_on)}, ${aed(Math.abs(u.amount))}: it was “${u.was}” (${whoName(u.by_whom)}). ${whoName(u.undone_by)} undid it on ${dayStr(u.undone_on)}: ${u.undone_why}`)}</li>`).join(''); p6.body.append(heading('Matches that were undone'), ul); }
+  if (d.undone.length) { const ul = el('ul', 'c-checks'); ul.innerHTML = d.undone.map((u) => `<li data-fx="keep">${esc(`${dayStr(u.booked_on)}, ${aed(Math.abs(u.amount))}: it was “${plainDays(u.was)}” (${whoName(u.by_whom)}). ${whoName(u.undone_by)} undid it on ${dayStr(u.undone_on)}: ${u.undone_why}`)}</li>`).join(''); p6.body.append(heading('Matches that were undone'), ul); }
 
   const p7 = panel('Load a statement', 'You see that it adds up before anything is kept.', 'bank-load'); if (d.ever) root.append(p7.panel); else p1.panel.after(p7.panel);
   if (!d.ever) p7.body.append(mustRead('This page has not read a real bank file yet: nobody has sent one. It reads CSV, Excel, MT940 and camt.053 by their published rules. Check the first file line by line against the statement.'));

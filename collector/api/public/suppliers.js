@@ -24,7 +24,7 @@ import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, plural, verd
 import { href } from './data.js';
 import { whoField, input, select, choice, digits, today } from './garage_ui.js';
 import { read, asked, aed, monthName, sendCost, proofField, mustRead, whoName, checkLine, checksList, heading, sums, reasonForm, spanWords, mayRecordCost, mayApprove, plainDays } from './cost_ui.js';
-import { nameForm, monthPick, monthList, redrawer, acts, onAct, lnk, small, asMonth } from './company_ui.js';
+import { nameForm, monthPick, monthList, redrawer, acts, onAct, lnk, linkBtn, small, asMonth } from './company_ui.js';
 
 const OVER_STATE = { in: ['in', 'good'], waiting: ['waits for a second person', 'warn'], set_aside: ['does not apply', null], missing: ['not in', 'warn'] };
 const PAY_STATE = { paid: 'paid', waiting: 'waits for a second person', refused: 'turned down, paid nothing', undone: 'undone, paid nothing' };
@@ -51,7 +51,7 @@ function payForm(host, d, { payee = '', bill = null, done, cancel = null }) {
   const f = el('div', 'depform g-form g-grid'); host.append(f);
   const who = select(f, 'Supplier', [{ code: '', label: 'Choose the supplier' }, ...d.suppliers.map((s) => ({ code: s.payee, label: s.name }))], { value: payee, key: 'payee' });
   const on = input(f, 'Day the money left', { type: 'date', value: today(), max: today(), key: 'paid_on' });
-  const box = el('div', 'g-wide c-check'); f.append(box); let parts = [];
+  const box = el('div', 'g-wide'); f.append(box); let parts = [];
   const amount = input(f, 'Amount paid (AED)', { mode: 'decimal', key: 'amount', hint: 'It fills itself from the bills. Type more only when some of it is paid ahead.' });
   const way = choice(f, 'How it was paid', d.ways, { value: 'bank', key: 'way' });
   const ref = input(f, 'Reference', { key: 'reference', placeholder: 'As the bank prints it', hint: 'It helps to find the payment on the bank statement.' });
@@ -88,8 +88,8 @@ function billsTable(rows, d, redraw, { supplier = true } = {}) {
     { label: 'Left to pay', key: 'left', num: true, render: (b) => (b.left == null ? '<span class="g-none">not yet</span>' : `<b>${esc(aed(b.left))}</b>`) },
     { label: 'Due', key: 'due_on', render: (b) => (b.due_on ? `<span class="g-nw">${esc(dayStr(b.due_on))}</span>${b.due_from === 'terms' ? small('by the usual days') : ''}` : '<span class="g-none">not known</span>') },
     { label: 'State', key: 'state', render: stateHtml },
-    { label: 'Action', render: (b) => (mayRecordCost() ? acts(b.key, [b.left > 0 ? ['pay', 'Record a payment', b.state === 'late'] : null, b.left > 0 ? ['due', b.due_on ? 'Move the day' : 'Set the day'] : null], b.state === 'waiting' ? 'approve it first' : 'nothing to do') : '<span class="g-none">view only</span>') },
-  ].filter(Boolean), { cards: true, cardLead: supplier ? 'supplier' : 'number', sortable: true, sortId: 'bills', foot: { amount: aed(rows.filter((b) => b.left != null).reduce((a, b) => a + b.amount, 0)), left: aed(rows.reduce((a, b) => a + (b.left || 0), 0)) } });
+    { label: 'Action', render: (b) => (mayRecordCost() ? acts(b.key, [b.left - b.paying > 0 ? ['pay', 'Record a payment', b.state === 'late'] : null, b.left > 0 ? ['due', b.due_on ? 'Move the day' : 'Set the day'] : null], b.state === 'waiting' ? 'approve it first' : 'nothing to do') : '<span class="g-none">view only</span>') },
+  ].filter(Boolean), { cards: true, cardLead: supplier ? 'supplier' : 'number', sortable: true, sortId: 'bills', foot: { left: aed(rows.reduce((a, b) => a + (b.left || 0), 0)) } });
   return onAct(t, rows, (b) => b.key, (what, b, host, cancel) => (what === 'pay' ? payForm(host, d, { payee: b.payee, bill: b.key, done: redraw, cancel }) : dueForm(host, b, { done: redraw, cancel })));
 }
 function paymentsTable(rows, redraw, { supplier = true } = {}) {
@@ -122,7 +122,7 @@ function lineForm(host, o, d, { done, cancel }) {
     show: (b, x) => { const p = el('p', 'depsentence', esc(plainDays(x.sentence))); p.dataset.fx = 'keep'; b.append(p); }, done });
 }
 function overheadPanel(root, o, d, redraw) {
-  const p = panel('What is expected every month', 'Rent, licences, software and the office staff as one total. A line is a question, not a cost: it is asked for until its bill is in.', 'overheads'); root.append(p.panel);
+  const p = panel('What is expected every month', 'Rent, licences, software, the office staff as one total. Each is asked for until it is in.', 'overheads'); root.append(p.panel);
   monthPick(p.body, monthList({ ahead: 1 }), o.month, (m) => href('suppliers', null, null, { month: m }));
   if (!o.lines.length) p.body.append(note(`No monthly line is written down for ${o.month_name}. Until one is, What is missing asks only for the rent, the staff and the telephone.`));
   else {
@@ -133,7 +133,7 @@ function overheadPanel(root, o, d, redraw) {
       { label: o.month_name, key: 'state', render: (l) => `${pill(OVER_STATE[l.state][0], OVER_STATE[l.state][1])}${small(esc(l.state === 'set_aside' ? `${whoName(l.skip_by)}: ${l.skip_why}` : l.entry_id ? [l.invoice_number ? `bill ${l.invoice_number}` : null, `for ${spanWords(l.covers_from, l.covers_to)}`].filter(Boolean).join(', ') : ''))}` },
       { label: 'Its bill', key: 'billed', num: true, render: (l) => (l.billed == null ? '<span class="g-none">none</span>' : `${esc(aed(l.billed))}${l.difference ? small(esc(`${aed(Math.abs(l.difference))} ${l.difference > 0 ? 'more' : 'less'} than expected`)) : ''}`) },
       { label: 'Runs', key: 'starts_on', render: (l) => esc(`from ${monthName(l.starts_on)}${l.ends_on ? ` to ${monthName(l.ends_on)}` : ''}`) },
-      { label: 'Action', render: (l) => (!mayRecordCost() || o.closed ? `<span class="g-none">${o.closed ? 'the month is closed' : 'view only'}</span>` : `${l.state === 'missing' ? `<a class="btn g-act primary" href="${esc(href('record-cost', null, null, { type: l.category, month: o.month, line: l.id, name: l.label, supplier: l.supplier_id }))}">Record it</a> ` : ''}${acts(l.id, [l.state === 'missing' ? ['skip', 'Set aside'] : null, l.state === 'set_aside' ? ['back', 'Put it back'] : null, l.ends_on ? null : ['end', 'It ends']], '')}`) },
+      { label: 'Action', render: (l) => (!mayRecordCost() || o.closed ? `<span class="g-none">${o.closed ? 'the month is closed' : 'view only'}</span>` : acts(l.id, [l.state === 'missing' ? ['skip', 'Set aside'] : null, l.state === 'set_aside' ? ['back', 'Put it back'] : null, l.ends_on ? null : ['end', 'It ends']], 'nothing to do', l.state === 'missing' ? linkBtn(href('record-cost', null, null, { type: l.category, month: o.month, line: l.id, name: l.label, supplier: l.supplier_id }), 'Record it', true) : '')) },
     ], { cards: true, cardLead: 'label', foot: seen.length ? { expected: aed(seen.reduce((a, l) => a + l.expected, 0)), billed: `${o.in} of ${o.expected} in` } : null });
     onAct(t, o.lines, (l) => l.id, (what, l, host, cancel) => {
       if (what === 'end') { let m; const R = reasonForm(host, { title: `${l.label} ends`, label: 'Why it ends', save: 'Save the last month', done: redraw, cancel, send: (x) => sendCost('/api/costs/overhead/end', { ...x, id: l.id, last_month: m.value ? `${m.value}-01` : null }) }); m = input(R.who, 'The last month it is paid for', { type: 'month', value: o.month.slice(0, 7), key: 'last-month' }); whoField(R.who); return; }
@@ -169,11 +169,11 @@ export async function renderSuppliers(root, param = null) {
     { key: 'su-week', label: 'Due in the next 7 days', value: aed(d.week.amount), sub: d.week.bills ? countOf(d.week.bills, 'bill') : 'none' },
     { key: 'su-later', label: 'Due later', value: aed(d.later.amount), sub: d.later.bills ? countOf(d.later.bills, 'bill') : 'none' },
     d.no_date.bills ? { key: 'su-none', label: 'With no due date', value: aed(d.no_date.amount), sub: countOf(d.no_date.bills, 'bill') } : null,
-    d.paying.payments ? { key: 'su-paying', label: 'Payments that wait', value: aed(d.paying.amount), sub: `${countOf(d.paying.payments, 'payment')} for a second person; still owed until then` } : null,
+    d.paying.payments ? { key: 'su-paying', label: 'Payments that wait', value: aed(d.paying.amount), sub: `${countOf(d.paying.payments, 'payment')}, for a second person` } : null,
   ]);
   const p1 = panel('Bills to pay', 'Late first, then by the day each is due.', 'supplier-bills'); root.append(p1.panel);
   if (d.bills.length) p1.body.append(billsTable(d.bills, d, redraw)); else p1.body.append(note(d.payees.length ? 'No bill is open.' : 'No bill from a supplier is recorded yet. Record one on Cost or supplier bill, with the supplier chosen.', d.payees.length ? 'ok' : undefined));
-  if (mayRecordCost()) { p1.body.append(mustRead(`<a class="btn g-add" href="${esc(href('record-cost'))}">Record a bill</a>`)); opener(p1.body, 'Record a payment', (h, cancel) => payForm(h, d, { done: redraw, cancel })); }
+  if (mayRecordCost()) { p1.body.append(mustRead(linkBtn(href('record-cost'), 'Record a bill'))); opener(p1.body, 'Record a payment', (h, cancel) => payForm(h, d, { done: redraw, cancel })); }
   p1.body.append(mustRead('A payment above the limit needs a second person, and the person who entered it cannot approve it. A cost counts in the month of the work, not the month it is paid.'));
 
   overheadPanel(root, o, d, redraw);
@@ -192,7 +192,7 @@ export async function renderSuppliers(root, param = null) {
   }
   if (d.borne_by_others) p3.body.append(mustRead(esc(`${countOf(d.borne_by_others, 'garage bill')} ${plural(d.borne_by_others, 'is', 'are')} paid by an insurer, a driver or a warranty, so the company does not owe ${plural(d.borne_by_others, 'it', 'them')}.`)));
 
-  const p4 = panel('Checked against each supplier\u2019s own statement', 'A supplier\u2019s statement says what they think we owe. A difference is a bill or a payment that one side does not have.', 'supplier-says'); root.append(p4.panel);
+  const p4 = panel('Checked against each supplier\u2019s own statement', 'A difference is a bill or a payment that one side does not have.', 'supplier-says'); root.append(p4.panel);
   if (!d.checked.length) p4.body.append(note('No supplier\u2019s statement is typed yet, so nothing here is checked against a supplier\u2019s own books.'));
   else p4.body.append(tableFrom(d.checked, [{ label: 'Supplier', key: 'name', render: (c) => `<b>${lnk('suppliers', c.payee, c.name)}</b>${small(esc(`typed by ${whoName(c.entered_by)}`))}` }, { label: 'Date', key: 'as_of', render: (c) => esc(dayStr(c.as_of)) }, { label: 'They say', key: 'theirs', num: true, render: (c) => esc(aed(c.theirs)) }, { label: 'We had that day', key: 'ours', num: true, render: (c) => esc(aed(c.ours)) },
     { label: 'Difference', key: 'difference', num: true, render: (c) => (c.difference ? `<b>${esc(aed(c.difference))}</b>${small(c.difference > 0 ? 'a bill of theirs may not be here' : 'a payment of ours may not be there')}` : `${pill('they agree', 'good')}`) }], { cards: true, cardLead: 'name' }));

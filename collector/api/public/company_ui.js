@@ -35,7 +35,9 @@ export const redrawer = (root, render) => async (out) => {
   const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'center' });
 };
 /** A row's buttons: [[what, label, first?]], or a word when there is none. */
-export const acts = (id, list, none = 'nothing to do') => `<div class="g-acts">${list.filter(Boolean).map(([d, l, first]) => `<button type="button" class="btn g-act${first ? ' primary' : ''}" data-do="${esc(d)}" data-id="${esc(id)}">${esc(l)}</button>`).join('') || `<span class="g-none">${esc(none)}</span>`}</div>`;
+/** `link` is a link that stands first among them: linkBtn(). */
+export const linkBtn = (to, words, first = false) => `<a class="btn g-act${first ? ' primary' : ''}" href="${esc(to)}">${esc(words)}</a>`;
+export const acts = (id, list, none = 'nothing to do', link = '') => `<div class="g-acts">${link}${list.filter(Boolean).map(([d, l, first]) => `<button type="button" class="btn g-act${first ? ' primary' : ''}" data-do="${esc(d)}" data-id="${esc(id)}">${esc(l)}</button>`).join('') || (link ? '' : `<span class="g-none">${esc(none)}</span>`)}</div>`;
 /** Open a form under the row whose button was pressed. */
 export function onAct(table, rows, idOf, draw) {
   table.addEventListener('click', (ev) => {

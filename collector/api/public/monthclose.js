@@ -23,7 +23,7 @@ import { canDo } from './access.js';
 import { T } from './terms.js';
 import { whoField, input } from './garage_ui.js';
 import { read, aed, asked, sendCost, mustRead, whoName, plainDays, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
-import { nameForm, monthPick, redrawer, acts, onAct, small, asMonth } from './company_ui.js';
+import { nameForm, monthPick, redrawer, acts, onAct, linkBtn, small, asMonth } from './company_ui.js';
 
 const STATE = { done: ['done', 'good'], left: ['left open, with a reason', 'warn'], open: ['not done', 'warn'] };
 const EVENT = { closed: 'Closed', reopened: 'Reopened', asked: 'Asked for it to be closed', refused: 'Turned the closing down', withdrawn: 'Took the request back' };
@@ -55,8 +55,8 @@ export async function renderMonthClose(root, param = null) {
   const t = tableFrom(d.checks, [
     { label: 'Check', key: 'label', render: (c) => `<b>${esc(c.label)}</b>${small(esc(plainDays(c.says)))}${c.left ? small(`<b>Left for ${esc(c.left.who)}</b>: ${esc(c.left.why)} (${esc(whoName(c.left.set_by))}, ${esc(dayStr(c.left.set_on))})`) : ''}` },
     { label: 'State', key: 'state', render: (c) => pill(...STATE[c.state]) }, { label: 'Whose job', key: 'whose', render: (c) => esc(c.whose) },
-    { label: 'Action', render: (c) => { if (d.closed) return '<span class="g-none">the month is closed</span>'; const [view, q] = String(c.href || '').split('?'); const [v, ...rest] = view.split('/'); const go = c.state === 'open' && v ? `<a class="btn g-act primary" href="${esc(href(v, rest.join('/') || null, null, q ? Object.fromEntries(new URLSearchParams(q)) : null))}">Open it</a> ` : '';
-      const a = acts(c.key, [c.state === 'open' && c.may_leave && mayApprove() ? ['leave', 'Leave it open'] : null, c.state === 'left' && mayApprove() ? ['unleave', 'Ask for it again'] : null], go ? '' : 'nothing to do'); return `${go}${a}`; } },
+    { label: 'Action', render: (c) => { if (d.closed) return '<span class="g-none">the month is closed</span>'; const [view, q] = String(c.href || '').split('?'); const [v, ...rest] = view.split('/'); const go = c.state === 'open' && v ? linkBtn(href(v, rest.join('/') || null, null, q ? Object.fromEntries(new URLSearchParams(q)) : null), 'Open it', true) : '';
+      return acts(c.key, [c.state === 'open' && c.may_leave && mayApprove() ? ['leave', 'Leave it open'] : null, c.state === 'left' && mayApprove() ? ['unleave', 'Ask for it again'] : null], 'nothing to do', go); } },
   ], { cards: true, cardLead: 'label' });
   p1.body.append(onAct(t, d.checks, (c) => c.key, (what, c, host, cancel) => {
     let who; const R = reasonForm(host, what === 'leave' ? { title: `Close ${d.month_name} without: ${c.label}`, label: 'Why it can close without it', hint: 'The closed month prints the name and the reason, and the accountant\u2019s file too.', save: 'Leave it open', done: redraw, cancel, send: (x) => sendCost('/api/costs/month/leave', { ...x, month: d.month, check: c.key, who: who.value.trim() }) }
@@ -67,7 +67,7 @@ export async function renderMonthClose(root, param = null) {
   if (d.set_aside.length) p1.body.append(mustRead(`${esc(countOf(d.set_aside.length, 'cost'))} ${plural(d.set_aside.length, 'is', 'are')} set aside with a reason: <a class="lnk" href="${esc(href('missing', null, null, { month: d.month }))}">read the reasons</a>.`));
 
   const p2 = panel(d.closed ? `${d.month_name} is closed` : `Close ${d.month_name}`, null, 'close-do'); root.append(p2.panel);
-  p2.body.append(note(plainDays(d.closed ? `${whoName(d.closed.by)} closed it on ${stamp(d.closed.at)}${d.closed.asked_by ? `, after ${whoName(d.closed.asked_by)} asked for it` : ''}.` : d.close_why), d.closed || d.can_ask || d.can_close ? 'ok' : undefined));
+  p2.body.append(note(plainDays(d.closed ? `${whoName(d.closed.by)} closed it on ${stamp(d.closed.at)}${d.closed.asked_by ? `, after ${whoName(d.closed.asked_by)} asked for it` : ''}.` : d.close_why), d.closed || d.can_ask || d.can_close ? 'ok' : 'warn'));
   const ul = el('ul', 'c-checks'); ul.innerHTML = ['No cost, hand-in, pay, supplier payment, hotel payment or garage line with a date in that month can be added or changed.', 'The Income Statement and every supplier\u2019s balance are kept as they stand that minute.', 'A bill that comes late goes into the next open month, marked as late.', 'Reopening needs a reason, and the reason stays on this page.'].map((x) => `<li data-fx="keep">${esc(x)}</li>`).join(''); p2.body.append(heading('When it closes'), ul);
   const u = el('div', 'g-under'); const shut = () => { u.innerHTML = ''; }; const row = el('div', 'depactions'); const button = (label, first, draw) => { const b = el('button', `btn${first ? ' primary' : ''}`, esc(label)); b.type = 'button'; b.onclick = () => { shut(); draw(); u.querySelector('button,input')?.focus({ preventScroll: true }); }; row.append(b); };
   if (d.can_ask && mayRecordCost()) button(`${d.month_name} is ready to close`, true, () => nameForm(u, { title: `Every check is met. Ask for ${d.month_name} to be closed?`, save: 'Yes, ask for it', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/ask', { ...x, month: d.month }) }));
@@ -78,7 +78,7 @@ export async function renderMonthClose(root, param = null) {
 
   const p3 = panel(d.frozen ? `${d.month_name} as it was closed` : `${d.month_name} as it stands now`, d.frozen ? 'The figures kept on the day it closed.' : 'It can still change. A line that is not all in has its reason.', 'close-statement'); root.append(p3.panel);
   p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${l.incomplete ? 'at least ' : ''}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
-  p3.body.append(mustRead(`<a class="btn g-add" href="/api/export/accountant.xlsx?month=${esc(d.month)}" download>The accountant\u2019s file for ${esc(d.month_name)} (Excel)</a>`));
+  p3.body.append(mustRead(`<a class="btn g-act" href="/api/export/accountant.xlsx?month=${esc(d.month)}" download>The accountant\u2019s file (Excel)</a>`));
   p3.body.append(mustRead(`It holds this statement, every cost with its VAT, the garage\u2019s work, what is owed to each supplier and what is missing. No driver is named in it.${d.closed ? '' : ' The month is not closed, and the file says so on its first page.'}`));
 
   if (d.closed) {
