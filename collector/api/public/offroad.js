@@ -136,7 +136,7 @@ function suggestionCard(s, { rows, redraw }) {
       const f = el('div', 'depform g-form'); h.append(f);
       const why = input(f, 'Why it needs no answer', { placeholder: 'Optional', key: 'note' }); whoField(f);
       saveLine(f, { label: 'Dismiss it', path: '/api/garage/suggestion', cancel: shut, done: redraw,
-        body: () => ({ key: s.key, plate: s.plate, answer: 'dismissed', note: why.value.trim() || null }) });
+        body: () => ({ key: s.key, ...(s.also?.length ? { also: s.also } : {}), plate: s.plate, answer: 'dismissed', note: why.value.trim() || null }) });
     });
     acts.append(d);
   }
@@ -175,13 +175,19 @@ export async function renderOffRoad(root) {
     { key: 'dark', label: 'Not heard from', value: t.dark, sub: 'of these, no tracker signal' },
   ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x)));
 
-  const ask = panel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks');
-  root.append(ask.panel);
-  if (!asks.length) ask.body.append(note('Nothing needs an answer.', 'ok'));
-  else {
-    const box = el('div', 'g-asks'); asks.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
-    ask.body.append(box); foldChildren(ask.body, box, { shown: 6, noun: 'question', key: 'off-road-asks' });
-  }
+  /* A working car with a warning is worth knowing, and it is not what this
+     page is about: on the first real reading such cars were half the list. So
+     they follow, under their own heading, and the cars standing still lead. */
+  const off = new Set(rows.map((r) => r.plate));
+  const working = asks.filter((s) => s.source === 'Tesla' && !off.has(s.plate)); const still = asks.filter((s) => !working.includes(s));
+  const askPanel = (title, sub, id, list, shown) => {
+    const p = panel(title, sub, id); root.append(p.panel);
+    if (!list.length) { p.body.append(note('Nothing needs an answer.', 'ok')); return; }
+    const box = el('div', 'g-asks'); list.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
+    p.body.append(box); foldChildren(p.body, box, { shown, noun: 'question', key: id });
+  };
+  askPanel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks', still, 6);
+  if (working.length) askPanel('Working, but may need a garage', 'These cars are taking bookings. Tesla reports something about each.', 'off-road-working', working, 3);
 
   const table = (list, sortId) => {
     const node = tableFrom(list, [

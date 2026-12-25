@@ -275,7 +275,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (WORK_TYPE[c].accidentOnly && kind !== 'accident') no(`${WORK_TYPE[c].label} belongs to an accident. This visit is maintenance.`);
     return c;
   };
-  const answerSuggestion = async (tq, { key, plate, answer, by, visit = null, say = null }) => {
+  const answerSuggestion = async (tq, { key, plate, answer, by, visit = null, say = null, kept = false }) => {
     const k = readKey(key);
     if (!k || k.plate !== plate) no('That suggestion is not one of ours for this car.');
     const [row] = await tq(
@@ -286,7 +286,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
        RETURNING key`, [String(key), plate, answer, say, visit, by]);
     if (row) return { already: false };
     const [was] = await tq(`SELECT answer, by_whom FROM garage_suggestion_answer WHERE key = $1`, [String(key)]);
-    if (was.answer === answer || visit) return { already: true };
+    if (was.answer === answer || visit || kept) return { already: true };
     return clash(`${was.by_whom} already answered this: ${was.answer === 'done' ? 'done' : 'not needed'}.`);
   };
 
@@ -818,7 +818,13 @@ export function garageRoutes(app, { q, wrap, tx }) {
   app.post('/api/garage/suggestion', write(async (tq, b, by, fleet) => {
     const car = await carOf(tq, b.plate, fleet);
     if (!['done', 'dismissed'].includes(b.answer)) no('The answer must be done or dismissed.');
-    return answerSuggestion(tq, { key: b.key, plate: car.plate, answer: b.answer, by, say: text(b.note, { max: 500, what: 'The note' }) });
+    const say = text(b.note, { max: 500, what: 'The note' });
+    const also = b.also == null ? [] : Array.isArray(b.also) && b.also.length <= 50 ? b.also : no('That list of warnings is not one of ours.');
+    const r = await answerSuggestion(tq, { key: b.key, plate: car.plate, answer: b.answer, by, say });
+    /* The card stood for these too (onePerCar). One somebody answered first
+       keeps their answer: this one was about the card. */
+    for (const key of also) await answerSuggestion(tq, { key, plate: car.plate, answer: b.answer, by, say, kept: true });
+    return r;
   }));
 
   /* ── the same work again, and what it all cost ─────────────────────── */

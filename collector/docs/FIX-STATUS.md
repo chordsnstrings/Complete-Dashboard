@@ -9294,6 +9294,16 @@ utilize these for vehicle maintenance as well", then "can we also predict the ra
 a Tesla without a token was told to save a key in Settings, where none was kept then; the range could learn across a
 charge. A second review, of the key's hand-over alone, found no way for anybody else to collect it, and two faults: the
 region setting could send the token to another address, and the job's second try was refused as used.
+- **First real reading, 2026-12-25 10:38 UTC (live).** 79 cars answered, 51 with a reading from the last day, 1 whose VIN
+  matches no car in the register. 6 batteries low, 4 tyres very low, 37 cars with a tyre a little low (Tesla's own flag;
+  nearly all at 2.8 bar or less), 4 cars marked in service at Tesla with no visit recorded here. The token job ran by hand
+  at 10:25 and its public log holds no key.
+- **What that reading showed was wrong (fixed, not deployed yet).** 48 of 75 warnings Tesla addresses to 'service-fix' told
+  the driver what to do ("Disconnect and retry", "Charge port door must be closed"), and one belt fault warns once for
+  each seat. So Off the road asked 135 questions. Now a sentence naming the driver's own remedy asks for no garage, one
+  car is one card, and working cars stand under their own heading: 43 questions on the same data. The worst car's line on
+  Tesla health was printed blank (over fifteen words, folded away); it is kept now. `tesla_fleet_routes` 62/0,
+  `garage_suggest` 37/0, `garage_pages_ui` 80/0, `tesla_health_page` 49/0; each new check fails with its fix taken out.
 
 ## GAR – The garage (2026-12-25)
 

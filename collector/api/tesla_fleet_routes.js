@@ -68,11 +68,19 @@ export const asksService = (t) => /service\s+(is\s+|may be\s+|will be\s+)?(now\s
 
 /** Does this warning ask for a garage? The one rule for Tesla health and for the
     garage's questions, which gave two answers for one car until 2026-12-25.
-    Tesla asks in two ways: it addresses the warning to 'service-fix', or it
-    says so in the sentence. Tyres are left out: both pages read those from the
-    pressure itself, and would ask twice. */
-export const alertAsksService = (a) => (a.audiences || []).includes('service-fix') || asksService(a.text)
-  ? !/t[iy]re|tpms/i.test(`${a.name || ''} ${a.text || ''}`) : false;
+    Tesla asks in two ways: it says so in the sentence, or it addresses the
+    warning to 'service-fix'. THE ADDRESS ALONE IS NOT ENOUGH. In the first week
+    read from the real cars (2026-12-25, 79 cars) Tesla had addressed 75
+    warnings to its service side, and 48 of them told the driver what to do:
+    "Unable to charge. Disconnect and retry." (36) and "Charge port door must be
+    closed to drive." (11) among them. Those are a cable put in badly, not a car
+    for a garage. So a sentence that names the driver's own remedy, or says that
+    the thing comes back by itself, does not ask for one, whoever it is
+    addressed to. Tyres are left out: both pages read those from the pressure
+    itself, and would ask twice. */
+const DRIVER_FIXES = /\bretry\b|try again|try (a )?different|must be closed|may be restored|parking brake not set/i;
+export const alertAsksService = (a) => (/t[iy]re|tpms/i.test(`${a.name || ''} ${a.text || ''}`) ? false
+  : asksService(a.text) || ((a.audiences || []).includes('service-fix') && !DRIVER_FIXES.test(String(a.text || ''))));
 
 const WHEEL = { fl: 'front left', fr: 'front right', rl: 'rear left', rr: 'rear right' };
 const CHARGING = new Set(['Charging', 'Starting']);

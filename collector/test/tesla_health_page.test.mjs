@@ -85,6 +85,18 @@ check('a car already in a garage links to its visit', /at Garage C/.test(await r
 check('a car with no plate says so and shows only the end of its VIN', /No plate yet VIN ends 0008/.test(await row('0008')) && !/[A-HJ-NPR-Z0-9]{17}/.test(t));
 check('how good the prediction is stands over the table', /Half of our predictions were within 6\.4%/.test(t));
 
+/* The worst car on the first real page had its line printed blank: three tyres
+   named in one sentence is over fifteen words, and the fold layer took it for
+   an explanation. Watched failing without data-fx="keep". */
+{
+  const x = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' }); const p = await x.newPage();
+  await p.route('**/api/tesla/fleet*', async (r) => { const resp = await r.fetch(); const d = await resp.json(); const n = d.cars.flatMap((c) => c.needs).find((c) => c.code === 'tyre_hard');
+    n.text = 'Tyre pressure very low: front right 2.0 bar, rear left 1.5 bar, rear right 1.9 bar, front left 1.8 bar'; return r.fulfill({ response: resp, json: d }); });
+  await p.goto(`${at}/?ui=desktop#car-health`, { waitUntil: 'load' }); await p.waitForSelector('[data-need="tyre_hard"] .th-n-what', { state: 'attached' }); await p.waitForTimeout(600);
+  check('a car with four very low tyres says so in full', await p.$eval('[data-need="tyre_hard"] .th-n-what', (n) => n.checkVisibility() && /front left 1\.8 bar/.test(n.innerText)));
+  await x.close();
+}
+
 console.log('\n§3 old readings');
 const stale = await row('T20001');
 check('the silent car says old beside each of its figures', (stale.match(/old reading, 9 days ago/g) || []).length === 3 && /old: 9 days/.test(stale), stale);

@@ -13334,6 +13334,12 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
   52 were fresh. Every reading is stored under the car's own time and every page shows its age.
 - **Tyres: 62 of 79 carried a soft warning and 13 a hard one.** Among the 52 fresh cars it was 41 soft. The usual cold
   pressure is about 2.9 bar. A soft warning is therefore counted, never listed as something to do.
+- **A warning addressed to `service-fix` is not a request for service.** Of 75 such warnings in one week, 48 told the
+  driver what to do: "Unable to charge / Disconnect and retry" 36 times, "Charge port door must be closed to drive" 11
+  times. And one belt fault warns once for each seat, so 25 real ones sat on 17 cars. The rule is `alertAsksService()`
+  (`api/tesla_fleet_routes.js`): the sentence decides, and the address counts only when no driver's remedy is named.
+- **`in_service` comes with the list of cars, so it is of now even when the car's own reading is 338 days old.** Four cars
+  carried it on 2026-12-25, all four without a booking for days or months.
 - **The level on the screen is not always the level the car can use:** `usable_battery_level` was 1 or 2 points lower on
   6 cars, and Tesla's range follows the usable one. Range is learned and predicted on that one.
 - **Warranties show as EXPIRED years before their date**, because the 80,000 km was reached first. `expirationDate` is

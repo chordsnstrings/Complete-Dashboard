@@ -20,6 +20,12 @@
      no_reason           the first day without a booking
      done_twice          the kind of work, and the visit that repeated it
 
+   ONE CARD PER CAR for Tesla's warnings (onePerCar): on the first real reading
+   27 warnings that asked for a garage sat on far fewer cars, because one belt
+   fault warns once for each seat. The newest is the card, the others are named
+   in it, and their keys travel in `also`, so an answer to the card answers each
+   of them and none is asked again on its own.
+
    A key must not move while the fact stands still: a "since" is therefore the
    start of the present run, never the time of the newest reading, which moves
    every five minutes and would ask the same question all day.
@@ -275,11 +281,29 @@ export function buildSuggestions({ cars, visits, tesla, facts, today, now = Date
   return out.sort((a, b) => order.get(a.kind) - order.get(b.kind) || String(b.at || '').localeCompare(String(a.at || '')) || a.key.localeCompare(b.key));
 }
 
+/** One card for one car's warnings: the newest, with the others counted in it
+    and their keys in `also`. Folded AFTER the answered ones are taken out, so a
+    warning that comes later is a new card and an old answer still holds. */
+export function onePerCar(list) {
+  const lead = new Map(); const out = [];
+  for (const s of list) {
+    if (s.kind !== 'tesla_service_alert') { out.push(s); continue; }
+    const l = lead.get(s.plate);
+    if (!l) { const c = { ...s, also: [], said: [s.detail] }; lead.set(s.plate, c); out.push(c); continue; }
+    l.also.push(s.key); if (!l.said.includes(s.detail)) l.said.push(s.detail);
+  }
+  return out.map(({ said, ...s }) => {
+    if (!said) return s;
+    const more = said.length - 1;
+    return more ? { ...s, detail: `${said[0]} And ${more} more: ${said.slice(1).join(' ')}` } : s;
+  });
+}
+
 /** The ones nobody has answered. */
 export async function openSuggestions(q, list) {
   if (!list.length) return [];
   const done = new Set((await q(ANSWERED_SQL, [list.map((s) => s.key)])).map((r) => r.key));
-  return list.filter((s) => !done.has(s.key));
+  return onePerCar(list.filter((s) => !done.has(s.key)));
 }
 
 /** kind and plate out of a key, or null when it is not one of ours. */

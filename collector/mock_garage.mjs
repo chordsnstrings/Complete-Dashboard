@@ -192,6 +192,10 @@ export function mountGarageMocks(app) {
       action: { do: 'open_visit', prefill: { plate: plate(40), kind: 'maintenance', work_type: 'diagnostics', in_at: teslaServices[0].at, back_at: teslaServices[0].completed_at, tesla_visit_id: 'TS-77' } }, live: () => !visits.some((v) => v.tesla_visit_id === 'TS-77' && !v.voided) },
     { key: `done_twice:${plate(40)}:tyres:v91`, kind: 'done_twice', plate: plate(40), title: 'Tyres again within 42 days',
       detail: 'Garage B, then Garage A.', source: 'Garage', at: at(-20), action: { do: 'look', prefill: { plate: plate(40), visit_id: 91 } }, live: () => true },
+    /* One card for two warnings of one car (api/garage_suggest.js onePerCar). */
+    { key: `tesla_service_alert:${plate(40)}:MADE_b2:${day(-1)}`, also: [`tesla_service_alert:${plate(40)}:MADE_b1:${day(-1)}`], kind: 'tesla_service_alert', plate: plate(40), title: 'Tesla asks for this car to be serviced',
+      detail: 'Rear left belt fault. Service is required. And 1 more: Rear right belt fault. Service is required.', source: 'Tesla', at: at(-1, '09:30'),
+      action: { do: 'open_visit', prefill: { plate: plate(40), kind: 'maintenance', work_type: 'diagnostics', reason: 'Rear left belt fault. Service is required.' } }, live: () => !openVisit(plate(40)) },
   ].filter((s) => !answered.has(s.key) && s.live()).map(({ live, ...s }) => s);
 
   const offRoad = () => {
@@ -378,5 +382,5 @@ export function mountGarageMocks(app) {
   });
   post('/api/garage/out/end', (b, r) => { const o = outOf(b.plate); if (!o) return no(r, `${b.plate} is not marked out of service.`, 404); const to = b.to_day || day(-1);
     if (to < o.from_day) return no(r, 'The last day cannot be before the first.'); o.to_day = to; return r.json({ ok: true }); });
-  post('/api/garage/suggestion', (b, r) => { if (!b.key) return no(r, 'Which question is this an answer to?'); if (!['done', 'dismissed'].includes(b.answer)) return no(r, 'An answer is done or dismissed.'); answered.add(b.key); return r.json({ ok: true }); });
+  post('/api/garage/suggestion', (b, r) => { if (!b.key) return no(r, 'Which question is this an answer to?'); if (!['done', 'dismissed'].includes(b.answer)) return no(r, 'An answer is done or dismissed.'); [b.key, ...(b.also || [])].forEach((k) => answered.add(k)); return r.json({ ok: true }); });
 }
