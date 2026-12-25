@@ -13,6 +13,11 @@
      - map.js renderLive(): the first view holding every car → 2 fail;
      - rightnow.js: the position's age left out of the list → 1 fails;
      - rightnow.js: feedLines() saying nothing → 1 fails;
+     - swr.js: the tracker list off NEVER → 1 fails: the page is drawn again and
+       the map is back at its first view;
+     - rightnow.js theMap(): the lines under a map that failed not cleared → 1
+       fails, the sentence is there 8 times;
+     - rightnow.js: the day in the address counted with the 90 days → 1 fails;
      - map.js renderJourney(): the job ignored, the seat alone drawn → the route
        check fails and the file stops there;
      - data.js parseHash(): the old address left alone → the page is "not
@@ -127,7 +132,7 @@ console.log('\n3 · one car’s day');
   const one = (x) => lines.find((p) => p.cls.includes(`jb-${x}`));
   check('…each its own pattern, so it reads without color', new Set(['booking', 'to_pickup', 'empty'].map((x) => `${one(x).dash}|${one(x).sw}`)).size === 3 && one('no_booking').sw === '6', JSON.stringify(['booking', 'to_pickup', 'empty', 'no_booking'].map((x) => [x, one(x).dash, one(x).sw])));
   const leg = await txt(page, '.lv-under .legend');
-  check('the legend names the lines that are on the map', /Passenger on a booking/.test(leg) && /Passenger with no booking/.test(leg) && /Empty/.test(leg) && !/no decision yet/.test(leg), leg);
+  check('the legend names the lines that are on the map', /Passenger on a booking/.test(leg) && /Passenger with no booking/.test(leg) && /Empty/.test(leg) && !/not judged/.test(leg), leg);
   const jt = await table(page, 'map-jobs'); const mins = (v) => { const h = /(\d+) h/.exec(v)?.[1] || 0; const m = /(\d+) min/.exec(v)?.[1] || 0; return h * 60 + +m; };
   check('the minutes of each job add up to their total', jt.rows.reduce((a, r) => a + mins(r[1]), 0) === mins(jt.foot[1]) && mins(jt.foot[1]) > 0, JSON.stringify(jt));
   const says = async (v) => { await page.evaluate((x) => { const r = document.querySelector('.lv-range'); r.value = x; r.dispatchEvent(new Event('input', { bubbles: true })); }, v); await page.waitForTimeout(120); return txt(page, '.lv-now'); };
@@ -142,6 +147,39 @@ for (const [old, want] of [['map', /^live\/map$/], ['map/replay/L45235?day=2026-
   const { ctx, page } = await open('arkiv', old);
   const got = await page.evaluate(() => ({ tab: document.querySelector('#view .tabs .on, #view [aria-current="page"], #view [aria-selected="true"]')?.textContent.replace(/^[^A-Za-z]+/, '').trim() || '', title: document.querySelector('#title, h1')?.textContent, map: document.querySelectorAll('.leaflet-pane').length }));
   check(`the old address #${old} opens it`, got.map > 0 && got.tab === (String(want).includes('map') ? 'Map' : 'One car’s day'), JSON.stringify(got));
+  await ctx.close();
+}
+{
+  /* The minute's refresh moves the marks and leaves the page alone: the reader's
+     own view of the map stays. The tracker list counts its reads, so its answer
+     differs every time. */
+  let polls = 0; const tick = (q, real) => ({ ...real, fleets: [{ fleet: 'ecosine', polls: (polls += 1), updated_at: null, departed: 0, pending: 0, listed: 40 }] });
+  const { ctx, page, answers } = await open('arkiv', 'live', { fixtures: { '/api/fleet/roster': tick } });
+  await page.evaluate(() => { const real = window.setInterval; window.setInterval = (f, ms) => real(f, ms === 60000 ? 700 : ms); location.hash = 'live/map'; });
+  await page.waitForSelector('.leaflet-overlay-pane path'); await page.waitForTimeout(500);
+  await page.evaluate(() => { document.querySelector('.lv-map').dataset.mine = '1'; window.__fleetMap.setView([25.05, 55.1], 13); });
+  const n0 = answers.filter((a) => a.path === '/api/live').length; await page.waitForTimeout(3000);
+  const at = await page.evaluate(() => ({ same: document.querySelector('.lv-map')?.dataset.mine === '1', zoom: window.__fleetMap.getZoom(), marks: document.querySelectorAll('.leaflet-overlay-pane path').length }));
+  check('the minute\u2019s refresh reads the cars again and keeps the reader\u2019s own view of the map', answers.filter((a) => a.path === '/api/live').length >= n0 + 2 && at.same && at.zoom === 13 && at.marks > 0, JSON.stringify([n0, answers.filter((a) => a.path === '/api/live').length, at]));
+  await ctx.close();
+}
+{
+  /* A map that cannot be drawn, through the page's own refresh (each minute; a
+     third of a second here): the words under it are said once, not once a minute. */
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/vendor/leaflet.js': '' } });
+  await page.evaluate(() => { const real = window.setInterval; window.setInterval = (f, ms) => real(f, ms === 60000 ? 300 : ms); location.hash = 'live/map'; });
+  await page.waitForTimeout(2500);
+  const u = await txt(page, '.lv-under'); const v = await txt(page, '#view');
+  check('no map: the page says so, and its sentence stands once however long it is open', /The map could not be drawn/.test(v) && (u.match(/Each mark is/g) || []).length === 1, JSON.stringify([(u.match(/Each mark is/g) || []).length, u.slice(0, 160)]));
+  await ctx.close();
+}
+{
+  /* A day from last year, opened by its address: it opens, and it is not one of
+     the days with a route in the last 90. */
+  const { ctx, page, answer } = await open('arkiv', 'live/day/L45235?day=2025-01-05');
+  const had = new Set((answer('/api/map/days') || []).filter((r) => r.plate === 'L45235').map((r) => r.day)).size;
+  const cap = await txt(page, '[data-panel="live-pick"] .cap');
+  check('a day outside the last 90 is not counted among them', had > 0 && cap.startsWith(`${had} day`) && (await page.evaluate(() => document.getElementById('lvDay').value)) === '2025-01-05', JSON.stringify([had, cap]));
   await ctx.close();
 }
 for (const h of ['live', 'live/map', 'live/day']) {

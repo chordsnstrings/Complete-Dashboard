@@ -2556,15 +2556,10 @@ app.get('/api/map/journey', wrap(async (req, res) => {
 
   const GAP_MIN = 20;          // a longer silence than this is not a straight line
   const segments = [];
-  let cur = null, km = 0, movingKm = 0;
+  let cur = null;
   for (let i = 0; i < fixes.length; i++) {
     const f = fixes[i], prev = fixes[i - 1];
     const gapMin = prev ? (new Date(f.captured_at) - new Date(prev.captured_at)) / 6e4 : 0;
-    const step = prev ? dist(prev, f) : 0;
-    if (prev && gapMin <= GAP_MIN && step < 60) {           // 60km in one hop = bad fix
-      km += step;
-      if ((prev.speed || 0) > 0) movingKm += step;
-    }
     // `occupied` is tri-state on the wire: true, false, or null for "this fix
     // carries no seat reading". The map colours the third case neutrally.
     const occ = occOf(f);
@@ -2592,19 +2587,30 @@ app.get('/api/map/journey', wrap(async (req, res) => {
      provider reporting, its figure is the day's; with two, each is returned
      under its own name and the combined figure is absent with that reason. */
   const occupancy = [];
+  /* HOW FAR IT DROVE, BY THE SAME WALK (review, 2026-12-25). The distance was
+     summed over all fixes in time order, so on a car with two trackers every
+     change of tracker added the kilometres between the two boxes: twenty apart,
+     two boxes standing still for an hour made hundreds of km, under a page that
+     says "at least". Each tracker's own fixes are walked, and the day's distance
+     is the longer of the two: still a floor, and never the two together. */
+  let km = 0, movingKm = 0;
   for (const src of [...new Set(fixes.map((f) => f.source))]) {
     const list = fixes.filter((f) => f.source === src);
-    let measured = 0, occupied = 0, reported = 0;
+    let measured = 0, occupied = 0, reported = 0, own = 0, ownMoving = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i], prev = list[i - 1];
       if (occOf(f) !== null) reported++;
       if (!prev) continue;
       const gapMin = (new Date(f.captured_at) - new Date(prev.captured_at)) / 6e4;
       const step = dist(prev, f);
-      if (gapMin > GAP_MIN || step >= 60 || occOf(prev) === null) continue;
+      if (gapMin > GAP_MIN || step >= 60) continue;         // 60km in one hop = bad fix
+      own += step;
+      if ((prev.speed || 0) > 0) ownMoving += step;
+      if (occOf(prev) === null) continue;
       measured += step;
       if (occOf(prev)) occupied += step;
     }
+    if (own > km) { km = own; movingKm = ownMoving; }
     if (!reported) continue;
     occupancy.push({ source: src, label: src === 'fms' ? 'FMS live seat count' : src === 'cabman' ? 'CABMAN DT' : src,
       occupied_km: Math.round(occupied * 10) / 10, measured_km: Math.round(measured * 10) / 10,

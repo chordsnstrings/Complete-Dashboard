@@ -201,7 +201,7 @@ export function framed(points, share = 0.95) {
 export const JOBS = [
   { id: 'booking', label: 'Passenger on a booking' },
   { id: 'no_booking', label: 'Passenger with no booking' },
-  { id: 'undecided', label: 'Passenger, no decision yet' },
+  { id: 'undecided', label: 'Passenger, not judged' },
   { id: 'to_pickup', label: 'On the way to a rider' },
   { id: 'empty', label: 'Empty' },
   { id: 'booking_unread', label: 'On a booking, no seat reading' },
