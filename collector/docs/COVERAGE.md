@@ -13509,3 +13509,20 @@ These belong with "Traps that have cost time more than once".
   `fleet.absent_reason`. The test for it is one Bolt trip on a day with no `bolt_fi_order`.
 - **A correlated subquery over a CTE is run once a row.** `/api/economics/drivers` took 24.9 s on a year of made-up trips
   (324,870 trips, 1,429 accounts) because its platform list was one; grouped once and joined it takes 4.7 s.
+
+### Traps found while joining stages 2 to 4 (2026-12-25)
+
+- **A suite that CI allows to fail hides real defects.** `access_pages` had 6 to 8 failures for days, put down to the
+  missing Postgres. With one running they were real: headings over folded text. Run an allowed suite by hand before trusting
+  the allowance: `/usr/lib/postgresql/16/bin/pg_ctl` and port 55432 are all it needs.
+- **The fold rule (`focus.js`) takes any sentence over fifteen words.** It has now emptied a Tesla panel, a role card and a
+  level list. A text that is the CONTENT of its box needs `data-fx="keep"` or one of the kept places (`dd`, `.acx-list`,
+  `.acx-link`, `.acx-msg`, `.acx-flash`); a text that explains a figure does not.
+- **"ON CONFLICT DO UPDATE command cannot affect row a second time" is a grouping fault, never a data fault.** Every step of
+  a roll-up keyed on (account, day) has to group by exactly that; grouping by the name as well makes two rows of one
+  account the day a provider changes its spelling.
+- **A pre-load that names a bare path warms nothing.** The response cache keys on the whole address: the page asked with its
+  dates and the pre-load without, so each deploy's first reader waited in full.
+- **A month lock covers corrections too.** A second entry dated in a closed month changes it as much as a first one.
+- **`:where(…)` is the same scope at no weight.** The skin's scope checks accept both spellings; without the zero-weight one
+  a phone rule beats the page's own.

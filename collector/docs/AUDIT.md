@@ -3696,3 +3696,18 @@ Read-only, through `bin/prod-mirror.mjs`, 10:27 to 11:37 UTC, on `baff321`. Prod
 month, a car's Trips and the map's replay took over 4.5 s once each on a cold look.
 
 **Left, for the stage that rebuilds the page:** the list of the sweep before this one, less what PR 104 fixed.
+
+## Stages 2, 3, 4 and the side stage — 2026-12-25
+
+The audit's list was worked issue by issue in the copies, and each report was checked by somebody who had not written it.
+
+| Stage | Issues in the plan | Closed or changed | Left, with the reason |
+|---|---|---|---|
+| 2 | 104, and the shared ones that touch it | all but the phone | the phone (Stage 6), the car page (Stage 7) |
+| 3 | 192 | all but the parts in FIX-STATUS "Not done" | Salik on a real file, who paid a charge, the date a statement arrived |
+| 4 | 42 | all but known places | nobody has given the pins of the yards and staff housing |
+| Side | 268 | all but the parts named below | sign-in before an upload or an answer (security, postponed); an expected start time (no rota is held); a holiday list; offers from Uber and the hotels |
+
+Looked at in the browser on the practice server at 1500, 820 and 390 px, light and dark. **Not looked at on production:**
+the pages read answers the live server does not give yet. After the deploy: every row of FIX-STATUS AUTO-AB's table of
+moved figures, then the whole sweep.

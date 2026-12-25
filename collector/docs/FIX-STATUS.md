@@ -9342,3 +9342,64 @@ fixes were taken out to see their test fail; the few that were not are wording, 
 - **Phone fields (fixed, not deployed yet).** The month lists of Garage costs and the search of Who is responsible were
   the browser's own grey on the phone; every phone field has the house's look now and is 16 px or more
   (`api/public/m/arkiv-m.css`). `arkiv_skin` 118/0; the new check fails with the rule taken out.
+
+## AUTO-AB – Stages 2, 3, 4 and the side stage (2026-12-25)
+
+**Written and joined in PR 105. Not deployed.** Built in separate copies, each reviewed by a second reader, joined, and
+tested as one. None of it has been seen over production's database: the new addresses exist only after a deploy, so every
+figure marked "expected" below must be read again then.
+
+**What there is now**
+
+- **One Net Revenue, split.** `api/net_split_sql.js` gives each driver and each car its part of the figure on the Income
+  Statement; the parts add up to it, with "not placed on anyone" as a line. Drivers, Cars, Top earners, Below target, Week
+  on week, Category, Revenue per car and driver, Revenue by platform, Advances, Advance limit and Payroll read it.
+- **Investors.** A monthly amount per person, a line of income on the statement, their fares told apart. Nobody is marked.
+- **Corrections.** A wrong entry in a driver's account is corrected by a second one (schema v151); no total counts either.
+- **The cost book** (v153, v156, v157): cost types, suppliers, entries with VAT apart, month totals, a second person above a
+  limit, the month lock, the Salik statement reader. `costStatement()` is the only reader; the Income Statement goes down to
+  Gross Profit and Operating Profit, and prints neither while a part is missing: **What is missing** lists what.
+- **Record**: every money form once, under one menu group. Reports hold no forms.
+- **Unauthorized trips as cases** (v160, v161): detected, reviewed, driver asked, decided, money received. Counted from
+  1 January 2027. Recovered money is a line of the Income Statement.
+- **24 side pages** in the house's words: airport, platforms, trips, demand, causes, findings, waits, forecast, cover,
+  routes, online hours, late starts, cancellations, headcount, joiners, HR documents, SMS log, duplicates, collection health,
+  missing days, provider fields, settings.
+
+**Figures that will move on the day of the deploy** (old on production, then what the new code gives on the same data)
+
+| Page | Figure | Was | Will be |
+|---|---|---|---|
+| Finance | headline, 30 days to 25 Dec | Net earnings 1,011,428.32, two bases mixed | Net Revenue 1,037,962.66 |
+| Revenue by platform | Bolt a booked km | 4.89 before commission | 3.41 after it |
+| Advances | cash with drivers | 4,073,079.44, every cash fare since 2024 | cash held over 30 days |
+| Hotels owed | outstanding | 39,885.80 above ages adding to 275,159.72 | one balance as of today |
+| Payout check | variance | +365,202.48 over 91 settlements | +223,629.73 over the 90 that can be checked |
+| Charging | headline | no value | AED 105,060.03, 83,381 kWh, 87 cars |
+| Why bookings changed | headline | +1,029%, a channel's data starting | −32%, November on November |
+| Headcount | drivers on the books | 341 | 305 people |
+| Collection health | days still to fetch | 2,774 | 1,462, none of them trips or money |
+
+**Found while joining and fixed**
+
+- `src/rollup.js`: an account whose name is spelled two ways on one day stopped the whole driver-day pass ("ON CONFLICT DO
+  UPDATE command cannot affect row a second time"). One row per account and day, added up. `driver_day_timeout` 17/0, two
+  checks fail without it.
+- `focus.js` folded the text of a role, a level and an invitation: the heading stood over nothing. `access_pages` 131/0; six
+  to eight of its checks had failed since before Stage 1, hidden because CI allows that suite to fail.
+- Where the money is said recovered trips were in none of its figures, beside a figure that held them.
+- The assistant's advance figures divided by everything ever earned; they are the 90-day ones of the Advances page now.
+- One signed-money helper in `ui.js`; three pages built their own plus sign.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| The Salik reader on a real statement | none has been seen; it is tested on made-up files, and the page says so |
+| Charging split between the company and drivers' own wallets | PowerDrive names the customer, not the wallet that paid |
+| Tesla Superchargers as a cost | who pays is a question for the operator |
+| When each platform statement arrived | not kept: a rebuild rewrites the rows |
+| July 2026 on Payout reconciliation from about 9 January 2027 | the page judges a month by what Uber still serves today (192 days), so a month held in full turns "not checkable". Days held do not prove a month either: March 2026 has 31 of 31 and is known to be thin |
+| Phone screens | Stage 6 |
+| A year on Drivers (5 to 7 s) and Cars (4.2 s) | needs a stored daily table of the split |
+| Leases expected each month | no list of leased cars |

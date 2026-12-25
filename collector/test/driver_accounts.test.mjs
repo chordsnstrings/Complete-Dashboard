@@ -90,6 +90,13 @@ const py = (await get(`/api/ledger/payroll?month=${month}`)).body; const pa = py
 check('the pay recorded, the Net Revenue of the same month and the share of it', pa.salary === 300 && pa.net_revenue === 1000 && pa.salary_pct === 30, JSON.stringify(pa));
 check('the month has one total', py.summary.total === 300 && py.summary.recorded === 1 && py.summary.salary_pct === 30, JSON.stringify(py.summary));
 check('who is not on it is counted, with the reason', py.not_listed.no_trip === 2, JSON.stringify(py.not_listed));
+/* A corrected salary is no salary: the row opens again for the right amount.
+   Proved by taking STANDING() out of payrollMonth's read. */
+const badPay = await row(B, 'Test Driver Two', 'salary', -1, 'pay', -900, back(3));
+await row(B, 'Test Driver Two', 'correction_pay_up', 1, 'pay', 900, back(3), { reverses: badPay });
+const py2 = (await get(`/api/ledger/payroll?month=${month}&again=1`)).body;
+check('a salary that was corrected is not recorded any more, and no total holds it',
+  py2.rows.find((r) => r.person_id === B)?.salary === null && py2.summary.total === 300 && py2.summary.recorded === 1, JSON.stringify(py2.summary));
 check('a month that is not one is refused', (await get('/api/ledger/payroll?month=2026-13')).status === 400);
 
 console.log('\nimports made');

@@ -448,5 +448,8 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 
 | Wave | State |
 |---|---|
-| A | Started 25 December, 10:25 UTC. Five builders: stage 2, and four for the side pages |
-| B to E | Not started |
+| A | **Built, reviewed and joined** 25 December. Stage 2 and the side stage. PR 105, not deployed. What is left of their issues: FIX-STATUS AUTO-AB |
+| B | **Built, reviewed and joined** 25 December. Stages 3 and 4. PR 105, not deployed |
+| C | Building since 25 December: stage 5, stage 7, the rest of stage 8, stage 9 |
+| D | Not started: stage 6 and stage 10 |
+| E | Not started: the UI audit again |
