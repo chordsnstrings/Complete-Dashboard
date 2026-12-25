@@ -32,6 +32,7 @@ import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
+import { ledgerName } from './feeds.js';
 import { incomeLines, cashLines, platformTable, basisList, fromIncome, weekOnWeek, uberLines, awaiting, bounded, platformName } from './finlines.js';
 
 const sentence = (s) => { const t = String(s || ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
@@ -234,11 +235,6 @@ function tipsPanel(p, tipRows, inc) {
   p.body.append(el('p', 'cap', esc(more.join(' '))));
 }
 
-/* YANGO'S OWN LEDGER, once called "the operator ledger", which is also what
-   the page called the fleet's own salary and advances book (finance 7). */
-const LEDGER = { card: 'Fares paid by card', cash_collected: 'Fares paid in cash', platform_ride_fee: 'Yango’s commission', platform_mandatory_fee: 'Yango’s fixed fee a trip',
-  platform_ride_vat: 'VAT on the commission', promotion_discount: 'Discounts Yango paid back', card_toll_road: 'Tolls (Salik) paid by riders', tip: 'Tips', compensation: 'Compensation' };
-const ledgerName = (c) => LEDGER[c] || tierLabel(String(c));
 function ledgerPanel(p, ledger) {
   p.body.innerHTML = '';
   if (ledger?.failed) { p.body.append(note(`Yango’s ledger could not be read (${ledger.failed.slice(0, 120)}).`)); return; }

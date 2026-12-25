@@ -1249,50 +1249,48 @@ app.get('/api/compare', (req, r) => {
    Deliberately shaped like production — a channel whose fares win and whose
    payout is therefore held out, a weekly payout beside a daily one, the park
    ledger nothing has ever counted, and an operator import. */
-app.get('/api/money/sources', (_, r) => r.json({
-  window: { from: dayISO(DAYS), to: dayISO(0) },
-  rows: [
+/* The fares are the practice Income Statement's own, so the audit trail foots
+   here as it does on the real server; the feeds are the ones production has. */
+app.get('/api/money/sources', (req, r) => {
+  const today = dubaiDay(Date.now());
+  const to = req.query.to || today, from = req.query.from || `${to.slice(0, 7)}-01`;
+  const only = req.query.platform || null, fleet = req.query.fleet || null;
+  const top = assembleWhere({ ...wmParts(from, to, today), fleet, platform: only }).top.by_platform;
+  const paid = (p) => top.find((x) => x.platform === p)?.riders_paid || 0;
+  const row = (source, platform, fleet_id, kind, amount, o = {}) => ({ source, platform, fleet_id, kind, rows_seen: 100, reported_days: o.rows_seen ?? 100, period_rows: 0, restated_rows: 0, categories: 0,
+    amount: Math.round(amount * 100) / 100, restated_amount: null, amount_not_restated: Math.round(amount * 100) / 100, first_period: from, last_period: to, max_period_days: 1, drivers: 9,
+    last_seen: new Date().toISOString(), ...o });
+  const week = (rows_seen, o = {}) => ({ rows_seen, reported_days: 0, period_rows: rows_seen, max_period_days: 7, ...o });
+  const rows = [
+    row('uber_trips', 'uber', 'ecosine', 'fare', paid('uber') * 0.7, { rows_seen: 11240, drivers: 88 }),
+    row('uber_trips', 'uber', 'egari', 'fare', paid('uber') * 0.3, { rows_seen: 4870, drivers: 31 }),
     /* The shape production actually has: a provider serving the same
        driver-week weekly AND daily, so most of what it returned restates days
        another figure already covers. */
-    { source: 'uber_graphql_breakdown', platform: 'uber', fleet_id: 'ecosine', kind: 'payout',
-      rows_seen: 412, reported_days: 96, period_rows: 316, restated_rows: 188, categories: 0,
-      amount: 196178, restated_amount: 74738, amount_not_restated: 121440,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 7,
-      drivers: 88, last_seen: new Date().toISOString() },
-    { source: 'hotel_trip_report', platform: 'hotel', fleet_id: 'egari', kind: 'fare',
-      rows_seen: 867, reported_days: 867, period_rows: 0, restated_rows: 0, categories: 0, amount: 39892, restated_amount: 0, amount_not_restated: 39892,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 1,
-      drivers: 21, last_seen: new Date().toISOString() },
-    { source: 'yango_orders', platform: 'yango', fleet_id: 'ecosine', kind: 'fare',
-      rows_seen: 19, reported_days: 19, period_rows: 0, restated_rows: 0, categories: 0, amount: 1296, restated_amount: 0, amount_not_restated: 1296,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 1,
-      drivers: 4, last_seen: new Date().toISOString() },
-    { source: 'yango_driver_summary', platform: 'yango', fleet_id: 'ecosine', kind: 'payout',
-      rows_seen: 6, reported_days: 0, period_rows: 6, restated_rows: 0, categories: 0, amount: 5612, restated_amount: 0, amount_not_restated: 5612,
-      first_period: dayISO(DAYS), last_period: dayISO(0), min_overlap_days: 2, max_period_days: 7,
-      drivers: 4, last_seen: new Date().toISOString() },
-    { source: 'uber_rest_payments', platform: 'uber', fleet_id: 'ecosine', kind: 'component',
-      rows_seen: 1204, reported_days: 0, period_rows: 1204, restated_rows: 0, categories: 6, amount: 188422, restated_amount: 0, amount_not_restated: 188422,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 7,
-      drivers: 88, last_seen: new Date().toISOString() },
-    { source: 'yango_park_ledger', platform: 'yango', fleet_id: 'ecosine', kind: 'ledger',
-      rows_seen: 143, reported_days: 143, period_rows: 0, restated_rows: 0, categories: 4, amount: -2260, restated_amount: 0, amount_not_restated: -2260,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 1,
-      drivers: 4, last_seen: new Date().toISOString() },
-    { source: 'statement_import', platform: 'uber', fleet_id: 'ecosine', kind: 'statement',
-      rows_seen: 58, reported_days: 58, period_rows: 0, restated_rows: 0, categories: 0, amount: 41207, restated_amount: 0, amount_not_restated: 41207,
-      first_period: dayISO(DAYS), last_period: dayISO(0), max_period_days: 1,
-      drivers: 31, last_seen: new Date().toISOString() },
-  ],
+    row('uber_graphql_breakdown', 'uber', 'ecosine', 'payout', 196178, { rows_seen: 412, reported_days: 96, period_rows: 316, restated_rows: 188, max_period_days: 7,
+      restated_amount: 74738, amount_not_restated: 121440, drivers: 88 }),
+    row('uber_components', 'uber', 'ecosine', 'component', 402113, week(1604, { categories: 9, drivers: 88 })),
+    row('uber_rest_payments', 'uber', 'ecosine', 'component', 18842, week(204, { categories: 2, drivers: 62 })),
+    row('hotel_trip_report', 'hotel', 'ecosine', 'fare', paid('hotel'), { rows_seen: 867, drivers: 21 }),
+    row('bolt_order_history', 'bolt', 'egari', 'fare', paid('bolt'), { rows_seen: 402, drivers: 12 }),
+    row('yango_orders', 'yango', 'ecosine', 'fare', paid('yango'), { rows_seen: 61, drivers: 4 }),
+    row('yango_driver_summary', 'yango', 'ecosine', 'payout', 5612, week(6, { min_overlap_days: 2, drivers: 4 })),
+    row('yango_park_ledger', 'yango', 'ecosine', 'ledger', 2260, { rows_seen: 143, categories: 5, drivers: 4 }),
+    row('statement_import', 'uber', 'ecosine', 'statement', 41207, { rows_seen: 58, drivers: 31 }),
+  ].filter((x) => (!only || x.platform === only) && (!fleet || x.fleet_id === fleet) && !(x.kind === 'fare' && !x.amount));
+  const cat = (source, category, rows_seen, amount) => ({ source, platform: source.startsWith('yango') ? 'yango' : 'uber', category, rows_seen, amount });
+  r.json({
+  window: { from, to },
+  rows,
   categories: [
-    { source: 'uber_rest_payments', platform: 'uber', category: 'net_fare', rows_seen: 402, amount: 171204 },
-    { source: 'uber_rest_payments', platform: 'uber', category: 'tip', rows_seen: 288, amount: 3958 },
-    { source: 'uber_rest_payments', platform: 'uber', category: 'toll', rows_seen: 396, amount: 11290 },
-    { source: 'uber_rest_payments', platform: 'uber', category: 'cash_collected', rows_seen: 118, amount: 1970 },
-    { source: 'yango_park_ledger', platform: 'yango', category: 'commission', rows_seen: 96, amount: -3110 },
-    { source: 'yango_park_ledger', platform: 'yango', category: 'top_up', rows_seen: 47, amount: 850 },
-  ],
+    cat('uber_components', 'fare', 402, 184210.5), cat('uber_components', 'little_fare', 402, 179105.25), cat('uber_components', 'wait_time', 288, 3105.25), cat('uber_components', 'surge', 96, 2000),
+    cat('uber_components', 'your_earnings', 402, 141902.1), cat('uber_components', 'service_fee', 402, -42110.4), cat('uber_components', 'tax_on_service_fee', 402, -2105.5),
+    cat('uber_components', 'tip', 118, 1907.5), cat('uber_components', 'reimbursements_expenses', 396, 11290), cat('uber_components', 'refunds', 396, 11290), cat('uber_components', 'toll', 396, 11290),
+    cat('uber_components', 'payouts', 210, -23711.75), cat('uber_components', 'cash_collected', 210, -23711.75),
+    cat('uber_rest_payments', 'net_fare', 180, 18990.4), cat('uber_rest_payments', 'expenses', 24, -148.4),
+    cat('yango_park_ledger', 'card', 61, 3164.8), cat('yango_park_ledger', 'cash_collected', 41, 1479), cat('yango_park_ledger', 'platform_ride_fee', 61, -1033.91),
+    cat('yango_park_ledger', 'platform_mandatory_fee', 26, -130), cat('yango_park_ledger', 'card_toll_road', 29, 151.2), cat('yango_park_ledger', 'tip', 6, 16.75),
+  ].filter((x) => !only || x.platform === only),
   note: 'Every figure here is a sum of amounts a provider itself sent, grouped by the API call '
     + 'that sent them. Nothing is allocated, spread or estimated: a weekly statement appears as '
     + 'one period row covering seven days, never as seven daily figures.',
@@ -1303,7 +1301,8 @@ app.get('/api/money/sources', (_, r) => r.json({
     categories: 'The categories are a TREE in the provider\'s own shape, so their sum is not a '
       + 'total of anything.',
   },
-}));
+});
+});
 
 app.get('/api/drivers/directory', (_, r) => r.json([
   ...drivers.map((name, i) => ({
@@ -7349,49 +7348,55 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
 });
 
 app.get('/api/finance/receipts', (_, r) => {
+  /* Every kind the real list holds, under the real feed names (it had two that
+     do not exist, 'yango_ledger' and 'ledger_import', and no fare at all). The
+     months are folded from the rows, as api/revenue_routes.js folds them. */
+  const row = (source, platform, fleet_id, kind, period_start, period_end, amount, o = {}) => {
+    const days = Math.round((Date.parse(period_end) - Date.parse(period_start)) / 864e5) + 1;
+    const out = { source, platform, fleet_id, kind, period_start, period_end, days, is_daily: days === 1, rows_seen: 1, drivers: 0, categories: 0,
+      amount, credits: amount, debits: null, restated: false, superseded: false, superseded_amount: null, first_seen: `${period_end}T21:10:00.000Z`, last_seen: `${period_end}T21:10:00.000Z`,
+      month: `${period_end.slice(0, 7)}-01`, straddles_month: period_start.slice(0, 7) !== period_end.slice(0, 7), ...o };
+    out.counted_amount = out.superseded ? null : Math.round((amount - (out.superseded_amount || 0)) * 100) / 100;
+    if (out.superseded) out.superseded_amount = amount;
+    return out;
+  };
+  const dates = ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06', '2026-09-07'];
   const rows = [
-    { source: 'uber_graphql_breakdown', platform: 'uber', fleet_id: 'ecosine', kind: 'payout',
-      period_start: '2026-08-31', period_end: '2026-09-06', days: 7, is_daily: false,
-      rows_seen: 118, drivers: 96, categories: 0, amount: 17749.24, credits: 19249.24,
-      debits: -1500, restated: true, superseded: false, superseded_amount: null,
-      counted_amount: 17749.24, first_seen: '2026-09-07T05:02:11.000Z',
-      last_seen: '2026-09-07T05:02:11.000Z', month: '2026-09-01', straddles_month: true },
-    { source: 'uber_graphql_breakdown', platform: 'uber', fleet_id: 'ecosine', kind: 'payout',
-      period_start: '2026-09-02', period_end: '2026-09-02', days: 1, is_daily: true,
-      rows_seen: 41, drivers: 41, categories: 0, amount: 2410.5, credits: 2410.5,
-      debits: null, restated: true, superseded: true, superseded_amount: 2410.5,
-      counted_amount: null, first_seen: '2026-09-07T09:10:00.000Z',
-      last_seen: '2026-09-07T09:10:00.000Z', month: '2026-09-01', straddles_month: false },
-    { source: 'yango_ledger', platform: 'yango', fleet_id: 'ecosine', kind: 'ledger',
-      period_start: '2026-09-05', period_end: '2026-09-05', days: 1, is_daily: true,
-      rows_seen: 62, drivers: 9, categories: 6, amount: 1240.75, credits: 1503.25,
-      debits: -262.5, restated: false, superseded: false, superseded_amount: null,
-      counted_amount: 1240.75, first_seen: '2026-09-06T02:15:00.000Z',
-      last_seen: '2026-09-06T02:15:00.000Z', month: '2026-09-01', straddles_month: false },
-    { source: 'ledger_import', platform: 'hotel', fleet_id: 'ecosine', kind: 'statement',
-      period_start: '2026-08-01', period_end: '2026-08-31', days: 31, is_daily: false,
-      rows_seen: 1, drivers: 0, categories: 0, amount: 41280, credits: 41280,
-      debits: null, restated: false, superseded: false, superseded_amount: null,
-      counted_amount: 41280, first_seen: '2026-09-01T06:00:00.000Z',
-      last_seen: '2026-09-01T06:00:00.000Z', month: '2026-08-01', straddles_month: false },
-  ];
-  const months = [
-    { month: '2026-09-01', platform: 'uber', kind: 'payout', amount: 17749.24,
-      superseded_amount: 2410.5, rows_seen: 159, periods: 2, superseded_periods: 1,
-      straddling: 1, covers_from: '2026-08-31', covers_to: '2026-09-06' },
-    { month: '2026-09-01', platform: 'yango', kind: 'ledger', amount: 1240.75,
-      superseded_amount: 0, rows_seen: 62, periods: 1, superseded_periods: 0,
-      straddling: 0, covers_from: '2026-09-05', covers_to: '2026-09-05' },
-    { month: '2026-08-01', platform: 'hotel', kind: 'statement', amount: 41280,
-      superseded_amount: 0, rows_seen: 1, periods: 1, superseded_periods: 0,
-      straddling: 0, covers_from: '2026-08-01', covers_to: '2026-08-31' },
-  ];
+    row('uber_components', 'uber', 'ecosine', 'component', '2026-08-31', '2026-09-06', 61310.4, { rows_seen: 610, drivers: 96, categories: 12, credits: 79210.1, debits: -17899.7 }),
+    row('uber_rest_payments', 'uber', 'ecosine', 'component', '2026-08-31', '2026-09-06', 540.2, { rows_seen: 63, drivers: 62, categories: 2, credits: 573.6, debits: -33.4 }),
+    row('uber_graphql_breakdown', 'uber', 'ecosine', 'payout', '2026-08-31', '2026-09-06', 17749.24, { rows_seen: 118, drivers: 96, credits: 19249.24, debits: -1500, restated: true,
+      first_seen: '2026-09-07T05:02:11.000Z', last_seen: '2026-09-07T05:02:11.000Z' }),
+    row('uber_graphql_breakdown', 'uber', 'ecosine', 'payout', '2026-09-02', '2026-09-02', 2410.5, { rows_seen: 41, drivers: 41, restated: true, superseded: true }),
+    row('yango_park_ledger', 'yango', 'ecosine', 'ledger', '2026-09-05', '2026-09-05', 1240.75, { rows_seen: 62, drivers: 9, categories: 6, credits: 1503.25, debits: -262.5,
+      first_seen: '2026-09-06T02:15:00.000Z', last_seen: '2026-09-06T02:15:00.000Z' }),
+    row('statement_import', 'uber', 'ecosine', 'statement', '2026-08-01', '2026-08-31', 41280, { first_seen: '2026-09-01T06:00:00.000Z', last_seen: '2026-09-01T06:00:00.000Z' }),
+    ...dates.flatMap((d, i) => [
+      row('uber_trips', 'uber', 'ecosine', 'fare', d, d, 5310.25 + i * 41.5, { rows_seen: 118 + i, drivers: 31 }),
+      row('uber_trips', 'uber', 'egari', 'fare', d, d, 2204.1 + i * 12.25, { rows_seen: 49 + i, drivers: 12 }),
+      row('hotel_trip_report', 'hotel', 'ecosine', 'fare', d, d, 1490 + i * 35, { rows_seen: 14 + i, drivers: 7 }),
+    ]),
+    row('bolt_order_history', 'bolt', 'egari', 'fare', '2026-09-05', '2026-09-05', 214.5, { rows_seen: 6, drivers: 3 }),
+    row('yango_orders', 'yango', 'ecosine', 'fare', '2026-09-05', '2026-09-05', 184, { rows_seen: 4, drivers: 2 }),
+  ].sort((x, y) => (x.period_end === y.period_end ? (x.period_start < y.period_start ? 1 : -1) : x.period_end < y.period_end ? 1 : -1));
+  const folded = new Map();
+  for (const x of rows) {
+    const k = `${x.month}|${x.platform}|${x.kind}`;
+    const m = folded.get(k) || { month: x.month, platform: x.platform, kind: x.kind, amount: 0, superseded_amount: 0, rows_seen: 0, periods: 0, superseded_periods: 0, straddling: 0,
+      covers_from: x.period_start, covers_to: x.period_end };
+    m.amount = Math.round((m.amount + (x.counted_amount || 0)) * 100) / 100;
+    m.superseded_amount = Math.round((m.superseded_amount + (x.superseded_amount || 0)) * 100) / 100;
+    m.rows_seen += x.rows_seen; m.periods += 1; m.superseded_periods += x.superseded ? 1 : 0; m.straddling += x.straddles_month ? 1 : 0;
+    if (x.period_start < m.covers_from) m.covers_from = x.period_start;
+    if (x.period_end > m.covers_to) m.covers_to = x.period_end;
+    folded.set(k, m);
+  }
+  const months = [...folded.values()].sort((x, y) => (x.month < y.month ? 1 : x.month > y.month ? -1 : Math.abs(y.amount) - Math.abs(x.amount)));
   r.json({
     window: { from: '2026-08-01', to: '2026-09-07' }, rows, months, truncated: false,
     note: 'One row per document a provider filed, at the grain the provider filed it. '
       + 'A weekly statement is one row covering seven days — it is never divided into daily '
-      + 'figures here, because nobody measured those. "First seen" is when the document '
-      + 'reached us, which is a different date from the period it covers.',
+      + 'figures here, because nobody measured those. first_seen is the time these rows were '
+      + 'last rebuilt, not the time the document reached us: that is not kept.',
     restated_note: 'A provider that re-files an overlapping period sends the same money twice, '
       + 'and the two filings mark each other. One wins by a stated rule: the longest period, '
       + 'and among equal periods the one filed most recently.',

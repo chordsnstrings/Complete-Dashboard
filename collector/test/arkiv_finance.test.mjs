@@ -41,6 +41,7 @@ const deltaOf = (page, label) => page.evaluate((l) => {
     .find((k) => k.querySelector('.l')?.textContent.trim() === l);
   return t ? (t.querySelector('.t-d')?.textContent.replace(/\s+/g, ' ').trim() || '') : null;
 }, label);
+const T_NET = 'Net Revenue';
 const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
 
 /* ══ #finance ═════════════════════════════════════════════════════════════
@@ -129,84 +130,56 @@ if (want('finance')) {
   }
 }
 
-/* ══ #receipts ════════════════════════════════════════════════════════════ */
+/* ══ #receipts ════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, receipts 1–11): no amount crosses kinds, one
+   word for a replaced statement, the latest first with a filter, one chart, and
+   no time of arrival, because the store does not keep one. The arithmetic is
+   test/statement_feeds.test.mjs; this is the page. */
 if (want('receipts')) {
   console.log('\n#receipts');
-  const HEADS = ['At a glance', 'How many documents claim each day', 'How many of each day’s claims a later filing displaces',
-    'What each kind is worth', 'What a later filing displaced, by kind', 'The grain each was filed at', 'Which surface filed them',
-    'By month, as the providers booked it', 'Every filing, newest first', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25): its four tiles and
-     nine-column register are no longer reachable; the figures below that
-     were held to it are held to the receipts answer. */
-  const dayList = (a, b) => { const o = []; for (let t = Date.parse(`${a}T12:00:00Z`), e = Date.parse(`${b}T12:00:00Z`); t <= e; t += 864e5) o.push(new Date(t).toISOString().slice(0, 10)); return o; };
+  const HEADS = ['At a glance', 'By kind of statement, never added together', 'Latest statements', 'Statements for each day', 'By month, each kind in its own column', '† What this page does not know'];
   {
     const { ctx, page, answer } = await open('arkiv', 'receipts');
     const s = await shape(page);
-    const R = answer('/api/finance/receipts');
-    const rows = R.rows, live = rows.filter((r) => !r.superseded), sup = rows.filter((r) => r.superseded);
-    const sum = (rs, k = 'amount') => rs.reduce((a, r) => a + (+r[k] || 0), 0);
-    check('the section order is the plan\'s: 00, per day, displaced, by kind, grain | surface, by month, the register, †',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('Filings on record is the hero and counts every row the register answered',
-      s.hero === 'Filings on record' && s.values['Filings on record'] === String(rows.length), JSON.stringify(s.values));
-    check('Credited, net of re-filings is KEPT — the live filings\' sum — and says it is not a total across kinds (review correction)',
-      s.values['Credited, net of re-filings'] === aed(sum(live))
-      && /not a total across kinds/.test(s.subs['Credited, net of re-filings']), JSON.stringify([s.values, aed(sum(live))]));
-    check('Set aside as re-filed is the superseded rows plus the overlapped parts of the rest',
-      s.values['Set aside as re-filed'] === aed(sum(sup) + sum(live, 'superseded_amount')), s.values['Set aside as re-filed']);
-    check('Provider rows inside is the sum of rows_seen', s.values['Provider rows inside'] === sum(rows, 'rows_seen').toLocaleString('en-US'), s.values['Provider rows inside']);
-    const days = new Set(rows.filter((r) => r.period_start && r.period_end)
-      .flatMap((r) => dayList(String(r.period_start).slice(0, 10), String(r.period_end).slice(0, 10))));
-    check('Days claimed is the union of every filing\'s days', s.values['Days claimed'] === days.size.toLocaleString('en-US'), `${s.values['Days claimed']} vs ${days.size}`);
-    const daily = live.filter((r) => r.is_daily).length;
-    check('Filed for a single date counts the live filings filed for one day', daily > 0
-      && s.values['Filed for a single date'] === daily.toLocaleString('en-US'), `${s.values['Filed for a single date']} vs ${daily}`);
-    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    check('no tile prints a bare dash', s.bare.length === 0, JSON.stringify(s.bare));
-    const tags = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] .tag')].map((t) => t.className));
-    check('the register\'s tags are neutral (Superseded a grey outline, never amber; Counted never green)',
-      tags.length && tags.every((c) => /^tag( dim)?$/.test(c)), JSON.stringify([...new Set(tags)]));
-    const fees = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] td')]
-      .filter((td) => /^−AED/.test(td.textContent.trim())).map((td) => td.innerHTML));
-    check('fees are ink with a minus, not red', fees.length > 0 && fees.every((h) => !/critical/.test(h)), JSON.stringify(fees));
-    const hasFirst = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] th')].some((th) => /First seen/.test(th.textContent)));
-    const stamps = new Set(rows.map((r) => r.first_seen).filter(Boolean));
-    check('with more than one arrival stamp, the First seen column stays', stamps.size > 1 ? hasFirst : !hasFirst, String(stamps.size));
-    const kinds = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-kinds"] .hb')].map((h) => [h.querySelector('.k')?.textContent.trim(), h.querySelector('.v')?.textContent.trim()]));
-    const want3 = [...new Set(rows.map((r) => r.kind))].map((k) => [k.replace(/_/g, ' '), aed(sum(live.filter((r) => r.kind === k)))]);
-    check('03: one bar per kind, each its own sum after the overlap rule — never one total',
-      JSON.stringify(kinds) === JSON.stringify(want3), JSON.stringify([kinds, want3]));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† a total across kinds is absent, and says why', ab['A total across kinds']?.none && /counts money more than once/.test(ab['A total across kinds'].why), JSON.stringify(ab['A total across kinds']));
+    const R = answer('/api/finance/receipts'), rows = R.rows;
+    const counted = (k) => Math.round(rows.filter((r) => r.kind === k).reduce((n, r) => n + (r.superseded ? 0 : +r.amount || 0), 0) * 100) / 100;
+    check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    check('the recording holds every kind, a replaced statement and an open week’s length', new Set(rows.map((r) => r.kind)).size === 5 && rows.some((r) => r.superseded) && rows.some((r) => r.days === 7));
+    check('the hero is the number of statements', s.hero === 'Statements received' && s.values[s.hero] === String(rows.length), JSON.stringify(s.values));
+    check('the fares and the payouts stand apart, each its own sum', s.values['Gross fares'] === aed(counted('fare')) && s.values['Payout statements'] === aed(counted('payout')), JSON.stringify(s.values));
+    const text = await txtOf(page, '#view');
+    const every = rows.reduce((n, r) => n + (r.superseded ? 0 : +r.amount || 0), 0);
+    check('the sum of every kind is nowhere on the page', !text.includes(aed(every)) && !/Credited/.test(text), aed(every));
+    check('…nor the sum of the lines inside a payout', !text.includes(aed(rows.filter((r) => r.source === 'uber_components').reduce((n, r) => n + +r.amount, 0))));
+    check('no code name, and none of the four old words for one idea', !/graphql|rest payments|uber components|supersed|re-filed|displaced|set aside/i.test(text), (text.match(/.{0,30}(graphql|rest payments|uber components|supersed|re-filed|displaced|set aside).{0,20}/i) || [''])[0]);
+    const gone = rows.filter((r) => r.superseded);
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-kinds"] tfoot tr')].map((t) => [...t.children].map((c) => c.textContent.trim())));
+    check('the kinds’ table foots its fares and refuses a total of everything', foot[0]?.includes(aed(counted('fare'))) && foot[1]?.includes('no total'), JSON.stringify(foot));
+    check('no tile wears a tone or prints a bare dash', (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.bare));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('† the time each arrived is not kept, though every row carries one', ab['Received at']?.none && /rebuild writes its own time/.test(ab['Received at'].why) && !/Received at/.test(await txtOf(page, '[data-panel="rcpt-register"] thead')), JSON.stringify(ab['Received at']));
+    const count = () => page.evaluate(() => document.querySelectorAll('[data-panel="rcpt-register"] tbody tr').length);
+    check('the latest twenty', await count() === 20, String(await count()));
+    const press = (t) => page.evaluate((x) => { const n = [...document.querySelectorAll('[data-panel="rcpt-register"] button.chip')].find((c) => c.textContent.trim() === x); n.click(); return n.getAttribute('aria-pressed'); }, t);
+    await press(`Show all ${rows.length}`);
+    check('…and all of them, one press away', await count() === rows.length, String(await count()));
+    const listed = await txtOf(page, '[data-panel="rcpt-register"]');
+    check('a replaced statement says so, and which one replaced it', (listed.match(/Replaced by a later statementthe one for 31 Aug – 6 Sep/g) || []).length === gone.length, String(gone.length));
+    await press('Hotel');
+    const hotel = rows.filter((r) => r.platform === 'hotel');
+    const sub = await txtOf(page, '[data-panel="rcpt-register"]');
+    check('one platform, with its own sum beside the count', await count() === hotel.length && sub.includes(`${hotel.length} statements. Gross fares (per trip): ${hotel.length}, ${aed(hotel.reduce((n, r) => n + r.amount, 0))}`), sub.slice(0, 500));
     await ctx.close();
   }
   {
-    /* Every row one stamp — the register's last rebuild (production's case). */
-    const oneStamp = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, first_seen: '2026-09-23T06:07:00Z', last_seen: '2026-09-23T06:07:00Z' })) });
-    const { ctx, page } = await open('arkiv', 'receipts', { fixtures: { '/api/finance/receipts': oneStamp } });
-    const s = await shape(page);
-    const r = await page.evaluate(() => ({
-      th: [...document.querySelectorAll('[data-panel="rcpt-register"] th')].map((t) => t.textContent.trim()),
-      cap: [...document.querySelectorAll('[data-panel="rcpt-register"] .cap')].map((c) => c.textContent).join(' ') }));
-    check('one stamp on every row: "When each one arrived" is ABSENT with that reason, not the rebuild\'s time',
-      /one stamp on all \d+ — it is the last rebuild of the register, not when each document reached us/.test(s.na['When each one arrived'] || ''), JSON.stringify(s.na));
-    check('…the First seen column is dropped and the reason printed under the register',
-      !r.th.some((t) => /First seen/.test(t)) && /No "first seen" column: all \d+ rows carry one stamp/.test(r.cap), JSON.stringify(r));
-    const ab = s.abs.find((a) => a.label === 'When each document arrived');
-    check('…and † says the arrival of each document is not held, and is highlighted', ab?.none && s.hl >= 1 && /last rebuild/.test(ab.why), JSON.stringify(ab));
-    await ctx.close();
-  }
-  {
-    /* A filing whose period runs past today: its days to come are hatched. */
-    const ahead = (_q, real) => {
-      const t = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
-      return { ...real, rows: real.rows.map((r, i) => (i === 0 ? { ...r, period_end: t, is_daily: false } : r)) };
-    };
+    /* A statement whose week runs past today: its days to come are hatched. */
+    const ahead = (_q, real) => { const t = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), f = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+      return { ...real, window: { from: f, to: dubaiToday() }, rows: [{ ...real.rows[0], period_start: f, period_end: t, days: 7, is_daily: false, superseded: false }] }; };
     const { ctx, page } = await open('arkiv', 'receipts', { fixtures: { '/api/finance/receipts': ahead } });
-    const fills = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-claims"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
-    const hatched = fills.filter((f) => /^url\(/.test(f)).length;
-    check('01: the days after today that a filing already claims are hatched, and only those',
-      hatched >= 3 && hatched <= 4 && /^url\(/.test(fills[fills.length - 1]) && !/^url\(/.test(fills[0]), JSON.stringify({ n: fills.length, hatched }));
+    const fills = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-days"] svg [data-side="a"]')].map((m) => m.getAttribute('fill') || ''));
+    const n = fills.filter((f) => /^url\(/.test(f)).length;
+    check('the days to come of an open week are hatched, and only those', n >= 3 && n <= 4 && /^url\(/.test(fills.at(-1)) && !/^url\(/.test(fills[0]), JSON.stringify(fills));
+    check('…and the tile says why the days run past the dates', /outside them .*Uber’s week is still open/.test((await shape(page)).subs['Days covered'] || ''), (await shape(page)).subs['Days covered']);
     await ctx.close();
   }
   {
@@ -493,77 +466,40 @@ if (want('settlement')) {
   }
 }
 
-/* ══ #provenance ══════════════════════════════════════════════════════════ */
+/* ══ #provenance ══════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, provenance 1–9): the trail to Net Revenue,
+   one table of feeds with Used? in a word, and the platforms' names beside
+   ours. The arithmetic is test/statement_feeds.test.mjs. */
 if (want('provenance')) {
   console.log('\n#provenance');
-  /* The Classic screen was removed (2026-12-25): its three tiles and toned
-     yes/no tags are no longer reachable, so that check went with it. */
   {
-    const { ctx, page, answer } = await open('arkiv', 'provenance');
+    const { ctx, page, answer, answers } = await open('arkiv', 'provenance');
     const s = await shape(page);
-    const D = answer('/api/money/sources'), V = answer('/api/revenue');
-    check('the section order is the plan\'s: 00, every call, the restating share, the two tables, the names, †',
-      JSON.stringify(s.heads.map((h) => h.replace(/ — .*/, ''))) === JSON.stringify(['At a glance', 'Every call that returned money',
-        'How much of each call restates', 'Every call that returned money in this window', 'Held out of the headline',
-        'The provider’s own names for the money', '† What this page does not know']), JSON.stringify(s.heads));
-    check('the headline figure is the hero — /api/revenue\'s accounted, with each channel\'s basis named',
-      s.hero === 'The headline figure' && s.values['The headline figure'] === aed(V.totals.accounted)
-      && V.platforms.every((p) => s.subs['The headline figure'].includes(p.basis === 'none' ? 'on nothing' : `on its ${p.basis.replace(/_/g, ' ')}`)),
-      `${s.values['The headline figure']} ${s.subs['The headline figure']}`);
-    const seen = D.rows.reduce((a, r) => a + r.rows_seen, 0), rest = D.rows.reduce((a, r) => a + (r.restated_rows || 0), 0);
-    check('Calls returning money, Figures sent and Figures that restate are sums over the answer\'s rows',
-      s.values['Calls returning money'] === String(new Set(D.rows.map((r) => r.source)).size)
-      && s.values['Figures the providers sent'] === seen.toLocaleString('en-US')
-      && s.values['Figures that restate'] === `${(rest / seen * 100).toFixed(1)}%`, JSON.stringify(s.values));
-    const ans = new Set(D.rows.map((r) => r.platform));
-    const known = new Set([...V.platforms.map((p) => p.platform), ...ans]);
-    check('Channels answering is counted from the rows against the channels the headline lists — never fixed text',
-      s.values['Channels answering'] === `${ans.size} of ${known.size}`, s.values['Channels answering']);
+    const D = answer('/api/money/sources');
+    const I = answers.find((a) => a.path === '/api/finance/income-statement' && a.body.from === D.window.from && a.body.to === D.window.to)?.body;
+    check('the sections, in order', JSON.stringify(s.heads.map((h) => h.replace(/AED [\d,.]+/, 'AED'))) === JSON.stringify(['At a glance', 'How AED is built', 'Every data feed that carries money', 'The platforms’ own names, beside ours', '† What this page does not know']), JSON.stringify(s.heads));
+    check('the hero is Net Revenue, the Income Statement’s own', s.hero === T_NET && s.values[T_NET] === aed(I.net_revenue), JSON.stringify([s.values, I?.net_revenue]));
+    const tr = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-trail"] table.stmt tr')].map((r) => [r.className, ...[...r.children].map((c) => c.textContent.trim())]));
+    const val = (t) => Number(t.replace('−', '-').replace(/[^\d.-]/g, '')) || 0;
+    const parts = tr.filter((r) => /st-of/.test(r[0])).reduce((n, r) => n + val(r[2]), 0);
+    check('every line of the trail, added up, is that figure', Math.abs(parts - I.net_revenue) < 0.05 && tr.at(-1)[2] === aed(I.net_revenue), JSON.stringify([parts, tr.at(-1)]));
+    check('…and each names the feed it is read from', tr.filter((r) => /st-of/.test(r[0])).every((r) => /Uber trip export|Uber daily fleet statement|Bolt orders|Yango orders|Yango ledger|Hotel trip report|our own channel/.test(r[3])), JSON.stringify(tr));
+    const F = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-feeds"] tbody tr')].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    const feeds = new Set(D.rows.map((r) => r.source)).size + 1;
+    check('one count of the feeds, and it is the rows of the table', s.values['Data feeds'] === String(feeds) && F.length === feeds, JSON.stringify([s.values['Data feeds'], F.length]));
+    check('Used? is a word on every row', F.every((r) => /^(Yes|No|In part)$/.test(r[6]) && r[7].length > 5), JSON.stringify(F.map((r) => r[6])));
+    const used = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no code name, no "held out", no chart that says it in ink alone', !/graphql|rest payments|driver_payout_day|\/api\/|held out|restate/i.test(used) && !(await page.evaluate(() => document.querySelector('#view .hbars'))), (used.match(/.{0,30}(graphql|rest payments|driver_payout_day|\/api\/|held out|restate).{0,20}/i) || [''])[0]);
+    check('the names are twelve, and all of them one press away', await page.evaluate(() => { const p = document.querySelector('[data-panel="prov-names"]'); const n = p.querySelectorAll('tbody tr').length; p.querySelector('button.chip').click(); return [n, p.querySelectorAll('tbody tr').length].join(); }) === `12,${D.categories.length}`);
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const calls = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-calls"] .hb')].map((h) => /--ink/.test(h.querySelector('.fill')?.style.background || '')));
-    const inTable = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Every call that returned money in this window');
-      return [...p.querySelectorAll('tbody tr')].filter((tr) => /counted/.test(tr.lastElementChild?.textContent || '')).length;
-    });
-    const legend = await txtOf(page, '[data-panel="prov-calls"] .legend');
-    check('01: one bar per call, in the headline ink exactly where the table says counted, and the legend says so',
-      calls.length === D.rows.length && calls.filter(Boolean).length === inTable && /in the headline/.test(legend) && !/deducted/.test(legend),
-      JSON.stringify({ calls: calls.length, ink: calls.filter(Boolean).length, inTable, legend }));
-    const restBars = await page.evaluate(() => document.querySelectorAll('[data-panel="prov-restate"] .hb').length);
-    check('02: one bar per call', restBars === D.rows.length, `${restBars}`);
-    const tags = await page.evaluate(() => [...document.querySelectorAll('#view .tag')].map((t) => t.className).filter((c) => /\b(ok|bad|warn)\b/.test(c)));
-    check('the tables\' yes/no, per-day and counted tags are neutral — a "no" is not worse', tags.length === 0, JSON.stringify(tags));
-    const names = await page.evaluate(() => ({ bars: document.querySelectorAll('.panel .hbars .hb').length,
-      fold: document.querySelector('details.prov-fold')?.querySelectorAll('tbody tr').length ?? null }));
-    const cats = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((x) => /own names/.test(x.querySelector('h3')?.textContent || ''))
-      ?.querySelectorAll('.hbars .hb').length);
-    check('04: the largest named lines (up to twelve) as bars, and the whole table folded under them',
-      cats === Math.min(12, D.categories.length) && names.fold === D.categories.length, JSON.stringify({ cats, fold: names.fold }));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† a total of the calls is not footed, in the endpoint\'s own (previously unrendered) words',
-      ab[`A total of the ${D.rows.length} calls`]?.none && ab[`A total of the ${D.rows.length} calls`].why === D.caveats.restatements, JSON.stringify(ab));
-    const silent = V.platforms.map((p) => p.platform).filter((p) => !ans.has(p));
-    check('† the channels that returned no money are counted, not assumed', silent.length
-      ? ab['Channels that returned no money']?.why.includes('no call returned money') : ab['Channels that returned no money']?.fig === 'None', JSON.stringify(ab['Channels that returned no money']));
+    check('† one total of every feed is not an amount, and "another window" is gone', s.abs.some((x) => x.label === 'One total of every feed' && x.none) && !s.abs.some((x) => /window/i.test(x.label)), JSON.stringify(s.abs));
     await ctx.close();
   }
   {
-    /* A channel whose headline basis no listed call carries (production:
-       Uber on its statement, no statement-kind call in the list). */
-    const hotelPayout = (_q, real) => ({ ...real, platforms: real.platforms.map((p) => (p.platform === 'hotel' ? { ...p, basis: 'payout' } : p)) });
-    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/revenue': hotelPayout } });
+    const none = () => ({ error: 'down' });
+    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/finance/income-statement': none } });
     const s = await shape(page);
-    check('the headline\'s sub never claims to be built from the calls alone: a basis no call carries is named',
-      /Hotel’s payout( and [^·]*)? match(es)? no call listed here/.test(s.subs['The headline figure'] || '') && !/built from/.test(s.subs['The headline figure']),
-      s.subs['The headline figure']);
-    await ctx.close();
-  }
-  {
-    const noRev = () => ({ totals: {}, platforms: [] });
-    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/revenue': noRev } });
-    const s = await shape(page);
-    check('no headline answer: the hero is ABSENT with that reason, not a dash',
-      /did not answer|not known here/.test(s.na['The headline figure'] || ''), JSON.stringify(s.na));
+    check('no Income Statement: the hero is ABSENT with that reason, and the feeds are still listed', /did not load/.test(s.na[T_NET] || '') && s.heads.includes('Every data feed that carries money'), JSON.stringify([s.na, s.heads]));
     await ctx.close();
   }
   {

@@ -203,10 +203,10 @@ export function receiptRoutes(app, { q, wrap, range }) {
               bool_and(superseded) AS superseded,
               round(sum(amount) FILTER (WHERE superseded)::numeric, 2) AS superseded_amount,
               round(sum(amount) FILTER (WHERE NOT superseded)::numeric, 2) AS counted_amount,
-              /* WHEN IT ARRIVED, which is a different date from the period it
-                 covers and the one that answers "why did last week's figure
-                 change overnight". A provider files late; the money is dated
-                 to the work, the knowledge is dated to the file. */
+              /* NOT when it arrived, though this was written to be that: the
+                 money rollup deletes these rows and writes them again on every
+                 pass (src/rollup.js refreshMoneyEvents), so ingested_at is the
+                 last rebuild's time. No page prints it as an arrival. */
               min(ingested_at) AS first_seen, max(ingested_at) AS last_seen,
               /* The month it is booked to — the convention has to be stated
                  somewhere and this is the only place that can state it with
@@ -260,8 +260,8 @@ export function receiptRoutes(app, { q, wrap, range }) {
       truncated: rows.length >= 2000,
       note: 'One row per document a provider filed, at the grain the provider filed it. '
         + 'A weekly statement is one row covering seven days — it is never divided into daily '
-        + 'figures here, because nobody measured those. "First seen" is when the document '
-        + 'reached us, which is a different date from the period it covers.',
+        + 'figures here, because nobody measured those. first_seen is the time these rows were '
+        + 'last rebuilt, not the time the document reached us: that is not kept.',
       restated_note: 'A provider that re-files an overlapping period sends the same money '
         + 'twice, and the two filings mark each other — neither row can say on its own which '
         + 'is the truth. So one wins by a stated rule: the longest period, being the '

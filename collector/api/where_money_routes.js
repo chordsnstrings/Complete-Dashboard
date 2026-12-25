@@ -174,6 +174,10 @@ export function assembleWhere(parts) {
   /* ── Uber ─────────────────────────────────────────────────────────── */
   const U = { riders: 0, fee: 0, vat: 0, tips: 0, refunds: 0, paid: 0, owed: 0, unstated: 0, cash: 0,
     unstatedDays: 0, unstatedPaidDays: 0, statedDays: 0, closingDays: 0, feeMissing: 0 };
+  /* The DATES behind those counts. The counts are of a fleet and a day, so one
+     open day of both fleets read "2 days not on it" beside a page naming one
+     date (2026-12-25). The words use the dates. */
+  const openOn = new Set(), openOwedOn = new Set();
   const lands = new Map();
   for (const d of uberDays) {
     U.riders += N(d.fares) || 0;
@@ -201,10 +205,12 @@ export function assembleWhere(parts) {
          has arrived — a gap in the statement is not money still owed —
          otherwise owed, landing on that Monday. */
       U.unstatedDays++;
+      openOn.add(d.day);
       const v = (N(d.fares) || 0) + (N(d.fee) || 0) - (N(d.cash) || 0);
       const s = settleOf(wireDays, 'uber', d.fleet, d.day, today);
       if (s.paid) { U.paid += v; U.unstatedPaidDays++; }
       else {
+        openOwedOn.add(d.day);
         U.unstated += v;
         const k = `uber|${d.fleet}|${s.on}`;
         lands.set(k, { platform: 'uber', fleet: d.fleet, on: s.on, overdue: s.overdue, amount: (lands.get(k)?.amount || 0) + v });
@@ -266,7 +272,7 @@ export function assembleWhere(parts) {
       tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here',
       earned: r2(uberEarned), unstated_days: U.unstatedDays,
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
-        + (U.unstatedDays ? ` — ${cnt(U.unstatedDays, 'day')} not on it ${U.unstatedDays === 1 ? 'is' : 'are'} valued from the trips alone` : '')
+        + (openOn.size ? ` — ${cnt(openOn.size, 'day')} not on it ${openOn.size === 1 ? 'is' : 'are'} valued from the trips alone` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet` : '') });
   }
   for (const p of ['bolt', 'yango']) {
@@ -369,7 +375,7 @@ export function assembleWhere(parts) {
   if (uberOn && uberDays.length) {
     owedParts.push({ key: 'uber', label: 'Uber, not paid out yet', value: r2(U.owed) });
     if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on its statement yet (estimate)', value: r2(U.unstated),
-      note: `estimate: ${cnt(U.unstatedDays - U.unstatedPaidDays, 'day')} valued from the trips, the fare less Uber’s commission less the cash the driver took`
+      note: `estimate: ${cnt(openOwedOn.size, 'day')} valued from the trips, the fare less Uber’s commission less the cash the driver took`
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so this is at most` : '') });
   }
   if (want('bolt') && P.bolt.riders) owedParts.push({ key: 'bolt', label: 'Bolt, not paid out yet', value: unmeasured('bolt') ? null : r2(P.bolt.owed),
