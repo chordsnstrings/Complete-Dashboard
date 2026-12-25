@@ -118,7 +118,7 @@ export function monthFiguresHtml(t) {
     row('The average day so far', s.avg_day != null ? `${b(money(s.avg_day))} ${dim(`over ${countOf(s.days_gone, 'day')}`)}` : dim('nothing gone yet'),
       ts && ts.avg_trips_day != null ? `${b(`${fmt(ts.avg_trips_day, 1)} trips`)} ${dim(`by ${fmt(ts.avg_active, 1)} active drivers — ${fmt(ts.per_active, 1)} each`)}` : dim('nothing gone yet'));
     row('At this pace the month ends at', s.month_end_pace != null
-      ? `${b(money(s.month_end_pace), s.pace_pct >= 100 ? 'over' : 'under')} ${dim(`${fmt(s.pace_pct, 1)}% of the target`)}` : dim('nothing gone yet'), '—');
+      ? `${b(`${s.pace_pct >= 100 ? '▲' : '▼'} ${money(s.month_end_pace)}`, s.pace_pct >= 100 ? 'over' : 'under')} ${dim(`${s.pace_pct >= 100 ? 'on target' : 'under target'}, ${fmt(s.pace_pct, 1)}% of it`)}` : dim('nothing gone yet'), '—');
     if (s.best && s.days_gone > 1) {
       row('Best day, worst day', `${b(`${s.best.label} ${money(s.best.earned)}`)} ${dim('·')} ${b(`${s.worst.label} ${money(s.worst.earned)}`)}`, '—');
     }
@@ -294,6 +294,9 @@ export function hoursHtml(x, h, { isMoney }) {
   /* Drivers and gross per driver, today beside the usual day (revenue only:
      api/target_hours.js withPeople). An hour to come has only the usual. */
   const ppl = isMoney && hasPeople(x);
+  /* A column that is empty in every row says nothing (render-audit, 2026-12-25:
+     "Fares pending", 24 dashes): it is there only while a fare is outstanding. */
+  const owed = ppl && x.hours.some((r) => r.fares_pending > 0);
   const usually = (v) => `<span class="hp-dim">${esc(`usually ${v}`)}</span>`;
   const peopleTds = (r) => {
     if (!ppl) return '';
@@ -303,7 +306,7 @@ export function hoursHtml(x, h, { isMoney }) {
       : `${esc(fmt(r.drivers))} ${usually(fmt(Math.round(r.usual_drivers)))}`;
     const e = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(each(r.usual_per_driver))
       : `${r.per_driver == null ? '<span class="hp-dim">—</span>' : esc(eachToday(r, false))} ${usually(each(r.usual_per_driver))}`;
-    return `<td>${d}</td><td>${e}</td><td>${r.fares_pending > 0 ? esc(fmt(r.fares_pending)) : '<span class="hp-dim">—</span>'}</td>`;
+    return `<td>${d}</td><td>${e}</td>${owed ? `<td>${r.fares_pending > 0 ? esc(fmt(r.fares_pending)) : '<span class="hp-dim">—</span>'}</td>` : ''}`;
   };
   const rows = x.hours.map((r) => {
     const status = statusHtml(r, plain);
@@ -321,7 +324,7 @@ export function hoursHtml(x, h, { isMoney }) {
     + '</p>';
   return `${head}${hourChart(x, { isMoney })}${key}`
     + `<div class="tablewrap"><table class="hp"><thead><tr><th scope="col">Hour</th><th scope="col">Usually</th><th scope="col">Target</th>`
-    + `<th scope="col">Done${est ? ' (est.)' : ''}</th>${ppl ? `<th scope="col">Drivers</th><th scope="col">Per driver${est ? ' (est.)' : ''}</th><th scope="col">Fares pending</th>` : ''}<th scope="col">On target?</th><th scope="col">To stay on today’s target</th><th scope="col">Cumulative: actual / target</th></tr></thead>`
+    + `<th scope="col">Done${est ? ' (est.)' : ''}</th>${ppl ? `<th scope="col">Drivers</th><th scope="col">Per driver${est ? ' (est.)' : ''}</th>${owed ? '<th scope="col">Fares pending</th>' : ''}` : ''}<th scope="col">On target?</th><th scope="col">To stay on today’s target</th><th scope="col">Cumulative: actual / target</th></tr></thead>`
     + `<tbody>${rows}</tbody></table></div>${basis}`;
 }
 

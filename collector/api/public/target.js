@@ -112,6 +112,8 @@ export function classesHtml(t) {
   const dash = '<span class="hp-dim">—</span>';
   const of = (a, b2) => (a == null && b2 == null ? dash : `${esc(money(a ?? 0))} <span class="hp-dim">${esc(`of ${money(b2 ?? 0)}`)}</span>`);
   const tone = (c) => (c.ahead == null ? '' : c.ahead >= 0 ? 'tg-over' : s.unsettled ? '' : 'tg-under');
+  /* A colour alone says nothing to a colour-blind reader (render-audit, 2026-12-25). */
+  const mark = (c) => ({ 'tg-over': '▲ over', 'tg-under': '▼ under' }[tone(c)] || '');
   const hasY = rows.some((c) => c.yday_plan != null || c.yday_earned != null);
   const body = rows.map((c) => {
     const name = c.key == null
@@ -120,7 +122,7 @@ export function classesHtml(t) {
     return `<tr><th scope="row">${name}</th><td>${esc(fmt(c.cars_now))}</td><td>${c.rate == null ? dash : esc(money(c.rate))}</td>`
       + `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>`
       + (hasY ? `<td>${of(c.yday_earned, c.yday_plan)}</td>` : '')
-      + `<td class="${tone(c)}">${of(c.earned, c.planned)}${c.pct != null ? ` <span class="hp-dim">${esc(`${fmt(c.pct, 1)}%`)}</span>` : ''}</td>`
+      + `<td class="${tone(c)}">${of(c.earned, c.planned)}${mark(c) || c.pct != null ? ` <span class="hp-dim">${esc([mark(c), c.pct != null ? `${fmt(c.pct, 1)}%` : ''].filter(Boolean).join(', '))}</span>` : ''}</td>`
       + `<td>${c.month_plan == null ? dash : esc(money(c.month_plan))}</td></tr>`;
   }).join('');
   /* A total of figures every row withheld (a role without cars or revenue:

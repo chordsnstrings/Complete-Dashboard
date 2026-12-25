@@ -274,8 +274,8 @@ export function daysTable(v) {
       : `${esc(aed(d.earned))}${d.state === 'today' ? ' <span class="mt-dim">so far</span>' : ''}`;
     const p = dayVsPlan(d);
     const gapCell = !p ? '<span class="mt-dim">—</span>'
-      : p.verdict === 'over' ? `<span class="tg-over">▲ ${esc(money(p.diff))}</span>${p.provisional ? ' <span class="mt-dim">at least</span>' : ''}`
-        : p.verdict === 'under' ? `<span class="tg-under">▼ ${esc(money(-p.diff))}</span>`
+      : p.verdict === 'over' ? `<span class="tg-over">▲ ${esc(money(p.diff))} over</span>${p.provisional ? ' <span class="mt-dim">at least</span>' : ''}`
+        : p.verdict === 'under' ? `<span class="tg-under">▼ ${esc(money(-p.diff))} under</span>`
           /* Its true reason in short — fares still arriving, or a channel
              still to deliver it — and the whole of it on hover. */
           : `<span class="mt-dim"${d.why ? ` title="${esc(d.why)}"` : ''}>Not settled yet · ${d.coverage != null && d.coverage < 99
@@ -297,7 +297,7 @@ export function daysTable(v) {
   const past = v.days.filter((d) => d.state === 'past');
   const foot = s && past.length
     ? `<tfoot><tr><th scope="row" class="l">To ${esc(past[past.length - 1].label)}</th><td>${esc(aed(s.planned))}</td>`
-      + `<td>${esc(aed(s.earned))}</td><td><span class="tg-${s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under')}">${esc(s.ahead == null ? '—' : `${s.ahead >= 0 ? '▲' : '▼'} ${money(Math.abs(s.ahead))}`)}</span></td>`
+      + `<td>${esc(aed(s.earned))}</td><td><span class="tg-${s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under')}">${esc(s.ahead == null ? '—' : `${s.ahead >= 0 ? '▲' : '▼'} ${money(Math.abs(s.ahead))} ${s.ahead >= 0 ? 'over' : 'under'}`)}</span></td>`
       + `<td>${s.planned ? esc(pc((100 * s.earned) / s.planned)) : '—'}</td><td><span class="mt-dim">does not add up</span></td>`
       + `<td>${tripsHidden || !v.trips_summary ? '—' : `${esc(n0(v.trips_summary.trips))} <span class="mt-dim">/ ${esc(n0(v.trips_summary.needed))}</span>`}</td><td></td></tr></tfoot>`
     : '';
@@ -497,10 +497,10 @@ export function driversHtml(v, by = 'money') {
           + `<td class="l">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}</td>`
           + `<td>${esc(n0(r.days_active))}</td><td>${esc(n0(r.days_driven))}</td>`
           + `<td>${esc(aed(r.gross))}</td><td>${esc(aed(r.gross_target))}</td>`
-          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))}</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
+          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
           + `<td>${esc(pc(r.gross_pct))}</td>`
           + `<td>${esc(n0(r.trips))} <span class="mt-dim">/ ${esc(n0(r.trips_target))}</span></td>`
-          + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))}</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;
+          + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))} short</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;
       }).join('')
       + '</tbody></table></div>';
   const rule = `<p class="cap mt-rule">${esc(`How a driver’s target is set. Money: each counted day’s plan — its share of the month’s target — is divided among the drivers active that day (a completed trip in the 8 days to it)${v.summary?.kind === 'class' ? ', in proportion to the daily target of the class of car each drove that day (on a day off, the car they last drove) — a day under one rate for every car is divided equally' : ' equally'}; a driver’s target is the sum of their shares, so every driver reaching theirs is the fleet reaching its plan. Gross is their fares on every platform, before commission, on the same days. Trips: ${tripsMinWord(v, dr.min, '')} for every counted day they were active.${v.trips_summary?.weighted ? ` Each weekday asks its share of ${dr.min} on an average day: ${weekdayMinimums(dr.min, v.trips_summary.weights)}.` : ''} A counted day is a finished day whose fares are all in — every channel delivered and 99% of its bookings priced.`)}</p>`;

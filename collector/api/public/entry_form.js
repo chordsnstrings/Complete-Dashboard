@@ -187,7 +187,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
          against a roster account creates the person, and the resolver folds in
          every sibling the merge register already names — so the operator
          should know they are opening a record, not adding to one. */
-      msg = `On the ${p.platform || 'platform'} roster as ${p.ext_id}, with nothing recorded `
+      msg = `On the ${p.platform || 'platform'} roster${p.ext_id ? ` as ${p.ext_id}` : ''}, with nothing recorded `
         + 'against them yet. Recording this opens their record and pulls in any other account '
         + 'the merge register already says is the same person.';
     } else if (pick.value.trim()) {

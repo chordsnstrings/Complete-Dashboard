@@ -134,7 +134,7 @@ const recColumns = () => [
     const g = targetGap(r);
     if (g == null) return '<span class="dim">no target published</span>';
     const by = g.frac ? `${fmt(Math.abs(g.gap), 1)} points` : fmt(Math.abs(g.gap), 2);
-    return `<span class="${g.met ? 'tg-over' : 'tg-under'}">${g.met ? 'Met' : 'Missed'}, ${by} ${g.gap >= 0 ? 'above' : 'below'}</span>`;
+    return `<span class="${g.met ? 'tg-over' : 'tg-under'}">${g.met ? '▲ Met' : '▼ Missed'}, ${by} ${g.gap >= 0 ? 'above' : 'below'}</span>`;
   } },
   { label: 'Drivers named', key: 'flagged_count', num: true, render: (r) => (r.flagged_count != null ? fmt(r.flagged_count) : '\u2014') },
 ];
@@ -211,7 +211,8 @@ export async function renderInsights(root) {
         + `${esc(ENTITY_VIEW[r.entity_type] && r.entity_id ? kindOf(r.code) : r.title)}</a>${namesLine(r)}` },
       { label: 'Car or driver', key: 'entity_id', render: whoCell },
       { label: 'Do this', key: 'action', render: (r) => `<span class="fnd-do">${esc(r.action || '')}</span>` },
-      { label: 'Figure', key: 'metric', num: true, render: (r) => `<span class="fnd-fig">${esc(figureOf(r))}</span>` },
+      /* Only while a finding carries one: an empty column says nothing. */
+      ...(rows.some((r) => figureOf(r)) ? [{ label: 'Figure', key: 'metric', num: true, render: (r) => `<span class="fnd-fig">${esc(figureOf(r))}</span>` }] : []),
     ], { cards: true, cardLead: 'code' }), { shown: 12, total: rows.length, noun: 'action', key: 'insights' });
     if (page.truncated) list.body.append(el('p', 'cap', `Showing ${fmt(rows.length)} of ${fmt(total)}: pick an area above to see the rest.`));
   }

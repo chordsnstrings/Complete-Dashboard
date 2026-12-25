@@ -286,8 +286,8 @@ check('the gap is printed over each judged day — ▼50 in red, over ▲100 in 
   && (chart.match(/class="mc-lab /g) || []).length === 7, (chart.match(/<text class="mc-lab[^<]*<\/text>/g) || []).join(' '));
 const dh = page.daysHtml(fixtureView, { W: 1300 });
 check('the table: a finished day links to its day page, with the variance and its arrow',
-  /<a href="#day\/2026-10-01">Thu 1 Oct<\/a>/.test(dh) && /<span class="tg-under">▼ AED 50\.00<\/span>/.test(dh)
-  && /<span class="tg-over">▲ AED 100\.00<\/span>/.test(dh) && /Not settled yet · 90% priced/.test(dh), dh.slice(0, 300));
+  /<a href="#day\/2026-10-01">Thu 1 Oct<\/a>/.test(dh) && /<span class="tg-under">▼ AED 50\.00 under<\/span>/.test(dh)
+  && /<span class="tg-over">▲ AED 100\.00 over<\/span>/.test(dh) && /Not settled yet · 90% priced/.test(dh), dh.slice(0, 300));
 check('…and the trips the same way: the arrow, the count unsigned, and the word — never "▼ -736"',
   /<span class="tg-under">▼ \d[\d,]* under<\/span>/.test(dh) && !/▼ -|▼ −/.test(dh), (dh.match(/<span class="tg-(?:over|under)">[▲▼][^<]*<\/span><\/td><\/tr>/g) || []).slice(0, 3).join(' '));
 const ph = page.pathHtml(fixtureView, { W: 1300 });

@@ -441,8 +441,12 @@ const PROBE = () => {
           /* The glyph and the sign may sit on the element or on the delta
              chip around it (.dlt: ▲ in .dlt-g, the signed figure in .dlt-v). */
           const ctx = n.closest('.dlt') || n;
-          const t = `${txt(ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
-          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d/.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
+          /* The target pages' ruling is an arrow AND A WORD ("▼ 736 under"):
+             a signed "-736" beside ▼ read as less than nothing. A tile's word
+             is its label ("Forecast shortfall"). */
+          const lab = n.closest('.kpi')?.querySelector('.l')?.textContent || '';
+          const t = `${lab} ${txt(n.closest('td') || ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
+          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
         }
       }
       note(rgba(cs.backgroundColor), n, 'background');

@@ -41,7 +41,7 @@ const cells = (page, key, part = 'tbody') => page.evaluate(([k, p]) => [...docum
   check('…and the total row adds them up', (await cells(page, 'ins-kind', 'tfoot'))[0][1] === String(sum.by_code.reduce((a, r) => a + Number(r.n), 0)));
   const rec = await cells(page, 'ins-recs');
   check('a target is Met or Missed, in words, with the gap: cancellation over its target is missed',
-    /^Missed, 6 points below/.test(rec[0][5]) && /^Missed, 5 points above/.test(rec[1][5]) && /^Met, 0\.12 above/.test(rec[2][5]), JSON.stringify(rec));
+    /^▼ Missed, 6 points below/.test(rec[0][5]) && /^▼ Missed, 5 points above/.test(rec[1][5]) && /^▲ Met, 0\.12 above/.test(rec[2][5]), JSON.stringify(rec));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }

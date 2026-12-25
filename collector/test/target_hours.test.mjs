@@ -276,7 +276,7 @@ check('today: the target, done, left, right now and this hour — "more by 20:00
 check('no target: the revenue panel says why, never a zero', /^<p class="tg-absent">No target is set for October 2026/.test(hoursHtml(bare.revenue, bare, { isMoney: true })));
 const mf = monthFiguresHtml(m);
 check('the month in figures: what every day left must bring, the average day, where the month lands, and each fleet',
-  /Every day left must bring<\/th><td><b>AED 5,000\.00<\/b>/.test(mf) && /At this pace the month ends at<\/th><td><b class="tg-over">AED 155,000\.00<\/b>/.test(mf)
+  /Every day left must bring<\/th><td><b>AED 5,000\.00<\/b>/.test(mf) && /At this pace the month ends at<\/th><td><b class="tg-over">▲ AED 155,000\.00<\/b>/.test(mf)
   && /<th scope="row">Ecosine<\/th><td><b>AED 3,500\.00<\/b>/.test(mf) && /<th scope="row">Egari<\/th>/.test(mf), mf.slice(0, 300));
 /* The revenue panel's drivers and gross per driver (2026-10-22): two columns
    today beside the usual day, two rows under the chart, this hour in the
@@ -286,9 +286,9 @@ check('the month in figures: what every day left must bring, the average day, wh
    money_precise caught the hand-rounded string on 2026-10-27 (FIX-STATUS
    DRVH6). */
 const rr = Object.fromEntries(rowsOf(rh).map((r) => [r.h, r]));
-check('revenue: Drivers and Per driver columns, today beside the usual — 10 usually 10, AED 150.00 under a column headed (est.), usually AED 150.00',
-  /<th scope="col">Drivers<\/th><th scope="col">Per driver \(est\.\)<\/th><th scope="col">Fares pending<\/th>/.test(rh)
-  && /<td>10 <span class="hp-dim">usually 10<\/span><\/td><td>AED 150\.00 <span class="hp-dim">usually AED 150\.00<\/span><\/td><td><span class="hp-dim">—<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
+check('revenue: Drivers and Per driver columns, today beside the usual — 10 usually 10, AED 150.00 under a column headed (est.), usually AED 150.00; no Fares pending column while none is',
+  /<th scope="col">Drivers<\/th><th scope="col">Per driver \(est\.\)<\/th><th scope="col">On target\?<\/th>/.test(rh) && !/Fares pending/.test(rh)
+  && /<td>10 <span class="hp-dim">usually 10<\/span><\/td><td>AED 150\.00 <span class="hp-dim">usually AED 150\.00<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
 check('…an hour to come has only the usual, and an hour nobody works is a dash, not AED 0',
   /<td><span class="hp-dim">usually 10<\/span><\/td><td><span class="hp-dim">usually AED 100\.00<\/span><\/td>/.test(rr['22:00'].html)
   && /<td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">—<\/span><\/td>/.test(rr['12:00'].html), rr['22:00'].html + ' | ' + rr['12:00'].html);
@@ -433,7 +433,8 @@ check('an hour with a fare not in yet: its drivers, no figure each, and how many
   j([at(op, 18).drivers, at(op, 18).per_driver, at(op, 18).fares_pending, at(op, 8).per_driver, at(op, 20).fares_pending]));
 const oh = Object.fromEntries(rowsOf(hoursHtml(op, openH, { isMoney: true })).map((r) => [r.h, r]));
 check('…and the page counts it under Fares pending, with no figure per driver beside the usual',
-  /<td><span class="hp-dim">—<\/span> <span class="hp-dim">usually AED 250\.00<\/span><\/td><td>1<\/td>/.test(oh['18:00'].html), oh['18:00'].html);
+  /<td><span class="hp-dim">—<\/span> <span class="hp-dim">usually AED 250\.00<\/span><\/td><td>1<\/td>/.test(oh['18:00'].html)
+  && /<th scope="col">Fares pending<\/th>/.test(hoursHtml(op, openH, { isMoney: true })), oh['18:00'].html);
 await q(`DELETE FROM trip WHERE external_id = 'p4'`);
 
 console.log(`\n${pass} passed, ${fail} failed`);
