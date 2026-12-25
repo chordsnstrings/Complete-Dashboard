@@ -363,10 +363,15 @@ console.log('\n5. the routes, on the real tables');
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_excl_vat, cost_incl_vat) VALUES
              ('cs-1', 'u1', '2026-12-08T09:00:00+04', 40, 20, 21), ('cs-2', 'u1', '2026-12-08T15:00:00+04', 0, 5, 5.25)`);
   const is1 = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=1')).body;
-  check('charging: the sessions that delivered energy, excluding VAT, as a cost, "at most" (not split by who paid)',
-    close(L(is1, 'charging').value, -20) && close(L(is1, 'charging').incl_vat, -21) && L(is1, 'charging').at_most === true
-    && /not split by who paid/.test(L(is1, 'charging').note), JSON.stringify(L(is1, 'charging')));
-  check('…and the measured subtotal: Net Revenue after charging cost, "at least"', close(is1.after_charging?.value, is1.net_revenue - 20) && is1.after_charging.at_least,
+  /* RD1 (the operator, 2026-12-25): "charging costs should include VAT and
+     VAT gets paid to the govt" — the cost is the inclusive amount, the VAT
+     part named beside it. REVERSION: value back to cost_excl_vat → fails. */
+  check('charging: the sessions that delivered energy, INCLUDING VAT, as a cost, "at most" (not split by who paid)',
+    close(L(is1, 'charging').value, -21) && close(L(is1, 'charging').excl_vat, -20) && close(L(is1, 'charging').vat, -1)
+    && L(is1, 'charging').at_most === true
+    && /not split by who paid/.test(L(is1, 'charging').note) && /including VAT/.test(L(is1, 'charging').note)
+    && /AED 1\.00 VAT, paid to the government/.test(L(is1, 'charging').note), JSON.stringify(L(is1, 'charging')));
+  check('…and the measured subtotal: Net Revenue after charging cost (with its VAT), "at least"', close(is1.after_charging?.value, is1.net_revenue - 21) && is1.after_charging.at_least,
     JSON.stringify(is1.after_charging));
   const isF = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
   check('a fleet filter: charging absent with the reason (sessions are placed on cars, not fleets)', L(isF, 'charging').value === null && /not yet on a fleet/.test(L(isF, 'charging').absent_reason));

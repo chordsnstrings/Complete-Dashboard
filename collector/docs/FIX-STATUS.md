@@ -9129,3 +9129,23 @@ putting "Earned" back on Where the money is fails it.
 
 **Not deployed.**
 
+## RD1 and FEEDS-GREEN – two operator decisions applied (2026-12-25)
+
+**Asked:** the operator, 2026-12-25: "feeds page: yes, new look green for positive" and "charging costs should
+include VAT and VAT gets paid to the govt."
+
+**Built (on branch, NOT deployed):**
+- **Charging cost includes VAT** (`readCostOfRevenue`, api/where_money_routes.js): the Income Statement's Charging
+  cost is `sum(cost_incl_vat)` over the sessions that delivered energy, with `excl_vat` and `vat` beside it and the
+  note "including VAT (AED X before VAT + AED Y VAT, paid to the government)". It now agrees with the Charging page
+  and the car pages, which already printed charging "VAT included". A session with no VAT-inclusive cost is counted
+  as such. terms.js's definition says so. Proved: test/where_money (put the excluding-VAT value back → 2 checks
+  fail), test/income_page (the inclusive figure and the VAT sentence on the page).
+- **Green for receiving on #feeds** (api/public/feeds.js): on the new look "receiving" and "pad working" are their
+  word in `--sem-pos`, as "not receiving" and the bad CABMAN verdicts are in `--sem-neg` — text colour on an outline
+  chip, never a fill, never colour alone; neutral verdicts stay ink. `--sem-pos` is 5.2:1 on the light paper and
+  4.8:1 on the dark. The count tiles stay untoned, as the 00 band's rule has it. Proved: test/vehicle_feeds_page
+  (positive chips back to plain → 4 checks fail).
+
+**Not deployed.**
+

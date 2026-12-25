@@ -74,11 +74,13 @@ check('the CABMAN count says how many of its reds are the missing CABMAN account
   /2 of them on Egari, which has no CABMAN account/.test(seatNoSub), seatNoSub);
 
 console.log('\nthe table');
-/* A chip is "neg" when it wears the negative token — the one colour a feed
-   state may carry on the Arkiv page. */
+/* A chip is "neg" when it wears the negative token, "pos" the positive —
+   receiving is green and not receiving red (the operator's ask for this page,
+   restored on the new look 2026-12-25: "new look green for positive"). */
 const rows = await page.$$eval('[data-panel="feeds"] tbody tr', (trs) => trs.map((tr) => {
   const td = [...tr.querySelectorAll('td')];
   const neg = (c) => /--sem-neg/.test(c?.querySelector('.pill')?.getAttribute('style') || '');
+  const pos = (c) => /--sem-pos/.test(c?.querySelector('.pill')?.getAttribute('style') || '');
   return {
     text: td.map((c) => c.innerText.replace(/\s+/g, ' ').trim()),
     /* The plate alone: since 2026-10-06 the cell also says "no data at all"
@@ -90,6 +92,7 @@ const rows = await page.$$eval('[data-panel="feeds"] tbody tr', (trs) => trs.map
     fmsSeat: td[3]?.querySelector('.pill')?.className || '',
     fms: td[4]?.querySelector('.pill')?.className || '',
     neg: [neg(td[2]), neg(td[3]), neg(td[4])],
+    pos: [pos(td[2]), pos(td[3]), pos(td[4])],
     drivers: [...(td[5]?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href')),
     tel: [...(td[6]?.querySelectorAll('a[href^="tel:"]') || [])].map((a) => a.getAttribute('href')),
   };
@@ -107,8 +110,8 @@ check('every seat-sensor and FMS cell names its provider',
     && /from FMS \(InfoTrack\), live/.test(r.text[4])), JSON.stringify(rows.map((r) => r.text.slice(2, 5))));
 {
   const r = by('Q10001');
-  check('receiving is an outline chip, in no negative colour, AND says "receiving"',
-    [r?.seat, r?.fmsSeat, r?.fms].every((c) => c === 'pill') && r.neg.every((x) => !x)
+  check('receiving is an outline chip in the positive colour (green), in no negative colour, AND says "receiving"',
+    [r?.seat, r?.fmsSeat, r?.fms].every((c) => c === 'pill') && r.neg.every((x) => !x) && r.pos.every(Boolean)
     && /^receiving/i.test(r.text[2]) && /^receiving/i.test(r.text[3]) && /^receiving/i.test(r.text[4]),
     JSON.stringify(r));
   check('…with when it was last received',
@@ -122,7 +125,7 @@ check('every seat-sensor and FMS cell names its provider',
 {
   const r = by('Q10003');
   check('not receiving is in the negative colour AND says "not receiving"',
-    r?.neg.every(Boolean)
+    r?.neg.every(Boolean) && r.pos.every((x) => !x)
     && /not receiving/i.test(r.text[2]) && /not receiving/i.test(r.text[3]) && /not receiving/i.test(r.text[4]),
     JSON.stringify(r));
   check('…and why, where the time cannot say it', /no CABMAN seat-sensor reading on record for this car/.test(r?.text[2])
@@ -136,7 +139,7 @@ check('every seat-sensor and FMS cell names its provider',
     r?.neg[0] && /no CABMAN account for Egari/.test(r?.text[2])
     && !/no seat-sensor account/.test(r?.text[2]), r?.text[2]);
   check('…while its FMS seat sensor, which Egari does have, is receiving on its own readings, in no negative colour',
-    !r?.neg[1] && /^receiving/i.test(r?.text[3]), r?.text[3]);
+    !r?.neg[1] && r?.pos[1] && !r?.pos[0] && /^receiving/i.test(r?.text[3]), r?.text[3]);
   check('…and nothing in that cell reads as a fault in the car', !/device|broken|fault/i.test(r?.text[2] || ''));
   check('two assigned drivers are both named and both openable', r?.drivers?.length === 2, JSON.stringify(r?.drivers));
   check('…each phone told apart by its owner\u2019s name, and the missing one said to be missing',
@@ -171,10 +174,11 @@ const colours = await page.evaluate(() => {
   return {
     ok: ok && getComputedStyle(ok).color, bad: bad && getComputedStyle(bad).color,
     neg: resolve(root.getPropertyValue('--sem-neg').trim()),
+    pos: resolve(root.getPropertyValue('--sem-pos').trim()),
   };
 });
 check('"not receiving" is --sem-neg', !!colours.bad && colours.bad === colours.neg, JSON.stringify(colours));
-check('"receiving" is not', !!colours.ok && colours.ok !== colours.neg, JSON.stringify(colours));
+check('"receiving" is --sem-pos, green, as the operator asked', !!colours.ok && colours.ok === colours.pos && colours.ok !== colours.neg, JSON.stringify(colours));
 
 console.log('\nthe rules, one line each');
 /* textContent, not innerText: on the Arkiv page the rules line is folded
@@ -225,13 +229,16 @@ check('a row per car on CABMAN’s list, in the route’s order: the cars to loo
   JSON.stringify(cab.rows.map((x) => x.plate)) === JSON.stringify(want.rows.map((x) => x.plate)), JSON.stringify(cab.rows.map((x) => x.plate)));
 const chipOf = (plate) => (cab.rows.find((x) => x.plate === plate)?.chips || []).map((c) => c[0]);
 /* The CABMAN verdicts follow the same contract: a bad verdict is an outline
-   chip in --sem-neg, a good one carries no colour at all. */
+   chip in --sem-neg, a good one ("pad working", a unit "receiving") in
+   --sem-pos (2026-12-25), a neutral one ("too few to judge") in neither. */
 check('every verdict carries its word, and the bad ones the verdict red: unit silent, not moving with the car, reads nobody, misses passengers',
   chipOf('Q10006').includes('unit silent') && chipOf('Q20001').includes('not moving with the car')
   && chipOf('Q10002').includes('pad reads nobody') && chipOf('Q10003').includes('pad misses passengers')
   && chipOf('Q10001').includes('pad working')
   && cab.rows.find((x) => x.plate === 'Q10002').chips.some(([w, c]) => w === 'pad reads nobody' && /--sem-neg/.test(c))
-  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'pad working' && !/--sem-neg/.test(c)),
+  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'pad working' && !/--sem-neg/.test(c) && /--sem-pos/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'receiving' && /--sem-pos/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10005').chips.some(([w, c]) => w === 'too few to judge' && !/--sem-(pos|neg)/.test(c)),
   JSON.stringify(cab.rows.map((x) => [x.plate, x.chips])));
 const rowOf = (plate) => cab.rows.find((x) => x.plate === plate)?.text || '';
 check('a working pad: the seat occupied during 40 of 40 bookings, with the kilometres it drove and the share with a passenger',

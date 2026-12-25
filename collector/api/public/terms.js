@@ -37,7 +37,7 @@ export const DEF = Object.freeze({
   [T.REFUNDS]: 'Refunds, reimbursements and platform corrections credited to the fleet.',
   [T.NET_REVENUE]: 'Gross Revenue less Platform Commission, plus Tips, Tolls and Refunds: what the fleet keeps from the trips.',
   [T.COST_OF_REVENUE]: 'The direct cost of running the trips that FleetMirror holds: charging, driver pay, Salik the fleet pays.',
-  [T.CHARGING_COST]: 'PowerDrive charging sessions, excluding VAT.',
+  [T.CHARGING_COST]: 'PowerDrive charging sessions, including the VAT paid on them (it goes to the government and is not reclaimed).',
   [T.DRIVER_PAY]: 'Salary recorded on Salary for these dates.',
   [T.SALIK_PAID]: 'Salik tolls the fleet itself pays.',
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',

@@ -4816,8 +4816,8 @@ app.get('/api/finance/income-statement', (req, r) => {
   const filtered = req.query.fleet || req.query.platform;
   r.json(wmIncome(top, {
     charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
-      : { value: -18420.55, incl_vat: -19341.58, sessions: 612, kwh: 30120.4, at_most: true,
-        note: '612 PowerDrive sessions, excluding VAT (AED 19,341.58 with VAT); not split by who paid, so a session a driver paid from their own wallet is in it' },
+      : { value: -19341.58, excl_vat: -18420.55, vat: -921.03, sessions: 612, kwh: 30120.4, at_most: true,
+        note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
     driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' },
     salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' },
   }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null }));

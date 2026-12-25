@@ -962,17 +962,23 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
     const [c] = await q(`SELECT count(*) FILTER (WHERE kwh > 0)::int AS sessions,
            round(sum(cost_excl_vat) FILTER (WHERE kwh > 0), 2)::float AS excl,
            round(sum(cost_incl_vat) FILTER (WHERE kwh > 0), 2)::float AS incl,
-           count(*) FILTER (WHERE kwh > 0 AND cost_excl_vat IS NULL)::int AS no_cost,
+           count(*) FILTER (WHERE kwh > 0 AND cost_incl_vat IS NULL)::int AS no_cost,
            round(sum(kwh) FILTER (WHERE kwh > 0), 1)::float AS kwh
       FROM charging_session
      WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [from, to]);
     const [ever] = await q(`SELECT EXISTS (SELECT 1 FROM charging_session) AS any`);
     out.charging = !ever?.any
       ? { value: null, absent_reason: 'no charging session has been collected from PowerDrive' }
-      : { value: r2(-(Number(c?.excl) || 0)), incl_vat: r2(-(Number(c?.incl) || 0)), sessions: Number(c?.sessions) || 0, kwh: Number(c?.kwh) || 0,
+      /* INCLUDING VAT (the operator, 2026-12-25, decision RD1: "charging
+         costs should include VAT and VAT gets paid to the govt"). The VAT on
+         a session is money the fleet pays out — to the government, through
+         PowerDrive — and is not reclaimed, so the cost is the inclusive
+         amount, with the VAT part named beside it. */
+      : { value: r2(-(Number(c?.incl) || 0)), excl_vat: r2(-(Number(c?.excl) || 0)),
+        vat: r2(-((Number(c?.incl) || 0) - (Number(c?.excl) || 0))), sessions: Number(c?.sessions) || 0, kwh: Number(c?.kwh) || 0,
         at_most: true, no_cost: Number(c?.no_cost) || 0,
-        note: `${Number(c?.sessions) || 0} PowerDrive sessions, excluding VAT (AED ${f2(Number(c?.incl) || 0)} with VAT); not split by who paid, so a session a driver paid from their own wallet is in it`
-          + (Number(c?.no_cost) ? `; ${c.no_cost} session(s) carry no cost yet` : '') };
+        note: `${Number(c?.sessions) || 0} PowerDrive sessions, including VAT (AED ${f2(Number(c?.excl) || 0)} before VAT + AED ${f2((Number(c?.incl) || 0) - (Number(c?.excl) || 0))} VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it`
+          + (Number(c?.no_cost) ? `; ${c.no_cost} session(s) carry no cost with VAT yet` : '') };
   }
   if (platform || fleet) {
     out.driver_pay = { value: null, absent_reason: 'driver pay is recorded per person, not per platform or fleet, so it is not split here' };

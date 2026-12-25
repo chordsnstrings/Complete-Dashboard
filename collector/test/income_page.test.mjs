@@ -49,6 +49,11 @@ console.log('\nthe page under Arkiv');
   check('a column per platform and a total', d.by_platform.every((b) => heads.includes(b.platform)) && heads.includes('total, aed'), JSON.stringify(heads));
   const cost = await page.$eval('[data-panel="income-cost"]', (e) => e.innerText);
   check('charging is a cost, "at most", with what it holds', /Less Charging cost/.test(cost) && /at most/i.test(cost) && /not split by who paid/.test(cost), cost.slice(0, 400));
+  /* RD1 (2026-12-25): charging includes VAT, the VAT named as paid to the
+     government — and the figure is the one the Charging page prints, which
+     has always been VAT included. */
+  check('charging is the VAT-inclusive cost, with the VAT part named as paid to the government',
+    /19,341\.58/.test(cost) && /including VAT/.test(cost) && /AED 921\.03 VAT, paid to the government/.test(cost), cost.slice(0, 500));
   check('driver pay and Salik paid are absent with their reasons', /no salary has ever been recorded/.test(cost) && /not recorded in FleetMirror/.test(cost));
   check('Gross Profit is absent with the true reason — never Net Revenue passed off as it',
     /Gross Profit/.test(cost) && /driver pay, the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));

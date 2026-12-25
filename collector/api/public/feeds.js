@@ -33,6 +33,17 @@ const FEEDS = {
   fms: { label: 'FMS data', noun: 'FMS', from: 'FMS (InfoTrack), live' },
 };
 
+/* GREEN FOR RECEIVING ON THE NEW LOOK (the operator, 2026-12-25: "new look
+   green for positive"). The ask that made this page was "the one that's
+   receiving will be green, the ones not receiving will be red"; only the
+   Classic chips (.pill.ok) were green, and with Classic removed nothing was.
+   So a good state is its word in --sem-pos, as a bad one is in --sem-neg —
+   text colour on an outline chip, never a fill, never colour alone (the
+   word is always there). --sem-pos is 5.2:1 on the light paper and 4.8:1 on
+   the dark, so the chip's small type still passes AA in both themes. Neutral
+   verdicts ("too few to judge", "nothing to check against") stay ink. */
+const posChip = (word) => `<span class="pill" style="color:var(--sem-pos)">${esc(word)}</span>`;
+
 /* One feed on one car: the chip, then when it was last heard from, then why
    it is red where the time alone does not say. A car whose newest reading is
    simply older than the window needs no more than its time; the other three
@@ -43,11 +54,11 @@ function feedCell(r, feed) {
   const at = r[`${feed}_at`];
   const state = r[`${feed}_state`];
   const reason = r[`${feed}_reason`];
-  /* Under the page contract the state is an outline chip, and "not
-     receiving" says so in the negative token as text — never a fill, never
-     colour alone. */
+  /* Under the page contract the state is an outline chip: "receiving" in
+     the positive token, "not receiving" in the negative, each as text —
+     never a fill, never colour alone. */
   const chip = contract()
-    ? (ok ? pill('receiving') : `<span class="pill" style="color:var(--sem-neg)"${reason ? ` title="${esc(reason)}"` : ''}>not receiving</span>`)
+    ? (ok ? posChip('receiving') : `<span class="pill" style="color:var(--sem-neg)"${reason ? ` title="${esc(reason)}"` : ''}>not receiving</span>`)
     : ok ? pill('receiving', 'ok') : pill('not receiving', 'bad', reason);
   const from = `<div class="dim">from ${esc(FEEDS[feed].from)}</div>`;
   const when = at ? `<div class="dim">last reading ${esc(dtStr(at))}</div>` : '';
@@ -108,14 +119,14 @@ const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 function cabChip(r) {
   const c = CAB_CHIP[r.verdict] || { word: r.verdict };
   if (contract()) {
-    return c.bad ? `<span class="pill" style="color:var(--sem-neg)">${esc(c.word)}</span>` : pill(c.word);
+    return c.bad ? `<span class="pill" style="color:var(--sem-neg)">${esc(c.word)}</span>` : c.good ? posChip(c.word) : pill(c.word);
   }
   return pill(c.word, c.bad ? 'bad' : c.good ? 'ok' : null);
 }
 
 function cabUnitCell(r, hours) {
   const chip = contract()
-    ? (r.receiving ? pill('receiving') : '<span class="pill" style="color:var(--sem-neg)">not receiving</span>')
+    ? (r.receiving ? posChip('receiving') : '<span class="pill" style="color:var(--sem-neg)">not receiving</span>')
     : r.receiving ? pill('receiving', 'ok') : pill('not receiving', 'bad');
   if (!r.last_at) return `${chip}<div class="dim">never sent a reading</div>`;
   /* What the unit said at its newest reading: CABMAN's own flag, and whether

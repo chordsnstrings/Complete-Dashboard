@@ -67,7 +67,7 @@ in, Riders paid, Platform fees, In fares, Bank collection, Cash in hand (as a ba
 | Figure | One source | Who reads it |
 |---|---|---|
 | Gross Revenue, Platform Commission, Tips, Tolls, Refunds, **Net Revenue** (fleet, any window, fleet/platform filter) | `whereStatement().top` in api/where_money_routes.js — the function Where the money is already uses — served for reports as `GET /api/finance/income-statement` (cacheable; no desk write moves it) | Income Statement, Where the money is, Today/Fleet activity tiles, Money by platform, the header strip |
-| Cost of Revenue: Charging cost | `charging_session` (cost excl. VAT, by stop day), in the same endpoint | Income Statement, Charging, car pages |
+| Cost of Revenue: Charging cost | `charging_session` (cost INCLUDING VAT, RD1; by start day), in the same endpoint | Income Statement, Charging, car pages |
 | Cost of Revenue: Driver pay | `driver_ledger` type `salary` over the window's months; absent with the reason while none is recorded | Income Statement, Salary |
 | Cost of Revenue: Salik paid | no feed — absent, "not recorded in FleetMirror" | Income Statement |
 | Per-driver Net Revenue (lists) | the tier base (api/driver_tiers.js COMMISSION_CTES, FIX-STATUS TIERNET) extended with tips and tolls — set-based, one query per list | Drivers, Top / Low performers, Driver category (R2) |
@@ -170,8 +170,9 @@ understandability pass after each phase, to measure the issue count falling.
 
 ## 7. Decisions for the operator
 
-- **RD1 — Charging and VAT.** Is the fleet VAT-registered (charging cost excluding VAT, since the input VAT is
-  reclaimed) or not (including VAT)? R1 uses **excluding VAT** and says so.
+- **RD1 — Charging and VAT. DECIDED 2026-12-25:** "charging costs should include VAT and VAT gets paid to the
+  govt". Charging cost is the VAT-inclusive amount, with the VAT part named as paid to the government — the same
+  figure the Charging and car pages have always printed ("VAT included").
 - **RD2 — Who pays for charging.** Charging sessions are not split by who paid (company account or driver's wallet).
   Until they are, Charging cost is "at most" the fleet's cost and Gross Profit "at least". Can the wallet top-ups be
   read, or should a rule say which accounts are the company's?
