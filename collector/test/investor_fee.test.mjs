@@ -129,16 +129,14 @@ check('marked a mistake: it stops counting and stays on the page', gone.body.ok 
 /* Two people saving at once. Measured on a real Postgres, 2026-12-25: four first
    fees sent together left three in force, and four corrections of one entry gave
    one a database error. This store runs one statement at a time, so what is held
-   here is the order: the lock, then the reads, then the insert, in one
-   transaction. Proved by taking the lock out of api/investor_routes.js. */
+   here is the order inside one transaction: the lock, the reads, the insert. Proved by taking the lock out of api/investor_routes.js. */
 {
-  const said = [], real = db.query.bind(db);
-  db.query = (t, p) => { said.push(String(typeof t === 'string' ? t : t?.text)); return real(t, p); };
+  const said = [], real = db.transaction.bind(db);
+  db.transaction = (fn) => real((t) => fn(new Proxy(t, { get: (o, k) => (k === 'query' ? (sql, p) => { said.push(sql); return o.query(sql, p); } : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) })));
   const f3 = await post(P, { person_id: 1, monthly_aed: 3000, starts_on: '2026-12-01' });
-  db.query = real;
-  const at = (re) => said.findIndex((x) => re.test(x));
-  const [b, l, r, i, c] = [/^BEGIN/i, /pg_advisory_xact_lock/, /FROM investor_fee/, /INSERT INTO investor_fee/, /^COMMIT/i].map(at);
-  check('one fee is saved under a lock: begin, lock, read, insert, commit', f3.body.ok === true && b >= 0 && b < l && l < r && r < i && i < c, JSON.stringify([b, l, r, i, c, f3.body]));
+  db.transaction = real;
+  const [l, r, i] = [/pg_advisory_xact_lock/, /FROM investor_fee/, /INSERT INTO investor_fee/].map((re) => said.findIndex((x) => re.test(x)));
+  check('one fee is saved under a lock: lock, read, insert, in one transaction', f3.body.ok === true && l === 0 && l < r && r < i, JSON.stringify([l, r, i, f3.body]));
 }
 
 console.log('\n4. who may');
