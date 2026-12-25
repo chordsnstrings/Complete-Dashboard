@@ -388,7 +388,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
   /* The money a zero payout set aside, reported rather than dropped so a channel whose payout summed to nothing cannot take its fares out of every total in silence. Null throughout this fixture because no mock channel is in that state; the KEYS must still be here, because a fixture whose rows lack a field the real route sends is what test/mockapi.test.mjs exists to catch. */
   set_aside_fares: null, set_aside_fare_bookings: null,
   set_aside_bookings: 0, set_aside_platforms: [],
-  dark_bookings: 0, dark_pct: 0,
+  dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
 /* fleetIncome() also returns the under-covered pair beside the dark one —
      a channel whose money we hold over only part of the days it worked. Zero
      here: every channel in this fixture either reports fully or reports
@@ -1336,7 +1336,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
     money_source: i % 5 === 0 ? 'fares' : i === 2 ? 'mixed' : 'statement',
     last_trip: new Date(Date.now() - i * 36e5).toISOString(),
     last_ever: new Date(Date.now() - i * 36e5).toISOString(), lifetime_trips: 900 - i * 60,
-    first_trip: dayISO(DAYS), completion_pct: 97 - i, platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
+    first_trip: dayISO(DAYS), completion_pct: 97 - i, platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'], accounts_held: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
     // What the PROVIDER says about them, which is not the same as whether they
     // drove: somebody can be waitlisted and still have last month's trips.
     platform_state: i === 3 ? 'suspended' : 'active', can_earn: i !== 3,
@@ -1373,7 +1373,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
        holds no work for them — the case that used to print a name and three
        blanks for 244 of 361 people on production. The flag is what lets the
        page draw them quieter than a measured value. */
-    first_trip: null, completion_pct: null, platforms: ['uber', 'yango'],
+    first_trip: null, completion_pct: null, platforms: ['uber', 'yango'], accounts_held: ['uber', 'yango'],
     plate: plates[2], state: 'active', identity_from_history: true,
     licence_expires: '2026-06-01', licence_days_left: -81, rating: null,
     active_in_window: false, ever_driven: true },
@@ -1382,7 +1382,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
     priced_trips: 0, last_trip: null, last_ever: null, lifetime_trips: 0,
     /* Never driven, so there is no history to fall back on either — the row
        that must stay blank, and the reason the flag is not just "is it empty". */
-    first_trip: null, completion_pct: null, platforms: [], plate: null, state: 'active',
+    first_trip: null, completion_pct: null, platforms: [], accounts_held: null, plate: null, state: 'active',
     licence_expires: null, licence_days_left: null, rating: null,
     identity_from_history: false, active_in_window: false, ever_driven: false },
 ]));
@@ -1687,7 +1687,7 @@ app.get('/api/driver/kpis', (req, r) => {
        fares still shows those, which is the branch that must not change. */
     statement_fares: 4200 - i * 150, statement_fare_periods: 3 - (i % 2),
     statement_fare_from: '2026-08-03', statement_fare_to: '2026-08-23',
-    dark_bookings: 0, dark_pct: 0,
+    dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
     undercovered_bookings: 0, undercovered_pct: 0,
     undercovered_payouts: null, undercovered_platforms: [],
     trips_per_day: +(trips / d.length).toFixed(1), utilisation_pct: 58.2 - i * 2.4,
@@ -3004,7 +3004,7 @@ app.get('/api/vehicle/kpis', (req, r) => {
     /* The money a zero payout set aside, reported rather than dropped so a channel whose payout summed to nothing cannot take its fares out of every total in silence. Null throughout this fixture because no mock channel is in that state; the KEYS must still be here, because a fixture whose rows lack a field the real route sends is what test/mockapi.test.mjs exists to catch. */
     set_aside_fares: null, set_aside_fare_bookings: null,
     set_aside_bookings: 0, set_aside_platforms: [],
-    accounted_bookings: trips, dark_bookings: 0, dark_pct: 0,
+    accounted_bookings: trips, dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
     undercovered_bookings: 0, undercovered_pct: 0,
     undercovered_payouts: null, undercovered_platforms: [],
     /* Bookings and telematics journeys are separate counts and never summed —
@@ -3497,6 +3497,7 @@ app.get('/api/trend/monthly', (_, r) => {
           accounted_bookings: i >= MONTH_KEYS.length - 6 ? row.trips : Math.round(row.trips * 0.35),
           dark_bookings: i >= MONTH_KEYS.length - 6 ? 0 : row.trips - Math.round(row.trips * 0.35),
           dark_pct: i >= MONTH_KEYS.length - 6 ? 0 : 65,
+          no_fare_bookings: i >= MONTH_KEYS.length - 6 ? 0 : row.trips - Math.round(row.trips * 0.35),
           undercovered_bookings: 0, undercovered_pct: 0,
           undercovered_payouts: null, undercovered_platforms: [],
           drivers_known: row.attributed_trips > 0 }
@@ -5903,7 +5904,7 @@ app.get('/api/day', (req, r) => {
          that share reading as something measured on the day itself. */
       accounted: 10430, accounted_fares: 4180, accounted_fares_uber_fee: null, accounted_payouts: 6250, accounted_fare_bookings: 51,
       accounted_platforms: ['hotel', 'uber'], accounted_bookings: TODAY.bookings,
-      dark_bookings: 0, dark_pct: 0,
+      dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
       undercovered_bookings: 0, undercovered_pct: 0,
       undercovered_payouts: null, undercovered_platforms: [],
       payout_basis: 'a share of each weekly platform statement, spread evenly across the days it covers',
