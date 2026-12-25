@@ -337,7 +337,11 @@ function bearsPanel(root, d, redraw) {
 function sharePanel(root, d, redraw) {
   const a = d.accident; const s = a.driver_share; const p = panel('Does the driver pay a part?', null, 'accident-share'); root.append(p.panel);
   const who = seesNames() ? s?.name || a.driver || 'The driver' : 'The driver';
-  if (a.fault === 'not_at_fault') { p.body.append(note('No. The report is green, so our driver was not at fault.')); return; }
+  /* Not while he does pay one: the report can turn green after he was charged,
+     and "No" over a charge that stands was the page hiding it. */
+  const charged = s && s.decision === 'charge' && !s.given_back;
+  if (a.fault === 'not_at_fault' && !charged) { p.body.append(note('No. The report is green, so our driver was not at fault.')); return; }
+  if (a.fault === 'not_at_fault') p.body.append(note('The report is green now, so our driver was not at fault. His part still stands: undo it under Who bears it, and he gets it back.', 'warn'));
   if (!s) p.body.append(note(a.person_id == null ? 'Nobody is named as the driver, so nobody can be asked.' : 'Nobody has asked. The company bears it until somebody does.'));
   else {
     p.body.append(mustRead(s.decision == null ? `${esc(whoName(s.asked_by))} asked on ${esc(dayStr(s.asked_at))} that ${esc(who)} pays ${esc(aed(s.amount))}: ${esc(s.why)}. Nothing is on his account until another person decides.`

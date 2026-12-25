@@ -21,7 +21,8 @@
        a question. More than the insurer agreed is refused.
      · An insurer that paid the garage itself already took the repair out of
        the company's cost, so the same money received as well would count
-       twice: `twice` below.
+       twice; the same for a driver who paid the garage: api/accident_money.js,
+       asked after every write that can make it so.
      · Undoing it is the cost book's undoing (POST /api/costs/reverse).
 
    A DRIVER PAYS only when one named person asked, ANOTHER decided, and there is
@@ -40,6 +41,7 @@ import { garageCarsSql, garageDay } from './garage_sql.js';
 import { GARAGE_FILE_TYPES, fileTypeOf } from './garage_routes.js';
 import { costTools } from './cost_routes.js';
 import { costSetting, sayWho, COUNTED, WAITING, UNDONE } from './cost_statement.js';
+import { companyLine, countedTwice } from './accident_money.js';
 import { VISIT_STATE } from './public/garage_model.js';
 import { REPORT_COLORS, WHOSE, ACCIDENT_FILES, claimState, whoBears } from './public/accident_model.js';
 
@@ -104,14 +106,14 @@ const MONEY_SQL = `SELECT m.accident_id, m.kind, m.claim_id, m.share_id, m.refer
   FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id`;
 const LIVE = `e.refused_by IS NULL AND NOT ${UNDONE('e')}`;
 
-const VISITS_SQL = `SELECT v.accident_id, v.id, v.kind, v.work_type, v.state, v.in_at, v.back_at, g.name AS garage, v.who_pays, k.total::float AS cost,
+const VISITS_SQL = `SELECT v.accident_id, v.id, v.kind, v.work_type, v.state, v.in_at, v.back_at, g.name AS garage, v.who_pays, k.total::float AS cost, k.ours::float AS ours, k.theirs::float AS theirs,
     greatest(0, coalesce(${garageDay('v.back_at')}, $1::date) - ${garageDay('v.in_at')})::int AS days
   FROM garage_visit v LEFT JOIN garage g ON g.id = v.garage_id
-  LEFT JOIN LATERAL (SELECT sum(l.parts + l.labour + l.vat) AS total FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL) k ON true
+  LEFT JOIN LATERAL (SELECT sum(l.parts + l.labour + l.vat) AS total, sum(l.parts + l.labour + l.vat) FILTER (WHERE ${companyLine()}) AS ours,
+       sum(l.parts + l.labour + l.vat) FILTER (WHERE NOT ${companyLine()}) AS theirs FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL) k ON true
   WHERE v.voided_at IS NULL`;
-/* Whose cost a visit's lines are, by the statement's own rule (garageSql in
-   api/cost_statement.js): the company's unless somebody else pays the garage. */
-const NOT_OURS = ['insurer', 'driver', 'warranty'];
+/* `ours` and `theirs`: whose cost its lines are, by the Income Statement's own
+   rule (api/accident_money.js). Null when it has no such line. */
 
 const total = (list) => r2(list.reduce((s, x) => s + Number(x.amount), 0));
 /** One accident as every reader gets it. Exported so the practice server answers
@@ -120,12 +122,10 @@ export function accidentShape(r, { visits, claim, cash, shares, files }) {
   const got = cash.filter((x) => x.kind === 'insurer');
   const paid = cash.filter((x) => x.kind === 'driver');
   const counts = (l) => total(l.filter((x) => x.state === 'counts'));
-  const ours = visits.filter((v) => !NOT_OURS.includes(v.who_pays));
-  const theirs = visits.filter((v) => NOT_OURS.includes(v.who_pays));
-  const costOf = (l) => (l.some((v) => v.cost != null) ? r2(l.reduce((s, v) => s + Number(v.cost || 0), 0)) : null);
+  const sumOf = (k) => (visits.some((v) => v[k] != null) ? r2(visits.reduce((s, v) => s + Number(v[k] || 0), 0)) : null);
   const received = counts(got);
   const state = claimState(claim, received);
-  const repair = costOf(ours);
+  const repair = sumOf('ours');
   const share = shares[shares.length - 1] || null;
   const standing = share ? { id: Number(share.id), person_id: Number(share.person_id), name: share.name, amount: share.amount, why: share.why, asked_by: share.asked_by, asked_at: share.asked_at,
     decision: share.decision, decided_by: share.decided_by, decided_at: share.decided_at, decision_why: share.decision_why,
@@ -144,7 +144,7 @@ export function accidentShape(r, { visits, claim, cash, shares, files }) {
     money: cash.map((x) => ({ id: Number(x.id), kind: x.kind, amount: x.amount, on_day: x.on_day, book_day: x.book_day, reference: x.reference, state: x.state, entered_by: x.entered_by, approved_by: x.approved_by, has_picture: x.has_picture, no_picture_why: x.no_proof_why })),
     driver_share: standing,
     who_bears: whoBears({ repair, insurer: received, driver: counts(paid) }),
-    repair, paid_by_others: costOf(theirs),
+    repair, paid_by_others: sumOf('theirs'),
   };
   out.todo = todo(out);
   return out;
@@ -154,6 +154,14 @@ export function accidentShape(r, { visits, claim, cash, shares, files }) {
 function todo(a) {
   if (a.voided) return [];
   const t = []; const add = (code, say) => t.push({ code, text: say });
+  /* The driver pays a part that nobody may want him to pay any longer. Said
+     before the smaller things: it is his money. */
+  const pays = a.money.some((m) => m.kind === 'driver' && m.state === 'counts');
+  if (pays && a.fault === 'not_at_fault') add('give_back', 'The report is green now and the driver still pays a part. Undo his part, so he gets it back.');
+  else if (pays && a.who_bears?.company < 0) add('give_back', 'More came back than the repair cost, and the driver paid a part. Decide whether he gets it back.');
+  const direct = (who) => a.visits.some((v) => v.who_pays === who);
+  const sumOf = (kind) => total(a.money.filter((m) => m.kind === kind && ['counts', 'waiting'].includes(m.state)));
+  if (['insurer', 'driver'].some((k) => direct(k) && sumOf(k) > Number(a.repair || 0) + 0.004)) add('twice', 'The same repair is marked as paid to the garage and as paid to us, so it counts twice. Correct Who pays on the visit, or undo the money.');
   if (!a.driver_known) add('driver', 'Say who was driving.');
   if (!a.police_report) add('report', 'Type the police report number. No garage may repair the car without the report.');
   else if (!a.report_held) add('paper', 'Add a picture of the police report.');
@@ -403,6 +411,7 @@ export function accidentRoutes(app, { q, wrap, tx }) {
     const v = await joinable(tq, a, b.visit_id, fleet);
     if (v.accident_id != null) no('That garage visit is already on this accident.');
     await tq(`UPDATE garage_visit SET accident_id = $2 WHERE id = $1`, [v.id, a.id]);
+    await notTwice(tq, a.id);
     await note(tq, a.id, by, 'visit', { now: `Garage visit ${v.id}` });
     await spread(tq, a, by);
     return { id: Number(a.id), visit_id: Number(v.id) };
@@ -458,15 +467,20 @@ export function accidentRoutes(app, { q, wrap, tx }) {
     const rows = await tq(`SELECT (-e.gross)::float AS amount, ${COUNTED('e')} AS counts FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id WHERE m.accident_id = $1 AND m.kind = 'insurer' AND ${LIVE}`, [id]);
     return { all: total(rows), counts: total(rows.filter((x) => x.counts)) };
   };
-  /* THE SAME MONEY TWICE. A visit whose "Who pays" is the insurer took its
-     cost out of the company's already. What the insurer then sends to the
-     company can only be for what the company itself paid. */
-  const twice = async (tq, id, receivedAll) => {
+  /* THE SAME MONEY TWICE (api/accident_money.js). A visit whose "Who pays" is
+     the insurer took its cost out of the company's already. */
+  const notTwice = async (tq, id, extra) => {
+    const t = await countedTwice(tq, id, extra);
+    if (!t) return;
+    no(t.who === 'driver' ? `Garage visit ${t.visit} says the driver paid the garage himself, so that repair is not in the company\u2019s cost. A part on his account as well would count it twice. If the company paid the garage, set Who pays to The company on that visit first.`
+      : `Garage visit ${t.visit} says the insurer paid the garage itself, so that repair is not in the company\u2019s cost. This money as well would count it twice. If the company paid the garage, set Who pays to The company on that visit first.`, { visit_id: t.visit });
+  };
+  const driverPaid = async (tq, id) => r2((await tq(`SELECT coalesce(sum(-e.gross), 0)::float AS s FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id WHERE m.accident_id = $1 AND m.kind = 'driver' AND ${LIVE}`, [id]))[0].s);
+  /* What an accident has cost the company so far, after what came back.
+     `known` is false while no bill of the company's is entered. */
+  const costSoFar = async (tq, id) => {
     const visits = await tq(`${VISITS_SQL} AND v.accident_id = $2`, [dubaiIso(), id]);
-    const direct = visits.filter((v) => v.who_pays === 'insurer');
-    if (!direct.length) return null;
-    const ours = r2(visits.filter((v) => !NOT_OURS.includes(v.who_pays)).reduce((s, v) => s + Number(v.cost || 0), 0));
-    return receivedAll > ours + 0.004 ? { visit: Number(direct[0].id), ours } : null;
+    return { known: visits.some((v) => v.ours != null), left: r2(visits.reduce((s, v) => s + Number(v.ours || 0), 0) - (await receivedOf(tq, id)).all) };
   };
 
   /* ── the insurer's money arrives ───────────────────────────────────── */
@@ -499,9 +513,15 @@ export function accidentRoutes(app, { q, wrap, tx }) {
     const got = await receivedOf(tq, a.id);
     const after = r2(got.all + amount);
     if (after > r2(c.agreed) + 0.004) no(`The insurer agreed ${aed(c.agreed)}${got.all ? ` and ${aed(got.all)} is recorded` : ''}. ${aed(amount)} more would be over it. Change the amount agreed first if it is higher.`);
-    const dbl = await twice(tq, a.id, after);
-    if (dbl) no(`Garage visit ${dbl.visit} says the insurer paid the garage itself, so that repair is not in the company\u2019s cost. This money as well would count it twice. If the company paid the garage, set Who pays to The company on that visit first.`, { visit_id: dbl.visit });
+    await notTwice(tq, a.id, { insurer: amount });
     checks.push({ ok: true, text: `${aed(after)} of the ${aed(c.agreed)} agreed is then recorded.` });
+    /* The driver paid a part and now the insurer pays for it too. Money that
+       arrived is a fact and is recorded; whether he gets his part back is a
+       person's decision, and somebody has to be told there is one. */
+    const mine = await driverPaid(tq, a.id);
+    const cost = await costSoFar(tq, a.id);
+    const over = cost.known ? r2(mine + amount - cost.left) : 0;
+    if (mine && over > 0.004) checks.push({ ok: false, text: `The driver already pays ${aed(mine)} of it, so ${aed(over)} more comes back than the repair cost. Decide whether he gets his part back.` });
     const type = await costTools.typeOf(tq, 'insurance_received');
     const need = await costTools.second(tq, type, amount, on);
     checks.push({ ok: !need.needs, text: need.why });
@@ -526,10 +546,8 @@ export function accidentRoutes(app, { q, wrap, tx }) {
     const reason = why(b.why, 'Say why he would pay it, in a few words.');
     const [open] = await tq(`SELECT id, decision FROM accident_share WHERE accident_id = $1 AND (decision IS NULL OR (decision = 'charge' AND given_back_id IS NULL)) LIMIT 1`, [a.id]);
     if (open) clash(open.decision ? 'The driver already pays a part of this accident. Undo that first.' : 'A question about the driver\u2019s part is already waiting for an answer.');
-    const visits = await tq(`${VISITS_SQL} AND v.accident_id = $2`, [dubaiIso(), a.id]);
-    const ours = visits.filter((v) => !NOT_OURS.includes(v.who_pays));
-    const known = ours.some((v) => v.cost != null);
-    const left = r2(ours.reduce((s, v) => s + Number(v.cost || 0), 0) - (await receivedOf(tq, a.id)).all);
+    await notTwice(tq, a.id, { driver: amount });
+    const { known, left } = await costSoFar(tq, a.id);
     if (known && amount > left + 0.004) no(`This accident has cost the company ${aed(left)} so far. A driver cannot pay more than that.`);
     const [s] = await tq(`INSERT INTO accident_share (accident_id, fleet_id, person_id, amount, why, asked_by) VALUES ($1,$2,$3,$4::numeric,$5,$6) RETURNING id`, [a.id, a.fleet_id, a.person_id, amount, reason, by]);
     await note(tq, a.id, by, 'share_asked', { amountNow: amount, say: reason });
@@ -553,6 +571,11 @@ export function accidentRoutes(app, { q, wrap, tx }) {
     if (by.toLowerCase() === String(s.asked_by).toLowerCase()) no('Someone other than the person who asked decides that a driver pays.');
     if (a.fault === 'not_at_fault') no('The report is green: our driver was not at fault, so he pays nothing.');
     if (String(s.person_id) !== String(a.person_id ?? '')) clash('The driver on the accident changed since this was asked. Say the company pays it, and ask again.');
+    /* Asked again now, not only when somebody asked: the bill, or the
+       insurer's money, may have come in between. */
+    await notTwice(tq, a.id, { driver: s.amount });
+    const { known, left } = await costSoFar(tq, a.id);
+    if (known && s.amount > left + 0.004) no(`This accident has cost the company ${aed(left)} so far. A driver cannot pay more than that. Say the company pays it, and ask again for the right amount.`);
     const type = await costTools.typeOf(tq, 'accident_driver_share');
     const pic = await costTools.proof(tq, type, b, dry);
     /* The account's own rule for a damage line (ledger_type.needs_proof). */

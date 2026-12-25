@@ -50,8 +50,12 @@ export function mountAccidentMocks(app) {
   for (const r of rows) log(r.id, 'hossam', 'recorded', {}, r.happened_at);
   log(1, 'hossam', 'claim_opened', { field: 'insurer', now: 'Insurer A' }, at(-15)); log(1, 'haseeb', 'claim', { field: 'agreed', amounts: { was: null, now: 4500 }, note: day(-9) }, at(-9)); log(1, 'haseeb', 'received', { amounts: { was: null, now: 2000 } }, at(-3));
 
+  /* Whose cost a line is, as api/accident_money.js companyLine: the excess is
+     the company's on a repair the insurer pays. */
+  const partOf = (v, ours) => { const l = (g.lines || []).filter((x) => x.visit_id === v.id && !x.voided && ours === ((v.who_pays || 'company') === 'company' || (x.work_type === 'excess' && v.who_pays !== 'driver')));
+    return l.length ? Math.round(l.reduce((s, x) => s + x.parts + x.labour + x.vat, 0) * 100) / 100 : null; };
   const visitsOf = (id) => g.visits.filter((v) => v.accident_id === id && !v.voided).map((v) => ({ id: v.id, garage: g.gname(v.garage_id), work_type: v.work_type, state: v.state, in_at: v.in_at, back_at: v.back_at,
-    days: Math.max(0, Math.round((Date.parse(v.back_at || new Date().toISOString()) - Date.parse(v.in_at)) / 864e5)), who_pays: v.who_pays, cost: g.costOf(v.id)?.total ?? null }));
+    days: Math.max(0, Math.round((Date.parse(v.back_at || new Date().toISOString()) - Date.parse(v.in_at)) / 864e5)), who_pays: v.who_pays, cost: g.costOf(v.id)?.total ?? null, ours: partOf(v, true), theirs: partOf(v, false) }));
   const of = (list, id) => list.filter((x) => x.accident_id === id);
   const shape = (r) => { const c = g.carOf(r.plate); return accidentShape({ ...r, fleet_id: c.fleet_id, make: c.make, model: c.model, on_day: dubaiDay(r.happened_at), driver: r.person_id ? g.drivers[r.person_id] || `Driver ${r.person_id - 99}` : null },
     { visits: visitsOf(r.id), claim: of(claims, r.id).at(-1) || null, cash: of(cash, r.id), shares: of(shares, r.id), files: of(files, r.id) }); };
