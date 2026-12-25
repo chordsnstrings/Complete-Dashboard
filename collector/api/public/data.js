@@ -581,7 +581,10 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* #hr-roster is HR's latest export, whole: /api/hr-roster takes no window,
      no platform and no fleet, and the table carries its own fleet choice. The
      bar above it changed nothing and named "Both fleets" a second time. */
-  'hr-roster'];
+  'hr-roster',
+  /* #messages has its own days (Last 7 days, Last 30 days, Everything, from
+     and to): /api/sms/log reads none of the bar's window, platform or fleet. */
+  'messages'];
 
 export const hidesRange = (v) => NO_FILTER.includes(v) || NO_RANGE.includes(v);
 export const hidesChannel = (v) => NO_FILTER.includes(v) || NO_PLATFORM_FLEET.includes(v);

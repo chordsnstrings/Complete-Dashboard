@@ -945,6 +945,31 @@ export const RULES = {
       basis: 'Basis: the expiry dates HR filed, counted against today in Dubai.',
       acts, none: 'Nothing to act on: the export is recent, nothing has expired, and every driver is linked.' };
   },
+
+  /* #messages — v is /api/sms/log?group=driver for the chosen days, with the
+     page's own `stopped` (the cash runs that texted nobody). Every number is
+     the server's count over those days, the same ones the tiles print. */
+  messages(v, ctx) {
+    if (!v?.counts) return absent('The SMS log did not load.');
+    const c = v.counts, r = v.range || {};
+    const when = r.from && r.to ? `From ${dateStr(`${r.from}T12:00:00`)} to ${dateStr(`${r.to}T12:00:00`)}`
+      : r.from ? `Since ${dateStr(`${r.from}T12:00:00`)}` : r.to ? `Up to ${dateStr(`${r.to}T12:00:00`)}` : 'Since the first text';
+    const decided = num(c.sent) + num(c.held) + num(c.queued) + num(c.failed) + num(c.interrupted || 0);
+    const top = [...(v.held_by || [])].sort((a, b) => num(b.n) - num(a.n))[0];
+    /* The reason's first sentence only: the whole of it is in the table. */
+    const first = String(top?.why || '').split(/\.\s/)[0].replace(/\.\s*$/, '');
+    const why = c.held && first ? ` The most common reason (${F(top.n)}): ${first.charAt(0).toLowerCase()}${first.slice(1)}.` : '';
+    const acts = [];
+    const shared = (v.held_by || []).filter((h) => h.hold_reason === 'number_shared').reduce((a, h) => a + num(h.n), 0);
+    if (c.failed) acts.push(act(`${C(c.failed, 'text')} rejected by the SMS provider: read why, and check the number`, ctx.href('messages'), 'Messages, newest first'));
+    if (shared) acts.push(act(`${C(shared, 'text')} held back because the number is on two people’s records: correct the number`, ctx.href('messages'), 'Why texts were held back'));
+    const late = (v.stopped || []).filter((s) => !s.waiting);
+    if (late.length) acts.push(act(`${C(late.length, 'day')} with no cash reminder sent: ask for that day’s cash by hand`, ctx.href('messages'), 'Daily cash hand-in run'));
+    if (!decided) return { text: `${when}, no text to a driver was sent or held back.`, acts, none: 'Nothing to act on in these days.' };
+    return { text: `${when}, ${C(c.sent, 'text')} went to drivers; ${F(c.delivered)} ${c.delivered === 1 ? 'is' : 'are'} confirmed delivered. ${c.failed ? F(c.failed) : 'None'} failed and ${c.held ? F(c.held) : 'none'} ${c.held === 1 || !c.held ? 'was' : 'were'} held back.${why}`,
+      basis: 'Basis: every text the product decided on in these days, Dubai time. Staff codes are not counted.',
+      acts, none: 'Nothing to act on: no text failed and no number is shared by two people.' };
+  },
 };
 
 /* ═══ RUNNING A RULE ════════════════════════════════════════════════════════

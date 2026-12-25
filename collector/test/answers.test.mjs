@@ -372,6 +372,19 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     h.text === 'By the dates on HR’s export of 23 Sep 2026, 60 of 143 drivers hold an expired document: 52 RTA driver permits, 6 licences and 4 visas. 46 of the 62 documents expired after that export, so a renewal would not show here.', h.text);
   check('…acts: a new export first when this one is old, then who, then the unlinked', J(h.acts.map((a) => a.href)) === J(['#hr-roster', '#hr-roster/expired', '#hr-roster/unlinked']), J(h.acts));
   check('…a recent export asks for no upload; no export is absent, not zero', !/upload/.test(J(run('hr-roster', { ...hr, age: 5 }).acts)) && /No HR export has been uploaded/.test(run('hr-roster', { latest: null }).absent || ''));
+  /* #messages: the server's counts over the chosen days, never a reading of
+     the rows that fitted the page. */
+  const sms = { range: { from: '2026-12-19', to: '2026-12-25' }, counts: { sent: 210, delivered: 198, held: 31, queued: 0, failed: 2, interrupted: 0 },
+    held_by: [{ kind: 'cash_deposit', hold_reason: 'number_shared', n: 9, why: 'This mobile is also on another record.' },
+      { kind: 'trip_register', hold_reason: 'no_phone', n: 22, why: 'No mobile is on file. Ask HR.' }], stopped: [{ day: '2026-12-20', waiting: false }, { day: '2026-12-25', waiting: true }] };
+  const sm = run('messages', sms);
+  check('messages: the days, sent, delivered, failed, held, and the commonest reason’s first sentence',
+    sm.text === 'From 19 Dec 2026 to 25 Dec 2026, 210 texts went to drivers; 198 are confirmed delivered. 2 failed and 31 were held back. The most common reason (22): no mobile is on file.', J(sm.text));
+  check('…a run still waiting is not a day with no reminder; rejected and shared numbers are acted on',
+    sm.acts.length === 3 && /^2 texts rejected/.test(sm.acts[0].text) && /^9 texts held back because the number is on two/.test(sm.acts[1].text) && /^1 day with no cash reminder sent/.test(sm.acts[2].text), J(sm.acts));
+  check('…nothing decided is a sentence, and a log that did not load is absent, not zero',
+    /no text to a driver was sent or held back/.test(run('messages', { ...sms, counts: { sent: 0, delivered: 0, held: 0, queued: 0, failed: 0 }, held_by: [], stopped: [] }).text)
+      && /did not load/.test(run('messages', null).absent || ''));
 
   const c = run('compliance', { vExpired: 3, vWeek: 1, dExpired: 144, dWeek: 2, byPerson: true, dNoDate: 0, pConflict: 2 });
   check('#compliance: people with an expired licence, vehicle papers expired, what lapses this week',
@@ -518,7 +531,7 @@ const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'] };
+  'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'], 'messages.js': ['messages'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);
@@ -570,10 +583,17 @@ const srv = mock.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
+const { CLASSES } = await import('../api/public/access_model.js');
+const EVERY = Object.fromEntries(CLASSES.map((c) => [c.code, 'F']));
+const OWNER = { signedIn: true, kind: 'user', mode: 'open', loaded: true, user: { id: 1, email: 'owner@example.test', name: 'Test Owner' }, owner: true,
+  preview: null, restricted: null, roles: ['OWN'], fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }],
+  access: { levels: EVERY, levelsAny: EVERY, caps: [], capsAny: [], byFleet: {}, scope: ['ecosine', 'egari'], allFleets: ['ecosine', 'egari'] } };
 const open = async (route, { width = 1280, theme = 'light' } = {}) => {
   const c = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', timezoneId: 'Asia/Dubai', colorScheme: theme });
   const page = await c.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+  /* #messages opens only for someone signed in: a made-up Owner. */
+  if (route === 'messages') await page.route((u) => new URL(u).pathname === '/api/auth/me', (x) => x.fulfill({ status: 200, contentType: 'application/json', body: J(OWNER) }));
   await page.goto(`${base}/?ui=desktop#${route}`, { waitUntil: 'load' });
   await page.waitForLoadState('networkidle', { timeout: 25000 }).catch(() => {});
   await page.waitForFunction(() => document.getElementById('pageAnswer') || document.querySelector('#view .empty'), null, { timeout: 8000 }).catch(() => {});

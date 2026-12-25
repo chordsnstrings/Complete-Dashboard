@@ -6919,7 +6919,8 @@
     "class": "ACCUSE",
     "paths": [
      "rows[].message_text",
-     "rows[].detail"
+     "rows[].detail",
+     "runs[].detail"
     ]
    }
   ],

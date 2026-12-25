@@ -2639,27 +2639,46 @@ const SMS_WHY = {
   number_shared: 'This number is also on another person’s record, so it may not be theirs.',
   channel_not_collected: 'Every channel this driver took cash on yesterday failed to collect, so there is no certain amount to ask for. Cash on a channel that did collect is always sent.',
   driver_not_certain: 'The evidence does not name exactly one driver on fresh information.',
+  card_sheet_not_ready: 'The card payments sheet still did not include the day by 20:00 Dubai, so no reminder was sent: an amount with that day’s card payments left in would ask drivers for cash they no longer hold.',
+  dry_run: 'Dry run: decided and written here, not sent. Switch the goal texts to On in Access → Settings to send them.',
 };
-app.get('/api/sms/log', (_, r) => {
+app.get('/api/sms/log', (req, r) => {
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const row = (id, o) => ({ id, kind: 'cash_deposit', status: 'sent', hold_reason: null, person_id: id, person_name: `Test Driver ${id}`,
     user_id: null, user_email: null, fleet_id: 'ecosine', destination: `97150000000${id}`, sender: 'ECOSINE',
     message_text: 'Please deposit AED 110.50 of Uber cash you received yesterday. Talk to your supervisor on WhatsApp.',
     not_before: null, provider_status: 'Delivered', cost: 0.095, error: null, plate: null, trip_start: null, trip_end: null,
     business_day: '2026-08-04', detail: { amount: 110.5, source: 'uber' }, created_at: at(id), sent_at: at(id), why: null, ...o });
+  const day = (back) => new Date(Date.now() + 4 * 3600e3 - back * 864e5).toISOString().slice(0, 10);
+  const staff = req.query.group === 'staff';
+  const all = staff ? [
+    row(5, { kind: 'reset_code', person_id: null, person_name: null, user_id: 1, user_email: 'owner@example.test', message_text: null,
+      detail: null, business_day: null }),
+  ] : [
+    row(2, { business_day: day(1) }),
+    row(3, { status: 'held', hold_reason: 'number_shared', why: SMS_WHY.number_shared, provider_status: null, cost: null, sent_at: null, business_day: day(1) }),
+    row(4, { kind: 'trip_register', status: 'queued', message_text: 'Please Register your trip from Al Garhoud to Deira - 12 km with your supervisor - ADMIN.',
+      plate: 'A12345', trip_start: at(6), trip_end: at(5.4), not_before: at(-4), provider_status: null, cost: null, sent_at: null,
+      detail: { source: 'fms_trip', tier: 'bracketed', km: 12, phone_source: 'uber' } }),
+    row(6, { kind: 'cash_receipt', message_text: 'We received AED 200.00 in cash from you. Thank you.', detail: { amount: 200, source: 'uber' }, provider_status: null, business_day: null }),
+  ];
+  const rows = all.filter((x) => !req.query.kind || x.kind === req.query.kind);
+  const n = (f) => all.filter(f).length;
+  const back = Number(req.query.days) || null;
+  const run = (id, d, o) => ({ id, kind: 'cash_run', status: 'sent', hold_reason: null, fleet_id: null, business_day: day(d), created_at: at((d - 1) * 24 + 1), why: null, ...o });
   r.json({
-    rows: [
-      row(1, { kind: 'cash_run', person_id: null, person_name: null, destination: null, message_text: null, status: 'sent',
-        detail: { finished: true, people: 3, sent: 1, held: 2, holds: { number_shared: 1, channel_not_collected: 1 }, unplaced_trips: 0, unplaced_aed: 0 } }),
-      row(2, {}),
-      row(3, { status: 'held', hold_reason: 'number_shared', why: SMS_WHY.number_shared, provider_status: null, cost: null, sent_at: null }),
-      row(4, { kind: 'trip_register', status: 'queued', message_text: 'Please Register your trip from Al Garhoud to Deira - 12 km with your supervisor - ADMIN.',
-        plate: 'A12345', trip_start: at(6), trip_end: at(5.4), not_before: at(-4), provider_status: null, cost: null, sent_at: null,
-        detail: { source: 'fms_trip', tier: 'bracketed', km: 12, phone_source: 'uber' } }),
-      row(5, { kind: 'reset_code', person_id: null, person_name: null, user_id: 1, user_email: 'owner@example.test', message_text: null,
-        detail: null, business_day: null }),
+    rows, total: rows.length,
+    range: back ? { from: day(back - 1), to: day(0), days: back } : { from: req.query.from || null, to: req.query.to || null, days: null },
+    counts: { sent: n((x) => x.status === 'sent'), delivered: n((x) => x.provider_status === 'Delivered'), no_report: n((x) => x.status === 'sent' && !x.provider_status),
+      held: n((x) => x.status === 'held'), queued: n((x) => x.status === 'queued'), failed: 0, interrupted: 0, cost: all.reduce((s, x) => s + (x.cost || 0), 0) },
+    by_kind: [...new Set(all.map((x) => x.kind))].map((k) => ({ kind: k, n: n((x) => x.kind === k) })),
+    held_by: staff ? [] : [{ kind: 'cash_deposit', hold_reason: 'number_shared', n: 1, why: SMS_WHY.number_shared }],
+    runs: staff ? [] : [
+      run(12, 0, { kind: 'target_run', created_at: at(2), detail: { finished: true, slot: 13, mode: 'dry', goal: 12, active: 40, behind: 9, sent: 0, held: 9, skipped: { on_pace: 20 }, holds: { dry_run: 9 } } }),
+      run(1, 1, { detail: { finished: true, people: 3, sent: 1, held: 2, partial: 1, holds: { number_shared: 1, channel_not_collected: 1 }, unplaced_trips: 2, unplaced_aed: 61.5 } }),
+      run(11, 2, { status: 'held', hold_reason: 'card_sheet_not_ready', why: SMS_WHY.card_sheet_not_ready, detail: { finished: true, card_sheet_to: day(4) } }),
     ],
-    last7days: { sent: 2, held: 1, queued: 1, failed: 0, cost: 0.19 },
+    left_out: null,
     switches: { sms_cash: 'on', sms_trip: 'on' },
     hold_why: SMS_WHY,
   });

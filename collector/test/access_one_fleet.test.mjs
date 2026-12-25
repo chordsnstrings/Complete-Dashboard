@@ -365,9 +365,12 @@ console.log('\n10. /api/vehicles/feeds');
 console.log('\n10b. /api/sms/log and /api/lowperf/watch');
 {
   const m = await narrowed('/api/sms/log', 'sms/log');
-  check('messages: Egari\'s, never a staff code filed under no fleet; the seven-day counts Egari\'s',
-    m.eg.rows.length === 1 && m.eg.rows[0].fleet_id === 'egari' && m.eg.last7days.sent === 1 && m.eg.last7days.held === 0
-      && m.all.rows.length === 4 && m.all.last7days.held === 1, JSON.stringify({ rows: m.eg.rows.length, c: m.eg.last7days }));
+  check('messages: Egari\'s, never a staff code filed under no fleet; every count Egari\'s',
+    m.eg.rows.length === 1 && m.eg.rows[0].fleet_id === 'egari' && m.eg.total === 1 && m.eg.counts.sent === 1 && m.eg.counts.held === 0 && m.eg.held_by.length === 0
+      && m.all.rows.length === 4 && m.all.total === 4 && m.all.counts.held === 1, JSON.stringify({ rows: m.eg.rows.length, c: m.eg.counts }));
+  const st = await narrowed('/api/sms/log?group=staff', 'sms/log, staff codes', { marks: false });
+  check('…and a one-fleet reader is TOLD staff codes are not shown, never "none was sent"',
+    st.eg.rows.length === 0 && /belong to no one fleet/.test(st.eg.left_out || '') && st.all.rows.length === 1 && st.all.left_out === null, JSON.stringify(st.eg.left_out));
   const w = await narrowed('/api/lowperf/watch', 'lowperf/watch');
   check('watch lists: the one saved for Egari, never one that follows both fleets; its members Egari\'s',
     w.eg.lists.length === 1 && w.eg.lists[0].fleet === 'egari' && w.eg.lists[0].members === 1 && w.all.lists.length === 3

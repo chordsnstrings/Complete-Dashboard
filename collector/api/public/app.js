@@ -392,7 +392,7 @@ const VIEWS = [
   /* The texts drivers are sent on their own — the 05:00 cash reminder and
      the request to register a trip — and every one held back, with why.
      Under People: each row is a message to a person. */
-  { id: 'messages', label: 'SMS log', ic: '✉', sec: 'Drivers', sub: 'Every text sent to a driver — the 05:00 cash reminder and the request to register a trip — and every one held back, with the reason' },
+  { id: 'messages', label: 'SMS log', ic: '✉', sec: 'Drivers', sub: 'Every text sent to a driver, and every one held back with its reason' },
   /* ── Fleet ───────────────────────────────────────────────────────────── */
   { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Live vehicle positions, refreshed by CABMAN every 5 minutes' },
   { id: 'map', label: 'Map and replay', ic: '◍', sec: 'Fleet', twin: 'live', sub: 'Where every vehicle is now, and where it went on any given day' },
