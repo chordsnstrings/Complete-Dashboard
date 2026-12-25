@@ -1201,9 +1201,9 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
       ?.querySelectorAll('.m-row') || [])].map((r) => r.dataset.ch || null),
     sw: [...([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'What each platform publishes')
       ?.querySelectorAll('.m-row .k b') || [])].map((b) => b.querySelector('.sw')?.className || null),
-    against: ([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Against our own figure')
+    against: ([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Against Uber’s payout report')
       ?.textContent || ''),
-    unasked: !![...document.querySelectorAll('.m-card > h2')].find((h) => h.textContent === 'What we have not asked Uber about'),
+    unasked: !![...document.querySelectorAll('.m-card > h2')].find((h) => h.textContent === 'Uber statement days not collected'),
     cells: [...document.querySelectorAll('.absence .absb-cell')].map((c) => ({ label: c.querySelector('.absb-lab').textContent,
       fig: c.querySelector('.absb-fig').textContent, why: c.querySelector('.absb-why')?.textContent })),
   }));
@@ -1227,8 +1227,8 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
     notCompared.every((c) => / · \S/.test(c.label)) && new Set(notCompared.map((c) => c.label)).size === notCompared.length,
     notCompared.map((c) => c.label).join(' | '));
   check(`† the days nobody has asked Uber about (${unasked}), in place of their own card`,
-    m.cells.some((c) => c.label === 'What we have not asked Uber about' && c.fig === f0(unasked)
-      && c.why.startsWith(`We hold no Uber statement for ${f0(unasked)} days`)) && !m.unasked, JSON.stringify(m.cells.map((c) => c.label)));
+    m.cells.some((c) => c.label === 'Uber statement days not collected' && c.fig === f0(unasked)
+      && c.why.startsWith(`No Uber statement is held for ${f0(unasked)} days`)) && !m.unasked, JSON.stringify(m.cells.map((c) => c.label)));
   await p.close();
 }
 

@@ -296,8 +296,8 @@ console.log('\nthe response states the measured difference, and retires the 7.1%
   const uber = reg.coverage.find((c) => c.platform === 'uber');
   check('the cadence no longer claims the wire equals the opening balance to the fils',
     !/to the fils/i.test(uber.cadence), uber.cadence);
-  check('…and gives the three measured Mondays instead',
-    /18\.68/.test(uber.cadence) && /100\.26/.test(uber.cadence), uber.cadence);
+  check('…and the reconciliation’s note gives the three measured Mondays instead',
+    /18\.68/.test(wide.note) && /100\.26/.test(wide.note), wide.note);
 }
 
 /* ══ 5. unchecked: the days nobody has asked about ════════════════════════

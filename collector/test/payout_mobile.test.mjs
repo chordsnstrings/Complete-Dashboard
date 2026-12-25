@@ -57,14 +57,15 @@ console.log('\nthe page asks for cards and folds the long tables');
 {
   const page = readFileSync(new URL('../api/public/payouts.js', import.meta.url), 'utf8');
   const asks = (page.match(/cards:\s*true/g) || []).length;
-  /* Five since 2026-10-21: "Month by month" under the wires (api/public/payouts.js
-     drawMonthly), a table like the others. */
-  check('all five of its tables ask for cards', asks === 5, `${asks} of 5`);
+  /* Seven since 2026-12-25: the period's settlements, the weeks far from the
+     report, the months, every settlement, the platforms, the account by day,
+     and Uber's two reports where they disagree. */
+  check('every table it draws asks for cards', asks === (page.match(/\btableFrom\(/g) || []).length && asks === 7, `${asks} of 7`);
   /* A lead names the field the card is ABOUT — the same column .tscroll pins
      on the left at desktop width. Without one the first column is used, which
      is right by luck here and not a thing to rely on. */
   check('…and each names the column that heads the card',
-    (page.match(/cardLead:\s*'/g) || []).length === 5,
+    (page.match(/cardLead:\s*'/g) || []).length === 7,
     String((page.match(/cardLead:\s*'/g) || []).length));
   check('the four long tables are folded, never truncated',
     (page.match(/foldRows\(/g) || []).length === 4,
@@ -97,7 +98,9 @@ const look = async (width, height) => {
   const p = await browser.newPage({ viewport: { width, height } });
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
-  await p.goto(`${base}/#payouts`, { waitUntil: 'networkidle' });
+  /* One month of the record: the mock's payouts are of Aug and Sep 2026, and
+     the page leads with the last 30 days of the real clock. */
+  await p.goto(`${base}/#payouts/2026-09`, { waitUntil: 'networkidle' });
   await p.waitForTimeout(1200);
   const out = await p.evaluate(() => {
     const vw = document.documentElement.clientWidth;
@@ -176,7 +179,7 @@ const ph = await look(390, 844);
    first experience of this page: the whole document slid. */
 check('the document does not scroll sideways', ph.docScroll <= ph.vw,
   `scrollWidth ${ph.docScroll} against a ${ph.vw} viewport`);
-check('all five tables are in card mode', ph.blocks === 5, String(ph.blocks));
+check('all six tables the mock can fill are in card mode', ph.blocks === 6, String(ph.blocks));
 check('every card fits inside the page', ph.labelled.every((b) => b.rowW <= ph.vw),
   JSON.stringify(ph.labelled.map((b) => b.rowW)));
 check('the rows are laid out as blocks, not table rows',
@@ -287,7 +290,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
   check('it no longer refuses the screen', !/Built for a bigger screen/.test(m.text),
     'the fallback is still rendering');
   check('…it leads with the last wire and what it was compared against',
-    /Our own figure for the week it settles/.test(m.text), m.text.slice(0, 120));
+    /Uber’s payout report for the week it settles says/.test(m.text), m.text.slice(0, 120));
   /* THE FILS. The claim is a difference of 217.57 against 111,179.66, and
      money() rounds to whole dirhams unless asked not to — rounded, the
      difference survives and the check a reader could do by hand does not. */

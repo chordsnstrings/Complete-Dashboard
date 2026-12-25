@@ -2097,7 +2097,7 @@ V.garage = async (root) => (await page('garage')).renderGarage(root, state.param
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
 V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
-V.payouts = async (root) => (await page('payouts')).renderPayouts(root);
+V.payouts = async (root) => (await page('payouts')).renderPayouts(root, state.param);
 V.identity = async (root) => (await page('identity')).renderIdentity(root);
 V.provenance = async (root) => (await page('provenance')).renderProvenance(root);
 /* The first screen: the fleet as a ledger rather than as a trip count. */

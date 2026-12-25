@@ -402,10 +402,7 @@ export const PAYOUT_PROVIDERS = [
        it still holds on all three; only the equality was overstated, and it
        was overstated from a sample of two that happened to include the one
        Monday where it was true. */
-    cadence: 'Uber wires on a Monday, settling the Monday-to-Sunday week that ended the day '
-      + 'before. The amount is close to that Monday’s opening balance and is not reliably '
-      + 'equal to it: over the three Ecosine Mondays measured so far the wire was 18.68 '
-      + 'above the opening balance, exactly equal to it, and 100.26 below it.' },
+    cadence: 'On a Monday, for the Monday-to-Sunday week that ended the day before.' },
   { platform: 'bolt', publishes: true,
     how: 'Bolt’s fleet portal lists every payout with the second it completed, so each '
       + 'row is already a date. That list runs days behind the money, so each payout is '
@@ -440,12 +437,11 @@ export const PAYOUT_PROVIDERS = [
     cadence: null },
   { platform: 'yango', publishes: false,
     how: null,
-    why_absent: 'Yango does not publish a transfer to the company at all. Its park ledger is a '
-      + 'driver-account ledger: the only categories that mention a bank sit in a group Yango '
-      + 'names "Payouts from account balance to contractors" — the park paying its own '
-      + 'drivers — and none of them has ever carried a row for this park. What Yango does '
-      + 'give, dated to the second, is what it collected and what it charged; that is on the '
-      + 'daily movement below, and it is not a transfer.' },
+    /* The only categories in Yango's park ledger that mention a bank sit in a
+       group Yango names "Payouts from account balance to contractors" — the
+       park paying its own drivers — and none has ever carried a row here. */
+    why_absent: 'Yango does not publish a payout to the company. Its ledger holds the drivers’ accounts: '
+      + 'what it collected and what it charged, which is in the account statement by day.' },
 ];
 
 export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
@@ -633,10 +629,8 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
               count(*) FILTER (WHERE extract(isodow FROM paid_on) = 1)::int AS mondays
          FROM allp WHERE platform = 'bolt'`);
     const boltCadence = bc && bc.n
-      ? `One payout per date, and Bolt does not say which period a payout settles, so `
-        + `nothing here claims one. Every Bolt transfer on record has landed on a Monday: `
-        + `${bc.mondays} of ${bc.n}. That is a count, not a rule Bolt has stated — Bolt `
-        + `states only its next payout date, which is shown beside it.`
+      ? `${bc.mondays} of ${bc.n} on record were on a Monday. That is a count, not a rule Bolt has stated. `
+        + `Bolt does not say which period a payout settles.`
       : null;
 
     /* BOLT'S OWN STATEMENT of where each fleet's balance stands and when it
@@ -723,9 +717,8 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
         absent: prov.publishes
           ? (anyFor(prov.platform)
             ? null
-            : 'No transfer has been collected from this provider yet. It does publish them, so '
-              + 'this is a gap in collection rather than a fact about the provider — check '
-              + 'the credential for this platform on the Sources page.')
+            : 'No payout has been collected yet. This platform does publish them, so this is a gap '
+              + 'in what is held: check its sign-in on the Sources page.')
           : prov.why_absent,
       }));
 
@@ -1171,9 +1164,17 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
         register: r.wire, transaction_report: Number(r.audit_amount),
         difference: Math.round((Number(r.audit_amount) - Number(r.wire)) * 100) / 100 }));
 
-    const auditedDays = audit.reduce((a, w) => a
-      + Math.round((Date.parse(`${w.period_end}T12:00:00Z`)
-        - Date.parse(`${w.period_start}T12:00:00Z`)) / 864e5) + 1, 0);
+    /* EACH FLEET'S DAY ONCE. The nightly audit reads a 31-day window that moves
+       by one day, so thirty windows added up to "930 days checked" over the 46
+       days they cover for each fleet (measured 2026-12-25). */
+    const audited = new Set();
+    for (const w of audit) {
+      const end = Date.parse(`${w.period_end}T12:00:00Z`);
+      for (let t = Date.parse(`${w.period_start}T12:00:00Z`), i = 0; t <= end && i < 4000; t += 864e5, i += 1) {
+        audited.add(`${w.fleet_id}|${new Date(t).toISOString().slice(0, 10)}`);
+      }
+    }
+    const auditedDays = audited.size;
 
     res.json({
       window: [from, to],

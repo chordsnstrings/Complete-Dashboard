@@ -176,29 +176,29 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#unauthorized: no summary → absent', run('unauthorized', {}).absent === 'The unauthorized-trip summary did not load.');
 }
 
-/* ── #payouts ── */
+/* ── #payouts ── (rewritten 2026-12-25: the line leads with the page's own
+   period, from the sums payouts.js prints, and never says "the bank") */
 {
-  const d = { scope: 'record', payouts: [{ amount: 100000 }, { amount: 11473840.01 }],
-    coverage: [{ platform: 'uber', publishes_payouts: true }, { platform: 'yango', publishes_payouts: false }] };
-  const rec = { totals: { rows: 2, comparable_rows: 1 },
-    rows: [{ paid_on: '2026-10-19', delta: -110.75, delta_pct: -0.19 }, { paid_on: '2026-02-16', delta: 50000, delta_pct: 49.67 }] };
-  const r = run('payouts', { d, rec });
-  check('#payouts: what reached the bank, and the latest checked wire against our figure',
-    r.text === `AED 11,573,840.01 has reached the bank in 2 transfers on record; the latest checked wire, 19 Oct 2026, was AED 110.75 under our figure (0.19%).`, r.text);
-  check('…acts: the wire far off ours, the unchecked transfers, the platform that publishes none',
-    r.acts.length === 3 && /49.7% above our figure/.test(r.acts[0].text) && r.acts[0].to === 'payout-diff' && /Yango publishes no transfer/.test(r.acts[2].text), J(r.acts));
-  check('…a failed comparison is said, never a checked wire invented',
-    /comparison with our own figures did not load/.test(run('payouts', { d, rec: { __error: 'HTTP 500' } }).text));
-  check('#payouts: no register → absent', run('payouts', {}).absent === 'The payout register did not answer.');
-  check('…an empty register over the server’s own span names that span, not the window chosen elsewhere',
-    run('payouts', { d: { scope: 'window', window: ['2026-08-01', '2026-08-31'], payouts: [], coverage: [] }, rec: null }).text
-      === 'No transfer reached the bank between 1 Aug 2026 and 31 Aug 2026.');
-  check('…the server’s sentinel span for an empty register is the whole record, not "1 Jan 2000 – 1 Jan 2100"',
-    run('payouts', { d: { scope: 'window', window: ['2000-01-01', '2100-01-01'], payouts: [], coverage: [] } }).text
-      === 'No transfer has been collected from any platform yet.');
+  const d = { coverage: [{ platform: 'uber', publishes_payouts: true }, { platform: 'yango', publishes_payouts: false }] };
+  const v = { ok: true, n: 16, total: 769039.91, words: 'in the last 30 days', record: 385, uncheckable: 295, missing: 394,
+    latest: { on: '2026-12-21', delta: 423.4, delta_pct: 0.28 }, wide: [{ paid_on: '2026-02-16', delta_pct: 80.35 }, { paid_on: '2026-02-16', delta_pct: 84.78 }] };
+  const r = run('payouts', { d, v });
+  check('#payouts: what the platforms report for the period, and the latest checked payout',
+    r.text === 'The platforms report 16 settlements in the last 30 days, AED 769,039.91; the latest checked Uber payout, 21 Dec 2026, is AED 423.40 above Uber’s payout report (0.28%).', r.text);
+  check('…acts: the settlements far off, those that cannot be checked and the statement days (three is the cap)',
+    r.acts.length === 3 && /^2 settlements .*the furthest 84.8% on 16 Feb 2026/.test(r.acts[0].text) && r.acts[0].to === 'payout-diff'
+    && /^295 settlements cannot be checked/.test(r.acts[1].text) && /^394 Uber statement days not collected/.test(r.acts[2].text), J(r.acts));
+  check('…and the platform that publishes none, when there is room', /Yango publishes no payout to the company: its money/.test(run('payouts', { d, v: { ...v, wide: [], missing: 0 } }).acts[1]?.text || ''));
+  check('…and nothing claims the bank was read', !/reached the bank|bank transfer/i.test(J(r)) && /bank statement is not read/.test(r.basis), r.basis);
+  check('…a failed comparison is said, never a checked payout invented',
+    /did not load, so none is checked/.test(run('payouts', { d, v: { ...v, ok: false, latest: null, uncheckable: null, wide: [] } }).text));
+  check('#payouts: no register → absent', run('payouts', {}).absent === 'The settlements did not load.');
+  check('…none in the period, some on record: both said',
+    run('payouts', { d, v: { ...v, n: 0, total: 0, words: 'in Jan 2025', record: 5 } }).text === 'No platform reports a settlement in Jan 2025; 5 settlements are on record.');
+  const empty = { ok: true, n: 0, total: 0, words: 'in the last 30 days', record: 0, wide: [], uncheckable: 0, missing: null, latest: null };
+  check('…an empty register is about collection', run('payouts', { d: { coverage: [] }, v: empty }).text === 'No settlement has been collected from any platform yet.');
   check('…and under a chip, nothing on record for THAT chip — never "none from any platform"',
-    run('payouts', { d: { scope: 'record', payouts: [], coverage: [] } }, { ...ctx, platform: 'yango' }).text
-      === 'No transfer is on record for Yango only, both fleets.');
+    run('payouts', { d: { coverage: [] }, v: empty }, { ...ctx, platform: 'yango' }).text === 'No settlement is on record for Yango only, both fleets.');
 }
 
 /* ── #low-performers ── */
@@ -397,17 +397,17 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('#unauthorized: the seat action names its two units — readings stuck on, sensors that never read — never "23 stuck" as sensors',
     seat?.text === '23 seat readings excluded as stuck on, 1 seat sensor that never reads a passenger — every count on this page leans on them', seat?.text);
 
-  /* #payouts: the comparison failed, so no wire is checked — and the first
+  /* #payouts: the comparison failed, so nothing is checked — and the first
      version printed "Nothing to act on: every transfer is checked" under it. */
-  const pf = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [{ platform: 'uber', publishes_payouts: true }] },
-    rec: { __error: 'HTTP 500' } });
-  check('#payouts, comparison failed: the strip never says "every transfer is checked"',
-    /no wire is checked/.test(pf.text) && !/every transfer is checked|none is 5%/.test(pf.none || ''), J(pf));
-  const pc = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [{ platform: 'uber', publishes_payouts: true }] },
-    rec: { totals: { rows: 1, comparable_rows: 1 }, rows: [{ paid_on: '2026-10-19', delta: 1, delta_pct: 0.1 }] } });
-  check('…and says it when every check was made', pc.none === 'Nothing to act on: every transfer is checked, none is 5% or more off our figure and every platform publishes its transfers.', pc.none);
-  check('…two silent platforms: "their money", not "its"', /Yango, Bolt publish no transfer — their money/.test(run('payouts', { d: { scope: 'record', payouts: [],
-    coverage: [{ platform: 'yango', publishes_payouts: false }, { platform: 'bolt', publishes_payouts: false }] } }).acts[0]?.text || ''));
+  const PD = { coverage: [{ platform: 'uber', publishes_payouts: true }] };
+  const PV = { ok: true, n: 1, total: 10, words: 'in the last 30 days', record: 1, uncheckable: 0, missing: 0, wide: [], latest: { on: '2026-10-19', delta: 1, delta_pct: 0.1 } };
+  const pf = run('payouts', { d: PD, v: { ...PV, ok: false, uncheckable: null, missing: null, latest: null } });
+  check('#payouts, comparison failed: the strip never says "every settlement is checked"',
+    /none is checked/.test(pf.text) && !/every settlement is checked|none is 5%/.test(pf.none || ''), J(pf));
+  const pc = run('payouts', { d: PD, v: PV });
+  check('…and says it when every check was made', pc.none === 'Nothing to act on: every settlement is checked, none is 5% or more from Uber’s payout report and every platform publishes its payouts.', pc.none);
+  check('…two silent platforms: "their money", not "its"', /Yango and Bolt publish no payout to the company: their money/.test(run('payouts', { d: {
+    coverage: [{ platform: 'yango', publishes_payouts: false }, { platform: 'bolt', publishes_payouts: false }] }, v: PV }).acts[0]?.text || ''));
 
   /* #target: the hours failed, yesterday unsettled — neither is "fine". */
   const tf = run('target', { t: { month_name: 'November', summary: { ahead: 500, under: 0, unsettled: 1, today_needs: 100 },
@@ -477,8 +477,8 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
   const unread = run('month-target', { month_name: 'May', summary: { month_target: 5, days_left: 0, earned: null, over: 1, days_gone: 3 }, days: [{ state: 'past' }] });
   check('a figure the sentence needs and the data lacks is refused — never a dash in a sentence ("— earned")',
     unread.absent === 'The answer could not be worded: a figure it needs is missing from this page’s data.', J(unread));
-  const noPct = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [] }, rec: { totals: {}, rows: [{ paid_on: '2026-10-19', delta: 5, delta_pct: null }] } });
-  check('…and a share the server did not send is left out, not printed as 0.00%', !/0\.00%|\(\)/.test(noPct.text) && /above our figure\.$/.test(noPct.text), noPct.text);
+  const noPct = run('payouts', { d: { coverage: [] }, v: { ok: true, n: 1, total: 10, words: 'in the last 30 days', record: 1, uncheckable: 0, wide: [], latest: { on: '2026-10-19', delta: 5, delta_pct: null } } });
+  check('…and a share the server did not send is left out, not printed as 0.00%', !/0\.00%|\(\)/.test(noPct.text) && /above Uber’s payout report\.$/.test(noPct.text), noPct.text);
   check('a page with no rule draws nothing (null)', answerFor('settings', {}) === null);
   check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week'].map(winPhrase))
     === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week']));

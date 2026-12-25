@@ -216,86 +216,64 @@ if (want('receipts')) {
   }
 }
 
-/* ══ #payouts ═════════════════════════════════════════════════════════════ */
+/* ══ #payouts ═════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, payouts 1–13): one period on top, the whole
+   record in the month table, one chart, no form, no claim about the bank. The
+   recording's payouts are of Aug and Sep 2026, so the period is a month of it
+   (#payouts/2026-09); the bare address is checked for what it says when the
+   last 30 days hold none. */
 if (want('payouts')) {
   console.log('\n#payouts');
-  const HEADS = ['At a glance', 'Every Uber transfer, and our own figure beside it', 'The difference, per transfer',
-    'Each wire against our own figure', 'Month by month', 'What we have not asked Uber about', 'Uber, by month', 'Bolt, by month',
-    'Every transfer, by the date it arrived', 'Every transfer date, by channel',
-    'What each platform publishes about its own transfers', 'The provider’s own books, day by day', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25). The paths the old page
-     fetched were read off it to prove the new one adds none; they are pinned
-     here as the Classic page fetched them on the last commit that had it
-     (measured on the baseline checkout, 2026-12-25): the shell's own reads
-     and the page's two payloads. The strip's Net Revenue is the Income
-     Statement's for today since the same day, so that read joined them. */
-  const classicApi = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/income-statement', '/api/finance/payouts',
+  const HEADS = ['At a glance', 'Settlements paid in Sep 2026', 'Uber settlements by payout date, and its payout report', 'Month by month, the whole record',
+    'Every settlement on record', 'What each platform reports about its payouts', 'Platform account statement, by day', '† What this page does not know'];
+  /* The shell's own reads and the page's two payloads: none is added. */
+  const allowed = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/income-statement', '/api/finance/payouts',
     '/api/finance/payouts/reconcile', '/api/kpis', '/api/platforms', '/api/status'];
+  const amt = (v) => Math.abs(+v || 0);
+  const day = (v) => String(v).slice(0, 10);
   {
-    const { ctx, page, answer, answers } = await open('arkiv', 'payouts');
+    const { ctx, page, answer, answers } = await open('arkiv', 'payouts/2026-09');
     const s = await shape(page);
     const D = answer('/api/finance/payouts'), R = answer('/api/finance/payouts/reconcile');
-    const amt = (v) => Math.abs(+v || 0);
-    const total = D.payouts.reduce((a, r) => a + amt(r.amount), 0);
-    check('no fetch the old page does not make (the review: every tile reads the two payloads already loaded)',
-      JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(classicApi), JSON.stringify([...new Set(answers.map((a) => a.path))].sort()));
-    check('the section order is the plan\'s, with per-date bars for each channel kept (the review\'s correction)',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('Transferred to the bank is the hero, the register\'s sum',
-      s.hero === 'Transferred to the bank' && s.values['Transferred to the bank'] === aed(total), JSON.stringify(s.values));
-    const byCh = new Map();
-    D.payouts.forEach((r) => byCh.set(r.platform, (byCh.get(r.platform) || 0) + amt(r.amount)));
-    const sub = s.subs['Transferred to the bank'];
-    check('…its sub splits it per channel, and keeps the weekday finding and where the record starts',
-      [...byCh.values()].every((v) => sub.includes(aed(v))) && /the record starts/.test(sub)
-      && (new Set(D.payouts.map((r) => new Date(`${String(r.paid_on).slice(0, 10)}T12:00:00Z`).getUTCDay())).size !== 1
-        || /every one of them a/.test(sub)), sub);
-    const T = R.totals;
-    check('Can be checked against ours is the reconciliation\'s comparable rows of its rows',
-      s.values['Can be checked against ours'] === `${T.comparable_rows} of ${T.rows}`, s.values['Can be checked against ours']);
-    check('The difference over those is the signed total difference', s.values['The difference over those']
-      === `${+T.delta > 0 ? '+' : +T.delta < 0 ? '−' : ''}${aed(Math.abs(+T.delta))}`, s.values['The difference over those']);
-    const cmp = R.rows.filter((r) => r.delta != null).sort((a, b) => (a.paid_on < b.paid_on ? 1 : -1));
-    check('The latest wire is the newest comparable transfer', s.values['The latest wire'] === aed(Math.abs(+cmp[0].wire)), s.values['The latest wire']);
-    const silent = D.coverage.filter((c) => !c.publishes_payouts);
-    const silentLabel = Object.keys(s.na).find((l) => /no transfer published/.test(l));
-    check('a channel that publishes no transfer is an ABSENT tile with the provider\'s own reason (not an amber "2 of 3")',
-      silent.length ? !!silentLabel && s.na[silentLabel] === String(silent[0].absent).split(/(?<=\.)\s/)[0] : !silentLabel, JSON.stringify(s.na));
+    const mine = D.payouts.filter((r) => day(r.paid_on).startsWith('2026-09'));
+    check('the recording holds settlements in that month and outside it', mine.length > 0 && mine.length < D.payouts.length, `${mine.length} of ${D.payouts.length}`);
+    check('the page asks for nothing beyond its two payloads', JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(allowed), JSON.stringify([...new Set(answers.map((a) => a.path))].sort()));
+    check('the sections, in order', JSON.stringify(s.heads.filter((h) => !/disagree|far from/.test(h))) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    check('the hero is the month’s settlements, summed', s.hero === 'Settlements received' && s.values[s.hero] === aed(mine.reduce((a, r) => a + amt(r.amount), 0)), JSON.stringify(s.values));
+    const ok = R.rows.filter((r) => day(r.paid_on).startsWith('2026-09') && r.delta != null && !(r.days_with_rows < r.period_days));
+    const dl = Math.round(ok.reduce((a, r) => a + +r.delta, 0) * 100) / 100;
+    check('the variance is over the checkable settlements of the month', s.values['Variance on checkable settlements'] === `${dl > 0 ? '+' : dl < 0 ? '−' : ''}${aed(Math.abs(dl))}`
+      && s.subs['Variance on checkable settlements'].includes(`${ok.length} of ${mine.length} that can be checked`), JSON.stringify([s.values, s.subs]));
+    check('the whole record keeps its total', s.values['On record, all time'] === aed(D.payouts.reduce((a, r) => a + amt(r.amount), 0)), JSON.stringify(s.values));
+    const silent = D.coverage.find((c) => !c.publishes_payouts);
+    check('a platform that publishes none is ABSENT with the reason', !silent || /publishes no payout to the company/.test(Object.values(s.na).join(' ')), JSON.stringify(s.na));
     check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    const pills = await page.evaluate(() => [...document.querySelectorAll('#view .pill.ok, #view .pill.warn, #view .pill.bad')]
-      .filter((p) => !p.closest('[data-panel="payout-reconcile"]')).map((p) => p.textContent.trim()));
-    check('the basis, ledger and publishes pills are neutral chips', pills.length === 0, JSON.stringify(pills));
-    const dates = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Every transfer date, by channel');
-      return p ? { charts: p.querySelectorAll('.chartscroll svg').length, phone: !!p.querySelector('.cap.phone-only') } : null;
-    });
-    check('every channel keeps its own per-date bars inside .chartscroll, with the phone-only caption',
-      dates && dates.charts === byCh.size && dates.phone, JSON.stringify(dates));
-    const diffs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="payout-diff"] .hb .v')].map((v) => v.textContent.trim()));
-    const wantD = R.rows.filter((r) => r.delta != null).sort((a, b) => (a.paid_on < b.paid_on ? 1 : -1)).slice(0, 20)
-      .map((r) => `${+r.delta < 0 ? '−' : ''}${aed(Math.abs(+r.delta))}`);
-    check('02: one bar per comparable transfer, newest first, each the signed difference (one sign, never "−+")',
-      JSON.stringify(diffs) === JSON.stringify(wantD), JSON.stringify([diffs, wantD]));
+    const text = await txtOf(page, '#view');
+    check('nothing says the bank was read', !/reached the bank|to the bank|our (own )?figure|\bwires?\b/i.test(text), (text.match(/.{0,50}(reached the bank|to the bank|our (own )?figure|\bwires?\b).{0,30}/i) || [''])[0]);
+    check('one chart, with every payout date', await page.evaluate(() => document.querySelectorAll('#view .chartscroll svg').length) === 1);
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const unasked = (R.unchecked || []).reduce((a, u) => a + (+u.count || 0), 0);
-    check('† the transfers we can check, and the days Uber was never asked about, from the reconciliation',
-      ab['Transfers we can check']?.fig === `${T.comparable_rows} of ${T.rows}` && ab['Days Uber was never asked about']?.fig === String(unasked),
-      JSON.stringify([ab['Transfers we can check'], ab['Days Uber was never asked about']]));
+    const missing = (R.unchecked || []).reduce((a, u) => a + (+u.count || 0), 0);
+    check('† the bank statement, what cannot be checked, and the statement days not collected', ab['Bank statement']?.fig === 'Not read' && / of /.test(ab['Settlements that cannot be checked']?.fig || '')
+      && ab['Uber statement days not collected']?.fig === String(missing), JSON.stringify(ab));
     await ctx.close();
   }
   {
-    /* Nothing can be compared: the two tiles built on the comparison say why. */
-    const none = (_q, real) => ({ ...real, totals: { ...real.totals, comparable_rows: 0, delta: null },
-      rows: real.rows.map((r) => ({ ...r, delta: null, delta_pct: null })) });
-    const { ctx, page } = await open('arkiv', 'payouts', { fixtures: { '/api/finance/payouts/reconcile': none } });
+    const { ctx, page, answer } = await open('arkiv', 'payouts');
     const s = await shape(page);
-    check('nothing comparable: the difference and the latest wire are ABSENT with that reason, never AED 0.00',
-      /no transfer names a period we hold driver-day rows for/.test(s.na['The difference over those'] || '')
-      && /no transfer can be checked against our own figure yet/.test(s.na['The latest wire'] || ''), JSON.stringify(s.na));
+    const recent = answer('/api/finance/payouts').payouts.filter((r) => Date.now() - Date.parse(r.paid_on) < 28 * 864e5).length;
+    check('the bare address leads with the last 30 days, and with none in them says so and prints no zero', /Last 30 days: /.test(await txtOf(page, '#view .cband')) && (recent ? s.values['Settlements received'] != null : /no platform reports a settlement in the last 30 days/.test(s.na['Settlements received'] || '')), JSON.stringify([s.values, s.na]));
     await ctx.close();
   }
   {
-    const { ctx, page } = await open('arkiv', 'payouts', { width: 390 });
+    const none = (_q, real) => ({ ...real, totals: { ...real.totals, comparable_rows: 0, delta: null }, rows: real.rows.map((r) => ({ ...r, calculated: null, calculated_absent: r.period_start ? 'no_driver_day_rows' : 'provider_states_no_period', delta: null, delta_pct: null })) });
+    const { ctx, page } = await open('arkiv', 'payouts/2026-09', { fixtures: { '/api/finance/payouts/reconcile': none } });
+    const s = await shape(page);
+    check('nothing checkable: the variance and the latest settlement are ABSENT with that reason, never AED 0.00',
+      /no settlement in Sep 2026 can be checked/.test(s.na['Variance on checkable settlements'] || '') && /no Uber settlement in Sep 2026 can be checked/.test(s.na['Latest Uber settlement'] || ''), JSON.stringify(s.na));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open('arkiv', 'payouts/2026-09', { width: 390 });
     check('at 390 nothing scrolls sideways', (await shape(page)).overflowX <= 0);
     await ctx.close();
   }

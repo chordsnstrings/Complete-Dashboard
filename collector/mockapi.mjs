@@ -7084,39 +7084,38 @@ app.get('/api/drivers/identity-links', (_, r) => r.json({
    transfer of 103,567.54, the daily balances that chain across that week, and
    Bolt's own dated payouts. Yango appears with no payout and a reason, which is
    the case this page exists to get right. */
-app.get('/api/finance/payouts', (_, r) => {
-  const payouts = [
-    { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-09-07', amount: 103567.54,
-      currency: 'AED', period_start: '2026-08-31', period_end: '2026-09-06', method: 'bank',
-      source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'ecosine:2026-09-07' },
+/* ONE LIST FOR BOTH ANSWERS (2026-12-25). The register and the comparison used
+   to hold different settlements — the 14 Sep payout was in one and not in the
+   other — which cannot happen on production, where both read platform_payout. */
+const MOCK_SETTLEMENTS = [
+  { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-14', amount: 2490.95, period_start: null, period_end: null,
     /* A Bolt payout read off the balance ledger before getPayouts lists it —
        the 2026-09-21 case. listed_by_provider false is what the page marks
-       "ledger"; api/payout_routes.js ALL_PAYOUTS is the real shape. */
-    { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-14', amount: 2490.95,
-      currency: 'AED', period_start: null, period_end: null, method: 'bank',
-      source: 'fleetOwnerPortal/getFleetBalanceDetails', payout_ext_id: 'ledger:ecosine:2026-09-14',
-      listed_by_provider: false, basis: 'balance-ledger', collected_at: '2026-09-14T06:01:12.000Z' },
-    { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-07', amount: 3184.22,
-      currency: 'AED', period_start: null, period_end: null, method: 'bank',
-      source: 'fleetOwnerPortal/getPayouts', payout_ext_id: '2210441' },
-    { platform: 'bolt', fleet_id: 'egari', paid_on: '2026-09-07', amount: 1290.15,
-      currency: 'AED', period_start: null, period_end: null, method: 'bank',
-      source: 'fleetOwnerPortal/getPayouts', payout_ext_id: '2210442' },
-    { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-08-31', amount: 96204.11,
-      currency: 'AED', period_start: '2026-08-24', period_end: '2026-08-30', method: 'bank',
-      source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'ecosine:2026-08-31' },
-  ].map((p) => ({ listed_by_provider: true, basis: 'register', collected_at: `${p.paid_on}T09:30:00.000Z`, ...p }));
-  const totals = [
-    { platform: 'bolt', fleet_id: 'ecosine', currency: 'AED', transfers: 2, dates: 2,
-      total: 5675.17, earliest: '2026-09-07', latest: '2026-09-14',
-      unlisted_transfers: 1, unlisted_total: 2490.95 },
-    { platform: 'bolt', fleet_id: 'egari', currency: 'AED', transfers: 1, dates: 1,
-      total: 1290.15, earliest: '2026-09-07', latest: '2026-09-07',
-      unlisted_transfers: 0, unlisted_total: 0 },
-    { platform: 'uber', fleet_id: 'ecosine', currency: 'AED', transfers: 2, dates: 2,
-      total: 199771.65, earliest: '2026-08-31', latest: '2026-09-07',
-      unlisted_transfers: 0, unlisted_total: 0 },
-  ];
+       "not listed yet"; api/payout_routes.js ALL_PAYOUTS is the real shape. */
+    source: 'fleetOwnerPortal/getFleetBalanceDetails', payout_ext_id: 'ledger:ecosine:2026-09-14',
+    listed_by_provider: false, basis: 'balance-ledger', collected_at: '2026-09-14T06:01:12.000Z' },
+  { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-09-14', amount: 111179.66, period_start: '2026-09-07', period_end: '2026-09-13',
+    source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'ecosine:2026-09-14' },
+  { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-07', amount: 3184.22, period_start: null, period_end: null,
+    source: 'fleetOwnerPortal/getPayouts', payout_ext_id: '2210441' },
+  { platform: 'bolt', fleet_id: 'egari', paid_on: '2026-09-07', amount: 1290.15, period_start: null, period_end: null,
+    source: 'fleetOwnerPortal/getPayouts', payout_ext_id: '2210442' },
+  { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-09-07', amount: 103567.54, period_start: '2026-08-31', period_end: '2026-09-06',
+    source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'ecosine:2026-09-07' },
+  { platform: 'uber', fleet_id: 'egari', paid_on: '2026-08-31', amount: 288456.78, period_start: '2026-08-24', period_end: '2026-08-30',
+    source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'egari:2026-08-31' },
+].map((p) => ({ currency: 'AED', method: 'bank', listed_by_provider: true, basis: 'register', collected_at: `${p.paid_on}T09:30:00.000Z`, ...p }));
+app.get('/api/finance/payouts', (_, r) => {
+  const payouts = MOCK_SETTLEMENTS;
+  const pairs = [...new Set(payouts.map((p) => `${p.platform}|${p.fleet_id}`))].sort();
+  const totals = pairs.map((k) => {
+    const mine = payouts.filter((p) => `${p.platform}|${p.fleet_id}` === k); const on = mine.map((p) => p.paid_on).sort();
+    const sum = (xs) => Math.round(xs.reduce((a, p) => a + p.amount, 0) * 100) / 100;
+    const late = mine.filter((p) => !p.listed_by_provider);
+    return { platform: mine[0].platform, fleet_id: mine[0].fleet_id, currency: 'AED', transfers: mine.length, dates: new Set(on).size, total: sum(mine),
+      earliest: on[0], latest: on[on.length - 1], unlisted_transfers: late.length, unlisted_total: sum(late) };
+  });
+  const spanOf = (plat) => totals.filter((t) => t.platform === plat).map(({ platform, fleet_id, earliest, latest, transfers }) => ({ platform, fleet_id, earliest, latest, transfers }));
   const days = [
     { platform: 'uber', fleet_id: 'ecosine', day: '2026-09-11', basis: 'statement', currency: 'AED',
       opening_balance: 64029.2, closing_balance: 82086.09, earnings: 21066.24,
@@ -7142,14 +7141,9 @@ app.get('/api/finance/payouts', (_, r) => {
       { platform: 'uber', publishes_payouts: true,
         how: 'Uber’s organisation payment statement, asked one day at a time. The transfer '
           + 'column is empty on a day with no transfer, so the date is the provider’s and not ours.',
-        cadence: 'Uber wires on a Monday, settling the Monday-to-Sunday week that ended the day '
-          + 'before. The weekday is established over five consecutive one-day reports whose bank '
-          + 'column was populated on the Monday and empty on every other day. The transfer does '
-          + 'NOT reliably equal that week’s closing balance: measured on three Ecosine Mondays '
-          + 'it was 18.68 above the opening balance, exact, and 100.26 below it.',
+        cadence: 'On a Monday, for the Monday-to-Sunday week that ended the day before.',
         in_window: totals.filter((t) => t.platform === 'uber'),
-        record_span: [{ platform: 'uber', fleet_id: 'ecosine', earliest: '2026-08-31',
-          latest: '2026-09-07', transfers: 2 }],
+        record_span: spanOf('uber'),
         absent: null },
       { platform: 'bolt', publishes_payouts: true,
         how: 'Bolt’s fleet portal lists every payout with the second it completed, so each '
@@ -7160,10 +7154,8 @@ app.get('/api/finance/payouts', (_, r) => {
            Mondays over both books on every request. The literal "175 of 175"
            this fixture used to carry is the stale copy that fix retired, so
            the mock must not print it either. */
-        cadence: 'One payout per date, and Bolt does not say which period a payout settles, so '
-          + 'nothing here claims one. Every Bolt transfer on record has landed on a Monday: '
-          + '176 of 176. That is a count, not a rule Bolt has stated — Bolt states only its '
-          + 'next payout date, which is shown beside it.',
+        cadence: '3 of 3 on record were on a Monday. That is a count, not a rule Bolt has stated. '
+          + 'Bolt does not say which period a payout settles.',
         balance: [
           { fleet_id: 'ecosine', currency: 'AED', current_balance: 1019.4,
             next_payout_on: '2026-09-21', checked_at: '2026-09-16T08:30:00.000Z' },
@@ -7179,19 +7171,12 @@ app.get('/api/finance/payouts', (_, r) => {
               + 'on a Monday before; check the bank statement for a Bolt credit.' },
         ],
         in_window: totals.filter((t) => t.platform === 'bolt'),
-        record_span: [
-          { platform: 'bolt', fleet_id: 'ecosine', earliest: '2024-12-30', latest: '2026-09-14', transfers: 90 },
-          { platform: 'bolt', fleet_id: 'egari', earliest: '2024-12-23', latest: '2026-09-07', transfers: 86 },
-        ],
+        record_span: spanOf('bolt'),
         absent: null },
       { platform: 'yango', publishes_payouts: false, how: null, cadence: null,
         in_window: [], record_span: [],
-        absent: 'Yango does not publish a transfer to the company at all. Its park ledger is a '
-          + 'driver-account ledger: the only categories that mention a bank sit in a group Yango '
-          + 'names "Payouts from account balance to contractors" — the park paying its own '
-          + 'drivers — and none of them has ever carried a row for this park. What Yango does '
-          + 'give, dated to the second, is what it collected and what it charged; that is on the '
-          + 'daily movement below, and it is not a transfer.' },
+        absent: 'Yango does not publish a payout to the company. Its ledger holds the drivers’ accounts: '
+          + 'what it collected and what it charged, which is in the account statement by day.' },
     ],
     note: 'A row here is a transfer that reached the company’s bank on the date beside it, taken '
       + 'from the provider’s own books. It is NOT the same figure as the "bank payout" on Bank '
@@ -7228,7 +7213,7 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
     rows: [
       { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-09-14',
         wire: 111179.66, period_start: '2026-09-07', period_end: '2026-09-13',
-        calculated: 110962.09, delta: 217.57, delta_pct: 0.2,
+        calculated: 110962.09, delta: 217.57, delta_pct: 0.2, days_with_rows: 7, period_days: 7,
         /* null on the row that WAS compared — a code here would put a compared
            row into the "no comparison is made" band under the table. */
         calculated_absent: null,
@@ -7265,7 +7250,7 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
          delta is wire - calculated to the fils, like every other row here. */
       { platform: 'uber', fleet_id: 'egari', paid_on: '2026-08-31',
         wire: 288456.78, period_start: '2026-08-24', period_end: '2026-08-30',
-        calculated: 288900.33, delta: -443.55, delta_pct: -0.15,
+        calculated: 288900.33, delta: -443.55, delta_pct: -0.15, days_with_rows: 7, period_days: 7,
         calculated_absent: null,
         calculated_basis: 'sum of driver_payout_day.earnings for uber/egari over 2026-08-24 to '
           + '2026-08-30 — 7 of 7 days carrying rows, 21 driver-days. This is the same quantity '
@@ -7274,27 +7259,27 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
         opening_balance: 289004.11, balance_delta: -547.33,
         checked_at: null,
         source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)' },
-      { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-07',
-        wire: 2130.56, period_start: null, period_end: null,
+      ...MOCK_SETTLEMENTS.filter((p) => p.platform === 'bolt').map((p) => ({ platform: 'bolt', fleet_id: p.fleet_id, paid_on: p.paid_on,
+        wire: p.amount, period_start: null, period_end: null,
         calculated: null, delta: null, delta_pct: null,
         calculated_absent: 'provider_states_no_period',
         calculated_basis: 'bolt does not state which period a transfer settles, so there is no '
           + 'window to sum our own figure over. Nothing is compared here, and that is not a '
           + 'difference of zero.',
         opening_balance: null, balance_delta: null,
-        checked_at: null, source: 'fleetOwnerPortal/getPayouts' },
+        checked_at: null, source: p.source })),
     ],
-    /* Month by month (api/payout_routes.js monthlyOf), from the four rows above:
+    /* Month by month (api/payout_routes.js monthlyOf), from the six rows above:
        September is the month in progress — live to the 17th — and carries the
-       Bolt transfer and the uncompared 7 Sep wire under not_compared, by kind. */
+       Bolt transfers and the uncompared 7 Sep wire under not_compared, by kind. */
     months: [
-      { month: '2026-09', to_date: true, through: '2026-09-17', transfers: 3, wire: 216877.76,
-        wire_by_platform: { uber: 214747.2, bolt: 2130.56 },
+      { month: '2026-09', to_date: true, through: '2026-09-17', transfers: 5, wire: 221712.52,
+        wire_by_platform: { uber: 214747.2, bolt: 6965.32 },
         compared: { rows: 1, wire: 111179.66, calculated: 110962.09, delta: 217.57, delta_pct: 0.2,
           unusual: false, unusual_weeks: [] },
-        not_compared: { rows: 2, wire: 105698.1, why: {
+        not_compared: { rows: 4, wire: 110532.86, why: {
           no_driver_day_rows: { rows: 1, wire: 103567.54 },
-          provider_states_no_period: { rows: 1, wire: 2130.56 } } },
+          provider_states_no_period: { rows: 3, wire: 6965.32 } } },
         earned: 248310.45, earned_days: 17, earned_through: '2026-09-17' },
       { month: '2026-08', to_date: false, through: null, transfers: 1, wire: 288456.78,
         wire_by_platform: { uber: 288456.78 },
@@ -7306,8 +7291,8 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
       { platform: 'uber', fleet_id: 'ecosine', settled_through: '2026-09-13', earned: 62345.1,
         days: 4, from: '2026-09-14', through: '2026-09-17' },
     ],
-    totals: { wire: 216877.76, wire_comparable: 111179.66, calculated: 110962.09,
-      delta: 217.57, rows: 3, comparable_rows: 1,
+    totals: { wire: 510169.3, wire_comparable: 399636.44, calculated: 399862.42,
+      delta: -225.98, rows: 6, comparable_rows: 2,
       basis: 'wire totals every transfer in the window; calculated and delta cover only the '
         + 'rows that name a period AND have driver-day rows stored for it; wire_comparable is '
         + 'the wire over those same rows, and it is the figure to read delta against.' },

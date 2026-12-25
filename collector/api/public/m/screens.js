@@ -1662,7 +1662,13 @@ async function payouts(deck, ctx) {
      thing asked is always whether it agreed with our own figure. Both in one
      sentence, or the honest reason there is no second half. */
   const recRows = (rec && Array.isArray(rec.rows)) ? rec.rows : [];
-  const last = recRows[0] || null;
+  /* The newest payout date holds Bolt and Uber, and only Uber's can be checked,
+     so the lede takes the checked one of that date when there is one (it led
+     with a AED 1,385.62 Bolt payout that has nothing to compare, 2026-12-25). */
+  const last = recRows.find((r) => r.paid_on === recRows[0].paid_on && n(r.delta) != null) || recRows[0] || null;
+  /* Why a settlement cannot be checked, in the desktop page's words. */
+  const whyNot = (r) => (r.calculated_absent === 'provider_states_no_period' ? `${sourceLabel(r.platform)} does not say which week a payout covers`
+    : r.calculated_absent === 'uber_period_not_derived' ? 'the week this payout covers is not known' : 'Uber’s payout report is not held for that week');
   let statement = null;
   if (last) {
     const delta = n(last.delta);
@@ -1677,13 +1683,13 @@ async function payouts(deck, ctx) {
       claim: `${money(n(last.wire), 'AED', 2)} on ${dayStr(last.paid_on)}`,
       sub: `${sourceLabel(last.platform)} · ${sourceLabel(last.fleet_id) || last.fleet_id}. `
         + (matched
-          ? `Our own figure for the week it settles is ${money(n(last.calculated), 'AED', 2)}, `
-            + `a difference of ${delta >= 0 ? '+' : '−'}${money(Math.abs(delta), 'AED', 2)}`
+          ? `Uber’s payout report for the week it settles says ${money(n(last.calculated), 'AED', 2)}, `
+            + `a variance of ${delta >= 0 ? '+' : '−'}${money(Math.abs(delta), 'AED', 2)}`
             + (last.delta_pct != null ? ` (${last.delta_pct >= 0 ? '+' : '−'}${Math.abs(last.delta_pct)}%)` : '')
-            + '. The two count different events and are not expected to match to the fils.'
+            + '. The bank statement is not read.'
           /* NEVER "no difference" and never a zero: the reason travels from the
              route, which is the one place the three absences are told apart. */
-          : `There is nothing to compare it against yet — ${last.calculated_basis || 'no reason was given, which is itself a defect'}`),
+          : `It cannot be checked: ${whyNot(last)}.`),
       tone: matched && Math.abs(last.delta_pct || 0) >= 2 ? 'warn' : null,
     });
   }
@@ -1710,7 +1716,7 @@ async function payouts(deck, ctx) {
      so reads as a register that stops at twenty-five. */
   {
     const c = card('Every transfer, newest first',
-      'One row per payment that reached the bank, on the date the provider says it did.');
+      'One row per payout a platform reports, on the date it reports. The bank statement is not read.');
     const SHOWN = 25;
     const wires = rows(c.body, list.slice(0, SHOWN).map((r) => row({
       title: dayStr(r.paid_on),
@@ -1734,9 +1740,8 @@ async function payouts(deck, ctx) {
      absences a row has; api/payout_routes.js carries the measurement. */
   if (rec) {
     const comparable = recRows.filter((r) => r.calculated != null);
-    const c = card('Against our own figure',
-      'The wire beside what the drivers earned over the week it settles. Two different '
-      + 'events, so the size of the gap is the finding rather than a zero.');
+    const c = card('Against Uber’s payout report',
+      'Each Uber settlement beside its payout report, driver by driver, for the same days.');
     if (comparable.length) {
       rows(c.body, comparable.slice(0, 12).map((r) => {
         const dl = n(r.delta);
@@ -1750,7 +1755,7 @@ async function payouts(deck, ctx) {
            themselves. */
         const el2 = row({
           title: `${dayStr(r.paid_on)} · ${sourceLabel(r.platform)}`,
-          sub: `wire ${money(n(r.wire), 'AED', 2)} · ours ${money(n(r.calculated), 'AED', 2)}`,
+          sub: `settled ${money(n(r.wire), 'AED', 2)} · report ${money(n(r.calculated), 'AED', 2)}`,
           value: `${dl >= 0 ? '+' : '−'}${money(Math.abs(dl), 'AED', 2)}`,
           note: pc == null ? null : `${pc >= 0 ? '+' : '−'}${Math.abs(pc)}%`,
           tone: Math.abs(pc || 0) >= 2 ? 'warn' : 'good',
@@ -1780,10 +1785,8 @@ async function payouts(deck, ctx) {
       const span = starts.length && ends.length
         ? `${dayStr(starts[0])} to ${dayStr(ends[ends.length - 1])}` : null;
       const why = rs[0].calculated_absent === 'no_driver_day_rows' && span
-        ? `We hold no driver-day rows for the weeks they settle — ${fmt(rs.length)} weeks `
-          + `spanning ${span}. The transfers are real; the figure to compare them against has `
-          + 'not been collected.'
-        : (rs[0].calculated_basis || '');
+        ? `Uber’s payout report is not held for the weeks they settle, ${span}.`
+        : `${whyNot(rs[0])[0].toUpperCase()}${whyNot(rs[0]).slice(1)}.`;
       const p2 = el('p', 'm-cap');
       p2.style.cssText = 'margin:10px 2px 0';
       p2.textContent = `${fmt(rs.length)} ${rs.length === 1 ? 'transfer' : 'transfers'} `
@@ -1806,16 +1809,15 @@ async function payouts(deck, ctx) {
     const un = (rec.unchecked || []).filter((u) => u.count);
     if (un.length) {
       const total2 = un.reduce((a, u) => a + u.count, 0);
-      const u2 = card('What we have not asked Uber about', null);
+      const u2 = card('Uber statement days not collected', null);
       const p3 = el('p', 'm-cap');
       p3.style.margin = '0';
-      p3.textContent = `We hold no Uber statement for ${fmt(total2)} days `
-        + `(${un.map((u) => `${sourceLabel(u.fleet_id) || u.fleet_id} ${fmt(u.count)}`).join(', ')}) `
-        + '— either nobody asked, or the ask was refused: Uber’s report limiter shuts '
-        + 'for minutes at a time. Either way it is a day with no measurement, and a day with no '
-        + 'measurement is not a day with no transfer. The nightly walk fills them Mondays first.';
+      p3.textContent = `No Uber statement is held for ${fmt(total2)} days `
+        + `(${un.map((u) => `${sourceLabel(u.fleet_id) || u.fleet_id} ${fmt(u.count)}`).join(', ')}). `
+        + 'Either the day was never asked for, or Uber refused: its report limit closes for minutes at a time. '
+        + 'A day with no statement is not a day with no transfer. The nightly job collects them, Mondays first.';
       u2.body.append(p3);
-      unknown.push({ label: 'What we have not asked Uber about', fig: fmt(total2), why: p3.textContent });
+      unknown.push({ label: 'Uber statement days not collected', fig: fmt(total2), why: p3.textContent });
     }
   }
 
