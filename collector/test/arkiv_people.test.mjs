@@ -590,6 +590,31 @@ if (want('driver-unauthorized')) {
       return !!(b && p && (b.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)); });
     check('00 above the panel, the tiles the endpoint\'s own counts, untoned', first && s.values['Journeys linked to this driver'] === (+U.attributed.total).toLocaleString('en-US')
       && (await toned(page)).length === 0, JSON.stringify(s.values));
+    /* 2026-12-25 (Stage 4, the audit's eight issues). REVERSIONS, run the same
+       day in api/public/driver_unauthorized.js, each failed as named, then put
+       back: `rides` made to list each ride twice → "one row for one ride";
+       oneName() answering its text unchanged → "one name". */
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="du-link"] table.stmt tr')].map((r) => [r.children[0].textContent.trim(), +r.children[1].textContent.replace(/,/g, '')]));
+    const total = st.findIndex((r) => r[0] === 'Journeys linked to this driver');
+    check('how the driver was linked: a line for each rule, and they add up to the count; the shared journeys stand under it, outside the sum', total === 3
+      && st.slice(0, 3).reduce((a, r) => a + r[1], 0) === st[total][1] && st[total][1] === +U.attributed.total && st[4][1] === +U.also_a_candidate.total, JSON.stringify(st));
+    const list = await page.evaluate(() => { const p = document.querySelector('[data-panel="du-list"]');
+      return { n: p.querySelectorAll('tbody tr').length, open: p.querySelectorAll('tbody details[open]').length, full: p.querySelectorAll('tbody details').length }; });
+    const rides = U.attributed.rows.filter((r) => r.counts_once !== false).length;
+    check('one row for one ride, each with its evidence in a line and the check in full folded under it', list.n === rides && list.full === rides && list.open === 0, JSON.stringify([list, rides]));
+    const said = await txtOf(page, '#view');
+    check('none of the matcher\'s own words is on the page', !/\b(segments?|rung|ladder|sensor_suspect|bracketed|custodian|forgone)\b/i.test(said), (said.match(/.{30}\b(segments?|rung|ladder|sensor_suspect|bracketed|custodian|forgone)\b.{30}/i) || [])[0]);
+    await ctx.close();
+  }
+  {
+    /* The trip a link rests on spelled the driver's name another way
+       (synthetic): the page about one person has one name on it. */
+    const short = (q, real) => ({ ...real, attributed: { ...real.attributed, rows: real.attributed.rows.map((r, i) => (i ? r : { ...r,
+      attribution_last_uber_driver: { ...(r.attribution_last_uber_driver || {}), id: real.driver.ids[0], name: 'Test D. Short' },
+      attribution_evidence: 'The last Uber trip on this car before the journey was driven by Test D. Short, 12 min earlier.' })) } });
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/unauthorized', { fixtures: { '/api/driver/unauthorized': short } });
+    const said = await page.evaluate(() => document.querySelector('[data-panel="du-list"]').textContent);
+    check('one name for one person, also inside the sentence quoted from the record', !/Test D\. Short/.test(said) && /was driven by [^,]+, 12 min earlier/.test(said), said.slice(0, 200));
     await ctx.close();
   }
   {
