@@ -1,223 +1,179 @@
-/* CASH HANDED IN — the desktop half.
-   ─────────────────────────────────────────────────────────────────────────
-   A deposit is the one entry in this ledger with two genuinely different
-   users, and the operator asked for both: a supervisor taking notes from a
-   driver at the car, and finance working through a bundle of receipts at a
-   desk. So there are two screens and one set of rules — everything either of
-   them decides lives in ./deposit_core.js, because a validation copied into
-   two bundles is how the phone comes to refuse what the desktop accepts, and
-   the person standing next to the car is the one who finds out.
+/* RECORD › CASH HAND-IN — the one form for cash a driver gives the office.
+   ─────────────────────────────────────────────────────────────────────
+   Until 2026-12-25 this page opened on the "ceiling on cash outstanding":
+   every cash fare since December 2024, AED 4,073,079.44, with no hand-in ever
+   taken off, while Where the money is said AED 168,782.23 for the same
+   question. Its table was 323 rows whose Cash position and Exposure were all
+   dashes, and Where the money is had a second copy of the form.
 
-   ── WHY A DEPOSIT AND NOT JUST "CASH" ────────────────────────────────────
-   Measured on production 2026-09-21: driver_statement_day.unremitted is a
-   DAILY figure and nothing in this database records a remittance, so cash in
-   hand cannot be derived — the sum overstates by every dirham ever handed
-   back and the latest figure is one day's leftovers. This form is the missing
-   leg. Until it has been used, api/ledger_routes.js reports every driver's
-   cash term as unknown rather than zero, and their exposure as unmeasured
-   rather than understated.
-
-   ── THE DESKTOP SHAPE IS NOT THE PHONE SHAPE ─────────────────────────────
-   The phone is one handover at a time, thumb-first, camera in the flow. This
-   is a worklist: who is carrying the most, what has already been recorded
-   today, and a form that stays open so the next receipt in the pile does not
-   cost a page load. Same core, different question. */
-import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
-import { cardMachineFleet } from './card_panel.js';
-import { fmt, areaChart } from './charts.js';
-import { api } from './data.js';
-import { ledgerBand, ceiling, ceilingWho, ceilingCol, lastCashCol, ceilingRanked, monthBars, amountBands, cardWords,
-  firstReason, booksRecorded } from './ledger_ak.js';
+   Now: cash held is the one answer (api/cash_held.js, the last 30 days, with
+   its start date); the list is who to collect from, longest first; Received
+   fills the form; and the figure over all dates is the last tile, named as an
+   upper limit. The form opens on a driver from any page:
+   #deposits/p<person>/<amount>. The card-machine reconciliation is about the
+   bank, not about a hand-in, so it is folded under its own dates. */
+import { el, esc, panel, note, loading, tableFrom, verdict, absenceBand, pageFoot, money, countOf, plural, dateStr } from './ui.js';
+import { fmt } from './charts.js';
+import { api, state, personIdOf, currentGen, alive } from './data.js';
 import { entryForm } from './entry_form.js';
-import { aed, loadPeople } from './deposit_core.js';
+import { ceiling } from './ledger_ak.js';
+import { cardMachineFleet } from './card_panel.js';
+import { loadPeople } from './deposit_core.js';
 import { lineFor, historyFailed } from './history.js';
+import { heldText, heldFrom, heldDays, sinceCell, lastHandIn, driverLink, formLine, formLink } from './money_parts.js';
+import { pageBand, pageTiles, entriesTable, counted } from './record_parts.js';
+import { T } from './terms.js';
 
-/* One type, and it needs a photograph: money physically changed hands. The
-   form itself is ./entry_form.js, shared with #advances and the driver tab —
-   the first version of this file had it written out inline, and the advances
-   page was about to copy it, at which point a rule tightened on one screen
-   would have been loose on the other. */
-const TYPES = [{ code: 'cash_deposit', label: 'Cash handed in' }];
+/* Open stays open when the page draws itself again after a hand-in is saved. */
+let CARD_OPEN = false;
+const TYPES = [{ code: 'cash_deposit', label: 'Cash handed in', titled: true }];
+const sum = (xs, k) => xs.reduce((a, x) => a + (Number(x[k]) || 0), 0);
 
 export async function renderDeposits(root) {
   root.innerHTML = '';
-  /* NOT "Cash handed in" — that is the rail's label for this view and the
-     shell already prints it above. test/nav_sections.test.mjs exists because a
-     page that repeats its own name spends the one line a reader gives it
-     saying nothing they did not already know. */
-  const head = panel('Record a handover', 'A deposit is what turns cash in hand from a guess '
-    + 'into a balance — nothing in this database records a driver handing money back, so until '
-    + 'one is entered every cash figure reads as unknown rather than zero.', 'deposits');
-  const listPanel = panel('Who is carrying cash', null, 'deposit-list');
-  /* Under the page contract (plan §4 #deposits): 00 first, then the form
-     exactly as it is, the twenty largest ceilings, the table (its default
-     order and card mode kept, now sortable), the distributions and the †
-     band. One extra GET: the handovers on record. */
-  const AK = ledgerBand();
-  const top = panel('Who is carrying the most', 'The cash-fare ceiling — every cash fare on record in a driver’s hand, less what '
-    + 'card payments settled of the fares from 1 Aug 2026 where that is known (each row says when it is not) — never a balance. '
-    + 'The twenty largest; the drivers with none as one count.', 'deposit-top');
-  const after = el('div');
-  const handP = api('/api/ledger/entries?type_code=cash_deposit').catch(() => null);
-  /* The ceiling and its carriers, cut at each of the last twelve weeks' ends
-     (api/history_routes.js) — the one request this page adds, made beside the
-     handover count and only under the contract. No window and no chips: the
-     page's subject is the whole record, and the endpoint's default span is
-     the line's. A failure is remembered as one, so the tile can say the line
-     did not load rather than that there is no history. */
-  const histP = api('/api/history?page=deposits').catch(historyFailed);
-  /* Card-machine payments (FIX-STATUS CARD-1): the money a driver took on a
-     card machine rather than in notes. From 1 Aug 2026 what card paid of the
-     cash fares is taken off the ceiling above (CARD-3b). Placed before the
-     distributions and the † band, which closes the page (it was after it,
-     unseen because the browser suites do not run in CI). */
-  const cardP = panel('Card machine payments — Network International', 'What drivers took on card machines rather than in cash, '
-    + 'from the sheet the team keeps. From 1 Aug 2026, what card paid of the cash fares is taken off the ceiling above.', 'deposit-card');
-  root.append(AK.band, head.panel, top.panel, listPanel.panel, cardP.panel, after); loading(AK.tiles);
-  loading(listPanel.body);
-  loading(cardP.body);
-  cardMachineFleet(cardP.body).catch((e) => { cardP.body.innerHTML = ''; cardP.body.append(note(`The card payments could not be drawn: ${e.message}`, 'bad')); });
+  const gen = currentGen();
+  const top = el('div'); root.append(top); loading(top);
+  const form = panel('Record a hand-in', 'One entry for each time a driver hands cash over.', 'deposits');
+  const list = panel('Who to collect from', 'The driver who has held cash longest is first.', 'deposit-list');
+  const done = panel('Hand-ins recorded', null, 'deposit-done');
+  const tail = el('div');
+  root.append(form.panel, list.panel, done.panel, tail);
+  loading(form.body); loading(list.body); loading(done.body);
+  const preset = { person_id: personIdOf(state.param), amount: Number(state.sub) || null };
+  let ui = null;
 
-  async function refresh() {
-    /* THE OFFER AND THE FIGURES ARE DIFFERENT QUESTIONS. This read used to be
-       /api/ledger/exposure alone, which lists people who already have a
-       ledger row — and on a ledger nobody has written to that is nobody, so
-       the form offered no one and no first entry could ever be made. See
-       loadPeople() in ./deposit_core.js. */
-    const d = await loadPeople();
-    listPanel.body.innerHTML = '';
-    if (!d.ok) { listPanel.body.append(note(esc(d.error), 'bad')); return; }
-    const people = (d.people || []).filter((p) => p.name);
-    depositsContract(AK, top, after, root, people, d, await handP, await histP);
-
-    if (!head.body.querySelector('.depform')) {
-      entryForm(head.body, { types: TYPES, people, settlesVia: 'cash', onSaved: refresh });
-    }
-
-    if (!people.length) {
-      listPanel.body.append(note('There is nobody to record against — neither this ledger nor '
-        + 'the platform rosters hold a driver. Nothing is wrong with this screen; there is no '
-        + 'one to show.', 'warn'));
-      return;
-    }
-    if (!d.exposure_ok) listPanel.body.append(note(esc(d.exposure_absent_reason), 'warn'));
-    /* EVERYONE, not only the people whose cash is known. The first version
-       filtered to `owes.cash != null` and so hid exactly the people this screen
-       exists for: somebody with no stated position is who finance needs to
-       find, and dropping them would have made the page look complete while the
-       drivers most needing a deposit were the ones missing from it. */
-    const fresh = people.filter((p) => !p.on_the_ledger).length;
-    if (fresh) {
-      listPanel.body.append(note(`${fresh} of ${people.length} are on a platform roster but have `
-        + 'never been recorded against here. They are offered anyway — the first entry made '
-        + 'against one creates their record, and until then they have no balance of any kind '
-        + 'rather than a balance of zero.', 'warn'));
-    }
-    const unknown = people.filter((p) => p.on_the_ledger && p.owes?.cash == null).length;
-    if (unknown) {
-      listPanel.body.append(note(`${unknown} of the people already on this ledger have no `
-        + 'stated cash '
-        + 'position. Their cash reads as unknown rather than zero, and their exposure is '
-        + 'refused rather than shown low — recording a deposit, or an opening position, is '
-        + 'what turns it into a number.', 'warn'));
-    }
-    listPanel.body.append(tableFrom(people.slice()
-      .sort((a, b) => (b.owes?.cash ?? -1) - (a.owes?.cash ?? -1)), [
-      { label: 'Driver', key: 'name',
-        /* Openable — see the same column on #advances and
-           test/interlinking.test.mjs for why. */
-        render: (p) => entity('driver', p.ext_id, p.name) },
-      { label: 'Cash position', key: 'cash', num: true,
-        render: (p) => (p.owes?.cash != null ? esc(aed(p.owes.cash))
-          : `<span class="dash" title="${esc(p.owes?.cash_absent_reason
-            || p.exposure_absent_reason || '')}">—</span>`) },
-      { label: 'Advances', key: 'advance', num: true,
-        render: (p) => esc(aed(p.owes?.advance) || '—') },
-      /* Under the contract: what cash fares put in the driver's hand, and
-         when the last one did — the ceiling beside the position, never it. */
-      ...([ceilingCol(), lastCashCol()]),
-      { label: 'Exposure', key: 'exposure_pct', num: true,
-        render: (p) => (p.exposure_pct == null
-          ? `<span class="dash" title="${esc(p.exposure_absent_reason || '')}">—</span>`
-          : `${p.exposure_pct}%`) },
-    ], { cards: true, cardLead: 'name', sortable: true, sortId: 'deposits' }));
+  async function draw() {
+    const [held, folk, reg, hist] = await Promise.all([
+      api('/api/money/cash-held').catch((e) => ({ failed: e.message })),
+      loadPeople(),
+      api('/api/ledger/entries?type_code=cash_deposit').catch(() => null),
+      /* The line under the all-dates limit, cut at each week's end
+         (api/history_routes.js). */
+      api('/api/history?page=deposits').catch(historyFailed),
+    ]);
+    if (!alive(gen)) return;
+    const people = (folk.people || []).filter((p) => p.name);
+    const holds = new Map((held.people || []).map((x) => [String(x.person_id), x]));
+    drawTop(top, { held, people, reg, hist });
+    drawForm(folk, people, holds);
+    drawList(held, people);
+    drawDone(reg);
+    drawTail(held, people);
   }
 
-  await refresh();
+  function drawForm(folk, people, holds) {
+    if (ui) return;             // a second draw must not empty a half-filled form
+    form.body.innerHTML = '';
+    if (!folk.ok) { form.body.append(note(folk.error, 'bad')); return; }
+    if (!people.length) { form.body.append(note('No driver is on record yet, so there is nobody to record against.', 'warn')); return; }
+    ui = entryForm(form.body, { types: TYPES, people, settlesVia: 'cash', onSaved: draw,
+      preset: preset.person_id ? preset : null,
+      about: (p) => {
+        const x = holds.get(String(p.person_id));
+        return x && x.with_driver > 0 ? `He holds at most ${money(x.with_driver)}, since ${dateStr(x.oldest_open_day)}.`
+          : 'No cash fares from the last 30 days are in his hands.';
+      } });
+  }
+
+  function drawList(held, people) {
+    list.body.innerHTML = '';
+    if (held.failed) { list.body.append(note(`Cash held could not be read: ${held.failed}`, 'bad')); return; }
+    const owes = new Map(people.filter((p) => p.person_id != null).map((p) => [String(p.person_id), p.owes]));
+    const rows = (held.people || []).filter((x) => x.with_driver > 0).map((x) => ({ ...x, limit: owes.get(String(x.person_id))?.cash_taken ?? null }));
+    if (!rows.length) { list.body.append(note('No driver holds cash from the last 30 days.', 'ok')); return; }
+    const stale = held.stale?.days ?? 3;
+    /* Drawn only when the ledger read knows it for somebody: a column of dashes
+       tells the reader nothing. */
+    const limits = rows.some((r) => r.limit != null);
+    list.body.append(tableFrom(rows, [
+      { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money') },
+      { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
+      { label: 'Holding since', key: 'oldest_open_day', render: sinceCell },
+      { label: 'Days held', key: 'days_held', num: true, render: (r) => heldDays(r, stale) },
+      { label: 'Last hand-in', key: 'last_hand_in', sortValue: (r) => r.last_hand_in?.on || '', render: lastHandIn },
+      { label: 'Fleet', key: 'fleet_id', render: (r) => esc(r.fleet_id ? r.fleet_id[0].toUpperCase() + r.fleet_id.slice(1) : '—') },
+      limits ? { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (r) => (r.limit == null ? '<span class="dim">—</span>' : `<span class="dim">${esc(money(r.limit))}</span>`) } : null,
+      { label: 'Record', render: (r) => `<button class="btn btn-sm dep-recv" type="button" data-pid="${esc(r.person_id)}" data-amt="${esc(r.with_driver)}">Received</button>` },
+    ].filter(Boolean), { sortable: true, sortId: 'deposits', defaultSort: { key: 'days_held', dir: 'desc' }, cards: true, cardLead: 'name',
+      foot: { name: 'Total', with_driver: esc(money(sum(rows, 'with_driver'))), limit: limits ? `<span class="dim">${esc(money(sum(rows, 'limit')))}</span>` : '—' } }));
+    if (limits) list.body.append(el('p', 'cap', `Upper limit is every cash fare since ${esc(dateStr(ceiling(people).from))}, less card. It is not a balance.`));
+    list.body.querySelectorAll('.dep-recv').forEach((b) => {
+      b.onclick = () => {
+        ui?.set({ person_id: b.dataset.pid, amount: b.dataset.amt });
+        form.panel.scrollIntoView({ block: 'start' });
+      };
+    });
+  }
+
+  function drawDone(reg) {
+    done.body.innerHTML = '';
+    if (!reg?.entries) { done.body.append(note('The hand-ins recorded could not be read.', 'bad')); return; }
+    const rows = reg.entries.filter((e) => e.type_code === 'cash_deposit');
+    if (!rows.length) { done.body.append(note('No hand-in has been recorded yet. The form above records the first.')); return; }
+    if (reg.listed_why) done.body.append(note(reg.listed_why));
+    const real = rows.filter(counted);
+    done.body.append(entriesTable(rows, { kinds: false, day: 'Date received', signed: false, sortId: 'handins',
+      foot: { effective_on: 'Total', amount: esc(money(real.reduce((a, e) => a + Math.abs(Number(e.amount) || 0), 0))) } }));
+  }
+
+  function drawTail(held, people) {
+    tail.innerHTML = '';
+    const fold = el('details', 'fold'); tail.append(fold);
+    fold.open = CARD_OPEN;
+    const head = el('summary', '', 'Card-machine reconciliation (Network International)');
+    const body = el('div', 'stack');
+    fold.append(head, body);
+    api('/api/card/summary').then((s) => {
+      if (s?.covers_from) head.textContent = `Card-machine reconciliation (Network International), ${dateStr(s.covers_from)} to ${dateStr(s.covers_to)}`;
+    }).catch(() => {});
+    let drawn = false;
+    const show = () => {
+      CARD_OPEN = fold.open;
+      if (!fold.open || drawn) return;
+      drawn = true; loading(body);
+      cardMachineFleet(body).catch((e) => { body.innerHTML = ''; body.append(note(`The card payments could not be drawn: ${e.message}`, 'bad')); });
+    };
+    fold.addEventListener('toggle', show);
+    if (fold.open) show();
+    const counted = held.counted || 0;   // the same answer Cash held by drivers prints
+    const abs = el('div'); tail.append(abs);
+    absenceBand(abs, [
+      { label: 'Cash held before the first day', hl: true, fig: null, none: 'Not known',
+        why: `${counted ? `${countOf(counted, 'driver')} ${plural(counted, 'has', 'have')} an opening count. Enter the rest` : 'No driver has an opening count yet. Enter one'} on Opening cash balances.` },
+      { label: 'Cash on no driver’s name', fig: held.failed ? null : money(held.unplaced_cash || 0), none: 'Not known',
+        why: held.unplaced_cash ? 'Taken on platform accounts no driver is linked to. It is in the total.' : 'All of it is on a named driver.' },
+    ]);
+    const add = formLink('opening', 'Enter opening cash balances');
+    if (add) tail.append(formLine(add));
+    pageFoot({ colophon: [held.failed ? null : `${dateStr(held.from)} to ${dateStr(held.to)}`, held.failed ? null : countOf(held.holders, 'driver')].filter(Boolean) }, tail);
+  }
+
+  await draw();
 }
 
-/* ── #deposits under the page contract ─────────────────────────────────────
-   00: the ceiling on cash outstanding, the hero (who carries it, over how
-   many cash trips, between which dates) · cash actually in hand — unknown,
-   with the route's reason, for everyone with no stated position · drivers
-   carrying a ceiling · the cash trips behind it and their mean · handovers
-   recorded. Who is carrying the most: the twenty largest. After the table:
-   the ceilings in round bands, the month each driver's last cash fare was
-   taken (is cash still coming in), and how concentrated the ceiling is.
-   † what each driver holds, what each owes, the line, the window.
-   NOT ADOPTED: the mockup's absence of the form and the table.
-   ADOPTED SINCE (SPK, 2026-11-12): the sparkline on "drivers carrying a
-   ceiling", which the payload holds no series for — and the hero's own,
-   the ceiling cut at each week's end — from /api/history, which reads them
-   from cash_fare_day (sql/schema_v119.sql) over the same people this sum
-   is made over. A running total: it only rises, and how steeply is how
-   much cash came in. A tile with no figure carries no line; its own reason
-   says enough. */
-function depositsContract(AK, top, after, root, people, d, hand, hist) {
-  const n = people.length;
+function drawTop(host, { held, people, reg, hist }) {
+  host.innerHTML = '';
+  const b = pageBand(host, held.failed ? null : `${dateStr(held.from)} to ${dateStr(held.to)}`);
   const c = ceiling(people);
-  const known = people.filter((p) => p.owes?.cash != null).length;
-  const handed = hand?.totals ? hand.totals.standing ?? hand.totals.rows : null;
-  glance(AK.tiles, [
-    c.n ? { label: 'Ceiling on cash outstanding', value: aed(c.sum), hero: true,
-      sub: `cash fares on record${cardWords(c) ? `, ${cardWords(c)}` : ''}, not a balance · `
-        + `${ceilingWho(c)} · ${fmt(c.trips)} cash trips, ${c.from} to ${c.to}`,
-      ...(hist ? lineFor(hist, 'cash_ceiling') : {}) }
-      : { label: 'Ceiling on cash outstanding', hero: true, na: 'no cash-marked trip is on record for anyone here' },
-    known ? { label: 'Cash actually in hand', value: `${fmt(known)} of ${fmt(n)} known`,
-      sub: 'from a stated position plus what came in since' }
-      : { label: 'Cash actually in hand', na: `unknown for all ${fmt(n)} — no opening cash position has been stated, and it is not derivable` },
-    { label: 'Drivers carrying a ceiling', value: fmt(c.n), sub: [c.none ? `${fmt(c.none)} no cash fare` : null,
-      c.unmeasured ? `${fmt(c.unmeasured)} not on the exposure read` : null].filter(Boolean).join(' · ') || `of ${fmt(n)}`,
-      ...(hist && c.n ? lineFor(hist, 'cash_carriers') : {}) },
-    c.trips ? { label: 'Cash trips behind it', value: fmt(c.trips), sub: `a mean of ${aed(c.sum / c.trips)} a trip — derived` }
-      : { label: 'Cash trips behind it', na: 'no cash-marked trip is on record' },
-    handed != null ? { label: 'Handovers recorded', value: fmt(handed), sub: handed ? 'cash handed in, on the ledger' : 'none yet — the form below records the first' }
-      : { label: 'Handovers recorded', na: 'the register did not answer, so the count is not known here' },
-  ]);
-  top.body.innerHTML = '';
-  ceilingRanked(top.body, people, { top: 20 });
-
-  after.innerHTML = '';
-  const g = el('div', 'grid g3'); after.append(g);
-  const bands = panel('The ceilings, in bands', null, 'deposit-bands');
-  const last = panel('The month each driver’s last cash fare was taken', 'Is cash still coming in.', 'deposit-last');
-  const conc = panel('How concentrated the ceiling is', null, 'deposit-conc');
-  g.append(bands.panel, last.panel, conc.panel);
-  const sp = amountBands(bands.body, c.carriers.map((p) => p.owes.cash_taken), { noun: 'drivers', aria: 'Drivers by cash-fare ceiling' });
-  if (sp) bands.body.append(el('p', 'cap', esc(`${fmt(sp.n)} drivers, in ${aed(sp.step)} bands named by their lower edge.`)));
-  monthBars(last.body, people, 'cash_taken_to', { aria: 'Drivers by the month of their last cash fare' });
-  if (c.n) {
-    const sorted = c.carriers.map((p) => +p.owes.cash_taken).sort((a, b) => b - a);
-    let run = 0;
-    const curve = sorted.map((v, i) => { run += v; return { rank: i + 1, share: Math.round((run / c.sum) * 1000) / 10 }; });
-    const half = curve.findIndex((x) => x.share >= 50) + 1;
-    areaChart(conc.body, curve, { x: 'rank', y: 'share', color: '--ink', valueFmt: (v) => `${v}%`, aria: 'Share of the ceiling by the drivers carrying most' });
-    conc.body.append(el('p', 'cap', esc(`${fmt(half)} of ${fmt(c.n)} drivers carry half the ceiling. The x axis is rank, not a name.`)));
-  } else conc.body.append(note('No driver has a cash fare on record.'));
-
-  const books = people.filter(booksRecorded).length;
-  const pol = d.policy;
-  const absHost = el('div'); after.append(absHost);
-  absenceBand(absHost, [
-    { label: 'What each driver holds, unknown', hl: true, fig: `${fmt(n - known)} of ${fmt(n)}`,
-      why: firstReason(people, (p) => p.owes?.cash_absent_reason) || 'Everyone here has a stated cash position.' },
-    { label: 'What each driver owes', fig: books ? `${fmt(books)} of ${fmt(n)} recorded` : null, none: 'Nothing recorded',
-      why: firstReason(people, (p) => p.owes?.books_absent_reason) || 'Everyone here has an advance or deduction row.' },
-    { label: 'The line', fig: pol ? `${pol.pct}%` : null, none: 'Never stored',
-      why: pol ? `In force since ${pol.effective_from}.` : (d.policy_absent_reason || 'No threshold has been stored.') },
-    { label: 'The window', fig: 'The whole record',
-      why: 'This page reads every cash fare and every handover ever recorded; the date range in the control bar does not apply to it.' },
-  ]);
-  pageFoot({ colophon: ['The whole record', `${fmt(n)} people`, c.n ? `${aed(c.sum)} ceiling` : null] }, root);
+  const n = reg?.totals ? reg.totals.standing ?? reg.totals.rows : null;
+  const handed = (reg?.entries || []).filter((e) => e.type_code === 'cash_deposit' && counted(e))
+    .reduce((a, e) => a + Math.abs(Number(e.amount) || 0), 0);
+  const figure = held.failed ? null : money(held.value);
+  if (held.failed) verdict(b, { claim: 'Cash held by drivers could not be read' });
+  else {
+    verdict(b, { claim: held.value > 0 ? `Drivers hold ${heldText(held)} in cash` : 'No driver holds cash from the last 30 days',
+      figure, unit: held.at_most ? 'at most' : 'held by drivers', meta: countOf(held.holders, 'driver'),
+      tone: held.stale?.drivers ? 'warn' : null, sub: heldFrom(held) });
+  }
+  pageTiles(b, [
+    held.failed ? { label: T.CASH_DRIVERS, na: 'the cash read did not load' }
+      : { label: `Held over ${held.stale?.days ?? 3} days`, value: money(held.stale?.amount || 0), hero: true, sub: countOf(held.stale?.drivers || 0, 'driver') },
+    held.oldest ? { label: 'Oldest cash not handed in', value: dateStr(held.oldest.on), sub: `${countOf(held.oldest.days, 'day')} ago` } : null,
+    n == null ? { label: 'Hand-ins recorded', na: 'the list of hand-ins did not load' }
+      : { label: 'Hand-ins recorded', value: fmt(n), sub: n ? money(handed) : 'none yet' },
+    c.n ? { label: 'Drivers with cash fares', value: fmt(c.n), sub: `${fmt(c.none)} have none on record`, ...lineFor(hist, 'cash_carriers') }
+      : { label: 'Drivers with cash fares', na: 'no cash fare is on record for anyone here' },
+    c.n ? { label: 'Upper limit of cash held (all dates)', value: money(c.sum), sub: `since ${dateStr(c.from)}, not a balance`, ...lineFor(hist, 'cash_ceiling') }
+      : { label: 'Upper limit of cash held (all dates)', na: 'no cash fare is on record for anyone here' },
+  ], figure);
 }

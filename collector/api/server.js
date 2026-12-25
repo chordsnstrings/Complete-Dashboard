@@ -140,6 +140,7 @@ import { airportRoutes } from './airport_routes.js';
 import { uberLiveMoneyRoutes } from './uber_live_money_routes.js';
 import { publicApiRoutes, publicCors } from './public_api_routes.js';
 import { driverCategoryRoutes } from './driver_category_routes.js';
+import { driverAccountRoutes } from './driver_account_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
@@ -7817,6 +7818,9 @@ teslaKeeperRoutes(app, { q, wrap });
 driverCategoryRoutes(app, { q, wrap });
 /* What an Investor pays the company a month (api/investor.js). */
 investorRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* What each driver owes, holds and is paid: the advance book, one month's
+   payroll, and the imports made (api/driver_account_routes.js). */
+driverAccountRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });

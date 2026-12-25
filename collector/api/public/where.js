@@ -47,7 +47,7 @@ export function placeTile(p) {
     office: () => (p.at_least ? 'no hand-in is recorded yet' : 'cash handed in, as recorded'),
     drivers: () => (p.at_most ? 'an upper limit: why is below' : 'less card payments and hand-ins'),
     owed_platforms: () => ((p.lands || []).length ? `next due ${dateStr(p.lands[0].on)}` : 'nothing is waiting'),
-    owed_hotels: () => 'not recorded as paid',
+    owed_hotels: () => 'rides in these dates, not recorded as paid',
     unexplained: () => (p.reasons?.length ? `${countOf(p.reasons.length, 'cause')}, itemized below` : 'every dirham is placed'),
   }[p.key]?.() || '';
   return { ...base, value: bounded(p), sub };

@@ -104,6 +104,7 @@ function drawForm(host, onSaved) {
   amount.inputMode = 'decimal';
   const ref = field(form, 'Invoice or bank reference', inputOf('text'));
   const memo = field(form, 'Note', inputOf('text', '', 'Optional'));
+  for (const i of [from, to, paid]) i.max = today;   // the server refuses a later day too
   const who = recorderField(form, { onChange: () => changed() });
   const ui = twoButtons(form, { save: 'Save payment' });
   const body = () => ({ settlement_class: kind[0], covers_from: from.value, covers_to: to.value, paid_on: paid.value,

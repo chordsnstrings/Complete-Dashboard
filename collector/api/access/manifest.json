@@ -1646,7 +1646,8 @@
      "rows[].price",
      "rows[].cost",
      "summary.overrun_value",
-     "summary.foc_cost"
+     "summary.foc_cost",
+     "summary.foc_fare"
     ]
    },
    {
@@ -1821,7 +1822,10 @@
      "missing_trips",
      "deadhead_measured",
      "outside_dubai",
-     "zoned"
+     "zoned",
+     "zero_fare_trips",
+     "unpriced_trips",
+     "costed_bookings"
     ]
    },
    {
@@ -4637,6 +4641,156 @@
  },
  {
   "method": "GET",
+  "path": "/api/ledger/advance-book",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "EARN",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id",
+     "rows[].link_platform",
+     "cash.oldest.person_id",
+     "cash.oldest.name"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "rows[].net_revenue",
+     "rows[].net_revenue_absent_reason",
+     "rows[].earning_days"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "rows[].category",
+     "rows[].subcategory"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_accounts.js advanceBook. Every driver as of today: advances, deductions, repayments, net owed, cash held (api/cash_held.js, last 30 days), Net Revenue over the last 90 days, exposure and how it stands against the advance limit. A person can hold accounts of both fleets, so it is mixed. Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/ledger/payroll",
+  "subject": "PAY",
+  "carries": [
+   "EARN",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id",
+     "rows[].link_platform"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "rows[].net_revenue",
+     "rows[].net_revenue_absent_reason",
+     "summary.net_revenue"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "rows[].category",
+     "rows[].subcategory"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_accounts.js payrollMonth. ?month=YYYY-MM. One month's salary entries per driver (type salary, corrected entries left out), last month's figure and the Net Revenue of the same month. Recorded, never worked out. Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/ledger/import/history",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_accounts.js importHistory. One row per saved import (driver_ledger.import_batch): rows, how many still stand, drivers, who imported it and when, the days it covers, the total. No driver is named. Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/money/cash-held",
+  "subject": "CASH",
+  "carries": [
+   "BK",
+   "CASH",
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "oldest.person_id",
+     "oldest.name",
+     "people[].person_id",
+     "people[].name"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "people[].plates"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "people[].cash_trips",
+     "people[].no_amount",
+     "people[].last_cash_trip",
+     "trips"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/where_money_routes.js, from api/cash_held.js: the one answer to how much cash drivers hold. Opening count + cash fares + advances - card payments - hand-ins, the start date, the longest holder, and people[] with each driver's own build. No dates means the last 30 days. Read-only."
+ },
+ {
+  "method": "GET",
   "path": "/api/ledger/people",
   "subject": "CASH",
   "carries": [
@@ -6723,7 +6877,12 @@
      "pos_driver.trips",
      "pos_driver.priced_trips",
      "cash_in_hand.trips",
-     "cash_in_hand.unvalued"
+     "cash_in_hand.unvalued",
+     "methods[].trips",
+     "methods[].priced_trips",
+     "methods[].foc_trips",
+     "methods_total.trips",
+     "methods_total.priced_trips"
     ]
    }
   ],
@@ -6752,7 +6911,9 @@
     "class": "ID",
     "paths": [
      "collect.people[].person_id",
-     "collect.people[].name"
+     "collect.people[].name",
+     "cash_held.oldest.person_id",
+     "cash_held.oldest.name"
     ]
    },
    {
@@ -6775,7 +6936,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/where_money_routes.js (docs/WHERE-THE-MONEY-PLAN.md Phase 1). The fleet's money statement over the window: riders paid − fees + tips/refunds = earned (top), against in the bank (Uber wires by Uber's own daily fleet statement, Bolt payments by the Monday rule, card machine matched to fares), with the office (cash_deposit hand-ins; supervisor cash at the hotel), with drivers (trip_cash − card − hand-ins), owed by platforms, owed by hotels, and Unexplained itemised by reason. collect.people[] is per person: cash collected, paid by card, handed in, with driver, oldest open day. Honours ?fleet and ?platform; card payments are absent with a reason on a filtered answer (they are placed on a person). Read-only."
+  "notes": "api/where_money_routes.js (docs/WHERE-THE-MONEY-PLAN.md Phase 1). The fleet's money statement over the window: riders paid − fees + tips/refunds = earned (top), against in the bank (Uber wires by Uber's own daily fleet statement, Bolt payments by the Monday rule, card machine matched to fares), with the office (cash_deposit hand-ins; supervisor cash at the hotel), with drivers (trip_cash − card − hand-ins), owed by platforms, owed by hotels, and Unexplained itemised by reason. collect.people[] is per person: cash collected, paid by card, handed in, with driver, oldest open day. Honours ?fleet and ?platform; card payments are absent with a reason on a filtered answer (they are placed on a person). Read-only. cash_held is the one answer for cash with drivers (api/cash_held.js): its build line by line, the start date and the longest holder."
  },
  {
   "method": "GET",
@@ -7021,7 +7182,10 @@
     "paths": [
      "rows[].counterparty",
      "rows[].driver_ext_id",
-     "rows[].driver_ids"
+     "rows[].driver_ids",
+     "nothing_owed[].counterparty",
+     "nothing_owed[].driver_ext_id",
+     "nothing_owed[].driver_ids"
     ]
    },
    {
@@ -7029,7 +7193,10 @@
     "paths": [
      "rows[].counterparty",
      "rows[].driver_ext_id",
-     "rows[].driver_ids"
+     "rows[].driver_ids",
+     "nothing_owed[].counterparty",
+     "nothing_owed[].driver_ext_id",
+     "nothing_owed[].driver_ids"
     ]
    },
    {
@@ -7040,7 +7207,16 @@
      "total_trips",
      "priced_trips",
      "ageing.total_trips",
-     "ageing.buckets[].trips"
+     "ageing.buckets[].trips",
+     "rows[].owing_trips",
+     "nothing_owed[].trips",
+     "nothing_owed[].priced_trips",
+     "no_fare_trips",
+     "groups[].bookings",
+     "groups[].no_fare_bookings",
+     "groups[].new_bookings",
+     "window.new_bookings",
+     "received.list[].bookings"
     ]
    }
   ],
@@ -7049,7 +7225,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/analytics_routes.js:416-576 (response at 532). is_receivable = payment_type in room-charge, hotel-charge or posted-for-salary (sql/schema_v62.sql:60). rows[] = {settlement_class, counterparty, partner_id, driver_ext_id, driver_ids[], driver_accounts, trips, priced_trips, amount, oldest, newest, label, age_days}, capped at 200. counterparty is a DRIVER NAME when settlement_class='salary' and th"
+  "notes": "api/receivables.js. Hotels and salary deductions, always as of today: total, received (hotel_payment), window (what the dates in the control bar added), groups[] (on_account, salary) with ageing[4], rows[] per debtor (capped at 200), nothing_owed[] and ageing{buckets[]}. counterparty is a DRIVER NAME when settlement_class=salary, so it is shaped by ID and CASH."
  },
  {
   "method": "GET",
@@ -9092,16 +9268,33 @@
   "path": "/api/ledger/policy",
   "subject": "CASH",
   "carries": [
-   "CASH"
+   "CASH",
+   "EARN",
+   "ID"
   ],
   "grain": "none",
-  "fields": [],
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "over.drivers[].person_id",
+     "over.drivers[].name",
+     "over.drivers[].ext_id"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "over.drivers[].net_revenue"
+    ]
+   }
+  ],
   "whole": [],
   "fleet": "global",
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cash.policy",
-  "notes": "api/ledger_routes.js:1713-1860. Body :1842-1859: ok, dry_run, policy{id, scope, pct, effective_from, set_by, set_at, note}, prior{pct, effective_from, set_by}|null, not_measurable, sentence, append_only, note; refusals :1777. dry_run defaults TRUE (a real transaction rolled back). Real write: INSERT ledger_policy (set_by = signedInActor or body.set_by free text >= 2 chars, set_ip). The dry-run/wri"
+  "notes": "api/ledger_routes.js (ledgerPolicyRoutes). ok, dry_run, policy, prior, not_measurable, over{drivers[], count, before, checked} (who would be over the limit, from api/driver_accounts.js), sentence, append_only, note. dry_run defaults TRUE (a real transaction rolled back). Real write: INSERT ledger_policy."
  },
  {
   "method": "POST",

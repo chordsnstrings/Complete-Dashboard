@@ -8,6 +8,7 @@
    the table of what has been recorded. */
 import { el, esc, money, tableFrom, entity, dateStr, note, glance, notRepeated, secHead } from './ui.js';
 import { recorders, defaultRecorder, recorderLabel, aed } from './deposit_core.js';
+import { correctionMark } from './correct_entry.js';
 
 /** The band a page opens with: heading, then the tiles without the verdict's own figure. */
 export const pageBand = (host, when) => {
@@ -72,6 +73,9 @@ const proofCell = (e) => (e.receipt?.held
   ? `<a class="lnk" href="/api/ledger/receipt/${esc(e.receipt.sha256)}" target="_blank" rel="noopener">photo</a>`
   : `<span class="dash" title="${esc(e.receipt?.absent_reason || 'no photo was asked for')}">—</span>`);
 
+/** The entries a total counts: no test entry, and none that was corrected. */
+export const counted = (e) => e.entry_source !== 'verification' && e.corrected_by == null && e.reverses_id == null;
+
 /** What has been recorded, newest first. `kinds` adds the column that says what each one is. */
 export function entriesTable(entries, { kinds = true, day = 'Date', signed = true, foot = null, sortId = 'entries' } = {}) {
   return tableFrom(entries, [
@@ -83,6 +87,8 @@ export function entriesTable(entries, { kinds = true, day = 'Date', signed = tru
       render: (e) => (signed ? `${Number(e.amount) > 0 ? '+' : ''}${esc(aed(e.amount))}` : esc(money(Math.abs(Number(e.amount) || 0)))) },
     { label: 'Receipt', key: 'receipt', render: proofCell },
     { label: 'Recorded by', key: 'entered_by', render: (e) => esc(recorderLabel(String(e.entered_by || '?'))) },
-    { label: 'Note', key: 'note', render: (e) => esc(e.note) },
+    /* An entry that was corrected stays in the list and says so; no total
+       counts it (sql/schema_v151.sql). */
+    { label: 'Note', key: 'note', render: (e) => esc(e.note) + correctionMark(e) },
   ].filter(Boolean), { cards: true, cardLead: 'person_name', sortable: true, sortId, foot });
 }

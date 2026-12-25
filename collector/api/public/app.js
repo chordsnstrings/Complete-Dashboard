@@ -126,9 +126,9 @@ const VIEWS = [
   { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'What charging costs, by wallet, by car and by day, from PowerDrive' },
   { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now' },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled' },
-  { id: 'settlement', label: 'How riders pay', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'How each ride is paid for, how much cash drivers hold, and what is still unpaid' },
-  { id: 'corporate', label: 'Hotels and companies', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'Hotel and company bookings, with the cost of each ride as well as its price' },
-  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Finance', grp: 'Cash and balances', sub: 'The percentage of what a driver generates that this fleet keeps their obligations within — stored and effective-dated rather than compiled in, with every line it has ever had and who moved it' },
+  { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe' },
+  { id: 'corporate', label: 'Hotel and corporate accounts', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'What hotel and company rides earn, who pays for them, and what is still owed' },
+  { id: 'advances', label: 'Advances', ic: '⊖', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver owes the fleet, and how that stands against the advance limit' },
   /* ABOVE Bank reconciliation, deliberately, and this is not a cosmetic
      ordering. Reconciliation's "bank payout" is the sum of what drivers earned
      over a period — a month on that page, built from the same daily figures
@@ -176,17 +176,18 @@ const VIEWS = [
   { id: 'receipts', label: 'Provider statements', ic: '⑉', sec: 'Finance', grp: 'Checks', sub: 'Every amount a provider sent us: the dates it covers, what it is, and whether it is counted' },
   { id: 'provenance', label: 'Audit trail', ic: '⌗', sec: 'Finance', grp: 'Checks', sub: 'How Net Revenue is built, feed by feed' },
   /* ── Record ──────────────────────────────────────────────────────────── */
-  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record a driver handing cash back, and see who is carrying the most — the leg that turns cash in hand from a guess into a balance' },
-  { id: 'advances', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'What each driver owes against what they generate, the line they are kept within, and the form that records a new advance, a repayment or a deduction' },
-  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One entry per driver per month, all in — what payroll decided, recorded here rather than derived' },
+  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds' },
+  { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'Record money a driver now owes the fleet, or has paid back' },
+  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One salary per driver per month, as the payroll decided it' },
   { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for' },
   { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total' },
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof' },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for' },
-  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'What each driver was holding on the day it was counted — the one figure this ledger cannot derive, and the one that turns an exposure from not-measurable into a number' },
+  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there' },
+  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
-  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
+  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet' },
   { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, whose job it is, and closing the month' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in' },
@@ -749,6 +750,7 @@ const PAGE_OF = {
   'online-time': './onlinetime.js',
   'same-person': './sameperson.js',
   'top-performers': './topearners.js',
+  advance: './advance.js',
   advances: './advances.js',
   airport: './airport.js',
   analyst: './analyst.js',
@@ -888,8 +890,9 @@ V.notfound = async (root) => {
   /* Cheap and good enough to catch the two cases that actually happen: a page
      renamed since the link was written (#hotels → Corporate & hotels) and a
      typo close to a real id. Matched on the LABEL as well as the id, which is
-     what gets #hotels to the page that holds the hotel channel. */
-  const needle = typed.toLowerCase();
+     what gets #hotels to the page that holds the hotel channel, and one hotel
+     or two is the same word: the label is "Hotel and corporate accounts". */
+  const needle = typed.toLowerCase().replace(/(..)s$/, '$1');
   const near = needle.length >= 3
     ? VIEWS.filter((v) => v.id.includes(needle) || needle.includes(v.id)
       || v.label.toLowerCase().includes(needle)).slice(0, 4)
@@ -1300,6 +1303,7 @@ V['driver-category'] = async (root) => (await page('driver-category')).renderDri
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
 V.where = async (root) => (await page('where')).renderWhere(root);
 V.income = async (root) => (await page('income')).renderIncome(root);
+V.advance = async (root) => (await page('advance')).renderAdvance(root);
 V['hotel-payment'] = async (root) => (await page('hotel-payment')).renderHotelPayment(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);

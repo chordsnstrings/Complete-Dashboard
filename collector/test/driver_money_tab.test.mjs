@@ -223,22 +223,21 @@ console.log('\na driver who has a record');
      What stays here is the positions row, which never carried a flow. */
   check('the positions row carries no lifetime cash figure',
     !tiles.some((t) => /Cash taken/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('and still names what is STILL HELD, which is a position',
-    tiles.some((t) => /Still held/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('while still held is sourced from the stated opening',
-    /stated opening position/.test(tiles.find((t) => /Still held/i.test(t)) || ''), tiles.find((t) => /Still held/i.test(t)));
+  check('and still names the CASH HELD, which is a position',
+    tiles.some((t) => /Cash held/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
+  check('and says from when it is counted',
+    /since he was counted on|from the last 30 days: he has no opening count/.test(tiles.find((t) => /Cash held/i.test(t)) || ''), tiles.find((t) => /Cash held/i.test(t)));
   check('the retired window panel is gone, so two flows of one window cannot disagree on one tab',
     !(await page.$('[data-panel="driver-money-window"]')));
 
   const stand = await page.$eval('[data-panel="driver-money"]', (e) => e.innerText);
-  check('what they owe is the headline', /OWED IN TOTAL/i.test(stand), stand.slice(0, 200));
-  check('with the advance balance beside it', /ADVANCES OUTSTANDING/i.test(stand));
-  check('and where they sit against the line', /AGAINST THE LINE/i.test(stand));
-  check('and the balance tile says it is a position rather than a total over those dates',
-    /as it stands now, not over the window/.test(stand), stand.slice(0, 400));
-  check('the cash term is shown as its PARTS, not as a total to be trusted',
-    /counted on 1 Jan 2026, plus/.test(stand) && /less .* handed in over/.test(stand),
-    stand.slice(0, 600));
+  /* The review of 2026-12-25: these tiles are his row of the advance book, so
+     the two pages cannot give one driver two exposures or two cash figures. */
+  check('what they owe is the headline', /^[^\n]*\n+NET OWED/i.test(stand), stand.slice(0, 200));
+  check('with the advances and the deductions in it named beside it', /advances AED [\d,.]+, deductions AED/i.test(stand), stand.slice(0, 300));
+  check('and where they stand against the limit, with the way it is worked out', /EXPOSURE/i.test(stand) && /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(stand));
+  check('and Net Revenue says which days it covers', /NET REVENUE, 90 DAYS/i.test(stand), stand.slice(0, 400));
+  check('the cash is shown as its PARTS, not as a total to be trusted', /Cash held is .*of cash fares/.test(stand), stand.slice(0, 900));
 
   /* ONE PERSON'S ENTRIES, NOT THE FLEET'S. */
   const names = await page.$$eval('[data-panel="driver-money-register"] tbody tr',
@@ -359,6 +358,22 @@ console.log('\na wrong entry is corrected by a second entry');
   const after = await rows();
   check('Record writes it, and the wrong entry stays in the list, marked and no longer correctable', sent.length === 2 && sent[1].dry_run === false && sent[1].reverses_id === 9001
     && after.length === before.length && after.some((x) => /corrected by entry 92/i.test(x.t) && !x.id) && !after.some((x) => x.id === '9001'), JSON.stringify([sent[1], after]));
+  await ctx.close();
+}
+
+console.log('\na driver on a person, with nothing recorded, who still holds cash');
+{
+  /* Where their money is said AED 3,265 with the driver and Where they stand
+     said only "nothing has ever been recorded" (review of 2026-12-25).
+     REVERSION RUN: `if (book0?.rows?.[0]) stand(book0); else` taken out, 1 fails. */
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="driver-money"] .kpi, [data-panel="driver-money"] .note', { timeout: 20000 });
+  const [w, s] = await page.evaluate(() => ['driver-money-where', 'driver-money'].map((k) => document.querySelector(`[data-panel="${k}"]`).innerText));
+  const held = /With the driver\s+(AED [\d,.]+)/i.exec(w)?.[1];
+  check('Where they stand prints the same cash as Where their money is, and that nothing is recorded as owed',
+    Boolean(held) && new RegExp(`Cash held\\s+(at most )?${held}`, 'i').test(s) && /No advance or deduction is recorded for him/.test(s), `${held} | ${s.slice(0, 400)}`);
   await ctx.close();
 }
 

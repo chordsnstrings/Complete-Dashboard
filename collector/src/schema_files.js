@@ -516,4 +516,7 @@ export const SCHEMA_FILES = [
      Salik statement and its crossings, what is set aside, and closed months
      (docs/MASTER-PLAN.md Stage 3). */
   'schema_v157.sql',
+  /* An opening cash count of 0 is a count, not a blank: the two checks that
+     refused an amount of nought now allow it for that one entry type. */
+  'schema_v160.sql',
 ];

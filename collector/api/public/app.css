@@ -3386,6 +3386,9 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
     clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
   }
   .tcards tbody{display:block}
+  /* A total row under cards is a card too: without this it shrank to its words
+     and stood at the left edge, half the width (2026-12-25, every page with a
+     total under cards; the garage and car pages had said it for themselves). */
   .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
   .tcards .tsbox .tscroll table tfoot td:not(.cardlead){border-top:0}
   .tcards tbody tr{
@@ -3547,6 +3550,25 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
   background: var(--sunken, rgba(127,127,127,.06)); border-radius: 0 8px 8px 0;
   font-size: var(--t8); line-height: 1.5; }
 .depactions { display: flex; flex-wrap: wrap; gap: 10px; }
+/* The Record pages (2026-12-25): kinds in groups under a heading, a link line
+   to another form, the tick that says "a second, separate one", and the boxes
+   inside a list of drivers (Monthly payroll, Opening cash balances). */
+.depkinds { display: flex; flex-direction: column; gap: 10px; }
+/* Why a cash figure is "at most". Its own class and not .stack: a line folded
+   into the note count left the next one pulled up over the table above it. */
+.held-why > .cap { margin: 4px 0 0; }
+.depgrp { font-size: var(--t5); color: var(--muted); }
+.depcheck { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--t6); cursor: pointer; }
+.depcheck input { width: 20px; height: 20px; }
+.depactions .btn:disabled { opacity: .42; cursor: not-allowed; }
+/* The floating chat button covers the right edge of a wide table: the hotel
+   accounts page keeps that strip free. */
+@media (min-width: 900px) { .chat-gutter { padding-right: 64px; } }
+.corp-leak .k { white-space: normal; overflow: visible; }
+.form-link { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.pay-filter, .pay-add { max-width: 340px; margin: 10px 0; }
+.tbl .depinput { min-width: 9em; }
+.tbl .opencell, .tbl .salcell { text-align: right; font-variant-numeric: tabular-nums; }
 .depactions .btn { min-height: 44px; padding: 0 18px; }
 
 @media (max-width: 560px) {

@@ -228,18 +228,19 @@ const cr = (CE.drivers || []).find((r) => r.driver_ext_id === ID) || {};
 check('cash in hand: no statement cash from the tail (not 12.86), and the week named',
   cr.statement_cash == null && CE.running_week?.[0]?.from === W0, JSON.stringify({ c: cr.statement_cash, w: CE.running_week }));
 
-/* …and the settlement cash page says so where its statement figures go
-   empty (CAL-M1b review): with the tail left out, a running-week window has
-   no statement cash at all on production (Uber's payouts carry none), and the
-   tile and column fell back on "no payout statement covers this window" and
-   "the platform statement feeds reach back about 192 days" — false reasons. */
+/* …and the cash page says so (CAL-M1b review; rebuilt 2026-12-25). Its answer
+   is /api/money/cash-held now: the platform's own figure leaves the running
+   week out, and the page names that week and why, in place of a dash that was
+   once put down to "no payout statement covers this window". REVERSION TRIED:
+   the running-week cell dropped from settlement.js, 1 fails. */
 {
+  const H = await get(`/api/money/cash-held?${OPEN}`);
+  const hr = (H.people || []).find((r) => r.name === cr.driver_name || r.name === cr.name) || (H.people || [])[0] || {};
+  check('cash held: no platform figure from the running week, and the week named', hr.statement_cash == null
+    && H.running_week?.[0]?.from === W0 && /has not filed a statement for this week/.test(H.running_week[0].why || ''), JSON.stringify({ c: hr.statement_cash, w: H.running_week }));
   const setSrc = readFileSync(new URL('../api/public/settlement.js', import.meta.url), 'utf8');
-  check('settlement: "Cash the platforms report" names the running week, present or absent',
-    (setSrc.match(/\+ reportedRunning \}/g) || []).length === 2 && /sub: reportedNone/.test(setSrc)
-      && /na: reportedNone/.test(setSrc) && /rev\?\.running_week/.test(setSrc));
-  check('…and the Statement cash column and its cells give the running week as the reason',
-    /absent: colRunning\.length/.test(setSrc) && /title="\$\{esc\(colRunning\.length/.test(setSrc));
+  check('…and the page prints that week with the reason, not a bare dash',
+    /label: 'Platform’s own figure, this week'/.test(setSrc) && /running\[0\]\.why/.test(setSrc) && /none: 'Not filed yet'/.test(setSrc));
 }
 
 const [tr] = await q(`SELECT external_id FROM trip WHERE driver_ext_id = $1 AND requested_at::date = $2::date LIMIT 1`, [ID, shift(W0, 1)]);

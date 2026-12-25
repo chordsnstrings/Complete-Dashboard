@@ -435,7 +435,7 @@ export function costRoutes(app, { q, wrap, tx }) {
         const drove = Number(w.n);
         checks.push(people < drove ? { ok: false, text: `The total covers ${people} ${people === 1 ? 'person' : 'people'}, and ${drove} drivers completed a booking for ${who.name} in ${monthName(month)}. Check that it is everybody\u2019s pay.` }
           : { ok: true, text: `${drove} ${drove === 1 ? 'driver' : 'drivers'} completed a booking for ${who.name} in ${monthName(month)}, and the total covers ${people} ${people === 1 ? 'person' : 'people'}.` });
-        const [lines] = await tq(`SELECT count(*)::int AS n FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification' AND effective_on BETWEEN $1::date AND $2::date`, [month, last]);
+        const [lines] = await tq(`SELECT count(*)::int AS n FROM driver_ledger_standing WHERE type_code = 'salary' AND effective_on BETWEEN $1::date AND $2::date`, [month, last]);
         if (Number(lines.n)) checks.push({ ok: false, text: `${lines.n} salary ${Number(lines.n) === 1 ? 'entry is' : 'entries are'} also on Monthly payroll for ${monthName(month)}. The two are never added together: the entries count once every driver has one, and until then this total does.` });
       } else {
         if (!blank(x.vat)) { vat = money(x.vat, 'The VAT', { zero: true }); if (vat >= gross) no('The VAT is part of the total, so it must be less than it.'); net = r2(gross - vat); }

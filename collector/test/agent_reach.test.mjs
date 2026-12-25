@@ -359,7 +359,7 @@ const lb = await tool('ledger_balances', { driver_id: A });
 check('advances owed 300 (500 out, 200 back), the verification row not counted', lb.values?.advance_owed_aed === 300,
   JSON.stringify(lb.values));
 check('…cash held unknown with the reason, cash taken a ceiling', lb.values?.cash_held_aed === undefined
-  && lb.values?.cash_taken_aed === 45 && /no opening cash position/.test(lb.note || ''), JSON.stringify(lb.values));
+  && lb.values?.cash_taken_aed === 45 && /no opening cash count has been entered/.test(lb.note || ''), JSON.stringify(lb.values));
 const le = await tool('ledger_entries', { driver_id: A });
 check('the statement lists three real lines and not the verification row',
   le.values?.entries === 3 && le.rows.length === 3 && !le.rows.some((r) => /ritual/.test(r.note || '')), JSON.stringify(le.values));

@@ -123,5 +123,10 @@ check('nobody named', (await post({ reverses_id: real, note: 'wrong amount', ent
 check('a correction type picked by hand', /names the entry it undoes/.test((await post({ person_id: 1, type_code: 'correction_cash_up', amount: 10,
   effective_on: '2026-12-03', entered_by: 'ahsan', note: 'by hand' })).body.refused?.[0] || ''));
 
+/* A correction carries the wrong entry's own date. PROVED BY REVERTING,
+   2026-12-25: without the lock in correctEntry the closed month took it. */
+await q(`INSERT INTO period_lock_event (month, action, by_whom) VALUES ('2026-12-01', 'closed', 'haseeb')`);
+check('an entry in a closed month: reopen the month first', /December 2026 is closed/.test((await post({ reverses_id: real, note: 'wrong amount', entered_by: 'ahsan' })).body.refused?.[0] || ''));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

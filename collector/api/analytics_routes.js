@@ -26,6 +26,7 @@ import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
 import { readProbe } from '../src/provider_fields.js';
+import { receivables } from './receivables.js';
 
 /* A number that lives in a JSON blob is a number a provider can change into a
    word without telling us. Every numeric read out of `raw` is guarded, because
@@ -90,6 +91,17 @@ const approvalShape = async (q) => (await q(
    FROM partner WHERE platform = 'hotel'`))[0]
   || { requiring: 0, declared: 0, properties: 0 };
 
+/* A cost the hotel channel really filed: one that differs from the fare. */
+const REAL_COST = '(cost IS NOT NULL AND cost IS DISTINCT FROM price)';
+
+/* One booking's way of paying, over trip_ext: settlement_class, with the two
+   that hold two different things split by the provider's own word. */
+const METHOD_SQL = `CASE
+  WHEN lower(coalesce(payment_type, '')) = 'cash-supervisor' THEN 'cash_supervisor'
+  WHEN settlement_class = 'cash' THEN 'cash_driver'
+  WHEN lower(coalesce(payment_type, '')) IN ('pos-driver', 'pos-supervisor') THEN 'pos'
+  ELSE settlement_class END`;
+
 export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
   /* ───────────────────────── settlement ─────────────────────────
      Who settles the fare, and when. */
@@ -97,7 +109,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
   app.get('/api/settlement/mix', wrap(async (req, res) => {
     const p = range(req);
     const rows = await q(
-      `SELECT settlement_class, platform,
+      `SELECT settlement_class, platform, ${METHOD_SQL} AS method,
               count(*)::int trips,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced_trips,
               sum(price) FILTER (WHERE NOT is_complimentary) AS revenue,
@@ -105,7 +117,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*) FILTER (WHERE is_complimentary)::int foc_trips,
               min(requested_at) first_at, max(requested_at) last_at
        FROM trip_ext WHERE ${FB}
-       GROUP BY 1, 2`, p);
+       GROUP BY 1, 2, 3`, p);
     /* The hotel's COMPLETED fares paid on the driver's own card machine
        (pos-driver, classed 'card' above) — as the driver page counts them — for
        the Finance tile "Cash trips (including POS)"
@@ -184,7 +196,36 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       byClass.set(r.settlement_class, c);
     }
 
+    /* HOW THE RIDER PAID, one line per method (2026-12-25). `classes` above
+       answers "who settles it": it puts a fare paid on the driver's own card
+       machine with the cards charged in the app, and cash given to a
+       supervisor with cash the driver keeps. Each of those lands somewhere
+       else, so a page that says where the money goes needs them apart. The
+       same rows, the same fares: the methods add up to the classes. */
+    const byMethod = new Map();
+    for (const r of labelled) {
+      const m = byMethod.get(r.method) || { method: r.method, settlement_class: r.settlement_class,
+        trips: 0, priced_trips: 0, revenue: 0, km: 0, foc_trips: 0, platforms: new Set() };
+      m.trips += r.trips; m.priced_trips += r.priced_trips; m.revenue += NUM(r.revenue) || 0;
+      m.km += NUM(r.km) || 0; m.foc_trips += r.foc_trips; m.platforms.add(r.platform);
+      byMethod.set(r.method, m);
+    }
+    const methods = [...byMethod.values()].map((m) => ({
+      method: m.method, settlement_class: m.settlement_class,
+      label: METHOD[m.method].label, meaning: METHOD[m.method].meaning, lands_in: METHOD[m.method].lands_in,
+      trips: m.trips, priced_trips: m.priced_trips, foc_trips: m.foc_trips,
+      revenue: m.priced_trips ? round(m.revenue, 2) : null,
+      avg_fare: m.priced_trips ? round(m.revenue / m.priced_trips, 2) : null,
+      km: m.km ? round(m.km, 0) : null, platforms: [...m.platforms].sort(),
+    })).sort((a, b) => METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method));
+    const pricedAll = methods.reduce((a, m) => a + m.priced_trips, 0);
+
+    const faresIn = labelled.reduce((a, r) => a + (NUM(r.revenue) || 0), 0);
+
     res.json({
+      methods,
+      methods_total: { trips: labelled.reduce((a, r) => a + r.trips, 0), priced_trips: pricedAll,
+        revenue: pricedAll ? round(faresIn, 2) : null },
       total_trips: total,
       unlabelled_trips: rows.filter((r) => !r.settlement_class).reduce((a, r) => a + r.trips, 0),
       unlabelled_platforms: [...new Set(rows.filter((r) => !r.settlement_class).map((r) => r.platform))],
@@ -211,18 +252,20 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
+  /* The words the Fleet activity page uses for the same classes
+     (public/overview.js CLASS), so one way of paying has one name. */
   const LABEL = {
-    cash: 'Cash', card: 'Card', wallet: 'Wallet', on_account: 'On account',
-    salary: 'Salary deduction', complimentary: 'Complimentary',
-    off_platform: 'Settled off-platform', adjustment: 'Adjustment', other: 'Other',
+    cash: 'Cash', card: 'Card', wallet: 'Phone wallet or in the app', on_account: 'Billed to a hotel or company',
+    salary: 'Taken from a salary', complimentary: 'Free of charge',
+    off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)', other: 'Other',
   };
   const MEANING = {
     cash: 'The driver was handed money and is holding it until it is banked.',
-    card: 'Cleared through a card processor at the end of the ride.',
-    wallet: 'Apple Pay, Google Pay, PayPal and equivalents — cleared, no cash risk.',
-    on_account: 'Charged to the room or the property. Outstanding until the hotel settles.',
-    salary: 'Posted against an employee’s salary. Outstanding until payroll runs.',
-    complimentary: 'Given away. Costs a driver-hour and fuel, earns nothing.',
+    card: 'Charged to the rider’s card.',
+    wallet: 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.',
+    on_account: 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.',
+    salary: 'Taken from an employee’s salary. Owed until the payroll pays it over.',
+    complimentary: 'Given free on purpose. No fare is charged.',
     /* This used to end "the export gives no further detail", which was true of
        the trip export and is no longer true of the record. The payments report
        prices these rides like any other: 475 of Ecosine's 505 off-platform
@@ -230,11 +273,26 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        AED 59.38 — HIGHER than card (56.56) or cash (52.18) — with nothing
        collected in cash and Uber's usual 25% service fee taken out of them.
        So it is a settlement route, and one Uber pays for. */
-    off_platform: 'Uber settled the fare outside the app. It is a paid, commissioned ride like '
-      + 'any other — the payments report prices these at a slightly HIGHER average fare than '
-      + 'card or cash, with no cash collected — so it is a settlement route and not unpaid work.',
-    adjustment: 'A derived charge — split fare, credit or correction.',
+    off_platform: 'Uber collected the fare outside its app and pays it out like any other fare.',
+    adjustment: 'Not a way of paying: a split fare, a credit or a correction Uber made.',
   };
+
+  /* Where the money of each way of paying goes first. `lands_in` names the
+     figure of the product that holds it next, so a reader can follow it. */
+  const METHOD = {
+    card: { label: 'Card through the platform', meaning: 'Charged to the rider’s card by the platform.', lands_in: 'platform' },
+    wallet: { label: LABEL.wallet, meaning: MEANING.wallet, lands_in: 'platform' },
+    off_platform: { label: LABEL.off_platform, meaning: MEANING.off_platform, lands_in: 'platform' },
+    cash_driver: { label: 'Cash to the driver', meaning: 'The driver keeps it until he hands it in.', lands_in: 'cash_drivers' },
+    cash_supervisor: { label: 'Cash to a supervisor', meaning: 'The office has it already.', lands_in: 'cash_office' },
+    pos: { label: 'Card machine in the car', meaning: 'Paid on the fleet’s own card machine; it goes to the bank.', lands_in: 'bank' },
+    on_account: { label: LABEL.on_account, meaning: MEANING.on_account, lands_in: 'receivable' },
+    salary: { label: LABEL.salary, meaning: MEANING.salary, lands_in: 'receivable' },
+    complimentary: { label: LABEL.complimentary, meaning: MEANING.complimentary, lands_in: 'nothing' },
+    adjustment: { label: LABEL.adjustment, meaning: MEANING.adjustment, lands_in: 'platform' },
+    other: { label: 'Other', meaning: 'A payment word no rule here knows.', lands_in: 'unknown' },
+  };
+  const METHOD_ORDER = Object.keys(METHOD);
 
   /* Cash in drivers' hands. The count is knowable on every channel; the VALUE
      is knowable only where a fare has been collected for the trip. That used
@@ -528,173 +586,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
-  /* What is owed, and by whom. */
+  /* What hotels, companies and staff owe, as of today: one balance, its
+     ageing, its debtors and what has been received (api/receivables.js). The
+     window filters the new billings only; ?as_of= asks for an earlier day. */
   app.get('/api/settlement/receivables', wrap(async (req, res) => {
-    /* A booking a recorded hotel payment settled (POST /api/money/hotel-payment,
-       sql/schema_v147.sql) is no longer outstanding. Before it, this page said
-       "nothing records a receivable being settled" and kept counting a booking
-       the fleet's money page had moved to In the bank (review of 2026-12-24). */
-    const RECV_OPEN = ' AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb'
-      + ' WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)';
-    const p = range(req);
-    /* One counterparty, one row.
-       ─────────────────────────────────────────────────────────────────────
-       The group key included driver_ext_id, so a hotel's debt was split by
-       whichever driver happened to run each booking. Le Meridien appeared
-       EIGHT times in production — 3,155 / 2,245 / 1,215 / 830 / 720 / 285 /
-       95 / 70 — and so did Aloft, in a 29-row table over about 13 real
-       counterparties, above a tile reading "Counterparties 29 — every one of
-       them listed below". Nobody chasing that debt rings a driver about a
-       hotel's room charges.
-
-       The driver ids are kept, as an array, because they are the drill-down: a
-       salary deduction IS a person, and a property's row can still say which
-       drivers ran the work. */
-    const KEY = `settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END`;
-    const rows = await q(
-      `SELECT settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END AS counterparty,
-              max(partner_id) AS partner_id,
-              (array_agg(driver_ext_id ORDER BY driver_ext_id)
-                 FILTER (WHERE driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
-              array_remove(array_agg(DISTINCT driver_ext_id), NULL) AS driver_ids,
-              /* AN ACCOUNTS READING, AND IT IS THE RIGHT ONE — so it is named
-                 that way rather than folded.
-                 ──────────────────────────────────────────────────────────
-                 This was called drivers and it was the one genuinely ambiguous
-                 count in the driver-vs-account sweep. It is the SIZE OF THE
-                 driver_ids ARRAY beside it — the drill-down the comment above
-                 says is deliberate — and api/custody_sql.js's rule is that the
-                 count beside a list has to be a count OF that list. The list
-                 is ids, so the count is ids.
-
-                 It is also not inflated in practice: measured on production
-                 over from=2026-06-01&to=2026-09-16 it comes to 31 across every
-                 counterparty and the register changes none of them, because
-                 the ids on the big rows are hotel ObjectIds the register does
-                 not alias, and the one that IS an alias
-                 (6a423abb13880329d04e1999) survives only because none of its
-                 partners is filed against the same counterparty. The grouping
-                 already puts one counterparty per row, so the person question
-                 is not the one this row asks.
-
-                 Renamed rather than left alone, because nothing renders it
-                 today and a field called drivers that counts accounts is a
-                 trap for whoever renders it first. */
-              count(DISTINCT driver_ext_id)::int driver_accounts,
-              count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              min(requested_at) oldest, max(requested_at) newest
-       FROM trip_ext
-       WHERE ${FB} AND is_receivable${RECV_OPEN}
-       GROUP BY 1, 2 ORDER BY amount DESC NULLS LAST LIMIT 200`, p);
-    // Same rule: the outstanding total is a sum over the table, not over the
-    // page. A receivables figure that quietly excludes its own tail is worse
-    // than no figure, because somebody will reconcile against it.
-    const [t] = await q(
-      // Counted over the same grouping the list uses, for the same reason as
-      // cash exposure: the tile has to describe the list it sits above.
-      `SELECT count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              (SELECT count(*)::int FROM (
-                 SELECT 1 FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}
-                 GROUP BY ${KEY}) g) AS counterparties
-       FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}`, p);
-
-    /* ── how old the debt is, over the DEBT rather than over the window ────
-       oldest_days was min(requested_at) inside the same window as everything
-       else, so at days=7 the oldest receivable could not exceed seven days and
-       at days=30 it could not exceed thirty. The tone that warns on debt over
-       sixty days was therefore unreachable at any range a reader would pick,
-       on the page whose entire subject is money that has been owed too long.
-
-       Ageing is a property of the receivable, not of the range chip, so this
-       drops the lower bound and keeps the upper one — "as at the end of the
-       selected window". Nothing here records settlement, so every receivable
-       booking is treated as outstanding, which the response says in words.
-
-       sql/schema_v30.sql carries a partial index matching is_receivable's own
-       expression so this does not become a full scan of 253,000 trips. */
-    /* Bound with [to, platform, fleet] rather than the usual four: there is no
-       lower bound to bind, and a $1 nothing references is a parameter Postgres
-       cannot infer a type for. */
-    const RECV_TO_DATE = `local_day <= $1::date AND is_booking AND is_receivable${RECV_OPEN}
-       AND ($2::text IS NULL OR platform=$2) AND ($3::text IS NULL OR fleet_id=$3)`;
-    const AGE = (lo, hi) => `($1::date - local_day) >= ${lo}`
-      + (hi == null ? '' : ` AND ($1::date - local_day) <= ${hi}`);
-    /* Counted over the same pair the list groups on, so "3 counterparties in
-       0-30 days" means the same three rows a reader can scroll to. Counting
-       distinct driver_ext_id here instead would split one hotel's debt across
-       whichever drivers ran its bookings — the exact error the KEY comment
-       above describes, arriving by a different route. */
-    const CPARTY = `(settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)`;
-    const [age] = await q(
-      `SELECT min(requested_at) AS oldest,
-              count(*)::int trips,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(0, 30)})::int c_0_30,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(31, 60)})::int c_31_60,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(61, 90)})::int c_61_90,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(91, null)})::int c_90_plus,
-              count(*) FILTER (WHERE ${AGE(0, 30)})::int n_0_30,
-              count(*) FILTER (WHERE ${AGE(31, 60)})::int n_31_60,
-              count(*) FILTER (WHERE ${AGE(61, 90)})::int n_61_90,
-              count(*) FILTER (WHERE ${AGE(91, null)})::int n_90_plus,
-              sum(price) FILTER (WHERE ${AGE(0, 30)}) AS a_0_30,
-              sum(price) FILTER (WHERE ${AGE(31, 60)}) AS a_31_60,
-              sum(price) FILTER (WHERE ${AGE(61, 90)}) AS a_61_90,
-              sum(price) FILTER (WHERE ${AGE(91, null)}) AS a_90_plus
-       FROM trip_ext WHERE ${RECV_TO_DATE}`, [p[1], p[2], p[3]]);
-    res.json({
-      rows: rows.map((r) => ({
-        ...r, amount: r.priced_trips ? round(r.amount, 2) : null,
-        label: LABEL[r.settlement_class] || r.settlement_class,
-        age_days: r.oldest ? Math.floor((Date.now() - Date.parse(r.oldest)) / 864e5) : null,
-      })),
-      /* Unknown is null, not 0. With receivable bookings on record and not one
-         of them priced, this answered 0 and #settlement/receivables printed
-         "Outstanding AED 0.00 across N bookings, N of which carry no fare" —
-         a measured nought over bookings nobody valued. A nought stays for the
-         one case it is true: no receivable booking at all. The page's sub-line
-         already names the unpriced count, which is the reason. */
-      total: t?.priced_trips ? round(NUM(t.amount) || 0, 2) : (t?.trips ? null : 0),
-      total_trips: t?.trips || 0,
-      counterparties: t?.counterparties || 0,
-      priced_trips: t?.priced_trips || 0,
-      /* Measured over every receivable up to the end of the window, not over
-         the window — see RECV_TO_DATE above. */
-      oldest_days: age?.oldest ? Math.floor((Date.now() - Date.parse(age.oldest)) / 864e5) : null,
-      /* RECV_TO_DATE binds only the upper end, so this really is the oldest
-         unsettled booking on record. The tile has always branched on this flag
-         and the response has never sent it, so the page has been telling every
-         reader the figure was bounded by their window when it never was. */
-      ages_over_all_time: true,
-      ageing: {
-        as_at: p[1],
-        note: 'A receivable leaves this list only when a hotel payment recorded on Where the money is settles '
-          + 'its booking; every other receivable booking up to the end of the selected window is counted as '
-          + 'outstanding. Ageing is measured from the booking date.',
-        total_trips: age?.trips || 0,
-        buckets: [
-          { label: '0-30 days', trips: age?.n_0_30 || 0, counterparties: age?.c_0_30 || 0,
-            amount: round(NUM(age?.a_0_30) || 0, 2) },
-          { label: '31-60 days', trips: age?.n_31_60 || 0, counterparties: age?.c_31_60 || 0,
-            amount: round(NUM(age?.a_31_60) || 0, 2) },
-          { label: '61-90 days', trips: age?.n_61_90 || 0, counterparties: age?.c_61_90 || 0,
-            amount: round(NUM(age?.a_61_90) || 0, 2) },
-          { label: 'over 90 days', trips: age?.n_90_plus || 0, counterparties: age?.c_90_plus || 0,
-            amount: round(NUM(age?.a_90_plus) || 0, 2) },
-        ],
-      },
-      shown: rows.length,
-      truncated: (t?.counterparties || 0) > rows.length,
-    });
+    const [from, to, platform, fleet] = range(req);
+    const dated = req.query.from || req.query.to || req.query.days || req.query.period;
+    res.json(await receivables(q, { from: dated ? from : null, to: dated ? to : null, platform, fleet,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.as_of || '')) ? { today: String(req.query.as_of) } : {}) }));
   }));
 
   /* ───────────────────────── corporate / hotel channel ─────────────────────
@@ -707,7 +606,11 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT count(*)::int bookings,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced,
               sum(price) FILTER (WHERE NOT is_complimentary) revenue,
-              sum(cost)  FILTER (WHERE NOT is_complimentary) cost,
+              sum(cost)  FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) cost,
+              sum(price) FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) costed_revenue,
+              count(*) FILTER (WHERE NOT is_complimentary AND ${REAL_COST})::int costed_bookings,
+              count(*) FILTER (WHERE price = 0 AND NOT is_complimentary)::int zero_fare_trips,
+              count(*) FILTER (WHERE price IS NULL AND NOT is_complimentary)::int unpriced_trips,
               sum(distance_km) FILTER (WHERE has_distance) km,
               sum(deadhead_km) deadhead_km,
               count(*) FILTER (WHERE deadhead_km IS NOT NULL)::int deadhead_measured,
@@ -740,11 +643,22 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     res.json({
       ...s,
       revenue: s.priced ? round(s.revenue, 2) : null,
-      // A cost figure only means something if it is a DIFFERENT number from the
-      // fare. The hotel report returns one money value per booking; recording
-      // it twice produced a gross margin of exactly zero on every property.
-      cost: s.cost != null ? round(s.cost, 2) : null,
-      has_cost: s.cost != null && s.priced > 0 && round(s.cost, 0) !== round(s.revenue, 0),
+      /* A COST ONLY WHERE THE CHANNEL FILES ONE (2026-12-25). The hotel
+         report has one money figure per booking, and src/sources/hotel.js
+         writes it to price and, where the report also computed a price, to
+         cost again. The page took the sum of one from the sum of the other
+         and called the difference "Kept": read on production over
+         25 Nov – 24 Dec, every booking that carries both carries the same
+         number twice, so the AED 5,650.00 was the fare of the bookings with
+         NO cost, and not a dirham of profit. A cost is now a cost only on a
+         booking where it differs from the fare, and Gross Profit is taken
+         over those bookings alone. */
+      cost: s.costed_bookings ? round(s.cost, 2) : null,
+      has_cost: s.costed_bookings > 0,
+      costed_revenue: s.costed_bookings ? round(s.costed_revenue, 2) : null,
+      gross_profit: s.costed_bookings ? round(NUM(s.costed_revenue) - NUM(s.cost), 2) : null,
+      cost_absent_reason: s.costed_bookings ? null
+        : 'The hotel system files the price of the ride as its cost, so there is no real cost to take off.',
       avg_fare: s.priced ? round(NUM(s.revenue) / s.priced, 2) : null,
       km: round(s.km, 0),
       revenue_per_km: s.priced && NUM(s.km) > 0 ? round(NUM(s.revenue) / NUM(s.km), 2) : null,
@@ -817,7 +731,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*)::int bookings,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced,
               sum(price) FILTER (WHERE NOT is_complimentary) revenue,
-              sum(cost)  FILTER (WHERE NOT is_complimentary) cost,
+              sum(cost)  FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) cost,
+              sum(price) FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) costed_revenue,
               sum(distance_km) FILTER (WHERE has_distance) km,
               avg(deadhead_km) avg_deadhead_km,
               count(*) FILTER (WHERE is_complimentary)::int foc,
@@ -834,6 +749,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       ...r,
       revenue: r.priced ? round(r.revenue, 2) : null,
       cost: r.cost != null ? round(r.cost, 2) : null,
+      costed_revenue: r.costed_revenue != null ? round(r.costed_revenue, 2) : null,
       avg_fare: r.priced ? round(NUM(r.revenue) / r.priced, 2) : null,
       km: round(r.km, 0),
       revenue_per_km: r.priced && NUM(r.km) > 0 ? round(NUM(r.revenue) / NUM(r.km), 2) : null,
@@ -1046,7 +962,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT ${Object.entries(kinds).map(([k, w]) => `count(*) FILTER (WHERE ${w})::int "${k}"`).join(', ')},
               count(*)::int total,
               sum(price) FILTER (WHERE ${kinds.overrun}) overrun_value,
-              sum(cost)  FILTER (WHERE ${kinds.complimentary}) foc_cost,
+              sum(cost)  FILTER (WHERE ${kinds.complimentary} AND ${REAL_COST}) foc_cost,
+              sum(price) FILTER (WHERE ${kinds.complimentary}) foc_fare,
               sum(distance_km) FILTER (WHERE ${kinds.complimentary} AND has_distance) foc_km,
               sum(duration_s)  FILTER (WHERE ${kinds.complimentary}) foc_seconds,
               sum(deadhead_km) FILTER (WHERE ${kinds.deadhead_exceeds_fare}) wasted_km
@@ -1055,7 +972,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     const rows = only ? await q(
       `SELECT external_id, requested_at, ended_at, driver_name, driver_ext_id, plate,
               coalesce(partner_name, partner_id) property, partner_id, product, payment_type,
-              settlement_class, price, cost, distance_km, deadhead_km, hours, room_no,
+              settlement_class, price, CASE WHEN ${REAL_COST} THEN cost END AS cost, distance_km, deadhead_km, hours, room_no,
               trip_purpose, over_run, has_authorization, authorization_pending,
               authorization_status, guest_id
        FROM trip_ext WHERE ${F} AND platform = 'hotel' AND ${kinds[only]}
@@ -1081,6 +998,10 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
         // given away is measured in the things that ARE recorded: distance and
         // the driver's time.
         foc_cost: round(counts[0]?.foc_cost, 2),
+        /* What the free rides would have been charged: the hotel system keeps
+           the figure on the booking (AED 430.00 over 7 rides in the 30 days
+           to 24 Dec 2026). It is a fare nobody paid, never a cost. */
+        foc_fare: round(counts[0]?.foc_fare, 2),
         foc_km: round(counts[0]?.foc_km, 1),
         foc_hours: counts[0]?.foc_seconds ? round(counts[0].foc_seconds / 3600, 1) : null,
         wasted_km: round(counts[0]?.wasted_km, 1),
@@ -1091,21 +1012,22 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
+  /* Three things that sound alike, each named once: a free ride (given free
+     on purpose), an unpriced booking (no fare at all) and a zero-fare booking
+     (a fare of AED 0.00 that nobody marked as free). */
   const LEAK_LABEL = {
-    complimentary: 'Given away', overrun: 'Ran past the booked hours',
-    unpriced: 'No fare recorded', zero_priced: 'Priced at zero',
-    unauthorized: 'Charged with no approved authorisation',
-    deadhead_exceeds_fare: 'Drove further to reach the job than the job itself',
-    missing: 'Flagged as a missing trip by the booking system',
+    complimentary: 'Complimentary rides (given free)', overrun: 'Ran past the booked hours',
+    unpriced: 'Unpriced bookings (no fare at all)', zero_priced: 'Zero-fare bookings (AED 0.00, not marked free)',
+    unauthorized: 'Charged without an approval',
+    deadhead_exceeds_fare: 'Longer drive to the pickup than the ride itself',
+    missing: 'Marked as a missing trip by the hotel system',
   };
   const LEAK_WHY = {
-    complimentary: 'A driver-hour and the fuel were spent; nothing was billed. This channel reports no '
-      + 'delivery cost, so what was given away is measured in distance and driver time.',
+    complimentary: 'Given free on purpose. Nothing was charged; the fare shown is what the ride would have cost.',
     overrun: 'An hourly charter that ran over its booked hours. Whether the extra time was billed '
       + 'is not in this record — it is worth checking against the invoice.',
-    unpriced: 'The booking closed without a fare. Either it was never billed or the price never '
-      + 'reached us; both are worth a query.',
-    zero_priced: 'A completed booking with a fare of exactly zero that is not marked complimentary.',
+    unpriced: 'The booking has no fare. Either it was never billed or the price never reached FleetMirror.',
+    zero_priced: 'The fare is AED 0.00 and the ride is not marked as free. Ask the hotel desk why.',
     /* This said "with no authorisation object attached", which is what the
        column used to measure and is false of every booking in the category
        today: the provider attaches the object when the booking is RAISED, and

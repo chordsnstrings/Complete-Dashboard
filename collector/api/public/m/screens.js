@@ -59,7 +59,7 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'missing', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'missing', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
@@ -90,6 +90,9 @@ export function titleFor(view, param) {
        than "Built for a bigger screen" (audit, target #15). */
     target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
+    revenue: ['Money', WINDOW_NOTE()],
+    unit: ['Money', WINDOW_NOTE()],
+    settlement: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
     'online-time': ['Late starts', 'Who came online after the start time'],
     /* Rendered by the desktop module through SCREENS.fallback, like every
@@ -114,7 +117,7 @@ export function titleFor(view, param) {
     vehicle: [param || 'Vehicle', 'Everything on this car'],
     /* Named, even where the screen is the fallback: a header reading
        "insights" is the router's word for the page, not the product's. */
-    corporate: ['Hotels and companies', 'The hotel channel'],
+    corporate: ['Hotel and corporate accounts', 'What they earn and still owe'],
     credentials: ['Credentials', 'Tested before they are stored'],
     analyst: ['Automated findings', 'Patterns the data confirms'],
     optimise: ['Where cars wait', 'And which cars to move'],
@@ -151,15 +154,17 @@ export function titleFor(view, param) {
        wide tables, which names nothing and helps nobody. */
     /* A screen of its own since 2026-12-14 (charging(), below). */
     charging: ['Charging', 'Every car\u2019s charges, yesterday and today'],
-    advances: ['Advance or deduction', 'What each driver owes'],
+    advances: ['Advances', 'What each driver owes'],
+    advance: ['Advance or deduction', 'Built for a bigger screen'],
+    'hotel-payment': ['Hotel payment', 'Built for a bigger screen'],
     salary: ['Monthly payroll', 'One entry per driver per month'],
     opening: ['Opening cash balances', 'What each driver was holding when counted'],
     'monthly-totals': ['Payroll and Salik totals', 'The two figures Gross Profit waits for'],
     'salik-statement': ['Salik statement', 'Load it as a file'],
     'record-cost': ['Cost or supplier bill', 'What we spent, with its proof'],
     missing: ['What is missing', 'And closing the month'],
-    'import-sheet': ['Import a sheet', 'History from a spreadsheet'],
-    policy: ['Advance limit', 'The percentage obligations are kept within'],
+    'import-sheet': ['Import a sheet', 'Balances from a spreadsheet'],
+    policy: ['Advance limit', 'The most a driver may owe, as a share of Net Revenue'],
     /* Flights landing and the fleet's airport trips (2026-11-16): a desktop
        page with two charts and four tables; named here so the phone's
        fallback header is not the router's word. */
@@ -831,7 +836,8 @@ async function moneyScreen(deck, ctx) {
      has EARNED and does not HOLD. That distinction is the reason this screen
      exists on a phone, so it is the headline rather than a tile. */
   const cls = settle?.classes || [];
-  const owed = cls.filter((c) => ['cash', 'on_account', 'salary'].includes(c.settlement_class))
+  /* Cash a supervisor took is in the office already, so it is not owed. */
+  const owed = (settle?.methods || []).filter((c) => ['cash_drivers', 'receivable'].includes(c.lands_in))
     .reduce((a, c) => a + (n(c.trips) || 0), 0);
   const routed = cls.reduce((a, c) => a + (n(c.trips) || 0), 0);
 
@@ -853,7 +859,7 @@ async function moneyScreen(deck, ctx) {
   const inAll = n(k.accounted);
   const statement = lede(deck, {
     claim: owed && routed
-      ? `${Math.round((owed / routed) * 100)}% of bookings are still to be collected`
+      ? `${Math.round((owed / routed) * 100)}% of bookings were not paid to the platform or the bank`
       : `${money(inAll ?? total)} in`,
     sub: (owed && routed
       ? `${fmt(owed)} of ${fmt(routed)} bookings settled into a driver's hand, onto a room, or `
@@ -1519,7 +1525,7 @@ async function more(deck) {
   deck.append(el('p', 'm-sec', 'Analyse'));
   rows(deck, [
     row({ title: 'Where cars wait', sub: 'and which cars to move', value: '›', to: href('optimise') }),
-    row({ title: 'Hotels and companies', sub: 'the hotel channel', value: '›', to: href('corporate') }),
+    row({ title: 'Hotel and corporate accounts', sub: 'what they earn and still owe', value: '›', to: href('corporate') }),
     /* Under Analyse and not under "On the desktop", which is where a view with
        no phone screen goes. It has one now. */
     row({ title: 'Settlements received', sub: 'every transfer a platform made', value: '›', to: href('payouts') }),
@@ -2455,75 +2461,52 @@ function carCharging(deck, cd) {
   }
 }
 
-/* ── corporate ──────────────────────────────────────────────────────────── */
+/* ── corporate ────────────────────────────────────────────────────────────
+   Gross Revenue and what is still owed, as the desktop page has led with since
+   2026-12-25. The screen used to say what "the driver was paid" and what was
+   "kept": the hotel system files the price of the ride as its cost, so both
+   were the same figure read twice (api/analytics_routes.js has the count). */
 async function corporate(deck, ctx) {
   skeleton(deck, 4);
-  const [sum, props] = await Promise.all([
+  const [sum, props, recv] = await Promise.all([
     q('/api/corporate/summary').catch(() => null),
     q('/api/corporate/properties').catch(() => []),
+    q('/api/settlement/receivables').catch(() => null),
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  /* A summary that did not load is not a window with no hotel booking \u2014 the
-     old screen caught the failure into null and said "No hotel booking in
-     this window". Under the redesign it says the fetch failed (as Safety). */
-  if (!sum) { failed(deck, new Error('The hotel channel\u2019s summary could not be fetched.')); return; }
-  if (!sum || !sum.bookings) {
-    empty(deck, 'No hotel booking in this window', WIDEN());
-    return;
-  }
-  const margin = sum.has_cost && sum.revenue ? Math.round(((sum.revenue - sum.cost) / sum.revenue) * 100) : null;
+  if (!sum) { failed(deck, new Error('The hotel bookings could not be fetched.')); return; }
+  if (!sum.bookings) { empty(deck, 'No hotel or company booking in these dates', WIDEN()); return; }
+  const owed = (k) => (recv?.groups || []).find((x) => x.key === k)?.balance ?? null;
+  const noOwed = recv ? 'no ride has been charged this way' : 'the balance could not be read';
   const statement = lede(deck, {
-    claim: `${money(n(sum.revenue))} from ${fmt(sum.bookings)} hotel bookings`,
-    sub: margin != null
-      ? `${money(n(sum.cost))} of that is what the driver was paid, leaving ${margin}%.`
-      : 'The channel reports a fare but no cost, so no margin can be taken from it.',
+    claim: sum.revenue == null ? `${fmt(sum.bookings)} hotel bookings, none with a fare yet`
+      : `${money(n(sum.revenue))} from ${fmt(sum.bookings)} hotel bookings`,
+    sub: recv?.total != null ? `${money(n(recv.total))} is still owed as of today.` : 'What is still owed could not be read.',
   });
-  const corpTiles = [
-    { label: 'Average fare', value: money(n(sum.avg_fare)) },
-    { label: 'Per km', value: sum.revenue_per_km ? money(n(sum.revenue_per_km)) : '\u2014' },
-    { label: 'Unpaid approach', value: sum.deadhead_km != null ? `${fmt(sum.deadhead_km)} km` : '\u2014',
-      sub: sum.deadhead_ratio_pct != null ? `${n(sum.deadhead_ratio_pct)}% of the driving` : null,
-      tone: n(sum.deadhead_ratio_pct) > 20 ? 'warn' : null },
-    { label: 'Free of charge', value: fmt(sum.foc_trips ?? sum.foc ?? 0), sub: 'billed to nobody' },
-  ];
-  /* THE REDESIGN ADDS WHAT THE DESIGN SHOWS AND THE ANSWER ALREADY HOLDS:
-     what the channel KEPT \u2014 the fares less what the drivers were paid, the
-     two figures the statement already names, on the same bookings \u2014 as the
-     hero, and the cost the channel filed as its own tile (the design's
-     #corporate "Kept on the channel" and "Cost filed"). Where the channel
-     files no cost there is no margin, and the tile says so in the
-     statement's own words. The two tiles that could print a bare dash now
-     carry the true reason in the value slot: /api/corporate/summary
-     answers revenue_per_km only over priced bookings with a distance
-     (api/analytics_routes.js), and a deadhead only where one was measured. */
-  const kept = margin != null ? n(sum.revenue) - n(sum.cost) : null;
+  const tile = (label, v, why, sub = null, more = {}) => (v == null ? { label, value: '—', na: why, ...more } : { label, value: v, sub, ...more });
   stats(deck, [
-    { label: 'Kept on the channel', hero: true,
-      value: kept == null ? '\u2014' : money(kept),
-      na: kept == null ? 'The channel reports a fare but no cost, so no margin can be taken from it.' : null,
-      sub: kept == null ? null : `${margin}% of the fares, after what the drivers were paid` },
-    { label: 'Cost filed', value: margin != null ? money(n(sum.cost)) : '\u2014',
-      na: margin != null ? null : 'the channel files no cost',
-      sub: margin != null ? 'what the drivers were paid, the channel\u2019s own figure' : null },
-    ...corpTiles.map((t) => (t.label === 'Per km' && t.value === '\u2014'
-      ? { ...t, na: sum.priced ? 'no priced booking in this window carries a distance'
-        : 'no booking in this window carries a price' }
-      : t.label === 'Unpaid approach' && t.value === '\u2014'
-        ? { ...t, na: 'no booking in this window has its approach measured' } : t)),
+    tile('Owed by hotels, today', owed('on_account') == null ? null : money(n(owed('on_account'))), noOwed, 'as of today', { hero: true }),
+    tile('Owed from staff salaries, today', owed('salary') == null ? null : money(n(owed('salary'))), noOwed, 'as of today'),
+    tile('Gross Profit', sum.gross_profit == null ? null : money(n(sum.gross_profit)), (sum.cost_absent_reason || 'no real cost is filed').replace(/\.$/, '')),
+    tile('Average fare', sum.avg_fare == null ? null : money(n(sum.avg_fare)), 'no booking here has a fare'),
+    tile('Gross Revenue per km', sum.revenue_per_km ? money(n(sum.revenue_per_km)) : null, sum.priced ? 'no booking here has a fare and a distance' : 'no booking here has a fare'),
+    tile('Empty km to pickup', sum.deadhead_km == null ? null : `${fmt(sum.deadhead_km)} km`, 'no booking here says where the driver set off',
+      sum.deadhead_ratio_pct != null ? `unpaid, ${n(sum.deadhead_ratio_pct)}% of the paid km` : 'unpaid', { tone: n(sum.deadhead_ratio_pct) > 20 ? 'warn' : null }),
+    { label: 'Complimentary rides', value: fmt(sum.foc_trips ?? 0), sub: 'given free on purpose' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const rowsIn = unwrap(props);
-  if (rowsIn.rows.length) {
-    deck.append(el('p', 'm-sec', 'By property'));
-    rows(deck, rowsIn.rows.map((r) => row({
-      title: r.name || r.partner_id,
-      sub: `${fmt(r.bookings)} bookings \u00b7 ${money(n(r.avg_fare))} average`,
-      value: money(n(r.revenue)), note: 'fares',
-      to: r.partner_id ? href('property', r.partner_id) : null,
-    })));
-    cut(deck, rowsIn, 'properties');
-  }
+  const named = rowsIn.rows.filter((r) => r.partner_id);
+  if (!named.length) { deck.append(el('p', 'm-sec', 'By hotel'), el('div', 'm-fieldnote', 'Bookings carry no hotel name, so they cannot be split by hotel.')); return; }
+  deck.append(el('p', 'm-sec', 'By hotel'));
+  rows(deck, rowsIn.rows.map((r) => row({
+    title: r.name || r.partner_id,
+    sub: `${fmt(r.bookings)} bookings · ${money(n(r.avg_fare))} average`,
+    value: money(n(r.revenue)), note: 'fares',
+    to: r.partner_id ? href('property', r.partner_id) : null,
+  })));
+  cut(deck, rowsIn, 'hotels');
 }
 
 /* ── analyst ────────────────────────────────────────────────────────────── */
@@ -3346,7 +3329,7 @@ async function deposits(deck, ctx) {
   if (defaultRecorder()) PHONE_SUP = defaultRecorder();
   const whoCard = card('Recorded by', defaultRecorder()
     ? 'you are signed in, so the entry is recorded as you'
-    : 'until user accounts exist this name, an address and a timestamp are what make an entry traceable');
+    : 'the name that goes on the entry');
   const supChips = chips(whoCard.body,
     recorders().map((x) => ({ id: x, label: recorderLabel(x) })),
     PHONE_SUP, (id) => {
@@ -3401,20 +3384,22 @@ async function deposits(deck, ctx) {
      The drivers holding more than AED 99 of this month's cash, oldest cash
      first — the list the supervisor works from at the cars. A tap picks the
      driver and fills in what they hold; the photograph and the two-step save
-     below are unchanged. Read from /api/money/where, the fleet page's own
-     answer, so the phone and the desk never disagree about who holds what. */
+     below are unchanged. Read from /api/money/cash-held, the one answer to
+     "how much cash do drivers hold" (api/cash_held.js), over the same last 30
+     days as Record › Cash hand-in, so the phone and the desk agree. */
   /* Under the Arkiv skin only: the classic phone is kept byte for byte
      (test/phone_classic.test.mjs), and a new card is a new look. */
-  const collectCard = card('Collect today', 'over AED 99 of this month’s cash, oldest first');
+  const collectCard = card('Collect today', 'over AED 99 held from the last 30 days, oldest first');
   /* LAST in the deck, after the save: the five steps keep their places and
      their numbers, and a tap here fills steps 02–03 and scrolls to them. */
-  if (collectCard) api('/api/money/where?period=month').then((w) => {
+  if (collectCard) api('/api/money/cash-held').then((w) => {
     if (!ctx.alive()) return;
-    const due = (w.collect?.people || []).filter((x) => x.with_driver > 99).slice(0, 12);
-    if (!due.length) { collectCard.body.append(el('div', 'm-fieldnote', 'Nobody holds more than AED 99 of this month’s cash.')); return; }
+    const due = (w.people || []).filter((x) => x.with_driver > 99)
+      .sort((a, b) => (b.days_held ?? -1) - (a.days_held ?? -1)).slice(0, 12);
+    if (!due.length) { collectCard.body.append(el('div', 'm-fieldnote', 'Nobody holds more than AED 99 from the last 30 days.')); return; }
     for (const x of due) {
       const b = el('button', 'm-collect', `${esc(x.name || 'Driver')} <span class="m-pickhint">${esc(aed(x.with_driver) || '')}`
-        + `${x.oldest_open_day ? ` · since ${esc(x.oldest_open_day.slice(5))}` : ''}</span>`);
+        + `${x.oldest_open_day ? ` · since ${esc(dayStr(x.oldest_open_day))}` : ''}</span>`);
       b.type = 'button';
       b.onclick = () => {
         const p = people.find((y) => String(y.person_id) === String(x.person_id))
@@ -3432,7 +3417,7 @@ async function deposits(deck, ctx) {
   /* ── how much ───────────────────────────────────────────────────────── */
   const amtCard = card('Amount handed in', null);
   const amt = el('input', 'm-amount');
-  amt.type = 'text'; amt.inputMode = 'decimal'; amt.placeholder = '0.00';
+  amt.type = 'text'; amt.inputMode = 'decimal'; amt.placeholder = 'Type the amount';
   const amtEcho = el('div', 'm-fieldnote');
   amt.oninput = () => {
     const v = parseAmount(amt.value);
@@ -3474,12 +3459,12 @@ async function deposits(deck, ctx) {
   /* ── the note, and the save ─────────────────────────────────────────── */
   const endCard = card('Note', null);
   const noteIn = el('input', 'm-noteinput');
-  noteIn.type = 'text'; noteIn.placeholder = 'What a reader a year from now would need';
+  noteIn.type = 'text'; noteIn.placeholder = 'For example: cash from 20 to 24 December';
   noteIn.oninput = () => say('');
   const state1 = el('div', 'm-fieldnote');
   const sentence = el('div', 'm-sentence'); sentence.style.display = 'none';
-  const check = el('button', 'm-btn', 'Check it');
-  const save = el('button', 'm-btn primary', 'Record the deposit');
+  const check = el('button', 'm-btn', 'Preview');
+  const save = el('button', 'm-btn primary', 'Save the hand-in');
   check.type = 'button'; save.type = 'button'; save.disabled = true;
   endCard.body.append(noteIn, state1, sentence, check, save);
   deck.append(endCard.card);

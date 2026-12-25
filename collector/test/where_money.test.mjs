@@ -250,7 +250,7 @@ console.log('\n3b. the daily check (Phase 3)');
   check('a negative or fils-sized "due" is not a late payment', neg.length === 0, JSON.stringify(neg));
   check('every flag carries one key set (test/mockapi.test.mjs compares rows by keys)',
     new Set(f.map((x) => Object.keys(x).sort().join())).size === 1, JSON.stringify(f.map((x) => Object.keys(x))));
-  check('over one day the window says it cannot see stale cash or late payments', /choose the last 4 weeks/.test(flagsNote('2026-12-23', '2026-12-24') || ''));
+  check('over one day the window says it cannot see stale cash or late payments', /choose the last 4 weeks/i.test(flagsNote('2026-12-23', '2026-12-24') || ''));
   check('…and over four weeks says nothing', flagsNote('2026-11-27', '2026-12-24') === null);
   check('nothing to flag, nothing flagged', flagsOf({ check: { unexplained: 0.4 }, collect: { people: [] }, places: [] }, { today: '2026-12-24', handinsEver: 3 }).length === 0);
 }
@@ -561,7 +561,7 @@ console.log('\n5. the routes, on the real tables');
     paid_on: '2026-12-20', entered_by: 'ahsan', reference: 'INV-1', ...body });
   const wrong = await hp({ amount: 140 });
   check('a payment that does not match its bookings is refused, with both figures', wrong.status === 422
-    && /come to AED 150\.00 and the payment says AED 140\.00/.test(JSON.stringify(wrong.body)), JSON.stringify(wrong.body));
+    && /come to AED 150\.00, and the payment says AED 140\.00/.test(JSON.stringify(wrong.body)), JSON.stringify(wrong.body));
   const dry = await hp({ amount: 150 });
   check('the dry run says what would happen', dry.status === 200 && dry.body.dry_run === true && /Would record a hotel payment of AED 150\.00/.test(dry.body.sentence),
     JSON.stringify(dry.body));

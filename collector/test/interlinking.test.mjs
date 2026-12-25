@@ -45,8 +45,9 @@ for (const f of UI) {
        page. custody()/custodyAsOf() render every name through entity(), so a
        column using them is linked by construction — and by more than a
        hand-rolled anchor could be, because a handover day names two people and
-       both come out openable. */
-    const linked = /entity\(|custody\(|custodyAsOf\(|href\(\s*'(driver|vehicle|property|segment|slot|day)'/.test(rest);
+       both come out openable. driverLink() (money_parts.js) links by a
+       person's number, for the pages that list people and not accounts. */
+    const linked = /entity\(|driverLink\(|custody\(|custodyAsOf\(|href\(\s*'(driver|vehicle|property|segment|slot|day)'/.test(rest);
     if (linked) continue;
     const line = src.slice(0, m.index).split('\n').length;
     findings.push(`api/public/${f}:${line}  "${label}" (key ${key})`);

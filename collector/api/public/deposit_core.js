@@ -96,7 +96,7 @@ export async function submitEntry(body, { commit = false } = {}, again = true) {
     return submitEntry(body, { commit }, false);
   }
   if (!r.ok || j.ok === false) {
-    return { error: (j.refused || []).join(' ') || j.error || `refused (${r.status})` };
+    return { error: (j.refused || []).join(' ') || j.error || `refused (${r.status})`, duplicate: j.duplicate || null };
   }
   return j;
 }
@@ -131,11 +131,11 @@ export const aed = (v) => {
 
 /** What the operator typed, as a number, or null. Accepts a comma grouping
  *  because a person entering 1,250.00 has not made a mistake. */
-export const parseAmount = (s) => {
+export const parseAmount = (s, { zero = false } = {}) => {
   const t = String(s ?? '').trim().replace(/,/g, '');
   if (!t || !/^\d+(\.\d{1,2})?$/.test(t)) return null;
   const v = Number(t);
-  return Number.isFinite(v) && v > 0 ? v : null;
+  return Number.isFinite(v) && (v > 0 || (zero && v === 0)) ? v : null;
 };
 
 /* SIX AT A TIME.
@@ -336,5 +336,5 @@ export function personRef(p) {
  *  recorded against should know that before the money moves, not after. */
 export function personLabel(p) {
   if (!p) return '';
-  return p.on_the_ledger ? p.name : `${p.name} — new to the ledger`;
+  return p.on_the_ledger ? p.name : `${p.name} (first entry)`;
 }

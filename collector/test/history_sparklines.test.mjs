@@ -92,8 +92,8 @@ const PAGES = [
   { hash: 'online-time', tiles: [['Came online after 06:00', 'late']], hero: 'Came online after 06:00', primary: '/api/online-time' },
   /* #performer's weekly line left the page with the mixed money it was drawn
      from (2026-12-25, performers.js performerGlance). */
-  { hash: 'deposits', tiles: [['Ceiling on cash outstanding', 'cash_ceiling'], ['Drivers carrying a ceiling', 'cash_carriers']],
-    hero: 'Ceiling on cash outstanding', primary: '/api/ledger/entries' },
+  { hash: 'deposits', tiles: [['Upper limit of cash held (all dates)', 'cash_ceiling'], ['Drivers with cash fares', 'cash_carriers']],
+    hero: 'Held over 3 days', primary: '/api/ledger/entries' },
   { hash: 'cancellations', tiles: [['Cancelled bookings', 'cancelled']], hero: 'Driver cancellation rate', primary: '/api/cancellations' },
 ];
 const perDraw = (answers, primary) => {
@@ -175,7 +175,7 @@ if (want('absences')) {
   const why = 'the cash-fare roll-up has not been built yet — the collector builds it after each collection run, and in full at boot and every night';
   const { ctx, page } = await open('arkiv', 'deposits', { fixtures: { '/api/history': (_, real) => ({ ...real,
     series: Object.fromEntries(Object.entries(real.series).map(([k, s]) => [k, { ...s, absent: why, points: [], measured: 0, of: 0 }])) }) } });
-  const L = await lineOf(page, 'Ceiling on cash outstanding');
+  const L = await lineOf(page, 'Upper limit of cash held (all dates)');
   check('an absent series: its reason printed where the line would be, no line drawn',
     !L?.has && L?.na === `No weekly line. ${why[0].toUpperCase()}${why.slice(1)}.`, JSON.stringify(L));
   await ctx.close();
@@ -196,7 +196,7 @@ if (want('absences')) {
      so in the gate's words — not "no week is measured", not "did not load". */
   const { ctx, page } = await open('arkiv', 'deposits', { fixtures: { '/api/history': (_, real) => ({ ...real, _withheld: { CASH: '' },
     series: Object.fromEntries(Object.entries(real.series).map(([k, s]) => [k, { ...s, points: s.points.map((p) => ({ ...p, v: null })) }])) }) } });
-  const L = await lineOf(page, 'Ceiling on cash outstanding');
+  const L = await lineOf(page, 'Upper limit of cash held (all dates)');
   check('values the gate withheld: the tile says so in the gate\'s words, and draws no line',
     !L?.has && L?.na === `No weekly line. ${withheldSentence('CASH', { level: '' })}`, JSON.stringify(L));
   await ctx.close();

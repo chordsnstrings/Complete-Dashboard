@@ -77,6 +77,7 @@ import { HAS_FARE_SQL, UBER_FEE_SQL } from './income_sql.js';
 import { ALL_PAYOUTS } from './payout_routes.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
+import { readCashHeld, cashHeldAnswer, cashHeld, unplacedCard, STANDING, DMY } from './cash_held.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
 import { makeNetSplit } from './net_split.js';
@@ -84,6 +85,7 @@ import { investorBlock } from './investor.js';
 import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -91,8 +93,7 @@ const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
    (audit of 2026-12-24): the fleet's name, and the date as every page writes
    it. */
 const fleetName = (f) => ({ ecosine: 'Ecosine', egari: 'Egari' })[String(f || '').toLowerCase()] || String(f || '');
-const onDay = (d) => { const t = Date.parse(`${String(d).slice(0, 10)}T12:00:00Z`);
-  return Number.isNaN(t) ? String(d) : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(t)); };
+const onDay = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d)) ? DMY(d) : String(d));
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /** '2026-12-07' as the pages write a day: 7 Dec 2026. */
@@ -171,7 +172,7 @@ function addTipsTolls(P, tt, wireDays, today, lands, byFleet) {
 export function assembleWhere(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null,
     card = null, handins = { ever: 0, amount: 0 }, advances = { ever: 0, amount: 0 }, wireDays = new Map(), wireChecks = [],
-    cashBasis = {}, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
+    cashBasis = {}, cashHeld: held = null, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];          // unexplained, itemised
   const notes = [];
 
@@ -355,13 +356,23 @@ export function assembleWhere(parts) {
   else if (supervisor) { office.value = supervisor; office.at_least = true; }
   else { office.value = null; office.absent_reason = office.parts[0].absent_reason; }
 
+  /* THE PLACE IS THE ONE ANSWER (api/cash_held.js), and it can differ from
+     this window's own cash for two reasons only: a driver counted before the
+     window brings his count and what followed it, and a hand-in bigger than
+     the window's cash paid for cash taken before it. Both are money from
+     outside these dates, so they are carried on the check line rather than
+     read as unexplained. Neither exists until somebody records one. */
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const carried = held == null ? 0 : r2(held - windowCash);
   const drivers = { key: 'drivers', label: 'Cash held by Drivers',
-    value: r2(tripCash - (onCash || 0) - handed + advanced),
+    value: r2(windowCash + carried),
     parts: [{ key: 'collected', label: 'Cash fares', value: r2(tripCash) },
       { key: 'advanced', label: 'plus cash advanced to them', value: advancesKnown ? r2(advanced) : null,
         absent_reason: advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded') },
       { key: 'card', label: 'less paid by card', value: onCash == null ? null : r2(-onCash), absent_reason: onCash == null ? (card?.absent || 'the card payments could not be read') : null },
-      { key: 'handins', label: 'less handed in', value: handinsKnown ? r2(-handed) : null, absent_reason: handinsKnown ? null : office.parts[0].absent_reason }],
+      { key: 'handins', label: 'less handed in', value: handinsKnown ? r2(-handed) : null, absent_reason: handinsKnown ? null : office.parts[0].absent_reason },
+      ...(Math.abs(carried) >= 0.05 ? [{ key: 'carried', label: 'from before these dates', value: carried,
+        note: 'cash he was counted with or took before these dates and has not handed in, less hand-ins that paid for cash from before them' }] : [])],
     at_most_reasons: [] };
   if (!handinsKnown) drivers.at_most_reasons.push(handins.absent || 'no hand-in is recorded, so cash already handed in is still counted here');
   if (onCash == null) drivers.at_most_reasons.push(card?.absent || 'the card payments could not be read');
@@ -427,7 +438,7 @@ export function assembleWhere(parts) {
 
   const placed = [bank, office, drivers, owedPlatforms, owedHotels];
   const placedSum = r2(placed.reduce((a, p) => a + (p.value || 0), 0));
-  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced - placedSum);
+  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced + carried - placedSum);
   top.cash_advanced = advancesKnown ? r2(advanced) : null;
   top.cash_advanced_absent_reason = advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded');
   const traced = sum(reasons, (x) => x.amount);
@@ -474,7 +485,7 @@ export function assembleWhere(parts) {
     top,
     places,
     platform_places: platformPlaces,
-    check: { earned: top.earned, cash_advanced: top.cash_advanced, placed: placedSum, unexplained: unexplainedValue,
+    check: { earned: top.earned, cash_advanced: top.cash_advanced, carried_in: carried, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,
     notes,
@@ -486,11 +497,12 @@ export function assembleWhere(parts) {
    the per-driver daily payout instead of the fleet statement (above).
    `parts`: from, to, today, uberDays[] {fleet, day, fares, fee, cash, tips,
    salik, payout, payout_rows}, others[] as for the fleet, hotel, card
-   {on_cash, on_pos, days[]} | {absent}, handins {ever, amount, byDay},
+   {on_cash, on_pos, days[]} | {absent}, handins {ever, amount, byDay}, held his
+   row of the one cash answer (api/cash_held.js) | null,
    wireDays, cashDays[] {day, trips, cash}. */
 export function assembleDriver(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null, card = null,
-    handins = { ever: 0, amount: 0, byDay: new Map() }, advances = { ever: 0, amount: 0, byDay: new Map() },
+    handins = { ever: 0, amount: 0, byDay: new Map() }, advances = { ever: 0, amount: 0, byDay: new Map() }, held = null,
     wireDays = new Map(), cashDays = [], tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];
   const U = { riders: 0, fee: 0, tips: 0, salik: 0, paid: 0, owed: 0, unstated: 0, cash: 0, unstatedDays: 0, unstatedPaidDays: 0 };
@@ -586,7 +598,15 @@ export function assembleDriver(parts) {
   const hotelPaid = r2((hotel?.on_account_paid || 0) + (hotel?.salary_paid || 0));
 
   const bank = r2(U.paid + P.bolt.paid + (onCash || 0) + (onPos || 0) + hotelPaid);
-  const withDriver = r2(tripCash - (onCash || 0) - handed + advanced);
+  /* THE SAME FIGURE THE FLEET'S LISTS HOLD FOR HIM (api/cash_held.js). Worked
+     out here from these dates alone it was AED 200.00 for a driver counted at
+     300 before them, whom Cash held by drivers put at 380, and minus 300 for
+     one who handed in more than he took (review of 2026-12-25). What comes
+     from before these dates is carried on the check line, as it is for the
+     fleet. */
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const withDriver = held ? held.with_driver : windowCash;
+  const carried = r2(withDriver - windowCash);
   const owed = earnedNull ? null : r2(U.owed + U.unstated + P.bolt.owed + P.yango.owed);
   const officeVal = handinsKnown ? r2(handed + supervisor) : (supervisor || null);
 
@@ -607,16 +627,17 @@ export function assembleDriver(parts) {
     if (Math.abs(hr) >= 0.01) reasons.push({ key: 'hotel_other', amount: hr, why: 'hotel fares paid some other way, or on a booking that did not complete' });
   }
   const placed = r2(bank + (officeVal || 0) + withDriver + (owed || 0) + hotelOwed);
-  const unexplained = earned == null ? null : r2(earned + advanced - placed);
+  const unexplained = earned == null ? null : r2(earned + advanced + carried - placed);
   const traced = sum(reasons, (x) => x.amount);
   if (unexplained != null && Math.abs(unexplained - traced) >= 0.01) {
     reasons.push({ key: 'untraced', amount: r2(unexplained - traced), why: 'not traced to a reason' });
   }
 
   /* Cash, day by day: what came in, what card paid, what was handed in,
-     and what the driver was still holding at the end of each day — from
-     the first day of these dates, because nothing earlier is counted yet
-     (no starting count is recorded). */
+     and what the driver was still holding at the end of each day — from his
+     opening count where there is one, otherwise from the first day of these
+     dates. Before his count inside these dates it is not known. */
+  const heldOn = held ? new Map(held.by_day.map((d) => [d.day, d.with_driver])) : null;
   const cardByDay = new Map((cardOk ? card.days || [] : []).map((x) => [x.day, N(x.on_cash) || 0]));
   const dayKeys = new Set([...cashDays.map((x) => x.day), ...cardByDay.keys(), ...(handins.byDay ? handins.byDay.keys() : []),
     ...(advances.byDay ? advances.byDay.keys() : [])]);
@@ -629,7 +650,8 @@ export function assembleDriver(parts) {
     const adv = advances.byDay?.get(day) || 0;
     run = r2(run + cashIn + adv - (byCard || 0) - hand);
     return { day, cash_trips: c?.trips || 0, collected: r2(cashIn), advanced: advancesKnown ? r2(adv) : null,
-      paid_by_card: byCard == null ? null : r2(byCard), handed_in: handinsKnown ? r2(hand) : null, with_driver: run };
+      paid_by_card: byCard == null ? null : r2(byCard), handed_in: handinsKnown ? r2(hand) : null,
+      with_driver: heldOn ? heldOn.get(day) ?? null : run };
   });
   /* The oldest day whose cash is not yet covered. Card is booked on its
      fare's own day, so each day is first netted of its own card; hand-ins,
@@ -642,6 +664,7 @@ export function assembleDriver(parts) {
     if (handLeft >= net - 0.005) { handLeft -= net; continue; }
     oldest = d.day; break;
   }
+  if (held) oldest = held.oldest_open_day;
 
   return {
     from, to, today,
@@ -656,9 +679,10 @@ export function assembleDriver(parts) {
         card_absent_reason: cardOk ? null : (card?.absent || 'the card payments could not be read') },
       office: { value: officeVal, at_least: !handinsKnown && supervisor > 0, handed_in: handinsKnown ? r2(handed) : null,
         supervisor: supervisor || 0,
-        absent_reason: handinsKnown ? null : 'no hand-in has ever been recorded for this driver, so any cash they handed in is still counted under With the driver' },
+        absent_reason: handinsKnown ? null : `no hand-in ${handins.later ? `is recorded for this driver up to ${DMY(handins.later)}` : 'has ever been recorded for this driver'}, so any cash they handed in is still counted under With the driver` },
       driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null,
         advanced_absent_reason: advancesKnown ? null : 'no cash advance has ever been recorded for this driver', oldest_open_day: oldest,
+        carried: Math.abs(carried) >= 0.05 ? carried : null, start_on: held?.start_on || from, start_basis: held?.start_basis || 'window', opening: held?.opening ?? null,
         at_most: !handinsKnown || !cardOk,
         at_most_reasons: [...(!handinsKnown ? ['no hand-in is recorded'] : []), ...(!cardOk ? [card?.absent || 'the card payments could not be read'] : [])] },
       owed_platforms: { value: owed, absent_reason: owed == null ? (rows.find((x) => x.earned == null)?.absent_reason || null) : null,
@@ -668,7 +692,7 @@ export function assembleDriver(parts) {
       unexplained: { value: unexplained, absent_reason: unexplained == null ? (rows.find((x) => x.earned == null)?.absent_reason || null) : null, reasons },
     },
     cash_advanced: advancesKnown ? r2(advanced) : null,
-    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, placed, unexplained },
+    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, carried_in: carried, placed, unexplained },
     days,
   };
 }
@@ -825,14 +849,10 @@ async function readFleet(q, p, F, W, today) {
          FROM trip_ext t LEFT JOIN hotel_payment_booking hb ON hb.platform = t.platform AND hb.external_id = t.external_id
         WHERE ${W('t')} AND t.is_booking AND t.platform = 'hotel'
         GROUP BY 1, 2`, p) : [],
-    q(`SELECT count(*) FILTER (WHERE type_code = 'cash_deposit')::int AS ever,
-              -coalesce(sum(amount) FILTER (WHERE type_code = 'cash_deposit' AND effective_on BETWEEN $1::date AND $2::date), 0) AS amount,
-              count(*) FILTER (WHERE type_code = 'cash_advance')::int AS adv_ever,
-              /* Net of repayments (stored negative, sql/schema_v78.sql): an
-                 advance given back is no longer company money with the
-                 driver, and must not be asked for again. */
-              coalesce(sum(amount) FILTER (WHERE type_code IN ('cash_advance', 'repayment') AND effective_on BETWEEN $1::date AND $2::date), 0) AS adv_amount
-         FROM driver_ledger_standing WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment')`, [from, to]),
+    /* Whether any stands at all; how much is api/cash_held.js's to say, so an
+       entry that was corrected is out of both or of neither. */
+    q(`SELECT count(*) FILTER (WHERE l.type_code = 'cash_deposit')::int AS ever, count(*) FILTER (WHERE l.type_code = 'cash_advance')::int AS adv_ever
+         FROM driver_ledger l WHERE l.type_code IN ('cash_deposit', 'cash_advance') AND ${STANDING('l')}`),
     readWires(q, fleet),
   ]);
   return { fareRows, feeRows, cashRows, stRows, commission, hotelRows, handRow: handRow[0], wires };
@@ -856,86 +876,8 @@ export function hotelSplit(rows) {
   return h;
 }
 
-/* Who is holding cash: per person, over these dates, cash collected less
-   card and hand-ins, and the oldest day not yet covered (first in, first
-   out). Positions before `from` are not counted — no starting count is
-   recorded — and the answer says so. */
-async function readCollect(q, p, card) {
-  const [from, to, platform, fleet] = p;
-  const rows = await q(`
-    SELECT dp.driver_id::text AS person_id, max(coalesce(d.full_name, dp.display_name, c.driver_name)) AS name,
-           max(c.fleet_id) AS fleet_id, array_agg(DISTINCT c.platform) AS platforms,
-           to_char((c.requested_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day,
-           sum(c.cash_amount) AS cash, count(*)::int AS trips
-      FROM trip_cash c
-      LEFT JOIN driver_platform_id dp ON dp.platform = c.platform AND dp.external_id = c.driver_ext_id AND dp.detached_at IS NULL
-      LEFT JOIN driver d ON d.id = dp.driver_id
-     WHERE c.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
-       AND c.requested_at <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-       AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)
-     GROUP BY dp.driver_id, 5`, p);
-  /* By day, so an advance is money with the driver FROM ITS DAY — the same
-     walk as the driver Money tab's — and a person holding only an advance is
-     listed (review of 2026-12-24: the list left them out, and its oldest day
-     disagreed with the Money tab's). Repayments net the advance. */
-  const hand = await q(`SELECT l.person_id::text AS person_id, to_char(l.effective_on, 'YYYY-MM-DD') AS day,
-         max(d.full_name) AS name,
-         -coalesce(sum(l.amount) FILTER (WHERE l.type_code = 'cash_deposit'), 0) AS amount,
-         coalesce(sum(l.amount) FILTER (WHERE l.type_code IN ('cash_advance', 'repayment')), 0) AS advanced
-      FROM driver_ledger_standing l LEFT JOIN driver d ON d.id = l.person_id
-     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment')
-       AND l.effective_on BETWEEN $1::date AND $2::date GROUP BY 1, 2`, [from, to]);
-  const handBy = new Map();
-  const advBy = new Map();
-  const advDays = new Map();
-  for (const h of hand) {
-    handBy.set(h.person_id, (handBy.get(h.person_id) || 0) + (Number(h.amount) || 0));
-    advBy.set(h.person_id, (advBy.get(h.person_id) || 0) + (Number(h.advanced) || 0));
-    if (Number(h.advanced)) advDays.set(`${h.person_id}|${h.day}`, Number(h.advanced));
-  }
-  const people = new Map();
-  let unplaced = 0;
-  for (const r of rows) {
-    if (!r.person_id) { unplaced += Number(r.cash) || 0; continue; }
-    const x = people.get(r.person_id) || { person_id: r.person_id, name: r.name, fleet_id: r.fleet_id, platforms: new Set(), days: [] };
-    for (const pl of r.platforms || []) x.platforms.add(pl);
-    x.days.push({ day: r.day, cash: Number(r.cash) || 0, trips: r.trips });
-    people.set(r.person_id, x);
-  }
-  for (const h of hand) {
-    if (!Number(h.advanced)) continue;
-    const x = people.get(h.person_id) || { person_id: h.person_id, name: h.name, fleet_id: null, platforms: new Set(), days: [] };
-    if (!x.days.some((d) => d.day === h.day)) x.days.push({ day: h.day, cash: 0, trips: 0 });
-    people.set(h.person_id, x);
-  }
-  const cardOk = card && !card.absent;
-  const out = [];
-  for (const x of people.values()) {
-    x.days.sort((a, b) => (a.day < b.day ? -1 : 1));
-    const collected = r2(sum(x.days, (d) => d.cash));
-    const cp = cardOk ? card.by.get(x.person_id) : null;
-    const byCard = cardOk ? r2(cp?.on_cash || 0) : null;
-    const handed = r2(handBy.get(x.person_id) || 0);
-    const adv = r2(advBy.get(x.person_id) || 0);
-    const left = r2(collected - (byCard || 0) - handed + adv);
-    /* Card is booked on its fare's own day: net each day of its own card,
-       then let the hand-ins, which name no day, cover the oldest first. */
-    const cardDay = new Map((cp?.days || []).map((d) => [d.day, Number(d.on_cash) || 0]));
-    let handLeft = handed, oldest = null;
-    for (const d of x.days) {
-      const net = d.cash - (cardDay.get(d.day) || 0) + (advDays.get(`${x.person_id}|${d.day}`) || 0);
-      if (net <= 0.005) continue;
-      if (handLeft >= net - 0.005) { handLeft -= net; continue; }
-      oldest = d.day; break;
-    }
-    out.push({ person_id: x.person_id, name: x.name, fleet_id: x.fleet_id, platforms: [...x.platforms].sort(),
-      collected, advanced: adv, paid_by_card: byCard, handed_in: handed, with_driver: left, oldest_open_day: oldest,
-      cash_trips: x.days.reduce((a, d) => a + d.trips, 0) });
-  }
-  out.sort((a, b) => ((a.oldest_open_day || '9') < (b.oldest_open_day || '9') ? -1
-    : (a.oldest_open_day || '9') > (b.oldest_open_day || '9') ? 1 : b.with_driver - a.with_driver));
-  return { people: out, unplaced_cash: r2(unplaced) };
-}
+/* Who is holding cash, and how much in all: api/cash_held.js, the one rule
+   every page that shows the figure reads (six pages had six before it). */
 
 /* THE DAILY CHECK (docs/WHERE-THE-MONEY-PLAN.md, Phase 3): what needs
    someone today, from the statement itself — never a second computation that
@@ -972,14 +914,14 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
   return raw;
 }
 const staleDays3 = (v) => Math.max(1, Math.min(60, Number(v) || 3));
-/* What the flags cannot see: cash older than N days, and a payment whose
-   Monday + 2 has passed, both need days that old INSIDE the window. Over
-   "yesterday" neither can ever be found (review of 2026-12-24), so the window
-   says so rather than reading as "nothing late". */
-export function flagsNote(from, today, staleDays) {
-  const n = staleDays3(staleDays);
-  return from >= addDays(today, -Math.max(n, 3) - 1)
-    ? `Cash held longer than ${n} days and late platform payments are found only in days inside the window, and this one starts on ${onDay(from)}: choose the last 4 weeks to check them.`
+/* What the flags cannot see: a payment whose Monday + 2 has passed needs days
+   that old INSIDE the window. Over "yesterday" none can ever be found (review
+   of 2026-12-24), so the window says so rather than reading as "nothing late".
+   Cash held too long needs no such note since 2026-12-25: cash held is counted
+   over at least 30 days whatever dates are chosen (api/cash_held.js). */
+export function flagsNote(from, today) {
+  return from >= addDays(today, -4)
+    ? `Late platform payments are found only on days inside these dates, and these start on ${onDay(from)}. Choose the last 4 weeks to check them.`
     : null;
 }
 
@@ -1131,11 +1073,8 @@ export function makeWhereStatement({ q, F, W }) {
       if (net.absent) card = { absent: net.absent, by: new Map() };
       else {
         const vals = [...net.by.values()];
-        const [u] = await q(`SELECT coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS amount
-            FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id
-           WHERE p.txn_day BETWEEN $1::date AND $2::date AND m.person_id IS NULL`, [net.from, net.card_to]);
         card = { on_cash: sum(vals, (v) => v.on_cash), on_pos: sum(vals, (v) => v.on_pos),
-          unmatched: r2(sum(vals, (v) => v.unexplained) + (Number(u?.amount) || 0)),
+          unmatched: await unplacedCard(q, net),
           card_to: net.card_to, from: net.from, by: net.by };
       }
     }
@@ -1222,24 +1161,33 @@ export function makeWhereStatement({ q, F, W }) {
       return { platform: pl, fleet: f, day: d, fares: fares.get(k) || 0,
         off: off.get(k) || 0, cash: cash.get(k) || 0 };
     }).filter((d) => d.day >= from && d.day <= to && (fleet == null || d.fleet === fleet));
-    const collect = topOnly ? { people: [], unplaced_cash: 0 } : await readCollect(q, p, card);
+    const held = topOnly ? null : await readCashHeld(q, { from, to, platform, fleet, card });
     const tipsTolls = await readTipsTolls(q, { from, to: [to, today].sort()[0], fleet, platform });
     const out = assembleWhere({
       from, to, today, fleet, platform, uberDays, others, tipsTolls,
       commission: { bolt: { measured: !boltUnmeasured, ...(kept.bolt || {}) }, yango: { measured: !yangoUnmeasured, ...(kept.yango || {}) } },
       cashBasis, hotel: hotelSplit(r.hotelRows), card,
-      handins: { ever: r.handRow?.ever || 0, amount: Number(r.handRow?.amount) || 0,
-        absent: (fleet || platform) && (r.handRow?.ever || 0) > 0 ? 'a hand-in is recorded against a person, not a fleet or a platform, so it is not split here' : null },
-      advances: { ever: r.handRow?.adv_ever || 0, amount: Number(r.handRow?.adv_amount) || 0,
+      handins: { ever: r.handRow?.ever || 0, amount: held?.in_dates.handed_in || 0,
+        absent: !(r.handRow?.ever > 0) ? null
+          : fleet || platform ? 'a hand-in is recorded against a person, not a fleet or a platform, so it is not split here'
+            /* recorded since, so "ever" would be wrong and AED 0.00 would say the office was handed nothing */
+            : held && !held.handins_by ? `no hand-in is recorded up to ${DMY(held.to)}, so any cash a driver handed in by then is still counted under With drivers` : null },
+      advances: { ever: r.handRow?.adv_ever || 0, amount: held?.in_dates.advanced || 0,
         absent: (fleet || platform) && (r.handRow?.adv_ever || 0) > 0 ? 'a cash advance is recorded against a person, not a fleet or a platform, so it is not split here' : null },
-      wireDays: r.wires.wireDays, wireChecks,
+      wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null,
     });
-    out.collect = { people: collect.people.filter((x) => x.with_driver > 0), unplaced_cash: collect.unplaced_cash,
-      from, to, note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
+    out.collect = { people: (held?.people || []).filter((x) => x.with_driver > 0), unplaced_cash: held?.unplaced_cash || 0,
+      from, to, note: held?.counted
+        ? `each driver from his own opening count where there is one (${cnt(held.counted, 'driver')}), otherwise cash collected on ${DMY(held.from)} to ${DMY(to)} only`
+        : `cash collected on ${DMY(held?.from || from)} to ${DMY(to)} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
+    /* The same answer every page draws, with its build and its start date. */
+    /* Its card part is the held days' own, which a short window reads again. */
+    const heldUnplaced = !held?.card || held.card.absent ? null : held.card === card ? card.unmatched ?? null : await unplacedCard(q, held.card);
+    out.cash_held = held ? cashHeldAnswer(held, { card: held.card, unmatched: heldUnplaced, staleDays: staleDays3(staleDays) }) : null;
     out.flags = flagsOf(out, { today, staleDays, handinsEver: r.handRow?.ever || 0 });
     /* The Income Statement's days (api/net_days.js): the same rows, by day. */
     if (topOnly) out.by_day = netByDay({ uberDays, others, tipsTolls, measured: { bolt: !boltUnmeasured, yango: !yangoUnmeasured } });
-    out.flags_note = flagsNote(from, today, staleDays);
+    out.flags_note = flagsNote(from, today);
     return out;
   }
   return whereStatement;
@@ -1261,6 +1209,67 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
         absent_reason: w.top.earned == null ? w.top.earned_absent_reason : investors.net_revenue_absent_reason };
     }
     res.json(w);
+  }));
+
+  /* GET /api/money/cash-held?from&to[&fleet][&platform][&stale_days] — cash
+     held by drivers and nothing else: the build, the start date, and one row
+     per driver with the day he has held cash since (api/cash_held.js). The
+     same function Where the money is calls, so the two cannot differ. The
+     record pages have no dates of their own and ask for the last 30 days, the
+     window every page opens on. */
+  app.get('/api/money/cash-held', wrap(async (req, res) => {
+    const today = dubaiToday();
+    const asked = req.query.from || req.query.to || req.query.days || req.query.period;
+    const [from, to, platform, fleet] = asked ? range(req) : [addDays(today, -29), today, req.query.platform || null, req.query.fleet || null];
+    const { held, answer } = await cashHeld(q, { from, to, platform, fleet, staleDays: staleDays3(req.query.stale_days), today });
+    /* Cash the hotel's guests gave to a supervisor never reached a driver: it
+       is staff cash, named beside the drivers' so nobody looks for it there. */
+    const [sup] = platform && platform !== 'hotel' ? [{ amount: 0, trips: 0 }] : await q(`SELECT coalesce(sum(price) FILTER (WHERE has_fare), 0)::float AS amount, count(*)::int AS trips
+        FROM trip_ext WHERE local_day BETWEEN $1::date AND $2::date AND platform = 'hotel' AND is_booking
+         AND lower(coalesce(payment_type, '')) = 'cash-supervisor' AND ($3::text IS NULL OR fleet_id = $3)`, [from, to, fleet]);
+    /* What each platform's own statement says the driver kept: a check beside
+       the figure, never added to it. Matched on the account, and on the name
+       only for a statement line that carries no account. */
+    const ids = held.people.map((x) => Number(x.person_id));
+    const st = ids.length ? await q(`WITH acct AS (SELECT driver_id, platform, external_id FROM driver_platform_id
+          WHERE detached_at IS NULL AND driver_id = ANY($5::bigint[])),
+        nm AS (SELECT id, lower(regexp_replace(full_name, '\\s+', ' ', 'g')) AS nk FROM driver WHERE id = ANY($5::bigint[])),
+        hit AS (SELECT d.platform, d.fleet_id, d.name_key, d.day, d.source, d.cash,
+                       coalesce(a.driver_id, CASE WHEN d.driver_ext_id IS NULL THEN n.id END) AS person_id
+                  FROM driver_statement_day d
+                  LEFT JOIN acct a ON a.platform = d.platform AND a.external_id = d.driver_ext_id
+                  LEFT JOIN nm n ON n.nk = d.name_key
+                 WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL AND ${filedStatement('d')}
+                   AND d.day BETWEEN $1::date AND $2::date
+                   AND ($3::text IS NULL OR d.platform = $3) AND ($4::text IS NULL OR d.fleet_id = $4))
+        SELECT person_id::text AS person_id, round(sum(cash)::numeric, 2)::float AS cash FROM hit
+         WHERE person_id IS NOT NULL GROUP BY 1`, [held.from, to, platform, fleet, ids]) : [];
+    const stBy = new Map(st.map((x) => [x.person_id, x.cash]));
+    /* The cars and the last cash trip behind each driver's cash, how many of
+       the trips have no amount yet and on which platform, and the Uber week
+       whose statement has not come (its cash is in no filed statement). */
+    const [seen, noAmount, running] = await Promise.all([
+      ids.length ? q(`SELECT dp.driver_id::text AS person_id, array_remove(array_agg(DISTINCT c.plate), NULL) AS plates, max(c.requested_at) AS last_cash_trip,
+                             count(*) FILTER (WHERE c.cash_amount IS NULL)::int AS no_amount
+                        FROM trip_cash c JOIN driver_platform_id dp ON dp.platform = c.platform AND dp.external_id = c.driver_ext_id AND dp.detached_at IS NULL
+                       WHERE c.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND c.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+                         AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)
+                       GROUP BY 1`, [held.from, to, platform, fleet]) : [],
+      q(`SELECT platform, count(*)::int AS trips, count(*) FILTER (WHERE cash_amount IS NULL)::int AS no_amount FROM trip_cash
+          WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4) GROUP BY 1 ORDER BY 1`, [held.from, to, platform, fleet]),
+      q(runningWeekSql(), [from, to, platform, fleet]),
+    ]);
+    const seenBy = new Map(seen.map((x) => [x.person_id, x]));
+    res.json({ ...answer, note: held.filtered_reason,
+      trips: { total: noAmount.reduce((a, x) => a + x.trips, 0), no_amount: noAmount.reduce((a, x) => a + x.no_amount, 0),
+        no_amount_by: Object.fromEntries(noAmount.filter((x) => x.no_amount).map((x) => [x.platform, x.no_amount])) },
+      statement_cash: st.length ? r2(st.reduce((a, x) => a + (Number(x.cash) || 0), 0)) : null, statement_drivers: st.length,
+      running_week: runningWeekOf(running),
+      with_supervisors: { amount: r2(sup?.amount || 0), trips: Number(sup?.trips) || 0 },
+      people: held.people.map((x) => ({ ...x, statement_cash: stBy.get(x.person_id) ?? null,
+        plates: seenBy.get(x.person_id)?.plates || [], last_cash_trip: seenBy.get(x.person_id)?.last_cash_trip || null,
+        no_amount: seenBy.get(x.person_id)?.no_amount || 0 })) });
   }));
 
   /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).
@@ -1312,9 +1321,13 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === String(v);
     const day = { test: isDay };
     for (const k of ['covers_from', 'covers_to', 'paid_on']) if (!isDay(b[k])) refused.push(`${k} must be a real YYYY-MM-DD date`);
-    if (isDay(b.paid_on) && b.paid_on > addDays(dubaiToday(), 1)) refused.push('paid_on is in the future');
+    /* Not even tomorrow: the receivables are as of today, so a payment dated
+       tomorrow took the debt off today's balance and was on no list of money
+       received (review of 2026-12-25). */
+    if (isDay(b.paid_on) && b.paid_on > dubaiToday()) refused.push('The day it was paid is in the future. Record the payment on the day the money arrives.');
+    if (isDay(b.covers_to) && b.covers_to > dubaiToday()) refused.push('The last ride date is in the future. A ride that has not happened is not owed yet.');
     if (day.test(String(b.covers_from || '')) && day.test(String(b.covers_to || '')) && b.covers_to < b.covers_from) {
-      refused.push('covers_to is before covers_from');
+      refused.push('The last ride date is before the first one.');
     }
     const amount = b.amount == null || b.amount === '' ? null : Number(b.amount);
     if (amount != null && !(Number.isFinite(amount) && amount > 0)) refused.push('amount must be a positive number, or left out to take the bookings’ own total');
@@ -1339,11 +1352,11 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
            AND lower(coalesce(t.payment_type, '')) = ANY($3::text[])
            AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb WHERE hb.platform = t.platform AND hb.external_id = t.external_id)`,
       [b.covers_from, b.covers_to, types]);
-      if (!rows.length) return { refused: ['no unpaid booking of that kind falls in those dates, so there is nothing for this payment to settle'] };
+      if (!rows.length) return { refused: ['No unpaid booking of that kind falls in those dates, so there is nothing for this payment to settle.'] };
       const total = r2(rows.reduce((a, x) => a + (Number(x.price) || 0), 0));
       if (amount != null && Math.abs(amount - total) >= 0.01) {
-        return { refused: [`the ${rows.length} unpaid booking(s) in those dates come to AED ${f2(total)} and the payment says AED ${f2(amount)}: `
-          + 'narrow the dates to the invoice’s, or leave the amount out to take the bookings’ own total'], total, bookings: rows.length };
+        return { refused: [`The unpaid bookings in those dates (${rows.length}) come to AED ${f2(total)}, and the payment says AED ${f2(amount)}. `
+          + 'Narrow the dates to the invoice’s, or leave the amount empty to take the bookings’ own total.'], total, bookings: rows.length };
       }
       const [pay] = await tq(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, reference, note, entered_by, entered_ip)
            VALUES ($1, $2::date, $3::date, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id`,
@@ -1386,7 +1399,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     const ids = accts.map((a) => a.external_id);
     const uberIds = accts.filter((a) => a.platform === 'uber').map((a) => a.external_id);
     const tripTo = to < today ? to : today;
-    const [fareRows, uberFee, stRows, payRows, cashRows, hotelRows, commission, hand, wires, advRows] = await Promise.all([
+    const [fareRows, uberFee, stRows, payRows, cashRows, hotelRows, commission, hand, wires] = await Promise.all([
       q(`SELECT platform, fleet_id, to_char(local_day, 'YYYY-MM-DD') AS day,
                 round(sum(price) FILTER (WHERE has_fare)::numeric, 2) AS fares
            FROM trip_norm WHERE local_day BETWEEN $1::date AND $2::date AND is_booking
@@ -1413,25 +1426,17 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
           WHERE t.local_day BETWEEN $1::date AND $2::date AND t.is_booking AND t.platform = 'hotel'
             AND t.driver_ext_id = ANY($3::text[]) GROUP BY 1, 2`, [from, to, accts.filter((a) => a.platform === 'hotel').map((a) => a.external_id)]),
       accts.some((a) => ['bolt', 'yango'].includes(a.platform)) ? readCommission(q, from, tripTo, ids) : { rows: [], kept: {} },
-      q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, -sum(amount) AS amount,
-                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit') AS ever
-           FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit'
-            AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
+      q(`SELECT to_char(l.effective_on, 'YYYY-MM-DD') AS day, -sum(l.amount)::float AS amount FROM driver_ledger l
+          WHERE l.person_id = $1 AND l.type_code = 'cash_deposit' AND ${STANDING('l')} AND l.effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
       readWires(q, null),
-      q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, sum(amount) FILTER (WHERE effective_on BETWEEN $2::date AND $3::date) AS amount,
-                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_advance') AS ever
-           FROM driver_ledger_standing WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment')
-            AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
     ]);
-    const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
-        WHERE person_id = $1 AND type_code = 'cash_advance'`, [pid]);
-    const [everRow] = hand.length ? hand : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
-        WHERE person_id = $1 AND type_code = 'cash_deposit'`, [pid]);
     const card = await cardNet(q, [pid], { from, to: [to, today].sort()[0], today, withDays: true })
       .then((n) => (n.absent ? { absent: n.absent } : n.noId.has(String(pid))
         ? { absent: 'no Emirates ID is known for this driver, so no card payment can be placed on them' }
         : { ...(n.by.get(String(pid)) || { on_cash: 0, on_pos: 0, days: [] }), card_to: n.card_to }))
       .catch((e) => ({ absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})` }));
+    const his = await readCashHeld(q, { from, to, person: pid, card: card.absent ? card : { by: new Map([[String(pid), card]]) } });
+    const held = his.people[0] || null;
 
     /* Everything keyed by (platform, fleet, day): a person can hold an
        account in each fleet, and Uber wires each fleet separately. */
@@ -1484,8 +1489,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       from, to, today, uberDays, others, tipsTolls,
       commission: { bolt: { measured: !unm.bolt }, yango: { measured: !unm.yango } },
       hotel: hotelSplit(hotelRows), card,
-      handins: { ever: everRow?.ever || 0, amount: sum(hand, (h) => h.amount), byDay: new Map(hand.map((h) => [h.day, Number(h.amount) || 0])) },
-      advances: { ever: advEver?.ever || 0, amount: sum(advRows, (h) => h.amount), byDay: new Map(advRows.map((h) => [h.day, Number(h.amount) || 0])) },
+      handins: { ever: his.handins_by ? 1 : 0, later: his.handins_ever && !his.handins_by ? his.to : null, amount: sum(hand, (h) => h.amount), byDay: new Map(hand.map((h) => [h.day, Number(h.amount) || 0])) },
+      advances: { ever: his.advances_ever ? 1 : 0, amount: held?.in_dates.advanced || 0, byDay: new Map((held?.by_day || []).filter((d) => d.advanced).map((d) => [d.day, d.advanced])) },
+      held,
       wireDays: wires.wireDays, cashDays: [...cashDayMap.values()],
     });
     res.json({ person_id: pid, accounts: accts.map((a) => ({ platform: a.platform, ext_id: a.external_id })), ...out });
