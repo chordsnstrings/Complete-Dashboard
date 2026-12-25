@@ -5748,7 +5748,10 @@ const tgFacts = (from, to, today) => {
   }
   const fin = Date.parse(`${to}T00:30:00+04:00`);
   return { from, to, days, carDays, personDays, plateFares, personCar,
-    runs: [{ source: 'uber', fleet: 'ecosine', ws: tgAddDays(from, -1), we: to, fin }] };
+    runs: [{ source: 'uber', fleet: 'ecosine', ws: tgAddDays(from, -1), we: to, fin }],
+    /* The rule is on and no car is off the road: the counts below stay the
+       round ones the screens were measured with (test/target_off_road). */
+    offRoad: { rules: [{ day: '2020-01-01', applies: true }], outs: [], visits: [] } };
 };
 /* Daily targets by vehicle class (sql/schema_v111.sql), saved three days
    ago — only with MOCK_CLASS_TARGETS=1, so every other test reads the month
@@ -5811,7 +5814,7 @@ app.get('/api/target/car', (req, r) => {
   const sum = (k) => Math.round(judged.reduce((n, d) => n + d[k], 0) * 100) / 100;
   r.set('cache-control', 'private, no-store').json({ plate, today, from, to,
     class: c ? { make: c.make, model: c.model, year: c.year, label: c.label } : null, kind: save?.kind || null, rate,
-    uses_other: !!save && save.kind === 'class' && !(c && save.rateBy.has(c.key)), counted_today: true,
+    uses_other: !!save && save.kind === 'class' && !(c && save.rateBy.has(c.key)), counted_today: true, off_today: null,
     today_weight: 1, today_rate: rate, days: out,
     totals: judged.length ? { days: judged.length, plan: sum('plan'), earned: sum('earned'), pct: Math.round((1000 * sum('earned')) / sum('plan')) / 10,
       over: judged.filter((d) => d.verdict === 'over').length } : null,
@@ -5979,7 +5982,7 @@ app.get('/api/target', (req, r) => {
     out.yesterday_month = { month: prev.month, month_name: prev.month_name, target: prev.target, why: prev.why, summary: prev.summary };
   }
   const pm = tgMonthOf(tgAddDays(`${month}-01`, -1));
-  out.context = { cars_7_days: 40, cars_yesterday: 38, active_drivers: 46, drivers_a_day: 41.1,
+  out.context = { cars_7_days: 40, cars_off: out.off_road?.today ?? 0, cars_yesterday: 38, active_drivers: 46, drivers_a_day: 41.1,
     last_month: { month: pm, month_name: tgMonthName(pm), fares: 652000, cars: 41, avg_fare: 34.6 } };
   out.saves = out.saves.map(({ set_by: _by, set_by_label: label, ...x }) => ({ ...x, seeded: label === 'system:seed' }));
   /* Each fleet's part (monthTarget's byFleet): two thirds Ecosine, a third Egari. */

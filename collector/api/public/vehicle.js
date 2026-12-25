@@ -1397,7 +1397,9 @@ async function targetLine(host, plate) {
     + (r.uses_other ? ` <span class="mf-dim">${esc(r.class ? '(the every-other-car figure: its class has none of its own)' : '(the every-other-car figure)')}</span>` : '')];
   if (r.today_rate != null) {
     parts.push(r.counted_today ? `${esc(wd)}s ask ${esc(money(r.today_rate))}`
-      : `${esc(`not counted today — it has not earned in the 7 days before, so today asks nothing of it`)}`);
+      : esc(r.off_today === 'garage' ? 'not counted today: a garage has it, so today asks nothing of it'
+        : r.off_today === 'out' ? 'not counted today: it is out of service, so today asks nothing of it'
+          : 'not counted today: it has not earned in the 7 days before, so today asks nothing of it'));
   }
   const tt = r.totals;
   if (tt) {
