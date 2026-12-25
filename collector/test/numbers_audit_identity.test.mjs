@@ -83,6 +83,15 @@ const LEADERBOARD = [
   { driver_name: 'Muhammad Khalid', driver_ext_id: '76ede4ae', plate: 'L90721', trips: 307, km: 3526 },
 ];
 
+/* Two roster records under one name: one with the history, one nearly empty,
+   and only the empty one is on the page (#roster/idle, 2026-12-25). Beside
+   them a man with one record, and a licence count with its unit glued on. */
+const ROSTER = [
+  { name: 'Test Driver One', person: 'a', lifetime_trips: 3919, licence_days_left: 1300 },
+  { name: 'Test Driver One', person: 'b', lifetime_trips: 0, licence_days_left: null },
+  { name: 'Test Driver Two', person: 'c', lifetime_trips: 2044, licence_days_left: 1153 },
+];
+
 /* A page with the same bones the dashboard has: #view, tables whose headers
    carry data-key, a rank drawn inside the first cell with no separator. */
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>stub</title></head>
@@ -104,6 +113,14 @@ const draw = async () => {
       [['Driver', 'driver_name'], ['Plate', 'plate'], ['Trips', 'trips'], ['Km', 'km']],
       lb.slice(0, 2).map((d, i) => ['<span class="rank">' + (i + 1) + '</span>' + esc(d.driver_name),
         esc(d.plate), d.trips, d.km.toLocaleString('en-US')]));
+    return;
+  }
+  if (route === 'twins') {
+    const people = await J('/api/roster');
+    view.innerHTML = '<h3>Roster</h3>' + table(
+      [['Driver', 'name'], ['Trips ever', 'lifetime_trips'], ['Licence', 'licence_days_left']],
+      people.filter((p) => p.person !== 'a').map((p) => [esc(p.name), p.lifetime_trips.toLocaleString('en-US'),
+        p.licence_days_left == null ? '—' : p.licence_days_left.toLocaleString('en-US') + 'd']));
     return;
   }
   const [props, plats] = await Promise.all([J('/api/corporate/properties'), J('/api/platforms')]);
@@ -137,6 +154,7 @@ const s = await stub({
   '/api/corporate/properties': PROPERTIES,
   '/api/platforms': PLATFORMS,
   '/api/drivers/leaderboard': LEADERBOARD,
+  '/api/roster': ROSTER,
 });
 /* Its own cwd: the tool writes docs/audit/numbers-<today>.json beside
    wherever it is run, and a test must not overwrite the real report. */
@@ -144,7 +162,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'numaudit-'));
 const out = await new Promise((resolve) => {
   const p = spawn(process.execPath, [join(ROOT, 'bin', 'numbers-audit.mjs')], {
     cwd,
-    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden', SETTLE: '900', EXPLAIN: '1' },
+    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden,twins', SETTLE: '900', EXPLAIN: '1' },
   });
   let o = '';
   p.stdout.on('data', (d) => { o += d; });
@@ -180,6 +198,14 @@ check('…and the leaderboard table is still checked (figures compared > 0)',
       this MUST still be reported, or the two silences above are blindness. */
 check('a revenue the page really does withhold is still reported',
   /#hidden[\s\S]*Revenue should be 32699/.test(out), out.trim().slice(-2200));
+
+/* 5. Two records under one name, and the page draws the empty one. */
+check('the figures of a person’s other record are not demanded of the empty one',
+  !/test driver one · /.test(out) && compared('twins') > 0, out.trim().slice(-2200));
+
+/* 6. "1,153d" is 1153. */
+check('a count with its unit glued on is read whole',
+  !/Licence should be 1153/.test(out), out.trim().slice(-2200));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
