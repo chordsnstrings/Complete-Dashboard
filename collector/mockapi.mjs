@@ -259,7 +259,7 @@ app.get('/api/status', (_, r) => r.json([
       sentence: 'The last statement ledger was imported 9 day(s) ago, covering days up to '
         + '2026-02-08. Nothing schedules this: it is a workbook an operator exports, so an old '
         + 'date means none has been exported since, not that the importer has stopped.' } },
-].map((r) => ({ cadence: null, silence: null, ...r }))));
+].map((r) => ({ cadence: null, silence: null, last_wrote_at: r.rows_written > 0 ? r.finished_at : null, ...r }))));
 /* ── how much of a window the SAFETY ALERT FEED covered ───────────────────
    Every response carrying an alerts-per-100 km rate carries this record too
    (api/alert_coverage_sql.js), and the pages print it: "measured over 22 of the
@@ -5140,8 +5140,11 @@ app.get('/api/coverage/calendar', (_, r) => {
     for (let b = 90; b >= 0; b--) {
       const day = dayISO(b).slice(0, 10);
       if (holeFrom != null && b <= holeFrom && b > holeFrom - holeDays) continue;
-      days.push({ day, rows: Math.round(perDay * (0.7 + Math.random() * 0.6)),
-        plates: 30 + Math.round(Math.random() * 10), drivers: 25 + Math.round(Math.random() * 8) });
+      /* The same answer to the same question, twice: with Math.random here the
+         browser's copy always differed from the live answer, so a page that
+         read it was told "this moved", redrew, asked again, and never stopped. */
+      days.push({ day, rows: Math.round(perDay * (0.7 + ((b * 37) % 60) / 100)),
+        plates: 30 + (b * 7) % 11, drivers: 25 + (b * 5) % 9 });
     }
     const gaps = holeFrom == null ? [] : [{ from: dayISO(holeFrom).slice(0, 10),
       to: dayISO(holeFrom - holeDays + 1).slice(0, 10), days: holeDays }];
@@ -5159,7 +5162,9 @@ app.get('/api/coverage/calendar', (_, r) => {
       gaps_asked_and_empty: gaps[0]?.days || 0,
       gaps_never_asked: gaps[1]?.days || 0,
       gaps_window_failed: gaps[2]?.days || 0,
-      missing_days: holeDays || 0, days };
+      missing_days: holeDays || 0,
+      /* Counted up to yesterday (api/coverage_gaps.js spanGaps through). */
+      days_since_last: 0, missing_to_date: holeDays || 0, open_gap: null, days };
   };
   r.json({ window: [dayISO(90).slice(0, 10), dayISO(0).slice(0, 10)],
     sources: [src('uber', 36, 18, 430), src('fms', null, 0, 260), src('hotel', null, 0, 14),
@@ -8021,10 +8026,16 @@ app.get('/api/platforms', (_, r) => {
 
 app.get('/api/coverage', (_, r) => r.json({
   trips: [
-    { platform: 'uber', n: 30410, from_ts: '2025-08-21T04:00:00Z', to_ts: '2026-08-21T18:00:00Z' },
-    { platform: 'fms', n: 38970, from_ts: '2025-08-21T02:00:00Z', to_ts: '2026-08-21T19:00:00Z' },
-    { platform: 'hotel', n: 1256, from_ts: '2026-07-07T05:00:00Z', to_ts: '2026-08-21T16:00:00Z' },
+    /* The newest booking is measured from NOW, as the live one always is: with
+       the fixed date these carried, Collection health (which calls two days
+       without a trip a source that has stopped) said every source was down. */
+    { platform: 'uber', n: 30410, from_ts: '2025-08-21T04:00:00Z', to_ts: new Date(Date.now() - 40 * 60e3).toISOString() },
+    { platform: 'fms', n: 38970, from_ts: '2025-08-21T02:00:00Z', to_ts: new Date(Date.now() - 25 * 60e3).toISOString() },
+    { platform: 'hotel', n: 1256, from_ts: '2026-07-07T05:00:00Z', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() },
   ],
+  /* The newest booking that carries a price, on the two channels whose money
+     is the price on the booking itself. */
+  priced: [{ platform: 'hotel', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() }],
   /* from_ts on all three: the endpoint used to select only a last timestamp,
      so seven of eleven rows on the coverage table had no start date. */
   telemetry: [{ source: 'cabman', n: 412880, from_ts: '2025-08-19T00:00:00Z',
@@ -8041,16 +8052,23 @@ app.get('/api/coverage', (_, r) => r.json({
      the label the table prints. Telemetry carries a real gap so the Missing
      and Largest gap columns have something to render. */
   dataset_calendar: {
-    'telemetry:cabman': { days_with_data: 360, first_day: '2025-08-19', last_day: '2026-08-21',
-      median_rows_per_day: 1140, missing_days: 8, event_driven: false,
+    /* days_since_last / missing_to_date / open_gap: api/coverage_gaps.js
+       spanGaps(days, through) — counted up to yesterday, not to the last row. */
+    'telemetry:cabman': { days_with_data: 360, first_day: '2025-08-19', last_day: dayISO(1).slice(0, 10),
+      median_rows_per_day: 1140, missing_days: 8, days_since_last: 0, missing_to_date: 8, open_gap: null, event_driven: false,
       gaps: [{ from: '2026-03-02', to: '2026-03-07', days: 6 }, { from: '2026-05-11', to: '2026-05-12', days: 2 }] },
     /* Event-driven: a day with no safety event is a quiet day, not a gap. */
     'alerts': { days_with_data: 353, first_day: '2025-09-02', last_day: '2026-08-21',
       median_rows_per_day: 5, missing_days: 12, gaps: [], event_driven: true },
     'ledger': { days_with_data: 196, first_day: '2026-02-06', last_day: '2026-08-20',
       median_rows_per_day: 12, missing_days: 5, gaps: [], event_driven: true },
-    'earnings:uber': { days_with_data: 197, first_day: '2026-02-06', last_day: '2026-08-21',
-      median_rows_per_day: 58, missing_days: 0, gaps: [], event_driven: false },
+    'earnings:uber': { days_with_data: 197, first_day: '2026-02-06', last_day: dayISO(1).slice(0, 10),
+      median_rows_per_day: 58, missing_days: 0, days_since_last: 0, missing_to_date: 0, open_gap: null, gaps: [], event_driven: false },
+    /* A feed that STOPPED: nothing missing inside its own days and eleven days
+       gone since. The page used to print this as "missing none". */
+    'earnings:yango': { days_with_data: 21, first_day: dayISO(32).slice(0, 10), last_day: dayISO(12).slice(0, 10),
+      median_rows_per_day: 3, missing_days: 0, days_since_last: 11, missing_to_date: 11,
+      open_gap: { from: dayISO(11).slice(0, 10), to: dayISO(1).slice(0, 10), days: 11 }, gaps: [], event_driven: false },
   },
   /* Money coverage beside trip coverage. Uber's trip feed reaches back a year
      and its earnings API serves about six months, so half the record has work
@@ -8064,10 +8082,10 @@ app.get('/api/coverage', (_, r) => r.json({
        record, on the page whose subject is what is missing from it. The uber
        row carries an accrual here so the "+ N accrued to …" branch renders;
        yango has none, so the plain case renders too. */
-    { platform: 'uber', n: 4158, from_day: '2026-02-09', to_day: '2026-08-25',
-      to_day_settled: '2026-08-21', days: 194, accrual_days: 4, earnings: 1275353 },
-    { platform: 'yango', n: 62, from_day: '2026-08-01', to_day: '2026-08-21',
-      to_day_settled: '2026-08-21', days: 21, accrual_days: 0, earnings: 8420 },
+    { platform: 'uber', n: 4158, from_day: '2026-02-09', to_day: dayISO(-4).slice(0, 10),
+      to_day_settled: dayISO(1).slice(0, 10), days: 194, accrual_days: 4, earnings: 1275353 },
+    { platform: 'yango', n: 62, from_day: dayISO(32).slice(0, 10), to_day: dayISO(12).slice(0, 10),
+      to_day_settled: dayISO(12).slice(0, 10), days: 21, accrual_days: 0, earnings: 8420 },
   ],
   earnings_gaps: [
     { platform: 'uber', trips_from: '2025-08-21', earnings_from: '2026-02-09', bookings_before: 131687 },
@@ -8163,7 +8181,17 @@ app.get('/api/settings', (_, r) => r.json([
   { key: 'CABMAN_PASS', group: 'CABMAN', label: 'Password', hint: null,
     secret: true, source: 'environment', configured: true, value: '••••••••7f2a', updated_at: null },
   { key: 'HOTEL_TOKEN', group: 'Hotel', label: 'Bearer token', hint: null,
-    secret: true, source: 'settings', configured: true, value: '••••••••b91c', updated_at: '2026-08-20T09:00:00Z' },
+    secret: true, source: 'settings', configured: true, value: '••••••••b91c', updated_at: '2026-08-20T09:00:00Z',
+    /* A token that states its own date and is past it, and one with days left:
+       the two states the page exists to tell apart (jwtExpiry's own shape). */
+    expiry: { expires_at: new Date(Date.now() - 119 * 864e5).toISOString(), days_left: -119, expired: true } },
+  /* Empty on purpose (src/settings.js MAY_BE_EMPTY): counted as optional, not
+     as a credential somebody has to find. */
+  { key: 'HOTEL_EGARI_BASE', group: 'Hotel', label: 'API base url — Egari', hint: null, optional: 'the Ecosine address is used',
+    secret: false, source: 'unset', configured: false, value: '', updated_at: null, seen_by: [] },
+  { key: 'BOLT_REFRESH_TOKEN_EGARI', group: 'Bolt', label: 'Portal refresh token — Egari', hint: 'From the signed-in owner portal',
+    secret: true, source: 'settings', configured: true, value: '••••••••03de', updated_at: '2026-12-18T09:00:00Z',
+    expiry: { expires_at: new Date(Date.now() + 1.7 * 864e5).toISOString(), days_left: 1.7, expired: false } },
   { key: 'BACKFILL_MONTHS', group: 'Collection', label: 'Months of history', hint: 'How far back a backfill reaches',
     secret: false, source: 'environment', configured: true, value: '12', updated_at: null },
 ]));

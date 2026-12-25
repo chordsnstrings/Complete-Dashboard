@@ -1044,63 +1044,59 @@ if (want('map')) {
   }
 }
 
-/* ══ #sources ═════════════════════════════════════════════════════════════ */
+/* ══ #sources — "Collection health" ═══════════════════════════════════════════
+   Rewritten 2026-12-25 (side stage): one row per source instead of one per run,
+   the answer first, the money's reach second, the engineering tables behind a
+   button. Tried: the runs table taken from `status` instead of `states` fails
+   "one row per source"; the administrator button drawing its tables at once
+   fails "nothing is asked for until". */
 if (want('sources')) {
   console.log('\n#sources');
-  const statusCells = (page) => page.evaluate(() => {
-    const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Collector health');
-    const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim());
-    const i = hs.indexOf('Status');
-    return [...p.querySelectorAll('tbody tr')].map((tr) => ({ t: tr.children[i]?.textContent.trim(), html: tr.children[i]?.innerHTML || '' }));
-  });
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const withMap = (q, real) => ({ ...real, fields: (real.fields || []).map((f, i) => ({ ...f, mapped_to: i % 2 ? null : `col_${i}` })) });
     const { ctx, page, answer } = await open('arkiv', 'sources', { fixtures: { '/api/schema/raw-fields': withMap } });
+    const asked = []; page.on('request', (r) => { if (/\/api\/(schema|rollups|cache-stats)/.test(r.url())) asked.push(r.url()); });
     const s = await shape(page);
     const status = answer('/api/status');
     const cov = answer('/api/coverage');
-    const bad = status.filter((r) => r.status === 'error' || r.error).length;
     const holes = status.flatMap((r) => (r.failed_windows || []).map((w) => ({ source: r.source, ...w })));
-    check('00: the verdict is the statement; the four tiles, what failed the hero', s.vdctIn00 && s.hero === 'Failed on the last run'
-      && JSON.stringify(Object.keys({ ...s.values, ...s.na })) === JSON.stringify(['Failed on the last run', 'Days still owed', 'Rows on record', 'Stalest scheduled feed'])
-      && s.values['Failed on the last run'] === n(bad), JSON.stringify([s.values, bad]));
-    check('ruling 7: "need attention", the verdict\'s figure, is not a tile', !Object.keys(s.values).some((l) => /attention/i.test(l)), JSON.stringify(Object.keys(s.values)));
-    const rowsOn = ['trips', 'earnings', 'telemetry', 'alerts', 'ledger'].flatMap((k) => cov[k] || []).reduce((a, r) => a + (+r.n || 0), 0);
-    check('rows on record: every dataset\'s rows summed; days still owed counted from the refused windows', s.values['Rows on record'] === n(rowsOn)
-      && (holes.length ? (s.subs['Days still owed'] || '').startsWith(`from ${n(holes.length)} refused window`) : !!s.na['Days still owed']), JSON.stringify([s.values, s.subs['Days still owed']]));
+    const srcs = [...new Set(status.map((r) => r.source))];
+    check('00: how many are down is the hero, then partly collected, working, missing days, oldest data', s.hero === 'Sources down'
+      && JSON.stringify(Object.keys({ ...s.values, ...s.na })) === JSON.stringify(['Sources down', 'Partly collected', 'Working normally', 'Missing trip days', 'Oldest data']), JSON.stringify([s.hero, s.values, s.na]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const why = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-why"] .grid > div')].map((b) => [...b.querySelectorAll('.hb')].map((h) => ({
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line says which source is down and how many are partly collected', /1 source is down: Bolt/.test(ans) && /2 are partly collected/.test(ans), ans.slice(0, 220));
+    check('order: at a glance → money → sources → data sets → age | rows → refused → administrator → †',
+      JSON.stringify(s.heads.slice(0, 8)) === JSON.stringify(['At a glance', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
+        'How old the newest data is', 'Rows on record, by source', 'Date ranges refused', 'For the administrator']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-runs"] tbody tr')].map((tr) => ({ s: tr.children[1]?.textContent.trim(), html: tr.children[1]?.innerHTML || '' })));
+    check('one row per source, not one per run', rows.length === srcs.length && srcs.length < status.length, `${rows.length} rows, ${srcs.length} sources, ${status.length} runs`);
+    check('a state is a word: Down with its "!", partly collected an outline chip, OK plain', rows.every((x) => (x.s === 'Down' ? /pill bad/.test(x.html)
+      : x.s === 'OK' ? /class="dim"/.test(x.html) : /class="pill"/.test(x.html))) && ['Down', 'Partly collected', 'By hand', 'OK'].every((w) => rows.some((x) => x.s === w)), JSON.stringify(rows));
+    const total = ['trips', 'earnings', 'telemetry', 'alerts', 'ledger'].flatMap((k) => cov[k] || []).reduce((x, r) => x + (+r.n || 0), 0);
+    check('every data set\'s rows add up to the table\'s own total', await page.evaluate((t) => [...document.querySelectorAll('[data-panel="src-held"] tfoot td, [data-panel="src-held"] tfoot th')]
+      .some((c) => c.textContent.trim() === t), n(total)), n(total));
+    const heldY = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-held"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')).find((t) => /^Yango earnings/.test(t)) || '');
+    check('a data set that stopped is counted up to yesterday, not to its last row', /21 of 32/.test(heldY) && /11 days/.test(heldY) && /still open/.test(heldY), heldY);
+    const why = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-why"] .g2 > div')].map((b) => [...b.querySelectorAll('.hb')].map((h) => ({
       k: h.querySelector('.k')?.textContent.trim(), v: +h.querySelector('.v')?.textContent.replace(/,/g, ''), fill: h.querySelector('.fill')?.getAttribute('style') || '' }))));
-    check('why the windows were lost: every refusal in one reason and under one provider, the providers in their colours', why.length === 2
-      && why[0].reduce((a, b) => a + b.v, 0) === holes.length && why[1].reduce((a, b) => a + b.v, 0) === holes.length && why[1].every((b) => /--c-|--mk-fill/.test(b.fill)), JSON.stringify(why));
+    check('refused ranges: every refusal in one reason and under one source, the sources in their colours', why.length === 2
+      && why[0].reduce((x, y) => x + y.v, 0) === holes.length && why[1].reduce((x, y) => x + y.v, 0) === holes.length && why[1].every((x) => /--c-|--mk-fill/.test(x.fill)), JSON.stringify(why));
     const when = await page.evaluate(() => document.querySelectorAll('[data-panel="src-when"] .grid > div').length);
-    check('when each provider lost a window: one plot per provider', when === new Set(holes.map((h) => h.source)).size, `${when}`);
-    check('order: 00 → why → when → collector health → coverage → last wrote | rows → windows → summaries → coordinates → census → †',
-      JSON.stringify(s.heads.slice(0, 9)) === JSON.stringify(['At a glance', 'Why the windows were lost', 'When each provider lost a window', 'Collector health', 'Data coverage',
-        'When each feed last wrote', 'Rows on record, by source', 'Windows that did not land', 'Pre-built summaries']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
-    const c = await statusCells(page);
-    check('status words: an error red with its "!" pill, a partial an ink outline chip, ok plain', c.length > 0 && c.every((x) => (x.t === 'error' ? /pill bad/.test(x.html)
-      : x.t === 'ok' ? /class="dim"/.test(x.html) : /class="pill"/.test(x.html))) && !c.some((x) => /class="tag/.test(x.html)), JSON.stringify(c.slice(0, 4)));
-    const okDot = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Collector health');
-      return { ok: p.querySelectorAll('.note.ok').length, healthy: [...p.querySelectorAll('td')].filter((td) => td.textContent.trim() === 'healthy').length }; });
-    check('"healthy" is plain words — no green dot calling a level good', okDot.ok === 0, JSON.stringify(okDot));
-    const standing = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Windows that did not land');
-      return p ? [...p.querySelectorAll('tbody tr td:nth-child(3)')].map((td) => ({ t: td.textContent.trim(), html: td.innerHTML })) : []; });
-    check('windows: "outstanding" says so in the negative colour, "gone for good" an outline chip — no tag, unfolded', standing.length === holes.length
-      && standing.every((x) => (x.t === 'outstanding' ? /--sem-neg/.test(x.html) : !/class="tag/.test(x.html))), JSON.stringify(standing.slice(0, 3)));
+    check('one plot per source of the month each range starts in', when === new Set(holes.map((h) => h.source)).size, `${when}`);
     const age = await bars(page, 'src-age');
-    check('when each feed last wrote: one bar per source, oldest first', age.length === new Set(status.filter((r) => r.finished_at).map((r) => r.source)).size, JSON.stringify(age.map((b) => b.k)));
-    const cap = await txtOf(page, '#view');
-    check('the coordinates caption names each source once ("uber and uber" was the defect)', /Uber sends addresses as text|Uber send addresses as text/.test(cap) && !/uber and uber/i.test(cap), (cap.match(/[^.]*send[s]? addresses as text[^.]*/) || [''])[0]);
+    check('age of the newest data: no bar for the ledger, which is imported by hand', age.length > 0 && !age.some((x) => /ledger/i.test(x.k)), JSON.stringify(age.map((x) => x.k)));
+    check('the engineering tables: nothing is asked for until somebody opens them', asked.length === 0 && !/Summary tables \(internal\)/.test(await txtOf(page, '#view')), asked.join());
+    await page.click('[data-panel="src-admin"] button');
     await page.waitForFunction(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Stored as')), null, { timeout: 8000 }).catch(() => {});
-    const stored = await page.evaluate(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Stored as')));
-    check('the census says what each field is stored as', stored, '');
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+    const cap = await txtOf(page, '[data-panel="src-admin"]');
+    check('the coordinates caption names each source once ("uber and uber" was the defect)', /Uber sends addresses as text/.test(cap) && !/uber and uber/i.test(cap), (cap.match(/[^.]*addresses as text[^.]*/) || [''])[0].slice(-160));
+    const field = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-panel="src-admin"] tbody tr')].map((r) => [r.children[0]?.textContent.trim(), r.lastElementChild?.textContent.trim()])));
+    check('the census says what each field is stored as, and shows no plate or id as an example', cap.includes('Stored as')
+      && field['Number plate'] === 'not shown' && field['Trip UUID'] === 'not shown' && /1\.4/.test(field['Surge multiplier'] || ''), JSON.stringify(field));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
     check('†: what a provider never sent, days never to be served, why a provider refused', ab['What a provider holds and never sent']?.fig === 'Not reported'
-      && !!ab['Days no provider will serve again'] && !!ab['Why a provider refused'], JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+      && !!ab['Days no provider will serve again'] && !!ab['Why a provider refused'], JSON.stringify(s.abs.map((x) => [x.label, x.fig])));
     await ctx.close();
   }
   {
@@ -1247,20 +1243,39 @@ if (want('settings')) {
     await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 5, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
     const defs = answer('/api/settings');
-    check('00 ABOVE the paste box, the days-left panel under it, then everything in its order', JSON.stringify(s.heads.slice(0, 6)) === JSON.stringify(['At a glance',
-      'Days left on each credential that expires', 'Paste a credential, or drop the files', 'Admin access', 'Credentials', 'Requested runs']), JSON.stringify(s.heads));
-    check('the tiles: expired (the hero), configured, next to expire, not set, held in the environment', s.hero === 'Credentials expired' && s.values['Credentials expired'] === '1'
-      && s.values['Keys configured'] === `${n(defs.filter((d) => d.configured || (d.seen_by || []).length).length)} of ${n(defs.length)}`
-      && /^5(\.0)? d$/.test(s.values['Next to expire'] || '') && s.values['Held in the environment'] === n(defs.filter((d) => d.source === 'environment' || d.source === 'elsewhere').length), JSON.stringify(s.values));
+    check('00 → needs a person → days left → paste → who may change it → the form → what was run → clean-up → †', JSON.stringify(s.heads.slice(0, 7)) === JSON.stringify(['At a glance',
+      'Needs a person', 'Days left on each credential that expires', 'Paste a credential, or drop its files', 'Admin access', 'Credentials', 'Run history'])
+      && s.heads.some((h) => /^Data clean-up/.test(h)), JSON.stringify(s.heads));
+    const set = (d) => d.configured || (d.seen_by || []).length;
+    check('the tiles: expired (the hero), expires soonest, required and missing, set, set on the server', s.hero === 'Expired credentials' && s.values['Expired credentials'] === String(defs.filter((d) => d.expiry?.expired).length)
+      && s.values['Credentials set'] === `${n(defs.filter(set).length)} of ${n(defs.length)}`
+      && s.values['Required credentials missing'] === n(defs.filter((d) => !set(d) && !d.optional).length) && defs.some((d) => !set(d) && d.optional)
+      && /^1 day left$/.test(s.values['Expires soonest'] || '') && s.values['Set on the server'] === n(defs.filter((d) => d.source === 'environment' || d.source === 'elsewhere').length), JSON.stringify(s.values));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    check('with no admin token set, the first thing on the band is a warning that anyone can change credentials',
+      /^Anyone can change credentials/.test(await txtOf(page, '#view .cband #gateOpen')), await txtOf(page, '#view .cband #gateOpen'));
     const left = await bars(page, 'set-left');
-    check('days left: the expired key draws no bar, prints no "0", says how long ago; the other its days', left.length === 2 && /^expired 3(\.0)? d ago$/.test(left[0].v) && /width:0(\.0)?%/.test(left[0].fill)
-      && /^5(\.0)? d$/.test(left[1].v) && /--mk-fill/.test(left[1].fill), JSON.stringify(left));
+    const gone = left.filter((x) => /^Expired/.test(x.v));
+    check('days left: an expired key draws no bar, prints no "0", says how long ago; the others their days', gone.length === defs.filter((d) => d.expiry?.expired).length
+      && gone.some((x) => x.v === 'Expired 3 days ago') && gone.every((x) => /width:0(\.0)?%/.test(x.fill)) && left.some((x) => x.v === '5 days left' && /--mk-fill/.test(x.fill)), JSON.stringify(left));
     const c = await chips(page);
     check('the form kept whole — every row, all five buttons — and its own tile row folded into the band', c.rows === defs.length && c.buttons === 5 && c.formKpis === 0, JSON.stringify(c));
-    check('every source an outline chip; the expired one red with its "!"; no toned tag', c.tags.length === 0 && c.pills.every((p) => (p.t === 'expired' ? /\bbad\b/.test(p.c) : p.c === 'pill')), JSON.stringify(c.pills));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('†: whether a set key is accepted, when a key with no token date expires', !!ab['Whether a set key is accepted'] && !!ab['When a key with no token date expires'], JSON.stringify(s.abs.map((a) => a.label)));
+    check('every chip says where the value is kept, in words; the expired one red with its "!"; no toned tag', c.tags.length === 0
+      && c.pills.every((x) => (/^Expired/.test(x.t) ? /\bbad\b/.test(x.c) : x.c === 'pill' && ['Saved here', 'Server setting', 'Built-in default', 'Held by the collector', 'Not set'].includes(x.t))), JSON.stringify(c.pills));
+    /* The defect: 55 of 102 rows were an unnamed box, because the reading layer
+       folded the name with the hint. Tried by putting the name back in the
+       hint's own <div>: the row with the long hint loses its name. */
+    const named = await page.evaluate(() => [...document.querySelectorAll('[data-panel="credentials"] .setrow')].map((r) => {
+      const l = r.querySelector('label'); const b = l?.getBoundingClientRect();
+      return { t: l?.textContent.trim() || '', seen: !!b && b.width > 0 && b.height > 0 && !l.closest('[data-fx="fold"]'), box: !!(l && document.getElementById(l.htmlFor)) };
+    }));
+    check('every box in the form has its name and its key beside it, whatever the length of its hint', named.length === defs.length && named.every((x) => x.t && x.seen && x.box), JSON.stringify(named.filter((x) => !x.seen)));
+    const btn = await txtOf(page, '#runBack');
+    check('the full re-collection says how far back it goes, from the setting', btn === `Re-collect full history (${defs.find((d) => d.key === 'BACKFILL_MONTHS').value} months)`, btn);
+    const runs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="set-runs"] tbody tr')].map((r) => [r.children[0]?.textContent.trim(), r.children[1]?.textContent.trim()]));
+    check('run history: the run and its number are two columns, the run in words', runs.length > 0 && runs.every(([a1, b1]) => /^[A-Z][a-z]/.test(a1) && /^\d+$/.test(b1)), JSON.stringify(runs));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('†: whether a set credential is accepted, when a cookie expires', !!ab['Whether a set credential is accepted'] && !!ab['When a cookie or an API key expires'], JSON.stringify(s.abs.map((x) => x.label)));
     await ctx.close();
   }
   {

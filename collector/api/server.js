@@ -442,7 +442,7 @@ import { TELEMETRY_PLATES, LATEST_FIX, REAL_FIX, ROSTER_KEEP } from './telemetry
    test/mount.mjs's injected list — the harness evaluates this file's routes
    as a function body, and a name it omits is a ReferenceError there. */
 import { fleetRoster, rosterFor, excludedPlates, exclusionNote } from './fleet_roster.js';
-import { spanGaps } from './coverage_gaps.js';
+import { spanGaps, lastWholeDay } from './coverage_gaps.js';
 /* The one place the alerts-per-distance rule lives. Every page that prints a
    safety rate reads it from here, so the fleet headline and the per-vehicle
    and per-driver tables cannot disagree about which days they measured. */
@@ -4058,7 +4058,13 @@ const CADENCE_BY_SOURCE = { ledger: LEDGER_CADENCE };
 const SILENCE_BY_SOURCE = { ledger: ledgerSilence };
 app.get('/api/status', wrap(async (_, res) => res.json((await q(
   `SELECT DISTINCT ON (source, mode, fleet_id) source, mode, fleet_id, status, rows_written,
-          window_start, window_end, finished_at, error, chunks_total, chunks_failed, detail
+          window_start, window_end, finished_at, error, chunks_total, chunks_failed, detail,
+          /* When this collector last STORED something, beside when it last ran.
+             A run that is refused finishes too, so the age of the last run said
+             "0 hours" about CABMAN for the two weeks it had not answered (the
+             UI audit of 2026-12-24). */
+          max(finished_at) FILTER (WHERE rows_written > 0)
+            OVER (PARTITION BY source, mode, fleet_id) AS last_wrote_at
    FROM collection_run ORDER BY source, mode, fleet_id, finished_at DESC`)).map((r) => {
   const detail = typeof r.detail === 'string' ? JSON.parse(r.detail) : r.detail;
   const cadence = CADENCE_BY_SOURCE[r.source] || null;
@@ -4142,7 +4148,7 @@ app.get('/api/coverage', wrap(async (req, res) => {
       ORDER BY 1`, P);
   geoP.catch(() => {});   // handled where awaited; this only stops an early rejection being 'unhandled'
   const [trips, telemetry, alerts, ledger, earnings, telDays, alertDays, ledgerDays,
-    earnDays] = await Promise.all([
+    earnDays, priced] = await Promise.all([
     rolled ? q(
       `SELECT c.platform, c.n, c.from_ts,
               (SELECT max(t.requested_at) FROM trip t
@@ -4296,7 +4302,24 @@ app.get('/api/coverage', wrap(async (req, res) => {
               to_char(day, 'YYYY-MM-DD') AS day, count(*)::int rows
          FROM driver_payout_day
         WHERE day <= (now() AT TIME ZONE 'Asia/Dubai')::date
+          /* The same rows the inventory above counts. Without this the Yango
+             row said two things at once (2026-12-25): "latest 11 Oct", from
+             the statements that carry an amount, and "805 days, last 20 Dec",
+             from weekly rows that arrived since with no amount in them. A row
+             with no money is not a day of earnings. */
+          AND earnings IS NOT NULL
         GROUP BY 1, 2 ORDER BY 1, 2`),
+    /* How far the money reaches on the channels that price each booking.
+       Uber and Yango state money in statements and a ledger, counted above;
+       Bolt's and the hotel's is the amount on the booking itself, so their
+       money reaches as far as the newest booking with an amount. Read back
+       through (platform, requested_at), one short step each. */
+    q(`SELECT p.platform,
+              (SELECT max(t.requested_at) FROM trip t
+                WHERE t.platform = p.platform AND t.price IS NOT NULL
+                  AND ($2::text IS NULL OR t.fleet_id = $2)) AS to_ts
+         FROM unnest(ARRAY['bolt', 'hotel']) AS p(platform)
+        WHERE $1::text IS NULL OR p.platform = $1`, P),
   ]);
   /* Per platform: where the trip feed starts, where the money starts, and how
      much work sits before it. A page can then say "6,231 bookings we hold no
@@ -4393,9 +4416,12 @@ app.get('/api/coverage', wrap(async (req, res) => {
      the trip window beside it answered 200. Calling that a calm quarter turned
      a fixable fault into a decision not to look. */
   const EVENT_DRIVEN = new Set(['ledger']);
+  /* Up to yesterday, not up to the newest row: a feed that stopped is missing
+     every day since (coverage_gaps.js spanGaps, `through`). */
+  const through = lastWholeDay(dubaiIso());
   const dataset_calendar = Object.fromEntries(
     Object.entries(calendars).map(([k, days]) => [k,
-      { ...spanGaps(days), event_driven: EVENT_DRIVEN.has(k) }]));
+      { ...spanGaps(days, through), event_driven: EVENT_DRIVEN.has(k) }]));
   /* ── which rows carry a coordinate, and which carry only an address ─────
      The demand map derives its area key by splitting a pickup ADDRESS on
      ' - ' (api/analytics_routes.js). That is why 22.6% of pickups land in no
@@ -4414,6 +4440,7 @@ app.get('/api/coverage', wrap(async (req, res) => {
      covered cannot read as a source that has coordinates. */
   const geo = await geoP;
   res.json({ trips, telemetry, alerts, ledger, earnings, earnings_gaps: gaps,
+    priced,
     dataset_calendar,
     /* When the counts were read: the roll-up's own read instant, or null when
        they were counted live just now. The latest timestamps are always live. */

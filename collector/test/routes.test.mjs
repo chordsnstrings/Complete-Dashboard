@@ -129,8 +129,8 @@ check('breadcrumb element exists', /id="crumb"/.test(htmlTxt));
    call to the shared note() helper inside it threw "note is not a function".
    Only the browser smoke test caught it, so the rule is written down here. */
 {
-  const settings = jsTxt.slice(jsTxt.indexOf('V.settings = async'));
-  const body = settings.slice(0, settings.indexOf('\n};'));
+  /* settings.js since 2026-12-25; the whole module is the page. */
+  const body = readFileSync('api/public/settings.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const shadowed = ['note', 'panel', 'el', 'esc', 'fmt', 'pill', 'empty', 'tableFrom']
     .filter((n) => new RegExp(`const ${n}\\s*=`).test(body));
   // Where a name IS shadowed, the shared helper must not also be called by that

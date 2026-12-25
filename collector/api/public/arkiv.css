@@ -1775,3 +1775,13 @@
 }
 /* A link to a panel lands with its title below the sticky bar, not under it. */
 :root[data-skin="arkiv"] #view [data-panel]{scroll-margin-top:76px}
+/* Records and set-up (sources.js, settings.js), 2026-12-25. A source's name
+   opens its runs: a link's look on a real button. On a phone the settings form
+   stacks: three columns left the box 20px wide between its name and its chip. */
+:root[data-skin="arkiv"] .src-open{background:none;border:0;border-bottom:1px solid var(--rule-strong);padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+:root[data-skin="arkiv"] .src-under>td{padding:0 0 12px 18px}
+:root[data-skin="arkiv"] :is(.set-takes,.set-admin){margin:10px 0}
+:root[data-skin="arkiv"] :is(.set-takes,.set-admin)>summary{cursor:pointer;font-size:var(--t5)}
+@media (max-width:700px){
+:root[data-skin="arkiv"] .setrow{grid-template-columns:minmax(0,1fr);gap:6px}
+}

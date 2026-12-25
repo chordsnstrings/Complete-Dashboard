@@ -22,7 +22,7 @@
 import { dubaiDay, winDays } from './window.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
-import { spanGaps } from './coverage_gaps.js';
+import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
 
@@ -1521,7 +1521,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          api/coverage_gaps.js. Its rule is the one this had: gaps are counted
          only INSIDE a source's own observed span, because a feed that started
          in March has no hole in January. */
-      return { source: s.source, total_rows: s.total, ...spanGaps(s.days), days: s.days };
+      return { source: s.source, total_rows: s.total, ...spanGaps(s.days, lastWholeDay(dubaiDay(Date.now()), to)), days: s.days };
     }).sort((a, b) => b.total_rows - a.total_rows);
 
     /* ── the question this page could not answer ──────────────────────────
@@ -1586,8 +1586,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        trying to re-fetch it, and nothing in this product said so until the
        per-window records existed to say it.
 
-       Only chunks that SUCCEEDED and returned nothing count as an answer. A
-       window that errored is still an open question.
+       Only a request that came back clean counts as an answer. One that
+       failed is still an open question until a later one succeeds.
 
        collection_run.detail IS the list of windows, not a wrapper around one.
        logRun stores chunks.map(...) — a bare array, as schema_v12 documents and
@@ -1603,26 +1603,34 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        jsonb_typeof rather than a bare expansion, because JSONB guarantees no
        shape: a row holding anything but an array contributes no windows,
        instead of failing the statement and taking the page down with it. */
+    /* A run that lists no windows (Yango's) answers for its own dates when it
+       finished clean; the alert windows are left out, because a refused alert
+       request says nothing about a day of trips (coverage_gaps.js dayAnswer
+       has both measurements). */
     const attempts = await q(
-      `SELECT source,
+      `SELECT source, fleet_id AS fleet,
               (c ->> 'from') AS from_day, (c ->> 'to') AS to_day,
-              (c ->> 'rows')::int AS rows,
               (c ->> 'error') IS NOT NULL AS failed,
               max(finished_at) AS last_tried
        FROM collection_run r,
             jsonb_array_elements(
               CASE WHEN jsonb_typeof(r.detail) = 'array' THEN r.detail ELSE '[]'::jsonb END) c
-       WHERE c ? 'from' AND c ? 'to'
-       GROUP BY 1, 2, 3, 4, 5`);
-
-    const answeredEmpty = new Map();   // source -> [{from,to,last_tried}]
-    const failedWindows = new Map();
+       WHERE c ? 'from' AND c ? 'to' AND coalesce(c ->> 'kind', '') <> 'alerts'
+       GROUP BY 1, 2, 3, 4, 5
+       UNION ALL
+       SELECT source, fleet_id, to_char(window_start, 'YYYY-MM-DD'), to_char(window_end, 'YYYY-MM-DD'),
+              false, max(finished_at)
+         FROM collection_run
+        WHERE status = 'ok' AND window_start IS NOT NULL AND window_end IS NOT NULL
+          AND (detail IS NULL OR jsonb_typeof(detail) <> 'array' OR jsonb_array_length(detail) = 0)
+        GROUP BY 1, 2, 3, 4`);
+    const askedFor = new Map();   // source -> [{ fleet, from, to, failed, at }]
     for (const a of attempts) {
       if (!a.from_day || !a.to_day) continue;
-      const target = a.failed ? failedWindows : (a.rows === 0 ? answeredEmpty : null);
-      if (!target) continue;
-      if (!target.has(a.source)) target.set(a.source, []);
-      target.get(a.source).push({ from: a.from_day, to: a.to_day, last_tried: a.last_tried });
+      if (fleet && a.fleet && a.fleet !== fleet) continue;
+      if (!askedFor.has(a.source)) askedFor.set(a.source, []);
+      askedFor.get(a.source).push({ fleet: a.fleet, from: a.from_day, to: a.to_day, failed: a.failed,
+        at: a.last_tried ? new Date(a.last_tried).toISOString() : '' });
     }
     /* Coverage is by the UNION of windows, not by any single one.
        The first version of this asked whether ONE chunk spanned the whole gap.
@@ -1630,10 +1638,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        window, so the live FMS gap — requested six times over, every window
        answered with zero rows and no error — was labelled "no record of
        asking", which is the opposite of what the records say. The check has to
-       be per day: is every day of this hole inside some window that came back?
-
-       A day inside a FAILED window outranks everything, because one failed
-       request is enough to make the whole answer unsafe. */
+       be per day: is every day of this hole inside some window that came back? */
     const dayList = (gFrom, gTo) => {
       const out2 = [];
       for (let t = Date.parse(gFrom); t <= Date.parse(gTo); t += 864e5) {
@@ -1641,20 +1646,18 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       }
       return out2;
     };
-    const inAny = (wins, d) => (wins || []).some((w) => w.from <= d && w.to >= d);
 
     for (const s of out) {
-      const ok = answeredEmpty.get(s.source);
-      const bad = failedWindows.get(s.source);
-      s.gaps = (s.gaps || []).map((g) => {
-        const days = dayList(g.from, g.to);
-        const failedDays = days.filter((d) => inAny(bad, d)).length;
-        const answeredDays = days.filter((d) => !inAny(bad, d) && inAny(ok, d)).length;
+      const mine = askedFor.get(s.source) || [];
+      const judge = (g) => {
+        const said = dayList(g.from, g.to).map((d) => dayAnswer(d, mine));
+        const n = (k) => said.filter((x) => x === k).length;
+        const failedDays = n('failed'), answeredDays = n('answered');
         return {
           ...g,
-          // Three states, and only one of them is a bug worth chasing.
+          // Three states, and only the last two are worth chasing.
           verdict: failedDays ? 'window_failed'
-            : answeredDays === days.length ? 'asked_and_empty'
+            : answeredDays === said.length ? 'asked_and_empty'
               : 'never_asked',
           // A partly-requested gap is still "never asked" as a verdict — you
           // cannot conclude anything from a hole with unrequested days in it —
@@ -1662,9 +1665,11 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
           // "start the backfill" and "it is nearly done".
           days_answered: answeredDays,
           days_failed: failedDays,
-          days_unrequested: days.length - answeredDays - failedDays,
+          days_unrequested: said.length - answeredDays - failedDays,
         };
-      });
+      };
+      s.gaps = (s.gaps || []).map(judge);
+      if (s.open_gap) s.open_gap = judge(s.open_gap);
       s.gaps_asked_and_empty = s.gaps.filter((g) => g.verdict === 'asked_and_empty')
         .reduce((a, g) => a + g.days, 0);
       s.gaps_never_asked = s.gaps.filter((g) => g.verdict === 'never_asked')

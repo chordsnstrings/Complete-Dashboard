@@ -606,6 +606,32 @@ const DEF_BY_KEY = Object.fromEntries(SETTING_DEFS.map((d) => [d.key, d]));
    address), not a list, so a destination added later is covered the day it
    arrives; test/settings_env_only.test.mjs pins the ten it covers today. */
 const DESTINATION_KEY = /(_URL|_HOST|_BASE|_ENDPOINT)$/;
+/* WHICH ONES MAY STAY EMPTY, and why.
+   ─────────────────────────────────────────────────────────────────────────
+   The Settings page counted "8 keys not set" (UI audit, 2026-12-24) and every
+   one of the eight is empty on purpose: a value the code works out for itself,
+   an address whose documented default is used, a field the program fills in. A
+   tile that counts them sends somebody looking for credentials nobody issued.
+   So a key that may be empty says so here, in the sentence the page shows, and
+   the page counts as missing only what is NOT in this list. A new key is
+   required until somebody writes down why it is not. */
+export const MAY_BE_EMPTY = {
+  UBER_CLIENT_ID_EGARI: 'the shared Uber application is used when Egari has none of its own',
+  UBER_CLIENT_SECRET_EGARI: 'the shared Uber application is used when Egari has none of its own',
+  YANGO_CLIENT_ID: 'it is worked out from the park id',
+  BOLT_REFRESH_TOKEN: 'each fleet has a token of its own; this older shared one is only the fallback',
+  HOTEL_DOMAIN: 'the default domain is used',
+  HOTEL_EGARI_DOMAIN: 'hotel.egari.ae is used',
+  HOTEL_EGARI_BASE: 'the Ecosine address is used',
+  TESLA_REFRESH_TOKEN: 'only a personal Tesla account needs it',
+  TESLA_PENDING_CODE: 'the program fills it in during a sign-in',
+  TESLA_OAUTH_STATE: 'the program fills it in during a sign-in',
+  TESLA_TOKEN_HOST: 'Tesla’s documented address is used',
+  GOOGLE_SERVICE_ACCOUNT_JSON: 'the card sheet is read through its link',
+  NTFY_TOKEN: 'only a private topic needs one',
+  AGENT_API_KEY: 'the daily report’s key is used',
+};
+
 export const ENV_ONLY_KEYS = new Set(SETTING_DEFS
   .filter((d) => DESTINATION_KEY.test(d.key) || /^https?:\/\//i.test(String(SETTING_DEFAULTS[d.key] ?? '')))
   .map((d) => d.key));
@@ -815,6 +841,7 @@ export async function describeSettings() {
     return {
       key: d.key, group: d.group, label: d.label, hint: d.hint || null, secret: !!d.secret,
       env_only: envOnly, env_only_reason: envOnlyReason(d.key),
+      optional: MAY_BE_EMPTY[d.key] || null,
       source: fromDb ? 'settings' : process.env[d.key] ? 'environment'
         : dflt != null ? 'default' : held ? 'elsewhere' : 'unset',
       /* What the code would fall back to, so a reader can tell an operator's
