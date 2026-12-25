@@ -118,7 +118,9 @@ export function titleFor(view, param) {
     safety: ['Driving safety', 'Harsh-driving events'],
     unauthorized: ['Unauthorized', 'Moved with no booking'],
     sources: ['Collection health', 'Collector health'],
-    driver: [param || 'Driver', 'Everything on this person'],
+    /* Never the address: that is an id of ours or a platform's, and it stood in
+       the bar until the name came, and for good on every tab (Stage 5). */
+    driver: ['Driver', 'Everything on this person'],
     vehicle: [param || 'Vehicle', 'Everything on this car'],
     /* Named, even where the screen is the fallback: a header reading
        "insights" is the router's word for the page, not the product's. */
@@ -3118,9 +3120,10 @@ async function fallback(deck, ctx) {
       const mod = view === 'driver' ? await import('../driver.js') : await import('../vehicle.js');
       if (!ctx.alive()) return;
       box.innerHTML = '';
-      await (view === 'driver'
+      const d = await (view === 'driver'
         ? mod.renderDriver(box, param, sub || 'overview')
         : mod.renderVehicle(box, param, sub || 'overview'));
+      if (view === 'driver' && d?.name && ctx.alive()) ctx.setTitle(d.name);
     } catch (e) {
       if (!ctx.alive()) return;
       box.innerHTML = '';

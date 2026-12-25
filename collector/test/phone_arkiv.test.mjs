@@ -1659,6 +1659,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
     const t = await phonePage(browser, { skin: 'arkiv', fixture, width, height: width === 360 ? 780 : 844 });
     const small = [];
     const footWhy = [];
+    const nameless = [];
     let foot = true;
     for (const route of DESKTOP_TABS) {
       await t.open(route);
@@ -1666,6 +1667,14 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
         .filter((a) => a.getBoundingClientRect().height > 0)
         .map((a) => ({ t: a.textContent.trim(), h: Math.round(a.getBoundingClientRect().height), w: Math.round(a.getBoundingClientRect().width) })));
       r.filter((a) => a.h < 44 || a.w < 44).forEach((a) => small.push(`${route} ${a.t} ${a.w}×${a.h}`));
+      /* THE BAR NAMES THE PERSON (Stage 5, 2026-12-25). Every tab of a driver
+         stood under the id in its address, "drv-0", over a card that knew his
+         name. REVERSION: take setTitle out of fallback() in m/screens.js and
+         this fails. */
+      if (width === 390 && /^driver\//.test(route)) {
+        const [bar, name] = await t.page.evaluate(() => [document.querySelector('#m h1')?.textContent.trim(), document.querySelector('.m-fallback h2')?.textContent.trim()]);
+        if (!name || bar !== name) nameless.push(`${route}: ${bar} / ${name}`);
+      }
       if (!r.length) small.push(`${route}: no tab strip found`);
       /* The footer CLOSES the tab: exactly one in the deck, carrying the
          house principle, with nothing visible after it. Not "the deck's last
@@ -1684,6 +1693,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
       });
       if (!(f.n === 1 && f.after === 0 && f.principle)) { foot = false; footWhy.push(`${route} ${JSON.stringify(f)}`); }
     }
+    if (width === 390) check('…and the bar over each tab of a driver is his name, never the id in the address', !nameless.length, nameless.join(' | '));
     check(`the desktop tab strip inside the phone is 44px each way at ${width}px`, !small.length, small.slice(0, 4).join(' | '));
     check(`…and the page contract’s footer closes each desktop tab at ${width}px`, foot, footWhy.join(' | '));
     await t.close();

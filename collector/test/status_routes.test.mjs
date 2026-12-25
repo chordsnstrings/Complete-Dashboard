@@ -97,7 +97,7 @@ const q2 = await J(`/api/status/driver?id=dayshift&day=${day}`);
 check('no driver_status_now row means status null, not "offline"',
   q2.status === null, String(q2.status));
 check('…and the reason names the channel that publishes one',
-  /Only Uber publishes one/.test(q2.absent || ''), String(q2.absent).slice(0, 80));
+  /Only Uber sends one, so this does not mean the driver is offline/.test(q2.absent || ''), String(q2.absent).slice(0, 80));
 
 console.log('\nthe two clocks');
 await q(`INSERT INTO driver_status_now

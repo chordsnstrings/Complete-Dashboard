@@ -123,7 +123,7 @@ console.log('\nthree drivers, worked out by hand');
     /AED 1,005\.00 is still to be collected/.test(t.settlement) && /AED 845\.00 in cash, AED 160\.00 billed/.test(t.settlement) && !/of AED [\d,.]+ in fares/.test(t.settlement), t.settlement.slice(0, 300));
   const pay = await read(`salary`);
   check('a driver who drove is not said to have had no trip: the reason is the commission',
-    /sent no commission/.test(pay) && !/no (completed )?trip in this month/.test(pay), pay.slice(-600));
+    /what Bolt kept cannot be measured/.test(pay) && !/no (completed )?trip in this month/.test(pay), pay.slice(-600));
   /* Cash held is a position on a day. Choosing "Today" moved it to nothing on
      two pages while Cash hand-in still said 845, for the same evening. */
   const day = `?from=${today}&to=${today}`;
