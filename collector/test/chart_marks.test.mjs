@@ -832,9 +832,11 @@ console.log('\n1b · #forecast says what it draws');
   });
   check(`${skin}: the observed-and-forecast panel is on the page`, !!got);
   check('Arkiv: the forecast bars are hatched, and the caption says so',
-    !!got && got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast\./.test(got.cap),
+    !!got && got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast: /.test(got.cap),
     got ? `${got.hatched} of ${got.bars} · ${got.cap}` : 'no panel');
-  check(`${skin}: the key marks the projected series`, got?.swProj === 2, String(got?.swProj));
+  /* One, since 2026-12-25: the nine months past the forecast are no longer
+     drawn, so their swatch went with them. */
+  check(`${skin}: the key marks the projected series`, got?.swProj === 1, String(got?.swProj));
   await ctx.close();
 }
 

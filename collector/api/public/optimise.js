@@ -163,6 +163,11 @@ export async function renderOptimise(root) {
       : null,
   });
 
+  /* What to do stays on the page: focus.js folds a sentence over fifteen words
+     behind the panel's notes, and this one is the point of the first screen. */
+  const rec = AKB.vHost.querySelector('.vdct-rec');
+  if (rec) rec.dataset.fx = 'keep';
+
   const mean = opt.handovers ? Math.round((opt.idle_h_between_jobs * 60) / opt.handovers) : null;
   glance(AKB.tilesHost, bandTiles([
     { label: OPS.MEDIAN_WAIT, hero: true, value: med != null ? `${med} min` : '\u2014', sub: `${countOf(opt.handovers || 0, 'wait')}, counted per car` },
@@ -370,7 +375,7 @@ export function dropoffHours(slots) {
 }
 function hourAndSpread(root, opt) {
   const g = el('div', 'grid g2'); root.append(g);
-  const free = panel('Drop-offs by weekday and hour', 'When cars come free. Darker means more drop-offs.', 'opt-free');
+  const free = panel('Drop-offs by weekday and hour', 'When cars come free. The stronger the shade, the more drop-offs.', 'opt-free');
   const wp = panel('How often cars wait, and how long', 'One dot per area and hour. High and to the right is the most time lost.', 'opt-scatter');
   g.append(free.panel, wp.panel);
   const cells = dropoffHours(opt.slots);

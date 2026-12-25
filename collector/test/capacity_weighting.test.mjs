@@ -44,6 +44,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import express from 'express';
 import { capacityRoutes } from '../api/capacity_routes.js';
+import { forecastRoutes } from '../api/forecast_routes.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -103,6 +104,7 @@ for (let i = 0; i < rows.length; i += 500) {
 const app = express();
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(500).json({ error: String(e) }));
 capacityRoutes(app, { q, wrap });
+forecastRoutes(app, { q, wrap, DAYWIN: '' });
 const server = app.listen(0);
 const port = server.address().port;
 const d = await (await fetch(`http://127.0.0.1:${port}/api/capacity`)).json();
@@ -202,6 +204,29 @@ check('drivers_needed is drivers-now times one constant, in every cell',
   spreadOfRatio < 1.02, `ratios span ${Math.min(...ratios).toFixed(4)}–${Math.max(...ratios).toFixed(4)}`);
 check('…which is the same constant min_need_ratio reports',
   Math.abs(d.totals.min_need_ratio - Math.min(...ratios)) < 0.005, String(d.totals.min_need_ratio));
+
+/* ── 5. one planning figure for the month (side stage, 2026-12-25) ───────
+   The Forecast page's headline said 27,800 for January 2027 and this route
+   sized the week on 32,800. The page now plans on forecast[0], and this holds
+   the two routes to one number over one database. REVERSION: take
+   `fc.forecast[1]` as the target and the first fails on its month (this
+   fixture is flat, so the figures of two months are the same). */
+const f = await (await fetch(`http://127.0.0.1:${port}/api/forecast?horizon=12`)).json();
+check('the week is sized on the figure the Forecast page plans the month on',
+  f.ok && f.forecast[0].m === d.target_month && f.forecast[0].point === d.target_bookings, JSON.stringify([f.reason || f.error, f.forecast?.[0], d.target_month, d.target_bookings]));
+check('…with the same range', f.forecast?.[0].low === d.target_low && f.forecast?.[0].high === d.target_high, JSON.stringify([d.target_low, d.target_high]));
+
+/* ── 6. a driver-hour in people ──────────────────────────────────────────
+   Counted here straight from the fixture's rows: a driver-hour is a driver and
+   an hour of a day with at least one booking. REVERSION: divide the hours by
+   the days instead of the weeks and it fails. */
+const [own] = await q(`WITH b AS (SELECT * FROM trip_norm WHERE is_booking AND local_day > (SELECT max(local_day) FROM trip_norm WHERE is_booking) - 84),
+    h AS (SELECT DISTINCT driver_ext_id, local_day, local_hour FROM b),
+    w AS (SELECT ((SELECT max(local_day) FROM b) - local_day) / 7 AS wk, count(DISTINCT driver_ext_id) n FROM b GROUP BY 1)
+  SELECT (SELECT count(*) FROM h)::int hours, (SELECT sum(n) FROM w)::int drivers`);
+check('an average week: the driver-hours worked, the drivers who worked them, and the hours each',
+  Math.abs(d.week.driver_hours - own.hours / 12) < 0.06 && Math.abs(d.week.drivers - own.drivers / 12) < 0.06
+  && Math.abs(d.week.hours_per_driver - own.hours / own.drivers) < 0.11, JSON.stringify([d.week, own]));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close(); await db.close();

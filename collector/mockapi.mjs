@@ -8323,12 +8323,12 @@ app.get('/api/forecast', (req, r) => {
         reason: 'No booking was collected for 2024-09; the record begins after it.' },
       { m: '2026-01', ly_m: '2025-01', partial: false, trips: 21890, ly_trips: 3120,
         vehicles: 77, ly_vehicles: 41, comparable: 'no', ratio: 7.016,
-        reason: 'These are not two readings of the same business: uber carried 86.1% of this month '
-          + 'and carried nothing in 2025-01. A percentage change across that is a fact about when '
-          + 'collection started, not about the fleet.' },
+        reason: 'The two months are not the same platforms: uber carried 86.1% of this month '
+          + 'and carried nothing in 2025-01. A change between them would show when collecting began, '
+          + 'not how the fleet did.' },
       { m: '2026-02', ly_m: '2025-02', partial: false, trips: 19511, ly_trips: 2960,
         vehicles: 76, ly_vehicles: 40, comparable: 'no', ratio: 6.592,
-        reason: 'These are not two readings of the same business: uber carried 85.4% of this month '
+        reason: 'The two months are not the same platforms: uber carried 85.4% of this month '
           + 'and carried nothing in 2025-02.' },
       { m: '2026-05', ly_m: '2025-05', partial: false, trips: 10042, ly_trips: 12980,
         vehicles: 61, ly_vehicles: 74, drivers: 57, ly_drivers: 70,
@@ -8349,9 +8349,8 @@ app.get('/api/forecast', (req, r) => {
         per_vehicle: 182.9, ly_per_vehicle: 173.5,
         comparable: 'partly', like_platforms: ['bolt', 'uber'], like_ratio: 0.9903,
         new_channels: [{ platform: 'hotel', trips: 653 }],
-        reason: 'hotel runs in one of these months and not the other, which is 4.8% of the larger '
-          + 'side. The ratio below is taken over the channels both months carry (bolt, uber); the '
-          + 'rest is reported separately.',
+        reason: 'hotel ran in only one of these two months, 4.8% of the larger one. The change over the '
+          + 'platforms both months have (bolt, uber) is given beside the change of the totals.',
         split: { vehicle_pct: -1.3, intensity_pct: 5.5, total_pct: 4.1,
           led_by: 'work per vehicle' } },
       { m: '2026-08', ly_m: '2025-08', partial: true, trips: 11278, ly_trips: 10740,
@@ -8373,9 +8372,9 @@ app.get('/api/forecast', (req, r) => {
       k: 3, ratio: 0.9370, ratio_sd: 0.1454, ratio_low: 0.2148, ratio_high: 1.6592,
       t_multiplier: 4.30, vehicle_ratio: 0.8800, intensity_ratio: 1.0855, intensity_sd: 0.1625,
       months_rejected: [
-        { m: '2026-01', ly_m: '2025-01', reason: 'These are not two readings of the same business: '
+        { m: '2026-01', ly_m: '2025-01', reason: 'The two months are not the same platforms: '
           + 'uber carried 86.1% of this month and carried nothing in 2025-01.' },
-        { m: '2026-02', ly_m: '2025-02', reason: 'These are not two readings of the same business: '
+        { m: '2026-02', ly_m: '2025-02', reason: 'The two months are not the same platforms: '
           + 'uber carried 85.4% of this month and carried nothing in 2025-02.' },
       ],
       forecast: [
@@ -8476,7 +8475,8 @@ app.get('/api/forecast', (req, r) => {
     calendar: {
       model: 'GLM 5.2 (glm-5-2-260617) on BytePlus ModelArk', generated: '2026-09-22',
       checked: 'The Islamic dates were checked against UAE press reporting of the expected 2027 '
-        + 'dates. An earlier run on a different model returned dates a year stale.',
+        + 'dates.',
+      earlier_run: 'An earlier run on a different model returned dates a year stale.',
       warning: 'Named by a language model, not measured. No figure on this page is adjusted by it.',
       months: [
         { m: '2026-09', direction: 'up', events: ['GITEX Global (expected ~12-16 Oct 2026)'],
@@ -8701,6 +8701,9 @@ app.get('/api/capacity', (_, r) => {
     ok: true, target_month: '2026-09', target_bookings: 9200, target_low: 6800, target_high: 11600,
     forecast_kind: 'forecast', window_days: 84,
     observed_bookings: cells.reduce((a, c) => a + c.observed_bookings, 0),
+    /* An average week of the window: api/capacity_routes.js `week`. */
+    week: (() => { const h = cells.reduce((a, c) => a + c.drivers_per_occurrence * c.occurrences_observed, 0) / 12;
+      return { drivers: 40, driver_hours: +h.toFixed(1), hours_per_driver: +(h / 40).toFixed(1) }; })(),
     cells, shortfall: short.slice(0, 20), surplus: spare.slice(0, 20),
     totals: { drivers_needed_peak: Math.max(...cells.map((c) => c.drivers_needed)).toFixed(1),
       /* Smallest drivers-needed ÷ drivers-present over the grid. drivers_needed
@@ -8712,9 +8715,8 @@ app.get('/api/capacity', (_, r) => {
       min_need_ratio: +Math.min(...cells.filter((c) => c.drivers_per_occurrence > 0)
         .map((c) => c.drivers_needed / c.drivers_per_occurrence)).toFixed(3),
       cells_short: short.length, cells_spare: spare.length, cells_thin: cells.filter((c) => c.thin).length },
-    caveat: 'A driver’s throughput in an hour is a MEASUREMENT of what happened under whatever demand there '
-      + 'was, not a capacity. A quiet hour makes its drivers look unproductive and a frantic one makes them '
-      + 'look heroic, so "drivers needed" is the division and nothing more.',
+    caveat: 'Drivers needed is the bookings expected in an hour divided by what that hour\u2019s own drivers have been doing. '
+      + 'It is not a limit on what a driver can do: a quiet hour makes its drivers look slow, and a busy one makes them look fast.',
   });
 });
 

@@ -112,6 +112,7 @@ export function capacityRoutes(app, { q, wrap }) {
          GROUP BY 1,2,3)
        SELECT dow, slot_hour AS hour,
               sum(bookings)::int bookings,
+              sum(drivers)::int driver_hours,
               count(*)::int occurrences,
               round(avg(bookings)::numeric, 2) AS bookings_per_occurrence,
               round(avg(drivers)::numeric, 2) AS drivers_per_occurrence,
@@ -131,6 +132,25 @@ export function capacityRoutes(app, { q, wrap }) {
     if (!cells.length) return res.json({ ok: false, reason: 'No booking in the trailing window.' });
 
     const totalBookings = cells.reduce((a, c) => a + c.bookings, 0);
+
+    /* HOW MANY PEOPLE THE EXTRA HOURS ARE (side stage, 2026-12-25). The page
+       said a week was "1,119 driver-hours short" and nobody can recruit a
+       driver-hour. So the drivers of an average week of the same window, and
+       the hours each works in it — counted the way the cells count them: an
+       hour in which the driver took a booking. The window is a whole number of
+       weeks, so each seventh of it is one. */
+    const weeks = WINDOW_DAYS / 7;
+    const [wk = {}] = await q(
+      `WITH last AS (SELECT max(local_day) AS d FROM trip_norm WHERE is_booking),
+            w AS (
+         SELECT ((SELECT d FROM last) - local_day) / 7 AS wk, ${peopleCount()}::int drivers
+         FROM trip_norm
+         WHERE is_booking AND local_day > (SELECT d FROM last) - $1::int
+           AND ($2::text IS NULL OR platform = $2) AND ($3::text IS NULL OR fleet_id = $3)
+         GROUP BY 1)
+       SELECT round(sum(drivers)::numeric / $4::int, 1) AS drivers FROM w`, [WINDOW_DAYS, pl, fl, weeks]);
+    const weekDrivers = Number(wk.drivers) || null;
+    const weekHours = cells.reduce((a, c) => a + (Number(c.driver_hours) || 0), 0) / weeks;
 
     /* How many times each weekday occurs in the target month — a month with
        five Fridays needs a different rota from one with four, and spreading a
@@ -257,6 +277,10 @@ export function capacityRoutes(app, { q, wrap }) {
       forecast_kind: target.kind,
       window_days: WINDOW_DAYS,
       observed_bookings: totalBookings,
+      /* An average week of the window: distinct drivers with a booking, the
+         driver-hours they worked, and the hours each. */
+      week: weekDrivers ? { drivers: weekDrivers, driver_hours: +weekHours.toFixed(1),
+        hours_per_driver: +(weekHours / weekDrivers).toFixed(1) } : null,
       cells: rows,
       shortfall: short.slice(0, 20),
       /* 93 hours were short and 20 were listed, with nothing saying so. */
@@ -295,12 +319,10 @@ export function capacityRoutes(app, { q, wrap }) {
         cells_spare: spare.length,
         cells_thin: rows.filter((r) => r.thin).length,
       },
-      caveat: 'A driver’s throughput in an hour is a MEASUREMENT of what happened under whatever demand '
-        + 'there was, not a capacity. A quiet hour makes its drivers look unproductive and a frantic one '
-        + 'makes them look heroic, so "drivers needed" is the division — projected bookings divided by what '
-        + 'this cell’s own drivers have actually delivered in it — and nothing more. '
+      caveat: 'Drivers needed is the bookings expected in an hour divided by what that hour\u2019s own drivers have been doing. '
+        + 'It is not a limit on what a driver can do: a quiet hour makes its drivers look slow, and a busy one makes them look fast.'
         + (target.kind === 'extrapolation'
-          ? 'The target month is an extrapolation rather than a forecast; treat the totals as a shape, not a plan.'
+          ? ' This month is past the forecast: the trend line carried on. Read the figures as a pattern, not as a plan.'
           : ''),
     });
   }));
