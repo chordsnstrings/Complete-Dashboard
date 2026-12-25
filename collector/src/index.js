@@ -12,6 +12,7 @@ import { refreshRollups } from './rollup.js';
 import { movementRollupTick } from './movement_rollup.js';
 import { autoCommission } from './driver_category.js';
 import { tierPass } from './driver_tiers.js';
+import { payTick, payBacktestRun } from './pay/tick.js';
 import { recordCredentialVisibility, withPinnedSettings, get } from './settings.js';
 import { runDiscovery } from './sources/discovery.js';
 import { liveMoneyTick } from './sources/uber_transactions.js';
@@ -54,6 +55,13 @@ async function main() {
   if (cmd === 'incremental') return incremental();
   if (cmd === 'analyst') return analystPass();
   if (cmd === 'probe') return probePass();
+  /* `pay-estimate`: everybody's pay so far, now (src/pay/tick.js).
+     `pay-backtest [months]`: how often the month-end range was right. */
+  if (cmd === 'pay-estimate') return payTick(sq, { force: true });
+  if (cmd === 'pay-backtest') {
+    for (const r of await payBacktestRun(sq, Number(process.argv[3]) || 6)) log.info('pay', 'checked', r);
+    return;
+  }
   /* `retention [dry-run]`: one data-retention pass now, in RETENTION_MODE —
      or counting only, whatever the setting, with `dry-run`. Prints the
      per-table record it wrote to retention_run_table. */
@@ -274,7 +282,9 @@ async function main() {
        collect → telemetry_snapshot — and no rollup reads those.)
        test/rollup_schedule.test.mjs. */
     cron.schedule('15,45 * * * *', () => refreshRollups({ days: 14 })
-      .catch((e) => log.error('scheduler', 'rollup', { err: String(e) })));
+      .catch((e) => log.error('scheduler', 'rollup', { err: String(e) }))
+      /* Then everybody's pay so far, on the money just rolled up. */
+      .then(() => payTick(sq)).catch((e) => log.error('scheduler', 'pay estimate', { err: String(e) })));
     /* And the whole history once a day. The quarter-hourly refresh only touches
        the last fortnight, which is right for new trips and blind to a backfill
        — a twelve-month re-collection rewrites months the incremental pass never

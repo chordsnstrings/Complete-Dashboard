@@ -370,7 +370,7 @@ BEGIN
     a := a - 'person_id'; b := b - 'person_id';
   END IF;
   -- a run that waits can be answered again by a named person
-  IF TG_TABLE_NAME = 'pay_run_person' AND OLD.salary_entry_id IS NULL THEN
+  IF TG_TABLE_NAME = 'pay_run_person' AND to_jsonb(OLD)->>'salary_entry_id' IS NULL THEN
     a := a - ARRAY['take', 'left_out', 'decided_by', 'decided_at', 'decided_why', 'state', 'tolls', 'deductions', 'advance', 'transfer', 'result'];
     b := b - ARRAY['take', 'left_out', 'decided_by', 'decided_at', 'decided_why', 'state', 'tolls', 'deductions', 'advance', 'transfer', 'result'];
   END IF;

@@ -34,6 +34,7 @@ import { mergedIds } from './identity_map.js';
 import { followPersonFold } from '../src/charging_links.js';
 import { followCategoryFold } from '../src/driver_category.js';
 import { followCaseFold } from '../src/unbooked_cases.js';
+import { followPayFold } from '../src/pay/fold.js';
 
 const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
 
@@ -126,6 +127,8 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       /* …and the unauthorized-trip cases that name them, with their money
          (its rows in the driver's account moved above). */
       await followCaseFold(tq, keep, [drop]);
+      /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+      await followPayFold(tq, keep, [drop]);
       /* The dropped row goes only once nothing points at it. */
       await tq(`DELETE FROM driver WHERE id = $1`, [drop]);
       return { moved: moving.length,
