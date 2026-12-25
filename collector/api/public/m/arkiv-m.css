@@ -681,3 +681,17 @@
   -webkit-line-clamp:2;overflow:hidden}
 :root[data-skin="arkiv"][data-ui="phone"] .m-head{gap:8px}
 :root[data-skin="arkiv"][data-ui="phone"] .ak-ctl[hidden]{display:none}
+
+/* ── 26 · THE JOBS, on the first screen ──────────────────────────────────────
+   Two to a row, each a thumb wide; the word is the button, the mark is not. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-jobs{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ink);border-left:1px solid var(--hair)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 12px;color:var(--ink);
+  text-decoration:none;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job>span{flex:none;width:22px;text-align:center;font-size:var(--t8);color:var(--grey)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job>b{font-size:var(--t6);font-weight:600;line-height:1.3}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job:active{background:var(--paper-2)}
+
+/* ── 27 · A ROW THAT IS A SENTENCE wraps; one that is a name is cut ────────── */
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapall .k b,
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapsub .k span{white-space:normal;overflow:visible;text-overflow:clip}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .tp-strip .tg-d{height:44px}

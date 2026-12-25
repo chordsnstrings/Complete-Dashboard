@@ -309,7 +309,7 @@ async function render() {
      too: they ask data.js alive(), and until 2026-12-25 nothing on the phone
      ever moved that on, so a page the reader had left kept its minute timer. */
   newRender();
-  const screen = screenFor(id, sub);
+  const screen = screenFor(id, sub, param);
   const t = titleFor(id, param, sub);
   titleEl.textContent = t.title;
   subEl.textContent = t.sub || '';
@@ -412,7 +412,10 @@ function akFrame(id, deep) {
   const w = windowOf(id);
   const part = (text, cls = '') => el('span', `ak-ctl-p${cls}`, esc(text));
   ctlParts.replaceChildren(
-    part(w.sub ? `${w.main} · ${w.sub}` : w.main, ' ak-ctl-win'),
+    /* The first screen opens with the day and then gives the bar's dates
+       (phone-today 8): "This month" alone read as the date of the day's own
+       figures standing above it. */
+    part(id === 'today' ? `Today, then ${w.main.replace(/^(This|Last)/, (x) => x.toLowerCase())}` : w.sub ? `${w.main} · ${w.sub}` : w.main, ' ak-ctl-win'),
     ...(none || hidesChannel(id)
       ? [part('Channel and fleet not applied', ' ak-ctl-off')]
       : [part(PLATFORM_WORD[state.platform || ''] || state.platform),

@@ -11,14 +11,14 @@
    over by the first one's response arriving late.
 */
 import { state, q, qAll, qChan, api, href, windowLabel, hidesRange } from '../data.js';
-import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf } from '../menu.js';
+import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
   skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
    redesign"), the desktop's own: the numbered section head and the absence
    band, so a phone section and a desktop panel are one form, and the reason
    the desktop gives for an unpriced booking is the sentence the phone gives. */
-import { secHead, absenceBand, UBER_FARE_WHY, swatch, inFaresWord } from '../ui.js';
+import { secHead, absenceBand, UBER_FARE_WHY, swatch, statement } from '../ui.js';
 /* The driver money tiles left ../ui.js for the desktop first screen's sake (FIX-STATUS LAZY10). */
 import { moneyInTile, faresTile, cashOnHandTile, bankDepositTile } from '../moneytiles.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
@@ -37,15 +37,15 @@ import { sourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth } from '../tz.js';
 import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView } from '../access.js';
-import { todayLive, todayLede, FARES_LAG, tripValue, moneyHalves, wiredNote } from '../today.js';
+import { todayLive, tripValue, keptShare, netEstimate } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
-import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../targetpage.js';
+import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
 /* The three words the desktop page uses for the three states it refuses to
    colour. Imported rather than retyped — see the comment on GREY there. */
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
-import { T, OPS, areaName } from '../terms.js';
+import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { verdictLabel, seenBy } from '../unauthorized_words.js';
@@ -93,6 +93,7 @@ const OWN_SUB = {
   live: 'Positions now', sources: 'Is each source still collecting',
 };
 export function titleFor(view, param) {
+  if (view === 'target' && param === 'hours') return { title: 'Every hour of today', sub: 'Both fleets' };
   const own = OWN_TITLE[view];
   if (own) return { title: own[0], sub: own[1]() };
   const row = rowOf(view);
@@ -119,18 +120,16 @@ const D3M = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WIDEN = () => ('Widen the window from the bar above.');
 const countOfDays = (nDays) => `${fmt(nDays)} ${nDays === 1 ? 'day' : 'days'}`;
 
-/* ── the revenue target card ──────────────────────────────────────────────
-   The desktop's panel in the phone's card: the same words from ../target.js
-   (so the two shells cannot word a verdict differently), stacked, with the
-   month day by day under them and the Today workbook a tap away — fetched,
-   so a refusal is said here rather than opened as a page. */
+/* ── the month's target, under the day (../target.js) ─────────────────────
+   Today's own cell is the head of this screen now, so the card holds what is
+   left: yesterday, the month so far and the month. */
 function targetBand(vm) {
   const box = el('div', 'targetnow tg-phone');
   if (vm.absent) {
     box.append(el('p', 'tg-absent', esc(vm.absent)));
   } else {
     const g = el('div', 'tg-cells');
-    for (const x of vm.cells) {
+    for (const x of vm.cells.filter((c) => !/(^|-)today$/.test(c.key))) {
       const cell = el('div', `tg-cell${x.tone ? ` tg-${x.tone}` : ''}`);
       cell.dataset.tg = x.key;
       cell.append(el('span', 'tg-l', esc(x.label)), el('b', 'tg-v', esc(x.value)));
@@ -187,38 +186,128 @@ function tripsCard(b) {
   return c.card;
 }
 
-/* ── today against its target, hour by hour (../targetpage.js) ───────────
-   The desktop's first page in the phone's cards — the operator, 2026-10-05:
-   "change the phone's today screen too. But keep more information like
-   unauthorized trips and who did it in one single page." Same words as the
-   desktop (todayHtml, hoursNearHtml); the phone keeps the hours a shift acts
-   on — three gone, this one, two to come — and #target has all 24. */
-function hoursCards(h, why, waiting = false) {
-  const c0 = card('Today against target', 'both fleets');
-  const c1 = card('Revenue, hour by hour', null);
-  const c2 = card('Trips, hour by hour', null);
-  for (const c of [c0, c1, c2]) c.card.classList.add('m-target', 'm-hours');
-  const fill = (x, err = why) => {
-    if (!x) {
-      c0.body.innerHTML = `<p class="tg-absent">${esc(`Today’s hourly target could not be read${err ? `: ${err}` : '.'}`)}</p>`;
-      c1.card.hidden = true;
-      c2.card.hidden = true;
-      return;
-    }
-    c0.body.innerHTML = `<div class="targetnow tg-phone tg-page">${todayHtml(x)}</div>`;
-    c1.body.innerHTML = hoursNearHtml(x.revenue, x, { isMoney: true });
-    c2.body.innerHTML = hoursNearHtml(x.trips, x, { isMoney: false });
-    c1.card.hidden = false;
-    c2.card.hidden = false;
-    c0.card.querySelector(':scope > .m-cap').textContent = `both fleets · ${x.cut_by === 'collection' ? `counted to ${x.clock}, the last collection`
-      : x.cut_by === 'received' ? `counted to ${x.clock}, the newest data received` : `as of ${x.clock}`} · again every minute`;
-  };
-  if (waiting) {
-    c0.body.innerHTML = '<p class="m-cap">Reading today against its target…</p>';
-    c1.card.hidden = true;
-    c2.card.hidden = true;
-  } else fill(h);
-  return { cards: [c0.card, c1.card, c2.card], fill };
+/* ── THE JOBS DONE ON THE MOVE ────────────────────────────────────────────
+   Take cash, book a garage visit, answer an unauthorized trip, call a driver
+   who has not started. The list is ../menu.js JOBS, and a job is drawn only
+   when its page is on the menu and this reader may open it: a job whose page
+   is not built yet is not here, and one whose page arrives appears without a
+   line in this file. */
+function jobList(host) {
+  const list = jobs().filter((j) => canOpenView(j.view, undefined, undefined, { phone: Boolean(SCREENS[j.view]) }));
+  if (!list.length) return null;
+  const nav = el('nav', 'm-jobs');
+  nav.setAttribute('aria-label', 'Do a job');
+  for (const j of list) {
+    const a = el('a', 'm-job', `<span aria-hidden="true">${esc(j.ic)}</span><b>${esc(j.label)}</b>`);
+    a.href = href(...j.to);
+    a.dataset.job = j.view;
+    nav.append(a);
+  }
+  host.append(el('p', 'm-sec', 'Do a job'), nav);
+  return nav;
+}
+
+/* ── TODAY, BEFORE ANYTHING ELSE ──────────────────────────────────────────
+   WHAT WAS WRONG (the audit of 2026-12-24, phone-today 1). The screen called
+   Today opened on December's target and the trips target, then two six-row
+   hourly tables, and the day itself, 500 bookings and AED 29,874.81, was the
+   last card. And the day had two Gross Revenues: the live strip's estimate in
+   one card and the hour-by-hour estimate in another, read at two moments.
+
+   NOW. The first line is the day's Gross Revenue against its target, the
+   second the trips against theirs; one Gross Revenue on the screen, the
+   Target page's own (GET /api/target/hours), and the live strip's
+   (GET /api/day) only where no target is set or shown. Net Revenue is the
+   desktop strip's estimate on that same Gross (today.js netEstimate): the
+   tile named "Net earnings" was a fare here, a statement there and "worked
+   out" elsewhere, and its line said so in 14 words. */
+function dayHead(h, now, kept) {
+  const R = h && !h.revenue?.absent ? h.revenue : null;
+  const P = h && !h.trips?.absent ? h.trips : null;
+  const tv = now ? tripValue(now, fmt, sourceLabel) : { amount: null };
+  const gross = R ? R.done : tv.amount;
+  const est = R ? R.estimate : tv.estimated;
+  return { R, P, tv, gross, est, net: netEstimate(gross, kept),
+    grossName: est ? `${T.GROSS_REVENUE} (est.)` : T.GROSS_REVENUE,
+    clock: h?.clock || now?.asOf || dubaiClock().hhmm };
+}
+const share = (a, b) => (b > 0 ? `${fmt((a / b) * 100, 0)}%` : null);
+function drawDay(host, { h, now, kept, why }) {
+  host.innerHTML = '';
+  const x = dayHead(h, now, kept);
+  const { R, P } = x;
+  const today = dayMonth(new Date(), { weekday: true });
+  if (!R && !P && !now?.started) {
+    lede(host, { claim: 'No booking has landed yet today',
+      sub: `${today}, ${x.clock} Dubai, on any channel.${now?.tracked ? ` ${fmt(now.fresh ?? 0)} of ${countOf(now.tracked, 'car')} with a tracker are reporting.` : ''}` });
+    if (why) host.append(el('p', 'tg-absent', esc(`Today’s target could not be read: ${why}`)));
+    return;
+  }
+  const trips = P ? `${fmt(P.done)} of ${countOf(P.target, 'trip')} done` : now?.completed != null ? `${countOf(now.completed, 'trip')} done` : null;
+  lede(host, {
+    claim: x.gross == null ? (trips || `${fmt(now?.bookings)} bookings so far today`)
+      : R ? `${money(x.gross)} of today’s ${money(R.target)}` : `${money(x.gross)} ${T.GROSS_REVENUE} so far today`,
+    sub: `${today}, to ${x.clock}, both fleets.${x.gross != null && trips ? ` ${trips}.` : ''}`
+      + (R ? ` ${T.GROSS_REVENUE} is ${R.ahead >= 0 ? `▲ ${money(R.ahead)} above` : `▼ ${money(-R.ahead)} below`} the pace of a usual day.` : ''),
+    tone: R && R.ahead < 0 ? 'warn' : null,
+  });
+  if (why) host.append(el('p', 'tg-absent', esc(`Today’s target could not be read: ${why}`)));
+  const day = href('day', now?.day || dubaiDay(new Date()));
+  const cancelled = now?.cancelled ?? null;
+  stats(host, [
+    { label: x.grossName, key: 'gross', hero: true, href: day,
+      value: x.gross == null ? '—' : money(x.gross), na: x.gross == null ? (x.tv.sub || h?.revenue?.absent || 'not measured yet today') : null,
+      sub: R ? `${share(R.done, R.target)} of ${money(R.target)}` : x.tv.sub },
+    R ? { label: R.ahead >= 0 ? 'Above target pace by' : 'Below target pace by', key: 'pace', value: `${R.ahead >= 0 ? '▲' : '▼'} ${money(Math.abs(R.ahead))}`,
+      sub: `${money(R.need_by_now)} was due by now`, href: href('target', 'hours') } : null,
+    P ? { label: 'Trips Completed', key: 'trips', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: `${P.ahead >= 0 ? '▲' : '▼'} ${countOf(Math.abs(Math.round(P.ahead)), 'trip')} ${P.ahead >= 0 ? 'above' : 'below'} pace`, href: href('target', 'hours') }
+      : now?.completed != null ? { label: 'Trips Completed', key: 'trips', value: fmt(now.completed), sub: 'so far today', href: day } : null,
+    now?.bookings != null ? { label: 'Bookings', key: 'bookings', value: fmt(now.bookings),
+      sub: cancelled == null ? null : `${fmt(cancelled)} cancelled, ${fmt((cancelled / now.bookings) * 100, 1)}%`, href: day } : null,
+    { label: `${T.NET_REVENUE} (est.)`, key: 'net', value: x.net == null ? '—' : money(x.net),
+      na: x.net == null ? (x.gross == null ? 'needs Gross Revenue first' : kept?.why || 'the Income Statement did not load') : null,
+      sub: x.net == null ? null : `${fmt(100 * kept.share, 1)}% of Gross Revenue`, href: href('income') },
+    now?.expected != null && now.fares != null ? { label: 'Fares on record', key: 'priced', value: money(now.fares), sub: `${fmt(now.priced)} of ${fmt(now.bookings)} bookings priced`, href: day } : null,
+    now?.fresh != null ? { label: 'Cars reporting (tracker)', key: 'reporting', value: fmt(now.fresh), sub: now.tracked ? `of ${fmt(now.tracked)} with a tracker` : null, href: href('live') } : null,
+    now?.km != null ? { label: 'Distance', key: 'km', value: `${fmt(now.km)} km`, sub: now.drivers != null ? `${countOf(now.drivers, 'driver')} in ${countOf(now.vehicles, 'car')}` : null } : null,
+    now?.lastAt ? { label: 'Latest booking', key: 'latest', value: timeStr(now.lastAt), sub: 'on any channel', href: day } : null,
+  ], false, { hero: true });
+  /* What the reader needs to trust the figures above, a line each. */
+  const notes = [
+    x.est ? 'Uber’s fares arrive hours after each ride, so today is part estimated.' : null,
+    x.net != null ? `${T.NET_REVENUE} is today’s ${T.GROSS_REVENUE} at the share the fleet kept from ${dayStr(kept.from)} to ${dayStr(kept.to)}.` : null,
+    now?.unrated ? `${countOf(now.unrated, 'booking')} on ${(now.unratedPlatforms || []).map(sourceLabel).join(', ') || 'a channel with no priced day yet'} ${now.unrated === 1 ? 'is' : 'are'} not in the estimate.` : null,
+  ].filter(Boolean);
+  notes.forEach((t) => host.append(el('p', 'm-cap', esc(t))));
+}
+/* ONE CHART AND THE HOUR NOW (phone-today 6). Two six-row tables of "Under …
+   still arriving" were too much to read standing up. Every hour, with its
+   words, is on Today against target (#target). */
+function drawHours(host, h) {
+  host.innerHTML = '';
+  const R = h?.revenue, P = h?.trips;
+  if (!h || (R?.absent && P?.absent)) return;
+  const isMoney = !R.absent;
+  const x = isMoney ? R : P;
+  const c = card('Hour by hour', `${isMoney ? T.GROSS_REVENUE : 'Trips'} each hour, against its target`);
+  c.card.classList.add('m-target', 'm-hours');
+  const box = el('div', 'targetnow tg-phone tg-page');
+  box.innerHTML = `${hourChart(x, { isMoney, W: 320, every: 6 })}`
+    + '<p class="hp-key"><span class="hk hk-done-over"></span>▲ on target<span class="hk hk-done-under"></span>▼ under'
+    + '<span class="hk hk-need"></span>target<span class="hk hk-usual"></span>usual</p>';
+  c.body.append(box);
+  const th = x.this_hour;
+  if (th) {
+    const done = th.done;
+    const f = isMoney ? money : (v) => countOf(Math.round(v), 'trip');
+    const t2 = isMoney && !P.absent ? P.this_hour : null;
+    const tripsNow = t2 ? t2.done : null;
+    rows(c.body, [row({ title: `This hour, ${th.label}`,
+      sub: `needs ${f(th.catch_up ?? th.need)} to stay on today’s target${t2 ? `, and ${countOf(Math.ceil(t2.catch_up ?? t2.need), 'trip')}` : ''}`,
+      value: done == null ? '—' : f(done), note: tripsNow == null ? 'so far' : `${countOf(tripsNow, 'trip')} so far`, wrap: true })]);
+  }
+  rows(c.body, [row({ title: 'Every hour of today', sub: 'target, usual and done, hour by hour', to: href('target', 'hours') })]);
+  host.append(c.card);
 }
 
 /* ── who drove the journeys no booking explains ───────────────────────────
@@ -282,185 +371,107 @@ function unauthWhoCard(u, why) {
 
 /* ── Today ──────────────────────────────────────────────────────────────── */
 async function today(deck, ctx) {
-  /* THE REDESIGN (docs/UI-REDESIGN-PLAN.md "Phone PWA — redesign"), only
-     under the token. Every figure and sentence below is the same; what moves
-     is the order and the form: the today card becomes the LIVEBAR (unnumbered,
-     like the desktop's strip, and it says it does not follow the control bar
-     that now sits above it, with Latest booking as one of its figures); the
-     window's statement and tiles become 00 AT A GLANCE, Bookings the hero,
-     above the chart rather than below it; and the screen closes on † what it
-     does not know, in the desktop's own reasons. */
+  /* THE ORDER (phone-today 1): the day, the jobs, the hour, the month, then
+     what needs a person. Every slow read fills its own card, so the first
+     line never waits: /api/unauthorized/attributed took 13–16 s on production
+     uncached (2026-10-05), and the Income Statement is read for fourteen
+     days. */
   skeleton(deck, 4);
-  /* Asked first and never awaited: /api/unauthorized/attributed took 13–16 s
-     on production uncached (2026-10-05), and the screen waited for it. Both
-     cards are drawn at once and filled when their answers land. */
   const errOf = (e) => ({ err: String(e?.message || e) });
   const dayNow = dubaiDay(new Date());
-  const hrsP = targetHoursLive().catch(errOf);
   const whoP = api(`/api/unauthorized/attributed?from=${yesterdayOf(dayNow)}&to=${dayNow}&limit=200`).catch(errOf);
   /* Yesterday's charging, for the shortcut under "Go to" (CCD, the operator
-     2026-12-14: reach the per-car charging from the daily pages). Asked
-     first, awaited last; the redesign only — the old skin's screen is held
-     byte for byte (test/phone_classic.test.mjs). */
+     2026-12-14: reach the per-car charging from the daily pages). */
   const chgP = qAll('/api/charging/car-days', { from: yesterdayOf(dayNow), to: yesterdayOf(dayNow) }).catch(() => null);
-  const [k, daily, status, unauth, now, tgt] = await Promise.all([
+  const keptP = keptShare(dayNow, { quiet: true }).catch(() => null);
+  const restP = Promise.all([
     q('/api/kpis').catch(() => null),
     q('/api/trips/daily').catch(() => []),
     api('/api/status').catch(() => []),
     q('/api/unauthorized/summary').catch(() => null),
-    /* The day in its own right — see api/public/today.js. The rest of this
-       screen is the WINDOW, which excludes today on purpose because a part-day
-       averaged into a daily rate reads as a collapse. Both are true and they
-       are different questions, so the screen answers them one after the other
-       instead of choosing. */
-    todayLive().catch(() => null),
-    /* The month's revenue target (../target.js): first on this screen, as
-       on the desktop's Today pages. A role not shown revenue gets no card. */
+    /* The month's target (../target.js). A role not shown revenue gets no card. */
     targetLive().catch(() => null),
+    q('/api/finance/income-statement').catch(() => null),
   ]);
+  const [h0, now0] = await Promise.all([targetHoursLive().catch(errOf), todayLive().catch(() => null)]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!k) { failed(deck, new Error('The overview could not be fetched.')); return; }
-  const tvm = targetView(tgt, now);
-  if (tvm) deck.append(targetCard(tvm));
-  if (tvm?.trips) deck.append(tripsCard(tvm.trips));
-  /* Today against its target and the hours around now, redrawn every minute
-     while this screen is the one open — the same minute as the desktop. */
-  const hc = hoursCards(null, null, true);
-  deck.append(...hc.cards);
-  hrsP.then((x) => { if (ctx.alive()) hc.fill(x?.err ? null : x, x?.err); });
+  const dayHost = el('div', 'm-day'), hourHost = el('div', 'm-hour');
+  const D = { h: h0?.err ? null : h0, why: h0?.err || null, now: now0, kept: null };
+  const redraw = () => { drawDay(dayHost, D); drawHours(hourHost, D.h); };
+  redraw();
+  deck.append(dayHost);
+  jobList(deck);
+  deck.append(hourHost);
+  keptP.then((k2) => { D.kept = k2; if (ctx.alive()) drawDay(dayHost, D); });
+  /* Redrawn every minute while this screen is the one open. The day and its
+     target are read together, so the two can never be of two moments. */
   const tick = setInterval(async () => {
     if (!ctx.alive()) { clearInterval(tick); return; }
     if (document.hidden) return;
-    const x = await targetHoursLive().catch(() => null);
-    if (x && ctx.alive()) hc.fill(x);
+    const [h, n1] = await Promise.all([targetHoursLive().catch(() => null), todayLive().catch(() => null)]);
+    if (!ctx.alive() || (!h && !n1)) return;
+    if (h) { D.h = h; D.why = null; }
+    if (n1) D.now = n1;
+    redraw();
   }, REFRESH_MS);
+
+  const rest = el('div', 'm-then');
+  deck.append(rest);
+  skeleton(rest, 3);
+  const [k, daily, status, unauth, tgt, inc] = await restP;
+  if (!ctx.alive()) return;
+  rest.innerHTML = '';
+  await thisMonth(rest, ctx, { k, daily, status, unauth, tgt, inc, now: D.now, whoP, chgP });
+}
+
+/** The second half of the screen: the month, under the bar's own window. */
+async function thisMonth(deck, ctx, { k, daily, status, unauth, tgt, inc, now, whoP, chgP }) {
+  const tvm = targetView(tgt, now);
+  if (tvm) deck.append(targetCard(tvm));
+  if (tvm?.trips) deck.append(tripsCard(tvm.trips));
+  if (!k) {
+    failed(deck, new Error('The figures for these dates could not be fetched.'));
+  } else {
+    windowHalf(deck, { k, daily, inc, now });
+  }
+
+  /* Who had the car on the trips no booking explains, yesterday and today. */
   const whoSlot = card('Unauthorized trips and the likely driver', 'yesterday and today · both fleets');
   whoSlot.card.classList.add('m-who');
   whoSlot.body.append(el('p', 'm-cap', 'Reading the unauthorized trips…'));
   deck.append(whoSlot.card);
   whoP.then((u) => { if (ctx.alive()) whoSlot.card.replaceWith(unauthWhoCard(u?.err ? null : u, u?.err)); });
 
-  /* ── today, first, on the tab called Today ───────────────────────────────
-     This screen led with the month and mentioned the current day in a clause
-     at the end of a paragraph. An operator opening a fleet dashboard at 06:45
-     is asking what the fleet has done since midnight and how many cars are
-     reporting, and neither was on the screen.
-
-     Absent, never zero: before the first booking lands, the card is a sentence
-     with the minute it is speaking at rather than four noughts. */
-  if (now) {
-    /* The tiles carry the counts; the caption carries the two things they
-       cannot — the minute this is true at, and that it is the whole fleet
-       whatever the chips above say. Leading it with the booking count as
-       well printed 21 twice in one card. */
-    const t = card('Today so far', now.started
-      ? `as of ${now.asOf} Dubai \u00b7 both fleets, every channel`
-      : todayLede(now));
-    /* The livebar. Unnumbered \u2014 it is the strip above the page, not a
-       section of it, as on the desktop \u2014 with an ink dot before its name,
-       and a caption that says what the desktop strip says on its face: these
-       figures do not follow the window and channel the control bar now names
-       directly above them. On the old phone the \u22ee hid the window, so the
-       question never arose. */
-    t.card.classList.add('ak-live');
-    t.card.querySelector('.m-cap')?.append(
-      ' \u2014 not the window or the channel in the bar above');
-    if (now.started) {
-      const tl = stats(t.body, [
-        { label: 'Bookings', value: fmt(now.bookings),
-          sub: now.completed != null
-            ? `${fmt(now.completed)} done \u00b7 ${fmt(now.cancelled ?? 0)} cancelled` : null,
-          href: href('day', now.day) },
-        /* TRIP VALUE LEADS, because it is the question the screen is opened
-           with. At 20:07 Dubai on 2026-09-08 this tile was captioned "Fares so
-           far" and read AED 2,874 on 47 of 664 priced, beside a 7 September
-           that read AED 35,965 — and the operator's reply was that 2,874
-           "can't be right". It was right, and it was the answer to "what have
-           we been told a price for" rather than to "what did the fleet do".
-           /api/day now values the bookings that carry no price yet; ../today.js
-           holds the wording, including the ≈ and the word estimated, so the
-           two shells cannot drift into describing it differently. */
-        (() => {
-          const tv = tripValue(now, fmt, sourceLabel);
-          /* `na`: with no amount, today.js's sub IS the reason ("no booking
-             carries a price yet, and no settled day to value them from"). */
-          return { label: 'Gross revenue', href: href('day', now.day), sub: tv.sub,
-            na: tv.amount == null ? tv.sub : null,
-            value: tv.amount == null ? '\u2014'
-              : (tv.estimated ? `\u2248 ${money(tv.amount)}` : money(tv.amount)) };
-        })(),
-        /* The measured half kept beside it rather than replaced by it: an
-           estimate with nothing to check it against is a number to be taken on
-           faith, and this is the part of it that is on record. Dropped entirely
-           on a settled day, where it would print the tile above it twice. */
-        ...(now.expected != null ? [{ label: 'Priced so far',
-          value: now.fares != null ? money(now.fares) : '\u2014',
-          sub: now.priced ? `on ${fmt(now.priced)} of ${fmt(now.bookings)} bookings`
-            : 'nothing priced yet',
-          na: now.fares == null && !now.priced ? 'nothing priced yet' : null,
-          href: href('day', now.day) }] : []),
-        /* Money in, which is NOT the fares above and must not read as a second
-           opinion about them: a fare where the channel publishes one, the
-           platform's payout where it publishes a payout instead. Uber is why
-           they diverge — it pays a net payout and its gross fares are not
-           counted into this at all, which on 5 September was AED 24,118 here
-           against AED 6,110 of fares. The sub-line names the two halves so the
-           reader can see which is which rather than wondering why one tile
-           disagrees with the one beside it. */
-        { label: 'Net earnings', value: now.money != null ? money(now.money) : '\u2014',
-          sub: now.money == null
-            ? (now.moneyAnswered
-              ? 'no channel has been credited yet today'
-              : 'this figure did not load — reload the page')
-            /* fils, not money: the currency is already on the value above, and
-               repeating it twice more wrapped the sub onto a second line and
-               made this tile taller than the one beside it. */
-            : moneyHalves(now) || 'basis on the day page',
-          na: now.money == null
-            ? (now.moneyAnswered ? 'no channel has been credited yet today'
-              : 'this figure did not load — reload the page') : null,
-          href: href('day', now.day) },
-        { label: 'Distance', value: now.km != null ? `${fmt(now.km)} km` : '\u2014',
-          sub: now.drivers != null ? `${fmt(now.drivers)} out in ${fmt(now.vehicles)} cars` : null },
-        { label: 'Reporting now', value: now.fresh != null ? fmt(now.fresh) : '\u2014',
-          sub: now.tracked ? `of ${fmt(now.tracked)} tracked` : null,
-          href: href('live') },
-        /* The desktop livebar's own cell: the minute the last booking landed
-           is a figure, and under the redesign it sits with the others rather
-           than in a sentence under them. */
-        ...(now.lastAt ? [{ label: 'Latest booking', value: timeStr(now.lastAt) }] : []),
-      ]);
-      /* Trip value carries the strip's one emphasis \u2014 a rule and a weight,
-         no wash \u2014 which does not count against the screen's highlight budget
-         (plan \u00a73 TODAY STRIP, the desktop's .lb-hl). */
-      tl.children[1]?.classList.add('ak-lb-hl');
-      /* A fares count well under the booking count at breakfast is a schedule,
-         not a hole, and the phone has no hover to explain it in. */
-      if (now.priced != null && now.bookings != null && now.priced < now.bookings) {
-        t.body.append(el('p', 'm-cap', FARES_LAG));
-      }
-      /* Bookings on a channel with no settled day behind it — valued at
-         nothing rather than at somebody else's price, and said so. */
-      if (now.unrated) {
-        t.body.append(el('p', 'm-cap',
-          `${fmt(now.unrated)} booking${now.unrated === 1 ? '' : 's'} on `
-          + `${(now.unratedPlatforms || []).map(sourceLabel).join(', ') || 'an unmeasured channel'} `
-          + 'are not in the estimate at all: there is no settled day behind them to value them from.'));
-      }
-      const wired = wiredNote(now, sourceLabel);
-      if (wired) t.body.append(el('p', 'm-cap', wired));
-    } else {
-      /* Not a grid of noughts. The cars are still worth stating: a fleet with
-         no trips yet at 06:00 still has vehicles reporting a position. */
-      t.body.append(el('p', 'm-cap',
-        'No booking has landed yet on any channel today.'
-        + (now.tracked ? ` ${fmt(now.fresh ?? 0)} of ${fmt(now.tracked)} tracked vehicles are reporting a position.` : '')));
-      rows(t.body, [{ title: 'Fleet right now', sub: 'where every car is now', to: href('live') }]);
-    }
-    deck.append(t.card);
+  /* What needs a person, not a chart. */
+  const bad = (status || []).filter((r) => r.status && r.status !== 'ok');
+  const unauthN = (unauth?.byVerdict || []).find((v) => v.verdict === 'unauthorized')?.n;
+  const attention = [];
+  if (bad.length) {
+    attention.push(row({ title: `${countOf([...new Set(bad.map((b) => b.source))].length, 'source')} to check`,
+      sub: [...new Set(bad.map((b) => sourceLabel(b.source)))].join(', '), value: '›', to: href('sources') }));
   }
+  if (n(unauthN)) {
+    attention.push(row({ title: countOf(n(unauthN), 'unauthorized trip'),
+      sub: 'seat occupied, car moved, no booking', value: '›', to: href('unauthorized'), tone: 'critical' }));
+  }
+  if (n(k?.alerts)) {
+    attention.push(row({ title: countOf(n(k.alerts), 'harsh-driving event'),
+      sub: 'from the car trackers', value: '›', to: href('safety') }));
+  }
+  if (attention.length) {
+    deck.append(el('p', 'm-sec', 'Needs attention'));
+    rows(deck, attention);
+  }
+  deck.append(el('p', 'm-sec', 'Go to'));
+  rows(deck, [
+    row({ title: 'Fleet right now', sub: 'where every car is now', value: '›', to: href('live') }),
+    chargingShortcut(await chgP),
+  ]);
+}
 
+/** The bar's window: how much work, what it brought in, what was cancelled. */
+function windowHalf(deck, { k, daily, inc, now }) {
   /* Today is still being collected, so it is neither averaged into the daily
      rate nor used as the "last full day" it was being compared as. On
      production that comparison read "down 81%" every morning — 103 bookings
@@ -468,66 +479,64 @@ async function today(deck, ctx) {
   const { complete, today: partial } = splitToday(daily);
   const series = complete.map((d) => n(d.trips) || 0);
   const days = complete.length;
-  /* NULL, NOT ZERO, when there is no complete day to average over.
-     ─────────────────────────────────────────────────────────────────────────
-     This read `days ? … : 0` and then printed that 0 unconditionally. On a
-     TODAY-ONLY window there are no complete days by construction — today is
-     excluded because it is still filling — so the screen led with "0 bookings
-     a day" and, underneath it, "0 a day over the 0 days that are complete",
-     directly above a tile reading 523. An operator sent a screenshot of a
-     fleet that had done 523 jobs and been told it had done none.
-
-     The desktop has answered this correctly since api/public/app.js:1072, in
-     the same words: when today is the only day in the window it is not
-     dropped, because then it is the entire question — the figure becomes what
-     today has taken so far and says which minute it stopped at. The phone was
-     ported without that rule. It has it now.
-
-     A rate with no denominator is absent, never zero. It is the same house
-     principle as alertRate in api/alert_coverage_sql.js, for the same reason:
-     zero is a measurement, and a measurement is exactly what there isn't. */
+  /* NULL, NOT ZERO, when there is no complete day to average over: on a
+     today-only window the screen led with "0 bookings a day" above a tile
+     reading 523 (2026-09-08). A rate with no denominator is absent; the figure
+     becomes what today has taken so far and says at which minute. */
   const perDay = days ? Math.round(series.reduce((a, b) => a + b, 0) / days) : null;
   const soFar = partial ? (n(partial.trips) || 0) : null;
   const last = series[series.length - 1] ?? 0;
   const prev = series[series.length - 2] ?? 0;
   const drift = prev ? Math.round(((last - prev) / prev) * 100) : 0;
 
-  const statement = lede(deck, {
+  deck.append(secHead('00', 'At a glance', WINDOW_NOTE()));
+  /* The TOTAL covers the whole window, today included; the RATE covers the
+     complete days only, so the two are said as the two spans they are. */
+  lede(deck, {
     claim: perDay != null
       ? `${fmt(perDay)} bookings a day`
       /* Today is the whole window, so today is the whole answer. */
       : soFar != null ? `${fmt(soFar)} bookings so far today`
         : `${fmt(k.trips)} bookings`,
-    /* The TOTAL covers the whole window, today included; the RATE covers the
-       complete days only. Pairing the two in one clause — "12,410 over 29
-       days" — reads as a division that does not come out, so they are stated
-       as the two different spans they are. */
-    sub: `${fmt(k.trips)} across ${fmt(k.drivers)} drivers and ${fmt(k.vehicles)} vehicles. `
-      + (perDay != null
-        ? `${fmt(perDay)} a day over the ${countOfDays(days)} that are complete. `
-          + (days >= 2
-            ? `${dayStr(complete[days - 1].d)} ran ${drift >= 0 ? 'up' : 'down'} `
-              + `${Math.abs(drift)}% on the day before it.`
-            : '')
-          /* The SAME number the card above it shows. This read the daily
-             series, which is the stale-while-revalidate copy, while the card
-             reads live — and on production the two printed 68 and 56 for the
-             same day on the same screen. One today per screen. */
-          + (partial || now?.started
-            ? ` Today has ${fmt(now?.started ? now.bookings : soFar)} so far and is still being collected.`
-            : '')
-        /* No complete day, so no daily rate exists — and saying which minute
-           the figure stopped at is what makes it usable instead of merely
-           unexplained. */
-        : `There is no whole day in this window yet, so there is no daily rate to give: `
-          + `this is today, still being collected as of ${dubaiClock().hhmm} Dubai. `
-          + 'Widen the range to compare it with days that finished.'),
+    sub: perDay != null
+      ? `${fmt(perDay)} a day over the ${countOfDays(days)} that are complete.`
+        + (days >= 2 ? ` ${dayStr(complete[days - 1].d)} ran ${drift >= 0 ? '▲ up' : '▼ down'} ${Math.abs(drift)}% on the day before it.` : '')
+        /* The SAME number the day's own tile shows: one today per screen. */
+        + (partial || now?.started ? ` Today has ${fmt(now?.started ? now.bookings : soFar)} so far.` : '')
+      : `There is no whole day in this window yet, so there is no daily rate: this is today, as of ${dubaiClock().hhmm} Dubai.`,
     tone: perDay != null && drift < -25 ? 'warn' : null,
   });
+  /* GROSS AND NET FROM ONE STATEMENT (X1 and X2 of the audit of 2026-12-24).
+     "Net earnings" here was /api/kpis `accounted`: a platform statement where
+     one was filed, the fares where none was, with no tips and no refunds. It
+     is Net Revenue now, the Income Statement's, the figure the desktop's
+     Overview and Money in and out print for the same dates. */
+  const gross = n(inc?.gross_revenue) ?? n(k.revenue);
+  stats(deck, [
+    { label: 'Bookings', key: 'w-bookings', value: fmt(k.trips),
+      sub: perDay != null ? `${fmt(k.drivers)} drivers, ${fmt(k.vehicles)} cars` : 'today so far' },
+    { label: T.GROSS_REVENUE, key: 'w-gross', value: gross != null ? money(gross) : '\u2014', href: href('finance'),
+      sub: n(k.priced_trips)
+        ? `on ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings priced`
+        : 'no booking in this range carries a price',
+      na: gross == null && !n(k.priced_trips) ? 'no booking in this range carries a price' : null,
+      tone: n(k.priced_pct) != null && n(k.priced_pct) < 60 ? 'warn' : null },
+    { label: T.NET_REVENUE, key: 'w-net', href: href('income'), value: n(inc?.net_revenue) != null ? money(n(inc.net_revenue)) : '\u2014',
+      sub: n(inc?.net_revenue) != null ? 'after commission, with tips' : null,
+      na: n(inc?.net_revenue) != null ? null : inc ? inc.net_revenue_absent_reason || 'not measured for these dates' : 'the Income Statement did not load' },
+    { label: 'Completed', value: fmt(k.completed_trips),
+      sub: n(k.completion_pct) != null ? `${n(k.completion_pct)}% of ${fmt(k.bookable_trips)}`
+        : 'no booking in this range carries an outcome',
+      tone: n(k.completion_pct) >= 90 ? 'good' : n(k.completion_pct) >= 80 ? null : 'warn' },
+    { label: 'Cancelled', value: fmt(k.cancelled_trips),
+      sub: n(k.cancel_pct) != null ? `${n(k.cancel_pct)}% of ${fmt(k.bookable_trips)}`
+        : 'no booking in this range carries an outcome',
+      tone: n(k.cancel_pct) >= 20 ? 'warn' : null },
+    { label: 'Distance', value: `${fmt(k.km)} km`, sub: `${n(k.avg_km) ?? '—'} km a trip` },
+  ], false, { hero: true });
 
   /* A chart of nothing, captioned "0 complete days", is a panel that looks
-     broken. When there is nothing to draw, the caption is the whole answer and
-     the empty axis is not drawn at all. */
+     broken: with nothing to draw the caption is the whole answer. */
   const trend = card('Bookings a day', days
     ? `${days} complete ${days === 1 ? 'day' : 'days'}`
       + (partial ? ', today excluded — it is still filling' : ' in this window')
@@ -543,88 +552,12 @@ async function today(deck, ctx) {
   }
   deck.append(trend.card);
 
-  const windowTiles = stats(deck, [
-    /* `${fmt(perDay)} a day` printed "0 a day" beside 523 bookings. The
-       sub-line says what the figure IS when there is no rate to give. */
-    { label: 'Bookings', value: fmt(k.trips),
-      sub: perDay != null ? `${fmt(perDay)} a day` : 'today so far' },
-    /* TRIP VALUE AND MONEY IN ARE DIFFERENT QUESTIONS AND BOTH BELONG HERE.
-       ─────────────────────────────────────────────────────────────────────
-       This card carried Money in alone, on a note reading "`revenue` is
-       sum(trip.price) and the Uber export carries no fare column, so on this
-       fleet it describes 875 of 12,410 bookings — the hotel channel and
-       Yango". That was true when it was written and it has stopped being
-       true: src/sources/uber.js:563 walks Uber's weekly PAYMENTS report and
-       UPDATEs trip.price to the RIDER FARE, and measured on production
-       2026-09-08 that covers 12,567 of August's 13,993 bookings (89.8%) and
-       9,610 of July's 10,780 (89.1%). The tenth left over is very nearly the
-       cancellations that took no fee — 2026-09-07 ran 89.9% priced against
-       87.6% completed.
-
-       So `revenue` is now the fleet's GROSS TRIP VALUE, what riders paid,
-       and `accounted` is what the fleet is credited with once each platform
-       has taken its commission and each channel has been counted exactly
-       once. August 2026: AED 744,136 against AED 585,058. Neither is the
-       other and an operator needs both — the first is how much work the
-       fleet did, the second is how much of it is ours.
-
-       The operator asked for the first by name on 2026-09-08, having been
-       shown only the second: "we should get the trip value overall which was
-       35k yesterday which gives us better indication than what is there at
-       the moment." */
-    { label: 'Gross revenue', value: n(k.revenue) != null ? money(n(k.revenue)) : '\u2014',
-      sub: n(k.priced_trips)
-        ? `on ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings priced`
-        : 'no booking in this range carries a price',
-      na: n(k.revenue) == null && !n(k.priced_trips) ? 'no booking in this range carries a price' : null,
-      /* A window that includes today is understated here by construction and
-         has to say so rather than read as a bad week. */
-      tone: n(k.priced_pct) != null && n(k.priced_pct) < 60 ? 'warn' : null },
-    { label: 'Net earnings', value: money(n(k.accounted) ?? n(k.revenue)),
-      sub: n(k.accounted) ? 'each channel counted once, on its own report'
-        : 'fares on record' },
-    /* THE COUNT, with the rate under it — not the rate alone.
-       ─────────────────────────────────────────────────────────────────────
-       This tile read "88.7%" over "11.2% cancelled" and gave no number at
-       all, so the screen showed 789 bookings and nothing that said how many
-       of them were actual rides. The operator asked for exactly that: "it
-       should show a breakdown of total trips, actual number of trips,
-       cancelled trips, rider cancelled and driver cancelled." A percentage
-       is a comparison; a count is the thing being compared, and the tile had
-       only the comparison. */
-    { label: 'Completed', value: fmt(k.completed_trips),
-      sub: n(k.completion_pct) != null ? `${n(k.completion_pct)}% of ${fmt(k.bookable_trips)}`
-        : 'no booking in this range carries an outcome',
-      tone: n(k.completion_pct) >= 90 ? 'good' : n(k.completion_pct) >= 80 ? null : 'warn' },
-    { label: 'Cancelled', value: fmt(k.cancelled_trips),
-      sub: n(k.cancel_pct) != null ? `${n(k.cancel_pct)}% of ${fmt(k.bookable_trips)}`
-        : 'no booking in this range carries an outcome',
-      tone: n(k.cancel_pct) >= 20 ? 'warn' : null },
-    { label: 'Distance', value: `${fmt(k.km)} km`, sub: `${n(k.avg_km) ?? '—'} km a trip` },
-  ], false, { hero: true });
-  /* 00 · AT A GLANCE: the statement, then the window's tiles — ABOVE the
-     chart, which is what SPEC §1 means by the band never being below the
-     fold: a reader who stops at the top of the window's half leaves with its
-     numbers, not with a sparkline. */
-  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-  deck.insertBefore(windowTiles, trend.card);
-
   /* WHO CALLED THE CANCELLATIONS OFF, as rows rather than four more tiles: a
-     breakdown is a list of parts of one number and tiles read as separate
-     figures. Rendered only when there is something to break down.
-
-     FOUR lines, not the two that were asked for, because two do not add up.
-     api/cancellation_sql.js carries the measurement: over 2026, 5,307 of the
-     fleet's 7,032 driver-attributed cancellations are Bolt offers nobody
-     picked up — broadcast to several drivers at once, so refusing one leaves
-     nobody waiting, and Uber never files them at all. Folding those into
-     "driver cancelled" would make the line three-quarters an artefact of which
-     app a driver works. Yango's are the fourth: it files the bare word
-     'cancelled' and never names an actor. */
+     breakdown is a list of parts of one number. FOUR lines, not two:
+     api/cancellation_sql.js carries the measurement — over 2026, 5,307 of the
+     fleet's 7,032 driver-attributed cancellations are Bolt offers nobody picked
+     up, and Yango never names who cancelled. */
   if (n(k.cancelled_trips)) {
-    /* The separator is part of the string, not a space: without it the row read
-       "changed their mind or did not show 67% of them", which runs one clause
-       into the next and makes the reader parse where the sentence ended. */
     const pct = (v) => (k.cancelled_trips
       ? ` · ${Math.round((v / k.cancelled_trips) * 100)}% of them` : '');
     const unplaced = n(k.other_outcome) || 0;
@@ -637,11 +570,6 @@ async function today(deck, ctx) {
         tone: n(k.cancelled_by_driver) ? 'bad' : null }),
       n(k.declined_offers)
         ? row({ title: 'Offer not taken',
-          /* SHORT, because the row's sub-line is one line on a phone and the
-             longer form truncated mid-word at 420px — "and nobody was left w…"
-             is worse than a shorter sentence that finishes. The clause that
-             had to survive is the one that stops a reader adding this to the
-             line above it. */
           sub: `Bolt only — nobody was left waiting${pct(k.declined_offers)}`,
           value: fmt(k.declined_offers) })
         : null,
@@ -651,13 +579,7 @@ async function today(deck, ctx) {
           value: fmt(k.cancelled_unsaid) })
         : null,
     ]);
-    /* The remainder is NOT a fifth bucket, and it was rendered as one — a peer
-       row under a heading asking who called the cancellations off, which reads
-       as part of the 1,007 when it is not a cancellation at all. It is a
-       booking that is neither completed nor cancelled: a status this product
-       has not mapped. Named rather than dropped, because it is the difference
-       between a breakdown that adds up and one that nearly does, but named
-       BELOW the list rather than inside it. */
+    /* Named BELOW the list, not inside it: it is not a cancellation. */
     if (unplaced) {
       const cap = el('p', 'm-cap');
       cap.style.cssText = 'margin:8px 2px 0';
@@ -667,52 +589,8 @@ async function today(deck, ctx) {
     }
   }
 
-  /* What needs a person, not a chart. A source that stopped and a car that
-     moved with nobody's name on it are the two things worth a phone buzzing. */
-  const bad = (status || []).filter((r) => r.status && r.status !== 'ok');
-  const unauthN = (unauth?.byVerdict || []).find((v) => v.verdict === 'unauthorized')?.n;
-  const attention = [];
-  if (bad.length) {
-    attention.push(row({
-      title: `${bad.length} source${bad.length > 1 ? 's need' : ' needs'} attention`,
-      sub: [...new Set(bad.map((b) => b.source))].join(', '),
-      value: '›', to: href('sources'),
-    }));
-  }
-  if (n(unauthN)) {
-    attention.push(row({
-      title: `${fmt(unauthN)} unauthorized trips`,
-      sub: 'seat occupied, vehicle moved, no booking',
-      value: '›', to: href('unauthorized'), tone: 'critical',
-    }));
-  }
-  if (n(k.alerts)) {
-    attention.push(row({
-      title: `${fmt(k.alerts)} harsh-driving events`,
-      sub: 'from the telematics layer', value: '›', to: href('safety'),
-    }));
-  }
-  if (attention.length) {
-    deck.append(el('p', 'm-sec', 'Needs attention'));
-    rows(deck, attention);
-  }
-
-  deck.append(el('p', 'm-sec', 'Go to'));
-  rows(deck, [
-    row({ title: 'Fleet right now', sub: 'where every car is now', value: '›', to: href('live') }),
-    row({ title: 'People', sub: 'who drove, and how much', value: '›', to: href('people') }),
-    row({ title: 'Money', sub: 'revenue and payment mix', value: '›', to: href('money') }),
-    chargingShortcut(await chgP),
-  ]);
-
-  /* † WHAT THIS SCREEN DOES NOT KNOW (the redesign only). The figures that
-     size what the tiles above leave out, each with its TRUE reason — and the
-     reasons are the desktop #overview's own sentences (app.js overviewContract,
-     built on ui.js UBER_FARE_WHY), repeated here word for word because
-     app.js is the desktop's entry module and cannot be imported on the phone;
-     test/phone_arkiv.test.mjs fails if the two drift apart. An unmapped
-     outcome appears only when there is one, exactly as its caption above
-     does. */
+  /* † WHAT THIS SCREEN DOES NOT KNOW: what the tiles above leave out, each
+     with its TRUE reason, in the desktop's own sentences. */
   {
     const noPrice = n(k.trips) != null && n(k.priced_trips) != null ? n(k.trips) - n(k.priced_trips) : null;
     const noKm = n(k.trips) != null && n(k.trips_with_distance) != null ? n(k.trips) - n(k.trips_with_distance) : null;
@@ -737,181 +615,168 @@ async function today(deck, ctx) {
 }
 
 /* ── Money ──────────────────────────────────────────────────────────────── */
+/* A line's note is a few words here. The long ones (why a sum is "at most",
+   which basis a platform reports on) are a paragraph in a 390 px table, and
+   they stand whole on the page each card opens. A reason for a MISSING figure
+   (`na`) is never cut. */
+const shortNote = (l) => (String(l.note || '').length > 90 ? { ...l, note: '' } : l);
 async function moneyScreen(deck, ctx) {
-  /* THE REDESIGN, only under the token: 00 AT A GLANCE (the statement, then
-     the four tiles with Trip value the hero) above the day-by-day line; the
-     sections numbered; a swatch beside each channel's name (L1: identity sits
-     beside the word, never in it); and † what the screen does not know. */
+  /* WHAT WAS WRONG (the audit of 2026-12-24, phone-money 9–14). The screen led
+     with "20% of bookings are still to be collected", a share of bookings
+     that reads as work not done; it showed Gross revenue 1,024,876.30 and Net
+     earnings 790,883.76 with nothing between them; it never said where the
+     money is; and it listed the tracker feed as a channel that sells trips.
+
+     NOW it is the desktop's own two answers in the phone's cards: the Income
+     Statement's lines (GET /api/finance/income-statement, laid out by
+     finlines.js, the module that draws Money in and out and the Income
+     Statement) and Where the money is (GET /api/money/where). Nothing here is
+     worked out again. */
   skeleton(deck, 4);
-  const [k, daily, settle, plats] = await Promise.all([
+  const err = (e) => ({ _err: e });
+  const [k, daily, settle, plats, inc, w, fin] = await Promise.all([
     q('/api/kpis').catch(() => null),
     q('/api/trips/daily').catch(() => []),
     q('/api/settlement/mix').catch(() => null),
     q('/api/platforms').catch(() => []),
+    q('/api/finance/income-statement').catch(err),
+    q('/api/money/where').catch(err),
+    import('../finlines.js'),
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!k) { failed(deck, new Error('The money view could not be fetched.')); return; }
+  if (!k && inc._err) { failed(deck, new Error('The money view could not be fetched.')); return; }
+  const whyNot = (d, what) => (d._err?.name === 'WithheldError' ? 'not shown to your role' : `${what} did not load`);
+  const P = Object.fromEntries((w.places || []).map((p) => [p.key, p]));
+  const gross = n(inc.gross_revenue), net = n(inc.net_revenue);
+  const at = (p) => (p?.value == null ? null : fin.bounded(p));
 
-  /* Today drops the last point to a fraction of a day's fares and the spark
-     draws it as a cliff. Same separation as the Today screen. */
-  const { complete: fullDays, today: partialDay } = splitToday(daily);
-  const rev = fullDays.map((d) => n(d.revenue) || 0);
-  const total = n(k.revenue) || 0;
-  const priced = (daily || []).reduce((a, d) => a + (n(d.priced_trips) || 0), 0);
-
-  /* Cash in a driver's hand and a fare charged to a room are money the fleet
-     has EARNED and does not HOLD. That distinction is the reason this screen
-     exists on a phone, so it is the headline rather than a tile. */
-  const cls = settle?.classes || [];
-  /* Cash a supervisor took is in the office already, so it is not owed. */
-  const owed = (settle?.methods || []).filter((c) => ['cash_drivers', 'receivable'].includes(c.lands_in))
-    .reduce((a, c) => a + (n(c.trips) || 0), 0);
-  const routed = cls.reduce((a, c) => a + (n(c.trips) || 0), 0);
-
-  /* TWO FIGURES, TWO QUESTIONS, AND ONE OF THEM HAD GONE STALE.
-     ───────────────────────────────────────────────────────────────────────
-     This said "`revenue` is the fares alone, which on this fleet is one
-     channel in three and 7% of the bookings", and the lede below it told the
-     reader that "Uber publishes no per-trip fare, so most of the work is in
-     the second figure". Both were true when written. Uber's weekly PAYMENTS
-     walk (src/sources/uber.js:563) now UPDATEs trip.price to the RIDER FARE,
-     and measured on production 2026-09-08 that is 12,567 of August's 13,993
-     bookings — 89.8%, not 7%. Telling an operator most of their work is
-     missing from a figure that holds nine tenths of it is the kind of stale
-     note that makes a correct number look broken.
-
-     So `revenue` is TRIP VALUE — what riders paid — and `accounted` is money
-     in, each channel counted once on the best report it files. August 2026:
-     AED 744,136 against AED 585,058. */
-  const inAll = n(k.accounted);
-  const statement = lede(deck, {
-    claim: owed && routed
-      ? `${Math.round((owed / routed) * 100)}% of bookings were not paid to the platform or the bank`
-      : `${money(inAll ?? total)} in`,
-    sub: (owed && routed
-      ? `${fmt(owed)} of ${fmt(routed)} bookings settled into a driver's hand, onto a room, or `
-        + 'against salary. '
-      : `Over ${fmt(k.trips)} bookings. `)
-      /* TWO FIGURES, STATED SIDE BY SIDE, WITH NO ARITHMETIC BETWEEN THEM.
-         A first draft of this said "${money(inAll)} of that is money in" and
-         closed with "the gap is what the platforms keep". Both are false on a
-         window that still holds unpriced bookings, which is every window that
-         includes today: on 2026-09-08 money in was AED 7,170 against AED 2,874
-         of trip value, so money in was the LARGER of the two and there was no
-         gap to attribute. Each figure now states what it is and what it was
-         measured over, and the sentence draws no relation it cannot prove. */
-      + (inAll
-        ? `Gross revenue is ${money(total)} — what riders paid, on the ${fmt(priced)} of `
-          + `${fmt(k.trips)} bookings that carry a price. Net earnings is ${money(inAll)}, `
-          + 'each channel counted once on the best report it files: '
-          + [n(k.accounted_statements) ? `${money(n(k.accounted_statements))} on platform statements` : null,
-            /* The open Uber week's part, which /api/kpis names apart from the
-               statements (nameDerived); the desktop Overview names it since
-               CAL-R4 and this list did not, so on any window touching the
-               running week its parts fell short of the figure they explain
-               (CAL-M1b review). */
-            n(k.accounted_derived) ? `${money(n(k.accounted_derived))} worked out from the Uber week not `
-              + 'filed yet, at the commission measured on the weeks before' : null,
-            n(k.accounted_fares) ? `${money(n(k.accounted_fares))} ${inFaresWord(k)}` : null,
-            n(k.accounted_payouts) ? `${money(n(k.accounted_payouts))} in payouts` : null,
-          ].filter(Boolean).join(', ')
-          + '.'
-        : `${money(total)} is what the priced bookings came to.`),
-    tone: routed && owed / routed >= 0.3 ? 'warn' : null,
+  /* One line: what came in, then who has the part that is not in the bank. */
+  deck.append(secHead('00', 'At a glance', WINDOW_NOTE()));
+  lede(deck, {
+    claim: gross == null ? `${T.GROSS_REVENUE} is ${inc._err ? whyNot(inc, 'the Income Statement') : 'not measured for these dates'}`
+      : `${money(gross)} ${T.GROSS_REVENUE}, ${net == null ? `${T.NET_REVENUE} not measured` : `${money(net)} ${T.NET_REVENUE}`}`,
+    sub: at(P.drivers) || at(P.owed_hotels)
+      ? [at(P.drivers) ? `${at(P.drivers)} is cash held by drivers` : null,
+        at(P.owed_hotels) ? `${at(P.owed_hotels)} is owed by hotels and companies` : null].filter(Boolean).join(' · ') + '.'
+      : w._err ? `Where it is now: ${whyNot(w, 'the figure')}.` : 'No cash and no hotel bill is outstanding for these dates.',
+    tone: null,
   });
 
-  const c = card('Gross revenue a day', (priced
-    ? `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price` : 'no booking carries a price')
-    + (partialDay ? ' · today excluded, it is still filling' : ''));
-  c.body.append(spark(rev, { h: 46, tone: 'var(--s3)' }));
-  deck.append(c.card);
+  /* ── the statement, Gross to Net ─────────────────────────────────────── */
+  const st = card('From Gross Revenue to Net Revenue', 'what riders were charged, less what each platform kept');
+  st.card.classList.add('m-stmt');
+  if (inc._err) st.body.append(el('p', 'tg-absent', esc(`The Income Statement: ${whyNot(inc, 'it')}.`)));
+  else {
+    const all = fin.incomeLines(inc);
+    /* Down to the company's Net Revenue; the costs under it are the Income
+       Statement page's. */
+    const end = all.findIndex((l) => l.kind === 'total' && l.label === T.NET_REVENUE);
+    st.body.append(statement(all.slice(0, end + 1).map(shortNote)));
+    if (inc.net_revenue_open) st.body.append(el('p', 'm-cap', esc(`${inc.net_revenue_open}.`)));
+  }
+  rows(st.body, [row({ title: T.INCOME_STATEMENT, sub: 'costs and Gross Profit', to: href('income') })]);
+  deck.append(st.card);
 
-  const moneyTiles = stats(deck, [
-    { label: 'Gross revenue', value: money(total),
-      sub: priced ? `what riders paid on ${fmt(priced)} of ${fmt(k.trips)} bookings`
-        : 'no booking carries a price', long: true },
-    { label: 'Net earnings', value: money(inAll ?? total),
-      sub: inAll ? 'each channel counted once, on its own report' : 'fares only' },
-    { label: 'Per priced booking',
-      value: total && priced ? money(total / priced, 'AED', 0) : '\u2014',
-      sub: priced ? `${fmt(priced)} priced` : 'none priced',
-      na: !priced ? 'none priced' : null },
-    /* From the server, over the trips reporting BOTH a fare and a distance.
-       This divided the priced fares by EVERY trip's distance — 65,367 over
-       154,746 km — got 0.42, and then Math.round made it "AED 0". Two
-       different populations and a rounding that destroys any rate below one. */
-    { label: 'Per km', value: money(n(k.revenue_per_km), 'AED', 2),
-      sub: n(k.priced_measured_trips)
-        ? `over ${fmt(k.priced_measured_trips)} priced trips with a distance` : 'no priced distance',
-      na: !n(k.priced_measured_trips) ? 'no priced distance' : null },
-    /* Four, not five. The grid is two across, so an odd tile sits alone in a
-       row of its own — and the one that was orphaned here was Bookings, which
-       is the Today screen's headline and says nothing about money. */
-  ], false, { hero: true });
-  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-  deck.insertBefore(moneyTiles, c.card);
+  /* ── where it is now ─────────────────────────────────────────────────── */
+  const wh = card('Where the money is', `the same ${T.NET_REVENUE}, by who holds it now`);
+  wh.card.classList.add('m-where');
+  if (w._err) wh.body.append(el('p', 'tg-absent', esc(`Where the money is: ${whyNot(w, 'it')}.`)));
+  else {
+    /* The bold lines of the desktop's statement, the ones that add up; the
+       parts under each are on the page this card opens. */
+    wh.body.append(statement(fin.cashLines(w).filter((l) => l.kind !== 'of').map(shortNote)));
+    wh.body.append(el('p', 'm-cap', esc(`${T.BANK_STATEMENT}: ${NO_BANK_FEED}`)));
+  }
+  rows(wh.body, [
+    row({ title: 'Where the money is', sub: 'every part of each line', to: href('where') }),
+    row({ title: 'Cash to collect', sub: 'which driver holds how much', to: href('deposits') }),
+  ]);
+  deck.append(wh.card);
 
-  if (cls.length) {
-    const m = card('How fares settle', 'Every booking that records a settlement route');
-    bars(m.body, cls.map((r) => ({ label: r.label || r.settlement_class, n: n(r.trips) })), { max: 6 });
+  /* ── per trip ────────────────────────────────────────────────────────── */
+  const priced = n(k?.priced_trips);
+  const noPrice = n(k?.trips) != null && priced != null ? n(k.trips) - priced : null;
+  if (k) {
+    deck.append(el('p', 'm-sec', 'Per trip'));
+    stats(deck, [
+      { label: 'Revenue per Trip', key: 'per-trip', value: n(k.avg_fare) != null ? money(n(k.avg_fare)) : '—',
+        sub: 'Gross Revenue ÷ priced bookings', na: n(k.avg_fare) == null ? 'no booking here carries a price' : null },
+      /* From the server, over the trips reporting BOTH a fare and a distance:
+         dividing by every trip's distance gave 0.42 (2026-09). */
+      { label: 'Revenue per km', key: 'per-km', value: n(k.revenue_per_km) != null ? money(n(k.revenue_per_km), 'AED', 2) : '—',
+        sub: n(k.priced_measured_trips) ? `over ${fmt(k.priced_measured_trips)} trips with both` : null,
+        na: !n(k.priced_measured_trips) ? 'no trip has both a price and a distance' : null },
+      { label: 'Bookings priced', key: 'priced', value: priced != null ? fmt(priced) : '—', sub: `of ${fmt(k.trips)}` },
+      noPrice == null ? null : { label: 'Not priced yet', key: 'unpriced', value: fmt(noPrice), sub: 'Uber prices a trip later' },
+    ]);
+  }
+
+  /* Today drops the last point to a fraction of a day's fares and the line
+     draws it as a cliff. Same separation as the Today screen. */
+  const { complete: fullDays, today: partialDay } = splitToday(daily);
+  if (fullDays.length > 1) {
+    const c = card(`${T.GROSS_REVENUE} a day`, `${countOfDays(fullDays.length)}${partialDay ? ', today excluded: it is still filling' : ''}`);
+    c.body.append(spark(fullDays.map((d) => n(d.revenue) || 0), { h: 46, tone: 'var(--s3)' }));
+    deck.append(c.card);
+  }
+
+  /* ── how riders paid, in AED ─────────────────────────────────────────── */
+  const methods = (settle?.methods || []).filter((m) => n(m.trips));
+  if (methods.length) {
+    const m = card('How riders paid', 'the fares on each way of paying, and what it means');
+    m.card.classList.add('m-paid');
+    rows(m.body, methods.map((r) => row({
+      title: r.label, sub: r.meaning,
+      value: r.revenue == null ? '—' : money(r.revenue),
+      note: `${countOf(n(r.trips), 'booking')}${r.revenue == null ? ', no fare yet' : ''}`, wrap: true,
+    })));
     if (settle.unlabelled_trips) {
-      const note = el('p', 'm-cap');
-      note.style.cssText = 'margin:9px 0 0';
-      note.textContent = `${fmt(settle.unlabelled_trips)} more record no route at all`
-        + `${settle.unlabelled_platforms?.length ? ` (${settle.unlabelled_platforms.join(', ')})` : ''}`
-        + ' — this card can say nothing about those.';
-      m.body.append(note);
+      m.body.append(el('p', 'm-cap', esc(`${countOf(settle.unlabelled_trips, 'booking')} more ${settle.unlabelled_trips === 1 ? 'says' : 'say'} nothing about payment`
+        + `${settle.unlabelled_platforms?.length ? ` (${settle.unlabelled_platforms.map(sourceLabel).join(', ')})` : ''}.`)));
     }
+    rows(m.body, [row({ title: 'How riders paid, in full', sub: 'with cash held and what is owed', to: href('settlement') })]);
     deck.append(m.card);
   }
 
-  const pl = unwrap(plats).rows;
-  if (pl.length) {
-    deck.append(el('p', 'm-sec', 'By channel'));
-    const byPlat = new Map();
-    pl.forEach((p2) => {
-      const cur = byPlat.get(p2.platform) || { trips: 0, fares: 0 };
-      cur.trips += n(p2.window_bookings ?? p2.bookings ?? p2.trips) || 0;
-      cur.fares += n(p2.fares) || 0;
-      byPlat.set(p2.platform, cur);
-    });
-    const totalTrips = [...byPlat.values()].reduce((a, v) => a + v.trips, 0) || 1;
-    const byChannel = [...byPlat.entries()].sort((a, b) => b[1].trips - a[1].trips);
-    const chanRows = rows(deck, byChannel.map(([name, v]) => row({
-      title: name === 'fms' ? 'FMS telematics' : name[0].toUpperCase() + name.slice(1),
-      sub: `${Math.round((v.trips / totalTrips) * 100)}% of bookings`,
-      value: v.fares ? money(v.fares) : fmt(v.trips),
-      note: v.fares ? 'fares' : 'bookings',
-    })));
-    /* The channel's identity BESIDE its name (SPEC L1, L5.6), from the one
-       swatch the desktop draws — never the name in the channel's colour. */
-    byChannel.forEach(([name], i) => chanRows.children[i]?.querySelector('.k b')
-      ?.insertAdjacentHTML('afterbegin', swatch(name)));
+  /* ── by platform ─────────────────────────────────────────────────────── */
+  /* The tracker sells no trip: "FMS telematics 0 bookings" stood in this list
+     (phone-money 12). */
+  const byPlat = new Map();
+  unwrap(plats).rows.filter((p2) => p2.platform !== 'fms').forEach((p2) => {
+    byPlat.set(p2.platform, (byPlat.get(p2.platform) || 0) + (n(p2.window_bookings ?? p2.bookings ?? p2.trips) || 0));
+  });
+  const incOf = Object.fromEntries((inc.by_platform || []).map((p) => [p.platform, p]));
+  const names = [...new Set([...byPlat.keys(), ...Object.keys(incOf)])]
+    .filter((p) => byPlat.get(p) || n(incOf[p]?.gross_revenue))
+    .sort((a, b) => (n(incOf[b]?.gross_revenue) || 0) - (n(incOf[a]?.gross_revenue) || 0) || (byPlat.get(b) || 0) - (byPlat.get(a) || 0));
+  if (names.length) {
+    deck.append(el('p', 'm-sec', 'By platform'));
+    const total = [...byPlat.values()].reduce((a, v) => a + v, 0) || 1;
+    const box = rows(deck, names.map((p) => {
+      const i = incOf[p], b = byPlat.get(p);
+      return row({
+        title: sourceLabel(p),
+        sub: [b == null ? null : `${countOf(b, 'booking')}, ${Math.round((b / total) * 100)}%`,
+          i?.net_revenue == null ? null : `${T.NET_REVENUE} ${money(i.net_revenue)}`].filter(Boolean).join(' · '),
+        value: i?.gross_revenue == null ? '—' : money(i.gross_revenue),
+        note: i?.gross_revenue == null ? 'no fare reported' : T.GROSS_REVENUE,
+        to: href('platforms'),
+      });
+    }));
+    names.forEach((p, i) => box.children[i]?.querySelector('.k b')?.insertAdjacentHTML('afterbegin', swatch(p)));
   }
 
-  /* † WHAT THIS SCREEN DOES NOT KNOW (the redesign only), each with the
-     reason the screen or the desktop already gives: the bookings Trip value
-     is not over (the desktop #overview's sentence, word for word — see the
-     Today screen), the day-by-day line Money in cannot have (the desktop's
-     "Money in, day by day" cell, word for word), and the bookings no
-     settlement route describes (this screen's own caption, as a figure). */
-  const noPrice = n(k.trips) != null ? n(k.trips) - priced : null;
+  /* † WHAT THIS SCREEN DOES NOT KNOW, each with the reason the desktop gives. */
   absenceBand(deck, [
     { label: 'Bookings not yet priced', fig: noPrice == null ? null : fmt(noPrice), hl: true, none: 'Not counted',
       why: noPrice == null ? 'The kpis answer carries no booking count for this window.'
         : `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
           + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
           + 'without a fee has no price to carry.' },
-    { label: 'Net earnings, day by day', fig: null, none: 'No series',
-      why: n(k.accounted_statements)
-        ? `${money(n(k.accounted_statements))} of the ${money(n(k.accounted))} is payout statements, which a platform `
-          + 'files a week at a time, so Net earnings has no day-by-day figure. Gross revenue is the daily money line: '
-          + 'what riders paid, booking by booking.'
-        : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
-    settle?.unlabelled_trips ? { label: 'Bookings with no settlement route', fig: fmt(settle.unlabelled_trips),
-      why: `They record no route at all${settle.unlabelled_platforms?.length
-        ? ` (${settle.unlabelled_platforms.join(', ')})` : ''}, so How fares settle can say nothing about them.` }
+    settle?.unlabelled_trips ? { label: 'Bookings with no way of paying', fig: fmt(settle.unlabelled_trips),
+      why: `They record none at all${settle.unlabelled_platforms?.length
+        ? ` (${settle.unlabelled_platforms.map(sourceLabel).join(', ')})` : ''}, so How riders paid can say nothing about them.` }
       : null,
   ], { name: '† What this screen does not know' });
 }
@@ -3123,8 +2988,10 @@ export const SCREENS = {
   deposits, charging,
 };
 /** The screen an address opens: the phone's own, or the desktop page in the
-    frame. A driver's and a car's TABS (#driver/x/money) are desktop pages. */
-export const screenFor = (view, sub) => (SCREENS[view] && !(sub && (view === 'driver' || view === 'vehicle')) ? SCREENS[view] : null);
+    frame. A driver's and a car's TABS (#driver/x/money) are desktop pages, and
+    so is #target/hours: the desktop's Today, with every hour of the day. */
+export const screenFor = (view, sub, param) => (SCREENS[view] && !(sub && (view === 'driver' || view === 'vehicle'))
+  && !(view === 'target' && param === 'hours') ? SCREENS[view] : null);
 
 /* ── cash handed in ─────────────────────────────────────────────────────
    ═══════════════════════════════════════════════════════════════════════════

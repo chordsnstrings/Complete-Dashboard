@@ -29,7 +29,7 @@
    shows whether or not a revenue target is set — the minimum always exists.
    A role that does not hold booking counts reads why, not a zero. */
 import { api } from './data.js';
-import { money, fils, esc } from './ui.js';
+import { money, esc } from './ui.js';
 import { withheldSentence } from './access_model.js';
 
 const n0 = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US'));
@@ -183,8 +183,8 @@ export function targetView(t, live = null) {
     const p = dayVsPlan(y);
     const v = verdictLine(p);
     const subs = [{ text: p?.verdict === 'unsettled'
-      ? `${fils(y.earned)} counted of ${fils(y.plan)} planned`
-      : `${fils(y.earned)} of ${fils(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
+      ? `${money(y.earned)} counted of ${money(y.plan)} planned`
+      : `${money(y.earned)} of ${money(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
     if (p?.verdict === 'over' && p.provisional) subs.push({ text: `At least: ${y.why}` });
     if (p?.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: v.text, tone: v.tone, subs });
@@ -227,7 +227,7 @@ export function targetView(t, live = null) {
     const tone = s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under');
     vm.cells.push({ key: 'month', label: `${monthWord(t.month)} so far`,
       value: s.ahead >= 0 ? `▲ ${money(s.ahead)} ahead` : `▼ ${money(-s.ahead)} behind`, tone,
-      subs: [{ text: `Gross Revenue ${fils(s.earned)} of ${fils(s.planned)} planned` },
+      subs: [{ text: `Gross Revenue ${money(s.earned)} of ${money(s.planned)} planned` },
         { text: `${plural(past.length, 'day')} gone: ${n0(vp.over)} on plan, ${n0(vp.under)} under`
           + (vp.unsettled ? `, ${n0(vp.unsettled)} not settled yet` : '') }] });
   } else {
@@ -236,12 +236,15 @@ export function targetView(t, live = null) {
   }
 
   /* ── the month ─────────────────────────────────────────────────────────── */
-  const msubs = [{ text: `${fils(s.to_go)} to go · ${plural(s.days_left, 'day')} left` }];
+  const msubs = [{ text: `${money(s.to_go)} to go · ${plural(s.days_left, 'day')} left` }];
   if (s.since_set) {
     msubs.push({ text: `Set at ${money(s.gross_set)} over ${plural(s.cars_at_set, 'car')}; `
       + `${s.since_set > 0 ? 'cars have joined' : 'cars have dropped out'} since (${s.cars_at_set} → ${s.cars_now})` });
   } else {
-    msubs.push({ text: `Set over ${plural(s.cars_at_set, 'car')} — a car that joins adds its share of the days left` });
+    /* Two car counts on one card with nothing between them: "97 cars" in the
+       head and "Set over 103 cars" here (the audit of 2026-12-24). */
+    msubs.push({ text: s.cars_at_set !== s.cars_now ? `Set over ${plural(s.cars_at_set, 'car')}; ${n0(s.cars_now)} earning now`
+      : `Set over ${plural(s.cars_at_set, 'car')} — a car that joins adds its share of the days left` });
   }
   vm.cells.push({ key: 'total', label: 'Month target', value: money(s.month_target), subs: msubs });
 

@@ -242,7 +242,7 @@ export const atGlance = (host, list, { note = null, three = false } = {}) => {
 
 /* A row is an identity, a figure, and one line of why. `to` makes it a link,
    which is what a drill-down is here — an address, not a modal. */
-export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
+export const row = ({ title, sub, value, note, to, tone, name, photo, wrap }) => {
   /* A link gets a chevron in a slot of its own. Putting one in the figure
      column made it share the right edge with a tabular number, and the two
      took turns being clipped. */
@@ -261,6 +261,9 @@ export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
      line instead (the .wrapsub rule the comparison rows already use); a
      short figure keeps the one-line row it had. */
   if (sub && String(value ?? '').length > 11) r.classList.add('wrapsub');
+  /* `wrap`: a row whose words are a sentence, not a name. Cut by the ellipsis
+     they lost their end ("needs AED 4,120.00 to stay on tod…"). */
+  if (wrap) r.classList.add('wrapsub', 'wrapall');
   const k = el('div', 'k');
   k.append(el('b', null, esc(title)));
   if (sub) k.append(el('span', null, esc(sub)));
