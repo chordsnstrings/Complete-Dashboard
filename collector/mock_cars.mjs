@@ -67,7 +67,7 @@ export function mountCarMocks(app, { plates, drivers }) {
 
   /* ── the statement ──────────────────────────────────────────────────── */
   const DEF = [['net', 'Net Revenue'], ['charging', 'Charging'], ['salik_paid', 'Salik'], ['driver_pay', 'Its share of driver pay'], ['gross_profit', 'Car Gross Profit'], ['lease', 'Lease or rental'], ['depreciation', 'Loss of value'], ['insurance', 'Insurance'], ['registration', 'Registration and inspection'], ['garage', 'Servicing, repairs and tyres'], ['other', 'Cleaning, parking, fines and other'], ['card_fees', 'Card machine fees'], ['profit', 'Car Profit']];
-  const COLS = { salik_paid: 'Salik', driver_pay: 'Driver pay' }; const NO_PAY = 'what each driver is paid is not worked out driver by driver yet, so no car can carry its share';
+  const COLS = { salik_paid: 'Salik', driver_pay: 'Driver pay' }; const NO_PAY = 'pay for this month is not in for the driver who drove it';
   /* The first four cars are whole, one of them at a loss; the rest wait. */
   const stateOf = (c) => { const i = plates.indexOf(c.plate); const h = heldNow(c); const full = i < 4; const v = {}; const gone = {}; const part = {};
     v.net = 9200 - i * 1100; v.charging = i % 4 === 2 ? 0 : -(640 + i * 20); v.salik_paid = -(180 + i * 4); if (full) v.driver_pay = -(3400 - i * 300); else gone.driver_pay = NO_PAY;

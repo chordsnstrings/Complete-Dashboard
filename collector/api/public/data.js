@@ -587,6 +587,8 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'suppliers', 'bank-match', 'month-close',
   /* The car file is each car as it stands today, and the rules by their date. */
   'record-car',
+  /* The pay pages, Salik, fines and leave: a month, chosen on the page. */
+  'driver-pay', 'pay-run', 'pay-rules', 'leave', 'salik', 'fine', 'profit-driver',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A

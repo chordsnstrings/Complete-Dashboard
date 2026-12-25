@@ -85,7 +85,7 @@ const r2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* Only links whose person still exists: a decision stranded by a fold the
    link did not follow is held back for review by the collector, not shown as
    "person 4" (src/charging_links.js has the story). */
-const LINK_SQL = `SELECT DISTINCT ON (c.yc_user_id) c.yc_user_id, c.person_id, c.tier FROM charging_link c
+export const LINK_SQL = `SELECT DISTINCT ON (c.yc_user_id) c.yc_user_id, c.person_id, c.tier FROM charging_link c
                    WHERE c.tier IN ('confirmed', 'auto') AND EXISTS (SELECT 1 FROM driver d WHERE d.id = c.person_id)
                    ORDER BY c.yc_user_id, (c.tier = 'confirmed') DESC, c.person_id`;
 const BASES = ['session_plate', 'only_car', 'nearest_trip'];

@@ -13,6 +13,7 @@ import { mountCostMocks } from './mock_costs.mjs';
 import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
 import { mountCarMocks } from './mock_cars.mjs';
+import { mountPayMocks } from './mock_pay.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
@@ -9749,6 +9750,8 @@ const LEDGER_PEOPLE_ANSWER = {
     + 'shows, because both read one table — see src/persons.js.',
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
+/* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
+mountPayMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

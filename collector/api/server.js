@@ -155,6 +155,10 @@ import { costRoutes } from './cost_routes.js';
 import { accidentRoutes } from './accident_routes.js';
 import { safetyRoutes } from './safety_routes.js';
 import { garageHistoryRoutes } from './garage_history_routes.js';
+import { payRoutes } from './pay_routes.js';
+import { payRunRoutes } from './pay_run_routes.js';
+import { salikRoutes } from './salik_routes.js';
+import { fineRoutes } from './fine_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -7989,6 +7993,12 @@ garageHistoryRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The car file, papers, handovers and each car's own statement
    (api/car_routes.js). */
 carRoutes(app, { q, wrap, F, W, range, tx: pgTx(pool) });
+/* Driver pay, the pay run, Salik per driver and traffic fines. Every answer
+   with a driver's pay in it is behind api/pay_gate.js. */
+payRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+payRunRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+salikRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+fineRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

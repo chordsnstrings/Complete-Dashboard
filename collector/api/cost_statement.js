@@ -294,6 +294,11 @@ const SPAN_WORDS = (s) => (s.from === s.to ? `${s.from}` : `${s.from} to ${s.to}
 /* driver_ledger_standing (sql/schema_v151.sql) leaves out a wrong entry and the
    entry that undid it, so a corrected salary is not in the cost twice. */
 const PAY_ENTRIES = `l.type_code = 'salary'`;
+/** The same entries person by person, for each car's share of them
+    (api/car_statement.js payOnCars). */
+export const payByPerson = (q, slices) => q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, l.person_id::text AS person_id, sum(abs(l.amount))::float AS amount
+    FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b) JOIN driver_ledger_standing l ON ${PAY_ENTRIES} AND l.effective_on BETWEEN m.a AND m.b
+   GROUP BY 1, 2 ORDER BY 1, 2`, [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to)]);
 async function payEntries(ctx) {
   const rows = await ctx.q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(l.id)::int AS n, coalesce(sum(abs(l.amount)), 0)::float AS amount,
          count(l.id) FILTER (WHERE least(l.effective_on, coalesce(l.period_start, date_trunc('month', l.effective_on)::date)) < $4::date
@@ -409,11 +414,11 @@ function totalsLine(ctx, key, category, label, totals, better, more = '', entrie
 }
 
 /* ── Salik ─────────────────────────────────────────────────────────────── */
-async function salikLine(ctx) {
-  const { q, platform, fleet } = ctx;
-  if (platform) return line('salik_paid', { absent: 'Salik is a cost of the car, not of one platform, so it is not split by platform' });
-  if (!ctx.slices.length) return line('salik_paid', { absent: 'the Salik the fleet pays is not recorded in FleetMirror for these dates' });
-  const totals = await totalsOf(ctx, 'salik_total');
+/** Which fleet-months the Salik statements answer. `better`: month|fleet →
+    { amount, crossings } where they cover every day of it; `partly`: why a
+    statement that is in does not. The Income Statement's line and each driver's
+    tolls (src/pay/facts.js) ask this one question here. */
+export async function salikCover(q, slices, fleet = null) {
   /* A statement answers a fleet's days when, for as many Salik accounts as the
      fleet has, the statements loaded cover every one of those days. Only the
      crossings of a statement in use: one that waits for its second person
@@ -436,7 +441,7 @@ async function salikLine(ctx) {
         FROM acc CROSS JOIN LATERAL (SELECT coalesce(sum(t.amount), 0)::float AS amount, count(*)::int AS crossings
                FROM toll_crossing t JOIN statement_import i ON i.id = t.import_id AND i.status = 'ok'
               WHERE t.live AND t.fleet_id = acc.fleet_id AND t.crossed_day BETWEEN acc.a AND acc.b) tc
-       GROUP BY acc.month, acc.fleet_id, tc.amount, tc.crossings ORDER BY 1, 2`, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet]);
+       GROUP BY acc.month, acc.fleet_id, tc.amount, tc.crossings ORDER BY 1, 2`, [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to), fleet]);
   const better = new Map(); const partly = new Map();
   for (const c of covered) {
     const need = Math.max(Number((await costSetting(q, 'salik_accounts', c.b, c.fleet_id))?.value) || 1, Number(c.known));
@@ -445,6 +450,15 @@ async function salikLine(ctx) {
     else partly.set(`${c.month}|${c.fleet_id}`, Number(c.waiting) ? 'a statement waits for a second person'
       : need > 1 ? `a statement covers these days for ${full} of ${need} Salik accounts` : 'the statement loaded does not cover every day of it');
   }
+  return { better, partly };
+}
+
+async function salikLine(ctx) {
+  const { q, platform, fleet } = ctx;
+  if (platform) return line('salik_paid', { absent: 'Salik is a cost of the car, not of one platform, so it is not split by platform' });
+  if (!ctx.slices.length) return line('salik_paid', { absent: 'the Salik the fleet pays is not recorded in FleetMirror for these dates' });
+  const totals = await totalsOf(ctx, 'salik_total');
+  const { better, partly } = await salikCover(q, ctx.slices, fleet);
   /* With every fleet-month set aside there is nothing to wait for: the line is
      complete at nothing, as a typed total set aside is. It stayed absent, so
      Gross Profit could never be shown for that month. */
@@ -453,7 +467,24 @@ async function salikLine(ctx) {
     const part = [...partly].map(([k, why]) => `${ctx.nameOf(k.slice(11))}, ${monthName(k.slice(0, 10))}: ${why}`);
     return line('salik_paid', { missing, absent: `the Salik the fleet pays is not recorded in FleetMirror for these dates: ${part.length ? part.join('; ') : 'no statement and no monthly total is in'}` });
   }
-  return totalsLine(ctx, 'salik_paid', 'salik_total', 'Salik', totals, better, '', new Map(), partly);
+  return lessCharged(ctx, totalsLine(ctx, 'salik_paid', 'salik_total', 'Salik', totals, better, '', new Map(), partly));
+}
+
+/* WHAT DRIVERS WERE CHARGED IS NOT THE COMPANY'S COST (COMPANY-SYSTEM-PLAN 4.4:
+   cost - refund - charged = what the company bore). The refund is in Net
+   Revenue already. The charge is the standing `salik` lines of the driver
+   accounts, which the pay run writes on the last day of its month
+   (api/pay_run_routes.js), so only whole months are lessened by it: ten days of
+   a month hold ten days of crossings and none of the charge. */
+async function lessCharged(ctx, l) {
+  const whole = ctx.slices.filter((s) => s.whole);
+  if (l.value == null || !whole.length) return l;
+  const [c] = await ctx.q(`SELECT coalesce(sum(s.amount), 0)::float AS amount, count(*)::int AS n FROM driver_ledger_standing s
+        LEFT JOIN pay_run_person rp ON s.source_ref = 'pay_run:' || rp.run_id || ':' || rp.id
+       WHERE s.type_code = 'salik' AND to_char(s.effective_on, 'YYYY-MM') = ANY($1::text[]) AND ($2::text IS NULL OR rp.fleet_id = $2)`, [whole.map((s) => s.month.slice(0, 7)), ctx.fleet]);
+  if (!r2(c.amount)) return l;
+  return { ...l, value: r2(l.value + c.amount), charged_to_drivers: r2(c.amount), before_charge: l.value,
+    note: `AED ${f2(-l.value)} paid, less AED ${f2(c.amount)} charged to ${some(c.n, 'driver')}${ctx.fleet ? ', each counted in the fleet he drove most for' : ''}${l.note ? `. ${l.note}` : ''}` };
 }
 
 /* ── the four lines below Gross Profit ─────────────────────────────────── */
@@ -557,6 +588,16 @@ async function cardFees(ctx) {
    figures moved, found in the review of 2026-12-25. */
 const LINE_WORDS = { vehicle: 'car cost', employment: 'driver employment cost', fees: 'card or bank fee', office: 'office cost' };
 
+/* A fine is a cost once a named person has said who pays it (api/fine_routes.js).
+   Until then it is missing from the month it happened in, by name. */
+async function openFines(ctx) {
+  const rows = await ctx.q(`SELECT to_char(f.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM') || '-01' AS month, f.fleet_id, count(*)::int AS n FROM fine_notice f
+      WHERE f.decision IS NULL AND f.withdrawn_at IS NULL AND (f.at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR f.fleet_id = $3)
+      GROUP BY 1, 2 ORDER BY 1, 2`, [ctx.from, ctx.to, ctx.fleet]);
+  return rows.filter((r) => !ctx.closed.has(r.month)).map((r) => ({ kind: 'fines', category: 'traffic_fine', month: r.month, fleet_id: r.fleet_id, count: r.n,
+    text: `nobody has decided who pays ${some(r.n, 'traffic fine')} of ${monthName(r.month)} for ${ctx.nameOf(r.fleet_id)}` }));
+}
+
 async function operatingLines(ctx) {
   const { q, from, to, platform, fleet } = ctx;
   if (platform) return OPERATING.map((k) => line(k, { absent: `${/^[aeiou]/.test(LINE_WORDS[k]) ? 'an' : 'a'} ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
@@ -617,6 +658,7 @@ async function operatingLines(ctx) {
       }
     }
     missing.push(...waitingFor(ctx, (w) => w.line === key));
+    if (key === 'vehicle') missing.push(...await openFines(ctx));
     for (const s of ctx.slices) if (!ctx.closed.has(s.month)) missing.push({ kind: 'not_closed', category: null, month: s.month, text: `${monthName(s.month)} is not closed, so a bill can still be missing` });
     const complete = !missing.length;
     const absent = key === 'fees' && fees.absent && rows === 0 ? fees.absent : `no ${LINE_WORDS[key]} is recorded for these dates`;

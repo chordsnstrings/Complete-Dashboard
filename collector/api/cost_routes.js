@@ -48,6 +48,7 @@ import { supplierBook, bookDue, paidOn } from './supplier_book.js';
 import { overheadBook, tieOverhead } from './overheads.js';
 import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
+import { matchTolls } from '../src/toll_match.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -561,6 +562,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       const shut = await closedMonthRefusal(tq, [[i.a, i.z]]); if (shut) clash(shut);
       await tq(`UPDATE statement_import SET status = 'ok', approved_by = $2, approved_at = now() WHERE id = $1`, [i.id, by]);
       const gone = await replaceTotals(tq, i, by, ip);
+      await matchTolls(tq, { importId: i.id }); // who had the car at each crossing (src/toll_match.js)
       return { id: Number(i.id), sentence: `Approved: "${i.file_name}", ${aed(i.total)}.${gone}` };
     }
     const e = await rowFor(tq, b.id, fleet);
@@ -785,6 +787,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         { ok: !need.needs, text: need.why }];
       if (got.left_out.count) checks.push({ ok: false, text: `${got.left_out.count} ${got.left_out.count === 1 ? 'line that is' : 'lines that are'} not a crossing left out, ${aed(Math.abs(got.left_out.amount))}.` });
       const replaced = need.needs ? '' : await replaceTotals(tq, { id: imp, fleet_id: who.fleet, a, z, file_name: name }, by, ip);
+      if (!need.needs && !dry) await matchTolls(tq, { importId: imp }); // who had the car at each crossing (src/toll_match.js)
       return { step: 'done', id: dry ? null : imp, file, reading, kept: kept.length, repeated, needs_second: need.needs, checks,
         sentence: `${kept.length} ${kept.length === 1 ? 'crossing' : 'crossings'} for ${who.name}, ${a} to ${z}, ${aed(stated)}.${need.needs ? ' It counts once a second person approves it.' : ''}${replaced}` };
     });
@@ -800,6 +803,10 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        this one would leave a hole in the other. */
     const [later] = await tq(`SELECT file_name FROM statement_import WHERE kind = 'salik' AND account = $1 AND id > $2 AND status IN ('ok', 'waiting') AND lines_repeated >= 0 AND covers_from <= $4::date AND covers_to >= $3::date ORDER BY id DESC LIMIT 1`, [i.account, i.id, i.a, i.z]);
     if (later) clash(`"${later.file_name}" was loaded after it and covers some of the same days. Take that one out first.`);
+    /* Tolls already taken from pay were taken because of these crossings. */
+    const [taken] = i.status !== 'ok' ? [] : await tq(`SELECT to_char(min(s.effective_on), 'YYYY-MM-DD') AS on, count(*)::int AS n FROM driver_ledger_standing s WHERE s.type_code = 'salik' AND s.source_ref LIKE 'pay_run:%'
+        AND s.effective_on >= date_trunc('month', $1::date) AND s.effective_on < date_trunc('month', $2::date) + interval '1 month'`, [i.a, i.z]);
+    if (taken?.n) clash(`${monthName(monthOf(taken.on))}\u2019s pay run took tolls from ${taken.n} ${taken.n === 1 ? 'driver' : 'drivers'} by this statement. Undo those lines on Pay run first.`);
     await endImport(tq, i, 'withdrawn', by, why);
     /* A typed total it replaced was undone when it was loaded and does not come
        back by itself: Salik was then missing and nothing said so. */
@@ -809,7 +816,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car' };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', traffic_fine: 'fine' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -825,7 +832,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
         by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
-        may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers'].includes(m.kind) });
+        may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers', 'fines'].includes(m.kind) });
     }
     /* A statement waiting for a second person is what stands behind "Salik is
        not in", and has its own answer. */

@@ -3,8 +3,8 @@
    docs/MASTER-PLAN.md Stage 3. The file is read by the columns a person
    confirms beside its own first lines, and is used only when its lines add up
    to the total printed on it (src/salik_statement.js). NO REAL SALIK FILE HAS
-   BEEN SEEN: the page says so, and asks for the first one. No driver is named
-   by a crossing; that is Stage 5. */
+   BEEN SEEN: the page says so, and asks for the first one. Which driver
+   each crossing belongs to is on Salik, under Finance (salik.js). */
 import { el, esc, panel, note, loading, tableFrom, countOf, fmt, verdict, glance, glanceBand, statement, pageFoot, dayStr } from './ui.js';
 import { whoField, input, select, choice, digits, today, addDays } from './garage_ui.js';
 import { read, recorder, asked, aed, monthName, lastDay, spanWords, sendCost, sendFile, cap1, mustRead, whoName, plainDays, checkLine, checksList, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
@@ -114,5 +114,5 @@ export async function renderSalikStatement(root) {
   if (mayRecordCost()) { const p = panel('Load a statement', 'You confirm the columns, then the total. Nothing is kept until the last step.', 'salik-load'); root.append(p.panel); p.body.append(mustRead('This page has not read a real Salik file yet. Check the first one line by line against the statement.')); loader(p.body, form, { redraw }); }
   const l = panel('Loaded in the last twelve months', null, 'salik-list'); root.append(l.panel);
   if (st.length) l.body.append(statementTable(st, redraw)); else l.body.append(note('None. Until one is, the monthly total typed by hand is used.'));
-  pageFoot({ basis: 'A crossing counts once, however many files hold it. No driver is named: which driver crossed is a later step.', colophon: [countOf(st.length, 'file'), 'Dubai time'] }, root);
+  pageFoot({ basis: 'A crossing counts once, however many files hold it. Which driver crossed, and what each one owes, is on Salik, under Finance.', colophon: [countOf(st.length, 'file'), 'Dubai time'] }, root);
 }

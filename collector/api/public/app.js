@@ -378,6 +378,13 @@ function setHeader(detail) {
     $('#viewSub').textContent = 'What the app saw, what the driver said, and what was decided';
     crumb.innerHTML = `<a href="${href('to-review')}">${esc(viewLabel('to-review'))}</a><span>/</span><b>Case ${esc(state.param)}</b>`;
     crumb.style.display = 'flex';
+  } else if ((state.view === 'driver-pay' && state.param) || (state.view === 'salik' && state.param && state.param !== 'doubtful')) {
+    /* One driver on a page about all of them (Stage 5). */
+    const name = detail?.title || (state.view === 'salik' ? 'One driver’s crossings' : 'One driver’s pay');
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.view === 'salik' ? 'Each toll gate he crossed, in which car, and how we know' : 'How his pay adds up, line by line, and where the month can end';
+    crumb.innerHTML = `<a href="${href(state.view)}">${esc(viewLabel(state.view))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'garage-visit') {
     /* No entry in VIEWS: without this branch one visit was titled "Today". */
     const name = detail?.title || 'Garage visit';
@@ -587,6 +594,13 @@ const PAGE_OF = {
   suppliers: './suppliers.js',
   'bank-match': './bankmatch.js',
   'month-close': './monthclose.js',
+  'driver-pay': './driverpay.js',
+  'pay-run': './payrun.js',
+  'pay-rules': './payrules.js',
+  leave: './leave.js',
+  salik: './salik.js',
+  fine: './fine.js',
+  'profit-driver': './profitdriver.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -831,6 +845,13 @@ V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
 V['monthly-totals'] = async (root) => (await page('monthly-totals')).renderMonthlyTotals(root);
 V['salik-statement'] = async (root) => (await page('salik-statement')).renderSalikStatement(root);
+V['driver-pay'] = async (root) => (await page('driver-pay')).renderDriverPay(root, state.param);
+V['pay-run'] = async (root) => (await page('pay-run')).renderPayRun(root);
+V['pay-rules'] = async (root) => (await page('pay-rules')).renderPayRules(root, state.param);
+V.leave = async (root) => (await page('leave')).renderLeave(root);
+V.salik = async (root) => (await page('salik')).renderSalik(root, state.param);
+V.fine = async (root) => (await page('fine')).renderFine(root);
+V['profit-driver'] = async (root) => (await page('profit-driver')).renderProfitDriver(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);
 /* Company money (docs/MASTER-PLAN.md Stage 9). */

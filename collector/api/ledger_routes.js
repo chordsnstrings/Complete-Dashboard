@@ -852,6 +852,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* Money for an unauthorized trip belongs to a case, and is undone there
            (api/unbooked_routes.js), where the case hears of it too. */
         if (e.book === 'unbooked') return { refused: [`entry ${id} is money for an unauthorized trip. Undo it on the trip’s own page, Recovered trip.`] };
+        /* The lines of one payslip stand or fall together (api/pay_run_routes.js):
+           his salary corrected alone would leave his tolls charged twice. */
+        if (String(e.source_ref || '').startsWith('pay_run:')) return { refused: [`entry ${id} is part of a pay run. Undo his line on Pay run, which undoes all of it.`] };
         const size = Math.abs(Number(e.amount));
         if (amount != null && Math.abs(amount - size) >= 0.005) {
           return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };

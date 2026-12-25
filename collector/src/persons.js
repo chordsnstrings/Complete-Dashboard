@@ -57,6 +57,7 @@ import { followCategoryFold } from './driver_category.js';
 import { followCaseFold } from './unbooked_cases.js';
 import { followAccidentFold } from './accident_links.js';
 import { followCarFold } from './car_file.js';
+import { followPayFold } from './pay/fold.js';
 
 /* Every account this fleet knows of, from the three tables that file one.
    trip is included because 302 accounts appear ONLY there — a driver who took
@@ -187,6 +188,8 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
   await followAccidentFold(q, survivor, gone);
   /* …and the handovers and licence exceptions with his name (src/car_file.js). */
   await followCarFold(q, survivor, gone);
+  /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+  await followPayFold(q, survivor, gone);
   await q(`DELETE FROM driver WHERE id = ANY($1::bigint[])`, [gone]);
   return { folded: gone.length, persons: persons.length, survivor,
     accounts: mapped.length };
@@ -325,6 +328,8 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
         await followAccidentFold(q, survivor, gone);
         /* …and the handovers and licence exceptions with his name (src/car_file.js). */
         await followCarFold(q, survivor, gone);
+        /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+        await followPayFold(q, survivor, gone);
         /* Safe to remove: it now holds no account and has never held an
            entry, both just checked. A person row nothing references is a
            duplicate of the survivor, and leaving it would put the count this

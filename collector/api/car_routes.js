@@ -35,6 +35,7 @@ import { dubaiIso } from '../src/util.js';
 import { holdOpen, closedMonths, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { HELD, carSettings, holdings, lossOf, worthOn, lostIn, leaseSql } from './car_cost.js';
 import { makeCarStatement } from './car_statement.js';
+import { payGate } from './pay_gate.js';
 import { papersDue, licenceExceptions, PAPERS } from './papers.js';
 import { WORK_TYPE } from './public/garage_model.js';
 import { handoverRoutes, handoversOf } from './car_handover.js';
@@ -394,7 +395,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
   }));
 
   app.get('/api/cars/profit', read(async (req) => {
-    const [from, to] = range(req); const r = await statement({ from, to, fleet: fleetOf(req) });
+    const [from, to] = range(req); const r = await statement({ from, to, fleet: fleetOf(req), gate: await payGate(q, req) });
     /* The day-by-day of each car is the car page's; 139 of them here is a
        megabyte nobody draws. */
     return { ...r, cars: r.cars.map(({ by_day: _d, ...c }) => c) };
@@ -453,7 +454,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
   const oneCar = async (req) => {
     const fleet = fleetOf(req); const [from, to] = range(req); const { cars, carNamed } = await readCars(q, { fleet }); const c = carNamed(normPlate(String(req.query.plate || '')) || '');
     if (!c || !cars.includes(c)) return { from, to, car: null, absent_reason: 'this plate is not on our list of cars, so it has no statement' };
-    const r = await statement({ from, to, fleet: null }); const mine = r.cars.find((x) => x.key === (c.id != null ? `c${c.id}` : `v${c.vin}`));
+    const r = await statement({ from, to, fleet: null, gate: await payGate(q, req) }); const mine = r.cars.find((x) => x.key === (c.id != null ? `c${c.id}` : `v${c.vin}`));
     return { from: r.from, to: r.to, whole_months: r.whole_months, months: r.months, rules: r.rules, car: mine || null, absent_reason: mine ? null : `${c.plate} was not ours in these dates` };
   };
   app.get('/api/cars/statement', read(oneCar));

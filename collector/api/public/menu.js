@@ -12,9 +12,8 @@
    page: m/frame.js). A page added here is on both menus.
 
    `at` is the module that draws the page and the function in it, called with
-   (root, param, sub). A page that is not in a module of its own (live and
-   safety, still written inside app.js) has no `at`, and then the phone must
-   have a screen of its own for it: test/phone_menu.test.mjs holds both. */
+   (root, param, sub). A page with no `at` must have a screen of its own on
+   the phone: test/phone_menu.test.mjs holds both. */
 export const VIEWS = [
   /* ── Today ───────────────────────────────────────────────────────────── */
   { id: 'target', label: 'Today', ic: '◎', sec: 'Today', sub: 'The month, today and every hour — on target or not, live for everyone', at: ['targetpage.js', 'targetPage'] },
@@ -31,8 +30,13 @@ export const VIEWS = [
   { id: 'income', label: 'Income Statement', ic: '≡', sec: 'Finance', grp: 'Statements', sub: 'Gross Revenue to Net Revenue, Cost of Revenue and Gross Profit, by platform', at: ['income.js', 'renderIncome'] },
   { id: 'revenue', label: 'Revenue by platform', ic: '◇', sec: 'Finance', grp: 'Statements', sub: 'What each platform reports about money, and which ones report nothing', at: ['revenue.js', 'renderRevenue'] },
   { id: 'unit', label: 'Revenue per car and driver', ic: '◆', sec: 'Finance', grp: 'Statements', sub: 'What each car and driver earned per day, per km and per trip, including zero earners', at: ['economics.js', 'renderEconomics'] },
-  { id: 'profit-car', label: 'Profit per car', ic: '◪', sec: 'Finance', grp: 'Statements', sub: 'What each car brought in, what it cost, and what was left before office costs', at: ['profitcar.js', 'renderProfitCar'] },
   { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'What charging costs, by wallet, by car and by day, from PowerDrive', at: ['charging.js', 'renderCharging'] },
+  /* Stage 5 (docs/MASTER-PLAN.md): pay by driver, behind one server switch. */
+  { id: 'driver-pay', label: 'Driver pay', ic: '◐', sec: 'Finance', grp: 'Statements', sub: 'What this month has earned every driver so far, and where it is likely to end', at: ['driverpay.js', 'renderDriverPay'] },
+  { id: 'pay-run', label: 'Pay run', ic: '◑', sec: 'Finance', grp: 'Statements', sub: 'A finished month’s pay: worked out by the app, approved by a second person, compared with what was paid', at: ['payrun.js', 'renderPayRun'] },
+  { id: 'salik', label: 'Salik', ic: '⊘', sec: 'Finance', grp: 'Statements', sub: 'What the tolls cost, what the platforms refunded, what drivers owe and what the company bears', at: ['salik.js', 'renderSalik'] },
+  { id: 'profit-car', label: 'Profit per car', ic: '◪', sec: 'Finance', grp: 'Statements', sub: 'What each car brought in, what it cost, and what was left before office costs', at: ['profitcar.js', 'renderProfitCar'] },
+  { id: 'profit-driver', label: 'Profit per driver', ic: '◭', sec: 'Finance', grp: 'Statements', sub: 'What each driver brought in, less his charging, his pay and the Salik the company bore', at: ['profitdriver.js', 'renderProfitDriver'] },
   { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now', at: ['finance.js', 'renderFinance'] },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled', at: ['where.js', 'renderWhere'] },
   { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe', at: ['settlement.js', 'renderSettlement'] },
@@ -96,6 +100,7 @@ export const VIEWS = [
      left (docs/MASTER-PLAN.md Stage 7), one car or one spreadsheet of all. */
   { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet', at: ['recordcar.js', 'renderRecordCar'] },
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
+  { id: 'fine', label: 'Fine', ic: '⚑', sec: 'Record', sub: 'A traffic fine: who had the car at that minute, and who pays', at: ['fine.js', 'renderFine'] },
   { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
@@ -119,6 +124,8 @@ export const VIEWS = [
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month', at: ['drivercategory.js', 'renderDriverCategory'] },
+  { id: 'pay-rules', label: 'Pay rules', ic: '⊟', sec: 'Drivers', sub: 'How pay is worked out, every version of the rules, and how one is changed', at: ['payrules.js', 'renderPayRules'] },
+  { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why', at: ['leave.js', 'renderLeave'] },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },
@@ -222,6 +229,7 @@ export const SECTIONS = [
    owe, are two of the first questions Finance is asked. */
 export const SUB_PAGES = {
   settlement: [{ param: 'cash', label: 'Cash held by drivers' }, { param: 'receivables', label: 'Hotels owed' }],
+  salik: [{ param: 'doubtful', label: 'Crossings to decide' }],
 };
 
 /* Which section a view belongs to — EVERY view, including the ones with no
@@ -288,9 +296,8 @@ export const drawnBy = (id) => rowOf(id)?.at || DRILL_AT[id] || null;
 /* THE JOBS DONE ON THE MOVE, for the top of the phone's first screen: what a
    supervisor does standing beside a car. Each is one page of the menu above and
    is offered only while that page is ON the menu, so a job appears by itself
-   the day its page is added and nobody is sent to a form that does not exist
-   (handover, fine and accident are being built, 2026-12-25). `to` is the
-   address the job opens: the form, where the page has one of its own. */
+   the day its page is added and nobody is sent to a form that does not exist.
+   `to` is the address the job opens: the form, where the page has one of its own. */
 export const JOBS = [
   { view: 'deposits', label: 'Take cash', sub: 'from a driver', ic: '⇩', to: ['deposits'] },
   { view: 'handover', label: 'Hand over a car', sub: 'signed by both', ic: '⇋', to: ['handover', 'new'] },

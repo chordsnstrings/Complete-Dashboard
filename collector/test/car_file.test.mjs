@@ -14,7 +14,13 @@
      car_file.js carOn, an ended plate no longer finding its car → "one car, one
        statement, over both plates";
      cost_statement.js garageByPlateSql, `WHERE g.co` out → "the garage's invoice
-       is on the car once, and what the insurer paid is not". */
+       is on the car once, and what the insurer paid is not";
+     car_statement.js payOnCars, `gate && !gate.shown` made false → "closed, no
+       car carries pay";
+     car_statement.js days(), `+ 1 / keys.size` made `+ 1` → "by the days he had
+       each car";
+     car_statement.js days(), `fleet ?` made `false ?` → "with one fleet chosen
+       a car carries the same part". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -78,7 +84,7 @@ console.log('\n1. before anything is typed');
   check('Net Revenue is the car\u2019s own', close(L(c, 'net').value, 750), L(c, 'net'));
   check('its charging is measured and below zero', close(L(c, 'charging').value, -30) && L(c, 'charging').state === 'complete', L(c, 'charging'));
   check('a car nobody ever charged has no charging cost, and says so', L(carOf(p, 'T10003'), 'charging').value === 0 && /No charge has ever/.test(L(carOf(p, 'T10003'), 'charging').note), L(carOf(p, 'T10003'), 'charging'));
-  check('driver pay is absent with its reason', L(c, 'driver_pay').value === null && /driver by driver/.test(L(c, 'driver_pay').absent_reason), L(c, 'driver_pay'));
+  check('driver pay is absent with its reason', L(c, 'driver_pay').value === null && /no salary has ever been recorded/.test(L(c, 'driver_pay').absent_reason), L(c, 'driver_pay'));
   check('how the car is held is not known, so its lease and its loss of value are not known', L(c, 'lease').value === null && L(c, 'depreciation').value === null && /how the car is held/.test(L(c, 'lease').absent_reason), [L(c, 'lease'), L(c, 'depreciation')]);
   check('insurance nobody recorded is absent, never nought', L(c, 'insurance').value === null && /insurance/.test(L(c, 'insurance').absent_reason), L(c, 'insurance'));
   check('no repair in a month that is open is not nought either', L(c, 'garage').value === null && /not closed/.test(L(c, 'garage').absent_reason), L(c, 'garage'));
@@ -285,6 +291,41 @@ console.log('\n11. the garage and the card machine, each on its car once');
   const p2 = await profit(); const f = col(p2, 'card_fees');
   check('the bank\u2019s fee is on the car its driver drove that day', close(L(carOf(p2, 'T10002'), 'card_fees').value, -2), [L(carOf(p2, 'T10002'), 'card_fees'), f]);
   check('a payment nobody is named on is on no car, with why, and the three add up', close(f.not_placed, -4) && close(f.company, -6) && /no driver on them/.test(JSON.stringify(f.why)) && adds(p2), f);
+}
+
+console.log('\n12. what its drivers were paid, by the days each had it');
+{
+  const M1 = first(plus(M0, -1)); const E1 = plus(M0, -1); const D = (n) => plus(M1, n);
+  await q(`INSERT INTO driver (id, full_name) VALUES (3, 'Test Driver Three') ON CONFLICT DO NOTHING`);
+  /* One: three days, one of them in two cars, and one in a car not on our list. */
+  await ride('ecosine', 'U-1', 'T10001', D(0)); await ride('ecosine', 'U-1', 'T10001', D(1)); await ride('egari', 'U-1', 'T10002', D(2));
+  await ride('ecosine', 'U-1', 'T10001', D(3), 100, '08:00'); await ride('egari', 'U-1', 'T10002', D(3), 100, '12:00'); await ride('ecosine', 'U-1', 'Z90001', D(4));
+  await ride('egari', 'U-2', 'T10002', D(5));
+  const salary = (person, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by, period_start, period_end)
+      SELECT $1::bigint, 'x', 'test', $2::date, code, direction, book, $3::numeric * direction, 'made up for the test', 'none', 'tester', $4::date, $2::date FROM ledger_type WHERE code = 'salary'`, [person, E1, amount, M1]);
+  const pay = async (more = '') => { const p = await profit(M1, E1, more); return { p, one: carOf(p, 'T10001') || carOf(p, 'T20001'), two: carOf(p, 'T10002'), c: col(p, 'driver_pay') }; };
+  const say = (x) => [x.one && L(x.one, 'driver_pay'), x.two && L(x.two, 'driver_pay'), x.c];
+  await salary(1, 1000);
+  let r = await pay();
+  check('closed, no car carries pay and the page says why', L(r.one, 'driver_pay').value === null && /signing in is required/.test(L(r.one, 'driver_pay').absent_reason) && !/-?500|-?300/.test(JSON.stringify([r.one, r.two].map((c) => L(c, 'driver_pay')))), say(r));
+  check('and Car Gross Profit waits for it', L(r.one, 'gross_profit').value === null, L(r.one, 'gross_profit'));
+  process.env.PAY_BY_DRIVER = 'practice';
+  r = await pay();
+  check('by the days he had each car: a day in two cars is half a day on each', close(L(r.one, 'driver_pay').value, -500) && close(L(r.two, 'driver_pay').value, -300) && close(r.c.other_plates, -200), say(r));
+  check('a car with a driver nobody has paid yet says how many', L(r.two, 'driver_pay').state === 'incomplete' && /is in for 1 of the 2 drivers who drove it/.test(L(r.two, 'driver_pay').state_text) && L(r.one, 'driver_pay').state === 'complete', say(r));
+  await salary(2, 600); await salary(3, 50);
+  r = await pay();
+  check('everybody paid: the line is complete, and Car Gross Profit can appear', L(r.two, 'driver_pay').state === 'complete' && close(L(r.two, 'driver_pay').value, -900), say(r));
+  check('a salary of somebody who drove no car is on no car, with why, and all of it adds up to the Income Statement', close(r.c.not_placed, -50) && /1 salary of people who drove no car/.test(JSON.stringify(r.c.why)) && close(r.c.company, -1650) && adds(r.p) && close((await income(M1, E1)).cost_of_revenue.lines.find((l) => l.key === 'driver_pay').value, -1650), say(r));
+  const f = await pay('&fleet=egari');
+  check('with one fleet chosen a car carries the same part: his days in the other fleet keep theirs', close(L(f.two, 'driver_pay').value, -900) && f.c.company === null && /recorded for a person/.test(f.c.absent_reason), say(f));
+  const half = await profit(M1, D(9)); check('half a month holds no salary, and says so', L(carOf(half, 'T10002'), 'driver_pay').value === null && /no salary is recorded for these dates/.test(L(carOf(half, 'T10002'), 'driver_pay').absent_reason), L(carOf(half, 'T10002'), 'driver_pay'));
+  /* A month whose pay is one total for a fleet: it names no car. */
+  const t = await save('costs/monthly', { month: M, items: [{ category: 'payroll_total', fleet_id: 'ecosine', amount: '300', people: 1 }, { category: 'payroll_total', fleet_id: 'egari', amount: '200', people: 1 }] });
+  for (const x of t.body.saved) await save('costs/approve', { id: x.id, answer: 'approve' }, 'haseeb');
+  const typed = await profit(); const c2 = L(carOf(typed, 'T10002'), 'driver_pay'); const k = col(typed, 'driver_pay');
+  check('pay typed as one total for a fleet is on no car, and both the car and the column say why', c2.value === null && /one total for the whole fleet/.test(c2.absent_reason) && close(k.company, -500) && close(k.not_placed, -500) && /typed: it names no car/.test(JSON.stringify(k.why)) && adds(typed), [t, c2, k]);
+  delete process.env.PAY_BY_DRIVER;
 }
 
 m.close?.();
