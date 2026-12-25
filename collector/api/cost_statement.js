@@ -506,6 +506,10 @@ const bookSql = `SELECT x.category, count(*) FILTER (WHERE x.reverses_id IS NULL
     (api/car_statement.js): one calculation, so the cars add up to the line. */
 export const bookByPlateSql = `SELECT x.category, x.plate, to_char(x.service_from, 'YYYY-MM-DD') AS day, count(*) FILTER (WHERE x.reverses_id IS NULL)::int AS entries, sum(x.part)::float AS value FROM (${bookRows}) x GROUP BY 1, 2, 3`;
 
+/** True when a garage line is the company's cost: `v` the visit, `l` the line.
+    The one place this is decided; Accidents reads it too. */
+export const companyLine = (v = 'v', l = 'l') => `(coalesce(${v}.who_pays, 'company') = 'company' OR (${l}.work_type = 'excess' AND ${v}.who_pays IS DISTINCT FROM 'driver'))`;
+
 /* The garage's own lines on these days: the day on the invoice, or the day the
    car went in when there is none. The insurer, a warranty or a driver pays for
    some visits (garage_visit.who_pays); the excess on an insured repair is
@@ -515,7 +519,7 @@ const garageRows = `SELECT CASE WHEN l.work_type = 'service' THEN 'car_service' 
          l.parts + l.labour + l.vat AS amount, own.co
     FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id
     LEFT JOIN car ON car.plate = v.plate
-    CROSS JOIN LATERAL (SELECT coalesce(v.who_pays, 'company') = 'company' OR (l.work_type = 'excess' AND v.who_pays IS DISTINCT FROM 'driver') AS co) own
+    CROSS JOIN LATERAL (SELECT ${companyLine()} AS co) own
    WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, ${garageDay('v.in_at')}) BETWEEN $1::date AND $2::date
      AND ($3::text IS NULL OR car.fleet_id = $3)`;
 const garageSql = `WITH car AS (${garageCarsSql})

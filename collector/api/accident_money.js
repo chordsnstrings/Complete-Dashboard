@@ -21,10 +21,9 @@
    AFTER the money, one opened from the accident, and a driver who paid the
    garage and was then charged on his account. Each lowered the company's cost
    twice. So it is one question, asked after every write that can make it so. */
-import { UNDONE } from './cost_statement.js';
+import { UNDONE, companyLine } from './cost_statement.js';
 
-/** True when a garage line is the company's cost. `v` the visit, `l` the line. */
-export const companyLine = (v = 'v', l = 'l') => `(coalesce(${v}.who_pays, 'company') = 'company' OR (${l}.work_type = 'excess' AND ${v}.who_pays IS DISTINCT FROM 'driver'))`;
+export { companyLine };
 
 /** Whether one accident now holds the same money twice: { who, visit, came,
     ours } or null. `extra` is money about to be written: { insurer: 900 }. */

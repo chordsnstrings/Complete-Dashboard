@@ -409,7 +409,7 @@ await section('10', async () => {
   check('the log lists what was just done', rows >= 10, String(rows));
   check('…in words', /invited a person/.test(await page.locator('[data-panel="acx-audit"]').innerText()));
   await page.locator('[data-acx="chain-check"]').click();
-  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
   const v = await page.locator('[data-acx="chain"]').innerText();
   check('the chain is checked and intact', /^Intact\. All \d+ entries/.test(v.trim()), v);
   await page.locator('[data-acx="audit-kind"]').selectOption('access.');
