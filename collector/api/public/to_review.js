@@ -13,6 +13,7 @@
 import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, verdict, tabBar, pageFoot, countOf, plural, fmt,
   dayStr, dtStr, timeStr, entity, statement, sourceLabel, segSourceLabel, foldChildren } from './ui.js';
 import { href, personAddr } from './data.js';
+import { dubaiDay } from './tz.js';
 import { canDo, levelOf, fleetList, fleetLabel, allFleetsLabel } from './access.js';
 import { read, send, recorder, whoField, input, area, select, choice, digits, saveLine, today } from './garage_ui.js';
 import { PATH, STATUS_LABEL, GRADE, REFUSED, REFUSED_LABEL, ANSWERS, ANSWER_LABEL, WAYS, WAY_LABEL, PLACE_KINDS, PLACE_LABEL, NAMED_BY, TESTS, RULE, EST_BASIS } from './unbooked_model.js';
@@ -32,9 +33,8 @@ export const est = (r) => (r.est_low == null ? null : `est. ${aed(r.est_low)} to
 const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const estWhy = (r) => (r.est_basis && EST_BASIS[r.est_basis] ? EST_BASIS[r.est_basis](fmt(r.est_bookings)) : '');
 export const NO_EST = 'none of our own bookings is near enough to compare';
-export const driverHtml = (r) => (r.driver
-  ? entity('driver', r.driver_id ? personAddr(r.driver_id) : null, r.driver)
-  : `<span class="g-none">${seesWho() ? 'Nobody on record' : 'not shown to your role'}</span>`);
+export const nobodyHtml = () => `<span class="g-none">${seesWho() ? 'Nobody on record' : 'not shown to your role'}</span>`;
+const driverAddr = (r) => (r.driver_id ? personAddr(r.driver_id) : null);
 const where = (r) => `${r.from || 'a place with no name'} to ${r.to || 'a place with no name'}`;
 export const waited = (w) => (!w ? '' : w.days < 1 ? 'since today' : countOf(w.days, 'day'));
 
@@ -108,7 +108,7 @@ function caseTable(rows, show) {
     { label: 'Trip', key: 'started_at', render: (r) => `<a href="${esc(href('to-review', r.id))}"><b>${esc(dtStr(r.started_at))}</b></a><div class="dim">${esc(where(r))}</div>` },
     { label: 'Car', key: 'plate', render: (r) => `${entity('vehicle', r.plate, r.plate)}<div class="dim">${esc(fleetLabel(r.fleet_id))}</div>` },
     { label: 'Distance', key: 'km', num: true, render: (r) => (r.km == null ? '<span class="g-none">not measured</span>' : `${fmt(r.km, 1)} km`) },
-    { label: 'Driver', key: 'driver', render: (r) => `${driverHtml(r)}${r.driver ? `<div class="dim">${esc(NAMED_BY[r.named_by] || '')}</div>` : ''}` },
+    { label: 'Driver', key: 'driver', render: (r) => (r.driver ? `${entity('driver', driverAddr(r), r.driver)}<div class="dim">${esc(NAMED_BY[r.named_by] || '')}</div>` : nobodyHtml()) },
     ...(open ? [
       { label: 'Evidence', key: 'grade', render: (r) => esc(GRADE[r.grade]?.label || r.grade) },
       { label: 'Usually pays', key: 'est_low', num: true, render: (r) => esc(est(r) || '—') },
@@ -196,7 +196,7 @@ async function renderCase(root, id) {
   tilesHost.remove();
   const redraw = () => renderCase(root, id);
   const e = c.evidence || {}; const open = ['found', 'reviewed', 'asked', 'answered'].includes(c.status);
-  verdict(vHost, { claim: `${c.driver || 'Car'} ${c.driver ? 'and car ' : ''}${c.plate}: ${countOf(Math.round(c.minutes || 0), 'minute')} on ${longDay(dubaiDayOf(c.started_at))} with no booking.`,
+  verdict(vHost, { claim: `${c.driver || 'Car'} ${c.driver ? 'and car ' : ''}${c.plate}: ${countOf(Math.round(c.minutes || 0), 'minute')} on ${longDay(dubaiDay(c.started_at))} with no booking.`,
     sub: open ? `${STATUS_LABEL[c.status]}.${c.wait?.late ? ` It has waited ${waited(c.wait)}: the limit is ${countOf(c.wait.limit, 'day')}.` : ''}` : c.status === 'confirmed' ? moneyLine(c) : `Closed: ${resultWords(c)}.` });
 
   const ps = panel('Where it stands', null, 'ub-steps'); root.append(ps.panel);
@@ -237,7 +237,6 @@ async function renderCase(root, id) {
   pageFoot({ basis: 'The trip comes from the seat sensors and FMS, the driver from the bookings around it, the usual fare from our own past bookings. A driver who was not paid keeps no mark against him.',
     colophon: [`Case ${c.id}`, fleetLabel(c.fleet_id), `Opened ${dtStr(c.opened_at)}`] }, root);
 }
-const dubaiDayOf = (v) => new Date(new Date(v).getTime() + 4 * 3600e3).toISOString().slice(0, 10);
 export const moneyLine = (c) => `${aed(c.agreed)} is agreed. ${c.received ? `${aed(c.received)} has come` : 'None of it has come'}${c.written_off ? `, ${aed(c.written_off)} is written off` : ''}${c.still > 0 ? `, ${aed(c.still)} is still to come` : ''}.`;
 /* One line of the history in words. */
 export function eventWords(x) {

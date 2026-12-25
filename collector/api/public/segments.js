@@ -387,7 +387,7 @@ export async function renderSegments(root, kind, value) {
     root.append(dp.panel);
     const have = new Map(days.map((r) => [String(r.key).slice(0, 10), r]));
     const all = [];
-    for (let t = Date.parse(`${String(days[0].key).slice(0, 10)}T00:00:00Z`), end = Date.parse(`${String(days[days.length - 1].key).slice(0, 10)}T00:00:00Z`); t <= end; t += 864e5) {
+    for (let t = Date.parse(`${String(days[0].key).slice(0, 10)}T12:00:00Z`), end = Date.parse(`${String(days[days.length - 1].key).slice(0, 10)}T12:00:00Z`); t <= end; t += 864e5) {
       const key = new Date(t).toISOString().slice(0, 10); const r = have.get(key);
       all.push(r ? { d: key, unauthorized: r.unauthorized, segments: r.n } : { d: key, unauthorized: null, uncollected: true });
     }

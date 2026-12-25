@@ -176,7 +176,12 @@ function drawStatement(host, sum, t, n, examined) {
   if (!examined) { empty(host, 'No seat sensor recorded a journey in this period'); return; }
   const V = (key) => +(t[key] || 0);
   const L = (v) => href('segments', 'verdict', v);
-  const less = (key, label = VERDICT[key].label, count = V(key), means = VERDICT[key].means) => (count
+  /* The distance under each group stands in its note: 2,227 km of journeys
+     nobody could judge, beside 154 km of unauthorized trips, is how a reader
+     sees what the count leaves out. Measured kilometres only; a group with
+     none says nothing about distance. */
+  const kmOf = Object.fromEntries((sum.byVerdict || []).map((r) => [r.verdict, r.km]));
+  const less = (key, label = VERDICT[key].label, count = V(key), means = `${VERDICT[key].means}${+kmOf[key] ? ` ${fmt(kmOf[key])} km.` : ''}`) => (count
     ? { label: `Less: ${label}`, html: linkN(count, L(key)), note: means } : null);
   const why = reasonCounts((sum.not_judged || []).map((r) => ({ verdict: 'unverifiable', ...r })));
   const said = why.reduce((a, r) => a + r.n, 0);

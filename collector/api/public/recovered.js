@@ -13,16 +13,16 @@
    was in, is one line of its own, and it is the Income Statement's figure. */
 import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, verdict, pageFoot, countOf, plural, fmt, dayStr, entity, statement, segSourceLabel, foldChildren } from './ui.js';
 import { href, personAddr } from './data.js';
+import { dubaiDay } from './tz.js';
 import { fleetLabel, allFleetsLabel } from './access.js';
 import { read, send, recorder, whoField, field, input, select, choice, digits, today } from './garage_ui.js';
 import { compress, putReceipt } from './deposit_core.js';
 import { WAYS, REFUSED_LABEL, WEAK } from './unbooked_model.js';
-import { aed, longDay, driverHtml, fleetChips, fleetNow, mayTakeMoney } from './to_review.js';
+import { aed, longDay, nobodyHtml, fleetChips, fleetNow, mayTakeMoney } from './to_review.js';
 import { T } from './terms.js';
 
 const monthName = (m, year = true) => { const s = longDay(`${m}-01`).split(' '); return year ? `${s[0]} ${m.slice(0, 4)}` : s[0]; };
 const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number); return new Date(Date.UTC(y, k - 1 + n, 1)).toISOString().slice(0, 7); };
-const dayOf = (v) => new Date(new Date(v).getTime() + 4 * 3600e3).toISOString().slice(0, 10);
 
 /* ═══ Record › Recovered trip ═══════════════════════════════════════════════ */
 let SAID = null;
@@ -39,7 +39,7 @@ export async function renderRecoveredTrip(root, param = null) {
   const redraw = () => renderRecoveredTrip(root, null);
   const rows = d.rows; const all = rows.reduce((a, r) => a + Math.round(r.still * 100), 0) / 100;
   let c = rows.find((r) => String(r.case_id) === String(param)) || rows[0] || null;
-  const line = (r) => (r ? `${r.driver || 'The driver'} hands in ${r.received ? `the ${aed(r.still)} still to come` : `the ${aed(r.agreed)} agreed`} for ${longDay(dayOf(r.trip_at), false)}.` : 'No agreed amount is waiting for money.');
+  const line = (r) => (r ? `${r.driver || 'The driver'} hands in ${r.received ? `the ${aed(r.still)} still to come` : `the ${aed(r.agreed)} agreed`} for ${longDay(dubaiDay(r.trip_at), false)}.` : 'No agreed amount is waiting for money.');
   const v = verdict(vHost, { claim: line(c), sub: rows.length > 1 ? `${countOf(rows.length, 'agreed trip')} ${plural(rows.length, 'is', 'are')} waiting for ${aed(all)} in all.` : null });
   for (const s of SAID || []) root.append(note(s, 'ok')); SAID = null;
   if (!c) {
@@ -98,7 +98,7 @@ export async function renderRecoveredTrip(root, param = null) {
 function listPanel(root, rows) {
   const l = panel('Agreed, and not received yet', null, 'rt-list'); root.append(l.panel); const sum = (k) => esc(money(rows.reduce((a, r) => a + Math.round(r[k] * 100), 0) / 100));
   l.body.append(tableFrom(rows, [
-    { label: 'Trip', key: 'trip_at', render: (r) => `<b>${esc(dayStr(r.trip_at))}</b><div class="dim">${esc(r.plate)}</div>` }, { label: 'Driver', key: 'driver', render: driverHtml },
+    { label: 'Trip', key: 'trip_at', render: (r) => `<b>${esc(dayStr(r.trip_at))}</b><div class="dim">${esc(r.plate)}</div>` }, { label: 'Driver', key: 'driver', render: (r) => (r.driver ? entity('driver', r.driver_id ? personAddr(r.driver_id) : null, r.driver) : nobodyHtml()) },
     { label: 'Agreed', key: 'agreed', num: true, render: (r) => `${esc(money(r.agreed))}<div class="dim">${esc(dayStr(r.agreed_on))}, ${esc(r.agreed_by || '')}</div>` }, { label: 'Received', key: 'received', num: true, render: (r) => esc(money(r.received)) },
     { label: 'Still to come', key: 'still', num: true, render: (r) => esc(money(r.still)) }, { label: 'Action', render: (r) => `<a class="btn g-act" href="${esc(href('recovered-trip', r.case_id))}">Take it</a>` },
   ], { sortable: true, sortId: 'rt', cards: true, cardLead: 'trip_at', foot: { agreed: sum('agreed'), received: sum('received'), still: sum('still') } }));
@@ -173,7 +173,7 @@ export async function renderMoneyRecovered(root, param = null) {
   if (!d.by_driver?.length) by.body.append(note('No driver has an agreed trip in this month.', 'ok'));
   else {
     const t = d.by_driver; const sum = (k) => esc(money(t.reduce((x, r) => x + Math.round(r[k] * 100), 0) / 100));
-    by.body.append(tableFrom(t, [{ label: 'Driver', key: 'driver', render: driverHtml }, { label: 'Agreed trips', key: 'confirmed', num: true, render: (r) => fmt(r.confirmed) }, { label: 'Agreed', key: 'agreed', num: true, render: (r) => esc(money(r.agreed)) },
+    by.body.append(tableFrom(t, [{ label: 'Driver', key: 'driver', render: (r) => (r.driver ? entity('driver', r.driver_id ? personAddr(r.driver_id) : null, r.driver) : nobodyHtml()) }, { label: 'Agreed trips', key: 'confirmed', num: true, render: (r) => fmt(r.confirmed) }, { label: 'Agreed', key: 'agreed', num: true, render: (r) => esc(money(r.agreed)) },
       { label: 'Received', key: 'received', num: true, render: (r) => esc(money(r.received)) }, { label: 'Still to come', key: 'still', num: true, render: (r) => esc(money(r.still)) }, { label: 'Written off', key: 'written_off', num: true, render: (r) => esc(money(r.written_off)) }],
     { sortable: true, sortId: 'mr-by', cards: true, cardLead: 'driver', foot: { confirmed: fmt(t.reduce((x, r) => x + r.confirmed, 0)), agreed: sum('agreed'), received: sum('received'), still: sum('still'), written_off: sum('written_off') } }));
   }

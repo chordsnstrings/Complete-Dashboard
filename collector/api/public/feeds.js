@@ -24,6 +24,7 @@ import { el, esc, panel, loading, tableFrom, note, entity, pill, countOf, plural
   dtStr, dayStr, dialable, sourceLabel, andList, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
 import { api, href } from './data.js';
+import { dubaiDay, monthYear } from './tz.js';
 import { closedBlock } from './access.js';
 
 /* Two seat sensors and one position feed. FMS and CABMAN are separate
@@ -115,11 +116,10 @@ const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
    newest reading of the whole feed: the other units went on sending. Units
    last read in 2024 stood in the list beside working ones, flag "Active". */
 const GONE_DAYS = 30;
-const monthOf = (at) => new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' }).format(new Date(at));
 
 function diagnosis(r, ctx) {
   const gone = r.last_at && ctx.feedLast && Date.parse(ctx.feedLast) - Date.parse(r.last_at) > GONE_DAYS * 864e5;
-  if (gone) return { chip: negChip('Unit gone'), text: `Unit not seen since ${monthOf(r.last_at)}: replace or remove it.` };
+  if (gone) return { chip: negChip('Unit gone'), text: `Unit not seen since ${monthYear(dubaiDay(r.last_at))}: replace or remove it.` };
   if (!r.last_at) return { chip: negChip('Never sent'), text: 'On CABMAN’s list, but it has never sent a reading: check that a unit is fitted.' };
   if (r.verdict === 'silent' && ctx.down) return { chip: offChip('Not judged'), text: '' };
   const c = CAB_CHIP[r.verdict] || { word: r.verdict };

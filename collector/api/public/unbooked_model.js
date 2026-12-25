@@ -153,7 +153,7 @@ export function checkRule(code, value) {
   const s = String(value ?? '').trim();
   if (r.kind === 'switch') return ['on', 'off'].includes(s) ? { value: s } : { error: 'Choose on or off.' };
   if (r.kind === 'day') {
-    const ok = /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+    const ok = /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s;
     return ok ? { value: s } : { error: 'Enter a real date.' };
   }
   const n = Number(s.replace(/,/g, ''));
