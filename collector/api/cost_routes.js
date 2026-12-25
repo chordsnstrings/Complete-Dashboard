@@ -46,7 +46,7 @@ import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELD
    tools, so a check, a save and a refusal work the same everywhere. */
 import { supplierBook, bookDue, paidOn } from './supplier_book.js';
 import { overheadBook, tieOverhead } from './overheads.js';
-import { bankBook } from './bank_book.js';
+import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
@@ -583,6 +583,8 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     /* A bill the supplier was paid for cannot vanish from under the payment. */
     const paid = await paidOn(tq, e.id);
     if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
+    const seen = await costAtBank(tq, e.id);
+    if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
       sentence: `${e.label} of ${aed(e.g)} is undone by a second line of minus ${aed(e.g)}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };

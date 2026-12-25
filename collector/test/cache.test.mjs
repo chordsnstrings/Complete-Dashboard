@@ -596,12 +596,14 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
    Stage 3): the person who saves the month's pay opens it next, and an answer
    kept from before the save would still say the pay is missing. And nothing
    under /api/costs/ is ever kept.
+   Settlements received is keyed on the bank's lines (Stage 9): whoever matches a
+   line looks there next for "the bank has it".
    REVERSION (run 2026-12-25): the income-statement taken out of SALTED - each
-   of the eight changes below fails, answered 'hit' from before it; '/api/costs/'
+   of the changes below fails, answered 'hit' from before it; '/api/costs/'
    taken off NEVER - the last check fails. */
 {
   let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
-  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/costs/missing'], (_q, res) => { n += 1; res.json({ n }); });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing'], (_q, res) => { n += 1; res.json({ n }); });
   const s4 = app4.listen(0); c4.setPort(s4.address().port);
   const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
   const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
@@ -619,10 +621,21 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
     ['a Salik statement loaded', `INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
       VALUES ('salik', 'egari', 'T-1', '2026-11-01', '2026-11-30', 'test.csv', repeat('a', 64), '\\x00', '{}', 4, 4, 1, 1, 0, 'ok', 'haseeb')`],
     ['a Salik statement taken out', `UPDATE statement_import SET status = 'withdrawn', ended_by = 'haseeb', ended_at = now(), why = 'Wrong file'`],
+    ['a monthly office line', `INSERT INTO overhead (category, label, starts_on, entered_by) VALUES ('office_rent', 'Test rent', '2026-11-01', 'haseeb')`],
+    ['a line set aside for a month', `INSERT INTO overhead_skip (overhead_id, month, why, set_by) SELECT id, '2026-11-01', 'Free month', 'haseeb' FROM overhead`],
+    ['a line that ended', `UPDATE overhead SET ends_on = '2026-11-01', ended_by = 'haseeb', ended_at = now(), ended_why = 'Moved out'`],
   ];
   for (const [what, sql] of changes) {
     const was = (await get4(I)).body.n; await db.query(sql); const r = await get4(I);
     check(`${what} is on the statement on the very next read`, r.cache === 'miss' && r.body.n > was, `${was} -> ${JSON.stringify(r)}`);
+  }
+  const P = '/api/finance/payouts?days=30'; const p1 = await get4(P); const p2b = await get4(P);
+  check('Settlements received is cached', p1.cache === 'miss' && p2b.cache === 'hit', JSON.stringify([p1, p2b]));
+  await db.query(`INSERT INTO bank_account (id, name, bank, starts_on, added_by) OVERRIDING SYSTEM VALUE VALUES (9, 'Test account', 'Sample Bank', '2026-11-01', 'haseeb')`);
+  for (const [what, sql] of [['a bank statement loaded', `WITH s AS (INSERT INTO bank_statement (account_id, format, file_name, file_sha256, file_bytes, covers_from, covers_to, opening, closing, money_in, money_out, lines, status, loaded_by)
+        VALUES (9, 'mt940', 'test.sta', repeat('b', 64), '\\x00', '2026-11-01', '2026-11-30', 0, 5, 5, 0, 1, 'ok', 'haseeb') RETURNING id) INSERT INTO bank_line (statement_id, account_id, line_no, booked_on, amount, words) SELECT id, 9, 1, '2026-11-02', 5, 'made up' FROM s`],
+    ['a line matched', `INSERT INTO bank_match (line_id, kind, target, said_amount, said_on, words, how, by_whom) SELECT id, 'payout', 'uber:egari:1', 5, '2026-11-02', 'made up', 'person', 'haseeb' FROM bank_line`]]) {
+    const was = (await get4(P)).body.n; await db.query(sql); const r = await get4(P); check(`${what} is on Settlements received on the very next read`, r.cache === 'miss' && r.body.n > was, JSON.stringify(r));
   }
   const m1 = await get4('/api/costs/missing'); const m2 = await get4('/api/costs/missing');
   check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));

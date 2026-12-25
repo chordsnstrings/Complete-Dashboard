@@ -100,6 +100,8 @@ export function payoutMatches(matches, payouts) {
   }
   return by;
 }
+/** The bank line a cost is matched to, if any: it is not undone from under it. */
+export const costAtBank = async (tq, entryId) => (await tq(`${standingSql} AND m.kind IN ('cost', 'pay') AND m.target = $1::text`, [String(entryId)]))[0] || null;
 /** For Settlements received: which of these rows the bank shows, and how far
     the loaded statements reach for each fleet. */
 export async function bankHas(q, rows) {
@@ -170,10 +172,13 @@ export function bankBook(app, kit) {
     const month = blank(req.query.month) ? monthOf(newest || plus(monthOf(now), -1)) : aMonth(req.query.month); const last = monthEnd(month);
     const only = blank(req.query.account) ? null : id(req.query.account, 'That account'); const mine = (x) => !only || String(x.account_id ?? x.id) === only;
     const { open } = await proposals(q, accounts); const here = open.filter((l) => mine(l) && l.booked_on >= month && l.booked_on <= last); const older = open.filter((l) => mine(l) && l.booked_on < month);
-    const matched = (await q(`SELECT l.id, l.account_id, a.name AS account, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, l.words, l.reference, m.id AS match_id, m.kind, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words AS is, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on
+    const matched = (await q(`SELECT l.id, l.account_id, a.name AS account, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, l.words, l.reference, m.id AS match_id, m.kind, m.target, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words AS is, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on
         FROM bank_line l JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL JOIN bank_account a ON a.id = l.account_id JOIN bank_statement s ON s.id = l.statement_id AND s.status = 'ok'
        WHERE l.booked_on BETWEEN $1::date AND $2::date ORDER BY l.booked_on, l.line_no`, [month, last])).filter(mine)
       .map((m) => ({ ...m, id: Number(m.id), match_id: Number(m.match_id), account_id: Number(m.account_id), kind_label: KIND[m.kind], difference: m.said_amount == null ? null : r2(Math.abs(m.amount) - Math.abs(m.said_amount)) }));
+    /* A row of ours that was undone somewhere else after a line was matched to
+       it: the match still stands, and the page says that it needs a person. */
+    const targets = matched.filter((m) => m.target && m.kind !== 'payout'); if (targets.length) { const on = targets.map((m) => m.said_on).sort(); const alive = new Set((await registerOf(q, on[0], on.at(-1))).map((r) => `${r.kind}|${r.target}`)); for (const m of targets) if (!alive.has(`${m.kind}|${m.target}`)) m.gone = true; }
     const undone = await q(`SELECT m.id, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, m.words AS was, m.by_whom, m.undone_by, m.undone_why, to_char(m.undone_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS undone_on FROM bank_match m JOIN bank_line l ON l.id = m.line_id WHERE m.undone_at IS NOT NULL AND l.booked_on BETWEEN $1::date AND $2::date ORDER BY m.undone_at DESC LIMIT 50`, [month, last]);
     /* Where one statement stops and the next begins later. */
     const holes = []; for (const a of accounts) { const s = good.filter((x) => String(x.account_id) === String(a.id)).sort((x, y) => x.covers_from.localeCompare(y.covers_from)); for (let i = 1; i < s.length; i += 1) if (gap(s[i - 1].covers_to, s[i].covers_from) > 1) holes.push({ account_id: Number(a.id), account: a.name, from: plus(s[i - 1].covers_to, 1), to: plus(s[i].covers_from, -1), moved: r2(s[i].opening - s[i - 1].closing) }); }

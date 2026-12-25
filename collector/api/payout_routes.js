@@ -62,6 +62,7 @@ import { oneDay, settlesWeek } from '../src/sources/uber_payout.js';
 import { uberOrgs } from '../src/sources/uber.js';
 import { loadSettings } from '../src/settings.js';
 import { dubaiIso } from '../src/util.js';
+import { bankHas } from './bank_book.js';
 
 /* ROUNDING, ONCE. Every figure on these two routes is money to two decimals or
    a percentage to two decimals, and a percentage computed from unrounded money
@@ -554,6 +555,17 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
           AND ($3::text IS NULL OR platform = $3)
           AND ($4::text IS NULL OR fleet_id = $4)
         ORDER BY paid_on DESC, platform, fleet_id`, p);
+    /* WHAT THE BANK SHOWS, row by row (Stage 9, api/bank_book.js). A settlement
+       is "at the bank" only when a line of a loaded statement is matched to it:
+         has: true    the bank has it, with its day and amount
+         has: false   a statement that reaches past its day is loaded
+                      (`looked`), and no line of it is matched to this row; or no
+                      statement reaches it, and nobody has looked
+         null         no statement has ever been loaded.
+       It is one extra fact on the row. No amount on this page is made of it. */
+    const iso = (d) => (typeof d === 'string' ? d.slice(0, 10) : new Date(d).toISOString().slice(0, 10));
+    const bank = await bankHas(q, payouts.map((r) => ({ ...r, on: iso(r.paid_on) })));
+    for (const r of payouts) r.bank = bank.of({ ...r, on: iso(r.paid_on) });
 
     /* Per platform and fleet, so a page can say "Uber paid Ecosine this much
        on these dates" without summing across two businesses that keep separate
@@ -731,6 +743,8 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
          identically in a pair of dates and say different things to a reader. */
       scope,
       filters: { platform, fleet },
+      /* How many bank statements are loaded: 0 means that no row can say the bank has it. */
+      bank_statements: bank.statements,
       payouts,
       totals,
       days,
