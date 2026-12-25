@@ -39,6 +39,7 @@ export const T = Object.freeze({
   SETTLED: 'Settled to the bank',
   CASH_COLLECTED: 'Cash collected by drivers',
   STILL_OWED: 'Still owed',
+  TIER_BASE: 'Tier base',
 });
 
 export const DEF = Object.freeze({
@@ -66,6 +67,7 @@ export const DEF = Object.freeze({
   [T.SETTLED]: 'What a platform or a hotel has paid the fleet for the trips of these dates.',
   [T.CASH_COLLECTED]: 'Fares riders paid the driver in cash.',
   [T.STILL_OWED]: 'Net Revenue of these dates that a platform or a hotel has not paid yet.',
+  [T.TIER_BASE]: 'A driver’s revenue for the month after platform commission, with hotel trips at their fares. It decides the tier. Tips and tolls are not in it, so it is not Net Revenue.',
 });
 
 /* Retired money labels: a page that has moved to this list must not show

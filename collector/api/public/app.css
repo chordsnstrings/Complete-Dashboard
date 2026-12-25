@@ -3601,8 +3601,13 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .dcat-form .dcf-grid label.wide{flex:1 1 320px}
 .dcat-form .dcf-grid select,.dcat-form .dcf-grid input{min-height:30px}
 .dcat-form .dcf-act{display:flex;gap:8px;margin-top:6px}
-.dcat-flagrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
-.dcat-flagrow a.on{outline:2px solid currentColor;outline-offset:1px}
+/* The list's own choices, then its search, then the table. */
+[data-panel="dcat-people"]>.chips{margin:10px 0}
+[data-panel="dcat-people"]>.toolbar{margin:0 0 10px}
+/* Off the edge of a narrow screen this column was squeezed to one word a
+   line, and every row grew as tall as its reason. */
+.dcat-why{display:inline-block;min-width:24ch}
+.dcat-month{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 14px;font-size:var(--t5)}
 
 /* ── TESLA HEALTH ──────────────────────────────────────────────────────────
    Tesla health (carhealth.js), the car page's Garage tab (vehgarage.js) and

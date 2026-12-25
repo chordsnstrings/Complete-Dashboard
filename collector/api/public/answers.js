@@ -431,6 +431,47 @@ export const RULES = {
       acts, none: d.running || d.complete == null || !d.moved ? undefined : 'Nothing to act on: every platform delivered and nobody is outside their normal range.' };
   },
 
+  /* #driver-category — "Who is each driver to the company, and which tier did
+     they reach last month?" d: { tab: 'categories', days, hidden (bookings are
+     not this reader's), recent, todo, people, unset, sets (null: not read),
+     month, tiered, driving, live, owes (null: not shown) }, { tab: 'tiers',
+     month, A, B, C, no, people, unset, oneReason, sets, todo, days, final,
+     finalOn }, { none } or { err }. */
+  'driver-category'(d, ctx) {
+    const at = (p, s) => ctx.href('driver-category', p, s);
+    if (d.err) return { absent: `${d.tab === 'tiers' ? 'The tiers' : 'The categories'} could not be read: ${d.err}.`, acts: [] };
+    if (d.withheld) return { absent: `Your role does not see drivers, so the tiers for ${d.month} are not shown.`, acts: [] };
+    if (d.none) return { absent: d.none, acts: [] };
+    if (d.tab === 'tiers') {
+      const some = d.A + d.B + d.C;
+      const why = [d.unset === d.no && d.no ? 'no category is set' : null, d.sets === 0 ? 'no threshold is in force' : null].filter(Boolean);
+      const acts = [];
+      if (d.sets === 0) acts.push(act(`Add a threshold set for ${d.month}`, ctx.href('driver-category', 'tiers'), 'tier-add'));
+      if (d.todo) acts.push(act(`Set a category for ${C(d.todo, 'driver')} who drove in the last ${F(d.days)} days`, at('all', 'not_set')));
+      return { text: some ? `${d.month}: ${C(d.A, 'driver')} in Tier A, ${F(d.B)} in Tier B and ${F(d.C)} in Tier C. ${F(d.no)} ${plural(d.no, 'has', 'have')} no tier.`
+        : `Nobody has a tier for ${d.month}${why.length ? `: ${why.join(' and ')}` : d.oneReason ? `: ${d.oneReason}` : ''}.`,
+      basis: `Basis: each driver's revenue for the month after platform commission, against the thresholds in force. ${!d.final ? `Provisional until ${d.finalOn}.` : some ? `Final since ${d.finalOn}.` : 'A tier given now is final.'}`,
+      acts, none: some && !d.no ? 'Nothing to act on: every driver has a tier.' : undefined };
+    }
+    const acts = [];
+    if (d.todo) acts.push(act(`Set a category for ${C(d.todo, 'driver')}`, at('all', 'not_set'), 'dcat-people'));
+    if (d.driving) acts.push(act(`${C(d.driving, 'cancelled driver')} still ${plural(d.driving, 'drives', 'drive')}: stop their accounts`, at('all', 'drove_after')));
+    if (d.live) acts.push(act(`${C(d.live, 'cancelled driver')} ${plural(d.live, 'has', 'have')} an account or a car still live`, at('all', 'still_live')));
+    if (d.owes) acts.push(act(`${C(d.owes, 'cancelled driver')} still ${plural(d.owes, 'owes', 'owe')} advances`, at('all', 'owes')));
+    if (d.sets === 0) acts.push(act(`Add tier thresholds: none is in force for ${d.month}`, at('tiers')));
+    const set = d.recent - d.todo;
+    const text = d.hidden ? `${F(d.people - d.unset)} of ${C(d.people, 'person', 'people')} have a category; ${F(d.unset)} do not. Who of them drives is not shown to your role.`
+      : !d.recent ? `Nobody drove in the last ${F(d.days)} days, so nobody needs a category now.`
+        : !set ? `Nobody has a category yet: ${C(d.todo, 'driver')} who drove in the last ${F(d.days)} days ${plural(d.todo, 'needs', 'need')} one before any tier can be worked out.`
+          : d.todo ? `${F(d.todo)} of ${C(d.recent, 'driver')} who drove in the last ${F(d.days)} days still ${plural(d.todo, 'needs', 'need')} a category.`
+            : `Every one of the ${C(d.recent, 'driver')} who drove in the last ${F(d.days)} days has a category.`;
+    /* Only the checks this reader was given. */
+    const seen = [d.hidden ? null : 'every driver has a category', d.driving === 0 ? 'no cancelled driver drives' : null, d.live === 0 ? 'none has a live account or car' : null,
+      d.owes === 0 ? 'none has a recorded debt' : null].filter(Boolean);
+    return { text, basis: 'Basis: every person record except the company\u2019s own accounts. HR, the Operations manager or the Owner set the category.', acts: acts.slice(0, 3),
+      none: seen.length ? `Nothing to act on: ${seen.join(', ')}.` : undefined };
+  },
+
   /* #vehicles — "Which cars are not working?"
      data: { rows: /api/vehicles/directory } — counted with cohorts.js, the
      same predicates the page's verdict and tiles use. */

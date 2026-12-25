@@ -260,6 +260,28 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…nobody worked → absent, with the period', run('performance', { none: true, name: base.name }).absent === 'Nobody accepted a booking in 14–20 Dec 2026.');
 }
 
+/* ── #driver-category (2026-12-25) ── */
+{
+  const base = { tab: 'categories', days: 60, hidden: false, recent: 126, todo: 126, people: 321, unset: 321, sets: 0, month: 'November 2026', tiered: 0, driving: 0, live: 0, owes: 0 };
+  const k = run('driver-category', base);
+  check('#driver-category: nobody set → how many need one, and why it matters',
+    k.text === 'Nobody has a category yet: 126 drivers who drove in the last 60 days need one before any tier can be worked out.', k.text);
+  check('…the two things to do, in their order', J(k.acts.map((a) => a.text)) === J(['Set a category for 126 drivers', 'Add tier thresholds: none is in force for November 2026']), J(k.acts));
+  const later = run('driver-category', { ...base, todo: 1, recent: 7, unset: 2, sets: 2, driving: 1 });
+  check('…some set → how many are left, and a cancelled driver who still drives', later.text === '1 of 7 drivers who drove in the last 60 days still needs a category.'
+    && later.acts.some((a) => a.text === '1 cancelled driver still drives: stop their accounts'), J(later));
+  const hid = run('driver-category', { ...base, hidden: true, driving: null, owes: null, unset: 100 });
+  check('…a role without bookings is told so, and no count of drivers is made up', /not shown to your role/.test(hid.text) && !/126/.test(hid.text.replace('321', '')), hid.text);
+  const all = run('driver-category', { ...base, todo: 0, sets: 2, driving: null });
+  check('…nothing to act on names only the checks made', all.none === 'Nothing to act on: every driver has a category, none has a live account or car, none has a recorded debt.', J(all));
+  const t = { tab: 'tiers', month: 'November 2026', A: 0, B: 0, C: 0, no: 321, people: 321, unset: 321, oneReason: 'no category on the month’s last day', sets: 0, todo: 126, days: 60, final: true, finalOn: '5 Dec 2026' };
+  const none = run('driver-category', t);
+  check('…tiers: nobody has one, and both reasons; "final" is not said of a month with no tier', none.text === 'Nobody has a tier for November 2026: no category is set and no threshold is in force.' && !/Final since/.test(none.basis), J(none));
+  const some = run('driver-category', { ...t, A: 2, B: 1, C: 1, no: 4, sets: 2, unset: 2, todo: 0 });
+  check('…tiers: how many in each, and how many in none', some.text === 'November 2026: 2 drivers in Tier A, 1 in Tier B and 1 in Tier C. 4 have no tier.' && /Final since 5 Dec 2026/.test(some.basis), J(some));
+  check('…tiers a role may not see are absent with that reason', /does not see drivers/.test(run('driver-category', { tab: 'tiers', month: 'November 2026', withheld: true }).absent || ''));
+}
+
 /* ── #compare ── */
 {
   const p = { cut_minutes: 480, cut_label: '08:00', totals: { a: { bookings: 69 }, b: { bookings: 82 } },
@@ -553,7 +575,7 @@ const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live', 'sources'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
+  'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'drivercategory.js': ['driver-category'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);

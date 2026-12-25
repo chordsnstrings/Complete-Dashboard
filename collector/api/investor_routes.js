@@ -53,7 +53,7 @@ export function investorRoutes(app, { q, wrap }) {
     const [changes, fees] = await Promise.all([timeline(f.person_id), read(f.person_id)]);
     if (f.replaces_id) {
       const old = fees.find((x) => Number(x.id) === f.replaces_id);
-      if (!old) return no(`Entry ${f.replaces_id} is not one of his fees.`);
+      if (!old) return no(`Entry ${f.replaces_id} is not one of their fees.`);
       if (fees.some((x) => Number(x.replaces_id) === f.replaces_id)) return no(`Entry ${f.replaces_id} is already corrected. Correct the newer entry.`);
       if (old.monthly_aed == null) return no(`Entry ${f.replaces_id} only marks a mistake: there is nothing in it to correct.`);
       if (f.monthly_aed == null) f.starts_on = old.starts_on;

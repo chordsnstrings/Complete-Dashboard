@@ -35,7 +35,7 @@ export async function investorFees(anchor, { editable, live, redraw }) {
     d = { today: null, people: null };
   }
   if (!live() || (d.people && !d.people.length)) return null;
-  const p = panel('Investor fees', 'What each investor pays the company every month. He keeps his own fares.', 'dcat-investor-fees');
+  const p = panel('Investor fees', 'What each investor pays the company every month. They keep their own fares.', 'dcat-investor-fees');
   anchor.after(p.panel);
   if (!d.people) { p.body.append(note('Investor fees are not shown to your role.')); return p; }
   const now = d.people.filter((x) => x.is_investor);

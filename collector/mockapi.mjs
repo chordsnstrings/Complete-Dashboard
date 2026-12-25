@@ -9947,9 +9947,9 @@ const DCAT_TIER_SEED = [
   { reason: 'not_whole_month', revenue: 5300 },
 ];
 const DCAT_REASONS = { not_set: 'no category on the month\u2019s last day', cancelled: 'cancelled on the month\u2019s last day',
-  not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
-  no_threshold: 'no threshold set matches his group yet', no_money: 'no money on file for the month',
-  commission_unmeasured: 'part of his money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so his money after commission is not known' };
+  not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before their first full month',
+  no_threshold: 'no threshold set covers their category yet', no_money: 'no money on file for the month',
+  commission_unmeasured: 'part of their money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so their money after commission is not known' };
 const DCAT_SETS = [
   { id: 1, effective_month: '2026-11', fleet_id: null, category: null, subcategory: null, a_from: 12000, b_from: 8000, retired: false, note: 'Opening thresholds', set_by: 'owner@example.test', set_at: '2026-12-17T09:00:00.000Z' },
   { id: 2, effective_month: '2026-11', fleet_id: null, category: 'company', subcategory: 'new', a_from: 8000, b_from: 5000, retired: false, note: null, set_by: 'owner@example.test', set_at: '2026-12-17T09:05:00.000Z' },
@@ -9975,7 +9975,7 @@ const dcatRow = (i) => {
   const cancelled = cur?.category === 'cancelled';
   return {
     person_id: pid, name: drivers[i], fleet_id: i % 3 === 2 ? 'egari' : 'ecosine', platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
-    hr_employee_ids: i < 6 ? [`E-${1000 + i}`] : [], last_trip: i === 6 ? null : dayISO(i === 4 ? 5 : 1), trips_recent: i === 6 ? 0 : 40 + i,
+    hr_employee_ids: i === 3 ? ['EMP-1765000000000'] : i < 6 ? [`E-${1000 + i}`] : [], company_account: false, last_trip: i === 6 ? null : dayISO(i === 4 ? 5 : 1), trips_recent: i === 6 ? 0 : 40 + i,
     category: cur?.category || null, subcategory: cur?.subcategory || null, since: cur?.since || null, set_by: cur?.set_by || null,
     set_at: cur ? `${dayISO(1)}T09:00:00.000Z` : null, source: cur?.source || null,
     last_working_day: cur?.last_working_day || null, cancelled_on: cur?.cancelled_on || null, cancel_reason: cur?.cancel_reason || null,
@@ -9987,7 +9987,7 @@ const dcatRow = (i) => {
     flags: {
       drove_after: cancelled && i === 4 ? { days: 3, trips: 14, first_day: dayISO(12), last_day: dayISO(5), last_working_day: cur.last_working_day } : null,
       still_live: cancelled && i === 4 ? { accounts: [{ platform: 'uber', state: 'active', seen: dayISO(0) }], car: { plate: 'L45235', day: dayISO(5) }, last_working_day: cur.last_working_day } : null,
-      owes: cancelled ? { state: 'nothing_recorded', amount: null, entries: 0, reason: 'No advance or deduction has been recorded on his driver account, so what he owes is not known \u2014 not nought.' } : null,
+      owes: cancelled ? { state: 'nothing_recorded', amount: null, entries: 0, reason: 'No advance or deduction has been recorded on their driver account, so what they owe is not known \u2014 not nought.' } : null,
       not_set: !cur && i !== 6,
       nearing_90: day91 && left <= 14 ? { day91, days_left: left } : null,
     },
@@ -10003,9 +10003,9 @@ const DCAT_RULES = { categories: ['company', 'investor', 'cancelled'], subcatego
    levels (drivercategory.js hidden()) — the path test/driver_category_ui's
    HR-without-cash case exercises. The key is present so the shape matches. */
 app.get('/api/driver-category', (_, r) => r.json({ today: dayISO(0), rules: DCAT_RULES, rows: drivers.map((_, i) => dcatRow(i)), sees: null,
-  notes: { owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it \u2014 that is the Cash page.',
-    still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',
-    fleet: 'A person\u2019s fleet is the one his most recent day of work says.' } }));
+  notes: { owes: 'Advances and deductions outstanding on the driver account. Cash they may still be holding is not in it: see Cash held by drivers.',
+    still_live: 'An Uber, Bolt or Yango account still active, or a car on one of their accounts after their last working day. The hotel channel reports no account state, so it is not judged.',
+    fleet: 'A person\u2019s fleet is the one their most recent day of work says.' } }));
 /* Investor fees (api/investor_routes.js): everybody the practice list has as
    Investor, and the fees entered since the server started, plus one. */
 const INV_FEES = [];
@@ -10055,7 +10055,7 @@ app.get('/api/driver-category/tiers', (req, r) => {
   const worked = month === dcatLastMonth();
   const rows = worked ? drivers.map((name, i) => {
     const c = dcatRow(i); const t = c.tier; const seed = DCAT_TIER_SEED[i];
-    return { person_id: 100 + i, name, fleet_id: c.fleet_id, category: c.category, subcategory: c.subcategory,
+    return { person_id: 100 + i, name, fleet_id: c.fleet_id, company_account: false, category: c.category, subcategory: c.subcategory,
       /* TIERNET: revenue is after Bolt's and Yango's commission; the people
          with a Yango account (every third) carry a Bolt and a Yango share. */
       revenue: seed.revenue, money_gross: seed.revenue == null ? null : (i % 3 === 0 ? seed.revenue + 412.5 + 96.2 : seed.revenue),

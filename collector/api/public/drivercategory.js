@@ -3,8 +3,8 @@
    docs/DRIVER-CATEGORY-PLAN.md §4, phase 1; FIX-STATUS DCT. The operator,
    2026-12-17: "we categorize using HR inputs by a human in a new page Driver
    Category". Company (New Driver · Commissioned Driver · Fixed Salary
-   Driver), Investor, Cancelled — or Not yet set, which is shown as a state of
-   its own and never defaulted.
+   Driver), Investor, Cancelled — or Not yet categorized, a state of its own
+   that is never defaulted.
 
    ── WHAT THE PAGE DOES ─────────────────────────────────────────────────
    Counts per category, each a filter (#driver-category/<key>). The five
@@ -13,6 +13,18 @@
    rows and set them together, or press Set on one row. A save appends a dated
    row — nothing is ever overwritten — and the whole page is drawn again from
    a fresh read, so the counts and flags move with it.
+
+   ── REBUILT 2026-12-25 (Stage 2, the audit's #driver-category) ─────────
+   Nobody has a category on production, so every tier and three of the five
+   checks are empty, and the page never said in which order they are made.
+   It now opens on ONE working list — drivers with a trip in the last 60 days
+   and no category — under a checklist of the three steps and how far each is.
+   Three counts stood side by side (323 records, 146 in 180 days, 126 in 60);
+   they are three choices of one list now, each with its number. The two
+   records that are the company's own Uber accounts are left off, and said
+   (company_account, api/driver_category_routes.js companyRecords()).
+   On the Tiers tab the month comes first, its money column has a total and a
+   statement of how it is built, and a reason all share is said once.
 
    ── WHO MAY SET ────────────────────────────────────────────────────────
    A signed-in HR officer, Operations manager or Owner (cap
@@ -36,23 +48,29 @@
    driver "still live" on the hotel channel's word, nor on a platform row
    the latest roster read did not see. And a change dated behind a later one
    is SAVED but not in force; the page says which change still applies. */
-import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, fmt, money, countOf, dateStr, sourceLabel, tabBar } from './ui.js';
+import { el, esc, panel, note, loading, kpiRow, tableFrom, foldRows, statement, entity, pill, fmt, money, countOf, dateStr, sourceLabel, tabBar } from './ui.js';
 import { api, href, currentGen, alive, personAddr } from './data.js';
 import { who, canDo, post, fleetLabel, levelOf } from './access.js';
 import { dubaiDay } from './tz.js';
 import { investorFees } from './investor_fees.js';
+import { answer } from './answers.js';
+import { T, DEF } from './terms.js';
 import {
-  CAT_KEYS, CAT_KEY_LABEL, SUB_LONG, REASON_LABEL, catKey, catMatches, catText, catBadge, shortDay,
+  CAT_KEYS, CAT_KEY_LABEL, CAT_MEANS, SUB_LONG, REASON_LABEL, catKey, catMatches, catText, catBadge, shortDay,
   TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong,
 } from './category.js';
 
 const FLAGS = Object.freeze([
-  ['drove_after', 'Drove after his last working day', 'bad', 'BK'],
-  ['still_live', 'Still live on a platform or holding a car', 'bad', 'COND'],
-  ['owes', 'Still owes money', 'warn', 'CASH'],
-  ['not_set', 'Not yet set, and driving', 'warn', 'BK'],
-  ['nearing_90', 'New Driver nearing day 91', 'plat', null],
+  ['not_set', 'To categorize now', 'warn', 'BK'],
+  ['nearing_90', 'New Driver → Commissioned within 14 days', 'plat', null],
+  ['drove_after', 'Cancelled, still driving', 'bad', 'BK'],
+  ['still_live', 'Cancelled, account or car still live', 'bad', 'COND'],
+  ['owes', 'Cancelled, still owes advances', 'warn', 'CASH'],
 ]);
+/* The last three judge a cancellation and nobody else: without the word in
+   front, "Still owes money · 0" read as "nobody owes the company anything".
+   "To categorize now" is the page's own list, not a check beside it. */
+const CHECKS = FLAGS.filter(([k]) => k !== 'not_set');
 const FLAG_KEYS = FLAGS.map((f) => f[0]);
 /* "owes" is a flag only when there is a debt; the other states are facts. */
 const flagOn = (r, k) => (k === 'owes' ? r.flags?.owes?.state === 'owes' : Boolean(r.flags?.[k]));
@@ -64,27 +82,77 @@ const withheldCell = (cls) => `<span class="ent-off" title="${esc(CLASS_WORD[cls
 /* A save's answer, carried across the redraw that follows it. */
 let flash = null;
 
-/** The flag chips for one row, each with its evidence in the title. */
+/** HR'S OWN EMPLOYEE NUMBER, or none. 47 of the 145 ids on production are
+    "EMP-" and thirteen digits: the moment the HR system made the record, which
+    it gives where nobody typed a number. That is a database key, not a number
+    HR knows a person by. */
+export const hrNumbers = (r) => (r.hr_employee_ids || []).filter((x) => !/^EMP-\d{13}$/.test(x));
+
+/** The one working list, and what it is counted from: the people, the
+    company's own accounts beside them, who drove in the last 60 days, and who
+    of those has no category. */
+export function workOf(rows) {
+  const people = rows.filter((r) => !r.company_account);
+  const recent = people.filter((r) => Number(r.trips_recent) > 0).length;
+  const todo = people.filter((r) => r.flags?.not_set).length;
+  return { people, company: rows.length - people.length, recent, todo, done: recent - todo };
+}
+
+/** The order things are made in, and how far each is: categories, then
+    thresholds, then the tiers follow. `done` null is "not known here", never
+    "not done". Nothing is returned once all three are done. */
+export function setUpSteps({ work = null, noBK = false, sets = null, month = null, tiered = null, days = 60 }) {
+  const m = monthLong(month);
+  const steps = [
+    { what: `Set a category for every driver who drove in the last ${days} days.`,
+      done: !work || noBK ? null : work.todo === 0,
+      how: !work ? 'the list could not be read' : noBK ? 'who drove is not shown to your role'
+        : work.recent ? `${fmt(work.done)} of ${fmt(work.recent)} done` : `nobody drove in the last ${days} days`,
+      to: href('driver-category', 'all', 'not_set'), link: 'Open the list' },
+    { what: 'Add tier thresholds: the amount Tier A starts from, and the amount Tier B starts from.',
+      done: sets == null ? null : sets > 0,
+      how: sets == null ? 'the thresholds could not be read' : `${sets ? countOf(sets, 'set') : 'none'} in force for ${m}`,
+      to: href('driver-category', 'tiers'), link: 'Open Tiers' },
+    { what: 'Tiers follow by themselves: at 00:20 and 12:20 Dubai time, and at once when a threshold is added.',
+      done: tiered == null ? null : tiered > 0,
+      how: tiered == null ? 'the tiers could not be read' : tiered ? `${countOf(tiered, 'driver')} with a tier for ${m}` : `nobody has a tier for ${m} yet` },
+  ];
+  return steps.every((x) => x.done) ? [] : steps;
+}
+function setUpPanel(root, steps, here) {
+  if (!steps.length) return;
+  const p = panel('Set-up checklist', 'In this order. It goes away once all three are done.', 'dcat-setup');
+  /* A table, not a list: focus.js folds a list item away as prose, and the
+     step a reader is on went behind the note mark. */
+  p.body.append(tableFrom(steps.map((x, i) => ({ ...x, n: i + 1 })), [
+    { label: 'Step', key: 'what', render: (x) => `${x.n}. ${esc(x.what)}` },
+    { label: 'State', key: '_s', render: (x) => pill(x.done == null ? 'Not known' : x.done ? 'Done' : 'To do', x.done == null ? 'dim' : x.done ? 'ok' : 'warn') },
+    { label: 'How far', key: 'how', render: (x) => esc(x.how) + (x.link && x.to !== here ? ` \u00b7 <a class="lnk" href="${x.to}">${esc(x.link)}</a>` : '') },
+  ], { compact: true }));
+  root.append(p.panel);
+}
+
+/** The flag chips for one row, each with its evidence in the title. "No
+    category yet" is not one of them: the Category column says it. */
 export function flagChips(r) {
   const f = r.flags || {};
   const out = [];
   if (f.drove_after) {
-    out.push(pill('drove after last day', 'bad', `${countOf(f.drove_after.days, 'day')} with a completed booking after `
-      + `${shortDay(f.drove_after.last_working_day)} (${fmt(f.drove_after.trips)} trips), the last on ${shortDay(f.drove_after.last_day)}`));
+    out.push(pill('still driving', 'bad', `${countOf(f.drove_after.days, 'day')} with a completed trip after their last working day, `
+      + `${dateStr(f.drove_after.last_working_day)} (${countOf(f.drove_after.trips, 'trip')}), the last on ${dateStr(f.drove_after.last_day)}`));
   }
   if (f.still_live) {
-    const bits = (f.still_live.accounts || []).map((a) => `${sourceLabel(a.platform)} account ${a.state} (roster read ${shortDay(a.seen)})`);
-    if (f.still_live.car) bits.push(`car ${f.still_live.car.plate} on his account on ${shortDay(f.still_live.car.day)}`);
+    const bits = (f.still_live.accounts || []).map((a) => `${sourceLabel(a.platform)} account ${a.state} (roster read ${dateStr(a.seen)})`);
+    if (f.still_live.car) bits.push(`car ${f.still_live.car.plate} on their account on ${dateStr(f.still_live.car.day)}`);
     out.push(pill('still live', 'bad', bits.join('; ') || 'the evidence is not shown to your role'));
   }
-  if (f.owes?.state === 'owes') out.push(pill(`owes ${money(f.owes.amount)}`, 'warn', 'advances and deductions outstanding on his driver account; cash he may hold is not in this figure'));
-  else if (f.owes?.state === 'credit') out.push(`<span class="dim" title="advances and deductions net in his favour">in credit ${esc(money(-f.owes.amount))}</span>`);
+  if (f.owes?.state === 'owes') out.push(pill(`owes ${money(f.owes.amount)}`, 'warn', 'advances and deductions outstanding on their driver account; cash they may hold is not in this figure'));
+  else if (f.owes?.state === 'credit') out.push(`<span class="dim" title="advances and deductions net in their favour">in credit ${esc(money(-f.owes.amount))}</span>`);
   else if (f.owes?.state === 'nothing_recorded') out.push(`<span class="ent-off" title="${esc(f.owes.reason || '')}">owes: nothing recorded</span>`);
   else if (f.owes?.state === 'settled') out.push('<span class="dim" title="advances and deductions net to nothing">owes nothing</span>');
-  if (f.not_set) out.push(pill('not yet set', 'warn', `${fmt(r.trips_recent)} completed bookings in the last 60 days and no category`));
   if (f.nearing_90) {
-    out.push(pill(f.nearing_90.days_left < 0 ? 'day 91 passed' : `day 91 in ${f.nearing_90.days_left}d`, 'plat',
-      `New since ${shortDay(r.new_since)}; moved to Commissioned on ${shortDay(f.nearing_90.day91)}`));
+    out.push(pill(f.nearing_90.days_left < 0 ? 'day 91 passed' : `day 91 in ${countOf(f.nearing_90.days_left, 'day')}`, 'plat',
+      `New since ${dateStr(r.new_since)}; moves to Commissioned on ${dateStr(f.nearing_90.day91)}`));
   }
   return out.join(' ');
 }
@@ -118,7 +186,7 @@ const TABS = [{ id: 'categories', label: 'Categories' }, { id: 'tiers', label: '
    ride + booking fee − tip, so on tipped orders the two part (November
    2026: 30.34% against 30.36% for commission + booking fee, which rounds
    to a different figure). */
-const TIER_BASIS_RULE = 'Money in is after each platform\u2019s commission: Uber after its fee; Bolt and Yango after theirs \u2014 the platform\u2019s own figure for every booking it gave one for (Bolt\u2019s order, Yango\u2019s payment ledger), otherwise less the share it kept of that month\u2019s priced bookings it did give one for; the hotel at its fares, its platform fee not taken off.';
+const TIER_BASIS_RULE = 'The tier base is after each platform\u2019s commission: Uber after its fee; Bolt and Yango after theirs \u2014 the platform\u2019s own figure for every booking it gave one for (Bolt\u2019s order, Yango\u2019s payment ledger), otherwise less the share it kept of that month\u2019s priced bookings it did give one for; the hotel at its fares, its platform fee not taken off.';
 /* A MONTH WORKED OUT BEFORE THE BASE WAS NETTED (the review of TIERNET).
    Its rows carry no commission basis, so the route's `commission` is null,
    and their figure is driver_day.money: Bolt and Yango at their trip PRICES.
@@ -127,7 +195,7 @@ const TIER_BASIS_RULE = 'Money in is after each platform\u2019s commission: Uber
    November 2026 row from the deploy until the next tier pass (00:20 or 12:20
    Dubai) works the month out again. A month not yet final is last month,
    and the pass works last month out at every run. */
-const tierBasisBefore = (m, final) => `Money in for ${m} was worked out before Bolt and Yango counted after their commission: Uber after its fee, Bolt and Yango at their trip prices before their commission, the hotel at its fares.${final ? '' : ' It is worked out again, after their commission, at the next run (00:20 or 12:20 Dubai).'}`;
+const tierBasisBefore = (m, final) => `The tier base for ${m} was worked out before Bolt and Yango counted after their commission: Uber after its fee, Bolt and Yango at their trip prices before their commission, the hotel at its fares.${final ? '' : ' It is worked out again, after their commission, at the next run (00:20 or 12:20 Dubai).'}`;
 const pctOf = (k) => `${(Number(k) * 100).toFixed(1)}%`;
 /* `c` is the route's month basis; null either because the reader does not
    hold EARN (shaped away: the rule, with no figures behind it) or because
@@ -143,7 +211,7 @@ function tierBasis(c, month, { noEarn = false, final = false } = {}) {
   const yango = part(c.yango,
     (p, n) => `Yango after its commission \u2014 less its own fee for each booking its payment ledger carries one for, otherwise less the ${p} Yango kept of the price of the ${n} priced ${m} bookings the ledger carries a fee for`,
     `Yango\u2019s payment ledger carries no fee for a priced ${m} booking, so its commission could not be measured \u2014 a driver with Yango money it carries no fee for has no tier`);
-  return `Money in is after each platform\u2019s commission: Uber after its fee; ${bolt}; ${yango}; the hotel at its fares, its platform fee not taken off.`;
+  return `The tier base is after each platform\u2019s commission: Uber after its fee; ${bolt}; ${yango}; the hotel at its fares, its platform fee not taken off.`;
 }
 const tabs = (on) => tabBar(TABS, on, (id) => (id === 'tiers' ? href('driver-category', 'tiers') : href('driver-category')));
 
@@ -151,82 +219,118 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   if (param === 'tiers') return renderTiers(root, sub);
   const gen = currentGen();
   root.append(tabs('categories'));
-  const want = CAT_KEYS.includes(param) ? param : 'all';
+  const wantCat = CAT_KEYS.includes(param) ? param : null;
   const wantFlag = FLAG_KEYS.includes(sub) ? sub : null;
-  const tilesP = panel('Who is in which category', 'Set by a person from HR\u2019s information. Click a count to show only those people.', 'dcat-counts');
-  const flagsP = panel('Flags', 'What needs a person\u2019s attention. Click one to show only those people.', 'dcat-flags');
+  const tilesP = panel('Categories today', 'Click a figure to list the people behind it.', 'dcat-counts');
+  const flagsP = panel('Checks', 'What needs a person\u2019s attention. Click one to list the people.', 'dcat-flags');
   const editP = panel('Set a category', null, 'dcat-edit');
   const histP = panel('History', null, 'dcat-history');
   histP.panel.hidden = true;
-  const tblP = panel('People', null, 'dcat-people');
-  root.append(tilesP.panel, flagsP.panel, editP.panel, histP.panel, tblP.panel);
+  const tblP = panel('Drivers by category', null, 'dcat-people');
+  const meanP = panel('What each category means', 'And how the driver is paid.', 'dcat-means');
+  const setupAt = el('div');
+  root.append(setupAt, tilesP.panel, flagsP.panel, editP.panel, histP.panel, tblP.panel, meanP.panel);
   loading(tilesP.body); loading(tblP.body);
 
-  let data;
-  try { data = await api(`/api/driver-category?_=${Date.now()}`); } catch (e) {
-    if (!alive(gen)) return;
-    tilesP.body.innerHTML = ''; tblP.body.innerHTML = '';
-    tilesP.body.append(note(`The categories could not be read: ${e.message || e}`, 'bad'));
-    flagsP.panel.remove(); editP.panel.remove();
+  const [data, th] = await Promise.all([
+    api(`/api/driver-category?_=${Date.now()}`).catch((e) => ({ _err: e })),
+    api(`/api/driver-category/thresholds?_=${Date.now()}`).catch((e) => ({ _err: e }))]);
+  if (!alive(gen)) return;
+  if (data._err) {
+    tilesP.body.innerHTML = ''; tblP.panel.remove(); flagsP.panel.remove(); editP.panel.remove(); meanP.panel.remove();
+    const m = data._err.message || String(data._err);
+    tilesP.body.append(note(`The categories could not be read: ${m}`, 'bad'));
+    answer(root, 'driver-category', { err: m });
     return;
   }
-  if (!alive(gen)) return;
-  const rows = data.rows || [];
+  const work = workOf(data.rows || []);
+  const rows = work.people;
   const rules = data.rules || {};
+  const days = rules.not_set_days || 60;
   const byId = new Map(rows.map((r) => [r.person_id, r]));
   /* What this reader's role does not see: from the answer's own _withheld,
      and from the role's levels (a class with nothing to hide in this answer
      is still not the reader's). */
   const wh = data._withheld || {};
   /* The route says what this reader sees on it (data.sees): the HR officer
-     sees bookings and driver cash HERE though his role holds neither
+     sees bookings and driver cash HERE though the role holds neither
      elsewhere. Failing that, the role's own levels. */
   const hidden = (cls) => Boolean(cls) && (cls in wh
     || (data.sees && cls in data.sees ? data.sees[cls] !== true : levelOf(cls) !== 'F'));
   const noBK = hidden('BK');
   const picked = new Set();
-  const state = { term: '', everyone: noBK, tierK: '' };
-  const inScope = (r) => state.everyone || r.category || (r.last_trip && daysAgo(r.last_trip) <= ACTIVE_DAYS);
+  const drove180 = (r) => Boolean(r.last_trip) && daysAgo(r.last_trip) <= ACTIVE_DAYS;
+
+  /* ONE LIST, FOUR WAYS IN: the working list (no category, drove in the last
+     60 days), everybody who drove in the last 180, every record, or one
+     category or check from the address. The bare address opens the working
+     list while anybody is on it. */
+  const listKey = wantFlag || wantCat ? null : param === 'all' || param === 'recent' ? param : noBK ? 'all' : work.todo ? 'not_set' : 'recent';
+  const flag = wantFlag || (listKey === 'not_set' ? 'not_set' : null);
+  const state = { term: '', tierK: '' };
+  const inList = (r) => (listKey === 'recent' ? drove180(r) : true) && catMatches(r, wantCat) && (!flag || flagOn(r, flag));
+  const listSays = [
+    wantCat ? CAT_KEY_LABEL[wantCat] : null,
+    flag === 'not_set' ? `no category, drove in the last ${days} days` : flag ? FLAGS.find((f) => f[0] === flag)[1] : null,
+    listKey === 'recent' ? `drove in the last ${ACTIVE_DAYS} days` : null,
+  ].filter(Boolean).join(', ');
+
+  /* ── the order things are made in, and the page's answer ──────────── */
+  const month = th._err ? null : th.last_month;
+  const sets = th._err ? null : (th.in_force?.[month] || []).length;
+  const tiered = rows.filter((r) => r.tier?.tier).length;
+  setUpPanel(setupAt, setUpSteps({ work, noBK, sets, month: month || rows.find((r) => r.tier)?.tier?.month || null, tiered, days }), href('driver-category', 'all', 'not_set'));
+  const flagN = (k) => rows.filter((r) => flagOn(r, k)).length;
+  answer(root, 'driver-category', { tab: 'categories', days, hidden: noBK, recent: work.recent, todo: work.todo, people: rows.length,
+    unset: rows.filter((r) => !r.category).length, sets, month: month ? monthLong(month) : null, tiered,
+    driving: noBK ? null : flagN('drove_after'), live: hidden('COND') ? null : flagN('still_live'), owes: hidden('CASH') ? null : flagN('owes') });
 
   /* ── the counts ───────────────────────────────────────────────────── */
   const cnt = (k) => rows.filter((r) => catMatches(r, k)).length;
+  /* A nought has nobody behind it, so it is not a link to an empty list. */
+  const toCat = (k) => (cnt(k) ? href('driver-category', k) : null);
   tilesP.body.innerHTML = '';
   tilesP.body.append(kpiRow([
-    { label: 'Company', value: fmt(cnt('company')), key: 'company', to: href('driver-category', 'company', wantFlag),
-      sub: `${fmt(cnt('company.new'))} new · ${fmt(cnt('company.commissioned'))} commissioned · ${fmt(cnt('company.fixed_salary'))} fixed salary` },
-    { label: 'Investor', value: fmt(cnt('investor')), key: 'investor', to: href('driver-category', 'investor', wantFlag) },
-    { label: 'Cancelled', value: fmt(cnt('cancelled')), key: 'cancelled', to: href('driver-category', 'cancelled', wantFlag) },
-    { label: 'Not yet set', value: fmt(cnt('unset')), key: 'unset', tone: cnt('unset') ? 'warn' : null,
-      to: href('driver-category', 'unset', wantFlag),
-      sub: noBK ? 'who of them is driving is not shown to your role (bookings)'
-        : `${fmt(rows.filter((r) => !r.category && r.last_trip && daysAgo(r.last_trip) <= ACTIVE_DAYS).length)} of them drove in the last ${ACTIVE_DAYS} days` },
+    noBK ? { label: 'To categorize now', glance: true, na: 'who drove is not shown to your role', key: 'todo' }
+      : { label: 'To categorize now', value: fmt(work.todo), key: 'todo', tone: work.todo ? 'warn' : null, to: work.todo ? href('driver-category', 'all', 'not_set') : null,
+        sub: `drove in the last ${days} days, no category` },
+    { label: 'Company drivers', value: fmt(cnt('company')), key: 'company', to: toCat('company'),
+      sub: `New ${fmt(cnt('company.new'))} · Commissioned ${fmt(cnt('company.commissioned'))} · Fixed Salary ${fmt(cnt('company.fixed_salary'))}` },
+    { label: 'Investors', value: fmt(cnt('investor')), key: 'investor', to: toCat('investor') },
+    { label: 'Cancelled', value: fmt(cnt('cancelled')), key: 'cancelled', to: toCat('cancelled'),
+      sub: cnt('cancelled') ? null : 'their checks start with the first one' },
+    { label: 'Not yet categorized', value: fmt(cnt('unset')), key: 'unset', to: toCat('unset'), sub: `of ${countOf(rows.length, 'person record')}` },
   ]));
-  tilesP.body.append(el('p', 'cap', `Every person record is here: ${countOf(rows.length, 'person', 'people')}. `
-    + `Showing ${want === 'all' ? 'every category' : esc(CAT_KEY_LABEL[want])}${wantFlag ? `, flagged \u201c${esc(FLAGS.find((f) => f[0] === wantFlag)[1].toLowerCase())}\u201d` : ''}. `
-    + `<a href="${href('driver-category')}">Show all</a>`));
+  if (work.company) {
+    tilesP.body.append(el('p', 'cap', `${work.company === 1 ? 'One record is' : `${fmt(work.company)} records are`} the company’s own Uber account${work.company === 1 ? '' : 's'}, not ${work.company === 1 ? 'a driver' : 'drivers'}: left off.`));
+  }
   const notShown = ['BK', 'CASH', 'HR', 'COND'].filter(hidden);
   if (notShown.length) {
-    tilesP.body.append(note(`Your role does not see ${notShown.map((c) => CLASS_WORD[c]).join(', ')}, so the cells and flags built on them `
+    tilesP.body.append(note(`Your role does not see ${notShown.map((c) => CLASS_WORD[c]).join(', ')}, so the cells and checks built on them `
       + 'say \u201cnot shown\u201d rather than a value. The Owner can change what a role sees on the Access page.'));
   }
 
-  /* ── the flags ────────────────────────────────────────────────────── */
+  /* ── the checks ───────────────────────────────────────────────────── */
   flagsP.body.innerHTML = '';
-  const fl = el('div', 'dcat-flagrow');
-  fl.innerHTML = FLAGS.map(([k, label, tone, cls]) => {
+  const fl = el('div', 'chips');
+  /* A cancelled driver with nothing on their account is not one who owes
+     nothing: counted beside the debt, never as part of the nought. */
+  const judged = rows.filter((r) => r.flags?.owes).length;
+  const unknown = rows.filter((r) => r.flags?.owes?.state === 'nothing_recorded').length;
+  fl.innerHTML = CHECKS.map(([k, label, , cls]) => {
     if (hidden(cls)) {
-      return `<span class="pill dim" data-flag="${k}" title="${esc(CLASS_WORD[cls])} are not shown to your role">${esc(label)} \u00b7 not shown</span>`;
+      return `<span class="chip" data-flag="${k}" title="${esc(CLASS_WORD[cls])} are not shown to your role">${esc(label)} \u00b7 not shown</span>`;
     }
-    const n = rows.filter((r) => flagOn(r, k)).length;
-    const on = wantFlag === k;
-    return `<a class="pill ${n ? tone : 'dim'}${on ? ' on' : ''}" data-flag="${k}" href="${on ? href('driver-category', want === 'all' ? null : want) : href('driver-category', want === 'all' ? 'all' : want, k)}">${esc(label)} \u00b7 ${fmt(n)}</a>`;
+    const n = flagN(k);
+    const on = flag === k;
+    return `<a class="chip${on ? ' on' : ''}" data-flag="${k}"${on ? ' aria-current="true"' : ''} href="${on && wantFlag ? href('driver-category', wantCat || 'all') : href('driver-category', wantCat || 'all', k)}">${esc(label)} \u00b7 ${fmt(n)}${k === 'owes' && unknown ? ` (${fmt(unknown)} not known)` : ''}</a>`;
   }).join(' ');
   flagsP.body.append(fl);
-  flagsP.body.append(el('p', 'cap', [
-    'The first three judge a cancellation \u2014 the one in force, or one dated ahead.',
+  flagsP.body.append(el('p', 'cap', judged ? `The last three look at ${countOf(judged, 'driver')} whose contract ended or has an end date.`
+    : 'Nobody is marked Cancelled yet, so the last three have nobody to look at.'));
+  flagsP.body.append(note([
     esc(data.notes?.still_live || ''), esc(data.notes?.owes || ''),
-    `Not yet set counts people with a completed booking in the last ${fmt(rules.not_set_days || 60)} days.`,
-    `A New Driver moves to Commissioned on day ${fmt((rules.new_days || 90) + 1)} counted from his \u201cNew since\u201d date, by the daily job; he is flagged ${fmt(rules.nearing_days || 14)} days before.`,
+    `A New Driver moves to Commissioned on day ${fmt((rules.new_days || 90) + 1)} counted from their \u201cNew since\u201d date, by the daily job, and is listed here ${fmt(rules.nearing_days || 14)} days before.`,
   ].filter(Boolean).join(' ')));
 
   /* ── the editor ───────────────────────────────────────────────────── */
@@ -270,10 +374,10 @@ export async function renderDriverCategory(root, param = null, sub = null) {
       f.querySelector('#dcf-hint').textContent = c === 'cancelled'
         ? 'A cancellation takes effect on its cancellation date unless you give another date.'
         : isNew
-          ? `A tier needs the category to cover a whole month, so date it from when he actually started. Day ${(rules.new_days || 90) + 1} is New since + ${rules.new_days || 90} days. Left empty: his current start if he is already a New Driver, otherwise the effective date. A start already ${rules.new_days || 90} days gone is moved to Commissioned at the next daily run.`
+          ? `A tier needs the category to cover a whole month, so date it from when they actually started. Day ${(rules.new_days || 90) + 1} is New since + ${rules.new_days || 90} days. Left empty: their current start if they are already a New Driver, otherwise the effective date. A start already ${rules.new_days || 90} days gone is moved to Commissioned at the next daily run.`
           : 'Left empty, the effective date is today. A change dated before a later one is kept, but the later one still applies.'
             + (c === 'company' || c === 'investor'
-              ? ' A tier needs the category to cover a whole month: for last month\u2019s tier, date it from when he actually started.' : '');
+              ? ' A tier needs the category to cover a whole month: for last month\u2019s tier, date it from when they actually started.' : '');
       f.querySelector('button[type=submit]').disabled = !n;
     };
     f.oninput = sync;
@@ -295,7 +399,7 @@ export async function renderDriverCategory(root, param = null, sub = null) {
           said.push(`${byId.get(s.person_id)?.name || `p${s.person_id}`}: kept, but a later change still applies today \u2014 ${catText(s.current)} from ${shortDay(s.current.since)}.`);
         }
         for (const m of r.will_move || []) {
-          said.push(`${byId.get(m.person_id)?.name || `p${m.person_id}`}: New since ${shortDay(m.new_since)}, so day 91 (${shortDay(m.day91)}) has passed \u2014 he will be moved to Commissioned at the next daily run.`);
+          said.push(`${byId.get(m.person_id)?.name || `p${m.person_id}`}: New since ${shortDay(m.new_since)}, so day 91 (${shortDay(m.day91)}) has passed: they will be moved to Commissioned at the next daily run.`);
         }
         /* Drawn again from a fresh read, so the counts, the flags and the
            table all show the save; the answer rides across the redraw. */
@@ -335,16 +439,16 @@ export async function renderDriverCategory(root, param = null, sub = null) {
       if (!alive(gen) || mine !== histSeq) return;
       histP.body.innerHTML = '';
       histP.body.append(el('p', 'cap', `Now: ${catBadge(h.current || {}, { next: h.next })} `
-        + `${h.day91 ? `\u00b7 New since ${esc(shortDay(h.new_since))}, day 91 ${esc(shortDay(h.day91))} ` : ''}`
+        + `${h.day91 ? `\u00b7 New since ${esc(dateStr(h.new_since))}, day 91 ${esc(dateStr(h.day91))} ` : ''}`
         + `\u00b7 ${entity('driver', personAddr(id), 'open the driver page')}`));
       if (!h.rows.length) { histP.body.append(note('No category has ever been set for this person.')); return; }
       histP.body.append(tableFrom(h.rows, [
         { label: 'Set', key: 'set_at', render: (x) => `${dateStr(x.set_at)} <small class="dim">${esc(x.set_by || '')}</small>` },
         { label: 'Category', key: 'category', render: (x) => catBadge(x) + (x.is_current ? ' <small>in force</small>' : x.is_next ? ' <small>dated ahead</small>' : '') },
-        { label: 'Effective from', key: 'effective_from', render: (x) => esc(`${shortDay(x.effective_from)} ${String(x.effective_from).slice(0, 4)}`) },
-        { label: 'New since', key: 'new_since', render: (x) => esc(x.new_since ? `${shortDay(x.new_since)} ${String(x.new_since).slice(0, 4)}` : '') },
+        { label: 'Effective from', key: 'effective_from', render: (x) => esc(dateStr(x.effective_from)) },
+        { label: 'New since', key: 'new_since', absent: 'only a New Driver has one', render: (x) => esc(x.new_since ? dateStr(x.new_since) : '') },
         { label: 'Source', key: 'source', render: (x) => (x.source === 'auto_90_day' ? 'the 90-day rule' : 'by hand') },
-        { label: 'Note', key: 'note', render: (x) => esc(x.note || '') },
+        { label: 'Note', key: 'note', absent: 'none was written', render: (x) => esc(x.note || '') },
       ]));
     } catch (e) {
       if (!alive(gen) || mine !== histSeq) return;
@@ -352,46 +456,66 @@ export async function renderDriverCategory(root, param = null, sub = null) {
     }
   };
 
-  /* ── the table ────────────────────────────────────────────────────── */
-  const bar = el('div', 'toolbar');
-  bar.innerHTML = `<input id="dcq" type="search" placeholder="Search by name${hidden('HR') ? '' : ', HR ID'} or platform\u2026">
-    <label class="cap"><input type="checkbox" id="dcall"${state.everyone ? ' checked' : ''}${noBK ? ' disabled' : ''}> everyone, not only people who drove in the last ${ACTIVE_DAYS} days or have a category${noBK ? ' (who drove is not shown to your role, so everyone is shown)' : ''}</label>
-    <select id="dctier" aria-label="Tier"><option value="">Every tier</option>${TIER_KEYS.map((k) => `<option value="${k}">${esc(TIER_KEY_LABEL[k])}</option>`).join('')}</select>
-    <span class="cap" id="dcn"></span>`;
-  tblP.panel.insertBefore(bar, tblP.body);
+  /* ── the list ─────────────────────────────────────────────────────── */
+  const chips = el('div', 'chips');
+  const chip = (on, to, words, n) => `<a class="chip${on ? ' on' : ''}" href="${to}"${on ? ' aria-current="true"' : ''}>${esc(words)} \u00b7 ${n}</a>`;
+  chips.innerHTML = [
+    noBK ? '' : chip(flag === 'not_set' && !wantCat, href('driver-category', 'all', 'not_set'), `To categorize now (${days} days)`, fmt(work.todo)),
+    noBK ? '' : chip(listKey === 'recent', href('driver-category', 'recent'), `Drove in the last ${ACTIVE_DAYS} days`, fmt(rows.filter(drove180).length)),
+    chip(listKey === 'all', href('driver-category', 'all'), 'Everyone', fmt(rows.length)),
+    wantCat || (flag && flag !== 'not_set') ? chip(true, href('driver-category', wantCat || 'all', wantFlag), listSays, fmt(rows.filter(inList).length)) : '',
+  ].join('');
+  const base = rows.filter(inList);
+  /* A column nobody on this list has a value in is left out: Tier read "no
+     tier" on all 323 rows, HR number is HR's own or nothing, and the checks
+     column repeated the category. */
+  const withHr = hidden('HR') || base.some((r) => hrNumbers(r).length);
   const tierMonth = rows.find((r) => r.tier)?.tier?.month || null;
+  const withTier = base.some((r) => r.tier?.tier);
+  const withFlags = base.some((r) => flagChips(r));
+  const bar = el('div', 'toolbar');
+  bar.innerHTML = `<input id="dcq" type="search" placeholder="Search by name${withHr && !hidden('HR') ? ', HR number' : ''} or platform\u2026">
+    ${withTier ? `<select id="dctier" aria-label="Tier"><option value="">Every tier</option>${TIER_KEYS.map((k) => `<option value="${k}">${esc(TIER_KEY_LABEL[k])}</option>`).join('')}</select>` : ''}
+    <span class="cap" id="dcn"></span>`;
+  tblP.panel.insertBefore(chips, tblP.body);
+  tblP.panel.insertBefore(bar, tblP.body);
   const cols = [
     ...(editable ? [{ label: '', key: '_pick', render: (r) => `<input type="checkbox" data-pick="${r.person_id}"${picked.has(r.person_id) ? ' checked' : ''} aria-label="choose ${esc(r.name || '')}">` }] : []),
     { label: 'Driver', key: 'name', render: (r) => entity('driver', personAddr(r.person_id), r.name || `p${r.person_id}`) },
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '<span class="ent-off" title="no day of work and no platform account names a fleet">\u2014</span>') },
-    { label: 'HR ID', key: 'hr_employee_ids', render: (r) => (hidden('HR') ? withheldCell('HR')
-      : r.hr_employee_ids?.length ? esc(r.hr_employee_ids.join(', '))
-        : '<span class="ent-off" title="none of his accounts is on the latest HR export">\u2014</span>') },
+    ...(withHr ? [{ label: 'HR number', key: '_hr', sortValue: (r) => hrNumbers(r).join(' '), render: (r) => (hidden('HR') ? withheldCell('HR')
+      : hrNumbers(r).length ? esc(hrNumbers(r).join(', '))
+        : `<span class="ent-off" title="${r.hr_employee_ids?.length ? 'HR has a record of this person without an employee number' : 'none of their accounts is on the latest HR export'}">\u2014</span>`) }] : []),
     { label: 'Platforms', key: 'platforms', render: (r) => (r.platforms || []).map((p) => pill(sourceLabel(p), 'plat')).join('') },
     { label: 'Last trip', key: 'last_trip', render: (r) => (noBK ? withheldCell('BK')
-      : r.last_trip ? `${shortDay(r.last_trip)} <small class="dim">${fmt(daysAgo(r.last_trip))}d ago</small>` : '<span class="ent-off">never</span>') },
+      : r.last_trip ? `${dateStr(r.last_trip).replace(/ /g, '\u00a0')}<small class="csub">${daysAgo(r.last_trip) <= 0 ? 'today' : `${countOf(daysAgo(r.last_trip), 'day')} ago`}</small>` : '<span class="ent-off">never</span>') },
     /* Since and who set it ride under the badge: two columns of their own
        pushed the Set button off a 1440-pixel screen. */
     { label: 'Category', key: '_cat', sortValue: (r) => CAT_KEYS.indexOf(catKey(r)),
       render: (r) => catBadge(r) + (r.category
-        ? `<br><small class="dim">since ${esc(shortDay(r.since))} \u00b7 ${r.source === 'auto_90_day' ? 'the 90-day rule' : esc(r.set_by || 'unknown')}</small>` : '') },
+        ? `<br><small class="dim">since ${esc(dateStr(r.since))} \u00b7 ${r.source === 'auto_90_day' ? 'the 90-day rule' : esc(r.set_by || 'unknown')}</small>` : '') },
     /* Last month's tier: provisional until the 5th, then final. */
-    { label: tierMonth ? `Tier, ${monthLong(tierMonth)}` : 'Tier', key: '_tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier?.tier ?? 'none'),
-      render: (r) => tierBadge(r.tier) },
-    { label: 'Flags', key: '_flags', sortValue: (r) => FLAG_KEYS.filter((k) => flagOn(r, k)).length, render: flagChips },
-    { label: '', key: '_act', render: (r) => `<button type="button" class="btn" data-hist="${r.person_id}">History</button>`
-      + (editable ? ` <button type="button" class="btn" data-set="${r.person_id}">Set</button>` : '') },
+    ...(withTier ? [{ label: tierMonth ? `Tier, ${monthLong(tierMonth)}` : 'Tier', key: '_tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier?.tier ?? 'none'),
+      render: (r) => tierBadge(r.tier) }] : []),
+    ...(withFlags ? [{ label: 'Checks', key: '_flags', sortValue: (r) => FLAG_KEYS.filter((k) => k !== 'not_set' && flagOn(r, k)).length, render: flagChips }] : []),
+    /* No History button where nothing was ever set: a change is never
+       deleted, so no category and none dated ahead means no history. */
+    ...(editable || base.some((r) => r.category || r.next) ? [{ label: '', key: '_act', render: (r) => (r.category || r.next ? `<button type="button" class="btn" data-hist="${r.person_id}">History</button>` : '')
+      + (editable ? ` <button type="button" class="btn" data-set="${r.person_id}">Set</button>` : '') }] : []),
   ];
-  const listNow = () => rows.filter((r) => (wantFlag || want !== 'all' ? true : inScope(r))
-    && catMatches(r, want === 'all' ? null : want) && (!wantFlag || flagOn(r, wantFlag))
-    && (!state.tierK || (r.tier && tierKey(r.tier) === state.tierK))
-    && (!state.term || `${r.name || ''} ${hidden('HR') ? '' : (r.hr_employee_ids || []).join(' ')} ${(r.platforms || []).join(' ')}`.toLowerCase().includes(state.term)));
+  const listNow = () => base.filter((r) => (!state.tierK || (r.tier && tierKey(r.tier) === state.tierK))
+    && (!state.term || `${r.name || ''} ${hidden('HR') ? '' : hrNumbers(r).join(' ')} ${(r.platforms || []).map(sourceLabel).join(' ')} ${(r.platforms || []).join(' ')}`.toLowerCase().includes(state.term)));
   function drawTable() {
     const list = listNow();
-    bar.querySelector('#dcn').textContent = `${countOf(list.length, 'person', 'people')} shown`;
+    bar.querySelector('#dcn').innerHTML = `Showing ${fmt(list.length)} of ${fmt(rows.length)}${listSays ? ` (${esc(listSays)})` : ''}`
+      + (listKey === 'all' ? '' : ` \u00b7 <a class="lnk" href="${href('driver-category', 'all')}">Show all ${fmt(rows.length)}</a>`);
     tblP.body.innerHTML = '';
-    if (!list.length) { tblP.body.append(note(state.term ? `Nobody here matches \u201c${state.term}\u201d.` : 'Nobody is in this view.')); return; }
-    tblP.body.append(tableFrom(list, cols, { sortable: true, sortId: 'dcat', defaultSort: { key: '_flags', dir: 'desc' } }));
+    if (!list.length) { tblP.body.append(note(state.term ? `Nobody here matches \u201c${state.term}\u201d.` : flag === 'not_set' ? `Everybody who drove in the last ${days} days has a category.` : 'Nobody is on this list.')); return; }
+    const done = list.filter((r) => r.category).length;
+    /* The longest silent last on the working list: who drove yesterday first. */
+    const sorted = noBK ? list : [...list].sort((a, b) => String(b.last_trip || '').localeCompare(String(a.last_trip || '')));
+    tblP.body.append(tableFrom(sorted, cols, { sortable: true, sortId: 'dcat', ...(withFlags ? { defaultSort: { key: '_flags', dir: 'desc' } } : {}),
+      foot: { label: '', name: countOf(list.length, 'driver'), _cat: `${fmt(done)} categorized` } }));
   }
   tblP.body.addEventListener('change', (e) => {
     const id = Number(e.target?.dataset?.pick);
@@ -406,9 +530,17 @@ export async function renderDriverCategory(root, param = null, sub = null) {
     if (s && editP.fill) { const id = Number(s.dataset.set); picked.clear(); picked.add(id); drawTable(); editP.fill(byId.get(id) || {}); }
   });
   bar.querySelector('#dcq').oninput = (e) => { state.term = e.target.value.trim().toLowerCase(); drawTable(); };
-  bar.querySelector('#dcall').onchange = (e) => { state.everyone = e.target.checked; drawTable(); };
-  bar.querySelector('#dctier').onchange = (e) => { state.tierK = e.target.value; drawTable(); };
+  if (withTier) bar.querySelector('#dctier').onchange = (e) => { state.tierK = e.target.value; drawTable(); };
   drawTable();
+
+  /* ── what each one means ──────────────────────────────────────────── */
+  const kinds = ['company.new', 'company.commissioned', 'company.fixed_salary', 'investor', 'cancelled', 'unset'];
+  meanP.body.append(tableFrom(kinds.map((k) => ({ k, n: cnt(k) })), [
+    { label: 'Category', key: 'k', render: (x) => `<a class="ent" href="${href('driver-category', x.k)}">${esc(CAT_KEY_LABEL[x.k])}</a>` },
+    { label: 'What it means', key: '_m', render: (x) => esc(CAT_MEANS[x.k]) },
+    { label: 'People today', key: 'n', num: true, render: (x) => fmt(x.n) },
+  ], { compact: true, foot: { label: 'Every person record', n: fmt(rows.length) } }));
+
   /* Only when somebody is or was an investor (investor_fees.js). Marking one
      redraws this page, so the panel appears with the category that needs it. */
   await investorFees(editP.panel, { editable, live: () => alive(gen), redraw: () => { if (alive(gen)) window.dispatchEvent(new HashChangeEvent('hashchange')); } });
@@ -428,26 +560,88 @@ const shiftMonth = (m, n) => {
   return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7);
 };
 let tierFlash = null;
+/* Two decimals, no "AED": the column head carries the unit. */
+const aed = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Did they drive at all that month? A person with no day of work and no
+    money has no tier base; AED 0.00 said they drove for nothing. */
+export const idle = (r) => !(Number(r.days_driven) > 0) && !(Number(r.revenue) !== 0 && r.revenue != null) && !(Number(r.money_gross) > 0);
+
+/** The rows with no tier, grouped by the reason the server gave. */
+export function reasonsOf(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    if (r.tier) continue;
+    const key = r.reason || 'none';
+    if (!by.has(key)) by.set(key, { key, why: r.reason_text || 'no reason was recorded', n: 0 });
+    by.get(key).n += 1;
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n);
+}
+
+/** THE TIER BASE, ADDED UP: what the drivers' money was before Bolt's and
+    Yango's commission, what came off for each, and what is left. Only rows
+    whose figure is known are in it, so the lines meet the total to the fil;
+    `unknown` counts the drivers whose commission could not be measured. */
+export function baseOf(rows, commission) {
+  const has = rows.filter((r) => r.revenue != null && !idle(r));
+  if (!has.length) return { drivers: 0, unknown: rows.filter((r) => r.revenue == null && r.money_gross != null).length };
+  const c = (k) => has.reduce((a, r) => a + Math.round(Number(r[k] || 0) * 100), 0) / 100;
+  const v = has.map((r) => Number(r.revenue)).sort((a, b) => a - b);
+  const mid = v.length >> 1;
+  const netted = Boolean(commission) && has.every((r) => r.money_gross != null);
+  return { drivers: has.length, total: c('revenue'), median: v.length % 2 ? v[mid] : Math.round((v[mid - 1] + v[mid]) * 50) / 100, highest: v.at(-1),
+    unknown: rows.filter((r) => r.revenue == null && r.money_gross != null).length,
+    ...(netted ? { gross: c('money_gross'), bolt: c('bolt_off'), yango: c('yango_off') } : {}) };
+}
+function drawBase(host, b, month, { noEarn, final, commission }) {
+  host.innerHTML = '';
+  if (noEarn) { host.append(note(`Your role does not see what a driver brings in, so the sum is not shown. ${TIER_BASIS_RULE}`)); return; }
+  if (!b.drivers) { host.append(note(`No driver has a tier base for ${monthLong(month)}.`)); return; }
+  const share = (x, own, none) => (!x || x.kept == null ? none : `${own}; for the rest ${pctOf(x.kept)}, measured on ${countOf(x.bookings, 'priced booking')}`);
+  host.append(statement([
+    b.gross == null ? null : { label: 'Revenue before Bolt\u2019s and Yango\u2019s commission', value: money(b.gross), note: `${countOf(b.drivers, 'driver')}. Uber is already after its fee; hotel trips are at their fares.` },
+    b.gross == null ? null : { label: 'Less: Bolt\u2019s commission and booking fee', value: `\u2212${money(b.bolt)}`, note: share(commission.bolt, 'Bolt\u2019s own figure for each order it sent', `Bolt sent no order for a priced booking in ${monthLong(month)}`) },
+    b.gross == null ? null : { label: 'Less: Yango\u2019s commission', value: `\u2212${money(b.yango)}`, note: share(commission.yango, 'Yango\u2019s own fee for each booking it lists', `Yango listed no fee for a priced booking in ${monthLong(month)}`) },
+    b.gross == null ? null : { label: 'Less: hotel platform fee', na: 'Not taken off: it was not part of the tier decision.' },
+    { label: T.TIER_BASE, kind: 'total', value: money(b.total), note: `Median ${money(b.median)} a driver, highest ${money(b.highest)}.` },
+  ]));
+  if (b.unknown) host.append(el('p', 'cap', `${countOf(b.unknown, 'driver')} not in it: the commission on part of their trips is not known.`));
+  host.append(note(`${DEF[T.TIER_BASE]} ${tierBasis(commission, month, { final })}`));
+}
 
 export async function renderTiers(root, monthParam = null) {
   const gen = currentGen();
   root.append(tabs('tiers'));
+  const setupAt = el('div');
+  const monthP = panel('Tiers', null, 'tier-month');
+  const baseP = panel('How the tier base is built', 'Revenue after platform commission; hotel trips at their fares.', 'tier-base');
+  const ovP = panel('Override a tier', null, 'tier-override');
   const setsP = panel('Thresholds', null, 'tier-sets');
   const addP = panel('Add a threshold set', null, 'tier-add');
-  const ovP = panel('Override a tier', null, 'tier-override');
-  const monthP = panel('Tiers', null, 'tier-month');
-  root.append(setsP.panel, addP.panel, ovP.panel, monthP.panel);
+  /* The month's tiers first: they are what the reader came for. The marks
+     they are judged by, and the form that sets them, come after. */
+  root.append(setupAt, monthP.panel, baseP.panel, ovP.panel, setsP.panel, addP.panel);
   loading(setsP.body); loading(monthP.body);
   const asked = /^\d{4}-\d{2}$/.test(String(monthParam || '')) ? monthParam : null;
-  const [th, tm] = await Promise.all([
+  const [th, tm, list] = await Promise.all([
     api(`/api/driver-category/thresholds?${asked ? `month=${asked}&` : ''}_=${Date.now()}`).catch((e) => ({ _err: e })),
     api(`/api/driver-category/tiers?${asked ? `month=${asked}&` : ''}_=${Date.now()}`).catch((e) => ({ _err: e })),
+    /* For the checklist: how many who drove have a category. */
+    api(`/api/driver-category?_=${Date.now()}`).catch((e) => ({ _err: e })),
   ]);
   if (!alive(gen)) return;
   /* The month shown: the address's, else last month — worked out here when
      neither read answered, so a failed read is still said, not thrown. */
   const month = asked || th.last_month || tm.month || shiftMonth(dubaiDay().slice(0, 7), -1);
   const editable = canConfigureTiers();
+  const work = list._err ? null : workOf(list.rows || []);
+  const noBK = !list._err && ('BK' in (list._withheld || {}) || (list.sees && 'BK' in list.sees ? list.sees.BK !== true : levelOf('BK') !== 'F'));
+  /* The company's own accounts are judged by nobody (companyRecords()). */
+  const people = (tm.rows || []).filter((r) => !r.company_account);
+  const sets = th._err ? null : (th.in_force?.[month] || []).length;
+  const tieredN = tm._err ? null : people.filter((r) => r.tier).length;
+  setUpPanel(setupAt, setUpSteps({ work, noBK, sets, month, tiered: tieredN, days: list.rules?.not_set_days || 60 }), href('driver-category', 'tiers'));
   /* A save's answer rides across the redraw, to the panel it belongs to —
      and only while this render is still the page. */
   const redraw = (text, tone, where) => {
@@ -471,15 +665,15 @@ export async function renderTiers(root, monthParam = null) {
     const live = th.in_force?.[month] || [];
     if (!live.length) {
       setsP.body.append(note(`No threshold set is in force for ${monthLong(month)}, so nobody has a tier for it: each driver reads `
-        + '\u201cno threshold set matches his group yet\u201d. Add one below and the month is worked out at once.', 'warn'));
+        + '\u201cno threshold set covers their category yet\u201d. Add one below and the month is worked out at once.', 'warn'));
     } else {
       setsP.body.append(tableFrom(live, [
-        { label: 'Group', key: 'category', render: (x) => esc(groupLabel(x)) },
-        { label: 'A from', key: 'a_from', num: true, render: (x) => esc(money(x.a_from)) },
-        { label: 'B from', key: 'b_from', num: true, render: (x) => esc(money(x.b_from)) },
+        { label: 'Who it is for', key: 'category', render: (x) => esc(groupLabel(x)) },
+        { label: 'Tier A from', key: 'a_from', num: true, render: (x) => esc(money(x.a_from)) },
+        { label: 'Tier B from', key: 'b_from', num: true, render: (x) => esc(money(x.b_from)) },
         { label: 'Since', key: 'effective_month', render: (x) => esc(monthLong(x.effective_month)) },
         { label: 'Set by', key: 'set_by', render: (x) => `${esc(x.set_by || '')}${x.note ? ` <small class="dim">${esc(x.note)}</small>` : ''}` },
-        ...(editable ? [{ label: '', key: '_stop', render: (x) => `<button type="button" class="btn" data-stop="${x.id}">Stop this group\u2019s own set</button>` }] : []),
+        ...(editable ? [{ label: '', key: '_stop', render: (x) => `<button type="button" class="btn" data-stop="${x.id}">Stop this set</button>` }] : []),
       ]));
       setsP.body.addEventListener('click', async (e) => {
         const b = e.target.closest?.('[data-stop]');
@@ -514,7 +708,9 @@ export async function renderTiers(root, monthParam = null) {
         <label>B from (AED) <input type="number" name="b_from" min="0" step="1" required></label>
         <label class="wide">Note <input type="text" name="note" maxlength="500"></label>
       </div>
-      <p class="cap">A is last month\u2019s money in at or above \u201cA from\u201d, B at or above \u201cB from\u201d, otherwise C. ${TIER_BASIS_RULE} The set applies from its month on; earlier months keep the set they were judged by.</p>
+      <p class="cap">Tier A: a tier base at or above \u201cA from\u201d. Tier B: at or above \u201cB from\u201d.</p>
+      <p class="cap">Below that, Tier C. The set applies from its month on.</p>
+      <p class="cap">${TIER_BASIS_RULE} Earlier months keep the set they were judged by.</p>
       <div class="dcf-act"><button type="submit" class="btn primary">Add the set</button></div><div id="tsf-out"></div>`;
     addP.body.append(f);
     const $f = (n) => f.elements.namedItem(n);
@@ -543,36 +739,62 @@ export async function renderTiers(root, monthParam = null) {
   /* ── the month's tiers ─────────────────────────────────────────────── */
   monthP.panel.querySelector('h3').textContent = `Tiers for ${monthLong(month)}`;
   monthP.body.innerHTML = '';
-  /* Back no further than the first month ever worked out. */
+  /* The months either side: a link where one was worked out, and in words
+     where none was. With one month on record there was no link at all, so the
+     page looked as if it had no months. */
   const first = tm.first_month || null;
-  const back = first && shiftMonth(month, -1) >= first;
-  const fwd = shiftMonth(month, 1) <= (th.last_month || month);
-  const nav = el('p', 'cap', [
-    back ? `<a href="${href('driver-category', 'tiers', shiftMonth(month, -1))}">\u2039 ${esc(monthLong(shiftMonth(month, -1)))}</a>` : '',
-    fwd ? `<a href="${href('driver-category', 'tiers', shiftMonth(month, 1))}">${esc(monthLong(shiftMonth(month, 1)))} \u203a</a>` : '',
-  ].filter(Boolean).join(' \u00b7 '));
+  const before = shiftMonth(month, -1), after = shiftMonth(month, 1);
+  const today = dubaiDay();
+  const isFinal = Boolean(tm.final_from) && today >= tm.final_from;
+  const nav = el('div', 'dcat-month');
+  nav.innerHTML = [
+    first && before >= first ? `<a class="lnk" href="${href('driver-category', 'tiers', before)}">\u2039 ${esc(monthLong(before))}</a>`
+      : `<span class="dim">\u2039 ${esc(monthLong(before))}${first ? ': before the first month worked out' : ''}</span>`,
+    /* "Final" is said of a tier that was given. A month nobody has a tier for
+       is still open: a row with none is judged again at every run. */
+    !tm.worked_out ? '' : !isFinal ? pill(`Provisional until ${dateStr(tm.final_from)}`, 'warn')
+      : tieredN ? pill(`Final since ${dateStr(tm.final_from)}`, 'ok') : pill('Open: no tier given yet', 'warn'),
+    after <= (th.last_month || month) ? `<a class="lnk" href="${href('driver-category', 'tiers', after)}">${esc(monthLong(after))} \u203a</a>`
+      : `<span class="dim">${esc(monthLong(after))}: not over yet \u203a</span>`,
+  ].filter(Boolean).join('');
   monthP.body.append(nav);
   if (tm._err) {
-    monthP.body.append(note(tm._err.name === 'WithheldError'
-      ? 'Your role does not see drivers, so the month\u2019s tiers are not shown here. The thresholds above are.'
-      : `The tiers could not be read: ${tm._err.message || tm._err}`, tm._err.name === 'WithheldError' ? null : 'bad'));
-    ovP.panel.remove();
+    const held = tm._err.name === 'WithheldError';
+    monthP.body.append(note(held
+      ? 'Your role does not see drivers, so the month\u2019s tiers are not shown here. The thresholds are below.'
+      : `The tiers could not be read: ${tm._err.message || tm._err}`, held ? null : 'bad'));
+    answer(root, 'driver-category', { tab: 'tiers', month: monthLong(month), err: held ? null : (tm._err.message || String(tm._err)), withheld: held });
+    ovP.panel.remove(); baseP.panel.remove();
     return;
   }
-  if (!tm.worked_out) { monthP.body.append(note(tm.not_worked_out || 'Not worked out yet.')); ovP.panel.remove(); return; }
-  const today = dubaiDay();
+  if (!tm.worked_out) {
+    answer(root, 'driver-category', { tab: 'tiers', month: monthLong(month), none: tm.not_worked_out || 'Not worked out yet.' });
+    monthP.body.append(note(tm.not_worked_out || 'Not worked out yet.')); ovP.panel.remove(); baseP.panel.remove(); return;
+  }
   /* Counted here, from the rows this reader was given. */
-  const cnt = (t) => tm.rows.filter((r) => (t ? r.tier === t : !r.tier)).length;
+  const cnt = (t) => people.filter((r) => (t ? r.tier === t : !r.tier)).length;
+  const reasons = reasonsOf(people);
   monthP.body.append(kpiRow([
     { label: 'Tier A', value: fmt(cnt('A')), key: 'tA' }, { label: 'Tier B', value: fmt(cnt('B')), key: 'tB' },
     { label: 'Tier C', value: fmt(cnt('C')), key: 'tC' },
-    { label: 'No tier', value: fmt(cnt(null)), key: 'tnone', sub: 'each with its reason below' },
+    { label: 'No tier', value: fmt(cnt(null)), key: 'tnone', sub: !reasons.length ? null : reasons.length === 1 ? 'all for one reason' : `for ${fmt(reasons.length)} reasons` },
   ]));
-  monthP.body.append(el('p', 'cap', today >= tm.final_from
-    ? `Final since ${esc(shortDay(tm.final_from))}: a tier given then never changes. A driver with no tier is judged again when HR sets his category or a threshold set is added.`
-    : `Provisional until ${esc(shortDay(tm.final_from))}: worked out again at every run until then, because the month\u2019s last statements can still arrive.`));
+  /* ONE REASON IS SAID ONCE: "no category on the month's last day" stood on
+     all 323 rows. More than one is a small table that adds up to the tile. */
+  if (reasons.length === 1) monthP.body.append(el('p', 'cap', `No tier, ${fmt(reasons[0].n)} of ${fmt(people.length)}: ${esc(reasons[0].why)}.`));
+  else if (reasons.length) {
+    monthP.body.append(tableFrom(reasons, [{ label: 'Reason for no tier', key: 'why', render: (x) => esc(x.why) },
+      { label: 'Drivers', key: 'n', num: true, render: (x) => fmt(x.n) }], { compact: true, foot: { label: 'No tier', n: fmt(cnt(null)) } }));
+  }
+  monthP.body.append(note(isFinal
+    ? 'A tier given now never changes. A driver with no tier is judged again when HR sets their category or a threshold set is added.'
+    : `Worked out again at every run until ${dateStr(tm.final_from)}, because the month\u2019s last statements can still arrive.`));
   const noEarn = levelOf('EARN') !== 'F';
-  monthP.body.append(el('p', 'cap', esc(tierBasis(tm.commission, month, { noEarn, final: today >= tm.final_from }))));
+  const base = baseOf(people, tm.commission);
+  drawBase(baseP.body, base, month, { noEarn, final: isFinal, commission: tm.commission });
+  answer(root, 'driver-category', { tab: 'tiers', month: monthLong(month), A: cnt('A'), B: cnt('B'), C: cnt('C'), no: cnt(null), people: people.length,
+    unset: reasons.find((x) => x.key === 'not_set')?.n || 0, oneReason: reasons.length === 1 ? reasons[0].why : null, sets,
+    todo: noBK || !work ? null : work.todo, days: list.rules?.not_set_days || 60, final: isFinal, finalOn: dateStr(tm.final_from) });
   const tstate = { term: '', k: '' };
   const tbar = el('div', 'toolbar');
   tbar.innerHTML = `<input id="tq" type="search" placeholder="Search by name\u2026">
@@ -582,37 +804,46 @@ export async function renderTiers(root, monthParam = null) {
   const host = el('div'); monthP.body.append(host);
   const cols = [
     { label: 'Driver', key: 'name', render: (r) => entity('driver', personAddr(r.person_id), r.name || `p${r.person_id}`) },
-    { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '\u2014') },
-    { label: 'Group', key: 'category', render: (r) => esc(r.category ? catText({ category: r.category, subcategory: r.subcategory }) : 'Not yet set') },
-    { label: 'Money in', key: 'revenue', num: true, render: (r) => (noEarn ? withheldCell('EARN')
-      /* Not "see Why": an earlier reason (not set, not the whole month, a day
-         short of money) is what Why gives when one applies, so the cell says
-         its own reason (the review of TIERNET). */
-      : r.revenue == null ? `<span class="ent-off" title="${esc(r.money_gross == null ? 'no money on file for the month'
-        : `not known after commission: ${tm.reasons?.commission_unmeasured || 'the platform\u2019s commission on part of it could not be measured'}`)}">\u2014</span>`
-        : (r.bolt_off != null || r.yango_off != null)
-          /* What came OFF, not "what Bolt kept" (the review of TIERNET): a Bolt
-             trip price is ride + booking fee − tip (all 64 tipped orders
-             held), so price less Bolt's own net understates Bolt's take by
-             the tip on a tipped order (November 2026: 7 orders, AED 82). The
-             figure after is Bolt's own net either way. */
-          ? `<span title="${esc([`${money(r.money_gross)} before commission`, r.bolt_off != null ? `${money(r.bolt_off)} off for Bolt` : '',
-            r.yango_off != null ? `${money(r.yango_off)} off for Yango` : ''].filter(Boolean).join(' \u00b7 '))}">${esc(money(r.revenue))}</span>`
-          : esc(money(r.revenue))) },
+    { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : '<span class="ent-off" title="no day of work and no platform account names a fleet">\u2014</span>') },
+    { label: 'Category', key: 'category', render: (r) => esc(catText({ category: r.category, subcategory: r.subcategory })) },
+    { label: `${T.TIER_BASE} (AED)`, key: 'revenue', num: true, sortValue: (r) => (r.revenue == null || idle(r) ? -1 : r.revenue), render: (r) => (noEarn ? withheldCell('EARN')
+      /* AED 0.00 stood against 121 people who never drove that month, and a
+         bare dash against 81 more: neither is a sum of money. */
+      : idle(r) ? '<span class="ent-off">did not drive</span>'
+        /* Not "see Why": an earlier reason (not set, not the whole month, a day
+           short of money) is what the reason column gives when one applies, so
+           the cell says its own (the review of TIERNET). */
+        : r.revenue == null ? `<span class="ent-off" title="${esc(r.money_gross == null ? 'no money on file for the month'
+          : `not known after commission: ${tm.reasons?.commission_unmeasured || 'the platform\u2019s commission on part of it could not be measured'}`)}">not known</span>`
+          : (r.bolt_off != null || r.yango_off != null)
+            /* What came OFF, not "what Bolt kept" (the review of TIERNET): a Bolt
+               trip price is ride + booking fee − tip (all 64 tipped orders
+               held), so price less Bolt's own net understates Bolt's take by
+               the tip on a tipped order (November 2026: 7 orders, AED 82). The
+               figure after is Bolt's own net either way. */
+            ? `<span title="${esc([`${money(r.money_gross)} before commission`, r.bolt_off != null ? `${money(r.bolt_off)} off for Bolt` : '',
+              r.yango_off != null ? `${money(r.yango_off)} off for Yango` : ''].filter(Boolean).join(' \u00b7 '))}">${esc(aed(r.revenue))}</span>`
+            : esc(aed(r.revenue))) },
     { label: 'Tier', key: 'tier', sortValue: (r) => ['A', 'B', 'C'].indexOf(r.tier ?? 'none'), render: (r) => tierBadge(r) },
-    { label: 'Why', key: 'reason_text', render: (r) => (r.tier
-      ? (r.threshold && !noEarn ? `<small class="dim">A from ${esc(money(r.threshold.a_from))}, B from ${esc(money(r.threshold.b_from))}</small>` : '')
-        + (r.overridden ? `<br><small>${esc(r.override_reason || '')}</small>` : '')
-      : esc(r.reason_text || '')) },
+    ...(tieredN ? [{ label: 'Judged against (AED)', key: '_against', sortValue: (r) => r.threshold?.a_from ?? -1,
+      render: (r) => (r.tier && r.threshold && !noEarn ? `A from ${esc(aed(r.threshold.a_from))}<small class="csub">B from ${esc(aed(r.threshold.b_from))}</small>` : '')
+        + (r.overridden ? `<small class="csub">Overridden: ${esc(r.override_reason || '')}</small>` : '') }] : []),
+    ...(reasons.length > 1 ? [{ label: 'Reason for no tier', key: 'reason_text', render: (r) => (r.tier ? '' : `<span class="dcat-why">${esc(r.reason_text || '')}</span>`) }] : []),
     ...(editable ? [{ label: '', key: '_ov', render: (r) => `<button type="button" class="btn" data-ov="${r.person_id}">Override</button>` }] : []),
   ];
   const drawT = () => {
-    const list = tm.rows.filter((r) => (!tstate.k || tierKey(r) === tstate.k)
+    const list = people.filter((r) => (!tstate.k || tierKey(r) === tstate.k)
       && (!tstate.term || String(r.name || '').toLowerCase().includes(tstate.term)));
-    tbar.querySelector('#tn').textContent = `${countOf(list.length, 'person', 'people')} shown`;
+    tbar.querySelector('#tn').textContent = `Showing ${fmt(list.length)} of ${countOf(people.length, 'driver')}`;
     host.innerHTML = '';
     if (!list.length) { host.append(note('Nobody is in this view.')); return; }
-    host.append(tableFrom(list, cols, { sortable: true, sortId: 'tiers', defaultSort: { key: 'tier', dir: 'asc' } }));
+    /* Best tier first, and inside a tier the most revenue first. */
+    const order = (r) => ({ A: 0, B: 1, C: 2 }[r.tier] ?? 3);
+    const sorted = [...list].sort((a, b) => order(a) - order(b) || (b.revenue ?? -1) - (a.revenue ?? -1));
+    const has = list.filter((r) => r.revenue != null && !idle(r));
+    foldRows(host, tableFrom(sorted, cols, { sortable: true, sortId: 'tiers', foot: { label: `${countOf(list.length, 'driver')}, ${fmt(has.length)} with a ${T.TIER_BASE.toLowerCase()}`,
+      revenue: noEarn ? '' : aed(has.reduce((a, r) => a + r.revenue, 0)), tier: `${fmt(list.filter((r) => r.tier).length)} with a tier` } }),
+    { shown: 15, total: sorted.length, noun: 'driver', key: 'tiers' });
   };
   tbar.querySelector('#tq').oninput = (e) => { tstate.term = e.target.value.trim().toLowerCase(); drawT(); };
   tbar.querySelector('#tk').onchange = (e) => { tstate.k = e.target.value; drawT(); };
@@ -633,7 +864,7 @@ export async function renderTiers(root, monthParam = null) {
   host.addEventListener('click', (e) => {
     const b = e.target.closest?.('[data-ov]');
     if (!b) return;
-    target = tm.rows.find((r) => String(r.person_id) === b.dataset.ov) || null;
+    target = people.find((r) => String(r.person_id) === b.dataset.ov) || null;
     of.querySelector('#ovw').innerHTML = target
       ? `Overriding <b>${esc(target.name || `p${target.person_id}`)}</b> for ${esc(monthLong(month))}: computed ${target.computed ? `Tier ${esc(target.computed)}` : 'no tier'}${target.overridden ? `, now ${esc(`Tier ${target.tier}`)} by override` : ''}.`
       : 'Press <b>Override</b> on a row.';

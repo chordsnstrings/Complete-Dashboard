@@ -254,6 +254,26 @@ check('history: every change, newest set first, the current one marked',
 const h2 = await api.get(`/api/driver-category/2/history?_=${Math.random()}`);
 check('history marks the change dated ahead as next', h2.body.next?.category === 'cancelled' && h2.body.current?.subcategory === 'new', j(h2.body).slice(0, 300));
 check('history of an unknown person is a 404', (await api.get('/api/driver-category/999/history')).status === 404);
+/* ── the company's own accounts (Stage 2, 2026-12-25) ─────────────────────
+   Uber lists the fleet itself as a driver: two of production's 323 records.
+   A record is a company's only when a platform it has an account on reports
+   exactly that name for one of our accounts, so a driver who shares a word
+   with the fleet's name is not caught, and neither is the same name on a
+   platform that never reported it.
+   PROVED BY REVERTING: with companyRecords() answering an empty set the first
+   check fails; with the platform left out of the key the third fails; with
+   the first word compared instead of the whole name the second fails. */
+await q(`INSERT INTO platform_account (platform, account_id, fleet_id, status, reported_name) VALUES
+  ('uber', 'org-test', 'ecosine', 'linked', 'TESTFLEET TRANSPORTS')`);
+for (const [id, name] of [[21, 'Testfleet Transports L.L.C.'], [22, 'Testfleet Transports Driver'], [23, 'TESTFLEET TRANSPORTS']]) await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2)`, [id, name]);
+await acct('uber', 'u-21', 21); await acct('uber', 'u-22', 22); await acct('bolt', 'b-23', 23);
+L = await list();
+check('the fleet’s own account on Uber’s driver roster is marked, legal form and case aside', L.by[21].company_account === true, j(L.by[21]));
+check('…a driver whose name only starts like the fleet’s is not', L.by[22].company_account === false);
+check('…nor the same name on a platform that never called our account that', L.by[23].company_account === false);
+check('…and no ordinary person is', Object.values(L.by).filter((x) => x.company_account).length === 1);
+check('the words for a debt nobody recorded are about "their" account', !/\b(his|he|him)\b/i.test(JSON.stringify([L.by[3].flags.owes, L.by[5].flags.owes])));
+
 check('nothing in the API updates or deletes a change', !/UPDATE driver_category_change|DELETE FROM driver_category_change/.test(
   (await import('node:fs')).readFileSync('api/driver_category_routes.js', 'utf8')));
 check('shapeRow and categoriserOf are what the routes use', typeof shapeRow === 'function' && categoriserOf({}).status === 401);

@@ -382,7 +382,7 @@ const VIEWS = [
   /* Beside Compliance, because it is where most of that page's documents now
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
-  { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'Who each driver is to the company — Company (New, Commissioned, Fixed Salary), Investor or Cancelled — set by HR or Operations, every change kept with its date and who made it' },
+  { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month' },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'How many Uber drivers were online in each hour of any day kept, and who — the hours are stored, so the days Uber has forgotten are still here' },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'When each driver came online on Uber — or, where Uber has no timeline for them, when they were first given a job on another channel — against the time you expect them to start' },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off' },
