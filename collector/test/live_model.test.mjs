@@ -17,7 +17,9 @@
      - jobMinutes(): the gap rule taken out → 1 fails (25 silent minutes become
        minutes with a passenger);
      - safetyOf(): tracker faults left in the driving alerts → 2 fail;
-     - safetyOf(): the floor in km ignored → 3 fail. */
+     - safetyOf(): the floor in km ignored → 3 fail;
+     - safetyOf(): a caution from any number of alerts → 1 fails;
+     - safetyOf(): `short` counting every driver without a rate → 1 fails. */
 import { carOf, carsOf, countsOf, byFeed, feedsDown, downWhy, byState, noPlaceWhy, lede, ageText, uberStatus, framed, jobMinutes, jobOf, asideSay, STATES } from '../api/public/live_model.js';
 import { safetyOf, timesFleet, typeMakes } from '../api/public/safety_model.js';
 
@@ -92,6 +94,12 @@ const S = safetyOf({ byType: [{ alert_type: 'Sharp Turn', n: 700, device: false 
   fleet: { alerts_per_100km: 61.2, alert_km: 1634, tracked_vehicles: 9 }, limits: { rate_floor_km: 200, coach_above: 100 } });
 check('driving alerts are the driving kinds only; the box losing power is counted apart', S.drivingN === 1000 && S.faultN === 900 && S.faults[0].type === 'Main power lost', [S.drivingN, S.faultN]);
 check('the biggest kind is a driving kind, and over half of all of them is a caution', S.top.type === 'Sharp turn' && Math.round(S.topShare) === 70 && S.caution === 'Sharp turn');
+check('one alert on one day is no caution about a threshold', safetyOf({ byType: [{ alert_type: 'Harsh Brake', n: 1, device: false }] }).caution === null);
+{
+  const one = (o) => ({ driver_name: 'Test Driver Nine', alerts: 5, driving_alerts: 0, device_alerts: 5, alert_km: 400, per_100km: null, ...o });
+  const F = safetyOf({ byDrv: { rows: [one({}), one({ driving_alerts: 5, device_alerts: 0, alert_km: 50, per_100km: 10 })] }, limits: { rate_floor_km: 200, coach_above: 100 } });
+  check('a driver with 400 km and tracker faults only is not one with too few km', F.unrated === 2 && F.short === 1 && F.faultOnly === 1, JSON.stringify([F.unrated, F.short, F.faultOnly]));
+}
 check('a driver is rated from 200 km of the feed’s own days, not of the window', S.rated.length === 3 && S.unrated === 1 && S.rated[0].driver_name === 'Test Driver One', S.rated.map((r) => [r.driver_name, r.km]));
 check('to coach: the rated drivers above the line; the 150 per 100 km over 60 km is not one', S.coach.length === 1, S.coach.map((r) => r.driver_name));
 check('the median is of the rated drivers', S.median === 40, S.median);

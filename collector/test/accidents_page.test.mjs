@@ -16,7 +16,9 @@
        suite stops at section 3;
      accidents.js, the money panels drawn for every role → 29 passed, 1 failed;
      accident_model.js, no bill counted as 0 → test/accidents.test.mjs, 72
-       passed, 1 failed. */
+       passed, 1 failed;
+     accidents.js, noBill() saying "no repair bill yet" of every accident → the
+       three checks of section 6b fail. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -122,6 +124,29 @@ await go('accidents');
 check('the first line answers the page', /1 claim is open\. Insurers owe the company AED 1,000\.00\./.test(await words()), (await words()).slice(0, 300));
 check('the rule is on the page, not behind a note', await page.getByText('It is not taken off a cost before that.').isVisible());
 check('no error in the page', P.errs.length === 0, P.errs); await P.close();
+
+console.log('\u00a76b why there is no cost of ours');
+/* "No repair bill yet" is not the reason for a car written off, nor for a
+   repair somebody else paid straight to the garage. */
+await q(`INSERT INTO accident (id, fleet_id, plate, happened_at, fault, recorded_by) VALUES (901,'ecosine','X10003',now() - interval '9 days','not_at_fault','ahsan'), (902,'ecosine','X10003',now() - interval '30 days','not_at_fault','ahsan')`);
+await q(`INSERT INTO garage_visit (id, plate, kind, work_type, reason, in_at, state, back_at, garage_id, fault, who_pays, accident_id, opened_by) VALUES
+  (901,'X10003','accident','body','Made up',now() - interval '8 days','written_off',NULL,1,'not_at_fault','company',901,'ahsan'), (902,'X10003','accident','body','Made up',now() - interval '29 days','back',now() - interval '25 days',1,'not_at_fault','insurer',902,'ahsan')`);
+await q(`INSERT INTO garage_line (visit_id, work_type, description, parts, labour, vat, added_by) VALUES (902,'body','Made up',500,300,40,'ahsan')`);
+{
+  const W = await open(); await W.go('accident/901'); const w = await W.words();
+  check('a car written off waits for no repair bill, and the page says what is missing instead', /written off, so no repair bill/.test(w) && /What the car was worth is not counted here/.test(w) && !/no repair bill yet/i.test(w), w.slice(0, 900));
+  await W.go('accident/902'); const o = await W.words();
+  check('a repair the insurer paid to the garage is not one whose bill is missing', /somebody else paid the repair/.test(o) && /AED 840\.00 of repair is paid by somebody else/.test(o) && !/no repair bill yet/i.test(o), o.slice(0, 900));
+  await W.go('accidents'); const l = await W.words('[data-panel="accidents-all"]'); check('and the list says the same two reasons', /written off, so no repair bill/.test(l) && /somebody else paid the repair/.test(l), l);
+  await W.close();
+}
+await q('DELETE FROM garage_line WHERE visit_id = 902'); await q('DELETE FROM garage_visit WHERE id IN (901, 902)'); await q('DELETE FROM accident WHERE id IN (901, 902)');
+
+{
+  const W = await open(); await W.page.route(/\/api\/accidents(\?|$)/, (x) => x.fulfill({ json: { day: today(), rows: [], quiet_days: 14, visits_without: [], totals: { accidents: 0, this_year: 0, undecided: 0, claims_open: 0, owed: 0, asked_open: 0, claims_asked: 0, received_year: 0, waiting: 0, to_decide: 0 } } }));
+  await W.go('accidents'); const w = await W.words();
+  check('with no accident at all it does not say every claim has an answer', /none is on record/.test(w) && !/every one has an answer|every report decided/.test(w) && W.errs.length === 0, [w.slice(0, 600), W.errs]); await W.close();
+}
 
 console.log('\u00a77 a reader who may not see amounts');
 const NO_GAR = ROLES.find((r) => r.levels.GAR !== 'F' && r.levels.VEH === 'F' && r.levels.ID === 'F'); const NO_ID = ROLES.find((r) => r.levels.ID !== 'F' && r.levels.VEH === 'F');

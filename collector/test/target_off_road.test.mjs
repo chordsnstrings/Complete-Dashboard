@@ -22,7 +22,9 @@
      · the save's rate over today's cars × the days left, as it was
          → 20 passed, 1 failed: a month typed as 3,000 reads more than that;
      · a car that took a fare left out all the same (carsOn's carDays check)
-         → 18 passed, 3 failed: the day it went in at four loses its share. */
+         → 18 passed, 3 failed: the day it went in at four loses its share;
+     · lateCarDays without asking whether the car was among the day's cars
+         → 24 passed, 1 failed: a visit typed late for a car at work is named. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 
@@ -109,6 +111,11 @@ const late = await visit('C6', at('2026-09-10', '09:00'), { back: at('2026-09-13
 let s2 = await month('2026-09', TODAY);
 check('a September visit typed in October moves nothing in September', s2.summary.month_target === 3000 && dayOf(s2, '2026-09-11').cars === 10, [s2.summary.month_target, dayOf(s2, '2026-09-11').cars]);
 check('and the page names it: 4 car-days recorded too late to count', s2.off_road.late_car_days === 4, s2.off_road);
+const busy = await visit('C1', at('2026-09-20', '09:00'), { back: at('2026-09-22', '18:00'), opened: at('2026-10-05') });
+const never = await visit('C99', at('2026-09-20', '09:00'), { back: at('2026-09-22', '18:00'), opened: at('2026-10-05') });
+s2 = await month('2026-09', TODAY);
+check('nor counts a day the car worked, or a car that was not among the day\u2019s cars: those would have changed nothing', s2.off_road.late_car_days === 4, s2.off_road);
+for (const id of [busy, never]) { await q(`DELETE FROM garage_visit_event WHERE visit_id = $1`, [id]); await q(`DELETE FROM garage_visit WHERE id = $1`, [id]); }
 await q(`DELETE FROM garage_visit_event WHERE visit_id = $1`, [late]); await q(`DELETE FROM garage_visit WHERE id = $1`, [late]);
 const intime = await visit('C6', at('2026-09-10', '09:00')); await close(intime, at('2026-09-13', '18:00'));
 s2 = await month('2026-09', TODAY);

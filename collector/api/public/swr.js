@@ -38,6 +38,11 @@ const NEVER = ['/api/live', '/api/track', '/api/status', '/api/rollups',
      a red row the operator fixed on the Settings page a second earlier, and
      the correction would redraw the whole page. See api/cache.js. */
   '/api/auth',
+  /* What the tracker list set aside, read with /api/live on Fleet right now. It
+     counts its own reads, so it differs each time: from the browser's copy, each
+     minute's refresh of the map redrew the whole page and threw away the part of
+     the map the reader had moved to (on the practice server four times a second). */
+  '/api/fleet/roster',
   /* Managing people and access (ULM): about the person asking and the people
      they manage — never kept in the browser beyond the page that read it. */
   '/api/access'];

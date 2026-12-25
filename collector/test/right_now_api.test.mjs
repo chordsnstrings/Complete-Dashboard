@@ -18,9 +18,12 @@
      · NEWEST_TRACKER reading any source          2 checks of section 1
      · the journey's jobOf ignoring the verdicts  1 check of section 2
      · REAL_FIX out of the journey                2 checks of section 2
+     · the distance over both trackers' reports   1 check of section 2
      · MAX_PLAUSIBLE_KMH out of map/days          1 check of section 3
      · WATCHED_PLATES_SQL out of /api/kpis        1 check of section 4
      · and out of /api/driver/quality             1 check of section 4
+     · and out of one driver's own km, on his page, on Driving safety and on
+       the list of drivers, one at a time       1 check of section 4 each
      · by-vehicle ordered by every alert          1 check of section 4
      · the week's own coverage out of the weekly  1 check of section 5
      · the watched cars out of the weekly         1 check of section 5
@@ -108,6 +111,11 @@ await q(`INSERT INTO occupancy_segment (plate, started_at, ended_at, fleet_id, v
   check('a 0,0 row is not a report: it is not counted and not drawn', j.fixes === 8 && pts.every((p) => Math.abs(p.lat) > 1), J([j.fixes, pts.length]));
   check('the gaps over 20 minutes are counted, so a floor can be called a floor', j.gaps === 1 && j.gap_min === 20, J([j.gaps, j.gap_min]));
   check('the top speed leaves out a reading of 320 and counts it', j.top_speed === 90 && j.speed_excluded === 1 && j.max_plausible_kmh === 200, J([j.top_speed, j.speed_excluded]));
+  /* Two boxes 20 km apart, each standing still, reporting by turns. */
+  for (let i = 0; i < 6; i++) await q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, lat, lng, speed) VALUES ($1,'T950','ecosine',$2::timestamptz,$2::timestamptz,$3,55.2,0)`,
+    [i % 2 ? 'fms' : 'cabman', T(`12:0${i}`), i % 2 ? 25.28 : 25.1]);
+  const two = await get(`/api/map/journey?plate=T950&day=${DAY}`);
+  check('two trackers on one car: the way from one box to the other is not driven', two.fixes === 6 && two.distance_km === 0, J([two.fixes, two.distance_km]));
   console.log('\n3 · the days of one car');
   const days = await get(`/api/map/days?plate=T900&from=${DAY}&to=${DAY}`);
   check('the day\'s top speed leaves the same reading out, and counts it', +days[0]?.max_speed === 90 && days[0]?.speed_excluded === 1, J([days[0]?.max_speed, days[0]?.speed_excluded]));
@@ -136,6 +144,14 @@ for (const [p, km] of [['K1', 100], ['K2', 100], ['K3', 100]]) {
   check('and what was left out comes back beside it: 2 cars, 150 km', +k.alert_km_unwatched === 150 && k.alert_cars_unwatched === 2 && k.alert_cars_watched === 2, J([k.alert_km_unwatched, k.alert_cars_unwatched, k.alert_cars_watched]));
   const dq = await get(`/api/driver/quality?id=d1&from=${A}&to=${A}`);
   check('the driver page\'s fleet figure is the same figure', dq.fleet_alerts_per_100km === 2.5 && dq.fleet_alert_km === 200, J([dq.fleet_alerts_per_100km, dq.fleet_alert_km]));
+  /* His own rate, on the same cars. He drove 350 km, 150 of them in two cars
+     that could not raise an alert whatever he did. */
+  check('and the driver\'s own rate is over the watched cars too: 2.5, not 1.7', dq.alerts_per_100km === 2.5 && +dq.alert_km === 200, J([dq.alerts_per_100km, dq.alert_km]));
+  const bd = (await get(`/api/alerts/by-driver?from=${A}&to=${A}`)).rows.find((r) => r.driver_name === 'Test Driver One');
+  check('Driving safety gives him the same: five alerts over 200 km', bd?.driving_alerts === 5 && +bd.alert_km === 200 && bd.per_100km === 2.5, J(bd));
+  check('with every booked km still beside it, 350', +bd.booked_km === 350, J(bd.booked_km));
+  const ec = (await get(`/api/economics/drivers?from=${A}&to=${A}`)).rows.find((r) => r.driver_name === 'Test Driver One');
+  check('and so does the list of drivers', ec?.alerts_per_100km === 2.5 && +ec.alert_km === 200, J([ec?.alerts_per_100km, ec?.alert_km]));
 }
 {
   /* K5's box lost its power twenty times and its driver braked hard once: it is

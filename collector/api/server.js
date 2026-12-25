@@ -2567,15 +2567,10 @@ app.get('/api/map/journey', wrap(async (req, res) => {
 
   const GAP_MIN = 20;          // a longer silence than this is not a straight line
   const segments = [];
-  let cur = null, km = 0, movingKm = 0;
+  let cur = null;
   for (let i = 0; i < fixes.length; i++) {
     const f = fixes[i], prev = fixes[i - 1];
     const gapMin = prev ? (new Date(f.captured_at) - new Date(prev.captured_at)) / 6e4 : 0;
-    const step = prev ? dist(prev, f) : 0;
-    if (prev && gapMin <= GAP_MIN && step < 60) {           // 60km in one hop = bad fix
-      km += step;
-      if ((prev.speed || 0) > 0) movingKm += step;
-    }
     // `occupied` is tri-state on the wire: true, false, or null for "this fix
     // carries no seat reading". The map colours the third case neutrally.
     const occ = occOf(f);
@@ -2603,19 +2598,30 @@ app.get('/api/map/journey', wrap(async (req, res) => {
      provider reporting, its figure is the day's; with two, each is returned
      under its own name and the combined figure is absent with that reason. */
   const occupancy = [];
+  /* HOW FAR IT DROVE, BY THE SAME WALK (review, 2026-12-25). The distance was
+     summed over all fixes in time order, so on a car with two trackers every
+     change of tracker added the kilometres between the two boxes: twenty apart,
+     two boxes standing still for an hour made hundreds of km, under a page that
+     says "at least". Each tracker's own fixes are walked, and the day's distance
+     is the longer of the two: still a floor, and never the two together. */
+  let km = 0, movingKm = 0;
   for (const src of [...new Set(fixes.map((f) => f.source))]) {
     const list = fixes.filter((f) => f.source === src);
-    let measured = 0, occupied = 0, reported = 0;
+    let measured = 0, occupied = 0, reported = 0, own = 0, ownMoving = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i], prev = list[i - 1];
       if (occOf(f) !== null) reported++;
       if (!prev) continue;
       const gapMin = (new Date(f.captured_at) - new Date(prev.captured_at)) / 6e4;
       const step = dist(prev, f);
-      if (gapMin > GAP_MIN || step >= 60 || occOf(prev) === null) continue;
+      if (gapMin > GAP_MIN || step >= 60) continue;         // 60km in one hop = bad fix
+      own += step;
+      if ((prev.speed || 0) > 0) ownMoving += step;
+      if (occOf(prev) === null) continue;
       measured += step;
       if (occOf(prev)) occupied += step;
     }
+    if (own > km) { km = own; movingKm = ownMoving; }
     if (!reported) continue;
     occupancy.push({ source: src, label: src === 'fms' ? 'FMS live seat count' : src === 'cabman' ? 'CABMAN DT' : src,
       occupied_km: Math.round(occupied * 10) / 10, measured_km: Math.round(measured * 10) / 10,
@@ -3011,11 +3017,13 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
                  numerator could have come from, and mixing them is what made
                  the fleet rate read 41.5 per 100 km at thirty days and 94.1 at
                  the same thirty days once the feed's 73-day hole was filled.
+                 And over the cars the feed watched, as the fleet's rate is.
                  See api/alert_coverage_sql.js. Bound as a parameter rather
                  than interpolated, because test/alerts_by_driver.test.mjs
                  evaluates this literal with new Function and only DAYWIN and
                  JOIN_TRIP are in scope there. */
-              sum(n.distance_km) FILTER (WHERE n.local_day = ANY($4::date[])) AS alert_km
+              sum(n.distance_km) FILTER (WHERE n.local_day = ANY($4::date[])
+                AND n.plate IN ${WATCHED_PLATES_SQL('$4')}) AS alert_km
        FROM trip_norm n ${JOIN_TRIP}
        WHERE t.person_key IN (SELECT person FROM shown WHERE person IS NOT NULL)
          AND ${DAYWIN('t.requested_at')}

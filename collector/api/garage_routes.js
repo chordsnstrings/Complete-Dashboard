@@ -49,6 +49,7 @@ import {
 import { teslaCar } from './tesla_fleet_routes.js';
 import { closedMonthRefusal } from './period_lock.js';
 import { UNDONE } from './cost_statement.js';
+import { countedTwice } from './accident_money.js';
 import { TESLA_NOW_SQL, gatherSuggestions, buildSuggestions, openSuggestions, readKey } from './garage_suggest.js';
 
 const ID = /^\d{1,15}$/;
@@ -286,14 +287,11 @@ export function garageRoutes(app, { q, wrap, tx }) {
   /* MONEY THAT CAME BACK COUNTS ONCE. "The insurer pays" takes a repair out of
      the company's cost; money the insurer already sent the company lowers that
      cost too. Both together would count one repair twice (and the same for a
-     driver's part, api/accident_routes.js). */
-  const notTwice = async (tq, v, who) => {
-    const [m] = await tq(`SELECT coalesce(sum(-e.gross), 0)::float AS came FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id
-        WHERE m.accident_id = $1 AND m.kind = $2 AND e.refused_by IS NULL AND NOT ${UNDONE('e')}`, [v.accident_id, who]);
-    if (!m.came) return;
-    const [o] = await tq(`SELECT coalesce(sum(l.parts + l.labour + l.vat), 0)::float AS cost FROM garage_line l JOIN garage_visit x ON x.id = l.visit_id
-        WHERE x.accident_id = $1 AND x.id <> $2 AND x.voided_at IS NULL AND l.voided_at IS NULL AND x.who_pays IS DISTINCT FROM 'insurer' AND x.who_pays IS DISTINCT FROM 'driver' AND x.who_pays IS DISTINCT FROM 'warranty'`, [v.accident_id, v.id]);
-    if (m.came > o.cost + 0.004) clash(`Money from the ${who} is already recorded on this accident, and it lowers the company’s cost. If the ${who} pays the garage as well, the repair would leave the cost twice. Undo that money on the accident first.`, { accident_id: Number(v.accident_id) });
+     driver's part). Asked after the write: api/accident_money.js. */
+  const notTwice = async (tq, accident) => {
+    const t = await countedTwice(tq, accident);
+    if (t) clash(t.who === 'driver' ? 'The driver already pays a part of this accident on his account, and it lowers the company\u2019s cost. If he pays the garage as well, the repair would leave the cost twice. Undo his part on the accident first.'
+      : 'Money from the insurer is already recorded on this accident, and it lowers the company\u2019s cost. If the insurer pays the garage as well, the repair would leave the cost twice. Undo that money on the accident first.', { accident_id: Number(accident) });
   };
   const workType = (v, kind) => {
     const c = String(v ?? '').trim();
@@ -481,7 +479,10 @@ export function garageRoutes(app, { q, wrap, tx }) {
       [car.plate, kind, garage?.id ?? null, type, reason, state, inAt, expected, backAt, driver, crash.fault ?? null, crash.police_report ?? null,
         crash.insurer ?? null, payer, typedKm ?? seenKm, typedKm != null ? 'typed' : seenKm != null ? 'tracker' : null,
         typedOut ?? seenOut, typedOut != null ? 'typed' : seenOut != null ? 'tracker' : null, teslaId, by, acc?.id ?? null]);
-    if (acc) await tq(`INSERT INTO accident_event (accident_id, by_whom, what, now_is) VALUES ($1,$2,'visit',$3)`, [acc.id, by, `Garage visit ${v.id}`]);
+    if (acc) {
+      await tq(`INSERT INTO accident_event (accident_id, by_whom, what, now_is) VALUES ($1,$2,'visit',$3)`, [acc.id, by, `Garage visit ${v.id}`]);
+      await notTwice(tq, acc.id);
+    }
     await note(tq, v.id, by, 'opened', { field: 'state', now: state, say: backAt ? 'Recorded after it came back' : null });
     if (!blank(b.suggestion_key)) await answerSuggestion(tq, { key: b.suggestion_key, plate: car.plate, answer: 'done', by, visit: v.id });
     return { id: Number(v.id) };
@@ -505,7 +506,6 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (v.accident_id != null) {
       if (has(b, 'driver_id') && String(b.driver_id ?? '') !== String(v.driver_id ?? '')) clash(ON_ACCIDENT, { accident_id: Number(v.accident_id) });
       if (['fault', 'police_report', 'insurer'].some((k) => k in set)) clash(ON_ACCIDENT, { accident_id: Number(v.accident_id) });
-      if (has(b, 'who_pays') && ['insurer', 'driver'].includes(String(b.who_pays)) && b.who_pays !== v.who_pays) await notTwice(tq, v, String(b.who_pays));
     }
     if (has(b, 'who_pays')) change('who_pays', v.who_pays, blank(b.who_pays) ? null : code(PAYERS, b.who_pays, 'Who pays'));
     /* Who pays decides whether its lines are the company's cost. */
@@ -571,6 +571,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
       const CAST = { back_at: '::timestamptz', expected_back: '::date', surveyed_on: '::date', approved_on: '::date', km_in: '::numeric', km_out: '::numeric', garage_id: '::bigint', driver_id: '::bigint' };
       await tq(`UPDATE garage_visit SET ${cols.map((c, i) => `${c} = $${i + 2}${CAST[c] || ''}`).join(', ')} WHERE id = $1::bigint`, [v.id, ...cols.map((c) => set[c])]);
     }
+    if ('who_pays' in set && v.accident_id != null) await notTwice(tq, v.accident_id);
     for (const [what, e] of events) await note(tq, v.id, by, what, e);
     if (set.state === 'written_off') await writtenOff(tq, v, by);
     else if (set.state && v.state === 'written_off') await notWrittenOff(tq, v, by);

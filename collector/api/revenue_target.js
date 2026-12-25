@@ -829,7 +829,7 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
     trips_min: min,
     trips_summary: tripsSummary,
     summary, days,
-    off_road: offRoadNote(facts.offRoad, days, { today, first, last }),
+    off_road: offRoadNote(facts, days, { today, first, last }),
     /* weights_basis made public: the re-shape's carries cars and money
        (cars_now, month_target_kept, rate_before) that the access manifest
        does not shape, and a reader without them must not get them here. */
@@ -854,7 +854,8 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
 
 /* What a page says about the cars left out: since when, how many today, the
    car-days of the month, and what was recorded too late to count. */
-function offRoadNote(off, days, { today, first, last }) {
+function offRoadNote(facts, days, { today, first, last }) {
+  const off = facts.offRoad;
   const on = days.filter((d) => d.cars_off != null);
   if (!on.length) return null;
   const since = [...(off.rules || [])].filter((r) => r.applies && r.day <= last).map((r) => r.day)[0];
@@ -862,7 +863,7 @@ function offRoadNote(off, days, { today, first, last }) {
     from: since || on[0].day,
     today: days.find((d) => d.state === 'today')?.cars_off ?? null,
     car_days: on.filter((d) => d.state === 'past').reduce((n, d) => n + d.cars_off, 0),
-    late_car_days: last < today ? lateCarDays(off, first, last) : 0,
+    late_car_days: last < today ? lateCarDays(off, first, last, (d, p) => !facts.carDays.get(d)?.has(p) && unionOver(facts.carDays, addDays(d, -CAR_DAYS), addDays(d, -1)).has(p)) : 0,
   };
 }
 

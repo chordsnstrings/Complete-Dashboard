@@ -12,7 +12,16 @@
        → 1 fails;
      - map.js renderLive(): the first view holding every car → 2 fail;
      - rightnow.js: the position's age left out of the list → 1 fails;
+     - rightnow.js: then() giving the bare word → 1 fails;
+     - rightnow.js: "Not reported" said whatever the cars carry → 1 fails;
      - rightnow.js: feedLines() saying nothing → 1 fails;
+     - live_model.js untracked() always null → 2 fail ("0 of 0" and "every
+       tracker reported in the last day" with no tracker at all);
+     - swr.js: the tracker list off NEVER → 1 fails: the page is drawn again and
+       the map is back at its first view;
+     - rightnow.js theMap(): the lines under a map that failed not cleared → 1
+       fails, the sentence is there 8 times;
+     - rightnow.js: the day in the address counted with the 90 days → 1 fails;
      - map.js renderJourney(): the job ignored, the seat alone drawn → the route
        check fails and the file stops there;
      - data.js parseHash(): the old address left alone → the page is "not
@@ -53,7 +62,7 @@ console.log('\n1 · the list');
   check('by feed: every car once, the total row the sum of the rows', num(f.foot.at(-1)) === live.length && f.heads.slice(1).every((_h, i) => f.rows.reduce((a, r) => a + num(r[i + 1]), 0) === num(f.foot[i + 1])), JSON.stringify(f));
   const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
   check('what the page does not know: where a silent car is, the cars with no position with their reasons, fuel', ab['Where a silent car is']?.fig === n(silent.length)
-    && ab['Cars with no position']?.fig === n(live.filter((r) => !r.position).length) && ab['Fuel or charge level']?.none, JSON.stringify(s.abs));
+    && ab['Cars with no position']?.fig === n(live.filter((r) => !r.position).length) && ab['Fuel or charge level']?.fig === n(live.filter((r) => r.fuel_level == null).length), JSON.stringify(s.abs));
   check('no word of the old page is left', !/Engaged \(|Not reporting|usable fix|plates set aside|ONTRIP|OFFLINE/.test(await txt(page, '#view')));
   await ctx.close();
 }
@@ -64,7 +73,26 @@ console.log('\n1 · the list');
   const c = answer('/api/live').filter((r) => r.tracker?.source === 'cabman').length;
   const said = await page.evaluate(() => [...document.querySelectorAll('#view .note.err')].filter((x) => x.offsetParent !== null).map((x) => x.textContent.replace(/\s+/g, ' ')).join(' '));
   check('a feed silent in every car is said in red, with how many cars and which side stopped', said.includes(`CABMAN: no position from any of its ${c} cars since`) && /check the connection, not the cars/.test(said), said);
+  const t = await table(page, 'live-cars'); const at = (h) => t.heads.indexOf(h); const mine = new Map(answer('/api/live').map((r) => [r.plate, r]));
+  const old = (r) => mine.get(r[0].slice(0, 6))?.tracker?.source === 'cabman'; const says = (r) => ['Speed', 'Passenger on board', 'A/C', 'Tracker says'].map((h) => r[at(h)]);
+  check('what a silent tracker last said is dated, never read as now; a car that reports is not', t.rows.filter(old).length === c && t.rows.filter(old).every((r) => says(r).every((v) => /last report$|^not read$|^\u2014$/.test(v)))
+    && t.rows.some((r) => /km\/h$/.test(r[at('Speed')])), JSON.stringify(t.rows.map(says)));
   await ctx.close();
+}
+{
+  const none = (q, real) => real.map((r) => ({ ...r, fuel_level: null }));
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/live': none } });
+  const a = (await shape(page)).abs.find((x) => x.label === 'Fuel or charge level');
+  check('no level from any car: not reported, and why', a?.none && a.fig === 'Not reported' && /FMS sends zero for every car/.test(a.why), JSON.stringify(a));
+  await ctx.close();
+}
+
+/* Nothing to count: a reason, and never "every tracker reported" of none. */
+for (const [name, rows, why] of [['no feed reports any car', [], /no feed reports any car/], ['Uber’s status only', [{ plate: 'T10001', fleet_id: 'ecosine', source: 'uber', status: 'online', trackers: [], uber: { status: 'online', age_min: 1 } }], /no car here has a tracker/]]) {
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/live': rows } });
+  const list = await txt(page, '#view'); await ctx.close();
+  const M = await open('arkiv', 'live/map', { fixtures: { '/api/live': rows } }); const map = await txt(M.page, '#view'); await M.ctx.close();
+  check(`${name}: the reason, on the list and on the map`, [list, map].every((t) => why.test(t) && !/0 of [01]\b(?!on)|every tracker reported|every car has a position|credentials saved/.test(t.replace(/Uber drivers on a trip0 of 1/, ''))), [list.slice(0, 700), map.slice(0, 500)]);
 }
 
 console.log('\n2 · the map');
@@ -127,7 +155,7 @@ console.log('\n3 · one car’s day');
   const one = (x) => lines.find((p) => p.cls.includes(`jb-${x}`));
   check('…each its own pattern, so it reads without color', new Set(['booking', 'to_pickup', 'empty'].map((x) => `${one(x).dash}|${one(x).sw}`)).size === 3 && one('no_booking').sw === '6', JSON.stringify(['booking', 'to_pickup', 'empty', 'no_booking'].map((x) => [x, one(x).dash, one(x).sw])));
   const leg = await txt(page, '.lv-under .legend');
-  check('the legend names the lines that are on the map', /Passenger on a booking/.test(leg) && /Passenger with no booking/.test(leg) && /Empty/.test(leg) && !/no decision yet/.test(leg), leg);
+  check('the legend names the lines that are on the map', /Passenger on a booking/.test(leg) && /Passenger with no booking/.test(leg) && /Empty/.test(leg) && !/not judged/.test(leg), leg);
   const jt = await table(page, 'map-jobs'); const mins = (v) => { const h = /(\d+) h/.exec(v)?.[1] || 0; const m = /(\d+) min/.exec(v)?.[1] || 0; return h * 60 + +m; };
   check('the minutes of each job add up to their total', jt.rows.reduce((a, r) => a + mins(r[1]), 0) === mins(jt.foot[1]) && mins(jt.foot[1]) > 0, JSON.stringify(jt));
   const says = async (v) => { await page.evaluate((x) => { const r = document.querySelector('.lv-range'); r.value = x; r.dispatchEvent(new Event('input', { bubbles: true })); }, v); await page.waitForTimeout(120); return txt(page, '.lv-now'); };
@@ -142,6 +170,39 @@ for (const [old, want] of [['map', /^live\/map$/], ['map/replay/L45235?day=2026-
   const { ctx, page } = await open('arkiv', old);
   const got = await page.evaluate(() => ({ tab: document.querySelector('#view .tabs .on, #view [aria-current="page"], #view [aria-selected="true"]')?.textContent.replace(/^[^A-Za-z]+/, '').trim() || '', title: document.querySelector('#title, h1')?.textContent, map: document.querySelectorAll('.leaflet-pane').length }));
   check(`the old address #${old} opens it`, got.map > 0 && got.tab === (String(want).includes('map') ? 'Map' : 'One car’s day'), JSON.stringify(got));
+  await ctx.close();
+}
+{
+  /* The minute's refresh moves the marks and leaves the page alone: the reader's
+     own view of the map stays. The tracker list counts its reads, so its answer
+     differs every time. */
+  let polls = 0; const tick = (q, real) => ({ ...real, fleets: [{ fleet: 'ecosine', polls: (polls += 1), updated_at: null, departed: 0, pending: 0, listed: 40 }] });
+  const { ctx, page, answers } = await open('arkiv', 'live', { fixtures: { '/api/fleet/roster': tick } });
+  await page.evaluate(() => { const real = window.setInterval; window.setInterval = (f, ms) => real(f, ms === 60000 ? 700 : ms); location.hash = 'live/map'; });
+  await page.waitForSelector('.leaflet-overlay-pane path'); await page.waitForTimeout(500);
+  await page.evaluate(() => { document.querySelector('.lv-map').dataset.mine = '1'; window.__fleetMap.setView([25.05, 55.1], 13); });
+  const n0 = answers.filter((a) => a.path === '/api/live').length; await page.waitForTimeout(3000);
+  const at = await page.evaluate(() => ({ same: document.querySelector('.lv-map')?.dataset.mine === '1', zoom: window.__fleetMap.getZoom(), marks: document.querySelectorAll('.leaflet-overlay-pane path').length }));
+  check('the minute\u2019s refresh reads the cars again and keeps the reader\u2019s own view of the map', answers.filter((a) => a.path === '/api/live').length >= n0 + 2 && at.same && at.zoom === 13 && at.marks > 0, JSON.stringify([n0, answers.filter((a) => a.path === '/api/live').length, at]));
+  await ctx.close();
+}
+{
+  /* A map that cannot be drawn, through the page's own refresh (each minute; a
+     third of a second here): the words under it are said once, not once a minute. */
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/vendor/leaflet.js': '' } });
+  await page.evaluate(() => { const real = window.setInterval; window.setInterval = (f, ms) => real(f, ms === 60000 ? 300 : ms); location.hash = 'live/map'; });
+  await page.waitForTimeout(2500);
+  const u = await txt(page, '.lv-under'); const v = await txt(page, '#view');
+  check('no map: the page says so, and its sentence stands once however long it is open', /The map could not be drawn/.test(v) && (u.match(/Each mark is/g) || []).length === 1, JSON.stringify([(u.match(/Each mark is/g) || []).length, u.slice(0, 160)]));
+  await ctx.close();
+}
+{
+  /* A day from last year, opened by its address: it opens, and it is not one of
+     the days with a route in the last 90. */
+  const { ctx, page, answer } = await open('arkiv', 'live/day/L45235?day=2025-01-05');
+  const had = new Set((answer('/api/map/days') || []).filter((r) => r.plate === 'L45235').map((r) => r.day)).size;
+  const cap = await txt(page, '[data-panel="live-pick"] .cap');
+  check('a day outside the last 90 is not counted among them', had > 0 && cap.startsWith(`${had} day`) && (await page.evaluate(() => document.getElementById('lvDay').value)) === '2025-01-05', JSON.stringify([had, cap]));
   await ctx.close();
 }
 for (const h of ['live', 'live/map', 'live/day']) {

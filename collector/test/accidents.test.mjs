@@ -10,12 +10,11 @@
    behind it can be cancelled away.
 
    REVERSIONS (each run 2026-12-25, failed as named, then put back; 72 passed
-   with everything in place):
+   with everything in place, 86 since section 11):
      accident_routes.js, the money written above zero → 57 passed, 15 failed;
-     accident_routes.js, twice() always null → money is taken for a repair the
-       insurer paid the garage for: 69 passed, 3 failed;
-     garage_routes.js, notTwice()'s refusal out → the same from the visit's
-       side, and the suite stops there;
+     accident_money.js, countedTwice() always null → money is taken for a
+       repair the insurer paid the garage for, and the suite stops at the
+       first such visit;
      accident_routes.js, the payment number not looked up → 64 passed, 8 failed;
      accident_routes.js, the asker may decide → only the database still refuses,
        with no sentence: 71 passed, 1 failed;
@@ -24,7 +23,16 @@
      accident_routes.js, spread() out of the update → the visit keeps the old
        report number: 71 passed, 1 failed;
      accident_routes.js, bookDays() out → money goes into a closed month:
-       70 passed, 2 failed. */
+       70 passed, 2 failed.
+   Section 11 (the independent review, the same day; 86 with all in place):
+     the question not asked when a visit is joined → 83 passed, 3 failed;
+     nor when one is opened from the accident → 84 passed, 2 failed;
+     nor for a driver who paid the garage → 81 passed, 5 failed;
+     companyLine() without the excess → the page says the excess on an insured
+       repair is no cost of ours while the Income Statement holds it: 82
+       passed, 4 failed;
+     the driver's part not compared again when it is decided → 83, 3 failed;
+     nobody asked to give his part back → 85 passed, 1 failed. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -214,6 +222,70 @@ console.log('\n10. where a claim stands, worked out');
   /* Reverted (repair ?? 0): the insurer's money on a car with no bill entered
      yet read as a profit of the whole amount; 72 passed, 1 failed. */
   check('money received with no repair bill: what the company bears is not known, never below zero', whoBears({ insurer: 10 }).company === null && whoBears({ insurer: 10 }).repair === null && whoBears({ repair: 0, insurer: 10 }).company === -10);
+}
+
+console.log('\n11. the repair counts once, whichever way round it is entered');
+{
+  await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) VALUES ('T10003','ecosine','Make','Model',2023,'MADEUPVIN3'), ('T10004','egari','Make','Model',2023,'MADEUPVIN4'), ('T10005','egari','Make','Model',2023,'MADEUPVIN5')`);
+  const acc = async (plate, d, o = {}) => (await post('/api/accidents/record', { plate, happened_at: at(d), fault: 'at_fault', police_report: `MU-${plate}-${d}`, person_id: 2, ...o })).body.id;
+  const visit = (plate, d, o) => post('/api/garage/visit', { plate, kind: 'accident', work_type: 'body', garage_id: 1, in_at: at(d), back_at: at(d, '18:00'), fault: 'at_fault', ...o });
+  const line = (v, amount, type = 'body') => post('/api/garage/line', { visit_id: v, work_type: type, parts: String(amount), labour: '0', vat: '0' });
+  const claim = (id, agreed) => post('/api/accidents/claim', { id, insurer: 'Made Up Insurance', whose: 'ours', asked: agreed, asked_on: today, agreed, agreed_on: today });
+  const sha = await receipt();
+
+  const X = await acc('T10003', ago(4)); await claim(X, '900');
+  let r = await post('/api/accidents/received', { id: X, amount: '900', on: today, reference: 'TT-X', no_proof_why: 'made up' });
+  const loose = (await visit('T10003', ago(3), { who_pays: 'insurer' })).body.id; await line(loose, 900);
+  r = await post('/api/accidents/visit', { id: X, visit_id: loose });
+  check('money first, then a visit the insurer paid for is joined: refused', r.status === 400 && r.body.visit_id === loose && /count it twice/.test(r.body.detail) && (await one(X)).accident.visits.length === 0, r.body);
+  r = await visit('T10003', ago(2), { who_pays: 'insurer', accident_id: X });
+  check('and so is one opened from the accident', r.status === 409 && /leave the cost twice/.test(r.body.detail) && (await one(X)).accident.visits.length === 0, r.body);
+  r = await visit('T10003', ago(2), { who_pays: 'company', accident_id: X }); await line(r.body.id, 900);
+  let d = await one(X); check('paid by the company, it is joined, and the two cancel out', r.status === 200 && close(d.accident.who_bears.company, 0) && !d.accident.todo.some((t) => t.code === 'twice'), d.accident);
+  await q(`UPDATE garage_visit SET who_pays = 'insurer' WHERE id = $1`, [r.body.id]);
+  check('a state no form can write any more is still named', (await one(X)).accident.todo.some((t) => t.code === 'twice'), (await one(X)).accident.todo);
+  await q(`UPDATE garage_visit SET who_pays = 'company' WHERE id = $1`, [r.body.id]);
+
+  const Y = await acc('T10004', ago(4)); r = await visit('T10004', ago(3), { who_pays: 'driver', accident_id: Y }); const vy = r.body.id; await line(vy, 500);
+  r = await post('/api/accidents/share', { id: Y, amount: '500', why: 'Too fast' });
+  check('a driver who paid the garage is not charged for it as well', r.status === 400 && /driver paid the garage himself/.test(r.body.detail), r.body);
+  await post('/api/garage/visit/update', { id: vy, who_pays: 'company' });
+  r = await post('/api/accidents/share', { id: Y, amount: '500', why: 'Too fast' });
+  await q(`UPDATE garage_line SET parts = 300 WHERE visit_id = $1`, [vy]);
+  let z = await post('/api/accidents/share/decide', { share_id: r.body.share_id, decision: 'charge', why: 'He signed', receipt_sha: sha }, 'haseeb');
+  check('the bill came down since it was asked: he cannot be charged more than it cost', z.status === 400 && /AED 300\.00 so far/.test(z.body.detail), z.body);
+  await q(`UPDATE garage_line SET parts = 500 WHERE visit_id = $1`, [vy]);
+  z = await post('/api/accidents/share/decide', { share_id: r.body.share_id, decision: 'charge', why: 'He signed', receipt_sha: sha }, 'haseeb');
+  r = await post('/api/garage/visit/update', { id: vy, who_pays: 'driver' });
+  check('charged on his account, the visit cannot say he paid the garage', z.status === 200 && r.status === 409 && /on his account/.test(r.body.detail), [z.body, r.body]);
+
+  await claim(Y, '500');
+  r = await post('/api/accidents/received', { id: Y, amount: '500', on: today, reference: 'TT-Y', no_proof_why: 'made up' }); d = await one(Y);
+  check('the insurer pays what the driver already paid: recorded, and somebody is asked about his part', r.status === 200 && r.body.checks.some((c) => !c.ok && /AED 500\.00 more comes back/.test(c.text)) && d.accident.who_bears.company === -500 && d.accident.todo[0].code === 'give_back', [r.body.checks, d.accident.todo]);
+  await cost('reverse', { id: z.body.cost_id, why: 'The insurer paid it' }, 'haseeb'); d = await one(Y);
+  check('undone, he has it back and nothing more is asked', close(d.accident.who_bears.company, 0) && !d.accident.todo.some((t) => t.code === 'give_back'), d.accident.todo);
+
+  /* The report turns green after he was charged. */
+  const W = await acc('T10004', ago(1)); r = await visit('T10004', ago(1), { who_pays: 'insurer', accident_id: W }); const vw = r.body.id; await line(vw, 9000); await line(vw, 1000, 'excess');
+  d = await one(W); check('the excess on a repair the insurer pays is the company\u2019s', close(d.accident.repair, 1000) && close(d.accident.paid_by_others, 9000) && close(d.accident.who_bears.company, 1000), d.accident);
+  r = await post('/api/accidents/share', { id: W, amount: '1200', why: 'Too fast' }); check('so a driver\u2019s part is compared with it', r.status === 400 && /AED 1,000\.00/.test(r.body.detail), r.body);
+  r = await post('/api/accidents/share', { id: W, amount: '400', why: 'Too fast' }); r = await post('/api/accidents/share/decide', { share_id: r.body.share_id, decision: 'charge', why: 'He signed', receipt_sha: sha }, 'haseeb');
+  await post('/api/accidents/update', { id: W, fault: 'not_at_fault' }); d = await one(W);
+  check('the report is green now: his part is asked about first', r.status === 200 && d.accident.todo.find((t) => t.code === 'give_back')?.text.startsWith('The report is green now'), d.accident.todo);
+
+  /* The page and the Income Statement, one rule: every way to pay, with and
+     without an excess, summed both ways. */
+  await q(`DELETE FROM garage_line`);
+  const P = await acc('T10005', ago(0), { allow_duplicate: true }); const base = (await visit('T10005', ago(0), { accident_id: P, back_at: undefined, in_at: at(ago(0), '00:01') })).body.id;
+  const seen = [];
+  for (const w of [null, 'company', 'insurer', 'driver', 'warranty']) for (const type of ['body', 'excess']) {
+    await q(`DELETE FROM garage_line`); await q(`UPDATE garage_visit SET who_pays = $2 WHERE id = $1`, [base, w]); await line(base, 100, type);
+    const page = (await one(P)).accident;
+    const is = await get(`/api/finance/income-statement?from=${today}&to=${today}`);
+    const v = JSON.stringify(is).match(/"category":"(?:car_repair|insurance_excess)","label":"[^"]*","value":(-?[\d.]+)/);
+    seen.push([w, type, page.repair ?? 0, v ? Math.abs(Number(v[1])) : 0]);
+  }
+  check('the accident page and the Income Statement agree on whose cost each line is', seen.every(([, , a, b]) => close(a, b)) && seen.some((x) => x[3] === 100) && seen.some((x) => x[3] === 0), seen);
 }
 
 m.close?.(); await pg.close();

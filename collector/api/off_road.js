@@ -98,13 +98,18 @@ export function offRoadOn(off, day, { today = day, cut = monthShut(day) } = {}) 
 }
 
 /** How many car-days of a finished month the record says otherwise about now
-    than it did when the month ended: typed, moved or voided too late to count. */
-export function lateCarDays(off, first, last) {
+    than it did when the month ended: typed, moved or voided too late to count.
+    `counts(day, plate)` says whether the car would have been among that day's
+    cars at all. Without it a visit typed late for a day the car took fares, or
+    for a car that had not earned in a week, was named as one the target left
+    out, and it would have changed nothing (the review of 2026-12-25: 10
+    car-days said, 4 true). */
+export function lateCarDays(off, first, last, counts = () => true) {
   let n = 0;
   if (!off) return n;
   for (let d = first; d <= last; d = addDays(d, 1)) {
     const then = offRoadOn(off, d); const now = offRoadOn(off, d, { cut: Infinity });
-    for (const p of new Set([...then.keys(), ...now.keys()])) if (then.has(p) !== now.has(p)) n += 1;
+    for (const p of new Set([...then.keys(), ...now.keys()])) if (then.has(p) !== now.has(p) && counts(d, p)) n += 1;
   }
   return n;
 }

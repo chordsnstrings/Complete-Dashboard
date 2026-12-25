@@ -4095,7 +4095,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const [exposure] = await q(
       `SELECT round(sum(km)::numeric,0) km FROM vehicle_driver_day
        WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
-         AND day = ANY($4::date[])`, [...p, cov.days]);
+         AND day = ANY($4::date[]) AND plate IN ${WATCHED_PLATES_SQL('$4')}`, [...p, cov.days]);
     /* What the fleet does, so 29.5 per 100 km has something to be high
        AGAINST. The page painted this figure critical from a hardcoded 5/15
        scale under a sub-label reading "comparable across drivers" — comparable
@@ -4124,7 +4124,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       .reduce((a, r) => a + r.n, 0);
     res.json({ cancels, cancel_daily: cancelDaily, alerts,
       /* The distance the rate was taken over: this person's custody kilometres
-         on the days the alert feed was up, and no others. */
+         on the days the alert feed was up, in the cars it watched, and no others. */
       alert_km: exposure?.km ?? null,
       /* Both figures through the same rule, so the driver and the baseline
          they are painted against are measured over the identical days. Null

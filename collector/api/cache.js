@@ -166,6 +166,9 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the accidents (api/accident_routes.js): recorded, claimed on, paid,
+     decided, and the page read again straight after each. */
+  '/api/accidents',
   /* …and the unauthorized trips people decide about (api/unbooked_routes.js):
      every page of them is read again straight after a save. */
   '/api/unbooked/',
@@ -310,13 +313,17 @@ const neverToday = (req, path) => (path === '/api/driver/day'
 
    Read on every request, unlike the version: a save must show on the very
    next read, which is the whole reason the route was on NEVER. One
-   round-trip over three tables of a few hundred rows.
+   round-trip over a few tables of a few hundred rows.
    test/cache.test.mjs "the low performers". */
 export const TARGET_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || coalesce(max(set_at)::text, '-') FROM revenue_target) AS t,
   (SELECT count(*)::text || '/' || coalesce(max(set_at)::text, '-') FROM class_target) AS k,
   (SELECT count(*)::text || '/' || coalesce(max(created_at)::text, '-') FROM target_weights) AS w,
-  (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '-') FROM access_config) AS c`;
+  (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '-') FROM access_config) AS c,
+  /* A car put in a garage, marked back or put out of service leaves or joins
+     the day's cars (api/off_road.js), so every share on the page moves. */
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM garage_visit_event) AS g,
+  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o`;
 /* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
    person who saves the month's pay looks at the statement next; an answer kept
    from before the save would still say it is missing. Everything a person can

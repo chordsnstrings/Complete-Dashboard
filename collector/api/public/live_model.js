@@ -123,6 +123,11 @@ export function countsOf(cars) {
   return k;
 }
 
+/** Why no tracker count can be given, or null when one can. With no car, or with
+    Uber's driver status alone, "0 silent: every tracker reported in the last
+    day" was said of no tracker at all. */
+export const untracked = (k) => (k.tracked ? null : k.cars ? 'no car here has a tracker' : 'no feed reports any car');
+
 /** One row a feed, and their total: how old what it says is. */
 export function byFeed(cars) {
   const row = (label, source, list) => ({ label, source, now: list.filter((c) => c.fresh).length, late: list.filter((c) => c.state === 'stale').length,
@@ -201,7 +206,7 @@ export function framed(points, share = 0.95) {
 export const JOBS = [
   { id: 'booking', label: 'Passenger on a booking' },
   { id: 'no_booking', label: 'Passenger with no booking' },
-  { id: 'undecided', label: 'Passenger, no decision yet' },
+  { id: 'undecided', label: 'Passenger, not judged' },
   { id: 'to_pickup', label: 'On the way to a rider' },
   { id: 'empty', label: 'Empty' },
   { id: 'booking_unread', label: 'On a booking, no seat reading' },

@@ -67,13 +67,13 @@ function glanceOf(host, S, weekly) {
       : { key: 'fleet', label: 'Fleet alerts per 100 km', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
     w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
       : { key: 'worst', label: 'Highest alert rate', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
-    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more have under ${fmt(S.floor)} km` : ''}` },
+    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
     { key: 'alerts', label: 'Driving alerts', value: fmt(S.drivingN), sub: 'braking, acceleration, turns, speeding' },
     { key: 'cars', label: 'Cars with an alert', value: S.tracked ? `${fmt(S.cars)} of ${fmt(S.tracked)}` : fmt(S.cars), sub: S.tracked ? 'tracked cars' : null, cohort: S.vRows.length ? 'safety-vehicles' : null },
     { key: 'drivers', label: 'Drivers with an alert', value: fmt(S.drivers), sub: 'who held the car that day', cohort: S.people.length ? 'safety-drivers' : null },
     { key: 'faults', label: 'Tracker faults', value: fmt(S.faultN), sub: 'power loss: a fault in the box, not driving' },
   ]).tiles);
-  B.band.append(mustRead(`Every rate here is driving alerts per 100 booked km, on days the alert feed covered, in cars it watched.${S.dark ? ` ${countOf(S.dark, 'car')} it never saw drove ${fmt(S.darkKm)} km more, and ${plural(S.dark, 'is', 'are')} not in the fleet\u2019s rate.` : ''}`));
+  B.band.append(mustRead(`Every rate here is driving alerts per 100 booked km, on days the alert feed covered, in cars it watched.${S.dark && S.darkKm ? ` ${countOf(S.dark, 'car')} it never saw drove ${fmt(S.darkKm)} km more, and ${plural(S.dark, 'is', 'are')} not in the fleet\u2019s rate.` : ''}`));
   const aside = asideSay(S.roster);
   if (aside) B.band.append(mustRead(`Tracked cars: ${esc(aside)}`));
   if (weekly.limits) B.band.append(mustRead(`Under ${fmt(S.floor)} km gets no rate, and above ${fmt(S.coachAt)} per 100 km is a driver to coach. ${weekly.limits.starting ? 'Both are starting values nobody has confirmed yet.' : `In force from ${dayStr(weekly.limits.from)}.`}`));
@@ -124,7 +124,7 @@ function drivers(host, S, page) {
   ], { sortable: true, sortId: 'safetydrv', defaultSort: { key: 'rate', dir: 'desc' }, capped: cut ? `all ${fmt(all)} drivers with an alert` : null,
     foot: S.nobody ? { driver_name: 'No driver on record that day', n: fmt(S.nobodyN), harsh_brake: fmt(S.nobody.harsh_brake), harsh_accel: fmt(S.nobody.harsh_accel), sharp_turn: fmt(S.nobody.sharp_turn), overspeed: fmt(S.nobody.overspeed), faults: S.nobody.device_alerts ? fmt(S.nobody.device_alerts) : '\u2014' } : null }));
   if (cut) t.body.append(mustRead(`The ${fmt(S.people.length)} with the most alerts of ${fmt(all)}. Sorting re-orders these and does not reach the rest.`));
-  t.body.append(mustRead(`A driver under ${fmt(S.floor)} booked km has no rate. Booked km is every trip he completed; the rate uses only the days the alert feed covered.`));
+  t.body.append(mustRead(`A driver under ${fmt(S.floor)} booked km has no rate, nor one whose cars sent only tracker faults. Booked km is every booking of his with a distance on record; the rate uses only the days the alert feed covered, in the cars it watched.`));
 }
 function mostOf(r) {
   const k = [['harsh_brake', 'harsh braking'], ['harsh_accel', 'harsh acceleration'], ['sharp_turn', 'sharp turns'], ['overspeed', 'speeding']].map(([f, w]) => [w, Number(r[f]) || 0]).sort((a, b) => b[1] - a[1])[0];
@@ -218,12 +218,15 @@ function weeks(host, W) {
   if (part) p.body.append(mustRead(`In ${countOf(part, 'week')} the alert feed was dark on some days; those days are in neither the alerts nor the km.`));
 }
 
+/* Why a driver has no rate, each reason with its own count. */
+const whyUnrated = (S) => [S.short ? `${countOf(S.short, 'driver')} with under ${fmt(S.floor)} booked km on the days the alert feed covered: a rate over so little means nothing.` : null,
+  S.faultOnly ? `${countOf(S.faultOnly, 'driver')} whose cars sent tracker faults and no driving alert, so nothing there measures the driving.` : null].filter(Boolean).join(' ');
 function absent(host, S) {
   const a = el('div'); host.append(a);
   absenceBand(a, [
     { label: 'What counts as harsh', fig: null, none: 'The tracker\u2019s call', why: 'The tracker files an alert when its own threshold trips. FleetMirror does not hold that threshold and cannot say how hard a brake was.' },
     { label: 'Alerts with no driver on record', hl: S.nobodyN > 0, fig: S.nobodyN ? fmt(S.nobodyN) : null, none: 'None', why: S.nobodyN ? 'Nobody is on record with the car that day, so these are counted for the fleet and given to no one.' : 'Every alert falls on a day somebody held the car.' },
-    { label: 'Drivers who cannot be rated', fig: S.unrated ? `${fmt(S.unrated)} of ${fmt(S.people.length)}` : null, none: 'None', why: `Under ${fmt(S.floor)} booked km on the days the alert feed covered. A rate over so little means nothing.` },
+    { label: 'Drivers who cannot be rated', fig: S.unrated ? `${fmt(S.unrated)} of ${fmt(S.people.length)}` : null, none: 'None', why: S.unrated ? whyUnrated(S) : 'Every driver with an alert has enough booked km for a rate.' },
     { label: 'What happened, and what it cost', fig: null, none: 'Not recorded', why: 'No feed records a collision, a complaint or a near miss. People write accidents down, on the Accidents page.' },
   ]);
 }

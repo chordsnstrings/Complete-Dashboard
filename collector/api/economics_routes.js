@@ -54,7 +54,7 @@ import { CABMAN_MOVE_DAYS } from './telemetry_sql.js';
    safety rate and both were dividing a partial numerator by a whole-window
    denominator; the module says why, and what the covered-day rule assumes. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
-  deviceCount } from './alert_coverage_sql.js';
+  deviceCount, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
 /* A pg DATE, as the day it holds. Imported rather than re-typed here because
    this trap has already cost this product one production sentence and there
    should be exactly one function that knows the answer. No cycle: ledger.js
@@ -1122,6 +1122,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
              AND ($3::text IS NULL OR t.platform=$3) AND ($4::text IS NULL OR t.fleet_id=$4)
              AND coalesce(btrim(t.driver_name), '') <> ''
          ),
+         /* Joined, not asked per trip: one read of the feed for everybody. */
+         watched AS (SELECT plate AS car FROM ${WATCHED_PLATES_SQL('$5')} s),
          /* The same work, split by CHANNEL, because the income rule chooses
             between a fare and a payout one channel at a time — see where the
             rows are assembled below, and /api/economics/assets, which has
@@ -1167,11 +1169,12 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
                 array_agg(DISTINCT local_day) AS worked_days,
                 round(sum(distance_km) FILTER (WHERE is_booking AND has_distance)::numeric,0) km,
                 /* The same distance, narrowed to the days the alert feed was
-                   up — the only denominator alerts_per_100km may have. Beside
-                   the whole-window km, never instead of it: money per km is a
-                   question about the window and must not be narrowed. */
+                   up, in the cars it watched — the only denominator
+                   alerts_per_100km may have. Beside the whole-window km, never
+                   instead of it: money per km is a question about the window
+                   and must not be narrowed. */
                 round(sum(distance_km) FILTER (WHERE is_booking AND has_distance
-                      AND local_day = ANY($5::date[]))::numeric,0) alert_km,
+                      AND local_day = ANY($5::date[]) AND watched.car IS NOT NULL)::numeric,0) alert_km,
                 round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
                 count(*) FILTER (WHERE has_fare)::int priced_bookings,
                 /* The denominator fare coverage is taken over — see
@@ -1185,7 +1188,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
                 array_agg(DISTINCT platform) platforms,
                 min(fleet_id) fleet_id,
                 max(requested_at) last_trip
-         FROM w GROUP BY 1) a LEFT JOIN ch ON ch.pk = a.driver_ext_id`, pd),
+         FROM w LEFT JOIN watched ON watched.car = w.plate GROUP BY 1) a LEFT JOIN ch ON ch.pk = a.driver_ext_id`, pd),
 
       /* Standing, so a person earning nothing can be told apart from a person
          who is not ALLOWED to earn — opposite remedies, and the money column

@@ -293,9 +293,6 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
   if (!cov || !cov.measured) {
     return 'not measured — the alert feed covered none of the days in this window';
   }
-  if (!(Number(km) > 0)) {
-    return 'no distance was measured on the days the alert feed covered';
-  }
   /* Said in full, because "no driving events" alone reads as a clean record
      and this is the opposite: the box reported, and everything it reported was
      about itself. */
@@ -314,6 +311,12 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
   if (tracked === 0 && !(Number(alerts) > 0) && !(Number(device) > 0)) {
     return 'not measured — no telematics journey was recorded on the vehicles here in this '
       + 'window, so the feed that raises these events never saw them being driven';
+  }
+  /* Last, because the two above say more. The distance is only the watched
+     cars' (WATCHED_PLATES_SQL below), so none can mean either thing and the
+     words hold for both. */
+  if (!(Number(km) > 0)) {
+    return 'no distance was measured in a car the alert feed watched, on the days it covered';
   }
   return null;
 }
@@ -339,6 +342,11 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
    The events are counted per car and kind first, so the pattern is asked of a
    few hundred rows and not of every event of the window (1.15 million a year;
    test/reads_at_size.test.mjs).
+
+   It is also in every DRIVER's distance (review, 2026-12-25). A driver who
+   changes cars had the km of the car the feed cannot see under his alerts, so
+   half a month in one halved his rate, on a page that says every rate is over
+   the cars the feed watched, beside a fleet rate that is.
 
    `days` is the placeholder of the covered-day array. */
 export const WATCHED_PLATES_SQL = (days) => `(SELECT w.plate FROM (SELECT plate, alert_type, count(*) AS n FROM alert
