@@ -36,6 +36,8 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 const db = new PGlite();
 await applySchema(db);
 await seedFleet(db);
+/* The garage's cars are the plates with a VIN, and the seeded fleet has none. */
+await db.query(`UPDATE vehicle SET vin = 'MADEUPVIN00000001' WHERE plate = $1`, [PLATES[0]]);
 await rebuildCustody({ from: '2026-08-01', to: '2026-08-31', db });
 const { get, port, server } = await mountAll(db);
 
@@ -74,9 +76,13 @@ const ARGS = {
   '/api/day': 'day=2026-08-05', '/api/slot': 'dow=2&hour=19',
   '/api/charging/driver': 'person=1', '/api/charging/vehicle': `plate=${PLATES[0]}`,
   '/api/card/driver': 'person=1',
+  /* A visit's own shape is compared in test/garage_mock_shapes.test.mjs, which opens one. */
+  '/api/garage/car': `plate=${PLATES[0]}`, '/api/tesla/car': `plate=${PLATES[0]}`,
 };
 
-const mockSrc = readFileSync('mockapi.mjs', 'utf8');
+/* The garage's and Tesla's fixtures are in files of their own, mounted by
+   mockapi.mjs (mock_garage.mjs, mock_tesla.mjs), so all of them are read. */
+const mockSrc = readdirSync('.').filter((f) => /^mock\w*\.mjs$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
 const mockRoutes = new Set([...mockSrc.matchAll(/app\.get\('(\/api\/[^']*)'/g)].map((m) => m[1]));
 /* swr.js excluded for the same reason as in endpoint_coverage: it names the
    endpoints the client must NOT serve from cache, and a reference in order to

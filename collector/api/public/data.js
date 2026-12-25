@@ -540,6 +540,9 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      window, no fleet chip, no channel. A category is a fact on a date, not a
      figure over a range. */
   'driver-category',
+  /* The garage pages and Tesla health are about cars as they stand now, and
+     Garage › Costs chooses its own months on the page. */
+  'off-road', 'garage', 'garage-visit', 'car-health',
   /* #deposits records one handover at a time and lists who is carrying cash.
      Neither is a windowed question: a cash position is a POSITION, and a fleet
      or channel chip would narrow the worklist while the form beside it wrote

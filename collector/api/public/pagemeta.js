@@ -46,6 +46,15 @@ export const DRIVER_TABS = [
   { id: 'unauthorized', label: 'Unexplained trips', ic: '◌' },
 ];
 
+/* The Garage page's own tabs (garage.js). */
+export const GARAGE_TABS = [
+  { id: 'visits', label: 'Visits', ic: '⚒' },
+  { id: 'repeats', label: 'Done twice', ic: '↻' },
+  { id: 'costs', label: 'Costs', ic: '◈' },
+  { id: 'garages', label: 'Garages', ic: '⌂' },
+  { id: 'people', label: 'Who is responsible', ic: '◧' },
+];
+
 export const VEHICLE_TABS = [
   { id: 'overview', label: 'Overview', ic: '◱' },
   { id: 'drivers', label: 'Drivers', ic: '◧' },
@@ -53,6 +62,7 @@ export const VEHICLE_TABS = [
   { id: 'whereabouts', label: 'Where it was', ic: '◷' },
   { id: 'earnings', label: 'Earnings', ic: '◈' },
   { id: 'safety', label: 'Safety', ic: '△' },
+  { id: 'garage', label: 'Garage', ic: '⚒' },
   { id: 'compliance', label: 'Compliance', ic: '❑' },
   { id: 'trips', label: 'Trips', ic: '▤' },
 ];

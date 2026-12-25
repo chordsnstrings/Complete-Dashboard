@@ -699,6 +699,7 @@ function webLeadsPanel(host, w) {
       { label: 'Found', key: 'found_on', render: (r) => (r.found_on ? dayStr(r.found_on) : '—') },
     ], { sortable: true, sortId: 'webleads', defaultSort: { key: 'starts_on', dir: 'asc' },
       cards: true, cardLead: 'title' }));
+    if (+w.total > evs.length) host.append(el('p', 'cap', `The first ${fmt(evs.length)} of ${fmt(w.total)} events, soonest first.`));
   }
   host.append(el('p', 'cap',
     /* The search is BytePlus SearchInfinity and the reading is the analyst

@@ -59,6 +59,12 @@ export const SETTING_DEFAULTS = {
      customers takes ~20 minutes at the host's pace. */
   YOCHARGE_CRON: '17 */6 * * *',
   YOCHARGE_WALLETS_CRON: '17 3,9,15,21 * * *',
+  /* Tesla's free data (src/sources/tesla.js), on Dubai's clock: each car's last
+     reading twice an hour, its alerts every three hours, and once a night its
+     service visits, warranties, Supercharger sessions and learned range. */
+  TESLA_CRON: '13,43 * * * *',
+  TESLA_ALERTS_CRON: '29 1,4,7,10,13,16,19,22 * * *',
+  TESLA_NIGHT_CRON: '19 3 * * *',
   /* PowerDrive's names for our fleets there (measured 2026-11-03: ecofleet
      104 customers, egari 47, ecofleet investor fleet 5). */
   YOCHARGE_FLEET_GROUPS: 'ecofleet,egari,ecofleet investor fleet',
@@ -321,12 +327,13 @@ export const SETTING_DEFS = [
      can approve. That approval yields a refresh token, and the refresh token
      is what lives here — it is the only one of the three that cannot be
      recovered without a human going back to Tesla and signing in again. */
-  { key: 'TESLA_CLIENT_ID', group: 'Tesla', label: 'OAuth client id', secret: true },
-  { key: 'TESLA_CLIENT_SECRET', group: 'Tesla', label: 'OAuth client secret', secret: true },
+  { key: 'TESLA_CLIENT_ID', group: 'Tesla', label: 'Client ID', secret: true,
+    hint: 'From the app in Tesla’s developer account. Save it together with the secret below.' },
+  { key: 'TESLA_CLIENT_SECRET', group: 'Tesla', label: 'Client secret', secret: true,
+    hint: 'If Tesla gives a new one, paste it here and nowhere else. It is used within 4 hours.' },
   { key: 'TESLA_REFRESH_TOKEN', group: 'Tesla', label: 'Refresh token (from the Tesla sign-in)',
     secret: true,
-    hint: 'Issued when the Tesla account owner approves access. Until it is set, no Tesla-native '
-      + 'data can be read at all — the partner credentials above authenticate the app, not the cars.' },
+    hint: 'Only for a personal Tesla account. The business account used now does not need it: leave it as it is.' },
   /* THE PENDING SIGN-IN, and it is here rather than in memory because the
      link is meant to be FORWARDED.
      ────────────────────────────────────────────────────────────────────────
@@ -395,14 +402,13 @@ export const SETTING_DEFS = [
      life produces a 401 that reads like a revoked grant, and the difference
      between "expired, ask the keeper to run" and "Tesla revoked us" is the
      difference between a chore and an incident. */
-  { key: 'TESLA_ACCESS_TOKEN', group: 'Tesla', label: 'Access token (set by the token keeper)',
+  { key: 'TESLA_ACCESS_TOKEN', group: 'Tesla', label: 'Access token (set by the GitHub job “Tesla token”)',
     secret: true,
-    hint: 'Minted off-server because Tesla refuses this one, and used until it expires — about '
-      + 'eight hours. bin/tesla-token.mjs writes it.' },
+    hint: 'Set automatically every 4 hours; each one lasts 8. Tesla refuses this server’s sign-in, so '
+      + 'a GitHub job takes the client ID and secret above, asks, and saves it here. If it stops, run that job by hand on GitHub.' },
   { key: 'TESLA_ACCESS_EXPIRES', group: 'Tesla', label: 'Access token expiry (epoch ms)',
     secret: false,
-    hint: 'Written beside the access token so an expired one is reported as expired rather than '
-      + 'as Tesla revoking access.' },
+    hint: 'Set beside the token, so an expired one is said to be expired and not refused by Tesla.' },
   { key: 'TESLA_TOKEN_HOST', group: 'Tesla', label: 'OAuth token host', secret: false,
     hint: 'Leave blank for the documented default. Set it to '
       + 'https://auth.tesla.com/oauth2/v3 if the default is refused from this server.' },
@@ -485,8 +491,12 @@ export const SETTING_DEFS = [
     hint: 'SearchInfinity\u2019s web search endpoint. Set in DigitalOcean, not here: the API key is sent to it.' },
   { key: 'TESLA_REGION', group: 'Tesla', label: 'Fleet API region', secret: false,
     hint: 'eu for the Middle East, na for the Americas and Asia-Pacific, cn for China' },
-  { key: 'TESLA_CRON', group: 'Collector', label: 'Tesla schedule (cron)', secret: false,
-    hint: 'One request per car per run — Tesla bills per call and a sleeping car must not be woken' },
+  { key: 'TESLA_CRON', group: 'Collector', label: 'Tesla readings schedule (cron, Dubai time)', secret: false,
+    hint: 'Each car’s last reading. Free, and never wakes a car. Default 13 and 43 past every hour.' },
+  { key: 'TESLA_ALERTS_CRON', group: 'Collector', label: 'Tesla alerts schedule (cron, Dubai time)', secret: false,
+    hint: 'Default 29 past, every three hours.' },
+  { key: 'TESLA_NIGHT_CRON', group: 'Collector', label: 'Tesla nightly schedule (cron, Dubai time)', secret: false,
+    hint: 'Service visits, warranties, Supercharger sessions and learned range. Default 03:19.' },
 
   { key: 'BACKFILL_MONTHS', group: 'Collector', label: 'Backfill months', secret: false },
   /* Data retention — the nightly pass at 19:53 UTC (src/data_retention.js).

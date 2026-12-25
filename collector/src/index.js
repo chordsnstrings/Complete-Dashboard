@@ -3,6 +3,7 @@
 //   node src/index.js backfill      — pull the last N months (one-off)
 //   node src/index.js incremental   — pull the trailing window (one-off)
 //   node src/index.js analyst       — one analyst pass over the last 30 days (costs a model call)
+//   node src/index.js tesla         — one Tesla pass now: read (default), alerts or night
 //   node src/index.js probe         — describe every provider surface the collectors call
 //   node src/index.js schedule      — long-running: cron incrementals + realtime polling (container default)
 import cron from 'node-cron';
@@ -14,7 +15,7 @@ import { tierPass } from './driver_tiers.js';
 import { recordCredentialVisibility, withPinnedSettings, get } from './settings.js';
 import { runDiscovery } from './sources/discovery.js';
 import { liveMoneyTick } from './sources/uber_transactions.js';
-import { backfill, incremental, catchUp, fareRefresh, cabmanTick, liveStatusTick, analystPass, probePass, uberTimelineTick, uberProfileTick, uberAuditTick, payoutWalk, payoutAudit, chargingTick, walletsTick, networkCardsTick, flightsArrivalsTick, flightsLiveTick } from './run.js';
+import { backfill, incremental, catchUp, fareRefresh, cabmanTick, liveStatusTick, analystPass, probePass, uberTimelineTick, uberProfileTick, uberAuditTick, payoutWalk, payoutAudit, chargingTick, walletsTick, teslaTick, networkCardsTick, flightsArrivalsTick, flightsLiveTick } from './run.js';
 import { clearCheckpoint } from './checkpoint.js';
 import { config } from './config.js';
 import { log } from './log.js';
@@ -27,6 +28,7 @@ import { lowTripsRun } from './low_trips_email.js';
 import { monthlyReportRun } from './monthly_report.js';
 import { getConfig as accessConfig } from '../api/access/service.js';
 import { dataRetentionPass } from './data_retention.js';
+import { carDayStateTick } from './car_day_state.js';
 
 /* The driver messages by SMS (src/driver_sms.js). Each run is safe to
    repeat — every decision is a row keyed on what it is about — so a restart
@@ -84,6 +86,8 @@ async function main() {
      the quarter-hourly tick, by hand. */
   if (cmd === 'live-money') return liveMoneyTick();
   if (cmd === 'charging') return chargingTick();
+  /* `tesla [read|alerts|night]`: one Tesla pass now. */
+  if (cmd === 'tesla') return teslaTick(process.argv[3] || 'read');
   if (cmd === 'charging-wallets') return walletsTick();
   /* `network-cards`: one read of the card-payments sheet, by hand;
      `--accept-shrink` writes a read the guard held (src/sources/network_cards.js). */
@@ -455,6 +459,27 @@ async function main() {
        and never ran (COVERAGE trap; test/yocharge.test.mjs pins the hours). */
     cron.schedule(get('YOCHARGE_WALLETS_CRON', '17 3,9,15,21 * * *'), () => walletsTick().then(skipped('charging wallets'))
       .catch((e) => log.error('scheduler', 'charging wallets', { err: String(e) })), { timezone: 'Asia/Dubai' });
+    /* TESLA'S FREE DATA (src/sources/tesla.js). Three passes, and each records
+       why it asked nothing while no token is stored.
+       · Each car's last reading at 13 and 43 past every hour, two minutes
+         before the roll-ups at :15 and :45, whose finish is what lets the API
+         answer afresh: the page shows a reading within minutes of its landing.
+       · Alerts at 29 past every third hour.
+       · Service visits, warranties, Supercharger sessions and the range each
+         car gets at 03:19, when Dubai is asleep and before the 05:00 texts.
+       Minutes 13, 43, 29 and 19: nothing else starts on them (the note above
+       lists the taken ones). EXPLICIT LISTS OF HOURS, never a stepped range:
+       node-cron 3.0.3 reads those wrong (COVERAGE trap). */
+    const teslaPass = (pass, opts) => () => teslaTick(pass, opts).then(skipped(`tesla ${pass}`))
+      .catch((e) => log.error('scheduler', `tesla ${pass}`, { err: String(e) }));
+    cron.schedule(get('TESLA_CRON', '13,43 * * * *'), teslaPass('read'), { timezone: 'Asia/Dubai' });
+    cron.schedule(get('TESLA_ALERTS_CRON', '29 1,4,7,10,13,16,19,22 * * *'), teslaPass('alerts'), { timezone: 'Asia/Dubai' });
+    cron.schedule(get('TESLA_NIGHT_CRON', '19 3 * * *'), teslaPass('night'), { timezone: 'Asia/Dubai' });
+    /* …and the alerts and the night's reads once, fourteen minutes after the
+       worker starts, only if they have never run: a first deploy at noon would
+       otherwise show no service visit and no warranty until the next morning.
+       A restart after that costs nothing. */
+    setTimeout(() => teslaPass('read')().then(teslaPass('alerts', { onlyIfNever: true })).then(teslaPass('night', { onlyIfNever: true })), 14 * 60_000);
     /* CARD-MACHINE PAYMENTS (src/sources/network_cards.js, FIX-STATUS CARD-1):
        the Network International sheet, read at 33 past every hour — before
        the 05:00 cash text, so a day's card payments are in by the time it is
@@ -539,6 +564,16 @@ async function main() {
        nothing. */
     cron.schedule('53 19 * * *', () => withPinnedSettings(() => dataRetentionPass())
       .catch((e) => log.error('scheduler', 'retention', { err: String(e) })));
+    /* WHAT EACH CAR DID WITH EACH FINISHED DAY (src/car_day_state.js): worked,
+       at a garage, put away, moved, parked or dark. 22:55 UTC (02:55 Dubai):
+       the Dubai day is three hours over, the 21:00 catch-up and the 22:40 full
+       rollup have had their start, and nothing else begins then. Once,
+       seventeen minutes after the worker starts, too, so the first deploy
+       fills its thirty days without waiting for the night. */
+    const carDays = () => carDayStateTick({ q: sq })
+      .catch((e) => log.error('scheduler', 'car day state', { err: String(e) }));
+    setTimeout(carDays, 17 * 60_000);
+    cron.schedule('55 22 * * *', carDays);
     /* Honour on-demand runs queued from the Settings page.
        One job at a time, claimed atomically. The previous version read a
        single source_state key, so two requests arriving close together meant
@@ -634,6 +669,14 @@ async function main() {
                over nothing read (the review, 2026-11-03). */
             const r = job.mode === 'charging' ? await chargingTick() : await walletsTick();
             if (r?.error || r?.skipped) throw new Error(`PowerDrive read ${r.error ? `failed: ${r.error}` : `skipped: ${r.skipped}`}`);
+          }
+          else if (job.mode === 'tesla') {
+            /* All three passes. Refused, skipped or without a token is a job
+               that failed and says why, as for charging above. */
+            for (const pass of ['read', 'alerts', 'night']) {
+              const r = await teslaTick(pass);
+              if (r?.error || r?.skipped) throw new Error(`Tesla ${pass} ${r.error ? `failed: ${r.error}` : `skipped: ${r.skipped}`}`);
+            }
           }
           /* One Uber report per window and minutes each, so it takes the job
              id and checkpoints per window: a deploy landing mid-audit resumes

@@ -212,7 +212,11 @@ export function createOidc({ http = fetchHttp, now = () => Date.now() } = {}) {
     return r.json;
   }
 
-  async function verifyIdToken(doc, idToken, { issuer, clientId, nonce }) {
+  /* The signature half on its own: a token really signed by a key this
+     provider publishes, and its claims, WITH NOTHING YET SAID ABOUT WHO OR
+     WHAT THEY ARE FOR. verifyIdToken below judges them for a person's sign-in,
+     api/tesla_keeper_routes.js for a job on GitHub. */
+  async function verifySigned(doc, idToken) {
     const parts = String(idToken || '').split('.');
     if (parts.length !== 3 || !parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p))) bad('token', 'The provider\'s ID token is not a signed token.');
     let header, claims;
@@ -247,7 +251,11 @@ export function createOidc({ http = fetchHttp, now = () => Date.now() } = {}) {
         : sig.length === 64 && crypto.verify('sha256', input, { key, dsaEncoding: 'ieee-p1363' }, sig);
     } catch { ok = false; }
     if (!ok) bad('token', 'The ID token\'s signature does not verify.');
+    return claims;
+  }
 
+  async function verifyIdToken(doc, idToken, { issuer, clientId, nonce }) {
+    const claims = await verifySigned(doc, idToken);
     const t = Math.floor(now() / 1000);
     if (claims.iss !== issuer) bad('token', `The ID token was issued by ${String(claims.iss).slice(0, 100)}, not ${issuer}.`);
     const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
@@ -261,5 +269,5 @@ export function createOidc({ http = fetchHttp, now = () => Date.now() } = {}) {
     return claims;
   }
 
-  return { discover, jwks, authorizeUrl, exchange, verifyIdToken };
+  return { discover, jwks, authorizeUrl, exchange, verifySigned, verifyIdToken };
 }

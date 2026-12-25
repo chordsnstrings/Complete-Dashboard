@@ -1,6 +1,11 @@
 # Vehicles off the road, and garage management — audit and plan
 
-2026-10-14. **Nothing here is built.** The operator asked: *"the vehicle
+**Built 2026-12-25, not deployed (FIX-STATUS GAR):** garages, visits, work lines, invoices, photos and papers, costs,
+work done twice, who is responsible, Off the road, and the questions Tesla, the trackers and the bookings ask. **Still to
+build:** ruling 13 (a car off the road leaves that day's target), the 239 old invoices as history, claims, a page for
+accidents. What follows is the plan as it was written.
+
+2026-10-14. **Nothing here was built then.** The operator asked: *"the vehicle
 section needs work. let's audit and understand what granular level data we can
 get from the vehicle data that is available in the system and what views we can
 create for the team. A lot of vehicles can stay in garage, which is out of

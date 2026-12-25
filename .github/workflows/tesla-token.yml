@@ -1,0 +1,64 @@
+# Tesla token: ask Tesla for an access token and leave it with FleetMirror.
+# ────────────────────────────────────────────────────────
+# WHY A GITHUB JOB. Measured 2026-12-25 (collector/docs/COVERAGE.md, "Tesla"):
+# Tesla's sign-in answers production's network with 403, at both of its
+# addresses, while the data address answers it. A GitHub runner reached the
+# sign-in 8 times of 8. The token lasts 8 hours and nothing renews it, so this
+# asks every 4 hours: one missed run costs nothing, two in a row and the Tesla
+# readings stop until the next.
+#
+# WHAT IT NEEDS: NOTHING SAVED ON GITHUB. The Tesla client id and secret are in
+# FleetMirror, Settings -> Tesla. `id-token: write` lets GitHub sign a statement
+# of which repository, branch and workflow file this run is. FleetMirror checks
+# it and gives the key to this file on the production branch and to nothing else
+# (collector/api/tesla_keeper_routes.js). It gives no access to the repository.
+# Move or rename this file, or change the default branch, and FleetMirror
+# refuses it until KEEPER in that module says the same.
+#
+# THIS REPOSITORY AND THESE LOGS ARE PUBLIC. So:
+#   * never on pull_request, nor pull_request_target: a pull request's own code
+#     must never run where the key is collected;
+#   * no third-party action runs in this job;
+#   * the script prints no token, no secret and nothing either side answered
+#     but FleetMirror's own reason for refusing (collector/bin/tesla-token.mjs,
+#     `keep`), and masks each value besides.
+#
+# GitHub runs a schedule only from the repository's DEFAULT branch, starts it
+# late when busy, and switches it off after 60 days with no commit.
+# Minute 23: the hour and the quarters are GitHub's busiest.
+
+name: Tesla token
+
+on:
+  schedule:
+    - cron: '23 1,5,9,13,17,21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tesla-token
+  cancel-in-progress: false
+
+jobs:
+  mint:
+    name: ask Tesla, store with FleetMirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No `npm ci`: the script uses Node alone, and a package's install script
+      # has no business running in the job that collects this key.
+      - name: Ask Tesla for a token and store it
+        run: node bin/tesla-token.mjs keep

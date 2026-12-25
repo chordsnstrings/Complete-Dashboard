@@ -145,6 +145,15 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      identity-links page reads the same verdict and would be stale in the same
      way. Both are small reads over one table; neither is worth a cache. */
   '/api/same-person', '/api/drivers/identity-links',
+  /* …and the garage (api/garage_routes.js, 2026-12-25), where every page is
+     redrawn from a fresh read after a save: opening a visit, a work line, a
+     reason, a dismissed question. None of them advances the version, so the
+     list came back as it stood before the save. The routes answer
+     Cache-Control: no-store, which this middleware does not read. Tesla's own
+     answers (api/tesla_fleet_routes.js) go with them: each carries the car's
+     garage visit, and the readings land as 'realtime' runs, which are outside
+     the version on purpose. */
+  '/api/garage/', '/api/tesla/',
   /* …and PowerDrive's wallets (api/charging_routes.js, 2026-11-03), whose
      "Wallets to confirm" queue is answered by a click on the Charging page —
      the same failure, a confirmed pair redrawn as still waiting. The four

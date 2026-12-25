@@ -9196,7 +9196,9 @@ working day.
 
 ## STAGE1 – The frame and Today (MASTER-PLAN stage 1, 2026-12-25)
 
-**Built and tested on `claude/practical-galileo-p92zg8` (PR 103). NOT DEPLOYED.** The operator: "Start Stage 1", and of
+**DEPLOYED 2026-12-25 09:05 UTC (PR 103, `3474aa5`), on the operator's word: "Deploy PR 103 now".** All 104 browser
+suites passed on `2575840` (4,725 assertions) and CI was green; `/api/kpis` for 1–24 December is byte for byte the same
+before and after. The sweep of production is in AUDIT "Production sweep after PR 103". The operator: "Start Stage 1", and of
 the menu, "the new money is perfect."
 
 **The frame**
@@ -9256,6 +9258,8 @@ what was still open was fixed. Figures that change because of it, and why the ol
 - **What cancellations cost is an estimate** (30% of the average fare) and was labelled "as measured".
 - **"Under by 0 trips"**: an hour's share of the trip target is a fraction, so 11 done against 11.04 was red. An hour is
   judged on the whole number of trips the page prints.
+- **The Action list said "Soonest first" and was not** (found on production after PR 103; fixed after it): papers due
+  within 45 days sat above two rows due this month. They have their own place in the order now.
 - **The chart keys of both target pages were in the code and never on the screen.** `focus.js` folds any line over 15
   words, and a key is a line. `.legend` and `.hp-key` are now left alone.
 - **The phone's #target** opens the phone's own Today screen, not "Built for a bigger screen".
@@ -9268,3 +9272,51 @@ gives only the balance now, so a day not kept cannot be read back.
 
 **Left open, for the stage that owns the page:** the sweep findings in AUDIT "Stage 1 sweep"; the licence rule reads the
 HR date before the platform's, and Compliance the other way round.
+
+## TES – Tesla data live, with the range (2026-12-25)
+
+**Built and tested (PR 104). NOT DEPLOYED.** The operator: "let's plug in the data that we have at the moment and we can
+utilize these for vehicle maintenance as well", then "can we also predict the range from the battery?"
+
+- **Free reads only.** One network function with a list of the free addresses. The car is never woken and nothing is
+  sent to it. The paid odometer and the car's location are not read: the operator has not decided on them.
+- **The token** is fetched by a GitHub job every four hours, because Tesla refuses sign-in from production's network. The
+  client ID and secret are saved in FleetMirror, Settings → Tesla (the operator: "do it in fleetmirror"), and GitHub
+  holds nothing: the job proves which job it is with a statement GitHub signs, and only that job gets the key
+  (`api/tesla_keeper_routes.js`, `test/tesla_keeper.test.mjs` 60). COVERAGE "Tesla" has the schedule and the limits.
+- **Tesla health** (`#car-health`): a very low tyre and a low battery to do now; a warning that asks for service, a car
+  at Tesla, a warranty ending and a silent car soon; then every Tesla. An old reading says how old it is.
+- **Range.** Tesla's own figure, called Tesla's, until a car has five stretches and 100% of battery used. Then what that
+  car really drives for each 1%, with Tesla's beside it. **Not proven on a real car yet.** On 25 December only 14 of the
+  77 Teslas on the live map had a tracker reading from the last day; 33 have no tracker that counts kilometres.
+
+**Found by the review and fixed:** a wrong VIN in Yango's list put one car's battery and tyre warning on another plate;
+a Tesla without a token was told to save a key in Settings, where none was kept then; the range could learn across a
+charge. A second review, of the key's hand-over alone, found no way for anybody else to collect it, and two faults: the
+region setting could send the token to another address, and the job's second try was refused as used.
+
+## GAR – The garage (2026-12-25)
+
+**Built and tested (PR 104). NOT DEPLOYED.** GARAGE-PLAN's rulings, brought forward from stage 8 so the Tesla warnings
+have somewhere to go.
+
+- **Off the road** (`#off-road`): every car that is not working, why, since when, expected back, who is responsible, and
+  its battery if it is a Tesla. A car is working if it has a booking today or on the last finished day.
+- **Garage** (`#garage`): visits, work done twice within 90 days, costs, the garages, who is responsible for each car.
+  **A visit** (`#garage-visit/<id>`): its steps, work lines, invoices checked against their lines, photos and papers.
+- **Nothing is recorded by itself.** Tesla, the trackers and the bookings ask nine kinds of question; a person answers.
+  An answer stays given, and a new fact asks again.
+- **Costs are their own right** (class GAR): Management, Finance, Operations, the technician and Audit see them.
+- **`car_day_state`** keeps one row per car per finished Dubai day, from 02:55 each night.
+
+**Found by the review and fixed:** a list read just after a save showed the state before it (the response cache); a
+repair still under a kilometre warranty said "no warranty"; voiding a visit locked its invoice number for ever; "Working
+again" on the day a car was put out did nothing; an invoice first sent as a photo could be opened without the cost right.
+
+**Not built:** a garaged car leaving the day's target (ruling 13); the 239 old invoices as history (the files are not in
+this environment); accidents and claims; a second person's approval (ruling 7). **Known:** a car whose VIN is on two
+plates counts twice on the board, as on the Cars page; kilometres in and out come from CABMAN only, silent since about
+11 December, so they are typed for now. The board took 1.2 to 1.6 s on a made-up worst case: time it on the real one.
+
+**Proof (TES and GAR).** 17 new suites, 660 checks; garage_pg's 4 need a Postgres and say so when there is none. Most
+fixes were taken out to see their test fail; the few that were not are wording, listed in PR 104.

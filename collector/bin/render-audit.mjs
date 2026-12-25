@@ -241,7 +241,13 @@ const PROBE = () => {
        the column, and "Value known↓" is not a phrase anybody would write. */
     const bare = (h) => h.replace(/[↓↑▲▼]/g, '').trim();
     heads.forEach((h, i) => {
-      const cells = rows.map((r) => txt(r.children[i] || {}));
+      /* A cell that says its figure with a SHADE and holds the words in its
+         title is not empty: the hour grids of Online hours and Low performers
+         are such cells, and this rule called them dead 216 times on production
+         (2026-12-25). A title over a DASH is still a dash: that is a reason
+         for a missing figure, which the sentences above are for. */
+      const cells = rows.map((r) => { const c = r.children[i]; if (!c) return '';
+        return txt(c) || (c.getAttribute('title') || c.querySelector('[title]')?.getAttribute('title') || '').trim(); });
       const dashes = cells.filter((c) => c === '—' || c === '-' || c === '').length;
       const said = notes.some((x) => x.includes(bare(h)));
       if (dashes === cells.length) push('e', 'dead-column', `"${h}" is empty in all ${cells.length} rows`);

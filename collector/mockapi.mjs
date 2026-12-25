@@ -4,6 +4,8 @@ import { custodyWindows, carRuns, movementSegments, movementTotals } from './api
 import { whereaboutsBody } from './api/whereabouts.js';
 import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBody, addDays as ovnAdd, POPULATION_DAYS as OVN_DAYS } from './api/overnight.js';
 import express from 'express';
+import { mountTeslaMocks } from './mock_tesla.mjs';
+import { mountGarageMocks } from './mock_garage.mjs';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -3554,6 +3556,7 @@ app.get('/api/events/web', (_, r) => r.json({
   today: dayISO(0),
   tier: { status: 'ok', error: null, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(),
     rows_written: 3, window_start: dayISO(0), window_end: dayISO(-20) },
+  total: 3,
   events: [
     { code: `dp-world-tour-championship:${dayISO(-2)}`, title: 'DP World Tour Championship', category: 'sports',
       starts_on: dayISO(-2), ends_on: dayISO(-5), expected_effect: 'demand_up', confidence: 0.6,
@@ -10030,6 +10033,10 @@ app.post('/api/driver-category', express.json(), (req, r) => {
   r.json({ ok: true, written: ids.length, unchanged: [], shadowed: [], change: { ...b, set_by: 'you@example.test' } });
 });
 
+/* The garage (mock_garage.mjs), before the catch-all below answers for it. */
+mountGarageMocks(app);
+/* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */
+mountTeslaMocks(app, { plates: [plates[0], plates[2]] });
 app.get(/^\/api\//, (_, r) => r.json([]));
 app.use(express.static(join(__dir, 'api', 'public')));
 app.get('*', (_, r) => r.sendFile(join(__dir, 'api', 'public', 'index.html')));

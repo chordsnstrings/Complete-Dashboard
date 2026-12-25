@@ -423,5 +423,6 @@ function topDrivers(host, drivers, k) {
     { label: `Whole fleet (${countOf(people, 'driver')})`, trips: fmt(k.trips), completed_trips: fmt(k.completed_trips),
       completion_pct: k.completion_pct == null ? '\u2014' : `${k.completion_pct}%`, km: fmt(k.km), revenue: m(k.revenue) },
   ] }));
-  host.append(el('p', 'cap', 'Ranked by trips completed.'));
+  host.append(el('p', 'cap', top.length < people
+    ? `Showing the top ${fmt(top.length)} of ${fmt(people)} drivers, ranked by trips completed.` : 'Ranked by trips completed.'));
 }

@@ -207,9 +207,12 @@ for (const route of routes) {
     /* "AED 2,117,508" and 2117508 must compare equal, so the thousands
        separators come OUT rather than becoming spaces — the first version of
        this turned "3,387" into "3 387", matched neither, and reported 196 of
-       197 figures as missing on a page that was showing all of them. */
+       197 figures as missing on a page that was showing all of them.
+       "Not another digit" and not a word boundary: a unit can be glued on.
+       "1,153d" on #unit/drivers came apart into 1 and 153, and four licence
+       counts that were on screen were reported missing (2026-12-25). */
     const norm = (s2) => (s2 || '')
-      .replace(/(\d),(?=\d{3}\b)/g, '$1')
+      .replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
       .replace(/[^\d]/g, ' ');
     /* Every text node, joined by a space — not innerText.
        ───────────────────────────────────────────────────────────────────
@@ -334,7 +337,18 @@ for (const route of routes) {
   seen.forEach(([u, body]) => latest.set(u, body));
 
   const pairs = [];
-  latest.forEach((body, u) => rowFigures(body).forEach((f) => pairs.push({ ...f, url: u.split('?')[0] })));
+  latest.forEach((body, u) => rowFigures(body).forEach((f) => pairs.push({ ...f, url: u.split('?')[0], asked: u })));
+  /* THE SAME ENDPOINT, ASKED FOR TWO WINDOWS. #top-performers asks
+     /api/economics/drivers for the week it draws and for the week before, for
+     the change in its tiles. Both answers name the same drivers, and the week
+     before's money was demanded of the rows drawn from this week: 46 figures
+     "missing" from a page that was right (production, phone, 2026-12-25). So
+     a figure counts as shown when the row holds what ANOTHER answer of the
+     same endpoint says for the same person and field. A row that holds none
+     of the answers is still reported. */
+  const windows = new Map();
+  for (const f of pairs) { const k = `${f.url}|${f.id}|${f.key}`; windows.set(k, [...(windows.get(k) || []), f]); }
+  const otherWindows = (f) => (windows.get(`${f.url}|${f.id}|${f.key}`) || []).filter((x) => x.asked !== f.asked).map((x) => x.n);
   /* Every NUMERIC field each endpoint offers per identity, whatever its size.
      The rival test below has to see fields the thousand-row floor throws
      away: the source table's rows_24h is 0 for the ledger, and 0 never
@@ -348,10 +362,18 @@ for (const route of routes) {
      and nothing else, so it can never be the source of a table of properties
      however many property names happen to contain the word "hotel". */
   const idFieldsAt = new Map();
+  /* How many rows ONE list of an endpoint holds under each identity, the rows
+     with nothing in them included. `rowsBy` counts only rows that carried a
+     figure worth checking, so a person with two roster records, one with the
+     history and one nearly empty, counted once: #roster/pipeline and
+     #roster/idle draw the empty record, and the other record's payout and
+     trips were demanded of it (production, 2026-12-25). */
+  const rowsNamed = new Map();
   latest.forEach((body, u) => {
     const url = u.split('?')[0];
     const walk = (o) => {
       if (Array.isArray(o)) {
+        const here = new Map();
         /* Every row, not the first eighty. The slice was a bound on work and
            it silently bounded CORRECTNESS: the identities collected here are
            what stops a loose match landing on somebody else's row, and the
@@ -371,6 +393,8 @@ for (const route of routes) {
              names is its subject, and this side does not get to guess. */
           for (const id of identitiesOf(r)) {
             const k = `${url}|${id}`;
+            const low = `${url}|${String(id).toLowerCase().trim()}`;
+            here.set(low, (here.get(low) || 0) + 1);
             const set = keysAt.get(k) || new Set();
             for (const [kk, vv] of Object.entries(r)) if (isNum(vv)) set.add(kk);
             keysAt.set(k, set);
@@ -388,6 +412,7 @@ for (const route of routes) {
             allIds.set(url, ids);
           }
         }
+        here.forEach((n, k) => rowsNamed.set(k, Math.max(rowsNamed.get(k) || 0, n)));
         return;
       }
       if (o && typeof o === 'object') Object.values(o).forEach(walk);
@@ -496,12 +521,15 @@ for (const route of routes) {
   };
   const owners = dom.tables.map(ownersOf);
 
-  /* How many payload rows one endpoint offers under the same identity. */
+  /* How many payload rows one endpoint offers under the same identity. Kept in
+     lower case, because it is looked up by `want`, which is: stored as the
+     payload spells it, this guard never fired for anybody whose name has a
+     capital letter in it. */
   const idCount = new Map();
   for (const f of pairs) {
     for (const cand of f.ids) {
-      const k = `${f.url}|${cand}`;
-      idCount.set(k, Math.max(idCount.get(k) || 1, f.rowsBy?.[cand] || 1));
+      const k = `${f.url}|${String(cand).toLowerCase().trim()}`;
+      idCount.set(k, Math.max(idCount.get(k) || 1, f.rowsBy?.[cand] || 1, rowsNamed.get(k) || 1));
     }
   }
 
@@ -661,7 +689,7 @@ for (const route of routes) {
       };
       const near = (r, v) => forms(v, f.key).some((x) => r.nums.includes(x));
       D.compared += 1;
-      if (!rows.some((r) => near(r, f.n)) && !anywhere(f.n)) missing.push({ ...f, col, as: want });
+      if (!rows.some((r) => near(r, f.n) || otherWindows(f).some((v) => near(r, v))) && !anywhere(f.n)) missing.push({ ...f, col, as: want });
       break;
     }
   }

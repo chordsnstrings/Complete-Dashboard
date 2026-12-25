@@ -3,10 +3,19 @@
    PARTNER token — `client_credentials`, from the app's own id and secret. It
    authenticates the APPLICATION. Measured live on 2026-09-10 it answers
    `GET /api/1/vehicles` with HTTP 200 and a count of ZERO, because an
-   application does not own cars. (A newer application, on a Tesla BUSINESS
-   account, does see them: 79 cars, measured 2026-12-25 — docs/COVERAGE.md.
-   Nothing here uses it yet.) Its uses are the partner endpoints:
+   application does not own cars. Its uses are the partner endpoints:
    registering this domain, and reading back the public key Tesla fetched.
+
+   THE BUSINESS KEY, SINCE 2026-12-25, IS THE EXCEPTION AND WHAT THE COLLECTOR
+   RUNS ON. The same `client_credentials` grant, from an application on a Tesla
+   BUSINESS account, does see the cars: 79 of them (docs/COVERAGE.md "Tesla").
+   It gives an 8-hour access token and NO refresh token, so nothing here can
+   renew it. This server cannot ask for one either: Tesla's edge answers its
+   network 403. A GitHub job (.github/workflows/tesla-token.yml) asks every
+   four hours with `bin/tesla-token.mjs keep` and leaves the token in
+   TESLA_ACCESS_TOKEN with its end in TESLA_ACCESS_EXPIRES. The client id and
+   secret are saved in Settings and the job collects them each time
+   (api/tesla_keeper_routes.js). accessToken() below never needs them.
 
    THIRD-PARTY token — `authorization_code`, and only the person who owns the
    vehicles in their Tesla account can create one, by signing in and approving
@@ -75,9 +84,15 @@ export const TESLA_AUTH = teslaTokenHost();
 export const READ_SCOPES = 'openid offline_access vehicle_device_data vehicle_location '
   + 'vehicle_charging_cmds';
 
-export const teslaRegion = () => String(get('TESLA_REGION', 'eu') || 'eu').trim().toLowerCase();
+/* ONE OF THREE WORDS, never whatever the setting holds. It becomes part of the
+   address our token is sent to: `x@somebody.example/#` in it sent the token to
+   somebody.example (the review of 2026-12-25 proved it), and Settings can be
+   written by anybody who can reach them. */
+export const TESLA_REGIONS = Object.freeze(['eu', 'na', 'cn']);
+const oneRegion = (v) => { const r = String(v || '').trim().toLowerCase(); return TESLA_REGIONS.includes(r) ? r : 'eu'; };
+export const teslaRegion = () => oneRegion(get('TESLA_REGION', 'eu'));
 export const teslaBase = (region = teslaRegion()) =>
-  `https://fleet-api.prd.${region}.vn.cloud.tesla.com`;
+  `https://fleet-api.prd.${oneRegion(region)}.vn.cloud.tesla.com`;
 
 const creds = () => ({
   id: get('TESLA_CLIENT_ID', ''),
@@ -161,22 +176,26 @@ export async function accessToken() {
   const held = String(get('TESLA_ACCESS_TOKEN', '') || '');
   const until = Number(get('TESLA_ACCESS_EXPIRES', 0)) || 0;
   if (held && until > Date.now() + 60000) return { token: held, expires_in: Math.floor((until - Date.now()) / 1000) };
-  if (held && refresh) {
+  if (held) {
     /* Held but stale, and we cannot renew it here. Say exactly that: the fix
-       is one command on another machine, and an operator who is told "Tesla
-       refused us" will go looking for a revoked grant instead. */
-    const mins = Math.round((Date.now() - until) / 60000);
-    return { err: `the stored Tesla access token expired ${mins} minute(s) ago and this server `
-      + 'cannot mint a new one — Tesla refuses its network. Run `node bin/tesla-token.mjs refresh` '
-      + 'from a machine Tesla answers, which stores a fresh one.', stale: true };
+       is one job on another network, and an operator who is told "Tesla
+       refused us" will go looking for a revoked key instead.
+       THIS READ `if (held && refresh)` UNTIL 2026-12-25. A business key has no
+       refresh token, so an expired one fell through to "nobody has approved
+       this application" — sending the operator to a sign-in page for a token
+       that a job on GitHub renews by itself. */
+    const mins = Math.max(0, Math.round((Date.now() - until) / 60000));
+    const ago = !until ? 'has no end time stored with it'
+      : mins < 1 ? 'has just expired' : `expired ${mins < 120 ? `${mins} minute(s)` : `${Math.round(mins / 60)} hours`} ago`;
+    return { err: `The stored Tesla token ${ago}. This server cannot ask for a new one: Tesla refuses its network. `
+      + 'The GitHub job "Tesla token" renews it every 4 hours; run it by hand, or run '
+      + '`node bin/tesla-token.mjs mint` from a network Tesla answers.', stale: true };
+  }
+  if (!refresh) {
+    return { err: 'No Tesla token has been stored yet. The GitHub job "Tesla token" stores one every 4 hours, '
+      + 'once the Tesla client ID and secret are saved in Settings.', missing: true };
   }
   if (!id || !secret) return { err: 'TESLA_CLIENT_ID and TESLA_CLIENT_SECRET are not set' };
-  if (!refresh) {
-    return { err: 'no Tesla refresh token: nobody has approved this application against the '
-      + 'Tesla account that owns the cars yet. The partner credentials authenticate the app, '
-      + 'not the vehicles — until somebody signs in, Tesla returns an empty vehicle list, and '
-      + 'that is a fact about the grant rather than about the fleet.' };
-  }
   const { data, status } = await http(`${teslaTokenHost()}/token`, {
     method: 'POST', timeoutMs: 30000, retries: 1,
     headers: { 'content-type': 'application/x-www-form-urlencoded' },

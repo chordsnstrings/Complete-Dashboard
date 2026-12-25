@@ -1,0 +1,199 @@
+/* OFF THE ROAD — every car that is not working today, why, and when it is back.
+   ─────────────────────────────────────────────────────────────────────────
+   The operator's morning question (docs/GARAGE-PLAN.md; the approved mockup
+   "Off the road today", 2026-12-25): which cars are not working, why, and
+   when are they back? So the page opens with that sentence, then the cars
+   nobody has explained, then the list.
+
+   PEOPLE ENTER, THE SYSTEM ONLY SUGGESTS (ruling 1). "Needs an answer" is
+   what Tesla, the trackers and the bookings noticed. Its button opens a form
+   already filled in; nothing is recorded until a person saves. A suggestion
+   a person dismisses is not asked again unless something new happens, which
+   the server decides from the suggestion's key.
+
+   THE TABLE NEVER GUESSES. A car with no visit and no reason says "No reason
+   given"; a visit with no date says "No date given"; a Tesla's battery is
+   printed with the age of its reading, because the car reports it and may
+   have been asleep for days. Late is a word and a colour, never a colour. */
+import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren,
+  verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { href } from './data.js';
+import { fleetLabel } from './access.js';
+import { OUT_REASONS, WORK_TYPE, VISIT_STATE, labelOf } from './garage_model.js';
+import { read, mayRecord, whoField, saveLine, input, area, choice, dueHtml, batteryHtml, isOld, today, addDays, seesNames, noName } from './garage_ui.js';
+
+/* ── the sentence ─────────────────────────────────────────────────────────
+   Exported so the phone's Fleet tab prints the same words as the page. */
+export function offRoadLine(t) {
+  if (!t || t.cars == null || t.off_road == null) return null;
+  if (!t.off_road) return `All ${countOf(t.cars, 'car')} are working.`;
+  const first = `${t.off_road} of ${countOf(t.cars, 'car')} ${plural(t.off_road, 'is', 'are')} not working.`;
+  return `${first} ${t.no_reason ? `${t.no_reason} ${plural(t.no_reason, 'has', 'have')} no reason.` : 'Each has a reason.'}`;
+}
+
+const DO = { open_visit: 'Open a visit', close_visit: 'It is back', give_reason: 'Say why', look: 'Look' };
+/* Where a suggestion's button goes. The key travels in the address, so the
+   form can be reloaded or sent to somebody and still arrive filled in; the
+   form reads the suggestion back by that key (garagevisit.js). */
+export function suggestionHref(s) {
+  const p = s.action?.prefill || {};
+  if (s.action?.do === 'open_visit') return href('garage-visit', 'new', s.plate, { s: s.key });
+  if (s.action?.do === 'close_visit' && p.visit_id) return href('garage-visit', p.visit_id, null, { do: 'back', at: p.back_at || null });
+  if (s.action?.do === 'look' && p.visit_id) return href('garage-visit', p.visit_id);
+  return s.plate ? href('vehicle', s.plate, 'garage') : null;
+}
+
+/* Unexplained first, then late, then the longest off the road. */
+const rankOf = (r) => (r.why === 'no_reason' ? 0 : (r.visit?.days_late || 0) > 0 ? 1 : r.why === 'garage' ? 2 : 3);
+export const inOrder = (rows) => [...rows].sort((a, b) => rankOf(a) - rankOf(b) || (b.days || 0) - (a.days || 0) || String(a.plate).localeCompare(String(b.plate)));
+
+const TRACKER = { silent: 'tracker silent', none: 'no tracker' };
+function whyHtml(r) {
+  if (r.why === 'garage' && r.visit) {
+    const v = r.visit; const work = WORK_TYPE[v.work_type]?.label || 'work not named';
+    return `<a class="ent" href="${href('garage-visit', v.id)}">${esc(v.garage || 'Garage not decided')}: ${esc(work)}</a>`
+      + `<div class="dim">${esc([VISIT_STATE[v.state]?.label, v.kind === 'accident' ? 'accident' : null].filter(Boolean).join(' · '))}</div>`;
+  }
+  if (r.why === 'out_of_service' && r.out) return `${esc(labelOf(OUT_REASONS, r.out.reason) || 'Out of service')}${r.out.note ? `<div class="dim">${esc(r.out.note)}</div>` : ''}`;
+  const seen = [r.last_booking_at ? `last booking ${dtStr(r.last_booking_at)}` : 'no booking on record', r.last_driver ? `by ${r.last_driver}` : null, TRACKER[r.tracker]].filter(Boolean).join(', ');
+  return `<span class="g-bad">No reason given</span><div class="dim">${esc(seen)}</div>`;
+}
+/* A car with no booking on record has only the day we began to watch it. */
+const sinceHtml = (r) => (!r.since ? '<span class="g-none">not known</span>' : `<span class="g-nw">${esc(dayStr(r.since))}</span>${r.since_at_least ? '<div class="dim">or before</div>' : ''}`);
+const carHtml = (r) => `${entity('vehicle', r.plate, r.plate)}<div class="dim">${esc([[r.make, r.model].filter(Boolean).join(' '), r.fleet_id ? fleetLabel(r.fleet_id) : null].filter(Boolean).join(' · '))}</div>`;
+
+function actionsHtml(r) {
+  if (r.why === 'garage' && r.visit) return `<a class="btn g-act" href="${href('garage-visit', r.visit.id)}">Open the visit</a>`;
+  if (!mayRecord()) return '';
+  const send = `<a class="btn g-act" href="${href('garage-visit', 'new', r.plate)}">Send to a garage</a>`;
+  return r.why === 'out_of_service'
+    ? `<button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button>${send}`
+    : `<button type="button" class="btn g-act" data-do="why" data-plate="${esc(r.plate)}">Say why</button>${send}`;
+}
+
+/* ── the two small forms, opened under the row they are about ─────────── */
+function whyForm(host, r, { done, cancel }) {
+  const f = el('div', 'depform g-form'); host.append(f);
+  f.append(el('p', 'g-formhead', `Why is ${esc(r.plate)} not working?`));
+  const why = choice(f, 'The reason', OUT_REASONS, { key: 'reason' });
+  const from = input(f, 'Since', { type: 'date', value: r.since || today(), max: today(), key: 'from_day' });
+  const words = area(f, 'Note', { hint: 'Needed for "Another reason".', key: 'note' });
+  whoField(f);
+  saveLine(f, { label: 'Save the reason', path: '/api/garage/out', cancel, done,
+    check: () => [why.value ? null : 'Choose the reason.', from.value ? null : 'Say since when.', why.value === 'other' && words.value.trim().length < 3 ? 'Say what the other reason is.' : null].filter(Boolean),
+    body: () => ({ plate: r.plate, reason: why.value, from_day: from.value, note: words.value.trim() || null }) });
+}
+function endForm(host, r, { done, cancel }) {
+  const f = el('div', 'depform g-form'); host.append(f);
+  f.append(el('p', 'g-formhead', `${esc(r.plate)} is working again`));
+  const first = r.out?.from_day || r.since; const y = addDays(today(), -1);
+  const to = input(f, 'Last day it did not work', { type: 'date', value: first && first > y ? first : y, min: first, max: today(), key: 'to_day' });
+  whoField(f);
+  saveLine(f, { label: 'Save', path: '/api/garage/out/end', cancel, done, check: () => (to.value ? [] : ['Choose the day.']), body: () => ({ plate: r.plate, to_day: to.value }) });
+}
+
+const SAID = { Tesla: 'from Tesla', Tracker: 'from the tracker', Bookings: 'from the bookings', Garage: 'from the garage visits' };
+/* ── needs an answer ──────────────────────────────────────────────────── */
+function suggestionCard(s, { rows, redraw }) {
+  const c = el('div', 'g-ask'); c.dataset.kind = s.kind; c.dataset.plate = s.plate || '';
+  /* data-fx="keep": the pass that folds long prose (focus.js) must not fold
+     these. The words are the question being asked, not an explanation of it. */
+  const r = rows.find((x) => x.plate === s.plate);
+  const words = el('div', 'g-ask-w', `<b>${s.plate ? `${entity('vehicle', s.plate, s.plate)} ` : ''}${esc(s.title)}</b>${s.detail ? `<span data-fx="keep">${esc(s.detail)}</span>` : ''}`
+    /* Which garage is where the car is, so it has a field of its own that a
+       reader without positions is not sent (api/garage_suggest.js). */
+    + (s.place?.garage ? `<span data-fx="keep">${esc([s.place.garage, s.place.label && s.place.label !== s.place.garage ? s.place.label : null].filter(Boolean).join(', '))}</span>` : '')
+    + `<span class="dim" data-fx="keep">${esc([r ? [r.make, r.model].filter(Boolean).join(' ') : null, SAID[s.source] || s.source, s.at ? dtStr(s.at) : null].filter(Boolean).join(' · '))}</span>`);
+  words.dataset.fx = 'keep';
+  const acts = el('div', 'g-ask-a'); const under = el('div', 'g-under');
+  const shut = () => { under.innerHTML = ''; acts.hidden = false; };
+  const open = (draw) => { under.innerHTML = ''; acts.hidden = true; draw(under); under.querySelector('button,input,textarea')?.focus({ preventScroll: true }); };
+  const kind = s.action?.do; const to = suggestionHref(s);
+  if (kind === 'give_reason' && mayRecord()) {
+    const b = el('button', 'btn primary', DO.give_reason); b.type = 'button';
+    b.onclick = () => open((h) => whyForm(h, r || { plate: s.plate }, { done: redraw, cancel: shut }));
+    acts.append(b);
+  } else if (to && (kind === 'look' || mayRecord())) {
+    const a = el('a', 'btn primary', esc(DO[kind] || 'Look')); a.href = to; acts.append(a);
+  }
+  if (mayRecord()) {
+    const d = el('button', 'btn', 'Dismiss'); d.type = 'button';
+    d.onclick = () => open((h) => {
+      const f = el('div', 'depform g-form'); h.append(f);
+      const why = input(f, 'Why it needs no answer', { placeholder: 'Optional', key: 'note' }); whoField(f);
+      saveLine(f, { label: 'Dismiss it', path: '/api/garage/suggestion', cancel: shut, done: redraw,
+        body: () => ({ key: s.key, plate: s.plate, answer: 'dismissed', note: why.value.trim() || null }) });
+    });
+    acts.append(d);
+  }
+  c.append(words, acts, under);
+  return c;
+}
+
+export async function renderOffRoad(root) {
+  root.innerHTML = '';
+  const { band, vHost, tilesHost } = glanceBand(root, 'Today, in Dubai'); loading(tilesHost);
+  let d;
+  try { d = await read('/api/garage/off-road'); } catch (e) {
+    if (e?.name === 'WithheldError') throw e;
+    tilesHost.innerHTML = ''; band.append(note(`The list could not be read: ${e.message}`, 'err')); return;
+  }
+  if (!root.isConnected) return;
+  const redraw = () => renderOffRoad(root);
+  const t = d.totals || {}; const rows = inOrder(d.rows || []); const asks = d.suggestions || [];
+  verdict(vHost, { claim: offRoadLine(t) || 'The number of cars is not known.' });
+  const SHORT = { no_driver: 'no driver', papers: 'papers', for_sale: 'for sale', held: 'held', other: 'other' };
+  const by = OUT_REASONS.map((o) => [SHORT[o.code] || o.label, rows.filter((r) => r.out?.reason === o.code).length]).filter(([, n]) => n);
+  tilesHost.classList.add('g-two');
+  glance(tilesHost, [
+    { key: 'in-garage', label: 'In a garage', value: t.in_garage, sub: !t.in_garage ? null : t.late ? `${t.late} ${plural(t.late, 'is', 'are')} late` : 'none is late' },
+    { key: 'no-reason', label: 'No reason given', value: t.no_reason, sub: t.no_reason ? `${plural(t.no_reason, 'needs', 'need')} an answer today` : 'every car has one' },
+    { key: 'out', label: 'Out of service', value: t.out_of_service, sub: by.map(([w, n]) => `${n} ${w}`).join(', ') || null },
+    { key: 'dark', label: 'Not heard from', value: t.dark, sub: 'of these, no tracker signal' },
+  ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x)));
+
+  const ask = panel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks');
+  root.append(ask.panel);
+  if (!asks.length) ask.body.append(note('Nothing needs an answer.', 'ok'));
+  else {
+    const box = el('div', 'g-asks'); asks.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
+    ask.body.append(box); foldChildren(ask.body, box, { shown: 6, noun: 'question', key: 'off-road-asks' });
+  }
+
+  const list = panel('Every car that is not working', null, 'off-road-cars'); root.append(list.panel);
+  if (!rows.length) list.body.append(note('Every car is working.', 'ok'));
+  else {
+    const table = tableFrom(rows, [
+      { label: 'Car', key: 'plate', render: (r) => carHtml(r) },
+      { label: 'Why', key: 'why', render: whyHtml },
+      { label: 'Since', key: 'since', render: sinceHtml },
+      { label: 'Days', key: 'days', num: true, render: (r) => (r.days == null ? '<span class="g-none">not known</span>' : r.days === 0 ? 'today' : `${r.days}${r.since_at_least ? ' or more' : ''}`) },
+      { label: 'Expected back', key: 'due', sortValue: (r) => r.visit?.expected_back || null, render: (r) => (r.why === 'garage' ? dueHtml(r.visit?.expected_back) : '<span class="g-none">not in a garage</span>') },
+      { label: 'Responsible', key: 'responsible', render: (r) => (r.responsible ? esc(r.responsible) : `<span class="g-none">${esc(noName('nobody yet'))}</span>`) },
+      { label: 'Tesla battery', key: 'tesla', sortValue: (r) => r.tesla?.battery ?? null, render: (r) => batteryHtml(r.tesla) || `<span class="g-none">${/tesla/i.test(r.make || '') ? 'no reading from Tesla' : 'not a Tesla'}</span>` },
+      { label: 'Action', render: (r) => `<div class="g-acts">${actionsHtml(r) || '<span class="g-none">view only</span>'}</div>` },
+    ], { sortable: true, sortId: 'offroad', cards: true, cardLead: 'plate' });
+    table.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-do]'); if (!b) return;
+      const tr = b.closest('tr'); const r = rows.find((x) => x.plate === b.dataset.plate); if (!tr || !r) return;
+      const was = tr.nextElementSibling?.classList.contains('g-formrow') ? tr.nextElementSibling.dataset.do : null;
+      table.querySelectorAll('.g-formrow').forEach((x) => x.remove());
+      if (was === b.dataset.do) return;
+      const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
+      (b.dataset.do === 'end' ? endForm : whyForm)(td, r, { done: redraw, cancel: () => fr.remove() });
+      td.querySelector('button,input')?.focus({ preventScroll: true });
+    });
+    list.body.append(table);
+  }
+
+  const old = rows.filter((r) => r.tesla?.read_at && isOld(r.tesla.read_at)).length;
+  const nobody = seesNames() ? rows.filter((r) => !r.responsible).length : 0; const undated = rows.filter((r) => r.why === 'garage' && !r.visit?.expected_back).length;
+  const cells = [
+    undated ? { label: 'No date given', fig: undated, why: 'Nobody has written down when the garage expects to finish.' } : null,
+    nobody ? { label: 'Nobody responsible', fig: nobody, why: 'Nobody has been named for the car, under Garage, Who is responsible.' } : null,
+    old ? { label: 'Old Tesla readings', fig: old, why: 'The car has been asleep or offline, and we never wake it.' } : null,
+  ].filter(Boolean);
+  if (cells.length) absenceBand(root, cells);
+  pageFoot({ basis: 'Reasons and visits are entered by people. Idle days come from the bookings, places from the trackers, batteries from Tesla.',
+    colophon: [`Today · Dubai time`, `${countOf(rows.length, 'car')} listed`, d.as_of ? `as of ${dtStr(d.as_of)}` : null] }, root);
+}

@@ -83,6 +83,15 @@ const LEADERBOARD = [
   { driver_name: 'Muhammad Khalid', driver_ext_id: '76ede4ae', plate: 'L90721', trips: 307, km: 3526 },
 ];
 
+/* Two roster records under one name: one with the history, one nearly empty,
+   and only the empty one is on the page (#roster/idle, 2026-12-25). Beside
+   them a man with one record, and a licence count with its unit glued on. */
+const ROSTER = [
+  { name: 'Test Driver One', person: 'a', lifetime_trips: 3919, licence_days_left: 1300 },
+  { name: 'Test Driver One', person: 'b', lifetime_trips: 0, licence_days_left: null },
+  { name: 'Test Driver Two', person: 'c', lifetime_trips: 2044, licence_days_left: 1153 },
+];
+
 /* A page with the same bones the dashboard has: #view, tables whose headers
    carry data-key, a rank drawn inside the first cell with no separator. */
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>stub</title></head>
@@ -106,6 +115,20 @@ const draw = async () => {
         esc(d.plate), d.trips, d.km.toLocaleString('en-US')]));
     return;
   }
+  if (route === 'weeks' || route === 'neither') {
+    const now = await J('/api/economics/drivers?week=2'); await J('/api/economics/drivers?week=1');
+    view.innerHTML = '<h3>Top earners</h3>' + table([['Driver', 'driver_name'], ['Net earnings', 'money'], ['Km', 'km']],
+      now.rows.map((d) => [esc(d.driver_name), route === 'neither' ? '—' : d.money.toLocaleString('en-US'), d.km.toLocaleString('en-US')]));
+    return;
+  }
+  if (route === 'twins') {
+    const people = await J('/api/roster');
+    view.innerHTML = '<h3>Roster</h3>' + table(
+      [['Driver', 'name'], ['Trips ever', 'lifetime_trips'], ['Licence', 'licence_days_left']],
+      people.filter((p) => p.person !== 'a').map((p) => [esc(p.name), p.lifetime_trips.toLocaleString('en-US'),
+        p.licence_days_left == null ? '—' : p.licence_days_left.toLocaleString('en-US') + 'd']));
+    return;
+  }
   const [props, plats] = await Promise.all([J('/api/corporate/properties'), J('/api/platforms')]);
   /* 'hidden' withholds one revenue the payload gave it, and nothing else. */
   view.innerHTML = '<h3>Every property that books</h3>' + table(
@@ -125,7 +148,7 @@ const stub = async (answers) => {
       res.writeHead(200, { 'content-type': 'text/html' });
       return res.end(PAGE);
     }
-    const body = answers[path];
+    const body = answers[req.url] ?? answers[path];
     res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(body === undefined ? { error: 'no such endpoint' } : body));
   });
@@ -137,6 +160,9 @@ const s = await stub({
   '/api/corporate/properties': PROPERTIES,
   '/api/platforms': PLATFORMS,
   '/api/drivers/leaderboard': LEADERBOARD,
+  '/api/roster': ROSTER,
+  '/api/economics/drivers?week=2': { rows: [{ driver_name: 'Test Driver Four', money: 4512, km: 1381 }] },
+  '/api/economics/drivers?week=1': { rows: [{ driver_name: 'Test Driver Four', money: 6154, km: 1725 }] },
 });
 /* Its own cwd: the tool writes docs/audit/numbers-<today>.json beside
    wherever it is run, and a test must not overwrite the real report. */
@@ -144,7 +170,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'numaudit-'));
 const out = await new Promise((resolve) => {
   const p = spawn(process.execPath, [join(ROOT, 'bin', 'numbers-audit.mjs')], {
     cwd,
-    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden', SETTLE: '900', EXPLAIN: '1' },
+    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden,twins,weeks,neither', SETTLE: '900', EXPLAIN: '1' },
   });
   let o = '';
   p.stdout.on('data', (d) => { o += d; });
@@ -180,6 +206,21 @@ check('…and the leaderboard table is still checked (figures compared > 0)',
       this MUST still be reported, or the two silences above are blindness. */
 check('a revenue the page really does withhold is still reported',
   /#hidden[\s\S]*Revenue should be 32699/.test(out), out.trim().slice(-2200));
+
+/* 5. Two records under one name, and the page draws the empty one. */
+check('the figures of a person’s other record are not demanded of the empty one',
+  !/test driver one · /.test(out) && compared('twins') > 0, out.trim().slice(-2200));
+
+/* 6. "1,153d" is 1153. */
+check('a count with its unit glued on is read whole',
+  !/Licence should be 1153/.test(out), out.trim().slice(-2200));
+
+/* 7. One endpoint asked for this week and the week before; the table draws
+      this week. And the control: a row that holds neither is still reported. */
+check('the week before\u2019s money is not demanded of a row drawn from this week',
+  !/#weeks\n/.test(out) && compared('weeks') > 0, out.trim().slice(-2200));
+check('a row that shows neither week\u2019s money is still reported',
+  /#neither\n[\s\S]*Net earnings should be (4512|6154)/.test(out), out.trim().slice(-2200));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -120,6 +120,7 @@ import { makeHealth, makeRateLimiter } from '../api/ops.js';
    discovery below like every module's, and the name is injected so a slice
    that ever calls it resolves (CLAUDE.md: a server.js import goes here too). */
 import { historyRoutes } from '../api/history_routes.js';
+import { teslaFleetRoutes } from '../api/tesla_fleet_routes.js';
 
 export const START = "/* ───────────────────────── overview ───────────────────────── */";
 export const END = '/* ───────────────── per-driver detail pages ───────────────── */';
@@ -213,7 +214,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     /* The credential paste queue, real. A route that is mounted but throws
        ReferenceError the first time it is called is a route no test can
        reach, and /api/settings/paste was in exactly that state. */
-    recognise, unrecognised, checkAll, proposeKeys, SETTING_DEFS, envOnlyReason, recordSaved, historyRoutes,
+    recognise, unrecognised, checkAll, proposeKeys, SETTING_DEFS, envOnlyReason, recordSaved, historyRoutes, teslaFleetRoutes,
     normaliseFiles, crossFile, silentFiles, fileReport, boltFollowUp,
     makeHealth, makeRateLimiter,
     /* LAST, so a test can replace any of the above.
@@ -295,7 +296,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
           error: 'that file is larger than this route accepts',
           limit: err.limit ?? null,
           received: err.length ?? null,
-          detail: 'Compress the image before sending it — the phone does this before upload. '
+          detail: 'Compress the photo before sending it, or scan the PDF at a lower quality. '
             + 'This is a size refusal, not a timeout: sending the same bytes again will be '
             + 'refused the same way.',
         });

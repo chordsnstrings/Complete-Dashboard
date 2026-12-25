@@ -1343,7 +1343,9 @@ async function tabTrips(root, plate) {
    the other six tabs do not carry it (test/lazy_pages.test.mjs). */
 const tabWhereabouts = async (root, plate, prof) => (await import('./whereabouts.js')).tabWhereabouts(root, plate, prof);
 const TABS = { overview: tabOverview, drivers: tabDrivers, movement: tabMovement, whereabouts: tabWhereabouts,
-  earnings: tabEarnings, safety: tabSafety, compliance: tabCompliance, trips: tabTrips };
+  earnings: tabEarnings, safety: tabSafety, compliance: tabCompliance, trips: tabTrips,
+  /* The car's visits, costs and, for a Tesla, what the car says of itself. */
+  garage: async (root, plate, prof) => (await import('./vehgarage.js')).renderCarGarage(root, plate, prof) };
 
 /* ── page shell ──────────────────────────────────────────────────────────── */
 export async function renderVehicle(root, plate, tab = 'overview') {

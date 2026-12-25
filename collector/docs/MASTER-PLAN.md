@@ -37,7 +37,7 @@ Where they disagree on order, this one wins.
 
 **Already live** (25 December): the Income Statement page, one set of money names on the main money pages, the Classic screen removed, charging with VAT, green on Feeds.
 
-**Stage 1 is built** (25 December, PR 103; FIX-STATUS STAGE1), and waits for your word to deploy. The mockups of the new pages for stages 3 to 9 are on the design canvas, in "New pages, stages 3 to 9": 26 pages and an index, all fed by one made-up month so their totals agree.
+**Stage 1 is live** (25 December, PR 103; FIX-STATUS STAGE1). The mockups of the new pages for stages 3 to 9 are on the design canvas, in "New pages, stages 3 to 9": 26 pages and an index, all fed by one made-up month so their totals agree.
 
 **Waiting for you:** the questions in section 7, and approval of each new page's mockup before it is built.
 
@@ -296,6 +296,7 @@ Each stage ends the same way: tests that fail when the change is undone, the not
 ### Stage 8 — The garage
 *new pages only*
 
+**Brought forward on 25 December, at your word, with the free Tesla data beside it:** garages, visits, itemised work, invoices, costs, repeat work, who is responsible, and the Off the road board are built and wait for deployment (FIX-STATUS TES and GAR). Not yet: the old invoices as history, accidents and claims as their own page, and a garaged car leaving the day's target.
 **Built:** the garage plan as you ruled it in October: garages, visits, itemised work, the daily "off the road" board, repeat work, accidents and claims. The 239 invoices already cleaned (AED 423,841.96) are loaded as history.
 **From you:** the garages in use, the person responsible for each car, the price lists.
 **Done when:** the loaded history equals the invoices to the fils; a car marked in the garage that takes a booking raises a flag; a car in the garage leaves that day's target.
