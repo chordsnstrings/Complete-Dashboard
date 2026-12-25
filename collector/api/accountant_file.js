@@ -45,7 +45,7 @@ export async function accountantFile(q, d) {
   s0.pair('Operating Profit', op?.value == null ? `Not measured: ${op?.why || 'a part is missing'}.` : op.value, op?.value == null ? 'wrap' : 'money');
   s0.pair('EBITDA', 'Not measured: it needs loan interest, tax and the wear of the cars, which are in the legal books and not here.');
   s0.pair('Currency', 'AED. Every amount is in dirhams.');
-  s0.pair('VAT', 'The statement counts each cost with its VAT, because nobody has said that the company claims it back. The Costs sheet has the amount before VAT, the VAT and the total of every bill.');
+  s0.pair('VAT', 'The statement counts each cost with its VAT, because nobody has said that the company claims it back. The Costs sheet has the amount before VAT, the VAT and the total of every bill. Where they are empty, nobody has said how much VAT is in the total.');
   s0.pair('Not in the file', 'Drivers\u2019 names, and the text a person typed about a cost, where a name could be. Each cost has its number: the company can look it up.');
   s0.pair('What this is not', 'It is not the legal books. Loans, corporate tax and what the cars lost in value are not in it.');
 

@@ -72,9 +72,9 @@ const lateBills = async (q, month) => { const [r] = await q(`SELECT count(*)::in
 /** For the Income Statement of exactly one closed month; null for any other. */
 export async function closedMonthOf(q, from, to, live) {
   if (!/-01$/.test(from) || monthEnd(from) !== to || !(await closedMonths(q)).some((c) => c.month === from)) return null;
-  const s = await lastSnapshot(q, from); if (!s) return { month: from, kept: false };
+  const s = await lastSnapshot(q, from); if (!s) return { month: from, name: monthName(from), kept: false };
   const pick = (k) => linesOf(s.statement).find((l) => l.key === k)?.value ?? null;
-  return { month: from, kept: true, closed_by: s.by_whom, asked_by: s.asked_by, closed_at: s.taken_at, net_revenue: pick('net_revenue'), gross_profit: pick('gross_profit'), operating_profit: pick('operating_profit'), changes: changesOf(s.statement, live), late: await lateBills(q, from) };
+  return { month: from, name: monthName(from), kept: true, closed_by: s.by_whom, asked_by: s.asked_by, closed_at: s.taken_at, net_revenue: pick('net_revenue'), gross_profit: pick('gross_profit'), operating_profit: pick('operating_profit'), changes: changesOf(s.statement, live), late: await lateBills(q, from) };
 }
 
 /** The checklist. `m` is what What is missing says for the month. */
@@ -125,7 +125,7 @@ export function monthClose(app, kit) {
     return { m, statement, checks, left, open: checks.filter((c) => c.state === 'open'), ask: (await rq(wait, [month]))[0] || null };
   };
   const refusal = (s, month) => (!s.m.finished ? `${monthName(month)} is not over yet. It can be closed from ${addDays(s.m.last, 1)}.`
-    : s.open.length ? `${some(s.open.length, 'check')} of ${s.checks.length} ${s.open.length === 1 ? 'is' : 'are'} not met: ${s.open.slice(0, 3).map((c) => c.label).join('; ')}${s.open.length > 3 ? '; and more' : ''}.` : null);
+    : s.open.length ? `${some(s.open.length, 'check')} of ${s.checks.length} ${s.open.length === 1 ? 'is' : 'are'} not met: ${s.open.slice(0, 3).map((c) => `${c.label} (${c.says.replace(/\.$/, '')})`).join('; ')}${s.open.length > 3 ? '; and more' : ''}.` : null);
 
   app.get('/api/costs/month', read(async (req) => {
     const now = today(); const shut = await closedMonths(q); const month = blank(req.query.month) ? monthOf(addDays(monthOf(now), -1)) : aMonth(req.query.month); if (month > monthOf(now)) no('That month has not started.');

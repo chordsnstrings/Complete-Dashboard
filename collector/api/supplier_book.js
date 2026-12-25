@@ -38,8 +38,9 @@ export const WAYS = Object.freeze([['bank', 'Bank transfer'], ['card', 'Company 
 export const PAID = (p) => `(${p}.refused_by IS NULL AND ${p}.undone_by IS NULL AND (NOT ${p}.needs_second OR ${p}.approved_by IS NOT NULL))`;
 export const PAY_WAITS = (p) => `(${p}.refused_by IS NULL AND ${p}.undone_by IS NULL AND ${p}.needs_second AND ${p}.approved_by IS NULL)`;
 
-/* Every bill, as it stood at the end of `asOf` ($1). */
-const billsSql = `WITH car AS (${garageCarsSql}), paid AS (
+/* Every bill, as it stood at the end of `asOf` ($1). Built when it is asked for:
+   this file and cost_statement.js read each other. */
+const billsSql = () => `WITH car AS (${garageCarsSql}), paid AS (
     SELECT t.entry_id, t.garage_invoice_id, coalesce(sum(t.amount) FILTER (WHERE ${PAID('p')}), 0) AS paid, coalesce(sum(t.amount) FILTER (WHERE ${PAY_WAITS('p')}), 0) AS paying
       FROM supplier_payment_part t JOIN supplier_payment p ON p.id = t.payment_id WHERE p.paid_on <= $1::date GROUP BY 1, 2),
   due AS (SELECT DISTINCT ON (coalesce(entry_id, 0), coalesce(garage_invoice_id, 0)) entry_id, garage_invoice_id, due_on, why, set_by FROM bill_due ORDER BY coalesce(entry_id, 0), coalesce(garage_invoice_id, 0), id DESC),
@@ -66,7 +67,7 @@ const KINDS = { garage: 'Garage', insurer: 'Insurance company', government: 'Gov
     place a balance is worked out. */
 export async function payeesOf(q, asOf, today = asOf) {
   const [bills, pays, people, terms, says] = await Promise.all([
-    q(billsSql, [asOf]),
+    q(billsSql(), [asOf]),
     q(`SELECT coalesce('s' || p.supplier_id, 'g' || p.garage_id) AS payee, coalesce(sum(p.amount) FILTER (WHERE ${PAID('p')}), 0)::float AS paid, coalesce(sum(p.amount) FILTER (WHERE ${PAY_WAITS('p')}), 0)::float AS paying,
           count(*) FILTER (WHERE ${PAY_WAITS('p')})::int AS waits, to_char(max(p.paid_on) FILTER (WHERE ${PAID('p')}), 'YYYY-MM-DD') AS last FROM supplier_payment p WHERE p.paid_on <= $1::date GROUP BY 1`, [asOf]),
     q(`SELECT 's' || id AS payee, name, kind, trn, (retired_at IS NOT NULL) AS retired FROM supplier UNION ALL SELECT 'g' || id, name, 'garage', NULL, (retired_at IS NOT NULL) FROM garage`),
@@ -212,7 +213,8 @@ export function supplierBook(app, kit) {
   };
   app.post('/api/costs/payment/approve', write(async (tq, b, by) => {
     await oneAtATime(tq);
-    const p = await paymentFor(tq, b.id); const yes = b.decision !== 'refuse';
+    const p = await paymentFor(tq, b.id); const yes = b.answer === 'approve';
+    if (!yes && b.answer !== 'refuse') no('Say whether you approve it or not.');
     if (!p.needs_second || p.approved_by) clash('That payment does not wait for anybody.');
     if (by === p.entered_by) clash('You entered this payment. A second person must approve it.');
     if (yes) await tq(`UPDATE supplier_payment SET approved_by = $2, approved_at = now() WHERE id = $1`, [p.id, by]);

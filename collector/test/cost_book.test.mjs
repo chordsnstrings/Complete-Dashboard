@@ -23,6 +23,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { createHash } from 'node:crypto';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
+import { readyToClose } from './close_month.mjs';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
@@ -232,6 +233,10 @@ console.log('\n6. closing a month');
   for (const i of miss.operating) if (i.may_set_aside) await save('set-aside', { category: i.category, month: M, fleet_id: i.fleet_id, why: 'Not paid by us, made up' });
   miss = await get(`/api/costs/missing?month=${M}`);
   check('every gap answered: it can be closed', miss.can_close === true && miss.set_aside.length >= 4 && miss.set_aside.every((a) => a.why && a.by), [miss.close_why, miss.operating, miss.gross]);
+  const alone = await save('month/close', { month: M });
+  check('one person cannot close it alone: nobody has asked', alone.status === 409, alone);
+  await readyToClose(post, get, M);
+  check('...nor the person who asked', (await save('month/close', { month: M }, 'haseeb')).status === 409);
   const dry = await post('month/close', { month: M });
   check('a check closes nothing', dry.status === 200 && (await q('SELECT 1 FROM period_lock_event')).length === 0);
   const c = await save('month/close', { month: M });

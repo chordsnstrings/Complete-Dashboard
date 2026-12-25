@@ -53,7 +53,7 @@ const DAYS = { payout: [-1, 5], card: [0, 7], hotel: [-10, 10], supplier: [-3, 1
 /* Everything on our side that a bank line can be, between two days. Money in is
    above nought and money out below, as the bank writes it. No row here carries
    a driver's name. */
-const registerSql = `WITH ${ALL_PAYOUTS}
+const registerSql = () => `WITH ${ALL_PAYOUTS}
   SELECT 'payout' AS kind, platform || ':' || fleet_id || ':' || payout_ext_id AS target, amount::float AS amount, to_char(paid_on, 'YYYY-MM-DD') AS on, fleet_id, platform AS what, NULL::text AS more, NULL::text AS link
     FROM allp WHERE paid_on BETWEEN $1::date AND $2::date AND amount > 0
   UNION ALL SELECT 'card', id::text, net::float, to_char(coalesce(report_date, day_to), 'YYYY-MM-DD'), fleet_id, to_char(day_from, 'YYYY-MM-DD'), to_char(day_to, 'YYYY-MM-DD'), NULL
@@ -79,7 +79,7 @@ const wordsFor = (r, nameOf) => {
   return `${r.what}${r.more ? `, ${r.more}` : ''}${f}`;
 };
 async function registerOf(q, from, to) {
-  const nameOf = await fleetNames(q); const rows = await q(registerSql, [from, to]);
+  const nameOf = await fleetNames(q); const rows = await q(registerSql(), [from, to]);
   return rows.filter((r) => r.amount).map((r) => ({ kind: r.kind, target: r.target, amount: r2(r.amount), on: r.on, fleet_id: r.fleet_id, platform: r.kind === 'payout' ? r.what : null, words: wordsFor(r, nameOf) }));
 }
 const standingSql = `SELECT m.id, m.line_id, m.kind, m.target, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on,

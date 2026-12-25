@@ -835,7 +835,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       can_close: !fleet && m.finished && !closed && !blocking.length,
       close_why: closed ? `${monthName(month)} is closed.` : fleet ? 'Closing a month closes it for both fleets. Choose every fleet.' : !m.finished ? `${monthName(month)} is not over yet.`
         : blocking.length && blocking.every((i) => i.kind === 'not_finished') ? `${blocking.map((i) => i.text).join('; ')}. The app reads ${blocking.reduce((a, i) => a + i.count, 0) === 1 ? 'it' : 'them'} by itself, and the month can be closed after that.`
-          : blocking.length ? `${blocking.length} ${blocking.length === 1 ? 'thing is' : 'things are'} still missing. Record each one, or set it aside with a reason.` : 'Nothing is missing. It can be closed.',
+          : blocking.length ? `${blocking.length} ${blocking.length === 1 ? 'thing is' : 'things are'} still missing. Record each one, or set it aside with a reason.` : 'Nothing is missing here. Two people close the month, on Month close.',
       settings, fleets: [...new Set(m.st.cost_of_revenue.flatMap((l) => (l.parts || []).map((p) => p.fleet_id)).concat(m.items.map((i) => i.fleet_id)).filter(Boolean))].sort().map((f) => ({ id: f, name: nameOf(f) })) };
   }));
 
