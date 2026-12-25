@@ -3,16 +3,19 @@
    A mock that accepts anything would let a form pass here and fail beside a
    real car. Its totals must also add up, because the pages print them. */
 import assert from 'node:assert/strict';
-import { test, after } from 'node:test';
 import express from 'express';
 import { mountGarageMocks } from '../mock_garage.mjs';
 
 const app = express(); mountGarageMocks(app);
-const srv = app.listen(0); await new Promise((r) => srv.once('listening', r)); after(() => srv.close());
+const srv = app.listen(0); await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const get = async (p) => { const r = await fetch(base + p); return { status: r.status, body: await r.json() }; };
 const post = async (p, b) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() }; };
 const by = 'hossam';
+
+/* The house tally: run-all.mjs reads "N passed, M failed", which node:test
+   never prints, so a green file was counted as failing. */
+const cases = []; const test = (name, fn) => cases.push([name, fn]);
 
 test('off the road adds up', async () => {
   const { body: d } = await get('/api/garage/off-road'); const t = d.totals; const n = (w) => d.rows.filter((r) => r.why === w).length;
@@ -60,3 +63,11 @@ test('a dismissed suggestion is not asked again, and a reason ends "no reason"',
   assert.ok(!now.suggestions.some((x) => x.key === s.key)); assert.equal(now.totals.no_reason, first.totals.no_reason - 1);
   assert.equal(now.rows.find((r) => r.plate === bare.plate).out.reason, 'papers');
 });
+
+let pass = 0; let fail = 0;
+for (const [name, fn] of cases) {
+  try { await fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.log(`  ✗ ${name}\n${e.stack || e}`); }
+}
+srv.close();
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;

@@ -11,10 +11,13 @@
      · a date and time typed in a form is Dubai's, whatever the browser's.
    Made-up cars only. */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { offRoadLine, suggestionHref, inOrder } from '../api/public/offroad.js';
 import { stepsOf, visitSays, invoiceSays, vatOf, repeatSays, promiseOf, teslaPrefill, eventSays, isOpen } from '../api/public/garagevisit.js';
 import { localBox, fromBox, digits, dueHtml, today, addDays, batteryHtml } from '../api/public/garage_ui.js';
+
+/* The house tally: run-all.mjs reads "N passed, M failed", which node:test
+   never prints, so a green file was counted as failing. */
+const cases = []; const test = (name, fn) => cases.push([name, fn]);
 
 test('the sentence answers the morning question', () => {
   assert.equal(offRoadLine({ cars: 139, off_road: 9, no_reason: 2 }), '9 of 139 cars are not working. 2 have no reason.');
@@ -145,3 +148,10 @@ test('late and old are words, not only a colour', () => {
   assert.doesNotMatch(batteryHtml({ battery: 15, read_at: h(3) }), /low/, 'low is under 15%, as the server counts it');
   assert.match(batteryHtml({ battery: 14, read_at: h(3) }), /14%, low/);
 });
+
+let pass = 0; let fail = 0;
+for (const [name, fn] of cases) {
+  try { await fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.log(`  ✗ ${name}\n${e.stack || e}`); }
+}
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;
