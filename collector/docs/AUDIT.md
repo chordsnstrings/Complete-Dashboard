@@ -3593,15 +3593,18 @@ expect" column of each FIX-STATUS row is what to check then.
 
 Read-only, on production before Stage 1 and on the new front end over production data.
 
-**The tools were wrong three times, and are fixed.**
+**The tools were wrong four times, and are fixed.**
 - `bin/render-audit.mjs` under `UI=phone` called 132 of 133 routes blank. It read `#view`; the phone draws in `#m`.
 - It asked every coloured figure for an arrow **and a sign**. The target pages' rule is an arrow and a word
   ("▼ 736 under"), because "▼ -736" read as less than nothing. Either passes now.
+- It called #compare's "Hour by hour, both days" chartless. Its four charts are the panels right under the heading.
 - `phone_clock` failed on a clock that was right: it took a source's newest run, not its newest run without an error.
 
 **The seven Stage 1 routes** have no finding left at 412 px on the mock. On production data `slow-panel` remains on
-#target and #overview at 1500 px (figures are not in on the first look), and #compare's "Hour by hour" at 1500 px is
-reported chartless.
+#target and #overview at 1500 px: figures are not in on the first look.
+
+**Left on #compare:** the line under the title and At a glance both give the bookings of the two days. One should go
+when the page is next touched.
 
 **On production, for the stage that rebuilds the page:**
 

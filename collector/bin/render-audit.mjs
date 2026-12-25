@@ -311,7 +311,10 @@ const PROBE = () => {
   panels.forEach((p) => {
     const h = head(p);
     if (!/chart|by hour|per day|trend|distribution|share|mix|when|shape/i.test(h)) return;
-    if (!p.querySelector('svg, canvas, .hb, .shifts, .empty, table')) {
+    /* A section heading whose charts are the panels right under it (#compare,
+       "Hour by hour, both days") is not missing one. */
+    if (!p.querySelector('svg, canvas, .hb, .shifts, .empty, table')
+      && !p.nextElementSibling?.querySelector('svg, canvas')) {
       push('w', 'chartless-panel', h.slice(0, 50));
     }
   });

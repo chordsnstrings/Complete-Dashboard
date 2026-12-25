@@ -56,8 +56,9 @@ if (want('finance')) {
     const { ctx, page, answer } = await open('arkiv', 'finance');
     const s = await shape(page);
     const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), 
-      /* The strip reads today's own statement; the page's is the one that is not a single day. */
-      I = answer('/api/finance/income-statement', (q) => !(q.from && q.from === q.to));
+      /* The strip asks for its own fourteen settled days (Stage 1); the page's
+         statement is the one asked with the page's period and grain. */
+      I = answer('/api/finance/income-statement', (q) => Boolean(q.grain));
     const S = answer('/api/settlement/mix'), T = answer('/api/earnings/tips');
     check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
       + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
