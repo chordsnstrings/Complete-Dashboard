@@ -183,11 +183,15 @@ console.log('\nPowerDrive');
   const items = await page.$$('[data-panel="charging-review"] tbody tr');
   check('the queue offers each suggestion with its reason', items.length === 2
     && /This mobile is on 2 of our records/.test(await items[0].innerText()), String(items.length));
-  await (await items[0].$('button.btn:not(.ghost)')).click();
+  /* The queue is read again and redrawn after an answer, so the second button
+     is found anew once that has happened: a handle taken after a fixed 400 ms
+     was sometimes to a row already replaced (seen 2026-12-25, machine busy). */
+  const again = page.waitForResponse((r) => r.url().includes('/api/charging/review'), { timeout: 20000 });
+  await page.click('[data-panel="charging-review"] tbody tr:nth-child(1) button.btn:not(.ghost)');
+  await again;
   await page.waitForTimeout(400);
-  await page.waitForSelector('[data-panel="charging-review"] tbody tr', { timeout: 10000 });
-  await (await (await page.$$('[data-panel="charging-review"] tbody tr'))[1].$('button.ghost')).click();
-  await page.waitForTimeout(400);
+  await page.click('[data-panel="charging-review"] tbody tr:nth-child(2) button.ghost');
+  for (let i = 0; i < 100 && sent.length < 2; i++) await page.waitForTimeout(100);
   check('"Same driver" and "Not this driver" send that customer, that person, and the decision',
     sent.length === 2 && sent[0].yc_user_id === 'yc-r1' && sent[0].person_id === 105 && sent[0].decision === 'confirm'
     && sent[1].yc_user_id === 'yc-r2' && sent[1].person_id === 106 && sent[1].decision === 'refuse', JSON.stringify(sent));
