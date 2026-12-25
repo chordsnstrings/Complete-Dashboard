@@ -1102,36 +1102,30 @@ export const RULES = {
      2026-11-12). The page now hands over each failure (vErr, dErr): both →
      absent with the reason; one → the half that answered is said, the other
      is named as unread, and nothing is claimed about it. */
+  /* Two answers in one sentence, never one sum of the two: "70 cannot legally
+     work" was 16 cars and 54 drivers, and nobody can act on 70 (the audit of
+     2026-12-24, compliance #2). Who drove THIS WEEK comes first. */
   compliance(c = {}, ctx) {
-    if (c.vErr && c.dErr) {
-      return absent(`Neither the vehicle documents nor the driver licences could be read: ${c.dErr.message || c.vErr.message || 'no answer'}.`);
-    }
-    const vExpired = c.vErr ? null : num(c.vExpired), dExpired = c.dErr ? null : num(c.dExpired);
-    if (vExpired == null && dExpired == null) return absent('The compliance record did not load.');
-    const soon = (c.vErr ? 0 : num(c.vWeek) || 0) + (c.dErr ? 0 : num(c.dWeek) || 0);
-    const unread = c.dErr ? `the driver licences could not be read (${String(c.dErr.message || 'no answer').replace(/\.$/, '')}), so no driver is counted here`
-      : c.vErr ? `the vehicle documents could not be read (${String(c.vErr.message || 'no answer').replace(/\.$/, '')}), so no car is counted here` : null;
-    const drv = c.byPerson ? (n) => `${C(n, 'driver')} ${n === 1 ? 'holds' : 'hold'} an expired licence`
-      : (n) => `${C(n, 'licence record')} ${n === 1 ? 'has' : 'have'} expired`;
-    const parts = [dExpired ? drv(dExpired) : null,
-      vExpired ? `${C(vExpired, 'vehicle document')} ${vExpired === 1 ? 'has' : 'have'} expired` : null].filter(Boolean);
-    const said = parts.length
-      ? `${cap1(parts.join(' and '))}${soon ? `; ${F(soon)} more ${plural(soon, 'document')} ${soon === 1 ? 'expires' : 'expire'} within a week` : ''}`
-      : unread
-        ? `${c.dErr ? 'No vehicle document has lapsed' : 'No driver licence has lapsed'}${soon ? `; ${C(soon, 'document')} ${soon === 1 ? 'expires' : 'expire'} within a week` : ''}`
-        : soon ? `Nothing has lapsed; ${C(soon, 'document')} ${soon === 1 ? 'expires' : 'expire'} within a week`
-          : 'No licence or vehicle document has lapsed, and none expires within a week';
-    const text = `${said}${unread ? `; ${unread}` : ''}.`;
+    if (c.vErr && c.dErr) return absent(`Neither the cars\u2019 papers nor the driver licences could be read: ${String(c.dErr.message || c.vErr.message || 'no answer').replace(/\.$/, '')}.`);
+    const cars = c.vErr ? null : num(c.carsStopped), drove = c.dErr ? null : num(c.drove);
+    if (cars == null && drove == null) return absent('The papers did not load.');
+    const who = c.byPerson ? 'driver' : 'licence record'; const exp = num(c.dExpired) || 0;
+    const why = (e) => String(e.message || 'no answer').replace(/\.$/, '');
+    const soon = [c.vErr || !num(c.carsSoon) ? null : C(c.carsSoon, 'car'), c.dErr || !num(c.dSoon) ? null : C(c.dSoon, who)].filter(Boolean);
+    const said = [
+      cars == null ? null : cars ? `${C(cars, 'car')} cannot legally work today${num(c.carsWorked) ? `, and ${F(c.carsWorked)} of them worked this week` : ''}` : 'every car with a date can legally work today',
+      drove == null ? null : drove ? `${C(drove, who)} drove this week with an expired licence` : exp ? `${C(exp, who)} ${exp === 1 ? 'has' : 'have'} an expired licence and none drove this week` : 'no driver licence has expired'].filter(Boolean);
+    const unread = c.dErr ? `The driver licences could not be read (${why(c.dErr)}), so no driver is counted here.` : c.vErr ? `The cars\u2019 papers could not be read (${why(c.vErr)}), so no car is counted here.` : '';
+    const text = [`${cap1(said.join('; '))}.`, soon.length ? `${soon.join(' and ')} ${soon.length === 1 && /^1 /.test(soon[0]) ? 'has' : 'have'} a paper that runs out soon.` : '', unread].filter(Boolean).join(' ');
     const acts = [];
-    if (dExpired) acts.push(act(`${C(dExpired, c.byPerson ? 'driver' : 'licence record')} cannot legally work — soonest first`, ctx.href('compliance'), 'Driver licences'));
-    if (vExpired) acts.push(act(`${C(vExpired, 'vehicle document')} expired — those cars cannot legally work`, ctx.href('compliance'), 'Vehicle documents'));
-    if (num(c.pConflict)) acts.push(act(`${C(c.pConflict, 'driver')} ${c.pConflict === 1 ? 'has' : 'have'} records that disagree about a document — a filing error or a wrong merge`, ctx.href('compliance'), 'Driver licences'));
-    if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, 'record')} ${c.dNoDate === 1 ? 'carries' : 'carry'} no licence date — whether they may drive cannot be answered`, ctx.href('hr-roster')));
+    if (drove) acts.push(act(`Stand down ${C(drove, who)} who drove this week with an expired licence`, ctx.href('compliance'), 'Drivers with an expired licence'));
+    if (cars) acts.push(act(`Take ${C(cars, 'car')} off the road until the paper is renewed`, ctx.href('compliance'), 'Cars past their date'));
+    if (num(c.pConflict)) acts.push(act(`${C(c.pConflict, 'driver')} ${c.pConflict === 1 ? 'has' : 'have'} records that disagree about a paper`, ctx.href('compliance'), 'Driver licences'));
+    if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, 'record')} ${c.dNoDate === 1 ? 'carries' : 'carry'} no licence date: nobody can say if they may drive`, ctx.href('hr-roster')));
     return { text,
-      basis: c.byPerson
-        ? 'Basis: one row per person, each with every account’s documents; a default date a source writes for an empty field is not an expiry.'
-        : 'Basis: licence records, not people — the person spine could not place these accounts; vehicle papers by plate.',
-      acts, none: unread ? null : 'Nothing to act on: nothing has lapsed, and every record carries a licence date.' };
+      basis: c.byPerson ? 'Basis: one row per driver, with the documents of every record they hold. A date a source fills in for an empty field is not a date.'
+        : 'Basis: licence records, not drivers: these records could not be joined to a driver.',
+      acts, none: unread ? null : 'Nothing to act on: no paper is past its date, and every record carries a licence date.' };
   },
 
   /* #hr-roster — v is /api/hr-roster with the page's own `counts` and `age`

@@ -3864,3 +3864,11 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
    link inside the table and not as a form button. */
 .fd-ph { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
 .fd-at { font-variant-numeric: tabular-nums; }
+/* A handover (handover.js): pictures side by side, a box to sign in, and one
+   framed group for each mark so its four questions read as one mark. */
+.ho-pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.ho-pics figure{margin:0}
+.ho-pics figcaption{margin-top:4px;font-size:var(--t5);color:var(--grey-strong)}
+.ho-pic{display:block;width:100%;max-width:260px;height:130px;object-fit:cover;border:1px solid var(--rule);background:#fff}
+.ho-sign{display:block;width:100%;max-width:420px;height:126px;border:1px solid var(--grey-strong);background:#fff;touch-action:none;cursor:crosshair}
+.ho-mark{border-left:2px solid var(--rule);padding:4px 0 10px 14px;margin-bottom:12px}

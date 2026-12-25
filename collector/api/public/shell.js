@@ -242,6 +242,7 @@ export const APPLIES_WHY = {
   'monthly-totals': 'the month is chosen on the page, and it shows both fleets side by side',
   'salik-statement': 'a statement says its own days and its own fleet',
   'record-cost': 'a cost says its own day, and the month listed is chosen on the page',
+  'record-car': 'it is each car\u2019s file as it stands today',
   missing: 'the month is chosen on the page, and a month closes for both fleets together',
   'import-sheet': 'it is a file and a review queue',
   policy: 'each figure is in force from its own date, not over a window',

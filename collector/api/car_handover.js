@@ -114,7 +114,7 @@ export function handoverRoutes(app, { q, hands, carFor, start, fleetOf }) {
       ...(Object.keys(photos).length ? [] : [{ ok: false, text: 'There is no picture of the car.' }]),
       ...(fresh ? [{ ok: false, text: `${fresh} new ${fresh === 1 ? 'mark' : 'marks'}. Who bears ${fresh === 1 ? 'it' : 'them'} is decided on the handover\u2019s page.` }] : [])];
     return { id: dry ? null : row.id, plate, checks, sentence: `${from ? from.name : 'The office'} to ${to ? to.name : OFFICE}: car ${plate}, ${on} at ${hm}.`,
-      from_now: [to ? `From ${hm} on ${on}, unauthorized trips, fines and tolls on ${plate} are asked of ${to.name} first.` : `From ${hm} on ${on} the car is with the office: a trip on it has no driver to ask.`, 'What was already decided for the days before does not change.'] };
+      from_now: [to ? `From ${hm} on ${on}, a trip with no booking on ${plate} is asked of ${to.name} first.` : `From ${hm} on ${on} the car is with the office: a trip with no booking has no driver to ask.`, 'What was already decided for the days before does not change.'] };
   }));
 
   app.post('/api/cars/handover/decide', write(async (tq, b, by, { fleet }) => {

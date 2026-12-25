@@ -8,6 +8,7 @@ import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountSplitMocks } from './mock_split.mjs';
 import { mountCostMocks } from './mock_costs.mjs';
+import { mountCarMocks } from './mock_cars.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
@@ -10372,6 +10373,8 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
 mountGarageMocks(app);
+/* The car file (mock_cars.mjs): on the same plates as every page above. */
+mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */
 mountTeslaMocks(app, { plates: [plates[0], plates[2]] });
 app.get(/^\/api\//, (_, r) => r.json([]));

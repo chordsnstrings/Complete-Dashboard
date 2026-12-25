@@ -60,16 +60,16 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'record-car', 'profit-car', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
   { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance'] },
   { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤',
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
-    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
+    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health', 'handover', 'compliance'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
-    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
+    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
       'optimise', 'trips', 'provenance', 'identity'] },
 ];
@@ -106,6 +106,9 @@ export function titleFor(view, param) {
     fleet: ['Fleet', WINDOW_NOTE()],
     'off-road': ['Off the road', 'Every car that is not working'],
     'garage-visit': ['Garage visit', 'What is done, what it costs'],
+    handover: ['Handover', 'Who gave which car to whom'],
+    'profit-car': ['Profit per car', WINDOW_NOTE()],
+    'record-car': ['Car file', 'How each car is held'],
     garage: ['Garage', 'Visits, costs, work done twice'],
     'car-health': ['Tesla health', 'As each Tesla reports it'],
     'to-review': [/^\d+$/.test(param || '') ? 'One trip' : 'To review', 'Trips with no booking'],
@@ -145,7 +148,7 @@ export function titleFor(view, param) {
     deposits: ['Cash hand-in', 'Record a driver handing cash back'],
     where: ['Where the money is', 'Every dirham riders paid, and where it is now'],
     identity: ['Driver records', 'Records the roster proves are one driver'],
-    compliance: ['Papers due', 'Built for a bigger screen'],
+    compliance: ['Papers due', 'Who and what can work today'],
     demand: ['When bookings come in', 'Built for a bigger screen'],
     platforms: ['Platforms', 'Built for a bigger screen'],
     causes: ['Why bookings changed', 'Built for a bigger screen'],
@@ -1559,14 +1562,18 @@ async function more(deck) {
     /* A bill is photographed with the phone in the hand, and What is missing
        links to the other Record pages (Stage 3, 2026-12-25). */
     row({ title: 'Cost or supplier bill', sub: 'record what we spent, with its picture', value: '›', to: href('record-cost') }),
+    row({ title: 'Handover', sub: 'who gives which car to whom, signed at the car', value: '›', to: href('handover') }),
+    row({ title: 'Papers due', sub: 'licences and registrations that run out', value: '›', to: href('compliance') }),
+    row({ title: 'Car file', sub: 'how each car is held, its contract and papers', value: '›', to: href('record-car') }),
+    row({ title: 'Profit per car', sub: 'what each car made after its own costs', value: '›', to: href('profit-car') }),
     row({ title: 'What is missing', sub: 'what has not arrived this month', value: '›', to: href('missing') }),
     row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);
   deck.append(el('p', 'm-sec', 'On the desktop'));
-  rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'map', 'settings'].map((v) => row({
+  rows(deck, ['provenance', 'insights', 'demand', 'map', 'settings'].map((v) => row({
     title: { provenance: 'Audit trail', insights: 'Findings',
-      compliance: 'Papers due', demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
+      demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
     sub: 'built for a bigger screen', value: '›', to: href(v),
   })));
 
@@ -3240,6 +3247,12 @@ const garagePage = ownPage(async () => (await import('../garage.js')).renderGara
 const recordCost = ownPage(async () => (await import('../recordcost.js')).renderRecordCost);
 const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
 const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
+/* The car file, the handover filled in beside the car, and the papers that run
+   out (docs/MASTER-PLAN.md Stage 7), the same way. */
+const handoverPage = ownPage(async () => (await import('../handover.js')).renderHandover);
+const papersPage = ownPage(async () => (await import('../papersdue.js')).renderPapersDue);
+const profitCar = ownPage(async () => (await import('../profitcar.js')).renderProfitCar);
+const recordCar = ownPage(async () => (await import('../recordcar.js')).renderRecordCar);
 const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
 /* An unauthorized trip as a case, the money for it and the month's result
    (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
@@ -3261,6 +3274,7 @@ export const SCREENS = {
   'garage-visit': garageVisit,
   garage: garagePage,
   'car-health': teslaHealth,
+  handover: handoverPage, compliance: papersPage, 'profit-car': profitCar, 'record-car': recordCar,
   'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
   'to-review': toReview,
   'money-recovered': moneyRecovered,

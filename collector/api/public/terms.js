@@ -39,6 +39,9 @@ export const T = Object.freeze({
   OFFICE_COSTS: 'Office costs',
   OPERATING_PROFIT: 'Operating Profit',
   OPERATING_MARGIN: 'Operating Margin',
+  // one car (docs/MASTER-PLAN.md Stage 7)
+  CAR_GROSS_PROFIT: 'Car Gross Profit',
+  CAR_PROFIT: 'Car Profit',
   INCOME_STATEMENT: 'Income Statement',
   // ── where the money is ────────────────────────────────────────────────
   CASH_DRIVERS: 'Cash held by Drivers',
@@ -89,6 +92,8 @@ export const DEF = Object.freeze({
   [T.CAR_COSTS]: 'Insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
   [T.EMPLOYMENT_COSTS]: 'Visas, permits, medical insurance, housing and training: what a driver costs besides pay.',
   [T.FEE_COSTS]: 'What the bank keeps on card payments, from its own daily report, and its other charges.',
+  [T.CAR_GROSS_PROFIT]: 'What one car brought in, less charging it, the Salik it paid and the pay of its drivers for its days.',
+  [T.CAR_PROFIT]: 'Car Gross Profit less the car’s own costs: lease, lost value, insurance, registration, garage and card-machine fees. Before office costs. Shown only when every line is recorded.',
   [T.OFFICE_COSTS]: 'Rent, office staff, telephone, software and the rest of the office.',
   [T.OPERATING_PROFIT]: 'Gross Profit less Operating Costs. Shown once every line is in and the month is closed.',
   [T.OPERATING_MARGIN]: 'Operating Profit as a share of Net Revenue and Recovered trips.',

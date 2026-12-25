@@ -348,7 +348,7 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
          figures (incomeStatement in api/where_money_routes.js). */
       income: { net_revenue: income.net_revenue, net_revenue_open: income.net_revenue_open, investor_fees: income.investors?.fees ?? null, recovered: income.recovered_trips,
         gross_profit: income.gross_profit, operating_profit: income.operating_profit,
-        lines: [...costs.cost_of_revenue, ...costs.operating_costs].map((l) => ({ key: l.key, value: l.value, state: l.state, state_text: l.state_text, absent_reason: l.absent_reason ?? null })),
+        lines: [...costs.cost_of_revenue.map((l) => ({ ...l, after: false })), ...costs.operating_costs.map((l) => ({ ...l, after: true }))].map((l) => ({ key: l.key, after: l.after, value: l.value, state: l.state, state_text: l.state_text, absent_reason: l.absent_reason ?? null })),
         incomplete: [...costs.cost_of_revenue, ...costs.operating_costs].filter(missingLine).map((l) => l.key) },
     };
   };
