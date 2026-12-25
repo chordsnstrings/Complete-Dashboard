@@ -62,7 +62,7 @@ import { dubaiDay, dayMonth } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { catBadge, noCategories, catFailure, tierBadge } from './category.js';
 import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
-import { payLines } from './bookingwords.js';
+import { payLines, outcomeWord } from './bookingwords.js';
 import { uberLines } from './finlines.js';
 /* The Earnings tab's At a glance, from the money statement (FIX-STATUS WTM1b). */
 import { moneyTile, statementCarriesMoney, FARES_LATER } from './earnglance.js';
@@ -653,7 +653,7 @@ function ratingTrend(k) {
       + `${(+c.to).toFixed(2)} now`)}"><span class="rt-g">${arrow}</span> ${signed(c.change, { d: 2 })}</span>`;
 
   return {
-    label: 'Rating',
+    label: 'Rider rating',
     /* Two rows, not one line. Value and chip first, the readings beneath as a
        full-width line: a tile is ~200px and a number, a 68px sparkline and a
        chip do not fit across it — the first version clipped the chip at the
@@ -1112,7 +1112,7 @@ async function tabOverview(root, id, prof) {
   const rt = ratingTrend(k);
   now.body.append(statement([
     ...standingLines(prof),
-    rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rating', na: 'no platform has sent a rating for this driver' },
+    rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rider rating', na: 'no platform has sent a rating for this driver' },
     chargingLine(pd, prof, href('driver', addressOf(prof, id), 'money')),
     { label: 'Trips on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
       ? `${sourceLabel(k.rating_platform || 'uber')}\u2019s own count is ${fmt(k.platform_lifetime_trips)}, from before FleetMirror too` : 'cancelled bookings included' },
@@ -1570,7 +1570,7 @@ function drawPeriods(per, e, k, absent) {
     { label: 'Paid for the period', key: 'earnings', num: true, render: (r) => amount(r, r.earnings, 'the report names no amount') },
     { label: 'In these dates', key: 'counted', num: true, render: (r) => amount(r, r.counted, 'no day of this report inside these dates carries an amount') },
     ...(has('cash_earnings') ? [{ label: 'Cash already taken', key: 'cash_earnings', num: true, render: (r) => amount(r, r.cash_earnings, 'the report does not split out the cash') }] : []),
-    ...(has('rating') ? [{ label: 'Rating', key: 'rating', num: true, render: (r) => (r.rating ? Number(r.rating).toFixed(2) : '\u2014') }] : []),
+    ...(has('rating') ? [{ label: 'Rider rating', key: 'rating', num: true, render: (r) => (r.rating ? Number(r.rating).toFixed(2) : '\u2014') }] : []),
   ], { sortable: true, sortId: 'periods', cards: true, cardLead: 'period_start', defaultSort: { key: 'period_start', dir: 'desc' },
     foot: rows.length > 1 ? { platform: 'Total', trips: fmt(rows.reduce((a, r) => a + (+r.trips || 0), 0)),
       earnings: '', counted: counted.length ? `<b>${esc(money(counted.reduce((a, r) => a + Number(r.counted), 0)))}</b>` : '\u2014', _s: '' } : null }));
@@ -1581,254 +1581,129 @@ function drawPeriods(per, e, k, absent) {
 }
 
 
-/* ── tab: quality ────────────────────────────────────────────────────────── */
-async function tabQuality(root, id) {
-  /* Under the page contract (plan §4 #driver/quality, restyle only): the six
-     tiles as a 00 band, untoned — completion carries its gap to 95% with
-     glyph and sign, and the rate per 100 km its gap to the fleet median as a
-     delta where LOWER is better; the non-completed bars in the colour of the
-     channel each one names; cancellations by day in ink. */
+/* SERVICE QUALITY: does this driver complete the work, and drive safely?
+   ─────────────────────────────────────────────────────────────────────────
+   Rebuilt in Stage 5 (the UI audit, driver-quality 1-5). What it got wrong:
+
+     "Harsh events 0" for a car whose tracker recorded no journey. The feed
+     that raises the events never saw it driven, so 0 is not a measurement. The
+     count and the rate per 100 km are both absent now, with one reason. Two
+     different facts stay two: null journeys means no car was on record as this
+     driver's, 0 means their cars were and the tracker recorded nothing.
+     "+5.0 pts to 95%, the house threshold" read as "towards 95%". It says how
+     far above or below the 95% target the rate is.
+     "Did not complete, normalised across platforms" is the Cancellation Rate,
+     and the reasons are the words every other page uses (bookingwords.js),
+     with the platform's own code on hover.
+     three panels saying "none" in three ways are one line. */
+async function tabQuality(root, id, prof) {
   const AKB = glanceBand(root, whenOf(prof));
-  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
+  loading(AKB.vHost);
   const g = el('div', 'grid g2'); root.append(g);
-  const cx = panel('Non-completed trips', 'Who cancelled, and how often'); g.append(cx.panel);
-  const ev = panel('Harsh driving', 'From the tracker, on the days this driver held the car'); g.append(ev.panel);
-  const line = panel('Cancellations by day', 'One bar per day — hover for the day’s total'); root.append(line.panel);
+  const cx = panel('Bookings not completed, by reason', null, 'driver-not-completed'); g.append(cx.panel);
+  const ev = panel('Harsh driving', 'From the tracker, on the days this driver held the car', 'driver-harsh'); g.append(ev.panel);
+  const line = panel('Cancellations by day', null, 'driver-cancel-days'); root.append(line.panel);
   [cx.body, ev.body, line.body].forEach(loading);
 
   const [qy, k] = await Promise.all([qAll('/api/driver/quality', { id }), qAll('/api/driver/kpis', { id })]);
   /* Split, not summed. Main Power Lost is the tracker reporting its own power
-     loss, and summed into this total it reads on the tile as something the
-     driver did. The server marks each row; ui.js:splitAlerts reads the flag so
-     no page keeps a copy of the word list. */
+     loss, and summed into this total it reads as something the driver did. The
+     server marks each row; ui.js:splitAlerts reads the flag so no page keeps a
+     copy of the word list. */
   const harsh = splitAlerts(qy.alerts || []);
-  const totalAlerts = harsh.drivingN;
+  const worked = (+k.bookings || +k.trips || 0) > 0 || +k.days_worked > 0;
+  const none = 'no booking in these dates';
+  const known = +k.outcome_n || 0;
+  const noOutcome = worked ? 'no platform here says how a booking ended' : none;
+  const vsTarget = (v) => { const d = +(Number(v) - 95).toFixed(1); return d === 0 ? 'on the 95% target' : `${fmt(Math.abs(d), 1)} ${Math.abs(d) === 1 ? 'point' : 'points'} ${d > 0 ? 'above' : 'below'} the 95% target`; };
 
-  const Q_TILES = [
-    /* A null completion used to paint red. `null >= 95` is false, so every
-       driver whose platforms report no outcome at all scored 'critical' — the
-       page accused them of a 0% completion rate it had never measured. */
-    { label: 'Completion', value: pct(k.completion_pct, 1),
-      sub: k.outcome_n
-        ? `${fmt(k.completed)} of ${fmt(k.outcome_n)} trips whose platform reports an outcome`
-        : 'no platform reported an outcome',
-      tone: k.completion_pct == null ? null : k.completion_pct >= 95 ? 'good' : k.completion_pct >= 85 ? 'warn' : 'critical' },
-    { label: 'Did not complete', value: pct(k.cancel_pct, 1),
-      sub: 'cancelled, rejected, no-show — normalised across platforms',
-      tone: k.cancel_pct == null ? null : k.cancel_pct <= 5 ? 'good' : k.cancel_pct <= 12 ? 'warn' : 'critical' },
-    { label: 'Acceptance', value: k.acceptance_rate != null ? pct(k.acceptance_rate * 100) : '\u2014',
-      sub: k.acceptance_rate != null ? 'platform-reported'
-        : 'no channel here publishes an acceptance rate' },
-    /* Uber's own rating, and it says whose and when.
-       ─────────────────────────────────────────────────────────────────────
-       This tile read a column of driver_performance that nothing writes, so it
-       has been a dash on every driver since the page was built. Uber answers
-       recognitionRating on GetDriver; the collector now asks (src/sources/
-       uber_profile.js). A rating is the platform's standing view of a person,
-       not a measurement over the window on the toolbar, so the sub-label names
-       the platform rather than the dates. */
-    ratingTrend(k) || { label: 'Rating', value: '\u2014',
-      sub: 'not yet collected for this driver' },
-    /* alert_km is this person's custody distance on the days the ALERT FEED
-       was up, not their distance over the window. The two differ by every
-       kilometre driven while the feed was dark, and putting the window's
-       distance under a count of events the feed collected reads as one
-       population when it is two. */
-    /* A COUNT OF NOUGHT OVER A POPULATION THAT DOES NOT EXIST IS NOT A COUNT.
-       ═══════════════════════════════════════════════════════════════════════
-       This tile read 0 under the sub "no matched distance" while the tile
-       immediately to its right — Per 100 km, the same numerator over a
-       denominator — correctly read "not measured". A numerator printing a
-       confident nought beside a denominator refusing to print at all, on one
-       row.
+  /* Harsh driving: measured only where the tracker saw a car of theirs driven.
+     An event with no journey is still an event, so a count above nought
+     stands whatever the journeys say. */
+  const rate = alertRateFigure(qy);
+  const blind = harsh.drivingN ? null
+    : qy.telematics_journeys === null ? 'no car is on record as this driver\u2019s on any day of these dates, so no harsh event could be tied to them. That is not a clean record'
+      : qy.telematics_journeys === 0 ? 'the tracker recorded no journey of this driver\u2019s cars in these dates' : null;
+  const base = qy.fleet_alerts_per_100km;
+  const times = rate.measured && base > 0 ? rate.value / base : null;
+  const rt = ratingTrend(k);
+  const { shown, absent } = splitAbsent([
+    k.completion_pct == null ? { label: 'Completion Rate', na: noOutcome }
+      : { label: 'Completion Rate', hero: true, who: false, value: pct(k.completion_pct, 1), sub: `${fmt(k.completed)} of ${countOf(known, 'booking')} \u00b7 ${vsTarget(k.completion_pct)}` },
+    k.cancel_pct == null ? { label: 'Cancellation Rate', na: noOutcome }
+      : { label: 'Cancellation Rate', value: pct(k.cancel_pct, 1), sub: `${fmt(+k.not_completed || 0)} of ${countOf(known, 'booking')}` },
+    rt ? { label: rt.label, html: rt.html, sub: rt.sub } : { label: 'Rider rating', na: 'no platform has sent a rating for this driver' },
+    k.acceptance_rate == null ? { label: 'Acceptance Rate', na: 'no platform here says how many offers this driver took' }
+      : { label: 'Acceptance Rate', value: pct(k.acceptance_rate * 100), sub: 'the platform\u2019s own figure' },
+    blind ? { label: 'Harsh events', na: blind }
+      : { label: 'Harsh events', value: fmt(harsh.drivingN), sub: !harsh.classified && harsh.total ? 'this feed does not mark tracker faults, so some may be among them' : qy.alert_km ? `over ${fmt(qy.alert_km)} km` : 'braking, acceleration, cornering and speed' },
+    blind || !rate.measured ? { label: 'Harsh events per 100 km', na: blind || rate.title || 'nothing says how far these cars drove while the tracker was reporting' }
+      : { label: 'Harsh events per 100 km', value: rate.text, sub: base == null ? 'the fleet\u2019s own rate is not known' : `fleet ${fmt(base, 1)}${times == null ? '' : times >= 1.05 ? ` \u00b7 ${fmt(times, 1)} times the fleet` : times <= 0.95 ? ` \u00b7 ${pct((1 - times) * 100)} below the fleet` : ' \u00b7 level with the fleet'}` },
+  ]);
+  AKB.vHost.innerHTML = '';
+  verdict(AKB.vHost, k.completion_pct == null
+    ? { claim: worked ? `How the ${countOf(+(k.bookings ?? k.trips), 'booking')} ended is not known` : `No booking in ${windowLabel().toLowerCase()}`,
+      sub: worked ? 'No platform here says whether a booking was completed or cancelled.' : 'Nothing here can be measured. That is not a clean record.' }
+    : { claim: `${+k.not_completed ? `${pct(k.completion_pct, 1)} of bookings completed` : `Every one of ${countOf(known, 'booking')} completed`}, ${vsTarget(k.completion_pct)}` });
+  if (shown.length) glance(AKB.tilesHost, shown);
 
-       Attribution here is a JOIN: alert rows against vehicle_driver_day rows
-       for the same plate and day (api/driver_routes.js). With no custody row in
-       the window there is nothing on the right of that join, so the count comes
-       back 0 for a reason that has nothing to do with how this person drove —
-       the panel below this tile says exactly that ("Attribution needs both a
-       telematics alert and a custody record for the same day"), and the tile
-       above it contradicted it with a digit.
-
-       `telematics_journeys` is the field that separates the two: the endpoint
-       sets it to null when plate_days is 0 — no custody row places this driver
-       in a car at all — and to a number otherwise. MEASURED on production for
-       e3cd308b2b5f48e19877b924b48bbb9d over 2026-09-01..09-16:
-       telematics_journeys null, alerts [], alert_km null. Tested with === so an
-       older API that omits the field leaves the count exactly as it was: a
-       missing field is not a proof of absence. A driver who DID hold a car and
-       triggered nothing still reads 0, because that is a measurement. */
-    (qy.telematics_journeys === null && !totalAlerts
-      ? { label: 'Harsh events', value: '\u2014',
-        sub: 'no custody record places this driver in a car on any day of this window, so there was '
-          + 'nothing for a tracker alert to be attributed to — this is not a clean record, it is an '
-          + 'unmeasured one' }
-      : { label: 'Harsh events', value: fmt(totalAlerts),
-        sub: !harsh.classified && harsh.total
-          ? 'not split from tracker faults — this feed does not mark them'
-          : (qy.alert_km ? `over ${fmt(qy.alert_km)} km the feed covered` : 'no matched distance') }),
-    /* Against the FLEET, where the fleet figure exists, rather than against a
-       hardcoded 5/15 scale. 29.5 per 100 km was painted critical under a
-       sub-label reading "comparable across drivers" with nothing on the page
-       to compare it to — and on a fleet whose own rate is 30, critical is the
-       wrong word for average. Falls back to the constant scale, saying so, so
-       this reads correctly before the fleet baseline is returned. */
-    (() => {
-      /* Through the shared figure, so a measured 0.033 prints "<0.1" rather
-         than the "0.0" an unmeasured rate would show, and so the absence
-         sentence is the server's — it knows which of its three reasons
-         applies and this page cannot. */
-      const a = alertRateFigure(qy);
-      const v = a.measured ? a.value : null;
-      const base = qy.fleet_alerts_per_100km;
-      const cov = qy.alert_coverage;
-      /* WHICH DAYS, on the tile. Both figures are measured over the days the
-         alert feed covered — a rate over 16 of a window's 30 days is a
-         different statement from one over all 30, and printed without saying
-         so it made a driver appear to improve whenever their window widened
-         across the feed's 73-day hole. */
-      const over = cov?.basis ? ` · ${cov.basis}` : '';
-      /* Not measured, in words. A window the feed was dark for the whole of
-         has no rate at all — not a dash the reader has to interpret, and
-         certainly not a zero. */
-      if (v == null) {
-        return { label: 'Per 100 km', value: 'not measured', sub: a.title };
-      }
-      if (base == null) {
-        return { label: 'Per 100 km', value: a.text,
-          sub: 'against a fixed 5 / 15 scale — the fleet\'s own rate is not published on this endpoint'
-            + over,
-          tone: v <= 5 ? 'good' : v <= 15 ? 'warn' : null };
-      }
-      const ratio = base > 0 ? v / base : null;
-      return { label: 'Per 100 km', value: a.text,
-        /* The baseline is measured over the same days as the driver — same
-           module, same day set — so the comparison is like against like. */
-        sub: `fleet median ${fmt(base, 1)}`
-          + (ratio ? ` — ${ratio >= 1 ? `${fmt(ratio, 1)}x it` : `${fmt(1 / ratio, 1)}x better`}` : '')
-          + over,
-        tone: ratio == null ? null : ratio <= 0.7 ? 'good' : ratio <= 1.3 ? null : ratio <= 2 ? 'warn' : 'critical' };
-    })(),
-  ];
-  kpiHost.remove(); qualityGlance(AKB, Q_TILES, k, qy);
-
-  cx.body.innerHTML = '';
-  /* Each platform has its own word for the same thing — Bolt reports
-     'client_did_not_show' where Uber reports 'rider_canceled' — so the label
-     carries the platform. Without it the bars read as five different problems. */
-  if (!qy.cancels.length) {
-    cx.body.append(note(k.outcome_n
-      ? `None of the ${fmt(k.outcome_n)} trips whose platform reported an outcome failed to complete.`
-      : 'No platform this driver works on reported how any of these trips ended, so there is nothing to break down.'));
-  } else {
-    hbars(cx.body, qy.cancels.map((c) => ({
-      label: `${c.status.replace(/_/g, ' ')}${c.platform ? ` · ${c.platform}` : ''}`, n: c.n, plat: c.platform,
-    })), { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.plat ? sourceToken(x.plat) : '--mk-fill') });
-    cx.body.append(el('p', 'cap',
-      'Raw provider strings, deliberately — what counts as “did not complete” is decided by the normalised '
-      + 'outcome, but the word each platform uses for it is worth seeing.'));
-  }
-
-  ev.body.innerHTML = '';
-  if (!qy.alerts.length) ev.body.append(note('No harsh-driving events on the vehicles this driver held. Attribution needs both a telematics alert and a custody record for the same day, so a gap in either shows as nothing here.'));
+  /* WHY THEY DID NOT COMPLETE. One line an ending, in the words the register
+     of bookings uses, over the bookings whose platform says how they ended. */
+  const cancels = qy.cancels || [];
+  const lost = cancels.reduce((a, c) => a + (+c.n || 0), 0);
+  if (!cancels.length) cx.panel.remove();
   else {
-    ev.body.append(tableFrom(qy.alerts, [
-      /* The row says which of the two it is. A table headed by a tab called
-         Quality that lists Main Power Lost beside Harsh Braking, unmarked,
-         reads as five things this person did — and on a car with a failing
-         tracker the biggest row is the one they did not do. */
-      { label: 'Event', key: 'alert_type',
-        render: (r) => esc(r.alert_type)
-          + (r.device === true ? ` ${pill('tracker fault', 'warn')}` : '') },
-      { label: 'Count', key: 'n', num: true },
-      { label: 'Most recent', key: 'latest', render: (r) => dtStr(r.latest) },
-    ]));
-    if (harsh.deviceN) {
-      ev.body.append(el('p', 'cap',
-        `${fmt(harsh.deviceN)} of these ${fmt(harsh.total)} events are the tracker reporting its `
-        + 'own power loss rather than anything done at the wheel, so the tile above counts '
-        + `${fmt(harsh.drivingN)} and the rate is taken over those.`));
-    }
+    const by = new Map();
+    cancels.forEach((c) => {
+      const w = outcomeWord(c.status) || 'Reason not given';
+      if (!by.has(w)) by.set(w, { why: w, n: 0, plats: new Set(), raw: [] });
+      const r = by.get(w); r.n += +c.n || 0; r.plats.add(c.platform); r.raw.push(`${sourceLabel(c.platform)}: ${c.status}`);
+    });
+    const rows = [...by.values()].sort((a, b) => b.n - a.n);
+    cx.body.innerHTML = '';
+    cx.body.append(tableFrom(rows, [
+      { label: 'Reason', key: 'why', render: (r) => `<span title="${esc(`the platform\u2019s own word: ${r.raw.join(', ')}`)}">${esc(r.why)}</span>` },
+      { label: 'Platform', key: 'plats', render: (r) => [...r.plats].map((p) => chanChip(p)).join(' ') },
+      { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
+      ...(known ? [{ label: 'Of all bookings', key: '_s', num: true, render: (r) => pct((r.n / known) * 100, 1) }] : []),
+    ], { compact: true, foot: { why: 'Total', plats: '', n: fmt(lost), ...(known ? { _s: pct((lost / known) * 100, 1) } : {}) } }));
   }
 
-  line.body.innerHTML = '';
-  const cd = qy.cancel_daily.filter((d) => d.trips > 0);
-  /* THE EMPTY BRANCH ASSERTED A FACT THE REST OF THE PAGE DENIES.
-     ═══════════════════════════════════════════════════════════════════════
-     The first repair replaced "No cancellations on any of the 0 days this
-     driver worked in this window" — awkward, but hedged — with the confident
-     "This driver worked no day in this window". It is confident about the
-     wrong thing.
-
-     `cd` is cancel_daily filtered to `trips > 0`, and cancel_daily.trips is
-     `count(*) FILTER (WHERE outcome IS NOT NULL)` over trip_norm
-     (api/driver_routes.js), whose `outcome` is NULL for every platform='fms'
-     row and for every row with a NULL status (sql/schema_v18.sql). So
-     `cd.length === 0` means NO ROW IN THIS WINDOW CARRIES A NORMALISED
-     OUTCOME. It does not mean nobody worked.
-
-     Driven through this file with kpis {trips:84, days_worked:19,
-     outcome_n:0} and quality {cancel_daily: []}, the Quality tab printed "This
-     driver worked no day in this window ... it is a window with no work in
-     it", while the Overview tab of the same profile printed Days worked 19 and
-     Trips 84 and the Earnings tab printed Booked revenue AED 12,400. An
-     operator screenshotting Quality would circulate a statement that a person
-     did not work in a month they were paid for. Not on screen on the current
-     production window — all 136 working drivers on 2026-09-01..09-16 have
-     cancel_daily rows with trips > 0 — and live the moment a channel files a
-     booking with no status, or an FMS journey is attributed to a driver.
-
-     Two causes, two sentences, and the population test is the same one the
-     Earnings tab already derives from /api/driver/kpis. */
-  const workedQ = (+k.bookings || +k.trips || 0) > 0 || +k.days_worked > 0;
-  if (!cd.length && !workedQ) {
-    line.body.append(note('This driver worked no day in this window, so there is no day on which they '
-      + 'could have cancelled anything. This is not a clean cancellation record — it is a window with '
-      + 'no work in it.'));
-  } else if (!cd.length) {
-    line.body.append(note(
-      `This driver worked in this window — ${countOf(k.trips, 'trip')}`
-      + (k.days_worked ? ` over ${countOf(k.days_worked, 'day')}` : '')
-      + ' — and no day of it carries a trip whose outcome any platform reported, so there is nothing '
-      + 'to chart. The telematics feed publishes no outcome at all, and a booking filed without a '
-      + 'status carries none either; both leave a day in this window with work on it and no way to '
-      + 'say whether anything was cancelled. This is not a clean record — it is an unreported one.'));
-  } else if (!cd.some((d) => d.cancelled > 0)) {
-    line.body.append(note(`No cancellations on any of the ${countOf(cd.length, 'day')} this driver `
-      + 'worked in this window.'));
-  } else {
-    barChart(line.body, cd.map((d) => ({
-      label: `${dayStr(d.day)} · ${d.cancelled} of ${d.trips}`, cancelled: d.cancelled,
-    })), { x: 'label', y: 'cancelled', color: '--ink', valueFmt: (v) => fmt(v) });
-    const tot = cd.reduce((a, d) => a + d.trips, 0), cx = cd.reduce((a, d) => a + d.cancelled, 0);
-    line.body.append(el('p', 'cap', `${cx} cancelled out of ${tot} requested across ${cd.length} working days.`));
+  if (!(qy.alerts || []).some((r) => r.n)) ev.panel.remove();
+  else {
+    ev.body.innerHTML = '';
+    const rows = qy.alerts.filter((r) => r.n);
+    ev.body.append(tableFrom(rows, [
+      /* A device-side type is badged on its own row rather than dropped: it
+         happened to this person's car, it is worth seeing, and it is not one
+         of the harsh events counted above. */
+      { label: 'Event', key: 'alert_type', render: (r) => esc(r.alert_type) + (r.device === true ? ` ${pill('tracker fault', 'warn')}` : '') },
+      { label: 'Events', key: 'n', num: true },
+      { label: 'Last one', key: 'latest', render: (r) => dtStr(r.latest) },
+    ], { compact: true, foot: { alert_type: harsh.deviceN ? 'Harsh events, tracker faults left out' : 'Total', n: fmt(harsh.drivingN), latest: '' } }));
   }
-  pageFoot({ colophon: [windowLabel(), 'quality'] }, root);
+
+  /* Which day, only where a day has one to show. */
+  const cd = (qy.cancel_daily || []).filter((d) => d.trips > 0);
+  const bad = cd.filter((d) => d.cancelled > 0);
+  if (!bad.length) line.panel.remove();
+  else {
+    line.body.innerHTML = '';
+    barChart(line.body, cd.map((d) => ({ label: dayStr(d.day), cancelled: d.cancelled })),
+      { x: 'label', y: 'cancelled', color: '--ink', valueFmt: (v) => fmt(v) });
+    line.body.append(el('p', 'cap', `${countOf(cd.reduce((a, d) => a + d.cancelled, 0), 'booking')} not completed, on ${fmt(bad.length)} of ${countOf(cd.length, 'day')} worked.`));
+  }
+  /* What there is nothing of is one line, and it says measured nothings only. */
+  const clean = [];
+  if (!cancels.length && known) clean.push(`No booking was cancelled, declined or missed on ${cd.length ? `any of the ${countOf(cd.length, 'day')} worked` : 'any day'}.`);
+  if (!blind && !harsh.drivingN) clean.push('The tracker raised no harsh event.');
+  if (clean.length) root.append(say(clean.join(' ')));
+  if (!g.children.length) g.remove(); else if (g.children.length === 1) g.classList.remove('g2');
+  notMeasured(root, absent);
+  pageFoot({ basis: 'Rates are over the bookings whose platform says how they ended. Harsh events are counted only on the days this driver held the car.', colophon: [windowLabel()] }, root);
 }
 
 /* ── #driver/quality under the page contract ─────────────────────────────── */
-/* The tiles the old row drew, untoned, with the two comparisons the plan
-   asks for as worded deltas (ruling 4): completion against the house's 95%
-   and the alert rate against the fleet median, lower being better. A tile
-   that printed "not measured" in the value slot becomes ABSENT with the
-   reason it already carried. */
-function qualityGlance(AKB, tiles, k, qy) {
-  const out = tiles.filter(Boolean).map((t) => {
-    if (t.label === 'Completion' && k.completion_pct != null) {
-      return { ...t, hero: true, delta: { value: Number(k.completion_pct) - 95, kind: 'gap', of: 'to 95%, the house threshold', unit: 'pts', d: 1 } };
-    }
-    if (t.label === 'Per 100 km') {
-      if (t.value === 'not measured') return { label: t.label, na: t.sub || 'the alert feed did not cover these days' };
-      const base = qy.fleet_alerts_per_100km;
-      const v = Number(String(t.value).replace(/[^0-9.]/g, ''));
-      if (base != null && Number.isFinite(v)) {
-        return { ...t, delta: { value: v - Number(base), kind: 'gap', invert: true, d: 1, of: `against the fleet median ${fmt(base, 1)}` } };
-      }
-    }
-    return t;
-  });
-  glance(AKB.tilesHost, bandTiles(out).tiles);
-}
 
 /* ── tab: trips ──────────────────────────────────────────────────────────── */
 async function tabTrips(root, id) {

@@ -2493,11 +2493,13 @@ app.get('/api/driver/earnings', (req, r) => {
 
 app.get('/api/driver/quality', (req, r) => {
   const i = idIndex(req.query.id);
+  /* The reasons add up to the cancellations the other tabs count. */
+  const lost = dailyFor(req.query.id).reduce((a, d) => a + d.cancelled, 0), rider = Math.ceil(lost * 0.7);
   r.json({
     // Which platform said it: the four channels do not share a status
     // vocabulary, so a bare status with no platform beside it is ambiguous.
-    cancels: [{ platform: 'uber', status: 'rider_cancelled', n: 7, pct: 70 },
-      { platform: 'bolt', status: 'client_did_not_show', n: 3, pct: 30 }],
+    cancels: [{ platform: 'uber', status: 'rider_cancelled', n: rider, pct: +(100 * rider / lost).toFixed(1) },
+      { platform: 'bolt', status: 'client_did_not_show', n: lost - rider, pct: +(100 * (lost - rider) / lost).toFixed(1) }].filter((c) => c.n),
     cancel_daily: dailyFor(req.query.id).map((d) => ({ day: d.day, cancelled: d.cancelled, trips: d.trips })),
     /* One of them is the tracker complaining about its own wiring, marked as
        such by the server so the tile above does not count it as this person's

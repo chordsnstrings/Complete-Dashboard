@@ -420,21 +420,23 @@ if (want('driver-quality')) {
     const s = await shape(page);
     const k = answer('/api/driver/kpis');
     const qy = answer('/api/driver/quality');
-    const deltas = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .kpis.glance > .kpi')]
-      .map((t) => [t.querySelector('.l').textContent.trim(), { d: t.querySelector('.t-d')?.textContent.replace(/\s+/g, ' ').trim() || '',
-        cls: t.querySelector('.t-d .dlt')?.className || '' }])));
+    const said = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .kpis.glance > .kpi')]
+      .map((t) => [t.querySelector('.l').textContent.trim(), t.textContent.replace(/\s+/g, ' ').trim()])));
+    /* "+5.0 pts to 95%, the house threshold" read as "towards 95%" (the UI
+       audit, driver-quality 2). REVERSION: print the gap with its sign alone
+       and the first check fails. */
     const gap = +(Number(k.completion_pct) - 95).toFixed(1);
-    check('completion the hero, its gap to 95% worded with glyph and sign', s.hero === 'Completion'
-      && deltas.Completion.d.includes('to 95%, the house threshold') && deltas.Completion.d.includes(`${gap > 0 ? '+' : gap < 0 ? '−' : ''}${Math.abs(gap).toFixed(1)}`),
-      JSON.stringify(deltas.Completion));
-    check('the alert rate against the fleet median, where lower is better', !qy.fleet_alerts_per_100km
-      || (/against the fleet median/.test(deltas['Per 100 km'].d) && /dlt-(positive|negative|neutral)/.test(deltas['Per 100 km'].cls)), JSON.stringify(deltas['Per 100 km']));
+    check('the Completion Rate leads, and says how far above or below the 95% target it is', s.hero === 'Completion Rate'
+      && said['Completion Rate'].includes(gap === 0 ? 'on the 95% target' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'point' : 'points'} ${gap > 0 ? 'above' : 'below'} the 95% target`)
+      && !/house threshold|normalised/.test(Object.values(said).join(' ')), JSON.stringify(said));
+    check('the harsh-event rate stands beside the fleet\u2019s own', !qy.fleet_alerts_per_100km
+      || said['Harsh events per 100 km'].includes(`fleet ${qy.fleet_alerts_per_100km}`), JSON.stringify(said['Harsh events per 100 km']));
     check('no tile wears a tone', (await toned(page)).length === 0);
-    const bars = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /Non-completed trips/.test(x.querySelector('h3')?.textContent || ''));
-      return p ? [...p.querySelectorAll('.hb')].map((h) => ({ k: h.querySelector('.k')?.textContent.trim(), bg: h.querySelector('.fill')?.style.background || '' })) : []; });
-    check('non-completed bars in the colour of the channel each names', bars.length > 0 && bars.every((b) => {
-      const pl = (b.k.split(' · ')[1] || '').toLowerCase();
-      return pl ? b.bg.includes(`--c-${pl}`) : true; }), JSON.stringify(bars.slice(0, 4)));
+    const t = await page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      const p = document.querySelector('[data-panel="driver-not-completed"]');
+      return { rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map(x)), foot: [...p.querySelectorAll('tfoot td, tfoot th')].map(x), chips: p.querySelectorAll('tbody .chan, tbody [class*="ch-"]').length }; });
+    check('why bookings did not complete: a plain reason, its platform, and a total equal to the bookings not completed',
+      t.rows.length > 0 && t.rows.every((r) => !/_/.test(r[0])) && t.chips > 0 && Number(t.foot[2]) === k.not_completed && t.rows.reduce((a, r) => a + Number(r[2]), 0) === k.not_completed, JSON.stringify([t, k.not_completed]));
     await ctx.close();
   }
   {
@@ -445,7 +447,20 @@ if (want('driver-quality')) {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/quality', { fixtures: { '/api/driver/quality': dark } });
     const s = await shape(page);
     check('an unmeasured alert rate is ABSENT with the server\'s own reason, not a value reading "not measured"',
-      s.na['Per 100 km'] === 'the alert feed was down for every day of this window', JSON.stringify([s.values['Per 100 km'], s.na]));
+      !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /Harsh events per 100 km/.test(a.label) && /alert feed was down for every day of this window/i.test(a.why)), JSON.stringify([s.values, s.abs]));
+    await ctx.close();
+  }
+  {
+    /* A FALSE ZERO (driver-quality 1): the tracker recorded no journey of
+       their cars, so "0 harsh events" was printed for driving nobody watched.
+       REVERSION: drop the telematics_journeys test and the 0 comes back. */
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/quality', { fixtures: { '/api/driver/quality': (q, real) => ({ ...real, cancels: [],
+      cancel_daily: real.cancel_daily.map((d) => ({ ...d, cancelled: 0 })), alerts: [], telematics_journeys: 0, alerts_per_100km: null, alerts_per_100km_absent: null }) } });
+    const s = await shape(page);
+    check('no journey on the tracker: the harsh events and their rate are both absent, with that reason, and no 0',
+      !('Harsh events' in s.values) && !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /^Harsh events, Harsh events per 100 km$/.test(a.label) && /recorded no journey/.test(a.why)), JSON.stringify([s.values, s.abs]));
+    const panels = await page.evaluate(() => [...document.querySelectorAll('#view .panel h3')].map((h) => h.textContent.trim()));
+    check('nothing to show takes one line, not three panels', panels.length === 0 && /No booking was cancelled, declined or missed on any of the \d+ days worked\./.test(await page.textContent('#view')), JSON.stringify(panels));
     await ctx.close();
   }
   {
