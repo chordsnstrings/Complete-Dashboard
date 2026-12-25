@@ -136,6 +136,27 @@ const own = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=
 const d8 = (await get('/api/money/split/drivers?from=2026-12-08&to=2026-12-08')).body.rows.find((r) => r.person_id === 1);
 check('one driver: net − his share of the VAT = his own statement’s figure', Math.abs(F100(d8.net_revenue) - F100(d8.vat_on_commission) - F100(own.earned)) <= 1, `${JSON.stringify(d8)} vs ${JSON.stringify(own.top)}`);
 
+/* The same over the whole window, with a tip on a day of no trip in it
+   (U-1 on the 9th). PROVED BY REVERTING, 2026-12-25 (review): with the
+   statement's tip days taken out of keysOf in where_money_routes.js his own
+   statement is 3.00 short of his row, and this fails. */
+const own3 = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-10')).body;
+check('…and over a window with a tip on a day he took no trip', Math.abs(F100(one.net_revenue) - F100(one.vat_on_commission) - F100(own3.earned)) <= 1, `${one.net_revenue} ${one.vat_on_commission} ${own3.earned}`);
+/* One account the person spine does not hold, his name spelled two ways on two
+   days: one row, and the same key as /api/economics/drivers gives him.
+   PROVED BY REVERTING: with acctKey out of assembleSplit and the plain
+   max(person_key) back in readSplit there are two rows for account U-9. */
+{
+  await trip('uber', 'egari', 'U-9', 'Test Driver Nine', 'A66666', '2026-12-08T06:00:00Z', 40, { fee: -10 });
+  await trip('uber', 'egari', 'U-9', 'Test Driver Nine Long', 'A66666', '2026-12-09T06:00:00Z', 20, { fee: -5 });
+  const w = 'from=2026-12-08&to=2026-12-10&_=9';
+  const s9 = (await get(`/api/money/split/drivers?${w}`)).body, e9 = (await get(`/api/economics/drivers?${w}`)).body;
+  const a = s9.rows.filter((r) => r.ids.includes('U-9')), b = e9.rows.filter((r) => r.ids.includes('U-9'));
+  check('one account, two spellings of the name: one row on both, with the same money and bookings', a.length === 1 && b.length === 1
+    && a[0].key === b[0].key && a[0].bookings === 2 && b[0].bookings === 2 && a[0].gross_revenue === 60 && F100(a[0].net_revenue) === F100(b[0].money), JSON.stringify([a, b.map((x) => [x.key, x.bookings, x.money])]));
+  await q(`DELETE FROM trip WHERE driver_ext_id = 'U-9'`);
+}
+
 console.log('\n3. the car and driver ledgers');
 {
   const W3 = 'from=2026-12-08&to=2026-12-10';

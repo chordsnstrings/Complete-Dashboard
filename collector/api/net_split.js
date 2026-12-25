@@ -150,13 +150,24 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     let a = at.get(k);
     if (!a) {
       a = { platform: c.platform, fleet: c.fleet, day: c.day, acct: c.acct || null, plate: c.plate || null,
-        person_key: c.person_key || null, name: c.name || null, bookings: 0, trips: 0, no_fare: 0, km: 0, ...blank() };
+        person_key: acctKey.get(c.acct) || null, name: c.name || null, bookings: 0, trips: 0, no_fare: 0, km: 0, ...blank() };
       at.set(k, a); atoms.push(a);
     }
     if (!a.name && c.name) a.name = c.name;
-    if (!a.person_key && c.person_key) a.person_key = c.person_key;
     return a;
   };
+  /* ONE ACCOUNT IS ONE PERSON OVER THE WHOLE READ. person_key is the folded
+     name on each row, and an account the person spine does not hold is keyed
+     on it: the review of 2026-12-25 gave one such account two spellings of his
+     name on two days and got two rows here, while /api/economics/drivers,
+     which reads one key per account, had one. So the account's key is settled
+     once (the largest, as that ledger's max()), its trips before its tips. */
+  const acctKey = new Map();
+  for (const list of [cells, lines]) {
+    const here = new Map();
+    for (const c of list) if (c.acct && c.person_key && !acctKey.has(c.acct) && c.person_key > (here.get(c.acct) || '')) here.set(c.acct, c.person_key);
+    for (const [k, v] of here) acctKey.set(k, v);
+  }
   const rows = cells.map((c) => ({ c, a: atom(c) }));
   for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.km += Number(c.km) || 0; }
   /* fares, Uber's fee, Bolt's and Yango's commission: each a column rounded
@@ -298,7 +309,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
        the grouping sorts a number and not raw (src/rollup.js uberFeeSql: the
        other way took 10-16 s over a year). */
     q(`SELECT x.platform, x.fleet_id, to_char(x.day, 'YYYY-MM-DD') AS day, x.acct /* driver_ext_id */, x.plate,
-              max(x.person_key) AS person_key, max(x.driver_name) AS name,
+              max(max(x.person_key)) OVER (PARTITION BY x.acct) AS person_key, max(x.driver_name) AS name,
               count(*)::int AS bookings, count(*) FILTER (WHERE x.done)::int AS trips,
               count(*) FILTER (WHERE x.done AND x.price IS NULL)::int AS no_fare,
               round(coalesce(sum(x.distance_km) FILTER (WHERE x.distance_km > 0 AND x.distance_km < 500), 0)::numeric, 1)::float AS km,

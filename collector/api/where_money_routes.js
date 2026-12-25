@@ -1471,7 +1471,14 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     }
     const unm = { bolt: Boolean(commission.kept?.bolt && commission.kept.bolt.kept == null),
       yango: Boolean(commission.kept?.yango && commission.kept.yango.kept == null) };
-    const keysOf = (pred) => new Set([...fares.keys(), ...cash.keys(), ...payBy.keys(), ...off.keys()].filter(pred));
+    /* A day whose statement carries a tip or a toll counts even when the
+       driver took no Uber trip on it: the tip of a late-night trip lands on the
+       next day. It is in the fleet's Net Revenue and in this driver's row of
+       it (api/net_split.js), and this statement left it out (review of
+       2026-12-25: a tip of 7.77 and a toll of 4.00 on such a day were on the
+       Drivers page and not here). */
+    const tipDays = [...stBy].filter(([, x]) => Number(x.tips) || Number(x.salik)).map(([k]) => k);
+    const keysOf = (pred) => new Set([...fares.keys(), ...cash.keys(), ...payBy.keys(), ...off.keys(), ...tipDays].filter(pred));
     const uberDays = [...keysOf((k) => k.startsWith('uber|'))].map((k) => {
       const [, f, day] = k.split('|');
       return { fleet: f || null, day, fares: fares.get(k) || 0, fee: fee.get(k) || 0, cash: cash.get(k) || 0,
