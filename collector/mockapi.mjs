@@ -8161,9 +8161,9 @@ app.get('/api/driver/unauthorized', (req, r) => {
       + 'segment, so a ride two providers saw is two rows, each naming its provider.',
     dedupe_rule: MOCK_DEDUPE_RULE,
     coverage: { ...AT_COVERAGE, plates_held: 3, plates_with_sensor: 2,
-      scope: 'the 3 car(s) this person held in this window',
+      scope: 'the 3 cars this person held in these dates',
       note: 'Seat-occupancy evidence covers 3 of the 30 days in this window (2026-08-03 to '
-        + '2026-08-05), across the 3 car(s) this person held: CABMAN DT 3 days, FMS live seat '
+        + '2026-08-05), across the 3 cars this person held: CABMAN DT 3 days, FMS live seat '
         + 'count 0 days, FMS trip seat count 2 days. The other 27 days are not quiet days — they '
         + 'are days no provider watched: CABMAN DT’s pad and FMS’s live seat count are polls with '
         + 'no history behind them, and FMS journeys are judged only over windows the reconciler '

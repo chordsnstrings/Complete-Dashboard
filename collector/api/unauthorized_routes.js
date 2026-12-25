@@ -171,8 +171,8 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
          anybody. */
       scope: plates
         ? (plates.length
-          ? `the ${plates.length} car(s) this person held in this window`
-          : 'no car at all — the trip record shows this person holding none in this window')
+          ? `the ${plates.length === 1 ? 'one car' : `${plates.length} cars`} this person held in these dates`
+          : 'no car at all — the trip record shows this person holding none in these dates')
         : 'every car in the fleet',
       complete: days >= daysInWindow,
       /* The true reason, not a plausible one. An empty list here means one of
@@ -194,7 +194,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
         : days >= daysInWindow ? null
           : `Seat-occupancy evidence covers ${days} of the ${daysInWindow} days in this window `
             + `(${c.first_day} to ${c.last_day}), across ${plates
-              ? `the ${plates.length} car(s) this person held` : 'every car in the fleet'}: `
+              ? `the ${plates.length === 1 ? 'one car' : `${plates.length} cars`} this person held` : 'every car in the fleet'}: `
             + `${occCoverageClause(bySource)}. The other ${daysInWindow - days} days are `
             + 'not quiet days — they are days no provider watched: CABMAN DT’s pad and '
             + 'FMS’s live seat count are polls with no history behind them, and FMS journeys '
