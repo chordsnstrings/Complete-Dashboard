@@ -23,7 +23,7 @@
 import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, plural, verdict, glance, glanceBand, pageFoot, entity, pill } from './ui.js';
 import { href } from './data.js';
 import { whoField, input, select, choice, digits, today } from './garage_ui.js';
-import { read, asked, aed, monthName, sendCost, proofField, mustRead, whoName, checkLine, checksList, heading, sums, reasonForm, spanWords, mayRecordCost, mayApprove, plainDays } from './cost_ui.js';
+import { read, asked, aed, monthName, sendCost, proofField, mustRead, whoName, checkLine, checksList, heading, sums, reasonForm, spanWords, mayRecordCost, mayApprove, plainDays, cap1 } from './cost_ui.js';
 import { nameForm, monthPick, monthList, redrawer, acts, onAct, lnk, linkBtn, small, asMonth } from './company_ui.js';
 
 const OVER_STATE = { in: ['in', 'good'], waiting: ['waits for a second person', 'warn'], set_aside: ['does not apply', null], missing: ['not in', 'warn'] };
@@ -103,7 +103,7 @@ function paymentsTable(rows, redraw, { supplier = true } = {}) {
     { label: 'Amount', key: 'amount', num: true, render: (p) => esc(aed(p.amount)) },
     { label: 'Where it stands', key: 'state', render: (p) => `${p.state === 'waiting' ? '<b>Waits for a second person</b>' : esc(PAY_STATE[p.state])}${small(esc([`entered by ${whoName(p.entered_by)}`, p.approved_by ? `approved by ${whoName(p.approved_by)}` : null, p.refused_by ? `${whoName(p.refused_by)}: ${p.refused_why}` : null, p.undone_by ? `${whoName(p.undone_by)}: ${p.undone_why}` : null, p.bank ? `the bank shows it on ${dayStr(p.bank.on)}` : null].filter(Boolean).join(' \u00b7 ')))}` },
     { label: 'Action', render: (p) => acts(p.id, [p.state === 'waiting' && mayApprove() ? ['approve', 'Approve', true] : null, p.state === 'waiting' && mayApprove() ? ['refuse', 'Turn down'] : null, ['paid', 'waiting'].includes(p.state) && mayRecordCost() ? ['undo', 'Undo'] : null]) },
-  ].filter(Boolean), { cards: true, cardLead: 'paid_on', sortable: true, sortId: 'payments', foot: { amount: aed(rows.filter((p) => p.state === 'paid').reduce((a, p) => a + p.amount, 0)) } });
+  ].filter(Boolean), { cards: true, cardLead: 'paid_on', sortable: true, sortId: 'payments', foot: { amount: aed(rows.filter((p) => p.state === 'paid').reduce((a, p) => a + p.amount, 0)), state: rows.some((p) => p.state !== 'paid') ? 'only what is paid' : '' } });
   return onAct(t, rows, (p) => p.id, (what, p, host, cancel) => {
     const name = `${aed(p.amount)} to ${p.supplier}`; const go = { done: redraw, cancel };
     if (what === 'approve') { nameForm(host, { title: `Approve ${name}, entered by ${whoName(p.entered_by)}`, save: 'Approve', ...go, send: (x) => sendCost('/api/costs/payment/approve', { ...x, id: p.id, answer: 'approve' }) }); return; }
@@ -133,7 +133,7 @@ async function tieForm(host, l, o, { done, cancel }) {
   nameForm(f, { title: 'The cost itself does not change.', save: 'It is this one', done, cancel, send: (x) => sendCost('/api/costs/overhead/bill', { ...x, id: l.id, entry_id: Number(s.value) }) });
 }
 function overheadPanel(root, o, d, redraw) {
-  const p = panel('What is expected every month', 'Rent, licences, software, the office staff as one total. Each is asked for until it is in.', 'overheads'); root.append(p.panel);
+  const p = panel('What is expected every month', 'Rent, licenses, software, the office staff as one total. Each is asked for until it is in.', 'overheads'); root.append(p.panel);
   monthPick(p.body, monthList({ ahead: 1 }), o.month, (m) => href('suppliers', null, null, { month: m }));
   if (!o.lines.length) p.body.append(note(`No monthly line is written down for ${o.month_name}. Until one is, What is missing asks only for the rent, the staff and the telephone.`));
   else {
@@ -208,7 +208,7 @@ export async function renderSuppliers(root, param = null) {
   const p4 = panel('Checked against each supplier\u2019s own statement', 'A difference is a bill or a payment that one side does not have.', 'supplier-says'); root.append(p4.panel);
   if (!d.checked.length) p4.body.append(note('No supplier\u2019s statement is typed yet, so nothing here is checked against a supplier\u2019s own books.'));
   else p4.body.append(tableFrom(d.checked, [{ label: 'Supplier', key: 'name', render: (c) => `<b>${lnk('suppliers', c.payee, c.name)}</b>${small(esc(`typed by ${whoName(c.entered_by)}`))}` }, { label: 'Date', key: 'as_of', render: (c) => esc(dayStr(c.as_of)) }, { label: 'They say', key: 'theirs', num: true, render: (c) => esc(aed(c.theirs)) }, { label: 'We had that day', key: 'ours', num: true, render: (c) => esc(aed(c.ours)) },
-    { label: 'Difference', key: 'difference', num: true, render: (c) => (c.difference ? `<b>${esc(aed(c.difference))}</b>${small(c.difference > 0 ? 'a bill of theirs may not be here' : 'a payment of ours may not be there')}` : `${pill('they agree', 'good')}`) }], { cards: true, cardLead: 'name' }));
+    { label: 'Difference', key: 'difference', num: true, render: (c) => (c.difference ? `<b>${esc(aed(c.difference))}</b>` : `${pill('they agree', 'good')}`) }, { label: 'Why', key: 'why', render: (c) => (c.why ? esc(cap1(c.why)) : '') }], { cards: true, cardLead: 'name' }));
   if (mayRecordCost() && d.payees.length) opener(p4.body, 'Type a supplier\u2019s statement', (h, cancel) => saysForm(h, d, { done: redraw, cancel }));
 
   const p5 = panel('Payments of the last 90 days', null, 'supplier-payments'); root.append(p5.panel);

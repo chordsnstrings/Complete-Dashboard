@@ -15,7 +15,7 @@
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
    SECTION 6 is the review of the same day. Against the files as they were,
-   17 of its 20 checks fail; the three that pass are the steps between them. */
+   18 of its 21 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
 import { withoutNames } from '../api/accountant_file.js';
 import { incomeStatement } from '../api/where_money_routes.js';
@@ -199,7 +199,9 @@ console.log('\n6. what the review found (2026-12-25)');
   check('a bill that counts answers an expected line before one that waits', two[0].needs_second === true && two[1].needs_second === false && line.state === 'in' && line.entry_id === two[1].id, [two.map((t) => t?.needs_second ?? t), line]);
   /* Suppliers' statements share a day: 150 of them over 30 days took 18 s and take 4 s, for the same answer. */
   for (const [n, net] of [['One', '11'], ['Two', '12'], ['Three', '13']]) { const e = await save('entry', bill({ net, vat: '0', bill_date: today, service_from: T, service_to: today, supplier: { name: `Sample ${n}`, kind: 'other' }, invoice_number: `Q-${n}` })); if (e.status === 200) await save('supplier/statement', { payee: (await sup()).payees.find((p) => p.name === `Sample ${n}`).payee, as_of: plus(today, -1), balance: '10' }); }
+  await save('supplier/statement', { payee: (await sup()).payees.find((p) => p.name === 'Sample Software').payee, as_of: today, balance: '1' });
   const real = w.pg.query; let runs = 0; w.pg.query = function (t, ...a) { if (/FROM supplier_statement WHERE as_of/.test(t)) runs += 1; return real.call(this, t, ...a); }; const s3 = await sup(); w.pg.query = real;
+  check('a difference with a supplier is said with both of its causes, never with the wrong one', s3.checked.every((c) => (c.difference > 0 ? /a bill of theirs is not here, or a payment of ours is not on their/.test(c.why) : c.difference < 0 ? /a payment they have is not here, or a bill we have is not on their/.test(c.why) : c.why === null)) && s3.checked.some((c) => c.difference > 0) && s3.checked.some((c) => c.difference < 0), s3.checked);
   check('three statements of one day are set beside one working-out of that day', s3.checked.filter((c) => c.as_of === plus(today, -1)).length >= 3 && runs === 1 + new Set(s3.checked.map((c) => c.as_of).filter((d) => d !== today)).size, [runs, s3.checked]);
   check('the reason on one platform is good English', /an office cost belongs to the company/.test(JSON.stringify((await statement('&platform=uber')).operating_costs)));
 }

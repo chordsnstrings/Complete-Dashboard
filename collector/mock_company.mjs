@@ -16,7 +16,7 @@ import { monthOf, monthName, nextMonth, monthEnd } from './api/period_lock.js';
 import { sayWho } from './api/cost_statement.js';
 import { linesOf, changesOf, readyWords, NOT_CHECKED } from './api/month_close.js';
 import { NAMED, KIND } from './api/bank_book.js';
-import { WAYS } from './api/supplier_book.js';
+import { WAYS, whyOff } from './api/supplier_book.js';
 import { BANK_FIELDS, formatOf, openTable, readMt940, readCamt053, readTableStatement, amountOf } from './src/bank_statement.js';
 import { fingerprint } from './src/salik_statement.js';
 import { Workbook } from './src/xlsx_write.js';
@@ -55,7 +55,7 @@ export function mountCompanyMocks(app, book, { incomeOf }) {
     const rank = { late: 0, due: 1, no_date: 2, waiting: 3 }; open.sort((a, b) => rank[a.state] - rank[b.state] || String(a.due_on).localeCompare(String(b.due_on)));
     r.json({ today: now, week_end: week, owed: r2(payees.reduce((a, p) => a + p.balance, 0)), left: r2(payees.reduce((a, p) => a + p.left, 0)), ahead: r2(payees.reduce((a, p) => a + p.ahead, 0)), open_bills: open.filter((b) => b.left > 0).length, late: sum((b) => b.state === 'late'), week: sum((b) => b.state === 'due' && b.due_on <= week), later: sum((b) => b.state === 'due' && b.due_on > week), no_date: sum((b) => b.state === 'no_date'),
       waiting: { amount: r2(wt.reduce((a, b) => a + b.amount, 0)), bills: wt.length }, paying: { amount: r2(wp.reduce((a, p) => a + p.amount, 0)), payments: wp.length }, borne_by_others: 1, bills: open, payees,
-      checked: payees.filter((p) => p.says).map((p) => { const ours = r2(bills.filter((b) => b.payee === p.payee && b.left != null && b.bill_date <= p.says.as_of).reduce((a, b) => a + b.amount, 0) - payments.filter((x) => x.payee === p.payee && stands(x) && x.paid_on <= p.says.as_of).reduce((a, x) => a + x.amount, 0)); return { payee: p.payee, name: p.name, as_of: p.says.as_of, theirs: p.says.balance, ours, difference: r2(p.says.balance - ours), entered_by: p.says.entered_by }; }),
+      checked: payees.filter((p) => p.says).map((p) => { const ours = r2(bills.filter((b) => b.payee === p.payee && b.left != null && b.bill_date <= p.says.as_of).reduce((a, b) => a + b.amount, 0) - payments.filter((x) => x.payee === p.payee && stands(x) && x.paid_on <= p.says.as_of).reduce((a, x) => a + x.amount, 0)); return { payee: p.payee, name: p.name, as_of: p.says.as_of, theirs: p.says.balance, ours, difference: r2(p.says.balance - ours), why: whyOff(r2(p.says.balance - ours)), entered_by: p.says.entered_by }; }),
       payments: [...payments].sort((a, b) => b.paid_on.localeCompare(a.paid_on)).map(sayPay), payments_from: plus(now, -90), suppliers: people().map((p) => ({ payee: p.payee, name: p.name, kind: p.kind, kind_label: kindOf[p.kind] || 'Other', trn: p.trn, added_by: 'haseeb', added_on: M, terms_days: terms[p.payee] ?? null })), ways: WAYS.map(([code, label]) => ({ code, label })) });
   });
   app.get('/api/costs/supplier', (req, r) => {

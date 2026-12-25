@@ -16,7 +16,7 @@
 
 -- 1. One kind of cost the overheads need and the cost book did not have.
 INSERT INTO cost_category (code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, ledger_type, second_person, needs_proof, has_vat, owner, sort, note) VALUES
-  ('office_licences', 'Trade licences and permits', 'office', 'manual', NULL, '{office}', 'cover', 'none', 'never', NULL, 'above_limit', true, true, 'Office', 535, NULL)
+  ('office_licences', 'Trade licenses and permits', 'office', 'manual', NULL, '{office}', 'cover', 'none', 'never', NULL, 'above_limit', true, true, 'Office', 535, NULL)
 ON CONFLICT (code) DO NOTHING;
 
 -- 2. Suppliers: how long they give us, when a bill is due, what was paid.

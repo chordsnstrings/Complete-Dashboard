@@ -60,6 +60,10 @@ const billsSql = () => `WITH car AS (${garageCarsSql}), paid AS (
     LEFT JOIN paid ON paid.garage_invoice_id = i.id LEFT JOIN due ON due.garage_invoice_id = i.id LEFT JOIN term ON term.garage_id = i.garage_id
    WHERE i.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, (i.added_at AT TIME ZONE 'Asia/Dubai')::date) <= $1::date`;
 
+/** Why a supplier's own balance is not ours. Each way has two causes and the
+    app cannot tell which, so both are said: "a bill of theirs may not be here"
+    stood beside a difference that was exactly a payment we had made. */
+export const whyOff = (d) => (!d ? null : d > 0 ? 'a bill of theirs is not here, or a payment of ours is not on their statement' : 'a payment they have is not here, or a bill we have is not on their statement');
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const KINDS = { garage: 'Garage', insurer: 'Insurance company', government: 'Government', landlord: 'Landlord', telecom: 'Telephone or internet', software: 'Software', lease: 'Car lease or rental', bank: 'Bank', other: 'Other' };
 
@@ -120,6 +124,8 @@ export function supplierBook(app, kit) {
     if (!row) missing('That supplier is not on the list.');
     return { key: k, supplier_id: k[0] === 's' ? row.id : null, garage_id: k[0] === 'g' ? row.id : null, name: row.name };
   };
+  /* Every one of them: a list cut at 500 had a total and a running balance
+     that left the rest out and did not say so. */
   const paymentsOf = (rq, { payee = null, from = null } = {}) => rq(`SELECT p.id, coalesce('s' || p.supplier_id, 'g' || p.garage_id) AS payee, coalesce(s.name, g.name) AS supplier, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, p.amount::float AS amount, p.way, p.reference, p.note,
         p.entered_by, to_char(p.entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on, p.approved_by, p.refused_by, p.refused_why, p.undone_by, p.undone_why, (p.receipt_sha IS NOT NULL) AS has_proof,
         CASE WHEN p.undone_by IS NOT NULL THEN 'undone' WHEN p.refused_by IS NOT NULL THEN 'refused' WHEN ${PAY_WAITS('p')} THEN 'waiting' ELSE 'paid' END AS state,
@@ -127,7 +133,7 @@ export function supplierBook(app, kit) {
            LEFT JOIN cost_entry e ON e.id = t.entry_id LEFT JOIN garage_invoice i ON i.id = t.garage_invoice_id WHERE t.payment_id = p.id) AS parts,
         (SELECT json_build_object('line_id', m.line_id, 'on', to_char(l.booked_on, 'YYYY-MM-DD')) FROM bank_match m JOIN bank_line l ON l.id = m.line_id WHERE m.kind = 'supplier' AND m.target = p.id::text AND m.undone_at IS NULL) AS bank
       FROM supplier_payment p LEFT JOIN supplier s ON s.id = p.supplier_id LEFT JOIN garage g ON g.id = p.garage_id
-     WHERE ($1::text IS NULL OR coalesce('s' || p.supplier_id, 'g' || p.garage_id) = $1) AND ($2::date IS NULL OR p.paid_on >= $2::date OR ${PAY_WAITS('p')}) ORDER BY p.paid_on DESC, p.id DESC LIMIT 500`, [payee, from])
+     WHERE ($1::text IS NULL OR coalesce('s' || p.supplier_id, 'g' || p.garage_id) = $1) AND ($2::date IS NULL OR p.paid_on >= $2::date OR ${PAY_WAITS('p')}) ORDER BY p.paid_on DESC, p.id DESC`, [payee, from])
     .then((rows) => rows.map((p) => ({ ...p, id: Number(p.id), way_label: WAYS.find(([w]) => w === p.way)?.[1] || p.way })));
 
   /* GET /api/costs/suppliers: the page. Every bill with something left on it,
@@ -142,7 +148,7 @@ export function supplierBook(app, kit) {
     for (const p of payees.filter((x) => x.says)) {
       const then = (await onDay(p.says.as_of)).find((x) => x.payee === p.payee);
       const ours = then ? then.balance : 0;
-      checked.push({ payee: p.payee, name: p.name, as_of: p.says.as_of, theirs: p.says.balance, ours, difference: round(p.says.balance - ours), entered_by: p.says.entered_by });
+      checked.push({ payee: p.payee, name: p.name, as_of: p.says.as_of, theirs: p.says.balance, ours, difference: round(p.says.balance - ours), why: whyOff(round(p.says.balance - ours)), entered_by: p.says.entered_by });
     }
     const known = await q(`SELECT 's' || s.id AS payee, s.name, s.kind, s.trn, s.added_by, to_char(s.added_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS added_on FROM supplier s WHERE s.retired_at IS NULL UNION ALL SELECT 'g' || g.id, g.name, 'garage', NULL, g.created_by, to_char(g.created_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') FROM garage g WHERE g.retired_at IS NULL ORDER BY 2`);
     const open = bills.filter((b) => b.left > 0); const sum = (list, f = 'left') => round(list.reduce((a, b) => a + (b[f] || 0), 0));
@@ -252,6 +258,6 @@ export function supplierBook(app, kit) {
     const ours = (await payeesOf(tq, on)).payees.find((x) => x.payee === p.key)?.balance || 0; const diff = round(Number(raw) - ours);
     await tq(`INSERT INTO supplier_statement (supplier_id, garage_id, as_of, balance, note, entered_by) VALUES ($1, $2, $3::date, $4::numeric, $5, $6)`, [p.supplier_id, p.garage_id, on, raw, text(b.note, 'The note'), by]);
     return { ours, difference: diff, sentence: diff === 0 ? `${p.name} says ${aed(raw)} on ${on}, and so do we.`
-      : `${p.name} says ${aed(raw)} on ${on} and we have ${aed(ours)}: ${aed(Math.abs(diff))} ${diff > 0 ? 'more than we have. A bill of theirs may not be recorded here' : 'less than we have. A payment they received may not be recorded here'}.` };
+      : `${p.name} says ${aed(raw)} on ${on} and we have ${aed(ours)}: ${aed(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than we have. ${whyOff(diff).replace(/^a/, 'A')}.` };
   }));
 }
