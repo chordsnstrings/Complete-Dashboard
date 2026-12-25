@@ -15,13 +15,11 @@
    Every panel here answers over *all* of a person's platform accounts, because
    the server folds Uber/Yango/Bolt ids that share a name into one identity. */
 
-import { barChart, stackBars, gapBars, donut, hbars, heatmap, empty } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
-  dayStr, dateStr, dtStr, timeStr, hourStr, money, pct, fmt, tripTime,
-  sourceLabel, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen,
-  avatar,
-  alertRateFigure, splitAlerts, standingNote,
-  tierLabel, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, verdict, statement, legendHtml, pageFoot, sourceToken, chanChip } from './ui.js';
+import { barChart, stackBars, gapBars, heatmap, empty } from './charts.js';
+import { el, esc, panel, loading, tableFrom, tabBar, pill, note, entity, dayStr, dateStr, dtStr, timeStr,
+  hourStr, money, pct, fmt, sourceLabel, plural, countOf, signed, noneChosen, avatar, alertRateFigure,
+  splitAlerts, standingNote, tierLabel, dialable, glance, glanceBand, verdict, statement, legendHtml,
+  pageFoot, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
 import { say, inDates, readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
 import { T, OPS } from './terms.js';
@@ -58,7 +56,7 @@ import { renderDriverLedger } from './driverledger.js';
 /* Moved to ui.js. Nine tables in five other files render the same columns and
    explained none of them; a sentence that lives in one view is a sentence the
    other views do not say. */
-import { dubaiDay, dayMonth } from './tz.js';
+import { dubaiDay } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { catBadge, noCategories, catFailure, tierBadge } from './category.js';
 import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
@@ -74,24 +72,11 @@ import { renderDriverPlaces } from './driverplaces.js';
    has loaded (pages load when opened, app.js PAGE_OF). */
 import { DRIVER_TABS } from './pagemeta.js';
 
-
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-
 /* ── percentile bars: where this driver sits in the fleet ─────────────────
    A bar is the driver's percentile, and the tick is the fleet median (always
    the 50th percentile — drawn so the bar has something to be read against). */
-/* The ordinal suffix was hardcoded "th", so every bar read "72th", "93th",
-   "91th". And the tooltip carried a bare number with no unit — "Distance
-   driven: 1,963.7" of what — while the cancellation metric is inverted on the
-   server (low is good) with nothing on screen to say so, which put "0 —  fleet
-   median 11" beside a 100th percentile and read as a contradiction. */
-const ordinal = (n) => {
-  const v = Math.round(Number(n));
-  if (!Number.isFinite(v)) return '';
-  const t = v % 100;
-  if (t >= 11 && t <= 13) return 'th';
-  return ['th', 'st', 'nd', 'rd'][v % 10] || 'th';
-};
+/* The unit of each measure: a bare "Distance driven: 1,963.7" said nothing of
+   what it was 1,963.7 of. */
 const METRIC_UNIT = { km: 'km', distance: 'km', revenue: 'AED', earnings: 'AED',
   fare: 'AED', trips: 'trips', bookings: 'bookings', days: 'days', hours: 'h',
   rate: '%', pct: '%', completion: '%', cancellation: '%', acceptance: '%', rating: '★' };

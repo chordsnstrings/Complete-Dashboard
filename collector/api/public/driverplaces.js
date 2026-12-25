@@ -22,7 +22,7 @@
    KM come from the car's tracker and cover only the days it reported
    (/api/driver/movement and /movement/track). */
 import { hbars, stackedBar } from './charts.js';
-import { el, esc, panel, loading, tableFrom, money, pct, fmt, countOf, note, glance, glanceBand, verdict, pageFoot, UBER_FARE, UBER_FARE_WHY } from './ui.js';
+import { el, esc, panel, loading, tableFrom, money, pct, fmt, countOf, glance, glanceBand, verdict, pageFoot, UBER_FARE, UBER_FARE_WHY } from './ui.js';
 import { say, inDates } from './drivermoney.js';
 import { qAll, href, windowLabel, windowNote } from './data.js';
 import { T, OPS } from './terms.js';

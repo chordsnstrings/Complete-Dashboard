@@ -34,7 +34,7 @@
    that never has one because it records a decision or a period figure.
    Retention is twelve months and the entry is permanent, so collapsing those
    makes an expired photograph read as an entry nobody ever documented. */
-import { el, esc, panel, note, loading, tableFrom, statement, countOf, glance, glanceBand, verdict, pageFoot, dtStr, dateStr, dayStr, fmt, money, chanChip, entity } from './ui.js';
+import { el, esc, panel, loading, tableFrom, statement, countOf, glance, glanceBand, verdict, pageFoot, dtStr, dateStr, dayStr, fmt, money, chanChip, entity } from './ui.js';
 import { api, qAll, href, personAddr, windowLabel, windowNote } from './data.js';
 import { cardMachineDriver } from './card_panel.js';
 import { canCorrect, correctionMark, correctForm } from './correct_entry.js';

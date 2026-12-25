@@ -64,9 +64,6 @@ const ordinal = (n) => {
 /* A period, named the way it is spoken: "week of 14 Dec" and "December 2026",
    never "w/c 2026-12-14" and never "2026-W51". */
 const dm = (iso, o) => dayMonth(`${iso}T12:00:00Z`, o);
-const periodLabel = (iso, grain) => (grain === 'month'
-  ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-  : `week of ${dm(iso)}`);
 /* The one-word form for a chart axis and the first column of the table. */
 const periodShort = (iso, grain) => (grain === 'month' ? monthYear(iso, { short: true }) : dm(iso, { year: false }));
 /* The days it covers: "14 – 20 Dec 2026". */
