@@ -3029,10 +3029,11 @@ app.get('/api/vehicle/profile', (req, r) => {
       { platform: 'uber', doc_type: 'Vehicle Registration Form', status: 'ACTIVE',
         expires_at: new Date(Date.now() + (i === 1 ? -12 : 5 + i * 14) * 864e5).toISOString(),
         days_left: i === 1 ? -12 : 5 + i * 14 },
-      { platform: 'uber', doc_type: 'Insurance', status: 'ACTIVE',
-        expires_at: new Date(Date.now() + 220 * 864e5).toISOString(), days_left: 220 },
-      { platform: 'uber', doc_type: 'Vehicle Inspection', status: 'ACTIVE',
-        expires_at: new Date(Date.now() + 96 * 864e5).toISOString(), days_left: 96 },
+      /* The registration is the only car document any platform sends (measured
+         on production, 2026-12-25: 140 documents, every one of them a
+         Vehicle Registration Form, from Uber). An insurance and an
+         inspection stood here, and the car's Papers tab then said "nobody
+         sends the insurance" above one sent by Uber. */
     ],
     current_driver: { driver_name: drivers[i], driver_ext_id: `drv-${i}`, as_of: dayISO(0) },
   });

@@ -98,7 +98,7 @@ function identityCard(p) {
   ''}<span><b>Last held by</b> ${custodyAsOf(p.current_driver
     ? { name: p.current_driver.driver_name, id: p.current_driver.driver_ext_id, day: p.current_driver.as_of }
     : null)}</span>
-        ${s.colour ? `<span><b>Colour</b> ${esc(s.colour)}</span>` : ''}
+        ${s.colour ? `<span><b>Color</b> ${esc(s.colour)}</span>` : ''}
         ${s.vin ? `<span><b>VIN</b> ${esc(s.vin)}</span>` : ''}
         ${t?.odometer ? `<span><b>Odometer</b> ${fmt(t.odometer)} km</span>` : ''}
         ${/* 0 is what the FMS feed sends when it has nothing to report, and it
