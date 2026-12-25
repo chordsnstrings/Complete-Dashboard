@@ -173,5 +173,23 @@ check('…and only the full pass asks for it: quarter-hourly passes keep the poo
 const plain = []; await queryWithoutJit({ query: async (t) => { plain.push(t); return { rows: [] }; } }, 'SELECT 2', []);
 check('PGlite (no pool): the statement alone', JSON.stringify(plain) === JSON.stringify(['SELECT 2']));
 
+/* ── 5 · one account, two spellings of a name, one day ────────────────────
+   Two persons by the name key, one account: the money arrived as two rows for
+   one (account, day) and Postgres refused the whole pass ("cannot affect row
+   a second time"), so nobody's day was refreshed. REVERSION: read money_person
+   and pay_person under the names money and pay, and this throws. */
+{
+  const day = '2026-10-13';
+  const trip = (id, name, price) => q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, ended_at, distance_km, status, price)
+    VALUES ('bolt', $1, 'egari', 'X1', 'two-spell', $2, $3::timestamptz, $3::timestamptz + interval '20 minutes', 5, 'completed', $4)`, [id, name, `${day} 09:00+04`, price]);
+  await trip('sp1', 'Spelled Oneway', 40); await trip('sp2', 'Spelled Otherway', 25);
+  await q(`INSERT INTO driver_payout_day (platform, fleet_id, driver_ext_id, driver_name, day, earnings, cash_earnings, period_start, period_end, period_days)
+    VALUES ('bolt', 'egari', 'two-spell', 'Spelled Oneway', $1, 10, 1, $1, $1, 1), ('bolt', 'egari', 'two-spell-b', 'Spelled Otherway', $1, 5, 2, $1, $1, 1)`, [day]).catch((e) => check('payout rows in', false, e.message));
+  let err = null; await refreshDriverDays(db, { since: SINCE }).catch((e) => { err = e.message; });
+  const rows = await q(`SELECT driver_ext_id, trips, money::float AS money, payout::float AS payout, money_source, money_period_days FROM driver_day WHERE driver_ext_id = 'two-spell' AND day = $1`, [day]);
+  check('5 · one account under two spellings on one day does not stop the pass', err === null, err || '');
+  check('…and its day is one row holding both fares and both payouts', rows.length === 1 && rows[0].money === 65 && rows[0].trips === 2 && rows[0].payout === 15 && rows[0].money_source === 'fares' && rows[0].money_period_days === 1, JSON.stringify(rows));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

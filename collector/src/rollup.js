@@ -1489,7 +1489,7 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
         /* Named, not positional. This was GROUP BY 1, 3, 4 and adding a column
            in the middle silently shifted an ordinal onto an aggregate. */
         GROUP BY person, day, platform),
-     money AS (
+     money_person AS (
        SELECT coalesce(o.driver_ext_id, max(s2.own_id), coalesce(f.person, s2.person)) AS driver_ext_id,
               coalesce(f.day, s2.day) AS day,
               round(sum(s2.gross)::numeric, 2) AS stmt_gross,
@@ -1546,7 +1546,28 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
          LEFT JOIN owner o
            ON o.person = coalesce(f.person, s2.person) AND o.day = coalesce(f.day, s2.day)
         GROUP BY o.driver_ext_id, coalesce(f.day, s2.day), coalesce(f.person, s2.person)),
-     pay AS (
+     /* ONE ROW PER ACCOUNT AND DAY. The rows above are one per PERSON, and one
+        account filed under two spellings of a name on one day is two persons
+        by the name key, both owned by that account. The insert then met the
+        same (driver_ext_id, day) twice, and Postgres refused the whole pass:
+        "ON CONFLICT DO UPDATE command cannot affect row a second time", so no
+        driver-day at all was refreshed until the day left the window. Added
+        up instead: both are money of that one account (found by the review of
+        stage 2, 2026-12-25; test/driver_day_timeout.test.mjs §5). */
+     money AS (
+       SELECT driver_ext_id, day,
+              sum(stmt_gross) AS stmt_gross, sum(stmt_fees) AS stmt_fees, sum(stmt_net) AS stmt_net,
+              sum(stmt_tips) AS stmt_tips, sum(stmt_salik) AS stmt_salik, sum(stmt_cash) AS stmt_cash,
+              sum(stmt_trips)::int AS stmt_trips, sum(money) AS money,
+              /* unknown for one part is unknown for the day, as above */
+              CASE WHEN bool_or(money <> 0 AND money_period_days IS NULL) THEN NULL
+                   WHEN bool_or(money <> 0) THEN max(money_period_days) FILTER (WHERE money <> 0)
+                   ELSE max(money_period_days) END AS money_period_days,
+              max(driver_name) AS driver_name,
+              CASE WHEN bool_or(money <> 0) THEN sum(pf_statement) FILTER (WHERE money <> 0) ELSE sum(pf_statement) END::int AS pf_statement,
+              CASE WHEN bool_or(money <> 0) THEN sum(pf_fares) FILTER (WHERE money <> 0) ELSE sum(pf_fares) END::int AS pf_fares
+         FROM money_person GROUP BY driver_ext_id, day),
+     pay_person AS (
        SELECT coalesce(o.driver_ext_id, max(p2.driver_ext_id), p2.person) AS driver_ext_id, p2.day,
               round(sum(p2.earnings)::numeric, 2)      AS payout,
               round(sum(p2.cash_earnings)::numeric, 2) AS payout_cash
@@ -1555,6 +1576,9 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
                  FROM driver_payout_day WHERE TRUE ${dayBound}) p2
          LEFT JOIN owner o ON o.person = p2.person AND o.day = p2.day
         GROUP BY o.driver_ext_id, p2.day, p2.person),
+     pay AS (
+       SELECT driver_ext_id, day, sum(payout) AS payout, sum(payout_cash) AS payout_cash
+         FROM pay_person GROUP BY driver_ext_id, day),
      online AS (
        SELECT driver_ext_id, d AS day,
               sum(greatest(0, extract(epoch FROM (
