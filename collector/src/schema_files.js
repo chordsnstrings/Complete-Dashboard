@@ -543,4 +543,7 @@ export const SCHEMA_FILES = [
      close with its second person and its frozen figures (docs/MASTER-PLAN.md
      Stage 9). */
   'schema_v171.sql',
+  /* Invoices to hotels: the account, the ride on one invoice only, numbers
+     without a gap, VAT by date, credit notes (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v176.sql',
 ];

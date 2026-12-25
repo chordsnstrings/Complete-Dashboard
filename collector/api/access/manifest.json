@@ -4319,6 +4319,25 @@
  },
  {
   "method": "GET",
+  "path": "/api/export/hotel-invoice.xlsx",
+  "subject": "REV",
+  "carries": [
+   "BK",
+   "LOC",
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). Body is an .xlsx file: one invoice, as its print page shows it."
+ },
+ {
+  "method": "GET",
   "path": "/api/export/trips.csv",
   "subject": "BK",
   "carries": [
@@ -7767,6 +7786,171 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/receivables.js. Hotels and salary deductions, always as of today: total, received (hotel_payment), window (what the dates in the control bar added), groups[] (on_account, salary) with ageing[4], rows[] per debtor (capped at 200), nothing_owed[] and ageing{buckets[]}. counterparty is a DRIVER NAME when settlement_class=salary, so it is shaped by ID and CASH."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hotel-invoices",
+  "subject": "REV",
+  "carries": [
+   "BK",
+   "PAY",
+   "REV"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "BK",
+    "paths": [
+     "owed.bookings",
+     "owed.no_fare",
+     "split.invoiced.bookings",
+     "split.draft.bookings",
+     "split.none.bookings",
+     "invoices[].bookings",
+     "invoices[].payments[].bookings",
+     "to_make[].bookings"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). Every invoice to a hotel, where each part of the hotels' balance stands (on an invoice, on a draft, on none) and who has not paid. The balance is /api/settlement/receivables' own, as of today or ?day=. No driver is in it."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hotel-invoices/rides",
+  "subject": "REV",
+  "carries": [
+   "BK",
+   "LOC",
+   "REV"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "rides[].pickup",
+     "rides[].dropoff"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "left_out.no_price",
+     "left_out.paid",
+     "left_out.on_invoice",
+     "before[].bookings"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). The unpaid bookings of one hotel's fleet and month that are on no invoice yet, so a person can tick the hotel's. Pickup and drop-off are addresses."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hotel-invoices/one",
+  "subject": "REV",
+  "carries": [
+   "BK",
+   "LOC",
+   "PAY",
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "lines[].pickup",
+     "lines[].dropoff"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "bookings",
+     "payments[].bookings"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One invoice as it is printed, with its bookings, what changed since, and its payments."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hotel-invoices/account",
+  "subject": "REV",
+  "carries": [
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). Puts a hotel on the list, or changes what the next invoices to it print. A row is added, never edited."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hotel-invoices/setting",
+  "subject": "REV",
+  "carries": [
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). Adds a dated setting: who the invoices of a fleet are from (name, TRN, address, how to pay), or the VAT inside a booking's price."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hotel-invoices/draft",
+  "subject": "REV",
+  "carries": [
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). Puts the ticked bookings on a draft. Moves no balance; a booking is on one invoice only (sql/schema_v176.sql)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hotel-invoices/step",
+  "subject": "REV",
+  "carries": [
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One step of one invoice: drop the draft, give it its number, record that a person sent it, or cancel what is unpaid on it with a credit note. The app sends nothing."
  },
  {
   "method": "GET",

@@ -48,6 +48,7 @@ import { supplierBook, bookDue, paidOn } from './supplier_book.js';
 import { overheadBook, tieOverhead } from './overheads.js';
 import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
+import { hotelInvoices } from './hotel_invoices.js';
 import { matchTolls } from '../src/toll_match.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
@@ -100,6 +101,11 @@ const UNIQUE = {
   bank_match_target_uq: 'That is already matched to another bank line. One line, one match.',
   period_close_ask_uq: 'Somebody already asked for this month to be closed.',
   period_check_exception_uq: 'That check is already left open with a reason.',
+  hotel_account_name_uq: 'That hotel is already on the list for this fleet.',
+  hotel_invoice_line_live_uq: 'One of these rides is on another invoice already. A ride is on one invoice only.',
+  hotel_invoice_number_uq: 'Somebody numbered another invoice a moment ago. Try again.',
+  hotel_credit_note_invoice_uq: 'That invoice is already cancelled by a credit note.',
+  hotel_credit_note_number_uq: 'Somebody made another credit note a moment ago. Try again.',
 };
 /* Two invoice numbers that differ only in spaces, dashes and strokes. */
 export const SAME_NUMBER = (a, b) => `(regexp_replace(lower(${a}), '[^a-z0-9]', '', 'g') = regexp_replace(lower(${b}), '[^a-z0-9]', '', 'g') AND regexp_replace(${a}, '[^A-Za-z0-9]', '', 'g') <> '')`;
@@ -962,7 +968,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
 
-  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit);
+  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit); hotelInvoices(app, kit);
   return { recordCost, answerCost, actor, read, run, write, proof, second, supplierOf, oneAtATime };
 }
 

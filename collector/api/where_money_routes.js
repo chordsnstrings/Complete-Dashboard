@@ -83,6 +83,7 @@ import { signedInActor } from './access/actor.js';
 import { makeNetSplit } from './net_split.js';
 import { investorBlock } from './investor.js';
 import { closedMonthOf } from './month_close.js';
+import { payInvoice } from './hotel_invoices.js';
 import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
@@ -1380,13 +1381,18 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
       && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === String(v);
     const day = { test: isDay };
-    for (const k of ['covers_from', 'covers_to', 'paid_on']) if (!isDay(b[k])) refused.push(`${k} must be a real YYYY-MM-DD date`);
+    /* AGAINST AN INVOICE (Stage 10): its bookings are the ones paid, so no dates
+       are asked for (api/hotel_invoices.js payInvoice). */
+    const invoiceId = b.invoice_id == null || b.invoice_id === '' ? null : /^\d{1,15}$/.test(String(b.invoice_id)) ? String(b.invoice_id) : NaN;
+    if (Number.isNaN(invoiceId)) refused.push('That invoice is not one we know.');
+    if (invoiceId && cls === 'salary') refused.push('An invoice is to a hotel, so its payment is not a salary deduction.');
+    for (const k of invoiceId ? ['paid_on'] : ['covers_from', 'covers_to', 'paid_on']) if (!isDay(b[k])) refused.push(`${k} must be a real YYYY-MM-DD date`);
     /* Not even tomorrow: the receivables are as of today, so a payment dated
        tomorrow took the debt off today's balance and was on no list of money
        received (review of 2026-12-25). */
     if (isDay(b.paid_on) && b.paid_on > dubaiToday()) refused.push('The day it was paid is in the future. Record the payment on the day the money arrives.');
-    if (isDay(b.covers_to) && b.covers_to > dubaiToday()) refused.push('The last ride date is in the future. A ride that has not happened is not owed yet.');
-    if (day.test(String(b.covers_from || '')) && day.test(String(b.covers_to || '')) && b.covers_to < b.covers_from) {
+    if (!invoiceId && isDay(b.covers_to) && b.covers_to > dubaiToday()) refused.push('The last ride date is in the future. A ride that has not happened is not owed yet.');
+    if (!invoiceId && day.test(String(b.covers_from || '')) && day.test(String(b.covers_to || '')) && b.covers_to < b.covers_from) {
       refused.push('The last ride date is before the first one.');
     }
     const amount = b.amount == null || b.amount === '' ? null : Number(b.amount);
@@ -1397,6 +1403,16 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     if (!dryRun && amount == null) refused.push('saving needs the amount the check showed; run the check first');
     if (refused.length) return res.status(422).json({ ok: false, refused });
     const types = cls === 'on_account' ? ['room-charge', 'hotel-charge'] : ['posted-for-salary', 'salary'];
+    const settle = async (tq, rows, total, [first, last], invoice = null) => {
+      const [pay] = await tq(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, reference, note, entered_by, entered_ip, invoice_id)
+           VALUES ($1, $2::date, $3::date, $4::date, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [cls, first, last, b.paid_on, total, rows.length, b.reference ? String(b.reference).slice(0, 200) : null,
+        b.note ? String(b.note).slice(0, 500) : null, by, req.ip || null, invoice]);
+      await tq(`INSERT INTO hotel_payment_booking (platform, external_id, payment_id, amount)
+           SELECT x.p, x.e, $1, x.a FROM unnest($2::text[], $3::text[], $4::numeric[]) AS x(p, e, a)`,
+      [pay.id, rows.map((x) => x.platform), rows.map((x) => x.external_id), rows.map((x) => x.price)]);
+      return { id: pay.id, total, bookings: rows.length };
+    };
     const out = await tx(async (tq) => {
       /* One save at a time: two people settling overlapping dates would
          otherwise both pass NOT EXISTS and the second meet the primary key
@@ -1405,6 +1421,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       /* A closed month takes no more entries (api/period_lock.js). */
       const shut = await closedMonthRefusal(tq, [b.paid_on]);
       if (shut) return { refused: [shut] };
+      if (invoiceId) return payInvoice(tq, { id: invoiceId, leave_out: b.leave_out, paid_on: b.paid_on, amount }, settle);
       const rows = await tq(`SELECT t.platform, t.external_id, round(t.price::numeric, 2)::float AS price
           FROM trip_ext t
          WHERE t.platform = 'hotel' AND t.is_booking AND t.has_fare
@@ -1418,17 +1435,15 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
         return { refused: [`The unpaid bookings in those dates (${rows.length}) come to AED ${f2(total)}, and the payment says AED ${f2(amount)}. `
           + 'Narrow the dates to the invoice’s, or leave the amount empty to take the bookings’ own total.'], total, bookings: rows.length };
       }
-      const [pay] = await tq(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, reference, note, entered_by, entered_ip)
-           VALUES ($1, $2::date, $3::date, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id`,
-      [cls, b.covers_from, b.covers_to, b.paid_on, total, rows.length, b.reference ? String(b.reference).slice(0, 200) : null,
-        b.note ? String(b.note).slice(0, 500) : null, by, req.ip || null]);
-      await tq(`INSERT INTO hotel_payment_booking (platform, external_id, payment_id, amount)
-           SELECT x.p, x.e, $1, x.a FROM unnest($2::text[], $3::text[], $4::numeric[]) AS x(p, e, a)`,
-      [pay.id, rows.map((x) => x.platform), rows.map((x) => x.external_id), rows.map((x) => x.price)]);
-      return { id: pay.id, total, bookings: rows.length };
+      return settle(tq, rows, total, [b.covers_from, b.covers_to]);
     }, { rollback: dryRun });
     if (out.refused) return res.status(422).json({ ok: false, ...out });
     const what = cls === 'on_account' ? 'charged to a room or a hotel' : 'posted for a salary deduction';
+    if (out.invoice) {
+      return res.json({ ok: true, dry_run: dryRun, id: dryRun ? null : out.id, total: out.total, bookings: out.bookings, invoice: out.invoice,
+        sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${onDay(b.paid_on)} for invoice ${out.invoice.no} to ${out.invoice.account}, ${cnt(out.bookings, 'booking')}`
+          + `${b.reference ? `, reference ${String(b.reference).slice(0, 200)}` : ''}. ${out.invoice.left > 0 ? `AED ${f2(out.invoice.left)} is left on it, for ${cnt(out.invoice.left_bookings, 'booking')}.` : 'The invoice is paid in full.'}` });
+    }
     res.json({ ok: true, dry_run: dryRun, id: dryRun ? null : out.id, total: out.total, bookings: out.bookings,
       sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${onDay(b.paid_on)}, settling `
         + `${cnt(out.bookings, 'booking')} ${what} from ${onDay(b.covers_from)} to ${onDay(b.covers_to)}`
