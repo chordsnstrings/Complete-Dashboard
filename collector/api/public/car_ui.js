@@ -12,7 +12,7 @@
 import { el, esc, note, dayStr, dateStr, statement, countOf, fmt } from './ui.js';
 import { canDo } from './access.js';
 import { whoField, field, input, select, choice, digits, today, addDays, area } from './garage_ui.js';
-import { sendCost, proofField, checkLine, checksList, reasonForm, personField, mustRead, aed, cap1, plainDays, whoName, heading, sums } from './cost_ui.js';
+import { sendCost, proofField, checkLine, checksList, reasonForm, personField, mustRead, aed, cap1, plainDays, whoName, heading, sums, monthName } from './cost_ui.js';
 
 export const mayHold = () => canDo('cost.record');
 export const mayPaper = () => canDo('garage.record');
@@ -135,13 +135,15 @@ export function plateForm(host, o) {
   return f;
 }
 
-/** The car left us: sold, given back or written off. */
+/** The car left us: sold, given back or written off. With `was`, the row that is
+    wrong: it is corrected by a new one, and stays on the list with the reason. */
 export function endForm(host, o) {
-  const f = shell(host, o.title); const p = plateBox(f, o); const kind = choice(f, 'How it left', o.ends, { key: 'kind', onPick: () => sync() }); const on = input(f, 'The day it left', { type: 'date', max: today(), key: 'on_day' });
-  const price = input(f, 'What it sold for, without VAT (AED)', { mode: 'decimal', key: 'price' }); const whom = input(f, 'Who has it now', { key: 'to_whom' }); const why = input(f, 'What happened', { key: 'why', wide: true }); const pic = proofField(f, { need: false, label: 'Picture of the sale paper' }); whoField(f);
-  function sync() { price.closest('.depfield').hidden = kind.value !== 'sold'; } sync();
-  checkLine(f, { check: 'See what it will do', save: 'Save it', cancel: o.cancel, missing: () => [String(p.value).trim() ? null : 'Type the plate.', kind.value ? null : 'Say how it left.', on.value ? null : 'Type the day it left.', kind.value === 'sold' && !digits(price.value) ? 'Type what it sold for.' : null, kind.value === 'sold' && !pic.has() ? 'Add a picture of the sale paper, or say why there is none.' : null].filter(Boolean),
-    ask: async (m) => { const x = await pic.send(); return x.error ? { ok: false, error: x.error } : sendCost('/api/cars/end', { ...m, plate: p.value, kind: kind.value, on_day: on.value, ...(kind.value === 'sold' ? { price: price.value.trim() } : {}), to_whom: whom.value.trim(), why: why.value.trim(), ...x }); }, show: said, done: o.done });
+  const was = o.was || null; const f = shell(host, o.title); const p = plateBox(f, was ? { ...o, pick: false } : o); const kind = choice(f, 'How it left', o.ends, { key: 'kind', value: was?.kind, onPick: () => sync() }); const on = input(f, 'The day it left', { type: 'date', max: today(), key: 'on_day', value: was?.on });
+  const price = input(f, 'What it sold for, without VAT (AED)', { mode: 'decimal', key: 'price', value: was?.price }); const whom = input(f, 'Who has it now', { key: 'to_whom', value: was?.to_whom }); const why = input(f, 'What happened', { key: 'why', wide: true, value: was?.why }); const fix = was ? input(f, 'What was wrong', { key: 'fix_why', wide: true, hint: 'The first entry stays on Cars sold with this reason.' }) : null; const pic = proofField(f, { need: false, label: was?.kind === 'sold' ? 'A new picture of the sale paper, if there is one' : 'Picture of the sale paper' }); whoField(f);
+  function sync() { const s = kind.value === 'sold'; price.closest('.depfield').hidden = !s; const l = whom.closest('.depfield')?.querySelector('.deplabel'); if (l) l.textContent = s ? 'Who bought it' : 'Who has it now'; } sync();
+  checkLine(f, { check: 'See what it will do', save: 'Save it', cancel: o.cancel, missing: () => [String(p.value).trim() ? null : 'Type the plate.', kind.value ? null : 'Say how it left.', on.value ? null : 'Type the day it left.', kind.value === 'sold' && !digits(price.value) ? 'Type what it sold for.' : null, kind.value === 'sold' && !whom.value.trim() ? 'Type who bought it.' : null, kind.value !== 'sold' && kind.value && why.value.trim().length < 3 ? 'Say what happened, in a few words.' : null, was && fix.value.trim().length < 3 ? 'Say what was wrong.' : null, kind.value === 'sold' && was?.kind !== 'sold' && !pic.has() ? 'Add a picture of the sale paper, or say why there is none.' : null].filter(Boolean),
+    ask: async (m) => { const x = await pic.send(); return x.error ? { ok: false, error: x.error } : sendCost('/api/cars/end', { ...m, plate: p.value, kind: kind.value, on_day: on.value, ...(kind.value === 'sold' ? { price: price.value.trim() } : {}), to_whom: whom.value.trim(), why: why.value.trim(), ...(was ? { corrects: was.id, fix_why: fix.value.trim() } : {}), ...x }); },
+    show: (box, x) => { said(box, x); if (x.price != null && x.worth != null) box.append(sums([{ label: 'What it sold for', value: aed(x.price) }, { label: `Worth in our books on ${dayY(x.worth_day)}`, value: aed(x.worth) }, ...(x.costs ? [{ label: 'Bills for selling it, already recorded', value: aed(x.costs) }] : []), { kind: 'total', label: x.gain - x.costs < 0 ? 'Loss on the sale' : 'Gain on the sale', value: aed(Math.abs(x.gain - x.costs)), note: x.month ? `It counts in ${monthName(x.month)}.` : '' }])); }, done: o.done });
   return f;
 }
 

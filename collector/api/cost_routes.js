@@ -822,7 +822,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', traffic_fine: 'fine' };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', car_sale_gain: 'record-car', traffic_fine: 'fine' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -833,11 +833,11 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     for (const [profit, lines] of [['gross', st.cost_of_revenue], ['operating', st.operating_costs]]) for (const l of lines) for (const m of l.missing) {
       if (m.kind === 'not_closed') continue;
       const t = types.get(m.category);
-      const second1 = m.kind === 'second_person';
+      const saleWaits = m.kind === 'sale_waits'; const second1 = m.kind === 'second_person' || saleWaits;
       items.push({ profit, line: l.key, kind: m.kind, why: m.why ?? null, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
         plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
-        by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
+        by_app: ['charging', 'card_fees'].includes(m.category), record: saleWaits ? 'record-car' : second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
         may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers', 'fines'].includes(m.kind) });
     }
     /* A statement waiting for a second person is what stands behind "Salik is

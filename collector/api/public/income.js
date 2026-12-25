@@ -12,20 +12,23 @@
    by line and Gross Profit. A line that cannot be measured reads — with its
    true reason beside it, never AED 0.00; "at least" and "at most" are words.
    Every label is from ./terms.js. */
-import { el, esc, panel, loading, note, tableFrom, statement, money, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
+import { el, esc, panel, loading, note, tableFrom, statement, money, signedMoney, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
 import { q, windowLabel, href, hrefFilter } from './data.js';
 import { T, DEF } from './terms.js';
+import { canOpenView } from './access.js';
 import { afterCharging } from './finlines.js';
 import { dubaiDay } from './tz.js';
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const aed = (v) => (v == null ? '—' : money(v, 'AED'));
 const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
-const OPS = { vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS };
+const OPS = { vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES };
 /* A cost line's figure, and beside it whether that is all of it: a line that is
    part of its cost says so before it says what it holds (Stage 3,
    api/cost_statement.js). */
-const figure = (l) => (l.value == null ? '\u2014' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`);
+/* A gain is no cost and a loss is one: that line says its own sign, and is not
+   introduced by "Less" (Stage 10). */
+const figure = (l) => (l.value == null ? '\u2014' : l.key === 'car_sales' ? signedMoney(l.value) : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`);
 const standing = (l) => (l.value == null ? l.absent_reason : [l.state && l.state !== 'complete' ? `${l.state_text[0].toUpperCase()}${l.state_text.slice(1)}.` : '', l.note || ''].filter(Boolean).join(' '));
 
 export async function renderIncome(root) {
@@ -168,13 +171,14 @@ export async function renderIncome(root) {
     const p4 = panel(`${T.OPERATING_COSTS} and ${T.OPERATING_PROFIT}`, `${DEF[T.OPERATING_COSTS]} ${T.OPERATING_PROFIT} is shown once every line is in and the month is closed.`, 'income-operating');
     p4.body.append(costTable([
       { line: T.GROSS_PROFIT, value: gp.value == null ? '\u2014' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, why: gp.value == null ? 'not measured: the reason is above' : '', kind: 'total' },
-      ...ops.map((l) => ({ line: `Less ${OPS[l.key] || l.key}`, value: figure(l), why: [l.incomplete ? '' : share(l.value), standing(l)].filter(Boolean).join('. '), kind: 'line' })),
+      ...ops.map((l) => ({ line: l.key === 'car_sales' ? T.CAR_SALES : `Less ${OPS[l.key] || l.key}`, value: figure(l), why: [l.incomplete ? '' : share(l.value), standing(l)].filter(Boolean).join('. '), kind: 'line' })),
       { line: T.OPERATING_PROFIT, value: op.value == null ? '\u2014' : `${op.at_least ? 'at least ' : ''}${aed(op.value)}`,
         why: op.value == null ? op.absent_reason : (d.operating_margin_pct != null ? `${T.OPERATING_MARGIN} ${d.operating_margin_pct}%` : ''), kind: 'total' },
-      ...(d.ebitda ? [{ line: T.EBITDA, value: d.ebitda.value == null ? '\u2014' : aed(d.ebitda.value), why: d.ebitda.absent_reason || '', kind: 'line' }] : []),
+      ...(d.ebitda ? [{ line: T.EBITDA, value: d.ebitda.value == null ? '\u2014' : `${d.ebitda.at_least ? 'at least ' : ''}${aed(d.ebitda.value)}`, why: d.ebitda.absent_reason || DEF[T.EBITDA], kind: 'line' }] : []),
     ]));
     const say = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; p4.body.append(p); };
-    say('Not in it, on purpose: loan interest, corporate tax and what the cars lose in value; and what drivers, insurers and hotels still owe, which is money to come and not a cost.');
+    if (ops.some((l) => l.key === 'car_sales') && canOpenView('cars-sold')) say(`Each car that was sold, and how its gain or loss is worked out, is on <a class="lnk" href="${href('cars-sold')}">Cars sold</a>.`);
+    say('Not in it, on purpose: loan interest and corporate tax; and what drivers, insurers and hotels still owe, which is money to come and not a cost.');
     /* THE MONTH AS IT WAS CLOSED (Stage 9). Every figure on this page is
        today's: a platform can correct a day after the month is closed, and
        two Net Revenues for one month would be two answers to one question.

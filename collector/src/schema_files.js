@@ -546,4 +546,7 @@ export const SCHEMA_FILES = [
   /* Invoices to hotels: the account, the ride on one invoice only, numbers
      without a gap, VAT by date, credit notes (docs/MASTER-PLAN.md Stage 10). */
   'schema_v176.sql',
+  /* The sale of a car: a second person for the price, a correction that keeps
+     the row it replaces, and a line of its own (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v177.sql',
 ];

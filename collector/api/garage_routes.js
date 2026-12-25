@@ -48,6 +48,7 @@ import {
 } from './garage_sql.js';
 import { teslaCar } from './tesla_fleet_routes.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { leftBy } from '../src/car_left.js';
 import { UNDONE } from './cost_statement.js';
 import { TESLA_NOW_SQL, gatherSuggestions, buildSuggestions, openSuggestions, readKey } from './garage_suggest.js';
 
@@ -818,7 +819,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
          SELECT c.plate, c.fleet_id, c.make, c.model, o.person, o.user_id, to_char(o.from_day, 'YYYY-MM-DD') AS from_day, o.set_by
            FROM c LEFT JOIN LATERAL (SELECT * FROM car_owner w WHERE w.plate = c.plate AND w.from_day <= $2::date
                                       ORDER BY w.from_day DESC, w.id DESC LIMIT 1) o ON true
-          WHERE ($1::text IS NULL OR c.fleet_id = $1) ORDER BY c.plate`, [fleetOf(req), dubaiIso()]),
+          WHERE ($1::text IS NULL OR c.fleet_id = $1) AND NOT ${leftBy('c.plate', '$2::date')} ORDER BY c.plate`, [fleetOf(req), dubaiIso()]),
       /* Anyone with a dashboard account (ruling 15), and anyone already named. */
       q(`SELECT u.id AS user_id, coalesce(nullif(btrim(u.name), ''), split_part(u.email, '@', 1)) AS name FROM access_user u WHERE u.status = 'active'
          UNION ALL

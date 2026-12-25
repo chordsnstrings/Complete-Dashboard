@@ -63,6 +63,7 @@ import { alertCoverage, alertRate, alertRateReason, drivingCount,
 import { isoDay } from '../src/sources/ledger.js';
 import { personKeyer, makeNetSplit } from './net_split.js';
 import { personNames } from './person_names.js';
+import { leftPlates } from '../src/car_file.js';
 import { assetsOnNet, driversOnNet } from './net_ledgers.js';
 
 /* A day as this product writes days everywhere else. */
@@ -675,7 +676,11 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
       row(a.plate).any_even_split = row(a.plate).any_even_split || a.any_even_split;
     }
 
-    const rows = [...byPlate.values()].map((r) => {
+    /* A CAR THAT LEFT US (Stage 10, src/car_left.js) earns nothing after that
+       day and is not idle after it either: with no booking and no move in these
+       dates it is no row, and with some it stood idle only until it left. */
+    const left = await leftPlates(q, to);
+    const rows = [...byPlate.values()].filter((r) => !left.has(r.plate) || r.bookings > 0 || r.days_moved > 0 || r.platforms.size).map((r) => {
       const pf = [...r.platforms.values()];
       const income = fleetIncome(pf, windowDays);
       const money = income.accounted;
@@ -695,7 +700,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
          agree the asset did nothing at all. Counted against the window, not
          against the days it worked, because the question is what the fleet
          paid to keep it for and got nothing back. */
-      const idleDays = Math.max(0, windowDays - (r.days_moved || 0));
+      const gone = left.get(r.plate); const heldDays = !gone ? windowDays : gone.on < from ? 0 : Math.min(windowDays, spanDays(from, gone.on));
+      const idleDays = Math.max(0, heldDays - (r.days_moved || 0));
       return {
         plate: r.plate,
         fleet_id: r.fleet_id || null,

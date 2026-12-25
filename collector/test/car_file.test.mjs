@@ -226,8 +226,8 @@ console.log('\n7. the list of all cars, from one file');
 
 console.log('\n8. the car leaves us');
 {
-  const s = await save('cars/end', { plate: 'T10004', kind: 'sold', on_day: plus(M, 9), price: '60000', no_proof_why: 'made up for a test' });
-  check('a sale says what the car was worth in the books', s.status === 200 && s.body.worth > 0 && /no line of the Income Statement yet/.test(JSON.stringify(s.body.checks)), s);
+  const s = await save('cars/end', { plate: 'T10004', kind: 'sold', on_day: plus(M, 9), price: '60000', to_whom: 'Test Buyer', no_proof_why: 'made up for a test' });
+  check('a sale says what the car was worth in the books', s.status === 200 && s.body.worth > 0 && s.body.gain === Math.round((60000 - s.body.worth) * 100) / 100, s);
   const p = await profit(); const c = carOf(p, 'T10004'); const lost = L(c, 'depreciation').value; const life = days(Y0, plus(Y0, 1460));
   check('it loses value only until that day', close(Math.round(lost), Math.round(-(90000 * 0.6 * 10 / life))), lost);
   const papers = await get('/api/cars/papers'); check('and is asked for no paper', !papers.cars.some((x) => x.plate === 'T10004'));

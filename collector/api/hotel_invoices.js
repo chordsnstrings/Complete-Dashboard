@@ -118,8 +118,8 @@ export async function invoicesOn(q, day, { id = null } = {}) {
 
 /** The whole book on a day: the one balance, where each of its rides stands,
     every invoice, and who has not paid. */
-export async function hotelBook(q, day) {
-  const [owed, rides, invoices, nameOf] = await Promise.all([receivables(q, { today: day }), q(`${OWED} ORDER BY requested_at`, [day]), invoicesOn(q, day), fleetNames(q)]);
+export async function hotelBook(q, day, known = null) {
+  const [owed, rides, invoices, nameOf] = await Promise.all([known || receivables(q, { today: day }), q(`${OWED} ORDER BY requested_at`, [day]), invoicesOn(q, day), fleetNames(q)]);
   return assembleBook({ owed, rides, invoices, nameOf }, day);
 }
 /** The same from its parts. The mock server hands it made-up ones. */

@@ -127,8 +127,8 @@ const inMonthSql = `SELECT to_char(m.month, 'YYYY-MM-DD') AS month, car.plate, c
            AND (SELECT max((x.at AT TIME ZONE 'Asia/Dubai')::date) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
     ORDER BY 1, 2`;
 
-/* When each closed month was closed. */
-const closedAt = async (q) => new Map((await q(`SELECT to_char(month, 'YYYY-MM-DD') AS month, ${MS('at')} AS at FROM (SELECT DISTINCT ON (month) month, action, at FROM period_lock_event ORDER BY month, id DESC) x WHERE action = 'closed'`)).map((r) => [r.month, r.at]));
+/** When each closed month was closed: month → ms. */
+export const closedAt = async (q) => new Map((await q(`SELECT to_char(month, 'YYYY-MM-DD') AS month, ${MS('at')} AS at FROM (SELECT DISTINCT ON (month) month, action, at FROM period_lock_event ORDER BY month, id DESC) x WHERE action = 'closed'`)).map((r) => [r.month, r.at]));
 
 /** The payments of every lease that cover some of these days, and whether the
     cost book holds one for the same days. A cost entry answers a payment when
@@ -192,7 +192,7 @@ export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) 
   const due = (c, s) => leases.filter((l) => l.car_id === c.id && l.a <= s.to && l.b >= s.from);
   group('no_contract', 'car_lease', { test: (c, s) => heldIn(c, s).some((h) => h.held_as === 'leased') && !due(c, s).length, words: 'no lease contract that covers the month' });
   group('lease_due', 'car_lease', { test: (c, s) => due(c, s).some((l) => l.cost_id == null), words: 'a lease payment that is not in the cost book yet' });
-  return { value, byPlate, byCar, missing, cars, held, rules, leases };
+  return { value, byPlate, byCar, missing, cars, held, rules, leases, shut };
 }
 /** The two kinds of car cost this file answers for in What is missing. */
 export const OWN_KINDS = Object.freeze(['car_depreciation', 'car_lease']);

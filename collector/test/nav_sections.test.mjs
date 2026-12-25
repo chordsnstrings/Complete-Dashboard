@@ -110,7 +110,7 @@ check('and every drill-down points at a section that exists',
 console.log('\nthe approved menu');
 const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
-  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Profit per car', 'Profit per driver', 'Income and cash',
+  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Profit per car', 'Cars sold', 'Profit per driver', 'Income and cash',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
   Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],

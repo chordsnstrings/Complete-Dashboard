@@ -77,7 +77,7 @@ export async function renderProfitCar(root) {
 
   /* ── how it joins the Income Statement ──────────────────────────────── */
   const I = d.income || {}; const C = panel('How the cars become the company\u2019s profit', null, 'pc-join'); root.append(C.panel);
-  const NAME = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS };
+  const NAME = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES };
   const line = (label, v, why, kind = 'line') => ({ label, kind, ...(v == null ? { na: cap1(plainDays(why || 'not known yet')) } : { value: aed(v), note: '' }) });
   const some = (l) => ({ ...line(NAME[l.key] || l.key, l.value, l.absent_reason || l.state_text), ...(l.value != null && l.state === 'incomplete' ? { note: cap1(plainDays(l.state_text || 'not whole yet')) } : {}) });
   C.body.append(statement([

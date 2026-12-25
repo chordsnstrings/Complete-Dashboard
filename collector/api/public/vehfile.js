@@ -16,6 +16,7 @@ import { el, esc, panel, note, tableFrom, foldRows, countOf, statement, entity, 
 import { href } from './data.js';
 import { gapBars } from './charts.js';
 import { T, DEF } from './terms.js';
+import { canOpenView } from './access.js';
 import { read } from './garage_ui.js';
 import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayExcept, today } from './car_ui.js';
 
@@ -71,7 +72,7 @@ export function ownershipPanel(host, f, redraw) {
   const lists = () => (from ||= read('/api/cars/form').catch(() => { from = null; return null; }));
   const act = (label, draw) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; bar.append(b); b.onclick = async () => { const d = await lists(); if (!forms.isConnected) return; forms.innerHTML = ''; if (!d) { forms.append(note('The lists for this form could not be read. Try again.', 'err')); return; } draw(forms, { plate: f.plate, cars: d.cars, held: d.held, suppliers: d.suppliers, ends: d.ends, done: redraw, cancel: () => { forms.innerHTML = ''; } }); forms.querySelector('input,select,button')?.focus(); }; };
   const n = f.now;
-  if (f.end) P.body.append(mustRead(`${esc(f.end.label)} on ${esc(dayY(f.end.on))}${f.end.price != null ? ` for ${esc(aed(f.end.price))}` : ''}.${f.end.worth != null ? ` It was worth ${esc(aed(f.end.worth))} in our books that day.` : ''}`, 'c-says'));
+  if (f.end) P.body.append(mustRead(`${esc(f.end.label)} on ${esc(dayY(f.end.on))}${f.end.to_whom ? ` to ${esc(f.end.to_whom)}` : ''}${f.end.price != null ? ` for ${esc(aed(f.end.price))}` : ''}.${f.end.waiting ? ' That price waits for a second person.' : ''}${f.end.worth != null ? ` It was worth ${esc(aed(f.end.worth))} in our books that day.` : ''}${canOpenView('cars-sold') ? ` What it won or lost is on <a class="lnk" href="${href('cars-sold')}?from=${f.end.on.slice(0, 7)}-01&to=${f.end.on}">Cars sold</a>.` : ''}`, 'c-says'));
   if (!n) P.body.append(note('Nobody has recorded how this car is held. Its lease or its lost value, and so its profit, wait for that.', 'warn'));
   else P.body.append(tableFrom([n], [
     { label: 'Held as', key: 'name', render: (h) => `<b>${esc(h.name)}</b>${h.waiting ? '<div class="dim" data-fx="keep">its price waits for a second person</div>' : ''}` }, { label: 'With', key: 'owner', render: (h) => esc(h.owner || (h.held_as === 'owned' ? 'the company' : 'not written down')) },
@@ -98,7 +99,11 @@ export function ownershipPanel(host, f, redraw) {
   if (!f.end) {
     if (mayHold()) { act(n ? 'Change how it is held' : 'Record how it is held', (h, o) => holdingForm(h, { ...o, title: `How ${f.plate} is held` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
     if (mayPaper()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
-    if (mayHold()) act('It left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
+    if (mayHold()) act('It was sold or left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
+  }
+  if (f.end && mayHold()) {
+    act('Correct how it left', (h, o) => endForm(h, { ...o, was: f.end, title: `Correct: ${f.plate} left us` }));
+    act('It did not leave us', (h, o) => undoForm(h, { ...o, title: `Take back: ${f.end.label.toLowerCase()} on ${dayY(f.end.on)}`, what: 'end', id: f.end.id }));
   }
   if (n && mayHold()) { const b = el('button', 'btn', 'Take back how it is held'); b.type = 'button'; bar.append(b); b.onclick = () => { forms.innerHTML = ''; undoForm(forms, { title: `Take back: ${n.name.toLowerCase()} since ${dayY(n.from)}`, what: 'holding', id: n.id, done: redraw, cancel: () => { forms.innerHTML = ''; } }); }; }
   if (bar.children.length) P.body.append(bar, forms);

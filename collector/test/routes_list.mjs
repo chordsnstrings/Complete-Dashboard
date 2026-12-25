@@ -60,7 +60,7 @@ export const ROUTES = [
   'car-health', 'vehicle/L45235/garage',
   /* The car file (2026-12-25): the money of each car, a handover open, one
      that is not there, the form, and the three tabs of the Record page. */
-  'profit-car', 'handover', 'handover/new', 'handover/1', 'handover/999999',
+  'profit-car', 'cars-sold', 'handover', 'handover/new', 'handover/1', 'handover/999999',
   'record-car', 'record-car/sheet', 'record-car/settings',
   /* The drill-downs behind the tiles. One of each kind — a driver set from a
      ledger, a vehicle set from a directory, a roster bucket — plus a key

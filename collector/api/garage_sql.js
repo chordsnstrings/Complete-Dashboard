@@ -39,6 +39,7 @@
    server slice, so a plain name like `day` would collide there. */
 import { REPEAT_DAYS } from './public/garage_model.js';
 import { REAL_FIX, TRACKER_SOURCES_SQL } from './telemetry_sql.js';
+import { leftBy } from '../src/car_left.js';
 
 export const garageDay = (ts) => `(${ts} AT TIME ZONE 'Asia/Dubai')::date`;
 const DAY = garageDay;
@@ -112,6 +113,9 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
       SELECT ${ymd('min(s.day)')} AS first_seen FROM car_day_state s
        WHERE s.plate = c.plate AND b.requested_at IS NULL) s ON true
    WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($3::text IS NULL OR c.plate = $3)
+     /* A car that was sold or left us is not a car standing still. Its own page
+        ($3) still opens. */
+     AND ($3::text IS NOT NULL OR NOT ${leftBy('c.plate', '$2::date')})
    ORDER BY c.plate`;
 
 /** Garage visits with everything a VISIT carries but `repeat_of`, which

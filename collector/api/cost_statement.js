@@ -68,6 +68,7 @@ import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { overheadMonths, overheadMissing } from './overheads.js';
 import { carOwnCosts, OWN_KINDS } from './car_cost.js';
+import { soldIn, SALE_GAIN, SALE_COST } from './car_sales.js';
 import { notOursIn, onSameCar } from '../src/car_file.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -510,12 +511,13 @@ export const bookByPlateSql = `SELECT x.category, x.plate, to_char(x.service_fro
    car went in when there is none. The insurer, a warranty or a driver pays for
    some visits (garage_visit.who_pays); the excess on an insured repair is
    still the company's. */
+export const GARAGE_OWN = `(coalesce(v.who_pays, 'company') = 'company' OR (l.work_type = 'excess' AND v.who_pays IS DISTINCT FROM 'driver'))`;
 const garageRows = `SELECT CASE WHEN l.work_type = 'service' THEN 'car_service' WHEN l.work_type IN ('tyres', 'wheels', 'alignment') THEN 'car_tyres'
               WHEN l.work_type = 'excess' THEN 'insurance_excess' ELSE 'car_repair' END AS category, v.plate, coalesce(i.invoice_date, ${garageDay('v.in_at')}) AS on_day,
          l.parts + l.labour + l.vat AS amount, own.co
     FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id
     LEFT JOIN car ON car.plate = v.plate
-    CROSS JOIN LATERAL (SELECT coalesce(v.who_pays, 'company') = 'company' OR (l.work_type = 'excess' AND v.who_pays IS DISTINCT FROM 'driver') AS co) own
+    CROSS JOIN LATERAL (SELECT ${GARAGE_OWN} AS co) own
    WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, ${garageDay('v.in_at')}) BETWEEN $1::date AND $2::date
      AND ($3::text IS NULL OR car.fleet_id = $3)`;
 const garageSql = `WITH car AS (${garageCarsSql})
@@ -673,7 +675,36 @@ async function operatingLines(ctx) {
     out.push(line(key, { value: rows || complete ? -value : null, absent: rows || complete ? null : absent, missing, aside, parts,
       others: r2(others), undecided: r2(undecided), note: `${say.join('. ')}` }));
   }
+  const sales = await carSalesLine(ctx, bookOf, own); if (sales) out.push(sales);
   return out;
+}
+
+/* THE LINE UNDER THE COSTS: what selling cars won or lost, less the bills it
+   took to sell them (api/car_sales.js; docs/MASTER-PLAN.md Stage 10). It stands
+   after the last cost and inside Operating Profit, because the loss of value it
+   settles is itself a car cost above. A window in which no car was sold and no
+   such bill came has no such line at all: "AED 0.00" on every month of the year
+   would be a line about nothing. It is the one line here that can be above
+   zero, so it is never "at least". */
+async function carSalesLine(ctx, bookOf, own) {
+  const sold = await soldIn(ctx.q, { from: ctx.from, to: ctx.to, fleet: ctx.fleet, known: own });
+  const bills = bookOf.get(SALE_COST); const waiting = waitingFor(ctx, (w) => w.line === 'car_sales');
+  if (!sold.length && !bills && !waiting.length) return null;
+  const missing = []; let aside = 0; let gain = 0; let known = 0;
+  for (const s of sold) {
+    if (s.gain != null) { gain += s.gain; known += 1; continue; }
+    if (s.missing !== 'sale_waits' && ctx.setAside(SALE_GAIN, s.month, s.fleet_id, s.plate)) { aside += 1; continue; }
+    if (!ctx.closed.has(s.month)) missing.push({ kind: s.missing === 'sale_waits' ? 'sale_waits' : 'car_sale', why: s.missing, category: SALE_GAIN, month: s.month, fleet_id: s.fleet_id, plate: s.plate, plates: [s.plate], text: s.missing_text });
+  }
+  missing.push(...waiting);
+  for (const s of ctx.slices) if (!ctx.closed.has(s.month)) missing.push({ kind: 'not_closed', category: null, month: s.month, text: `${monthName(s.month)} is not closed, so a bill can still be missing` });
+  const cost = r2(bills?.value); const parts = [];
+  if (known) parts.push({ category: SALE_GAIN, label: `${gain < 0 ? 'Loss' : 'Gain'} on ${some(known, 'car')} sold`, value: r2(gain / 100), entries: known, source: 'feed' });
+  if (bills) parts.push({ category: SALE_COST, label: 'Cost of selling', value: -cost, entries: Number(bills.entries) || 0, source: 'manual' });
+  const say = parts.map((p) => `${p.label} AED ${f2(Math.abs(p.value))}`); if (aside) say.push(`${aside} set aside with a reason`);
+  const gaps = missing.filter((m) => m.kind !== 'not_closed'); if (gaps.length) say.push(gaps.map((m) => m.text).join('; '));
+  const has = known > 0 || Boolean(bills) || (!gaps.length && aside > 0);
+  return line('car_sales', { value: has ? r2(gain / 100 - cost) : null, absent: has ? null : gaps.map((m) => m.text).join('; '), missing, aside, parts, note: say.join('. '), at_least: false, sold: sold.length });
 }
 
 /** The costs of a window, line by line.

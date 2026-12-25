@@ -122,7 +122,7 @@ import { dubaiDay } from './window.js';
 import { getConfig, setConfig } from './access/service.js';
 import { appendAudit } from './access/audit.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
-import { loadOffRoad, offRoadOn, lateCarDays, ruleOn } from './off_road.js';
+import { loadOffRoad, offRoadOn, leftOn, lateCarDays, ruleOn } from './off_road.js';
 import { learnWeights, monthWeights, minimumOn, weightOf, dowOf } from './target_weights.js';
 
 /* The booking channels whose collection decides whether a day is complete.
@@ -271,6 +271,9 @@ const unionOver = (map, a, b) => {
 export function carsOn(facts, day, today = day) {
   const from = today < day ? today : day;
   const earned = unionOver(facts.carDays, addDays(from, -CAR_DAYS), addDays(from, -1));
+  /* Sold or gone (docs/MASTER-PLAN.md Stage 10): for a week after a sale the
+     day's target was still shared over the car. */
+  for (const p of leftOn(facts.offRoad, day)) if (!facts.carDays.get(day)?.has(p)) earned.delete(p);
   const off = new Map();
   for (const [p, x] of offRoadOn(facts.offRoad, day, { today })) {
     if (earned.has(p) && !facts.carDays.get(day)?.has(p)) { off.set(p, x); earned.delete(p); }

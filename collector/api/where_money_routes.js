@@ -934,9 +934,11 @@ export function flagsNote(from, today) {
    Gross Profit in order, both from costStatement (api/cost_statement.js). The
    same rule holds twice: Gross Profit needs every line above it complete, and
    Operating Profit needs Gross Profit and every line below it complete. */
+/* What the cars lost in value in these costs, a sale's part of it too. */
+const lostValue = (ops) => (Number((ops.find((l) => l.key === 'vehicle')?.parts || []).find((p) => p.category === 'car_depreciation')?.value) || 0) + (Number(ops.find((l) => l.key === 'car_sales')?.value) || 0);
 const NOT_IN = (l) => (l.state ? l.state !== 'complete' : l.value == null || l.incomplete);
 const COST_NAME = { charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays',
-  vehicle: 'car costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs' };
+  vehicle: 'car costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs', car_sales: 'the gain or loss on cars sold' };
 const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l.key]))} ${missing.length === 1 && !/costs|fees/.test(COST_NAME[missing[0].key]) ? 'is' : 'are'} not ${
   missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so ${what} is not either`;
@@ -1018,10 +1020,10 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     operating_costs: { lines: ops, total: opsCost, partial: opsCost != null && opsMissing.length > 0 },
     operating_profit: op,
     operating_margin_pct: op.value != null && income ? r2((100 * op.value) / income) : null,
-    /* The figure a bank or a buyer asks for, and the one this product cannot
-       make: a car's lease is a cost above and its loan is not in the books at
-       all, and nothing here says what the cars lost in value. */
-    ebitda: { value: null, absent_reason: EBITDA_WHY },
+    /* The figure a bank or a buyer asks for: Operating Profit with the value
+       the cars lost put back, and the gain or loss on a car sold, which is the
+       last of that loss. Loan interest and tax were never taken off. */
+    ebitda: op.value == null ? { value: null, absent_reason: EBITDA_WHY } : { value: r2(op.value - lostValue(ops)), at_least: op.at_least },
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.'
       /* The places hold everybody's money, an investor's too, so while somebody

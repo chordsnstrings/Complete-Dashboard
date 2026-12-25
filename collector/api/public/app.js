@@ -528,6 +528,7 @@ const PAGE_OF = {
   compliance: './papersdue.js',
   handover: './handover.js',
   'profit-car': './profitcar.js',
+  'cars-sold': './carssold.js',
   'record-car': './recordcar.js',
   'driver-category': './drivercategory.js',
   'car-health': './carhealth.js',
@@ -814,6 +815,7 @@ V.compliance = async (root) => (await page('compliance')).renderPapersDue(root);
 /* #handover, #handover/new and #handover/<number>. */
 V.handover = async (root) => (await page('handover')).renderHandover(root, state.param);
 V['profit-car'] = async (root) => (await page('profit-car')).renderProfitCar(root);
+V['cars-sold'] = async (root) => (await page('cars-sold')).renderCarsSold(root);
 V['record-car'] = async (root) => (await page('record-car')).renderRecordCar(root, state.param);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */

@@ -28,6 +28,7 @@
    `car` row; readCars takes it from the vehicle records, with its plate since
    ever, exactly as every page had it before this file. */
 import { garageCarsSql } from '../api/garage_sql.js';
+import { leftBy } from './car_left.js';
 import { dubaiIso } from './util.js';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -44,6 +45,13 @@ export const notOursIn = (plate, from, to) => `EXISTS (SELECT 1 FROM (SELECT y.c
        OR EXISTS (SELECT 1 FROM car_plate nx WHERE nx.car_id = cpx.car_id AND nx.undone_at IS NULL AND nx.from_day > cpx.to_day AND nx.from_day <= ${to})
        OR (EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL AND hx.from_day <= ${to})))`;
+
+/** The same as a list: plate → { kind, on }, for a page that already has its rows. */
+export async function leftPlates(q, day) {
+  const rows = await q(`SELECT p.plate, e.kind, ${ymd('e.on_day')} AS on FROM car_end e JOIN car_plate p ON p.car_id = e.car_id AND p.undone_at IS NULL
+      WHERE e.undone_at IS NULL AND e.on_day <= $1::date AND ${leftBy('p.plate', '$1::date')}`, [day]);
+  return new Map(rows.map((r) => [r.plate, { kind: r.kind, on: r.on }]));
+}
 
 /** A cost entry `e` written on this plate, or on another plate the same car
     carried on the days the entry is for. */
@@ -107,13 +115,15 @@ export async function readCars(q, { fleet = null } = {}) {
     q(`SELECT * FROM (${garageCarsSql}) c WHERE vin <> '' ORDER BY plate`),
     q(`SELECT id::int AS id, vin, fleet_id, make, model, year FROM car`),
     q(`SELECT id::int AS id, car_id::int AS car_id, plate, fleet_id, ${ymd('from_day')} AS from, ${ymd('to_day')} AS to, source, why, entered_by FROM car_plate WHERE undone_at IS NULL ORDER BY car_id, from_day NULLS FIRST, id`),
-    q(`SELECT id::int AS id, car_id::int AS car_id, kind, ${ymd('on_day')} AS on, price::float AS price, to_whom, why, entered_by, receipt_sha FROM car_end WHERE undone_at IS NULL`),
+    q(`SELECT id::int AS id, car_id::int AS car_id, kind, ${ymd('on_day')} AS on, price::float AS price, to_whom, why, entered_by, receipt_sha, no_proof_why, (needs_second AND approved_at IS NULL) AS waiting, second_why, approved_by,
+             corrects_id::int AS corrects_id, ${ymd(`(entered_at AT TIME ZONE 'Asia/Dubai')`)} AS entered_on, (extract(epoch FROM entered_at) * 1000)::float8 AS entered FROM car_end WHERE undone_at IS NULL`),
   ]);
   const byVin = new Map();
   for (const c of cars) byVin.set(c.vin, { ...c, plates: [], end: null });
   const byId = new Map([...byVin.values()].map((c) => [c.id, c]));
   for (const p of plates) byId.get(p.car_id)?.plates.push({ id: p.id, plate: p.plate, from: p.from, to: p.to, source: p.source, why: p.why, by: p.entered_by, fleet_id: p.fleet_id });
-  for (const e of ends) { const c = byId.get(e.car_id); if (c) c.end = { id: e.id, kind: e.kind, on: e.on, price: e.price, to_whom: e.to_whom, why: e.why, by: e.entered_by, receipt_sha: e.receipt_sha }; }
+  for (const e of ends) { const c = byId.get(e.car_id); if (c) c.end = { id: e.id, kind: e.kind, on: e.on, price: e.price, to_whom: e.to_whom, why: e.why, by: e.entered_by, receipt_sha: e.receipt_sha,
+    no_proof_why: e.no_proof_why, waiting: e.waiting, second_why: e.waiting ? e.second_why : null, approved_by: e.approved_by, corrects_id: e.corrects_id, entered_on: e.entered_on, entered: e.entered }; }
   for (const f of feed) {
     let c = byVin.get(f.vin);
     if (!c) { c = { id: null, vin: f.vin, fleet_id: f.fleet_id, make: f.make, model: f.model, year: f.year, plates: [], end: null }; byVin.set(f.vin, c); }

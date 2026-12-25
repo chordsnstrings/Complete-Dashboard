@@ -27,6 +27,7 @@
    cashToCollect) and the email says how many hand-ins were recorded, because
    an empty hand-in book makes every cash driver look as if they owe it all. */
 import { personKey } from '../api/custody_sql.js';
+import { leftBy } from './car_left.js';
 import { cashToCollect } from '../api/money_workbook.js';
 
 export const THRESHOLDS = Object.freeze({
@@ -254,7 +255,7 @@ export async function reportFindings(q, day, { facts = null } = {}) {
             (SELECT mode() WITHIN GROUP (ORDER BY t.driver_name) FROM trip_ext t
               WHERE t.plate = l.plate AND t.local_day = l.last_day AND t.is_booking) AS last_driver,
             (SELECT count(*)::int FROM trip_ext t WHERE t.plate = l.plate AND t.local_day = $1::date AND NOT t.is_booking) AS journeys_yesterday
-       FROM last l WHERE ($1::date - l.last_day) >= $3::int
+       FROM last l WHERE ($1::date - l.last_day) >= $3::int AND NOT ${leftBy('l.plate', '$1::date')}
       ORDER BY idle_days DESC, l.plate`, [day, T.idleLookbackDays, T.idleDays]);
   /* The cars laid up LONGER than the lookback (FIXLIST V7, 2026-10-14). The
      list above needs a booking inside the last ${T.idleLookbackDays} days, so a
@@ -263,7 +264,7 @@ export async function reportFindings(q, day, { facts = null } = {}) {
      with a VIN), and said beside the list rather than named one by one. */
   const [{ n: laidUp } = { n: 0 }] = await q(
     `SELECT count(*)::int n FROM vehicle_plate v
-      WHERE v.vin IS NOT NULL
+      WHERE v.vin IS NOT NULL AND NOT ${leftBy('v.plate', '$1::date')}
         AND NOT EXISTS (SELECT 1 FROM trip_ext t WHERE t.plate = v.plate AND t.is_booking
                           AND t.local_day BETWEEN $1::date - $2::int AND $1::date)`, [day, T.idleLookbackDays]);
   if (idle.length || laidUp) {

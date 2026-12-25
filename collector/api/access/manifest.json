@@ -808,6 +808,7 @@
     "class": "COST",
     "paths": [
      "cars[].price",
+     "cars[].end.price",
      "settings"
     ]
    }
@@ -902,6 +903,35 @@
  },
  {
   "method": "GET",
+  "path": "/api/cars/sales",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sales[].buyer",
+     "left[].to_whom",
+     "left[].why",
+     "taken_back[].buyer",
+     "taken_back[].why"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_routes.js and api/car_sales.js (docs/MASTER-PLAN.md Stage 10). Every car sold in the dates with its price, what it was worth in the books, what it cost to sell and the gain or loss; the Income Statement's own line for the same dates; the cars that left without a sale; and what was corrected or taken back. A buyer can be a private person, so the name follows ID."
+ },
+ {
+  "method": "GET",
   "path": "/api/cars/file",
   "subject": "VEH",
   "carries": [
@@ -921,7 +951,8 @@
      "now.resale",
      "now.loss",
      "contracts",
-     "end.price"
+     "end.price",
+     "end.worth"
     ]
    },
    {

@@ -23,6 +23,7 @@
 import { custodyLatest, custodyOverWindow, custodyCountOverWindow, peopleCount, peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { papersDue, papersToRenew } from './papers.js';
 import { fleetRoster, setAsidePlates } from './fleet_roster.js';
+import { leftPlates } from '../src/car_file.js';
 
 export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
   app.get('/api/playbook', wrap(async (req, res) => {
@@ -81,7 +82,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
 
     const [
       [fleet], idle, blocked, thinSlots, [recv], [cash], expiring, [cancel], strand, [licence],
-      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside,
+      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside, left,
     ] = await Promise.all([
       /* The reference numbers every size below is expressed against.
 
@@ -351,6 +352,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       /* The plates the tracker has stopped listing and nothing else knows —
          the same rule, from the same function, the Cars page sets aside by. */
       fleetRoster(q).then((r) => setAsidePlates(q, r)),
+      /* A car that was sold or left us is nobody's to put back to work. */
+      leftPlates(q, p[1]),
     ]);
 
     /* ── what capacity ADDED to this fleet actually produces ─────────────
@@ -524,9 +527,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
        action, with its own ceiling, so counting it here as well added the same
        car to the total twice. What is left is the cars somebody can act on. */
     const blockedPlates = new Set(blocked.map((b) => b.plate));
-    const offList = idle.filter((v) => aside.has(v.plate));
-    const heldBlocked = idle.filter((v) => !aside.has(v.plate) && blockedPlates.has(v.plate));
-    const idleCars = idle.filter((v) => !aside.has(v.plate) && !blockedPlates.has(v.plate));
+    const gone = idle.filter((v) => left.has(v.plate));
+    const offList = idle.filter((v) => aside.has(v.plate) && !left.has(v.plate));
+    const heldBlocked = idle.filter((v) => !aside.has(v.plate) && !left.has(v.plate) && blockedPlates.has(v.plate));
+    const idleCars = idle.filter((v) => !aside.has(v.plate) && !left.has(v.plate) && !blockedPlates.has(v.plate));
     if (idleCars.length && median > 0) {
       const neverMoved = idleCars.filter((v) => !v.journeys).length;
       act({
@@ -733,9 +737,9 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       fleet: { ...fleet,
         /* The fleet as the Cars page counts it: every plate on record, less the
            ones only a tracker that has stopped listing them ever knew. */
-        on_list: (fleet?.vehicles_seen || 0) - offList.length,
+        on_list: (fleet?.vehicles_seen || 0) - offList.length - gone.length,
         off_list: offList.length,
-        idle_on_list: idle.length - offList.length,
+        idle_on_list: idle.length - offList.length - gone.length,
         /* The measured Revenue per Trip of this window (/api/kpis avg_fare). */
         revenue_per_trip: measuredRate?.per_trip == null ? null : Number(measuredRate.per_trip),
         priced_trips: measuredRate?.priced || 0,

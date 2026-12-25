@@ -41,6 +41,10 @@ export function recordHref(i) {
     const one = i.plates?.length === 1 ? i.plates[0] : null;
     if (i.why === 'no_rule') return href('record-car', 'settings');
     if (i.why === 'lease_due' && one) return href('vehicle', one);
+    /* A sale, or a price, that waits for a second person is on the list of what
+       waits; a leased car that was "sold" is put right on its own page. */
+    if (['sale_waits', 'price_waits'].includes(i.why)) return href('record-car');
+    if (i.why === 'not_ours' && one) return href('vehicle', one);
     return href('record-car', null, null, one ? { plate: one, do: i.why === 'no_contract' ? 'contract' : 'holding' } : {});
   }
   return href(i.record, null, null, { month: i.month, f: i.fleet_id });
@@ -85,7 +89,7 @@ export async function renderMissing(root) {
       { label: 'Whose job', key: 'owner', render: (i) => esc(i.owner) },
       { label: 'Due', key: 'due', render: (i) => (i.kind === 'not_finished' && !d.finished ? 'when the days are over' : !i.due ? '<span class="g-none">when PowerDrive sends it</span>' : `<span class="g-nw">${esc(dayStr(i.due))}</span>${i.due < now ? `<div class="g-bad">${esc(countOf(between(i.due, now), 'day'))} late</div>` : ''}`) },
       { label: 'Action', render: (i) => { const to = recordHref(i); const k = esc(setKey(i));
-        return `<div class="g-acts">${to ? `<a class="btn g-act primary" href="${esc(to)}">${['second_person', 'statement_second'].includes(i.kind) ? 'Approve it' : 'Record it'}</a>` : `<span class="g-none">${i.by_app ? 'the app tries again by itself' : 'nothing to do yet'}</span>`}${i.may_set_aside && mayRecordCost() ? `<button type="button" class="btn g-act" data-set="${k}">Set aside</button>` : ''}</div>`; } },
+        return `<div class="g-acts">${to ? `<a class="btn g-act primary" href="${esc(to)}">${['second_person', 'statement_second', 'sale_waits'].includes(i.kind) ? 'Approve it' : 'Record it'}</a>` : `<span class="g-none">${i.by_app ? 'the app tries again by itself' : 'nothing to do yet'}</span>`}${i.may_set_aside && mayRecordCost() ? `<button type="button" class="btn g-act" data-set="${k}">Set aside</button>` : ''}</div>`; } },
     ], { cards: true, cardLead: 'text' });
     t.addEventListener('click', (ev) => {
       const b = ev.target.closest('button[data-set]'); if (!b) return; const i = rows.find((x) => setKey(x) === b.dataset.set); const tr = b.closest('tr'); const was = tr.nextElementSibling?.classList.contains('g-formrow');
