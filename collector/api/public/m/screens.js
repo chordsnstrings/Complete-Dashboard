@@ -1222,7 +1222,8 @@ async function live(deck, ctx) {
   const checked = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
   atGlance(deck, [
     { label: 'Reporting now', value: `${fmt(k.reporting)} of ${fmt(k.cars)}`, sub: `the tracker reported in the last ${FRESH_MIN} minutes` },
-    { label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported' },
+    k.seats ? { label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported' }
+      : { label: 'Passenger on board', na: 'no car with a seat sensor reported in the last 30 minutes' },
     { label: 'Moving now', value: fmt(k.moving), sub: 'above 3 km/h' },
     { label: 'Stale position', value: fmt(k.stale), sub: '30 minutes to 24 hours old', tone: k.stale ? 'warn' : 'good' },
     { label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest ${ageText(k.longest.age)}` : 'none', tone: k.silent ? 'warn' : 'good' },
@@ -1298,7 +1299,7 @@ async function safety(deck, ctx) {
     deck.append(el('p', 'm-sec', 'By car'));
     rows(deck, vRows.map((r) => row({
       title: r.plate,
-      sub: [r.sharp_turn && `${fmt(r.sharp_turn)} sharp turns`, r.harsh_brake && `${fmt(r.harsh_brake)} harsh braking`, r.harsh_accel && `${fmt(r.harsh_accel)} harsh acceleration`,
+      sub: [r.sharp_turn && countOf(r.sharp_turn, 'sharp turn'), r.harsh_brake && `${fmt(r.harsh_brake)} harsh braking`, r.harsh_accel && `${fmt(r.harsh_accel)} harsh acceleration`,
         r.overspeed && `${fmt(r.overspeed)} speeding`].filter(Boolean).join(' \u00b7 ') || 'alerts recorded',
       value: fmt(r.n), note: 'driving alerts', to: href('vehicle', r.plate),
     })));

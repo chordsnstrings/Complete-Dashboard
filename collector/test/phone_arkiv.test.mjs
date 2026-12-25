@@ -835,6 +835,14 @@ console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with
   check('a mark is the channel’s by NAME; a feed that is not one of the six is marked by nothing (L1)',
     JSON.stringify(named) === JSON.stringify(['uber', 'fms', null, null]), JSON.stringify(named));
   await p.close();
+  /* No seat sensor in any report (one fleet, or a dead feed): the reason, not
+     "0 of 0". REVERSION, run 2026-12-25: the tile without its reason → fails. */
+  const bare = { ...fixture, answers: { ...fixture.answers, '/api/live': { status: 200, type: 'application/json', body: JSON.stringify(feed.map((v) => ({ ...v, seat_occupied: null }))) } } };
+  const q = await phonePage(browser, { skin: 'arkiv', fixture: bare });
+  await q.open('live');
+  const seat = await q.page.evaluate(() => [...document.querySelectorAll('.m-stat')].find((x) => x.querySelector('.l').textContent === 'Passenger on board')?.textContent.replace(/\s+/g, ' '));
+  check('with no seat reading at all the tile says why, never 0 of 0', /no car with a seat sensor reported/.test(seat || '') && !/0 of 0/.test(seat), seat);
+  await q.close();
 }
 
 console.log('\n4.7 · Safety: the fleet’s rate as the statement, who to coach, and a failed fetch that is not a zero');
