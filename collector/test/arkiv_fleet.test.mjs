@@ -1044,63 +1044,59 @@ if (want('map')) {
   }
 }
 
-/* ══ #sources ═════════════════════════════════════════════════════════════ */
+/* ══ #sources — "Collection health" ═══════════════════════════════════════════
+   Rewritten 2026-12-25 (side stage): one row per source instead of one per run,
+   the answer first, the money's reach second, the engineering tables behind a
+   button. Tried: the runs table taken from `status` instead of `states` fails
+   "one row per source"; the administrator button drawing its tables at once
+   fails "nothing is asked for until". */
 if (want('sources')) {
   console.log('\n#sources');
-  const statusCells = (page) => page.evaluate(() => {
-    const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Collector health');
-    const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim());
-    const i = hs.indexOf('Status');
-    return [...p.querySelectorAll('tbody tr')].map((tr) => ({ t: tr.children[i]?.textContent.trim(), html: tr.children[i]?.innerHTML || '' }));
-  });
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const withMap = (q, real) => ({ ...real, fields: (real.fields || []).map((f, i) => ({ ...f, mapped_to: i % 2 ? null : `col_${i}` })) });
     const { ctx, page, answer } = await open('arkiv', 'sources', { fixtures: { '/api/schema/raw-fields': withMap } });
+    const asked = []; page.on('request', (r) => { if (/\/api\/(schema|rollups|cache-stats)/.test(r.url())) asked.push(r.url()); });
     const s = await shape(page);
     const status = answer('/api/status');
     const cov = answer('/api/coverage');
-    const bad = status.filter((r) => r.status === 'error' || r.error).length;
     const holes = status.flatMap((r) => (r.failed_windows || []).map((w) => ({ source: r.source, ...w })));
-    check('00: the verdict is the statement; the four tiles, what failed the hero', s.vdctIn00 && s.hero === 'Failed on the last run'
-      && JSON.stringify(Object.keys({ ...s.values, ...s.na })) === JSON.stringify(['Failed on the last run', 'Days still owed', 'Rows on record', 'Stalest scheduled feed'])
-      && s.values['Failed on the last run'] === n(bad), JSON.stringify([s.values, bad]));
-    check('ruling 7: "need attention", the verdict\'s figure, is not a tile', !Object.keys(s.values).some((l) => /attention/i.test(l)), JSON.stringify(Object.keys(s.values)));
-    const rowsOn = ['trips', 'earnings', 'telemetry', 'alerts', 'ledger'].flatMap((k) => cov[k] || []).reduce((a, r) => a + (+r.n || 0), 0);
-    check('rows on record: every dataset\'s rows summed; days still owed counted from the refused windows', s.values['Rows on record'] === n(rowsOn)
-      && (holes.length ? (s.subs['Days still owed'] || '').startsWith(`from ${n(holes.length)} refused window`) : !!s.na['Days still owed']), JSON.stringify([s.values, s.subs['Days still owed']]));
+    const srcs = [...new Set(status.map((r) => r.source))];
+    check('00: how many are down is the hero, then partly collected, working, missing days, oldest data', s.hero === 'Sources down'
+      && JSON.stringify(Object.keys({ ...s.values, ...s.na })) === JSON.stringify(['Sources down', 'Partly collected', 'Working normally', 'Missing trip days', 'Oldest data']), JSON.stringify([s.hero, s.values, s.na]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const why = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-why"] .grid > div')].map((b) => [...b.querySelectorAll('.hb')].map((h) => ({
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line says which source is down and how many are partly collected', /1 source is down: Bolt/.test(ans) && /2 are partly collected/.test(ans), ans.slice(0, 220));
+    check('order: at a glance → money → sources → data sets → age | rows → refused → administrator → †',
+      JSON.stringify(s.heads.slice(0, 8)) === JSON.stringify(['At a glance', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
+        'How old the newest data is', 'Rows on record, by source', 'Date ranges refused', 'For the administrator']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-runs"] tbody tr')].map((tr) => ({ s: tr.children[1]?.textContent.trim(), html: tr.children[1]?.innerHTML || '' })));
+    check('one row per source, not one per run', rows.length === srcs.length && srcs.length < status.length, `${rows.length} rows, ${srcs.length} sources, ${status.length} runs`);
+    check('a state is a word: Down with its "!", partly collected an outline chip, OK plain', rows.every((x) => (x.s === 'Down' ? /pill bad/.test(x.html)
+      : x.s === 'OK' ? /class="dim"/.test(x.html) : /class="pill"/.test(x.html))) && ['Down', 'Partly collected', 'By hand', 'OK'].every((w) => rows.some((x) => x.s === w)), JSON.stringify(rows));
+    const total = ['trips', 'earnings', 'telemetry', 'alerts', 'ledger'].flatMap((k) => cov[k] || []).reduce((x, r) => x + (+r.n || 0), 0);
+    check('every data set\'s rows add up to the table\'s own total', await page.evaluate((t) => [...document.querySelectorAll('[data-panel="src-held"] tfoot td, [data-panel="src-held"] tfoot th')]
+      .some((c) => c.textContent.trim() === t), n(total)), n(total));
+    const heldY = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-held"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')).find((t) => /^Yango earnings/.test(t)) || '');
+    check('a data set that stopped is counted up to yesterday, not to its last row', /21 of 32/.test(heldY) && /11 days/.test(heldY) && /still open/.test(heldY), heldY);
+    const why = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-why"] .g2 > div')].map((b) => [...b.querySelectorAll('.hb')].map((h) => ({
       k: h.querySelector('.k')?.textContent.trim(), v: +h.querySelector('.v')?.textContent.replace(/,/g, ''), fill: h.querySelector('.fill')?.getAttribute('style') || '' }))));
-    check('why the windows were lost: every refusal in one reason and under one provider, the providers in their colours', why.length === 2
-      && why[0].reduce((a, b) => a + b.v, 0) === holes.length && why[1].reduce((a, b) => a + b.v, 0) === holes.length && why[1].every((b) => /--c-|--mk-fill/.test(b.fill)), JSON.stringify(why));
+    check('refused ranges: every refusal in one reason and under one source, the sources in their colours', why.length === 2
+      && why[0].reduce((x, y) => x + y.v, 0) === holes.length && why[1].reduce((x, y) => x + y.v, 0) === holes.length && why[1].every((x) => /--c-|--mk-fill/.test(x.fill)), JSON.stringify(why));
     const when = await page.evaluate(() => document.querySelectorAll('[data-panel="src-when"] .grid > div').length);
-    check('when each provider lost a window: one plot per provider', when === new Set(holes.map((h) => h.source)).size, `${when}`);
-    check('order: 00 → why → when → collector health → coverage → last wrote | rows → windows → summaries → coordinates → census → †',
-      JSON.stringify(s.heads.slice(0, 9)) === JSON.stringify(['At a glance', 'Why the windows were lost', 'When each provider lost a window', 'Collector health', 'Data coverage',
-        'When each feed last wrote', 'Rows on record, by source', 'Windows that did not land', 'Pre-built summaries']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
-    const c = await statusCells(page);
-    check('status words: an error red with its "!" pill, a partial an ink outline chip, ok plain', c.length > 0 && c.every((x) => (x.t === 'error' ? /pill bad/.test(x.html)
-      : x.t === 'ok' ? /class="dim"/.test(x.html) : /class="pill"/.test(x.html))) && !c.some((x) => /class="tag/.test(x.html)), JSON.stringify(c.slice(0, 4)));
-    const okDot = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Collector health');
-      return { ok: p.querySelectorAll('.note.ok').length, healthy: [...p.querySelectorAll('td')].filter((td) => td.textContent.trim() === 'healthy').length }; });
-    check('"healthy" is plain words — no green dot calling a level good', okDot.ok === 0, JSON.stringify(okDot));
-    const standing = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Windows that did not land');
-      return p ? [...p.querySelectorAll('tbody tr td:nth-child(3)')].map((td) => ({ t: td.textContent.trim(), html: td.innerHTML })) : []; });
-    check('windows: "outstanding" says so in the negative colour, "gone for good" an outline chip — no tag, unfolded', standing.length === holes.length
-      && standing.every((x) => (x.t === 'outstanding' ? /--sem-neg/.test(x.html) : !/class="tag/.test(x.html))), JSON.stringify(standing.slice(0, 3)));
+    check('one plot per source of the month each range starts in', when === new Set(holes.map((h) => h.source)).size, `${when}`);
     const age = await bars(page, 'src-age');
-    check('when each feed last wrote: one bar per source, oldest first', age.length === new Set(status.filter((r) => r.finished_at).map((r) => r.source)).size, JSON.stringify(age.map((b) => b.k)));
-    const cap = await txtOf(page, '#view');
-    check('the coordinates caption names each source once ("uber and uber" was the defect)', /Uber sends addresses as text|Uber send addresses as text/.test(cap) && !/uber and uber/i.test(cap), (cap.match(/[^.]*send[s]? addresses as text[^.]*/) || [''])[0]);
+    check('age of the newest data: no bar for the ledger, which is imported by hand', age.length > 0 && !age.some((x) => /ledger/i.test(x.k)), JSON.stringify(age.map((x) => x.k)));
+    check('the engineering tables: nothing is asked for until somebody opens them', asked.length === 0 && !/Summary tables \(internal\)/.test(await txtOf(page, '#view')), asked.join());
+    await page.click('[data-panel="src-admin"] button');
     await page.waitForFunction(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Stored as')), null, { timeout: 8000 }).catch(() => {});
-    const stored = await page.evaluate(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Stored as')));
-    check('the census says what each field is stored as', stored, '');
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+    const cap = await txtOf(page, '[data-panel="src-admin"]');
+    check('the coordinates caption names each source once ("uber and uber" was the defect)', /Uber sends addresses as text/.test(cap) && !/uber and uber/i.test(cap), (cap.match(/[^.]*addresses as text[^.]*/) || [''])[0].slice(-160));
+    const field = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-panel="src-admin"] tbody tr')].map((r) => [r.children[0]?.textContent.trim(), r.lastElementChild?.textContent.trim()])));
+    check('the census says what each field is stored as, and shows no plate or id as an example', cap.includes('Stored as')
+      && field['Number plate'] === 'not shown' && field['Trip UUID'] === 'not shown' && /1\.4/.test(field['Surge multiplier'] || ''), JSON.stringify(field));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
     check('†: what a provider never sent, days never to be served, why a provider refused', ab['What a provider holds and never sent']?.fig === 'Not reported'
-      && !!ab['Days no provider will serve again'] && !!ab['Why a provider refused'], JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+      && !!ab['Days no provider will serve again'] && !!ab['Why a provider refused'], JSON.stringify(s.abs.map((x) => [x.label, x.fig])));
     await ctx.close();
   }
   {
@@ -1110,59 +1106,64 @@ if (want('sources')) {
   }
 }
 
-/* ══ #coverage ════════════════════════════════════════════════════════════ */
+/* ══ #coverage — "Missing days" ══════════════════════════════════════════════
+   Rewritten 2026-12-25 (side stage). Tried: missingDays() reading missing_days
+   again fails "a data set that stopped"; the extra trips summed over the weeks
+   as well fails the check on the two figures ("Agreement"); one chart drawn
+   instead of one per source fails "one chart per source". */
 if (want('coverage')) {
   console.log('\n#coverage');
-  const gapTags = (page) => page.evaluate(() => [...document.querySelectorAll('#view .panel')].flatMap((p) => {
-    const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim());
-    const i = hs.indexOf('Was it asked for?');
-    return i < 0 ? [] : [...p.querySelectorAll('tbody tr')].map((tr) => ({ t: tr.children[i]?.textContent.trim(), cls: tr.children[i]?.querySelector('.pill, .tag')?.className || null }));
-  }));
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'coverage');
+    await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 7, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
     const all = answer('/api/coverage/calendar', (q) => q.from === '2000-01-01');
-    const holed = all.sources.filter((x) => x.missing_days > 0);
-    const f = await vfig(page);
-    check('00: the verdict over the whole record; its figure, the sources with a hole, not a tile (ruling 7)', s.vdctIn00 && f === n(holed.length)
-      && !('Sources with a hole' in s.values) && s.hero === 'Missing days, all history', JSON.stringify([f, Object.keys(s.values), s.hero]));
-    check('the missing days and the rows are the calendar\'s', s.values['Missing days, all history'] === n(all.sources.reduce((a, x) => a + x.missing_days, 0))
-      && s.values['Rows on record'] === n(all.sources.reduce((a, x) => a + x.total_rows, 0)), JSON.stringify(s.values));
-    check('no tile anywhere wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const heroes = await page.evaluate(() => document.querySelectorAll('#view .kpi.is-hero').length);
-    check('one hero on the page: the Uber check\'s tiles are a hero-less row', heroes === 1, String(heroes));
-    const win = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-window"]'); return p ? { svg: !!p.querySelector('svg'), cap: [...p.querySelectorAll('p.cap')].at(-1)?.textContent || '' } : null; });
-    check('the window\'s rows day by day, as one chart', !!win && win.svg && /rows over [\d,]+ day/.test(win.cap), JSON.stringify(win));
-    const sc = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Checked against Uber’s own report');
-      return p ? { dots: p.querySelectorAll('svg circle.sc-dot').length, ref: !!p.querySelector('svg .sc-ref') } : null; });
-    const ver = answer('/api/coverage/verified');
-    check('Uber says against we hold: a dot per window Uber answered, the line where they agree', sc && sc.ref && sc.dots === ver.windows.filter((w) => !w.error && w.uber_rows != null && w.our_rows != null).length, JSON.stringify(sc));
-    const g = await gapTags(page);
-    check('every gap answer an ink outline chip — "a request inside it failed" included', g.length > 0 && g.every((x) => x.cls === 'pill'), JSON.stringify(g.slice(0, 3)));
-    const ds = await bars(page, 'cov-datasets');
-    check('days with a reading, per dataset: a bar per source that wrote a day', ds.length >= all.sources.length, JSON.stringify(ds.map((b) => b.k)));
-    const H = s.heads;
-    check('order: 00 → the window → the Uber check → ours only → no earnings → datasets → … → the calendars → †', H[1] === 'Rows collected on each day of the window'
-      && H[2] === 'Checked against Uber’s own report' && H[3] === 'Rows we hold that Uber’s report does not list' && /^† /.test(H.at(-1))
-      && (await page.evaluate((src) => { const d = document.querySelector('[data-panel="cov-datasets"]'); const c = document.getElementById(`src-${src}`);
-        return !!(d && c && (d.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)); }, all.sources[0].source)), JSON.stringify(H));
     const cov = answer('/api/coverage');
-    const nm = (cov.earnings_gaps || []).reduce((a, r) => a + (+r.bookings_before || 0), 0);
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('†: bookings with no money (counted), ratings before we asked, a second count for any channel but Uber', (nm ? ab['Bookings with no money']?.fig === n(nm) : ab['Bookings with no money']?.none)
-      && !!ab['Ratings before we first asked'] && ab['A second count for any channel but Uber']?.fig === 'Uber only', JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    const ver = answer('/api/coverage/verified');
+    const lost = all.sources.reduce((x, r) => x + r.missing_to_date, 0);
+    check('00: missing trip days is the hero, over the whole record up to yesterday', s.hero === 'Missing trip days' && s.values['Missing trip days'] === n(lost), JSON.stringify([s.hero, s.values]));
+    const months = ver.windows.filter((w) => !w.error && w.kind !== 'week');
+    check('"Agreement" is two figures: the Uber trips we also hold, and the extra ones we hold', s.values['Uber trips we also hold'] === `${ver.agreement_pct}%`
+      && s.values['Extra trips we hold'] === n(months.reduce((x, r) => x + r.ours_only, 0)) && !Object.keys(s.values).some((l) => /agreement/i.test(l)), JSON.stringify(s.values));
+    const nm = (cov.earnings_gaps || []).reduce((x, r) => x + (+r.bookings_before || 0), 0);
+    check('the bookings with no statement are in the first band, with the dates', nm > 0 && s.values['Bookings with no earnings statement'] === n(nm)
+      && /to 8 Feb 2026/.test(s.subs['Bookings with no earnings statement'] || ''), JSON.stringify(s.subs));
+    check('a data set that stopped is counted: Yango earnings 11 days, CABMAN positions 8', s.values['Other missing days'] === '19' && /Yango earnings 11/.test(s.subs['Other missing days'] || ''), JSON.stringify([s.values['Other missing days'], s.subs['Other missing days']]));
+    check('no tile anywhere wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    check('one hero on the page: the Uber check\'s tiles are a hero-less row', (await page.evaluate(() => document.querySelectorAll('#view .kpi.is-hero').length)) === 1);
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line says how many days, whose, and what has no statement', new RegExp(`${n(lost)} trip days are missing from the whole record`).test(ans) && ans.includes(`${n(nm)} Uber bookings before 9 Feb 2026`), ans.slice(0, 260));
+    const win = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-window"]'); return { svg: p?.querySelectorAll('svg').length || 0, names: [...(p?.querySelectorAll('h4') || [])].map((h) => h.textContent) }; });
+    check('the chosen dates day by day: one chart per source, each under its name', win.svg === all.sources.length && new Set(win.names).size === all.sources.length, JSON.stringify(win));
+    const sets = await page.evaluate(() => [...document.querySelectorAll('[data-panel="cov-datasets"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')));
+    check('every data set has a row, trips and the rest; the one that stopped says since when', ['Uber trips', 'Hotel trips', 'CABMAN positions', 'Safety alerts', 'Yango earnings'].every((k) => sets.some((r) => r.startsWith(k)))
+      && /^Yango earnings.*21 of 32.*11 days.*11 days/.test(sets.find((r) => r.startsWith('Yango earnings')) || ''), JSON.stringify(sets.find((r) => r.startsWith('Yango earnings'))));
+    const sc = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-uber"]');
+      return p ? { dots: p.querySelectorAll('svg circle.sc-dot').length, ref: !!p.querySelector('svg .sc-ref') } : null; });
+    check('Uber says against we hold: a dot per report Uber answered, the line where they agree', sc && sc.ref && sc.dots === ver.windows.filter((w) => !w.error && w.uber_rows != null && w.our_rows != null).length, JSON.stringify(sc));
+    const mt = await page.evaluate(() => { const t = document.querySelector('[data-panel="cov-uber"] table'); return { rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent.trim())), foot: [...t.querySelectorAll('tfoot td, tfoot th')].map((c) => c.textContent.trim()) }; });
+    check('the check is one row per month, both fleets in it, and a total the weeks are never added to', mt.rows.length === new Set(months.map((w) => w.window_from)).size
+      && mt.foot.includes(n(months.reduce((x, r) => x + r.uber_rows, 0))) && mt.foot.includes(n(months.reduce((x, r) => x + r.our_rows, 0))), JSON.stringify(mt));
+    const why = await page.evaluate(() => [...document.querySelectorAll('#view .panel[id^="src-"]')].flatMap((p) => { const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()); const i = hs.indexOf('Why missing');
+      return i < 0 ? [] : [...p.querySelectorAll('tbody tr')].map((tr) => tr.children[i].textContent.trim()); }));
+    check('each gap says why it is missing, in words', why.length > 0 && why.every((w) => /^(The provider returned nothing|The request failed|Never requested)/.test(w)), JSON.stringify(why));
+    check('no date on the page is written as a database writes it', !/\b20\d\d-\d\d-\d\d\b/.test(await txtOf(page, '#view')), (await txtOf(page, '#view')).match(/.{20}\b20\d\d-\d\d-\d\d\b/)?.[0]);
+    const H = s.heads;
+    check('order: 00 → data sets → by day → Uber check → extra → no statement → … → the calendars → †', JSON.stringify(H.slice(1, 6)) === JSON.stringify(['Every data set, from its first day to yesterday',
+      'Bookings stored on each day, by source', 'Checked against Uber’s own report', 'Extra trips we hold', 'Bookings with no earnings statement']) && /^† /.test(H.at(-1)), JSON.stringify(H));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('†: bookings with no money (counted), ratings before we asked, a day that came half full', (nm ? ab['Bookings with no money']?.fig === n(nm) : ab['Bookings with no money']?.none)
+      && !!ab['Ratings before we first asked'] && ab['A day that came half full']?.fig === 'Uber only', JSON.stringify(s.abs.map((x) => [x.label, x.fig])));
     await ctx.close();
   }
   {
     /* The window's calendar unreadable (synthetic): the tile absent with its
-       reason, and the window chart says why it is not drawn. */
+       reason, and the charts say why they are not drawn. */
     const { ctx, page } = await open('arkiv', 'coverage', { fixtures: { '/api/coverage/calendar': (q, real) => (q.from === '2000-01-01' ? real : null) } });
+    await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 7, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
-    const k = Object.keys(s.na).find((l) => /^Missing days in the last/.test(l));
-    check('the window unreadable: its tile absent with the true reason', !!k && s.na[k] === 'the windowed calendar could not be read', JSON.stringify(s.na));
+    const k = Object.keys(s.na).find((l) => /^Missing trip days in these dates/.test(l));
+    check('the window unreadable: its tile absent with the true reason', !!k && s.na[k] === 'the calendar for these dates could not be read', JSON.stringify(s.na));
     await ctx.close();
   }
   {
@@ -1172,50 +1173,62 @@ if (want('coverage')) {
   }
 }
 
-/* ══ #providers and one field's page ══════════════════════════════════════ */
+/* ══ #providers and one field's page ══════════════════════════════════════
+   Rewritten 2026-12-25 (side stage). Tried: personalField() always false fails
+   "no name, plate or id". Where a field is held and what an answer was are the
+   server's: test/provider_fields.test.mjs takes those rules out one by one. */
 if (want('providers')) {
   console.log('\n#providers');
-  const look = (page) => page.evaluate(() => ({
-    kept: [...document.querySelectorAll('[data-surface] tbody .pill')].map((p) => p.className),
-    fills: document.querySelectorAll('[data-surface] .pv-fill > i').length,
-    sw: [...document.querySelectorAll('[data-surface] h3')].filter((h) => h.querySelector('.sw')).length,
-    heads: document.querySelectorAll('[data-surface] h3').length,
-    warnChips: document.querySelectorAll('[data-surface] .chip.warn').length,
-    jump: document.querySelectorAll('#view .chips a.chip[href^="#prov-"]').length,
-    toggle: !!document.querySelector('#pvUnkept'),
-  }));
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'providers');
     const s = await shape(page);
     const d = answer('/api/probe/results');
-    const probed = d.surfaces.filter((x) => x.surface !== '(not configured)');
-    const refusedN = probed.filter((x) => (x.http_status != null && !(x.http_status >= 200 && x.http_status < 300)) || x.ok === false).length;
-    const f = await vfig(page);
-    check('00: the verdict is the statement; its figure folded out of the tiles by name (ruling 7)', s.vdctIn00
-      && (refusedN ? !('Refused or missing' in s.values) : !('Fields we are not keeping' in s.values)) && !('Providers not configured' in s.values), JSON.stringify([f, Object.keys(s.values)]));
-    check('the unconfigured providers in the band\'s note', /not configured|every provider configured/.test(await txtOf(page, '#view .cband .sechd')), await txtOf(page, '#view .cband .sechd'));
+    const ends = d.surfaces.filter((x) => !x.retired && !x.check);
+    const ok = ends.filter((x) => x.outcome === 'data' || x.outcome === 'empty');
+    const add = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0);
+    check('00: how many endpoints responded with data is the hero', s.hero === 'Responding with data' && s.values['Responding with data'] === `${ok.length} of ${ends.length}`, JSON.stringify([s.hero, s.values]));
+    check('refused and not reachable are told apart', s.values['Refused or not reachable'] === n(ends.length - ok.length) && /^5 refused, 2 not reachable$/.test(s.subs['Refused or not reachable'] || ''), s.subs['Refused or not reachable']);
+    check('fields not stored: counted by where each one is, and how many sit in the original record', s.values['Fields not stored'] === n(add(ends, 'record_n') + add(ends, 'dropped_n'))
+      && (s.subs['Fields not stored'] || '').startsWith(`${add(ends, 'record_n')} are`), JSON.stringify([s.values['Fields not stored'], s.subs['Fields not stored']]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const un = await bars(page, 'prov-unkept');
-    check('fields not kept, by provider: ranked, in each provider\'s colour', un.length > 0 && un.every((b, i) => !i || +un[i - 1].v.replace(/,/g, '') >= +b.v.replace(/,/g, '')) && un.every((b) => /--c-|--mk-fill/.test(b.fill)), JSON.stringify(un));
-    const r = await look(page);
-    check('every surface panel kept, a provider swatch in each heading', r.heads === probed.length && r.sw === r.heads, JSON.stringify(r));
-    check('KEPT and NO as outline chips, the filled share a small bar, no amber chip', r.kept.length > 0 && r.kept.every((c) => c === 'pill') && r.fills > 0 && r.warnChips === 0, JSON.stringify(r));
-    check('the jump list and the unkept-only toggle kept', r.jump > 0 && r.toggle, JSON.stringify(r));
+    check('the band says every provider has a login set', /all 6 providers have a login set/.test(await txtOf(page, '#view .cband .sechd')), await txtOf(page, '#view .cband .sechd'));
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line: how many responded, and the money that is on no page', ans.includes(`${ok.length} of ${ends.length} endpoints responded with data`) && /Bolt’s cancellation fee/.test(ans) && /Ask Bolt to add Ecosine to our login/.test(ans), ans.slice(0, 400));
+    check('order: 00 → money → endpoints by provider → refused → every field → yes or no → †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Money fields: what reaches the books', 'Endpoints by provider',
+      'Refused or not reachable', 'Every field, endpoint by endpoint', 'Yes or no, asked with the check', '† What this page does not know']), JSON.stringify(s.heads));
+    const rowsOf = (key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())), key);
+    const money = await rowsOf('prov-money');
+    check('the money: Bolt’s tip is stored, its cancellation fee is in the original record only, its earnings unknown', money.some((r) => r[1] === 'Tip' && r[3] === 'Stored') && money.some((r) => r[1] === 'Cancellation fee' && r[3] === 'Original record only')
+      && money.some((r) => r[1] === 'Company earnings' && r[3] === 'Unknown'), JSON.stringify(money));
+    const no = await rowsOf('prov-refused');
+    check('never reached is not "answered 200": CABMAN says no connection (timeout)', no.filter((r) => /^CABMAN/.test(r[0])).every((r) => r[2] === 'No connection (timeout)') && !/error body/i.test(await txtOf(page, '#view')), JSON.stringify(no));
+    check('a refusal inside a 200 is a refusal: Bolt, Ecosine, with the reason', no.filter((r) => /Ecosine/.test(r[1]) && /does not cover this company/.test(r[2])).length === 2, JSON.stringify(no));
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-endpoints"] tfoot td, [data-panel="prov-endpoints"] tfoot th')].map((c) => c.textContent.trim()));
+    check('endpoints by provider: a total under every column', foot.includes(n(ends.length)) && foot.includes(n(add(ends, 'sent_n'))) && foot.includes(n(add(ends, 'record_n'))), JSON.stringify(foot));
+    check('an answer from before each fleet was asked apart is named and not counted', /Not counted: 1 answer from 25 Aug 2026/.test(await txtOf(page, '[data-panel="prov-endpoints"]')));
+    const closed = await page.evaluate(() => ({ n: document.querySelectorAll('.pv-ep').length, open: document.querySelectorAll('.pv-ep[open]').length, on: document.querySelector('[data-panel="prov-fields"] .chip.on')?.dataset.prov }));
+    check('one provider at a time, every endpoint closed', closed.n === ends.filter((x) => x.provider === closed.on).length && closed.open === 0, JSON.stringify(closed));
+    await page.click('[data-panel="prov-fields"] .chip[data-prov="yango"]');
+    await page.evaluate(() => document.querySelectorAll('.pv-ep').forEach((x) => { x.open = true; }));
+    const y = await page.evaluate(() => [...document.querySelectorAll('.pv-ep tbody tr')].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    check('Yango’s ledger: kind, time, order, driver and currency are stored, under our own names', ['category_id', 'event_at', 'order_id', 'driver_profile_id', 'currency_code'].every((k) => /^Stored/.test(y.find((r) => r[0] === k)?.[5] || '')), JSON.stringify(y.slice(0, 8)));
+    check('no name, plate or id is printed as an example; a kind is', y.find((r) => r[0] === 'driver_profile.name')?.[4] === 'not shown' && !/Test Driver One/.test(await txtOf(page, '#view')) && /platform_ride_fee/.test(y.find((r) => r[0] === 'category_id')?.[4] || ''), JSON.stringify(y.map((r) => [r[0], r[4]])));
     await page.click('#pvUnkept');
-    await page.waitForTimeout(400);
-    const r2 = await look(page);
-    const abs = await page.evaluate(() => document.querySelectorAll('#view .absband').length);
-    check('the toggle redraws the panels, and the † band once, after them', r2.heads === probed.length && abs === 1, JSON.stringify([r2.heads, abs]));
+    const left = await page.evaluate(() => { document.querySelectorAll('.pv-ep').forEach((x) => { x.open = true; }); return [...document.querySelectorAll('.pv-ep tbody tr')].map((r) => r.children[5].textContent.trim()); });
+    check('"only the fields that are not stored" leaves only those', left.length > 0 && left.every((t) => !/^Stored/.test(t)), JSON.stringify(left));
     await ctx.close();
   }
   {
     const { ctx, page } = await open('arkiv', 'providers/uber/drivers/firstName');
-    const r = await page.evaluate(() => ({ h: document.querySelector('#view .panel h3')?.textContent, rows: document.querySelectorAll('#view tbody tr').length,
+    const r = await page.evaluate(() => ({ h: document.querySelector('#view .panel h3')?.textContent, rows: document.querySelectorAll('#view tbody tr').length, t: document.querySelector('#view .panel')?.textContent,
       crumb: !!document.querySelector('#view p.cap a.lnk[href="#providers"]') }));
-    check('one field\'s page: restyle only — the crumb, the value table', r.crumb && r.h === 'firstName', JSON.stringify(r));
+    check('one field’s page: the way back, where the field is held, and a name’s values not shown', r.crumb && r.h === 'firstName' && r.rows === 0 && /Stored: held from Uber/.test(r.t) && /values are not shown/.test(r.t), JSON.stringify(r));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open('arkiv', 'providers/hotel/trip-report/paymentMethod');
+    const r = await page.evaluate(() => ({ rows: document.querySelectorAll('#view tbody tr').length }));
+    check('…and a field with a few kinds lists them', r.rows > 0, JSON.stringify(r));
     await ctx.close();
   }
   {
@@ -1247,20 +1260,39 @@ if (want('settings')) {
     await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 5, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
     const defs = answer('/api/settings');
-    check('00 ABOVE the paste box, the days-left panel under it, then everything in its order', JSON.stringify(s.heads.slice(0, 6)) === JSON.stringify(['At a glance',
-      'Days left on each credential that expires', 'Paste a credential, or drop the files', 'Admin access', 'Credentials', 'Requested runs']), JSON.stringify(s.heads));
-    check('the tiles: expired (the hero), configured, next to expire, not set, held in the environment', s.hero === 'Credentials expired' && s.values['Credentials expired'] === '1'
-      && s.values['Keys configured'] === `${n(defs.filter((d) => d.configured || (d.seen_by || []).length).length)} of ${n(defs.length)}`
-      && /^5(\.0)? d$/.test(s.values['Next to expire'] || '') && s.values['Held in the environment'] === n(defs.filter((d) => d.source === 'environment' || d.source === 'elsewhere').length), JSON.stringify(s.values));
+    check('00 → needs a person → days left → paste → who may change it → the form → what was run → clean-up → †', JSON.stringify(s.heads.slice(0, 7)) === JSON.stringify(['At a glance',
+      'Needs a person', 'Days left on each credential that expires', 'Paste a credential, or drop its files', 'Admin access', 'Credentials', 'Run history'])
+      && s.heads.some((h) => /^Data clean-up/.test(h)), JSON.stringify(s.heads));
+    const set = (d) => d.configured || (d.seen_by || []).length;
+    check('the tiles: expired (the hero), expires soonest, required and missing, set, set on the server', s.hero === 'Expired credentials' && s.values['Expired credentials'] === String(defs.filter((d) => d.expiry?.expired).length)
+      && s.values['Credentials set'] === `${n(defs.filter(set).length)} of ${n(defs.length)}`
+      && s.values['Required credentials missing'] === n(defs.filter((d) => !set(d) && !d.optional).length) && defs.some((d) => !set(d) && d.optional)
+      && /^1 day left$/.test(s.values['Expires soonest'] || '') && s.values['Set on the server'] === n(defs.filter((d) => d.source === 'environment' || d.source === 'elsewhere').length), JSON.stringify(s.values));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    check('with no admin token set, the first thing on the band is a warning that anyone can change credentials',
+      /^Anyone can change credentials/.test(await txtOf(page, '#view .cband #gateOpen')), await txtOf(page, '#view .cband #gateOpen'));
     const left = await bars(page, 'set-left');
-    check('days left: the expired key draws no bar, prints no "0", says how long ago; the other its days', left.length === 2 && /^expired 3(\.0)? d ago$/.test(left[0].v) && /width:0(\.0)?%/.test(left[0].fill)
-      && /^5(\.0)? d$/.test(left[1].v) && /--mk-fill/.test(left[1].fill), JSON.stringify(left));
+    const gone = left.filter((x) => /^Expired/.test(x.v));
+    check('days left: an expired key draws no bar, prints no "0", says how long ago; the others their days', gone.length === defs.filter((d) => d.expiry?.expired).length
+      && gone.some((x) => x.v === 'Expired 3 days ago') && gone.every((x) => /width:0(\.0)?%/.test(x.fill)) && left.some((x) => x.v === '5 days left' && /--mk-fill/.test(x.fill)), JSON.stringify(left));
     const c = await chips(page);
     check('the form kept whole — every row, all five buttons — and its own tile row folded into the band', c.rows === defs.length && c.buttons === 5 && c.formKpis === 0, JSON.stringify(c));
-    check('every source an outline chip; the expired one red with its "!"; no toned tag', c.tags.length === 0 && c.pills.every((p) => (p.t === 'expired' ? /\bbad\b/.test(p.c) : p.c === 'pill')), JSON.stringify(c.pills));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('†: whether a set key is accepted, when a key with no token date expires', !!ab['Whether a set key is accepted'] && !!ab['When a key with no token date expires'], JSON.stringify(s.abs.map((a) => a.label)));
+    check('every chip says where the value is kept, in words; the expired one red with its "!"; no toned tag', c.tags.length === 0
+      && c.pills.every((x) => (/^Expired/.test(x.t) ? /\bbad\b/.test(x.c) : x.c === 'pill' && ['Saved here', 'Server setting', 'Built-in default', 'Held by the collector', 'Not set'].includes(x.t))), JSON.stringify(c.pills));
+    /* The defect: 55 of 102 rows were an unnamed box, because the reading layer
+       folded the name with the hint. Tried by putting the name back in the
+       hint's own <div> as plain text, without its <label>: this fails. */
+    const named = await page.evaluate(() => [...document.querySelectorAll('[data-panel="credentials"] .setrow')].map((r) => {
+      const l = r.querySelector('label'); const b = l?.getBoundingClientRect();
+      return { t: l?.textContent.trim() || '', seen: !!b && b.width > 0 && b.height > 0 && !l.closest('[data-fx="fold"]'), box: !!(l && document.getElementById(l.htmlFor)) };
+    }));
+    check('every box in the form has its name and its key beside it, whatever the length of its hint', named.length === defs.length && named.every((x) => x.t && x.seen && x.box), JSON.stringify(named.filter((x) => !x.seen)));
+    const btn = await txtOf(page, '#runBack');
+    check('the full re-collection says how far back it goes, from the setting', btn === `Re-collect full history (${defs.find((d) => d.key === 'BACKFILL_MONTHS').value} months)`, btn);
+    const runs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="set-runs"] tbody tr')].map((r) => [r.children[0]?.textContent.trim(), r.children[1]?.textContent.trim()]));
+    check('run history: the run and its number are two columns, the run in words', runs.length > 0 && runs.every(([a1, b1]) => /^[A-Z][a-z]/.test(a1) && /^\d+$/.test(b1)), JSON.stringify(runs));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('†: whether a set credential is accepted, when one with no date expires', !!ab['Whether a set credential is accepted'] && !!ab['When the other credentials expire'], JSON.stringify(s.abs.map((x) => x.label)));
     await ctx.close();
   }
   {

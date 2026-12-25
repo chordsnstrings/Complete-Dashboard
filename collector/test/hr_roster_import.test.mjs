@@ -322,7 +322,8 @@ console.log('\nproposals are on the same-person queue, under basis hr_roster, an
     six?.hr_contradiction);
   const link = sp.pending.find((p) => p.alias_ext_id === I(6).yango);
   check('the existing link HR contradicts carries the contradiction in the queue',
-    link && /HR files/.test(link.hr_contradiction || ''), JSON.stringify(link && link.hr_contradiction));
+    link && /HR also gives .* an Uber account of their own/.test(link.hr_contradiction || '')
+      && !/[0-9a-f]{8}/.test(link.hr_contradiction || ''), JSON.stringify(link && link.hr_contradiction));
   check('the queue lists every HR contradiction', (sp.hr_contradictions || []).some((c) => c.kind === 'link_to_refused_partner'),
     JSON.stringify(sp.hr_contradictions));
   check('and says which export they came from', sp.hr_roster?.export_date === d2, JSON.stringify(sp.hr_roster));

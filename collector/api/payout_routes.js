@@ -725,7 +725,7 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
             ? null
             : 'No transfer has been collected from this provider yet. It does publish them, so '
               + 'this is a gap in collection rather than a fact about the provider — check '
-              + 'the credential for this platform on the Sources page.')
+              + 'the login for this platform in Settings.')
           : prov.why_absent,
       }));
 
@@ -1354,7 +1354,7 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
             + 'answer about Ecosine under a request naming Egari is worse than no answer.',
         })).concat(refused),
         error: `no Uber organisation is configured for the ${fleet} fleet — it has no org uuid `
-          + 'and web session pair. Set it on the Sources page; nothing was asked of Uber.',
+          + 'and web session pair. Set it in Settings; nothing was asked of Uber.',
       }));
     }
 

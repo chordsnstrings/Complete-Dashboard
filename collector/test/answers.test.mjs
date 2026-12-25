@@ -289,31 +289,107 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#live: no car reports → absent', /No feed reports a position/.test(run('live', { rows: [] }).absent || ''));
 }
 
-/* ── #sources ── */
+/* ── #sources ──
+   Rewritten 2026-12-25 with the page: "19 failed / 21 more", and "the stalest
+   feed, Bolt, 2,606 h" about a feed that had stored data that morning. The
+   rule now reads one state per source (source_health.js). REVERSION (run that
+   day): the `part` clause dropped -> the first check fails. */
 {
-  const rows = [{ source: 'uber' }, { source: 'bolt' }, { source: 'fms' }];
-  const r = run('sources', { rows, bad: [rows[0]], partial: [rows[1]], quietOk: [], blank: [rows[1]],
-    oldest: { source: 'fms' }, ageH: 30, debt: { days: 1310, entries: 153 } });
-  check('#sources: failed, unfetched, days owed, the stalest source',
-    r.text === '1 collector failed on its last run, 1 run left windows unfetched; 1,310 days still owed from 153 refused windows; the stalest scheduled source, FMS telematics, last finished 30 h ago.', r.text);
-  check('…acts: the failed, the dead source, the days owed → Collection gaps',
-    r.acts.length === 3 && r.acts[0].to === 'Collector health' && r.acts[1].to === 'src-why' && r.acts[2].href === '#coverage', J(r.acts));
-  check('#sources: no run on record → absent', run('sources', { rows: [] }).absent === 'No collector run is on record.');
-  const old = run('sources', { rows, oldest: { source: 'bolt' }, ageH: 1738 });
-  check('…all clean, but a scheduled feed silent over a day is still an act',
-    /^All 3 collector runs last ran clean; .*1,738 h ago\.$/.test(old.text) && old.acts.length === 1 && old.acts[0].to === 'src-age', J(old));
+  const st = (label, state, more = {}) => ({ label, state, issues: [], lastData: null, ...more });
+  const rows = [st('CABMAN', 'down', { lastData: '2026-12-11T05:55:00Z', issues: [{ text: 'No position since 11 Dec 2026' }] }), st('Bolt', 'part'), st('Uber', 'ok')];
+  const r = run('sources', { states: rows, miss: { days: 25 }, debt: { coreDays: 12 } });
+  check('#sources: what is down and since when, how many are partly collected, the trip days missing',
+    /^1 source is down: CABMAN \(nothing new since 11 Dec( 2026)?,? 09:55\), and 1 is partly collected\. 25 trip days are missing from the whole record\.$/.test(r.text), r.text);
+  check('…acts: the source that is down, the trips or money still to fetch, the missing days',
+    r.acts.length === 3 && r.acts[0].to === 'src-runs' && /^CABMAN: no position since/.test(r.acts[0].text) && /#settings/.test(r.acts[1].href) && /#coverage/.test(r.acts[2].href), J(r.acts));
+  check('#sources: no run on record → absent; the status not read → absent, differently', run('sources', { states: [] }).absent === 'No source has been read yet: no run is on record.'
+    && run('sources', {}).absent === 'The collectors’ status did not load.');
+  const clean = run('sources', { states: [st('Uber', 'ok')], miss: { days: 0 }, debt: { coreDays: 0 } });
+  const half = run('sources', { states: [st('Uber', 'ok')], miss: null, debt: { coreDays: 0 } });
+  check('…the calendar not read: no word about missing days', !/trip day/.test(half.none), J(half));
+  check('…all well: says so, and nothing to act on', clean.text === 'No source is down. No trip day is missing.' && clean.acts.length === 0 && /every source is being read/.test(clean.none), J(clean));
 }
 
-/* ── #providers ── */
+/* ── #settings ──
+   REVERSION (run 2026-12-25): `!d.optional` dropped from `missing` -> the
+   check on the optional key fails: that was "8 keys not set" on a page where
+   none was needed. */
 {
-  const s = (provider, surface, n = 0) => ({ provider, surface, unmapped_n: n });
-  const live = [s('hotel', 'trip-report', 52), s('uber', 'trips', 3)];
-  const r = run('providers', { probed: [...live, s('bolt', 'roster')], live, refused: [s('bolt', 'roster')], unmapped: 55, worst: live[0], unconfigured: [{ provider: 'tesla' }] });
-  check('#providers: answered, refused, fields with no column',
-    r.text === '2 of 3 surfaces answered on the last probe; 1 refused, and 55 fields that providers send have no column on our side.', r.text);
-  check('…acts: the refusals, the fields not kept, the provider with no credentials → Settings',
-    r.acts.length === 3 && r.acts[0].to === 'Feeds that did not answer' && /Hotel’s trip-report alone has 52/.test(r.acts[1].text) && r.acts[2].href === '#settings', J(r.acts));
-  check('#providers: never probed → absent with why', /No provider has been probed yet/.test(run('providers', { probed: [] }).absent || ''));
+  const d = (label, more = {}) => ({ group: 'Uber (Ecosine)', label, configured: true, ...more });
+  const r = run('settings', { defs: [d('Session', { expiry: { expired: true } }), d('Token', { expiry: { days_left: 3 } }), d('Key', { configured: false }), d('Second key', { configured: false, optional: true })] });
+  check('#settings: expired, about to, and missing — an optional one is not missing',
+    r.text === '1 credential has expired and 1 more expires within a week. 1 required credential is missing.', r.text);
+  check('…acts: renew, renew before it lapses, find', r.acts.length === 3 && /^Renew Uber: Session/.test(r.acts[0].text) && r.acts[0].to === 'set-act' && r.acts[2].to === 'credentials', J(r.acts));
+  const ok = run('settings', { defs: [d('Token', { expiry: { days_left: 40 } }), d('Second key', { configured: false, optional: true })] });
+  check('…all well', ok.text === 'No credential has expired. None that is needed is missing.' && !ok.acts.length, J(ok));
+  const two = run('settings', { defs: [d('Old key', { expiry: { expired: true }, optional: 'each fleet has its own' }), d('Token', { expiry: { days_left: 0.2 }, renews: 'by a job' })] });
+  check('…a spare key that lapsed and a token a job renews are nobody’s work', two.text === 'No credential in use has expired. None that is needed is missing.' && !two.acts.length && /or renews itself/.test(two.none), J(two));
+  check('#settings: the list not read → absent', /did not load/.test(run('settings', {}).absent || ''));
+}
+
+/* ── #coverage ──
+   REVERSION (run 2026-12-25): the `gap` clause dropped -> the first check
+   fails. */
+{
+  const miss = { days: 25, by: [{ source: 'yango', days: 23 }, { source: 'fms', days: 2 }] };
+  const ver = { measured_months: 32, trips_uber_has_that_we_never_stored: 0 };
+  const money = [{ platform: 'uber', bookings_before: 236078, earnings_from: '2026-02-06' }];
+  const r = run('coverage', { miss, ver, money, rows: [{ what: 'CABMAN positions', cal: { days_since_last: 13 } }], sources: [] });
+  check('#coverage: the days missing and whose, Uber’s own list, the bookings no statement covers',
+    r.text === '25 trip days are missing from the whole record (Yango 23, FMS telematics 2), and no Uber trip is missing in 32 monthly reports checked. 236,078 Uber bookings before 6 Feb 2026 have no statement behind them.', r.text);
+  check('…acts: the data set that stopped, and the money figure not to rest on', r.acts.length === 2 && r.acts[0].to === 'cov-datasets' && /CABMAN positions: nothing for 13 days/.test(r.acts[0].text) && r.acts[1].to === 'cov-money', J(r.acts));
+  const lost = run('coverage', { miss: { days: 0, by: [] }, ver: { ...ver, trips_uber_has_that_we_never_stored: 4 } });
+  check('…a trip Uber lists and we do not hold comes first', /^No trip day is missing from the record, and 4 trips Uber lists are not in our data\.$/.test(lost.text) && /^4 trips Uber still serves/.test(lost.acts[0].text), J(lost));
+  const unread = run('coverage', { miss: { days: 3, by: [{ source: 'yango', days: 3 }] }, ver: null, rows: [] });
+  check('…nothing to act on: Uber’s check and the data sets, not read, are not said to be whole', !/Uber lists|every daily data set/.test(unread.none) && /no missing day is a request that failed/.test(unread.none), J(unread));
+  check('#coverage: the calendar not read → absent', /did not load/.test(run('coverage', {}).absent || ''));
+}
+
+/* ── #providers ──
+   REVERSION (run 2026-12-25): a refused endpoint counted among those that
+   responded with data -> the first check fails. */
+{
+  const s = (provider, outcome, more = {}) => ({ provider, outcome, ...more });
+  const asked = [s('uber', 'data'), s('hotel', 'empty'), s('bolt', 'refused', { fleet: 'ecosine', said: 'Our login does not cover this company' }), s('bolt', 'refused', { said: 'Not found' }), s('cabman', 'unreachable')];
+  const money = [{ provider: 'bolt', field: 'Cancellation fee', state: 'no' }, { provider: 'bolt', field: 'Tip', state: 'page' }];
+  const r = run('providers', { asked, money, unset: [{ provider: 'tesla' }], last: '2026-12-25T01:10:00Z' });
+  check('#providers: what responded with data, and the money on no page',
+    /^1 of 5 endpoints responded with data on the last check \(25 Dec( 2026)?,? 05:10\), and 1 answered with nothing\. Of the money they send, only Bolt’s cancellation fee is on no page\.$/.test(r.text), r.text);
+  check('…acts: the one that cannot be reached, the login to widen, the other refusal', r.acts.length === 3 && /^CABMAN cannot be reached/.test(r.acts[0].text)
+    && /^Ask Bolt to add Ecosine to our login/.test(r.acts[1].text) && r.acts[2].to === 'prov-refused', J(r.acts));
+  /* What the page says when there is nothing to act on claims only what was
+     read (the review of 2026-12-25). REVERSION (run that day): each old
+     sentence put back -> its check fails. */
+  const quiet = run('providers', { asked: [s('uber', 'data'), s('tesla', 'not_asked')], money: [], unset: [], last: '2026-12-25T01:10:00Z' });
+  check('…nothing to act on: an endpoint nobody asked did not respond', /no endpoint asked refused/.test(quiet.none) && !/every/.test(quiet.none), quiet.none);
+  check('#providers: never checked → absent with why', /No provider has been checked yet/.test(run('providers', { asked: [] }).absent || ''));
+}
+
+/* ── #identity and #same-person ──
+   REVERSION (run 2026-12-25): #identity's action on HR's disagreement dropped
+   -> the check on its acts fails. How the pairs are counted is the server's:
+   test/merge_words.test.mjs. */
+{
+  const rec = { merged: 543, in_totals: 463, driver_pages_only: 80, automatic_unseen: 93 };
+  const r = run('identity', { rec, hr: 1, links: 543 });
+  check('#identity: how many are merged, how many count as one in the totals',
+    r.text === '543 pairs of records are merged into single drivers; 463 count as one driver in every money and trip total, and 80 only on the driver pages.', r.text);
+  check('…acts: the admin’s list, HR’s disagreement on its own page, the automatic ones', r.acts.length === 3 && r.acts[0].to === 'id-links'
+    && /#same-person/.test(r.acts[1].href) && /disagrees with 1 merge: settle it$/.test(r.acts[1].text) && /^93 automatic merges/.test(r.acts[2].text), J(r.acts));
+  const all = run('identity', { rec: { merged: 2, in_totals: 2, driver_pages_only: 0, automatic_unseen: 0 }, links: 2 });
+  check('…all in the totals: said, and nothing to act on', /every one counts as one driver/.test(all.text) && !all.acts.length, J(all));
+  const nohr = run('identity', { rec: { merged: 2, in_totals: 2, driver_pages_only: 0, automatic_unseen: 0 }, hr: null, links: 2 });
+  check('…with no list from HR, not said to agree', /HR’s list was not there/.test(nohr.none) && /disagrees with none/.test(run('identity', { rec, hr: 0, links: 543 }).none), nohr.none);
+  check('#identity: not read → absent', /did not load/.test(run('identity', {}).absent || ''));
+  const p = run('same-person', { pending: 0, hr: 1, charging: { accounts: 43 } });
+  check('#same-person: an empty queue still says what is open',
+    p.text === 'No pair of records is waiting for an answer, but HR’s list disagrees with 1 existing merge: review that one first. 43 charging accounts still need an owner.', p.text);
+  check('…acts: HR’s merge, then the accounts', p.acts.length === 2 && p.acts[0].to === 'sp-hr-contra' && p.acts[1].to === 'sp-charging-review', J(p.acts));
+  const q3 = run('same-person', { pending: 3, hr: 0, charging: null });
+  check('…pairs waiting; a charging queue not read is not counted as none', q3.text === '3 pairs of records wait for an answer.' && q3.acts.length === 1, J(q3));
+  const idle = (charging) => run('same-person', { pending: 0, hr: 0, charging }).none;
+  check('…and nothing is said of a charging queue not read', !/charging/.test(idle(null)) && /no charging account has a suggested driver/.test(idle({ accounts: 0 })), idle(null));
+  check('#same-person: not read → absent', /did not load/.test(run('same-person', {}).absent || ''));
 }
 
 /* ── #analyst ── */
@@ -535,7 +611,7 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
     unread.absent === 'The answer could not be worded: a figure it needs is missing from this page’s data.', J(unread));
   const noPct = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [] }, rec: { totals: {}, rows: [{ paid_on: '2026-10-19', delta: 5, delta_pct: null }] } });
   check('…and a share the server did not send is left out, not printed as 0.00%', !/0\.00%|\(\)/.test(noPct.text) && /above our figure\.$/.test(noPct.text), noPct.text);
-  check('a page with no rule draws nothing (null)', answerFor('settings', {}) === null);
+  check('a page with no rule draws nothing (null)', answerFor('notfound', {}) === null);
   check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week'].map(winPhrase))
     === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week']));
   check('scopeWords names the chips', scopeWords({}) === 'every platform, both fleets' && /^Bolt only/.test(scopeWords({ platform: 'bolt' })));
@@ -545,9 +621,10 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
-  'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
+  'providers.js': ['providers'], 'sources.js': ['sources'], 'settings.js': ['settings'], 'coverage.js': ['coverage'],
+  'identity.js': ['identity'], 'sameperson.js': ['same-person'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
   'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'], 'messages.js': ['messages'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
@@ -642,7 +719,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver)\b/;
+const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver|identity)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);
@@ -694,9 +771,9 @@ for (const r of ['drivers', 'payouts', 'low-performers']) {
     focused: document.activeElement?.dataset?.panel || null }));
   check('an in-page action scrolls to its panel, marks it and moves focus to it, without leaving the page',
     !!link && hit.marked && hit.hash === '#low-performers' && (hit.top < 120 || hit.end) && hit.focused === 'lp-list', J(hit));
-  await o.page.evaluate(() => { location.hash = '#settings'; });
+  await o.page.evaluate(() => { location.hash = '#zzz-not-a-page'; });
   await o.page.waitForTimeout(1500);
-  check('navigating away clears it: #settings, which has no rule, shows no answer', await o.page.evaluate(() => !document.getElementById('pageAnswer')));
+  check('navigating away clears it: an address that is no page, so has no rule, shows no answer', await o.page.evaluate(() => !document.getElementById('pageAnswer')));
   await o.c.close();
 }
 {

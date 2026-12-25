@@ -223,6 +223,7 @@ export const APPLIES_WHY = {
   'online-hours': 'it has its own day picker and fleet choice, and only Uber\u2019s online times are collected',
   airport: 'it has its own day, airport and window, and the landings are the same whatever the fleet or channel',
   'same-person': 'a pair is a pair whenever either record drove',
+  identity: 'two joined records are one driver whenever either of them drove',
   'driver-category': 'a category is a fact about a person on a date, set by HR, not a figure over a window',
   'off-road': 'it is every car as it stands today, whichever platform it works on',
   garage: 'a visit belongs to a car, not to a platform, and Costs chooses its own months',

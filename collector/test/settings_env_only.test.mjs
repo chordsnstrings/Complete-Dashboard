@@ -20,7 +20,7 @@
      · the setSetting() guard removed               → "setSetting() refuses…"
      · the PUT refusal removed                      → "PUT refuses…", "…nothing written"
      · the paste single-key refusal removed         → "the paste box…"
-     · app.js rendering every row with data-k       → "read-only…"           */
+     · settings.js rendering every row with data-k       → "read-only…"           */
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
@@ -123,10 +123,10 @@ server.close();
 
 console.log('\n6. the Settings page');
 {
-  const src = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../api/public/settings.js', import.meta.url), 'utf8');
   const at = src.indexOf('const box = d.env_only');
   const seg = at >= 0 ? src.slice(at, at + 700) : '';
-  const ro = seg.match(/\? `(<input readonly[^`]*)`/);
+  const ro = seg.match(/\? `(<input id="[^"]*" readonly[^`]*)`/);
   check('read-only, carrying the reason, and outside the save (no data-k)',
     Boolean(ro) && !/data-k=/.test(ro[1]) && /env_only_reason/.test(ro[1]), seg.slice(0, 200));
 }

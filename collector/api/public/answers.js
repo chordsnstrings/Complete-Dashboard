@@ -700,61 +700,153 @@ export const RULES = {
       acts, none: 'Nothing to act on: every car reported in the last 30 minutes with a usable fix.' };
   },
 
-  /* #sources — "Which collector has stopped?"
-     data (the page's own reading of /api/status, app.js V.sources):
-     { rows, bad, partial, quietOk, blank, oldest, ageH, debt } — arrays where
-     the page holds arrays, debt from collectionDebt(). */
-  sources({ rows, bad = [], partial = [], quietOk = [], blank = [], oldest = null, ageH = null, debt = null } = {}, ctx) {
-    if (!Array.isArray(rows)) return absent('The collectors’ status did not load.');
-    if (!rows.length) return absent('No collector run is on record.');
-    const parts = [];
-    if (bad.length) parts.push(`${C(bad.length, 'collector')} failed on ${bad.length === 1 ? 'its' : 'their'} last run`);
-    if (partial.length) parts.push(`${C(partial.length, 'run')} left windows unfetched`);
-    if (quietOk.length) parts.push(`${F(quietOk.length)} reported success and wrote nothing`);
-    const stalest = num(ageH) != null && oldest ? `the stalest scheduled source, ${sourceLabel(oldest.source)}, last finished `
-      + `${ageH < 1 ? 'within the hour' : `${F(ageH)} h ago`}` : null;
-    const owed = debt && num(debt.days) ? `${F(debt.days)} ${plural(debt.days, 'day')} still owed from ${C(debt.entries, 'refused window')}` : null;
-    const text = parts.length
-      ? `${cap1(parts.join(', '))}${owed ? `; ${owed}` : ''}${stalest ? `; ${stalest}` : ''}.`
-      : `All ${C(rows.length, 'collector run')} last ran clean${stalest ? `; ${stalest}` : ''}.`;
-    const acts = [];
-    if (bad.length) acts.push(act(`${C(bad.length, 'collector')} failed on the last run — each row says why`, ctx.href('sources'), 'Collector health'));
-    if (blank.length) acts.push(act(`${C(blank.length, 'run')} refused every window and wrote nothing — a dead source, not a partial one`, ctx.href('sources'), 'src-why'));
-    if (quietOk.length) acts.push(act(`${C(quietOk.length, 'run')} reported success and wrote nothing — check ${quietOk.length === 1 ? 'it' : 'them'}`, ctx.href('sources'), 'Collector health'));
-    if (owed) acts.push(act(`${cap1(owed)} — see which days each source covered`, ctx.href('coverage')));
-    if (num(ageH) != null && ageH >= 24 && oldest) {
-      acts.push(act(`${sourceLabel(oldest.source)} has not finished a scheduled run in ${F(ageH)} h — a feed that has stopped`,
-        ctx.href('sources'), 'src-age'));
-    }
+  /* #sources — "Is every source still being read?"
+     data (sources.js, whose readings are all source_health.js's): { states:
+     one row per source, miss: missingTrips(), oldest, debt } */
+  sources({ states, miss = null, oldest = null, debt = null } = {}, ctx) {
+    if (!Array.isArray(states)) return absent('The collectors’ status did not load.');
+    if (!states.length) return absent('No source has been read yet: no run is on record.');
+    const of = (s) => states.filter((x) => x.state === s);
+    const down = of('down'), part = of('part');
+    const since = (s) => (s.lastData ? `nothing new since ${dtStr(s.lastData)}` : 'nothing has ever arrived');
+    const gap = miss && num(miss.days) ? `${C(miss.days, 'trip day')} ${plural(miss.days, 'is', 'are')} missing from the whole record` : null;
+    const text = `${down.length
+      ? `${C(down.length, 'source')} ${plural(down.length, 'is', 'are')} down: ${andList(down.slice(0, 3).map((s) => `${s.label} (${since(s)})`))}`
+      : 'No source is down'}${part.length ? `${down.length ? ', and' : ', but'} ${F(part.length)} ${plural(part.length, 'is', 'are')} partly collected` : ''}`
+      + `${gap ? `. ${gap}` : miss ? '. No trip day is missing' : ''}.`;
+    const acts = down.slice(0, 2).map((s) => act(`${s.label}: ${s.issues[0]?.text ? s.issues[0].text[0].toLowerCase() + s.issues[0].text.slice(1) : since(s)}`,
+      ctx.href('sources'), 'src-runs'));
+    if (debt && num(debt.coreDays)) acts.push(act(`${C(debt.coreDays, 'day')} of trips or money still to fetch: re-collect full history`, ctx.href('settings')));
+    if (gap) acts.push(act(`${C(miss.days, 'missing trip day')}: see which`, ctx.href('coverage')));
+    if (!down.length && part.length) acts.push(act(`${C(part.length, 'source')} partly collected: open the row for the reason`, ctx.href('sources'), 'src-runs'));
     return { text,
-      basis: 'Basis: the last run of every collector, per source, fleet and mode, as each one recorded it.',
-      acts, none: 'Nothing to act on: every collector’s last run wrote rows, no window is owed, and every scheduled feed ran in the last day.' };
+      basis: 'Basis: each source’s last runs and its newest stored row. Down means nothing new arrives; partly collected means some requests were refused.',
+      acts, none: `Nothing to act on: every source is being read${miss ? ' and no trip day is missing' : ''}.` };
   },
 
-  /* #providers — "Which provider refuses us, and what do we throw away?"
-     data (the page's own reading of /api/probe/results, providers.js):
-     { probed, live, refused, unmapped, worst, unconfigured } */
-  providers({ probed = [], live = [], refused = [], unmapped = 0, worst = null, unconfigured = [] } = {}, ctx) {
-    if (!probed.length) {
-      return absent('No provider has been probed yet: the probe runs from the collector, where the credentials live, once a day or from Settings.');
-    }
-    const lost = num(unmapped) || 0;
-    const text = `${F(live.length)} of ${C(probed.length, 'surface')} answered on the last probe`
-      + (refused.length ? `; ${F(refused.length)} refused` : '')
-      + (lost ? `, and ${C(lost, 'field')} that providers send ${lost === 1 ? 'has' : 'have'} no column on our side.` : '.');
+  /* #coverage — "Is anything missing from the record?"
+     data (coverage.js): { miss: missingTrips(), sources: the calendar's, rows:
+     heldRows(), ver: Uber's own answer, money: earnings_gaps } */
+  coverage({ miss, sources = [], rows = [], ver = null, money = [] } = {}, ctx) {
+    if (!miss || num(miss.days) == null) return absent('The day-by-day calendar did not load.');
+    const lost = num(ver?.trips_uber_has_that_we_never_stored);
+    const checked = ver && num(ver.measured_months);
+    const gap = money[0] && num(money[0].bookings_before) ? money[0] : null;
+    const text = `${miss.days ? `${C(miss.days, 'trip day')} ${plural(miss.days, 'is', 'are')} missing from the whole record (${
+      miss.by.slice(0, 3).map((x) => `${sourceLabel(x.source)} ${F(x.days)}`).join(', ')})` : 'No trip day is missing from the record'}${
+      checked ? (lost ? `, and ${C(lost, 'trip')} Uber lists ${plural(lost, 'is', 'are')} not in our data` : `, and no Uber trip is missing in ${C(checked, 'monthly report')} checked`) : ''}.${
+      gap ? ` ${C(gap.bookings_before, `${sourceLabel(gap.platform)} booking`)} before ${dateStr(gap.earnings_from)} ${plural(gap.bookings_before, 'has', 'have')} no statement behind ${plural(gap.bookings_before, 'it', 'them')}.` : ''}`;
     const acts = [];
-    if (refused.length) acts.push(act(`${C(refused.length, 'surface')} refused on the last probe — read each status code`, ctx.href('providers'), 'Feeds that did not answer'));
-    if (lost && worst?.unmapped_n) {
-      acts.push(act(`${C(lost, 'field')} sent with no column — ${sourceLabel(worst.provider)}’s ${worst.surface} alone has ${F(worst.unmapped_n)}`,
-        ctx.href('providers'), 'prov-unkept'));
-    }
-    if (unconfigured.length) {
-      acts.push(act(`${unconfigured.map((x) => sourceLabel(x.provider)).join(', ')} ${unconfigured.length === 1 ? 'has' : 'have'} no credentials at all`,
-        ctx.href('settings')));
-    }
+    if (lost) acts.push(act(`${C(lost, 'trip')} Uber still serves: re-collect ${plural(lost, 'it', 'them')}`, ctx.href('settings')));
+    rows.filter((r) => r.cal && !r.cal.event_driven && num(r.cal.days_since_last) > 1).sort((a, b) => a.cal.days_since_last - b.cal.days_since_last).slice(0, 2)
+      .forEach((r) => acts.push(act(`${r.what}: nothing for ${C(r.cal.days_since_last, 'day')}`, ctx.href('coverage'), 'cov-datasets')));
+    const failed = sources.reduce((a, s) => a + (num(s.gaps_window_failed) || 0), 0);
+    if (failed) acts.push(act(`${C(failed, 'day')} missing because the request failed: re-collect`, ctx.href('settings')));
+    if (gap) acts.push(act(`Do not rest a figure before ${dateStr(gap.earnings_from)} on ${sourceLabel(gap.platform)}’s statements`, ctx.href('coverage'), 'cov-money'));
     return { text,
-      basis: 'Basis: the collector’s last probe of every provider surface — a 2xx with something in it counts as answered.',
-      acts, none: 'Nothing to act on: every surface answered and every field is kept.' };
+      basis: 'Basis: a day counts as held when it has at least one row, up to yesterday. Only Uber gives a report of its own to count ours against.',
+      /* Only what was read is claimed: with days missing that no request
+         failed on, or Uber's check unread, the whole sentence was untrue. */
+      acts, none: `Nothing to act on: ${miss.days ? 'no missing day is a request that failed'
+        : rows.length ? 'every daily data set has every day up to yesterday' : 'no trip day is missing'}${checked ? ', and nothing Uber lists is missing' : ''}.` };
+  },
+
+  /* #settings — "Does every credential still work, and who can change them?"
+     data (settings.js): { defs } from /api/settings, each with its expiry, and
+     which may stay empty. Who may write is the page's own warning, from
+     /api/admin-mode; this rule does not repeat it. */
+  settings({ defs } = {}, ctx) {
+    if (!Array.isArray(defs) || !defs.length) return absent('The list of credentials did not load.');
+    /* Work for a person only. A key that may stay empty needs no renewal when
+       it lapses, and one a job renews every four hours is always "about to
+       expire": both stood in Act on every day (the review of 2026-12-25). */
+    const old = defs.filter((d) => d.expiry?.expired && d.optional).length;
+    const dead = defs.filter((d) => d.expiry?.expired && !d.optional);
+    const soon = defs.filter((d) => d.expiry && !d.expiry.expired && !d.optional && !d.renews && num(d.expiry.days_left) != null && d.expiry.days_left <= 7);
+    const missing = defs.filter((d) => !d.configured && !(d.seen_by || []).length && !d.optional);
+    const name = (d) => `${d.group.replace(/ \(.*\)$/, '')}: ${d.label}`;
+    const text = `${dead.length ? `${C(dead.length, 'credential')} ${plural(dead.length, 'has', 'have')} expired` : old ? 'No credential in use has expired' : 'No credential has expired'}${
+      soon.length ? `${dead.length ? ' and' : ', but'} ${F(soon.length)} ${dead.length ? 'more ' : ''}${plural(soon.length, 'expires', 'expire')} within a week` : ''}. ${
+      missing.length ? `${C(missing.length, 'required credential')} ${plural(missing.length, 'is', 'are')} missing.` : 'None that is needed is missing.'}`;
+    const acts = [];
+    if (dead.length) acts.push(act(`Renew ${andList(dead.slice(0, 2).map(name))}${dead.length > 2 ? ` and ${F(dead.length - 2)} more` : ''}`, ctx.href('settings'), 'set-act'));
+    if (soon.length) acts.push(act(`Renew before it lapses: ${andList(soon.slice(0, 2).map(name))}${soon.length > 2 ? ` and ${F(soon.length - 2)} more` : ''}`, ctx.href('settings'), 'set-act'));
+    if (missing.length) acts.push(act(`Find ${andList(missing.slice(0, 2).map(name))}`, ctx.href('settings'), 'credentials'));
+    return { text,
+      basis: 'Basis: the date a credential carries inside itself. One that carries none, as most API keys do, is not counted here.',
+      acts, none: `Nothing to act on: every credential in use that carries a date has more than a week left${
+        defs.some((d) => d.expiry && d.renews) ? ' or renews itself' : ''}, and none that is needed is missing.` };
+  },
+
+  /* #identity — "Which records are joined into one driver, and do those joins
+     count in the money and trip totals?" data (identity.js, from
+     /api/drivers/identity-links): { rec, hr, links } — rec is the server's own
+     sum (api/merge_words.js), hr how many merges HR's list disagrees with, or
+     null when that list could not be read. */
+  identity({ rec, hr = null, links } = {}, ctx) {
+    if (num(links) == null) return absent('The merged records did not load.');
+    const n = num(rec?.merged), ok = num(rec?.in_totals);
+    if (!links || !n) return { text: 'No two records are joined into one driver.', acts: [], none: 'Nothing to act on here.' };
+    const apart = num(rec.driver_pages_only) || 0;
+    const text = `${C(n, 'pair')} of records ${plural(n, 'is', 'are')} merged into single drivers; ${
+      ok == null ? 'the server did not say how many the totals join' : !apart ? 'every one counts as one driver in the money and trip totals'
+        : `${F(ok)} ${plural(ok, 'counts', 'count')} as one driver in every money and trip total, and ${F(apart)} only on the driver pages`}.`;
+    const acts = [];
+    if (apart) acts.push(act(`${C(apart, 'merge')} not in the totals yet: ask an admin to add ${plural(apart, 'it', 'them')} to the merge register`, ctx.href('identity'), 'id-links'));
+    if (hr) acts.push(act(`HR’s list disagrees with ${C(hr, 'merge')}: settle ${plural(hr, 'it', 'them')}`, ctx.href('same-person')));
+    if (rec.automatic_unseen) acts.push(act(`${C(rec.automatic_unseen, 'automatic merge')} nobody has looked at`, ctx.href('identity'), 'id-links'));
+    return { text,
+      basis: 'Basis: a pair is one driver in the totals when both its records carry the same driver key, which every money and trip total groups by.',
+      acts, none: `Nothing to act on: ${ok == null ? 'no merge waits for a person' : 'every merge counts in every total'}${
+        hr == null ? '. HR’s list was not there to check them against.' : ', and HR’s list disagrees with none.'}` };
+  },
+
+  /* #same-person — "Which pairs, and which charging accounts, still need a
+     person to answer?" data (sameperson.js): { pending, hr, charging } —
+     pending from /api/same-person; hr the merges HR's list disagrees with, or
+     null when it could not be read; charging { accounts, suggestions } from
+     /api/charging/review, null until it answers or when it could not. */
+  'same-person'({ pending, hr = null, charging = null } = {}, ctx) {
+    if (num(pending) == null) return absent('The pairs to review did not load.');
+    const own = num(charging?.accounts);
+    const text = `${pending ? `${C(pending, 'pair')} of records ${plural(pending, 'waits', 'wait')} for an answer` : 'No pair of records is waiting for an answer'}${
+      hr ? `${pending ? ', and' : ', but'} HR’s list disagrees with ${C(hr, 'existing merge')}: review ${plural(hr, 'that one', 'those')} first` : ''}.${
+      own ? ` ${C(own, 'charging account')} still ${plural(own, 'needs', 'need')} an owner.` : ''}`;
+    const acts = [];
+    if (hr) acts.push(act(`Split or keep the ${plural(hr, 'merge', `${F(hr)} merges`)} HR disagrees with`, ctx.href('same-person'), 'sp-hr-contra'));
+    if (pending) acts.push(act(`Answer the ${C(pending, 'pair')}: one driver filed twice, or two`, ctx.href('same-person'), 'sp-pending'));
+    if (own) acts.push(act(`Say which driver owns each of the ${C(own, 'charging account')}`, ctx.href('same-person'), 'sp-charging-review'));
+    return { text,
+      basis: 'Basis: records with the same phone or email are joined without asking and are not here.',
+      acts, none: `Nothing to act on: every pair has been answered${charging ? ', and no charging account has a suggested driver to confirm' : ''}.` };
+  },
+
+  /* #providers — "What do the providers send that never reaches a page, and
+     who is refusing us?" data (providers.js, from /api/probe/results):
+     { asked, unset, money, last } */
+  providers({ asked = [], unset = [], money = [], last = null } = {}, ctx) {
+    if (!asked.length) {
+      return absent('No provider has been checked yet: the daily check runs in the collector, where the logins are, or from Settings.');
+    }
+    const by = (o) => asked.filter((s) => s.outcome === o);
+    const ok = by('data').length, blank = by('empty').length;
+    const no = by('refused'), gone = by('unreachable');
+    const off = money.filter((m) => m.state === 'record' || m.state === 'no');
+    const names = (l) => andList(l.map((m) => `${sourceLabel(m.provider)}’s ${m.field.charAt(0).toLowerCase()}${m.field.slice(1)}`));
+    const text = `${F(ok)} of ${C(asked.length, 'endpoint')} responded with data on the last check${last ? ` (${dtStr(last)})` : ''}${blank ? `, and ${F(blank)} answered with nothing` : ''}. ${
+      !money.length ? '' : off.length ? `Of the money they send, only ${names(off)} ${off.length === 1 && !/ and /.test(off[0].field) ? 'is' : 'are'} on no page.` : 'Every amount they send is used.'}`.trim();
+    const acts = [];
+    const provs = (l) => [...new Set(l.map((s) => s.provider))];
+    provs(gone).forEach((p) => acts.push(act(`${sourceLabel(p)} cannot be reached: see since when`, ctx.href('sources'))));
+    const barred = no.filter((s) => /does not cover/.test(s.said || ''));
+    provs(barred).forEach((p) => acts.push(act(`Ask ${sourceLabel(p)} to add ${andList([...new Set(barred.filter((s) => s.provider === p && s.fleet).map((s) => sourceLabel(s.fleet)))])} to our login`, ctx.href('providers'), 'prov-refused')));
+    const other = no.length - barred.length;
+    if (other) acts.push(act(`${C(other, 'endpoint')} refused for another reason: read each`, ctx.href('providers'), 'prov-refused'));
+    if (off.length) acts.push(act(`Decide whether to put ${names(off.slice(0, 1))} on the books`, ctx.href('providers'), 'prov-money'));
+    if (unset.length) acts.push(act(`Set a login for ${andList(unset.map((x) => sourceLabel(x.provider)))}`, ctx.href('settings')));
+    return { text,
+      basis: 'Basis: one read-only call to each endpoint the collectors use, once a day. A refused endpoint tells nothing about what the provider offers.',
+      acts, none: `Nothing to act on: ${by('not_asked').length ? 'no endpoint asked refused' : 'every endpoint responded'}${money.length ? ' and every amount sent is used' : ''}.` };
   },
 
   /* #analyst — "What did the nightly check find that is worth acting on?"

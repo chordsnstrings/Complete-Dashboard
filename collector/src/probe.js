@@ -42,6 +42,7 @@ import { log } from './log.js';
 import { probeEarnerWindow } from './sources/uber.js';
 import { probeTransactions, TXN_COLS, TXN_ALIASES } from './sources/uber_transactions.js';
 import { YANGO_SURFACES, consoleGate } from './sources/yango.js';
+import { isErrorOnly, notInColumn } from './provider_fields.js';
 /* Whether a FIELD NAME is one whose values must not be sampled. api/redact.js
    is the single authority on that line and on why phone and email stay the
    right side of it; this module asks it rather than growing a second opinion,
@@ -151,7 +152,14 @@ const ERROR_KEYS = new Set(['error', 'message', 'errormessage', 'fault', 'errors
 export function payloadError(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const keys = Object.keys(data);
-  if (!keys.length || !keys.every((k) => ERROR_KEYS.has(norm(k)))) return null;
+  /* Bolt's refusal is {code: 503, error_hint: "COMPANIES_NOT_ALLOWED", message:
+     "NOT_AUTHORIZED"} in a 200, and `code` and `error_hint` were not on the
+     list: Ecosine's two Bolt endpoints were stored as answering, with 0 records
+     and three fields nobody keeps, on production, 2026-12-25. isErrorOnly is the
+     one rule, shared with the page, in src/provider_fields.js. A zero code is
+     Bolt's own word for success. */
+  if (!keys.length || !(keys.every((k) => ERROR_KEYS.has(norm(k))) || isErrorOnly(keys))) return null;
+  if (keys.some((k) => /^(status|error)?code$/.test(norm(k)) && Number(data[k]) === 0)) return null;
   const said = keys.map((k) => String(data[k])).filter((v) => v && v !== 'null').join('; ');
   return said ? said.slice(0, 300) : null;
 }
@@ -782,7 +790,7 @@ export async function probeAll({ days = 3 } = {}) {
         // A refused surface has no fields worth keeping, and offering its
         // "error" key as an unmapped column is worse than offering nothing.
         unmapped: s.cols && good && !refusal
-          ? unmappedAgainst(fields, s.cols, s.aliases || {}) : null,
+          ? notInColumn(s.provider, s.surface, fields) ?? unmappedAgainst(fields, s.cols, s.aliases || {}) : null,
         error: refusal || (good ? null : `HTTP ${status}`),
         note: s.note || null,
       };

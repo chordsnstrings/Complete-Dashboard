@@ -1774,3 +1774,28 @@
 }
 /* A link to a panel lands with its title below the sticky bar, not under it. */
 :root[data-skin="arkiv"] #view [data-panel]{scroll-margin-top:76px}
+/* Records and set-up (sources.js, settings.js), 2026-12-25. A source's name
+   opens its runs: a link's look on a real button. On a phone the settings form
+   stacks: three columns left the box 20px wide between its name and its chip. */
+:root[data-skin="arkiv"] .src-open{background:none;border:0;border-bottom:1px solid var(--rule-strong);padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+:root[data-skin="arkiv"] .src-under>td{padding:0 0 12px 18px}
+:root[data-skin="arkiv"] .set-takes,:root[data-skin="arkiv"] .set-admin{margin:10px 0}
+:root[data-skin="arkiv"] .set-takes>summary,:root[data-skin="arkiv"] .set-admin>summary{cursor:pointer;font-size:var(--t5)}
+@media (max-width:700px){
+:root[data-skin="arkiv"] .setrow{grid-template-columns:minmax(0,1fr);gap:6px}
+:root[data-skin="arkiv"] :is([data-panel^="src-"],[data-panel="set-left"]) .hb .k{white-space:normal}
+}
+/* Provider fields: one closed line per endpoint, its field table inside. */
+:root[data-skin="arkiv"] .pv-ep{border-top:1px solid var(--hair);padding:8px 0}
+:root[data-skin="arkiv"] .pv-ep>summary{cursor:pointer}
+/* Possible duplicates and Driver records (2026-12-25). What an answer did is
+   printed above the pairs; the card a row opens sits in the table, without a
+   second frame; the evidence of a merge opens inside its own cell. */
+:root[data-skin="arkiv"] .sp-said:not(:empty){margin:14px 0 0;padding:10px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:var(--t3);color:var(--ink)}
+:root[data-skin="arkiv"] .sp-against{margin:10px 0 0;padding-left:10px;border-left:2px solid var(--ink);font-size:var(--t3);line-height:1.55;color:var(--ink)}
+:root[data-skin="arkiv"] tr.sp-open>td{white-space:normal;padding:0 0 14px}
+:root[data-skin="arkiv"] tr.sp-open .sp-pair{border-left:0;border-right:0;margin:0}
+:root[data-skin="arkiv"] .sp-why{margin-top:10px}
+:root[data-skin="arkiv"] .id-ev summary{cursor:pointer}
+:root[data-skin="arkiv"] .id-ev p{margin:6px 0 0;text-align:left;max-width:46ch;white-space:normal;color:var(--grey-strong)}
+:root[data-skin="arkiv"] .sp-flow{display:contents}

@@ -513,19 +513,26 @@ const HAND_MERGES = Object.freeze([
    bug in the register, and the test says so rather than the reviewer noticing.
    Two of the three are pinned elsewhere as well — test/roster_twin.test.mjs
    holds the Khalid pair apart at the UI rule — and the duplication is the
-   point: this list is about ids, that one is about names. */
+   point: this list is about ids, that one is about names.
+
+   `why` is the measurement, for whoever maintains this list. `said` is the
+   same fact in the words a page prints (api/hr_roster.js plainContradiction):
+   until 2026-12-25 Possible duplicates printed `why`, a test's file name and
+   all, to the person deciding. */
 export const REFUSED = Object.freeze([
   {
     a: { id: 'd9b2de76-b535-4b23-a714-7e31724e50d2', name: 'Muhammad Naeem Khan', plate: 'L46201' },
     b: { id: 'd31e25fa-dc28-424c-a6e5-c2cbcf516870', name: 'Mohammad Naeem Khan', plate: 'L46172' },
     why: '241 simultaneous trips in two different cars across 70 days; zero '
        + 'shared plates over 303 driver-days; both Uber, both active the same weeks.',
+    said: 'the two Uber accounts had 241 trips at the same time in two different cars',
   },
   {
     a: { id: '4d4eb2c1-f64c-48c2-8167-32d887cecfd2', name: 'Muhammad Khalid Gul', plate: 'L94178' },
     b: { id: '76ede4ae-768b-4126-804b-0b5c88043682', name: 'Muhammad Khalid',     plate: 'L90721' },
     why: '77 simultaneous trips on two plates; both Uber, both active since '
        + '2025-04-05. Pinned at the UI rule by test/roster_twin.test.mjs too.',
+    said: 'the two Uber accounts had 77 trips at the same time in two different cars',
   },
   {
     a: { id: '8089d680edf14bccb846737205b30520', name: 'MUHAMMAD KHALID', plate: 'none on record' },
@@ -534,6 +541,7 @@ export const REFUSED = Object.freeze([
        + 'D034 Muhammad Khalid Younas Gul and the Uber account under D076 Muhammad Khalifa Afzal Khalid. '
        + 'A same-name link confirmed on the Same person page had joined them, so the Drivers page showed '
        + 'one man; the two names fold to the same words, so only this list keeps them apart.',
+    said: 'the operator ruled on 8 Oct 2026 that HR is right',
   },
 ]);
 

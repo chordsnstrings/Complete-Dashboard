@@ -56,7 +56,7 @@ import { isAdmin } from './admin_gate.js';
 import { IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, photoHref } from './redact.js';
 /* The one read in the product that selects an HR document number — see the
    profile route below and api/hr_roster.js. */
-import { hrForProfile } from './hr_roster.js';
+import { hrForProfile, hrQueue } from './hr_roster.js';
 /* The ninety identities the register applies, id to id — see api/identity_map.js
    for the measurement behind each and why this is a LIST and not a rule. The
    stored person_key already carries them (sql/schema_v53.sql generates it from
@@ -64,6 +64,7 @@ import { hrForProfile } from './hr_roster.js';
    These two helpers are for the parts of a driver page that are not an
    aggregate: resolving the id in the URL, and the directory's per-row fold,
    where a record with no work in the window has no stored key to fold on. */
+import { countsAsOne, isAutomatic, mergeEvidence, mergeReckoning, MERGE_NOTES } from './merge_words.js';
 import { canonicalName, mergedIds, mergedNames, mergedPlatforms, ALIAS_KEY,
   personOf } from './identity_map.js';
 /* The one place the register and the live link table are reconciled into a
@@ -1176,7 +1177,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        a link that keeps coming back is a conversation the page should carry. */
     const rejected = await q(
       `SELECT alias_ext_id, alias_platform, alias_name, canonical_ext_id, canonical_platform,
-              canonical_name, evidence, phone_tail, rejected_reason, last_seen_at
+              canonical_name, basis, evidence, phone_tail, rejected_reason, rejected_at,
+              rejected_by, last_seen_at
          FROM driver_identity_link WHERE rejected ORDER BY canonical_name NULLS LAST`);
     /* Which of these the register has already taken.
        ─────────────────────────────────────────────────────────────────────
@@ -1189,36 +1191,35 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        to say so, and applies_note below has to stop claiming otherwise. */
     const promoted = links.rows.filter((l) =>
       ALIAS_KEY.has(l.alias_ext_id) || ALIAS_KEY.has(l.canonical_ext_id)).length;
+    /* HR's own pairs, answered on Possible duplicates and never merged by the
+       answer. Needed only so this page's sum and that one's meet
+       (api/merge_words.js); null when HR's list cannot be read. */
+    const hrq = await hrQueue(q).catch(() => null);
+    const hr = hrq ? { same: hrq.decided.filter((p) => p.verdict === 'same').length } : null;
     res.json({
       links: links.rows.map((l) => ({
         ...l,
         promoted: ALIAS_KEY.has(l.alias_ext_id) || ALIAS_KEY.has(l.canonical_ext_id),
+        /* Whether the money and trip totals count the two records as one
+           driver. NOT `promoted`: see api/merge_words.js for the 51 pairs of
+           499 where the two disagreed. */
+        in_totals: countsAsOne(l),
+        automatic: isAutomatic(l),
+        why: mergeEvidence(l),
       })),
-      rejected,
+      rejected: rejected.map((l) => ({ ...l, why: mergeEvidence(l) })),
       promoted,
+      reconcile: mergeReckoning(links.rows, { hr }),
+      /* The existing merges HR's list disagrees with; the page names the
+         number and points at where they are settled. */
+      hr_disagrees: hrq ? hrq.contradictions.filter((c) => c.link).length : null,
       coverage: {
         roster_rows: cov?.roster_rows ?? 0,
         accounts: cov?.accounts ?? 0,
         with_phone: cov?.with_phone ?? 0,
         without_phone: Math.max(0, (cov?.accounts ?? 0) - (cov?.with_phone ?? 0)),
       },
-      basis_note: 'Two records the roster gave the same phone number, on two different '
-        + 'channels. A number on three records links nobody, and neither does one that '
-        + 'appears twice within a single channel — both identify a handset rather than a '
-        + 'person, and being wrong in that direction merges two people\u2019s work and money.',
-      precedence_note: 'A person\u2019s decision wins over the rule in both directions. Pairs '
-        + 'somebody has already looked at and refused never enter this table, and a link '
-        + 'rejected here survives every later run.',
-      reach_note: 'This can only see a record that carries a phone number. Bolt files none at '
-        + 'all, and reaches Uber only because Bolt and the hotel channel file the same full '
-        + 'name and the existing name fold already joins those two.',
-      applies_note: 'A link folds the driver directory and the driver pages on the next '
-        + 'request. On its own it does not move person_key, which is a stored column, so a '
-        + 'rollup that groups by it counts the two records apart until the link is promoted '
-        + 'into api/identity_map.js by hand. The rows marked promoted have been: they are in '
-        + 'the stored column, every rollup folds them, and rejecting one here takes it off '
-        + 'this list without unfolding the records \u2014 that needs an edit to '
-        + 'api/identity_map.js and a regenerated sql/schema_v53.sql.',
+      ...MERGE_NOTES,
     });
   }));
 

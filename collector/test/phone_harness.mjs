@@ -167,7 +167,11 @@ export async function phonePage(browser, {
            which the Earnings tab's At a glance reads since WTM1b: a 404 is
            said in its tiles, each absent with "the money statement could not
            be read (404 …)" (api/public/earnglance.js) — never a nought. */
-        if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
+        /* …and /api/coverage, which Collection health reads since 2026-12-25
+           for the age of each source's data: unread, the screen judges the
+           sources by their runs alone. test/phone_arkiv.test.mjs 4.9 gives it
+           one. */
+        if ((path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
           || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
           return;

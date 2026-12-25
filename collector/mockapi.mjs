@@ -34,6 +34,11 @@ import { hoursOf, withPeople } from './api/target_hours.js';
 import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
 import { lowperfWorkbookOf, watchWorkbookOf } from './api/lowperf_workbook.js';
+import { readProbe } from './src/provider_fields.js';
+/* The merged records' own reading, so the two pages that print it add up here
+   exactly as they do on the server. */
+import { countsAsOne, isAutomatic, mergeEvidence, mergeReckoning, MERGE_NOTES } from './api/merge_words.js';
+import { plainContradiction, saidDay } from './api/hr_roster.js';
 import { cabmanSeat } from './api/feed_routes.js';
 /* The Airport page's response is built by the route's own pure half, from
    the REAL OpenSky arrivals of 2026-11-15 (test/fixtures/opensky/), shifted a
@@ -264,7 +269,7 @@ app.get('/api/status', (_, r) => r.json([
       sentence: 'The last statement ledger was imported 9 day(s) ago, covering days up to '
         + '2026-02-08. Nothing schedules this: it is a workbook an operator exports, so an old '
         + 'date means none has been exported since, not that the importer has stopped.' } },
-].map((r) => ({ cadence: null, silence: null, ...r }))));
+].map((r) => ({ cadence: null, silence: null, last_wrote_at: r.rows_written > 0 ? r.finished_at : null, ...r }))));
 /* ── how much of a window the SAFETY ALERT FEED covered ───────────────────
    Every response carrying an alerts-per-100 km rate carries this record too
    (api/alert_coverage_sql.js), and the pages print it: "measured over 22 of the
@@ -673,12 +678,19 @@ app.post('/api/hr-roster/commit', hrBody, (req, r) => {
 });
 const HR_CONTRA = [{ kind: 'link_to_refused_partner',
   employees: [{ fleet_id: 'ecosine', employee_id: 'D101', name: drivers[0] }],
-  accounts: [{ platform: 'yango', ext_id: 'y-0' }, { platform: 'uber', ext_id: 'drv-4' }, { platform: 'uber', ext_id: 'drv-0' }],
-  link: { source: 'link', alias_ext_id: 'y-0', canonical_ext_id: 'drv-4', basis: 'same_name', confirmed: false },
-  evidence: 'An existing unconfirmed “same_name” link attaches y-0 to drv-4. HR files y-0 with Uber '
-    + 'account drv-0 under Ecosine employee D101 — and drv-4 and drv-0 are a pair this product has '
+  accounts: [{ platform: 'hotel', ext_id: 'drv-7' }, { platform: 'uber', ext_id: 'drv-3' }, { platform: 'uber', ext_id: 'drv-0' }],
+  /* The link is one this mock's own queue holds, so Split and Keep have a
+     pair to act on. */
+  link: { source: 'link', alias_ext_id: 'drv-7', canonical_ext_id: 'drv-3', basis: 'similar_name',
+    confirmed: true, confirmed_at: '2026-09-12T08:00:00.000Z', confirmed_by: null },
+  touches_refused_pair: true, ruled_apart: null,
+  refused_said: [{ employee: { fleet_id: 'ecosine', employee_id: 'D101', name: drivers[0] }, platform: 'uber',
+    said: 'the two Uber accounts had 31 trips at the same time in two different cars' }],
+  evidence: 'An existing confirmed (no reviewer recorded) “similar_name” link attaches drv-7 to drv-3. HR files drv-7 with Uber '
+    + 'account drv-0 under Ecosine employee D101 — and drv-3 and drv-0 are a pair this product has '
     + 'ruled two people (simultaneous trips in two cars). Both cannot be right: either the link is '
-    + 'wrong or HR’s row is.' }];
+    + 'wrong or HR’s row is.' }].map((c) => ({ ...c, ...plainContradiction(c) }));
+const hrAgainst = (alias) => { const c = HR_CONTRA.find((x) => x.link?.alias_ext_id === alias); return c ? [`${c.title}.`, ...c.facts].join(' ') : null; };
 
 app.get('/api/compliance/vehicles', (_, r) => {
   const rows = [
@@ -2103,7 +2115,7 @@ const SP = [
       first_trip: '2024-11-02T06:00:00.000Z', last_trip: '2026-09-14T08:00:00.000Z',
       plates: ['L12615'], fleets: ['egari'] },
     shared_plates: [] },
-  { alias_ext_id: 'drv-7', basis: 'similar_name', verdict: 'same', decided_by: 'operations',
+  { alias_ext_id: 'drv-7', basis: 'similar_name', verdict: 'same', decided_by: 'operations', decided_at: '2026-09-12T08:00:00.000Z',
     alias: { driver_ext_id: 'drv-7', name: 'ROY OCDOL', platform: 'hotel', trips: 44,
       first_trip: '2025-06-01T06:00:00.000Z', last_trip: '2026-08-02T06:00:00.000Z',
       plates: ['L40971'], fleets: ['ecosine'] },
@@ -2111,7 +2123,7 @@ const SP = [
       first_trip: '2024-10-10T06:00:00.000Z', last_trip: '2026-09-14T07:00:00.000Z',
       plates: ['L40971'], fleets: ['ecosine'] },
     shared_plates: ['L40971'] },
-  { alias_ext_id: 'drv-2', basis: 'similar_name', verdict: 'different',
+  { alias_ext_id: 'drv-2', basis: 'similar_name', verdict: 'different', decided_at: '2026-09-01T08:00:00.000Z',
     decided_note: 'two brothers on one address — checked by phone 2026-09-01',
     alias: { driver_ext_id: 'drv-2', name: 'ASAD KHAN', platform: 'bolt', trips: 77,
       first_trip: '2026-01-04T06:00:00.000Z', last_trip: '2026-09-10T06:00:00.000Z',
@@ -2123,17 +2135,25 @@ const SP = [
 ];
 const spEvidence = (p) => `${p.canonical.platform} filed \u201C${p.canonical.name}\u201D and `
   + `${p.alias.platform} filed \u201C${p.alias.name}\u201D. Every part of the shorter name `
-  + 'appears in the longer one, which is what one person filed twice usually looks like \u2014 '
+  + `appears in the longer one (${p.alias.name.split(' ').length} of ${p.canonical.name.split(' ').length}), which is what one person filed twice usually looks like \u2014 `
   + 'and is also what two relatives look like. Nothing here proves it either way, which is why '
   + 'it is being asked rather than applied.';
 const spPlateNote = (p) => (p.shared_plates.length
-  ? `Both records have driven ${p.shared_plates.join(', ')} \u2014 the same car, which one `
-    + 'person doing two jobs looks like.'
-  : 'These records have never driven the same car. On a fleet this size that is the ordinary '
-    + 'case and is not evidence either way.');
-const spOut = (p) => ({ ...p, evidence: spEvidence(p), plate_note: spPlateNote(p),
-  phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z',
-  hr_contradiction: p.alias_ext_id === 'drv-4' ? HR_CONTRA[0].evidence : null });
+  ? `Both records have driven the same car: ${p.shared_plates.join(', ')}.`
+  : 'The two records never drove the same car. That is usual in this fleet and proves nothing.');
+/* The merge table's row behind a pair: what the server reads the evidence and
+   the totals from. */
+const spLink = (p) => ({ alias_ext_id: p.alias_ext_id, alias_platform: p.alias.platform, alias_name: p.alias.name,
+  canonical_ext_id: p.canonical.driver_ext_id, canonical_platform: p.canonical.platform, canonical_name: p.canonical.name,
+  basis: p.basis, evidence: spEvidence(p), phone_tail: null });
+const spOut = (p) => ({ ...p, evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
+  phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z', decided_by: p.decided_by || null, decided_at: p.decided_at || null,
+  decided_note: p.decided_note || null, in_totals: countsAsOne(spLink(p)), hr_contradiction: hrAgainst(p.alias_ext_id) });
+/* Every merge the two pages count: the phone pairs, and the names confirmed. */
+const mockMerges = () => [...PHONE_LINKS, ...SP.filter((p) => p.verdict === 'same').map((p) => ({ ...spLink(p),
+  canonical_key: p.canonical.name.toLowerCase(), first_seen_at: '2026-09-11T09:10:00.000Z', last_seen_at: '2026-09-14T09:10:00.000Z',
+  confirmed_at: p.decided_at, confirmed_by: p.decided_by || null }))];
+const mockReckoning = () => mergeReckoning(mockMerges(), { hr: { same: HR_SP.filter((p) => p.verdict === 'same').length } });
 /* HR's proposals, in the queue's own shape — addressed by proposal_id and
    deliberately carrying no alias_ext_id, like the real route. */
 const HR_SP = [{ proposal_id: 1, source: 'hr_roster', basis: 'hr_roster', verdict: null,
@@ -2150,8 +2170,9 @@ const HR_SP = [{ proposal_id: 1, source: 'hr_roster', basis: 'hr_roster', verdic
     + 'platform id HR typed, never by a name. An employer\'s roster is strong evidence but it is not '
     + 'an identifier the platforms share — an id pasted into the wrong row joins two people — so '
     + 'nothing has been merged. This asks.',
-  plate_note: 'Both records have driven L45235 — the same car.',
-  hr_contradiction: HR_CONTRA[0].evidence }];
+  why: mergeEvidence({ basis: 'hr_roster' }), decided_at: null,
+  plate_note: 'Both records have driven the same car: L45235.',
+  hr_contradiction: hrAgainst('drv-7') }];
 
 app.get('/api/same-person', (_req, r) => {
   /* COUNTS ONLY — what #drivers asks for to name the backlog beside its count,
@@ -2171,21 +2192,15 @@ app.get('/api/same-person', (_req, r) => {
   return r.json({
   pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict)],
   decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict)],
-  hr_contradictions: HR_CONTRA,
+  hr_contradictions: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different'),
+  reconcile: mockReckoning(),
   hr_roster: { upload_id: HR_UPLOADS[0].id, export_date: HR_UPLOADS[0].export_date,
     withdrawn: 0, already_one_person: 0 },
-  hr_note: `Pairs marked HR come from HR's roster (export of ${HR_UPLOADS[0].export_date}): platform `
-    + 'ids HR filed under one employee. A verdict on one is RECORDED and folds nobody — an HR '
-    + 'proposal is never applied by this product; promoting a pair into the merge register is a '
-    + 'separate, deliberate edit.',
+  hr_note: `Pairs marked HR are from HR's list of ${saidDay(HR_UPLOADS[0].export_date)}. `
+    + 'Answering merges nothing.',
   conclusive_bases: ['shared_phone', 'shared_email'],
-  why: 'A phone number or an email address on two records is an identifier, so those merge '
-    + 'without asking. These are pairs where the only evidence is that one name sits inside '
-    + 'the other \u2014 which is what one person filed twice looks like, and equally what two '
-    + 'relatives look like. Nothing here has been applied.',
-  refuted_note: 'A pair where both records carry a trip at the same moment in two different '
-    + 'cars is two people, and never reaches this queue \u2014 it is ruled out before the '
-    + 'proposal is written.',
+  why: 'Records with the same phone or email are joined without asking.',
+  refuted_note: 'Records with trips at the same time in two cars are never offered.',
   });
 });
 
@@ -2196,16 +2211,23 @@ app.post('/api/same-person/decide', (req, r) => {
     const hv = req.body.verdict;
     h.verdict = hv === 'undecided' ? null : hv;
     h.decided_by = hv === 'undecided' ? null : 'you';
+    h.decided_at = hv === 'undecided' ? null : new Date().toISOString();
     return r.json({ ok: true, proposal_id: h.proposal_id, verdict: hv, source: 'hr_roster',
-      applied_now: false, spine: null, effect: 'Recorded. Nothing was merged.' });
+      applied_now: false, spine: null, effect: hv === 'same'
+        ? 'Recorded: one driver, as HR says. Nothing was merged. The records stay apart until an admin adds the pair to the merge register.'
+        : hv === 'different' ? 'Recorded: two drivers. HR\'s row for this employee probably carries somebody else\'s account.'
+          : 'Reopened. The pair waits for an answer again.' });
   }
   const p = SP.find((x) => x.alias_ext_id === req.body?.alias_ext_id);
   if (!p) return r.status(404).json({ error: 'no such proposal' });
   const v = req.body?.verdict;
   p.verdict = v === 'undecided' ? null : v;
-  p.decided_by = v === 'same' ? 'you' : p.decided_by;
-  return r.json({ ok: true, alias_ext_id: p.alias_ext_id, verdict: v, applied_now: v === 'same',
-    effect: 'mock' });
+  p.decided_by = v === 'undecided' ? null : 'you';
+  p.decided_at = v === 'undecided' ? null : new Date().toISOString();
+  p.decided_note = v === 'different' ? 'ruled two people by you' : null;
+  return r.json({ ok: true, alias_ext_id: p.alias_ext_id, verdict: v, applied_now: v === 'same', still_one_record: false, spine: null,
+    effect: v === 'same' ? 'Recorded: one driver. The two records are joined on the driver pages now. The money and trip totals count them apart until an admin adds the pair to the merge register.'
+      : v === 'different' ? 'Recorded: two drivers. This pair will not be proposed again.' : 'Reopened. The pair waits for an answer again.' });
 });
 
 app.get('/api/driver/territory', (req, r) => {
@@ -5139,11 +5161,13 @@ app.get('/api/tiers/mix', (_, r) => r.json(
    exists for), and a window past Uber's retention that cannot be asked at all
    and must NOT read as a failure of ours. */
 app.get('/api/coverage/verified', (_, r) => {
-  const w = (fleet, from, to, uber, ours, err, kind = 'month') => ({
+  /* `extra`: trips we hold that Uber's report does not list, which the live
+     answer has in almost every month (864 over 32 on 2026-12-25). */
+  const w = (fleet, from, to, uber, ours, err, kind = 'month', extra = 0) => ({
     fleet_id: fleet, kind, window_from: from, window_to: to,
     verified_at: dayISO(1),
-    uber_rows: err ? null : uber, our_rows: err ? null : ours,
-    in_both: err ? null : ours, uber_only: err ? null : uber - ours, ours_only: 0,
+    uber_rows: err ? null : uber, our_rows: err ? null : ours + extra,
+    in_both: err ? null : ours, uber_only: err ? null : uber - ours, ours_only: err ? null : extra,
     agreement_pct: err || !uber ? null : Math.round((ours / uber) * 1000) / 10,
     outside_window: err ? null : 3, error: err || null, past_retention: !!err,
     /* Trips this fleet's report lists that we hold under the OTHER fleet's
@@ -5166,15 +5190,17 @@ app.get('/api/coverage/verified', (_, r) => {
     })(),
   });
   const windows = [
-    w('ecosine', '2026-07-01', '2026-07-31', 6703, 6703),
+    w('ecosine', '2026-07-01', '2026-07-31', 6703, 6703, null, 'month', 8),
     w('egari', '2026-07-01', '2026-07-31', 2952, 2952),
     w('ecosine', '2026-03-01', '2026-03-31', 17102, 4203),
     w('egari', '2026-03-01', '2026-03-31', 7788, 1862),
     w('ecosine', '2025-08-01', '2025-08-31', 0, 0, 'generate: invalid date range'),
     /* A week window, which sits INSIDE the July month rows above. It must be
        listed and must never be added to the totals — the fixture exists to
-       make a regression on that visible rather than plausible. */
-    w('ecosine', '2026-07-06', '2026-07-12', 1544, 1544, null, 'week'),
+       make a regression on that visible rather than plausible. Three of the
+       month's eight extra trips fall in it, as they would: with none, adding
+       the weeks to the extra trips changed no figure and no check saw it. */
+    w('ecosine', '2026-07-06', '2026-07-12', 1544, 1544, null, 'week', 3),
   ];
   const ok = windows.filter((x) => !x.error);
   const months = ok.filter((x) => x.kind !== 'week');
@@ -5206,8 +5232,11 @@ app.get('/api/coverage/calendar', (_, r) => {
     for (let b = 90; b >= 0; b--) {
       const day = dayISO(b).slice(0, 10);
       if (holeFrom != null && b <= holeFrom && b > holeFrom - holeDays) continue;
-      days.push({ day, rows: Math.round(perDay * (0.7 + Math.random() * 0.6)),
-        plates: 30 + Math.round(Math.random() * 10), drivers: 25 + Math.round(Math.random() * 8) });
+      /* The same answer to the same question, twice: with Math.random here the
+         browser's copy always differed from the live answer, so a page that
+         read it was told "this moved", redrew, asked again, and never stopped. */
+      days.push({ day, rows: Math.round(perDay * (0.7 + ((b * 37) % 60) / 100)),
+        plates: 30 + (b * 7) % 11, drivers: 25 + (b * 5) % 9 });
     }
     const gaps = holeFrom == null ? [] : [{ from: dayISO(holeFrom).slice(0, 10),
       to: dayISO(holeFrom - holeDays + 1).slice(0, 10), days: holeDays }];
@@ -5225,7 +5254,9 @@ app.get('/api/coverage/calendar', (_, r) => {
       gaps_asked_and_empty: gaps[0]?.days || 0,
       gaps_never_asked: gaps[1]?.days || 0,
       gaps_window_failed: gaps[2]?.days || 0,
-      missing_days: holeDays || 0, days };
+      missing_days: holeDays || 0,
+      /* Counted up to yesterday (api/coverage_gaps.js spanGaps through). */
+      days_since_last: 0, missing_to_date: holeDays || 0, open_gap: null, days };
   };
   r.json({ window: [dayISO(90).slice(0, 10), dayISO(0).slice(0, 10)],
     sources: [src('uber', 36, 18, 430), src('fms', null, 0, 260), src('hotel', null, 0, 14),
@@ -5453,44 +5484,52 @@ app.get('/api/analyst/rules', (_, r) => r.json({
 }));
 
 
+/* The daily check's rows as the collector stores them (made-up values), read
+   by the server's own readProbe: whether each answered, and where every field
+   ends up, are decided once. The three readings that were wrong on production
+   on 2026-12-25 are here: a refusal inside a 200, a connection that timed out,
+   and Yango's ledger, whose fields we store under other names. */
 app.get('/api/probe/results', (_, r) => {
-  const f = (key, fill, distinct, values, type = 'string') => ({ key, type, fill_pct: fill, distinct_seen: distinct, values });
-  const surfaces = [
-    { provider: 'uber', surface: 'drivers', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['driverInformation', 'paginationResult'], note: 'OAuth REST',
-      fields: [f('driverId', 100, 50, null), f('email', 100, 50, null), f('firstName', 100, 48, null),
-        f('phoneNumber.countryCode', 100, 1, ['+971']), f('status', 100, 3, ['ACTIVE', 'WAITLIST', 'INACTIVE'])],
-      unmapped: ['driverIdEncrypted', 'phoneNumber.countryCode'] },
-    { provider: 'uber', surface: 'driver-actions', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['driverStatusOverviews'], note: 'OAuth REST',
-      fields: [f('onboardingStatus', 100, 4, ['ONBOARDING_STATUS_ACTIVE', 'ONBOARDING_STATUS_WAITLIST', 'ONBOARDING_STATUS_INACTIVE', 'ONBOARDING_STATUS_PENDING']),
-        f('vehicleInfo.licensePlate', 100, 40, null), f('statusEntries', 52, 1, [null])],
-      unmapped: ['onboardingStatus', 'statusEntries'] },
-    { provider: 'uber', surface: 'trip-report-session', ok: false, http_status: null, record_count: null,
-      top_keys: null, fields: null, unmapped: null,
-      note: 'The trip export needs a supplier.uber.com session cookie, which expires and has to be re-pasted',
-      error: 'Error: UBER_WEB_COOKIE not set (session expired?)' },
-    { provider: 'hotel', surface: 'trip-report', ok: true, http_status: 200, record_count: 135,
-      top_keys: ['data'], note: 'the bookings themselves',
-      fields: [f('paymentMethod', 100, 8, ['cash-driver', 'pos-driver', 'room-charge', 'posted-for-salary', 'hotel-charge', 'cash-supervisor', 'pos-supervisor', 'foc-complimentary']),
-        f('tripZone', 56, 2, ['inside-dubai', 'outside-dubai']), f('type', 100, 3, ['pick_and_drop', 'drop_off', 'hourly']),
-        f('overRun', 100, 2, ['false', 'true']), f('driverStartLat', 97, 654, null), f('roomNumber', 13, 139, null)],
-      unmapped: ['roomNumber', 'tripPurpose', 'stops', 'hotelOperator'] },
-    { provider: 'fms', surface: 'ecosine:GetAlertData', ok: true, http_status: 200, record_count: 220,
-      top_keys: ['Data'], note: 'harsh-driving and power events',
-      fields: [f('Alert Name', 100, 5, ['Harsh Acceleration', 'Harsh Brake', 'Main Power Lost', 'Overspeed', 'Idle']),
-        f('Start Location', 98, 573, null), f('Plate No', 100, 52, null)],
-      unmapped: ['Start Location'] },
-    { provider: 'yango', surface: 'transactions/park/list', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['transactions', 'cursor'], note: 'the park ledger',
-      fields: [f('category_id', 100, 6, ['platform_commission', 'cash_collected', 'partner_service_manual', 'tip', 'fee', 'bonus']),
-        f('amount', 100, 44, null), f('event_at', 100, 50, null)],
-      unmapped: ['category_id', 'event_at'] },
-  ].map((s) => ({ ...s, unmapped_n: s.unmapped ? s.unmapped.length : null,
-    probed_at: new Date(Date.now() - 3600e3).toISOString(), error: s.error || null }));
-  r.json({ surfaces, last_probe: new Date(Date.now() - 3600e3).toISOString(),
-    failing: surfaces.filter((s) => !s.ok).map((s) => ({ provider: s.provider, surface: s.surface, error: s.error })),
-    note: 'Each surface here is one the collectors already call, with the same credentials and the same read-only verb.' });
+  const f = (key, fill, distinct, values, type = 'string') => ({ key, type, fill_pct: fill, distinct_seen: distinct, distinct_capped: !values && type !== 'array', values });
+  const err = (code, hint, msg) => [f('code', 100, 1, [code]), f('error_hint', 100, 1, [hint]), f('message', 100, 1, [msg])];
+  const row = (provider, surface, status, n, fields, x = {}) => ({ provider, surface, ok: status != null && status < 300, http_status: status, record_count: status == null ? null : n,
+    described_n: status == null ? null : Math.min(n, 300), top_keys: null, fields, unmapped: null, error: status != null && status >= 300 ? `HTTP ${status}` : null, note: null, probed_at: new Date(Date.now() - 3600e3).toISOString(), ...x });
+  const refusedBolt = err('503', 'COMPANIES_NOT_ALLOWED', 'NOT_AUTHORIZED');
+  const NF = [f('error', 100, 1, ['Not Found']), f('statusCode', 100, 1, ['404'])];
+  const down = { error: 'TypeError: fetch failed (UND_ERR_CONNECT_TIMEOUT) https://cabman.example/GetIVDData' };
+  r.json(readProbe([
+    row('uber', 'drivers', 200, 50, [f('driverId', 100, 50, null), f('driverIdEncrypted', 100, 50, null), f('email', 100, 50, null), f('firstName', 100, 48, null),
+      f('lastName', 100, 49, null), f('phoneNumber.countryCode', 100, 1, ['+971']), f('phoneNumber.number', 100, 50, null)]),
+    row('uber', 'driver-actions', 200, 50, [f('driverInfo.driverUuid', 100, 50, null), f('driverInfo.firstName', 100, 2, ['Test', 'Sample']),
+      f('onboardingStatus', 100, 4, ['ONBOARDING_STATUS_ACTIVE', 'ONBOARDING_STATUS_WAITLIST', 'ONBOARDING_STATUS_INACTIVE', 'ONBOARDING_STATUS_PENDING']),
+      f('vehicleInfo.licensePlate', 100, 40, null), f('statusEntries', 52, 0, null, 'array')]),
+    row('uber', 'earner-payments', 200, 50, [f('earnerInfo.uuid', 100, 50, null), f('paymentBreakdowns', 100, 0, null, 'array')]),
+    row('uber', 'transactions', 200, 5, [f('transactionInfo.breakDowns', 100, 0, null, 'array'), f('transactionInfo.tripUuid', 100, 5, null), f('transactionInfo.description', 100, 2, ['trip completed order', 'tip'])]),
+    row('uber', 'trip-report-session', null, null, null, { error: 'Error: UBER_WEB_COOKIE not set (session expired?)' }),
+    row('uber', 'cash-block-scope:ecosine', 200, 2, [f('asked', 100, 1, ['cash_block.read']), f('granted', 100, 1, ['no']), f('uber_said', 100, 1, ['invalid_scope'])]),
+    row('uber', 'earner-history:present', 200, 10, [f('money', 100, 1, ['yes'])]),
+    row('uber', 'earner-history:missing', 200, 0, []),
+    row('hotel', 'trip-report', 200, 135, [f('cost', 100, 60, null, 'number'), f('platformFees', 100, 31, null, 'number'), f('netEarnings', 100, 58, null, 'number'),
+      f('paymentMethod', 100, 8, ['cash-driver', 'pos-driver', 'room-charge', 'posted-for-salary', 'hotel-charge', 'cash-supervisor', 'pos-supervisor', 'foc-complimentary']),
+      f('tripZone', 56, 2, ['inside-dubai', 'outside-dubai']), f('type', 100, 3, ['pick_and_drop', 'drop_off', 'hourly']),
+      f('overRun', 100, 2, ['false', 'true']), f('driverStartLat', 97, 654, null, 'number'), f('roomNumber', 13, 139, null), f('driver.lastName', 100, 2, ['One', 'Two']),
+      f('bookingSource', 100, 2, ['portal', 'phone']), f('isFlagged', 100, 1, ['false']), f('driver.password', 100, 1, ['(withheld)'])]),
+    row('fms', 'ecosine:GetAlertData', 200, 220, [f('Alert Name', 100, 5, ['Harsh Acceleration', 'Harsh Brake', 'Main Power Lost', 'Overspeed', 'Idle']),
+      f('Start Location', 98, 573, null), f('Plate No', 100, 52, null), f('Alert Date Time', 100, 219, null)]),
+    row('fms', 'egari:GetVehicleCurrentDetails', 400, 0, []),
+    row('yango', 'transactions/list', 200, 31, [f('category_id', 100, 6, ['platform_ride_fee', 'cash_collected', 'partner_service_manual', 'tip', 'card_toll_road', 'bonus']),
+      f('amount', 100, 24, null), f('event_at', 100, 31, null), f('order_id', 90, 12, null), f('driver_profile_id', 100, 2, ['d-1', 'd-2']), f('currency_code', 100, 1, ['AED']), f('external_event_id', 100, 31, null)]),
+    row('yango', 'orders/list', 200, 8, [f('id', 100, 8, null), f('category', 100, 2, ['econom', 'comfort']), f('driver_profile.name', 100, 2, ['Test Driver One', 'Test Driver Two']),
+      f('driving_at', 100, 8, null), f('events', 100, 0, null, 'array'), f('cancellation_description', 100, 1, ['null'])]),
+    row('bolt', 'ecosine:getDrivers', 200, 0, refusedBolt), row('bolt', 'ecosine:getFleetOrders', 200, 0, refusedBolt),
+    row('bolt', 'egari:getDrivers', 200, 50, [f('driver_uuid', 100, 50, null), f('state', 100, 2, ['active', 'blocked']), f('active_vehicle.model', 100, 3, ['Model 3', 'Model Y', 'Camry']), f('email', 100, 50, null)]),
+    row('bolt', 'egari:getFleetOrders', 200, 21, [f('order_reference', 100, 21, null), f('order_price.ride_price', 50, 11, null, 'number'), f('order_price.commission', 50, 11, null, 'number'),
+      f('order_price.net_earnings', 50, 11, null, 'number'), f('order_price.tip', 50, 2, ['0', '10'], 'number'), f('order_price.toll_fee', 50, 2, ['0', '4'], 'number'),
+      f('order_price.cancellation_fee', 50, 1, ['0'], 'number'), f('order_price.in_app_discount', 50, 2, ['0', '6'], 'number'), f('driver_phone', 100, 9, null)]),
+    row('bolt', 'ecosine:getCompanyEarnings', 404, 0, NF), row('bolt', 'egari:getCompanyEarnings', 404, 0, NF),
+    row('cabman', 'ecosine:GetIVDData', null, null, null, down), row('cabman', 'egari:GetIVDData', null, null, null, down),
+    row('cabman', 'GetIVDData', 200, 48, [f('VehicleID', 100, 48, null), f('state', 100, 2, ['0', '1']), f('FuelTypeName', 100, 3, ['Electric', 'Petrol', 'Hybrid'])], { probed_at: '2026-08-25T07:09:00Z' }),
+  ]));
 });
 
 
@@ -7116,8 +7155,7 @@ app.get('/api/finance/ledger', (_, r) => r.json([
    promoted into the stored key, one the rule made and nobody has promoted, a
    link the names already cover, and one a person overruled — plus the coverage
    figure that stops the page reading as a clean bill of health. */
-app.get('/api/drivers/identity-links', (_, r) => r.json({
-  links: [
+const PHONE_LINKS = [
     { alias_ext_id: '76ede4ae-768b-4126-804b-0b5c88043682', alias_platform: 'uber',
       alias_name: 'Muhammad Khalid', canonical_ext_id: '67483c64055e070d79100112',
       canonical_platform: 'hotel', canonical_name: 'MUHAMMAD KHALIFA AFZAL KHALID',
@@ -7146,29 +7184,25 @@ app.get('/api/drivers/identity-links', (_, r) => r.json({
       phone_tail: '1188', first_seen_at: '2026-09-07T09:10:00.000Z',
       last_seen_at: '2026-09-07T09:10:00.000Z', confirmed_at: null, confirmed_by: null,
       promoted: false },
-  ],
+];
+app.get('/api/drivers/identity-links', (_, r) => r.json({
+  links: mockMerges().map((l) => ({ promoted: false, ...l, in_totals: countsAsOne(l), automatic: isAutomatic(l), why: mergeEvidence(l) })),
   promoted: 2,
+  reconcile: mockReckoning(),
+  hr_disagrees: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different').length,
   rejected: [
     { alias_ext_id: '67483c64055e070d79100114', alias_platform: 'hotel',
       alias_name: 'Sana Ullah Sher Zamin',
       canonical_ext_id: 'b7511fa7-cbdf-4373-8539-c7ae020c31e2', canonical_platform: 'uber',
-      canonical_name: 'Sanaullah Sher Zamin',
+      canonical_name: 'Sanaullah Sher Zamin', basis: 'shared_phone', rejected_at: null, rejected_by: null,
+      why: mergeEvidence({ basis: 'shared_phone', phone_tail: '3311' }),
       evidence: 'uber filed “Sanaullah Sher Zamin” and hotel filed “Sana Ullah Sher Zamin” '
         + 'against the same phone number, ending 3311',
       phone_tail: '3311', rejected_reason: 'two brothers on one handset — settled by a phone call',
       last_seen_at: '2026-09-07T09:10:00.000Z' },
   ],
   coverage: { roster_rows: 289, accounts: 434, with_phone: 268, without_phone: 166 },
-  basis_note: 'Two records the roster gave the same phone number, on two different channels. '
-    + 'A number on three records links nobody, and neither does one that appears twice within '
-    + 'a single channel.',
-  precedence_note: 'A person’s decision wins over the rule in both directions.',
-  reach_note: 'This can only see a record that carries a phone number. Bolt files none at all, '
-    + 'and reaches Uber only because Bolt and the hotel channel file the same full name.',
-  applies_note: 'A link folds the driver directory and the driver pages on the next request. '
-    + 'On its own it does not move person_key, which is a stored column. The rows marked '
-    + 'promoted have been moved into api/identity_map.js, so the stored key carries them and '
-    + 'every rollup folds them too.',
+  ...MERGE_NOTES,
 }));
 
 /* The receipts register. The fixture carries the three cases the page's copy
@@ -8145,10 +8179,18 @@ app.get('/api/platforms', (_, r) => {
 
 app.get('/api/coverage', (_, r) => r.json({
   trips: [
-    { platform: 'uber', n: 30410, from_ts: '2025-08-21T04:00:00Z', to_ts: '2026-08-21T18:00:00Z' },
-    { platform: 'fms', n: 38970, from_ts: '2025-08-21T02:00:00Z', to_ts: '2026-08-21T19:00:00Z' },
-    { platform: 'hotel', n: 1256, from_ts: '2026-07-07T05:00:00Z', to_ts: '2026-08-21T16:00:00Z' },
+    /* The newest booking is measured from NOW, as the live one always is: with
+       the fixed date these carried, Collection health (which calls two days
+       without a trip a source that has stopped) said every source was down. */
+    { platform: 'uber', n: 30410, from_ts: '2025-08-21T04:00:00Z', to_ts: new Date(Date.now() - 40 * 60e3).toISOString() },
+    { platform: 'fms', n: 38970, from_ts: '2025-08-21T02:00:00Z', to_ts: new Date(Date.now() - 25 * 60e3).toISOString() },
+    { platform: 'hotel', n: 1256, from_ts: '2026-07-07T05:00:00Z', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() },
   ],
+  /* The newest booking that carries a price, on the two channels whose money
+     is the price on the booking itself. */
+  priced: [{ platform: 'hotel', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() }],
+  /* The newest card payment, whatever hour the sheet was last read. */
+  cards: { to_day: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10) },
   /* from_ts on all three: the endpoint used to select only a last timestamp,
      so seven of eleven rows on the coverage table had no start date. */
   telemetry: [{ source: 'cabman', n: 412880, from_ts: '2025-08-19T00:00:00Z',
@@ -8165,16 +8207,23 @@ app.get('/api/coverage', (_, r) => r.json({
      the label the table prints. Telemetry carries a real gap so the Missing
      and Largest gap columns have something to render. */
   dataset_calendar: {
-    'telemetry:cabman': { days_with_data: 360, first_day: '2025-08-19', last_day: '2026-08-21',
-      median_rows_per_day: 1140, missing_days: 8, event_driven: false,
+    /* days_since_last / missing_to_date / open_gap: api/coverage_gaps.js
+       spanGaps(days, through) — counted up to yesterday, not to the last row. */
+    'telemetry:cabman': { days_with_data: 360, first_day: '2025-08-19', last_day: dayISO(1).slice(0, 10),
+      median_rows_per_day: 1140, missing_days: 8, days_since_last: 0, missing_to_date: 8, open_gap: null, event_driven: false,
       gaps: [{ from: '2026-03-02', to: '2026-03-07', days: 6 }, { from: '2026-05-11', to: '2026-05-12', days: 2 }] },
     /* Event-driven: a day with no safety event is a quiet day, not a gap. */
     'alerts': { days_with_data: 353, first_day: '2025-09-02', last_day: '2026-08-21',
       median_rows_per_day: 5, missing_days: 12, gaps: [], event_driven: true },
     'ledger': { days_with_data: 196, first_day: '2026-02-06', last_day: '2026-08-20',
       median_rows_per_day: 12, missing_days: 5, gaps: [], event_driven: true },
-    'earnings:uber': { days_with_data: 197, first_day: '2026-02-06', last_day: '2026-08-21',
-      median_rows_per_day: 58, missing_days: 0, gaps: [], event_driven: false },
+    'earnings:uber': { days_with_data: 197, first_day: '2026-02-06', last_day: dayISO(1).slice(0, 10),
+      median_rows_per_day: 58, missing_days: 0, days_since_last: 0, missing_to_date: 0, open_gap: null, gaps: [], event_driven: false },
+    /* A feed that STOPPED: nothing missing inside its own days and eleven days
+       gone since. The page used to print this as "missing none". */
+    'earnings:yango': { days_with_data: 21, first_day: dayISO(32).slice(0, 10), last_day: dayISO(12).slice(0, 10),
+      median_rows_per_day: 3, missing_days: 0, days_since_last: 11, missing_to_date: 11,
+      open_gap: { from: dayISO(11).slice(0, 10), to: dayISO(1).slice(0, 10), days: 11 }, gaps: [], event_driven: false },
   },
   /* Money coverage beside trip coverage. Uber's trip feed reaches back a year
      and its earnings API serves about six months, so half the record has work
@@ -8188,10 +8237,10 @@ app.get('/api/coverage', (_, r) => r.json({
        record, on the page whose subject is what is missing from it. The uber
        row carries an accrual here so the "+ N accrued to …" branch renders;
        yango has none, so the plain case renders too. */
-    { platform: 'uber', n: 4158, from_day: '2026-02-09', to_day: '2026-08-25',
-      to_day_settled: '2026-08-21', days: 194, accrual_days: 4, earnings: 1275353 },
-    { platform: 'yango', n: 62, from_day: '2026-08-01', to_day: '2026-08-21',
-      to_day_settled: '2026-08-21', days: 21, accrual_days: 0, earnings: 8420 },
+    { platform: 'uber', n: 4158, from_day: '2026-02-09', to_day: dayISO(-4).slice(0, 10),
+      to_day_settled: dayISO(1).slice(0, 10), days: 194, accrual_days: 4, earnings: 1275353 },
+    { platform: 'yango', n: 62, from_day: dayISO(32).slice(0, 10), to_day: dayISO(12).slice(0, 10),
+      to_day_settled: dayISO(12).slice(0, 10), days: 21, accrual_days: 0, earnings: 8420 },
   ],
   earnings_gaps: [
     { platform: 'uber', trips_from: '2025-08-21', earnings_from: '2026-02-09', bookings_before: 131687 },
@@ -8287,7 +8336,17 @@ app.get('/api/settings', (_, r) => r.json([
   { key: 'CABMAN_PASS', group: 'CABMAN', label: 'Password', hint: null,
     secret: true, source: 'environment', configured: true, value: '••••••••7f2a', updated_at: null },
   { key: 'HOTEL_TOKEN', group: 'Hotel', label: 'Bearer token', hint: null,
-    secret: true, source: 'settings', configured: true, value: '••••••••b91c', updated_at: '2026-08-20T09:00:00Z' },
+    secret: true, source: 'settings', configured: true, value: '••••••••b91c', updated_at: '2026-08-20T09:00:00Z',
+    /* A token that states its own date and is past it, and one with days left:
+       the two states the page exists to tell apart (jwtExpiry's own shape). */
+    expiry: { expires_at: new Date(Date.now() - 119 * 864e5).toISOString(), days_left: -119, expired: true } },
+  /* Empty on purpose (src/settings.js MAY_BE_EMPTY): counted as optional, not
+     as a credential somebody has to find. */
+  { key: 'HOTEL_EGARI_BASE', group: 'Hotel', label: 'API base url — Egari', hint: null, optional: 'the Ecosine address is used',
+    secret: false, source: 'unset', configured: false, value: '', updated_at: null, seen_by: [] },
+  { key: 'BOLT_REFRESH_TOKEN_EGARI', group: 'Bolt', label: 'Portal refresh token — Egari', hint: 'From the signed-in owner portal',
+    secret: true, source: 'settings', configured: true, value: '••••••••03de', updated_at: '2026-12-18T09:00:00Z',
+    expiry: { expires_at: new Date(Date.now() + 1.7 * 864e5).toISOString(), days_left: 1.7, expired: false } },
   { key: 'BACKFILL_MONTHS', group: 'Collection', label: 'Months of history', hint: 'How far back a backfill reaches',
     secret: false, source: 'environment', configured: true, value: '12', updated_at: null },
 ]));

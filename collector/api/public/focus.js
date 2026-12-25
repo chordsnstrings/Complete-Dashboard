@@ -113,8 +113,12 @@ export function decide(b, view, foot) {
      its own words, and a fold would read as "no data"); an empty state
      (charts.js empty(): "Nothing to show", with the reason); the person's identity
      card at the head of a driver page; and a line that only exists at the
-     width where it is true (.phone-only, e.g. "scroll the chart"). */
-  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, [role="alert"]')) return 'keep';
+     width where it is true (.phone-only, e.g. "scroll the chart"); and the
+     card of a pair somebody is asked to judge (.sp-pair, #same-person), with
+     what their answer did (.sp-said): the sentences there ARE the evidence.
+     The merge HR's list contradicts stood folded behind "1 note" in a panel
+     that looked empty, on the day it was the only pair to settle (2026-12-25). */
+  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';

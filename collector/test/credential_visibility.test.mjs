@@ -50,11 +50,18 @@ check('the table has no column a secret could be written to',
 
 console.log('\ncredential visibility: the page shows the union, not one environment');
 
-const api = readFileSync('api/public/app.js', 'utf8');
+/* What the page DRAWS, since 2026-12-25: these two read the text of app.js,
+   and failed when the page moved to its own file without a word on it
+   changing. REVERSION (run that day): isSet() reading `configured` alone ->
+   the first check fails. */
+const { keptChip } = await import('../api/public/settings.js');
+const kept = (d) => keptChip(d).replace(/<[^>]*>/g, '').trim();
 check('a credential held only by another component reads as held, not as unset',
-  /on \$\{esc\(where\)\}/.test(api) && /others\.length/.test(api), '');
+  kept({ configured: false, seen_by: ['collector'] }) === 'Held by the collector', kept({ configured: false, seen_by: ['collector'] }));
 check('and one held nowhere still reads as unset',
-  /return pill\('unset'\);/.test(api));
+  kept({ configured: false, seen_by: [] }) === 'Not set', kept({ configured: false, seen_by: [] }));
+check('…unless nothing is lost without it, which is said',
+  kept({ configured: false, seen_by: [], optional: 'the other key does the same work' }) === 'Not set, optional');
 check('describeSettings merges the other components in',
   /FROM credential_visibility/.test(src) && /seen_by:/.test(src));
 /* A missing table must not take the Settings page down — it is new, and the
@@ -122,6 +129,33 @@ const both = await q('SELECT DISTINCT component FROM credential_visibility ORDER
 check('a second component records alongside the first, not over it',
   JSON.stringify(both.map((r) => r.component)) === '["api","collector"]',
   JSON.stringify(both));
+
+/* Which keys nothing is lost without (2026-12-25). Settings said "8 keys not
+   set" on a page where none was needed. Each has to be a key the page really
+   offers, with the reason a person reads; a key whose absence stops a source
+   must not be in the list. REVERSION (run that day): UBER_CLIENT_ID added to
+   MAY_BE_EMPTY -> the last check fails. */
+{
+  const { SETTING_DEFS, MAY_BE_EMPTY } = await import('../src/settings.js');
+  const keys = new Set(SETTING_DEFS.map((d) => d.key));
+  const gone = Object.keys(MAY_BE_EMPTY).filter((k) => !keys.has(k));
+  check('every key said to be optional is one the page offers, with its reason', !gone.length && Object.values(MAY_BE_EMPTY).every((w) => w.length > 15), gone.join());
+  const needed = ['UBER_CLIENT_ID', 'UBER_CLIENT_SECRET', 'BOLT_CLIENT_ID', 'YANGO_API_KEY', 'FMS_PASSWORD', 'CABMAN_PASSWORD', 'HOTEL_COOKIE'].filter((k) => keys.has(k));
+  check('…and none a source stops without', needed.length >= 3 && needed.every((k) => !MAY_BE_EMPTY[k]), needed.filter((k) => MAY_BE_EMPTY[k]).join() || `only ${needed.length} known keys`);
+  /* Which ones a job renews (the review of 2026-12-25): Tesla's token lasts
+     eight hours, so Settings asked for a new one every day. REVERSION (run that
+     day): `renews` dropped from the list the page is sent -> fails. */
+  const { RENEWS_ITSELF, describeSettings } = await import('../src/settings.js');
+  /* The function reads through the module's own pool, which has no server here;
+     it is pointed at this file's database, as everything above is. */
+  const { pool } = await import('../src/db.js');
+  pool.query = (...x) => db.query(...x);
+  const sent = await describeSettings();
+  check('a key a job renews is sent with how, and no other key is', Object.keys(RENEWS_ITSELF).every((k) => keys.has(k))
+    && sent.every((s) => (s.renews || null) === (RENEWS_ITSELF[s.key] || null)) && sent.some((s) => s.renews), JSON.stringify(sent.filter((s) => s.renews).map((s) => s.key)));
+  const wordy = SETTING_DEFS.filter((d) => /JWT|the Sources page/.test(d.hint || '')).map((d) => d.key);
+  check('no hint names a page that does not exist', !wordy.length, wordy.join());
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

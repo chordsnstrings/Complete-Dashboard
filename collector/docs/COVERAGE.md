@@ -13412,3 +13412,60 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - Until then the figure shown is Tesla's and is called Tesla's. `range_check` on `/api/tesla/fleet` is the middle error
   when each stretch is predicted from the car's others. It is null until 10 can be tested. **Nothing may call the
   prediction accurate before that number exists.**
+
+## Records and set-up pages — what was measured on production, 2026-12-25 (side stage, lane SD)
+
+### Provider facts
+
+- **FMS serves about 90 days of safety alerts, and refuses an older date with
+  "Authentication failed".** The full-history run of 20 December asked 131 alert
+  ranges per fleet with one login: the 41 before 22 September were refused with
+  that sentence, the 90 from 22 September on were answered. The login is fine;
+  do not change it. `source_health.js refusedAsTooOld()` tells the two apart by
+  the evidence (later ranges of the same kind came back), not by the sentence.
+- **CABMAN stopped sending positions on 11 December 2026, 09:55 Dubai**, while
+  its collector kept running and finishing; the daily check cannot connect to
+  either fleet's endpoint (timeout).
+- **Bolt's `getCompanyEarnings` answers 404 for both fleets**, and its
+  `getDrivers` / `getFleetOrders` answer "not entitled" for Ecosine INSIDE a
+  200. An answer whose only keys are error words is a refusal
+  (`src/provider_fields.js isErrorOnly`).
+- **Yango's 23 empty trip days were asked for and answered with nothing.** The
+  weekly full-history run re-reads them without an error. The same for FMS on
+  28 December 2024 and 4 January 2025.
+- **Yango's statements carry an amount up to 11 October 2026.** Weekly rows after
+  that arrive with no amount in them, and a row with no money is not a day of
+  earnings.
+
+### Traps
+
+- **"Is either record in the merge register" is not "do the totals count them
+  as one".** A record can be in the register as part of ANOTHER pair. By the key
+  both records carry (`personOf`), 463 of 543 merged pairs are one driver in the
+  totals; the register test said 499, and was wrong in both directions (51 and
+  15 pairs). `api/merge_words.js countsAsOne()` is the one test.
+- **The spine folds and never detaches, so "Different drivers" on a pair already
+  folded separates nothing by itself.** The answer says so now and names who has
+  to act; a split is a recorded change like `sql/schema_v101.sql`.
+- **A run that finishes is not data that arrives.** Judge a source by its newest
+  row as well as by its runs, and count a daily feed's missing days up to
+  yesterday, not up to its last row: CABMAN read "113 of 113" for a fortnight.
+- **A source that writes its whole sheet again on every run has "written"
+  just now, always.** The card sheet does (9,046 rows a run). Its age is its
+  newest PAYMENT day (`/api/coverage` `cards.to_day`), never
+  `last_wrote_at` of `network_cards`.
+- **Tesla's access token is always about to expire.** It lasts eight hours and a
+  GitHub job saves a new one every four, so it is not a person's work until it
+  has lapsed (`src/settings.js RENEWS_ITSELF`). `BOLT_REFRESH_TOKEN` lapsed long
+  ago and is not needed: each fleet has its own (`MAY_BE_EMPTY`).
+- **A page test that reloads to see a failed read sees the saved answer
+  instead.** `swr.js` keeps the last answers; clear `localStorage` and
+  `sessionStorage` before the reload (`test/records_edges.test.mjs`).
+- **`focus.js` folds any `p`, `li` or `.sub` over fifteen words.** Text a person
+  must read to answer a question goes in short sentences, table cells, or a
+  container on its keep list (`.sp-pair`, `.sp-said`, `.err`, `[role="alert"]`).
+- **`bandTiles` prints `na` even when a value is given.** Pass `na` only when the
+  value is null.
+- **Tests that read `app.js` as text fail when a page moves to its own file.**
+  Four did on 2026-12-25 without a word on screen having changed; test what the
+  page draws.

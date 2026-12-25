@@ -85,7 +85,7 @@ import { log } from '../src/log.js';
    source_day_coverage does not cover, and a stub here would let a regression
    in that computation pass while the page silently went back to saying "not a
    dated source" about the longest feed the product holds. */
-import { spanGaps } from '../api/coverage_gaps.js';
+import { spanGaps, lastWholeDay } from '../api/coverage_gaps.js';
 /* The ledger source's own module, real rather than stubbed for the same reason
    spanGaps is: the statement-import route records its run through these, and a
    stub here would let the count(*)-over-the-whole-table form come back without
@@ -180,7 +180,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     q, wrap, range, F, FB, W, DAYWIN, CANON, quote, endOfDay, requireAdmin, win, winDays,
     dubaiSpanSql, CANCEL_CASE, DROPPED_SQL, DECLINED_SQL,
     grainOf, previousWindow, foldGrain, GRAINS, PERIODS, isPeriod, periodPartial,
-    isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps,
+    isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps, lastWholeDay,
     IDENTITY_DOCS, stripIdentity, withheldNote, photoHref, withPhotos, personMap,
     hrForCompliance, fleetRoster, rosterFor, excludedPlates, exclusionNote,
     refIds, peopleFor, attachPeople, log,

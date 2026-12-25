@@ -23,6 +23,7 @@
    410.10); the driver page's profile ids are 401 + i (401 has a wallet, 402
    is on the fleet wallet, the rest have none). Synthetic names only. */
 import { harness, settle } from './arkiv_pages.mjs';
+import { whySuggested } from '../api/public/charging_review.js';
 
 const { check, start, open, done } = harness('PowerDrive on the directory, the money tab and the vehicle page');
 await start();
@@ -119,14 +120,14 @@ for (const skin of ['arkiv', 'classic']) {
     const vis = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent !== null && !e.hidden).length;
     const btn = (panel) => document.querySelector(`[data-panel="${panel}"] .foldbtn`)?.textContent.trim() || '';
     return { wallets: vis('[data-panel="charging-wallets"] tbody tr'), wBtn: btn('charging-wallets'),
-      review: vis('[data-panel="charging-review"] li'), rBtn: btn('charging-review'),
+      review: vis('[data-panel="charging-review"] tbody tr'), rBtn: btn('charging-review'),
       cars: vis('[data-panel="charging-cars"] tbody tr'), cBtn: btn('charging-cars') };
   });
   check('the wallets, the queue and the cars show their first rows and say how many more there are',
     r.wallets === 12 && /Show the other 18 wallets/.test(r.wBtn) && r.review === 10 && /Show the other 15 suggestions/.test(r.rBtn)
     && r.cars === 12 && /Show the other 8 cars/.test(r.cBtn), JSON.stringify(r));
   await page.click('[data-panel="charging-review"] .foldbtn');
-  const opened = await page.evaluate(() => [...document.querySelectorAll('[data-panel="charging-review"] li')].filter((e) => !e.hidden).length);
+  const opened = await page.evaluate(() => [...document.querySelectorAll('[data-panel="charging-review"] tbody tr')].filter((e) => !e.hidden).length);
   check('…and the queue opens whole on a click', opened === 25, String(opened));
   await ctx.close();
 }
@@ -203,7 +204,7 @@ for (const skin of ['arkiv', 'classic']) {
      · the wallets themselves are one click away, on #charging;
      · the suggestions are the route's, each with its reason and both
        buttons;
-     · "Same person" / "Not this person" send exactly the pair on screen and
+     · "Same driver" / "Not this driver" send exactly the pair on screen and
        the decision, and the queue is read again after each;
      · PowerDrive not read yet: the reason and no figure; the queue not
        readable: said in words, and the pairs still draw. */
@@ -214,7 +215,7 @@ const until = async (page, f, ms = 10000) => {
 };
 const queueText = (page) => page.evaluate((s) => {
   const b = document.querySelector(`${s} .pbody`);
-  return { t: b?.textContent.replace(/\s+/g, ' ').trim() || '', li: b?.querySelectorAll('li').length ?? null,
+  return { t: b?.textContent.replace(/\s+/g, ' ').trim() || '', rows: b?.querySelectorAll('tbody tr').length ?? null,
     btn: b?.querySelectorAll('button').length ?? null, pairs: document.querySelectorAll('#view .sp-pair').length };
 }, SPQ);
 for (const skin of ['arkiv', 'classic']) {
@@ -222,9 +223,9 @@ for (const skin of ['arkiv', 'classic']) {
   {
     const { ctx, page, answers } = await open(skin, 'same-person');
     const heads = await page.evaluate(() => [...document.querySelectorAll('#view .panel>h3')].map((h) => h.textContent.trim()));
-    const at = heads.indexOf('PowerDrive wallets to confirm');
+    const at = heads.indexOf('Charging accounts (PowerDrive) to match');
     check('the panel is on the page, between the pairs waiting and the pairs answered',
-      at > 0 && heads[at - 1] === 'Waiting for an answer' && heads[at + 1] === 'Already answered', JSON.stringify(heads));
+      at > 0 && heads[at - 1] === 'Pairs to review' && heads[at + 1] === 'Decisions so far', JSON.stringify(heads));
     /* REVERSION (run 2026-11-04): the panel appended after "Already
        answered" instead -> this check fails (both skins); the panel not
        appended at all -> this check and the three below fail. */
@@ -245,11 +246,13 @@ for (const skin of ['arkiv', 'classic']) {
        one line) and passes under classic, which focus.js never marks. */
     check('…and the wallets themselves are one click away, on Charging', /^#charging\b/.test(cap?.link || ''), JSON.stringify(cap));
     const real = answers.find((a) => a.path === '/api/charging/review')?.body;
-    const items = await page.$$eval(`${SPQ} li`, (li) => li.map((x) => ({ t: x.textContent.replace(/\s+/g, ' '),
+    /* A table since 2026-12-25, and the reason in plain words
+       (charging_review.js whySuggested); the route's own reason is unchanged. */
+    const items = await page.$$eval(`${SPQ} tbody tr`, (li) => li.map((x) => ({ t: x.textContent.replace(/\s+/g, ' '),
       b: [...x.querySelectorAll('button')].map((b) => b.textContent) })));
     check('…the route’s suggestions, each with its reason and both buttons',
       !!real && real.review.length === 2 && items.length === 2 && items.every((x, i) => x.t.includes(real.review[i].yc_name)
-        && x.t.includes(real.review[i].our_name) && x.t.includes(real.review[i].reason) && x.b.join('|') === 'Same person|Not this person'),
+        && x.t.includes(real.review[i].our_name) && x.t.includes(whySuggested(real.review[i].reason)) && x.b.join('|') === 'Same driver|Not this driver'),
       JSON.stringify(items));
     /* A decision is the reader's, sent as exactly the pair on screen; the
        queue is read again after it (this page's own `again`). */
@@ -263,14 +266,14 @@ for (const skin of ['arkiv', 'classic']) {
     /* Guarded, so a page without the queue fails the check below instead of
        dying on a click that waits 30 s for a button that is not there. */
     if (items.length === 2) {
-      await page.click(`${SPQ} li:nth-child(1) button.btn:not(.ghost)`);
+      await page.click(`${SPQ} tbody tr:nth-child(1) button.btn:not(.ghost)`);
       await until(page, () => reads() > r0);
-      await until(page, async () => (await page.$$(`${SPQ} li button:not([disabled])`)).length === 4);
+      await until(page, async () => (await page.$$(`${SPQ} tbody button:not([disabled])`)).length === 4);
       const r1 = reads();
-      await page.click(`${SPQ} li:nth-child(2) button.ghost`);
+      await page.click(`${SPQ} tbody tr:nth-child(2) button.ghost`);
       await until(page, () => reads() > r1);
     }
-    check('"Same person" and "Not this person" send that customer, that person and the decision — and the queue is read again after each',
+    check('"Same driver" and "Not this driver" send that customer, that person and the decision — and the queue is read again after each',
       sent.length === 2 && sent[0].yc_user_id === 'yc-r1' && sent[0].person_id === 105 && sent[0].decision === 'confirm'
       && sent[1].yc_user_id === 'yc-r2' && sent[1].person_id === 106 && sent[1].decision === 'refuse' && reads() === r0 + 2,
       JSON.stringify({ sent, reads: [r0, reads()] }));
@@ -289,7 +292,7 @@ for (const skin of ['arkiv', 'classic']) {
     await until(page, async () => /could not be read/.test((await queueText(page)).t));
     const e = await queueText(page);
     check('the queue not readable: the panel says so in words, and the pairs around it still draw',
-      /The queue could not be read: 500 internal: the database did not answer/.test(e.t) && e.li === 0 && e.pairs > 0, JSON.stringify(e));
+      /The queue could not be read: 500 internal: the database did not answer/.test(e.t) && e.rows === 0 && e.pairs > 0, JSON.stringify(e));
     /* REVERSION (run 2026-11-04): readReview without its .catch -> this
        check fails (the panel stays on its skeleton, and the rejection is a
        page error). */
@@ -301,7 +304,7 @@ for (const skin of ['arkiv', 'classic']) {
       '/api/charging/review': (_q, real) => ({ ...real, customers: 0, why: unread, review: [], unplaced: [] }) } });
     const q = await queueText(page);
     check('PowerDrive not read yet: the panel gives the reason and no figure — no suggestion, no button, no count',
-      q.t.includes(unread) && q.li === 0 && q.btn === 0 && !/\d/.test(q.t) && q.pairs > 0, JSON.stringify(q));
+      q.t.includes(unread) && q.rows === 0 && q.btn === 0 && !/\d/.test(q.t) && q.pairs > 0, JSON.stringify(q));
     /* REVERSION (run 2026-11-04): drawReview's unread branch keyed on the
        list alone (`w.why ||` dropped) -> this check fails: the panel says
        "Nothing waiting", a claim nobody measured, in place of the reason. */

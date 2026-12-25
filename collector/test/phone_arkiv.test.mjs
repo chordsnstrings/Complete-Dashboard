@@ -897,32 +897,43 @@ console.log('\n4.8 · Unauthorized: 00, the coverage note under the claim it qua
   await q2.close();
 }
 
-console.log('\n4.9 · Sources: 00, every collector numbered and marked, and every error whole');
+console.log('\n4.9 · Sources: 00, one row per source in the desktop’s words, and a reason never cut');
+/* Rewritten 2026-12-25 with the screen: one row per RUN, "uber_fleet ·
+   ecosine", "partial", and OK for a feed that had been silent a fortnight.
+   REVERSION (run that day): `coverage` not passed to sourceStates() -> the
+   check on the feed that stopped fails. */
 {
   const key = '/api/status';
   const st = ans(key);
-  const long = 'upstream said 401: the session cookie was refused by the fleet portal after it rotated; '
-    + 'paste a new one on Settings → credentials and the next run collects the missed days';
-  /* One collector given an error longer than the old row's seventy characters. */
-  const withErr = st.map((r, i) => (i === 0 ? { ...r, status: 'error', error: long } : r));
-  const p = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, withErr) });
+  const long = 'something the portal had never said before: it rotated and wants the whole form filled in again '
+    + 'before it hands anything back to anybody who asks';
+  const { sourceStates, STATE_WORD } = await import('../api/public/source_health.js');
+  /* Uber given an error no phrase covers; the hotel’s newest trip five days old. */
+  const withErr = st.map((r) => (r.source === 'uber' ? { ...r, status: 'error', error: long, failed_windows: [] } : r));
+  const now = Date.parse(fixture.at);
+  const ago = (h) => new Date(now - h * 36e5).toISOString();
+  const cov = { trips: [{ platform: 'hotel', to_ts: ago(5 * 24) }, { platform: 'uber', to_ts: ago(1) }], telemetry: [{ source: 'cabman', last_poll: ago(0.2) }] };
+  const both = withAnswer(key, withErr);
+  both.answers['/api/coverage'] = { status: 200, type: 'application/json', body: JSON.stringify(cov) };
+  const p = await phonePage(browser, { skin: 'arkiv', fixture: both });
   await p.open('sources');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-rows .m-row')].map((r) => ({
-    t: r.querySelector('.k b').textContent, sub: r.querySelector('.k span').textContent, ch: r.dataset.ch || null,
+    t: r.querySelector('.k b').textContent, sub: r.querySelector('.k span').textContent, v: r.querySelector('.v b').textContent, ch: r.dataset.ch || null,
     wrap: r.classList.contains('wrapsub'), h: r.querySelector('.k span').scrollWidth <= r.querySelector('.k span').clientWidth + 1 })));
-  check('00 heads the statement, then Every collector as a numbered section',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'head:Every collector', 'm-rows']), o.join(' → '));
-  const e = m.find((x) => x.sub.startsWith('upstream said 401'));
-  check('an error is printed whole, and wraps rather than being cut', e && e.sub === long && e.wrap && e.h, JSON.stringify(e));
+  const want = sourceStates(withErr, cov, now);
+  check('00 heads the statement, then every source as a section',
+    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'head:Every source', 'm-rows']), o.join(' → '));
+  check('one row per source, the same states and the same words as the desktop, the worst first', JSON.stringify(m.map((x) => [x.t, x.v])) === JSON.stringify(want.map((x) => [x.label, STATE_WORD[x.state]])), JSON.stringify([m.map((x) => [x.t, x.v]), want.map((x) => [x.label, x.state])]));
+  const hot = m.find((x) => x.t === 'Hotel');
+  check('a feed whose newest row is five days old is down, though its runs finish', hot?.v === 'Down' && /no new trips arrive/.test(hot.sub), JSON.stringify(hot));
+  const e = m.find((x) => x.t === 'Uber');
+  check('a reason nothing here has a phrase for is printed whole, and wraps rather than being cut', e && e.sub.startsWith(long) && e.wrap && e.h, JSON.stringify(e));
+  check('no code name on the screen', !m.some((x) => /_|\bpartial\b|\berror\b|ecosine|egari/.test(`${x.t} ${x.v}`)), JSON.stringify(m.map((x) => x.t)));
   const { channelKey } = await import('../api/public/tokens.js');
-  check('a collector that feeds one of the six channels is marked with it (uber_fleet is Uber); any other by nothing',
-    m.length > 3 && m.every((x) => x.ch === channelKey(x.t.split(' · ')[0]))
-      && m.some((x) => x.ch === null),
-    m.map((x) => `${x.t}:${x.ch}`).join(' '));
+  const bySrc = want.map((x) => channelKey(x.source));
+  check('a source that is one of the six channels is marked with it; any other by nothing', JSON.stringify(m.map((x) => x.ch)) === JSON.stringify(bySrc) && bySrc.some((x) => x === null), m.map((x) => `${x.t}:${x.ch}`).join(' '));
   await p.close();
-  /* "…while the old phone keeps its seventy characters" was removed with the
-     Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
 console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reasons in place of dashes');

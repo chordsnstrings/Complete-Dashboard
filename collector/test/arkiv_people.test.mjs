@@ -1497,53 +1497,92 @@ if (want('hr-roster')) {
   }
 }
 
-/* ══ #identity ════════════════════════════════════════════════════════════ */
+/* ══ #identity ════════════════════════════════════════════════════════════
+   Rebuilt 2026-12-25 (identity.js says why). REVERSIONS, each run that day by
+   putting the old behaviour back and watching the named check fail:
+     the row's evidence printing the stored sentence  -> "no row still says it is
+       being asked" fails;
+     the statement counting `promoted` instead of the person key
+       (api/merge_words.js)                           -> covered by
+       test/merge_words.test.mjs, which has no browser;
+     an automatic pair's Confirmed column reading "no date recorded"
+                                                      -> "an automatic pair says
+       it was automatic" fails;
+     'identity' taken out of NO_FILTER (data.js)      -> "no control is offered
+       that the page ignores" fails. */
 if (want('identity')) {
   console.log('\n#identity');
-  /* Synthetic name-basis links beside the mock's phone ones — the shape
-     production carries (365 of 433 on a name) and the mock does not. */
-  const nameLinks = (q, real) => ({ ...real, links: [...(real.links || []),
-    ...['similar_name', 'same_name', 'shared_car_name', 'similar_name', 'shared_email'].map((b, i) => ({
-      alias_ext_id: `syn-a-${i}`, alias_platform: ['bolt', 'hotel', 'yango', 'bolt', 'uber'][i], alias_name: `Synthetic Alias ${i}`,
-      canonical_ext_id: `syn-c-${i}`, canonical_platform: 'uber', canonical_name: `Synthetic Person ${i}`, canonical_key: `synthetic person ${i}`,
-      basis: b, evidence: `synthetic ${b} evidence`, phone_tail: null, first_seen_at: `2026-09-1${i}T09:00:00.000Z`,
-      last_seen_at: `2026-09-1${i}T09:00:00.000Z`, confirmed_at: i < 2 ? '2026-09-20T10:00:00.000Z' : null, confirmed_by: null, promoted: i === 0 })) ] });
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+  /* Name pairs beside the mock's phone ones, in the shape and proportion
+     production carries (438 of 543), and enough of them to fold. */
+  const { countsAsOne, isAutomatic, mergeEvidence, mergeReckoning } = await import('../api/merge_words.js');
+  const nameLinks = (q, real) => {
+    const links = [...(real.links || []), ...Array.from({ length: 15 }, (_, i) => {
+      const basis = ['similar_name', 'same_name', 'shared_car_name', 'similar_name', 'shared_email'][i % 5];
+      const l = { alias_ext_id: `syn-a-${i}`, alias_platform: ['bolt', 'hotel', 'yango', 'uber', 'uber'][i % 5], alias_name: basis === 'same_name' ? `Synthetic Person ${i}` : `Synthetic ${i}`,
+        canonical_ext_id: `syn-c-${i}`, canonical_platform: 'uber', canonical_name: `Synthetic Person ${i}`, canonical_key: `synthetic person ${i}`,
+        basis, evidence: 'Every part of the shorter name appears in the longer one (2 of 3). Nothing here proves it either way, which is why it is being asked rather than applied.',
+        phone_tail: null, first_seen_at: '2026-09-11T09:00:00.000Z', last_seen_at: '2026-09-11T09:00:00.000Z',
+        confirmed_at: basis === 'shared_email' ? null : '2026-09-20T10:00:00.000Z', confirmed_by: null, promoted: false };
+      return { ...l, in_totals: countsAsOne(l), automatic: isAutomatic(l), why: mergeEvidence(l) };
+    })];
+    return { ...real, links, reconcile: mergeReckoning(links, { hr: { same: 4 } }) };
+  };
+  const n = (v) => (+v || 0).toLocaleString('en-US');
   {
     const { ctx, page, answer } = await open('arkiv', 'identity', { fixtures: { '/api/drivers/identity-links': nameLinks } });
     const s = await shape(page);
     const d = answer('/api/drivers/identity-links');
-    const L = d.links || [];
-    const names = L.filter((r) => /name/.test(r.basis || '')).length;
-    const n = (v) => (+v || 0).toLocaleString('en-US');
-    check('00: Records joined the hero, the joins split by basis (shared_email included)', s.hero === 'Records joined' && s.values['Records joined'] === n(L.length)
-      && s.values['Joined on a shared phone'] === n(L.filter((r) => (r.basis || 'shared_phone') === 'shared_phone').length)
-      && s.values['Joined on a name'] === n(names) && s.values['Joined on an email'] === n(L.filter((r) => r.basis === 'shared_email').length), JSON.stringify(s.values));
-    check('the Records joined sub-line stops calling every link a pair no name could reach', s.subs['Records joined'] === `${n(L.length - names)} on a number or an address, ${n(names)} on a name`, s.subs['Records joined']);
-    const rows = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => / joined as one person$/.test(x.querySelector('h3')?.textContent || ''));
-      const th = p ? [...p.querySelectorAll('thead th')].map((x) => x.textContent.replace(/[▲▼↑↓]/g, '').trim()) : [];
-      return p ? [...p.querySelectorAll('tbody tr')].map((tr) => ({ by: tr.children[th.indexOf('Joined by')]?.textContent.trim(), could: tr.children[th.indexOf('Could the names have done it?')]?.textContent.trim() })) : []; });
-    const nameRows = rows.filter((r) => !/^phone ···/.test(r.by));
-    check('CORRECTNESS: a name-basis link says what joined it and "Yes — the name is the evidence"; no empty phone tail anywhere',
-      rows.length > 0 && !rows.some((r) => r.by === 'phone ···') && nameRows.filter((r) => /name/.test(r.by)).every((r) => r.could === 'Yes — the name is the evidence')
-      && nameRows.some((r) => r.by === 'a shared email' && r.could === 'No'), JSON.stringify(rows));
-    const sub = await txtOf(page, '#view .panel p.cap');
-    check('the table\'s subtitle names what the rows rest on, not "the same phone number"', !/same phone number/.test(await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((x) => / joined as one person$/.test(x.querySelector('h3')?.textContent || ''))?.querySelector('p.cap')?.textContent || '')), sub);
-    const basis = await page.evaluate(() => [...document.querySelectorAll('[data-panel="id-basis"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.trim()]));
-    check('01 what joined them: one bar per basis, with how many are in every total', basis.length === new Set(L.map((r) => r.basis || 'shared_phone')).size
-      && basis.every(([, v]) => / in every total$/.test(v)), JSON.stringify(basis));
-    const pairs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="id-pairs"] .hb .v')].reduce((a, v) => a + +v.textContent.replace(/[^\d]/g, ''), 0));
-    check('02 the channel pairs: every link once', pairs === L.length, String(pairs));
-    const found = await page.evaluate(() => !!document.querySelector('[data-panel="id-found"] svg'));
-    check('03 when each link was first found', found);
-    const fold = await page.evaluate(() => ({ fold: !!document.querySelector('[data-fold="id-links"], [data-key="id-links"]') || /Show the other/i.test(document.querySelector('#view').textContent) }));
-    check('the pair table kept (folded at twelve), the Overruled table kept', s.heads.includes('Overruled by a person') && (L.length <= 12 || fold.fold), JSON.stringify([s.heads, fold]));
+    const L = d.links, R = d.reconcile;
+    const ok = L.filter((r) => r.in_totals).length;
+    check('00: the merged pairs the hero, and how many the totals count as one driver', s.hero === 'Merged pairs of records'
+      && s.values['Merged pairs of records'] === n(L.length) && s.values['One driver in every total'] === n(ok)
+      && s.values['Driver pages only'] === n(L.length - ok) && ok > 0 && ok < L.length, JSON.stringify(s.values));
+    check('…the accounts with and without a phone', s.values['Platform accounts'] === n(d.coverage.accounts)
+      && s.values['With a phone number'] === n(d.coverage.with_phone) && s.values['Without a phone number'] === n(d.coverage.without_phone), JSON.stringify(s.values));
+    const lede = await page.evaluate(() => document.querySelector('.ans')?.textContent.replace(/\s+/g, ' ') || '');
+    check('the first line says how many are merged, how many count, and who has to act', lede.includes(`${n(L.length)} pairs of records are merged into single drivers`)
+      && lede.includes(`${n(ok)} count as one driver`) && /ask an admin to add them/.test(lede), lede.slice(0, 400));
+    const st = await page.evaluate(() => { const p = document.querySelector('[data-panel="id-basis"]');
+      const row = (tr) => [...tr.children].map((c) => c.textContent.trim());
+      return { rows: [...p.querySelectorAll('tbody tr')].map(row), foot: [...p.querySelectorAll('tfoot tr')].map(row)[0], text: p.textContent }; });
+    const num = (x) => +String(x).replace(/[^\d]/g, '');
+    const lines = st.rows.filter((r) => !/^All pairs joined on a name/.test(r[0]));
+    check('01 the statement adds up: the lines make the total, and each line is counted as one or not', num(st.foot[1]) === L.length
+      && lines.reduce((a, r) => a + num(r[1]), 0) === L.length && st.rows.every((r) => num(r[1]) === num(r[2]) + num(r[3]))
+      && lines.length === R.by_basis.length, JSON.stringify(st));
+    check('…with the names as a subtotal, and how Possible duplicates’ count meets it', st.rows.some((r) => /^All pairs joined on a name/.test(r[0]) && num(r[1]) === R.on_names)
+      && st.text.includes(`Possible duplicates counts ${n(R.confirmed_same)} confirmed: these ${n(R.on_names)}, and 4 from HR’s list.`), st.text.slice(-300));
+    const table = () => page.evaluate(() => { const p = document.querySelector('[data-panel="id-links"]');
+      return { on: p.querySelector('.chip.on')?.textContent, shown: [...p.querySelectorAll('tbody tr')].filter((t) => !t.hidden).length,
+        rows: [...p.querySelectorAll('tbody tr')].map((tr) => ({ ev: tr.children[2].querySelector('summary')?.textContent, more: tr.children[2].querySelector('p')?.textContent,
+          tot: tr.children[3].textContent.trim(), conf: tr.children[4].textContent.replace(/\s+/g, ' ').trim(), rec: tr.children[1].textContent.trim() })),
+        foot: p.querySelector('tfoot')?.textContent.replace(/\s+/g, ' ').trim() }; });
+    const t = await table();
+    check('the pairs, folded at twelve, every one built, with a total row', t.rows.length === L.length && t.shown === 12 && t.foot.includes(`${L.length} pairs`) && t.foot.includes(`${ok} yes`), JSON.stringify([t.rows.length, t.shown, t.foot]));
+    check('CORRECTNESS: no row still says it is being asked; each says what was found in a few words, the rest one click away',
+      t.rows.every((r) => r.ev && r.ev.split(' ').length <= 8 && r.more && !/asked rather|either way/.test(r.ev + r.more)), JSON.stringify(t.rows.slice(0, 5)));
+    check('CORRECTNESS: a pair the totals still count apart says "Driver pages only", and only such a pair', t.rows.filter((r) => /Driver pages only/i.test(r.tot)).length === L.length - ok
+      && t.rows.filter((r) => r.tot === 'Yes').length === ok, JSON.stringify(t.rows.map((r) => r.tot)));
+    check('an automatic pair says it was automatic, never "not yet"', t.rows.filter((r) => /^Automatic/.test(r.conf)).length === R.automatic && !t.rows.some((r) => /not yet/.test(r.conf)), JSON.stringify(t.rows.map((r) => r.conf)));
+    check('a confirmation with no name says so on its own row', t.rows.filter((r) => /reviewer not recorded/.test(r.conf)).length === L.filter((r) => r.confirmed_at && !r.confirmed_by).length);
+    await page.click('[data-panel="id-links"] .chip[data-v="pages"]');
+    const t2 = await table();
+    check('"Driver pages only" narrows the table to the admin’s list', t2.rows.length === L.length - ok && t2.rows.every((r) => /Driver pages only/i.test(r.tot)) && /Driver pages only/.test(t2.on), JSON.stringify([t2.on, t2.rows.length]));
+    await page.click('[data-panel="id-links"] .chip[data-v="all"]');
+    await page.fill('[data-panel="id-links"] input[type="search"]', 'synthetic person 3');
+    const t3 = await table();
+    check('the search finds one driver', t3.rows.length === 1, String(t3.rows.length));
+    const pairs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="id-pairs"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), +h.querySelector('.v').textContent.replace(/[^\d]/g, '')]));
+    check('the platforms the pairs join: every pair once, and two accounts on one platform said as that', pairs.reduce((a, [, v]) => a + v, 0) === L.length
+      && pairs.some(([k]) => k === 'Two Uber accounts, one driver'), JSON.stringify(pairs));
+    check('what a person refused is kept', s.heads.includes('Ruled two drivers'), JSON.stringify(s.heads));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const conf = L.filter((r) => r.confirmed_at); const anon = conf.filter((r) => !r.confirmed_by).length;
-    check('†: the confirmations with no name counted; the reach and applies notes moved there', (anon ? ab['A name on a confirmation']?.fig === `${anon} of ${conf.length}` : !!ab['A name on a confirmation']?.none)
-      && ab['What the rule can see']?.why === d.reach_note && ab['Where a link applies']?.why === d.applies_note, JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    check('†: the confirmations with no name counted; what it cannot see and where a merge counts, there', ab['Who confirmed a pair']?.fig === `${anon} of ${conf.length}`
+      && ab['What the automatic match can see']?.why === d.reach_note && ab['Where a merge counts']?.why === d.applies_note, JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no code name reaches the reader', !/person_key|identity_map|schema_v|stored key|rollup|same_name|similar_name/.test(words), (words.match(/person_key|identity_map|schema_v|stored key|rollup|same_name|similar_name/) || [])[0]);
+    check('no control is offered that the page ignores', await page.evaluate(() => ![...document.querySelectorAll('.seg button, [data-range], #fPlatform, #fFleet, .tb-range')].some((x) => x.offsetParent !== null)));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     await ctx.close();
   }
@@ -1554,68 +1593,100 @@ if (want('identity')) {
   }
 }
 
-/* ══ #same-person ═════════════════════════════════════════════════════════ */
+/* ══ #same-person ═════════════════════════════════════════════════════════
+   Rebuilt 2026-12-25 (sameperson.js says why). REVERSIONS, each run that day:
+     .sp-pair taken out of focus.js's keep list  -> "the merge HR disagrees with
+       is read without opening anything" fails: that is the defect the audit
+       found, a panel that looked empty;
+     the contradictions appended after the queue -> the order check fails;
+     the empty queue's sentence as a note()      -> "an empty queue says so on
+       its face" fails;
+     the effect of an answer not printed         -> "what the answer did is
+       printed" fails. */
 if (want('same-person')) {
   console.log('\n#same-person');
-  /* Twenty synthetic answered pairs beside the mock's, so the fold and the
-     verdict filter have something to fold. */
+  /* Twenty synthetic answered pairs beside the mock's, so the fold, the search
+     and the filter have something to narrow. */
   const many = (q, real) => {
     const base = (real.decided || [])[0] || (real.pending || [])[0];
     const extra = Array.from({ length: 20 }, (_, i) => ({ ...base, alias_ext_id: `syn-sp-${i}`, proposal_id: undefined,
-      verdict: i % 4 === 0 ? 'different' : 'same', decided_by: null, decided_note: i % 4 === 0 ? 'synthetic: two people' : null,
-      alias: { ...(base?.alias || {}), trips: 10 + i, platform: 'bolt' }, canonical: { ...(base?.canonical || {}), trips: 5, platform: 'uber' } }));
+      verdict: i % 4 === 0 ? 'different' : 'same', decided_by: i === 1 ? 'Test Reviewer' : null, decided_note: i % 4 === 0 ? 'synthetic: two people' : null,
+      decided_at: i === 4 ? null : `2026-10-${String(i + 1).padStart(2, '0')}T08:00:00.000Z`,
+      alias: { ...(base?.alias || {}), driver_ext_id: `syn-${i}`, name: `Synthetic Alias ${i}`, trips: 10 + i, platform: 'bolt' }, canonical: { ...(base?.canonical || {}), trips: 5, platform: 'uber' } }));
     return { ...real, decided: [...(real.decided || []), ...extra] };
   };
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+  const n = (v) => (+v || 0).toLocaleString('en-US');
   {
     const { ctx, page, answer } = await open('arkiv', 'same-person', { fixtures: { '/api/same-person': many } });
     const s = await shape(page);
     const d = answer('/api/same-person');
-    const same = d.decided.filter((p) => p.verdict === 'same');
-    /* Each record once: the synthetic pairs reuse one canonical record, so a
-       pair-by-pair sum would count it twenty times. */
-    const recs = new Map();
-    same.forEach((p) => [p.alias, p.canonical].forEach((x) => { if (x?.driver_ext_id != null) recs.set(`${x.platform}|${x.driver_ext_id}`, +x.trips || 0); }));
-    const folded = [...recs.values()].reduce((a, x) => a + x, 0);
-    const n = (v) => (+v || 0).toLocaleString('en-US');
-    check('00: waiting the hero; confirmed, ruled, and the trips on the records the "same" verdicts join, each record once (new)', s.hero === 'Waiting for you'
-      && s.values['Waiting for you'] === n(d.pending.length) && s.values['Confirmed one person'] === n(same.length)
-      && s.values['Trips on the records they join'] === n(folded), JSON.stringify([s.values, folded]));
-    const q = s.heads.indexOf('Waiting for an answer'); const a = s.heads.indexOf('Already answered');
-    /* PowerDrive's "Wallets to confirm" sits between the two since 2026-11-04
-       (the operator: "yes add it to the same person page too") — the two
-       questions this page asks side by side, then what has been answered;
-       sameperson.js powerDriveQueue says why. The pairs waiting still lead.
-       test/charging_views.test.mjs checks the panel itself.
-       REVERSION (run 2026-11-04): the panel not appended -> this check
-       fails. */
-    check('the queue in full, first; then PowerDrive’s wallets to confirm; then the answered',
-      q > 0 && s.heads[q + 1] === 'PowerDrive wallets to confirm' && a === q + 2, JSON.stringify(s.heads));
-    const cards = await page.evaluate(() => ({ pending: [...document.querySelectorAll('#view .sp-pair:not(.done)')].map((c) => [...c.querySelectorAll('.sp-actions button')].map((b) => b.textContent)),
-      done: [...document.querySelectorAll('#view .sp-pair.done')].map((c) => ({ hidden: c.hidden, undo: !!c.querySelector('.sp-verdict button'), word: c.querySelector('.sp-verdict b')?.textContent,
-        bg: getComputedStyle(c).backgroundColor, op: getComputedStyle(c).opacity })) }));
-    check('every pending card keeps both buttons, their wording unchanged', cards.pending.length === d.pending.length
-      && cards.pending.every((b) => b[0] === 'Yes — one person' && b[1] === 'No — two people'), JSON.stringify(cards.pending));
-    const shown = cards.done.filter((c) => !c.hidden).length;
-    check('the answered folded to twelve, every card still built with Put back in the queue', cards.done.length === d.decided.length && shown === 12
-      && cards.done.every((c) => c.undo), JSON.stringify([cards.done.length, shown]));
-    check('a verdict is said in words, not a faded or tinted card', cards.done.every((c) => /^(Confirmed one person|Ruled two people)$/.test(c.word) && c.op === '1'
-      && (c.bg === 'rgba(0, 0, 0, 0)' || c.bg === 'transparent')), JSON.stringify(cards.done.slice(0, 2)));
-    await page.evaluate(() => [...document.querySelectorAll('#view .chips a')].find((x) => x.dataset.v === 'different')?.click());
-    const filt = await page.evaluate(() => [...document.querySelectorAll('#view .sp-pair.done')].map((c) => c.querySelector('.sp-verdict b')?.textContent));
-    check('the verdict filter: "Two people" leaves only the ruled-apart', filt.length === d.decided.filter((p) => p.verdict === 'different').length
-      && filt.every((w) => w === 'Ruled two people'), JSON.stringify(filt));
+    const c = answer('/api/charging/review');
+    const same = d.decided.filter((p) => p.verdict === 'same').length;
+    const merges = d.hr_contradictions.filter((x) => x.link).length;
+    check('00: what HR disagrees with first, then the pairs, the charging accounts and the two answers', s.hero === 'Merges HR disagrees with'
+      && s.values['Merges HR disagrees with'] === n(merges) && s.values['Pairs to review'] === n(d.pending.length)
+      && s.values['Charging accounts to match'] === n(new Set(c.review.map((r) => r.yc_user_id)).size)
+      && s.values['Confirmed same driver'] === n(same) && s.values['Confirmed different drivers'] === n(d.decided.length - same), JSON.stringify(s.values));
+    const lede = await page.evaluate(() => document.querySelector('.ans')?.textContent.replace(/\s+/g, ' ') || '');
+    check('the first line says how many wait, and what to settle first', lede.includes(`${n(d.pending.length)} pairs of records wait for an answer`) && /HR’s list disagrees with 1 existing merge/.test(lede), lede.slice(0, 300));
+    const at = ['Review first: a merge HR disagrees with', 'Pairs to review', 'Charging accounts (PowerDrive) to match', 'Decisions so far', 'How these answers become merged records'].map((h) => s.heads.indexOf(h));
+    /* PowerDrive's queue sits between the pairs and the decisions since
+       2026-11-04 (the operator: "yes add it to the same person page too").
+       test/charging_views.test.mjs checks the panel itself. */
+    check('in order: HR’s disagreement, the pairs, the charging accounts, the decisions, the sum', at.every((x, i) => x > 0 && (!i || x > at[i - 1])), JSON.stringify(s.heads));
+    const contra = await page.evaluate(() => { const p = document.querySelector('[data-panel="sp-hr-contra"]');
+      return { seen: p.innerText, all: p.textContent, buttons: [...p.querySelectorAll('.sp-actions button')].map((b) => b.textContent) }; });
+    const x = d.hr_contradictions[0];
+    check('the merge HR disagrees with is read without opening anything: who, why, and both answers', contra.seen.includes(x.title) && x.facts.length >= 2 && x.facts.every((f) => contra.seen.includes(f))
+      && contra.buttons.join('|') === 'Split into two drivers|Keep merged', JSON.stringify([contra.seen, x.facts]));
+    check('…with no account id, column value or file name', !/drv-\d|_name|\.test\.|[0-9a-f]{8}…/.test(contra.all), contra.all);
+    const cards = await page.evaluate(() => [...document.querySelectorAll('#view .sp-pair:not(.done):not(.sp-contra)')].map((k) => [...k.querySelectorAll('.sp-actions button')].map((b) => b.textContent)));
+    check('every pair waiting keeps both answers', cards.length === d.pending.length && cards.every((b) => b[0] === 'Yes — same driver' && b[1] === 'No — different drivers'), JSON.stringify(cards));
+    const table = () => page.evaluate(() => { const p = document.querySelector('[data-panel="sp-done"]'); const trs = [...p.querySelectorAll('tbody tr:not(.sp-open)')];
+      return { shown: trs.filter((r) => !r.hidden).length, foot: p.querySelector('tfoot')?.textContent.replace(/\s+/g, ' ').trim(),
+        rows: trs.map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim())) }; });
+    const t = await table();
+    check('the decisions: a table folded at twelve, newest first, a missing date said and never sorted first', t.rows.length === d.decided.length && t.shown === 12
+      && t.rows[0][3] === '20 Oct 2026' && t.rows[t.rows.length - 1][3] === 'not recorded', JSON.stringify(t.rows.map((r) => r[3])));
+    check('…each with its answer, date and reviewer, and a total row', t.rows.every((r) => /^(Same driver|Different drivers)/.test(r[2]) && r[4]) && t.rows.some((r) => r[4] === 'Test Reviewer')
+      && t.foot.includes(`${d.decided.length} pairs`) && t.foot.includes(`${same} same, ${d.decided.length - same} different`), t.foot);
+    await page.click('[data-panel="sp-done"] tbody tr button[aria-expanded]');
+    const card = await page.evaluate(() => ({ t: document.querySelector('.sp-open .sp-pair')?.innerText || '', q: document.querySelector('.sp-open .sp-q')?.textContent, b: [...document.querySelectorAll('.sp-open .sp-verdict button')].map((x2) => x2.textContent) }));
+    check('a row opens its card: the answer, not the question, and Reopen', card.q === 'Answered: same driver' && card.b.join() === 'Reopen' && !/same person\?|same driver\?/i.test(card.t), JSON.stringify(card));
+    await page.click('[data-panel="sp-done"] tbody tr button[aria-expanded]');
+    check('…and closes it', await page.evaluate(() => !document.querySelector('.sp-open')));
+    await page.click('[data-panel="sp-done"] .chip[data-v="different"]');
+    const t2 = await table();
+    check('"Different drivers" leaves only those', t2.rows.length === d.decided.length - same && t2.rows.every((r) => /^Different drivers/.test(r[2])), JSON.stringify(t2.rows.map((r) => r[2])));
+    await page.click('[data-panel="sp-done"] .chip[data-v="all"]');
+    await page.fill('[data-panel="sp-done"] input[type="search"]', 'test reviewer');
+    check('the search finds a reviewer', (await table()).rows.length === 1);
     const pairs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="sp-pairs"] .hb .v')].reduce((a2, v) => a2 + +v.textContent.replace(/[^\d]/g, ''), 0));
-    check('the channel pairs of the answered: every decided pair once', pairs === d.decided.length, String(pairs));
-    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('the platforms of the answered pairs: every one once', pairs === d.decided.length, String(pairs));
+    const ab = Object.fromEntries(s.abs.map((k) => [k.label, k]));
     const anon = d.decided.filter((p) => !p.decided_by).length;
-    check('†: verdicts with no reviewer counted; the why and refuted notes moved there, not printed loose',
-      ab['Who gave each verdict']?.fig === `${n(anon)} of ${n(d.decided.length)}` && ab['Why a pair waits for a person']?.why === d.why
-      && ab['A pair ruled two people']?.why === d.refuted_note, JSON.stringify(s.abs.map((x) => [x.label, x.fig])));
-    const loose = await page.evaluate((w) => [...document.querySelectorAll('#view .note')].some((x) => x.textContent.trim() === w), d.why);
-    check('…and the why note is not also printed loose above the queue', !loose);
+    check('†: the answers with no reviewer counted; what never appears here, there', ab['Who gave each answer']?.fig === `${n(anon)} of ${n(d.decided.length)}`
+      && ab['What never appears here']?.why === d.why && ab['A pair ruled out by its trips']?.why === d.refuted_note, JSON.stringify(s.abs.map((k) => [k.label, k.fig])));
+    /* An answer is sent for exactly the pair on the card, and what it did is
+       printed. The route is answered here: the mock is shared with every
+       other section and must not be left changed. */
+    const sent = [];
+    await page.route('**/api/same-person/decide', async (route) => { sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, effect: 'Recorded: two drivers. Synthetic effect.' }) }); });
+    await page.click('[data-panel="sp-hr-contra"] .sp-actions button:first-child');
+    await page.waitForFunction(() => /Synthetic effect/.test(document.querySelector('.sp-said')?.innerText || ''), null, { timeout: 5000 }).catch(() => {});
+    check('Split sends that merge and "different"; what the answer did is printed', sent.length === 1 && sent[0].alias_ext_id === x.link.alias_ext_id && sent[0].verdict === 'different'
+      && /Synthetic effect/.test(await page.evaluate(() => document.querySelector('.sp-said')?.innerText || '')), JSON.stringify(sent));
+    await ctx.close();
+  }
+  {
+    /* The state production is in: nothing waiting, one merge HR disputes. */
+    const { ctx, page } = await open('arkiv', 'same-person', { fixtures: { '/api/same-person': (q, real) => ({ ...real, pending: [], hr_contradictions: [], hr_roster: null, hr_note: 'No HR list has been uploaded, so HR proposes nothing yet.' }) } });
+    const s = await shape(page);
+    const q = await page.evaluate(() => document.querySelector('[data-panel="sp-pending"]').innerText);
+    check('an empty queue says so on its face', /Nothing to review: every name pair has been answered\./.test(q), q);
+    check('no HR list: absent with that reason, never 0, and no empty panel for it', s.values['Merges HR disagrees with'] === 'no HR list has been uploaded'
+      && !s.heads.some((h) => /HR disagrees/.test(h)), JSON.stringify([s.values, s.na]));
     await ctx.close();
   }
   {

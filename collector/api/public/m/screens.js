@@ -1358,55 +1358,47 @@ async function unauthorized(deck, ctx) {
 }
 
 /* ── Sources ────────────────────────────────────────────────────────────── */
+/* ONE READING OF THE RUNS, THE DESKTOP'S (2026-12-25). This screen judged each
+   collector by the status of its own latest run and printed it: "3 of 8
+   collectors need attention", "uber_fleet · ecosine", "partial", and OK for a
+   feed whose newest position was a fortnight old. source_health.js says what
+   state a SOURCE is in, from its runs and from the age of its data; here it is
+   one row each, the worst first. Loaded with the screen, not with the app: it
+   is this screen's alone. */
 async function sources(deck, ctx) {
   skeleton(deck, 3);
-  const st = await api('/api/status').catch(() => null);
+  const [st, cov, health] = await Promise.all([api('/api/status').catch(() => null),
+    api('/api/coverage').catch(() => null), import('../source_health.js')]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!st) { failed(deck, new Error('Collector status could not be fetched.')); return; }
-  const latest = new Map();
-  for (const r of st) {
-    const k = `${r.source}|${r.fleet_id || ''}`;
-    if (!latest.has(k) || (r.finished_at || '') > (latest.get(k).finished_at || '')) latest.set(k, r);
-  }
-  const all = [...latest.values()].sort((a, b) => String(a.source).localeCompare(String(b.source)));
-  const bad = all.filter((r) => r.status !== 'ok');
+  if (!Array.isArray(st)) { failed(deck, new Error('The state of the collection could not be read.')); return; }
+  const states = health.sourceStates(st, cov);
+  const n = (s) => states.filter((x) => x.state === s).length;
+  const down = n('down'), part = n('part');
   const statement = lede(deck, {
-    claim: bad.length ? `${bad.length} of ${all.length} collectors need attention`
-      : `All ${all.length} collectors are healthy`,
-    sub: bad.length ? 'A source that stops does not empty the dashboard — it freezes it, which looks the same as a quiet week.'
-      : 'Every source finished its last run without an error.',
-    tone: bad.length ? 'warn' : 'good',
+    claim: !states.length ? 'No source has been read yet'
+      : down ? `${down} of ${states.length} sources ${down === 1 ? 'is' : 'are'} down`
+        : part ? `No source is down; ${part} partly collected` : `All ${states.length} sources are collected`,
+    sub: down ? `A source that is down stops the figures where they were.${part ? ` ${part} more ${part === 1 ? 'is' : 'are'} partly collected.` : ''}`
+      : part ? 'Partly collected: some of the dates asked for were refused.' : 'Every source finished its last run, and its data is new.',
+    tone: down ? 'critical' : part ? 'warn' : 'good',
   });
-  /* THE REDESIGN: 00 heads the statement, the collectors are a numbered
-     section, each one marked with its channel's identity where it is one of
-     the six (a collector like "events" is marked by nothing, L1), and an
-     error is printed WHOLE. The old row cut every error at seventy
-     characters with no ellipsis and then let the one-line sub-line cut it
-     again — the reason a source stopped is the one thing this screen exists
-     to say, and it arrived as its first ten words. */
-  deck.insertBefore(secHead('00', 'At a glance', 'the latest run of each'), statement);
-  deck.append(secHead(null, 'Every collector', `${fmt(all.length)} · now`));
-  const srcRows = rows(deck, all.map((r) => row({
-    title: r.source + (r.fleet_id ? ` · ${r.fleet_id}` : ''),
-    sub: r.error ? String(r.error).slice(0, 70)
-      /* The same field the desktop's Sources table renders through dtStr, so
-         the two now agree: bolt/backfill finished_at 2026-09-02T12:40:13.916Z
-         (production /api/status, measured) is 16:40, which is what the desktop
-         showed while the phone said 08:40 in New York. */
-      : `${r.mode || 'run'} · ${r.finished_at ? timeStr(r.finished_at) : 'never'}`,
-    value: r.status === 'ok' ? 'ok' : r.status,
-    note: `${fmt(r.rows_written)} rows`,
-    tone: r.status === 'ok' ? 'good' : r.status === 'partial' ? 'warn' : 'critical',
+  deck.insertBefore(secHead('00', 'At a glance', 'runs, and the age of the data'), statement);
+  if (!states.length) return;
+  deck.append(secHead(null, 'Every source', `${fmt(states.length)} · the worst first`));
+  /* An error nothing here has a phrase for is printed whole: the reason a
+     source stopped is the one thing this screen exists to say. */
+  const said = (i) => `${i.text.endsWith('…') && i.raw ? i.raw : i.text}${i.fleets.length ? ` (${i.fleets.map(sourceLabel).join(', ')})` : ''}`;
+  const srcRows = rows(deck, states.map((s) => row({
+    title: s.label,
+    sub: s.issues.length ? s.issues.map(said).join('. ')
+      : s.state === 'hand' ? `written by hand; covers up to ${s.covers ? dayStr(s.covers) : 'a day not recorded'}`
+        : s.lastData ? `${s.dataIs === 'last run that stored something' ? 'last stored something' : `newest ${s.dataIs}`} ${dtStr(s.lastData)}` : 'nothing has arrived yet',
+    value: health.STATE_WORD[s.state],
+    note: s.lastTry ? `last run ${timeStr(s.lastTry)}` : null,
+    tone: { down: 'critical', part: 'warn', ok: 'good' }[s.state],
   })));
-  all.forEach((r, i) => {
-    const el2 = srcRows.children[i];
-    rowMark(el2, r.source);
-    if (r.error) {
-      el2.querySelector('.k span').textContent = String(r.error);
-      el2.classList.add('wrapsub');
-    }
-  });
+  states.forEach((s, i) => { rowMark(srcRows.children[i], s.source); srcRows.children[i].classList.add('wrapsub'); });
 }
 
 /* ── Every trip ─────────────────────────────────────────────────────────── */

@@ -506,4 +506,6 @@ export const SCHEMA_FILES = [
   /* What an automated finding was compared with: bookings only, from
      2026-12-25 (src/analyst.js METRICS). */
   'schema_v153.sql',
+  /* When a pair was ruled two drivers, and by whom (Possible duplicates). */
+  'schema_v156.sql',
 ];
