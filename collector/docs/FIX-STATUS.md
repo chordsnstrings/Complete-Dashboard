@@ -9240,6 +9240,29 @@ read the header strip's own statement in place of the page's, and #deposits prin
 access_pages needs a Postgres this machine lacks, and truncation fails in months of 30 days; both failed before this work.
 CI is green on `6bfb603`.
 
+**The audit's 75 issues on the six screens, judged one by one (2026-12-25).** Most were already closed by the work above;
+what was still open was fixed. Figures that change because of it, and why the old ones were wrong:
+- **The phone's Yesterday card** judged the day on the catch-up target: "Under by 51,998.57 of 93,960.21". Against the
+  plan as set, as the desktop already said, it is under by 17,684.22 of 59,645.86.
+- **Today vs yesterday** counted yesterday to 12:15 while today had been collected only to 12:01. Bookings read −18.8% and
+  were −13.3%; Gross Revenue −24.8% and was −21.7%. Both days are now cut at the last collection.
+- **6 of the 91 "no signal or booking" cars were working**: 272, 191, 131, 100, 63 and 25 bookings in 30 days, and three
+  were told "this car has left the fleet". The rule never looked at bookings. They are now "Tracker silent".
+- **Uber's targets: one row per account.** Both accounts wrote to one finding, so the older week of one (2 drivers) hid
+  the newest week of the other (6). `/api/recommendations` had the same fault. The cancellation rule had it too.
+- **"79 other vehicles are reporting normally"** counted cars silent for years; none had been heard for two weeks.
+- **6 "check the device" findings stood on a position from Uber's app**, not a tracker. They now say so.
+- **"No platform cancels above 10%" was false**: Bolt lost 430 of 841. The tile says what the rule checks.
+- **What cancellations cost is an estimate** (30% of the average fare) and was labelled "as measured".
+- **"Under by 0 trips"**: an hour's share of the trip target is a fraction, so 11 done against 11.04 was red. An hour is
+  judged on the whole number of trips the page prints.
+- **The chart keys of both target pages were in the code and never on the screen.** `focus.js` folds any line over 15
+  words, and a key is a line. `.legend` and `.hp-key` are now left alone.
+- **The phone's #target** opens the phone's own Today screen, not "Built for a bigger screen".
+
+**Not done, for the operator to decide:** 16 cars have papers marked expired with no date. No rule raises them, so they
+are only counted under the documents chart in Findings.
+
 **schema_v148** keeps each PowerDrive wallet's balance by the day. It has to be live before 1 January 2027: PowerDrive
 gives only the balance now, so a day not kept cannot be read back.
 

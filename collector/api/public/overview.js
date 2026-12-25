@@ -16,7 +16,12 @@
    5. ONE "OTHER". How riders paid folded unknown processors into "Other" and
       the chart then folded its smallest classes into a second one.
    6. "Not compared" is said once, with the way to get a comparison.
-   7. Yesterday's charging moved to the Charging page, whose figures they are. */
+   7. Yesterday's charging moved to the Charging page, whose figures they are.
+   8. A FACT IS SAID ONCE. "Uber carried 91%" stood in the line under the title,
+      in At a glance and on the Bookings tile, and the bookings and the daily
+      average stood twice each. The line under the title keeps all three
+      (answers.js), the platform table has every share, and At a glance says
+      what that line does not: the trips completed and what they charged. */
 
 import { hbars, gapBars, donut, empty, fmt, isToday, drawnAs } from './charts.js';
 import { channelKey } from './tokens.js';
@@ -90,7 +95,7 @@ export function paymentMix(host, detail, { atRide = false } = {}) {
   cap.innerHTML = [
     owed.length ? `${fmt(owed.reduce((a, r) => a + r.n, 0))} are paid after the ride: `
       + `<a class="lnk" href="${href('settlement', 'receivables')}">what is outstanding, and from whom</a>.` : '',
-    detail.unlabelled_trips ? `${countOf(detail.unlabelled_trips, 'booking')} of ${fmt(detail.total_trips)} say nothing about payment.` : '',
+    detail.unlabelled_trips ? `${countOf(detail.unlabelled_trips, 'booking')} of ${fmt(detail.total_trips)} ${plural(detail.unlabelled_trips, 'says', 'say')} nothing about payment.` : '',
   ].filter(Boolean).join(' ');
   host.append(cap);
 }
@@ -120,7 +125,7 @@ function revenueLines(inc) {
 /* The buckets /api/kpis counts, the ones the Cancellations page draws. */
 const OUTCOMES = [
   ['Trip completed', 'completed_trips'], ['Cancelled by rider', 'cancelled_by_rider'],
-  ['Cancelled by driver', 'cancelled_by_driver'], ['Offer declined', 'declined_offers'],
+  ['Cancelled by driver', 'cancelled_by_driver'], ['Offer not taken', 'declined_offers'],
   ['Cancelled, reason not given', 'cancelled_unsaid'], ['Other outcome', 'other_outcome'],
   ['No outcome filed', 'no_outcome'],
 ];
@@ -197,8 +202,6 @@ export async function renderOverview(root) {
   const measured = complete.filter((d) => !d.uncollected && num(d.trips) != null);
   const v = fleetVerdict({ kpis: k, daily, byPlatform: byPlat });
   const perDay = v.wholeDays ? v.perDay : null;
-  const leadN = v.lead ? num(v.lead.n) : null;
-  const leadWords = v.lead && !state.platform ? `${sourceLabel(v.lead.label)} ${v.leadPct}%` : null;
 
   /* ── the deltas ──────────────────────────────────────────────────────── */
   const can = wantCmp && cmp && !cmp.failed && cmp.previous;
@@ -218,19 +221,21 @@ export async function renderOverview(root) {
 
   /* ── 00 · at a glance ────────────────────────────────────────────────── */
   const claim = v.branch === 'gap' ? `${fmt(v.uncollected)} of these ${countOf(v.days, 'day')} ${plural(v.uncollected, 'was', 'were')} never collected, so every total here is short`
-    : `${fmt(k.trips)} bookings, ${fmt(k.completed_trips)} trips completed`
-      + `${k.revenue != null ? `, ${money(k.revenue)} ${T.GROSS_REVENUE}` : ''}`;
+    : k.completed_trips == null ? `${fmt(k.trips)} bookings${k.revenue != null ? `, ${money(k.revenue)} ${T.GROSS_REVENUE}` : ''}`
+      : `${fmt(k.completed_trips)} trips completed${k.revenue != null ? `, ${money(k.revenue)} ${T.GROSS_REVENUE}` : ''}`;
   verdict(vHost, { claim, figure: perDay == null ? fmt(k.trips) : fmt(perDay), unit: perDay == null ? 'bookings' : 'bookings a day',
-    sub: null, tone: v.tone,
-    meta: [perDay == null ? null : `the average of ${countOf(v.wholeDays, 'complete day')}`,
-      leadWords && leadN != null ? `${sourceLabel(v.lead.label)} carried ${v.leadPct}% of bookings (${fmt(leadN)} of ${fmt(k.trips)})` : null].filter(Boolean).join('. ') });
+    sub: null, tone: v.tone, meta: perDay == null ? null : `the average of ${countOf(v.wholeDays, 'complete day')}` });
   answer(root, 'overview', { k, daily, byPlat, cmp });
 
-  const why = [k.cancelled_by_rider ? `${fmt(k.cancelled_by_rider)} by rider` : null,
-    k.cancelled_by_driver ? `${fmt(k.cancelled_by_driver)} by driver` : null].filter(Boolean).join(', ');
+  const neither = (num(k.cancelled_trips) || 0) - (num(k.cancelled_by_rider) || 0) - (num(k.cancelled_by_driver) || 0);
+  const why = [k.cancelled_by_rider ? `${fmt(k.cancelled_by_rider)} rider` : null,
+    k.cancelled_by_driver ? `${fmt(k.cancelled_by_driver)} driver` : null,
+    /* The two named parts came to 1,793 under a total of 1,993: offers nobody
+       took, and cancellations with no reason. The table below has both. */
+    neither > 0 ? `${fmt(neither)} neither` : null].filter(Boolean).join(', ');
   glance(tiles, [
     { label: 'Bookings', key: 'bookings', hero: true, hl: ch || 'ink', value: fmt(k.trips), to: href('demand'),
-      sub: leadWords, spark: series('trips'), ...dl('trips') },
+      spark: series('trips'), ...dl('trips') },
     k.completed_trips == null ? { label: 'Trips Completed', key: 'completed', na: 'no platform here says how its bookings ended' }
       : { label: 'Trips Completed', key: 'completed', value: fmt(k.completed_trips), sub: `${k.completion_pct}% of bookings`, spark: series('completed'),
         ...(can && rate(cmp.now) != null && rate(cmp.before) != null
@@ -246,11 +251,14 @@ export async function renderOverview(root) {
     { label: 'Active Cars', key: 'cars', value: fmt(k.vehicles), to: href('vehicles'),
       sub: k.km == null ? 'took a booking' : `${fmt(k.km)} km booked, ${k.avg_km ?? '\u2014'} a trip` },
     /* From the tracker on the car, not from a platform, so a platform filter
-       cannot narrow it: said by leaving the platform's swatch off. */
+       cannot narrow it: said by leaving the platform's swatch off. Under the
+       rate stand its two halves. "136 tracked cars" stood there and is not
+       one of them: 75 cars sent the month's 106,418 events (2026-12-25), and
+       events per car are on Driving safety, where that count is. */
     k.alerts_per_100km == null
       ? { label: 'Harsh driving per 100 km', key: 'harsh', na: k.alerts_per_100km_absent || 'not measured for these dates', channel: null }
       : { label: 'Harsh driving per 100 km', key: 'harsh', value: fmt(k.alerts_per_100km, 1), channel: null, to: href('safety'),
-        sub: `${fmt(k.alerts)} events, ${fmt(k.tracked_vehicles)} tracked cars` },
+        sub: `${fmt(k.alerts)} events${k.alert_km == null ? '' : ` over ${fmt(k.alert_km)} km booked`}` },
   ].map((t) => ({ channel: ch, who: false, ...t })));
   gcap.innerHTML = can ? `Each change is against ${esc(against)}, the same number of days just before.`
     : state.period && state.platform ? 'Not compared: clear the platform filter to compare with the days before.'
@@ -271,7 +279,7 @@ export async function renderOverview(root) {
         if (!alive(gen)) return;
         const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
         const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
-        go.insertAdjacentHTML('beforeend', ` Of it, <b class="num">${esc(f(P.bank))}</b> is in the bank, <b class="num">${esc(f(P.drivers))}</b> is `
+        go.insertAdjacentHTML('beforeend', ` Of ${T.NET_REVENUE}, <b class="num">${esc(f(P.bank))}</b> is in the bank, <b class="num">${esc(f(P.drivers))}</b> is `
           + `cash held by drivers and <b class="num">${esc(f(P.owed_platforms))}</b> is owed by platforms: `
           + `<a class="lnk" href="${href('where')}">Where the money is</a>.`);
         go.classList.add('where-check-line');
@@ -281,18 +289,19 @@ export async function renderOverview(root) {
 
   /* ── 02 · bookings per day ───────────────────────────────────────────── */
   trend.panel.querySelector('h3').textContent = `Bookings per ${per}`;
+  const inPer = per === 'day' ? 'on this day' : `in this ${per}`;
   const journeys = !(state.platform && ch !== 'fms') && k.telematics_journeys != null;
   gapBars(trend.body, daily, { x: 'd', y: 'trips', label: 'bookings', color: ink,
     part: { key: 'completed', color: '--grey', words: ['completed', 'not completed'] },
     ...(journeys ? { secondary: 'telematics_journeys', secondaryLabel: 'tracker trips (GPS)',
       secondaryLine: { color: '--c-fms', label: 'Tracker trips (GPS)' } } : {}),
-    gapLabel: `nothing was collected in this ${per}`,
+    gapLabel: `nothing was collected ${inPer}`,
     aria: `Bookings per ${per}, completed and not completed`,
     onClick: per === 'day' ? (d) => { location.hash = href('day', dayKey(d.d)); } : null });
   /* The legend's first mark takes the series' own colour. */
   trend.body.insertAdjacentHTML('afterbegin', legendHtml([['lg-ink', 'Trips completed'], ['lg-grey', 'Not completed'],
     journeys ? ['lg-line', 'Tracker trips (GPS): the same work seen from the car'] : null,
-    daily.some((d) => d.uncollected) ? ['lg-now', `Nothing was collected in this ${per}: not zero`] : null]));
+    daily.some((d) => d.uncollected) ? ['lg-now', `Nothing was collected ${inPer}: not zero`] : null]));
   if (ch) trend.body.querySelector('.lg-ink').style.background = `var(${ink})`;
   if (measured.length) {
     const top = measured.reduce((a, d) => (num(d.trips) > num(a.trips) ? d : a));

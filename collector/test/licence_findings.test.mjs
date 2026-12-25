@@ -39,7 +39,7 @@ await q(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, reque
 
 const { computeInsights } = await import('../src/insights.js');
 await computeInsights({});
-const got = await q(`SELECT code, entity_id, severity, title, detail, action FROM insight WHERE code LIKE 'licence%'`);
+const got = await q(`SELECT code, entity_id, severity, title, detail, action, refs FROM insight WHERE code LIKE 'licence%'`);
 const of = (id) => got.find((r) => r.entity_id === id);
 
 console.log('\nlicence findings: a default date accuses nobody, and nothing is cut off');
@@ -56,6 +56,14 @@ check('…also when they drove on another account of the same person', of('Y1')?
 check('a driver who stopped long ago is a warning that says when they last drove', of('Y2')?.severity === 'warning'
   && /^Last drove \d{4}-\d\d-\d\d\./.test(of('Y2').detail) && /Not driving now/.test(of('Y2').action), JSON.stringify(of('Y2')));
 check('…and one with no trip on record says so', /^No trip has ever been recorded/.test(of('Y5')?.detail || ''), of('Y5')?.detail);
+/* The page ranks and labels each row by this, so it is a field and not only
+   words inside a sentence. Without a driver_ext_id: that key makes the API look
+   up a phone number and a photograph for the row. */
+const drove = (id) => { const r = of(id)?.refs; return (typeof r === 'string' ? JSON.parse(r) : r)?.[0]; };
+check('…and each finding carries the answer as a field', drove('Y0')?.drove_30d === true && drove('Y1')?.drove_30d === true
+  && drove('Y2')?.drove_30d === false && /^\d{4}-\d\d-\d\d$/.test(drove('Y2')?.last_drove) && drove('Y5')?.drove_30d === false
+  && drove('Y5')?.last_drove === null && drove('SOON')?.drove_30d === false, JSON.stringify([drove('Y0'), drove('Y2'), drove('Y5'), drove('SOON')]));
+check('…and names no id that would fetch a phone number', !('driver_ext_id' in (drove('Y0') || {})));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

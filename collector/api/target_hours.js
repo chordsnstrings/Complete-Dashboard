@@ -319,6 +319,10 @@ async function todayByHour(q, today) {
 export function hoursOf({ target, share, usual, done, cur, gone, seen = null, next = null, money = false }) {
   const R = money ? r2 : r1;
   const eps = money ? 0.005 : 1e-9;
+  /* A TRIP IS WHOLE, and an hour's share of the target is not: 11 trips done
+     against 11.04 read "11 of 11 trips, under by 0 trips", in red (2026-12-25).
+     So an hour is judged on the number of trips the page prints for it. */
+  const ask = money ? (v) => v : Math.round;
   const need = share.map((s) => target * s);
   const vis = share.map((_, h) => (h > cur ? 0 : seen ? Math.min(1, Math.max(0, seen[h] || 0)) : h < cur ? 1 : gone));
   const doneSoFar = done.reduce((s, v, h) => s + (h <= cur ? v : 0), 0);
@@ -346,17 +350,17 @@ export function hoursOf({ target, share, usual, done, cur, gone, seen = null, ne
        arriving, judged so far; after that it is settled, and judged against
        what the usual day had in of it by now — on the clock, all of it. */
     const state = h > cur ? 'future' : h === cur ? 'now'
-      : !need[h] && !done[h] ? 'idle'
-        : done[h] >= need[h] - eps ? 'over'
+      : !ask(need[h]) && !done[h] ? 'idle'
+        : done[h] >= ask(need[h]) - eps ? 'over'
           : coming >= ARRIVING ? 'arriving'
-            : done[h] >= expect - eps ? 'over' : 'under';
+            : done[h] >= ask(expect) - eps ? 'over' : 'under';
     const catchUp = h < cur || !restShare ? null
       : left * (h === cur ? s * (1 - vis[h]) : s) / restShare;
     return {
       h, label: `${String(h).padStart(2, '0')}:00`, share: Math.round(s * 10000) / 10000,
       usual: R(usual[h]), need: R(need[h]), done: h <= cur ? R(done[h]) : null,
-      diff: h < cur ? R(done[h] - (state === 'arriving' ? expect : need[h])) : null, state,
-      so_far: state === 'arriving' ? (done[h] >= expect - eps ? 'over' : 'under') : null,
+      diff: h < cur ? R(done[h] - ask(state === 'arriving' ? expect : need[h])) : null, state,
+      so_far: state === 'arriving' ? (done[h] >= ask(expect) - eps ? 'over' : 'under') : null,
       expect: h <= cur ? R(expect) : null,
       reported: h <= cur ? Math.round(vis[h] * 1000) / 1000 : null,
       cum_need: R(cumNeed), cum_done: h <= cur ? R(cumDone) : null,

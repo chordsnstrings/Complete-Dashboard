@@ -862,7 +862,7 @@ const capOf = async (page, route, re) => {
      or it is not in the key. */
   const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
   check(`${skin}: #overview's legend names a day nobody collected, when there is one`,
-    /daily\.some\(\(d\) => d\.uncollected\) \? \['lg-now', `Nothing was collected in this \$\{per\}: not zero`\] : null/.test(ovSrc));
+    /daily\.some\(\(d\) => d\.uncollected\) \? \['lg-now', `Nothing was collected \$\{inPer\}: not zero`\] : null/.test(ovSrc));
   const dm = await capOf(page, `skin=${skin}#demand`, /^Daily volume/);
   check(`${skin}: #demand says the same`, new RegExp(`collected is ${word} rather than drawn as zero`).test(dm || ''), dm);
   const cz = await capOf(page, `skin=${skin}#causes`, /^Trips per month/);

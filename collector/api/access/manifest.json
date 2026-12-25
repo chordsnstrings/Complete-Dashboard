@@ -4277,7 +4277,9 @@
      "insights[].refs[].lifetime_trips",
      "insights[].refs[].trips_28d",
      "insights[].refs[].days_28d",
-     "insights[].refs[].last_28d_day"
+     "insights[].refs[].last_28d_day",
+     "insights[].refs[].last_drove",
+     "insights[].refs[].drove_30d"
     ]
    },
    {

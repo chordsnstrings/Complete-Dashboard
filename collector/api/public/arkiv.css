@@ -588,8 +588,8 @@
 :root[data-skin="arkiv"] .hp td{border-top-color:var(--hair)}
 :root[data-skin="arkiv"] .mf thead th,:root[data-skin="arkiv"] .hp thead th{font-family:var(--sans);letter-spacing:0;text-transform:none}
 :root[data-skin="arkiv"] .mf tbody th{font-family:var(--mono);font-size:var(--t3);letter-spacing:.06em;text-transform:uppercase}
-:root[data-skin="arkiv"] .hp tbody th,:root[data-skin="arkiv"] .hc .hc-x,:root[data-skin="arkiv"] .hc .hc-p{font-family:var(--mono)}
-:root[data-skin="arkiv"] .hp-key{font-family:var(--mono);font-size:var(--t2);letter-spacing:.04em}
+:root[data-skin="arkiv"] .hp tbody th,:root[data-skin="arkiv"] .hc .hc-x{font-family:var(--mono)}
+:root[data-skin="arkiv"] .hp-key{font-size:var(--t4)}
 /* The Month target page (./targetmonth.js): its tables and charts in the
    skin's mono for figures and hairlines for rules, as the hours above. */
 :root[data-skin="arkiv"] .mt-t th,:root[data-skin="arkiv"] .mt-t td{border-top-color:var(--hair)}
@@ -1766,3 +1766,12 @@
 :root[data-skin="arkiv"] .ans-na-l,
 :root[data-skin="arkiv"] .vdct-fig>i,
 :root[data-skin="arkiv"] .setgroup-h{font-size:var(--t4)}
+/* The month strip's day squares on a phone: seven a row, each keeping its
+   number and its arrow. They were pushed out of the square below 620px, which
+   left the colour to say over or under alone (audit, target #9). */
+@media (max-width:620px){
+:root[data-skin="arkiv"] .tp-strip .tg-strip{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+:root[data-skin="arkiv"] .tp-strip .tg-d{text-indent:0;height:34px}
+}
+/* A link to a panel lands with its title below the sticky bar, not under it. */
+:root[data-skin="arkiv"] #view [data-panel]{scroll-margin-top:76px}

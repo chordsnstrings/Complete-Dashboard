@@ -282,10 +282,10 @@ async function idleVehicles() {
 /* The two telemetry reads, exported so test/insights_probe.test.mjs can hold
    them against the GROUP BY / DISTINCT ON they replaced (2026-11-25). */
 export const DORMANT_SQL = `WITH RECURSIVE ${TELEMETRY_PLATES}
-     SELECT p.plate, l.fleet_id, l.captured_at AS last_seen, lp.captured_at AS last_position
+     SELECT p.plate, l.fleet_id, l.source, l.captured_at AS last_seen, lp.captured_at AS last_position
        FROM plates p
        CROSS JOIN LATERAL (
-         SELECT t.fleet_id, t.captured_at FROM telemetry_snapshot t
+         SELECT t.fleet_id, t.source, t.captured_at FROM telemetry_snapshot t
           WHERE t.plate = p.plate AND t.source IN ${TRACKER_SOURCES_SQL}
           ORDER BY t.captured_at DESC LIMIT 1) l
        LEFT JOIN LATERAL (
@@ -302,27 +302,50 @@ export const STALE_SQL = `WITH RECURSIVE ${TELEMETRY_PLATES}
           WHERE t.plate = p.plate ORDER BY t.polled_at DESC LIMIT 1) f
       WHERE p.plate IS NOT NULL`;
 
+/* A CAR THAT TOOK A BOOKING LAST WEEK HAS NOT LEFT THE FLEET (2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   vehicle_dormant reads the TRACKERS and nothing else, and the Findings page
+   called it "Car with no signal or booking". Of the 91 on production that
+   morning, 6 had taken bookings in the last 30 days: 272, 191, 131, 100, 63
+   and 25 of them. Three of the six were told "this car has left the fleet:
+   retire it from the asset register", at the top severity.
+
+   Those are two different jobs. No signal and no booking is a car nobody is
+   using, and the fleet manager asks where it is. No signal and 272 bookings is
+   a working car with a dead tracker, and a technician refits it. So the silent
+   cars are read here with their bookings, and each rule takes its own half:
+   dormantVehicles() the first, staleTelemetry() the second. */
+const SILENT_DAYS = 30;
+async function silentCars() {
+  const rows = await q(DORMANT_SQL);
+  if (!rows.length) return [];
+  const booked = new Map((await q(
+    `SELECT plate, count(*)::int AS n FROM trip_norm
+      WHERE plate = ANY($1) AND is_booking AND requested_at > now() - ($2 || ' days')::interval
+      GROUP BY plate`, [rows.map((r) => r.plate), String(SILENT_DAYS)])).map((r) => [r.plate, r.n]));
+  return rows.map((r) => ({ ...r, bookings: booked.get(r.plate) || 0 }));
+}
+
 /* ─────────────────── 1b. Dormant vehicles: is this still our car? ─────────────────── */
 async function dormantVehicles() {
-  const rows = await q(
-    /* By PLATE, from the TRACKERS, with a real position (FIXLIST V8,
-       2026-10-14). It grouped by (plate, fleet_id), so old rows once filed
-       under egari made at least 7 Ecosine cars that worked 22–30 of 30 days
-       read "no signal for 34–46 days"; and it counted the Uber collector's
-       driver-status rows — no coordinates — as signal and printed them as a
-       "last position": L26153 has never had a GPS fix. The fleet is the
-       newest fix's; a signal is any tracker fix, and a car's last POSITION is
-       only a fix that had one. */
-    /* ONE INDEXED PROBE PER PLATE, NOT A SORT OF THE TABLE (2026-11-25).
-       The GROUP BY plate with a sorted array_agg read and sorted all 1.6 M
-       telemetry rows, and hit the 120 s statement timeout on every run
-       (15 of 15 in the collector log, 2026-11-24/25) — so this insight had
-       stopped refreshing. The same answer is the newest tracker fix per
-       plate, and the newest one with a real position: TELEMETRY_PLATES
-       walks the distinct plates off telem_plate_time_idx (~300 probes), and
-       each LATERAL reads that index backwards to the first row that
-       qualifies. Same columns, same rule, same order. */
-    DORMANT_SQL);
+  /* By PLATE, from the TRACKERS, with a real position (FIXLIST V8,
+     2026-10-14). It grouped by (plate, fleet_id), so old rows once filed
+     under egari made at least 7 Ecosine cars that worked 22–30 of 30 days
+     read "no signal for 34–46 days"; and it counted the Uber collector's
+     driver-status rows — no coordinates — as signal and printed them as a
+     "last position": L26153 has never had a GPS fix. The fleet is the
+     newest fix's; a signal is any tracker fix, and a car's last POSITION is
+     only a fix that had one. */
+  /* ONE INDEXED PROBE PER PLATE, NOT A SORT OF THE TABLE (2026-11-25).
+     The GROUP BY plate with a sorted array_agg read and sorted all 1.6 M
+     telemetry rows, and hit the 120 s statement timeout on every run
+     (15 of 15 in the collector log, 2026-11-24/25) — so this insight had
+     stopped refreshing. The same answer is the newest tracker fix per
+     plate, and the newest one with a real position: TELEMETRY_PLATES
+     walks the distinct plates off telem_plate_time_idx (~300 probes), and
+     each LATERAL reads that index backwards to the first row that
+     qualifies. Same columns, same rule, same order. */
+  const rows = (await silentCars()).filter((r) => !r.bookings);
   /* Two populations, not one.
      ─────────────────────────────────────────────────────────────────────
      Every one of these was 'warning' while the metric ran from 36 days to
@@ -343,8 +366,9 @@ async function dormantVehicles() {
     const gone = days >= GONE_DAYS;
     await put({
       /* A car not working is Utilisation. It was filed under Data beside
-         the tracker faults, so the category said "a feed is dark" about 23 cars
-         the fleet has most likely retired. */
+         the tracker faults, so the category said "a feed is dark" about cars
+         the fleet has most likely retired. The working ones with a dead
+         tracker are not here: they are Data, and staleTelemetry() files them. */
       code: 'vehicle_dormant', severity: gone ? 'critical' : 'warning', category: 'utilisation',
       entity_type: 'vehicle', entity_id: r.plate, fleet_id: r.fleet_id,
       title: `${r.plate} has sent no signal for ${n_(days, 'day')}`,
@@ -527,6 +551,11 @@ async function licenceRisk() {
       action: !gone ? `Ask for the renewal now and check again before the date.`
         : r.working ? `Stand the driver down until they show a renewed licence.`
           : `Not driving now: ask for the renewed licence before they next take a car, or record that they have left.`,
+      /* Whether they drove in the last 30 days, as a field. The list ranks and
+         labels each row by it, and until 2026-12-25 the only copy was inside
+         the sentence above. No driver_ext_id here: that key asks the API for a
+         phone number and a photograph, and this row already names its driver. */
+      refs: JSON.stringify([{ last_drove: r.last_trip, drove_30d: r.working }]),
       impact_aed: null, metric: Math.round((exp - new Date()) / 864e5),
       window_start: null, window_end: null,
     });
@@ -758,8 +787,18 @@ async function staleTelemetry() {
   const stale = [];
   for (const r of rows) {
     const ageH = (Date.now() - new Date(r.captured_at)) / 36e5;
-    if (ageH < 24 || ageH > 24 * 30) continue;            // dormant handled separately
+    if (ageH < 24 || ageH > 24 * SILENT_DAYS) continue;   // dormant handled separately
     stale.push({ ...r, ageH });
+  }
+  /* Past 30 days a silent car is dormantVehicles()'s question, unless it is
+     working (see silentCars above). Then it is a tracker to refit, and it goes
+     through the same clustering: a feed dark for a month while its cars keep
+     taking bookings is still one feed, not eighty devices. */
+  for (const r of (await silentCars()).filter((x) => x.bookings)) {
+    const at = stale.findIndex((x) => x.plate === r.plate);
+    if (at >= 0) stale.splice(at, 1);
+    stale.push({ plate: r.plate, fleet_id: r.fleet_id, source: r.source, captured_at: r.last_seen,
+      ageH: (Date.now() - new Date(r.last_seen)) / 36e5, bookings: r.bookings });
   }
   /* Clustered by PROXIMITY, not by the clock.
      ─────────────────────────────────────────────────────────────────────
@@ -800,16 +839,18 @@ async function staleTelemetry() {
      reporting. On a feed carrying two cars, or on one where every car is dark
      but the clusters fall under FEED_DARK_MIN, it is trivially true and proves
      the opposite of what it says. Production carried 89 stale_tracker
-     findings, 85 of them CABMAN, each asserting it was the car. */
-  const feedTotal = new Map();
+     findings, 85 of them CABMAN, each asserting it was the car.
+
+     COUNTED, NOT SUBTRACTED (2026-12-25). It was every car on the feed less the
+     ones silent for 1 to 30 days, so a car silent for two years counted as
+     "reporting normally". On production no CABMAN car had been heard for two
+     weeks, and three findings said 79 others were reporting and sent somebody
+     to check the device. */
+  const feedLive = new Map();
   for (const r of rows) {
+    if ((Date.now() - new Date(r.captured_at)) / 36e5 >= 24) continue;
     const k = `${r.source}|${r.fleet_id}`;
-    feedTotal.set(k, (feedTotal.get(k) || 0) + 1);
-  }
-  const feedStale = new Map();
-  for (const r of stale) {
-    const k = `${r.source}|${r.fleet_id}`;
-    feedStale.set(k, (feedStale.get(k) || 0) + 1);
+    feedLive.set(k, (feedLive.get(k) || 0) + 1);
   }
   let n = 0;
   const covered = new Set();
@@ -850,11 +891,17 @@ async function staleTelemetry() {
   }
   /* What is still reporting on this vehicle's feed, which is the only thing
      that can distinguish a dead device from a dead integration. */
-  const live = (r) => {
-    const k = `${r.source}|${r.fleet_id}`;
-    return (feedTotal.get(k) || 0) - (feedStale.get(k) || 0);
-  };
+  const live = (r) => feedLive.get(`${r.source}|${r.fleet_id}`) || 0;
+  /* A position can come from Uber's own app, while a driver is signed in on it.
+     When that is the newest thing we have for a car there is no tracker behind
+     the date, so "check the device" sent somebody to a device that is not there:
+     6 of the 18 cars on production, 2026-12-25. */
+  const fromApp = (r) => r.source === 'uber';
   const feedEvidence = (r) => {
+    if (fromApp(r)) {
+      return 'That came from Uber’s app on the driver’s phone, not from a tracker. '
+        + 'No tracker we read has placed this car since.';
+    }
     const others = live(r);
     if (others >= 2) {
       return `${others} other vehicles on this feed are reporting normally, so this is the vehicle `
@@ -874,9 +921,12 @@ async function staleTelemetry() {
     await put({
       code: 'stale_tracker', severity: r.ageH > 72 ? 'critical' : 'warning', category: 'data',
       entity_type: 'vehicle', entity_id: r.plate, fleet_id: r.fleet_id,
-      title: `${r.plate} has not reported a position for ${Math.round(r.ageH)}h`,
-      detail: `Last fix from ${sourceName(r.source)} at ${dubaiMinute(r.captured_at)}. ${feedEvidence(r)}`,
-      action: live(r) > 0
+      title: `${r.plate} has not reported a position for ${r.bookings ? n_(Math.round(r.ageH / 24), 'day') : `${Math.round(r.ageH)}h`}`,
+      detail: `Last fix from ${sourceName(r.source)} at ${dubaiMinute(r.captured_at)}. `
+        + (r.bookings ? `The car took ${n_(r.bookings, 'booking')} in the last ${SILENT_DAYS} days, so it is working without a tracker. ` : '')
+        + feedEvidence(r),
+      action: fromApp(r) ? 'Find out whether this car has a working tracker, and have one fitted or reconnected if not.'
+        : live(r) > 0
         ? `Check the device. While it is dead, nothing ${sourceName(r.source)} reports about this vehicle reaches unauthorised-use detection.`
         : `Check the ${sourceName(r.source)} integration first — the account, its credential and its vehicle list. Only if the feed is healthy is this the device.`,
       impact_aed: null, metric: r.ageH, window_start: null, window_end: null,
@@ -910,7 +960,10 @@ async function cancellations(from, to) {
     if (!r.rate || r.rate < 0.10) continue;
     await put({
       code: 'cancellation_rate', severity: r.rate > 0.15 ? 'critical' : 'warning', category: 'revenue',
-      entity_type: 'platform', entity_id: r.platform, fleet_id: r.fleet_id,
+      /* Platform AND fleet: put() replaces on (code, entity_type, entity_id),
+         so on the platform alone the second fleet's rate wrote over the first's
+         (as the acceptance target's 'all' did). */
+      entity_type: 'platform', entity_id: r.fleet_id ? `${r.platform}:${r.fleet_id}` : r.platform, fleet_id: r.fleet_id,
       title: `${Math.round(r.rate * 100)}% of ${LABEL(r.platform)} jobs cancel (${r.cancels} of ${r.total})`,
       /* An unpriced channel is not a channel whose fares are zero.
          ─────────────────────────────────────────────────────────────────
@@ -1152,7 +1205,12 @@ async function platformFlags() {
     await put({
       code: isAcc ? 'below_target_acceptance' : 'above_target_cancellation',
       severity: 'warning', category: 'revenue',
-      entity_type: 'fleet', entity_id: 'all', fleet_id: r.fleet_id,
+      /* The fleet, not "all": put() replaces on (code, entity_type, entity_id),
+         so the two Uber accounts took turns on one row. On production
+         2026-12-25 the row left was one account's older week, 2 drivers under
+         the acceptance target, and the other account's 6 for the newest week
+         were on no list. The rule above was given this on 2026-09-07. */
+      entity_type: 'fleet', entity_id: r.fleet_id || 'all', fleet_id: r.fleet_id,
       title: isAcc
         ? `${n_(flagged.length, 'driver')} below Uber's acceptance target`
         : `${n_(flagged.length, 'driver')} above Uber's cancellation target`,

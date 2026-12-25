@@ -73,9 +73,10 @@ export const insightListSql = (limit) => `WITH run AS (
                the 204 live findings are idle_vehicle, whose impact is a
                hardcoded holding-cost constant, and nothing on the row said so
                — so a modelled number sorted and totalled beside measured
-               ones. */
+               ones. A cancellation's cost is an assumption too: 30% of the
+               average fare for each job lost (src/insights.js cancellations). */
             CASE WHEN impact_aed IS NULL THEN NULL
-                 WHEN code = 'idle_vehicle' THEN 'modelled' ELSE 'measured' END AS impact_kind
+                 WHEN code IN ('idle_vehicle', 'cancellation_rate') THEN 'modelled' ELSE 'measured' END AS impact_kind
        FROM latest
       WHERE still_found
      ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 WHEN 'info' THEN 2 ELSE 3 END,

@@ -67,7 +67,10 @@ const BLOCK = 'p, li, .note, .cap, dd, blockquote, .vdct-sub, .vdct-rec, .sp-ev,
    long address with its label passed 15 words and was folded out of sight
    ("Downtown - برج خليفة - وسط مدينة دبي - دبي - United Arab Emirates"
    under "pick-up"; found by the review of 2026-11-11). */
-const NOT_PROSE = 'svg, td, th, button, select, option, input, label, textarea, .kpi, h1, h2, h3, h4, summary, '
+/* .legend and .hp-key are a chart's key: which mark is which. Over 15 words
+   they were folded as prose, so the hour chart and the month chart stood with
+   no key on the page while the source had one (audit, month-target #9). */
+const NOT_PROSE = '.legend, .hp-key, svg, td, th, button, select, option, input, label, textarea, .kpi, h1, h2, h3, h4, summary, '
   + '.num, .hb, .hbars, .track, .sechd, .pill, .chip, .fx-more, details:not([open]), .dday-pt, .dday-facts';
 const HOLDS_DATA = 'table, svg, canvas, .kpi, .kpis, .panel, .cband, .chartscroll, .hbars, button, select, input, details';
 const HOST = '.panel, section.cband, section, form, fieldset';

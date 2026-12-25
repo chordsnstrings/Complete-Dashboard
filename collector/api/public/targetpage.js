@@ -42,7 +42,7 @@
    the label of a tile, in the head of a column, after the amount in a
    sentence — one mark for an estimate, never a sign to decode. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, glance, statement, legendHtml } from './ui.js';
+import { el, esc, money, countOf, sourceLabel, panel, secHead, loading, glance, statement, legendHtml } from './ui.js';
 import { fmt } from './charts.js';
 import { targetLive, targetView, classesHtml, daysVsPlan } from './target.js';
 import { todayLive } from './today.js';
@@ -60,6 +60,10 @@ const sign = (v, f) => (v >= 0 ? `▲ ${f(v)} ahead` : `▼ ${f(-v)} behind`);
 const tone = (v) => (v == null ? null : v >= 0 ? 'over' : 'under');
 const trips = (v) => { if (v == null) return '—'; const n = Math.round(v) || 0; return `${fmt(n)} ${n === 1 ? 'trip' : 'trips'}`; };
 const aed = (v) => (v == null ? '—' : money(v));
+/* "Active drivers" is a count over a window, and the header strip beside this
+   page counts the ones out today (63 there, 107 here, 2026-12-25): so the
+   window is in the name, as on the Month target page. */
+const activeDrivers = (v, d = 0) => (v == null ? '—' : `${fmt(v, d)} active ${v === 1 ? 'driver' : 'drivers'} (8-day)`);
 /* The revenue hours' people and gross per person (api/target_hours.js
    withPeople). Today's count is whole; the usual is an average over days, to
    one place. A person's gross is MONEY, and printed as every other money
@@ -95,9 +99,9 @@ export function monthFiguresHtml(t) {
   const dim = (v) => `<span class="mf-dim">${esc(v)}</span>`;
   if (s) {
     row('Target for the month', `${b(money(s.month_target))} ${dim(s.kind === 'class'
-      ? `daily targets by vehicle class, set ${dm(s.rates_set_day)} — ${money(s.rate)} a car on an average day on average over ${countOf(s.cars_now, 'car')}`
+      ? `daily targets by vehicle class, set ${dm(s.rates_set_day)} — ${money(s.rate)} a car on average over ${countOf(s.cars_now, 'car')}`
       : `${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'} over ${countOf(s.cars_now, 'car')}`)}`,
-      ts ? `${b(`${t.trips_min} ${ts.weighted ? 'on an average day' : 'a day'}`)} ${dim(`per active driver — ${countOf(ts.today_active, 'active driver')} today`)}` : '—');
+      ts ? `${b(`${t.trips_min} ${ts.weighted ? 'on an average day' : 'a day'}`)} ${dim(`for each driver with a completed trip in the last 8 days: ${fmt(ts.today_active)} today`)}` : '—');
     /* The operator, 2026-10-11: "A historically bad day on a Sunday can't be
        expected to perform the same way as weekday." What each weekday is
        asked, and the weeks it was learned from — or why every day is asked
@@ -114,9 +118,9 @@ export function monthFiguresHtml(t) {
       ts && ts.trips != null ? b(sign(ts.trips - ts.needed, (v) => trips(v)), ts.trips >= ts.needed ? 'over' : (ts.unsettled ? 'wait' : 'under')) : '—');
     row('Still to go', `${b(money(s.to_go))} ${dim(`in ${countOf(s.days_left, 'day')}, today included`)}`, dim('a floor each day, not a sum'));
     row('Every day left must bring', s.per_day_left != null ? `${b(money(s.per_day_left))} ${dim('on average')}` : '—',
-      ts && ts.today_target != null ? `${b(fmt(ts.today_target))} ${dim(`today — ${countOf(ts.today_active, 'active driver')} × ${ts.today_min ?? t.trips_min}`)}` : '—');
+      ts && ts.today_target != null ? `${b(fmt(ts.today_target))} ${dim(`today — ${activeDrivers(ts.today_active)} × ${ts.today_min ?? t.trips_min}`)}` : '—');
     row('The average day so far', s.avg_day != null ? `${b(money(s.avg_day))} ${dim(`over ${countOf(s.days_gone, 'day')}`)}` : dim('nothing gone yet'),
-      ts && ts.avg_trips_day != null ? `${b(`${fmt(ts.avg_trips_day, 1)} trips`)} ${dim(`by ${fmt(ts.avg_active, 1)} active drivers — ${fmt(ts.per_active, 1)} each`)}` : dim('nothing gone yet'));
+      ts && ts.avg_trips_day != null ? `${b(`${fmt(ts.avg_trips_day, 1)} trips`)} ${dim(`by ${activeDrivers(ts.avg_active, 1)} — ${fmt(ts.per_active, 1)} each`)}` : dim('nothing gone yet'));
     row('At this pace the month ends at', s.month_end_pace != null
       ? `${b(`${s.pace_pct >= 100 ? '▲' : '▼'} ${money(s.month_end_pace)}`, s.pace_pct >= 100 ? 'over' : 'under')} ${dim(`${s.pace_pct >= 100 ? 'on target' : 'under target'}, ${fmt(s.pace_pct, 1)}% of it`)}` : dim('nothing gone yet'), '—');
     if (s.best && s.days_gone > 1) {
@@ -150,7 +154,7 @@ export function todayHtml(h) {
       : h.cut_by === 'last_booking' ? `counted to the last booking, ${h.clock}` : `as of ${h.clock}`;
   const cells = [
     cell('Today’s target', rOk ? aed(R.target) : trips(P.target), [
-      rOk && pOk ? `${trips(P.target)} — ${countOf(P.active, 'active driver')} × ${P.min}` : null,
+      rOk && pOk ? `${trips(P.target)} — ${activeDrivers(P.active)} × ${P.min}` : null,
       !rOk ? R.absent : null]),
     cell('Done so far', rOk ? approx(R.done, est) : trips(P.done), [
       rOk && pOk ? trips(P.done) : null, cut,
@@ -165,7 +169,7 @@ export function todayHtml(h) {
       const end = (th.label || '').split('–')[1] || '';
       const more = (x, f) => `${f(x.this_hour?.catch_up ?? x.this_hour?.need)} more by ${end}`;
       return cell(`This hour, ${th.label || ''}`, rOk ? more(R, aed) : more(P, trips), [
-        rOk && pOk ? `${more(P, trips)} — what the rest of the hour must bring to land the day` : 'what the rest of the hour must bring to land the day',
+        rOk && pOk ? `${more(P, trips)} — what the rest of the hour must bring to stay on today’s target` : 'what the rest of the hour must bring to stay on today’s target',
         rOk ? `its own target ${money(R.this_hour?.need)} · ${approx(R.this_hour?.done, est)} so far · usually ${money(R.this_hour?.usual)}` : null,
         pOk ? `its own target ${trips(P.this_hour?.need)} · ${trips(P.this_hour?.done)} so far · usually ${trips(P.this_hour?.usual)}` : null]);
     })(),
@@ -183,14 +187,14 @@ export function hourChart(x, { isMoney, W = 1300, every = 3 }) {
   /* Drawn at the width it is shown at (a full-width panel, ~1,300px at a
      1440 screen; the phone's card, 360), so the hour labels stay at reading
      size — the phone labels every sixth hour.
-     The revenue chart on a desktop also prints, under each hour, the drivers
-     a usual day has at work in it and the gross each brings in (the
-     operator, 2026-10-22: "show average active driver that hour as well,
-     with average per driver gross earning"), two rows named in a left
-     gutter. The phone's 360px has no room for 48 more figures; its summary
-     line carries this hour's. */
-  const ppl = isMoney && W >= 600 && hasPeople(x);
-  const H = (W < 600 ? 120 : 190) + (ppl ? 36 : 0), pl = ppl ? 74 : 6, pr = 6, pt = 10, pb = ppl ? 58 : 22;
+     Hovering over an hour of the revenue chart says the drivers a usual day
+     has at work in it and what each brings in (the operator, 2026-10-22:
+     "show average active driver that hour as well, with average per driver
+     gross earning"). They were two rows of 48 small figures under the bars
+     until the audit of 2026-12-24 found them hard to read; the table under
+     the chart has the same figures in columns of their own. */
+  const ppl = isMoney && hasPeople(x);
+  const H = W < 600 ? 120 : 190, pl = 6, pr = 6, pt = 10, pb = 22;
   const iw = W - pl - pr, ih = H - pt - pb, step = iw / 24, bw = step * 0.62;
   const hi = Math.max(1, ...x.hours.map((r) => Math.max(r.need || 0, r.done || 0, r.usual || 0, r.catch_up || 0)));
   const y = (v) => pt + ih - (ih * (v || 0)) / hi;
@@ -201,8 +205,8 @@ export function hourChart(x, { isMoney, W = 1300, every = 3 }) {
     const tip = `${r.label}: target ${f(r.need)}, usually ${f(r.usual)}`
       + (r.done != null ? `, done ${f(r.done)}${isMoney && x.estimate ? ' (est.)' : ''}` : '')
       + (r.state === 'arriving' ? ` so far — still arriving; the usual day had ${f(r.expect)} of it reported by now` : '')
-      + (r.catch_up != null ? `, to land the day ${f(r.catch_up)}` : '')
-      + (ppl ? `; drivers usually ${drivers(r.usual_drivers)}, ${each(r.usual_per_driver)} each`
+      + (r.catch_up != null ? `, to stay on today’s target ${f(r.catch_up)}` : '')
+      + (ppl && (r.usual_drivers > 0 || r.drivers > 0) ? `; usually ${drivers(r.usual_drivers)}${r.usual_per_driver != null ? `, ${each(r.usual_per_driver)} each` : ''}`
         + (r.drivers != null ? `, today ${drivers(r.drivers)}, ${eachToday(r, isMoney && x.estimate)}${r.per_driver != null ? ' each' : ''}` : '') : '');
     const g = [`<g class="hc-h hc-${r.state}"><title>${esc(tip)}</title>`];
     if (r.done != null && r.done > 0) g.push(`<rect class="hc-done" x="${bx.toFixed(1)}" y="${y(r.done).toFixed(1)}" width="${bw.toFixed(1)}" height="${(pt + ih - y(r.done)).toFixed(1)}"/>`);
@@ -213,19 +217,8 @@ export function hourChart(x, { isMoney, W = 1300, every = 3 }) {
     parts.push(g.join(''));
     /* The first label starts at its bar, so the edge does not clip it. */
     if (i % every === 0) parts.push(`<text class="hc-x" x="${(i ? bx + bw / 2 : bx).toFixed(1)}" y="${pt + ih + 16}" text-anchor="${i ? 'middle' : 'start'}">${r.label}</text>`);
-    /* An hour a usual day has nobody at work in prints nothing: a per-head
-       figure over nobody is not a figure. */
-    if (ppl && r.usual_drivers > 0) {
-      const cx = (bx + bw / 2).toFixed(1);
-      parts.push(`<text class="hc-p" x="${cx}" y="${pt + ih + 34}" text-anchor="middle">${fmt(Math.round(r.usual_drivers))}</text>`
-        + (r.usual_per_driver != null ? `<text class="hc-p" x="${cx}" y="${pt + ih + 51}" text-anchor="middle">${fils(r.usual_per_driver)}</text>` : ''));
-    }
   });
-  if (ppl) {
-    parts.push(`<text class="hc-x hc-pl" x="0" y="${pt + ih + 34}">drivers</text>`
-      + `<text class="hc-x hc-pl" x="0" y="${pt + ih + 51}">AED each</text>`);
-  }
-  return `<svg class="hc${ppl ? ' hc-ppl' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Each hour today: its target, what it usually does, and what it did${ppl ? '; under each hour, the drivers usually at work in it and the gross each usually brings in' : ''}`)}">`
+  return `<svg class="hc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Each hour today: ${isMoney ? 'Gross Revenue' : 'trips'} against its target and what it usually ${isMoney ? 'brings' : 'does'}`)}">`
     + `<line class="hc-base" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>${parts.join('')}</svg>`;
 }
 
@@ -253,7 +246,7 @@ function ledeHtml(x, h, { isMoney }) {
     + `${esc(`at ${h.clock} — ${f(x.done)} done, ${plain(x.need_by_now)} due by now to stay on today’s target.`)} `
     + `${esc(`Left for today: ${f(x.left)}.`)}`
     + (x.arriving ? ` ${esc(`${x.arriving === 1 ? 'The hour just gone is' : `${x.arriving} hours just gone are`} still arriving — a trip reaches us about half an hour after it is requested, so an hour is called under only once it has settled.`)}` : '')
-    + (x.this_hour ? ` ${esc(`This hour, ${x.this_hour.label}: ${plain(x.this_hour.catch_up ?? x.this_hour.need)} in what is left of it to land the day (its target ${plain(x.this_hour.need)}).`)}` : '')
+    + (x.this_hour ? ` ${esc(`This hour, ${x.this_hour.label}: ${plain(x.this_hour.catch_up ?? x.this_hour.need)} in what is left of it to stay on today’s target (its own  ${plain(x.this_hour.need)}).`)}` : '')
     + (isMoney && x.this_hour?.drivers != null
       ? ` ${esc(`At work in it so far: ${drivers(x.this_hour.drivers)}${x.this_hour.drivers ? (x.this_hour.per_driver != null ? `, ${eachToday(x.this_hour, est)} each`
         : x.this_hour.fares_pending > 0 ? ` (${eachToday(x.this_hour, est)}, so nothing each yet)` : '') : ''}; `
@@ -273,40 +266,42 @@ export function hoursNearHtml(x, h, { isMoney }) {
   const near = x.hours.filter((r) => r.h >= cur - 3 && r.h <= cur + 2);
   const rows = near.map((r) => `<tr${r.state === 'now' ? ' class="hp-cur"' : ''}><th scope="row">${r.label}</th>`
     + `<td>${r.done == null ? '<span class="hp-dim">—</span>' : esc(f(r.done))} <span class="hp-dim">/ ${esc(plain(r.need))}</span></td>`
-    + `<td>${r.catch_up != null && r.state !== 'now' ? `<span class="hp-dim">${esc(plain(r.catch_up))} to land the day</span>` : statusHtml(r, plain)}</td></tr>`).join('');
+    + `<td>${r.catch_up != null && r.state !== 'now' ? `<span class="hp-dim">${esc(plain(r.catch_up))} to stay on target</span>` : statusHtml(r, plain)}</td></tr>`).join('');
   return `${ledeHtml(x, h, { isMoney })}${hourChart(x, { isMoney, W: 360, every: 6 })}`
     + `<table class="hp hp-near"><thead><tr><th scope="col">Hour</th><th scope="col">Done / target</th><th scope="col">On target?</th></tr></thead>`
     + `<tbody>${rows}</tbody></table>`;
 }
 
 /** One hourly panel's body: the summary, the chart, the key, the hours. */
-export function hoursHtml(x, h, { isMoney }) {
+export function hoursHtml(x, h, { isMoney, W = 1300 }) {
   if (!x || x.absent) return `<p class="tg-absent">${esc(x?.absent || 'Not measured.')}</p>`;
   const est = isMoney && x.estimate;
   const plain = isMoney ? (v) => money(v) : (v) => trips(v);
   const head = ledeHtml(x, h, { isMoney });
-  const key = '<p class="hp-key"><span class="hk hk-done-over"></span>done, on target'
-    + '<span class="hk hk-done-under"></span>done, under<span class="hk hk-done-arriving"></span>ended, still arriving'
-    + '<span class="hk hk-done-now"></span>this hour so far'
-    + '<span class="hk hk-need"></span>target<span class="hk hk-catch"></span>to land the day'
-    + '<span class="hk hk-usual"></span>what the hour usually does'
-    + (isMoney && hasPeople(x) ? '<span class="hk-ppl">under each hour: drivers usually at work, AED each usually brings in</span>' : '') + '</p>';
+  /* Fifteen words or fewer: focus.js folds a longer block away as prose, and
+     this key was 30 words, so the chart stood on colour alone (2026-12-25). */
+  const key = '<p class="hp-key"><span class="hk hk-done-over"></span>▲ on target'
+    + '<span class="hk hk-done-under"></span>▼ under<span class="hk hk-done-arriving"></span>still arriving'
+    + '<span class="hk hk-done-now"></span>this hour<span class="hk hk-need"></span>target'
+    + '<span class="hk hk-catch"></span>to stay on target<span class="hk hk-usual"></span>usual</p>';
   /* Drivers and gross per driver, today beside the usual day (revenue only:
      api/target_hours.js withPeople). An hour to come has only the usual. */
   const ppl = isMoney && hasPeople(x);
   /* A column that is empty in every row says nothing (render-audit, 2026-12-25:
      "Fares pending", 24 dashes): it is there only while a fare is outstanding. */
   const owed = ppl && x.hours.some((r) => r.fares_pending > 0);
-  const usually = (v) => `<span class="hp-dim">${esc(`usually ${v}`)}</span>`;
+  /* One figure a cell: "8 usually 12" and "AED 123.48 usually AED 78.67" put
+     words and two figures in a column of numbers (the audit, 2026-12-24). */
+  const dash = '<span class="hp-dim">—</span>';
+  const usualTd = (v) => `<td>${v == null ? dash : `<span class="hp-dim">${esc(v)}</span>`}</td>`;
   const peopleTds = (r) => {
     if (!ppl) return '';
+    /* A head count is a whole number to a reader, the usual one included; an
+       hour nobody works, today or usually, is a dash and not a count. */
     const none = !r.usual_drivers && !r.drivers;
-    /* A head count is a whole number to a reader, the usual one included. */
-    const d = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(fmt(Math.round(r.usual_drivers)))
-      : `${esc(fmt(r.drivers))} ${usually(fmt(Math.round(r.usual_drivers)))}`;
-    const e = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(each(r.usual_per_driver))
-      : `${r.per_driver == null ? '<span class="hp-dim">—</span>' : esc(eachToday(r, false))} ${usually(each(r.usual_per_driver))}`;
-    return `<td>${d}</td><td>${e}</td>${owed ? `<td>${r.fares_pending > 0 ? esc(fmt(r.fares_pending)) : '<span class="hp-dim">—</span>'}</td>` : ''}`;
+    return `<td>${none || r.drivers == null ? dash : esc(fmt(r.drivers))}</td>${usualTd(none || r.usual_drivers == null ? null : fmt(Math.round(r.usual_drivers)))}`
+      + `<td>${r.per_driver == null ? dash : esc(each(r.per_driver))}</td>${usualTd(none || r.usual_per_driver == null ? null : each(r.usual_per_driver))}`
+      + (owed ? `<td>${r.fares_pending > 0 ? esc(fmt(r.fares_pending)) : dash}</td>` : '');
   };
   const rows = x.hours.map((r) => {
     const status = statusHtml(r, plain);
@@ -318,13 +313,13 @@ export function hoursHtml(x, h, { isMoney }) {
   }).join('');
   const timing = x.timing?.why ? ` ${x.timing.why}`
     : x.timing?.days ? ` “Due by now” is what the usual day had reported by this time of day — a trip reaches us after it is over — over the ${countOf(x.timing.days, 'day')} collected live; an hour gone is still arriving while the usual day would add more of it within the hour.` : '';
-  const basis = `<p class="cap hp-basis">${esc(`Each hour’s target is today’s ${plain(x.target)} × the share of a day’s ${isMoney ? 'fares' : 'completed trips'} that hour carried ${x.basis?.text || `over the last ${countOf(x.basis?.days, 'day')} (${x.basis?.from} to ${x.basis?.to})`}.${x.basis?.why ? ` ${x.basis.why}` : ''} “To land the day” shares what is still to do over the hours left in the same proportions.${timing}`)}`
+  const basis = `<p class="cap hp-basis">${esc(`Each hour’s target is today’s ${plain(x.target)} × the share of a day’s ${isMoney ? 'fares' : 'completed trips'} that hour carried ${x.basis?.text || `over the last ${countOf(x.basis?.days, 'day')} (${x.basis?.from} to ${x.basis?.to})`}.${x.basis?.why ? ` ${x.basis.why}` : ''} “To stay on today’s target” shares what is still to do over the hours left in the same proportions.${timing}`)}`
     + (est ? ` ${esc('Today’s revenue is the live strip’s estimate — fares on record plus each channel’s unpriced bookings at its settled per-booking rate — until Uber publishes the day’s fares, which are fetched every hour.')}` : '')
     + (ppl ? ` ${esc(`Drivers are the people who took a booking requested in that hour, on any channel, each counted once however many accounts they drive; the usual is their average over the same days the hour’s share is learned from, and the gross per driver is the hour’s fares over them${est ? ' — today’s carries the same estimate as the hour’s revenue' : ''}. A driver on a long trip counts in the hour it was requested. While some of an hour’s completed trips have no fare yet (Uber prices a trip hours after it) and no estimate stands in for them, the hour has its drivers and only part of its money, so it says how many fares are still to come instead of a figure each.`)}` : '')
     + '</p>';
-  return `${head}${hourChart(x, { isMoney })}${key}`
+  return `${head}${hourChart(x, { isMoney, W, every: W < 600 ? 6 : 3 })}${key}`
     + `<div class="tablewrap"><table class="hp"><thead><tr><th scope="col">Hour</th><th scope="col">Usually</th><th scope="col">Target</th>`
-    + `<th scope="col">Done${est ? ' (est.)' : ''}</th>${ppl ? `<th scope="col">Drivers</th><th scope="col">Per driver${est ? ' (est.)' : ''}</th>${owed ? '<th scope="col">Fares pending</th>' : ''}` : ''}<th scope="col">On target?</th><th scope="col">To stay on today’s target</th><th scope="col">Cumulative: actual / target</th></tr></thead>`
+    + `<th scope="col">Done${est ? ' (est.)' : ''}</th>${ppl ? `<th scope="col">Drivers</th><th scope="col">Usual drivers</th><th scope="col">Per driver${est ? ' (est.)' : ''}</th><th scope="col">Usual per driver</th>${owed ? '<th scope="col">Fares pending</th>' : ''}` : ''}<th scope="col" class="hp-st">On target?</th><th scope="col">To stay on today’s target</th><th scope="col">Cumulative: actual / target</th></tr></thead>`
     + `<tbody>${rows}</tbody></table></div>${basis}`;
 }
 
@@ -358,9 +353,12 @@ function bridgeEl(t) {
       note: x.todayPlan != null ? `plan as set ${money(x.todayPlan)}, ${x.catchUp >= 0 ? 'plus today’s share of the catch-up' : 'less today’s share of what is over plan'}` : 'today’s share of what is still to bring in' },
   ]);
 }
+/* The days the usual was learned from: the last Fridays on a Friday, else
+   every day held (api/target_hours.js basis). */
+const usualDay = (R) => (R.basis?.kind === 'weekday' && R.basis.weekday ? `a usual ${R.basis.weekday.replace(/s$/, '')}` : 'a usual day');
 /** Today in five figures. The usual day's own takings by now are said beside
     the target pace: the page used to call the target pace "the usual day". */
-function todayTiles(h, t) {
+export function todayTiles(h, t) {
   const R = h.revenue || {}, P = h.trips || {};
   const rOk = !R.absent, pOk = !P.absent, est = rOk && R.estimate;
   const x = t && !t._err ? targetBridge(t) : null;
@@ -370,13 +368,13 @@ function todayTiles(h, t) {
   const end = (th.label || '').split('–')[1] || '';
   return [
     rOk ? { label: est ? 'Gross Revenue today (est.)' : 'Gross Revenue today', value: money(R.done), hero: true, key: 'tp-done',
-      sub: usual != null ? `a usual day has ${money(usual)} by now` : cut }
+      sub: usual != null ? `${usualDay(R)} has ${money(usual)} by now` : cut }
       : { label: 'Gross Revenue today', na: R.absent, hero: true, key: 'tp-done' },
     rOk ? { label: 'Today’s target', value: aed(R.target), sub: x?.todayPlan != null ? `plan as set ${money(x.todayPlan)}` : null, key: 'tp-target' } : null,
     rOk ? { label: 'Against target pace', value: sign(R.ahead, (v) => money(v)), cls: tone(R.ahead),
       sub: `the pace is ${money(R.need_by_now)} by now`, key: 'tp-pace' } : null,
     rOk ? { label: `Needed by ${end || 'the hour'}`, value: aed(R.this_hour?.catch_up ?? R.this_hour?.need),
-      sub: `this hour usually brings ${money(R.this_hour?.usual)}`, key: 'tp-hour' } : null,
+      sub: `usually ${money(R.this_hour?.usual)}; its own target ${money(R.this_hour?.need)}`, key: 'tp-hour' } : null,
     pOk ? { label: 'Trips today', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: `${sign(P.ahead, trips)} the pace`, key: 'tp-trips' }
       : { label: 'Trips today', na: P.absent, key: 'tp-trips' },
   ].filter(Boolean);
@@ -407,6 +405,20 @@ function stripHtml(view, name) {
   }).join('')}</div></div>`;
 }
 const STRIP_KEY = legendHtml([['lg-over', '▲ on plan'], ['lg-under', '▼ under'], ['lg-now', 'today'], ['lg-todo', 'to come, or not settled yet']]);
+/** Who did the day's minimum yesterday, and the way to the ones who did not.
+    Every square of the Trips strip is red and says nothing about who to act
+    on (the audit, 2026-12-24). Counted over the drivers who drove, not over
+    everyone active in the 8 days: a day off is not a short day. Nothing where
+    the count is withheld or nobody drove. */
+export function minimumLine(t) {
+  const y = t.yesterday;
+  if (!y || !(y.drove > 0) || y.reached == null) return '';
+  /* On the 1st, yesterday's month is the one before. */
+  const m = String(y.day).slice(0, 7);
+  const to = href('month-target', m === t.month ? 'month' : m, 'trips');
+  return `<p class="cap" data-tp="minimum">${esc(`Yesterday ${fmt(y.reached)} of the ${countOf(y.drove, 'driver')} out reached the ${y.trips_min ?? t.trips_min}-trip minimum${y.trips_verdict === 'unsettled' ? ' so far' : ''}.`)}`
+    + `${y.reached < y.drove ? ` <a href="${esc(to)}">Who is behind →</a>` : ''}</p>`;
+}
 /* Verdict colour on a tile's figure, with its arrow and word already in it. */
 const drawTiles = (host, tiles) => { glance(host, tiles.map(({ cls, ...x }) => x)); tiles.forEach((x) => { if (x.cls) host.querySelector(`[data-kpi="${x.key}"] .n`)?.classList.add(`tg-${x.cls}`); }); };
 
@@ -445,7 +457,7 @@ export async function targetPage(root) {
       tMonth.innerHTML = '';
       const tiles = monthTiles(t);
       if (tiles.length) drawTiles(tMonth, tiles); else tMonth.innerHTML = `<p class="tg-absent">${esc(t.why || 'No target is set.')}</p>`;
-      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips') + STRIP_KEY}</div>`;
+      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips') + STRIP_KEY}</div>${minimumLine(t)}`;
       const more = monthFiguresHtml(t);
       how.hidden = !more;
       if (more) { const open = how.open; how.innerHTML = `<summary>How the target is shared out, best and worst day, and each fleet</summary>${more}`; how.open = open; }
@@ -460,8 +472,11 @@ export async function targetPage(root) {
       tToday.innerHTML = msg; rev.body.innerHTML = msg; tri.body.innerHTML = '';
     } else {
       drawTiles(tToday, todayTiles(h, t));
-      rev.body.innerHTML = hoursHtml(h.revenue, h, { isMoney: true });
-      tri.body.innerHTML = hoursHtml(h.trips, h, { isMoney: false });
+      /* Drawn at the panel's own width: at 412 px a chart drawn for 1,300 was
+         shrunk to a third, its hour labels with it (2026-12-25). */
+      const W = Math.max(320, Math.round(rev.body.getBoundingClientRect().width) || 1300);
+      rev.body.innerHTML = hoursHtml(h.revenue, h, { isMoney: true, W });
+      tri.body.innerHTML = hoursHtml(h.trips, h, { isMoney: false, W });
     }
     /* ANS — the page's answer line and Act-on strip (answers.js 'target'),
        from the three answers just drawn, again on every minute's redraw.

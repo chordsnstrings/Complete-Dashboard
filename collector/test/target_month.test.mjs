@@ -290,7 +290,21 @@ check('the table: a finished day links to its day page, with the variance and it
   && /<span class="tg-over">▲ AED 100\.00 over<\/span>/.test(dh) && /Not settled yet · 90% priced/.test(dh), dh.slice(0, 300));
 check('…and the trips the same way: the arrow, the count unsigned, and the word — never "▼ -736"',
   /<span class="tg-under">▼ \d[\d,]* under<\/span>/.test(dh) && !/▼ -|▼ −/.test(dh), (dh.match(/<span class="tg-(?:over|under)">[▲▼][^<]*<\/span><\/td><\/tr>/g) || []).slice(0, 3).join(' '));
+/* Month target issue 9. focus.js folds a prose block of more than 15 words,
+   and at 21 this key was folded on production: red and green bars, and nothing
+   to say which is which (2026-12-25). Counted by focus.js's own pattern. */
+const FOLD_AT = 15;
+const seenWords = (html) => (html.replace(/<[^>]*>/g, ' ').match(/[A-Za-z0-9][A-Za-z0-9'’.,%+−\-/:]*/g) || []).length;
+const keyOf = (html) => (html.match(/<p class="hp-key">[\s\S]*?<\/p>/) || [''])[0];
+check('focus.js still folds past 15 words, the number these lines are held to', new RegExp(`const LEAD_WORDS = ${FOLD_AT};`).test(readFileSync('api/public/focus.js', 'utf8')));
+check('the day chart\'s key stays on the page: ▲ over, ▼ under, not settled, today, the plan, and what the labels are in',
+  /▲ over plan/.test(keyOf(dh)) && /▼ under plan/.test(keyOf(dh)) && /not settled yet/.test(keyOf(dh)) && /plan as set/.test(keyOf(dh)) && /labels: AED thousands/.test(keyOf(dh))
+  && seenWords(keyOf(dh)) <= FOLD_AT, `${seenWords(keyOf(dh))}: ${keyOf(dh)}`);
+const narrow = page.daysHtml(fixtureView, { W: 376 });
+check('…and at a phone\'s width, where no label is printed, the key does not explain labels', !/class="mc-lab/.test(narrow) && !/labels:/.test(keyOf(narrow)), keyOf(narrow));
+check('hovering over a day says the whole amount', /<title>Thu 1 Oct: Gross Revenue AED 950\.00, plan as set AED 1,000\.00, under by AED 50\.00/.test(chart), (chart.match(/<title>Thu 1 Oct[^<]*/) || [])[0]);
 const ph = page.pathHtml(fixtureView, { W: 1300 });
+check('the running total\'s key stays on the page too, a word for every line', seenWords(keyOf(ph)) <= FOLD_AT && ['plan as set', 'Gross Revenue', 'at the pace so far', 'at the last 7 days'].every((x) => keyOf(ph).includes(x)), `${seenWords(keyOf(ph))}: ${keyOf(ph)}`);
 check('where the month lands, in words and on the chart', /▲ AED 775\.00 over<\/b> at the average day/.test(ph)
   && /the month ends at AED 33,500\.00/.test(ph) && /<polyline class="mp-recent"/.test(ph) && /<polyline class="mp-earned"/.test(ph), ph.slice(0, 500));
 const dm = page.driversHtml(fixtureView, 'money');
@@ -300,6 +314,33 @@ check('behind on money: c then e, each a link to the driver, with what they are 
 check('behind on trips: c, e, b — and the counts above both lists',
   /Driver C[\s\S]*Driver E[\s\S]*Driver B/.test(dt) && /data-mt="money"><span class="tg-l">On their Gross Revenue target<\/span><b class="tg-v">2 of 4<\/b>/.test(dt)
   && /At the trip minimum, 12 a day<\/span><b class="tg-v">1 of 4<\/b>/.test(dt), dt.slice(0, 900));
+check('…with the minimum named in figures, and how many are halfway to their trip target', /did at least half of their trip target/.test(dt), dt.slice(0, 1200));
+/* Month target issue 8: the tab said 90 and the list ended at 30, the line
+   that said so folded away at 24 words. */
+const crowd = { ...fixtureView, drivers: { ...fixtureView.drivers, rows: Array.from({ length: 45 }, (_, i) => ({ pk: `p${i}`, name: `Driver ${i}`, fleet: 'ecosine', platforms: ['uber'],
+  days_active: 8, days_driven: 4, gross: 10, gross_target: 1000 + i, gross_short: 990 + i, gross_pct: 1, money_on: false, trips: 4, trips_target: 96, trips_short: 92, trips_pct: 4.2, trips_on: false })) } };
+const shown = (html) => (html.match(/<p class="mt-lede" data-mt="shown">([^<]*)<\/p>/) || [])[1] || '';
+const cm = page.driversHtml(crowd, 'money');
+check('a list cut to 30 says 30 of how many, in a line short enough to stay on the page',
+  /^Showing 30 of 45 drivers behind, most AED short first\./.test(shown(cm)) && seenWords(shown(cm)) <= FOLD_AT
+  && (cm.match(/<tr><td class="mt-dim">\d+<\/td>/g) || []).length === 30, `${seenWords(shown(cm))}: ${shown(cm)}`);
+check('…and one that is whole says so', /^All 3 drivers behind, most trips short first\.$/.test(shown(dt)), shown(dt));
+/* Month target issue 7: "2.4× the last 7 days", and nothing said to decide. */
+const tight = (per, over = {}) => ({ ...fixtureView, summary: { ...fixtureView.summary, days_left: 7, per_day_left: per, ...over },
+  trajectory: { ...fixtureView.trajectory, recent: { ...fixtureView.trajectory.recent, days: 7, per_day: 1000 } } });
+const dc = page.decision(tight(2400, { best: { day: '2026-10-02', label: 'Fri 2 Oct', earned: 1100 } }));
+check('over twice the recent run-rate: how far, the gap to find each day, and that no day has done it',
+  dc && near(dc.times, 2.4) && dc.gap === 1400 && dc.best.earned === 1100 && dc.bestDoes === false, j(dc));
+check('…a target within twice of it, a month that is over, and a figure withheld ask for no decision',
+  page.decision(tight(1900)) === null && page.decision(tight(2400, { days_left: 0 })) === null && page.decision(tight(null)) === null && page.decision({ days: [] }) === null);
+/* A month gone by has no today, and no "so far". */
+const { classesHtml } = await import('../api/public/target.js');
+const clsRow = (over) => ({ key: 'k', label: 'Car A 2024', plates: ['C1'], cars_now: 1, rate: 100, earned: 90, planned: 100, ahead: -10, pct: 90, month_plan: 100, plan_today: null, ...over });
+const clsOf = (c) => classesHtml({ summary: { kind: 'class', rate: 100, earned: 90, planned: 100, month_target: 100, other_rate: 100, rates_set_day: '2026-09-01' }, classes: [c, { key: 'np', no_plate: true, label: 'Fares with no plate', earned: 1 }] });
+const cells = (html) => [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((x) => (x[1].match(/<t[hd]/g) || []).length);
+check('by class, a month gone by: no column headed Today with a dash in every row, and every row the same width',
+  !/Today, plan as set/.test(clsOf(clsRow())) && new Set(cells(clsOf(clsRow()))).size === 1
+  && /Today, plan as set/.test(clsOf(clsRow({ plan_today: 5 }))) && new Set(cells(clsOf(clsRow({ plan_today: 5 })))).size === 1, j([cells(clsOf(clsRow())), cells(clsOf(clsRow({ plan_today: 5 })))]));
 check('the Excel button and the rule are on the page', /data-xlsx="1">Excel ⤓ every driver<\/button>/.test(dm) && /How a driver’s target is set/.test(dm));
 const bare = monthViewOf({ month: '2026-10', today: '2026-10-09', rows: [], facts, dd, min: 12 });
 check('no target: each panel says why, and the days still list their trips',

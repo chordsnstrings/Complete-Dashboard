@@ -46,10 +46,10 @@ export async function targetLive({ quiet = true } = {}) {
 }
 
 /* A verdict, in the arrow-and-word form every coloured figure carries. */
-const verdictLine = (d) => {
-  if (d.verdict === 'over') return { text: `▲ Over by ${money(d.diff)}`, tone: 'over' };
-  if (d.verdict === 'under') return { text: `▼ Under by ${money(-d.diff)}`, tone: 'under' };
-  if (d.verdict === 'unsettled') return { text: 'Not settled yet', tone: 'wait' };
+const verdictLine = (p) => {
+  if (p?.verdict === 'over') return { text: `▲ Over by ${money(p.diff)}`, tone: 'over' };
+  if (p?.verdict === 'under') return { text: `▼ Under by ${money(-p.diff)}`, tone: 'under' };
+  if (p?.verdict === 'unsettled') return { text: 'Not settled yet', tone: 'wait' };
   return { text: '—', tone: null };
 };
 const tripsVerdict = (d) => {
@@ -115,12 +115,15 @@ export function classesHtml(t) {
   /* A colour alone says nothing to a colour-blind reader (render-audit, 2026-12-25). */
   const mark = (c) => ({ 'tg-over': '▲ over', 'tg-under': '▼ under' }[tone(c)] || '');
   const hasY = rows.some((c) => c.yday_plan != null || c.yday_earned != null);
+  /* A month gone by has no today: a column of dashes under a heading that says
+     "Today" is not drawn (#month-target/2026-11, 2026-12-25). */
+  const hasT = rows.some((c) => c.plan_today != null);
   const body = rows.map((c) => {
     const name = c.key == null
       ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')} — asked the figure for every other car`)}</span>`
       : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no figure of its own — the figure for every other car')}</span>` : ''}`;
     return `<tr><th scope="row">${name}</th><td>${esc(fmt(c.cars_now))}</td><td>${c.rate == null ? dash : esc(money(c.rate))}</td>`
-      + `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>`
+      + (hasT ? `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>` : '')
       + (hasY ? `<td>${of(c.yday_earned, c.yday_plan)}</td>` : '')
       + `<td class="${tone(c)}">${of(c.earned, c.planned)}${mark(c) || c.pct != null ? ` <span class="hp-dim">${esc([mark(c), c.pct != null ? `${fmt(c.pct, 1)}%` : ''].filter(Boolean).join(', '))}</span>` : ''}</td>`
       + `<td>${c.month_plan == null ? dash : esc(money(c.month_plan))}</td></tr>`;
@@ -132,20 +135,20 @@ export function classesHtml(t) {
   const cash = (v) => (v == null ? dash : esc(money(v)));
   const ye = sum('yday_earned');
   const total = `<tr class="tp-cls-sum"><th scope="row">All cars</th><td>${sum('cars_now') == null ? dash : esc(fmt(sum('cars_now')))}</td>`
-    + `<td>${s.rate == null ? dash : `${esc(money(s.rate))} <span class="hp-dim">on average</span>`}</td><td>${cash(sum('plan_today'))}</td>`
+    + `<td>${s.rate == null ? dash : `${esc(money(s.rate))} <span class="hp-dim">on average</span>`}</td>${hasT ? `<td>${cash(sum('plan_today'))}</td>` : ''}`
     + (hasY ? `<td>${ye == null ? dash : `${esc(money(ye + (loose?.yday_earned || 0)))} <span class="hp-dim">${esc(`of ${money(sum('yday_plan') ?? 0)}`)}</span>`}</td>` : '')
     + `<td>${s.earned == null ? dash : `${esc(money(s.earned))} <span class="hp-dim">${esc(`of ${money(s.planned)}`)}</span>`}</td>`
     + `<td>${cash(s.month_target)}</td></tr>`;
-  const looseRow = loose ? `<tr class="hp-quiet"><th scope="row">${esc(loose.label)}</th><td>${dash}</td><td>${dash}</td><td>${dash}</td>`
+  const looseRow = loose ? `<tr class="hp-quiet"><th scope="row">${esc(loose.label)}</th><td>${dash}</td><td>${dash}</td>${hasT ? `<td>${dash}</td>` : ''}`
     + (hasY ? `<td>${esc(money(loose.yday_earned || 0))}</td>` : '') + `<td>${esc(money(loose.earned))}</td><td>${dash}</td></tr>` : '';
   const how = s.kind === 'class'
     ? `Each car is asked its class’s figure for an average day × the day’s weekday weight; the Owner set the figures on ${dm(s.rates_set_day)} (Settings › Access). A class with no figure of its own, and a car with no make or model on file, is asked the figure for every other car, ${money(s.other_rate)}. The month target is the sum of every car’s plan, so it moves as cars join or drop out.`
     : `This month’s target is one figure for every car — ${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'} — so this is each class’s share of it. Daily targets by vehicle class are set in Settings › Access.`;
   return '<div class="tablewrap"><table class="hp tp-cls"><thead><tr><th scope="col">Make, model, year</th><th scope="col">Cars</th>'
-    + `<th scope="col">Daily target per car</th><th scope="col">Today, plan as set</th>${hasY ? '<th scope="col">Yesterday, of plan</th>' : ''}`
-    + '<th scope="col">Month so far, of plan</th><th scope="col">Whole month</th></tr></thead>'
+    + `<th scope="col">Daily target per car</th>${hasT ? '<th scope="col">Today, plan as set</th>' : ''}${hasY ? '<th scope="col">Yesterday, of plan</th>' : ''}`
+    + `<th scope="col">${s.days_left === 0 ? 'Gross Revenue' : 'Month so far'}, of plan</th>` + '<th scope="col">Whole month</th></tr></thead>'
     + `<tbody>${body}${looseRow}${total}</tbody></table></div>`
-    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s earnings are its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
+    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
 }
 
 /** The words: { title, scope, meta, cells[{label, value, tone, subs[{text,tone}], bar}], strip[], absent }. */
@@ -159,7 +162,7 @@ export function targetView(t, live = null) {
        2026-10-29) each car is asked its own class's figure, so "a car" is
        an average over today's cars, and says so. */
     meta: !s ? null : s.kind === 'class'
-      ? `${plural(s.cars_now, 'car')} · targets by vehicle class, ${money(s.rate)} a car on an average day on average`
+      ? `${plural(s.cars_now, 'car')} · targets by vehicle class, ${money(s.rate)} a car on average`
       : `${plural(s.cars_now, 'car')} · ${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'}`,
     cells: [], strip: [], absent: null,
     trips: tripsView(t),
@@ -173,12 +176,17 @@ export function targetView(t, live = null) {
   const y = t.yesterday || null;
   const yHasTarget = t.yesterday_month ? Boolean(t.yesterday_month.target) : Boolean(t.target);
   if (y && yHasTarget) {
-    const v = verdictLine(y);
-    const subs = [{ text: y.verdict === 'unsettled'
-      ? `${fils(y.earned)} counted of ${fils(y.needed)} needed`
-      : `${fils(y.earned)} of ${fils(y.needed)} needed${y.pct != null ? ` · ${pct(y.pct)}` : ''}` }];
-    if (y.verdict === 'over' && y.provisional) subs.push({ text: `At least: ${y.why}` });
-    if (y.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
+    /* Against the plan as set, as every screen judges a day (dayVsPlan). The
+       phone's card still held yesterday to its catch-up target: AED 51,998.57
+       under for the day the desktop called 17,684.22 under (24 December, seen
+       2026-12-25). */
+    const p = dayVsPlan(y);
+    const v = verdictLine(p);
+    const subs = [{ text: p?.verdict === 'unsettled'
+      ? `${fils(y.earned)} counted of ${fils(y.plan)} planned`
+      : `${fils(y.earned)} of ${fils(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
+    if (p?.verdict === 'over' && p.provisional) subs.push({ text: `At least: ${y.why}` });
+    if (p?.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: v.text, tone: v.tone, subs });
   } else if (y) {
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: 'No target',

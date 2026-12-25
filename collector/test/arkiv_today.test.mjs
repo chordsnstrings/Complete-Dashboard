@@ -71,7 +71,8 @@ const PRICED = {
 {
   const LIC = (_q, real) => ({ ...real, truncated: false, insights: [5, 40, 200, 400, 401]
     .map((d, i) => ({ code: 'licence_expired', severity: i ? 'warning' : 'critical', category: 'compliance', entity_type: 'driver',
-      entity_id: `drv-${i}`, title: 't', action: 'a', metric: -d, impact_aed: null })) });
+      entity_id: `drv-${i}`, title: 't', action: 'a', metric: -d, impact_aed: null,
+      refs: [{ last_drove: i ? null : '2026-08-20', drove_30d: !i }] })) });
   const { ctx, page } = await open('arkiv', 'insights', { fixtures: { '/api/insights/summary': PRICED, '/api/insights': LIC } });
   const s = await shape(page);
   check('the two costs are the summary\'s, marked as estimates with the assumption beside them',
@@ -80,6 +81,81 @@ const PRICED = {
   check('…and the rest are counted as having none', s.values['With no cost estimate'] === String(93 - 15), s.values['With no cost estimate']);
   const cap = await page.evaluate(() => document.querySelector('[data-panel="ins-lic"] .pbody')?.textContent || '');
   check('expired licences say how many belong to somebody still driving', /5 licences: 1 belongs to somebody who drove in the last 30 days/.test(cap), cap);
+  await ctx.close();
+}
+/* The audit's 13 issues on this page, checked one by one on 2026-12-25 with
+   rows shaped like production's that morning. The figures are made up. */
+{
+  const row = (o) => ({ detail: 'd', action: 'a', impact_aed: null, fleet_id: 'ecosine', entity_type: 'vehicle', category: 'utilisation', severity: 'warning', ...o });
+  const lic = (id, d, severity, refs) => row({ code: 'licence_expired', category: 'compliance', entity_type: 'driver', entity_id: id,
+    title: `Person ${id}'s licence has expired (2025-01-01)`, metric: -d, severity, ...(refs ? { refs: [refs] } : {}) });
+  const list = [
+    lic('gone', 40, 'warning', { last_drove: '2025-11-03', drove_30d: false }), lic('never', 41, 'warning', { last_drove: null, drove_30d: false }),
+    lic('works', 300, 'critical', { last_drove: '2026-08-20', drove_30d: true }),
+    row({ code: 'vehicle_doc_expiring', category: 'compliance', entity_id: 'T1', title: 'T1: Vehicle Registration Form expires in 13 days', metric: 13 }),
+    row({ code: 'vehicle_dormant', entity_id: 'T2', title: 'T2 has sent no signal for 983 days', severity: 'critical', metric: 983 }),
+    row({ code: 'stale_tracker', category: 'data', entity_id: 'T3', title: 'x', severity: 'critical', metric: 23592 }),
+    row({ code: 'stale_tracker', category: 'data', entity_id: 'T4', title: 'x', severity: 'critical', metric: 522 }),
+    row({ code: 'cancellation_rate', category: 'revenue', entity_type: 'platform', entity_id: 'bolt', title: '51% of Bolt jobs cancel', severity: 'critical', metric: 0.51,
+      impact_aed: '1089.48', window_start: '2026-08-18T00:00:00.000Z', window_end: '2026-08-21T00:00:00.000Z' }),
+    row({ code: 'below_target_acceptance', category: 'revenue', entity_type: 'fleet', entity_id: 'egari', fleet_id: 'egari', title: "2 drivers below Uber's acceptance target", metric: 2 }),
+    row({ code: 'volume_trend', category: 'demand', severity: 'good', entity_type: 'fleet', entity_id: 'all', fleet_id: null, title: 'Trip volume up 18%', metric: 0.18 }),
+  ];
+  const by = (k) => Object.entries(list.reduce((a, r) => ({ ...a, [r[k]]: (a[r[k]] || 0) + 1 }), {})).map(([v, n]) => ({ [k]: v, n }));
+  const SUM = { total: { n: list.length, priced_n: 1 }, by_severity: by('severity'), by_category: by('category'),
+    by_code: by('code').map((c) => ({ ...c, category: list.find((r) => r.code === c.code).category, priced: c.code === 'cancellation_rate' ? 1 : 0,
+      impact: c.code === 'cancellation_rate' ? '1089.48' : null, channels: [] })), stored_rows: 900, resolved_since_last_run: 604 };
+  const fixtures = { '/api/insights/summary': SUM, '/api/insights': () => ({ insights: list, truncated: false, limit: 1000 }),
+    '/api/compliance/vehicles': { rows: [], totals: { total: 16, expired: 16, expired_undated: 16 } } };
+  const { ctx, page } = await open('arkiv', 'insights', { fixtures });
+  const s = await shape(page);
+  const claim = await page.evaluate(() => document.querySelector('.vdct-claim').textContent);
+  const [, all, today, week, info] = /^(\d+) open actions: (\d+) to act on today, (\d+) this week, (\d+) for information$/.exec(claim) || [];
+  check('the urgencies add up to the open count, and the third one has a name', Number(all) === list.length
+    && Number(today) + Number(week) + Number(info) === Number(all) && Number(info) === 1, claim);
+  const urg = await page.evaluate(() => [...document.querySelectorAll('#view .fnd-chips .btnrow:last-child a')].map((a) => a.textContent));
+  check('…and one button each, adding up to the same', urg.reduce((a, t) => a + Number(/\((\d+)\)/.exec(t)[1]), 0) === list.length
+    && urg.includes('For information (1)'), JSON.stringify(urg));
+  const rows = await cells(page, 'ins-list');
+  const at = (re) => rows.findIndex((r) => re.test(r.join('|')));
+  check('a licence row says whether the driver still drives, and when they last did', /Drove in the last 30 days \(20 Aug\)/.test(rows[at(/Person works/)]?.[2])
+    && /Not driving now: last drove 3 Nov 2025/.test(rows[at(/Person gone/)]?.[2]) && /Not driving now: no trip on record/.test(rows[at(/Person never/)]?.[2]), JSON.stringify(rows.map((r) => r[2])));
+  check('…the working driver leads, and the ones who stopped close the week', at(/Person works/) === 0
+    && at(/Person gone/) > at(/acceptance target/) && at(/Person gone/) < at(/Trip volume/), JSON.stringify(rows.map((r) => `${r[0]} ${r[2]}`)));
+  check('a row names the paper that lapses, and its figure carries its unit', /^Vehicle Registration Form expiring/.test(rows[at(/T1\|/)]?.[1])
+    && rows[at(/T1\|/)][4] === '13 days left' && rows[at(/T4\|/)][4] === '522 h silent (22 days)' && rows[at(/T3\|/)][4] === '983 days silent', JSON.stringify(rows.map((r) => r[4])));
+  check('the cancellation cost carries its period and its assumption', s.subs['Lost to cancellations (est.)'] === '3 days, 30% of the average fare', s.subs['Lost to cancellations (est.)']);
+  check('604 is every finding ever cleared, and is not put on one check', s.values['Resolved so far'] === '604' && s.values['Resolved since the last check'] == null, JSON.stringify(s.values));
+  const kinds = await cells(page, 'ins-kind');
+  const kind = (re) => kinds.find((r) => re.test(r[0]));
+  check('a car with neither signal nor booking is counted under Utilisation', kind(/no signal or booking/)?.[2] === 'Utilisation', JSON.stringify(kinds));
+  check('a target finding names its channel, and says it is drivers and not the fleet', !!kind(/^Drivers under Uber’s acceptance target$/), JSON.stringify(kinds.map((r) => r[0])));
+  const dark = await page.evaluate(() => document.querySelector('[data-panel="ins-dark"] .pbody').textContent);
+  check('a tracker silent for years is told in words, not drawn beside the rest', /522 h/.test(dark) && !/23,592/.test(dark)
+    && /1 more working car has been silent for over 30 days/.test(dark), dark);
+  const papers = await page.evaluate(() => document.querySelector('[data-panel="ins-docs"] .pbody').textContent);
+  check('papers marked expired with no date are said to be missing from the list', /16 (more )?are marked expired with no date/.test(papers), papers);
+  await ctx.close();
+  const f = await open('arkiv', 'insights/severity/info', { fixtures });
+  const only = await cells(f.page, 'ins-list');
+  check('the third button lists exactly what it counts', only.length === 1 && /^For information/i.test(only[0][0]) && /Trip volume up/.test(only[0][1]), JSON.stringify(only));
+  await f.ctx.close();
+  /* Rows the old rule wrote carry no answer about driving, and all of them say
+     "act today": the page printed "100 belong to somebody who drove" for 6. */
+  const old = await open('arkiv', 'insights', { fixtures: { ...fixtures, '/api/insights': () => ({ insights: [lic('a', 40, 'critical'), lic('b', 50, 'critical')], truncated: false }) } });
+  const cap = await old.page.evaluate(() => document.querySelector('[data-panel="ins-lic"] .pbody')?.textContent || '');
+  check('where no row says who drove, neither does the page', /2 licences\./.test(cap) && !/drove/.test(cap), cap);
+  await old.ctx.close();
+}
+{
+  /* "No platform cancels above 10%" stood here on production while Bolt
+     cancelled 430 of 841 in the month: the rule reads the last few days, and
+     only platforms with over 50 jobs in them. */
+  const { ctx, page } = await open('arkiv', 'insights', { fixtures: { '/api/insights/summary': { ...PRICED,
+    by_code: PRICED.by_code.filter((c) => c.code !== 'cancellation_rate') } } });
+  const s = await shape(page);
+  check('no cancellation finding is not a claim that nobody cancels', s.na['Lost to cancellations (est.)'] === 'none flagged at the last check'
+    && /over 50 jobs/.test(s.subs['Lost to cancellations (est.)']), JSON.stringify([s.na, s.subs]));
   await ctx.close();
 }
 /* A server without by_code: the page counts the rows it holds, and its total
@@ -109,6 +185,28 @@ console.log('\n#playbook');
   check('Active Cars is the hero, and no figure is blank', s.hero === 'Active Cars' && s.bare.length === 0, JSON.stringify(s.values));
   check('who is doing an action, and whether it is done, is said to be unrecorded', s.abs[0].fig === 'Not recorded', JSON.stringify(s.abs[0]));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
+  /* The audit's 11 issues on this page, checked one by one on 2026-12-25. */
+  const sized = rows.filter((r) => /bookings a month/.test(r[2]));
+  check('every size in bookings has its money beside it', sized.length > 0 && sized.every((r) => /^AED [\d,]+\.\d\d/.test(r[3])), JSON.stringify(rows));
+  check('every action says when it is due', rows.every((r) => /\w/.test(r[1])), JSON.stringify(rows.map((r) => r[1])));
+  const foot = await page.evaluate(() => document.querySelector('#pageFoot .pf-colophon')?.textContent || '');
+  check('the number of actions is said at the top and not again in the footer', !/action/.test(foot) && /Based on the last/.test(foot), foot);
+  const docs = await cells(page, 'pb-docs');
+  check('the cars whose papers lapse are open on the page: which car, which paper, which date', docs.length > 0
+    && docs.every((r) => r[0] && /\w/.test(r[1]) && /^\d{1,2} \w{3} \d{4}$/.test(r[2])), JSON.stringify(docs));
+  await ctx.close();
+}
+{
+  /* Nothing lapses this week, and there are 16 to renew after it. */
+  const papers = (_q, real) => ({ ...real, actions: real.actions.map((a) => (a.id !== 'renew_documents' ? a : { ...a, size: 16, ceiling: 0, due: 'Within 45 days', horizon: 'this month',
+    detail: Array.from({ length: 16 }, (_, i) => ({ plate: `T${i}`, doc_type: 'Vehicle Registration Form', expires_at: '2026-09-20', days_left: 30, held_by: null })) })) });
+  const { ctx, page } = await open('arkiv', 'playbook', { fixtures: { '/api/playbook': papers } });
+  const rows = await cells(page, 'pb-list');
+  const r = rows.find((x) => /^Renew documents/.test(x[0]));
+  check('an action with no amount gives its own reason', /none lapses this week/.test(r?.[3]) && /cost of a km is not recorded/.test(rows.find((x) => /^Cut empty km/.test(x[0]))?.[3]), JSON.stringify(rows.map((x) => x[3])));
+  const seen = await page.evaluate(() => { const t = document.querySelector('[data-panel="pb-docs"] tbody');
+    return { all: t.rows.length, shown: [...t.rows].filter((x) => x.offsetParent !== null).length, btn: document.querySelector('[data-panel="pb-docs"] .foldbtn')?.textContent }; });
+  check('…and a long list of papers folds after twelve, with a button for the rest', seen.all === 16 && seen.shown === 12 && /other 4 documents/i.test(seen.btn || ''), JSON.stringify(seen));
   await ctx.close();
 }
 
@@ -162,6 +260,18 @@ const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDig
     .includes(`Tracker trips (GPS): ${A.telematics} today, ${B.telematics} yesterday`));
   check('what is not known: the bookings priced, the hours to come, whether a driver left', s.abs.length === 3
     && s.abs[0].fig === `${A.priced} of ${A.bookings}` && /hour/.test(s.abs[1].fig) && s.abs[2].fig === 'Not known', JSON.stringify(s.abs.map((c) => c.fig)));
+  /* The line under the title and At a glance both gave the two days' bookings.
+     REVERSION: the old claim ("today is behind yesterday: 34 bookings against
+     41") fails the first of these. */
+  const lead = await page.evaluate(() => ({ claim: document.querySelector('#view .vdct-claim').textContent, fig: document.querySelector('#view .vdct-fig b').textContent,
+    line: document.querySelector('#pageAnswer').textContent }));
+  const dUber = p.platforms.find((r) => r.platform === 'uber'), dU = dUber.a.n - dUber.b.n, dRest = A.bookings - B.bookings - dU;
+  check('the line under the title says how far behind, At a glance says which platform it came from, and the two add up', lead.line.includes(`${A.bookings} bookings against ${B.bookings}`)
+    && lead.claim === `Uber took ${-dU} fewer bookings than yesterday; the other platforms together took ${-dRest} fewer` && lead.fig === `\u2212${-dU}`, JSON.stringify(lead));
+  check('the day so far stands beside the whole of the day before', s.subs.Bookings.includes(`vs ${B.bookings}; all day yesterday ${p.full_day.b.bookings}`), s.subs.Bookings);
+  check('the money tile says how much of each day is priced', s.subs['Gross Revenue (est.)'].endsWith(`${Math.round(100 * A.priced / A.bookings)}% vs ${Math.round(100 * B.priced / B.bookings)}% priced`), s.subs['Gross Revenue (est.)']);
+  check('the collection check says why its count is not the header\'s', await page.evaluate(() => /Need attention.+counts runs that failed in part, not age/.test(document.querySelector('[data-panel="cmp-fresh"]').textContent)
+    && !!document.querySelector('[data-panel="cmp-fresh"] a[href="#sources"]')));
   check('no sideways scroll at 1440', s.overflowX <= 0 && s.bare.length === 0, `${s.overflowX} ${JSON.stringify(s.bare)}`);
   /* Every column of every driver is one click away, drawn on that click. */
   await page.click('#view details.fold > summary');
@@ -195,6 +305,41 @@ const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDig
     && Math.round((Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date())) - Date.parse(t)) / 864e5) === 2), JSON.stringify(seen));
   const b = await strip({ '/api/finance/income-statement': (q) => ({ ...stmt(q), net_revenue: null, net_revenue_absent_reason: 'Bolt orders are missing' }) });
   check('no share to measure: a dash with the reason, never a figure', b['Net Revenue (est.)']?.v === '—' && /Bolt orders are missing/.test(b['Net Revenue (est.)']?.t), JSON.stringify(b['Net Revenue (est.)']));
+}
+/* THE CUT IS WHERE TODAY'S BOOKINGS STOP. Production, 2026-12-25 12:13 Dubai:
+   nothing had been collected since 12:01 and yesterday was counted to 12:15,
+   eleven bookings today could not have had, so −13.3% read −18.8%. REVERSION:
+   drop the second asking from compare.js and the first two checks fail. */
+{
+  const min = (d) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number); return h * 60 + m; };
+  const at = async (hash, run, more = {}) => {
+    const asked = [];
+    const { ctx, page } = await open('arkiv', hash, { fixtures: { '/api/compare': (q, real) => {
+      asked.push(q.cut);
+      const cut = /^\d+$/.test(q.cut) ? Number(q.cut) : 1439;
+      return { ...real, cut_minutes: cut, cut_label: `cut-${cut}`, hours: real.hours.map((h) => ({ ...h, past_cut: h.hour * 60 >= cut, ...(h.hour === Math.floor(cut / 60) ? { a: 0 } : {}) })),
+        collectors: [...real.collectors.filter((c) => c.source !== 'uber'), { source: 'uber', last_run: run.toISOString(), last_ok: run.toISOString() }], ...more };
+    } } });
+    const r = await page.evaluate(() => ({ note: document.querySelector('#view .sechd-note').textContent, view: document.querySelector('#view').textContent,
+      claim: document.querySelector('#view .vdct-claim')?.textContent || '', act: document.querySelector('#pageAnswer').textContent,
+      gaps: document.querySelectorAll('[data-panel="cmp-h-bookings"] svg [data-absent]').length,
+      gross: document.querySelector('#view .kpis.glance .kpi').textContent }));
+    await ctx.close(); return { ...r, asked };
+  };
+  const now = new Date(), m = Math.max(15, min(now));
+  const r = await at('compare', now);
+  check('the page asks again at the minute today was last collected to', r.asked.length === 2 && r.asked[0] === 'auto' && Math.abs(Number(r.asked[1]) - min(now)) <= 1, JSON.stringify(r.asked));
+  check('…and says that is what the cut is', min(now) < 15 || r.note === `Both days to cut-${r.asked[1]} Dubai, when bookings were last collected`, r.note);
+  check('…an hour the cut has only just entered is an outline while it is empty, not a bar of zero', r.gaps === 24 - Math.floor(m / 60), `${r.gaps} of ${24 - Math.floor(m / 60)}`);
+  const old = await at('compare', new Date(now - 36 * 36e5));
+  check('a last run on another day says nothing about today: asked once, no claim of when it was collected', old.asked.length === 1 && !/last collected/.test(old.note), JSON.stringify([old.asked, old.note]));
+  /* Under a chip: a late Bolt takes nothing from Uber's days, one platform has
+     no "other platforms", and the tracker is left out of the answer. */
+  const one = await at('compare?platform=uber', now, { platforms: [{ platform: 'uber', a: { n: 28, cancelled: 2, fares: null, priced: 0 }, b: { n: 33, cancelled: 2, fares: null, priced: 0 } }] });
+  check('under the Uber chip: bookings per driver, no Bolt to act on, no tracker count', /^\d+ drivers? took [\d.]+ bookings each today, against [\d.]+ each from \d+ yesterday$/.test(one.claim)
+    && !/Bolt/.test(one.act) && !/Tracker trips/.test(one.view) && /No: this page shows Uber only/.test(one.view), JSON.stringify([one.claim, one.act]));
+  const none = await at('compare', now, { totals: { a: { bookings: 3, priced: 0, fares: null, drivers: 1 }, b: { bookings: 0, priced: 0, fares: null, drivers: 0 } }, revenue_basis: { a: { revenue_by_cut: 0 }, b: { revenue_by_cut: 0 } } });
+  check('no booking priced and nothing estimated: no figure, with the reason, never AED 0.00', /no booking here has a price yet/.test(none.gross) && !/AED 0/.test(none.gross), none.gross);
 }
 /* A waiting time is null below two bookings: one side measured and the other
    not is not a change of the measured side's size. */
@@ -328,6 +473,23 @@ const anRead = (page) => page.evaluate(() => {
   check('the table of platforms totals the tile above it', /1,000/.test(r.all || ''), r.all);
   check('the Gross Revenue tile and the statement under it are one figure, asked again when they were not', r.tile === 'AED 123,456.78' && r.row === r.tile, JSON.stringify(r));
   check('…once, not in a loop', asked === 1, String(asked));
+  await ctx.close();
+}
+/* ONE FACT, SAID ONCE (the audit's issue 6 on #overview): "Uber carried 91%"
+   stood in the line under the title, in At a glance and on the Bookings tile.
+   REVERSION: put any of the three back and the first check fails. */
+{
+  const { ctx, page, answer } = await open('arkiv', 'overview', { fixtures: {
+    '/api/mix/detail': (_q, real) => ({ ...real, unlabelled_trips: 1 }) } });
+  const k = answer('/api/kpis');
+  const s = await shape(page);
+  const t = await page.evaluate(() => `${document.querySelector('#pageAnswer').textContent} ${document.querySelector('#view .cband').textContent}`);
+  check('the leading platform\'s share is said once at the top, with its count', (t.match(/Uber (carried )?\d+%/g) || []).length === 1 && /Uber carried \d+% of them \([\d,]+\)/.test(t), t.slice(0, 300));
+  const n = (x) => Number(String(x).replace(/,/g, ''));
+  const c = s.subs['Cancellation Rate'].match(/^([\d,]+): ([\d,]+) rider, ([\d,]+) driver, ([\d,]+) neither$/);
+  check('the parts under the Cancellation Rate add up to it', !!c && n(c[1]) === k.cancelled_trips && n(c[2]) + n(c[3]) + n(c[4]) === n(c[1]), s.subs['Cancellation Rate']);
+  check('the harsh-driving rate stands over its own two halves', s.subs['Harsh driving per 100 km'] === `${Number(k.alerts).toLocaleString('en-US')} events over ${Number(k.alert_km).toLocaleString('en-US')} km booked`, s.subs['Harsh driving per 100 km']);
+  check('one booking "says" nothing about payment', await page.evaluate(() => /1 booking of [\d,]+ says nothing about payment/.test(document.querySelector('[data-panel="ov-settle"]').textContent)));
   await ctx.close();
 }
 

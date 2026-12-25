@@ -155,7 +155,7 @@ check('no list comes back at its cap without saying how many there really are',
 }
 {
   const r = (await get('/api/recommendations')).body;
-  const seen = new Set((r.rows || []).map((x) => `${x.platform}|${x.rec_type}`));
+  const seen = new Set((r.rows || []).map((x) => `${x.platform}|${x.rec_type}|${x.fleet_id}`));
   check('the recommendations list is one row per platform and target, so it cannot be truncated',
     seen.size === (r.rows || []).length && r.truncated === false,
     `${seen.size} distinct of ${(r.rows || []).length}`);

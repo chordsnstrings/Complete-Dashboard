@@ -31,7 +31,7 @@
 
 import { dec, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, pill, money,
-         entity, custody, custodyAsOf, dateStr, countOf, verdict, glance, secHead, absenceBand, pageFoot, statement } from './ui.js';
+         entity, custody, custodyAsOf, foldRows, dateStr, countOf, verdict, glance, secHead, absenceBand, pageFoot, statement } from './ui.js';
 import { q, href, store, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 
@@ -162,10 +162,18 @@ function draw(root, d, where) {
         : r.w.bookings != null || r.id === 'cut_return_deadhead' ? `${fmt(r.size)} ${r.size_unit}` : null;
     return `${main}${under ? `<small class="dim pb-u">${esc(under)}</small>` : ''}`;
   };
+  /* An action with no amount says why, and each has its own reason: "no amount
+     recorded" stood beside papers that simply do not lapse this week. */
+  const NO_AMOUNT = {
+    renew_documents: 'none lapses this week',
+    renew_licences: 'not sized in money',
+    cut_return_deadhead: 'cost of a km is not recorded',
+    staff_thin_slots: 'not sized in money',
+  };
   const worthCell = (r) => {
     if (r.w.aed == null) {
       return `<span class="dim">\u2014</span><small class="dim pb-u">${esc(r.id in OWED ? 'Where the money is did not answer'
-        : r.w.bookings != null ? 'no Revenue per Trip' : 'no amount recorded')}</small>`;
+        : r.w.bookings != null ? 'no Revenue per Trip' : NO_AMOUNT[r.id] || 'no amount recorded')}</small>`;
     }
     const under = r.id === 'reconcile_cash' ? `${places.drivers.at_most ? 'at most, ' : ''}still with drivers`
       : r.w.owed ? 'owed now' : r.w.atStake ? 'a month at stake (est.)' : 'a month (est.)';
@@ -180,7 +188,7 @@ function draw(root, d, where) {
       : (SURE[r.certainty]?.word || sentence(r.certainty)) + (r.w.best != null ? ', realistic' : '')) },
     { label: 'Effort', key: 'effort', render: (r) => esc(sentence(r.effort)) },
   ], { cards: true, cardLead: 'title' }));
-  list.body.append(el('p', 'cap', 'Money owed, money at stake and estimates are different things, so they are not added up.'));
+  list.body.append(el('p', 'cap', 'Money owed, money at stake and estimates are never added together.'));
 
   /* ── the estimates' two assumptions ──────────────────────────────────── */
   const est = panel('Estimate the upside', null, 'pb-est');
@@ -266,7 +274,9 @@ function draw(root, d, where) {
     { label: 'The newest Uber fares', fig: null, none: 'Not here yet',
       why: 'Uber\'s payments report comes a week at a time, so its latest bookings are not in the Revenue per Trip yet.' },
   ].filter(Boolean), { name: 'What is not known, and why', note: null });
-  pageFoot({ colophon: [winNote, countOf(n, 'action')] }, root);
+  /* The dates and nothing else: the number of actions leads the page, and it
+     was printed again in a tile and again down here. */
+  pageFoot({ colophon: [winNote] }, root);
 }
 
 /* The evidence behind one action: a table of the rows it counted. */
@@ -346,7 +356,10 @@ function evidence(a) {
         : (r) => (r[k] == null ? '\u2014' : esc(String(r[k])))),
   }));
   const tbl = tableFrom(a.detail, cols, { compact: true });
-  basis.append(tbl);
+  /* The cars to renew are printed open on the page, all of them, so a long list
+     folds after twelve; the other tables are already inside a fold. */
+  if (a.id === 'renew_documents') foldRows(basis, tbl, { shown: 12, total: a.detail.length, noun: 'document', key: 'pb-docs' });
+  else basis.append(tbl);
   if (a.detail_of) {
     /* Not every finding's evidence is a sample of what the finding counts.
        The cancellations rule counts lost BOOKINGS and hands back one row per

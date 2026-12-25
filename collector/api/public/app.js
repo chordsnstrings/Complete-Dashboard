@@ -300,8 +300,8 @@ const VIEWS = [
      furthest behind their share (./targetmonth.js). */
   { id: 'month-target', label: 'Month target', ic: '▦', sec: 'Today', sub: 'Every day of the month against its target, where the month lands, and the drivers behind' },
   { id: 'compare', label: 'Today vs yesterday', ic: '⧉', sec: 'Today', sub: 'Two days side by side, both counted up to the same Dubai minute' },
-  { id: 'playbook', label: 'Action list', ic: '☑', sec: 'Today', sub: 'What to do this month to earn more, each job with the sums behind it' },
-  { id: 'insights', label: 'Findings', ic: '✦', sec: 'Today', twin: 'playbook', sub: 'What needs doing, ranked by what it costs to ignore' },
+  { id: 'playbook', label: 'Action list', ic: '☑', sec: 'Today', sub: 'What to do next to earn more, each job with the sums behind it' },
+  { id: 'insights', label: 'Findings', ic: '✦', sec: 'Today', twin: 'playbook', sub: 'What needs doing, most urgent first' },
   /* ── Finance ─────────────────────────────────────────────────────────── */
   /* The Income Statement, Finance's first page (REV1, docs/REVAMP-PLAN.md). */
   { id: 'income', label: 'Income Statement', ic: '≡', sec: 'Finance', grp: 'Statements', sub: 'Gross Revenue to Net Revenue, Cost of Revenue and Gross Profit, by platform' },
@@ -1979,7 +1979,9 @@ function actionNotOpen(root, page, narrowed, code, entityId) {
   root.append(back);
   return { title: 'Finding' };
 }
-const actionModelled = (r) => r.impact_kind === 'modelled' || r.code === 'idle_vehicle';
+const actionModelled = (r) => r.impact_kind === 'modelled' || r.code === 'idle_vehicle' || r.code === 'cancellation_rate';
+const modelledWhy = (r) => (r.code === 'cancellation_rate' ? 'an estimate: 30% of the average fare for each job lost'
+  : 'a modelled holding cost, not a measurement');
 function actionTiles(r, view) {
   return [
     /* These arrive as the rule engine's own enum values — critical, compliance,
@@ -1995,15 +1997,15 @@ function actionTiles(r, view) {
        moment. */
     { label: 'About', html: view && r.entity_id
       ? entity(view, r.entity_id, `${sentence(r.entity_type)} ${r.entity_id}`)
-      : r.entity_type === 'source' && r.entity_id
-        ? `${esc(sourceLabel(String(r.entity_id).split(':')[0]))} <span class="dim">feed</span>`
+      : (r.entity_type === 'source' || r.entity_type === 'platform') && r.entity_id
+        ? `${esc(sourceLabel(String(r.entity_id).split(':')[0]))}${r.entity_type === 'source' ? ' <span class="dim">feed</span>' : ''}`
         : esc(`${sentence(r.entity_type || 'fleet')} ${r.entity_id || ''}`) },
     { label: 'Computed', value: r.computed_at ? dtStr(r.computed_at) : '—',
       sub: r.window_start ? `over ${dayStr(r.window_start)} → ${dayStr(r.window_end)}` : 'current state' },
     r.impact_aed
       ? { label: 'Sized at', value: money(r.impact_aed),
           sub: actionModelled(r)
-            ? 'a modelled holding cost, not a measurement'
+            ? modelledWhy(r)
             : 'as measured',
           tone: actionModelled(r) ? 'warn' : null }
       : null,
@@ -2035,13 +2037,14 @@ function siblingCols() {
   return [
     { label: 'About', key: 'entity_id',
       render: (x) => (ACTION_ENTITY_VIEW[x.entity_type]
-        ? entity(ACTION_ENTITY_VIEW[x.entity_type], x.entity_id, x.entity_id) : esc(x.entity_id || '—')) },
+        ? entity(ACTION_ENTITY_VIEW[x.entity_type], x.entity_id, x.entity_id)
+        : x.entity_type === 'platform' ? esc(sourceLabel(String(x.entity_id || '').split(':')[0])) : esc(x.entity_id || '—')) },
     { label: 'Finding', key: 'title',
       render: (x) => `<a class="ent" href="${href('action', x.code, x.entity_id || '-')}">${esc(x.title)}</a>` },
     { label: 'Severity', key: 'severity', render: (x) => pill(x.severity, { critical: 'bad', warning: 'warn' }[x.severity]) },
     { label: 'Sized at', key: 'impact_aed', num: true,
       render: (x) => (x.impact_aed
-        ? `${money(x.impact_aed)}${x.impact_kind === 'modelled' || x.code === 'idle_vehicle'
+        ? `${money(x.impact_aed)}${actionModelled(x)
           ? '<span class="dim" title="a modelled figure, not a measurement"> modelled</span>' : ''}`
         : '<span class="ent-off" title="this rule does not size its findings in money">—</span>') },
     { label: 'Computed', key: 'computed_at', render: (x) => dtStr(x.computed_at) },
@@ -8875,7 +8878,7 @@ tzNote();
    choice was stored there was no path back to following the operating system,
    which is the setting most people actually want. It cycles system → light →
    dark → system, and the label names the state it is in now. */
-const THEME_LABEL = { light: '☀ light', dark: '☾ dark', system: '◐ system' };
+const THEME_LABEL = { light: '☀ Light theme', dark: '☾ Dark theme', system: '◐ Auto theme' };
 const THEME_NEXT = { system: 'light', light: 'dark', dark: 'system' };
 function applyTheme(mode, { boot = false } = {}) {
   const r = document.documentElement;

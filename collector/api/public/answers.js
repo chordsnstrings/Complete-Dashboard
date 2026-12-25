@@ -61,9 +61,9 @@
    recomputing it, so the answer and the page cannot disagree. Where the logic
    is shared and pure (verdicts.js fleetVerdict, cohorts.js membersOf) the rule
    calls the same function the page calls. */
-import { fmt, money, countOf, plural, pct, dayStr, dateStr, dtStr, sourceLabel } from './ui.js';
+import { fmt, money, countOf, plural, pct, dayStr, dateStr, dtStr, sourceLabel, andList } from './ui.js';
 import { href, windowLabel, dayLabel, periodLabel, state } from './data.js';
-import { fleetVerdict, revenueVerdict } from './verdicts.js';
+import { fleetVerdict, revenueVerdict, shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { mountAnswer, ACTS_MAX } from './answerline.js';
 import { dayVsPlan, daysVsPlan } from './target.js';
@@ -198,7 +198,7 @@ export const RULES = {
     }
     if (y && num(y.drove) && num(y.reached) != null && y.drove > y.reached) {
       acts.push(act(`${F(y.drove - y.reached)} of the ${F(y.drove)} who drove yesterday did under `
-        + `${C(y.trips_min ?? t.trips_min, 'trip')} — see who is behind this month`, ctx.href('month-target')));
+        + `${C(y.trips_min ?? t.trips_min, 'trip')} — see who is behind this month`, ctx.href('month-target', 'month', 'trips')));
     }
     /* Only the checks made: "today is not behind the usual day" needs the
        hours to have answered (a failed /api/target/hours left R null and the
@@ -224,7 +224,10 @@ export const RULES = {
     }
     const v = fleetVerdict({ kpis: k, daily, byPlatform: byPlat });
     const ch = num(cmp?.change_pct?.trips);
-    const prev = cmp?.previous ? `${dayLabel(cmp.previous.from)} – ${dayLabel(cmp.previous.to)}` : null;
+    /* "6–30 Nov", as the tiles under this line write the same span. */
+    const { from = '', to = '' } = cmp?.previous || {};
+    const oneMonth = String(from).slice(0, 7) === String(to).slice(0, 7);
+    const prev = cmp?.previous ? (oneMonth ? `${Number(String(from).slice(8, 10))}–${dayStr(to)}` : `${dayStr(from)} – ${dayStr(to)}`) : null;
     let text = `${F(trips)} ${plural(trips, 'booking')} ${winPhrase(ctx.win)}`
       + (v.wholeDays ? `, ${F(v.perDay)} a complete day` : '');
     if (ch != null && prev) {
@@ -232,7 +235,7 @@ export const RULES = {
     }
     /* Under a channel chip every booking is that channel's: "Uber is 100% of
        the work" would be true and say nothing. */
-    text += v.lead && v.leadPct && !ctx.platform ? `. ${sourceLabel(v.lead.label)} carried ${v.leadPct}% of them.` : '.';
+    text += v.lead && v.leadPct && !ctx.platform ? `. ${sourceLabel(v.lead.label)} carried ${v.leadPct}% of them (${F(shareOf(v.lead))}).` : '.';
     const acts = [];
     if (v.uncollected) {
       acts.push(act(`${F(v.uncollected)} of ${C(v.days, 'day')} were never collected — drawn absent, not zero; see which source failed`,
@@ -562,8 +565,9 @@ export const RULES = {
   },
 
   /* #compare — "Is today running ahead of or behind yesterday?"
-     data: { p: /api/compare, a, b } — the two Dubai days compared */
-  compare({ p, a, b } = {}, ctx) {
+     data: { p: /api/compare, a, b — the two Dubai days compared,
+             short: the late sources these two days' figures come from } */
+  compare({ p, a, b, short } = {}, ctx) {
     if (!p || !p.totals) return absent('The comparison did not load.');
     const A = p.totals.a || {}, B = p.totals.b || {};
     const na = num(A.bookings), nb = num(B.bookings);
@@ -581,17 +585,20 @@ export const RULES = {
       acts.push(act(`${C(stopped, 'person', 'people')} drove on ${dayStr(b)} and ${stopped === 1 ? 'has' : 'have'} not on ${dayStr(a)}`
         + `${partial ? ' so far' : ''} — worth a call`, ctx.href('compare', a, b), 'cmp-roster'));
     }
-    const now = ctx.now ? ctx.now.getTime() : Date.now();
-    const stale = (p.collectors || []).filter((r) => !r.last_ok || (now - new Date(r.last_ok).getTime()) / 3600e3 > 24).length;
-    if (stale) {
-      acts.push(act(`${C(stale, 'source')} last succeeded over a day ago — a thin day may be a collection gap`,
-        ctx.href('compare', a, b), 'cmp-fresh'));
+    /* NAMED, AND ONLY WHERE IT COUNTS. This said "4 sources last succeeded over
+       a day ago" under a header reading "8 of 17 data sources need attention",
+       and three of the four (driver photos, seat sensors, an old import) bring
+       nothing to either day. The page says which late ones do. */
+    if (short?.length) {
+      acts.push(act(`${andList(short.map((r) => sourceLabel(r.source)))} ${short.length > 1 ? 'have had no complete run in a day'
+        : short[0].last_ok ? `has had no complete run since ${dayStr(short[0].last_ok)}` : 'has never had a complete run'}: bookings may be missing here`,
+      ctx.href('compare', a, b), 'cmp-fresh'));
     }
     return { text,
-      basis: partial ? `Basis: both days cut at the same Dubai minute, ${p.cut_label}; bookings on the platforms and fleets chosen above.`
+      basis: partial ? 'Basis: both days cut at the same Dubai minute; bookings on the platforms and fleets chosen above.'
         : 'Basis: both days in full; bookings on the platforms and fleets chosen above.',
       acts, none: noneOf([!stopped ? 'nobody who drove the day before is missing' : null,
-        (p.collectors || []).length && !stale ? 'every source collected in the last day' : null]) };
+        (p.collectors || []).length && short && !short.length ? 'every source these figures come from finished a run in the last day' : null]) };
   },
 
   /* #supply — "When are drivers online with nobody in the car?"

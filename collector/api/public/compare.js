@@ -8,8 +8,8 @@
    The one thing this page must not do is compare a seven-hour today against a
    twenty-four-hour yesterday and call the difference a fall. So the default is
    the LIKE-FOR-LIKE cut: both days counted up to the same Dubai minute, which
-   when one of them is today is right now. The cut is named once, beside the
-   heading.
+   when one of them is today is the minute its bookings were last collected. The
+   cut is named once, beside the heading.
 
    Rebuilt 2026-12-25 to the approved mockup (docs/MASTER-PLAN.md stage 1; the
    audit's 11 issues on this screen):
@@ -28,6 +28,9 @@
       Every driver and every column is still one click away.
    6. Late sources are named in words, with what each brings and whether these
       two days are affected.
+   7. ONE LINE SAYS HOW FAR BEHIND, THE OTHER SAYS WHERE. The line under the
+      title and At a glance both gave the two days' bookings and the same
+      percentage; At a glance now says which platform the change came from.
 
    WHO STOPPED. A driver who worked yesterday and has not appeared today is the
    most actionable row here, and a plain join would have dropped them: they come
@@ -35,8 +38,8 @@
 import { pairBars, fmt, empty, isToday } from './charts.js';
 import { el, esc, panel, loading, tableFrom, entity, money, dayStr, plural, countOf, sourceLabel, verdict, signed, andList,
   UBER_FARE_WHY, swatch, glance, secHead, absenceBand, pageFoot, chanChip, legendHtml, foldRows, dtStr, FEED_BRINGS } from './ui.js';
-import { href, parseHash, qChan, currentGen, alive } from './data.js';
-import { dubaiDay, TZ } from './tz.js';
+import { href, parseHash, qChan, currentGen, alive, state } from './data.js';
+import { dubaiDay, dubaiClock, TZ } from './tz.js';
 import { withheldSentence } from './access_model.js';
 import { answer } from './answers.js';
 import { T } from './terms.js';
@@ -75,8 +78,31 @@ const vs = (x, y) => `${x} <span class="dim">vs ${y}</span>`;
 /* The booking platform a source feeds: a late one that still delivered
    bookings is working in part, and the check says so. */
 const PLATFORM_OF = new Set(['uber', 'bolt', 'yango', 'hotel']);
-/* The feeds these two days' own figures come from. */
-const COUNTS_HERE = new Set(['uber', 'bolt', 'yango', 'hotel', 'uber_transactions', 'fms']);
+/* The feeds these two days' bookings and revenue come from. Under a platform
+   chip only that platform's: a late Bolt takes nothing from Uber's days. */
+const countsHere = (source) => {
+  const s = String(source).toLowerCase(), plat = s === 'uber_transactions' ? 'uber' : s;
+  return PLATFORM_OF.has(plat) && (!state.platform || state.platform === plat);
+};
+/* A source with no complete run in a day. */
+const isLate = (r) => !r.last_ok || Date.now() - new Date(r.last_ok).getTime() > 864e5;
+
+/* THE CUT IS WHERE TODAY'S BOOKINGS STOP, not where the clock is.
+   The server cuts both days at the clock, rounded up to the quarter hour, but
+   bookings arrive on a run every thirty minutes. Measured 2026-12-25 at 12:13
+   Dubai: today held nothing after the 12:01 run, while yesterday was counted
+   to 12:15, eleven bookings and AED 413.75 that today could not have had. The
+   page read −18.8% where the same minutes give −13.3%, and the error grows to
+   half an hour of work before each run. So the page asks again at the minute
+   of the last run, which the first answer carries. Null when that run was not
+   today: then nothing says where today stops. */
+const collectedTo = (p) => {
+  const run = (p.collectors || []).find((r) => String(r.source).toLowerCase() === (state.platform || 'uber'))?.last_run;
+  const at = run ? new Date(run) : null;
+  if (!at || Number.isNaN(at.getTime()) || dubaiDay(at) !== dubaiToday()) return null;
+  const c = dubaiClock(at);
+  return c.hour * 60 + c.minute;
+};
 
 function toolbarPicks(bar, a, b, cut) {
   const keep = cut === 'full' ? { cut: 'full' } : null;
@@ -94,14 +120,12 @@ function toolbarPicks(bar, a, b, cut) {
   btn('Today vs yesterday', href('compare', dubaiToday(), before(dubaiToday())));
 }
 
-const NOW_MIN = () => {
-  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false })
-    .format(new Date()).split(':').map(Number);
-  return h * 60 + m;
-};
+const NOW_MIN = () => { const c = dubaiClock(); return c.hour * 60 + c.minute; };
 /* Has this hour happened yet on this side? One the live day has not reached is
-   drawn as an outline, never as a bar of zero. */
-const reachedHour = (p, key, h, nowMin) => !(p.is_today[key] && (h.past_cut || h.hour * 60 > nowMin));
+   drawn as an outline, never as a bar of zero; so is the hour the cut stands
+   in while it is still empty, because a cut at 12:01 leaves 12:00 a minute. */
+const reachedHour = (p, key, h, nowMin) => !(p.is_today[key] && (h.past_cut || h.hour * 60 > nowMin
+  || ((h.hour + 1) * 60 > p.cut_minutes && !Number(h[key]))));
 
 /* One measure, both days, a pair of bars per hour. */
 function hourPair(pnl, p, days, { ka, kb, noun, valueFmt, axisFmt, est = null, estNote }) {
@@ -144,13 +168,37 @@ function revenueWords(name, x) {
   return [est, unv].some(Boolean) ? `${name}: ${[est, unv].filter(Boolean).join('; ')}.` : '';
 }
 
+/* The tracker's trips are not bookings, and it is not a platform. */
+const bookingRows = (p) => (p.platforms || []).filter((r) => String(r.platform).toLowerCase() !== 'fms');
+
+/* WHERE THE CHANGE CAME FROM: the platform that moved furthest the way the
+   total moved, and what the rest did, so the two add up to the total in the
+   line under the title. One platform on screen has no such split, and then it
+   is bookings per driver, which no tile carries. */
+function whereFrom(p, names) {
+  const rows = bookingRows(p).map((r) => ({ who: sourceLabel(r.platform), d: (num(r.a.n) || 0) - (num(r.b.n) || 0) }));
+  const all = rows.reduce((x, r) => x + r.d, 0);
+  const words = (d) => `${fmt(Math.abs(d))} ${d < 0 ? 'fewer' : 'more'}`;
+  if (rows.length > 1) {
+    const top = rows.reduce((x, r) => { const w = (y) => (all ? Math.sign(all) * y.d : Math.abs(y.d)); return w(r) > w(x) ? r : x; });
+    if (!top.d) return { claim: 'Every platform took as many bookings on one day as on the other', figure: '0', unit: 'bookings apart' };
+    const rest = all - top.d;
+    return { claim: `${top.who} took ${words(top.d)} ${plural(Math.abs(top.d), 'booking')} than ${names[1]}; the other platforms together took ${rest ? words(rest) : 'the same number'}`,
+      figure: signed(top.d), unit: `${top.who} bookings on ${names[1]}` };
+  }
+  const each = (t) => (num(t.drivers) ? Number(t.bookings) / Number(t.drivers) : null);
+  const x = each(p.totals.a), y = each(p.totals.b);
+  if (x == null || y == null) return null;
+  return { claim: `${countOf(p.totals.a.drivers, 'driver')} took ${fmt(x, 1)} bookings each ${names[0]}, against ${fmt(y, 1)} each from ${fmt(p.totals.b.drivers)} ${names[1]}`,
+    figure: fmt(x, 1), unit: 'bookings a driver' };
+}
+
 function platformTable(host, p, names, rb) {
   host.innerHTML = '';
-  /* The tracker's trips are not bookings, and it is not a platform. */
-  const rows = (p.platforms || []).filter((r) => String(r.platform).toLowerCase() !== 'fms');
+  const rows = bookingRows(p);
   if (!rows.length) { empty(host, 'No booking on either day.'); return; }
   const flat = rows.map((r) => ({ platform: r.platform, na: r.a.n, nb: r.b.n, ca: r.a.cancelled, cb: r.b.cancelled, ga: r.a.fares, gb: r.b.fares,
-    d: r.a.n - r.b.n, pa: r.a.priced, pb: r.b.priced }));
+    d: r.a.n - r.b.n }));
   const sum = (k) => flat.reduce((x, r) => x + (num(r[k]) || 0), 0);
   const m = (v) => (num(v) == null ? '<span class="dim" title="no booking here has a price yet">\u2014</span>' : money(v));
   const col = (key, label, render) => ({ key, label, num: true, render });
@@ -175,7 +223,6 @@ function platformTable(host, p, names, rb) {
       + `${num(x.paid) != null ? 'its statement' : 'the imported ledger'}.` : null;
   })).filter(Boolean);
   if (paid.length) host.append(el('p', 'cap', esc(paid.join(' '))));
-  host.append(el('p', 'cap', esc(`Priced so far: ${fmt(sum('pa'))} of ${fmt(sum('na'))} bookings ${names[0]}, ${fmt(sum('pb'))} of ${fmt(sum('nb'))} ${names[1]}.`)));
 }
 
 /* Ten who took fewer, ten who took more, each with its total. */
@@ -191,9 +238,11 @@ function driverTables(down, up, all, ds, names, partial, days) {
     host.innerHTML = '';
     if (!rows.length) { empty(host, none); return; }
     const s = (side, k) => rows.reduce((x, r) => x + (num(r[side][k]) || 0), 0);
+    /* No row here was measured that day: the total is a dash, as each row is. */
+    const time = (side) => hrs(rows.some((r) => num(r[side].on_trip_min) != null) ? s(side, 'on_trip_min') : null);
     foldRows(host, tableFrom(rows.map((r) => ({ ...r, na: r.a.bookings, nb: r.b.bookings })), cols, { sortable: true, sortId: 'cmp-moved', cards: true, cardLead: 'driver_name',
-      foot: { label: `All ${fmt(rows.length)}`, na: fmt(s('a', 'bookings')), nb: fmt(s('b', 'bookings')), d_bookings: step(s('a', 'bookings'), s('b', 'bookings')),
-        d_on_trip_min: vs(hrs(s('a', 'on_trip_min')), hrs(s('b', 'on_trip_min'))) } }),
+      foot: { label: rows.length > 1 ? `All ${fmt(rows.length)}` : 'Total', na: fmt(s('a', 'bookings')), nb: fmt(s('b', 'bookings')), d_bookings: step(s('a', 'bookings'), s('b', 'bookings')),
+        d_on_trip_min: vs(time('a'), time('b')) } }),
     { shown: 10, total: rows.length, noun: 'driver', key: 'cmp-moved' });
   };
   const by = (sgn) => ds.filter((r) => sgn * r.d_bookings > 0).sort((x, y) => sgn * (y.d_bookings - x.d_bookings));
@@ -242,17 +291,19 @@ function rosterLists(host, p, names, partial) {
 
 /* Was everything collected? A quiet day and an uncollected day look the same on
    every chart above. */
-function collection(host, p, names, hoursSince) {
+function collection(host, p, names) {
   host.innerHTML = '';
   const cols = p.collectors || [];
   if (!cols.length) { empty(host, 'No collector run on record.'); return; }
-  const late = cols.filter((r) => hoursSince(r) > 24);
+  const late = cols.filter(isLate);
   const n = (plat) => (p.platforms || []).find((r) => String(r.platform).toLowerCase() === plat);
   const effect = (r) => {
     const s = String(r.source).toLowerCase(), got = PLATFORM_OF.has(s) ? n(s)?.a?.n : null;
+    if (PLATFORM_OF.has(s) && !countsHere(s)) return `No: this page shows ${sourceLabel(state.platform)} only`;
     if (got) return `Working in part: ${countOf(got, 'booking')} arrived ${names[0]}`;
     if (s === 'cabman') return 'No: bookings and revenue do not come from it';
-    return COUNTS_HERE.has(s) ? 'Yes: these two days may be missing work' : 'No';
+    if (s === 'fms') return 'Only the tracker trips below';
+    return countsHere(s) ? 'Yes: these two days may be missing work' : 'No';
   };
   if (late.length) {
     host.append(tableFrom(late, [
@@ -263,8 +314,15 @@ function collection(host, p, names, hoursSince) {
     ], { cards: true, cardLead: 'source' }));
   }
   const t = p.totals;
-  host.append(el('p', 'cap', esc(`${late.length ? `The other ${fmt(cols.length - late.length)} of ${countOf(cols.length, 'source')}` : `All ${countOf(cols.length, 'source')}`} `
-    + `finished a run in the last day. Tracker trips (GPS): ${fmt(t.a.telematics)} ${names[0]}, ${fmt(t.b.telematics)} ${names[1]}.`)));
+  const say = (html) => host.append(el('p', 'cap', html));
+  say(esc(`${late.length ? `The other ${fmt(cols.length - late.length)} of ${countOf(cols.length, 'source')}` : `All ${countOf(cols.length, 'source')}`} finished a run in the last day.`));
+  /* Two counts on one screen, "4 sources" here and "8 of 17 need attention" at
+     the top (2026-12-25), and neither wrong: the top counts any part of any
+     run that failed, however recent; this table counts age. So it says so. */
+  say(`\u201cNeed attention\u201d at the top counts runs that failed in part, not age: <a class="lnk" href="${href('sources')}">every run</a>.`);
+  /* Under a chip the server leaves the tracker out, and "0" would be a count
+     nobody made. */
+  if (!state.platform) say(esc(`Tracker trips (GPS): ${fmt(t.a.telematics)} ${names[0]}, ${fmt(t.b.telematics)} ${names[1]}.`));
 }
 
 export async function renderCompare(root, aParam, bParam) {
@@ -301,30 +359,37 @@ export async function renderCompare(root, aParam, bParam) {
   [tiles, hourP.body, cancP.body, peopleP.body, revP.body, downP.body, upP.body, platP.body, rosterP.body, freshP.body].forEach((x) => loading(x));
   toolbarPicks(bar, a, b, cut);
 
-  const p = await qChan('/api/compare', { a, b, cut });
+  let p = await qChan('/api/compare', { a, b, cut });
   if (!alive(gen)) return;
-  answer(root, 'compare', { p, a, b });
+  const until = cut === 'auto' && (p.is_today.a || p.is_today.b) ? collectedTo(p) : null;
+  if (until != null && until < p.cut_minutes) {
+    p = await qChan('/api/compare', { a, b, cut: String(until) }).catch(() => p);
+    if (!alive(gen)) return;
+  }
+  /* The late sources that can make one of these days look thinner than it was;
+     a late photo feed cannot, and the line under the title counted it. */
+  const short = (p.collectors || []).filter((r) => isLate(r) && countsHere(r.source));
+  answer(root, 'compare', { p, a, b, short });
   const A = p.totals.a, B = p.totals.b;
   const partial = p.cut_minutes < 1440;
   const rb = p.revenue_basis || {};
   const days = { a, b, names };
-  head.querySelector('.sechd-note').textContent = partial ? `Both days to ${p.cut_label} Dubai` : 'Both days in full';
+  head.querySelector('.sechd-note').textContent = partial
+    ? `Both days to ${p.cut_label} Dubai${p.cut_minutes === until ? ', when bookings were last collected' : ''}` : 'Both days in full';
   const toggle = el('a', 'btn', partial ? 'Compare whole days' : 'Compare to the same time of day');
   toggle.href = partial ? href('compare', a, b, { cut: 'full' }) : href('compare', a, b);
   bar.append(toggle);
 
   /* ── 00 ──────────────────────────────────────────────────────────────── */
-  const ga = num(rb.a?.revenue_by_cut) ?? num(A.fares), gb = num(rb.b?.revenue_by_cut) ?? num(B.fares);
+  /* No booking priced and nothing estimated is no figure, not AED 0.00. */
+  const gross = (r, t) => { const v = num(r?.revenue_by_cut) ?? num(t.fares); return v === 0 && !num(t.priced) ? null : v; };
+  const ga = gross(rb.a, A), gb = gross(rb.b, B);
   const est = !!(num(rb.a?.estimated_by_cut) || num(rb.b?.estimated_by_cut));
   const held = p._withheld?.REV;
-  const d0 = (num(A.bookings) || 0) - (num(B.bookings) || 0), move = pctOf(A.bookings, B.bookings);
+  const move = pctOf(A.bookings, B.bookings);
   const cap1 = (s) => s[0].toUpperCase() + s.slice(1);
-  verdict(vHost, {
-    claim: `${partial ? `By ${p.cut_label}, ` : ''}${partial ? names[0] : cap1(names[0])} ${d0 === 0 ? 'is level with' : d0 > 0 ? 'is ahead of' : 'is behind'} ${names[1]}: `
-      + `${fmt(A.bookings)} bookings against ${fmt(B.bookings)}`
-      + (ga != null && gb != null ? `, and ${money(ga)} ${T.GROSS_REVENUE} against ${money(gb)}` : ''),
-    figure: move == null ? fmt(A.bookings) : signed(move, { unit: '%', d: 1 }), unit: move == null ? 'bookings' : `bookings on ${names[1]}`,
-    tone: move != null && move <= -15 ? 'warn' : null, sub: null });
+  const from = whereFrom(p, names);
+  if (from) verdict(vHost, { ...from, tone: move != null && move <= -15 ? 'warn' : null, sub: null });
 
   const of = `on ${names[1]}`;
   const change = (x, y, o = {}) => { const v = pctOf(x, y); return v == null ? {} : { delta: { value: v, unit: '%', of, d: 1, ...o } }; };
@@ -332,10 +397,14 @@ export async function renderCompare(root, aParam, bParam) {
   const none = 'no booking to take a rate of';
   const compA = rate(A.completed, A.bookings), compB = rate(B.completed, B.bookings);
   const cancA = rate(A.cancelled, A.bookings), cancB = rate(B.cancelled, B.bookings);
-  const full = partial && num(p.full_day?.b?.bookings) != null ? `; full day ${fmt(p.full_day.b.bookings)}` : '';
+  const full = partial && num(p.full_day?.b?.bookings) != null ? `; all day ${names[1]} ${fmt(p.full_day.b.bookings)}` : '';
+  /* How much of each side has a price: a side with fewer priced reads low.
+     The counts behind the two shares are in "What is not known". */
+  const share = (t) => (num(t.bookings) && num(t.priced) != null ? `${fmt(rate(t.priced, t.bookings), 0)}%` : null);
+  const priced = share(A) == null ? null : `${gb == null || share(B) == null ? share(A) : `${share(A)} vs ${share(B)}`} priced`;
   glance(tiles, [
     ga == null ? { label: T.GROSS_REVENUE, key: 'gross', hero: true, na: held != null ? withheldSentence('REV', { level: held === 'A' ? 'A' : '' }) : 'no booking here has a price yet' }
-      : { label: `${T.GROSS_REVENUE}${est ? ' (est.)' : ''}`, key: 'gross', hero: true, value: money(ga), sub: gb == null ? null : `vs ${money(gb)}`, ...change(ga, gb) },
+      : { label: `${T.GROSS_REVENUE}${est ? ' (est.)' : ''}`, key: 'gross', hero: true, value: money(ga), sub: [gb == null ? null : `vs ${money(gb)}`, priced].filter(Boolean).join('; '), ...change(ga, gb) },
     { label: 'Bookings', key: 'bookings', value: fmt(A.bookings), sub: `vs ${fmt(B.bookings)}${full}`, ...change(A.bookings, B.bookings) },
     { label: 'Trips Completed', key: 'completed', value: fmt(A.completed), sub: `vs ${fmt(B.completed)}`, ...change(A.completed, B.completed) },
     { label: 'Completion Rate', key: 'completion', ...(compA == null ? { na: none } : { value: `${fmt(compA, 1)}%`, sub: compB == null ? null : `vs ${fmt(compB, 1)}%`, ...points(compA, compB) }) },
@@ -369,8 +438,7 @@ export async function renderCompare(root, aParam, bParam) {
   }
   driverTables(downP.body, upP.body, allHost, p.drivers || [], names, partial && p.is_today.a, days);
   rosterLists(rosterP.body, p, names, partial);
-  const hoursSince = (r) => (r.last_ok ? (Date.now() - new Date(r.last_ok).getTime()) / 3600e3 : Infinity);
-  collection(freshP.body, p, names, hoursSince);
+  collection(freshP.body, p, names);
 
   /* ── † ───────────────────────────────────────────────────────────────── */
   const now = NOW_MIN();
@@ -383,5 +451,5 @@ export async function renderCompare(root, aParam, bParam) {
     { label: 'Whether a driver has left', fig: null, none: 'Not known',
       why: `${countOf(p.stopped.length, 'person', 'people')} drove ${names[1]} and not ${partial ? 'yet ' : ''}${names[0]}. A day off, a late start and leaving look the same here.` },
   ], { name: 'What is not known, and why', note: null });
-  pageFoot({ colophon: [`${dayStr(a)} against ${dayStr(b)}`, partial ? `both days to ${p.cut_label} Dubai` : 'both days in full'] }, root);
+  pageFoot({ colophon: [`${dayStr(a)} against ${dayStr(b)}`, partial ? 'both days to the same minute' : 'both days in full'] }, root);
 }

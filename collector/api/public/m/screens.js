@@ -47,7 +47,7 @@ import { focusSwitch } from './focus-m.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
-  { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'overview', 'demand'] },
+  { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'target', 'overview', 'demand'] },
   { id: 'money', route: 'money', label: 'Money', ic: '◈',
     owns: ['money', 'where', 'finance', 'receipts', 'platforms', 'payouts', 'deposits',
       /* The Money-section pages that have no phone screen of their own still
@@ -79,6 +79,10 @@ export function titleFor(view, param) {
        THIS MONTH under a tab called Today, which named the second half of
        the screen and not the first. */
     today: ['Today', `now, then ${WINDOW_NOTE()}`],
+    /* #target is the desktop's name for the same screen: the phone's Today
+       already leads with the target cards, so the address opens them rather
+       than "Built for a bigger screen" (audit, target #15). */
+    target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
     'online-time': ['Online time', 'When each driver came online'],
@@ -104,7 +108,7 @@ export function titleFor(view, param) {
     credentials: ['Credentials', 'Tested before they are stored'],
     analyst: ['Automated findings', 'Claims the data was asked to settle'],
     optimise: ['Where cars wait', 'Where the next trip is'],
-    insights: ['Action list', 'Built for a bigger screen'],
+    insights: ['Findings', 'Built for a bigger screen'],
     /* The one finding page, which the action list links straight into and
        which had no entry here at all — so a phone opening a finding got a
        header reading "action", the router's word, over a screen that names
@@ -1501,7 +1505,7 @@ async function more(deck) {
   ]);
   deck.append(el('p', 'm-sec', 'On the desktop'));
   rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'map', 'settings'].map((v) => row({
-    title: { provenance: 'Audit trail', insights: 'Action list',
+    title: { provenance: 'Audit trail', insights: 'Findings',
       compliance: 'Papers due', demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
     sub: 'built for a bigger screen', value: '›', to: href(v),
   })));
@@ -3241,7 +3245,7 @@ export const SCREENS = {
   driver, vehicle,
   /* The desktop's own addresses, so a link that predates this app still lands
      somewhere sensible rather than on the fallback. */
-  overview: today, drivers: people, vehicles: fleet, finance: moneyScreen,
+  target: today, overview: today, drivers: people, vehicles: fleet, finance: moneyScreen,
   unit: moneyScreen, settlement: moneyScreen, revenue: moneyScreen,
 };
 

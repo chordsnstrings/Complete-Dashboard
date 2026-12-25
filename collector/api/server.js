@@ -6709,14 +6709,17 @@ app.get('/api/recommendations', wrap(async (req, res) => {
      the fleet whose platform account it came from, so the newest per
      platform and type is that fleet's newest, the history count is that
      fleet's, and each row says its fleet so the shaper can check it ($1).
-     Everyone else: the statements as they were. */
+     Everyone else: the newest PER ACCOUNT, each row saying whose it is. One
+     row per platform and type kept whichever of the two Uber accounts filed
+     last and dropped the other without a word (audit, insights #13): 2 drivers
+     listed where the newest week of the other account named 6. */
   const only = typeof req.query._fmfleet === 'string' && req.query._fmfleet ? req.query._fmfleet : null;
   const rows = await q(
-    `SELECT DISTINCT ON (platform, rec_type)
+    `SELECT DISTINCT ON (platform, rec_type, fleet_id)
             platform, rec_type, period_start, period_end, org_value, target_value,
-            flagged_count, flagged, updated_at${only ? ', fleet_id' : ''}
+            flagged_count, flagged, updated_at, fleet_id
      FROM platform_recommendation${only ? ' WHERE fleet_id = $1' : ''}
-     ORDER BY platform, rec_type, period_end DESC NULLS LAST`, only ? [only] : []);
+     ORDER BY platform, rec_type, fleet_id, period_end DESC NULLS LAST`, only ? [only] : []);
   const [n] = await q(`SELECT count(*)::int history FROM platform_recommendation${only ? ' WHERE fleet_id = $1' : ''}`,
     only ? [only] : []);
   res.json({ rows, shown: rows.length, truncated: false, history: n?.history ?? rows.length });

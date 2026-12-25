@@ -74,7 +74,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…an answer with no plan per day judges none: never "0 of 21 days under"', bare.text === 'So far it is AED 187,059.48 behind the plan as set, over 21 days.', bare.text);
   check('…acts: right now, this hour, yesterday — capped at three, each to where it is done',
     r.acts.length === 3 && r.acts[0].to === 'tp-today' && /Right now AED 3,283.99 \(est\.\) and 68 trips behind today’s target pace at 09:21/.test(r.acts[0].text)
-      && r.acts[1].to === 'tp-rev' && /AED 4,948.20 and 91 trips/.test(r.acts[1].text) && /69 of the 93 who drove yesterday/.test(r.acts[2].text) && r.acts[2].href === '#month-target', J(r.acts));
+      && r.acts[1].to === 'tp-rev' && /AED 4,948.20 and 91 trips/.test(r.acts[1].text) && /69 of the 93 who drove yesterday/.test(r.acts[2].text) && r.acts[2].href === '#month-target/month/trips', J(r.acts));
   check('…states its basis', /^Basis: /.test(r.basis) && /gross fares before platform commission/.test(r.basis), r.basis);
   check('#target: the call failed → absent, with the page’s own sentence',
     run('target', { t: { _err: new Error('HTTP 502') } }).absent === 'The month could not be read: HTTP 502.');
@@ -94,7 +94,9 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const cmp = { change_pct: { trips: -1.8 }, previous: { from: '2026-09-09', to: '2026-09-30' } };
   const r = run('overview', { k, daily, byPlat, cmp });
   check('#overview: bookings, a day, against the span before, the leading channel',
-    r.text === '17,965 bookings this month, 817 a complete day: 1.8% fewer than 9 Sep 2026 – 30 Sep 2026. Uber carried 92% of them.', r.text);
+    /^17,965 bookings this month, 817 a complete day: 1\.8% fewer than 9–30 Sep( 2026)?\. Uber carried 92% of them \(16,528\)\.$/.test(r.text), r.text);
+  const over = run('overview', { k, daily, byPlat, cmp: { ...cmp, previous: { from: '2026-08-25', to: '2026-09-30' } } });
+  check('…a span over two months names both', /than 25 Aug( 2026)? – 30 Sep( 2026)?\./.test(over.text), over.text);
   check('…every channel, both fleets, in the basis', /every platform, both fleets/.test(r.basis), r.basis);
   const f = run('overview', { k, daily, byPlat, cmp: null }, { ...ctx, platform: 'uber' });
   check('…under a channel chip: no "Uber carried 100% of them", and the basis names the chip',
@@ -219,11 +221,22 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 {
   const p = { cut_minutes: 480, cut_label: '08:00', totals: { a: { bookings: 69 }, b: { bookings: 82 } },
     stopped: [1, 2, 3], collectors: [{ last_ok: '2026-11-10T00:00:00Z' }, { last_ok: '2026-11-12T07:00:00Z' }] };
-  const r = run('compare', { p, a: '2026-11-12', b: '2026-11-11' });
+  const short = [{ source: 'bolt', last_ok: '2026-11-10T00:00:00Z' }];
+  const r = run('compare', { p, a: '2026-11-12', b: '2026-11-11', short });
   check('#compare: cut at the same minute, the two counts, the change',
     /^To 08:00 Dubai, .+ has 69 bookings against 82 on .+: 13 fewer, −15\.9%\.$/.test(r.text), r.text);
   check('…acts: who has not driven yet, the stale source — both to their panels',
     r.acts.length === 2 && r.acts[0].to === 'cmp-roster' && /3 people drove/.test(r.acts[0].text) && r.acts[1].to === 'cmp-fresh', J(r.acts));
+  /* "4 sources last succeeded over a day ago" stood under a header saying "8
+     of 17 data sources need attention", and three of the four bring nothing to
+     either day. REVERSION: count p.collectors again and both checks fail. */
+  check('…the late source is named with its date, never counted against the header\'s count',
+    /^Bolt has had no complete run since 10 Nov( 2026)?: bookings may be missing here$/.test(r.acts[1].text), r.acts[1].text);
+  const calm = run('compare', { p: { ...p, stopped: [] }, a: '2026-11-12', b: '2026-11-11', short: [] });
+  check('…a late source these days do not use is nothing to act on', calm.acts.length === 0
+    && /every source these figures come from finished a run in the last day/.test(calm.none || ''), J(calm));
+  const two = run('compare', { p, a: '2026-11-12', b: '2026-11-11', short: [{ source: 'bolt' }, { source: 'yango' }] });
+  check('…two late sources: both named, in the plural', /^Bolt and Yango have had no complete run in a day:/.test(two.acts[1].text), two.acts[1].text);
   const zero = run('compare', { p: { cut_minutes: 1440, totals: { a: { bookings: 5 }, b: { bookings: 0 } } }, a: '2026-11-12', b: '2026-11-11' });
   check('…against a day of none: no percentage invented', /a change against none is not a percentage/.test(zero.text), zero.text);
   check('#compare: not loaded → absent', run('compare', {}).absent === 'The comparison did not load.');

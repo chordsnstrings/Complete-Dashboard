@@ -243,6 +243,21 @@ console.log('\nplaybook: idle means a car somebody can act on, counted once');
     && b.fleet.priced_trips > 0, JSON.stringify([b.fleet.revenue_per_trip, want]));
 }
 
+console.log('\nplaybook: the papers to renew are all named');
+{
+  /* Fifteen cars in the 45 days, 3 of them this week. The list was cut at
+     twelve and its caption counted what was left, so it said 9 later, not 12. */
+  for (let i = 0; i < 12; i++) {
+    await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, fleet_id, plate, doc_type, expires_at, status)
+             VALUES ('fms',$1,'ecosine',$2,'registration',now() + interval '20 days','valid')`, [`veh-late-${i}`, `ECO-LATE-${i}`]);
+  }
+  const docs = find(await body(W), 'renew_documents');
+  check('every document due is served, with its car, its name and its date', docs.detail.length === 16
+    && docs.detail.every((x) => x.plate && x.doc_type && /^\d{4}-\d\d-\d\d$/.test(x.expires_at)), String(docs.detail.length));
+  check('…and the soonest come first', docs.detail.slice(0, 4).every((x) => x.days_left <= 7) && docs.detail[4].days_left > 7,
+    JSON.stringify(docs.detail.map((x) => x.days_left)));
+}
+
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

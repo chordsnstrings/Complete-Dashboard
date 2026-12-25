@@ -678,7 +678,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
         aed_measured: null,
         certainty: 'measured', effort: 'low',
         link: '#compliance',
-        detail: expiring.slice(0, 12).map((d) => ({ plate: d.plate, doc_type: d.doc_type, expires_at: d.expires_at,
+        /* All of them, not the first twelve: this one is printed on the page as
+           the list of cars to renew, and its caption counts what is due this
+           week against the rest. Cut at twelve, both were short. */
+        detail: expiring.map((d) => ({ plate: d.plate, doc_type: d.doc_type, expires_at: d.expires_at,
           days_left: d.days_left, held_by: d.held_by })),
       });
     }

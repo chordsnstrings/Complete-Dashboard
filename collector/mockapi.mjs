@@ -4693,11 +4693,11 @@ app.get('/api/reconcile', (req, r) => {
 });
 
 app.get('/api/recommendations', (_, r) => r.json({ shown: 3, truncated: false, history: 42, rows: [
-  { platform: 'uber', rec_type: 'acceptance_rate', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'acceptance_rate', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 0.79, target_value: 0.85, flagged_count: 14, flagged: true, updated_at: new Date().toISOString() },
-  { platform: 'uber', rec_type: 'cancellation_rate', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'cancellation_rate', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 0.11, target_value: 0.06, flagged_count: 9, flagged: true, updated_at: new Date().toISOString() },
-  { platform: 'uber', rec_type: 'driver_rating', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'driver_rating', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 4.82, target_value: 4.7, flagged_count: 2, flagged: false, updated_at: new Date().toISOString() },
 ] }));
 
