@@ -85,6 +85,25 @@ await q(`INSERT INTO vehicle_driver_day (plate, day, driver_ext_id, platform, dr
                 ('ECO-BUSY','2026-08-04','d-busy','uber','Busy Driver','ecosine',12,true),
                 ('EGA-BUSY','2026-08-04','d-ega','uber','Egari Driver','egari',9,true)`);
 
+/* 5. "Put 168 vehicles back to work" (2026-12-25, on production): 132 of the
+      168 were plates the tracker has stopped listing that nothing else has ever
+      known, and a car held by a driver who cannot earn was counted there AND
+      under its own action. GONE-1 is the first kind, ECO-BLOCKED the second.
+      ECO-IDLE-BARE has two documents lapsing on one day: one car, not two. */
+await q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, lat, lng)
+         VALUES ('cabman','GONE-1','ecosine',now() - interval '40 days',now() - interval '40 days',25.1,55.2)`);
+await q(`INSERT INTO source_state (source, fleet_id, key, value) VALUES ('cabman','ecosine','roster',$1)`,
+  [JSON.stringify({ polls: 900, plates: { 'GONE-1': { admitted: true, departed: true }, 'ECO-BUSY': { admitted: true } },
+    departed: ['GONE-1'], pending: [], listed: ['ECO-BUSY'] })]);
+await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, fleet_id, plate, doc_type, expires_at, status)
+         VALUES ('fms','veh-blocked','ecosine','ECO-BLOCKED','registration',now() + interval '300 days','valid'),
+                ('fms','veh-ECO-IDLE-BARE','ecosine','ECO-IDLE-BARE','insurance',now() + interval '5 days','valid')`);
+await q(`INSERT INTO driver_platform_state (platform, driver_ext_id, fleet_id, full_name, plate, state)
+         VALUES ('uber','d-stop','ecosine','Stopped One','ECO-BLOCKED','suspended'),
+                ('bolt','d-stop-b','ecosine','Stopped One','ECO-BLOCKED','suspended')`);
+await q(`INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, licence_expires)
+         VALUES ('uber','d-lic','ecosine','Licence Soon',now()::date + 12)`);
+
 const { server, get } = await mountAll(db, { serverRoutes: false });
 const W = 'from=2026-08-01&to=2026-08-31';
 const body = async (qs) => (await get(`/api/playbook?${qs}`)).body;
@@ -189,15 +208,55 @@ check('a channel with no bookings does not inherit the whole fleet\'s figures',
 
 console.log('\nplaybook: one of a thing is not "1 things"');
 
-check('a single Egari idle vehicle reads "1 vehicle", not "1 vehicles"',
-  /Put 1 vehicle back to work — it took no booking/.test(find(ega, 'redeploy_idle_vehicles').title),
+check('a single Egari idle vehicle reads "1 idle car", not "1 idle cars"',
+  /^Return 1 idle car to service$/.test(find(ega, 'redeploy_idle_vehicles').title),
   find(ega, 'redeploy_idle_vehicles').title);
 check('and the size unit agrees with it',
-  find(ega, 'redeploy_idle_vehicles').size_unit === 'vehicle',
+  find(ega, 'redeploy_idle_vehicles').size_unit === 'car',
   find(ega, 'redeploy_idle_vehicles').size_unit);
 check('no action title contains a "1 <plural>"',
   (b.actions || []).concat(ega.actions || []).every((a) => !/\b1 (vehicles|drivers|documents|hours|areas|bookings|counterparties|licences)\b/.test(a.title)),
   (b.actions || []).concat(ega.actions || []).map((a) => a.title).join(' | '));
+
+console.log('\nplaybook: idle means a car somebody can act on, counted once');
+{
+  const idleA = find(b, 'redeploy_idle_vehicles');
+  const plates = idleA.detail.map((x) => x.plate);
+  check('a plate the tracker stopped listing, known to nothing else, is not an idle car', !plates.includes('GONE-1')
+    && idleA.size === 3 && b.fleet.off_list === 1, JSON.stringify([plates, idleA.size, b.fleet]));
+  check('…it stays in the count of plates on record, and the action says it was left out',
+    b.fleet.vehicles_seen === b.fleet.on_list + 1 && /1 more plate on record is left out/.test(idleA.why), idleA.why);
+  check('a car held by a driver who cannot earn is counted under that action and not here too',
+    !plates.includes('ECO-BLOCKED') && /1 more idle car is held by a driver who cannot earn/.test(idleA.why), idleA.why);
+  const bl = find(b, 'recover_blocked_vehicles');
+  check('…and one car held through two platforms is one car to reassign', bl.size === 1
+    && Math.abs(bl.ceiling - b.fleet.median_bookings) <= 1, JSON.stringify([bl.size, bl.ceiling]));
+  const docs = find(b, 'renew_documents');
+  check('a car with two documents lapsing is one car, by name and document', docs.size === 3 && docs.title === 'Renew documents on 3 cars'
+    && docs.detail.length === 4 && docs.detail.every((x) => x.doc_type), JSON.stringify([docs.size, docs.title, docs.detail]));
+  const lic = find(b, 'renew_licences');
+  check('the licence action names whose licence it is', lic?.detail?.length === 1 && lic.detail[0].driver === 'Licence Soon'
+    && lic.detail[0].days_left === 12, JSON.stringify(lic));
+  const [want] = await q(`SELECT round(avg(price) FILTER (WHERE is_booking AND has_fare)::numeric,2) v FROM trip_norm
+    WHERE requested_at >= '2026-08-01T00:00:00+04:00' AND requested_at < '2026-09-01T00:00:00+04:00'`);
+  check('the measured Revenue per Trip is the priced bookings\' own average', b.fleet.revenue_per_trip === Number(want.v)
+    && b.fleet.priced_trips > 0, JSON.stringify([b.fleet.revenue_per_trip, want]));
+}
+
+console.log('\nplaybook: the papers to renew are all named');
+{
+  /* Fifteen cars in the 45 days, 3 of them this week. The list was cut at
+     twelve and its caption counted what was left, so it said 9 later, not 12. */
+  for (let i = 0; i < 12; i++) {
+    await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, fleet_id, plate, doc_type, expires_at, status)
+             VALUES ('fms',$1,'ecosine',$2,'registration',now() + interval '20 days','valid')`, [`veh-late-${i}`, `ECO-LATE-${i}`]);
+  }
+  const docs = find(await body(W), 'renew_documents');
+  check('every document due is served, with its car, its name and its date', docs.detail.length === 16
+    && docs.detail.every((x) => x.plate && x.doc_type && /^\d{4}-\d\d-\d\d$/.test(x.expires_at)), String(docs.detail.length));
+  check('…and the soonest come first', docs.detail.slice(0, 4).every((x) => x.days_left <= 7) && docs.detail[4].days_left > 7,
+    JSON.stringify(docs.detail.map((x) => x.days_left)));
+}
 
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);

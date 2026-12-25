@@ -248,12 +248,15 @@ check('…and the fleet scoping said in words', /of a fleet your role does not s
 
 /* ── 6. the page's words ───────────────────────────────────────────────── */
 console.log('\n6. the page');
-const mh = page.monthHtml(fixtureView);
-check('the month: five cells — the target, earned, the two paces, what every day left must bring',
-  (mh.match(/class="tg-cell[ "]/g) || []).length === 5 && /AED 31,000\.00/.test(mh) && /AED 991\.30/.test(mh), mh.slice(0, 400));
-check('each pace leads with how far over or short, with ▲ or ▼ and the word',
-  /data-mt="avg"><span class="tg-l">At the average day so far<\/span><b class="tg-v">▲ AED 775\.00 over<\/b>/.test(mh)
-  && /data-mt="recent"><span class="tg-l">At the last 7 settled days<\/span><b class="tg-v">▲ AED 2,500\.00 over<\/b>/.test(mh), mh.slice(0, 900));
+/* The month's five cells became tiles, and its sentences notes under the
+   bridge, on 2026-12-25 (monthTiles, monthNotes; the bridge itself is drawn in
+   test/arkiv_today.test.mjs, in a browser). */
+const mh = page.monthNotes(fixtureView).join('\n');
+const mt = Object.fromEntries(page.monthTiles(fixtureView).map((t) => [t.key, t]));
+check('the month: five tiles — where it ends, the gap to the target, the recent pace, what every day left must bring, the days left',
+  Object.keys(mt).join(' ') === 'mt-end mt-gap mt-recent mt-need mt-left' && /AED 31,000\.00/.test(mt['mt-gap'].sub) && /AED 991\.30/.test(mt['mt-need'].value), j(mt));
+check('…the gap with ▲ or ▼ and the word, and the recent pace beside it', mt['mt-gap'].arrow === '▲' && mt['mt-gap'].label === 'Forecast over target'
+  && /AED 2,500\.00/.test(mt['mt-gap'].value) === false && /AED 775\.00/.test(mt['mt-gap'].value) && /AED 33,500\.00/.test(mt['mt-recent'].value) && /last 7 settled days/.test(mt['mt-recent'].sub), j([mt['mt-gap'], mt['mt-recent']]));
 check('the day still waiting is named, with its own reason', /Not settled yet, Thu 8 Oct: Only 90\.0% of Thu 8 Oct’s bookings carry a fare yet/.test(mh), mh.slice(-500));
 /* The reason is the day's own. Measured on the mock 2026-10-08: a day a
    channel had not delivered, every booking priced, was put down to Uber's
@@ -261,16 +264,16 @@ check('the day still waiting is named, with its own reason', /Not settled yet, T
 const chFacts = { ...facts, days: new Map([...facts.days].map(([d, x]) => [d, d === '2026-10-08' ? { ...x, priced: 100 } : x])),
   runs: [{ source: 'bolt', fleet: 'ecosine', ws: '2026-09-15', we: '2026-10-07', fin: Date.parse('2026-10-08T01:00:00+04:00') }] };
 const chView = monthViewOf({ month: '2026-10', today: '2026-10-09', rows: [save], facts: chFacts, dd, min: 12 });
-const chNote = page.monthHtml(chView);
+const chNote = page.monthNotes(chView).join('\n');
 check('a day a channel has not delivered says so — not that Uber’s fares are late',
   /Not settled yet, Thu 8 Oct: [^<]*has not delivered Thu 8 Oct yet/.test(chNote) && !/fares hours after/.test(chNote)
   && /Not settled yet · a channel still to deliver it/.test(page.daysTable(chView)), chNote.slice(-400));
 const sep = monthViewOf({ month: '2026-09', today: '2026-10-09', facts, dd, min: 12,
   rows: [{ ...save, gross_target: 30000, set_day: '2026-09-01', set_at: '2026-09-01T06:00:00Z' }] });
-const sh = page.monthHtml(sep);
-check('a month that is over: what it came to, its days on target, its best and worst day — no pace, and the cars of its own save',
-  /data-mt="ended"><span class="tg-l">The month ended<\/span><b class="tg-v">▼ Target missed/.test(sh) && /data-mt="days"/.test(sh)
-  && /data-mt="best"/.test(sh) && !/data-mt="avg"|data-mt="recent"|data-mt="left"/.test(sh) && /set over 10 cars/.test(sh), sh.slice(0, 700));
+const st = Object.fromEntries(page.monthTiles(sep).map((t) => [t.key, t]));
+check('a month that is over: what it came to, how far from the target, its days on plan, its best and worst day — no pace',
+  Object.keys(st).join(' ') === 'mt-end mt-gap mt-days-on mt-avg mt-best' && st['mt-end'].label === 'Gross Revenue for the month'
+  && st['mt-gap'].label === 'Short of the target' && st['mt-gap'].arrow === '▼', j(st));
 check('…and where it landed in one sentence, no pace carried',
   /the month ended at AED/.test(page.pathHtml(sep)) && !/at the average day/.test(page.pathHtml(sep)), page.pathHtml(sep).slice(0, 300));
 const chart = page.dayChart(fixtureView, { W: 1300 });
@@ -278,16 +281,30 @@ const grp = (d) => (chart.match(new RegExp(`<g class="mc-d mc-(\\w+)"><title>${d
 check('the chart colours a finished day by its verdict, a day waiting grey, today ink, the days to come unfilled',
   grp('Thu 1 Oct') === 'under' && grp('Fri 2 Oct') === 'over' && grp('Thu 8 Oct') === 'wait' && chart.includes('<g class="mc-d mc-now"><title>Fri 9 Oct, today')
   && grp('Sat 10 Oct') === 'future', j(['Thu 1 Oct', 'Fri 2 Oct', 'Thu 8 Oct', 'Sat 10 Oct'].map(grp)));
-check('the gap is printed over each judged day — missed −50 in red, over +98 in green — and not over a day still waiting',
-  /<text class="mc-lab tg-under"[^>]*>−50<\/text>/.test(chart) && /<text class="mc-lab tg-over"[^>]*>\+98<\/text>/.test(chart)
+check('the gap is printed over each judged day — ▼50 in red, over ▲100 in green — and not over a day still waiting',
+  /<text class="mc-lab tg-under"[^>]*>▼50<\/text>/.test(chart) && /<text class="mc-lab tg-over"[^>]*>▲100<\/text>/.test(chart)
   && (chart.match(/class="mc-lab /g) || []).length === 7, (chart.match(/<text class="mc-lab[^<]*<\/text>/g) || []).join(' '));
 const dh = page.daysHtml(fixtureView, { W: 1300 });
-check('the table: a finished day links to its day page, with what it missed or made in words',
-  /<a href="#day\/2026-10-01">Thu 1 Oct<\/a>/.test(dh) && /<span class="tg-under">▼ Missed by AED 50\.00<\/span>/.test(dh)
-  && /<span class="tg-over">▲ Over by AED 98\.33<\/span>/.test(dh) && /Not settled yet · 90% priced/.test(dh), dh.slice(0, 300));
+check('the table: a finished day links to its day page, with the variance and its arrow',
+  /<a href="#day\/2026-10-01">Thu 1 Oct<\/a>/.test(dh) && /<span class="tg-under">▼ AED 50\.00 under<\/span>/.test(dh)
+  && /<span class="tg-over">▲ AED 100\.00 over<\/span>/.test(dh) && /Not settled yet · 90% priced/.test(dh), dh.slice(0, 300));
 check('…and the trips the same way: the arrow, the count unsigned, and the word — never "▼ -736"',
   /<span class="tg-under">▼ \d[\d,]* under<\/span>/.test(dh) && !/▼ -|▼ −/.test(dh), (dh.match(/<span class="tg-(?:over|under)">[▲▼][^<]*<\/span><\/td><\/tr>/g) || []).slice(0, 3).join(' '));
+/* Month target issue 9. focus.js folds a prose block of more than 15 words,
+   and at 21 this key was folded on production: red and green bars, and nothing
+   to say which is which (2026-12-25). Counted by focus.js's own pattern. */
+const FOLD_AT = 15;
+const seenWords = (html) => (html.replace(/<[^>]*>/g, ' ').match(/[A-Za-z0-9][A-Za-z0-9'’.,%+−\-/:]*/g) || []).length;
+const keyOf = (html) => (html.match(/<p class="hp-key">[\s\S]*?<\/p>/) || [''])[0];
+check('focus.js still folds past 15 words, the number these lines are held to', new RegExp(`const LEAD_WORDS = ${FOLD_AT};`).test(readFileSync('api/public/focus.js', 'utf8')));
+check('the day chart\'s key stays on the page: ▲ over, ▼ under, not settled, today, the plan, and what the labels are in',
+  /▲ over plan/.test(keyOf(dh)) && /▼ under plan/.test(keyOf(dh)) && /not settled yet/.test(keyOf(dh)) && /plan as set/.test(keyOf(dh)) && /labels: AED thousands/.test(keyOf(dh))
+  && seenWords(keyOf(dh)) <= FOLD_AT, `${seenWords(keyOf(dh))}: ${keyOf(dh)}`);
+const narrow = page.daysHtml(fixtureView, { W: 376 });
+check('…and at a phone\'s width, where no label is printed, the key does not explain labels', !/class="mc-lab/.test(narrow) && !/labels:/.test(keyOf(narrow)), keyOf(narrow));
+check('hovering over a day says the whole amount', /<title>Thu 1 Oct: Gross Revenue AED 950\.00, plan as set AED 1,000\.00, under by AED 50\.00/.test(chart), (chart.match(/<title>Thu 1 Oct[^<]*/) || [])[0]);
 const ph = page.pathHtml(fixtureView, { W: 1300 });
+check('the running total\'s key stays on the page too, a word for every line', seenWords(keyOf(ph)) <= FOLD_AT && ['plan as set', 'Gross Revenue', 'at the pace so far', 'at the last 7 days'].every((x) => keyOf(ph).includes(x)), `${seenWords(keyOf(ph))}: ${keyOf(ph)}`);
 check('where the month lands, in words and on the chart', /▲ AED 775\.00 over<\/b> at the average day/.test(ph)
   && /the month ends at AED 33,500\.00/.test(ph) && /<polyline class="mp-recent"/.test(ph) && /<polyline class="mp-earned"/.test(ph), ph.slice(0, 500));
 const dm = page.driversHtml(fixtureView, 'money');
@@ -295,16 +312,43 @@ const dt = page.driversHtml(fixtureView, 'trips');
 check('behind on money: c then e, each a link to the driver, with what they are short',
   /<a href="#driver\/u-c[^"]*">Driver C<\/a>[\s\S]*<a href="#driver\/u-e[^"]*">Driver E<\/a>/.test(dm) && /▼ AED 1,416\.67/.test(dm) && !/Driver A<\/a>/.test(dm), dm.slice(0, 900));
 check('behind on trips: c, e, b — and the counts above both lists',
-  /Driver C[\s\S]*Driver E[\s\S]*Driver B/.test(dt) && /data-mt="money"><span class="tg-l">On target for money<\/span><b class="tg-v">2 of 4<\/b>/.test(dt)
-  && /On target for trips · 12 a day<\/span><b class="tg-v">1 of 4<\/b>/.test(dt), dt.slice(0, 900));
+  /Driver C[\s\S]*Driver E[\s\S]*Driver B/.test(dt) && /data-mt="money"><span class="tg-l">On their Gross Revenue target<\/span><b class="tg-v">2 of 4<\/b>/.test(dt)
+  && /At the trip minimum, 12 a day<\/span><b class="tg-v">1 of 4<\/b>/.test(dt), dt.slice(0, 900));
+check('…with the minimum named in figures, and how many are halfway to their trip target', /did at least half of their trip target/.test(dt), dt.slice(0, 1200));
+/* Month target issue 8: the tab said 90 and the list ended at 30, the line
+   that said so folded away at 24 words. */
+const crowd = { ...fixtureView, drivers: { ...fixtureView.drivers, rows: Array.from({ length: 45 }, (_, i) => ({ pk: `p${i}`, name: `Driver ${i}`, fleet: 'ecosine', platforms: ['uber'],
+  days_active: 8, days_driven: 4, gross: 10, gross_target: 1000 + i, gross_short: 990 + i, gross_pct: 1, money_on: false, trips: 4, trips_target: 96, trips_short: 92, trips_pct: 4.2, trips_on: false })) } };
+const shown = (html) => (html.match(/<p class="mt-lede" data-mt="shown">([^<]*)<\/p>/) || [])[1] || '';
+const cm = page.driversHtml(crowd, 'money');
+check('a list cut to 30 says 30 of how many, in a line short enough to stay on the page',
+  /^Showing 30 of 45 drivers behind, most AED short first\./.test(shown(cm)) && seenWords(shown(cm)) <= FOLD_AT
+  && (cm.match(/<tr><td class="mt-dim">\d+<\/td>/g) || []).length === 30, `${seenWords(shown(cm))}: ${shown(cm)}`);
+check('…and one that is whole says so', /^All 3 drivers behind, most trips short first\.$/.test(shown(dt)), shown(dt));
+/* Month target issue 7: "2.4× the last 7 days", and nothing said to decide. */
+const tight = (per, over = {}) => ({ ...fixtureView, summary: { ...fixtureView.summary, days_left: 7, per_day_left: per, ...over },
+  trajectory: { ...fixtureView.trajectory, recent: { ...fixtureView.trajectory.recent, days: 7, per_day: 1000 } } });
+const dc = page.decision(tight(2400, { best: { day: '2026-10-02', label: 'Fri 2 Oct', earned: 1100 } }));
+check('over twice the recent run-rate: how far, the gap to find each day, and that no day has done it',
+  dc && near(dc.times, 2.4) && dc.gap === 1400 && dc.best.earned === 1100 && dc.bestDoes === false, j(dc));
+check('…a target within twice of it, a month that is over, and a figure withheld ask for no decision',
+  page.decision(tight(1900)) === null && page.decision(tight(2400, { days_left: 0 })) === null && page.decision(tight(null)) === null && page.decision({ days: [] }) === null);
+/* A month gone by has no today, and no "so far". */
+const { classesHtml } = await import('../api/public/target.js');
+const clsRow = (over) => ({ key: 'k', label: 'Car A 2024', plates: ['C1'], cars_now: 1, rate: 100, earned: 90, planned: 100, ahead: -10, pct: 90, month_plan: 100, plan_today: null, ...over });
+const clsOf = (c) => classesHtml({ summary: { kind: 'class', rate: 100, earned: 90, planned: 100, month_target: 100, other_rate: 100, rates_set_day: '2026-09-01' }, classes: [c, { key: 'np', no_plate: true, label: 'Fares with no plate', earned: 1 }] });
+const cells = (html) => [...html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((x) => (x[1].match(/<t[hd]/g) || []).length);
+check('by class, a month gone by: no column headed Today with a dash in every row, and every row the same width',
+  !/Today, plan as set/.test(clsOf(clsRow())) && new Set(cells(clsOf(clsRow()))).size === 1
+  && /Today, plan as set/.test(clsOf(clsRow({ plan_today: 5 }))) && new Set(cells(clsOf(clsRow({ plan_today: 5 })))).size === 1, j([cells(clsOf(clsRow())), cells(clsOf(clsRow({ plan_today: 5 })))]));
 check('the Excel button and the rule are on the page', /data-xlsx="1">Excel ⤓ every driver<\/button>/.test(dm) && /How a driver’s target is set/.test(dm));
 const bare = monthViewOf({ month: '2026-10', today: '2026-10-09', rows: [], facts, dd, min: 12 });
 check('no target: each panel says why, and the days still list their trips',
-  /^<p class="tg-absent">No target is set for October 2026/.test(page.monthHtml(bare)) && /No target is set/.test(page.daysHtml(bare))
+  page.monthTiles(bare).length === 0 && /No target is set/.test(page.daysHtml(bare))
   && /<table class="mt-t mt-days">/.test(page.daysHtml(bare)) && /No target is set/.test(page.pathHtml(bare))
   && /data-by="trips" aria-pressed="true"/.test(page.driversHtml(bare, 'money')));
 check('nothing undefined, NaN or null anywhere on the page',
-  ![mh, chart, dh, ph, dm, dt, page.monthHtml(bare), page.daysHtml(bare), page.driversHtml(bare)].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
+  ![mh, ...[mt, st].flatMap((o) => Object.values(o).flatMap((t) => [t.label, t.value, t.sub].filter((x) => x != null))), chart, dh, ph, dm, dt, page.noteHtml(fixtureView), page.noteHtml(bare), page.daysHtml(bare), page.driversHtml(bare)].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 check('the address of another month’s file', page.workbookUrl('2026-09') === '/api/export/target-month.xlsx?month=2026-09'
   && page.workbookUrl(null) === '/api/export/target-month.xlsx' && page.workbookUrl('2026-13') === '/api/export/target-month.xlsx');
 check('the months either side', page.shiftMonth('2026-01', -1) === '2025-12' && page.shiftMonth('2026-12', 1) === '2027-01');

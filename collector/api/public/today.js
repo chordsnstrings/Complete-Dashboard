@@ -195,19 +195,12 @@ export const todayLede = (t) => (t.started
   ? `${t.bookings} booking${t.bookings === 1 ? '' : 's'} so far today, as of ${t.asOf} Dubai`
   : `Nothing collected yet today, as of ${t.asOf} Dubai`);
 
-/* An estimate printed to the dirham claims a precision it does not have, and a
-   reader who sees AED 35,593 will reconcile against it. Rounded to the nearest
-   hundred above ten thousand, the nearest ten below, so the figure reads as
-   what it is.
-
-   Since the money ruling of 2026-09-23 both shells print it through money(),
-   so it reads "≈ AED 35,600.00". That is kept on purpose and is an open
-   question for the operator (docs/FIX-STATUS.md, "Money precise to the
-   fils"): the ruling asks for every money figure to the fils, and this is
-   the one figure whose fils nobody measured. The ≈ and the word "estimated"
-   still say so, and the rounding still stops anybody reconciling against it. */
-export const roughly = (v) => (v == null ? null
-  : (Math.abs(v) >= 10000 ? Math.round(v / 100) * 100 : Math.round(v / 10) * 10));
+/* The estimate is printed to the fils, as every other figure is, and says it
+   is one in its label: "(est.)". It was rounded to the hundred and marked ≈,
+   so that nobody would reconcile against it — and the Today page, which draws
+   the same estimate hour by hour, printed it whole, so one screen gave one
+   figure two values (AED 29,200.00 in the strip, 29,209.80 under it; the
+   audit, 2026-12-24). One figure, one value, one mark. */
 
 /* TRIP VALUE — WHAT THE DAY'S BOOKINGS CAME TO.
    ─────────────────────────────────────────────────────────────────────────
@@ -225,8 +218,8 @@ export const roughly = (v) => (v == null ? null
                 that is the Uber ones until the weekly report is walked
                 overnight — so they are valued at what a booking on the same
                 channel was worth over the settled days behind them. Marked
-                with ≈, captioned "estimated", and rounded so it cannot be
-                mistaken for a measurement.
+                as an estimate in its label, so it cannot be mistaken for a
+                measurement.
      ABSENT     nothing priced and nothing to project it from. A reason, never
                 a zero.
 
@@ -240,7 +233,7 @@ export const tripValue = (t, fmt, label = (x) => x) => {
     const plats = [...new Set(t.projectedPlatforms || [])].map(label);
     return {
       estimated: true,
-      amount: roughly(t.expected),
+      amount: t.expected,
       sub: `estimated \u00b7 ${fmt(t.projectedBookings)} booking`
         + `${t.projectedBookings === 1 ? '' : 's'}`
         + `${plats.length ? ` on ${plats.join(', ')}` : ''} not priced yet`,
@@ -263,6 +256,30 @@ export const tripValue = (t, fmt, label = (x) => x) => {
       : 'nothing collected yet',
   };
 };
+
+/* TODAY'S NET REVENUE, ON THE SAME FOOTING AS TODAY'S GROSS.
+   ─────────────────────────────────────────────────────────
+   The strip first took the Income Statement's own figure for today. That one
+   covers only what is priced so far, beside a Gross Revenue that values every
+   trip, so the two could not be subtracted; and until the day's first Bolt
+   order settles there is none at all (production, 2026-12-25 11:20 Dubai:
+   Gross 5,640.33 priced, Net absent). So it is the Gross beside it times the
+   share the fleet kept of its Gross Revenue over the 14 settled days behind:
+   Net Revenue over Gross Revenue, both from the Income Statement, after each
+   platform's commission and with tips and tolls. Measured the same morning the
+   share was 78.3% to 79.7% on each of the last seven days and 79.4% over the
+   fourteen. Yesterday is left out: its statements are still arriving. */
+export async function keptShare(day, { quiet = false } = {}) {
+  const back = (n) => dubaiDay(new Date(Date.parse(`${day}T12:00:00Z`) - n * 864e5));
+  const from = back(15); const to = back(2);
+  const j = await api(`/api/finance/income-statement?from=${from}&to=${to}`, { quiet }).catch(() => null);
+  if (!j) return null;
+  const g = num(j.gross_revenue); const n = num(j.net_revenue);
+  if (n == null || !(g > 0)) return { share: null, from, to, why: j.net_revenue_absent_reason || 'no Gross Revenue in the 14 days before to measure it from' };
+  return { share: n / g, from, to };
+}
+export const netEstimate = (gross, kept) => (gross == null || !kept || kept.share == null ? null
+  : Math.round(gross * kept.share * 100) / 100);
 
 /* The halves of Money in, and only the halves that are IN it. See the model
    above: naming what a platform wired beside a total that excludes it is the

@@ -55,7 +55,10 @@ if (want('finance')) {
   {
     const { ctx, page, answer } = await open('arkiv', 'finance');
     const s = await shape(page);
-    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), I = answer('/api/finance/income-statement');
+    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), 
+      /* The strip asks for its own fourteen settled days (Stage 1); the page's
+         statement is the one asked with the page's period and grain. */
+      I = answer('/api/finance/income-statement', (q) => Boolean(q.grain));
     const S = answer('/api/settlement/mix'), T = answer('/api/earnings/tips');
     check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
       + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
@@ -66,7 +69,7 @@ if (want('finance')) {
        answer's mixed-basis accounted total keeps its true name beside it. */
     check('Net Revenue the hero, at the Income Statement\'s figure; the mixed-basis total named for what it is',
       s.glanceBands === 1 && s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue)
-      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify(s.values));
+      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify([s.glanceBands, s.hero, I.net_revenue, K.accounted, s.values]));
     /* Worked out as app.js financeTiles does: the bank's wire plus the POS
        payments (hotel card-machine fares and the card payments that paid
        cash trips), the statement's on-trip net, and the settlement answer's
@@ -147,7 +150,7 @@ if (want('finance')) {
     const pay = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-paymix"] .hbars .hb')].map((h) => ({
       k: h.querySelector('.k')?.textContent.trim(), fill: h.querySelector('.fill')?.style.background || '', click: h.hasAttribute('data-click') })));
     const P = answer('/api/mix/detail', (q) => q.by === 'payment');
-    const atRide = (k) => /^(Card|Wallet) ·/.test(k);
+    const atRide = (k) => /^(Card|Phone wallet) ·/.test(k);
     check('04: how the rider paid is ranked bars, not a ring — card and wallet in ink, every other route grey',
       s.rings === 0 && pay.length > 1 && pay.every((b) => (atRide(b.k) ? /--ink/.test(b.fill) : /--grey/.test(b.fill))), JSON.stringify(pay));
     check('…each labelled with what it earned, or "no fare reported" where nothing was priced — never a nought',
@@ -321,8 +324,9 @@ if (want('payouts')) {
      fetched were read off it to prove the new one adds none; they are pinned
      here as the Classic page fetched them on the last commit that had it
      (measured on the baseline checkout, 2026-12-25): the shell's own reads
-     and the page's two payloads. */
-  const classicApi = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/payouts',
+     and the page's two payloads. The strip's Net Revenue is the Income
+     Statement's for today since the same day, so that read joined them. */
+  const classicApi = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/income-statement', '/api/finance/payouts',
     '/api/finance/payouts/reconcile', '/api/kpis', '/api/platforms', '/api/status'];
   {
     const { ctx, page, answer, answers } = await open('arkiv', 'payouts');
@@ -331,7 +335,7 @@ if (want('payouts')) {
     const amt = (v) => Math.abs(+v || 0);
     const total = D.payouts.reduce((a, r) => a + amt(r.amount), 0);
     check('no fetch the old page does not make (the review: every tile reads the two payloads already loaded)',
-      JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(classicApi), JSON.stringify(classicApi));
+      JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(classicApi), JSON.stringify([...new Set(answers.map((a) => a.path))].sort()));
     check('the section order is the plan\'s, with per-date bars for each channel kept (the review\'s correction)',
       JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('Transferred to the bank is the hero, the register\'s sum',

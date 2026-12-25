@@ -10,11 +10,11 @@
    The last column is the useful one. It is the list that answers "what else
    could this dashboard be showing", from evidence rather than from memory. */
 
-import { empty, fmt, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, dtStr, dateStr, pct,
-  sourceLabel, countOf, plural, foldRows, verdict, contract, glance, glanceBand, bandTiles,
+import { fmt, hbars } from './charts.js';
+import { el, esc, panel, loading, tableFrom, note, pill, dtStr, dateStr, pct,
+  sourceLabel, countOf, foldRows, verdict, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, swatch, sourceToken } from './ui.js';
-import { api, href, state, store } from './data.js';
+import { api, href, store } from './data.js';
 import { dubaiDay } from './tz.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
@@ -71,7 +71,7 @@ function host_note(root, unconfigured) {
 export async function renderProviderField(root, provider, surface, key) {
   root.innerHTML = '';
   const crumb = el('p', 'cap');
-  crumb.innerHTML = `<a class="lnk" href="${href('providers')}">What each API offers</a> / `
+  crumb.innerHTML = `<a class="lnk" href="${href('providers')}">Provider fields</a> / `
     + `<b>${esc(sourceLabel(provider))} · ${esc(surface)}</b> / <code>${esc(key)}</code>`;
   root.append(crumb);
   const p = panel(`${key}`, `Every value this field takes in the stored records, most common first.`);
@@ -154,9 +154,8 @@ export async function renderProviders(root) {
      colour; every surface panel, the jump list, the toggle and the refusal
      table kept, a provider's swatch in each heading, KEPT and NO as outline
      chips and the filled share as a small bar beside its figure; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, unconfigured.length
-    ? `${unconfigured.map((x) => sourceLabel(x.provider)).join(', ')} not configured` : 'every provider configured') : null;
+  const AKB = glanceBand(root, unconfigured.length
+    ? `${unconfigured.map((x) => sourceLabel(x.provider)).join(', ')} not configured` : 'every provider configured');
 
   /* Six tiles above 29 panels, and the question the page is open for is which
      provider is telling us something we are throwing away — or refusing to
@@ -164,7 +163,7 @@ export async function renderProviders(root) {
   {
     const worst = [...live].sort((a, b) => (b.unmapped_n || 0) - (a.unmapped_n || 0))[0];
     answer(root, 'providers', { probed, live, refused, unmapped, worst, unconfigured });
-    verdict(ak ? AKB.vHost : root, {
+    verdict(AKB.vHost, {
       claim: refused.length
         ? `${countOf(refused.length, 'surface')} would not answer`
         : unmapped
@@ -213,13 +212,11 @@ export async function renderProviders(root) {
     { label: 'Last probe', value: d.last_probe ? dtStr(d.last_probe) : '—',
       sub: d.last_probe ? 'the probe runs from the collector, not from this page' : 'never run' },
   ];
-  if (ak) {
-    const figLabel = refused.length ? 'Refused or missing' : 'Fields we are not keeping';
-    const t = PROV_TILES.filter((x) => x.label !== figLabel && x.label !== 'Providers not configured')
-      .map((x) => (x.label === (refused.length ? 'Fields we are not keeping' : 'Answering') ? { ...x, hero: true } : x));
-    glance(AKB.tilesHost, bandTiles(t, { reasons: { 'Last probe': 'the probe has never run — it runs from the collector, never from a page load' } }).tiles);
-    providersUnkept(root, live);
-  } else root.append(kpiRow(PROV_TILES));
+  const figLabel = refused.length ? 'Refused or missing' : 'Fields we are not keeping';
+  const t = PROV_TILES.filter((x) => x.label !== figLabel && x.label !== 'Providers not configured')
+    .map((x) => (x.label === (refused.length ? 'Fields we are not keeping' : 'Answering') ? { ...x, hero: true } : x));
+  glance(AKB.tilesHost, bandTiles(t, { reasons: { 'Last probe': 'the probe has never run — it runs from the collector, never from a page load' } }).tiles);
+  providersUnkept(root, live);
 
   /* A jump list. This page is 11,897 pixels tall with zero links and zero
      controls on it, so finding one provider's surface meant scrolling past
@@ -249,10 +246,7 @@ export async function renderProviders(root) {
       { label: 'Provider', key: 'provider', render: (s) => esc(sourceLabel(s.provider)) },
       { label: 'Surface', key: 'surface' },
       { label: 'Status', key: 'http_status',
-        render: (s) => (ak ? pill(s.http_status != null ? `HTTP ${s.http_status}` : 'answered 200 with an error body')
-          : s.http_status != null
-            ? `<span class="tag ${s.http_status >= 500 ? 'err' : 'bad'}">HTTP ${esc(String(s.http_status))}</span>`
-            : '<span class="tag warn">answered 200 with an error body</span>') },
+        render: (s) => (pill(s.http_status != null ? `HTTP ${s.http_status}` : 'answered 200 with an error body')) },
       { label: 'What came back', key: 'error', render: (s) => `<span class="wrap">${esc(refusal(s))}</span>` },
       { label: 'Probed', key: 'probed_at', render: (s) => (s.probed_at ? dtStr(s.probed_at) : '—') },
     ], { sortable: true, sortId: 'refused' }));
@@ -284,7 +278,7 @@ export async function renderProviders(root) {
               : 'did not answer',
             s.probed_at ? dtStr(s.probed_at) : null].filter(Boolean).join(' · '));
         p.setAttribute('data-surface', '');
-        if (ak) p.querySelector('h3')?.insertAdjacentHTML('afterbegin', swatch(provider));
+        p.querySelector('h3')?.insertAdjacentHTML('afterbegin', swatch(provider));
         if (first) { p.id = `prov-${provider}`; first = false; }
         /* The provider's own collector status, as the first line. A surface
            that refused and a provider whose credential expired are the same
@@ -292,7 +286,7 @@ export async function renderProviders(root) {
         const st = (d.status || []).find((x) => x.source === provider);
         if (st) {
           const line = el('p', 'cap');
-          line.innerHTML = `Collector: ${ak ? (st.status === 'error' ? pill('error', 'bad') : pill(st.status)) : `<span class="tag ${st.status === 'ok' ? 'ok' : 'bad'}">${esc(st.status)}</span>`} `
+          line.innerHTML = `Collector: ${st.status === 'error' ? pill('error', 'bad') : pill(st.status)} `
             + `${st.error ? `<span class="dim">${esc(String(st.error).slice(0, 120))}</span> · ` : ''}`
             + `<a class="lnk" href="${href('sources')}">what this source has actually delivered</a>`;
           body.append(line);
@@ -310,7 +304,7 @@ export async function renderProviders(root) {
         if (s.unmapped_n) {
           const strip = el('div', 'chips');
           strip.innerHTML = `<b class="chips-l">not kept:</b>${s.unmapped.map((u) =>
-            `<a class="chip${ak ? '' : ' warn'}" href="${href('providers', provider, s.surface)}/${encodeURIComponent(u)}">${esc(u)}</a>`).join('')}`;
+            `<a class="chip" href="${href('providers', provider, s.surface)}/${encodeURIComponent(u)}">${esc(u)}</a>`).join('')}`;
           body.append(strip);
         }
         if (!fields.length) {
@@ -323,9 +317,7 @@ export async function renderProviders(root) {
           { label: 'Field', key: 'key',
             render: (f) => `<a class="ent" href="${href('providers', provider, s.surface)}/${encodeURIComponent(f.key)}"><code>${esc(f.key)}</code></a>` },
           { label: 'Type', key: 'type' },
-          { label: 'Filled', key: 'fill_pct', num: true, render: (f) => (ak
-            ? `<span class="pv-fill" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, +f.fill_pct || 0))}%"></i></span>${pct(f.fill_pct, 0)}`
-            : pct(f.fill_pct, 0)) },
+          { label: 'Filled', key: 'fill_pct', num: true, render: (f) => (`<span class="pv-fill" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, +f.fill_pct || 0))}%"></i></span>${pct(f.fill_pct, 0)}`) },
           /* The cap, stated. `distinct_seen` saturates at the probe's own
              sample ceiling, so every wide field in the corpus reported the
              same number — which reads as a coincidence rather than as a cap. */
@@ -352,7 +344,7 @@ export async function renderProviders(root) {
               : `<span class="chip">${esc(v)}</span>`)).join(' ')
             : '<span class="dim">wide — an identifier or free text, contents not recorded</span>') },
           { label: 'Kept', key: 'k', render: (f) => (s.unmapped?.includes(f.key)
-            ? pill('no', ak ? null : 'warn') : pill('yes', ak ? null : 'ok')) },
+            ? pill('no', null) : pill('yes', null)) },
         ], { compact: true, sortable: true, sortId: `pf-${provider}-${s.surface}` });
         foldRows(body, fieldTable,
           { shown: 8, total: fields.length, noun: 'field', key: `pf-${provider}-${s.surface}` });
@@ -362,18 +354,16 @@ export async function renderProviders(root) {
     root.append(note(d.note));
     root.lastChild.setAttribute('data-surface', '');
     /* The † band and the foot are redrawn with the panels, after them. */
-    if (ak) {
-      const absHost = el('div'); absHost.setAttribute('data-surface', ''); root.append(absHost);
-      absenceBand(absHost, [
-        { label: 'What a refused surface would send', hl: refused.length > 0, fig: refused.length ? countOf(refused.length, 'surface') : null, none: 'None refused',
-          why: refused.length ? 'The fields a surface that refused would have sent are unknown — which is not the same as none.' : 'Every probed surface answered.' },
-        { label: 'Fields past the sample', fig: null, none: 'Not seen',
-          why: 'The probe describes the first few hundred records of each surface; a field that appears only in later records is not on this page.' },
-        { label: 'Providers we did not ask', fig: unconfigured.length ? countOf(unconfigured.length, 'provider') : null, none: 'None',
-          why: unconfigured.length ? 'No credential is configured for them, so nothing was asked and nothing here says what they offer.' : 'Every provider has a credential and was asked.' },
-      ]);
-      pageFoot({ colophon: ['the provider probe', d.last_probe ? dtStr(d.last_probe) : 'never run'] }, root);
-    }
+    const absHost = el('div'); absHost.setAttribute('data-surface', ''); root.append(absHost);
+    absenceBand(absHost, [
+      { label: 'What a refused surface would send', hl: refused.length > 0, fig: refused.length ? countOf(refused.length, 'surface') : null, none: 'None refused',
+        why: refused.length ? 'The fields a surface that refused would have sent are unknown — which is not the same as none.' : 'Every probed surface answered.' },
+      { label: 'Fields past the sample', fig: null, none: 'Not seen',
+        why: 'The probe describes the first few hundred records of each surface; a field that appears only in later records is not on this page.' },
+      { label: 'Providers we did not ask', fig: unconfigured.length ? countOf(unconfigured.length, 'provider') : null, none: 'None',
+        why: unconfigured.length ? 'No credential is configured for them, so nothing was asked and nothing here says what they offer.' : 'Every provider has a credential and was asked.' },
+    ]);
+    pageFoot({ colophon: ['the provider probe', d.last_probe ? dtStr(d.last_probe) : 'never run'] }, root);
   };
   drawPanels(onlyUnkept);
   bar.querySelector('#pvUnkept').onchange = (e) => {

@@ -85,14 +85,14 @@
    checked against itself, and 'ledger' is us summing that provider's dated
    rows, which cannot. Presenting them identically would be lying by
    omission. */
-import { el, esc, panel, loading, tableFrom, kpiRow, note, sourceLabel, money,
-  countOf, dateStr, dayStr, dtStr, pill, pct, signed, foldChildren, foldRows,
-  contract, glance, secHead, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, sourceLabel, money,
+  countOf, dateStr, dayStr, dtStr, pill, pct, signed, foldChildren, foldRows, glance, secHead, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, barChart, gapBars, hbars } from './charts.js';
 import { channelKey } from './tokens.js';
-import { q, qChan, currentGen, alive } from './data.js';
+import { qChan, currentGen, alive } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
+import { monthYear } from './tz.js';
 
 /* A transfer is money ARRIVING, so it is shown positive whatever sign the
    provider files it under. Uber signs a payout negative because from the
@@ -184,7 +184,7 @@ export async function renderPayouts(root) {
   root.innerHTML = '';
   if (!d) {
     empty(root, 'The payout register did not answer',
-      'Collection gaps says which feeds ran; this page reads what they filed.');
+      'Missing days says which feeds ran; this page reads what they filed.');
     return;
   }
 
@@ -217,37 +217,9 @@ export async function renderPayouts(root) {
      it; per-date bars per channel in place of the all-channel sum; neutral
      chips; a † band. Nothing is fetched that the old page does not fetch —
      test/payout_scope.test.mjs counts the calls. */
-  const ak = contract();
-  if (ak) payoutsGlance(root, { d, rec, payouts, coverage, publishing, silent, total, dates, weekdays, whole, WHERE, earliest });
+  payoutsGlance(root, { d, rec, payouts, coverage, publishing, silent, total, dates, weekdays, whole, WHERE, earliest });
 
   /* ── the numbers at a glance ─────────────────────────────────────────── */
-  if (!ak) root.append(kpiRow([
-    { label: 'Transferred to the bank', value: money(total),
-      sub: payouts.length
-        ? `${countOf(payouts.length, 'transfer')} on ${countOf(dates.size, 'date')} ${WHERE}`
-        : `nothing ${WHERE}` },
-    /* The count of DATES rather than of transfers, because the request was for
-       an exact date basis and this is the figure that says whether the page
-       delivers one. */
-    { label: 'Dates money arrived', value: fmt(dates.size),
-      sub: weekdays.size === 1
-        ? `every one of them a ${[...weekdays][0]}`
-        : weekdays.size
-          ? `across ${countOf(weekdays.size, 'weekday')}: ${[...weekdays].join(', ')}`
-          : `no transfer has a date ${WHERE}` },
-    { label: 'Platforms that publish a transfer', value: `${publishing.length} of ${coverage.length}`,
-      sub: silent.length
-        ? `${silent.map((c) => sourceLabel(c.platform)).join(', ')} `
-          + `publish${silent.length === 1 ? 'es' : ''} none — see the band below for why`
-        : 'every platform on record dates its own transfers',
-      tone: silent.length ? 'warn' : null },
-    earliest
-      ? { label: 'The record starts', value: dateStr(earliest),
-        sub: whole
-          ? 'the earliest transfer held for any platform — and this page covers all of it'
-          : 'the earliest transfer held for any platform, regardless of the window above' }
-      : null,
-  ]));
 
   /* ── THE DIFFERENCE, DIRECTLY UNDER THE TILES ─────────────────────────
      Placed ABOVE the register and not below it. An operator opening this page
@@ -259,13 +231,13 @@ export async function renderPayouts(root) {
      Its own host, because it redraws on its own after a live ask without the
      rest of the page being rebuilt: rebuilding would take the reader's scroll
      position and the results of the ask they just made. */
-  if (ak) payoutsWire(root, rec);
+  payoutsWire(root, rec);
   {
     const host = el('div', 'stack');
     root.append(host);
     reconcileSection(host, rec, gen);
   }
-  if (ak) payoutsByMonth(root, payouts);
+  payoutsByMonth(root, payouts);
 
   /* ── EVERY TRANSFER, ONE ROW EACH ────────────────────────────────────── */
   if (payouts.length) {
@@ -298,7 +270,7 @@ export async function renderPayouts(root) {
       { label: 'From', key: 'source',
         render: (r) => {
           const book = r.listed_by_provider === false
-            ? `${pill('ledger', ak ? null : 'warn', 'Bolt’s balance ledger shows this payout leaving the fleet’s '
+            ? `${pill('ledger', null, 'Bolt’s balance ledger shows this payout leaving the fleet’s '
                 + 'balance on this date. Bolt’s payout list has not listed it yet; when it does, '
                 + 'that row replaces this one and nothing is counted twice.')} `
             : '';
@@ -330,37 +302,7 @@ export async function renderPayouts(root) {
 
     /* The shape of it. Oldest first, because a series read left to right is a
        series and read right to left is a list. */
-    const byDate = new Map();
-    for (const r of payouts) {
-      const k = String(r.paid_on).slice(0, 10);
-      byDate.set(k, (byDate.get(k) || 0) + amt(r.amount));
-    }
-    const series = [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))
-      .map(([day, v]) => ({ day: dayStr(day), v }));
-    if (ak) payoutsPerDate(root, payouts);
-    else if (series.length > 1) {
-      const cp = panel('The same transfers, in order',
-        'Gaps between the bars are days no transfer arrived — they are not zeroes and are '
-        + 'not drawn as any.');
-      /* THE CHART KEEPS A BAR WIDTH ON A PHONE AND SCROLLS INSTEAD.
-         ─────────────────────────────────────────────────────────────────
-         91 bars — twenty-one months of Mondays — in the 312px a panel leaves
-         at 390px is 3.4px per bar, which is a texture and not a series. The
-         SVG scales to its box, so nothing looked broken; it was simply
-         unreadable, which is the harder kind of defect to notice in a
-         screenshot. .chartscroll (app.css) holds a floor width below 560px
-         and lets the panel scroll it sideways. Above that it does nothing and
-         the chart fills the panel exactly as before. */
-      const host = el('div');
-      const scroller = el('div', 'chartscroll');
-      scroller.append(host);
-      cp.body.append(scroller);
-      barChart(host, series, { x: 'day', y: 'v', valueFmt: (v) => money(v), axisFmt: (v) => money(v) });
-      cp.body.append(el('p', 'cap phone-only',
-        `All ${fmt(series.length)} payout dates are drawn. On a narrow screen the chart keeps `
-        + 'its bar width and scrolls sideways rather than shrinking every bar past reading.'));
-      root.append(cp.panel);
-    }
+    payoutsPerDate(root, payouts);
   } else {
     /* INTO ITS OWN BOX, and this is a repair rather than a tidy-up.
        ───────────────────────────────────────────────────────────────────
@@ -397,8 +339,8 @@ export async function renderPayouts(root) {
         render: (c) => `<b>${esc(sourceLabel(c.platform))}</b>` },
       { label: 'Dates its transfers', key: 'publishes_payouts',
         render: (c) => (c.publishes_payouts
-          ? pill('yes', ak ? null : 'ok', c.how || '')
-          : pill('no', ak ? null : 'warn', 'this platform publishes no transfer to the company')) },
+          ? pill('yes', null, c.how || '')
+          : pill('no', null, 'this platform publishes no transfer to the company')) },
       { label: whole ? 'On record' : 'In this window', key: 'in_window',
         num: true,
         render: (c) => {
@@ -468,7 +410,7 @@ export async function renderPayouts(root) {
       { label: 'Fleet', key: 'fleet_id', render: (r) => esc(r.fleet_id || '—') },
       { label: 'Basis', key: 'basis',
         render: (r) => (r.basis === 'statement'
-          ? pill('statement', ak ? null : 'ok', 'the provider’s own balances, which close against each other')
+          ? pill('statement', null, 'the provider’s own balances, which close against each other')
           : pill('ledger', null, 'summed by us from the provider’s dated rows — there is no '
             + 'balance here to check it against')) },
       { label: 'Opened at', key: 'opening_balance', num: true,
@@ -518,7 +460,7 @@ export async function renderPayouts(root) {
   /* The sentence that stops this page being read as a contradiction of
      Bank reconciliation. Both are true; they count different things. */
   root.append(note(d.note));
-  if (ak) payoutsAbsence(root, d, rec, coverage);
+  payoutsAbsence(root, d, rec, coverage);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -805,7 +747,7 @@ function drawReconcile(hostEl, rec, run) {
   const p = panel('Each wire against our own figure',
     'One row per transfer that reached the bank: the exact amount, the week it settles, and '
     + 'our own figure for that same week — sum of what the drivers earned on those days, '
-    + 'which is what Bank reconciliation calls "bank payout". The difference is the column '
+    + 'which is what Payout check calls "bank payout". The difference is the column '
     + 'this panel exists for. The two count different events and are not expected to match to '
     + 'the fils; the size of the gap is the finding.',
     'payout-reconcile');
@@ -1039,8 +981,7 @@ function drawReconcile(hostEl, rec, run) {
    current month is live: everything up to today, and what has been earned
    since the last settled week, which the next Monday wire is expected to
    bring. */
-const monthLabel = (m) => new Date(`${m}-01T00:00:00Z`)
-  .toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const monthLabel = (m) => monthYear(m);
 
 const WHY_MONTH = {
   provider_states_no_period: 'the provider does not say which week a transfer settles, so there is '

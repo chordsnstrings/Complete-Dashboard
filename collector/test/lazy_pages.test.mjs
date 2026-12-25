@@ -128,7 +128,7 @@ console.log('\n4 · every page still draws, and fetches its module only then');
   await page.goto(`${base}/?ui=desktop#overview`, { waitUntil: 'domcontentloaded' });
   await drawn(page);
   const first = [...new Set(js)];
-  check(`#overview fetched ${first.length} modules and none of the pages’`, first.every((f) => !pageFiles.has(f)) && first.length < 22,
+  check(`#overview fetched ${first.length} modules and none but overview.js of the pages’`, first.every((f) => !pageFiles.has(f) || f === 'overview.js') && first.length <= 24,
     first.filter((f) => pageFiles.has(f)).join(' ') || first.join(' '));
   /* The pages routes_list.mjs does not reach, at their plain address —
      #airport (2026-11-16, FIX-STATUS FLT) among them, kept out of that list

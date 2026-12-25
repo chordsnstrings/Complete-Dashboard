@@ -80,6 +80,9 @@ import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
 
+/* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
+const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
+
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N = (v) => (v == null || v === '' ? null : Number(v));
@@ -206,7 +209,7 @@ export function assembleWhere(parts) {
     reasons.push({ key: 'uber_statement', amount: r2(uberResidual),
       why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record do not add up to riders paid less Uber’s fee and VAT plus tips and refunds, to this amount'
         + (U.closingDays ? `; ${U.closingDays} day(s) without the next day’s statement are credited by their closing balance, which does not chain into the next opening` : '')
-        + (U.feeMissing ? `; ${U.feeMissing} priced Uber trip(s) carry no fee yet, so riders paid less the fee is overstated by their fee` : '') });
+        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so riders paid less the fee is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
   }
   /* Uber's own check on its wires. In the bank counts what Uber CREDITED
      for these days, so a wire that differs from Uber's balance that morning
@@ -254,8 +257,8 @@ export function assembleWhere(parts) {
       tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here: see Refunds and tolls',
       earned: r2(uberEarned),
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
-        + (U.unstatedDays ? ` — ${U.unstatedDays} day(s) not on it are valued from the trips alone` : '')
-        + (U.feeMissing ? `; ${U.feeMissing} priced trip(s) carry no fee yet` : '') });
+        + (U.unstatedDays ? ` — ${cnt(U.unstatedDays, 'day')} not on it ${U.unstatedDays === 1 ? 'is' : 'are'} valued from the trips alone` : '')
+        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet` : '') });
   }
   for (const p of ['bolt', 'yango']) {
     if (!want(p) || !P[p].riders) continue;
@@ -357,7 +360,7 @@ export function assembleWhere(parts) {
     owedParts.push({ key: 'uber', label: 'Uber, not paid out yet', value: r2(U.owed) });
     if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on Uber’s statement yet', value: r2(U.unstated),
       note: `${U.unstatedDays - U.unstatedPaidDays} day(s) valued from the trips: fare + Uber’s fee − the cash the driver took`
-        + (U.feeMissing ? `; ${U.feeMissing} priced trip(s) carry no fee yet, so this is at most` : '') });
+        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so this is at most` : '') });
   }
   if (want('bolt') && P.bolt.riders) owedParts.push({ key: 'bolt', label: 'Bolt, not paid out yet', value: unmeasured('bolt') ? null : r2(P.bolt.owed),
     absent_reason: unmeasured('bolt') ? top.by_platform.find((b) => b.platform === 'bolt')?.absent_reason : null });
@@ -1005,11 +1008,11 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
       SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
     const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
     out.driver_pay = !Number(s?.ever)
-      ? { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' }
-      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Salary' }
+      ? { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll, so what the drivers were paid is not known' }
+      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Monthly payroll' }
         : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), drivers: Number(w?.drove) || 0, recorded_for: Number(w?.in_payroll) || 0,
           ...(short ? { at_least: true, incomplete: true } : {}),
-          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Salary`
+          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
             + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
   }
   out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };

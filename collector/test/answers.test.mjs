@@ -61,16 +61,20 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 /* ── #target ── */
 {
   const t = { month_name: 'November', summary: { ahead: -187059.48, under: 20, unsettled: 0, today_needs: 83481.88 },
-    days: [...Array(21).fill({ state: 'past' }), { state: 'today' }],
+    /* 20 days short of their plan and one over it: the page judges each day
+       against the plan it was set, so the days carry both figures. */
+    days: [...Array(20).fill({ state: 'past', settled: true, plan: 60000, earned: 50000 }), { state: 'past', settled: true, plan: 60000, earned: 61000 }, { state: 'today' }],
     yesterday: { verdict: 'under', diff: -4000, day: '2026-11-11', label: 'Wed 11', drove: 93, reached: 24, trips_min: 12 } };
   const h = { clock: '09:21', revenue: { ahead: -3283.99, estimate: true, this_hour: { label: '09:00–10:00', catch_up: 4948.2 } },
     trips: { ahead: -68, this_hour: { catch_up: 91 } } };
   const r = run('target', { t, h });
   check('#target: the month so far, the days under, what today asks',
-    r.text === 'November so far: both fleets AED 187,059.48 behind plan in gross fares, 20 of 21 days under; today asks AED 83,481.88.', r.text);
+    r.text === 'So far it is AED 187,059.48 behind the plan as set, with 20 of 21 days under.', r.text);
+  const bare = run('target', { t: { ...t, days: [...Array(21).fill({ state: 'past' }), { state: 'today' }] }, h });
+  check('…an answer with no plan per day judges none: never "0 of 21 days under"', bare.text === 'So far it is AED 187,059.48 behind the plan as set, over 21 days.', bare.text);
   check('…acts: right now, this hour, yesterday — capped at three, each to where it is done',
-    r.acts.length === 3 && r.acts[0].to === 'tp-today' && /≈ AED 3,283.99 and 68 trips behind the usual day at 09:21/.test(r.acts[0].text)
-      && r.acts[1].to === 'tp-rev' && /AED 4,948.20 and 91 trips/.test(r.acts[1].text) && r.acts[2].href === '#day/2026-11-11', J(r.acts));
+    r.acts.length === 3 && r.acts[0].to === 'tp-today' && /Right now AED 3,283.99 \(est\.\) and 68 trips behind today’s target pace at 09:21/.test(r.acts[0].text)
+      && r.acts[1].to === 'tp-rev' && /AED 4,948.20 and 91 trips/.test(r.acts[1].text) && /69 of the 93 who drove yesterday/.test(r.acts[2].text) && r.acts[2].href === '#month-target/month/trips', J(r.acts));
   check('…states its basis', /^Basis: /.test(r.basis) && /gross fares before platform commission/.test(r.basis), r.basis);
   check('#target: the call failed → absent, with the page’s own sentence',
     run('target', { t: { _err: new Error('HTTP 502') } }).absent === 'The month could not be read: HTTP 502.');
@@ -79,7 +83,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#target: the plan to date unread → absent, never "AED 0.00 behind"',
     /could not be read/.test(run('target', { t: { month_name: 'November', summary: { ahead: null }, days: [{ state: 'past' }] } }).absent || ''));
   const met = run('target', { t: { month_name: 'November', summary: { met: true, earned: 1800000, month_target: 1750000 }, days: [{ state: 'past' }] } });
-  check('#target: a month already met says so, and asks for nothing', /target is met: AED 1,800,000.00 earned against AED 1,750,000.00/.test(met.text) && !met.acts.length, J(met));
+  check('#target: a month already met says so, and asks for nothing', /target is met: AED 1,800,000.00 Gross Revenue against AED 1,750,000.00/.test(met.text) && !met.acts.length, J(met));
 }
 
 /* ── #overview ── */
@@ -90,11 +94,13 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const cmp = { change_pct: { trips: -1.8 }, previous: { from: '2026-09-09', to: '2026-09-30' } };
   const r = run('overview', { k, daily, byPlat, cmp });
   check('#overview: bookings, a day, against the span before, the leading channel',
-    r.text === '17,965 bookings this month, 817 a day: 1.8% fewer than 9 Sep 2026 – 30 Sep 2026. Uber is 92% of the work.', r.text);
-  check('…every channel, both fleets, in the basis', /every channel, both fleets/.test(r.basis), r.basis);
+    /^17,965 bookings this month, 817 a complete day: 1\.8% fewer than 9–30 Sep( 2026)?\. Uber carried 92% of them \(16,528\)\.$/.test(r.text), r.text);
+  const over = run('overview', { k, daily, byPlat, cmp: { ...cmp, previous: { from: '2026-08-25', to: '2026-09-30' } } });
+  check('…a span over two months names both', /than 25 Aug( 2026)? – 30 Sep( 2026)?\./.test(over.text), over.text);
+  check('…every channel, both fleets, in the basis', /every platform, both fleets/.test(r.basis), r.basis);
   const f = run('overview', { k, daily, byPlat, cmp: null }, { ...ctx, platform: 'uber' });
-  check('…under a channel chip: no "Uber is 100% of the work", and the basis names the chip',
-    !/of the work/.test(f.text) && /Uber only/.test(f.basis), `${f.text} | ${f.basis}`);
+  check('…under a channel chip: no "Uber carried 100% of them", and the basis names the chip',
+    !/carried/.test(f.text) && /Uber only/.test(f.basis), `${f.text} | ${f.basis}`);
   const gap = run('overview', { k, daily: [...daily.slice(2), { trips: null, uncollected: true }, { trips: null, uncollected: true }], byPlat });
   check('…uncollected days are an act, linked to the page that names the failing source',
     gap.acts.some((a) => /2 of 22 days were never collected/.test(a.text) && a.href === '#coverage'), J(gap.acts));
@@ -113,10 +119,10 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     drivers: { rows: [{ money_on: false, trips_on: false }, { money_on: true, trips_on: false }, { money_on: false, trips_on: true }] } };
   const r = run('month-target', v);
   check('#month-target: where the month lands at this pace',
-    r.text === 'At the pace so far, October ends at AED 1,472,980.67 in gross fares: 84.2% of the AED 1,749,239.60 target.', r.text);
+    r.text === 'October will end at about AED 1,472,980.67 Gross Revenue, 84.2% of its target. Reaching it needs 1.6 times the recent daily run-rate.', r.text);
   check('…acts: behind on money, behind on trips, what each day left must bring — each to its panel',
     r.acts.length === 3 && r.acts.every((a) => a.href === '#month-target') && r.acts[0].to === 'mt-drivers' && r.acts[2].to === 'mt-path'
-      && /2 of 3 active drivers are behind their money target/.test(r.acts[0].text), J(r.acts));
+      && /2 of 3 active drivers are behind their Gross Revenue target/.test(r.acts[0].text), J(r.acts));
   check('#month-target: failed → absent', run('month-target', { _err: new Error('timeout') }).absent === 'The month could not be read: timeout.');
   check('#month-target: no summary → the server’s why', run('month-target', { month_name: 'May', why: 'No target for May.' }).absent === 'No target for May.');
   check('#month-target: target withheld → said as withheld, not as missing',
@@ -178,7 +184,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     rows: [{ paid_on: '2026-10-19', delta: -110.75, delta_pct: -0.19 }, { paid_on: '2026-02-16', delta: 50000, delta_pct: 49.67 }] };
   const r = run('payouts', { d, rec });
   check('#payouts: what reached the bank, and the latest checked wire against our figure',
-    r.text === `AED 11,573,840.01 has reached the bank in 2 transfers on record; the latest checked wire, ${new Date('2026-10-19T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' })}, was AED 110.75 under our figure (0.19%).`, r.text);
+    r.text === `AED 11,573,840.01 has reached the bank in 2 transfers on record; the latest checked wire, 19 Oct 2026, was AED 110.75 under our figure (0.19%).`, r.text);
   check('…acts: the wire far off ours, the unchecked transfers, the platform that publishes none',
     r.acts.length === 3 && /49.7% above our figure/.test(r.acts[0].text) && r.acts[0].to === 'payout-diff' && /Yango publishes no transfer/.test(r.acts[2].text), J(r.acts));
   check('…a failed comparison is said, never a checked wire invented',
@@ -215,11 +221,22 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 {
   const p = { cut_minutes: 480, cut_label: '08:00', totals: { a: { bookings: 69 }, b: { bookings: 82 } },
     stopped: [1, 2, 3], collectors: [{ last_ok: '2026-11-10T00:00:00Z' }, { last_ok: '2026-11-12T07:00:00Z' }] };
-  const r = run('compare', { p, a: '2026-11-12', b: '2026-11-11' });
+  const short = [{ source: 'bolt', last_ok: '2026-11-10T00:00:00Z' }];
+  const r = run('compare', { p, a: '2026-11-12', b: '2026-11-11', short });
   check('#compare: cut at the same minute, the two counts, the change',
     /^To 08:00 Dubai, .+ has 69 bookings against 82 on .+: 13 fewer, −15\.9%\.$/.test(r.text), r.text);
   check('…acts: who has not driven yet, the stale source — both to their panels',
     r.acts.length === 2 && r.acts[0].to === 'cmp-roster' && /3 people drove/.test(r.acts[0].text) && r.acts[1].to === 'cmp-fresh', J(r.acts));
+  /* "4 sources last succeeded over a day ago" stood under a header saying "8
+     of 17 data sources need attention", and three of the four bring nothing to
+     either day. REVERSION: count p.collectors again and both checks fail. */
+  check('…the late source is named with its date, never counted against the header\'s count',
+    /^Bolt has had no complete run since 10 Nov( 2026)?: bookings may be missing here$/.test(r.acts[1].text), r.acts[1].text);
+  const calm = run('compare', { p: { ...p, stopped: [] }, a: '2026-11-12', b: '2026-11-11', short: [] });
+  check('…a late source these days do not use is nothing to act on', calm.acts.length === 0
+    && /every source these figures come from finished a run in the last day/.test(calm.none || ''), J(calm));
+  const two = run('compare', { p, a: '2026-11-12', b: '2026-11-11', short: [{ source: 'bolt' }, { source: 'yango' }] });
+  check('…two late sources: both named, in the plural', /^Bolt and Yango have had no complete run in a day:/.test(two.acts[1].text), two.acts[1].text);
   const zero = run('compare', { p: { cut_minutes: 1440, totals: { a: { bookings: 5 }, b: { bookings: 0 } } }, a: '2026-11-12', b: '2026-11-11' });
   check('…against a day of none: no percentage invented', /a change against none is not a percentage/.test(zero.text), zero.text);
   check('#compare: not loaded → absent', run('compare', {}).absent === 'The comparison did not load.');
@@ -399,7 +416,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     !tf.acts.length && tf.none == null, J(tf));
   const tok = run('target', { t: { month_name: 'November', summary: { ahead: 500, under: 0, today_needs: 100 },
     days: [{ state: 'past' }, { state: 'today' }], yesterday: { verdict: 'over', day: '2026-11-11' } }, h: { clock: '09:00', revenue: { ahead: 10 } } });
-  check('…both checked and fine: said', tok.none === 'Nothing to act on: today is not behind the usual day and yesterday met its target.', tok.none);
+  check('…both checked and fine: said', tok.none === 'Nothing to act on: today is not behind its target pace.', tok.none);
 
   /* #month-target: no driver list yet; a reader without EARN (the wall
      screen) — money_on null on every row counts nobody behind. */
@@ -410,7 +427,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   const wall = run('month-target', { ...base, drivers: { rows: [{ money_on: null, trips_on: false }] }, _withheld: { EARN: '' } });
   check('…money flags withheld: no money count, and no "nobody is behind"',
     !wall.acts.some((a) => /money target/.test(a.text)) && !/no active driver/.test(wall.none || ''), J(wall));
-  check('…one driver behind "is", not "are"', /^1 of 2 active drivers is behind their money target/.test(run('month-target',
+  check('…one driver behind "is", not "are"', /^1 of 2 active drivers is behind their Gross Revenue target/.test(run('month-target',
     { ...base, drivers: { rows: [{ money_on: false, trips_on: true }, { money_on: true, trips_on: true }] } }).acts[0]?.text || ''));
 
   /* #compliance: the page catches each call into an empty answer; a failed
@@ -465,14 +482,14 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
   check('a page with no rule draws nothing (null)', answerFor('settings', {}) === null);
   check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week'].map(winPhrase))
     === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week']));
-  check('scopeWords names the chips', scopeWords({}) === 'every channel, both fleets' && /^Bolt only/.test(scopeWords({ platform: 'bolt' })));
+  check('scopeWords names the chips', scopeWords({}) === 'every platform, both fleets' && /^Bolt only/.test(scopeWords({ platform: 'bolt' })));
   check('num: "" and null are not zero', num('') === null && num(null) === null && num('0') === 0);
 }
 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'app.js': ['overview', 'vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
   'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };

@@ -38,7 +38,7 @@
 
    EMPTY IS A SENTENCE. Every list that can be empty says what would appear
    in it and how it gets there. */
-import { el, esc, panel, note, tableFrom, tabBar, dtStr, pill, entity, contract, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { esc, panel, note, tableFrom, tabBar, dtStr, pill, entity, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { who, loadWho, getJson, post, closedBlock, toSignIn } from './access.js';
 
 const TABS = [
@@ -115,11 +115,9 @@ export async function fleetsPage(root, param, sub) {
   const host = h('div', { class: 'acx-tab', 'data-fnx-tab': tabId });
   /* Under the page contract: 00 after the tabs, † and the colophon after the
      tab's own content, both redrawn on every reload (see fleetsContract). */
-  const ak = contract();
-  const band = ak ? h('div', { 'data-fnx': 'glance' }) : null;
-  const tail = ak ? h('div', { 'data-fnx': 'absence' }) : null;
-  if (ak) root.append(bar, band, status, flash, host, tail);
-  else root.append(bar, status, flash, host);
+  const band = h('div', { 'data-fnx': 'glance' });
+  const tail = h('div', { 'data-fnx': 'absence' });
+  root.append(bar, band, status, flash, host, tail);
 
   const ctx = { flash, host, canRead, signedUser, tabId, sub };
   let pending = null; let reloading = false;
@@ -151,7 +149,7 @@ export async function fleetsPage(root, param, sub) {
       else if (ctx.accErr) host.append(note(`The platform accounts could not be read: ${ctx.accErr.message}`, 'err'));
       else if (tabId === 'accounts') accountsTab(host, ctx);
       else changesTab(host, ctx);
-      if (ak) fleetsContract(band, tail, root, ctx);
+      fleetsContract(band, tail, root, ctx);
     } finally {
       reloading = false;
       paint();
@@ -162,9 +160,6 @@ export async function fleetsPage(root, param, sub) {
 }
 
 /* ── the page contract (HANDOFF §4.5) ─────────────────────────────────────
-   #fleet-names made no contract() call: under Arkiv it drew the old page —
-   tabs, a sentence about the last read, the panels — with no 00 band, no †
-   and no colophon. Under the contract:
      00  how many fleets, how many accounts are linked to them, how many are
          named from the platforms' own words (the hero is the fleets), when
          the names were last read; and for a reader who may see the platform

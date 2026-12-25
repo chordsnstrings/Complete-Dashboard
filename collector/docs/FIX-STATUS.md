@@ -9187,5 +9187,84 @@ PR 101 squash-merged as `f039b83` and deployed at about 05:10 UTC on the operato
 - **#driver, Time by area** listed 15 areas and did not say it had cut the rest; it does now (bin/slice-audit.mjs).
   Its other finding, #where's 200 drivers, is a false alarm: the page says so under the table.
 
-**Written on branch, NOT DEPLOYED.**
+**DEPLOYED 2026-12-25 06:00 UTC** in PR 102 (`b60cdbe`), on the operator's word ("Deploy PR 102 now"). On production:
+`/api/health` names `b60cdbe`; a 31-day money workbook (24 Nov – 24 Dec, 24,087 trip rows) came back in 6.5 s, 2.6 MB,
+every part's checksum right and openpyxl reading all ten sheets; Net Revenue for 1–24 December unchanged at
+824,182.53; the server did not restart. **Not yet proved there: the year's file**, which waits for outside Dubai's
+working day.
 
+
+## STAGE1 – The frame and Today (MASTER-PLAN stage 1, 2026-12-25)
+
+**Built and tested on `claude/practical-galileo-p92zg8` (PR 103). NOT DEPLOYED.** The operator: "Start Stage 1", and of
+the menu, "the new money is perfect."
+
+**The frame**
+- **The menu** is MASTER-PLAN section 4 as proposed. Every old address still lands on its page.
+- **The strip** across the top is four figures: Trips, Gross Revenue, Net Revenue (est.), Active drivers. It is hidden
+  on form and set-up pages. The figures it dropped are each still on their own page.
+- **One date style**, "25 Dec", everywhere, through `api/public/tz.js`. **One line when a feed is down.**
+- **The dead Classic branches are gone** (REVAMP-PLAN RC step 2).
+- **Fields have one look.** Eight pages still drew the browser's grey boxes.
+
+**Figures that read differently, and why.** Nothing else changes by a fils.
+- **Net Revenue (est.) in the strip** = Gross × the share the fleet kept over the last 14 settled days. Today's gross was
+  set beside a net that stopped at the last settled day, so the two were not the same trips. Measured kept share: 78.31%
+  to 79.67% a day over 18–24 December, 79.38% over 10–23 December, 79.59% over 3–9 December.
+- **Fleet activity asks its nine answers again, once, when two that must agree do not.** At 11:21 Dubai on 25 December the
+  tile said Gross 1,042,603.46 and the statement 1,042,123.09, bookings 17,830 against 17,819: answers cached a few
+  minutes apart. Asked fresh, they agree.
+- **Idle cars**: 168 became 36. The list is the 141 cars the directory calls the fleet; 132 records are set aside, and
+  the 37 blocked cars are counted apart.
+- **Days judged against the plan as set**: 3 of 24 became 5 of 24.
+- **Cash** on the Action list is what drivers hold now (165,269.25), not what they took in the window (182,213.43).
+- **Month end** shows the realistic landing. The best case was drawn as if it were the forecast.
+- **One daily average**, over complete days only.
+- **Findings: all of them.** 274 were open and the page showed 200 without saying so.
+- **Expired licences**: 33 of 100 were placeholder dates and are no longer called expired. Of 90 real ones, 6 drove in
+  the last 30 days, and those come first.
+
+**Faults found on the way, and fixed**
+- An override of a driver's cash-advance limit was not used by the ledger.
+- "Today" on two screens was the UTC day, so it was yesterday until 04:00 in Dubai.
+- Every coloured figure on the target pages now has an arrow and a word. The class table had colour alone.
+- "Fares pending", and the Action list's "Figure", were columns of dashes; each is drawn only while a row has one.
+- A roster entry with no id read "On the platform roster as undefined".
+
+**Proof.** Suites for each part: arkiv_today 75/0, where_money 145/0, page_contract 86/0, arkiv_skin 117/0, tokens 150/0,
+target_hours 69/0, target_month 60/0, phone_arkiv 254/0. Taking a fix out makes its check fail: the field look, the
+warning word, two ages on one page, wallet days (three ways), licence findings (three ways), the advance-limit override,
+the date style, the UTC today, the daily average, the rank bar's ink. The full suite on `a1b8b62`,
+browser included: 486 files, 18,797 assertions, two files failing, both fixed since (`6bfb603`) and green: arkiv_finance
+read the header strip's own statement in place of the page's, and #deposits printed "AED 5" among amounts with fils.
+access_pages needs a Postgres this machine lacks, and truncation fails in months of 30 days; both failed before this work.
+CI is green on `6bfb603`.
+
+**The audit's 75 issues on the six screens, judged one by one (2026-12-25).** Most were already closed by the work above;
+what was still open was fixed. Figures that change because of it, and why the old ones were wrong:
+- **The phone's Yesterday card** judged the day on the catch-up target: "Under by 51,998.57 of 93,960.21". Against the
+  plan as set, as the desktop already said, it is under by 17,684.22 of 59,645.86.
+- **Today vs yesterday** counted yesterday to 12:15 while today had been collected only to 12:01. Bookings read −18.8% and
+  were −13.3%; Gross Revenue −24.8% and was −21.7%. Both days are now cut at the last collection.
+- **6 of the 91 "no signal or booking" cars were working**: 272, 191, 131, 100, 63 and 25 bookings in 30 days, and three
+  were told "this car has left the fleet". The rule never looked at bookings. They are now "Tracker silent".
+- **Uber's targets: one row per account.** Both accounts wrote to one finding, so the older week of one (2 drivers) hid
+  the newest week of the other (6). `/api/recommendations` had the same fault. The cancellation rule had it too.
+- **"79 other vehicles are reporting normally"** counted cars silent for years; none had been heard for two weeks.
+- **6 "check the device" findings stood on a position from Uber's app**, not a tracker. They now say so.
+- **"No platform cancels above 10%" was false**: Bolt lost 430 of 841. The tile says what the rule checks.
+- **What cancellations cost is an estimate** (30% of the average fare) and was labelled "as measured".
+- **"Under by 0 trips"**: an hour's share of the trip target is a fraction, so 11 done against 11.04 was red. An hour is
+  judged on the whole number of trips the page prints.
+- **The chart keys of both target pages were in the code and never on the screen.** `focus.js` folds any line over 15
+  words, and a key is a line. `.legend` and `.hp-key` are now left alone.
+- **The phone's #target** opens the phone's own Today screen, not "Built for a bigger screen".
+
+**Not done, for the operator to decide:** 16 cars have papers marked expired with no date. No rule raises them, so they
+are only counted under the documents chart in Findings.
+
+**schema_v148** keeps each PowerDrive wallet's balance by the day. It has to be live before 1 January 2027: PowerDrive
+gives only the balance now, so a day not kept cannot be read back.
+
+**Left open, for the stage that owns the page:** the sweep findings in AUDIT "Stage 1 sweep"; the licence rule reads the
+HR date before the platform's, and Compliance the other way round.

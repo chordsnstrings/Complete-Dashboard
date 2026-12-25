@@ -193,7 +193,7 @@ console.log('\nthe phone bundle');
   check('it is a screen and not "Built for a bigger screen"',
     !/Built for a bigger screen/i.test(body));
   check('the header names the screen in the product\'s words',
-    /Cash handed in/i.test(body), body.slice(0, 120));
+    /Cash hand-in/i.test(body), body.slice(0, 120));
 
   const amt = await box(page, '.m-amount');
   check('the amount field is 56px, the one field nobody may misread',

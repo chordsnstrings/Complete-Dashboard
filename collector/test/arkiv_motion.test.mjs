@@ -187,7 +187,7 @@ for (const focus of ['on', 'off']) {
   const label = await pseudo('#app', '::before');
   const shellX = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--shell-x').trim());
   check(`focus ${focus}: the wordmark stands where the masthead's will`, word.content === '"FleetMirror"'
-    && word.top === (focus === 'on' ? '12px' : '37px') && /Fraunces/.test(word.font), JSON.stringify(word) + shellX);
+    && word.top === (focus === 'on' ? '16.5px' : '37px') && /Fraunces/.test(word.font), JSON.stringify(word) + shellX);
   check(`focus ${focus}: the label is up after its beat`, /Opening the dashboard/.test(label.content) && +label.opacity === 1,
     JSON.stringify(label));
   const early = await pseudo('#app', '::after');
@@ -221,10 +221,10 @@ for (const focus of ['on', 'off']) {
     const r = document.querySelector('.mast-word').getBoundingClientRect();
     const sx = parseFloat(getComputedStyle(document.querySelector('#mast')).paddingLeft);
     const after = getComputedStyle(document.body, '::before').content;
-    return { x: r.x, y: r.y, sx, after, sec: document.querySelector('#secRow').getBoundingClientRect().top };
+    return { x: r.x, y: r.y, sx, after, rule: document.querySelector('#mast').getBoundingClientRect().bottom - 1 };
   });
-  check('the real wordmark is at the gutter and 12px down, the section rule at 47px — the sheet’s numbers',
-    Math.abs(real.x - real.sx) < 0.5 && Math.abs(real.y - 12) < 0.5 && Math.abs(real.sec - 47.1) < 1, JSON.stringify(real));
+  check('the real wordmark is at the gutter and 16.5px down, the masthead’s rule at 48.2px — the sheet’s numbers over 1180px',
+    Math.abs(real.x - real.sx) < 0.5 && Math.abs(real.y - 16.5) < 0.5 && Math.abs(real.rule - 48.2) < 0.5, JSON.stringify(real));
   check('…and the sheet is gone on the frame the shell lands', real.after === 'none', real.after);
   await ctx.close();
 }
@@ -321,20 +321,20 @@ console.log('\n6 · a figure that moved');
   await settle(page);
   const tile = (label) => page.evaluate((l) => [...document.querySelectorAll('#view .kpi')]
     .find((k) => (k.querySelector('.l')?.textContent || '').trim().toLowerCase().startsWith(l))?.querySelector('.n')?.textContent.trim(), label);
-  const before = await tile('trips');
+  const before = await tile('bookings');
   await page.evaluate(() => window.__fx.splice(0));
   bump = 7;
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('data:refreshed', { detail: { path: '/api/kpis' } })));
   await page.waitForTimeout(600);
   await settle(page);
-  const now = await tile('trips');
+  const now = await tile('bookings');
   const fx = await page.evaluate(() => window.__fx.splice(0));
   const ticks = fx.filter((e) => e.k === 'fx-tick');
-  check('the live answer moved the Trips figure', before && now && before !== now, `${before} → ${now}`);
-  check('…and the Trips figure, settled, took the wash', ticks.some((e) => e.text === now), JSON.stringify(ticks));
+  check('the live answer moved the Bookings figure', before && now && before !== now, `${before} → ${now}`);
+  check('…and the Bookings figure, settled, took the wash', ticks.some((e) => e.text === now), JSON.stringify(ticks));
   check('…after the count-up had landed, not on its way (one wash per moved figure)',
     ticks.filter((e) => e.text === now).length === 1 && ticks.every((e) => !/^0\b|^AED 0\.00/.test(e.text)), JSON.stringify(ticks));
-  const dist = await tile('distance');
+  const dist = await tile('active cars');
   check('a figure that did not move took none', dist && !ticks.some((e) => e.text === dist), JSON.stringify(ticks.map((e) => e.text)));
   check('no entrance on that redraw', !fx.some((e) => e.k === 'fx-enter'));
   await ctx.close();

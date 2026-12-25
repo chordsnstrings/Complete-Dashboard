@@ -17,7 +17,7 @@
                    because a service worker that caches the phone shell for a
                    desktop reader would be caching an app they never see.
 */
-import { state, api, parseHash, href, q, qAll, hidesRange, hidesChannel,
+import { state, parseHash, href, q, qAll, hidesRange, hidesChannel,
   applyWindow, setFilter } from '../data.js';
 import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
@@ -30,7 +30,6 @@ import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
   WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel } from '../access.js';
-import { phoneContract } from './ui.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -55,7 +54,6 @@ const root = document.getElementById('m');
    the sheet that declares --pg-phone:1 is in. Under the old skin every line
    below that is not behind AK draws exactly what it drew before
    (test/phone_classic.test.mjs). */
-const AK = phoneContract();
 
 /* ── shell ──────────────────────────────────────────────────────────────── */
 const head = el('div', 'm-head');
@@ -93,35 +91,33 @@ root.append(head, deck, tabs);
      the rules     the header and the bar are ruled rather than blurred, and
                    every control is a 44px square (m/arkiv-m.css). */
 let word = null, ctl = null, ctlParts = null;
-if (AK) {
-  /* The mark alone in the phone's header, the name for a screen reader.
-     "FleetMirror" is more than twice "Fleet", and the header's job on a phone
-     is the SCREEN's title: with the whole word beside it, "Cash handed in"
-     and "Unauthorized" were cut at 360px and every subtitle below 390px
-     (measured at 320/360/375/390; with "Fleet" only one subtitle was cut,
-     below 390). The mark is narrower than "Fleet" was, so every title has
-     more room than before. The name is on the More screen's masthead, the
-     tab's title and the installed app's name. */
-  word = el('a', 'ak-word', '<span class="logo" aria-hidden="true"></span><span class="sr">FleetMirror</span>');
-  word.setAttribute('aria-label', 'Fleet — go to Today');
-  filterBtn.remove();
-  head.insertBefore(word, titleWrap);
-  /* One line of mono capitals — the window, the channel, the fleet — that
-     wraps part by part rather than cutting one off: "All channels · Both
-     flee…" was the first draft at 390px, a default that could not be read. */
-  ctl = el('button', 'ak-ctl');
-  ctl.type = 'button';
-  ctl.title = 'Window, channel and fleet';
-  ctl.setAttribute('aria-haspopup', 'dialog');
-  ctlParts = el('span', 'ak-ctl-parts');
-  ctl.append(ctlParts, el('span', 'ak-ctl-caret', '▾'));
-  ctl.lastChild.setAttribute('aria-hidden', 'true');
-  root.insertBefore(ctl, deck);
-  /* Before the first screen, so the first screen is marked as it is drawn
-     and the first arrival is an arrival. */
-  startFocusM(deck);
-  startMotionM(deck);
-}
+/* The mark alone in the phone's header, the name for a screen reader.
+   "FleetMirror" is more than twice "Fleet", and the header's job on a phone
+   is the SCREEN's title: with the whole word beside it, "Cash handed in"
+   and "Unauthorized" were cut at 360px and every subtitle below 390px
+   (measured at 320/360/375/390; with "Fleet" only one subtitle was cut,
+   below 390). The mark is narrower than "Fleet" was, so every title has
+   more room than before. The name is on the More screen's masthead, the
+   tab's title and the installed app's name. */
+word = el('a', 'ak-word', '<span class="logo" aria-hidden="true"></span><span class="sr">FleetMirror</span>');
+word.setAttribute('aria-label', 'Fleet — go to Today');
+filterBtn.remove();
+head.insertBefore(word, titleWrap);
+/* One line of mono capitals — the window, the channel, the fleet — that
+   wraps part by part rather than cutting one off: "All channels · Both
+   flee…" was the first draft at 390px, a default that could not be read. */
+ctl = el('button', 'ak-ctl');
+ctl.type = 'button';
+ctl.title = 'Window, channel and fleet';
+ctl.setAttribute('aria-haspopup', 'dialog');
+ctlParts = el('span', 'ak-ctl-parts');
+ctl.append(ctlParts, el('span', 'ak-ctl-caret', '▾'));
+ctl.lastChild.setAttribute('aria-hidden', 'true');
+root.insertBefore(ctl, deck);
+/* Before the first screen, so the first screen is marked as it is drawn
+   and the first arrival is an arrival. */
+startFocusM(deck);
+startMotionM(deck);
 /* The boot sheet (m/motion-m.css §1) says what the wait is: the code is in and
    running and the shell is up, so from here it is the server's answer to who
    is signed in. Stamped only while the layer is on (index.html). */
@@ -169,7 +165,7 @@ function openSheet() {
      choices this screen ignores and why — the desktop's .applies sentence.
      The old sheet offered every control on every screen in silence, so an
      Egari chosen on #live read as an Egari #live. */
-  if (AK) {
+  {
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-label', 'Window, channel and fleet');
     sheet.append(el('h2', 'ak-sheet-h', 'Window, channel and fleet'));
@@ -313,7 +309,7 @@ async function render() {
   backBtn.style.display = depth > 1 || !currentTab() ? '' : 'none';
   document.title = `${t.title} · FleetMirror`;
   [...tabs.children].forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab()));
-  if (AK) akFrame(id, backBtn.style.display !== 'none');
+  akFrame(id, backBtn.style.display !== 'none');
 
   deck.scrollTop = 0;
   deck.innerHTML = '';
@@ -354,8 +350,8 @@ async function render() {
     };
     await (screen || SCREENS.fallback)(deck,
       { view: id, param, sub, alive: () => g === gen, setTitle });
-    if (AK) akApplies(g, id);
-    await (AK ? akFoot(g, id) : stampSource(g, id));
+    akApplies(g, id);
+    await (akFoot(g, id));
     if (g === gen) {
       const wb = withheldBanner();
       if (wb) deck.prepend(wb);
@@ -386,22 +382,6 @@ async function render() {
    Set apart from the desktop only in where it sits: the phone has no page
    footer, so it goes at the end of the scrolling deck as its own quiet block. */
 const NO_SOURCE = new Set(['more', 'sources', 'credentials', 'settings']);
-
-async function stampSource(g, id) {
-  if (g !== gen || NO_SOURCE.has(id)) return;
-  if (deck.querySelector('.srcline')) return;
-  if (!deck.querySelector('.m-card, .m-stat, .m-row, .m-lede')) return;
-  try {
-    const plats = hidesChannel(id) ? await qAll('/api/platforms') : await q('/api/platforms');
-    if (g !== gen) return;
-    const line = sourceLine(plats, {
-      whole: hidesRange(id),
-      only: !hidesChannel(id) && state.platform ? [state.platform] : null,
-      fleet: !hidesChannel(id) && state.fleet ? state.fleet : null,
-    });
-    if (line) { line.classList.add('m-src'); deck.append(line); }
-  } catch { /* provenance never breaks a screen */ }
-}
 
 /* ── the Arkiv shell, on every render ─────────────────────────────────────
    The control bar names what the screen is read over, in the desktop
@@ -496,10 +476,8 @@ function akChrome() {
   if (!paper) return;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', paper));
 }
-if (AK) {
-  akChrome();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome);
-}
+akChrome();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome);
 
 function refresh() {
   navigator.serviceWorker?.controller?.postMessage('skip-waiting');

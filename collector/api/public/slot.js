@@ -10,10 +10,9 @@
    showed the driver ranking for the whole selected range, identically for
    every cell you clicked. */
 
-import { empty, fmt, barChart, hbars, donut, areaChart } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill,
-         dayStr, dateStr, hourStr, money, pct, sourceLabel, countOf, plural,
-         UBER_FARE, UBER_FARE_WHY, sourceToken, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { empty, fmt, barChart, hbars, donut } from './charts.js';
+import { el, esc, panel, loading, tableFrom, note, entity, pill, hourStr, money, pct, sourceLabel, countOf, plural,
+         UBER_FARE, UBER_FARE_WHY, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { q, href, windowLabel } from './data.js';
 
 /* How many occurrences a rate needs before it is a rate.
@@ -54,7 +53,6 @@ export async function renderSlot(root, dow, hour) {
      most of the slot said under it; the hour across the week PER OCCURRENCE
      (the plan's fix); the channel and settlement rings as ranked bars with
      their money; the outcome as a three-part bar above its table; a † band. */
-  const ak = contract();
   /* possible_days counts only the turns of this hour that have HAPPENED
      (SIB5); on this weekday before the hour, or a window running past today,
      the window holds more of the weekday than that, and the sentences say
@@ -101,10 +99,8 @@ export async function renderSlot(root, dow, hour) {
         ? `over the ${fmt(h.priced_n)} priced trips only — not over the ${fmt(h.trips)} in the slot`
         : 'nothing here carries a fare to average' },
   ];
-  if (ak) {
-    const AKB = glanceBand(root, `${DOW[dow]} ${hourStr(hour)} · ${windowLabel()}`);
-    glance(AKB.tilesHost, bandTiles(SLOT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x))).tiles);
-  } else root.append(kpiRow(SLOT_TILES));
+  const AKB = glanceBand(root, `${DOW[dow]} ${hourStr(hour)} · ${windowLabel()}`);
+  glance(AKB.tilesHost, bandTiles(SLOT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x))).tiles);
 
   if (h.priced_n && h.priced_n < h.trips) {
     root.append(note(`Only ${fmt(h.priced_n)} of ${fmt(h.trips)} trips in this slot carry a fare, so every money `
@@ -166,8 +162,8 @@ export async function renderSlot(root, dow, hour) {
   /* ── does it turn up every week? ───────────────────────────────────────── */
   /* The drivers table is the page's operational answer (01): full width
      under the contract, so none of its columns scroll out of sight. */
-  if (ak) g.before(dp.panel);
-  if (ak && d.drivers?.length && h.trips) {
+  g.before(dp.panel);
+  if (d.drivers?.length && h.trips) {
     const top = [...d.drivers].sort((a, b) => (+b.trips || 0) - (+a.trips || 0))[0];
     dp.body.append(el('p', 'cap', `The busiest person holds ${fmt(top.trips)} of the slot's ${fmt(h.trips)} trips `
       + `(${pct((top.trips / h.trips) * 100, 1)}) — ${esc(top.driver_name || 'unnamed')}.`));
@@ -203,11 +199,9 @@ export async function renderSlot(root, dow, hour) {
   const pp = panel('Which channel brings this hour', 'Share of the slot, not of the day');
   g2.append(pp.panel);
   if (d.platforms.length) {
-    if (ak) {
-      hbars(pp.body, [...d.platforms].sort((a, b) => b.trips - a.trips).map((r) => ({
-        label: `${sourceLabel(r.platform)}${r.priced_n ? ` · ${money(r.revenue)} over ${fmt(r.priced_n)} priced` : ' · no fare reported'}`,
-        n: r.trips, plat: r.platform })), { signed: false, colorFor: (x) => sourceToken(x.plat) });
-    } else donut(pp.body, d.platforms.map((r) => ({ label: sourceLabel(r.platform), n: r.trips })));
+    hbars(pp.body, [...d.platforms].sort((a, b) => b.trips - a.trips).map((r) => ({
+      label: `${sourceLabel(r.platform)}${r.priced_n ? ` · ${money(r.revenue)} over ${fmt(r.priced_n)} priced` : ' · no fare reported'}`,
+      n: r.trips, plat: r.platform })), { signed: false, colorFor: (x) => sourceToken(x.plat) });
     pp.body.append(tableFrom(d.platforms, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'Trips', key: 'trips', num: true },
@@ -228,8 +222,8 @@ export async function renderSlot(root, dow, hour) {
   if (d.corridors.length) {
     /* Under the contract "(no address)" is not drawn as a place — the
        caption below says how many carry none. */
-    hbars(cp.body, (ak ? d.corridors.filter((r) => !/^\(no address\)$/i.test(r.place || '')) : d.corridors)
-      .map((r) => ({ label: r.place, n: r.trips })), ak ? { signed: false, color: '--mk-fill' } : { seq: true, signed: false });
+    hbars(cp.body, (d.corridors.filter((r) => !/^\(no address\)$/i.test(r.place || '')))
+      .map((r) => ({ label: r.place, n: r.trips })), { signed: false, color: '--mk-fill' });
     /* How much of the slot these bars actually cover. The rows are split on a
        different delimiter from the one #corridors uses, so twelve bars can
        cover a quarter of the hour's trips with the largest reading
@@ -249,7 +243,7 @@ export async function renderSlot(root, dow, hour) {
   /* ── the same hour across the week ─────────────────────────────────────── */
   const sp = panel(`${hourStr(hour)} across the week`, 'So "busy" has something to be busy against');
   g2.append(sp.panel);
-  if (ak && d.peers.length) slotPeers(sp, d, dow, hour);
+  if (d.peers.length) slotPeers(sp, d, dow, hour);
   else if (d.peers.length) {
     hbars(sp.body, d.peers.map((r) => ({ label: DOW[r.dow].slice(0, 3), n: r.trips, dow: r.dow })), {
       color: '--b400',
@@ -270,11 +264,9 @@ export async function renderSlot(root, dow, hour) {
   g3.append(stp.panel);
   const settle = (d.settlement || []).filter((r) => r.trips);
   if (settle.length) {
-    if (ak) {
-      hbars(stp.body, [...settle].sort((a, b) => b.trips - a.trips).map((r) => ({
-        label: `${String(r.settlement_class || 'unclassified').replace(/_/g, ' ')}${r.revenue ? ` · ${money(r.revenue)}` : ''}`, n: r.trips })),
-      { signed: false, color: '--mk-fill' });
-    } else donut(stp.body, settle.map((r) => ({ label: r.settlement_class || 'unclassified', n: r.trips })));
+    hbars(stp.body, [...settle].sort((a, b) => b.trips - a.trips).map((r) => ({
+      label: `${String(r.settlement_class || 'unclassified').replace(/_/g, ' ')}${r.revenue ? ` · ${money(r.revenue)}` : ''}`, n: r.trips })),
+    { signed: false, color: '--mk-fill' });
     const cash = settle.find((r) => r.settlement_class === 'cash');
     if (cash) stp.body.append(el('p', 'cap',
       `${fmt(cash.trips)} of ${fmt(h.trips)} trips in this slot settle in cash`
@@ -285,15 +277,13 @@ export async function renderSlot(root, dow, hour) {
   const op2 = panel('How trips in this hour end', 'Normalised across platforms — Bolt says “finished”, Uber says “completed”');
   g3.append(op2.panel);
   if (d.outcome.length) {
-    if (ak) {
-      /* Three parts, the review's correction: "(not reported)" is its own
-         part, never folded into not-completed. */
-      donut(op2.body, d.outcome.map((r) => ({ label: r.outcome, n: r.trips })), { as: 'bar100',
-        colorFor: (x) => (x.label === 'completed' ? '--ink' : x.label === 'not_completed' ? '--grey' : '--rule') });
-    }
+    /* Three parts, the review's correction: "(not reported)" is its own
+       part, never folded into not-completed. */
+    donut(op2.body, d.outcome.map((r) => ({ label: r.outcome, n: r.trips })), { as: 'bar100',
+      colorFor: (x) => (x.label === 'completed' ? '--ink' : x.label === 'not_completed' ? '--grey' : '--rule') });
     op2.body.append(tableFrom(d.outcome, [
       { label: 'Outcome', key: 'outcome', render: (r) => pill(r.outcome,
-        ak ? null : r.outcome === 'completed' ? 'ok' : r.outcome === 'not_completed' ? 'bad' : null) },
+        null) },
       { label: 'Trips', key: 'trips', num: true },
       { label: 'Share', key: '_s', num: true,
         render: (r) => pct((r.trips / h.trips) * 100) },
@@ -302,7 +292,7 @@ export async function renderSlot(root, dow, hour) {
       `Completion in this slot is ${pct(h.completion_pct, 1)}, over the trips whose platform reports an outcome at all. `
       + 'Telematics journeys are excluded — “did this journey complete” is not a question about a GPS trace.'));
   } else empty(op2.body, 'No outcome reported for trips in this slot');
-  if (ak) slotAbsence(root, d, h);
+  slotAbsence(root, d, h);
 }
 
 /* ── #slot under the page contract ─────────────────────────────────────────

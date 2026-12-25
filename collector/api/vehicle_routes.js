@@ -15,7 +15,7 @@
 import { peopleCount, personKey, custodyNames } from './custody_sql.js';
 import { CABMAN_MOVE_DAYS, PARKED_SPOTS_SQL, TRACKER_SOURCES_SQL, QUIET_SQL, TRACKER_STATE_SQL, REAL_FIX } from './telemetry_sql.js';
 import { placeAt, placeAtArea } from './place_sql.js';
-import { fleetRoster, excludedPlates } from './fleet_roster.js';
+import { fleetRoster, excludedPlates, setAsidePlates } from './fleet_roster.js';
 import { winDays, dubaiSpanSql } from './window.js';
 import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
 import { fleetIncome, COMPLETED_SQL, unfiledUberDaysSql,
@@ -609,21 +609,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        /api/fleet/roster — this route is a bare array, which the access
        manifest shapes and filters by '[]', and four other files read as one. */
     const roster = await fleetRoster(q);
-    const ex = excludedPlates(roster);
-    const setAside = new Map();
-    if (ex) {
-      for (const r of await q(
-        `SELECT p.plate FROM unnest($1::text[]) AS p(plate)
-          WHERE NOT EXISTS (SELECT 1 FROM trip x WHERE x.plate = p.plate)
-            AND NOT EXISTS (SELECT 1 FROM telemetry_snapshot t
-                             WHERE t.plate = p.plate AND t.source <> 'cabman')
-            AND NOT EXISTS (SELECT 1 FROM vehicle_document d WHERE d.plate = p.plate)
-            AND NOT EXISTS (SELECT 1 FROM vehicle v WHERE v.plate = p.plate)
-            AND NOT EXISTS (SELECT 1 FROM vehicle_profile vp WHERE vp.plate = p.plate)
-            AND NOT EXISTS (SELECT 1 FROM vehicle_driver_day vd WHERE vd.plate = p.plate)`, [ex])) {
-        setAside.set(r.plate, roster.departed.has(r.plate) ? 'departed' : 'pending');
-      }
-    }
+    const setAside = await setAsidePlates(q, roster);
     /* The list, and whether it is all of it. An array was the shape before,
        and a caller that reads `.rows` gets the same array with the one fact it
        could not otherwise have. */

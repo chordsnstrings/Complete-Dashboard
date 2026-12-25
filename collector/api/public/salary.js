@@ -30,12 +30,11 @@
    happen, including the refusals. Only then does "Record the month" commit.
    The alternative, saving as you tab out of each field, means discovering on
    row ninety that the supervisor was never picked. */
-import { el, esc, panel, note, loading, tableFrom, entity,
-  contract, glance, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
 import { api } from './data.js';
 import { ledgerBand, formBars, amountBands, firstReason } from './ledger_ak.js';
-import { submitEntry, SUPERVISORS, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
+import { submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
   personRef } from './deposit_core.js';
 import { dubaiDay } from './tz.js';
 
@@ -52,9 +51,8 @@ export async function renderSalary(root) {
   /* Under the page contract (plan §4 #salary): 00 first, the form and the
      grid unchanged, then who the pay book covers and how the generated
      figure spreads, then the † band. */
-  const ak = contract();
-  const AK = ak ? ledgerBand('The grid is one month; Generated is the whole record') : null;
-  if (ak) { root.append(AK.band); loading(AK.tiles); }
+  const AK = ledgerBand('The grid is one month; Generated is the whole record');
+  root.append(AK.band); loading(AK.tiles);
   const head = panel('Pay the month', 'One entry per driver, all in. Recorded, never '
     + 'calculated — this system holds what payroll decided and does not derive it.', 'salary');
   root.append(head.panel);
@@ -65,9 +63,9 @@ export async function renderSalary(root) {
   /* Under the contract only: the old skin is held byte for byte by
      test/arkiv_classic_frozen.test.mjs, and this panel is new rather than a
      fix to anything that skin draws. Arkiv is the default skin. */
-  if (ak) root.append(sheetPreviewPanel());
-  const after = ak ? el('div') : null;
-  if (ak) root.append(after);
+  root.append(sheetPreviewPanel());
+  const after = el('div');
+  root.append(after);
 
   /* EVERYONE ON THE PAYROLL, which is the roster and not the set of people who
      already carry a ledger balance. Salary is very often the FIRST thing ever
@@ -80,7 +78,7 @@ export async function renderSalary(root) {
   if (!d.exposure_ok) head.body.append(note(esc(d.exposure_absent_reason), 'warn'));
   /* The whole pay book, once, for the † band's "ever" — the grid's two reads
      are one month each. */
-  const payAll = ak ? api('/api/ledger/entries?book=pay').catch(() => null) : null;
+  const payAll = api('/api/ledger/entries?book=pay').catch(() => null);
 
   /* ── the month, and who is recording ──────────────────────────────────── */
   const bar = el('div', 'depform');
@@ -147,7 +145,7 @@ export async function renderSalary(root) {
       /* "Generated, whole record" under the contract (plan §4 FIX):
          loadPeople() is unwindowed, so this column is all-time while the
          column beside it is one month, and a reader took it as the month's. */
-      { label: ak ? 'Generated, whole record' : 'Generated', key: 'earned', num: true,
+      { label: 'Generated, whole record', key: 'earned', num: true,
         render: (p) => (p.earned != null ? esc(aed(p.earned))
           : `<span class="dash" title="${esc(p.earned_absent_reason || '')}">—</span>`) },
       /* `already` and `before` are keyed on person_id and come from the
@@ -174,7 +172,7 @@ export async function renderSalary(root) {
       inputs.set(Number(i.dataset.row), i);
       i.oninput = () => { verdict.innerHTML = ''; saveBtn.disabled = true; };
     });
-    if (ak) salaryContract(AK, after, root, people, { ym, prev, already, before, payAll: await payAll });
+    salaryContract(AK, after, root, people, { ym, prev, already, before, payAll: await payAll });
   }
 
   const filled = () => [...inputs.entries()]

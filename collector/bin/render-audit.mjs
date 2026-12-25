@@ -97,7 +97,9 @@ const routes = (ONLY || ROUTES).map(sub);
 const PROBE = () => {
   const out = { errors: [], warns: [], stats: {} };
   const push = (sev, code, detail) => out[sev === 'e' ? 'errors' : 'warns'].push({ code, detail });
-  const root = document.querySelector('#view') || document.body;
+  /* The phone draws in #m and leaves #view standing empty beside it. */
+  const phone = document.querySelector('#m');
+  const root = (phone && phone.children.length ? phone : document.querySelector('#view')) || document.body;
   const txt = (n) => (n.textContent || '').trim();
 
   /* 0. The view that threw and CAUGHT ITSELF.
@@ -309,7 +311,10 @@ const PROBE = () => {
   panels.forEach((p) => {
     const h = head(p);
     if (!/chart|by hour|per day|trend|distribution|share|mix|when|shape/i.test(h)) return;
-    if (!p.querySelector('svg, canvas, .hb, .shifts, .empty, table')) {
+    /* A section heading whose charts are the panels right under it (#compare,
+       "Hour by hour, both days") is not missing one. */
+    if (!p.querySelector('svg, canvas, .hb, .shifts, .empty, table')
+      && !p.nextElementSibling?.querySelector('svg, canvas')) {
       push('w', 'chartless-panel', h.slice(0, 50));
     }
   });
@@ -439,8 +444,12 @@ const PROBE = () => {
           /* The glyph and the sign may sit on the element or on the delta
              chip around it (.dlt: ▲ in .dlt-g, the signed figure in .dlt-v). */
           const ctx = n.closest('.dlt') || n;
-          const t = `${txt(ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
-          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d/.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
+          /* The target pages' ruling is an arrow AND A WORD ("▼ 736 under"):
+             a signed "-736" beside ▼ read as less than nothing. A tile's word
+             is its label ("Forecast shortfall"). */
+          const lab = n.closest('.kpi')?.querySelector('.l')?.textContent || '';
+          const t = `${lab} ${txt(n.closest('td') || ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
+          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
         }
       }
       note(rgba(cs.backgroundColor), n, 'background');
@@ -480,10 +489,13 @@ const PROBE = () => {
   /* Did the page SAY something, even if it drew nothing? An empty state, a
      note, or the shell's own failure box all count: the reader is told where
      they are. */
-  out.stats.explained = Boolean(root.querySelector('.empty, .note, .failbox, .err'))
+  /* The phone's own marks (m-card, m-rows, m-stat, m-empty) as well: the pass
+     of 2026-12-25 called 132 of 133 phone pages blank, every one of them
+     drawing its cards, because only the desktop's class names were known. */
+  out.stats.explained = Boolean(root.querySelector('.empty, .note, .failbox, .err, .m-empty, .m-err'))
     && txt(root).length > 20;
   out.stats.title = txt(document.querySelector('#viewTitle'));
-  out.stats.kpis = root.querySelectorAll('.kpi').length;
+  out.stats.kpis = root.querySelectorAll('.kpi, .m-stat, .m-stats > *, .m-card, .m-row').length;
   out.stats.tables = root.querySelectorAll('table').length;
   out.stats.charts = root.querySelectorAll('svg').length;
   return out;

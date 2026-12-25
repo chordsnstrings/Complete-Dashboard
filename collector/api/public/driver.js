@@ -15,14 +15,13 @@
    Every panel here answers over *all* of a person's platform accounts, because
    the server folds Uber/Yango/Bolt ids that share a name into one identity. */
 
-import { barChart, gapBars, areaChart, donut, hbars, heatmap, empty } from './charts.js';
+import { barChart, areaChart, donut, hbars, heatmap, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   dayStr, dateStr, dtStr, timeStr, hourStr, money, pct, fmt, tripTime,
-  sourceLabel, completionTone, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen, verdict, foldRows,
+  sourceLabel, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen, verdict, foldRows,
   avatar,
   alertRateFigure, splitAlerts, standingNote,
-  UBER_FARE_WHY, dialable, segSourceLabel,
-  contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, sourceToken, chanChip } from './ui.js';
+  UBER_FARE_WHY, dialable, segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, sourceToken, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
 import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile } from './moneytiles.js';
 import { CHANNEL_ORDER } from './tokens.js';
@@ -62,7 +61,7 @@ import { renderDriverLedger } from './driverledger.js';
 /* Moved to ui.js. Nine tables in five other files render the same columns and
    explained none of them; a sentence that lives in one view is a sentence the
    other views do not say. */
-import { dubaiDay } from './tz.js';
+import { dubaiDay, dayMonth } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, catFailure, TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong } from './category.js';
 import { drawWhereMoneyWent } from './earnwhere.js';
@@ -122,11 +121,9 @@ function percentileBars(host, metrics, opts = {}) {
        the size of the tie because the endpoint now returns it; a tied bar gets
        the neutral fill and says so on hover. */
     const sn = standingNote(m);
-    const tone = sn.tied ? '--s1'
-      : p >= 75 ? '--good' : p >= 40 ? '--s1' : p >= 20 ? '--warn' : '--critical';
-    /* Under the page contract the fill is ink, grey on a tie — L3: a
-       semantic colour is never an area. The old skin keeps its tones. */
-    const fill = opts.ak ? (sn.tied ? '--grey' : '--ink') : tone;
+    /* The fill is ink, grey on a tie: a colour that means good or bad is kept
+       for a word or a mark, never an area. */
+    const fill = sn.tied ? '--grey' : '--ink';
     const u = unitFor(m);
     const inverted = m.higher_is_better === false || /cancel|reject|no.?show/i.test(m.label || '');
     const row = el('div', 'pbar');
@@ -152,13 +149,11 @@ function percentileBars(host, metrics, opts = {}) {
       inverted ? 'Lower is better here, so a high percentile means FEWER of them.' : '',
       opts.note && /revenue|fare|earn/i.test(m.label || '') ? opts.note : '',
     ].filter(Boolean).join(' ');
-    if (opts.ak) {
-      const f = el('div', 'pb-f cap', esc(`${fig(m.value)} · fleet median ${fig(m.median)}`
-        + (sn.tied ? ` · tied with ${fmt(m.tied)} of ${fmt(m.population)}` : ` · ${p}${ordinal(p)} percentile`)));
-      /* The whole row's width, not the label's column. */
-      f.style.cssText = 'grid-column:1/-1;margin:-4px 0 0';
-      row.append(f);
-    }
+    const f = el('div', 'pb-f cap', esc(`${fig(m.value)} · fleet median ${fig(m.median)}`
+      + (sn.tied ? ` · tied with ${fmt(m.tied)} of ${fmt(m.population)}` : ` · ${p}${ordinal(p)} percentile`)));
+    /* The whole row's width, not the label's column. */
+    f.style.cssText = 'grid-column:1/-1;margin:-4px 0 0';
+    row.append(f);
     wrap.append(row);
   });
   host.append(wrap);
@@ -1153,9 +1148,8 @@ async function tabOverview(root, id, prof) {
      money tiles on the band's second row, every figure and sub-line as
      before, untoned — the rank bars in ink with each row's value against
      the fleet median printed on it, and a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   const g1 = el('div', 'grid g23'); root.append(g1);
   /* No number in the subtitle. It said "5 or more trips" — a copy of the
      floor, in a place the response cannot reach, beside a word ("trips") the
@@ -1251,7 +1245,7 @@ async function tabOverview(root, id, prof) {
        showing one driver two different ratings. */
     ratingTrend(k),
   ];
-  if (ak) { kpiHost.remove(); overviewGlance(AKB, OV_TILES, st, k); } else kpiHost.replaceWith(kpiRow(OV_TILES));
+  kpiHost.remove(); overviewGlance(AKB, OV_TILES, st, k);
 
   /* The revenue bar ranks a driver against a fleet whose median fare is zero,
      because Uber publishes no fare per trip — so a hotel driver with four
@@ -1269,7 +1263,7 @@ async function tabOverview(root, id, prof) {
      only drawn where there is a chart to be empty; where the reason is known,
      the reason is the whole of it. */
   if ((st.metrics || []).length) {
-    percentileBars(stand.body, st.metrics, { ak,
+    percentileBars(stand.body, st.metrics, {
       note: 'Fares only — most of this fleet\'s work carries no fare, so this percentile is not comparable.' });
   } else stand.body.innerHTML = '';
   /* THE COUNT IN THE SENTENCE AND THE COUNT THE FLOOR WAS APPLIED TO HAVE TO
@@ -1386,9 +1380,9 @@ async function tabOverview(root, id, prof) {
       + 'thing on the chart. The days themselves are in the day-by-day table on Activity, with what '
       + 'each of them did and did not report.'));
   } else {
-    barChart(vol.body, daily.map((d) => ({ ...d, label: dayStr(d.day) })), { x: 'label', y: 'trips', color: ak ? '--ink' : '--b400' });
+    barChart(vol.body, daily.map((d) => ({ ...d, label: dayStr(d.day) })), { x: 'label', y: 'trips', color: '--ink' });
   }
-  if (ak) overviewAbsence(root, k, prof);
+  overviewAbsence(root, k, prof);
 }
 
 /* ── #driver/overview under the page contract ──────────────────────────── */
@@ -1452,8 +1446,7 @@ async function tabActivity(root, id, prof) {
      hero, on job, waiting between jobs, online, jobs — computed over the SAME
      days the captions total, so a tile and the sentence under the ribbon can
      never disagree; every panel and both tables kept; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
+  const AKB = glanceBand(root, windowLabel());
   /* Full width. Twenty-eight days of a 24-hour axis in half a page gives each
      hour about eight pixels, so a thirty-minute job is four pixels wide and
      the panel that exists to show WHEN somebody worked shows a smear. */
@@ -1506,7 +1499,7 @@ async function tabActivity(root, id, prof) {
      page holding one links by it rather than by the account it was opened
      with — an account link still resolves, but it hands the next reader an
      address that moves when a merge does. */
-  if (ak) activityGlance(AKB, shift);
+  activityGlance(AKB, shift);
   if ((shift.days || []).some((d) => d.first_min != null)) {
     shiftBars(sh.body, shift.days, shift, addressOf(prof, id));
     overnightOnBars(sh.body, shift.days);
@@ -1625,7 +1618,7 @@ async function tabActivity(root, id, prof) {
     barChart(dist.body, daily.map((d) => ({
       label: dayStr(d.day), km: d.km == null ? 0 : +d.km,
       measured: d.km != null, worked: +d.trips > 0,
-    })), { x: 'label', y: 'km', colorFor: (d) => (d.measured ? (ak ? '--ink' : '--b300') : d.worked ? '--surface-3' : '--surface-2'),
+    })), { x: 'label', y: 'km', colorFor: (d) => (d.measured ? ('--ink') : d.worked ? '--surface-3' : '--surface-2'),
       valueFmt: (v) => `${fmt(v)} km` });
     dist.body.append(el('p', 'cap',
       `${countOf(kmDays.length, 'day')} of ${fmt(daily.length)} in this window carry a measured `
@@ -1790,7 +1783,7 @@ async function tabActivity(root, id, prof) {
      }
   }
 
-  if (ak) activityAbsence(root, shift, kept);
+  activityAbsence(root, shift, kept);
   cust.body.innerHTML = '';
   if (custody?.withheld) { cust.body.append(note(custody.withheld, 'warn')); return; }
   const custRows = Array.isArray(custody) ? custody : (custody.rows || []);
@@ -1956,7 +1949,6 @@ async function tabTerritory(root, id) {
      /api/driver/movement/track (api/movement_track.js). Under the page
      contract a place the car stood is MEASURED, so it is always a filled mark,
      never the hollow ring SPEC §5 keeps for "not measured". */
-  const ak = contract();
   const mapP = panel('Where they move and park', 'The car’s own route and every stop, inside this driver’s hours in it. Choose a day to follow it in order; the layers can be shown together.');
   mapP.panel.classList.add('mapwrap', 'terr-big'); root.append(mapP.panel);
   const dayBar = el('div', 'chips terr-days'); mapP.body.append(dayBar);
@@ -2017,7 +2009,7 @@ async function tabTerritory(root, id) {
   {
     const map = await makeMap(node, { zoom: 10 });
     const hhmm = (m) => (m == null ? '—' : `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-    const dayWord = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const dayWord = (d) => dayMonth(`${d}T12:00:00Z`, { weekday: true });
     /* What the driver was doing while the car stood, in words and in colour:
        the larger of waiting online, on a job and no working status. */
     const what = (x) => {
@@ -2025,8 +2017,8 @@ async function tabTerritory(root, id) {
       const top = parts.slice().sort((a, b) => b[1] - a[1])[0];
       return { word: top[1] ? top[0] : 'stopped', key: top[0], detail: parts.filter(([, n]) => n).map(([w, n]) => `${w} ${durWords(n)}`).join(' · ') };
     };
-    const STILL = { 'waiting online': ak ? '--ink' : '--s1', 'on a job': '--s2', 'parked, not working': '--grey', stopped: '--grey' };
-    const ROUTE = { passenger: ak ? '--ink' : '--s2', empty: ak ? '--grey' : '--s3', seat_unknown: '--grey' };
+    const STILL = { 'waiting online': '--ink', 'on a job': '--s2', 'parked, not working': '--grey', stopped: '--grey' };
+    const ROUTE = { passenger: '--ink', empty: '--grey', seat_unknown: '--grey' };
     const days = (tk?.days || []).slice().reverse();
     let chosen = null;      // null = every day of the window
     const on = { routes: true, stops: false, parking: true, points: false, booked: false };
@@ -2040,7 +2032,7 @@ async function tabTerritory(root, id) {
     const maxB = Math.max(1, ...terr.pickups.map((p) => p.n));
     terr.pickups.forEach((p) => {
       L.circleMarker([p.lat, p.lng], { radius: 4 + 11 * Math.sqrt(p.n / maxB), color: css('--pin-ring'), weight: 1.2,
-        fillColor: css(ak ? '--ink' : '--s1'), fillOpacity: ak ? 0.55 : 0.8 }).addTo(groups.booked).bindTooltip(
+        fillColor: css('--ink'), fillOpacity: 0.55 }).addTo(groups.booked).bindTooltip(
         `<b>${esc(p.addr || 'pickup')}</b><br>${p.n} pickup${p.n > 1 ? 's' : ''}`
         + `<br>avg ${fmt(p.avg_km, 1)} km${p.avg_fare ? ` · ${money(p.avg_fare)}` : ''}`, { direction: 'top' });
       pts.booked.push([p.lat, p.lng]);
@@ -2088,7 +2080,7 @@ async function tabTerritory(root, id) {
       });
       (mv?.points || []).filter(inDay).forEach((x) => {
         L.circleMarker([x.lat, x.lng], { radius: 4, weight: 1.2, color: css('--pin-ring'),
-          fillColor: css(x.kind === 'pickup' ? (ak ? '--ink' : '--s1') : '--s3'), fillOpacity: 0.8 })
+          fillColor: css(x.kind === 'pickup' ? ('--ink') : '--s3'), fillOpacity: 0.8 })
           .addTo(groups.points).bindTooltip(`<b>${x.kind === 'pickup' ? 'Pickup' : 'Drop-off'}</b> · ${esc(x.day || '')}`
             + `<br>${esc(POINT_BASIS[x.basis] || x.basis)}${x.gap_s != null ? ` (${fmt(x.gap_s)} s away)` : ''}`, { direction: 'top' });
         pts.points.push([x.lat, x.lng]);
@@ -2107,7 +2099,7 @@ async function tabTerritory(root, id) {
         on.routes ? `<span><i style="background:var(${ROUTE.passenger})"></i>route with a passenger</span><span><i style="background:var(${ROUTE.empty})"></i>route without</span><span><i style="background:none;border-top:2px dashed var(--grey);height:0"></i>seat not reported</span>` : '',
         on.stops || on.parking ? `<span><i style="background:var(${STILL['waiting online']});border-radius:50%"></i>waiting online</span><span><i style="background:var(--s2);border-radius:50%"></i>stopped on a job</span><span><i class="terr-still-key" style="background:var(--grey);border-radius:50%"></i>parked, not working</span>` : '',
         on.parking ? '<span>a dark ring: parked overnight</span>' : '',
-        on.points ? `<span><i style="background:var(${ak ? '--ink' : '--s1'})"></i>pickups</span><span><i style="background:var(--s3)"></i>drop-offs</span>` : '',
+        on.points ? `<span><i style="background:var(--ink)"></i>pickups</span><span><i style="background:var(--s3)"></i>drop-offs</span>` : '',
       ].join('');
       const day = chosen ? (tk?.days || []).find((x) => x.day === chosen) : null;
       /* Every sentence from what was checked (review, 2026-11-24): a day the
@@ -2327,7 +2319,7 @@ async function tabTerritory(root, id) {
       ], { compact: true }));
     }
   }
-  if (ak) pageFoot({ colophon: [windowLabel(), `${countOf((terr.pickups || []).length, 'pickup cluster')}`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${countOf((terr.pickups || []).length, 'pickup cluster')}`] }, root);
 }
 
 /* THE FARE THE PLATFORM DOES REPORT.
@@ -2357,9 +2349,8 @@ async function tabEarnings(root, id, prof) {
      tiles as a 00 band, untoned, a dash absent with its own sub-line as the
      reason; how riders paid as one 100% bar in an achromatic ramp — payment
      types are not channels; revenue by day in ink; every table kept. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   /* WHERE THE MONEY WENT (FIX-STATUS EBD): per platform, reconciled, right
      under the tiles it explains. */
   const where = panel('Where the money went', 'Per platform, on each platform\u2019s own terms: what the work earned, and where it went', 'earn-where');
@@ -2548,24 +2539,17 @@ async function tabEarnings(root, id, prof) {
     ['How the earnings reached the fleet', G.reached]];
   const rowHead = (t) => el('h4', 'earn-row', esc(t));
   const checkLine = () => el('p', 'cap earn-check', G.check);
-  if (ak) {
-    /* ONE 00 BAND, ONE HERO. glance() draws the earned row as the band, with
-       Earned leading; the other two rows are plain tile rows inside the same
-       band — the glance tile, so an absence prints its reason in the value
-       slot, but no hero and no highlight (the band carries its one). */
-    kpiHost.remove();
-    AKB.tilesHost.before(rowHead(ROWS[0][0]));
-    glance(AKB.tilesHost, bandTiles(G.earned).tiles);
-    for (const [t, tiles] of ROWS.slice(1)) {
-      AKB.band.append(rowHead(t), kpiRow(bandTiles(tiles).tiles.map((x) => ({ ...x, glance: true, hero: false }))));
-    }
-    if (G.check) AKB.band.append(checkLine());
-  } else {
-    const box = el('div', 'stack earn-glance');
-    for (const [t, tiles] of ROWS) box.append(rowHead(t), kpiRow(tiles));
-    if (G.check) box.append(checkLine());
-    kpiHost.replaceWith(box);
+  /* ONE 00 BAND, ONE HERO. glance() draws the earned row as the band, with
+     Earned leading; the other two rows are plain tile rows inside the same
+     band — the glance tile, so an absence prints its reason in the value
+     slot, but no hero and no highlight (the band carries its one). */
+  kpiHost.remove();
+  AKB.tilesHost.before(rowHead(ROWS[0][0]));
+  glance(AKB.tilesHost, bandTiles(G.earned).tiles);
+  for (const [t, tiles] of ROWS.slice(1)) {
+    AKB.band.append(rowHead(t), kpiRow(bandTiles(tiles).tiles.map((x) => ({ ...x, glance: true, hero: false }))));
   }
+  if (G.check) AKB.band.append(checkLine());
 
   comp.body.innerHTML = '';
   if (!e.components.length) {
@@ -2687,7 +2671,7 @@ async function tabEarnings(root, id, prof) {
        channel, so it takes the categorical slots, which under Arkiv are the
        achromatic ramp with a label ink measured for each (arkiv.css --on-cat-N)
        — a hand-picked --seq-N ramp printed its shares dark on dark. */
-    donut(pay.body, mix.payment, ak ? { max: 6, as: 'bar100' } : { max: 6 });
+    donut(pay.body, mix.payment, { max: 6, as: 'bar100' });
   }
   else {
     pay.body.append(note(worked
@@ -2719,7 +2703,7 @@ async function tabEarnings(root, id, prof) {
       }
     }
     barChart(line.body, series, { x: 'label', y: 'v', valueFmt: (v) => money(v),
-      colorFor: (d) => (d.v > 0 ? (ak ? '--ink' : '--b400') : d.worked ? '--surface-3' : '--surface-2') });
+      colorFor: (d) => (d.v > 0 ? ('--ink') : d.worked ? '--surface-3' : '--surface-2') });
     line.body.append(el('p', 'cap',
       `${countOf(withRev.length, 'day')} of ${fmt(series.length)} in this window carry a fare. `
       + 'The rest are drawn at zero rather than left out, so a gap looks like a gap — pale bars are days '
@@ -2997,7 +2981,7 @@ async function tabEarnings(root, id, prof) {
       `${dayStr(e.running_week.from)} to ${dayStr(e.running_week.to)} are not in the statement figures: `
       + `${e.running_week.why}.`));
   }
-  if (ak) pageFoot({ colophon: [windowLabel(), 'earnings'] }, root);
+  pageFoot({ colophon: [windowLabel(), 'earnings'] }, root);
 }
 
 /* ── tab: quality ────────────────────────────────────────────────────────── */
@@ -3007,9 +2991,8 @@ async function tabQuality(root, id) {
      glyph and sign, and the rate per 100 km its gap to the fleet median as a
      delta where LOWER is better; the non-completed bars in the colour of the
      channel each one names; cancellations by day in ink. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   const g = el('div', 'grid g2'); root.append(g);
   const cx = panel('Non-completed trips', 'Who cancelled, and how often'); g.append(cx.panel);
   const ev = panel('Harsh driving', 'From the tracker, on the days this driver held the car'); g.append(ev.panel);
@@ -3130,7 +3113,7 @@ async function tabQuality(root, id) {
         tone: ratio == null ? null : ratio <= 0.7 ? 'good' : ratio <= 1.3 ? null : ratio <= 2 ? 'warn' : 'critical' };
     })(),
   ];
-  if (ak) { kpiHost.remove(); qualityGlance(AKB, Q_TILES, k, qy); } else kpiHost.replaceWith(kpiRow(Q_TILES));
+  kpiHost.remove(); qualityGlance(AKB, Q_TILES, k, qy);
 
   cx.body.innerHTML = '';
   /* Each platform has its own word for the same thing — Bolt reports
@@ -3143,8 +3126,7 @@ async function tabQuality(root, id) {
   } else {
     hbars(cx.body, qy.cancels.map((c) => ({
       label: `${c.status.replace(/_/g, ' ')}${c.platform ? ` · ${c.platform}` : ''}`, n: c.n, plat: c.platform,
-    })), ak ? { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.plat ? sourceToken(x.plat) : '--mk-fill') }
-      : { label: 'label', value: 'n', seq: true });
+    })), { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.plat ? sourceToken(x.plat) : '--mk-fill') });
     cx.body.append(el('p', 'cap',
       'Raw provider strings, deliberately — what counts as “did not complete” is decided by the normalised '
       + 'outcome, but the word each platform uses for it is worth seeing.'));
@@ -3220,11 +3202,11 @@ async function tabQuality(root, id) {
   } else {
     barChart(line.body, cd.map((d) => ({
       label: `${dayStr(d.day)} · ${d.cancelled} of ${d.trips}`, cancelled: d.cancelled,
-    })), { x: 'label', y: 'cancelled', color: ak ? '--ink' : '--s2', valueFmt: (v) => fmt(v) });
+    })), { x: 'label', y: 'cancelled', color: '--ink', valueFmt: (v) => fmt(v) });
     const tot = cd.reduce((a, d) => a + d.trips, 0), cx = cd.reduce((a, d) => a + d.cancelled, 0);
     line.body.append(el('p', 'cap', `${cx} cancelled out of ${tot} requested across ${cd.length} working days.`));
   }
-  if (ak) pageFoot({ colophon: [windowLabel(), 'quality'] }, root);
+  pageFoot({ colophon: [windowLabel(), 'quality'] }, root);
 }
 
 /* ── #driver/quality under the page contract ─────────────────────────────── */
@@ -3501,8 +3483,7 @@ async function tabTrips(root, id) {
       }
       /* Under the page contract an outcome is not better or worse: the
          status is an ink pill (plan §4 #driver/trips). */
-      return pill(r.status || '—', contract() ? null
-        : r.outcome === 'completed' ? 'ok' : r.outcome === 'not_completed' ? 'warn' : null);
+      return pill(r.status || '—', null);
     } },
     /* A trip with no fare is not a trip with no money.
        ──────────────────────────────────────────────────────────────────────
@@ -3773,7 +3754,7 @@ async function tabTrips(root, id) {
     count(list.length);
     draw(list, t);
   };
-  if (contract()) pageFoot({ colophon: [windowLabel(), `${fmt(bookings.length)} ${plural(bookings.length, 'booking')}`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(bookings.length)} ${plural(bookings.length, 'booking')}`] }, root);
 }
 
 /* ── unexplained journeys: the pieces the two tabs share ──────────────────
@@ -4158,8 +4139,7 @@ async function tabUnauthorized(root, id) {
           + `owes. Both at ${money(res.value.aed_per_km)}/km, the fleet’s own rate here. Revenue `
           + 'forgone, not money paid out.' },
   ];
-  if (contract()) unauthGlance(p, UN_TILES, cov);
-  else p.body.append(kpiRow(UN_TILES));
+  unauthGlance(p, UN_TILES, cov);
 
   /* THE STATUS-FEED SENTENCE, ONCE, WHEN IT IS THE SAME ON EVERY ROW.
      driver_status_event is append-only from 2026-09-14 with no backfill, so
@@ -4552,18 +4532,14 @@ export async function renderDriverDirectory(root) {
   /* Under the page contract (plan §4 #drivers): the verdict and five tiles
      as 00, the busiest six as §01, then the search box DIRECTLY above the
      table it searches — the roster's working order is otherwise unchanged. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const vHost = ak ? AKB.vHost : el('div');
-  if (!ak) root.append(vHost);
+  const AKB = glanceBand(root, windowLabel());
+  const vHost = AKB.vHost;
   const bar = el('div', 'toolbar');
   bar.innerHTML = `<input id="dq" type="search" placeholder="Search drivers by name, plate or platform…">
     <span class="cap" id="dn"></span>`;
   const grid = el('div', 'dircards');
-  if (ak) {
-    const bp = panel('The busiest six', 'Who ran the most bookings in this window. Click one to open them.', 'drivers-busiest');
-    root.append(bp.panel); bp.body.append(grid); root.append(bar);
-  } else { root.append(bar); root.append(grid); }
+  const bp = panel('The busiest six', 'Who ran the most bookings in this window. Click one to open them.', 'drivers-busiest');
+  root.append(bp.panel); bp.body.append(grid); root.append(bar);
   /* "All drivers" now means all drivers. The directory was built from the trip
      table, so anyone who took nothing in the window had no row — under this
      exact heading — and 64 of the people missing that way had an expired
@@ -4836,7 +4812,7 @@ export async function renderDriverDirectory(root) {
     { label: 'Rating', key: 'platform_rating', num: true,
       absent: 'no platform has answered for anybody yet. Uber publishes a rating and is asked for one '
         + 'every Monday; Bolt publishes one too and its roster call is currently refused \u2014 '
-        + 'Collection gaps says which credential. This column read the hotel channel\u2019s document '
+        + 'Missing days says which credential. This column read the hotel channel\u2019s document '
         + 'register until today, which has never carried a rating at all',
       render: (r) => (r.platform_rating != null
         ? `${fmt(r.platform_rating, 2)}`
@@ -4857,9 +4833,7 @@ export async function renderDriverDirectory(root) {
         ? pill(sourceLabel(r.fleet_id), r.identity_from_history ? 'dim' : 'plat')
         : '<span class="ent-off" title="no trip of theirs names a fleet">—</span>') }] : []),
     { label: 'Platforms', key: '_p',
-      render: (r) => (ak ? platChips(r.platforms, r.identity_from_history)
-        : (r.platforms || []).map((p) => pill(sourceLabel(p),
-          r.identity_from_history ? 'dim' : 'plat')).join('')) },
+      render: (r) => (platChips(r.platforms, r.identity_from_history)) },
     { label: 'Usual vehicle', key: 'plate',
       render: (r) => (r.plate == null ? ''
         : r.identity_from_history
@@ -4955,9 +4929,9 @@ export async function renderDriverDirectory(root) {
        to scan for; the whole reason to open this table is to find the people
        whose week went badly. */
     { label: 'Completion', key: 'completion_pct', num: true,
-      cellCls: (r) => { if (ak) return ''; const t = completionTone(r.completion_pct); return t ? `v-${t}` : ''; },
+      cellCls: (r) => { return ''; },
       render: (r) => (r.completion_pct != null
-        ? pct(r.completion_pct) + (ak && Number(r.completion_pct) < 95
+        ? pct(r.completion_pct) + (Number(r.completion_pct) < 95
           ? ` ${delta(Number(r.completion_pct) - 95, { kind: 'gap', of: 'to 95%', unit: 'pts', d: 1 })}` : '')
         : '—') },
     /* Measured on the live fleet: rating is null for all 360 people, because
@@ -4998,7 +4972,7 @@ export async function renderDriverDirectory(root) {
         }
         return pill(r.licence_days_left < 0 ? 'expired' : `${r.licence_days_left}d`,
           r.licence_days_left < 0 ? 'bad' : r.licence_days_left < 30 ? 'warn' : 'ok')
-          + (ak && r.licence_expires ? `<small class="dim lic-d">${esc(dateStr(`${String(r.licence_expires).slice(0, 10)}T12:00:00`))}</small>` : '');
+          + (r.licence_expires ? `<small class="dim lic-d">${esc(dateStr(`${String(r.licence_expires).slice(0, 10)}T12:00:00`))}</small>` : '');
       } },
   ];
   const draw = (list, term, catLabel = null) => {
@@ -5054,7 +5028,7 @@ export async function renderDriverDirectory(root) {
       sub: `${fmt(v.active)} drove, ${fmt(v.idle)} did not, ${fmt(v.never)} never have.`
         + (v.notFilled ? ` ${fmt(v.notFilled)} carry no real licence date, so they are not counted as expired.` : ''),
     });
-    if (ak) driversGlance(AKB, { rows, active, idle, never, expired, figure });
+    driversGlance(AKB, { rows, active, idle, never, expired, figure });
   }
 
   draw(rows, '');
@@ -5092,10 +5066,8 @@ export async function renderDriverDirectory(root) {
       + 'They are marked "not filled in" and are NOT counted as expired — the Compliance page counts '
       + 'them the same way, so the two agree.', 'warn'));
   }
-  if (ak) {
-    tblP.panel.append(el('p', 'cap', 'Completion below 95% shows its gap to 95% — a house threshold, not a '
-      + 'fleet measurement. Licence shows the expiry date under the state.'));
-  }
+  tblP.panel.append(el('p', 'cap', 'Completion below 95% shows its gap to 95% — a house threshold, not a '
+    + 'fleet measurement. Licence shows the expiry date under the state.'));
   return rows;
 }
 

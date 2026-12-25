@@ -60,7 +60,9 @@
 
    So the blank becomes the masthead it is about to be. The wordmark stands
    EXACTLY where shell.js will put it — the same face, size, gutter and top
-   (12px under focus, 37px without: measured at 1440, 1100 and 820), so on
+   (12px under focus, 37px without; over 1180px the section links share
+   the wordmark's line and arkiv.css sets --boot-y and --boot-rule to match:
+   measured at 1440, 1280, 1240, 1100 and 820), so on
    the frame the shell lands nothing under it moves. Under it, the rule the
    section row will sit on is drawn by a pen, over and over — the one honest
    way to say "working" without a percentage this page cannot know — and the
@@ -82,7 +84,7 @@
    is the type's alone, so the type is padded down by that much under a mark
    that stays put. Measured by ink centroid against the real masthead: the
    type within .05px, the mark within .4px. */
-:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] body:has(> #app:not(.ak-shell))::before{top:12px}
+:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] body:has(> #app:not(.ak-shell))::before{top:var(--boot-y,12px)}
 
 /* The rule, as a hairline the pen writes over — edge to edge, as the
    section row's own rule is — and the label under it in the section links'
@@ -96,7 +98,7 @@
   font-family:var(--mono);font-size:var(--t3);font-weight:600;line-height:1.3;
   letter-spacing:.14em;text-transform:uppercase;color:var(--grey);
   opacity:0;animation:ak-show 1ms linear .35s forwards}
-:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] #app:not(.ak-shell)::before{top:47px}
+:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] #app:not(.ak-shell)::before{top:var(--boot-rule,47px)}
 
 /* After four seconds, a sentence: the wait is real, and here is what it is
    waiting FOR — never a guess at the reader's network. The page knows which
@@ -132,7 +134,7 @@
 :root[data-skin="arkiv"][data-motion="on"] body:has(> #app:not(.ak-shell))::after{
   content:"";position:fixed;z-index:2;top:76px;left:0;right:0;
   height:1px;background:var(--ink);transform-origin:0 0;transform:scaleX(0);pointer-events:none}
-:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] body:has(> #app:not(.ak-shell))::after{top:47px}
+:root[data-skin="arkiv"][data-motion="on"][data-focus="on"] body:has(> #app:not(.ak-shell))::after{top:var(--boot-rule,47px)}
 
 /* ── 2 · the shell arriving ─────────────────────────────────────────────────
    On the frame .ak-shell lands, the wordmark is already in place; the rest

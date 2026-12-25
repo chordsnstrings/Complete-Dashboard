@@ -9,6 +9,7 @@
    is a pure function and the branch is asserted here — against the SHAPES the
    endpoints really return, which is the half the bug lived in. */
 import { fleetVerdict, driversVerdict, shareOf, revenueVerdict, platformMoney } from '../api/public/verdicts.js';
+import { dubaiDay } from '../api/public/tz.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -75,8 +76,22 @@ check('the share reader accepts every spelling the endpoints use',
   const v = fleetVerdict({ kpis: { trips: 900, cancel_pct: 4 }, daily: DAILY(30, { partial: 3 }), byPlatform: MIX });
   check('a partially-silent day is counted but is not a missing day',
     v.partial === 3 && v.uncollected === 0 && v.branch !== 'gap', `${v.partial}/${v.uncollected}`);
-  check('and the per-day figure divides by the days the window actually holds',
-    v.perDay === 30, String(v.perDay));
+  /* The average of the days the chart draws, over the days it draws them for
+     (verdicts.js, 2026-12-25): today, an uncollected day and a clipped bucket
+     are out, a day one source was silent on is still a day. It was the
+     window's bookings over every day, today's few hours included. */
+  check('and the per-day figure is the average of the complete days',
+    v.perDay === 400 && v.wholeDays === 30, `${v.perDay} over ${v.wholeDays}`);
+}
+/* TODAY IS NOT A DAY OF THE AVERAGE YET. Thirty whole days of 400 and three
+   hours of a thirty-first: the page printed 390 a day beside bars at 400.
+   Nor is a day nobody collected, which the series carries as 0. */
+{
+  const daily = [...DAILY(30), { d: dubaiDay(), trips: 90 }];
+  const v = fleetVerdict({ kpis: { trips: 12090, cancel_pct: 4 }, daily, byPlatform: MIX });
+  check('today\'s few hours do not pull the daily average down', v.perDay === 400 && v.wholeDays === 30, `${v.perDay} over ${v.wholeDays}`);
+  const w = fleetVerdict({ kpis: { trips: 11200, cancel_pct: 4 }, daily: DAILY(30, { uncollected: 2 }).map((d) => (d.uncollected ? { ...d, trips: 0 } : d)), byPlatform: MIX });
+  check('nor does a day nobody collected', w.perDay === 400 && w.wholeDays === 28, `${w.perDay} over ${w.wholeDays}`);
 }
 /* An empty window must not divide by zero and must not claim a leader. */
 {

@@ -81,24 +81,20 @@ const tile = (re) => num(tiles.find((t) => re.test(t.l))?.v);
    it exists to check. */
 const near = (a, b) => a != null && b != null && Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.001);
 
-check('the trips tile is the trips the endpoint answered',
-  near(tile(/^Trips/i), +api.trips), `${tile(/^Trips/i)} vs ${api.trips}`);
-check('…the distance tile likewise',
-  near(tile(/^Distance/i), Math.round(+api.km)), `${tile(/^Distance/i)} vs ${api.km}`);
-/* Both halves of it: the count it leads with, and the rate it explains that
-   count by. Checking one and not the other is how a tile comes to show a real
-   number over a stale percentage. */
-{
-  const t = tiles.find((x) => /^Completion/i.test(x.l));
-  check('…the completion tile leads with the count the endpoint answered',
-    near(num(t?.v), +api.completed_trips), `${t?.v} vs ${api.completed_trips}`);
-  check('…and carries the rate, and the cancellation count, beside it',
-    new RegExp(`\\b${api.completion_pct}% completed\\b`).test(t?.s || '')
-      && new RegExp(`\\b${api.cancelled_trips} cancelled\\b`).test(t?.s || ''),
-    `${t?.s} vs ${api.completion_pct}% / ${api.cancelled_trips}`);
-}
-check('…and the vehicles tile likewise',
-  near(tile(/^Vehicles/i), +api.vehicles), `${tile(/^Vehicles/i)} vs ${api.vehicles}`);
+/* The tiles' names are the house's since 2026-12-25 (terms.js): Bookings, Trips
+   Completed with its rate beside it, and the cancellations a tile of their own. */
+const tileOf = (re) => tiles.find((x) => re.test(x.l)) || {};
+check('the bookings tile is the bookings the endpoint answered',
+  near(tile(/^Bookings/i), +api.trips), `${tile(/^Bookings/i)} vs ${api.trips}`);
+check('…the completed tile the count, with the rate beside it',
+  near(num(tileOf(/^Trips Completed/i).v), +api.completed_trips)
+    && new RegExp(`${+api.completion_pct}(\\.0)?% of bookings`).test(tileOf(/^Trips Completed/i).s || ''),
+  `${JSON.stringify(tileOf(/^Trips Completed/i))} vs ${api.completed_trips} / ${api.completion_pct}`);
+check('…the cancellation tile counts the cancelled bookings', !+api.cancelled_trips
+  || new RegExp(`^${api.cancelled_trips}\\b`).test(tileOf(/^Cancellation Rate/i).s || ''),
+  `${JSON.stringify(tileOf(/^Cancellation Rate/i))} vs ${api.cancelled_trips}`);
+check('…and the cars tile the cars, with the distance beside them', near(tile(/^Active Cars/i), +api.vehicles)
+  && near(num(tileOf(/^Active Cars/i).s), Math.round(+api.km)), `${JSON.stringify(tileOf(/^Active Cars/i))} vs ${api.vehicles} / ${api.km}`);
 
 /* The one that has gone wrong twice. `revenue` is sum(trip.price) and Uber
    publishes none, so a money tile fed from it describes the hotel channel and
@@ -110,10 +106,14 @@ check('…and the vehicles tile likewise',
    total it used to be. Absent (no number) when the statement cannot measure
    it, never the mixed figure in its place. */
 const inc = (await get('/api/finance/income-statement?from=2026-08-01&to=2026-08-31')).body;
-const moneyTile = tile(/^Net Revenue/i);
-check('the money tile is Net Revenue, the Income Statement\u2019s figure',
-  tiles.some((t) => /^Net Revenue/i.test(t.l))
-    && (inc.net_revenue == null ? moneyTile == null : near(moneyTile, Math.round(+inc.net_revenue))),
+/* The statement's own lines are printed on the page since the same day (the
+   ov-revenue panel), so the figure is read off its Net Revenue row. */
+const nrRow = await page.evaluate(() => [...document.querySelectorAll('[data-panel="ov-revenue"] tr')]
+  .find((r) => /^Net Revenue/.test(r.textContent.trim()))?.querySelector('td.num')?.textContent.trim() ?? null);
+const moneyTile = num(nrRow ?? '');
+check('the money line is Net Revenue, the Income Statement\u2019s figure',
+  nrRow != null
+    && (inc.net_revenue == null ? moneyTile == null : near(moneyTile, +inc.net_revenue)),
   `${moneyTile} vs net_revenue ${inc.net_revenue} (${inc.net_revenue_absent_reason || ''})`);
 check('…and is NOT the fares alone, nor the mixed-basis accounted total',
   moneyTile == null || ((!near(moneyTile, Math.round(+api.revenue)) || +api.revenue === +inc.net_revenue)

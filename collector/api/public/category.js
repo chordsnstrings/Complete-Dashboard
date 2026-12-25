@@ -16,6 +16,7 @@
    plain words where the badge would be (catFailure), because a missing badge
    on a server that has categories reads as "not yet set", which is false. */
 import { esc, pill } from './ui.js';
+import { dayMonth } from './tz.js';
 
 export const CAT_LABEL = Object.freeze({ company: 'Company', investor: 'Investor', cancelled: 'Cancelled' });
 export const SUB_LABEL = Object.freeze({ new: 'New Driver', commissioned: 'Commissioned', fixed_salary: 'Fixed Salary' });
@@ -40,7 +41,7 @@ export const catMatches = (r, k) => !k || k === 'all' || catKey(r) === k || (k =
 
 /** "12 Dec" — a Dubai calendar day, written short. */
 export const shortDay = (d) => (d
-  ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  ? dayMonth(`${String(d).slice(0, 10)}T12:00:00Z`)
   : '');
 
 /** The words: "Company · Commissioned", "Cancelled · 12 Dec · Resigned". */

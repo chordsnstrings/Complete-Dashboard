@@ -42,9 +42,11 @@ await fix('cabman', 'LNOW', 'ecosine', 1);                   // heard yesterday
 await fix('cabman', 'LNULL', 'egari', 3);
 await fix('cabman', 'LNULL', 'egari', 50, { polled: null }); // a NULL poll time
 
-/* The queries they replaced, verbatim. */
+/* The queries they replaced, verbatim, plus the tracker's name on the first:
+   a working car with a dead tracker is told which one (2026-12-25). */
 const OLD_DORMANT = `SELECT plate,
             (array_agg(fleet_id ORDER BY captured_at DESC))[1] AS fleet_id,
+            (array_agg(source ORDER BY captured_at DESC))[1] AS source,
             max(captured_at) last_seen,
             max(captured_at) FILTER (WHERE ${REAL_FIX()}) last_position
      FROM telemetry_snapshot

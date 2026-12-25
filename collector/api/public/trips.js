@@ -13,8 +13,8 @@
    The fare column is mostly empty and that is the provider, not a gap: Uber's
    trip export has no price in it. The page says so once, under the table,
    rather than leaving twelve thousand dashes to be interpreted. */
-import { el, esc, panel, loading, tableFrom, kpiRow, sourceLabel, tripTime, money, pct, countOf, plural,
-  tierLabel, contract, glance, secHead, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, sourceLabel, tripTime, money, pct,
+  tierLabel, glance, secHead, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, gapBars, hbars } from './charts.js';
 import { q, href, state, windowLabel } from './data.js';
 
@@ -53,17 +53,16 @@ export async function renderTrips(root) {
      then the price-status, daily, cancel-rate and settlement charts, and a
      † band. The search, the selects, the paging and the columns are the old
      page's; Tier, Payment and a link to the booking page are added. */
-  const ak = contract();
-  const extra = ak ? Promise.all([
+  const extra = Promise.all([
     q('/api/kpis').catch(() => null),
     q('/api/trips/daily').catch(() => null),
     q('/api/mix', { by: 'payment' }).catch(() => null),
-  ]) : null;
+  ]);
   let d = await fetchPage();
-  const [K, daily, pay] = ak ? await extra : [];
+  const [K, daily, pay] = await extra;
   const first = d;
   root.innerHTML = '';
-  if (ak) tripsGlance(root, K, first);
+  tripsGlance(root, K, first);
 
   /* The count comes first. A hundred rows is a long scroll and a reader who
      reaches the bottom to learn there are 12,000 has already lost the number
@@ -79,7 +78,7 @@ export async function renderTrips(root) {
   const KIND_TITLE = { bookings: 'Bookings', telematics: 'Telematics journeys', all: 'Bookings and journeys' };
 
   const head = panel('Bookings',
-    'Newest first. Search a plate, a driver or a place.', ak ? 'trips-list' : undefined);
+    'Newest first. Search a plate, a driver or a place.', 'trips-list');
   root.append(head.panel);
   head.body.append(bar, host, foot);
 
@@ -120,29 +119,12 @@ export async function renderTrips(root) {
     host.innerHTML = ''; foot.innerHTML = '';
     head.panel.querySelector('h3').textContent = KIND_TITLE[kind] || 'Trips';
     tiles.innerHTML = '';
-    if (ak) {
-      /* The window's figures are 00's; what the search and the page hold is
-         said here, beside the table they describe. */
-      tiles.append(el('p', 'cap trips-count', esc(`${term ? 'Matching this search' : 'In this window'}: ${fmt(d.total)} — `
-        + `${KIND_SUB[kind]} · on this page ${d.total > d.shown ? `rows ${fmt(d.offset + 1)}–${fmt(d.offset + d.shown)}` : 'all of them'}`
-        + ` · ${fmt(d.priced)} carrying a fare`)));
-    } else tiles.append(kpiRow([
-      { label: term ? 'Matching this search' : 'Trips in this window', value: fmt(d.total),
-        sub: KIND_SUB[kind] },
-      { label: 'On this page', value: fmt(d.shown),
-        sub: d.total > d.shown ? `rows ${fmt(d.offset + 1)}–${fmt(d.offset + d.shown)}` : 'all of them' },
-      /* `priced` COUNTS THE WINDOW NOW, AND THIS CAPTION SAID THE PAGE.
-         ─────────────────────────────────────────────────────────────────
-         The route used to compute it over the LIMIT/OFFSET page beside a
-         `total` computed over the window; it now counts both in one query, so
-         the figure changed under a caption that did not. Caught on the
-         production mirror rendering "5,156" above "of the 100 rows on this
-         page" — a figure and a caption describing different populations,
-         which is the defect this product has a whole test file about. */
-      { label: 'Carrying a fare', value: fmt(d.priced),
-        sub: d.total ? `of the ${fmt(d.total)} in this window` : 'nothing to price' },
-    ]));
-    if (ak && tiles.parentNode !== head.body) head.body.insertBefore(tiles, bar);
+    /* The window's figures are 00's; what the search and the page hold is
+       said here, beside the table they describe. */
+    tiles.append(el('p', 'cap trips-count', esc(`${term ? 'Matching this search' : 'In this window'}: ${fmt(d.total)} — `
+      + `${KIND_SUB[kind]} · on this page ${d.total > d.shown ? `rows ${fmt(d.offset + 1)}–${fmt(d.offset + d.shown)}` : 'all of them'}`
+      + ` · ${fmt(d.priced)} carrying a fare`)));
+    if (tiles.parentNode !== head.body) head.body.insertBefore(tiles, bar);
     if (!d.rows.length) {
       empty(host, term ? 'Nothing matches that' : 'No trip in this window');
       return;
@@ -172,16 +154,13 @@ export async function renderTrips(root) {
       { label: 'Outcome', key: 'outcome',
         /* Text under the contract: a green/red fill on an outcome is a tone
            on a level; not-completed carries a ▼ in the negative token. */
-        render: (r) => (ak
-          ? (r.outcome === 'not_completed'
+        render: (r) => (r.outcome === 'not_completed'
             ? `<span class="dlt dlt-negative"><span class="dlt-g" aria-hidden="true">▼</span>${esc(r.status || r.outcome)}</span>`
-            : esc(r.status || r.outcome || '—'))
-          : `<span class="tag ${r.outcome === 'completed' ? 'ok' : r.outcome === 'not_completed' ? 'bad' : 'dim'}">`
-          + `${esc(r.status || r.outcome || '—')}</span>`) },
+            : esc(r.status || r.outcome || '—')) },
       { label: 'Fare', key: 'price', num: true,
         absent: 'no booking in this window reports a fare',
         render: (r) => (r.has_fare ? money(r.price) : '<span class="dim">—</span>') },
-      ...(ak ? [
+      ...([
         { label: 'Tier', key: 'product', absent: 'no row on this page names a tier',
           render: (r) => (r.product ? esc(tierLabel(r.product)) : '<span class="dim">—</span>') },
         { label: 'Payment', key: 'payment_type', absent: 'no row on this page names how it was paid',
@@ -190,7 +169,7 @@ export async function renderTrips(root) {
         { label: 'Booking', key: 'external_id',
           render: (r) => (r.external_id && r.is_booking !== false
             ? `<a class="lnk" href="${href('trip', r.platform, r.external_id)}">open →</a>` : '<span class="dim">—</span>') },
-      ] : []),
+      ]),
       /* SPEC §4's row marker (plan §4 trips): each row is one channel's
          booking, so its channel's 3px rule sits in the gutter under the
          contract; the Channel column's words stay (ui.js tableFrom rowMark). */
@@ -242,7 +221,7 @@ export async function renderTrips(root) {
   }
 
   draw();
-  if (ak) tripsCharts(root, first, K, daily, pay);
+  tripsCharts(root, first, K, daily, pay);
 
   /* The CSV that already existed, linked from the page that made somebody
      want it. Trip grain, the same window and channel filters as the screen. */
@@ -253,7 +232,7 @@ export async function renderTrips(root) {
   dl.innerHTML = `<a class="lnk" href="/api/export/trips.csv?${qs}">Download every trip in this `
     + 'window as CSV</a> — the same rows, at trip grain, with the full addresses.';
   root.append(dl);
-  if (ak) pageFoot({ colophon: [windowLabel(), `${fmt(first.total)} bookings`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(first.total)} bookings`] }, root);
 }
 
 /* ── #trips under the page contract ────────────────────────────────────────

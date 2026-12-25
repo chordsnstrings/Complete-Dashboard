@@ -265,7 +265,7 @@ async function crossCheck(host, coversTo) {
     if (x.drivers_flagged > x.drivers.length) host.append(el('p', 'cap', esc(`The ${fmt(x.drivers.length)} with the most, of ${fmt(x.drivers_flagged)} drivers flagged.`)));
   }
   host.append(el('p', 'cap', esc(`A card payment settles a fare the driver collects — a cash trip, or a hotel fare filed "pos-driver" (paid on the driver's own card machine) — `
-    + `so a driver's card total for a day should not run past those fares (allowing AED ${x.allowance_aed} a day for tips and rounding, `
+    + `so a driver's card total for a day should not run past those fares (allowing ${money(x.allowance_aed)} a day for tips and rounding, `
     + 'and the day before\'s leftover for a fare taken before midnight). Over, or no such fare at all, means the sheet put the payment on '
     + 'the wrong driver, or a ride on no platform was paid by card.')));
 }

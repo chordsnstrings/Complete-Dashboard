@@ -39,7 +39,7 @@
      · empty() ESCAPES ITS MESSAGE (charts.js), so a reason passed through
        esc() first was escaped twice: an error carrying "<!DOCTYPE" read
        "&lt;!DOCTYPE". The reasons go to empty() as plain text. */
-import { el, esc, panel, tableFrom, kpiRow, pill, dayStr, timeStr, contract, glance, glanceBand, bandTiles,
+import { el, esc, panel, tableFrom, pill, dayStr, timeStr, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, countOf, sourceLabel } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { barChart, empty, fmt } from './charts.js';
@@ -61,8 +61,7 @@ export async function renderAirport(root, param, sub) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(param || '')) && param <= today ? param : today;
   const pick = AIRPORTS.find((a) => a[0] === String(sub || '').toLowerCase()) || AIRPORTS[0];
   let days = 28;
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
 
   const head = panel('The day, the airport and the window', 'Landings are Dubai’s, the same for every reader; the airport trips are the fleet’s bookings', 'ap-head');
   const headCap = head.panel.querySelector('p.cap');
@@ -130,10 +129,8 @@ export async function renderAirport(root, param, sub) {
       { label: 'Pickups per 10 landings', value: Im.pickups_per_10_landings == null ? '—' : fmt(Im.pickups_per_10_landings, 1),
         sub: Im.pickups_per_10_landings == null ? (Im.absent_why || 'not measured') : `at that lag, over ${Im.days_complete} complete days` },
     ];
-    if (ak) {
-      AKB.tilesHost.innerHTML = '';
-      glance(AKB.tilesHost, bandTiles(TILES).tiles);
-    } else { tiles.innerHTML = ''; tiles.append(kpiRow(TILES)); }
+    AKB.tilesHost.innerHTML = '';
+    glance(AKB.tilesHost, bandTiles(TILES).tiles);
 
     /* ── 01 ── */
     chartP.body.innerHTML = '';

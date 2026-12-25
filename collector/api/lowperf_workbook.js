@@ -51,7 +51,7 @@ export function lowperfWorkbookOf(v, { now = new Date(), hide = new Set() } = {}
   const wb = new Workbook({ created: now });
   const t = v.totals;
   const s1 = wb.sheet('Summary', { widths: [40, 24, 90] });
-  s1.text(`Low performers — ${v.from} to ${v.to}`, 'title');
+  s1.text(`Below target — ${v.from} to ${v.to}`, 'title');
   s1.text(`Every driver below their target over the period. ${HOTEL[v.hotel] || ''} ${v.fleet ? `${FLEET[v.fleet] || v.fleet} only.` : 'Both fleets.'}`, 'dim');
   for (const n of v.notes || []) s1.text(n, 'dim');
   s1.blank();

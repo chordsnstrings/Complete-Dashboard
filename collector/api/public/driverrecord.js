@@ -34,10 +34,10 @@
    re-exports `fmt` and `empty` from the same place, so there is one set of
    them in the product rather than a per-page copy. */
 import { gapBars, dec, drawnAs, drawnNoun } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, verdict, empty,
-  money, fmt, dateStr, plural, countOf, tabBar, sourceLabel,
-  contract, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, verdict, empty,
+  money, fmt, dateStr, plural, countOf, tabBar, sourceLabel, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
 import { api, state, href, currentGen, alive, personAddr } from './data.js';
+import { dayMonth, monthYear } from './tz.js';
 
 /* Ordinals, because "12th of 118" is the sentence an operator reads and "the
    90th percentile" is the one they check it against. Both are printed: the
@@ -61,9 +61,8 @@ const periodLabel = (iso, grain) => (grain === 'month'
 /* SHORT, because these are axis labels on a thirteen-bar chart and the chart
    truncates what it cannot fit — "Jun 22, 20…" under every bar says nothing a
    reader can use. */
-const periodShort = (iso, grain) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB',
-  grain === 'month' ? { month: 'short', year: '2-digit', timeZone: 'UTC' }
-    : { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const periodShort = (iso, grain) => (grain === 'month' ? monthYear(iso, { short: true })
+  : dayMonth(`${iso}T12:00:00Z`, { year: false }));
 
 /* A signed count in words rather than in glyphs: "12 more" and "12 fewer" are
    read correctly at a glance and "+12" and "−12" are read correctly only by
@@ -306,12 +305,10 @@ export async function renderDriverRecord(root, id, prof) {
      position tiles beside it — the tile repeating the verdict's own figure
      taken out (ruling 7), untoned, a dash absent with its reason — and the
      three charts, the period table and "How to read this" unchanged. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, `${L} by ${L}`) : null;
-  const vHost = ak ? AKB.vHost : el('div');
-  if (!ak) root.append(vHost);
+  const AKB = glanceBand(root, `${L} by ${L}`);
+  const vHost = AKB.vHost;
   loading(vHost);
-  const kHost = el('div'); (ak ? AKB.tilesHost : root).append(kHost);
+  const kHost = el('div'); (AKB.tilesHost).append(kHost);
   const jobs = panel(`Jobs done, ${L} by ${L}`,
     /* The treatment is named by the form that draws it: an outline in the old
        skin, and under Arkiv a pale bar, because there an outline means "not
@@ -385,12 +382,10 @@ export async function renderDriverRecord(root, id, prof) {
 
   const latest = rec.periods.find((p) => p.period === rec.latest_complete) || null;
   headline(vHost, latest, grain, rec.driver?.name);
-  if (ak) {
-    kHost.remove();
-    const vf = vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
-    glance(AKB.tilesHost, bandTiles(positionTiles(latest).map((t) => (t.value === 'not measured' ? { ...t, value: '—' } : t)),
-      { figure: vf, reasons: { 'Jobs a day': 'no active day in this period, so no pace' } }).tiles);
-  } else kHost.replaceWith(kpiRow(positionTiles(latest)));
+  kHost.remove();
+  const vf = vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
+  glance(AKB.tilesHost, bandTiles(positionTiles(latest).map((t) => (t.value === 'not measured' ? { ...t, value: '—' } : t)),
+    { figure: vf, reasons: { 'Jobs a day': 'no active day in this period, so no pace' } }).tiles);
 
   /* ── the jobs chart ──────────────────────────────────────────────────── */
   jobs.body.innerHTML = '';
@@ -544,5 +539,5 @@ export async function renderDriverRecord(root, id, prof) {
       : ' None of these channels files an offer that was never accepted, so a day they were '
         + 'shown work and took none cannot be counted for them — it is not a clean record, '
         + 'it is an unreported one.')));
-  if (ak) pageFoot({ colophon: [`${L} by ${L}`, countOf(rec.periods.length, L)] }, root);
+  pageFoot({ colophon: [`${L} by ${L}`, countOf(rec.periods.length, L)] }, root);
 }

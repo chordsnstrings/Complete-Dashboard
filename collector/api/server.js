@@ -5055,9 +5055,13 @@ app.get('/api/insights', wrap(async (req, res) => {
      about a window at all, and dropping it would silently shorten the list. */
   const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
-  const rows = await q(insightListSql(INSIGHT_LIMIT), [sev, cat, code, entity, fleet, from, to]);
-  const truncated = rows.length > INSIGHT_LIMIT;
-  const served = rows.slice(0, INSIGHT_LIMIT).map(({ still_found, cleared, ...r }) => r);
+  /* The Findings page asks for all of them (?limit=1000): it showed 200 of 274
+     and nothing on the page could reach the other 74. Everybody else keeps the
+     200 they were written for. */
+  const limit = Math.min(1000, Math.max(1, Math.floor(Number(req.query.limit)) || INSIGHT_LIMIT));
+  const rows = await q(insightListSql(limit), [sev, cat, code, entity, fleet, from, to]);
+  const truncated = rows.length > limit;
+  const served = rows.slice(0, limit).map(({ still_found, cleared, ...r }) => r);
   /* Resolve the ids a finding carries into the people they name.
      ─────────────────────────────────────────────────────────────────────────
      `refs` has been stored, served and ignored since sql/schema_v31.sql. The
@@ -5089,7 +5093,7 @@ app.get('/api/insights', wrap(async (req, res) => {
   }
   res.json({
     insights: served,
-    truncated, limit: INSIGHT_LIMIT,
+    truncated, limit,
     /* How many findings the rules have stopped emitting since they last wrote
        them. Returned rather than silently dropped: a to-do list that shortens
        overnight should be able to say why it did. */
@@ -6705,14 +6709,17 @@ app.get('/api/recommendations', wrap(async (req, res) => {
      the fleet whose platform account it came from, so the newest per
      platform and type is that fleet's newest, the history count is that
      fleet's, and each row says its fleet so the shaper can check it ($1).
-     Everyone else: the statements as they were. */
+     Everyone else: the newest PER ACCOUNT, each row saying whose it is. One
+     row per platform and type kept whichever of the two Uber accounts filed
+     last and dropped the other without a word (audit, insights #13): 2 drivers
+     listed where the newest week of the other account named 6. */
   const only = typeof req.query._fmfleet === 'string' && req.query._fmfleet ? req.query._fmfleet : null;
   const rows = await q(
-    `SELECT DISTINCT ON (platform, rec_type)
+    `SELECT DISTINCT ON (platform, rec_type, fleet_id)
             platform, rec_type, period_start, period_end, org_value, target_value,
-            flagged_count, flagged, updated_at${only ? ', fleet_id' : ''}
+            flagged_count, flagged, updated_at, fleet_id
      FROM platform_recommendation${only ? ' WHERE fleet_id = $1' : ''}
-     ORDER BY platform, rec_type, period_end DESC NULLS LAST`, only ? [only] : []);
+     ORDER BY platform, rec_type, fleet_id, period_end DESC NULLS LAST`, only ? [only] : []);
   const [n] = await q(`SELECT count(*)::int history FROM platform_recommendation${only ? ' WHERE fleet_id = $1' : ''}`,
     only ? [only] : []);
   res.json({ rows, shown: rows.length, truncated: false, history: n?.history ?? rows.length });

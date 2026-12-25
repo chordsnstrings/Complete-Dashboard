@@ -274,7 +274,7 @@ export function deriveFleetName({ id, accounts = [], choice = null } = {}) {
          the key every stored row carries. */
       out.name = `Unnamed fleet — ${id}`;
       out.unnamedReason = 'No platform account is linked to this fleet yet, so no platform has named it. '
-        + 'Link one of its accounts under Set up → Fleet names.';
+        + 'Link one of its accounts in Settings → Fleet names.';
     } else {
       const first = linked[0];
       out.name = `Unnamed fleet — ${accountLabel(first)}`;

@@ -213,9 +213,9 @@ check('every Net earnings / Accounted sub-line takes the word from inFaresWord, 
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
   [daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
-    && (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 2
+    && /* one car page since the Classic twin went, 2026-12-25 */ (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
     && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
-    && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 2
+    && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1
     && /sub: k\.accounted_fares_uber_fee != null/.test(appSrc));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);

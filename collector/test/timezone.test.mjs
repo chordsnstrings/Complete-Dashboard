@@ -300,7 +300,7 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
      said "Sep 1", telling a reader the analyst had not run today. No rule
      about call shapes can ever state that. */
   check('an instant that falls on a different DATE in Dubai renders as the Dubai date',
-    /Sep\s*2\b/.test(dtStr('2026-09-01T23:10:13.470Z')), dtStr('2026-09-01T23:10:13.470Z'));
+    /\b2 Sep\b/.test(dtStr('2026-09-01T23:10:13.470Z')), dtStr('2026-09-01T23:10:13.470Z'));
 }
 
 /* ── 4. and the API agrees with it, over a real database ───────────────── */

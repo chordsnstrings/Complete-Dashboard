@@ -73,7 +73,7 @@ export function forecastRoutes(app, { q, wrap, DAYWIN }) {
       return res.json({
         ok: false,
         reason: pl || fl
-          ? `No ${who}booking has ever been collected. See Data sources for what each `
+          ? `No ${who}booking has ever been collected. See Collection health for what each `
             + 'channel last reported.'
           : 'No booking has ever been collected.',
         filtered: !!(pl || fl), platform: pl, fleet: fl, months: [],

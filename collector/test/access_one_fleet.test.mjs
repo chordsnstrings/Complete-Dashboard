@@ -294,6 +294,9 @@ console.log('\n6. /api/recommendations, /api/settings/jobs');
   const r = await narrowed('/api/recommendations', 'recommendations', { marks: false });
   check('recommendations: the newest of Egari\'s, its history count Egari\'s', r.eg.rows.length === 1
     && r.eg.rows[0].flagged_count === 2 && r.eg.history === 1 && r.all.history === 3, JSON.stringify(r.eg));
+  const acc = r.all.rows.filter((x) => x.rec_type === 'acceptance');
+  check('…and a reader of both fleets gets each account\'s newest, each saying whose it is', acc.length === 2
+    && ['ecosine', 'egari'].every((f) => acc.some((x) => x.fleet_id === f)), JSON.stringify(r.all.rows));
   const j = await narrowed('/api/settings/jobs', 'settings/jobs', { marks: false });
   check('jobs: Egari\'s, never one queued for every fleet', j.eg.jobs.length === 1 && j.eg.total === 1
     && j.eg.pending === 0 && j.eg.running === 0 && j.all.total === 3 && j.all.running === 1, JSON.stringify(j.eg));

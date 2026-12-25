@@ -144,9 +144,10 @@ console.log('\nno API rounds money to the dirham');
   check('every money column leaves the server with its fils',
     hits.length === 0, `\n      ${hits.join('\n      ')}`);
   const playbook = readFileSync(new URL('playbook_routes.js', dir), 'utf8');
-  check('the playbook’s "Chase AED … owed" title is written through aedText, not Math.round',
-    /title: `Chase \$\{aedText\(recv\.amount\)\} owed/.test(playbook)
-    && !/Chase AED \$\{Math\.round/.test(playbook));
+  /* The title carries no amount since 2026-12-25: what is owed is Accounts
+     Receivable on the page beside it, and the row's own column prints it. */
+  check('the Action list’s receivables title carries no rounded amount', /title: `Collect Accounts Receivable from/.test(playbook)
+    && !/title: `[^`]*AED/.test(playbook) && !/Math\.round\(recv\.amount\)/.test(playbook));
   check('and its measured and modelled figures are rounded to the fils',
     /aed_measured: [^\n]*\* 100\) \/ 100/.test(playbook) && /aed_modelled: [^\n]*\* 100\) \/ 100/.test(playbook));
   const ledger = readFileSync(new URL('ledger_routes.js', dir), 'utf8');

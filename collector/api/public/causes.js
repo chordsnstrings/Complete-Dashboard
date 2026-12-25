@@ -18,10 +18,10 @@
       claims to have proved anything. */
 
 import { empty, markForm, gapBars, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, pill, note, dayStr, dateStr, dtStr, fmt, pct,
+import { el, esc, panel, loading, tableFrom, pill, note, dayStr, dateStr, dtStr, fmt, pct,
   sourceLabel, countOf, plural, signed, verdict, money } from './ui.js';
 import { api, qChan, href, hrefFilter } from './data.js';
-import { contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 
 /* How much of a partial month is actually in the record.
    ─────────────────────────────────────────────────────────────────────────
@@ -190,8 +190,8 @@ function trendChart(host, months, onPick) {
 }
 
 /* ── one break, decomposed ───────────────────────────────────────────────── */
-function breakCard(b, { ak = false } = {}) {
-  const unit = ak && b.platform === 'fms' ? 'journeys' : 'trips';
+function breakCard(b) {
+  const unit = b.platform === 'fms' ? 'journeys' : 'trips';
   const a = ATTRIBUTION[b.attribution] || ATTRIBUTION.mixed;
   const rose = b.change_pct >= 0;
   const dir = rose ? 'rose' : 'fell';
@@ -245,10 +245,9 @@ export async function renderCauses(root) {
      driver by month; the break cards folded after four; the events, the gaps
      and the fewer-drivers table unchanged; a † band. Whole record, all
      channels, as before. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, 'The whole record') : null;
-  const vcHost = ak ? AKB.vHost : el('div'); if (!ak) root.append(vcHost);
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, 'The whole record');
+  const vcHost = AKB.vHost; 
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   /* The caption named the wrong mark: it said "Hatched columns are months we
      hold no data for", and the chart draws those months as OUTLINES and
      hatches the PARTIAL months — so a reader looking for the hole was sent to
@@ -257,10 +256,10 @@ export async function renderCauses(root) {
   const trend = panel('Trips per month', 'Click a month to see what was happening. Outlined columns are '
     + 'months we hold no data for; hatched ones are partial months, with fewer days than the bars beside them.');
   root.append(trend.panel);
-  const decoP = ak ? panel('What moved, at each break', 'Each real break split into the part the change in headcount explains and the part the change in bookings per driver explains; the two add to the change.', 'causes-deco') : null;
-  const drvP = ak ? panel('How many drivers', 'Drivers who took a booking, month by month.', 'causes-drivers') : null;
-  const perP = ak ? panel('What each one did', 'Bookings per driver, month by month.', 'causes-per') : null;
-  if (ak) { root.append(decoP.panel); const g0 = el('div', 'grid g2'); g0.append(drvP.panel, perP.panel); root.append(g0); }
+  const decoP = panel('What moved, at each break', 'Each real break split into the part the change in headcount explains and the part the change in bookings per driver explains; the two add to the change.', 'causes-deco');
+  const drvP = panel('How many drivers', 'Drivers who took a booking, month by month.', 'causes-drivers');
+  const perP = panel('What each one did', 'Bookings per driver, month by month.', 'causes-per');
+  root.append(decoP.panel); const g0 = el('div', 'grid g2'); g0.append(drvP.panel, perP.panel); root.append(g0);
   const gapP = panel('Coverage gaps', 'Stretches with no trips from any source. These are collection holes, not quiet months.');
   const g = el('div', 'grid g23'); root.append(g);
   const brk = panel('Big jumps between months', 'Moves above 30% from one month to the next, split into drivers and work'); g.append(brk.panel);
@@ -366,8 +365,7 @@ export async function renderCauses(root) {
       tone: biggest.boundary_artifact ? null
         : Math.abs(biggest.change_pct) > 60 ? 'critical' : 'warn' } : null,
   ];
-  if (ak) causesGlance(kpiHost, CAUSE_TILES, { biggest, observed, figure: causesFigure });
-  else kpiHost.replaceWith(kpiRow(CAUSE_TILES));
+  causesGlance(kpiHost, CAUSE_TILES, { biggest, observed, figure: causesFigure });
 
   /* Hoisted out of the dead branch. This warning only rendered when the stored
      decomposition was ABSENT, which is the one case where the reader is
@@ -552,14 +550,14 @@ export async function renderCauses(root) {
     ]));
   } else {
     const cards = stored.sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 12);
-    if (ak && cards.length > 4) {
+    if (cards.length > 4) {
       /* Folded after four — nothing removed, the page shorter. */
-      cards.slice(0, 4).forEach((b) => brk.body.append(breakCard(b, { ak })));
+      cards.slice(0, 4).forEach((b) => brk.body.append(breakCard(b)));
       const more = el('details', 'causes-fold');
       more.append(el('summary', 'cap', `Show the other ${cards.length - 4} ${cards.length - 4 === 1 ? 'break' : 'breaks'}`));
-      cards.slice(4).forEach((b) => more.append(breakCard(b, { ak })));
+      cards.slice(4).forEach((b) => more.append(breakCard(b)));
       brk.body.append(more);
-    } else cards.forEach((b) => brk.body.append(breakCard(b, { ak })));
+    } else cards.forEach((b) => brk.body.append(breakCard(b)));
   }
 
   /* ── gaps ── */
@@ -625,10 +623,8 @@ export async function renderCauses(root) {
   }
 
   webLeadsPanel(webP.body, webLeads);
-  if (ak) {
-    causesCharts(decoP, drvP, perP, months, allBreaks);
-    causesAbsence(root, { months, allBreaks, stored });
-  }
+  causesCharts(decoP, drvP, perP, months, allBreaks);
+  causesAbsence(root, { months, allBreaks, stored });
 }
 
 /* Only an http(s) address becomes a link. The collector keeps a url only when

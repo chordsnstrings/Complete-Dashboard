@@ -26,9 +26,10 @@
    it with the sentence explaining it; the page prints that sentence rather
    than inventing its own. */
 import { gapBars, dec, scatter } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, verdict, tabBar,
-  money, fmt, dateStr, plural, countOf, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, delta } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, verdict, tabBar,
+  money, fmt, dateStr, plural, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, delta } from './ui.js';
 import { api, state, href } from './data.js';
+import { dayMonth, monthYear } from './tz.js';
 
 const ordinal = (n) => {
   const v = Math.round(Number(n));
@@ -43,9 +44,8 @@ const periodLabel = (iso, grain) => (grain === 'month'
 /* SHORT, because these are axis labels on a thirteen-bar chart and the chart
    truncates what it cannot fit — "Jun 22, 20…" under every bar says nothing
    the reader can use. Day and month for a week, month and year for a month. */
-const periodShort = (iso, grain) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB',
-  grain === 'month' ? { month: 'short', year: '2-digit', timeZone: 'UTC' }
-    : { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const periodShort = (iso, grain) => (grain === 'month' ? monthYear(iso, { short: true })
+  : dayMonth(`${iso}T12:00:00Z`, { year: false }));
 
 /* A driver cell that is always openable, and it opens the RECORD tab.
    ─────────────────────────────────────────────────────────────────────────
@@ -116,9 +116,7 @@ function moversPanel(host, d) {
           /* Under the contract a difference carries its glyph AND its sign,
              in the colour of its meaning (L3); the old skin's amber had no
              minus at all. */
-          if (contract()) return delta(v, { d: 0 });
-          const cls = v > 0 ? 'good' : 'warn';
-          return `<span class="${cls}">${v > 0 ? '▲' : '▼'} ${fmt(Math.abs(v))}</span>`;
+          return delta(v, { d: 0 });
         } },
       /* WHY, in the same row. "Down 18" sends somebody to look; "down 18, and
          14 of it is two fewer days" tells them what to ask about. */
@@ -244,14 +242,8 @@ function rankTable(host, rows, basis, d) {
       render: (r) => {
         if (r.z == null) return `<span class="dim">${esc(r.no_verdict || 'no baseline yet')}</span>`;
         const v = Math.round(r.split?.total ?? 0);
-        if (contract()) {
-          return r.changed ? delta(v, { d: 0 })
-            : `<span class="dim">${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} within range</span>`;
-        }
-        const cls = !r.changed ? 'dim' : v > 0 ? 'good' : 'warn';
-        const arrow = v > 0 ? '▲' : v < 0 ? '▼' : '─';
-        return `<span class="${cls}">${arrow} ${fmt(Math.abs(v))}</span>`
-          + (r.changed ? '' : ' <span class="dim">within range</span>');
+        return r.changed ? delta(v, { d: 0 })
+          : `<span class="dim">${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} within range</span>`;
       } },
   ];
   host.append(tableFrom(sorted, cols, { compact: true, sortable: true,
@@ -288,16 +280,14 @@ export async function renderPerformance(root, periodParam) {
      with a glyph and a minus; the trend with a period nobody measured drawn
      as a gap, and active drivers as their own chart; How to read this kept;
      a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
-  const vHost = ak ? AKB.vHost : el('div');
-  if (!ak) root.append(vHost);
+  const AKB = glanceBand(root, null);
+  const vHost = AKB.vHost;
   loading(vHost);
-  const kHost = el('div'); (ak ? AKB.tilesHost : root).append(kHost);
+  const kHost = el('div'); (AKB.tilesHost).append(kHost);
   /* The period chips are chrome under the contract: above the band whose
      verdict they choose, beside the grain tabs. */
-  const pick = el('div'); if (ak) root.insertBefore(pick, AKB.band); else root.append(pick);
-  const scP = ak ? panel('Every driver, jobs against gross revenue', 'One dot per driver whose fares can be placed; a name opens their record', 'perf-scatter') : null;
+  const pick = el('div'); root.insertBefore(pick, AKB.band);
+  const scP = panel('Every driver, jobs against gross revenue', 'One dot per driver whose fares can be placed; a name opens their record', 'perf-scatter');
   if (scP) root.append(scP.panel);
   const mv = panel('Who is doing something different',
     `Measured against each driver’s own previous periods, not against each other`);
@@ -408,7 +398,7 @@ export async function renderPerformance(root, periodParam) {
     { key: 'perf-bar', label: 'The bar', value: `${dec(d.movement.threshold, 1)}σ`,
       sub: `one-in-twenty, spread across ${fmt(d.movement.tested)} drivers` },
   ];
-  if (ak) {
+  {
     kHost.remove();
     const none = `nobody accepted work in ${periodLabel(d.period, grain)}`;
     const at = d.periods.findIndex((x) => x.period === d.period);
@@ -430,7 +420,7 @@ export async function renderPerformance(root, periodParam) {
             : DELTA[x.key] ? { ...x, delta: DELTA[x.key] } : x));
     glance(AKB.tilesHost, bandTiles(list).tiles);
     perfScatter(scP.body, d);
-  } else kHost.replaceWith(kpiRow(PERF_TILES));
+  }
 
   moversPanel(mv.body, d);
   rankTable(jb.body, d.rows, 'jobs', d);
@@ -442,8 +432,8 @@ export async function renderPerformance(root, periodParam) {
   const series = d.periods.map((p) => ({
     period: periodShort(p.period, grain),
     iso: p.period,
-    median: ak && p.jobs_median == null ? null : (p.jobs_median || 0),
-    none: ak && p.jobs_median == null,
+    median: p.jobs_median == null ? null : (p.jobs_median || 0),
+    none: p.jobs_median == null,
     drivers: p.drivers || 0,
     /* The period in progress is drawn as unfinished (hollow in the old skin,
        a hatch in its own colour under Arkiv), the same way it is on a
@@ -456,7 +446,7 @@ export async function renderPerformance(root, periodParam) {
   }));
   gapBars(trend.body, series, {
     x: 'period', y: 'median', label: 'jobs for the middle driver',
-    ...(ak ? { gapKey: 'none', gapLabel: 'nobody worked this period' } : {}),
+    gapKey: 'none', gapLabel: 'nobody worked this period',
     inProgress: false,
     onClick: (row) => { location.hash = href('performance', row.iso, null, { grain }).slice(1); },
     aria: `Jobs done by the middle driver each ${L}`,
@@ -472,14 +462,12 @@ export async function renderPerformance(root, periodParam) {
     + `from ${fmt(done[0]?.drivers ?? 0)} to ${fmt(done[done.length - 1]?.drivers ?? 0)} `
     + `over the ${countOf(done.length, 'finished ' + L)} here, and a total would move with it — `
     + 'which would be read as every driver improving. Click a bar to rank that period.'));
-  if (ak) {
-    /* Active drivers per period as its own small chart, never a second axis
-       on the median's. */
-    const box = el('div');
-    trend.body.append(el('h4', 'sub', `Active drivers, ${L} by ${L}`), box);
-    gapBars(box, series.map((x) => ({ ...x, n: x.drivers })), { x: 'period', y: 'n', label: 'active drivers',
-      inProgress: false, aria: `Drivers who accepted work each ${L}` });
-  }
+  /* Active drivers per period as its own small chart, never a second axis
+     on the median's. */
+  const box = el('div');
+  trend.body.append(el('h4', 'sub', `Active drivers, ${L} by ${L}`), box);
+  gapBars(box, series.map((x) => ({ ...x, n: x.drivers })), { x: 'period', y: 'n', label: 'active drivers',
+    inProgress: false, aria: `Drivers who accepted work each ${L}` });
 
   const how = panel('How to read this', 'Every rule here is measured on this fleet, not assumed');
   root.append(how.panel);
@@ -503,7 +491,7 @@ export async function renderPerformance(root, periodParam) {
     + 'Revenue page and on each driver’s Earnings tab.');
   how.body.innerHTML = '';
   how.body.append(ul);
-  if (ak) perfAbsence(root, d, grain);
+  perfAbsence(root, d, grain);
 }
 
 /* ── #performance under the page contract ────────────────────────────────── */

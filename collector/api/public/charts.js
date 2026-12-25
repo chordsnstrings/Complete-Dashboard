@@ -6,7 +6,7 @@ const tt = () => document.getElementById('tt');
    CSS background to TRANSPARENT — so the seventh slice of a donut went black
    and a bar coloured `--s8` disappeared entirely. Both are now defined; this
    list and the palette must stay in step. */
-import { TZ, dubaiDay } from './tz.js';
+import { TZ, dubaiDay, dayMonth } from './tz.js';
 import { WASH_ALPHA, CHANNEL_ORDER, channelKey, sequentialIndex, deltaE } from './tokens.js';
 /* The eight categorical SLOTS, asked for by position (STEP 2).
    ─────────────────────────────────────────────────────────────────────────
@@ -650,7 +650,12 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
      makes a direct label mandatory on any FMS mark. The line breaks at an
      uncollected day (a GAP, §5) and where the measure is missing. Opt-in:
      no existing caller passes it, so no chart drawn today changes. */
-  secondaryLine = null } = {}) {
+  secondaryLine = null,
+  /* A bar in TWO PARTS: `{ key, color, words }` paints the part of each bar
+     beyond `key` in a second fill, from the top, so completed and cancelled
+     bookings stand in one bar whose height is still every booking. Not on an
+     unfinished bar, whose hatch says something else. */
+  part = null } = {}) {
   host.innerHTML = '';
   if (!data.length) return empty(host);
   const axisF = axisFmt || valueFmt;
@@ -769,7 +774,8 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
     const clipped = d.partial === true && +d.days > 0 && +d.days < +d.of_days;
     const derivedBar = !!(hatchIf && hatchIf(d));
     const live = (inProgress && i === data.length - 1 && isToday(d[x])) || clipped || derivedBar;
-    const paint = !live ? { fill: `var(${color})` }
+    const split = part && !live && d[part.key] != null ? Math.max(0, Math.min(+d[y] || 0, +d[part.key] || 0)) : null;
+    const paint = !live ? { fill: `var(${split == null ? color : part.color})` }
       : form.unfinished === 'hatch'
         ? { fill: hatchOf(color), stroke: `var(${color})`, 'stroke-width': 1 }
         : { fill: 'var(--surface-2)', stroke: `var(${color})`, 'stroke-width': 1.5, 'stroke-dasharray': '3 2' };
@@ -782,9 +788,15 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
         : derivedBar ? ` — ${esc(hatchNote)}`
           : live ? ` <b>so far</b>, at ${esc(nowHHMM())} Dubai — this day is still being collected`
           : ''}${
+      split == null ? '' : `<br>${fmt(split)} ${esc(part.words[0])}, ${fmt((+d[y] || 0) - split)} ${esc(part.words[1])}`}${
       secondary && +d[secondary] ? `<br>${fmt(d[secondary])} ${esc(secondaryLabel)}` : ''}`,
     onClick && (() => onClick(d)));
     svg.append(r);
+    if (split) {
+      const ph = Math.max(1, ih * split / max);
+      svg.append(mk('rect', { x: cx, y: pt + ih - ph, width: bw, height: ph, fill: `var(${color})`,
+        'pointer-events': 'none', 'data-part': part.key }));
+    }
     /* The shared rule, which carries the tail guard this function never had:
        on a 24-bucket chart the thinning drew 22:00 and the forced last label
        drew 23:00, and the two printed on top of each other. */
@@ -870,6 +882,50 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
     ].filter(Boolean).join(' ');
     host.append(c);
   }
+}
+
+/* ── two days, one pair of bars per hour ─────────────────────────────────
+   #compare drew each measure as two charts, one above the other, and the eye
+   cannot match 14:00 on one with 14:00 on the other. Here the two bars of an
+   hour stand side by side on one scale: `a` in the first colour, `b` in the
+   second. A side that has not been reached (`gapA`, `gapB`) is an outline of
+   the full height, never a bar of zero; a side holding an estimate (`estA`,
+   `estB`) is hatched in its own colour, as everywhere else. */
+export function pairBars(host, data, opts = {}) {
+  const { x = 'x', names = ['', ''], colors = ['--ink', '--grey'], label = '', valueFmt = (v) => fmt(v), axisFmt = null,
+    gapLabel = 'not reached yet', estNote = 'part of it is an estimate', aria = null, onClick = null } = opts;
+  host.innerHTML = '';
+  if (!data.length) return empty(host);
+  const form = markForm();
+  whenLaidOut(host, form, () => pairBars(host, data, opts));
+  const { W, H } = chartBox(host);
+  const axisF = axisFmt || valueFmt;
+  const raw = Math.max(...data.map((d) => Math.max(+d.a || 0, +d.b || 0))) || 1;
+  const pl = axisGutter(yTicks({ hi: raw }).map((v) => axisF(v))), pr = 12, pt = 18, pb = 34;
+  const iw = W - pl - pr, ih = H - pt - pb, step = iw / data.length;
+  const bw = Math.max(2, Math.min(14, (step * 0.78) / 2)), gap = bw > 4 ? 1 : 0.5;
+  const svg = name(mk('svg', { viewBox: `0 0 ${W} ${H}` }), aria);
+  const hatchOf = hatches(svg, form);
+  const { max } = yAxis(svg, { hi: raw, pl, pr, pt, ih, W, fmt: axisF });
+  const xAt = new Set(xTickIndices(data.length, tickTarget(data.map((d) => shortLabel(d[x])), iw, form)));
+  data.forEach((d, i) => {
+    const mid = pl + step * i + step / 2;
+    const say = (side) => (d[side === 'a' ? 'gapA' : 'gapB'] ? gapLabel
+      : `<b>${valueFmt(+d[side] || 0)}</b>${d[side === 'a' ? 'estA' : 'estB'] ? ` (${esc(estNote)})` : ''}`);
+    const tip = `${esc(d[x])}${label ? `, ${esc(label)}` : ''}<br>${esc(names[0])}: ${say('a')}<br>${esc(names[1])}: ${say('b')}`;
+    [['a', mid - bw - gap / 2, d.gapA, d.estA], ['b', mid + gap / 2, d.gapB, d.estB]].forEach(([side, bx, isGap, est], s) => {
+      const v = +d[side] || 0, h = isGap ? ih : v ? Math.max(ih * v / max, 1) : 0;
+      const node = isGap
+        ? mk('path', { d: endedBar(bx + 0.5, pt + 0.5, Math.max(bw - 1, 1), ih - 0.5, form.end), fill: 'none', stroke: 'var(--abs-outline)',
+          'stroke-width': 1, 'pointer-events': 'all', 'data-absent': '' })
+        : mk('path', { d: endedBar(bx, pt + ih - h, bw, h, Math.min(form.end, bw / 2)), 'data-rise': '', 'data-side': side,
+          ...(est ? { fill: hatchOf(colors[s]), stroke: `var(${colors[s]})`, 'stroke-width': 1 } : { fill: `var(${colors[s]})` }) });
+      interactive(node, tip, onClick && (() => onClick(d, side)));
+      svg.append(node);
+    });
+    if (xAt.has(i)) svg.append(txt(mid, H - 10, shortLabel(d[x]), 'axis', 'middle'));
+  });
+  host.append(svg);
 }
 
 /* ── line / area (trend) ── */
@@ -1657,7 +1713,7 @@ function shortLabel(v) {
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     const d = new Date(s);
     if (Number.isNaN(d.getTime())) return s;
-    const day = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: TZ });
+    const day = dayMonth(d, { year: false });
     /* An axis label carries its year when it is not this year. Over a
        twelve-month window the axis read "Aug 25 … Aug 25" — the first and last
        tick identical, a year apart — which makes a trend chart unreadable in

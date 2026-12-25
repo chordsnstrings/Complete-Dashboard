@@ -346,6 +346,12 @@ check('yesterday under and settled: red, with ▼ and the word',
 const vOver = view(m3, sep('2026-09-11'));
 check('yesterday over and settled: green, with ▲ and the word', cellOf(vOver, 'yesterday').tone === 'over'
   && /^▲ Over by AED /.test(cellOf(vOver, 'yesterday').value), j(cellOf(vOver, 'yesterday')));
+/* One verdict for a day on every screen: against the plan as set, not the
+   catch-up target. The phone's card held 24 December to the catch-up and said
+   AED 51,998.57 under for the day the desktop called 17,684.22 under. */
+const caught = (earned) => cellOf(view(m3, { ...sep('2026-09-11'), settled: true, plan: 100, needed: 200, earned, diff: earned - 200, verdict: 'under', pct: earned / 2 }), 'yesterday');
+check('yesterday is judged against its plan as set, not the catch-up target: 90 of 100 is 10 under, 110 is over',
+  caught(90).value === '▼ Under by AED 10.00' && /^90\.00 of 100\.00 planned · 90\.0%$/.test(caught(90).subs[0].text) && caught(110).value === '▲ Over by AED 10.00' && caught(110).tone === 'over', j([caught(90), caught(110)]));
 const vWait = view(m3, sep('2026-09-13'));
 check('yesterday not settled: neither colour, and what it waits for', cellOf(vWait, 'yesterday').tone === 'wait'
   && cellOf(vWait, 'yesterday').value === 'Not settled yet'
@@ -471,7 +477,7 @@ check('a role without booking counts: every trip figure withheld, and the trips 
 /* ── 11. one Action-list query ─────────────────────────────────────────── */
 const server = readFileSync('api/server.js', 'utf8');
 check('the Action list route and the workbook read one query (api/insights_sql.js)',
-  /insightListSql\(INSIGHT_LIMIT\)/.test(server) && !/`WITH run AS \(/.test(server.slice(server.indexOf("app.get('/api/insights'"), server.indexOf("app.get('/api/insights/summary'"))));
+  /insightListSql\(limit\)/.test(server) && !/`WITH run AS \(/.test(server.slice(server.indexOf("app.get('/api/insights'"), server.indexOf("app.get('/api/insights/summary'"))));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 api.server.close();

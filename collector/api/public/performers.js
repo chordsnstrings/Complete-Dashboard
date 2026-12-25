@@ -35,9 +35,9 @@
       hours at all — 232 of 241 people have none — so what is shown is time
       carrying someone, measured from the trips, and it is labelled that. */
 import { hbars, gapBars, barChart, scatter, areaChart } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, entity, money,
+import { el, esc, panel, loading, tableFrom, pill, entity, money,
   fmt, empty, noneChosen, sourceLabel, dateStr, verdict, countOf,
-  UBER_FARE_WHY, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, dayStr, swatch, pct, sourceToken, chanChip } from './ui.js';
+  UBER_FARE_WHY, glance, glanceBand, bandTiles, absenceBand, pageFoot, dayStr, swatch, pct, sourceToken, chanChip } from './ui.js';
 import { CHANNEL_ORDER } from './tokens.js';
 import { TZ } from './tz.js';
 import { q, href, state } from './data.js';
@@ -121,19 +121,18 @@ export async function renderPerformers(root, band) {
      completion scatter and the channels; the two ends; Not ranked; a † band
      carrying the basis, coverage and hours notes (and, on Low, the warning
      word for word). How the ranking is computed does not change. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
-  const kh = el('div', 'kpis'); if (!ak) root.append(kh);
-  const heroP = ak ? panel(top ? 'The top twelve' : 'The bottom twelve', 'On the page\u2019s own basis; a name opens that person\u2019s week', 'perf-hero') : null;
-  const shapeP2 = ak ? panel(top ? 'How the week\u2019s work concentrates' : 'How much of the week each driver worked',
-    top ? 'Share of the week\u2019s bookings run by the busiest people, busiest first' : 'People by days worked, one to seven', 'perf-shape') : null;
-  if (ak) root.append(heroP.panel, shapeP2.panel);
+  const AKB = glanceBand(root, null);
+  const kh = el('div', 'kpis'); 
+  const heroP = panel(top ? 'The top twelve' : 'The bottom twelve', 'On the page\u2019s own basis; a name opens that person\u2019s week', 'perf-hero');
+  const shapeP2 = panel(top ? 'How the week\u2019s work concentrates' : 'How much of the week each driver worked',
+    top ? 'Share of the week\u2019s bookings run by the busiest people, busiest first' : 'People by days worked, one to seven', 'perf-shape');
+  root.append(heroP.panel, shapeP2.panel);
   const listP = panel(top ? 'Ranked highest' : 'Ranked lowest',
     `Net earnings per day worked, over the last complete week. At least ${MIN_DAYS} days `
     + `and ${MIN_BOOKINGS} bookings — click any row for the week in detail.`);
   root.append(listP.panel);
-  const compP = ak && !top ? panel('Completion against bookings', `One dot per ranked person with at least ${SHOW_AT} bookings`, 'perf-comp') : null;
-  const chanP = ak && !top ? panel('Which channels the week\u2019s work came from', 'People who drove on each channel this week', 'perf-chan') : null;
+  const compP = !top ? panel('Completion against bookings', `One dot per ranked person with at least ${SHOW_AT} bookings`, 'perf-comp') : null;
+  const chanP = !top ? panel('Which channels the week\u2019s work came from', 'People who drove on each channel this week', 'perf-chan') : null;
   if (compP) root.append(compP.panel, chanP.panel);
   const shapeP = panel('Best and worst, side by side',
     'The same measures for the ranked group, best and worst, side by side');
@@ -190,7 +189,6 @@ export async function renderPerformers(root, band) {
   const rate = basis.of;
   /* Under the contract the swap is said in the † band, and on the verdict,
      the tile and the column as before. */
-  if (basis.why && !ak) head.append(note(basis.why, 'warn'));
   /* The caption was written before the fetch, when the measure was not yet
      known. It names the measure, so it is corrected here rather than left
      describing a ranking the page is not showing. */
@@ -223,7 +221,7 @@ export async function renderPerformers(root, band) {
     const base = Math.min(Math.abs(lR ?? 0), Math.abs(oR ?? 0));
     const spread = lR != null && oR != null && base
       ? Math.round((Math.abs(lR - oR) / base) * 100) : null;
-    verdict(ak ? AKB.vHost : head, {
+    verdict(AKB.vHost, {
       claim: led
         ? `${led.driver_name || 'Somebody'} ${basis.verb(top)} per day worked`
         : 'Nobody worked enough of this week to rank',
@@ -268,44 +266,42 @@ export async function renderPerformers(root, band) {
     })(),
       sub: 'between the best and the worst of the ranked' },
   ];
-  if (ak) {
-    const extra = top
-      ? { label: 'Worked all seven days', value: `${fmt(rows.filter((r) => Number(r.days_worked) >= 7).length)} of ${fmt(rows.length)}`,
-        sub: 'of everybody who drove this week' }
-      : (() => {
-        const bk = rows.map((r) => Number(r.bookings) || 0).sort((a, b) => a - b);
-        const qn = Math.ceil(bk.length / 4);
-        const tot = bk.reduce((a, n) => a + n, 0);
-        return tot ? { label: 'The bottom quarter\u2019s share', value: pct((bk.slice(0, qn).reduce((a, n) => a + n, 0) / tot) * 100, 1),
-          sub: `of the week\u2019s bookings, run by the ${fmt(qn)} who ran least — an even fleet would give them 25%` }
-          : { label: 'The bottom quarter\u2019s share', na: 'no booking this week to share' };
-      })();
-    const vf = AKB.vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
-    const drawTiles = (prev) => {
-      AKB.tilesHost.innerHTML = '';
-      const list = PERFS_TILES.map((x) => {
-        if (!prev) return x;
-        if (x.label === 'People ranked') return { ...x, delta: { value: ranked.length - prev.ranked, kind: 'change', d: 0, of: 'on the week before' } };
-        if (x.label === 'Fleet per day worked' && basis.money && prev.money && prev.perDay != null) {
-          return { ...x, delta: { value: Number(t.aed_per_day_worked) - prev.perDay, kind: 'change', d: 2, of: 'on the week before' } };
-        }
-        return x;
-      });
-      glance(AKB.tilesHost, bandTiles([...list, extra], { figure: vf,
-        reasons: { 'Fleet per day worked': NO_MONEY,
-          Spread: ranked.length < 2 ? 'fewer than two people ranked, so there are no two ends'
-            : `the lowest rate ranked is ${basis.fmt(Math.min(rate(ranked[0]) || 0, rate(ranked[ranked.length - 1]) || 0))}, and a multiple of nothing is not a number` } }).tiles);
-    };
-    drawTiles(null);
-    perfsPrev(wk, basis).then((prev) => { if (prev && AKB.tilesHost.isConnected) drawTiles(prev); });
-    perfsHero(heroP.body, ranked, rate, basis, wk);
-    if (top) perfsConcentration(shapeP2.body, rows);
-    else {
-      perfsDays(shapeP2.body, rows);
-      perfsCompletion(compP.body, ranked, wk);
-      perfsChannels(chanP.body, rows);
-    }
-  } else kh.replaceWith(kpiRow(PERFS_TILES));
+  const extra = top
+    ? { label: 'Worked all seven days', value: `${fmt(rows.filter((r) => Number(r.days_worked) >= 7).length)} of ${fmt(rows.length)}`,
+      sub: 'of everybody who drove this week' }
+    : (() => {
+      const bk = rows.map((r) => Number(r.bookings) || 0).sort((a, b) => a - b);
+      const qn = Math.ceil(bk.length / 4);
+      const tot = bk.reduce((a, n) => a + n, 0);
+      return tot ? { label: 'The bottom quarter\u2019s share', value: pct((bk.slice(0, qn).reduce((a, n) => a + n, 0) / tot) * 100, 1),
+        sub: `of the week\u2019s bookings, run by the ${fmt(qn)} who ran least — an even fleet would give them 25%` }
+        : { label: 'The bottom quarter\u2019s share', na: 'no booking this week to share' };
+    })();
+  const vf = AKB.vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
+  const drawTiles = (prev) => {
+    AKB.tilesHost.innerHTML = '';
+    const list = PERFS_TILES.map((x) => {
+      if (!prev) return x;
+      if (x.label === 'People ranked') return { ...x, delta: { value: ranked.length - prev.ranked, kind: 'change', d: 0, of: 'on the week before' } };
+      if (x.label === 'Fleet per day worked' && basis.money && prev.money && prev.perDay != null) {
+        return { ...x, delta: { value: Number(t.aed_per_day_worked) - prev.perDay, kind: 'change', d: 2, of: 'on the week before' } };
+      }
+      return x;
+    });
+    glance(AKB.tilesHost, bandTiles([...list, extra], { figure: vf,
+      reasons: { 'Fleet per day worked': NO_MONEY,
+        Spread: ranked.length < 2 ? 'fewer than two people ranked, so there are no two ends'
+          : `the lowest rate ranked is ${basis.fmt(Math.min(rate(ranked[0]) || 0, rate(ranked[ranked.length - 1]) || 0))}, and a multiple of nothing is not a number` } }).tiles);
+  };
+  drawTiles(null);
+  perfsPrev(wk, basis).then((prev) => { if (prev && AKB.tilesHost.isConnected) drawTiles(prev); });
+  perfsHero(heroP.body, ranked, rate, basis, wk);
+  if (top) perfsConcentration(shapeP2.body, rows);
+  else {
+    perfsDays(shapeP2.body, rows);
+    perfsCompletion(compP.body, ranked, wk);
+    perfsChannels(chanP.body, rows);
+  }
 
   listP.body.innerHTML = '';
   if (!ranked.length) {
@@ -327,9 +323,9 @@ export async function renderPerformers(root, band) {
           + entity('driver', r.driver_ext_id, r.driver_name) },
       /* Under the contract: text, with a swatch where it is a channel — text
          never wears the channel's colour, and a pill is a state. */
-      { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? (ak ? esc(sourceLabel(r.fleet_id)) : pill(sourceLabel(r.fleet_id))) : '—') },
+      { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? (esc(sourceLabel(r.fleet_id))) : '—') },
       { label: 'Platforms', key: 'platforms',
-        render: (r) => (ak ? chipsOf(r.platforms) : (r.platforms || []).map((x) => pill(sourceLabel(x))).join(' ')) || '—' },
+        render: (r) => (chipsOf(r.platforms)) || '—' },
       { label: basis.column, key: '_rate', num: true, render: (r) => basis.fmt(rate(r)) },
       /* `absent` rather than a column of dashes: on a week the statements do
          not reach, every money cell is empty and the reader is owed the reason
@@ -348,7 +344,7 @@ export async function renderPerformers(root, band) {
       { label: 'Standing', key: 'state',
         absent: 'no channel published a standing for these people — the roster snapshot carries '
           + 'one only for accounts a provider has judged',
-        render: (r) => (r.state ? pill(r.state, r.can_earn === false && !ak ? 'warn' : null) : '—') },
+        render: (r) => (r.state ? pill(r.state, null) : '—') },
     ], {
       /* The week travels with the click. Without it a reader who picked March,
          read the ranking and opened somebody in it landed on that person's
@@ -425,12 +421,7 @@ export async function renderPerformers(root, band) {
     + 'licence had lapsed — the standing and days columns are there for exactly that, and '
     + 'they should be read before anyone is spoken to.';
   const cov = d.coverage;
-  if (ak) { perfsAbsence(root, { top, basis, warnLow, cov, t, wk, ranked }); return; }
-  if (!top) {
-    root.append(note(warnLow, 'warn'));
-  }
-  if (cov && cov.note) root.append(el('p', 'cap', esc(cov.note)));
-  if (t.hours_note) root.append(el('p', 'cap', esc(t.hours_note)));
+  perfsAbsence(root, { top, basis, warnLow, cov, t, wk, ranked }); return;
 }
 
 /* ── top- and low-performers under the page contract ─────────────────────── */
@@ -555,10 +546,9 @@ export async function renderPerformer(root, id, week) {
      the day-by-day table (which keeps its eleven columns and gains Fares);
      fares per day; areas without "(unrecorded)" drawn as a place; a † band.
      One extra request, the same /api/economics/drivers the ranking makes. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
-  const kh = el('div', 'kpis'); (ak ? AKB.tilesHost : root).append(kh);
-  const weekP = ak ? panel('The week, as carrying and waiting', 'Hours carrying someone each day, with the hours waiting between jobs drawn over them', 'perf-week') : null;
+  const AKB = glanceBand(root, null);
+  const kh = el('div', 'kpis'); (AKB.tilesHost).append(kh);
+  const weekP = panel('The week, as carrying and waiting', 'Hours carrying someone each day, with the hours waiting between jobs drawn over them', 'perf-week');
   if (weekP) root.append(weekP.panel);
   /* Full width. Ten columns of a day — including the two waiting columns —
      do not fit in 2fr of a 2:1 split, and the ones pushed off the edge were
@@ -606,11 +596,9 @@ export async function renderPerformer(root, id, week) {
         : 'measured from each dropoff to the next request' },
   ];
   let econ = null;
-  if (ak) {
-    kh.remove();
-    econ = await performerGlance(AKB, PERF_TILES, p, id);
-    performerWeek(weekP.body, days);
-  } else kh.replaceWith(kpiRow(PERF_TILES));
+  kh.remove();
+  econ = await performerGlance(AKB, PERF_TILES, p, id);
+  performerWeek(weekP.body, days);
 
   dayP.body.innerHTML = '';
   if (!days.length) {
@@ -649,9 +637,9 @@ export async function renderPerformer(root, id, week) {
       { label: 'Vehicle', key: 'plates',
         render: (r) => (r.plates || []).map((x) => entity('vehicle', x, x)).join(', ') || '—' },
       /* Under the contract the day's fares, which the live table never had. */
-      ...(ak ? [{ label: 'Fares', key: 'fares', num: true,
+      ...([{ label: 'Fares', key: 'fares', num: true,
         render: (r) => (r.fares ? money(r.fares)
-          : `<span class="ent-off" title="no booking of theirs on this day carries a fare — ${UBER_FARE_WHY}">—</span>`) }] : []),
+          : `<span class="ent-off" title="no booking of theirs on this day carries a fare — ${UBER_FARE_WHY}">—</span>`) }]),
     ]));
     /* An overlap is a real dispatch, not dirty data — the next request came in
        before the current dropoff — so it is stated rather than smoothed away.
@@ -695,12 +683,12 @@ export async function renderPerformer(root, id, week) {
   const areasAll = (p.areas || []).filter((a) => a.picked_up > 0);
   /* "(unrecorded)" is not a place: under the contract it is counted in the
      caption rather than drawn as a bar beside the real ones. */
-  const unrec = ak ? areasAll.filter((a) => /^\(?unrecorded\)?$/i.test(String(a.area || '').trim())) : [];
-  const areas = ak ? areasAll.filter((a) => !unrec.includes(a)) : areasAll;
+  const unrec = areasAll.filter((a) => /^\(?unrecorded\)?$/i.test(String(a.area || '').trim()));
+  const areas = areasAll.filter((a) => !unrec.includes(a));
   if (!areas.length) empty(areaP.body, 'No pickup address on any booking this week.');
   else {
     hbars(areaP.body, areas.slice(0, 12).map((a) => ({ label: a.area, n: a.picked_up })),
-      { valueFmt: (v) => `${fmt(v)} pickups`, ...(ak ? { signed: false, color: '--mk-fill' } : {}) });
+      { valueFmt: (v) => `${fmt(v)} pickups`, signed: false, color: '--mk-fill' });
     if (unrec.length) {
       areaP.body.append(el('p', 'cap', `${fmt(unrec.reduce((a, x) => a + x.picked_up, 0))} pickups carry no recorded address and are not drawn as a place.`));
     }
@@ -728,7 +716,7 @@ export async function renderPerformer(root, id, week) {
       + 'and the earliest observation is the first time we looked and saw them, not the moment '
       + 'they logged in.'));
   }
-  if (ak) performerAbsence(root, p, econ, days);
+  performerAbsence(root, p, econ, days);
   /* The shell titles a detail page from what its view RETURNS — see render()
      in app.js. Returning the name is what stops this page being titled after
      whatever happens to be first in the nav. */

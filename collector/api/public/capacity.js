@@ -13,8 +13,8 @@
    performance judgement about people. */
 
 import { empty, fmt, heatmap, gapBars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, countOf, plural,
-  signed, foldRows, verdict, sourceLine, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, kpiRow, note, countOf, plural,
+  signed, foldRows, verdict, sourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { q, api, href } from './data.js';
 import { dubaiDay } from './tz.js';
 
@@ -120,7 +120,7 @@ export async function renderCapacity(root) {
        turnout in each hour, not about a fleet with nobody left. */
     const reached = shortCells.filter((r) => r.most_drivers_seen != null
       && r.drivers_needed != null && r.most_drivers_seen >= r.drivers_needed).length;
-    capAK = contract() ? glanceBand(root, `for ${MONTH(d.target_month)}`) : null;
+    capAK = glanceBand(root, `for ${MONTH(d.target_month)}`);
     capVerdict = {
       claim: short
         ? `${fmt(short)} ${plural(short, 'hour')} of the week ${short === 1 ? 'is' : 'are'} short of people`

@@ -20,7 +20,7 @@
    Advances and the phone), already on that driver and the amount they hold:
    the dry run, the receipt photograph the type requires (D3) and the save
    are the form's own, never a shortcut around them. */
-import { el, esc, panel, loading, note, kpiRow, tableFrom, money, contract, glance, glanceBand, bandTiles,
+import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, countOf } from './ui.js';
 import { q, windowLabel, href, personAddr } from './data.js';
 import { canOpenView, confirmIdentity } from './access.js';
@@ -155,7 +155,6 @@ export async function renderWhere(root) {
     return;
   }
   root.innerHTML = '';
-  const ak = contract();
   const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
   const top = d.top || {};
 
@@ -168,13 +167,8 @@ export async function renderWhere(root) {
     ...['bank', 'office', 'drivers', 'owed_platforms', 'owed_hotels', 'unexplained'].map((k) => placeTile(P[k])).filter(Boolean),
   ];
   const reasons = Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na]));
-  if (ak) {
-    const AKB = glanceBand(root, windowLabel());
-    glance(AKB.tilesHost, bandTiles(TILES, { reasons }).tiles);
-  } else {
-    /* The classic row has no absence cell: the reason goes in the sub-line. */
-    root.append(kpiRow(TILES.map((t) => (t.value == null ? { ...t, value: '—', sub: t.na } : t))));
-  }
+  const AKB = glanceBand(root, windowLabel());
+  glance(AKB.tilesHost, bandTiles(TILES, { reasons }).tiles);
   const checkLine = el('p', 'where-check');
   if (d.check?.unexplained != null) {
     const parts = (d.places || []).filter((p) => p.key !== 'unexplained').map((p) => `<b class="num">${esc(p.value == null ? '—' : money(p.value))}</b>`);
@@ -309,7 +303,7 @@ export async function renderWhere(root) {
   if (!ul.children.length) ul.append(el('li', 'dim', 'Nothing is unexplained for these dates.'));
   p4.body.append(ul);
   if (canOpenView('deposits')) {
-    p4.body.append(el('p', '', `<a href="${esc(href('deposits'))}">Match card payments and record hand-ins on Cash handed in →</a>`));
+    p4.body.append(el('p', '', `<a href="${esc(href('deposits'))}">Match card payments and record hand-ins on Cash hand-in →</a>`));
   }
   root.append(p4.panel);
 

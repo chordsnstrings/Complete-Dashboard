@@ -265,7 +265,7 @@ console.log('\n7. the words, the workbooks and the access layer');
 const { targetView, classesHtml } = await import('../api/public/target.js');
 const vm = targetView({ ...sep, yesterday: day(sep, '2026-09-19') }, null);
 check('the Today strip: "targets by vehicle class", the average a car, and today’s cars each at its class',
-  /targets by vehicle class, AED 102\.50 a car on an average day on average/.test(vm.meta)
+  /targets by vehicle class, AED 102\.50 a car on average/.test(vm.meta)
   && vm.cells.find((c) => c.key === 'today')?.subs[0].text.includes('each at its class’s target'), j([vm.meta, vm.cells.find((c) => c.key === 'today')?.subs[0]]));
 const html = classesHtml(sep);
 check('the Target page’s table: every class, the car with no class by plate, the Highlander’s missing figure, the fares with no plate, the fleet’s row',

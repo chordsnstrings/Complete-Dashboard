@@ -40,9 +40,9 @@ console.log('\nwhere it lives');
 check('the page renders without an error', errs.length === 0, errs.join(' | '));
 const strip = await page.$$eval('#sectabs .tabs a', (as) => as.map((a) => ({
   text: a.textContent.trim(), on: a.classList.contains('on'), href: a.getAttribute('href') })));
-const me = strip.find((a) => /Seat sensor & FMS/.test(a.text));
+const me = strip.find((a) => /Tracker data/.test(a.text));
 check('it is a tab in the Fleet section, beside the other Fleet pages',
-  !!me && strip.some((a) => /Vehicles/.test(a.text)) && strip.some((a) => /Live fleet/.test(a.text)),
+  !!me && strip.some((a) => /^Cars$/.test(a.text)) && strip.some((a) => /Fleet right now/.test(a.text)),
   JSON.stringify(strip.map((a) => a.text)));
 check('…and it is the one lit', !!me?.on && me.href === '#feeds', JSON.stringify(me));
 const rail = await page.$eval('#nav a.on', (a) => a.getAttribute('aria-label')).catch(() => null);

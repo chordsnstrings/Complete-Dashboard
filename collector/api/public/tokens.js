@@ -12,11 +12,10 @@
      file, then run `node bin/gen-tokens-css.mjs`.
 
      The Arkiv values are written under :root[data-skin="arkiv"], NOT under a
-     bare :root, because five of their names (--paper, --paper-2, --ink,
-     --grey and the six --c-*) are also names the old skin paints with its own
-     values, and production keeps the old look until the operator flips it.
-     STEP 1 stamps data-skin="arkiv" before first paint (like data-zen and
-     data-ui); until then every value here is inert on production.
+     bare :root, because app.css still paints some of the same names (--paper,
+     --paper-2, --ink, --grey and the six --c-*) with its own values, and the
+     sheet that must win is this one. Both index.html files stamp the attribute
+     before first paint.
 
    WHERE THE VALUES CAME FROM, so the next reader does not redo it.
      The design's original gen2/tokens.mjs did not survive. tokens.mjs was a

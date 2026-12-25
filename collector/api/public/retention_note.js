@@ -22,7 +22,7 @@ import { dubaiDay } from './tz.js';
    banner and the Settings panel — loads only when a page has something to
    draw (app.js; test/lazy_pages.test.mjs holds the first screen under 20
    modules and 1.3 MB). Re-exported so every importer reads one state. */
-import { parseRetentionHeader, retentionNow } from './data.js';
+import { retentionNow } from './data.js';
 export { parseRetentionHeader, noteRetention, resetRetention, retentionNow, retentionGen } from './data.js';
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -46,10 +46,10 @@ export async function targetLive({ quiet = true } = {}) {
 }
 
 /* A verdict, in the arrow-and-word form every coloured figure carries. */
-const verdictLine = (d) => {
-  if (d.verdict === 'over') return { text: `▲ Over by ${money(d.diff)}`, tone: 'over' };
-  if (d.verdict === 'under') return { text: `▼ Under by ${money(-d.diff)}`, tone: 'under' };
-  if (d.verdict === 'unsettled') return { text: 'Not settled yet', tone: 'wait' };
+const verdictLine = (p) => {
+  if (p?.verdict === 'over') return { text: `▲ Over by ${money(p.diff)}`, tone: 'over' };
+  if (p?.verdict === 'under') return { text: `▼ Under by ${money(-p.diff)}`, tone: 'under' };
+  if (p?.verdict === 'unsettled') return { text: 'Not settled yet', tone: 'wait' };
   return { text: '—', tone: null };
 };
 const tripsVerdict = (d) => {
@@ -80,6 +80,29 @@ const dm = (d) => (d ? `${Number(d.slice(8, 10))} ${MON3[Number(d.slice(5, 7)) -
    make or model on file is named, with the figure it is asked and why;
    fares that came with no plate are counted in the month and belong to no
    class, and are shown as that. */
+/* A FINISHED DAY AGAINST THE PLAN AS SET — the one verdict every screen
+   draws. A day has two figures to be held to: `plan`, its share of the month
+   target as it was set, and `needed`, the same plus a share of what the days
+   before it fell short by. Judged on `needed`, the variances cannot be added
+   up (the audit, 2026-12-24: the days' targets came to AED 1,398,004.87 over
+   a plan of 1,236,996.83, and "missed by" counted each miss again every day
+   after it), and a day that beat its plan is called missed: 6 and 10 December
+   on production. So a day's colour and variance are against `plan`; what
+   today must bring to catch up stays `needed`, named the catch-up target.
+   Over is over even before the day settles; under waits until it has. */
+export function dayVsPlan(d) {
+  if (!d || d.state !== 'past' || d.plan == null || d.earned == null) return null;
+  const diff = Math.round((d.earned - d.plan) * 100) / 100;
+  const pct = d.plan > 0 ? Math.round((10000 * d.earned) / d.plan) / 100 : null;
+  return { diff, pct, provisional: !d.settled, verdict: diff >= -0.005 ? 'over' : d.settled ? 'under' : 'unsettled' };
+}
+/** The days gone, counted by that verdict. */
+export function daysVsPlan(days) {
+  const n = { over: 0, under: 0, unsettled: 0, gone: 0 };
+  for (const d of days || []) { const v = dayVsPlan(d); if (v) { n.gone += 1; n[v.verdict] += 1; } }
+  return n;
+}
+
 export function classesHtml(t) {
   const fmt = (v, d = 0) => (v == null ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
   const s = t.summary;
@@ -89,15 +112,20 @@ export function classesHtml(t) {
   const dash = '<span class="hp-dim">—</span>';
   const of = (a, b2) => (a == null && b2 == null ? dash : `${esc(money(a ?? 0))} <span class="hp-dim">${esc(`of ${money(b2 ?? 0)}`)}</span>`);
   const tone = (c) => (c.ahead == null ? '' : c.ahead >= 0 ? 'tg-over' : s.unsettled ? '' : 'tg-under');
+  /* A colour alone says nothing to a colour-blind reader (render-audit, 2026-12-25). */
+  const mark = (c) => ({ 'tg-over': '▲ over', 'tg-under': '▼ under' }[tone(c)] || '');
   const hasY = rows.some((c) => c.yday_plan != null || c.yday_earned != null);
+  /* A month gone by has no today: a column of dashes under a heading that says
+     "Today" is not drawn (#month-target/2026-11, 2026-12-25). */
+  const hasT = rows.some((c) => c.plan_today != null);
   const body = rows.map((c) => {
     const name = c.key == null
       ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')} — asked the figure for every other car`)}</span>`
       : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no figure of its own — the figure for every other car')}</span>` : ''}`;
     return `<tr><th scope="row">${name}</th><td>${esc(fmt(c.cars_now))}</td><td>${c.rate == null ? dash : esc(money(c.rate))}</td>`
-      + `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>`
+      + (hasT ? `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>` : '')
       + (hasY ? `<td>${of(c.yday_earned, c.yday_plan)}</td>` : '')
-      + `<td class="${tone(c)}">${of(c.earned, c.planned)}${c.pct != null ? ` <span class="hp-dim">${esc(`${fmt(c.pct, 1)}%`)}</span>` : ''}</td>`
+      + `<td class="${tone(c)}">${of(c.earned, c.planned)}${mark(c) || c.pct != null ? ` <span class="hp-dim">${esc([mark(c), c.pct != null ? `${fmt(c.pct, 1)}%` : ''].filter(Boolean).join(', '))}</span>` : ''}</td>`
       + `<td>${c.month_plan == null ? dash : esc(money(c.month_plan))}</td></tr>`;
   }).join('');
   /* A total of figures every row withheld (a role without cars or revenue:
@@ -107,20 +135,20 @@ export function classesHtml(t) {
   const cash = (v) => (v == null ? dash : esc(money(v)));
   const ye = sum('yday_earned');
   const total = `<tr class="tp-cls-sum"><th scope="row">All cars</th><td>${sum('cars_now') == null ? dash : esc(fmt(sum('cars_now')))}</td>`
-    + `<td>${s.rate == null ? dash : `${esc(money(s.rate))} <span class="hp-dim">on average</span>`}</td><td>${cash(sum('plan_today'))}</td>`
+    + `<td>${s.rate == null ? dash : `${esc(money(s.rate))} <span class="hp-dim">on average</span>`}</td>${hasT ? `<td>${cash(sum('plan_today'))}</td>` : ''}`
     + (hasY ? `<td>${ye == null ? dash : `${esc(money(ye + (loose?.yday_earned || 0)))} <span class="hp-dim">${esc(`of ${money(sum('yday_plan') ?? 0)}`)}</span>`}</td>` : '')
     + `<td>${s.earned == null ? dash : `${esc(money(s.earned))} <span class="hp-dim">${esc(`of ${money(s.planned)}`)}</span>`}</td>`
     + `<td>${cash(s.month_target)}</td></tr>`;
-  const looseRow = loose ? `<tr class="hp-quiet"><th scope="row">${esc(loose.label)}</th><td>${dash}</td><td>${dash}</td><td>${dash}</td>`
+  const looseRow = loose ? `<tr class="hp-quiet"><th scope="row">${esc(loose.label)}</th><td>${dash}</td><td>${dash}</td>${hasT ? `<td>${dash}</td>` : ''}`
     + (hasY ? `<td>${esc(money(loose.yday_earned || 0))}</td>` : '') + `<td>${esc(money(loose.earned))}</td><td>${dash}</td></tr>` : '';
   const how = s.kind === 'class'
-    ? `Each car is asked its class’s figure for an average day × the day’s weekday weight; the Owner set the figures on ${dm(s.rates_set_day)} (Set up › Access). A class with no figure of its own, and a car with no make or model on file, is asked the figure for every other car, ${money(s.other_rate)}. The month target is the sum of every car’s plan, so it moves as cars join or drop out.`
-    : `This month’s target is one figure for every car — ${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'} — so this is each class’s share of it. Daily targets by vehicle class are set in Set up › Access.`;
+    ? `Each car is asked its class’s figure for an average day × the day’s weekday weight; the Owner set the figures on ${dm(s.rates_set_day)} (Settings › Access). A class with no figure of its own, and a car with no make or model on file, is asked the figure for every other car, ${money(s.other_rate)}. The month target is the sum of every car’s plan, so it moves as cars join or drop out.`
+    : `This month’s target is one figure for every car — ${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'} — so this is each class’s share of it. Daily targets by vehicle class are set in Settings › Access.`;
   return '<div class="tablewrap"><table class="hp tp-cls"><thead><tr><th scope="col">Make, model, year</th><th scope="col">Cars</th>'
-    + `<th scope="col">AED a car, average day</th><th scope="col">Today’s plan</th>${hasY ? '<th scope="col">Yesterday, earned of plan</th>' : ''}`
-    + '<th scope="col">Month so far, earned of plan</th><th scope="col">Month plan</th></tr></thead>'
+    + `<th scope="col">Daily target per car</th>${hasT ? '<th scope="col">Today, plan as set</th>' : ''}${hasY ? '<th scope="col">Yesterday, of plan</th>' : ''}`
+    + `<th scope="col">${s.days_left === 0 ? 'Gross Revenue' : 'Month so far'}, of plan</th>` + '<th scope="col">Whole month</th></tr></thead>'
     + `<tbody>${body}${looseRow}${total}</tbody></table></div>`
-    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s earnings are its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
+    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
 }
 
 /** The words: { title, scope, meta, cells[{label, value, tone, subs[{text,tone}], bar}], strip[], absent }. */
@@ -134,7 +162,7 @@ export function targetView(t, live = null) {
        2026-10-29) each car is asked its own class's figure, so "a car" is
        an average over today's cars, and says so. */
     meta: !s ? null : s.kind === 'class'
-      ? `${plural(s.cars_now, 'car')} · targets by vehicle class, ${money(s.rate)} a car on an average day on average`
+      ? `${plural(s.cars_now, 'car')} · targets by vehicle class, ${money(s.rate)} a car on average`
       : `${plural(s.cars_now, 'car')} · ${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'}`,
     cells: [], strip: [], absent: null,
     trips: tripsView(t),
@@ -148,12 +176,17 @@ export function targetView(t, live = null) {
   const y = t.yesterday || null;
   const yHasTarget = t.yesterday_month ? Boolean(t.yesterday_month.target) : Boolean(t.target);
   if (y && yHasTarget) {
-    const v = verdictLine(y);
-    const subs = [{ text: y.verdict === 'unsettled'
-      ? `${fils(y.earned)} counted of ${fils(y.needed)} needed`
-      : `${fils(y.earned)} of ${fils(y.needed)} needed${y.pct != null ? ` · ${pct(y.pct)}` : ''}` }];
-    if (y.verdict === 'over' && y.provisional) subs.push({ text: `At least: ${y.why}` });
-    if (y.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
+    /* Against the plan as set, as every screen judges a day (dayVsPlan). The
+       phone's card still held yesterday to its catch-up target: AED 51,998.57
+       under for the day the desktop called 17,684.22 under (24 December, seen
+       2026-12-25). */
+    const p = dayVsPlan(y);
+    const v = verdictLine(p);
+    const subs = [{ text: p?.verdict === 'unsettled'
+      ? `${fils(y.earned)} counted of ${fils(y.plan)} planned`
+      : `${fils(y.earned)} of ${fils(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
+    if (p?.verdict === 'over' && p.provisional) subs.push({ text: `At least: ${y.why}` });
+    if (p?.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: v.text, tone: v.tone, subs });
   } else if (y) {
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: 'No target',
@@ -176,7 +209,7 @@ export function targetView(t, live = null) {
       const est = live.expected != null ? live.expected : live.fares;
       if (est != null) {
         subs.push({ text: live.expected != null
-          ? `≈ ${money(Math.round(est / 10) * 10)} so far — an estimate until Uber publishes the day’s fares (fetched every hour)`
+          ? `${money(est)} so far, an estimate until Uber publishes the day’s fares (fetched every hour)`
           : `${money(est)} so far, on record` });
         bar = s.today_needs > 0 ? Math.max(0, Math.min(100, (100 * est) / s.today_needs)) : 100;
       }
@@ -187,15 +220,16 @@ export function targetView(t, live = null) {
 
   /* ── the month so far ──────────────────────────────────────────────────── */
   const past = t.days.filter((d) => d.state === 'past');
+  const vp = daysVsPlan(t.days);
   if (past.length) {
     /* Behind with days still unsettled may be a count still filling: said
        in ink, not red, until every day has settled. Ahead is ahead. */
     const tone = s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under');
     vm.cells.push({ key: 'month', label: `${monthWord(t.month)} so far`,
       value: s.ahead >= 0 ? `▲ ${money(s.ahead)} ahead` : `▼ ${money(-s.ahead)} behind`, tone,
-      subs: [{ text: `${fils(s.earned)} earned of ${fils(s.planned)} planned` },
-        { text: `${plural(past.length, 'day')} gone: ${n0(s.over)} over, ${n0(s.under)} under`
-          + (s.unsettled ? `, ${n0(s.unsettled)} not settled yet` : '') }] });
+      subs: [{ text: `Gross Revenue ${fils(s.earned)} of ${fils(s.planned)} planned` },
+        { text: `${plural(past.length, 'day')} gone: ${n0(vp.over)} on plan, ${n0(vp.under)} under`
+          + (vp.unsettled ? `, ${n0(vp.unsettled)} not settled yet` : '') }] });
   } else {
     vm.cells.push({ key: 'month', label: `${monthWord(t.month)} so far`,
       value: td ? 'First day' : 'Not begun', subs: [{ text: td ? 'Nothing to judge until tomorrow.' : `It begins on ${t.days[0].label}.` }] });
@@ -213,13 +247,14 @@ export function targetView(t, live = null) {
 
   /* ── day by day ────────────────────────────────────────────────────────── */
   vm.strip = t.days.map((d) => {
+    const p = dayVsPlan(d);
     const tone = d.state === 'today' ? 'today' : d.state === 'future' ? 'future'
-      : d.verdict === 'over' ? 'over' : d.verdict === 'under' ? 'under' : d.verdict === 'unsettled' ? 'wait' : 'none';
-    const title = d.state === 'future' ? `${d.label}: needs ${fils(d.needed)} if today is met`
-      : d.state === 'today' ? `${d.label}: today — needs ${fils(d.needed)}`
-        : d.verdict === 'unsettled' ? `${d.label}: not settled — ${d.why || ''}`.trim()
-          : `${d.label}: needed ${fils(d.needed)}, earned ${fils(d.earned)} — ${verdictLine(d).text.replace(/^[▲▼] /, '').toLowerCase()}`
-            + (d.provisional ? ' (at least)' : '');
+      : !p ? 'none' : p.verdict === 'unsettled' ? 'wait' : p.verdict;
+    const title = d.state === 'future' ? `${d.label}: to come, plan as set ${money(d.plan)}`
+      : d.state === 'today' ? `${d.label}, today: catch-up target ${money(d.needed)}, plan as set ${money(d.plan)}`
+        : !p ? `${d.label}: no target` : p.verdict === 'unsettled' ? `${d.label}: not settled yet. ${d.why || ''}`.trim()
+          : `${d.label}: Gross Revenue ${money(d.earned)}, plan as set ${money(d.plan)}, ${p.diff >= 0 ? `over by ${money(p.diff)}` : `under by ${money(-p.diff)}`}`
+            + (p.provisional ? ' (at least)' : '');
     return { day: d.day, n: Number(d.day.slice(8)), tone, title, past: d.state === 'past' };
   });
   return vm;
@@ -298,8 +333,8 @@ export function tripsView(t) {
     subs: [{ text: ts.weighted
       ? `Per active driver, by weekday: ${weekdayMinimums(min, ts.weights)}. A day short is not carried over: every day starts at its minimum again.`
       : 'Per active driver. A day short is not carried over: every day starts at the minimum again.' },
-    { text: ts.weighted ? 'Set in Set up › Access — the 08:00 email names each driver under the day’s minimum.'
-      : 'Set in Set up › Access — the 08:00 email names each driver under it.' }] });
+    { text: ts.weighted ? 'Set in Settings › Access — the 08:00 email names each driver under the day’s minimum.'
+      : 'Set in Settings › Access — the 08:00 email names each driver under it.' }] });
 
   /* ── day by day ────────────────────────────────────────────────────────── */
   out.strip = t.days.map((d) => {

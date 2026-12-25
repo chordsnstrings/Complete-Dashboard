@@ -23,6 +23,7 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/README.md` | What each source gives, how to run the collector locally. |
 | `collector/docs/DRIVER-CATEGORY-PLAN.md` | Driver category (Company · New/Commissioned/Fixed Salary, Investor, Cancelled) and Tier A/B/C: the agreed plan, and what each phase built (FIX-STATUS DCT and TIER). |
 | `collector/docs/WHERE-THE-MONEY-PLAN.md` | "Where the money is": the plan for the fleet money page, the driver Money and Earnings tabs and recording hand-ins — what was measured first, the phases, and the operator's open decisions (D1–D7). |
+| `collector/docs/MASTER-PLAN.md` | **The one build order**, joining the company system, the UI overhaul and the garage: stages 1–10 plus a side stage, every one of the 83 audited screens (873 issues) assigned to a stage once, the menu, the operator's questions 1–10. Where the plans below disagree on order, this one wins. A PLAN: nothing is built until the operator approves it. |
 | `collector/docs/COMPANY-SYSTEM-PLAN.md` | One app that runs the whole company: every cost attributed to a driver, vehicle management, live driver salary with the operator's share bands, how each input is kept right, phases C0–C9 and the open questions (P1–P13, decisions 1–11). A PLAN: nothing is built until the operator approves it. |
 | `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime. Ruled by the operator, not built; phase C6 of the company plan. |
 | `collector/docs/REVAMP-PLAN.md` | The revamp: one vocabulary (api/public/terms.js), one number per idea, the Income Statement; phases R1–R9 and the operator's decisions RD1–RD6. Read before renaming any figure. |
@@ -40,7 +41,7 @@ collector/
   api/           server.js (read API) + public/ (the front end, plain ESM)
   api/public/    one file per view; ui.js = shared components; charts.js = SVG
   sql/           schema_vNN.sql, replayed in order on every boot
-  test/          485 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
+  test/          486 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
   bin/           audit + local-serving tools
   docs/          the standing notes above
 ```
@@ -119,7 +120,7 @@ the screens a change touched:
 
 ```bash
 cd collector
-npm test                        # all 485 suites; ONE run at a time (see traps)
+npm test                        # all 486 suites; ONE run at a time (see traps)
 node bin/live-ui.mjs            # :8100 — working-tree UI against production data
 node bin/prod-mirror.mjs        # :8200 — production bytes, exactly as deployed
 npm run audit:pages             # every endpoint behind every view, five windows

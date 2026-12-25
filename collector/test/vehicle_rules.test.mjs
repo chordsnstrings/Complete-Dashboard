@@ -67,6 +67,14 @@ await fix('D-UBERROW', 1, { source: 'uber', lat: null, lng: null, speed: null, s
 await car('D-NOLOCK');
 await fix('D-NOLOCK', 35, { lat: null, lng: null });
 
+/* The tracker silent for two years, and 3 bookings this month: 6 of the 91
+   "Car with no signal or booking" findings on production 2026-12-25 were
+   working cars, the busiest with 272 bookings, told to be retired. */
+await car('D-WORKING'); await fix('D-WORKING', 800);
+for (const d of [2, 5, 20]) await booking('D-WORKING', d);
+// Same tracker, and its last booking is before the 30 days: nobody is using it.
+await car('D-LEFT'); await fix('D-LEFT', 800); await booking('D-LEFT', 45);
+
 await computeInsights({});
 const got = await q(`SELECT code, entity_id, title, detail, metric FROM insight
                       WHERE code IN ('idle_vehicle', 'vehicle_dormant') ORDER BY code, entity_id`);
@@ -96,6 +104,18 @@ check('old rows under another fleet do not make a reporting car dormant', !ids(d
   const nl = dorm.find((r) => r.entity_id === 'D-NOLOCK');
   check('a tracker with no position never prints a "last position"',
     !!nl && !/Last position/.test(nl.detail) && /No fix from it ever carried a position/.test(nl.detail), nl?.detail);
+}
+
+console.log('\na silent car that is working has a dead tracker, and has not left the fleet');
+{
+  check('a car with bookings this month is not reported as dormant', !ids(dorm).includes('D-WORKING'), JSON.stringify(ids(dorm)));
+  check('…one whose last booking is older still is', ids(dorm).includes('D-LEFT'), JSON.stringify(ids(dorm)));
+  const [t] = await q(`SELECT severity, category, metric, title, detail, action FROM insight WHERE code = 'stale_tracker' AND entity_id = 'D-WORKING'`);
+  check('…the working one is a silent tracker under Data, with its hours and its bookings', t?.category === 'data' && t.severity === 'critical'
+    && Math.round(t.metric / 24) === 800 && / for 800 days$/.test(t.title) && /took 3 bookings in the last 30 days, so it is working without a tracker/.test(t.detail), JSON.stringify(t));
+  check('…and nobody is told to retire it', !!t && !/[Rr]etire|left the fleet/.test(t.detail + t.action), JSON.stringify(t));
+  const cats = await q(`SELECT DISTINCT category FROM insight WHERE code = 'vehicle_dormant'`);
+  check('a car with neither signal nor booking is filed under Utilisation', cats.length === 1 && cats[0].category === 'utilisation', JSON.stringify(cats));
 }
 
 await db.close();

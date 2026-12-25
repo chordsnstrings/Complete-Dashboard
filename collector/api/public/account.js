@@ -29,7 +29,7 @@
    oneTimeLink, fleetPicker, roleSelect, endOfDay…) is shared with
    accessadmin.js, which imports it from here: both pages are loaded on
    demand, and this is the one of the two every signed-in person opens. */
-import { el, esc, panel, note, tableFrom, dtStr, dateStr, contract } from './ui.js';
+import { el, esc, panel, note, tableFrom, dtStr, dateStr } from './ui.js';
 import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel } from './access.js';
 import { ROLE, ROLES, CLASS, CLASSES, CAP, CAPS, rank } from './access_model.js';
 import { registerPasskey, passkeySupported } from './signin_methods.js';
@@ -95,7 +95,7 @@ function devicePanel(root) {
   const p = panel('This browser is a wall display', null, 'acct-device');
   p.body.append(el('p', 'acx-p', `It is signed in as the screen “${esc(who.device?.name || 'unnamed')}”, with the Wall display role: `
     + 'company totals, live counts and how fresh the data is. It has no password and no person behind it; '
-    + 'the Owner or an Access admin can switch it off from Set up → Access → Screens.'));
+    + 'the Owner or an Access admin can switch it off from Settings → Access → Screens.'));
   root.append(p.panel);
 }
 
@@ -762,7 +762,7 @@ export function fleetPicker(fleets = [], { name = uid() } = {}) {
      (api/access/middleware.js judge()). */
   const limits = h('p', { class: 'depnote acx-fleet-limits' },
     'Limited to some fleets, this person sees those fleets’ lists and totals. Pages that combine every '
-    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR roster, the vehicle feeds — '
+    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR documents, the vehicle feeds — '
     + 'stay closed to them, '
     + 'and say why. Choose every fleet if they need those pages.');
   limits.hidden = true;

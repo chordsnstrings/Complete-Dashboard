@@ -77,10 +77,9 @@
      — is the desktop's own markup, so it is judged by the desktop's own pass
      (../focus.js focusIn), with a loose block left whole for the reason above.
 
-   Only under the redesign (m/ui.js phoneContract()): the old skin's phone
-   draws byte for byte what it drew (test/phone_classic.test.mjs). */
+   */
 import { decide, toggleFor, focusIn, applyFocus } from '../focus.js';
-import { el, phoneContract } from './ui.js';
+import { el } from './ui.js';
 
 const WORDS = /[A-Za-z0-9][A-Za-z0-9'’.,%+−\-/:]*/g;
 const NUMS = /\d[\d,]*(?:\.\d+)?/g;
@@ -215,7 +214,7 @@ let started = false;
 /** Once, when the phone's shell is built and before its first screen: the
     observer marks whatever every screen draws, before the browser paints it. */
 export function startFocusM(deck) {
-  if (started || !deck || !phoneContract()) return false;
+  if (started || !deck) return false;
   started = true;
   /* A pass runs INSIDE the callback, before the paint, so a pass that wrote
      something on every run would never let the page paint at all. Two guards:

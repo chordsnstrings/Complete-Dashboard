@@ -33,10 +33,10 @@
    ── EMPTY IS A SENTENCE ──────────────────────────────────────────────────
    Every list that can be empty says what would appear in it and how it gets
    there. "No requests" alone reads the same as "requests are broken". */
-import { el, esc, panel, note, tableFrom, tabBar, dtStr, dateStr, kpiRow, money, contract, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, tableFrom, tabBar, dtStr, dateStr, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { who, loadWho, getJson, post, closedBlock, toSignIn } from './access.js';
 import { dubaiDay } from './tz.js';
-import { ROLE, CLASS, CLASSES, CAPS, CAP, LEVEL_NAME, rank, roleIsSensitive } from './access_model.js';
+import { CLASSES, CAPS, CAP, LEVEL_NAME, rank, roleIsSensitive } from './access_model.js';
 import {
   h, field, msgLine, act, oneTimeLink, roleSelect, fleetPicker, endOfDay, roleName, rememberRoles,
   fleetsText, plural, requestWhat, uid, explain,
@@ -96,11 +96,9 @@ export async function accessPage(root, param, sub) {
   const host = h('div', { class: 'acx-tab', 'data-acx-tab': param === 'person' ? 'person' : tabId });
   /* Under the page contract: 00 after the tabs, † and the colophon after the
      tab, both redrawn on every reload from the same overview (accessContract). */
-  const ak = contract();
-  const band = ak ? h('div', { 'data-acx': 'glance' }) : null;
-  const tail = ak ? h('div', { 'data-acx': 'absence' }) : null;
-  if (ak) root.append(bar, band, flash, host, tail);
-  else root.append(bar, flash, host);
+  const band = h('div', { 'data-acx': 'glance' });
+  const tail = h('div', { 'data-acx': 'absence' });
+  root.append(bar, band, flash, host, tail);
 
   const ctx = { flash, host, sub, param };
   /* What a change reports is painted once the tab has been redrawn from the
@@ -123,7 +121,7 @@ export async function accessPage(root, param, sub) {
         (id) => (id === 'people' ? '#access' : `#access/${id}`)));
       host.replaceChildren();
       await (param === 'person' ? personTab : RENDER[tabId])(host, ctx);
-      if (ak) accessContract(band, tail, root, ctx);
+      accessContract(band, tail, root, ctx);
     } finally {
       reloading = false;
       paint();
@@ -138,9 +136,7 @@ export async function accessPage(root, param, sub) {
 }
 
 /* ── the page contract (HANDOFF §4.5) ─────────────────────────────────────
-   #access made no contract() call: under Arkiv it drew the old page — the
-   tabs and the tab — with no 00 band, no † and no colophon. Under the
-   contract, from the one overview answer every tab already reads:
+   From the one overview answer every tab already reads:
      00  who has an account (the hero, its sub the People tab's status
          counts, whose tile row it replaces), two-step on the active accounts,
          the sensitive grants waiting for an Owner, the requests waiting, the
@@ -298,17 +294,8 @@ function armed(label, sure, onFire) {
 /* ═════════════════════════ People ═════════════════════════ */
 function peopleTab(host, ctx) {
   const users = ctx.users;
-  const n = (s) => users.filter((u) => u.status === s).length;
-  const active = users.filter((u) => u.status === 'active');
   /* Under the page contract these counts are 00's (accessContract): printed
      here as well they would be the same figures twice, one band apart. */
-  if (!contract()) host.append(kpiRow([
-    { key: 'acx-people', label: 'People', value: String(users.length), sub: 'with an account, ever' },
-    { key: 'acx-active', label: 'Can sign in', value: String(active.length), sub: 'active accounts' },
-    { key: 'acx-invited', label: 'Invited', value: String(n('invited')), sub: 'have not used their link yet' },
-    { key: 'acx-suspended', label: 'Suspended', value: String(n('suspended')), sub: 'cannot sign in' },
-    { key: 'acx-mfa', label: 'Two-step on', value: `${active.filter((u) => u.totp_enabled).length} of ${active.length}`, sub: 'of the active accounts' },
-  ]));
 
   const p = panel('Everyone with an account', 'Click a name to change their roles, teams or sign-in.', 'acx-people');
   const q = h('input', { type: 'search', class: 'depinput acx-in', placeholder: 'Name or email', 'data-acx': 'people-search' });
@@ -1424,7 +1411,7 @@ function settingsTab(host, ctx) {
     + 'places have a readable name. Found at night, it waits until 07:00.',
     'Trip messages');
   smsSwitch('sms_receipt', 'Driver text: receipt for cash handed in',
-    'When a cash hand-in is recorded (Cash handed in, a driver’s Money tab, Where the money is), the driver is texted: '
+    'When a cash hand-in is recorded (Cash hand-in, a driver’s Money tab, Where the money is), the driver is texted: '
     + '“FleetMirror: we received AED X of cash from you on 24 Dec. Thank you.” One receipt per recorded entry, to the number '
     + 'the other driver texts use; a driver with no number, or a number two people share, is held with that reason. Off '
     + 'until switched on: every message costs money.',

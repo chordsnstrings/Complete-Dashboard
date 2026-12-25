@@ -80,6 +80,9 @@ The old `accounted` (mixed basis) stays in the API for the provenance page and t
 
 ## 5. The phases
 
+**The build order is now docs/MASTER-PLAN.md** (2026-12-25), which joins these phases with the company system. What each
+phase contains still stands; when it is built is decided there.
+
 Each phase ships on its own, behind tests, deployed on the operator's approval and verified on production with
 screenshots. Order is by how much understanding each buys per change.
 
@@ -140,9 +143,8 @@ with the same vocabulary, Money grouped, the cash desk task first, and no dead e
 `?skin=` is no longer read; the account page's Look panel and the pre-paint reload into an account's look are gone;
 `POST /api/auth/prefs` keeps no look. The two suites that held Classic byte for byte (arkiv_classic_frozen,
 phone_classic) and their recordings are deleted; tests that compared a page against its Classic rendering now compare
-against the API answer. **Step 2, next:** take the dead Classic branches out of the modules (about 206 `contract()` /
-`phoneContract()` / `shellContract()` sites in 79 files, the `else` side of each), then fold app.css and arkiv.css into
-one sheet in R7. Until step 2 a module run with no stylesheet (node unit tests) still takes the Classic branch.
+against the API answer. **Step 2, built 2026-12-25 with Stage 1:** the dead Classic branches are out of the modules (206 sites in 79 files).
+**Left for R7:** fold app.css and arkiv.css into one sheet.
 
 ### R9 — Hygiene that keeps it true
 A display-name map so no code reaches the reader; masked contact and ID data for signed-out readers; one consistency

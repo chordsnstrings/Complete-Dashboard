@@ -54,7 +54,7 @@ const api = readFileSync('api/public/app.js', 'utf8');
 check('a credential held only by another component reads as held, not as unset',
   /on \$\{esc\(where\)\}/.test(api) && /others\.length/.test(api), '');
 check('and one held nowhere still reads as unset',
-  /return '<span class="tag warn">unset<\/span>';/.test(api));
+  /return pill\('unset'\);/.test(api));
 check('describeSettings merges the other components in',
   /FROM credential_visibility/.test(src) && /seen_by:/.test(src));
 /* A missing table must not take the Settings page down — it is new, and the

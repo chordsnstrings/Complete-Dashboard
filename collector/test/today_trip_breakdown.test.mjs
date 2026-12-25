@@ -141,8 +141,9 @@ check('the remainder is named rather than dropped',
     /neither\s*\n?\s*.?completed nor cancelled/.test(block)
       || /neither `\s*$/m.test(block) || block.includes('completed nor cancelled'),
     'the remainder must be printed somewhere');
+  /* The tile moved to overview.js with its page on 2026-12-25. */
   check('the desktop tile leads with the count too, so the two shells agree',
-    /k\.completed_trips\)\} of \$\{fmt\(k\.bookable_trips\)/.test(desk));
+    /label: 'Trips Completed',[^\n]*value: fmt\(k\.completed_trips\)/.test(readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8')));
   check('…and carries the same split',
     /cancelled_by_rider/.test(desk) && /cancelled_by_driver/.test(desk)
       && /declined_offers/.test(desk));

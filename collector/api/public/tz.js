@@ -46,3 +46,27 @@ export const dubaiClock = (now = new Date()) => {
   return { hour: at('hour'), minute: at('minute'),
     hhmm: `${String(at('hour')).padStart(2, '0')}:${String(at('minute')).padStart(2, '0')}` };
 };
+
+/* ONE WAY TO WRITE A DATE: "24 Dec", with the year when it is not this one or
+   when `year` asks. The formatters took the BROWSER's language, so one laptop
+   read "Dec 24" and the next "24 Dec", beside captions that wrote it a third
+   way. The parts come from one fixed locale because en-GB prints September as
+   "Sept" where every other month has three letters. */
+export const dayMonth = (v, { year = null, weekday = false } = {}) => {
+  const d = v instanceof Date ? v : new Date(v);
+  if (v == null || v === '' || Number.isNaN(d.getTime())) return null;
+  const at = (x) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, day: 'numeric', month: 'short',
+    year: 'numeric', weekday: 'short' }).formatToParts(x).map((p) => [p.type, p.value]));
+  const p = at(d);
+  const withYear = year == null ? p.year !== at(new Date()).year : year;
+  return `${weekday ? `${p.weekday} ` : ''}${p.day} ${p.month}${withYear ? ` ${p.year}` : ''}`;
+};
+/* A month, the same way: "Sep 2026", or "Sep 26" where a chart's axis has no
+   room. Takes a YYYY-MM or a YYYY-MM-DD, read at noon so no clock can move it
+   into the month beside it. */
+export const monthYear = (m, { short = false } = {}) => {
+  const d = new Date(`${String(m ?? '').slice(0, 7)}-15T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', year: 'numeric' }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.month} ${short ? p.year.slice(2) : p.year}`;
+};

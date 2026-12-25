@@ -252,6 +252,27 @@ console.log('\nand a feed with nothing left reporting is not four broken devices
     dark[0]?.detail?.slice(0, 140));
   check('…and the action sends the operator to the integration first',
     dark.every((r) => /integration first/.test(r.action)), dark[0]?.action?.slice(0, 120));
+  /* Three cars whose trackers went quiet two years ago join the same feed. They
+     are not "reporting normally": on production 2026-12-25 no CABMAN car had
+     been heard for two weeks, and three findings said 79 others were. */
+  for (let i = 0; i < 3; i++) {
+    await q(`INSERT INTO telemetry_snapshot (source, fleet_id, plate, captured_at, polled_at, lat, lng, speed, status)
+             VALUES ('sixt', 'egari', $1, $2::timestamptz, $2::timestamptz, 25.2, 55.3, 0, 'Stopped')`,
+    [`L-LONGGONE-${i}`, new Date(Date.now() - (700 + i) * 24 * H).toISOString()]);
+  }
+  await computeInsights({});
+  const after = await q(
+    `SELECT detail, action FROM insight WHERE code = 'stale_tracker' AND entity_id LIKE 'L-ALLDARK%'`);
+  check('…and cars silent for two years are not counted as reporting normally', after.length === 4
+    && after.every((r) => /Every vehicle/.test(r.detail) && /integration first/.test(r.action)), after[0]?.detail?.slice(0, 140));
+  /* A position from Uber's app is not a tracker: nobody is sent to a device. */
+  await q(`INSERT INTO telemetry_snapshot (source, fleet_id, plate, captured_at, polled_at, lat, lng, speed, status)
+           VALUES ('uber', 'egari', 'L-APPONLY', $1::timestamptz, $1::timestamptz, 25.2, 55.3, 0, 'Offline')`,
+  [new Date(Date.now() - 80 * H).toISOString()]);
+  await computeInsights({});
+  const [app] = await q(`SELECT detail, action FROM insight WHERE code = 'stale_tracker' AND entity_id = 'L-APPONLY'`);
+  check('a car last seen by Uber’s app is not told to check a tracker it may not have',
+    app && /not from a tracker/.test(app.detail) && /has a working tracker/.test(app.action) && !/Check the device/.test(app.action), JSON.stringify(app));
 }
 
 await db.close();

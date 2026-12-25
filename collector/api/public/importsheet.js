@@ -22,9 +22,9 @@
    spellings are recognised; anything unrecognised is REPORTED with the headers
    that were actually found, rather than the page saying "invalid file" and
    leaving somebody to guess which column it wanted. */
-import { el, esc, panel, note, loading, contract } from './ui.js';
+import { el, esc, panel, note, loading } from './ui.js';
 import { api } from './data.js';
-import { csvObjects, SUPERVISORS, recorders, defaultRecorder, recorderLabel, aed, pooled } from './deposit_core.js';
+import { csvObjects, recorders, defaultRecorder, recorderLabel, aed } from './deposit_core.js';
 
 let SUP = null;
 
@@ -55,10 +55,8 @@ export async function renderImport(root) {
      one line) the empty panel says why it is empty, instead of a heading
      over nothing. It goes the moment a file is chosen — the change handler
      clears this body before it reads the file. */
-  if (contract()) {
-    reviewPanel.body.append(el('p', 'cap import-idle', 'Nothing is read until a file is chosen above. '
-      + 'The sheet is read on this machine, and nothing is sent until every row has a person chosen for it.'));
-  }
+  reviewPanel.body.append(el('p', 'cap import-idle', 'Nothing is read until a file is chosen above. '
+    + 'The sheet is read on this machine, and nothing is sent until every row has a person chosen for it.'));
 
   /* EVERY CANDIDATE, so a row the matcher missed entirely can still be placed
      without leaving the page. This read used to be /api/ledger/exposure — the

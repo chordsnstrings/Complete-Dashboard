@@ -14,33 +14,9 @@ import { channelKey } from '../tokens.js';
 
 export { el, esc, money, pct, dayStr, fmt, isToday, spark };
 
-/* ── which phone app to build ──────────────────────────────────────────────
-   The operator's ruling of 2026-09-24 gives the phone a redesign
-   (docs/UI-REDESIGN-PLAN.md, "Phone PWA — redesign"), and production keeps
-   today's phone until the default skin is flipped. Which of the two a render
-   builds is a TOKEN, as it is on the desktop (ui.js contract() reads
-   --pg-contract, shell.js shellContract() reads --pg-shell): app.css
-   declares --pg-phone:0, and m/arkiv-m.css — which index.html writes only for
-   a phone reader under ?skin=arkiv — declares 1. No module reads the skin
-   attribute (test/arkiv_skin.test.mjs scans every one); a stylesheet the
-   reader was given is what decides.
-
-   Every component below asks, so the answer is kept until the set of loaded
-   stylesheets changes: a getComputedStyle per row, on a list of three hundred
-   rows, is a layout flush per row. A sheet that lands late changes the count
-   and is re-read. No stylesheet at all (a test harness, a detached document)
-   answers the old phone, which is what production draws. */
-let pcSheets = -1, pcSays = false;
-export function phoneContract() {
-  try {
-    const n = document.styleSheets.length;
-    if (n !== pcSheets) {
-      pcSheets = n;
-      pcSays = String(getComputedStyle(document.documentElement).getPropertyValue('--pg-phone')).trim() === '1';
-    }
-    return pcSays;
-  } catch { return false; }
-}
+/* phoneContract() was here: which of the two phones a render builds. Classic was
+   removed on 2026-12-25 and its branches folded away (docs/MASTER-PLAN.md
+   stage 1), so there is one phone. */
 
 /* Today is not a day yet.
    ─────────────────────────────────────────────────────────────────────────
@@ -209,7 +185,7 @@ export const stat = ({ label, value, sub, tone, href, long, na }) => {
      marked absent, so highlight() refuses it (L4, L5.8), and a sub-line
      that says something else stays under it. A dash with no `na` stays a
      dash, marked absent, with its sub-line where it was. */
-  if (phoneContract() && isAbsent(value)) {
+  if (isAbsent(value)) {
     const n = el('span', `n${na ? ' t-na' : ' sm'}`, esc(na || String(value)));
     n.dataset.absent = '';
     s.append(n);
@@ -233,7 +209,7 @@ export const stats = (host, list, three = false, { hero = false } = {}) => {
      spans the row at the display size and carries the screen's one counted
      highlight (SPEC L4, ui.js highlight(): refused on an absent figure, and
      one per band). */
-  if (hero && phoneContract()) {
+  if (hero) {
     g.dataset.band = 'glance';
     const kids = [...g.children];
     const tiles = list.filter(Boolean);
@@ -296,7 +272,7 @@ export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
        before it (ruling 1: hollow for a warning, solid for critical or bad,
        solid green for good), carried as a class m/arkiv-m.css draws \u2014 an
        inline colour would outrank the sheet and paint the digits. */
-    if (tone && phoneContract()) r.classList.add(`t-${tone}`);
+    if (tone) r.classList.add(`t-${tone}`);
     else if (tone) b.style.color = `var(--${tone})`;
     v.append(b);
   }
@@ -393,39 +369,7 @@ export const bars = (host, list, { max = 6 } = {}) => {
      visible rows made five payment types read 17% each and sum to 84%, which
      is a percentage of nothing the reader can name. */
   const total = all.reduce((a, r) => a + Number(r.n), 0) || 1;
-  if (phoneContract()) return inkBars(host, all, rowsIn, total);
-  const box = el('div');
-  box.style.cssText = 'display:flex;flex-direction:column;gap:9px';
-  rowsIn.forEach((r, i) => {
-    const line = el('div');
-    line.style.cssText = 'display:grid;grid-template-columns:1fr auto;gap:8px;align-items:baseline';
-    line.append(el('span', null, esc(r.label)), (() => {
-      const s = el('span', 'num');
-      s.style.cssText = 'font-size:.8rem;color:var(--grey-strong)';
-      s.textContent = `${fmt(r.n)} · ${Math.round((r.n / total) * 100)}%`;
-      return s;
-    })());
-    const track = el('div');
-    track.style.cssText = 'height:6px;border-radius:3px;background:var(--surface-3);overflow:hidden;margin-top:5px';
-    const fillEl = el('div');
-    fillEl.style.cssText = `height:100%;width:${(r.n / total) * 100}%;`
-      + `background:var(--s${(i % 6) + 1});border-radius:3px`;
-    track.append(fillEl);
-    const wrap = el('div');
-    wrap.style.fontSize = '.83rem';
-    wrap.append(line, track);
-    box.append(wrap);
-  });
-  if (all.length > rowsIn.length) {
-    const rest = all.slice(rowsIn.length).reduce((a, r) => a + Number(r.n), 0);
-    const more = el('p', 'm-cap');
-    more.style.cssText = 'margin:2px 0 0;font-size:.74rem';
-    more.textContent = `${all.length - rowsIn.length} more, `
-      + `${Math.round((rest / total) * 100)}% between them.`;
-    box.append(more);
-  }
-  host.append(box);
-  return box;
+  return inkBars(host, all, rowsIn, total);
 };
 
 /* The same proportions, drawn to the redesign's mark rules (SPEC §4, L1).
@@ -468,6 +412,6 @@ function inkBars(host, all, rowsIn, total) {
    so an unidentified feed looks unidentified (L1). m/arkiv-m.css draws it. */
 export const rowMark = (rowEl, name) => {
   const k = channelKey(String(name ?? ''));
-  if (rowEl && k && phoneContract()) rowEl.dataset.ch = k;
+  if (rowEl && k) rowEl.dataset.ch = k;
   return rowEl;
 };

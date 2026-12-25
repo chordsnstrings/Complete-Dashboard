@@ -12,6 +12,8 @@
    branch a thing a test can assert against the same fixtures the mock API
    serves — which is where the field-name bug would have been caught. */
 
+import { dubaiDay } from './tz.js';
+
 /** Which field a mix row carries its count in. The endpoints are not uniform:
  *  /api/mix says `n`, some rollups say `value`, some say `trips`. */
 export const shareOf = (r) => +(r?.n ?? r?.value ?? r?.trips ?? 0) || 0;
@@ -34,7 +36,15 @@ export function fleetVerdict({ kpis = {}, daily = [], byPlatform = [] } = {}) {
      A bucketed row carries `days`; a daily row does not and is worth one. */
   const daysIn = (d) => (Number.isFinite(+d?.days) ? +d.days : 1);
   const days = daily.reduce((a, d) => a + daysIn(d), 0);
-  const perDay = days ? Math.round((+kpis.trips || 0) / days) : 0;
+  /* THE DAILY AVERAGE is over complete days that were collected: not today,
+     not a bucket the window clips, not a day nobody filed. #overview printed
+     764 (with the unfinished day in it) and 772.6 (without) on one screen. */
+  const today = dubaiDay();
+  const whole = daily.filter((d) => !d.uncollected && Number.isFinite(+d.trips) && String(d.d ?? '').slice(0, 10) !== today
+    && !(d.partial === true && +d.days > 0 && +d.days < +d.of_days));
+  const wholeDays = whole.reduce((a, d) => a + daysIn(d), 0);
+  const perDay = wholeDays ? Math.round(whole.reduce((a, d) => a + (+d.trips || 0), 0) / wholeDays)
+    : days ? Math.round((+kpis.trips || 0) / days) : 0;
   /* Also days rather than rows: a week bucket carrying `uncollected_days: 2`
      is two lost days, and counting it as one understates the hole — which is
      the one number on this verdict that exists to be alarming. */
@@ -57,7 +67,7 @@ export function fleetVerdict({ kpis = {}, daily = [], byPlatform = [] } = {}) {
         : others ? 'multi-channel' : 'plain';
   const tone = branch === 'gap' ? 'bad' : branch === 'cancellations' ? 'warn' : null;
 
-  return { branch, tone, days, perDay, uncollected, partial, lead, leadPct, others, charted };
+  return { branch, tone, days, perDay, wholeDays, uncollected, partial, lead, leadPct, others, charted };
 }
 
 /**

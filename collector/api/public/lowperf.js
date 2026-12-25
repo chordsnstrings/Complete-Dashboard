@@ -48,7 +48,7 @@
    the first PDF was the shell's header and the credentials banner stretched
    over a whole page, the list starting on the second. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, contract } from './ui.js';
+import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading } from './ui.js';
 import { fmt } from './charts.js';
 import { withheldSentence } from './access_model.js';
 import { downloadFile } from './target.js';
@@ -636,23 +636,13 @@ export async function lowPerformersPage(outer, param = null, sub = null) {
   const gen = currentGen();
   const root = pageBox(outer);
   landscape(root);
-  const ak = contract();
   const r = parseParam(param === 'month' ? null : param, sub);
   const note = el('span');
   const head = el('div');
   const ctl = el('div');
-  if (ak) {
-    const band = el('section', 'cband lp-head');
-    band.append(secHead('00', 'Below target', note), ctl, head);
-    root.append(band);
-  } else {
-    const p = panel('Below target', null, 'lp-head');
-    const cap = el('p', 'cap');
-    cap.append(note);
-    p.panel.querySelector('h3')?.after(cap);
-    p.body.append(ctl, head);
-    root.append(p.panel);
-  }
+  const band = el('section', 'cband lp-head');
+  band.append(secHead('00', 'Below target', note), ctl, head);
+  root.append(band);
   const why = panel('Why they are below target', null, 'lp-why');
   const list = panel('The list — furthest behind first', null, 'lp-list');
   const grid = panel('Day by day, against each day’s own target', null, 'lp-grid');
@@ -806,33 +796,23 @@ export async function watchListPage(outer, param = null, sub = null) {
   const root = pageBox(outer);
   landscape(root);
   if (!param) {
-    const p = panel('Watch lists', 'Lists saved from the Low performers page, each followed from the day it was saved.', 'lp-watch');
+    const p = panel('Watch lists', 'Lists saved from the Below target page, each followed from the day it was saved.', 'lp-watch');
     root.append(p.panel);
     loading(p.body);
     const lists = await api('/api/lowperf/watch?archived=1').catch((e) => ({ _err: e }));
     if (!alive(gen)) return null;
     p.body.innerHTML = lists._err ? `<p class="tg-absent">${esc(lists._err.message)}</p>`
       : watchListsHtml((lists.lists || []).filter((l) => !l.archived), null)
-        + `<p class="mt-note"><a href="${esc(href('low-performers'))}">Back to Low performers</a> to save a new one.</p>`;
+        + `<p class="mt-note"><a href="${esc(href('low-performers'))}">Back to Below target</a> to save a new one.</p>`;
     return { name: 'Watch lists' };
   }
   const spans = parseSpans(sub);
-  const ak = contract();
   const note = el('span');
   const head = el('div');
   const ctl = el('div');
-  if (ak) {
-    const band = el('section', 'cband lp-head');
-    band.append(secHead('00', 'The list, followed', note), ctl, head);
-    root.append(band);
-  } else {
-    const p = panel('The list, followed', null, 'lp-head');
-    const cap = el('p', 'cap');
-    cap.append(note);
-    p.panel.querySelector('h3')?.after(cap);
-    p.body.append(ctl, head);
-    root.append(p.panel);
-  }
+  const band = el('section', 'cband lp-head');
+  band.append(secHead('00', 'The list, followed', note), ctl, head);
+  root.append(band);
   const mem = panel('Each member, against everyone else', null, 'lp-members');
   const grid = panel('Day by day, from two weeks before the save', null, 'lp-grid');
   root.append(mem.panel, grid.panel);

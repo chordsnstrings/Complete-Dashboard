@@ -3,7 +3,9 @@
    PARTNER token — `client_credentials`, from the app's own id and secret. It
    authenticates the APPLICATION. Measured live on 2026-09-10 it answers
    `GET /api/1/vehicles` with HTTP 200 and a count of ZERO, because an
-   application does not own cars. Its uses are the partner endpoints:
+   application does not own cars. (A newer application, on a Tesla BUSINESS
+   account, does see them: 79 cars, measured 2026-12-25 — docs/COVERAGE.md.
+   Nothing here uses it yet.) Its uses are the partner endpoints:
    registering this domain, and reading back the public key Tesla fetched.
 
    THIRD-PARTY token — `authorization_code`, and only the person who owns the

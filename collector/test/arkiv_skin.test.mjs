@@ -78,7 +78,9 @@ const selectors = [];
     for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
   }
 }
-const unscoped = selectors.filter((s) => !s.startsWith(PREFIX));
+/* :where(:root[…]) is the same scope at no weight, for a rule that may beat
+   only the browser's own look (the fields, 2026-12-25). */
+const unscoped = selectors.filter((s) => !s.startsWith(PREFIX) && !s.startsWith(`:where(${PREFIX}) `));
 check(`every selector is scoped to ${PREFIX} (${selectors.length} of them)`,
   selectors.length > 150 && unscoped.length === 0, unscoped.slice(0, 6).join(' | '));
 check('no @import — the mockups’ b.css and viz.css are not pulled in', !/@import/i.test(ark));
@@ -483,12 +485,13 @@ console.log('\n5 · the restyle, measured');
     m.panel.radius === '0px' && m.panel.shadow === 'none' && ['1px', '1.5px'].includes(m.panel.top)
     && /\.panel\{[^}]*border-top:1\.5px solid var\(--ink\)/.test(ark) && is(m.panel.topColor, INK)
     && m.panel.left === '0px', JSON.stringify(m.panel));
-  check('…its title in mono capitals', /Plex Mono/.test(m.h3.font) && m.h3.tt === 'uppercase', JSON.stringify(m.h3));
-  check('…numbered by a counter, so its textContent is still the title',
-    /counter\(arkiv-sec/.test(m.h3.before) && m.h3.text === 'Trips per day', `${m.h3.before} · ${m.h3.text}`);
+  /* Sentence case in the reading face, no number in front: mono capitals are
+     for short status words (REVAMP-PLAN R7, MASTER-PLAN stage 1). */
+  check('…its title in the reading face, sentence case, with no number', /^"?Karla/.test(m.h3.font) && m.h3.tt === 'none'
+    && m.h3.before === 'none' && m.h3.text === 'Trips per day', JSON.stringify(m.h3));
   check('the caption is still a sentence: Karla, no capitals, no tracking',
     /^"?Karla/.test(m.cap.font) && m.cap.tt === 'none' && m.cap.ls === 'normal', JSON.stringify(m.cap));
-  check('tile values are Karla, labels Plex Mono', /^"?Karla/.test(m.valueFont) && /Plex Mono/.test(m.labelFont));
+  check('tile values and their labels are Karla', /^"?Karla/.test(m.valueFont) && /^"?Karla/.test(m.labelFont), m.labelFont);
   check('a tone never colours the digits: every toned value is ink', m.digits.every((c) => is(c, INK)), m.digits.join(' '));
   check('…and the ▲ printed on a LEVEL is gone', m.valueArrow === 'none', m.valueArrow);
   check('…and so is the coloured side rail', m.rail === 'none', m.rail);
@@ -527,8 +530,8 @@ console.log('\n5 · the restyle, measured');
   check('…a warning band hollow, a bad one solid',
     m.verdict[0].dot === 'solid' && /rgba\(0, 0, 0, 0\)/.test(m.verdict[0].dotBg) && is(m.verdict[1].dotBg, NEG),
     JSON.stringify(m.verdict.map((v) => [v.dot, v.dotBg])));
-  check('tables: separate borders, a mono heading over a 1px ink rule, mono figures',
-    m.table.collapse === 'separate' && /Plex Mono/.test(m.table.thFont) && is(m.table.thRule, INK)
+  check('tables: separate borders, a heading in the reading face over a 1px ink rule, mono figures',
+    m.table.collapse === 'separate' && /^"?Karla/.test(m.table.thFont) && is(m.table.thRule, INK)
     && m.table.thRuleW === '1px' && /Plex Mono/.test(m.table.numFont), JSON.stringify(m.table));
   check('…a verdict cell is a dot at its edge, drawn as a background layer', /radial-gradient/.test(m.table.vwarn));
   check('the current tab is a 1px ink underline', is(m.tab.bg, INK) && m.tab.h === '1px', JSON.stringify(m.tab));
@@ -749,30 +752,42 @@ console.log('\n6 · no sideways scroll at 390px');
   await ctx.close();
 }
 
-console.log('\n5 · the sidebar\'s "needs attention" line');
+/* ── every field has the house look, and a warning dot keeps its word ─────
+   render-audit on production, 2026-12-25: class "inp" had no rule at all and
+   five more fields had no class, so a date box or a list drew in the browser's
+   own grey (border 118,118,118) beside buttons in the house's; and the focus
+   marker replaced .note.warn's "warning: " with an empty dot, which says
+   nothing to a screen reader. REVERSION: drop the :where() rule, or the
+   '/ "warning: "' from [data-fx="flag"], and these fail. */
 {
-  /* freshness() writes the count with an INLINE color:var(--warn), which under
-     the skin is the negative red: red words with no glyph (L3). The skin
-     outranks the inline colour and gives the line its hollow dot. */
-  const ctx = await fresh();
-  const page = await ctx.newPage();
-  const at = new Date().toISOString();
-  await page.route('**/api/status**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify([
-    { source: 'uber', status: 'error', finished_at: at, rows_written: 0 },
-    { source: 'bolt', status: 'ok', finished_at: at, rows_written: 5 }]) }));
-  await page.goto(`${base}/?ui=desktop&skin=arkiv#overview`, { waitUntil: 'load' });
-  await page.waitForSelector('#freshness span[style]', { timeout: 15000 }).catch(() => {});
-  const f = await page.evaluate(() => {
-    const e = document.querySelector('#freshness span[style]');
-    if (!e) return null;
-    const b = getComputedStyle(e, '::before');
-    return { text: e.textContent, color: getComputedStyle(e).color, bg: b.backgroundColor, bs: b.borderTopStyle,
-      bc: b.borderTopColor, content: b.content };
-  });
-  check('the line is ink, with a hollow negative dot', !!f && hexOf(f.color) === INK && f.bs === 'solid'
-    && hexOf(f.bc) === NEG && /rgba\(0, 0, 0, 0\)/.test(f.bg) && /need/.test(f.text), JSON.stringify(f));
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const seen = await Promise.all(['drivers', 'trips', 'low-performers', 'online-hours', 'online-time', 'playbook', 'ledger', 'cash'].map(async (r) => {
+    const page = await ctx.newPage();
+    await page.goto(`${base}/?ui=desktop#${r}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('#view .panel').length > 0 && !document.querySelector('#view .skel'), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const got = await page.evaluate(() => {
+      const fields = [...document.querySelectorAll('#view input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), #view select, #view textarea')].filter((e) => e.offsetWidth);
+      const flags = [...document.querySelectorAll('#view [data-fx="flag"]')];
+      return { n: fields.length, flags: flags.length,
+        raw: fields.filter((e) => { const c = getComputedStyle(e); return /118, 118, 118/.test(c.borderTopColor) || /239, 239, 239/.test(c.backgroundColor) || /inset|outset/.test(c.borderTopStyle); }).map((e) => `${e.tagName}.${e.className}#${e.id}`),
+        mute: flags.filter((e) => !/warning: /.test(getComputedStyle(e, '::before').content)).map((e) => e.textContent.slice(0, 40)) };
+    });
+    await page.close();
+    return { r, ...got };
+  }));
+  const raw = seen.filter((x) => x.raw.length);
+  check('no field on eight pages draws in the browser’s own grey',
+    raw.length === 0 && seen.reduce((n, x) => n + x.n, 0) > 8, JSON.stringify(raw.length ? raw : seen).slice(0, 400));
+  const mute = seen.filter((x) => x.mute.length);
+  check('a warning folded to a dot still says “warning”',
+    mute.length === 0 && seen.some((x) => x.flags), JSON.stringify(mute.length ? mute : seen.map((x) => [x.r, x.flags])).slice(0, 400));
   await ctx.close();
 }
+
+/* "5 · the sidebar's needs attention line" tested a red inline colour that
+   freshness() no longer writes: the line is plain text with a link, checked in
+   test/arkiv_shell.test.mjs (2026-12-25). */
 
 await browser.close();
 srv.close();

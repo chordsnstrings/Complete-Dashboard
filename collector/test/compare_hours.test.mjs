@@ -210,41 +210,39 @@ const web = shell.listen(0);
 const base = `http://127.0.0.1:${web.address().port}`;
 const browser = await launchChromium();
 const read = (page) => page.evaluate(() => {
-  const find = (re) => {
-    const h = [...document.querySelectorAll('h3')].find((x) => re.test(x.textContent));
-    const p = h?.closest('.panel');
+  const find = (key) => {
+    const p = document.querySelector(`[data-panel="${key}"]`);
     if (!p) return null;
-    const svgs = [...p.querySelectorAll('svg')].filter((s) => s.querySelector('[data-rise]'));
+    const bars = (side) => [...p.querySelectorAll(`svg [data-side="${side}"]`)].filter((r) => !r.hasAttribute('data-absent'));
     return {
       text: p.innerText.replace(/\s+/g, ' '),
-      charts: svgs.length,
-      /* Bars drawn as measured differently: a pattern fill (Arkiv's hatch) or a
-         dashed outline (the old skin's hollow bar). */
-      marked: svgs.map((s) => [...s.querySelectorAll('[data-rise]')].filter((r) => /^url\(/.test(r.getAttribute('fill') || '')
-        || r.getAttribute('stroke-dasharray')).length),
+      bars: [bars('a').length, bars('b').length],
+      /* An hour holding an estimate is drawn hatched. */
+      marked: ['a', 'b'].map((x) => bars(x).filter((r) => /^url\(/.test(r.getAttribute('fill') || '')).length),
       link: p.querySelector('a[href^="#online-hours"]')?.getAttribute('href') || null,
     };
   };
-  return { people: find(/People at work, hour by hour/), money: find(/Revenue, hour by hour/) };
+  /* The hour panels were renamed and re-drawn as pairs of bars on 2026-12-25:
+     one chart a measure, two bars an hour (charts.js pairBars), data-side says
+     which day. */
+  const words = document.querySelector('.cmp-basis')?.innerText.replace(/\s+/g, ' ') || document.querySelector('#view').innerText.replace(/\s+/g, ' ');
+  return { people: find('cmp-h-people'), money: find('cmp-h-revenue'), words };
 });
-for (const skin of ['', '&skin=classic']) {
-  const label = skin ? 'old skin' : 'Arkiv';
+/* "in both skins" until the Classic screen was removed (2026-12-25). */
+{
+  const label = 'the page';
   const page = await browser.newPage({ viewport: { width: 1500, height: 1400 } });
-  await page.goto(`${base}/?ui=desktop${skin}#compare/${A}/${B}?cut=full`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => /Revenue, hour by hour/.test(document.body.innerText)
-    && [...document.querySelectorAll('h3')].some((h) => /Revenue, hour by hour/.test(h.textContent)
-      && h.closest('.panel')?.querySelector('svg [data-rise]')), null, { timeout: 60000 }).catch(() => {});
+  await page.goto(`${base}/?ui=desktop#compare/${A}/${B}?cut=full`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-panel="cmp-h-revenue"] svg [data-side]', { timeout: 60000 }).catch(() => {});
   const r = await read(page);
   check(`${label}: people at work drawn for both days, with the busiest hour named and Uber's online count linked`,
-    r.people?.charts === 2 && /Most people at work: 14:00 on/.test(r.people.text) && r.people.link === `#online-hours/${A}`,
+    r.people?.bars[0] > 0 && r.people.bars[1] > 0 && /Busiest hour: 14:00 /.test(r.people.text) && r.people.link === `#online-hours/${A}`,
     JSON.stringify(r.people)?.slice(0, 400));
   check(`${label}: revenue drawn for both days, the three hours holding an estimate marked as one`,
-    r.money?.charts === 2 && r.money.marked[0] === 3 && r.money.marked[1] === 0, JSON.stringify(r.money?.marked));
-  check(`${label}: the caption names the estimate, its rate and its days, and the settled day as all on record`,
-    /estimated for 5 finished Uber rides not priced yet \(the channel’s bookings at AED [\d.,]+ each over 14 settled days, less what is on record\)/.test(r.money?.text || '')
-    && /all of it fares on record/.test(r.money?.text || '')
-    && /1 booking on Yango carries no price/.test(r.money?.text || ''),
-    (r.money?.text || '').slice(0, 700));
+    r.money?.bars[0] > 0 && r.money.bars[1] > 0 && r.money.marked[0] === 3 && r.money.marked[1] === 0, JSON.stringify(r.money?.marked));
+  check(`${label}: the words name the estimate, its rate and its days, and nothing for the settled day`,
+    /estimated for 5 finished Uber rides not priced yet \(all its bookings at AED [\d.,]+ each, the average of 14 settled days, less what is on record\)/.test(r.words)
+    && /1 booking on Yango has no price and nothing to estimate from, so it adds nothing/.test(r.words), r.words.slice(0, 900));
   check(`${label}: nothing undefined or NaN in either panel`,
     !/undefined|NaN|null/.test(`${r.people?.text} ${r.money?.text}`));
   await page.close();
@@ -262,12 +260,11 @@ for (const skin of ['', '&skin=classic']) {
     await route.fulfill({ response: res, json: body });
   });
   await page.goto(`${base}/?ui=desktop#compare/${A}/${B}?cut=full`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => /People at work/.test(h.textContent)
-    && h.closest('.panel')?.querySelector('svg [data-rise]')), null, { timeout: 60000 }).catch(() => {});
+  await page.waitForSelector('[data-panel="cmp-h-people"] svg [data-side]', { timeout: 60000 }).catch(() => {});
   const r = await read(page);
   check('a role that may not see revenue is told so, not shown "no revenue"',
     /Not shown to your role/.test(r.money?.text || '') && !/No revenue on either day/.test(r.money?.text || '')
-    && r.money?.charts === 0, (r.money?.text || '').slice(0, 300));
+    && r.money?.bars.join() === '0,0', (r.money?.text || '').slice(0, 300));
   await page.close();
 }
 /* An answer saved before these fields existed — cached across the deploy —

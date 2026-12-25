@@ -21,7 +21,7 @@
 
    4. AN ACTION WITH NOTHING BEHIND IT IS NOT SHOWN. A zero is not a to-do. */
 import { custodyLatest, custodyOverWindow, custodyCountOverWindow, peopleCount, peopleCountStored, JOIN_TRIP } from './custody_sql.js';
-import { aedText } from '../src/util.js';
+import { fleetRoster, setAsidePlates } from './fleet_roster.js';
 
 export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
   app.get('/api/playbook', wrap(async (req, res) => {
@@ -73,7 +73,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
 
     const [
       [fleet], idle, blocked, thinSlots, [recv], [cash], expiring, [cancel], strand, [licence],
-      recvRows, cashRows, cancelRows,
+      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside,
     ] = await Promise.all([
       /* The reference numbers every size below is expressed against.
 
@@ -152,7 +152,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                    same reason. NULL where the car has genuinely never been
                    held, which is itself the finding. */
                 ${custodyLatest('veh.plate')} AS held_by
-          FROM veh WHERE bookings = 0 ORDER BY journeys DESC, plate LIMIT 200`, p),
+          FROM veh WHERE bookings = 0 ORDER BY journeys DESC, plate LIMIT 1000`, p),
 
       /* Somebody who cannot earn on any platform, holding a car. The vehicle
          is the fleet's constraint, not the person, so this is the cheapest
@@ -322,6 +322,31 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
          FROM trip_norm WHERE is_booking AND ${DAYWIN('requested_at')} ${PF()}
          GROUP BY 1 HAVING count(*) FILTER (WHERE outcome IS NOT NULL) > 0
          ORDER BY 2 DESC`, p),
+
+      /* Whose licence it is. The action said "4 driver licences expire" and
+         named nobody, so the reader had to find the four on another page. The
+         same predicate as the count above. */
+      q(`SELECT coalesce(full_name, driver_ext_id) AS driver, driver_ext_id,
+                to_char(licence_expires,'YYYY-MM-DD') AS expires_at,
+                (licence_expires::date - now()::date)::int AS days_left
+         FROM driver_compliance
+         WHERE licence_expires IS NOT NULL
+           AND licence_expires BETWEEN now()::date AND now()::date + 45
+           AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)
+         ORDER BY licence_expires, driver LIMIT 12`, [p[2], p[3]]),
+
+      /* The measured Revenue per Trip of THIS window: the same average, over
+         the same priced bookings, that /api/kpis answers (avg_fare), so the
+         page can turn a booking estimate into an AED estimate without asking
+         the reader to know the rate. Until 2026-12-25 the page left an empty
+         box and showed no money beside any booking figure. */
+      q(`SELECT round(avg(price) FILTER (WHERE is_booking AND has_fare)::numeric, 2) AS per_trip,
+                count(*) FILTER (WHERE is_booking AND has_fare)::int AS priced
+         FROM trip_norm WHERE ${DAYWIN('requested_at')} ${PF()}`, p),
+
+      /* The plates the tracker has stopped listing and nothing else knows —
+         the same rule, from the same function, the Cars page sets aside by. */
+      fleetRoster(q).then((r) => setAsidePlates(q, r)),
     ]);
 
     /* ── what capacity ADDED to this fleet actually produces ─────────────
@@ -431,18 +456,18 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
 
     /* ── COLLECT: money already earned ─────────────────────────────────── */
     if (Number(recv?.amount) > 0) {
-      /* The title's figure is to the fils (src/util.js aedText). It read
-         "Chase AED 58,721 owed" from Math.round(), on a page whose tiles print
-         the same receivable with its fils — two figures for one sum. */
+      /* No amount in the title: what is still owed is Accounts Receivable on
+         Where the money is, which takes off what has been recorded as paid,
+         and a second amount here would be a second answer to one question. */
       act({
         id: 'collect_receivables', group: 'Collect', horizon: 'this week',
-        title: `Chase ${aedText(recv.amount)} owed across ${recv.counterparties} `
-          + s(recv.counterparties, 'counterparty', 'counterparties'),
-        why: `${n(recv.trips)} ${s(recv.trips, 'booking')} in this window settle on account or against salary `
-          + `rather than at the kerb. The oldest is ${recv.oldest_days} days old.`,
-        basis: 'Sum of price over trip_ext rows flagged is_receivable — room charges, company accounts and '
-          + 'salary postings. Measured, because these are the channels that report a fare.',
-        size: recv.counterparties, size_unit: s(recv.counterparties, 'counterparty', 'counterparties'),
+        title: `Collect Accounts Receivable from ${recv.counterparties} ${s(recv.counterparties, 'account')}`,
+        why: `${n(recv.trips)} ${s(recv.trips, 'booking')} in this window ${s(recv.trips, 'was', 'were')} charged to a `
+          + 'hotel room, a company account or a salary, so nobody has paid for '
+          + `${s(recv.trips, 'it', 'them')} yet. The oldest is ${recv.oldest_days} days old.`,
+        basis: 'The fares of the bookings charged to an account: room charges, company accounts and salary '
+          + 'postings. Measured, because the channel these come from reports every fare.',
+        size: recv.counterparties, size_unit: s(recv.counterparties, 'account'),
         aed_measured: Number(recv.amount),
         certainty: 'measured', effort: 'low',
         link: '#settlement/receivables',
@@ -456,15 +481,21 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     if (Number(cash?.trips) > 0) {
       act({
         id: 'reconcile_cash', group: 'Collect', horizon: 'this week',
-        title: `Reconcile cash held by ${cash.drivers} ${s(cash.drivers, 'driver')} across `
-          + `${n(cash.trips)} ${s(cash.trips, 'booking')}`,
-        why: cash.priced < cash.trips
-          ? `${n(cash.trips - cash.priced)} of those bookings come from a channel that reports no fare, so the `
-            + `AED figure is a floor over the ${n(cash.priced)} that do.`
-          : 'Every cash booking in this window reports a fare.',
-        basis: 'trip_ext rows where the driver personally holds the money — a supervisor-collected fare is '
-          + 'deliberately excluded, because it is not what a cash-handling control is sized on.',
-        size: cash.drivers, size_unit: 'drivers holding cash',
+        /* "Held by" went with the amount: this figure is the cash fares the
+           drivers TOOK, before hand-ins and card payments come off, and it was
+           printed as what they hold (AED 182,213.43 taken against AED
+           165,269.25 still held, same 30 days, 2026-12-25). What they hold is
+           Where the money is's answer, and the page reads it from there. */
+        title: `Reconcile cash with ${cash.drivers} ${s(cash.drivers, 'driver')}`,
+        why: `${s(cash.drivers, 'This driver', 'These drivers')} took cash on ${n(cash.trips)} `
+          + `${s(cash.trips, 'booking')} in this window. `
+          + (cash.priced < cash.trips
+            ? `${n(cash.trips - cash.priced)} of those bookings carry no fare, so the amount taken is at least this, `
+              + `counted over the ${n(cash.priced)} that do.`
+            : 'Every one carries a fare.'),
+        basis: 'The fares of the bookings the driver was paid for in cash, before anything handed in is taken off. '
+          + 'A fare the supervisor collected is left out: the driver never held it.',
+        size: cash.drivers, size_unit: s(cash.drivers, 'driver'),
         aed_measured: Number(cash.amount) || null,
         certainty: cash.priced < cash.trips ? 'partly measured' : 'measured', effort: 'low',
         link: '#settlement/cash',
@@ -477,50 +508,75 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     }
 
     /* ── DEPLOY: capacity the fleet already owns ───────────────────────── */
-    if (idle.length && median > 0) {
-      const neverMoved = idle.filter((v) => !v.journeys).length;
+    /* THREE GROUPS OF IDLE PLATE, AND ONLY ONE OF THEM IS WORK (2026-12-25).
+       ─────────────────────────────────────────────────────────────────────
+       Every plate that took no booking was one row of "Put 168 vehicles back
+       to work". On production that morning 132 of the 168 were plates the
+       tracker has stopped listing and nothing else has ever known — the Cars
+       page sets those aside, so the two pages disagreed about the size of the
+       fleet by 132 cars and the ceiling was more than four times too big. And
+       a car held by a driver who cannot earn is already the subject of its own
+       action, with its own ceiling, so counting it here as well added the same
+       car to the total twice. What is left is the cars somebody can act on. */
+    const blockedPlates = new Set(blocked.map((b) => b.plate));
+    const offList = idle.filter((v) => aside.has(v.plate));
+    const heldBlocked = idle.filter((v) => !aside.has(v.plate) && blockedPlates.has(v.plate));
+    const idleCars = idle.filter((v) => !aside.has(v.plate) && !blockedPlates.has(v.plate));
+    if (idleCars.length && median > 0) {
+      const neverMoved = idleCars.filter((v) => !v.journeys).length;
       act({
         id: 'redeploy_idle_vehicles', group: 'Deploy', horizon: 'this month',
-        title: `Put ${idle.length} ${s(idle.length, 'vehicle')} back to work — `
-          + `${they(idle.length)} took no booking at all this window`,
-        why: `${fleet.earning} of ${fleet.vehicles_seen} vehicles earned. ${neverMoved} of the idle ones did not `
-          + `move either; ${idle.length - neverMoved} drove without a booking behind them, which is a different `
-          + 'problem with a different fix.',
-        basis: `The ceiling is ${idle.length} × the fleet's MEDIAN earning vehicle (${n(median)} `
+        title: `Return ${idleCars.length} idle ${s(idleCars.length, 'car')} to service`,
+        why: `${s(idleCars.length, 'This car', 'These cars')} took no booking in this window. `
+          + (fleet.journeys_in_window
+            ? `${n(neverMoved)} did not move either; ${n(idleCars.length - neverMoved)} moved without a booking. `
+            : 'Whether they moved is not measured: the tracker filed no journey in this window. ')
+          + (heldBlocked.length
+            ? `${n(heldBlocked.length)} more idle ${s(heldBlocked.length, 'car is', 'cars are')} held by a driver who `
+              + 'cannot earn, and counted under that action. ' : '')
+          + (offList.length
+            ? `${n(offList.length)} more ${s(offList.length, 'plate', 'plates')} on record `
+              + `${s(offList.length, 'is', 'are')} left out: the tracker has stopped listing `
+              + `${s(offList.length, 'it', 'them')} and nothing else has a record of ${s(offList.length, 'it', 'them')}.`
+            : ''),
+        basis: `Best case: ${idleCars.length} × the median car that is working (${n(median)} `
           + `bookings a month, from ${Math.round(medianWindow)} over the ${windowDays} days requested), not `
-          + 'its mean — a handful of very busy cars would otherwise set the target for every '
-          + 'idle one. That benchmark assumes an experienced driver takes each car.'
+          + 'the mean, because a handful of very busy cars would otherwise set the target for every '
+          + 'idle one. It assumes an experienced driver takes each car.'
           + (ramp?.median_first_month
             ? ` This fleet's last ${ramp.n} genuinely new drivers produced a median of `
-              + `${Math.round(ramp.median_first_month)} bookings in their first whole month — `
-              + `${Math.round((ramp.median_first_month / median) * 100)}% of the fleet median. Where these `
-              + `cars need NEW drivers rather than existing ones, the realistic figure is nearer `
-              + `${Math.round(idle.length * Number(ramp.median_first_month))} bookings, and the ceiling above `
-              + 'is roughly three times it.'
+              + `${Math.round(ramp.median_first_month)} bookings in their first whole month, `
+              + `${Math.round((ramp.median_first_month / median) * 100)}% of that. Where these `
+              + `cars need NEW drivers, the realistic figure is nearer `
+              + `${n(idleCars.length * Number(ramp.median_first_month))} bookings.`
             : ''),
-        size: idle.length, size_unit: s(idle.length, 'vehicle'),
-        ceiling: Math.round(idle.length * median), ceiling_unit: 'bookings/month',
+        size: idleCars.length, size_unit: s(idleCars.length, 'car'),
+        best_case: true,
+        ceiling: Math.round(idleCars.length * median), ceiling_unit: 'bookings/month',
         aed_measured: null,
         certainty: 'ceiling', effort: 'high',
         link: '#vehicles',
-        detail: idle.slice(0, 12).map((v) => ({ plate: v.plate, journeys: v.journeys,
+        detail: idleCars.slice(0, 12).map((v) => ({ plate: v.plate, journeys: v.journeys,
           last_booking: v.last_booking, driver_refs: v.driver_refs, driver_n: v.driver_n,
           held_by: v.held_by })),
       });
     }
+    /* Cars, not rows: one car can be attached to two stopped drivers, or to one
+       driver on two platforms, and each row was being sized as another car. */
+    const blockedCars = blockedPlates.size;
     if (blocked.length) {
       act({
         id: 'recover_blocked_vehicles', group: 'Deploy', horizon: 'this week',
-        title: `Reassign ${blocked.length} ${s(blocked.length, 'vehicle')} held by `
-          + `${s(blocked.length, 'a driver', 'drivers')} who cannot earn on them`,
-        why: 'Each of these people is suspended or deactivated on the platform whose vehicle they are holding. '
-          + 'The car is the constraint in this business, not the person, so this is the cheapest capacity in it.',
-        basis: 'driver_platform_state rows where the provider itself reports the driver stopped AND a plate is '
-          + 'attached. This is the provider’s assertion, not an inference from quiet weeks. The ceiling uses '
-          + 'the fleet median because these cars go to drivers already working, not to new hires — which is '
-          + 'the reason this action sits above the idle-vehicle one despite being smaller.',
-        size: blocked.length, size_unit: s(blocked.length, 'vehicle'),
-        ceiling: Math.round(blocked.length * median), ceiling_unit: 'bookings/month',
+        title: `Reassign ${blockedCars} ${s(blockedCars, 'car')} held by `
+          + `${s(blocked.length, 'a driver', 'drivers')} who cannot earn on ${s(blockedCars, 'it', 'them')}`,
+        why: 'The platform reports each of these drivers suspended or deactivated, and still shows them with a car. '
+          + 'Giving the car to a driver who can work is the cheapest capacity this fleet has.',
+        basis: 'Drivers the platform itself reports as stopped, with a car attached: the platform\'s own word, not a '
+          + 'guess from quiet weeks. Best case: each car × the median car that is working, because these cars can go '
+          + 'to drivers already working.',
+        size: blockedCars, size_unit: s(blockedCars, 'car'),
+        best_case: true,
+        ceiling: Math.round(blockedCars * median), ceiling_unit: 'bookings/month',
         aed_measured: null,
         certainty: 'ceiling', effort: 'low',
         link: '#roster/blocked',
@@ -535,8 +591,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       const top = thinSlots[0];
       act({
         id: 'staff_thin_slots', group: 'Cover', horizon: 'next rota',
-        title: `Roster ${thinSlots.length} ${s(thinSlots.length, 'hour')} that reliably `
-          + `${s(thinSlots.length, 'carries', 'carry')} work and ${s(thinSlots.length, 'has', 'have')} `
+        title: `Cover ${thinSlots.length} busy ${s(thinSlots.length, 'hour')} that ${s(thinSlots.length, 'has', 'have')} `
           + 'three drivers or fewer',
         why: `The worst is ${DOW[top.dow]} at ${String(top.hour).padStart(2, '0')}:00 — ${n(top.trips)} bookings `
           + `across ${top.days_seen} occurrences, covered by ${top.drivers}. An hour held up by that few people `
@@ -557,12 +612,11 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     if (Number(cancel?.lost) > 0) {
       act({
         id: 'reduce_cancellations', group: 'Improve', horizon: 'this month',
-        title: `Recover some of ${n(cancel.lost)} ${s(cancel.lost, 'booking')} lost at the door (${cancel.pct}%)`,
-        why: 'These were offered and did not complete — a rider no-show, a driver rejection, or a cancellation. '
-          + 'Every one is demand the fleet already had.',
-        basis: 'trip_norm.outcome, which normalises across platforms: Bolt reports a completed trip as '
-          + '"finished" and three of its four failure modes never contain the word "cancel". Measured over the '
-          + `${cancel.judged} bookings whose platform reports an outcome at all.`,
+        title: `Win back some of ${n(cancel.lost)} cancelled ${s(cancel.lost, 'booking')}`,
+        why: `${cancel.pct}% of the bookings with a known outcome did not complete: the rider did not show, the driver `
+          + 'declined, or one of them cancelled. The fleet already had this demand.',
+        basis: `Counted over the ${n(cancel.judged)} bookings whose platform reports an outcome, in one reading of every `
+          + 'platform\'s own words. The estimate assumes a quarter of them could be won back.',
         size: cancel.lost, size_unit: `lost ${s(cancel.lost, 'booking')}`,
         /* The evidence here is one row per platform, not a sample of the lost
            bookings themselves, so the page must not offer to show "3 of 1,288".
@@ -585,13 +639,11 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       const totalKm = strand.reduce((a, s) => a + Number(s.return_km || 0), 0);
       act({
         id: 'cut_return_deadhead', group: 'Improve', horizon: 'this month',
-        title: `Cut ${Math.round(totalKm).toLocaleString()} km of unpaid return running from `
-          + `${strand.length} drop-off ${s(strand.length, 'area')}`,
-        why: `The worst is ${strand[0].place}: ${strand[0].drops} drops averaging ${strand[0].avg_return_km} km `
-          + 'of empty running afterwards. A short paid trip ending somewhere remote costs more than a long one '
-          + 'ending on a rank.',
-        basis: 'Straight-line distance from the drop-off point to where the driver actually ended the job, which '
-          + 'only the hotel channel reports. It understates road distance, so it is a floor.',
+        title: `Cut empty km from ${strand.length} drop-off ${s(strand.length, 'area')}`,
+        why: `The largest is ${strand[0].place}: ${n(strand[0].drops)} drop-offs, each followed by `
+          + `${strand[0].avg_return_km} km of empty driving on average.`,
+        basis: 'Straight-line distance from the drop-off to where the driver ended the job, which only the hotel '
+          + 'channel reports. The road is longer than a straight line, so the real distance is at least this.',
         size: strand.length, size_unit: `drop-off ${s(strand.length, 'area')}`,
         ceiling: Math.round(totalKm), ceiling_unit: 'unpaid km',
         direction: 'gain',
@@ -603,29 +655,33 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
 
     /* ── PROTECT: capacity about to stop being legal ───────────────────── */
     const soon = expiring.filter((d) => d.days_left <= 7);
+    /* Cars, not documents: registration and insurance lapse on the same day,
+       and a car with both was counted, and sized, as two. */
+    const docCars = new Set((soon.length ? soon : expiring).map((d) => d.plate)).size;
+    const laterCars = new Set(expiring.map((d) => d.plate)).size - docCars;
     if (expiring.length) {
       act({
         id: 'renew_documents', group: 'Protect', horizon: soon.length ? 'today' : 'this month',
         /* Protect, not gain: this ceiling is bookings KEPT, and it was being
            summed into the same total as bookings won. */
         direction: 'protect',
-        title: soon.length
-          ? `Renew ${soon.length} vehicle ${s(soon.length, 'document')} expiring within 7 days`
-          : `Renew ${expiring.length} vehicle ${s(expiring.length, 'document')} expiring within 45 days`,
+        due: soon.length ? 'Within 7 days' : 'Within 45 days',
+        title: `Renew documents on ${docCars} ${s(docCars, 'car')}`,
         why: soon.length
-          ? `${soon.length} ${s(soon.length, 'vehicle')} ${s(soon.length, 'stops', 'stop')} being able to work `
-            + `legally within the week, and ${expiring.length - soon.length} `
-            + 'more within 45 days. This is the only item here that avoids a loss rather than chasing a gain.'
-          : `${expiring.length} ${s(expiring.length, 'vehicle')} ${s(expiring.length, 'has', 'have')} a document `
-            + 'expiring within 45 days. None is urgent yet.',
-        basis: 'vehicle_document rows with an expiry date inside 45 days. Counted in the database rather than '
-          + 'from a capped list, because this tile makes a claim about whether a car may legally drive.',
-        size: soon.length || expiring.length, size_unit: s(soon.length || expiring.length, 'vehicle'),
-        ceiling: Math.round((soon.length || 0) * median), ceiling_unit: 'bookings/month protected',
+          ? `${n(docCars)} ${s(docCars, 'car')} can no longer work legally once ${s(docCars, 'its', 'their')} documents `
+            + `lapse this week.${laterCars ? ` ${n(laterCars)} more ${s(laterCars, 'has', 'have')} a document expiring within 45 days.` : ''}`
+          : `${n(docCars)} ${s(docCars, 'car has', 'cars have')} a document expiring within 45 days. None expires this week.`,
+        basis: 'Every vehicle document whose recorded expiry date falls inside 45 days. What is at stake is each car '
+          + 'expiring this week × the median car that is working: bookings the fleet has now and would lose, not a gain.',
+        size: docCars, size_unit: s(docCars, 'car'),
+        ceiling: Math.round((soon.length ? docCars : 0) * median), ceiling_unit: 'bookings/month at stake',
         aed_measured: null,
         certainty: 'measured', effort: 'low',
         link: '#compliance',
-        detail: expiring.slice(0, 12).map((d) => ({ plate: d.plate, expires_at: d.expires_at,
+        /* All of them, not the first twelve: this one is printed on the page as
+           the list of cars to renew, and its caption counts what is due this
+           week against the rest. Cut at twelve, both were short. */
+        detail: expiring.map((d) => ({ plate: d.plate, doc_type: d.doc_type, expires_at: d.expires_at,
           days_left: d.days_left, held_by: d.held_by })),
       });
     }
@@ -633,14 +689,15 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       act({
         id: 'renew_licences', group: 'Protect', horizon: 'this month',
         direction: 'protect',
-        title: `${licence.expiring} driver ${s(licence.expiring, 'licence')} `
-          + `${s(licence.expiring, 'expires', 'expire')} within 45 days`,
-        why: 'A driver whose licence lapses stops working on the day it does, whatever the rota says.',
-        basis: 'driver_compliance rows with a real expiry date inside 45 days. The placeholder date this source '
-          + 'writes for an unset field is excluded on the compliance page and is not an expiry.',
+        due: 'Within 45 days',
+        title: `Renew ${licence.expiring} driver ${s(licence.expiring, 'licence')}`,
+        why: 'A driver must stop working on the day the licence lapses.',
+        basis: 'Driving licences with a recorded expiry date inside 45 days. A placeholder date the source writes for '
+          + 'an empty field is not an expiry and is left out.',
         size: Number(licence.expiring), size_unit: s(licence.expiring, 'driver'),
         certainty: 'measured', effort: 'low',
         link: '#compliance',
+        detail: licRows,
       });
     }
 
@@ -660,6 +717,14 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       window_days: windowDays,
       actions: acts,
       fleet: { ...fleet,
+        /* The fleet as the Cars page counts it: every plate on record, less the
+           ones only a tracker that has stopped listing them ever knew. */
+        on_list: (fleet?.vehicles_seen || 0) - offList.length,
+        off_list: offList.length,
+        idle_on_list: idle.length - offList.length,
+        /* The measured Revenue per Trip of this window (/api/kpis avg_fare). */
+        revenue_per_trip: measuredRate?.per_trip == null ? null : Number(measuredRate.per_trip),
+        priced_trips: measuredRate?.priced || 0,
         /* Per month, matching the unit every ceiling below is labelled with.
            The window figure is kept beside it so the normalisation is checkable
            rather than a number that appeared from nowhere. */
@@ -699,10 +764,9 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       assumption: rate
         ? { aed_per_trip: rate, note: 'Supplied by the caller. Every modelled figure is this rate times a ceiling.' }
         : { aed_per_trip: null,
-          note: 'No revenue-per-booking rate supplied, so nothing is converted to money. Uber\'s fares '
-            + 'come from a separate payments report collected a week at a time, so a measured rate covers '
-            + 'its volume only as far back as that walk has reached — pass ?aed_per_trip= to model it, and '
-            + 'read the result as an assumption.' },
+          note: 'No rate supplied, so nothing here is converted to money: fleet.revenue_per_trip is the measured '
+            + 'Revenue per Trip of the window, over the bookings that carry a fare. Uber\'s fares come from a payments '
+            + 'report collected a week at a time, so its newest bookings are not in it yet.' },
     });
   }));
 }

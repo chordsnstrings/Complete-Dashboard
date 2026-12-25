@@ -94,10 +94,10 @@ check('the band carries what the day is expected to come to, not only what is pr
   && /projectedBookings: num\(h\.projected_bookings\)/.test(mod));
 check('…and an estimate can never be printed as a measurement',
   /export const tripValue/.test(mod) && /estimated: true/.test(mod)
-  && /estimated \\u00b7/.test(mod) && /export const roughly/.test(mod),
-  'the word estimated, and a rounding that stops a reader reconciling against it');
-check('…and both shells mark it with ≈ from that one flag',
-  /tv\.estimated \? `\\u2248/.test(phone) && /tv\.estimated \? `\\u2248/.test(app));
+  && /estimated \\u00b7/.test(mod),
+  'the word estimated stays with it (the rounding went on 2026-12-25: the same estimate read AED 32,040 in the strip and AED 32,038.75 on the page)');
+check('…and both shells mark it from that one flag: the phone with ≈, the strip with the word',
+  /tv\.estimated \? `\\u2248/.test(phone) && /tv\.estimated \? 'Gross Revenue \(est\.\)' : 'Gross Revenue'/.test(app));
 check('a channel with no settled day behind it is named, not valued at another channel\u2019s price',
   /unrated: num\(h\.unrated_bookings\)/.test(mod)
   && /not in the estimate at all/.test(phone),
@@ -118,15 +118,19 @@ check('code revalidates before use, so the module graph cannot run mixed version
   /\.\(\?:js\|mjs\|css\)\$/.test(server) && /index\.html'\) \|\| code/.test(server),
   'js/css must not carry stale-while-revalidate');
 
-check('both shells print money in, from the one module',
-  /label: 'Net earnings'/.test(phone) && /fact\('net earnings'/.test(app),
-  'the phone and the desktop disagreeing about today is what this module exists to prevent');
+/* The strip's money is Gross and Net Revenue since 2026-12-25 (MASTER-PLAN
+   stage 1): Net is the Gross beside it times the share the Income Statement says the
+   fleet kept over 14 settled days (keptShare; proved in arkiv_today). The phone's Today keeps the platform payouts
+   figure, under its own name, until its own stage (RD6). */
+check('the strip prints Net Revenue from the Income Statement, marked as an estimate',
+  /finance\/income-statement/.test(mod) && /netEstimate\(tv\.amount, kept\)/.test(app) && /fact\('Net Revenue \(est\.\)'/.test(app) && !/net earnings/.test(app.slice(app.indexOf('async function todayNow('), app.indexOf('async function freshness('))));
+check('…and the phone its payouts figure, from the shared module', /label: 'Net earnings'/.test(phone));
 /* The builder no longer takes the caller's fmt (2026-09-23): the halves are
    money, printed to the fils through ui.js fils(), and fmt() drops decimals. */
-check('and both name the halves rather than printing a bare total',
-  /moneyHalves\(now\)/.test(phone) && /moneyHalves\(t\)/.test(app)
+check('and it names the halves rather than printing a bare total',
+  /moneyHalves\(now\)/.test(phone)
   && /export const moneyHalves = \(t\) =>/.test(mod) && /\$\{fils\(t\.moneyStatements\)\}/.test(mod),
-  'one builder, so the two shells cannot compose the caption differently');
+  'one builder, so a second caller cannot compose the caption differently');
 /* Absent, never zero — the same rule the rest of this card is built on. Before
    any channel has been credited today the tile is a sentence, not AED 0. */
 check('an uncredited day says so rather than printing nought',
@@ -155,7 +159,7 @@ check('…and the phone still names the cars, which are reporting either way',
 console.log('\none module, both shells');
 
 check('the desktop imports the shared shape rather than building its own',
-  /import \{ todayLive, todayLede.*\} from '\.\/today\.js'/.test(app));
+  /import \{ todayLive,.*\} from '\.\/today\.js'/.test(app));
 check('and so does the phone',
   /import \{ todayLive, todayLede.*\} from '\.\.\/today\.js'/.test(phone),
   'a rule kept in one shell is a rule the other shell will contradict');
@@ -206,7 +210,7 @@ check('the reason lives in one place',
   /export const FARES_LAG/.test(mod)
   && /separate payments report that Uber publishes hours after the ride/.test(mod) && /read every hour/.test(mod));
 check('the desktop hangs it off the band when the ratio is short',
-  /lag \? `\\n\\n\$\{FARES_LAG\}` : ''/.test(app));
+  /lag \? `[^`]*are priced so far\. \$\{FARES_LAG\}` : null/.test(app));
 check('and the phone prints it, having no hover to put it in',
   /if \(now\.priced != null && now\.bookings != null && now\.priced < now\.bookings\)/.test(phone)
   && /FARES_LAG/.test(phone));

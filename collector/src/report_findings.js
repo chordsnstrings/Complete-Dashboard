@@ -312,7 +312,7 @@ export async function reportFindings(q, day, { facts = null } = {}) {
          17 Dec 2026 named eight drivers whose card had already paid it. */
       evidence: [`To hand in = cash from trips − what card payments paid of them + advances − hand-ins recorded, ${addDays(day, -6)} to ${day}. `
         + (cash.handIns ? `${cash.handIns} hand-in${cash.handIns === 1 ? ' is' : 's are'} recorded in those days.`
-          : 'No hand-in is recorded in FleetMirror in those days: record each on Money → Cash handed in, or this list is all the cash taken.'),
+          : 'No hand-in is recorded in FleetMirror in those days: record each on Record → Cash hand-in, or this list is all the cash taken.'),
       ...(owing.some((e) => e.atMost) ? [`For ${owing.filter((e) => e.atMost).length} of them the card part is not known, so the figure is at most this.`] : [])],
       items: owing.slice(0, 10).map((e) => ({ ref: tk.driver(e.key, e.name), name: e.name,
         to_hand_in: r2(e.toHandIn), card_paid: e.card == null ? null : r2(e.card), at_most: Boolean(e.atMost),

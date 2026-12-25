@@ -12,7 +12,7 @@
 */
 import { state, q, qAll, qChan, api, href, windowLabel } from '../data.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
-  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, phoneContract, atGlance, rowMark } from './ui.js';
+  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
    redesign"), the desktop's own: the numbered section head and the absence
    band, so a phone section and a desktop panel are one form, and the reason
@@ -24,7 +24,7 @@ import { moneyInTile, faresTile, cashOnHandTile, bankDepositTile } from '../mone
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
    their hand is the one who finds out. */
-import { compress, putReceipt, submitEntry, SUPERVISORS, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
+import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   loadPeople, personRef } from '../deposit_core.js';
 /* The one place a channel key becomes a word a person reads — and the one
    place an instant becomes a clock. Both shared with the desktop rather than
@@ -34,7 +34,7 @@ import { compress, putReceipt, submitEntry, SUPERVISORS, recorders, defaultRecor
 import { sourceLabel, segSourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
-import { dubaiClock, dubaiDay } from '../tz.js';
+import { dubaiClock, dubaiDay, dayMonth } from '../tz.js';
 import { who, roleNames, signOut, fleetNames } from '../access.js';
 import { todayLive, todayLede, FARES_LAG, tripValue, moneyHalves, wiredNote } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
@@ -47,7 +47,7 @@ import { focusSwitch } from './focus-m.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
-  { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'overview', 'demand'] },
+  { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'target', 'overview', 'demand'] },
   { id: 'money', route: 'money', label: 'Money', ic: '◈',
     owns: ['money', 'where', 'finance', 'receipts', 'platforms', 'payouts', 'deposits',
       /* The Money-section pages that have no phone screen of their own still
@@ -79,6 +79,10 @@ export function titleFor(view, param) {
        THIS MONTH under a tab called Today, which named the second half of
        the screen and not the first. */
     today: ['Today', `now, then ${WINDOW_NOTE()}`],
+    /* #target is the desktop's name for the same screen: the phone's Today
+       already leads with the target cards, so the address opens them rather
+       than "Built for a bigger screen" (audit, target #15). */
+    target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
     'online-time': ['Online time', 'When each driver came online'],
@@ -86,41 +90,41 @@ export function titleFor(view, param) {
        other People page without a phone screen of its own — but NAMED here,
        because a header reading "performance" is the router's word for the page
        and not the product's. */
-    performance: ['Better or worse', 'Against each driver\u2019s own record'],
+    performance: ['Week on week', 'Against each driver\u2019s own record'],
     'low-performers': ['Below target', 'Each driver against their share of the target'],
     watchlist: ['Watch list', 'Followed from the day it was saved'],
     fleet: ['Fleet', WINDOW_NOTE()],
     more: ['More', 'Everything else'],
-    trips: ['Every trip', WINDOW_NOTE()],
-    live: ['Live fleet', 'Positions now'],
-    safety: ['Safety', 'Harsh-driving events'],
+    trips: ['Every booking', WINDOW_NOTE()],
+    live: ['Fleet right now', 'Positions now'],
+    safety: ['Driving safety', 'Harsh-driving events'],
     unauthorized: ['Unauthorized', 'Moved with no booking'],
-    sources: ['Data sources', 'Collector health'],
+    sources: ['Collection health', 'Collector health'],
     driver: [param || 'Driver', 'Everything on this person'],
     vehicle: [param || 'Vehicle', 'Everything on this car'],
     /* Named, even where the screen is the fallback: a header reading
        "insights" is the router's word for the page, not the product's. */
-    corporate: ['Corporate', 'The hotel channel'],
+    corporate: ['Hotels and companies', 'The hotel channel'],
     credentials: ['Credentials', 'Tested before they are stored'],
-    analyst: ['Analyst', 'Claims the data was asked to settle'],
-    optimise: ['Optimise', 'Where the next trip is'],
-    insights: ['Action list', 'Built for a bigger screen'],
+    analyst: ['Automated findings', 'Claims the data was asked to settle'],
+    optimise: ['Where cars wait', 'Where the next trip is'],
+    insights: ['Findings', 'Built for a bigger screen'],
     /* The one finding page, which the action list links straight into and
        which had no entry here at all — so a phone opening a finding got a
        header reading "action", the router's word, over a screen that names
        people and asks somebody to ring them. */
     action: ['Finding', 'One flag, and who it is about'],
-    receipts: ['What landed', 'Every figure a provider filed'],
+    receipts: ['Provider statements', 'Every figure a provider filed'],
     /* Not "Payouts" — the word means a driver's payout everywhere else in this
        product, and this screen is about the wire that reached the COMPANY's
        bank. The subtitle says whose money it is. */
-    payouts: ['To the bank', 'Every transfer a platform made to the company'],
-    deposits: ['Cash handed in', 'Record a driver handing cash back'],
+    payouts: ['Settlements received', 'Every transfer a platform made to the company'],
+    deposits: ['Cash hand-in', 'Record a driver handing cash back'],
     where: ['Where the money is', 'Every dirham riders paid, and where it is now'],
-    identity: ['One person, two records', 'Records the roster proves are one driver'],
-    compliance: ['Compliance', 'Built for a bigger screen'],
-    demand: ['Demand', 'Built for a bigger screen'],
-    map: ['Map & replay', 'Built for a bigger screen'],
+    identity: ['Driver records', 'Records the roster proves are one driver'],
+    compliance: ['Papers due', 'Built for a bigger screen'],
+    demand: ['When bookings come in', 'Built for a bigger screen'],
+    map: ['Map and replay', 'Built for a bigger screen'],
     settings: ['Settings', 'Built for a bigger screen'],
     /* NAMED, even though each of these renders the fallback. This file says it
        three times already — "a header reading 'insights' is the router's word
@@ -129,11 +133,11 @@ export function titleFor(view, param) {
        wide tables, which names nothing and helps nobody. */
     /* A screen of its own since 2026-12-14 (charging(), below). */
     charging: ['Charging', 'Every car\u2019s charges, yesterday and today'],
-    advances: ['Advances', 'What each driver owes'],
-    salary: ['Salary', 'One entry per driver per month'],
-    opening: ['Starting balances', 'What each driver was holding when counted'],
-    'import-sheet': ['Bring a sheet in', 'History from a spreadsheet'],
-    policy: ['The lending line', 'The percentage obligations are kept within'],
+    advances: ['Advance or deduction', 'What each driver owes'],
+    salary: ['Monthly payroll', 'One entry per driver per month'],
+    opening: ['Opening cash balances', 'What each driver was holding when counted'],
+    'import-sheet': ['Import a sheet', 'History from a spreadsheet'],
+    policy: ['Advance limit', 'The percentage obligations are kept within'],
     /* Flights landing and the fleet's airport trips (2026-11-16): a desktop
        page with two charts and four tables; named here so the phone's
        fallback header is not the router's word. */
@@ -152,8 +156,7 @@ const D3M = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
    ⋮ — its control bar names the window and opens the same sheet — so an empty
    state telling a reader to use "the ⋮ menu" would point at a control that
    is not on their screen. */
-const WIDEN = () => (phoneContract() ? 'Widen the window from the bar above.'
-  : 'Widen the window from the ⋮ menu.');
+const WIDEN = () => ('Widen the window from the bar above.');
 const countOfDays = (nDays) => `${fmt(nDays)} ${nDays === 1 ? 'day' : 'days'}`;
 
 /* ── the revenue target card ──────────────────────────────────────────────
@@ -300,7 +303,7 @@ function unauthWhoCard(u, why) {
   }
   const top = [...tally.values()].sort((a, b) => b.n - a.n || b.km - a.km).slice(0, 5);
   c.body.append(el('p', 'm-cap', esc(`${fmt(u.rides ?? once.length)} ${(u.rides ?? once.length) === 1 ? 'journey' : 'journeys'}`
-    + ` · ≈ ${money(lost)} of fares at the fleet’s rate${u.truncated ? ' (the most recent shown)' : ''}`)));
+    + ` · about ${money(lost)} of fares at the fleet’s rate${u.truncated ? ' (the most recent shown)' : ''}`)));
   if (top.length) {
     c.body.append(el('p', 'm-cap', '<b>Named most</b> · journeys each'));
     rows(c.body, top.map((t) => row({ title: t.name, sub: `${fmt(t.km, 1)} km`, value: `${fmt(t.n)}`, to: href('driver', t.id) })));
@@ -327,7 +330,6 @@ async function today(deck, ctx) {
      window's statement and tiles become 00 AT A GLANCE, Bookings the hero,
      above the chart rather than below it; and the screen closes on † what it
      does not know, in the desktop's own reasons. */
-  const AK = phoneContract();
   skeleton(deck, 4);
   /* Asked first and never awaited: /api/unauthorized/attributed took 13–16 s
      on production uncached (2026-10-05), and the screen waited for it. Both
@@ -340,7 +342,7 @@ async function today(deck, ctx) {
      2026-12-14: reach the per-car charging from the daily pages). Asked
      first, awaited last; the redesign only — the old skin's screen is held
      byte for byte (test/phone_classic.test.mjs). */
-  const chgP = AK ? qAll('/api/charging/car-days', { from: yesterdayOf(dayNow), to: yesterdayOf(dayNow) }).catch(() => null) : null;
+  const chgP = qAll('/api/charging/car-days', { from: yesterdayOf(dayNow), to: yesterdayOf(dayNow) }).catch(() => null);
   const [k, daily, status, unauth, now, tgt] = await Promise.all([
     q('/api/kpis').catch(() => null),
     q('/api/trips/daily').catch(() => []),
@@ -401,11 +403,9 @@ async function today(deck, ctx) {
        figures do not follow the window and channel the control bar now names
        directly above them. On the old phone the \u22ee hid the window, so the
        question never arose. */
-    if (AK) {
-      t.card.classList.add('ak-live');
-      t.card.querySelector('.m-cap')?.append(
-        ' \u2014 not the window or the channel in the bar above');
-    }
+    t.card.classList.add('ak-live');
+    t.card.querySelector('.m-cap')?.append(
+      ' \u2014 not the window or the channel in the bar above');
     if (now.started) {
       const tl = stats(t.body, [
         { label: 'Bookings', value: fmt(now.bookings),
@@ -469,15 +469,12 @@ async function today(deck, ctx) {
         /* The desktop livebar's own cell: the minute the last booking landed
            is a figure, and under the redesign it sits with the others rather
            than in a sentence under them. */
-        ...(AK && now.lastAt ? [{ label: 'Latest booking', value: timeStr(now.lastAt) }] : []),
+        ...(now.lastAt ? [{ label: 'Latest booking', value: timeStr(now.lastAt) }] : []),
       ]);
       /* Trip value carries the strip's one emphasis \u2014 a rule and a weight,
          no wash \u2014 which does not count against the screen's highlight budget
          (plan \u00a73 TODAY STRIP, the desktop's .lb-hl). */
-      if (AK) tl.children[1]?.classList.add('ak-lb-hl');
-      if (now.lastAt && !AK) {
-        t.body.append(el('p', 'm-cap', `Latest booking ${timeStr(now.lastAt)}.`));
-      }
+      tl.children[1]?.classList.add('ak-lb-hl');
       /* A fares count well under the booking count at breakfast is a schedule,
          not a hole, and the phone has no hover to explain it in. */
       if (now.priced != null && now.bookings != null && now.priced < now.bookings) {
@@ -499,7 +496,7 @@ async function today(deck, ctx) {
       t.body.append(el('p', 'm-cap',
         'No booking has landed yet on any channel today.'
         + (now.tracked ? ` ${fmt(now.fresh ?? 0)} of ${fmt(now.tracked)} tracked vehicles are reporting a position.` : '')));
-      rows(t.body, [{ title: 'Live fleet', sub: 'where every car is now', to: href('live') }]);
+      rows(t.body, [{ title: 'Fleet right now', sub: 'where every car is now', to: href('live') }]);
     }
     deck.append(t.card);
   }
@@ -644,15 +641,13 @@ async function today(deck, ctx) {
         : 'no booking in this range carries an outcome',
       tone: n(k.cancel_pct) >= 20 ? 'warn' : null },
     { label: 'Distance', value: `${fmt(k.km)} km`, sub: `${n(k.avg_km) ?? '—'} km a trip` },
-  ], false, { hero: AK });
+  ], false, { hero: true });
   /* 00 · AT A GLANCE: the statement, then the window's tiles — ABOVE the
      chart, which is what SPEC §1 means by the band never being below the
      fold: a reader who stops at the top of the window's half leaves with its
      numbers, not with a sparkline. */
-  if (AK) {
-    deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-    deck.insertBefore(windowTiles, trend.card);
-  }
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
+  deck.insertBefore(windowTiles, trend.card);
 
   /* WHO CALLED THE CANCELLATIONS OFF, as rows rather than four more tiles: a
      breakdown is a list of parts of one number and tiles read as separate
@@ -744,10 +739,10 @@ async function today(deck, ctx) {
 
   deck.append(el('p', 'm-sec', 'Go to'));
   rows(deck, [
-    row({ title: 'Live fleet', sub: 'where every car is now', value: '›', to: href('live') }),
+    row({ title: 'Fleet right now', sub: 'where every car is now', value: '›', to: href('live') }),
     row({ title: 'People', sub: 'who drove, and how much', value: '›', to: href('people') }),
     row({ title: 'Money', sub: 'revenue and payment mix', value: '›', to: href('money') }),
-    AK ? chargingShortcut(await chgP) : null,
+    chargingShortcut(await chgP),
   ]);
 
   /* † WHAT THIS SCREEN DOES NOT KNOW (the redesign only). The figures that
@@ -758,7 +753,7 @@ async function today(deck, ctx) {
      test/phone_arkiv.test.mjs fails if the two drift apart. An unmapped
      outcome appears only when there is one, exactly as its caption above
      does. */
-  if (AK) {
+  {
     const noPrice = n(k.trips) != null && n(k.priced_trips) != null ? n(k.trips) - n(k.priced_trips) : null;
     const noKm = n(k.trips) != null && n(k.trips_with_distance) != null ? n(k.trips) - n(k.trips_with_distance) : null;
     const unplaced = n(k.other_outcome) || 0;
@@ -787,7 +782,6 @@ async function moneyScreen(deck, ctx) {
      the four tiles with Trip value the hero) above the day-by-day line; the
      sections numbered; a swatch beside each channel's name (L1: identity sits
      beside the word, never in it); and † what the screen does not know. */
-  const AK = phoneContract();
   skeleton(deck, 4);
   const [k, daily, settle, plats] = await Promise.all([
     q('/api/kpis').catch(() => null),
@@ -893,11 +887,9 @@ async function moneyScreen(deck, ctx) {
     /* Four, not five. The grid is two across, so an odd tile sits alone in a
        row of its own — and the one that was orphaned here was Bookings, which
        is the Today screen's headline and says nothing about money. */
-  ], false, { hero: AK });
-  if (AK) {
-    deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-    deck.insertBefore(moneyTiles, c.card);
-  }
+  ], false, { hero: true });
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
+  deck.insertBefore(moneyTiles, c.card);
 
   if (cls.length) {
     const m = card('How fares settle', 'Every booking that records a settlement route');
@@ -933,10 +925,8 @@ async function moneyScreen(deck, ctx) {
     })));
     /* The channel's identity BESIDE its name (SPEC L1, L5.6), from the one
        swatch the desktop draws — never the name in the channel's colour. */
-    if (AK) {
-      byChannel.forEach(([name], i) => chanRows.children[i]?.querySelector('.k b')
-        ?.insertAdjacentHTML('afterbegin', swatch(name)));
-    }
+    byChannel.forEach(([name], i) => chanRows.children[i]?.querySelector('.k b')
+      ?.insertAdjacentHTML('afterbegin', swatch(name)));
   }
 
   /* † WHAT THIS SCREEN DOES NOT KNOW (the redesign only), each with the
@@ -945,26 +935,24 @@ async function moneyScreen(deck, ctx) {
      Today screen), the day-by-day line Money in cannot have (the desktop's
      "Money in, day by day" cell, word for word), and the bookings no
      settlement route describes (this screen's own caption, as a figure). */
-  if (AK) {
-    const noPrice = n(k.trips) != null ? n(k.trips) - priced : null;
-    absenceBand(deck, [
-      { label: 'Bookings not yet priced', fig: noPrice == null ? null : fmt(noPrice), hl: true, none: 'Not counted',
-        why: noPrice == null ? 'The kpis answer carries no booking count for this window.'
-          : `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
-            + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
-            + 'without a fee has no price to carry.' },
-      { label: 'Net earnings, day by day', fig: null, none: 'No series',
-        why: n(k.accounted_statements)
-          ? `${money(n(k.accounted_statements))} of the ${money(n(k.accounted))} is payout statements, which a platform `
-            + 'files a week at a time, so Net earnings has no day-by-day figure. Gross revenue is the daily money line: '
-            + 'what riders paid, booking by booking.'
-          : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
-      settle?.unlabelled_trips ? { label: 'Bookings with no settlement route', fig: fmt(settle.unlabelled_trips),
-        why: `They record no route at all${settle.unlabelled_platforms?.length
-          ? ` (${settle.unlabelled_platforms.join(', ')})` : ''}, so How fares settle can say nothing about them.` }
-        : null,
-    ], { name: '† What this screen does not know' });
-  }
+  const noPrice = n(k.trips) != null ? n(k.trips) - priced : null;
+  absenceBand(deck, [
+    { label: 'Bookings not yet priced', fig: noPrice == null ? null : fmt(noPrice), hl: true, none: 'Not counted',
+      why: noPrice == null ? 'The kpis answer carries no booking count for this window.'
+        : `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
+          + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
+          + 'without a fee has no price to carry.' },
+    { label: 'Net earnings, day by day', fig: null, none: 'No series',
+      why: n(k.accounted_statements)
+        ? `${money(n(k.accounted_statements))} of the ${money(n(k.accounted))} is payout statements, which a platform `
+          + 'files a week at a time, so Net earnings has no day-by-day figure. Gross revenue is the daily money line: '
+          + 'what riders paid, booking by booking.'
+        : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
+    settle?.unlabelled_trips ? { label: 'Bookings with no settlement route', fig: fmt(settle.unlabelled_trips),
+      why: `They record no route at all${settle.unlabelled_platforms?.length
+        ? ` (${settle.unlabelled_platforms.join(', ')})` : ''}, so How fares settle can say nothing about them.` }
+      : null,
+  ], { name: '† What this screen does not know' });
 }
 
 /* ── People ─────────────────────────────────────────────────────────────── */
@@ -986,10 +974,8 @@ async function people(deck, ctx) {
   /* The redesign's section head over the list — the search and the sort
      above it are its controls, not a section — naming how many people the
      window holds, which the old screen said only at the foot of a cut list. */
-  if (phoneContract()) {
-    deck.insertBefore(secHead(null, 'People who drove',
-      `${fmt(board.total)} ${board.total === 1 ? 'person' : 'people'} · ${WINDOW_NOTE()}`), list);
-  }
+  deck.insertBefore(secHead(null, 'People who drove',
+    `${fmt(board.total)} ${board.total === 1 ? 'person' : 'people'} · ${WINDOW_NOTE()}`), list);
 
   /* No folding here. /api/drivers/leaderboard already answers per PERSON —
      `platforms` and `accounts` are how many channel identities that person
@@ -1099,10 +1085,8 @@ async function fleet(deck, ctx) {
      the window holds, which the old screen said only in its cut line. Each
      row's live state (moving, stopped, stale fix, not reporting) is the
      /api/live answer, as before. */
-  if (phoneContract()) {
-    deck.insertBefore(secHead(null, 'Vehicles that worked',
-      `${fmt(cars.total)} ${cars.total === 1 ? 'vehicle' : 'vehicles'} · ${WINDOW_NOTE()}`), list);
-  }
+  deck.insertBefore(secHead(null, 'Vehicles that worked',
+    `${fmt(cars.total)} ${cars.total === 1 ? 'vehicle' : 'vehicles'} · ${WINDOW_NOTE()}`), list);
 
   const pos = new Map((live || []).map((l) => [l.plate, l]));
   let sort = 'trips', term = '';
@@ -1144,8 +1128,7 @@ async function fleet(deck, ctx) {
     const title = 'Cars that took no booking';
     const note = `${fmt(idle.length)} of ${fmt(fleetCars.length)} cars \u00b7 ${WINDOW_NOTE()}`;
     let host = idleHost;
-    if (phoneContract()) idleHost.append(secHead(null, title, note));
-    else { const c = card(title, note); idleHost.append(c.card); host = c.body; }
+    idleHost.append(secHead(null, title, note));
     if (!idle.length) { host.append(el('p', 'm-cap', 'Every car took a booking in this window.')); return; }
     if (!shown.length) { host.append(el('p', 'm-cap', 'No plate matches that.')); return; }
     rows(host, shown.map((c) => {
@@ -1193,11 +1176,10 @@ async function live(deck, ctx) {
      under a head that says how current "now" is — the newest fix in the
      feed, in Dubai time, which the old screen left the reader to find row by
      row. #live takes no window, so the head names the feed's own clock. */
-  const AK = phoneContract();
-  if (AK) {
+  {
     const newest = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
     atGlance(deck, liveTiles, { note: newest ? `newest fix ${timeStr(newest)} Dubai` : 'no fix carries a time' });
-  } else stats(deck, liveTiles);
+  }
 
   deck.append(el('p', 'm-sec', 'Every vehicle'));
   const bySpeed = [...feed].sort((a, b) => (b.speed || 0) - (a.speed || 0));
@@ -1220,13 +1202,12 @@ async function live(deck, ctx) {
   /* Which feed saw each car, as SPEC §4's row marker: a 3px rule in the
      channel's identity in the gutter (CABMAN or FMS), never a tinted row and
      never the plate in a colour. The feed's name stays in the sub-line. */
-  if (AK) bySpeed.forEach((v, i) => rowMark(vehRows.children[i], v.source));
+  bySpeed.forEach((v, i) => rowMark(vehRows.children[i], v.source));
 }
 
 /* ── Safety and unauthorized ────────────────────────────────────────────── */
 async function safety(deck, ctx) {
   skeleton(deck, 3);
-  const AK = phoneContract();
   let summaryFailed = false;
   const [sum, byVehRaw] = await Promise.all([
     q('/api/alerts/summary').catch(() => { summaryFailed = true; return []; }),
@@ -1240,14 +1221,14 @@ async function safety(deck, ctx) {
      harsh-driving event in this window — Nothing to review.": a claim of
      zero, over a figure nobody measured. The redesign says the fetch failed;
      the old phone keeps its words until the flip (FIX-STATUS names it). */
-  if (AK && summaryFailed) { failed(deck, new Error('The harsh-driving summary could not be fetched.')); return; }
+  if (summaryFailed) { failed(deck, new Error('The harsh-driving summary could not be fetched.')); return; }
   const total = (sum || []).reduce((a, r) => a + (n(r.n) || 0), 0);
   if (!total) { empty(deck, 'No harsh-driving event in this window', 'Nothing to review.'); return; }
   const statement = lede(deck, { claim: `${fmt(total)} harsh-driving events`,
     sub: 'Recorded by the telematics layer. A count on its own says more about how far a car drove than how it was driven.' });
   /* The statement IS the glance here (ruling 7: its figure is not repeated
      as a tile), so 00 heads it directly. */
-  if (AK) deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const c = card('By kind', null);
   bars(c.body, (sum || []).map((r) => ({ label: r.alert_type, n: n(r.n) })), { max: 8 });
   deck.append(c.card);
@@ -1277,7 +1258,6 @@ async function unauthorized(deck, ctx) {
      figure is the headline and is not made a second one); the coverage note,
      which qualifies the statement, moves directly under it; every row carries
      the mark of the provider that saw it; and the list says it was cut. */
-  const AK = phoneContract();
   const v = Object.fromEntries((sum.byVerdict || []).map((r) => [r.verdict, r]));
   const statement = lede(deck, {
     claim: `${fmt(v.unauthorized?.n || 0)} trips with nobody's name on them`,
@@ -1317,9 +1297,9 @@ async function unauthorized(deck, ctx) {
     deck.append(c2);
     /* Directly under the claim it qualifies: read after the tiles, "21
        trips" had already been read as 21 in thirty days. */
-    if (AK) deck.insertBefore(c2, statement.nextSibling);
+    deck.insertBefore(c2, statement.nextSibling);
   }
-  if (AK) deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const items = unwrap(listRaw).rows;
   if (items.length) {
     deck.append(el('p', 'm-sec', 'Every one of them'));
@@ -1334,18 +1314,16 @@ async function unauthorized(deck, ctx) {
       note: r.distance_km != null ? 'km' : '',
       to: href('vehicle', r.plate),
     })));
-    if (AK) {
-      /* The provider's mark: CABMAN DT, or FMS (its live seat count and its
-         journeys are both FMS's). The provider's own words stay in the row. */
-      items.slice(0, 40).forEach((r, i) => rowMark(segRows.children[i],
-        /^fms/.test(String(r.source || '')) ? 'fms' : r.source));
-      /* THE LIST WAS CUT AND DID NOT SAY SO. The screen draws forty rows of
-         what /api/unauthorized/list returns — newest first, and that route
-         stops at 300 (api/server.js) — under a heading reading "Every one of
-         them". cut() says which forty, of how many. */
-      cut(deck, { rows: items.slice(0, 40), total: items.length, truncated: items.length > 40 },
-        items.length >= 300 ? 'rows the list returns (it stops at 300)' : 'rows the list returns', 'most recent');
-    }
+    /* The provider's mark: CABMAN DT, or FMS (its live seat count and its
+       journeys are both FMS's). The provider's own words stay in the row. */
+    items.slice(0, 40).forEach((r, i) => rowMark(segRows.children[i],
+      /^fms/.test(String(r.source || '')) ? 'fms' : r.source));
+    /* THE LIST WAS CUT AND DID NOT SAY SO. The screen draws forty rows of
+       what /api/unauthorized/list returns — newest first, and that route
+       stops at 300 (api/server.js) — under a heading reading "Every one of
+       them". cut() says which forty, of how many. */
+    cut(deck, { rows: items.slice(0, 40), total: items.length, truncated: items.length > 40 },
+      items.length >= 300 ? 'rows the list returns (it stops at 300)' : 'rows the list returns', 'most recent');
   }
 }
 
@@ -1363,7 +1341,6 @@ async function sources(deck, ctx) {
   }
   const all = [...latest.values()].sort((a, b) => String(a.source).localeCompare(String(b.source)));
   const bad = all.filter((r) => r.status !== 'ok');
-  const AK = phoneContract();
   const statement = lede(deck, {
     claim: bad.length ? `${bad.length} of ${all.length} collectors need attention`
       : `All ${all.length} collectors are healthy`,
@@ -1378,10 +1355,8 @@ async function sources(deck, ctx) {
      characters with no ellipsis and then let the one-line sub-line cut it
      again — the reason a source stopped is the one thing this screen exists
      to say, and it arrived as its first ten words. */
-  if (AK) {
-    deck.insertBefore(secHead('00', 'At a glance', 'the latest run of each'), statement);
-    deck.append(secHead(null, 'Every collector', `${fmt(all.length)} · now`));
-  }
+  deck.insertBefore(secHead('00', 'At a glance', 'the latest run of each'), statement);
+  deck.append(secHead(null, 'Every collector', `${fmt(all.length)} · now`));
   const srcRows = rows(deck, all.map((r) => row({
     title: r.source + (r.fleet_id ? ` · ${r.fleet_id}` : ''),
     sub: r.error ? String(r.error).slice(0, 70)
@@ -1394,16 +1369,14 @@ async function sources(deck, ctx) {
     note: `${fmt(r.rows_written)} rows`,
     tone: r.status === 'ok' ? 'good' : r.status === 'partial' ? 'warn' : 'critical',
   })));
-  if (AK) {
-    all.forEach((r, i) => {
-      const el2 = srcRows.children[i];
-      rowMark(el2, r.source);
-      if (r.error) {
-        el2.querySelector('.k span').textContent = String(r.error);
-        el2.classList.add('wrapsub');
-      }
-    });
-  }
+  all.forEach((r, i) => {
+    const el2 = srcRows.children[i];
+    rowMark(el2, r.source);
+    if (r.error) {
+      el2.querySelector('.k span').textContent = String(r.error);
+      el2.classList.add('wrapsub');
+    }
+  });
 }
 
 /* ── Every trip ─────────────────────────────────────────────────────────── */
@@ -1427,7 +1400,6 @@ async function tripsScreen(deck, ctx) {
      brings the reader back to the top of the list it just replaced — the old
      one scrolled the WINDOW, which on the phone does not scroll (the deck
      does), so "Older ›" left the reader at the foot of forty new rows. */
-  const AK = phoneContract();
   const host = el('div');
   let term = '', kind = 'bookings', offset = 0;
 
@@ -1444,7 +1416,7 @@ async function tripsScreen(deck, ctx) {
     } catch (e) { if (ctx.alive()) { host.innerHTML = ''; failed(host, e); } return; }
     if (!ctx.alive()) return;
     host.innerHTML = '';
-    if (AK) host.append(secHead('00', 'At a glance', WINDOW_NOTE()));
+    host.append(secHead('00', 'At a glance', WINDOW_NOTE()));
 
     lede(host, {
       claim: `${fmt(d.total)} ${kind === 'telematics' ? 'telematics journeys' : 'bookings'}`
@@ -1479,7 +1451,7 @@ async function tripsScreen(deck, ctx) {
       tone: r.outcome === 'not_completed' ? 'critical' : null,
       to: r.plate ? href('vehicle', r.plate) : (r.driver_ext_id ? href('driver', r.driver_ext_id) : null),
     })));
-    if (AK) d.rows.forEach((r, i) => rowMark(tripRows.children[i], r.platform));
+    d.rows.forEach((r, i) => rowMark(tripRows.children[i], r.platform));
 
     /* Rows, not page numbers: what a reader wants to know is how much of the
        window is behind them, not which page they are on. */
@@ -1489,7 +1461,7 @@ async function tripsScreen(deck, ctx) {
       b.type = 'button'; b.disabled = !on;
       b.onclick = () => {
         offset = go; draw();
-        if (AK) deck.scrollTo({ top: 0 }); else window.scrollTo({ top: 0 });
+        deck.scrollTo({ top: 0 });
       };
       nav.append(b);
     };
@@ -1509,32 +1481,32 @@ async function tripsScreen(deck, ctx) {
 async function more(deck) {
   deck.append(el('p', 'm-sec', 'Analyse'));
   rows(deck, [
-    row({ title: 'Optimise', sub: 'where the next trip is', value: '›', to: href('optimise') }),
-    row({ title: 'Corporate', sub: 'the hotel channel', value: '›', to: href('corporate') }),
+    row({ title: 'Where cars wait', sub: 'where the next trip is', value: '›', to: href('optimise') }),
+    row({ title: 'Hotels and companies', sub: 'the hotel channel', value: '›', to: href('corporate') }),
     /* Under Analyse and not under "On the desktop", which is where a view with
        no phone screen goes. It has one now. */
-    row({ title: 'To the bank', sub: 'every transfer a platform made', value: '›', to: href('payouts') }),
-    row({ title: 'Analyst', sub: 'claims the data was asked to settle', value: '›', to: href('analyst') }),
+    row({ title: 'Settlements received', sub: 'every transfer a platform made', value: '›', to: href('payouts') }),
+    row({ title: 'Automated findings', sub: 'claims the data was asked to settle', value: '›', to: href('analyst') }),
     /* Low performers (2026-10-19), under the redesign only: the old skin's
        phone draws what it drew before, byte for byte, until the operator
        flips the default (test/phone_classic.test.mjs) — its readers reach the
        screen by its address. */
-    phoneContract() ? row({ title: 'Below target', sub: 'drivers under their share, and watch lists', value: '›', to: href('low-performers') }) : null,
+    row({ title: 'Below target', sub: 'drivers under their share, and watch lists', value: '›', to: href('low-performers') }),
   ]);
   deck.append(el('p', 'm-sec', 'Operate'));
   rows(deck, [
-    row({ title: 'Live fleet', sub: 'positions now', value: '›', to: href('live') }),
-    row({ title: 'Safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
-    row({ title: 'Every trip', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
+    row({ title: 'Fleet right now', sub: 'positions now', value: '›', to: href('live') }),
+    row({ title: 'Driving safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
+    row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
-    phoneContract() ? row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }) : null,
-    row({ title: 'Data sources', sub: 'collector health', value: '›', to: href('sources') }),
+    row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }),
+    row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);
   deck.append(el('p', 'm-sec', 'On the desktop'));
   rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'map', 'settings'].map((v) => row({
-    title: { provenance: 'Money sources', insights: 'Action list',
-      compliance: 'Compliance', demand: 'Demand', map: 'Map & replay', settings: 'Settings' }[v],
+    title: { provenance: 'Audit trail', insights: 'Findings',
+      compliance: 'Papers due', demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
     sub: 'built for a bigger screen', value: '›', to: href(v),
   })));
 
@@ -1553,19 +1525,17 @@ async function more(deck) {
      in the control bar beside the theme; the phone's bar is the window's, so
      it lives with the other things about this app. After the desktop button,
      which stays the card's first. */
-  if (phoneContract()) c.body.append(focusSwitch());
+  c.body.append(focusSwitch());
   c.body.append(accountBlock());
   deck.append(c.card);
   /* Under the redesign "This app" carries the masthead the header has no
      room for — the wordmark and whose fleet this is — and the way to the
      desktop is a full-width button, the form every other action on the
      phone takes, rather than a chip that reads as a filter. */
-  if (phoneContract()) {
-    const mast = el('p', 'ak-mast');
-    mast.append(el('span', 'ak-mast-word', '<span class="logo" aria-hidden="true"></span>FleetMirror'), el('span', 'ak-mast-org', `${esc(fleetNames())} · Dubai`));
-    c.body.prepend(mast);
-    b.className = 'm-btn';
-  }
+  const mast = el('p', 'ak-mast');
+  mast.append(el('span', 'ak-mast-word', '<span class="logo" aria-hidden="true"></span>FleetMirror'), el('span', 'ak-mast-org', `${esc(fleetNames())} · Dubai`));
+  c.body.prepend(mast);
+  b.className = 'm-btn';
 }
 
 /* The account, at the end of "This app": who is signed in and as what, the
@@ -1634,7 +1604,6 @@ async function payouts(deck, ctx) {
      † WHAT THIS SCREEN DOES NOT KNOW, figure first, each with the sentence
      the old screen printed for it, word for word. Nothing is dropped: the
      sentences move from under a card into the band. */
-  const AK = phoneContract();
   const unknown = [];
   skeleton(deck, 4);
   const [d, rec] = await Promise.all([
@@ -1694,7 +1663,7 @@ async function payouts(deck, ctx) {
   }
 
   const payTiles = stats(deck, [
-    { label: 'To the bank', value: money(total), long: true,
+    { label: 'Settlements received', value: money(total), long: true,
       sub: list.length
         ? `${fmt(list.length)} transfers on ${fmt(dates.size)} dates`
         : 'nothing on record' },
@@ -1703,10 +1672,10 @@ async function payouts(deck, ctx) {
         : (weekdays.size ? `across ${fmt(weekdays.size)} weekdays` : 'no dated transfer') },
     earliest ? { label: 'The record starts', value: dayStr(earliest), long: true,
       sub: 'the earliest transfer held for any platform' } : null,
-  ], false, { hero: AK });
+  ], false, { hero: true });
   /* #payouts takes no window (it is the whole register), so 00 names the
      register's own span. */
-  if (AK) deck.insertBefore(secHead('00', 'At a glance', 'every transfer on record'), statement || payTiles);
+  deck.insertBefore(secHead('00', 'At a glance', 'every transfer on record'), statement || payTiles);
 
   /* ── every transfer, newest first ──────────────────────────────────────
      Rows and not a table: a transfer is a date, a channel and an amount, and
@@ -1725,7 +1694,7 @@ async function payouts(deck, ctx) {
           : ' · no period stated'),
       value: money(n(r.amount)),
     })));
-    if (AK) list.slice(0, SHOWN).forEach((r, i) => rowMark(wires.children[i], r.platform));
+    list.slice(0, SHOWN).forEach((r, i) => rowMark(wires.children[i], r.platform));
     cut(c.body, { rows: list.slice(0, SHOWN), total: list.length, truncated: list.length > SHOWN },
       'transfers', 'most recent');
     deck.append(c.card);
@@ -1765,7 +1734,7 @@ async function payouts(deck, ctx) {
            second one, the figure the row exists to compare the first against.
            .wrapsub lets it take a second line rather than lose a number. */
         el2.classList.add('wrapsub');
-        if (AK) rowMark(el2, r.platform);
+        rowMark(el2, r.platform);
         return el2;
       }));
     }
@@ -1796,11 +1765,8 @@ async function payouts(deck, ctx) {
       /* Labelled with the fleet as well as the channel: the kinds are keyed
          per fleet, and two cells both reading "Not compared — Bolt" (91 and
          88, measured on production) read as one figure printed twice. */
-      if (AK) {
-        unknown.push({ label: `Not compared — ${who} · ${[...new Set(rs.map((x) => sourceLabel(x.fleet_id) || x.fleet_id))].join(', ')}`,
-          fig: fmt(rs.length), why: p2.textContent });
-      }
-      else c.body.append(p2);
+      unknown.push({ label: `Not compared — ${who} · ${[...new Set(rs.map((x) => sourceLabel(x.fleet_id) || x.fleet_id))].join(', ')}`,
+        fig: fmt(rs.length), why: p2.textContent });
     }
     deck.append(c.card);
 
@@ -1823,8 +1789,7 @@ async function payouts(deck, ctx) {
         + 'for minutes at a time. Either way it is a day with no measurement, and a day with no '
         + 'measurement is not a day with no transfer. The nightly walk fills them Mondays first.';
       u2.body.append(p3);
-      if (AK) unknown.push({ label: 'What we have not asked Uber about', fig: fmt(total2), why: p3.textContent });
-      else deck.append(u2.card);
+      unknown.push({ label: 'What we have not asked Uber about', fig: fmt(total2), why: p3.textContent });
     }
   }
 
@@ -1850,10 +1815,8 @@ async function payouts(deck, ctx) {
         tone: cv.publishes_payouts ? null : 'warn',
       });
     }));
-    if (AK) {
-      (d.coverage || []).forEach((cv, i) => pubRows.children[i]?.querySelector('.k b')
-        ?.insertAdjacentHTML('afterbegin', swatch(cv.platform)));
-    }
+    (d.coverage || []).forEach((cv, i) => pubRows.children[i]?.querySelector('.k b')
+      ?.insertAdjacentHTML('afterbegin', swatch(cv.platform)));
     /* The sentence in full, under the rows, where a paragraph may wrap. Both
        kinds: a provider's cadence, and — for the one that publishes nothing —
        why there is no figure rather than a zero. */
@@ -1867,7 +1830,7 @@ async function payouts(deck, ctx) {
     }
     deck.append(c.card);
   }
-  if (AK && unknown.length) {
+  if (unknown.length) {
     unknown[0].hl = true;
     absenceBand(deck, unknown, { name: '† What this screen does not know' });
   }
@@ -1944,8 +1907,7 @@ async function driver(deck, ctx) {
      removed its section without a word. Under the skin each says it could
      not be fetched, in its own place (the Safety screen's rule, P8). The old
      phone keeps the defect until the flip — named in FIX-STATUS P24. */
-  const AK = phoneContract();
-  const why = (t) => (AK && t && t.value === '—' && t.sub ? { ...t, na: t.sub } : t);
+  const why = (t) => (t && t.value === '—' && t.sub ? { ...t, na: t.sub } : t);
   const k = kpis || {};
   /* The compliance row is where a person's face, phone and email live — see
      sql/schema_v57.sql. The first row that carries a picture wins: a person
@@ -1954,11 +1916,11 @@ async function driver(deck, ctx) {
   const c = cRows.find((x) => x && x.picture_url) || cRows[0] || {};
   /* "— bookings in this window" under a failed read is a dash dressed as a
      count; the head says what happened instead. */
-  ctx.setTitle(profile.name || id, AK && lost.has('kpis') ? 'the figures could not be fetched'
+  ctx.setTitle(profile.name || id, lost.has('kpis') ? 'the figures could not be fetched'
     : `${fmt(k.trips)} bookings in this window`);
   /* The window alone: platform and fleet do not apply to a person (the
      control bar says so), so WINDOW_NOTE's channel suffix would be wrong. */
-  if (AK) deck.append(secHead('00', 'At a glance', windowLabel()));
+  deck.append(secHead('00', 'At a glance', windowLabel()));
   lede(deck, {
     claim: profile.name || id,
     name: profile.name || id,
@@ -1990,11 +1952,11 @@ async function driver(deck, ctx) {
     const rc = card('Contact', c.platform ? `from the ${sourceLabel(c.platform)} record` : null);
     rows(rc.body, reach.map((x) => row({ title: x.v, sub: x.label, to: x.to })));
     /* Part of the statement under the skin: unnumbered, on a hairline. */
-    if (AK) rc.card.classList.add('ak-reach');
+    rc.card.classList.add('ak-reach');
     deck.append(rc.card);
   }
 
-  if (AK && lost.has('kpis')) {
+  if (lost.has('kpis')) {
     failed(deck, new Error('This driver’s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
     { label: 'Bookings', value: fmt(k.trips), sub: k.days_worked ? `${countOfDays(k.days_worked)} worked` : null },
@@ -2015,7 +1977,7 @@ async function driver(deck, ctx) {
       sub: k.not_completed != null ? `${fmt(k.not_completed)} did not` : null,
       /* …and no warning dot on it: n(null) is below 80, so the old tile
          painted a figure nobody has as a warning. Absent is not bad news. */
-      ...(AK && k.completion_pct == null
+      ...(k.completion_pct == null
         ? { na: 'no booking in this window records whether it was completed', tone: null }
         : { tone: n(k.completion_pct) >= 90 ? 'good' : n(k.completion_pct) >= 80 ? null : 'warn' }) },
     /* avgKmSub, not "N km a booking". avg_km is kilometres per booking THAT
@@ -2027,10 +1989,10 @@ async function driver(deck, ctx) {
        by 197% at the worst (10 km over 3 bookings, 1 of them measured, printed
        as "9.9 km a booking"). The driver this came in about read "16.7 km a
        booking" for 100 km over 10 bookings, which is 10.0. */
-    AK && k.km == null
+    k.km == null
       ? { label: 'Distance', value: '—', na: avgKmSub(k), long: true }
       : { label: 'Distance', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
-  ], false, { hero: AK });
+  ], false, { hero: true });
 
   /* TODAY IS NOT A DAY YET, and this chart drew it as one.
      ───────────────────────────────────────────────────────────────────────
@@ -2057,7 +2019,7 @@ async function driver(deck, ctx) {
   }
 
   /* Against the fleet, not against nothing. */
-  if (AK && lost.has('standing')) {
+  if (lost.has('standing')) {
     deck.append(el('p', 'm-sec', 'Against the fleet'));
     failed(deck, new Error('How this driver stands against the fleet could not be fetched.'));
   }
@@ -2093,7 +2055,7 @@ async function driver(deck, ctx) {
   const qy = quality || {};
   const ev = splitAlerts(qy.alerts || []);
   const rate = alertRateFigure(qy);
-  if (AK && lost.has('quality')) {
+  if (lost.has('quality')) {
     deck.append(el('p', 'm-sec', 'Harsh driving'));
     failed(deck, new Error('This driver’s harsh-driving figures could not be fetched.'));
   }
@@ -2114,7 +2076,7 @@ async function driver(deck, ctx) {
             tone: ratio == null ? null
               : ratio <= 0.7 ? 'good' : ratio <= 1.3 ? null : 'warn' }
         : { label: 'Per 100 km', value: 'not measured', sub: rate.title, long: true,
-            ...(AK && rate.title ? { na: rate.title } : {}) },
+            ...(rate.title ? { na: rate.title } : {}) },
       /* When the feed has not marked which rows are tracker faults, the count
          is every row and the tile says so rather than heading a total nobody
          has split with the word "driving". */
@@ -2155,7 +2117,7 @@ async function vehicle(deck, ctx) {
   skeleton(deck, 4);
   /* This car's charging, day by day (CCD): asked beside the rest, drawn
      after "Who drove it". The redesign only (see today()). */
-  const chgP = phoneContract() ? qAll('/api/charging/car-days', { plate }).catch((e) => ({ _err: e })) : null;
+  const chgP = qAll('/api/charging/car-days', { plate }).catch((e) => ({ _err: e }));
   /* Which reads FAILED — the driver screen's rule; see its block comment. */
   const lost = new Set();
   const [profile, kpis, daily, drivers, safe] = await Promise.all([
@@ -2194,10 +2156,9 @@ async function vehicle(deck, ctx) {
          so a failed kpis read printed "—" and "— km" and a failed safety or
          drivers read removed its section without a word. Each now says it
          could not be fetched, in its own place. */
-  const AK = phoneContract();
   const k = kpis || {}, spec = profile.spec || {};
   ctx.setTitle(plate, [spec.make, spec.model].filter(Boolean).join(' ') || 'vehicle');
-  if (AK) deck.append(secHead('00', 'At a glance', windowLabel()));
+  deck.append(secHead('00', 'At a glance', windowLabel()));
   const plateLede = lede(deck, {
     claim: plate,
     sub: [spec.year, spec.make, spec.model].filter(Boolean).join(' ')
@@ -2205,27 +2166,27 @@ async function vehicle(deck, ctx) {
       + (spec.compliance_status ? ` \u00b7 ${spec.compliance_status.toLowerCase()}` : ''),
     tone: spec.compliance_status && spec.compliance_status !== 'ACTIVE' ? 'warn' : null,
   });
-  if (AK) plateLede.classList.add('ak-plate');
+  plateLede.classList.add('ak-plate');
 
   const priced = n(k.priced_trips);
   const fareSub = !k.avg_fare ? null
-    : AK && priced != null && k.trips != null && priced !== n(k.trips)
+    : priced != null && k.trips != null && priced !== n(k.trips)
       ? `${money(n(k.avg_fare))} a booking over the ${fmt(priced)} that report a fare`
       : `${money(n(k.avg_fare))} a booking`;
-  if (AK && lost.has('kpis')) {
+  if (lost.has('kpis')) {
     failed(deck, new Error('This car\u2019s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
     { label: 'Bookings', value: fmt(k.trips), sub: k.days_worked ? `${countOfDays(k.days_worked)} worked` : null },
     { label: 'Fares', value: money(n(k.revenue)), sub: fareSub,
-      ...(AK && k.revenue == null ? { na: 'no booking on this vehicle carries a fare' } : {}) },
+      ...(k.revenue == null ? { na: 'no booking on this vehicle carries a fare' } : {}) },
     /* Same rule, same helper — /api/vehicle/kpis spells the denominator
        measured_trips rather than trips_with_distance and avgKmSub reads both. */
-    AK && k.km == null
+    k.km == null
       ? { label: 'Distance', value: '\u2014', na: avgKmSub(k), long: true }
       : { label: 'Distance', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
     { label: 'Drivers', value: fmt(k.attributed_drivers ?? unwrap(drivers).total),
       sub: 'held this car' },
-  ], false, { hero: AK });
+  ], false, { hero: true });
 
   /* WHERE THE CAR IS AND HOW LONG SINCE IT EARNED (FIXLIST V9, V10). The
      phone's car page had the window's figures and nothing about the car now:
@@ -2277,7 +2238,7 @@ async function vehicle(deck, ctx) {
     deck.append(c.card);
   }
 
-  if (AK && lost.has('safety')) {
+  if (lost.has('safety')) {
     const c = card('Harsh-driving events', null);
     failed(c.body, new Error('This car\u2019s harsh-driving events could not be fetched.'));
     deck.append(c.card);
@@ -2285,9 +2246,9 @@ async function vehicle(deck, ctx) {
   if (safe?.by_type?.length) {
     const c = card('Harsh-driving events', 'A count says more about how far this car drove than how it was driven.');
     bars(c.body, safe.by_type.map((r) => ({
-      label: AK && r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: n(r.n) })), { max: 6 });
+      label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: n(r.n) })), { max: 6 });
     const ev = splitAlerts(safe.by_type);
-    if (AK && ev.deviceN) {
+    if (ev.deviceN) {
       c.body.append(el('p', 'm-cap',
         `${fmt(ev.deviceN)} of these ${fmt(ev.total)} events are the tracker reporting its own `
         + 'power loss rather than anything done at the wheel. They are a wiring job.'));
@@ -2295,7 +2256,7 @@ async function vehicle(deck, ctx) {
     deck.append(c.card);
   }
 
-  if (AK && lost.has('drivers')) {
+  if (lost.has('drivers')) {
     deck.append(el('p', 'm-sec', 'Who drove it'));
     failed(deck, new Error('Who drove this car could not be fetched.'));
   }
@@ -2336,7 +2297,7 @@ async function vehicle(deck, ctx) {
    desktop panel's own (/api/charging/car-days for those two Dubai days),
    so the two cannot disagree. A battery reading of 0 is the charger's "did
    not read the car" and reads "no reading" (CCD2). */
-const chDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const chDay = (d) => dayMonth(`${d}T12:00:00Z`, { weekday: true });
 const chCount = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 const chWithheld = (e) => e?.name === 'WithheldError';
 /* A field withheld from this reader arrives null, named in `_withheld`. */
@@ -2460,11 +2421,10 @@ async function corporate(deck, ctx) {
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  const AK = phoneContract();
   /* A summary that did not load is not a window with no hotel booking \u2014 the
      old screen caught the failure into null and said "No hotel booking in
      this window". Under the redesign it says the fetch failed (as Safety). */
-  if (AK && !sum) { failed(deck, new Error('The hotel channel\u2019s summary could not be fetched.')); return; }
+  if (!sum) { failed(deck, new Error('The hotel channel\u2019s summary could not be fetched.')); return; }
   if (!sum || !sum.bookings) {
     empty(deck, 'No hotel booking in this window', WIDEN());
     return;
@@ -2484,35 +2444,32 @@ async function corporate(deck, ctx) {
       tone: n(sum.deadhead_ratio_pct) > 20 ? 'warn' : null },
     { label: 'Free of charge', value: fmt(sum.foc_trips ?? sum.foc ?? 0), sub: 'billed to nobody' },
   ];
-  if (!AK) stats(deck, corpTiles);
-  else {
-    /* THE REDESIGN ADDS WHAT THE DESIGN SHOWS AND THE ANSWER ALREADY HOLDS:
-       what the channel KEPT \u2014 the fares less what the drivers were paid, the
-       two figures the statement already names, on the same bookings \u2014 as the
-       hero, and the cost the channel filed as its own tile (the design's
-       #corporate "Kept on the channel" and "Cost filed"). Where the channel
-       files no cost there is no margin, and the tile says so in the
-       statement's own words. The two tiles that could print a bare dash now
-       carry the true reason in the value slot: /api/corporate/summary
-       answers revenue_per_km only over priced bookings with a distance
-       (api/analytics_routes.js), and a deadhead only where one was measured. */
-    const kept = margin != null ? n(sum.revenue) - n(sum.cost) : null;
-    stats(deck, [
-      { label: 'Kept on the channel', hero: true,
-        value: kept == null ? '\u2014' : money(kept),
-        na: kept == null ? 'The channel reports a fare but no cost, so no margin can be taken from it.' : null,
-        sub: kept == null ? null : `${margin}% of the fares, after what the drivers were paid` },
-      { label: 'Cost filed', value: margin != null ? money(n(sum.cost)) : '\u2014',
-        na: margin != null ? null : 'the channel files no cost',
-        sub: margin != null ? 'what the drivers were paid, the channel\u2019s own figure' : null },
-      ...corpTiles.map((t) => (t.label === 'Per km' && t.value === '\u2014'
-        ? { ...t, na: sum.priced ? 'no priced booking in this window carries a distance'
-          : 'no booking in this window carries a price' }
-        : t.label === 'Unpaid approach' && t.value === '\u2014'
-          ? { ...t, na: 'no booking in this window has its approach measured' } : t)),
-    ], false, { hero: true });
-    deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-  }
+  /* THE REDESIGN ADDS WHAT THE DESIGN SHOWS AND THE ANSWER ALREADY HOLDS:
+     what the channel KEPT \u2014 the fares less what the drivers were paid, the
+     two figures the statement already names, on the same bookings \u2014 as the
+     hero, and the cost the channel filed as its own tile (the design's
+     #corporate "Kept on the channel" and "Cost filed"). Where the channel
+     files no cost there is no margin, and the tile says so in the
+     statement's own words. The two tiles that could print a bare dash now
+     carry the true reason in the value slot: /api/corporate/summary
+     answers revenue_per_km only over priced bookings with a distance
+     (api/analytics_routes.js), and a deadhead only where one was measured. */
+  const kept = margin != null ? n(sum.revenue) - n(sum.cost) : null;
+  stats(deck, [
+    { label: 'Kept on the channel', hero: true,
+      value: kept == null ? '\u2014' : money(kept),
+      na: kept == null ? 'The channel reports a fare but no cost, so no margin can be taken from it.' : null,
+      sub: kept == null ? null : `${margin}% of the fares, after what the drivers were paid` },
+    { label: 'Cost filed', value: margin != null ? money(n(sum.cost)) : '\u2014',
+      na: margin != null ? null : 'the channel files no cost',
+      sub: margin != null ? 'what the drivers were paid, the channel\u2019s own figure' : null },
+    ...corpTiles.map((t) => (t.label === 'Per km' && t.value === '\u2014'
+      ? { ...t, na: sum.priced ? 'no priced booking in this window carries a distance'
+        : 'no booking in this window carries a price' }
+      : t.label === 'Unpaid approach' && t.value === '\u2014'
+        ? { ...t, na: 'no booking in this window has its approach measured' } : t)),
+  ], false, { hero: true });
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const rowsIn = unwrap(props);
   if (rowsIn.rows.length) {
     deck.append(el('p', 'm-sec', 'By property'));
@@ -2537,7 +2494,6 @@ async function analyst(deck, ctx) {
     empty(deck, 'The analyst has not run yet', 'Nothing has been proposed or tested on this fleet.');
     return;
   }
-  const AK = phoneContract();
   const statement = lede(deck, {
     claim: `${fmt(d.confirmed)} of ${fmt(d.confirmed + d.refuted + d.immaterial + d.unsupported)} claims held up`,
     sub: `Across ${fmt(d.runs)} passes. A claim the data refuses is as much of an answer as one it `
@@ -2552,7 +2508,7 @@ async function analyst(deck, ctx) {
   ]);
   /* 00 heads the statement; the four verdicts stay tiles with no hero (the
      statement's figure is the headline — ruling 7). */
-  if (AK) deck.insertBefore(secHead('00', 'At a glance', 'every pass the analyst has made'), statement);
+  deck.insertBefore(secHead('00', 'At a glance', 'every pass the analyst has made'), statement);
   const found = d.findings || [];
   if (found.length) {
     deck.append(el('p', 'm-sec', 'What it found'));
@@ -2570,10 +2526,8 @@ async function analyst(deck, ctx) {
          not painted green or red: a refuted claim is an answer, not bad news.
          The word carries it, in an ink tag — and the inline sizes, which the
          sheet cannot outrank, are the redesign's classes instead. */
-      if (AK) {
-        b.removeAttribute('style'); b.className = 'ak-claim';
-        tag.removeAttribute('style'); tag.className = 'm-chip ak-verdict';
-      }
+      b.removeAttribute('style'); b.className = 'ak-claim';
+      tag.removeAttribute('style'); tag.className = 'm-chip ak-verdict';
       c.body.append(b, tag);
       deck.append(c.card);
     });
@@ -2623,11 +2577,8 @@ async function credentials(deck, ctx) {
      the primary one — each provider's reason printed whole rather than cut
      at the end of one line, and "Stored …" marked as the good news it is:
      the old screen dressed it in the staleness bar's warning colours. */
-  const AK = phoneContract();
-  if (AK) {
-    ta.removeAttribute('style'); ta.className = 'ak-paste';
-    btn.removeAttribute('style'); btn.className = 'm-btn primary';
-  }
+  ta.removeAttribute('style'); ta.className = 'ak-paste';
+  btn.removeAttribute('style'); btn.className = 'm-btn primary';
 
   const out = el('div');
   deck.append(out);
@@ -2670,20 +2621,20 @@ async function credentials(deck, ctx) {
       value: r.verdict === 'pass' ? 'accepted' : r.verdict === 'unknown' ? 'no answer' : 'refused',
       tone: r.verdict === 'pass' ? 'good' : r.verdict === 'unknown' ? 'warn' : 'critical',
     })));
-    if (AK) [...verdicts.children].forEach((r) => r.classList.add('wrapsub'));
+    [...verdicts.children].forEach((r) => r.classList.add('wrapsub'));
     const good = d.proposals.filter((r) => r.verdict === 'pass');
     if (d.applied?.length) {
-      out.append(el('div', AK ? 'm-stale ak-ok' : 'm-stale', `Stored ${d.applied.join(', ')} — live on the collector's next tick.`));
+      out.append(el('div', 'm-stale ak-ok', `Stored ${d.applied.join(', ')} — live on the collector's next tick.`));
     } else if (good.length) {
       const go = el('button', 'm-chip');
       go.type = 'button';
       go.textContent = `Apply the ${good.length} that were accepted`;
       go.style.cssText = 'margin-top:12px;min-height:40px;padding:9px 16px';
-      if (AK) { go.removeAttribute('style'); go.className = 'm-btn primary'; }
+      go.removeAttribute('style'); go.className = 'm-btn primary';
       go.onclick = () => post(true);
       const wrap = el('div');
       wrap.style.cssText = 'display:flex;justify-content:center';
-      if (AK) wrap.removeAttribute('style');
+      wrap.removeAttribute('style');
       wrap.append(go);
       out.append(wrap);
     }
@@ -2802,12 +2753,12 @@ async function onlineTime(deck, ctx) {
     hoursHost.innerHTML = '';
     let h;
     try { h = await q('/api/online/hours', { day }); } catch (e) {
-      const c = card('Online by hour', null); hoursHost.append(c.card);
+      const c = card('Online hours', null); hoursHost.append(c.card);
       failed(c.body, new Error('The hours could not be fetched.')); return;
     }
     if (!ctx.alive()) return;
     const past = (h.hours || []).filter((x) => x.state !== 'future');
-    const c = card('Online by hour', `Uber drivers online in each hour of ${dayStr(`${day}T12:00:00`)}`);
+    const c = card('Online hours', `Uber drivers online in each hour of ${dayStr(`${day}T12:00:00`)}`);
     hoursHost.append(c.card);
     if (!past.some((x) => x.drivers)) {
       c.body.append(el('p', 'm-cap', esc(h.absent_why ? `Nobody to show: ${h.absent_why}.` : 'No Uber account was online on this day.')));
@@ -2876,7 +2827,7 @@ async function onlineTime(deck, ctx) {
           + ` · ${fmt(t.people || 0)} people`,
       tone: !judged ? null : (t.late ? 'bad' : 'good'),
     });
-    if (phoneContract()) callListGlance(body, statement, d, judged);
+    callListGlance(body, statement, d, judged);
 
     /* Worst first. The endpoint returns the roster in its own order and the
        desktop table re-sorts on the client; the phone has no column headers to
@@ -3048,7 +2999,6 @@ async function optimise(deck, ctx) {
      columns with Idle hours the hero across the row \u2014 three to a row at
      390px gave each figure 110px, and "+1,234" at a display size does not fit
      that. Same tiles, same words. */
-  const AK = phoneContract();
   stats(deck, [
     { label: 'Idle hours', value: `${fmt(opt.idle_h_between_jobs)} h`,
       sub: `over ${fmt(opt.handovers)} handovers`, tone: 'warn' },
@@ -3057,8 +3007,8 @@ async function optimise(deck, ctx) {
       sub: 'drop-off to next pick-up' },
     { label: 'Extra trips', value: upside ? `+${fmt(Math.round(upside))}` : '\u2014',
       sub: 'a month, at the fleet median', tone: upside ? 'good' : null },
-  ], !AK, { hero: AK });
-  if (AK) deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
+  ], false, { hero: true });
+  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
 
   const body = el('div');
   const bar = el('div');
@@ -3187,13 +3137,11 @@ async function fallback(deck, ctx) {
      button, left under the sentence that explains it, as on Credentials —
      not a 44px chip floating in the middle of the screen, which is the
      form the redesign gives a FILTER. Same words, same address. */
-  const AK = phoneContract();
-  const b = el('button', AK ? 'm-btn' : 'm-chip');
+  const b = el('button', 'm-btn');
   b.type = 'button';
   b.textContent = 'Open it on the desktop version';
   b.onclick = () => { location.href = `/?ui=desktop#${[view, param, sub].filter(Boolean).join('/')}`; };
   const wrap = el('div');
-  if (!AK) wrap.style.cssText = 'display:flex;justify-content:center';
   wrap.append(b);
   deck.append(wrap);
 }
@@ -3297,7 +3245,7 @@ export const SCREENS = {
   driver, vehicle,
   /* The desktop's own addresses, so a link that predates this app still lands
      somewhere sensible rather than on the fallback. */
-  overview: today, drivers: people, vehicles: fleet, finance: moneyScreen,
+  target: today, overview: today, drivers: people, vehicles: fleet, finance: moneyScreen,
   unit: moneyScreen, settlement: moneyScreen, revenue: moneyScreen,
 };
 
@@ -3367,9 +3315,7 @@ async function deposits(deck, ctx) {
      The words stay ink either way (never red words), and are the old
      screen's words, unchanged. Only under the token: the old phone's lines
      keep their one red, byte for byte. */
-  const AK = phoneContract();
   const tone = (node, t) => {
-    if (!AK) return;
     if (t) node.dataset.tone = t; else delete node.dataset.tone;
   };
 
@@ -3436,7 +3382,7 @@ async function deposits(deck, ctx) {
      answer, so the phone and the desk never disagree about who holds what. */
   /* Under the Arkiv skin only: the classic phone is kept byte for byte
      (test/phone_classic.test.mjs), and a new card is a new look. */
-  const collectCard = AK ? card('Collect today', 'over AED 99 of this month’s cash, oldest first') : null;
+  const collectCard = card('Collect today', 'over AED 99 of this month’s cash, oldest first');
   /* LAST in the deck, after the save: the five steps keep their places and
      their numbers, and a tap here fills steps 02–03 and scrolls to them. */
   if (collectCard) api('/api/money/where?period=month').then((w) => {

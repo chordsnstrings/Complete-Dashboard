@@ -15,9 +15,8 @@
    thousands of bookings and no money is not an accounting problem, it is a
    collector that needs a credential, and naming it is the point. */
 import { empty, fmt, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, money, pct,
-  dayStr, dateStr, dtStr, sourceLabel, countOf, plural, verdict, andList,
-  contract, glance, secHead, absenceBand, pageFoot, swatch, sourceToken, notRepeated, fareMoneyWord, inFaresWord } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, pill, money, pct,
+  dayStr, dateStr, dtStr, sourceLabel, countOf, plural, verdict, andList, glance, secHead, absenceBand, pageFoot, swatch, sourceToken, notRepeated, fareMoneyWord, inFaresWord } from './ui.js';
 import { channelKey } from './tokens.js';
 import { q, href, hrefFilter, state, currentGen, alive, windowLabel } from './data.js';
 import { revenueVerdict } from './verdicts.js';
@@ -71,15 +70,15 @@ const BASIS = {
    (plan §4 #revenue) taken where `ak` is true; the old skin's path is
    byte-for-byte the page it was (test/arkiv_classic_frozen). */
 export async function renderRevenue(root) {
-  return revenuePage(root, { ak: contract() });
+  return revenuePage(root);
 }
 
-async function revenuePage(root, { ak = false } = {}) {
+async function revenuePage(root) {
   const gen = currentGen();
   root.innerHTML = '';
   const host = el('div', 'stack'); root.append(host); loading(host);
   const d = await q('/api/revenue');
-  if (ak && !alive(gen)) return;
+  if (!alive(gen)) return;
   host.innerHTML = '';
   answer(root, 'revenue', d);
 
@@ -95,7 +94,7 @@ async function revenuePage(root, { ak = false } = {}) {
       ? `<b>No booking on ${esc(sourceLabel(state.platform))} in this window</b>`
         + 'That is a statement about this channel, not about the range: it either has no collector '
         + 'running or is being refused at the door.'
-      : '<b>No booking on any channel in this window</b>Widen the range above, or check Data sources.';
+      : '<b>No booking on any channel in this window</b>Widen the range above, or check Collection health.';
     const links = el('p', 'cap');
     links.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why</a>`
       + (state.platform ? ` · <a class="lnk" href="${hrefFilter('revenue', { platform: '' })}">every channel</a>` : '');
@@ -180,7 +179,7 @@ async function revenuePage(root, { ak = false } = {}) {
         + `${payoutOnly.length === 1 ? 'reports' : 'report'} no fare on the trip itself`;
       figure = fmt(n); unit = 'bookings, no fare';
       recommend = 'Their money arrives in the weekly payout statement instead — which is what '
-        + '"Bank reconciliation" and "On-trip revenue" above are reading. Any figure divided by '
+        + '"Payout check" and "On-trip revenue" above are reading. Any figure divided by '
         + 'a booking count is over the minority of trips that carry a price.';
     } else {
       claim = leadPct >= 80
@@ -189,13 +188,11 @@ async function revenuePage(root, { ak = false } = {}) {
         : `${fmt(live.length)} channels reported money this window`;
       figure = t.accounted != null ? money(t.accounted) : '—'; unit = 'accounted for';
     }
-    if (ak) {
-      AK.band = el('section', 'cband');
-      AK.band.append(secHead('00', 'At a glance', windowLabel()));
-      host.append(AK.band);
-      AK.vfig = figure;
-    }
-    verdict(ak ? AK.band : host, {
+    AK.band = el('section', 'cband');
+    AK.band.append(secHead('00', 'At a glance', windowLabel()));
+    host.append(AK.band);
+    AK.vfig = figure;
+    verdict(AK.band, {
       claim, figure, unit, tone, recommend,
       meta: `${fmt(t.bookings)} bookings`,
       /* "have a price behind them" was the same overclaim as the tile below:
@@ -349,23 +346,21 @@ async function revenuePage(root, { ak = false } = {}) {
       ].filter(Boolean).join(' · '),
       tone: t.dark_bookings ? 'critical' : t.undercovered_bookings ? 'warn' : 'good' },
   ];
-  if (ak) {
-    const tl = el('div'); AK.band.append(tl);
-    /* RULING 7: the verdict's figure is not repeated as a tile. On production
-       the verdict IS the accounted total whenever no channel is dark or
-       fare-less, and "Accounted for" printed it a second time beneath; on a
-       dark window the verdict's count can be the no-money tile's. The tile
-       that repeats it is dropped and its sub-line — the split by basis, or the
-       coverage sentence — is kept in words under the band. */
-    const { tiles: shown, dropped } = notRepeated(TILES.map((x, i) => ({ ...x, hero: i === 0 })), AK.vfig);
-    glance(tl, shown);
-    if (dropped?.sub) {
-      const c = el('p', 'cap rev-dropped');
-      c.innerHTML = `<b>${esc(dropped.label)}</b> — ${esc(dropped.sub)}`;
-      AK.band.append(c);
-    }
-    revenueCharts(host, AK, d, live, t);
-  } else host.append(kpiRow(TILES));
+  const tl = el('div'); AK.band.append(tl);
+  /* RULING 7: the verdict's figure is not repeated as a tile. On production
+     the verdict IS the accounted total whenever no channel is dark or
+     fare-less, and "Accounted for" printed it a second time beneath; on a
+     dark window the verdict's count can be the no-money tile's. The tile
+     that repeats it is dropped and its sub-line — the split by basis, or the
+     coverage sentence — is kept in words under the band. */
+  const { tiles: shown, dropped } = notRepeated(TILES.map((x, i) => ({ ...x, hero: i === 0 })), AK.vfig);
+  glance(tl, shown);
+  if (dropped?.sub) {
+    const c = el('p', 'cap rev-dropped');
+    c.innerHTML = `<b>${esc(dropped.label)}</b> — ${esc(dropped.sub)}`;
+    AK.band.append(c);
+  }
+  revenueCharts(host, AK, d, live, t);
   /* What widening the range actually does to the tiles above.
      ─────────────────────────────────────────────────────────────────────────
      This paragraph used to end "widening the range past the statements we hold
@@ -410,7 +405,7 @@ async function revenuePage(root, { ak = false } = {}) {
   const flippedPriced = flipped.filter((r) => (+r.priced_bookings || 0) > 0);
   const flippedBare = flipped.filter((r) => !(+r.priced_bookings || 0));
   if (flipped.length) {
-    (ak ? AK.acc.body : host).append(el('p', 'cap',
+    (AK.acc.body).append(el('p', 'cap',
       `${andList(flipped.map((r) => sourceLabel(r.platform)))} `
       + `${plural(flipped.length, 'is', 'are')} accounted for by what the platform reports rather `
       + 'than by the fares on the trips themselves — '
@@ -441,7 +436,7 @@ async function revenuePage(root, { ak = false } = {}) {
       + 'ranges before reading either number as a trend.'));
   }
 
-  if (d.caveat) (ak ? AK.band : host).append(el('div', 'note err', esc(d.caveat)));
+  if (d.caveat) (AK.band).append(el('div', 'note err', esc(d.caveat)));
 
   /* The door to the audit trail. This page states which basis each channel is
      on and why; the provenance page states which API CALL each figure came
@@ -462,7 +457,7 @@ async function revenuePage(root, { ak = false } = {}) {
        — all three names opened the same unfiltered #platforms, whose own
        caption then invited the reader to click a slice to filter by platform. */
     { label: 'Channel', key: 'platform',
-      render: (r) => `${ak ? `<span class="chn">${swatch(r.platform)}` : ''}<a class="ent" href="${hrefFilter('platforms', { platform: r.platform })}">${esc(sourceLabel(r.platform))}</a>${ak ? '</span>' : ''}` },
+      render: (r) => `${`<span class="chn">${swatch(r.platform)}`}<a class="ent" href="${hrefFilter('platforms', { platform: r.platform })}">${esc(sourceLabel(r.platform))}</a>${'</span>'}` },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
     { label: 'Report a fare', key: 'priced_bookings', num: true,
       render: (r) => (r.bookings
@@ -558,30 +553,28 @@ async function revenuePage(root, { ak = false } = {}) {
      1440 (the plan measured Per km, Basis and Why off the edge, and a row
      ~500px tall from Why wrapping in its narrow column). All nine facts stay;
      the line is re-laid after every sort (tableFrom's `table:sorted`). */
-  const chanTbl = tableFrom(live, ak ? CHAN_COLS.filter((c) => c.key !== 'basis' && c.key !== 'basis_note') : CHAN_COLS,
+  const chanTbl = tableFrom(live, CHAN_COLS.filter((c) => c.key !== 'basis' && c.key !== 'basis_note'),
     { sortable: true, sortId: 'chan', defaultSort: { key: 'bookings', dir: 'desc' } });
   p.body.append(chanTbl);
-  if (ak) {
-    const lay = () => {
-      chanTbl.querySelectorAll('tr.rev-why').forEach((x) => x.remove());
-      const n = chanTbl.querySelector('thead tr')?.children.length || 7;
-      /* By the row's own channel. tableFrom writes each re-ordered array
-         back onto `live`, so an index would hold today too; keyed by name,
-         the second line does not depend on that. */
-      [...chanTbl.querySelectorAll('tbody tr')].forEach((tr) => {
-        const name = tr.querySelector('td')?.textContent.trim();
-        const r = live.find((x) => sourceLabel(x.platform) === name);
-        if (!r) return;
-        const w = document.createElement('tr');
-        w.className = 'rev-why';
-        w.innerHTML = `<td colspan="${n}"><div class="rev-why-in">${pill(BASIS[r.basis]?.label || r.basis, BASIS[r.basis]?.tone)} `
-          + `<span class="dim">${esc(r.basis_note)}</span></div></td>`;
-        tr.after(w);
-      });
-    };
-    lay();
-    chanTbl.addEventListener('table:sorted', lay);
-  }
+  const lay = () => {
+    chanTbl.querySelectorAll('tr.rev-why').forEach((x) => x.remove());
+    const n = chanTbl.querySelector('thead tr')?.children.length || 7;
+    /* By the row's own channel. tableFrom writes each re-ordered array
+       back onto `live`, so an index would hold today too; keyed by name,
+       the second line does not depend on that. */
+    [...chanTbl.querySelectorAll('tbody tr')].forEach((tr) => {
+      const name = tr.querySelector('td')?.textContent.trim();
+      const r = live.find((x) => sourceLabel(x.platform) === name);
+      if (!r) return;
+      const w = document.createElement('tr');
+      w.className = 'rev-why';
+      w.innerHTML = `<td colspan="${n}"><div class="rev-why-in">${pill(BASIS[r.basis]?.label || r.basis, BASIS[r.basis]?.tone)} `
+        + `<span class="dim">${esc(r.basis_note)}</span></div></td>`;
+      tr.after(w);
+    });
+  };
+  lay();
+  chanTbl.addEventListener('table:sorted', lay);
   /* The identity, and then the gap it actually leaves on THIS window.
      ───────────────────────────────────────────────────────────────────────
      This caption used to end "Reconciled on July 2026 these agree to 0.7%
@@ -664,7 +657,7 @@ async function revenuePage(root, { ak = false } = {}) {
     + 'each side actually covers.';
   p.body.append(rl);
   host.append(p.panel);
-  if (ak) revenueLeaves(host, d);
+  revenueLeaves(host, d);
 
   /* ── what is missing, and what would fix it ──────────────────────────── */
   const missing = live.filter((r) => r.basis === 'none' || r.basis === 'partial_fares');
@@ -683,7 +676,7 @@ async function revenuePage(root, { ak = false } = {}) {
     ]));
     mp.body.append(note('Until these are collected, every fleet-wide revenue figure in this product — '
       + 'here, on the overview, on each vehicle and each driver — is over what did land, and understates '
-      + 'what the fleet actually took. The Data sources page shows which collector is failing and why.'));
+      + 'what the fleet actually took. The Collection health page shows which collector is failing and why.'));
     host.append(mp.panel);
   }
 
@@ -723,7 +716,7 @@ async function revenuePage(root, { ak = false } = {}) {
     sp.body.append(note(`${countOf(silent.length, 'channel')} on this fleet ${
       plural(silent.length, 'is', 'are')} configured and silent. Nothing on this page counts `
       + 'them, so every total here is the fleet MINUS whatever they carry — which is unknown '
-      + 'rather than zero. The Data sources page shows the credential or endpoint behind each.', 'warn'));
+      + 'rather than zero. The Collection health page shows the credential or endpoint behind each.', 'warn'));
     const l = el('p', 'cap');
     l.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why →</a>`;
     sp.body.append(l);
@@ -745,15 +738,13 @@ async function revenuePage(root, { ak = false } = {}) {
          correction: components come per platform), and direction is the
          sign and the words — not a blue for paid and an orange for taken
          back, which under the colour law would read as good and bad. */
-      const one = ak && new Set(top.map((c) => c.platform)).size === 1 ? channelKey(top[0].platform) : null;
+      const one = new Set(top.map((c) => c.platform)).size === 1 ? channelKey(top[0].platform) : null;
       hbars(cp.body, top.map((c) => ({ label: `${sourceLabel(c.platform)}: ${String(c.category).replace(/_/g, ' ')}`,
-        n: Number(c.amount), platform: c.platform })), ak ? {
+        n: Number(c.amount), platform: c.platform })), {
         valueFmt: (v) => money(v), colorFor: (x) => sourceToken(x.platform),
         ...(one ? { negColor: `--c-${one}` } : {}),
         legend: [[one ? `--c-${one}` : '--mk-fill', one ? `${sourceLabel(one)} — a − is money taken back: cash already collected, fees`
-          : 'paid to the fleet'], ...(one ? [] : [['--mk-neg', 'taken back — cash already collected, fees']])] } : {
-        valueFmt: (v) => money(v),
-        legend: [['--mk-fill', 'paid to the fleet'], ['--mk-neg', 'taken back — cash already collected, fees']] });
+          : 'paid to the fleet'], ...(one ? [] : [['--mk-neg', 'taken back — cash already collected, fees']])] });
       const net = top.reduce((a, c) => a + (Number(c.amount) || 0), 0);
       /* The span the tree describes, when it is not the window (CAL-R9): it is
          built from report weeks wholly inside the window, so a month shows
@@ -885,7 +876,7 @@ async function revenuePage(root, { ak = false } = {}) {
   host.append(el('p', 'cap',
     `Window ${dateStr(`${d.window[0]}T12:00:00`)} – ${dateStr(`${d.window[1]}T12:00:00`)}, `
     + `${countOf(d.window_days, 'Dubai day')} inclusive.`));
-  if (ak) revenueAbsence(host, d, live, t, underRows);
+  revenueAbsence(host, d, live, t, underRows);
 }
 
 /* ── #revenue under the page contract (plan §4 #revenue, the review's

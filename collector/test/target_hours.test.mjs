@@ -253,7 +253,7 @@ globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem
 globalThis.location ??= { hash: '', search: '', pathname: '/' };
 globalThis.window ??= globalThis;
 globalThis.document ??= { documentElement: { dataset: {}, getAttribute: () => null } };
-const { hoursHtml, todayHtml, monthFiguresHtml } = await import('../api/public/targetpage.js');
+const { hoursHtml, todayHtml, monthFiguresHtml, minimumLine, todayTiles } = await import('../api/public/targetpage.js');
 const rowsOf = (html) => [...html.matchAll(/<tr( class="[^"]*")?><th scope="row">(\d\d:00)<\/th>(.*?)<\/tr>/g)].map((m) => ({ h: m[2], html: m[3], cls: m[1] || '' }));
 const ph = hoursHtml(P, h, { isMoney: false });
 const pr = Object.fromEntries(rowsOf(ph).map((r) => [r.h, r]));
@@ -267,37 +267,72 @@ check('the hour now is in ink and marked, with what the rest of it must bring; t
 check('the summary leads with the day so far: ▼ 9 trips behind, and what is left', /<b class="tg-under">▼ 9 trips behind<\/b>/.test(ph)
   && /Left for today: 29 trips\./.test(ph), ph.slice(0, 300));
 const rh = hoursHtml(R, h, { isMoney: true });
-check('today\'s revenue is marked ≈, and the basis says it is the live strip\'s estimate', /≈ AED 3,550\.00 done/.test(rh)
+check('today\'s revenue is marked (est.), and the basis says it is the live strip\'s estimate', /AED 3,550\.00 \(est\.\) done/.test(rh)
   && /the live strip’s estimate/.test(rh), rh.slice(0, 260));
 const th = todayHtml(h);
 check('today: the target, done, left, right now and this hour — "more by 20:00", what the rest of the hour must bring',
   (th.match(/class="tg-cell[ "]/g) || []).length === 5 && /AED 5,000\.00/.test(th) && /AED 1,450\.00 more by 20:00|AED 0\.00 more by 20:00/.test(th)
-  && /class="tg-cell tg-under"><span class="tg-l">Right now, 19:30<\/span><b class="tg-v">▼ ≈ AED 450\.00 behind<\/b>/.test(th), th.slice(0, 400));
+  && /class="tg-cell tg-under"><span class="tg-l">Right now, 19:30<\/span><b class="tg-v">▼ AED 450\.00 \(est\.\) behind<\/b>/.test(th), th.slice(0, 400));
 check('no target: the revenue panel says why, never a zero', /^<p class="tg-absent">No target is set for October 2026/.test(hoursHtml(bare.revenue, bare, { isMoney: true })));
 const mf = monthFiguresHtml(m);
 check('the month in figures: what every day left must bring, the average day, where the month lands, and each fleet',
-  /Every day left must bring<\/th><td><b>AED 5,000\.00<\/b>/.test(mf) && /At this pace the month ends at<\/th><td><b class="tg-over">AED 155,000\.00<\/b>/.test(mf)
+  /Every day left must bring<\/th><td><b>AED 5,000\.00<\/b>/.test(mf) && /At this pace the month ends at<\/th><td><b class="tg-over">▲ AED 155,000\.00<\/b>/.test(mf)
   && /<th scope="row">Ecosine<\/th><td><b>AED 3,500\.00<\/b>/.test(mf) && /<th scope="row">Egari<\/th>/.test(mf), mf.slice(0, 300));
-/* The revenue panel's drivers and gross per driver (2026-10-22): two columns
-   today beside the usual day, two rows under the chart, this hour in the
-   summary — and none of it on the trips panel. The figure each is money, so
-   it is printed to the fils like every other (money(), and fils() under the
-   chart's "AED each"): these checks held "AED 150" until the full suite's
-   money_precise caught the hand-rounded string on 2026-10-27 (FIX-STATUS
-   DRVH6). */
+/* The revenue panel's drivers and gross per driver (2026-10-22): today and the
+   usual day, each figure in a column of its own since 2026-12-25 — "10 usually
+   10" put words and two figures in one cell of a column of numbers (the audit,
+   target issue 11) — and none of it on the trips panel. The figure each is
+   money, so it is printed to the fils like every other (money()): these checks
+   held "AED 150" until the full suite's money_precise caught the hand-rounded
+   string on 2026-10-27 (FIX-STATUS DRVH6). */
 const rr = Object.fromEntries(rowsOf(rh).map((r) => [r.h, r]));
-check('revenue: Drivers and Per driver columns, today beside the usual — 10 usually 10, ≈ AED 150.00 usually AED 150.00',
-  /<th scope="col">Drivers<\/th><th scope="col">Per driver<\/th>/.test(rh)
-  && /<td>10 <span class="hp-dim">usually 10<\/span><\/td><td>≈ AED 150\.00 <span class="hp-dim">usually AED 150\.00<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
+check('revenue: drivers, usual drivers, per driver and usual per driver, one figure a cell; no Fares pending column while none is',
+  /<th scope="col">Drivers<\/th><th scope="col">Usual drivers<\/th><th scope="col">Per driver \(est\.\)<\/th><th scope="col">Usual per driver<\/th><th scope="col" class="hp-st">On target\?<\/th>/.test(rh) && !/Fares pending/.test(rh)
+  && /<td>10<\/td><td><span class="hp-dim">10<\/span><\/td><td>AED 150\.00<\/td><td><span class="hp-dim">AED 150\.00<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
+check('…no cell of the table mixes the word "usually" with a figure', !/<td[^>]*>[^\n]*?usually/.test(rr['08:00'].html + rr['22:00'].html), rr['22:00'].html);
 check('…an hour to come has only the usual, and an hour nobody works is a dash, not AED 0',
-  /<td><span class="hp-dim">usually 10<\/span><\/td><td><span class="hp-dim">usually AED 100\.00<\/span><\/td>/.test(rr['22:00'].html)
-  && /<td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">—<\/span><\/td>/.test(rr['12:00'].html), rr['22:00'].html + ' | ' + rr['12:00'].html);
-check('the chart names its two rows and prints the usual under each hour worked (10 drivers, 250.00 each at 18:00)',
-  /class="hc hc-ppl"/.test(rh) && />drivers<\/text>/.test(rh) && />AED each<\/text>/.test(rh)
-  && /<text class="hc-p" x="[\d.]+" y="[\d.]+" text-anchor="middle">250\.00<\/text>/.test(rh), (rh.match(/<text class="hc-p"[^>]*>[^<]*<\/text>/g) || []).slice(0, 4).join(''));
+  /<td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">10<\/span><\/td><td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">AED 100\.00<\/span><\/td>/.test(rr['22:00'].html)
+  && /(?:<td><span class="hp-dim">—<\/span><\/td>){4}/.test(rr['12:00'].html), rr['22:00'].html + ' | ' + rr['12:00'].html);
+/* The audit's target issue 13: 48 small figures under the bars. They are on
+   hover, and in the columns above. */
+check('the chart prints no figures under its bars, and says them on hover (10 drivers, AED 250.00 each at 18:00)',
+  !/hc-p\b|hc-ppl|AED each/.test(rh) && /<title>18:00: [^<]*; usually 10 drivers, AED 250\.00 each/.test(rh), (rh.match(/<title>18:00[^<]*/) || [])[0]);
+/* focus.js folds a prose block of more than 15 words (LEAD_WORDS), and a
+   folded key leaves the bars told apart by colour alone: at 30 words this one
+   was folded on production (2026-12-25). Counted by focus.js's own pattern. */
+const FOLD_AT = 15;
+const seenWords = (html) => (html.replace(/<[^>]*>/g, ' ').match(/[A-Za-z0-9][A-Za-z0-9'’.,%+−\-/:]*/g) || []).length;
+const keyOf = (html) => (html.match(/<p class="hp-key">[\s\S]*?<\/p>/) || [''])[0];
+check('focus.js still folds past 15 words, the number these keys are held to', new RegExp(`const LEAD_WORDS = ${FOLD_AT};`).test(readFileSync('api/public/focus.js', 'utf8')));
+check('the chart\'s key stays on the page: 15 words or fewer, each colour with its arrow and word',
+  [rh, ph].every((x) => keyOf(x) && seenWords(keyOf(x)) <= FOLD_AT && /▲ on target/.test(keyOf(x)) && /▼ under/.test(keyOf(x))), `${seenWords(keyOf(rh))}: ${keyOf(rh)}`);
 check('the summary says who is at work this hour, and that a usual day has nobody in it',
-  /At work in it so far: 1 driver, ≈ AED 50\.00 each; a usual day has nobody at work in it\./.test(rh), rh.slice(0, 700));
-check('the trips panel carries none of it', !/Per driver|hc-ppl|At work in it/.test(ph));
+  /At work in it so far: 1 driver, AED 50\.00 \(est\.\) each; a usual day has nobody at work in it\./.test(rh), rh.slice(0, 700));
+check('the trips panel carries none of it', !/Per driver|Usual drivers|At work in it/.test(ph));
+check('one name for what is still to do: no "land the day" on the page', ![ph, rh, th].some((x) => /land the day/.test(x)));
+/* The header strip counts the drivers out today, this the ones with a trip in
+   the last 8 days: 63 and 107, both "active drivers", on one screen. */
+check('"active drivers" on this page says its window', /active drivers? \(8-day\) × /.test(th) && /completed trip in the last 8 days: \d/.test(mf)
+  && ![th, mf].some((x) => /active drivers?\b(?! \(8-day\))/.test(x)), (th.match(/[^<>]*active driver[^<]*/) || [])[0]);
+/* Target issues 1 and 8: a target pace was called "the usual day", and one hour
+   had three figures nobody had named. */
+const tile = (b) => Object.fromEntries(todayTiles({ ...h, revenue: { ...h.revenue, basis: b, hours: h.revenue.hours.map((r) => ({ ...r, usual: r.usual / 2 })) } }, m).map((x) => [x.key, x]));
+const tf = tile({ kind: 'weekday', weekday: 'Fridays' });
+check('today\'s tiles: what a usual Friday has by now is not the target pace, and each is named',
+  /^a usual Friday has AED [\d,.]+ by now$/.test(tf['tp-done'].sub) && /^the pace is AED [\d,.]+ by now$/.test(tf['tp-pace'].sub)
+  && tf['tp-done'].sub.match(/AED [\d,.]+/)[0] !== tf['tp-pace'].sub.match(/AED [\d,.]+/)[0]
+  && /^a usual day has AED/.test(tile({ kind: 'span', days: 28 })['tp-done'].sub), j([tf['tp-done'].sub, tf['tp-pace'].sub]));
+check('…and this hour says its three figures: needed, usual, its own target',
+  /^AED/.test(tf['tp-hour'].value) && /^usually AED [\d,.]+; its own target AED [\d,.]+$/.test(tf['tp-hour'].sub), j(tf['tp-hour']));
+/* Target issue 12: 23 red squares and nobody to act on. */
+const y0 = { day: '2026-10-01', drove: 98, reached: 10, trips_min: 14, trips_verdict: 'under' };
+const ml = minimumLine({ month: '2026-10', trips_min: 12, yesterday: y0 });
+check('yesterday\'s trip minimum: who did it of those who drove, and the way to the ones behind, in a line short enough to stay',
+  /Yesterday 10 of the 98 drivers out reached the 14-trip minimum\./.test(ml) && /<a href="#month-target\/month\/trips">Who is behind →<\/a>/.test(ml) && seenWords(ml) <= FOLD_AT, ml);
+check('…on the 1st it opens the month yesterday was in; everyone there, no link; not counted, no line',
+  /href="#month-target\/2026-09\/trips"/.test(minimumLine({ month: '2026-10', yesterday: { ...y0, day: '2026-09-30' } }))
+  && !/<a /.test(minimumLine({ month: '2026-10', yesterday: { ...y0, reached: 98 } }))
+  && minimumLine({ month: '2026-10', yesterday: { ...y0, reached: null, drove: null } }) === '' && minimumLine({ month: '2026-10', yesterday: null }) === '');
 check('nothing undefined, NaN or null anywhere on the page', ![ph, rh, th, mf].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 check('read by the clock, the basis says why', /fewer than the 7 needed, so the day is read by the clock/.test(ph), ph.slice(-500));
 
@@ -335,6 +370,18 @@ check(`by 19:15 the usual day had the whole 18:00 hour and would add nothing mor
    the 08:00 hour in. */
 const SH = [0, 0, 0, 0, 0, 0, 0, 0, 0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0.2, 0];
 const seen8 = Array(24).fill(0); seen8[8] = 0.2;
+/* A trip is whole and an hour's share is not: 11 done against 11.04 read
+   "Under by 0 trips" in red. Judged on the number the page prints. */
+{
+  const share = Array(24).fill(0); share[1] = 0.1104; share[2] = 0.004; share[3] = 0.116; share[20] = 0.7696;
+  const done = Array(24).fill(0); done[1] = 11; done[3] = 11;
+  const w = hoursOf({ target: 100, share, usual: Array(24).fill(0), done, cur: 12, gone: 0.5 }).hours;
+  check('11 trips against 11.04 is on target, by nothing', w[1].state === 'over' && w[1].diff === 0, JSON.stringify(w[1]));
+  check('…a share of 0.4 of a trip asks nothing of its hour', w[2].state === 'idle', JSON.stringify(w[2]));
+  check('…and 11 against 11.6, printed as 12, is under by 1', w[3].state === 'under' && w[3].diff === -1, JSON.stringify(w[3]));
+  const m = hoursOf({ target: 100, share, usual: Array(24).fill(0), done, cur: 12, gone: 0.5, money: true }).hours;
+  check('…while money is still judged to the fils', m[1].state === 'under' && m[1].diff === -0.04, JSON.stringify(m[1]));
+}
 const cur8 = hoursOf({ target: 100, share: SH, usual: Array(24).fill(0), done: Array(24).fill(0).map((_, i) => (i === 8 ? 10 : 0)), cur: 8, gone: 0.5, seen: seen8 });
 check('the hour now counts by what a usual day had reported of it: at 08:30, 6 due (not 15), and its catch-up is for the 80% still to come',
   cur8.need_by_now === 6 && cur8.ahead === 4 && Math.abs(cur8.this_hour.catch_up - 90 * 0.24 / 0.94) < 0.06 && cur8.this_hour.expect === 6,
@@ -382,7 +429,7 @@ check('the page: the hour just gone reads "on pace so far … still arriving", n
   && /class="hc-h hc-arriving"/.test(lh), lr['18:00'].html);
 const lt = todayHtml(lag);
 check('today: right now is 550 ahead, against what the usual day had reported by 19:00',
-  /Right now, 19:00<\/span><b class="tg-v">▲ ≈ AED 550\.00 ahead<\/b>/.test(lt) && /the usual day had AED 3,000\.00 reported by now/.test(lt), lt.slice(0, 600));
+  /Right now, 19:00<\/span><b class="tg-v">▲ AED 550\.00 \(est\.\) ahead<\/b>/.test(lt) && /today’s target pace is AED 3,000\.00 by now/.test(lt), lt.slice(0, 600));
 check('nothing undefined, NaN or null on the lagged page', ![lh, lt].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 await q(`DELETE FROM collection_run`);
 
@@ -432,8 +479,9 @@ check('an hour with a fare not in yet: its drivers, no figure each, and how many
   && at(op, 8).per_driver === 150 && at(op, 8).fares_pending === 0 && at(op, 20).fares_pending === null,
   j([at(op, 18).drivers, at(op, 18).per_driver, at(op, 18).fares_pending, at(op, 8).per_driver, at(op, 20).fares_pending]));
 const oh = Object.fromEntries(rowsOf(hoursHtml(op, openH, { isMoney: true })).map((r) => [r.h, r]));
-check('…and the page says "1 fare not in yet" in its place, beside the usual',
-  /<td><span class="hp-dim">1 fare not in yet<\/span> <span class="hp-dim">usually AED 250\.00<\/span><\/td>/.test(oh['18:00'].html), oh['18:00'].html);
+check('…and the page counts it under Fares pending, with no figure per driver beside the usual',
+  /<td>10<\/td><td><span class="hp-dim">10<\/span><\/td><td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">AED 250\.00<\/span><\/td><td>1<\/td>/.test(oh['18:00'].html)
+  && /<th scope="col">Fares pending<\/th>/.test(hoursHtml(op, openH, { isMoney: true })), oh['18:00'].html);
 await q(`DELETE FROM trip WHERE external_id = 'p4'`);
 
 console.log(`\n${pass} passed, ${fail} failed`);

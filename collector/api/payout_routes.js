@@ -754,7 +754,7 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
          217.57 — 0.20%, not 7.1%. */
       note: 'A row here is a transfer that reached the company’s bank on the date beside '
         + 'it, taken from the provider’s own books. It is NOT the same figure as the "bank '
-        + 'payout" on Bank reconciliation, which is the sum of what drivers earned over a '
+        + 'payout" on Payout check, which is the sum of what drivers earned over a '
         + 'period. The two are close where both are known: Uber’s Monday wire settles the '
         + 'Monday-to-Sunday week that ended the day before, and for the week 7–13 Sep 2026 '
         + 'our figure of AED 110,962.09 sits against the wire of AED 111,179.66 paid on '
@@ -1630,7 +1630,7 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
         + 'the account’s point of view the money leaves; a wire of 0 means Uber left the cell '
         + 'blank, which is a measured day with no transfer, while null means the column was '
         + 'not in the report at all. calculated is OUR figure for the week the wire settles — '
-        + 'sum(driver_payout_day.earnings), what Bank reconciliation calls "bank payout" — and '
+        + 'sum(driver_payout_day.earnings), what Payout check calls "bank payout" — and '
         + 'delta is the wire minus it, positive when more money arrived than our register '
         + 'accounts for. It is not a balancing figure: these are different events, and the '
         + 'only week where both sides are known differs by 0.20%. balance_check is a '

@@ -21,10 +21,9 @@
    weekly statement is ONE measurement of seven days. Shown as seven daily
    figures it would be indistinguishable from seven measurements, and a number
    nobody took would be sitting in a table beside numbers somebody did. */
-import { el, esc, panel, loading, tableFrom, kpiRow, note, sourceLabel, money, pct, countOf, plural, andList,
-  contract, glance, secHead, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, pct, countOf, plural, andList, glance, secHead, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, hbars } from './charts.js';
-import { q, state, windowLabel } from './data.js';
+import { q, windowLabel } from './data.js';
 
 /* The provider's own word, spaced for reading but never renamed: `net_fare`
    and `your_earnings` are two APIs' names for nearly the same thing, and
@@ -62,7 +61,7 @@ export async function renderProvenance(root) {
 
   if (!d.rows.length) {
     empty(root, 'No provider sent a figure for this window',
-      'Not a quiet week necessarily — Collection gaps says which feeds ran.');
+      'Not a quiet week necessarily — Missing days says which feeds ran.');
     return;
   }
 
@@ -110,24 +109,7 @@ export async function renderProvenance(root) {
      caveat as an absence tile; the calls and their restating share as
      charts ahead of the unchanged tables; the provider's names as a chart
      with the full table folded under it; a † band. */
-  const ak = contract();
-  if (ak) provenanceGlance(root, d, rev, { counted, knowsBasis, headline, restated });
-  if (!ak) root.append(kpiRow([
-    { label: 'API calls reporting money', value: fmt(new Set(d.rows.map((r) => r.source)).size),
-      sub: `${fmt(d.rows.length)} channel-and-kind combinations` },
-    { label: 'Figures the providers sent', value: fmt(d.rows.reduce((a, r) => a + r.rows_seen, 0)),
-      sub: `${fmt(d.rows.reduce((a, r) => a + r.reported_days, 0))} for a single day · `
-        + `${fmt(d.rows.reduce((a, r) => a + r.period_rows, 0))} for a span of days`
-        + (restated ? ` · ${fmt(restated)} restating days another figure already covers` : '') },
-    headline != null
-      ? { label: 'What Finance counts', value: money(headline),
-        sub: knowsBasis
-          ? `one figure per channel — ${counted.map((r) => sourceLabel(r.platform))
-            .filter((v, i, a) => a.indexOf(v) === i).join(', ') || 'none'} — chosen from the calls below`
-          : 'Money by platform did not answer, so this page cannot say which calls it used' }
-      : { label: 'What Finance counts', value: '—',
-        sub: 'Money by platform did not answer, so this page cannot say which calls it used' },
-  ]));
+  provenanceGlance(root, d, rev, { counted, knowsBasis, headline, restated });
 
   const cols = [
     { label: 'API surface', key: 'source',
@@ -141,7 +123,7 @@ export async function renderProvenance(root) {
        read as a daily figure. */
     { label: 'Reported at', key: 'max_period_days',
       render: (r) => (r.period_rows === 0
-        ? `<span class="tag${ak ? '' : ' ok'}">per day</span>`
+        ? `<span class="tag">per day</span>`
         : `<span class="tag">${fmt(r.max_period_days)}-day periods</span>`
           + (r.reported_days ? `<span class="dim"> and ${fmt(r.reported_days)} single days</span>` : '')) },
     { label: 'Figures', key: 'rows_seen', num: true, render: (r) => fmt(r.rows_seen) },
@@ -157,16 +139,16 @@ export async function renderProvenance(root) {
        is a yes or a no. */
     { label: 'Can it be added?', key: 'restated_rows', num: false,
       render: (r) => (r.restated_rows
-        ? `<span class="tag${ak ? ' dim' : ' bad'}">no</span><span class="dim"> — ${fmt(r.restated_rows)} of `
+        ? `<span class="tag dim">no</span><span class="dim"> — ${fmt(r.restated_rows)} of `
           + `${fmt(r.rows_seen)} figures restate days another already covers</span>`
-        : `<span class="tag${ak ? '' : ' ok'}">yes</span><span class="dim"> — each day reported once</span>`) },
+        : `<span class="tag">yes</span><span class="dim"> — each day reported once</span>`) },
     { label: 'In the headline', key: '_used', num: false,
       render: (r) => (inHeadline(r)
-        ? `<span class="tag${ak ? '' : ' ok'}">counted</span>`
+        ? `<span class="tag">counted</span>`
         : `<span class="tag dim">held out</span>`) },
   ];
 
-  if (ak) provenanceCharts(root, d, inHeadline);
+  provenanceCharts(root, d, inHeadline);
   const p1 = panel('Every call that returned money in this window',
     'One row per API call, per channel, per kind of money. The amounts are sums of what that '
     + 'call itself returned — nothing here is allocated, spread or estimated. A provider that '
@@ -182,7 +164,7 @@ export async function renderProvenance(root) {
       if (r.kind === 'component') return 'a line INSIDE a payout that is already counted — adding it would count the same money twice';
       if (r.kind === 'ledger') return 'money moving between the fleet and the platform, which is neither a fare nor a payout';
       if (r.kind === 'statement') return 'the operator’s own import, for months the APIs no longer serve';
-      if (!knowsBasis) return 'Money by platform did not answer, so this page cannot say';
+      if (!knowsBasis) return 'Revenue by platform did not answer, so this page cannot say';
       const c = chosen.get(r.platform);
       if (c && c !== r.kind) {
         return `this channel’s headline uses its `
@@ -196,7 +178,7 @@ export async function renderProvenance(root) {
          difference between a rule and a failure. */
       const b = basisOf.get(r.platform);
       if (b === 'none') return 'no figure from this channel covers enough of the window for the headline to stand on it';
-      if (b == null) return 'Money by platform reported nothing for this channel at all';
+      if (b == null) return 'Revenue by platform reported nothing for this channel at all';
       return `the headline records this channel’s basis as “${esc(words(b))}”, which this call is not`;
     };
     const p2 = panel(`Held out of the headline — ${fmt(held.length)} of ${fmt(d.rows.length)}`,
@@ -219,7 +201,7 @@ export async function renderProvenance(root) {
       + 'called and their sum is not a total of anything. Two of Uber’s APIs describe the same '
       + 'payout with different words, net fare and your earnings, and neither is renamed here.');
     root.append(p3.panel);
-    if (ak) provenanceNames(p3, d);
+    provenanceNames(p3, d);
     const catTable = tableFrom(d.categories, [
       { label: 'Category', key: 'category', render: (r) => esc(words(r.category)) },
       { label: 'From', key: 'source',
@@ -227,17 +209,15 @@ export async function renderProvenance(root) {
       { label: 'Lines', key: 'rows_seen', num: true, render: (r) => fmt(r.rows_seen) },
       { label: 'Amount', key: 'amount', num: true, render: (r) => money(r.amount) },
     ], { compact: true });
-    if (ak) {
-      /* Folded under the chart, every row one click away (plan: "the full
-         table stays underneath, folded"). */
-      const fold = el('details', 'prov-fold');
-      fold.append(el('summary', 'cap', `Every named line — ${fmt(d.categories.length)}, in the provider’s own words`), catTable);
-      p3.body.append(fold);
-    } else p3.body.append(catTable);
+    /* Folded under the chart, every row one click away (plan: "the full
+       table stays underneath, folded"). */
+    const fold = el('details', 'prov-fold');
+    fold.append(el('summary', 'cap', `Every named line — ${fmt(d.categories.length)}, in the provider’s own words`), catTable);
+    p3.body.append(fold);
   }
 
   root.append(note(d.note));
-  if (ak) provenanceAbsence(root, d, rev, { knowsBasis });
+  provenanceAbsence(root, d, rev, { knowsBasis });
 }
 
 /* ── #provenance under the page contract ───────────────────────────────────
@@ -281,8 +261,8 @@ function provenanceGlance(root, d, rev, { counted, knowsBasis, headline, restate
           + `${plural(counted.length, 'is', 'are')} counted`
           + (unmatched.length ? ` · ${andList(unmatched.map((p) => `${sourceLabel(p.platform)}’s ${words(p.basis)}`))} `
             + `${plural(unmatched.length, 'matches', 'match')} no call listed here` : '')
-          : 'Money by platform did not say which calls it used' }
-      : { label: 'The headline figure', hero: true, na: 'Money by platform did not answer, so the figure this page explains is not known here' },
+          : 'Revenue by platform did not say which calls it used' }
+      : { label: 'The headline figure', hero: true, na: 'Revenue by platform did not answer, so the figure this page explains is not known here' },
     { label: 'Calls returning money', value: fmt(new Set(d.rows.map((r) => r.source)).size),
       sub: `${fmt(d.rows.length)} channel-and-kind combinations` },
     { label: 'Figures the providers sent', value: fmt(seen),
@@ -327,7 +307,7 @@ function provenanceAbsence(root, d, rev, { knowsBasis }) {
     { label: `A total of the ${fmt(d.rows.length)} calls`, hl: true, fig: null, none: 'Not footed',
       why: d.caveats?.restatements || 'The calls restate each other, so their sum is not a total of anything.' },
     { label: 'Channels that returned no money', fig: silent.length ? andList(silent.map(sourceLabel)) : 'None',
-      why: !knowsBasis ? 'Money by platform did not answer, so which channels the headline expects is not known here.'
+      why: !knowsBasis ? 'Revenue by platform did not answer, so which channels the headline expects is not known here.'
         : silent.length ? `${plural(silent.length, 'This channel is', 'These channels are')} in the headline's list and no call returned money for ${plural(silent.length, 'it', 'them')} in this window.`
           : 'Every channel the headline lists returned money through at least one call.' },
     { label: 'Calls that name no driver', fig: fmt(noDriver.length),

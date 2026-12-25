@@ -15,9 +15,8 @@
    fleet portal. That join used to be a page load per person. */
 import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill,
   dayStr, dtStr, money, fmt, pct, plural, countOf, andList, verdict, foldRows, foldChildren,
-  sourceLabel, custody, SEG_SOURCE_LABEL,
-  contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, dateStr } from './ui.js';
-import { q, qAll, api, href, params, unfiltered, windowLabel } from './data.js';
+  sourceLabel, custody, SEG_SOURCE_LABEL, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, dateStr } from './ui.js';
+import { q, qAll, api, params, unfiltered, windowLabel } from './data.js';
 import { empty, hbars } from './charts.js';
 import { COHORTS, membersOf, idOf, accountsOf } from './cohorts.js';
 
@@ -244,13 +243,11 @@ export async function renderCohort(root, key) {
      already lapsed and due within 30 days, over the same predicate. Then
      which channels carry the set, the full list and the member cards
      unchanged, what every other system could answer, and a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const vHost = ak ? AKB.vHost : el('div');
-  if (!ak) root.append(vHost);
+  const AKB = glanceBand(root, windowLabel());
+  const vHost = AKB.vHost;
   loading(vHost);
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost);
-  const chanP = ak && c.kind !== 'vehicle' ? panel('Which channels carry them', 'Members of this set by the channels they drive on — a person on two is in both bars', 'cohort-chan') : null;
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost);
+  const chanP = c.kind !== 'vehicle' ? panel('Which channels carry them', 'Members of this set by the channels they drive on — a person on two is in both bars', 'cohort-chan') : null;
   if (chanP) root.append(chanP.panel);
   const tblP = panel('The full list', 'Ranked by what is at stake. Click a row to open it.');
   root.append(tblP.panel); loading(tblP.body);
@@ -273,7 +270,7 @@ export async function renderCohort(root, key) {
 
   /* A licence set whose members have lapsed is not "expiring": the verdict
      says both words when both are true (the plan's truth fix). */
-  const lapsedLic = ak && rows.some((r) => r.licence_days_left != null && r.licence_days_left < 0)
+  const lapsedLic = rows.some((r) => r.licence_days_left != null && r.licence_days_left < 0)
     && /licen[cs]e/i.test(c.label) && /expir/i.test(c.label) && !/expired/i.test(c.label);
   verdict(vHost, {
     claim: rows.length
@@ -359,16 +356,14 @@ export async function renderCohort(root, key) {
             ? `${money(sumOf(rows, (r) => r.cash_value))} of it reports a fare`
             : 'none of them reports a fare at all' } : null,
   ];
-  if (ak) {
-    kpiHost.remove();
-    cohortGlance(AKB, COH_TILES, rows, all, fmt(rows.length));
-    if (chanP) cohortChannels(chanP.body, rows);
-  } else kpiHost.replaceWith(kpiRow(COH_TILES));
+  kpiHost.remove();
+  cohortGlance(AKB, COH_TILES, rows, all, fmt(rows.length));
+  if (chanP) cohortChannels(chanP.body, rows);
 
   if (!rows.length) {
     empty(tblP.body, 'Nothing matches in this window');
     empty(cardsP.body, 'Nothing to show');
-    if (ak) pageFoot({ colophon: [windowLabel(), `from ${c.fromLabel}`] }, root);
+    pageFoot({ colophon: [windowLabel(), `from ${c.fromLabel}`] }, root);
     return { label: c.label, from: c.from, fromLabel: c.fromLabel, n: 0 };
   }
 
@@ -550,12 +545,10 @@ export async function renderCohort(root, key) {
       cardsP.body.append(note('This set is larger than the 400 the detail join will gather at once, '
         + 'so the cards below cover the first 400. The table above is complete.', 'warn'));
     }
-    if (ak && c.kind !== 'vehicle') cohortAnswered(root, cardsP, ones, rows.length);
+    if (c.kind !== 'vehicle') cohortAnswered(root, cardsP, ones, rows.length);
   }
-  if (ak) {
-    cohortAbsence(root, { c, all, payload, ids, detail, rows });
-    pageFoot({ colophon: [windowLabel(), `from ${c.fromLabel}`] }, root);
-  }
+  cohortAbsence(root, { c, all, payload, ids, detail, rows });
+  pageFoot({ colophon: [windowLabel(), `from ${c.fromLabel}`] }, root);
   return { label: c.label, from: c.from, fromLabel: c.fromLabel, n: rows.length };
 }
 

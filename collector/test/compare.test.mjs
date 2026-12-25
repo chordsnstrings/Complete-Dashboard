@@ -258,13 +258,11 @@ check('each channel says how many of its rows the fare covers — every hotel ro
 check('a channel with fares and no statement reports no payout rather than zero',
   hotel?.a.paid == null && hotel?.a.statement_net == null, JSON.stringify(hotel?.a));
 
-/* ── and the column actually appears ──────────────────────────────────────
-   The first cut of this shipped a Paid column that never rendered. tableFrom
-   PRUNES a column that declares `absent` and whose KEY is empty on every row
-   (ui.js:187), and for that decision it reads the key rather than running the
-   renderer — so a column keyed 'paid' whose money lives under r.a / r.b was
-   dropped from every render, silently, with the endpoint answering correctly
-   the whole time. Asserting the JSON was not enough; this asserts the cell. */
+/* ── and the money actually appears ───────────────────────────────────────
+   Asserting the JSON was not enough: the first cut of this shipped a column
+   that never rendered. Since 2026-12-25 the table is Gross Revenue only, one
+   column a day; what a statement or the ledger holds for a day with no fares
+   is money after commission, so it is said beside the table, not in it. */
 console.log('\ncompare: the money column reaches the page');
 const shell = express();
 shell.use(express.static('api/public'));
@@ -278,7 +276,7 @@ await page.goto(`http://127.0.0.1:${web.address().port}/?ui=desktop#compare/${A}
   { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(7000);
 const panel = await page.evaluate(() => {
-  const h = [...document.querySelectorAll('h3')].find((x) => /By channel/i.test(x.textContent));
+  const h = [...document.querySelectorAll('h3')].find((x) => /By platform/i.test(x.textContent));
   const el2 = h?.closest('.panel');
   if (!el2) return null;
   return {
@@ -286,31 +284,21 @@ const panel = await page.evaluate(() => {
     body: el2.innerText.replace(/\n/g, ' '),
   };
 });
-check('the By channel panel rendered', !!panel, String(panel));
-/* One money column, not two: this panel is half a page wide and a fifth
-   column puts it into horizontal scroll, which is the reason the kilometres
-   column is not here either. */
-check('…with one money column carrying every basis',
-  (panel?.cols || []).some((c) => /^Money$/i.test(c))
-  && !(panel?.cols || []).some((c) => /^Fares$/i.test(c)),
-  (panel?.cols || []).join(' | '));
-check('…and no fifth column pushing the table sideways',
-  (panel?.cols || []).length <= 4, (panel?.cols || []).join(' | '));
-check('…carrying the statement share for the day inside the horizon',
-  /780/.test(panel?.body || ''), (panel?.body || '').slice(0, 200));
+check('the By platform panel rendered', !!panel, String(panel));
+check('…with Gross Revenue in a column for each day, and no mixed Money column',
+  (panel?.cols || []).filter((c) => /^Gross Revenue, /i.test(c)).length === 2
+  && !(panel?.cols || []).some((c) => /^Money$/i.test(c)), (panel?.cols || []).join(' | '));
+check('…saying the statement share for the day inside the horizon, as money after commission',
+  /AED 780\.00 reached the fleet after commission, from its statement/.test(panel?.body || ''), (panel?.body || '').slice(0, 200));
 check('…and the ledger import for the day outside it, marked as one',
-  /615/.test(panel?.body || '') && /ldg/.test(panel?.body || ''), (panel?.body || '').slice(0, 200));
+  /AED 615\.00 reached the fleet after commission, from the imported ledger/.test(panel?.body || ''), (panel?.body || '').slice(0, 200));
 check('…and the channel that DOES price its trips still shows its fare',
   /240/.test(panel?.body || '') && /300/.test(panel?.body || ''), (panel?.body || '').slice(0, 300));
 
-/* And it FITS. Measured on production at 1600px, the money cell needed 660px
-   of a 593px half — so the column the panel exists to show sat 67px off the
-   edge and the page told the reader to scroll for it. The panel takes the
-   wider half of the grid now and the currency is written once per cell. This
-   asserts the scroller, not the table: the table element is as wide as its
-   content by definition and always reports that it fits. */
+/* And it FITS at 1500px: this asserts the scroller, not the table, because a
+   table element is as wide as its content by definition. */
 const cut = await page.evaluate(() => {
-  const h = [...document.querySelectorAll('h3')].find((x) => /By channel/i.test(x.textContent));
+  const h = [...document.querySelectorAll('h3')].find((x) => /By platform/i.test(x.textContent));
   const w = h?.closest('.panel')?.querySelector('.tscroll');
   return w ? w.scrollWidth - w.clientWidth : null;
 });

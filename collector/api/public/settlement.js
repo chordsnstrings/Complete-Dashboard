@@ -12,20 +12,17 @@
      #settlement/cash         cash         — what drivers are holding tonight
      #settlement/receivables  receivables  — what is outstanding, and from whom */
 
-import { donut, hbars, stackedBar, scatter, empty, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, entity,
-  dayStr, dateStr, dtStr, timeStr, money, pct, sourceLabel, countOf, plural, verdict,
-  UBER_FARE_WHY, contract, glance, secHead, absenceBand, pageFoot, notRepeated } from './ui.js';
-import { q, qAll, href, state, windowLabel } from './data.js';
+import { hbars, scatter, empty, fmt } from './charts.js';
+import { el, esc, panel, loading, tableFrom, tabBar, note, entity,
+  dayStr, dateStr, timeStr, money, pct, sourceLabel, countOf, plural, verdict,
+  UBER_FARE_WHY, glance, secHead, absenceBand, pageFoot, notRepeated } from './ui.js';
+import { q, qAll, href, windowLabel } from './data.js';
 
 export const SETTLE_TABS = [
   { id: 'mix', label: 'How fares are paid', ic: '◈' },
   { id: 'cash', label: 'Cash in hand', ic: '◧' },
   { id: 'receivables', label: 'Outstanding', ic: '❑' },
 ];
-
-const TONE = { cash: 'warn', on_account: 'warn', salary: 'warn', complimentary: 'critical',
-  card: 'good', wallet: 'good' };
 
 export async function renderSettlement(root, tab = 'mix') {
   root.innerHTML = '';
@@ -40,7 +37,6 @@ async function settleMix(host) {
      tile toned, a share is a level), the stacked bar becomes ranked bars,
      the class cards lose their tone borders and keep their links, and the
      two notes are the † band. */
-  const ak = contract();
   loading(host);
   const s = await q('/api/settlement/mix');
   host.innerHTML = '';
@@ -75,8 +71,8 @@ async function settleMix(host) {
        off-platform are not settled at the ride in any sense and are not in
        this number. The tile directly below it says "Settled at the ride
        54.8%", so the two sentences contradicted each other on one screen. */
-    if (ak) { AKM.band = el('section', 'cband'); AKM.band.append(secHead('00', 'At a glance', windowLabel())); host.append(AKM.band); }
-    verdict(ak ? AKM.band : host, {
+    AKM.band = el('section', 'cband'); AKM.band.append(secHead('00', 'At a glance', windowLabel())); host.append(AKM.band);
+    verdict(AKM.band, {
       claim: outstanding
         ? `${Math.round((outstanding / total) * 100)}% of bookings are still to be collected`
         : 'Every booking is already in the bank',
@@ -152,7 +148,7 @@ async function settleMix(host) {
           + `${fmt(c.trips)}`).join(', ')}. The tiles above and this one cover every booking.` };
     })(),
   ];
-  if (ak) {
+  {
     /* The route count folds into the band's opening line (the plan), and no
        tile keeps a tone. */
     const [routes, ...rest] = MIX_TILES;
@@ -164,19 +160,17 @@ async function settleMix(host) {
        measured nought, and says so. */
     glance(tl, rest.filter(Boolean).map((t, i) => ({ ...t, tone: null, hero: i === 0,
       ...(t.label === 'Paid in cash' && !cash ? { value: pct(0, 1), sub: 'no booking in this window was paid in cash' } : {}) })));
-  } else host.append(kpiRow(MIX_TILES));
+  }
 
   const { panel: p0, body: b0 } = panel('Every booking, by how it was paid', null);
-  if (ak) {
-    /* Ranked bars: one per class with its count and share. Cleared at the
-       ride (card, wallet) is ink; every other route grey — the only split
-       this page judges. */
-    const cleared = new Set(['card', 'wallet']);
-    hbars(b0, [...s.classes].sort((a, b) => b.trips - a.trips).map((c) => ({ label: c.label, n: c.trips, cls: c.settlement_class })),
-      { signed: false, colorFor: (d) => (cleared.has(d.cls) ? '--ink' : '--grey'),
-        shareOf: (d) => (total ? `${(d.n / total * 100).toFixed(1)}%` : null) });
-    b0.append(el('p', 'cap', 'Ink is settled at the ride (card and wallet); grey is every route where the money is somewhere else first.'));
-  } else stackedBar(b0, s.classes.map((c) => ({ label: c.label, n: c.trips })));
+  /* Ranked bars: one per class with its count and share. Cleared at the
+     ride (card, wallet) is ink; every other route grey — the only split
+     this page judges. */
+  const cleared = new Set(['card', 'wallet']);
+  hbars(b0, [...s.classes].sort((a, b) => b.trips - a.trips).map((c) => ({ label: c.label, n: c.trips, cls: c.settlement_class })),
+    { signed: false, colorFor: (d) => (cleared.has(d.cls) ? '--ink' : '--grey'),
+      shareOf: (d) => (total ? `${(d.n / total * 100).toFixed(1)}%` : null) });
+  b0.append(el('p', 'cap', 'Ink is settled at the ride (card and wallet); grey is every route where the money is somewhere else first.'));
   host.append(p0);
 
   /* Each card is a route. They were plain divs — the Cash card printed 2,650
@@ -188,7 +182,7 @@ async function settleMix(host) {
   const wrap = el('div', 'cards'); host.append(wrap);
   s.classes.forEach((c) => {
     const to = TAB[c.settlement_class];
-    const card = el(to ? 'a' : 'div', `card t-${ak ? 'flat' : (TONE[c.settlement_class] || 'flat')}${to ? ' card-link' : ''}`);
+    const card = el(to ? 'a' : 'div', `card t-flat${to ? ' card-link' : ''}`);
     if (to) card.href = href(...to);
     /* An average over a tenth of the rows is not the average of the class.
        Wallet reported "Average fare AED 101.70" from 10 priced bookings of
@@ -218,30 +212,19 @@ async function settleMix(host) {
       + 'minority rather than the route. Two starred averages are not comparable with each other.'));
   }
 
-  if (ak) {
-    const absHost = el('div'); host.append(absHost);
-    absenceBand(absHost, [
-      { label: 'Bookings with no route', hl: true, fig: fmt(+s.unlabelled_trips || 0),
-        why: s.unlabelled_trips ? `${fmt(s.unlabelled_trips)} bookings carry no payment label at all`
-          + `${s.unlabelled_platforms.length ? ` (${s.unlabelled_platforms.map(sourceLabel).join(', ')})` : ''} and are left out `
-          + 'of every share above rather than counted as cash.' : 'Every booking in this window records how it was paid.' },
-      { label: 'Revenue "not reported"', fig: 'Not zero',
-        why: `${UBER_FARE_WHY}, so for a route that is mostly Uber the count is known and the value follows behind it — `
-          + 'inventing a number in the meantime is how this dashboard once reported an average fare of AED 6.98. Where a fare '
-          + 'IS shown it is the gross the rider was charged; Uber keeps a quarter of it.' },
-    ]);
-    pageFoot({ colophon: [windowLabel(), `${fmt(total)} bookings with a route`] }, host);
-    return;
-  }
-  if (s.unlabelled_trips) {
-    host.append(note(`${fmt(s.unlabelled_trips)} bookings carry no payment label at all`
-      + `${s.unlabelled_platforms.length ? ` (${s.unlabelled_platforms.map(sourceLabel).join(', ')})` : ''} and are left out `
-      + 'of every share above rather than counted as cash.'));
-  }
-  host.append(note(`"Revenue: not reported" is not zero. ${UBER_FARE_WHY}, so for a route that is `
-    + 'mostly Uber the count is known and the value follows behind it — and inventing a number in '
-    + 'the meantime is how this dashboard once reported an average fare of AED 6.98. Where a fare '
-    + 'IS shown it is the gross the rider was charged; Uber keeps a quarter of it.'));
+  const absHost = el('div'); host.append(absHost);
+  absenceBand(absHost, [
+    { label: 'Bookings with no route', hl: true, fig: fmt(+s.unlabelled_trips || 0),
+      why: s.unlabelled_trips ? `${fmt(s.unlabelled_trips)} bookings carry no payment label at all`
+        + `${s.unlabelled_platforms.length ? ` (${s.unlabelled_platforms.map(sourceLabel).join(', ')})` : ''} and are left out `
+        + 'of every share above rather than counted as cash.' : 'Every booking in this window records how it was paid.' },
+    { label: 'Revenue "not reported"', fig: 'Not zero',
+      why: `${UBER_FARE_WHY}, so for a route that is mostly Uber the count is known and the value follows behind it — `
+        + 'inventing a number in the meantime is how this dashboard once reported an average fare of AED 6.98. Where a fare '
+        + 'IS shown it is the gross the rider was charged; Uber keeps a quarter of it.' },
+  ]);
+  pageFoot({ colophon: [windowLabel(), `${fmt(total)} bookings with a route`] }, host);
+  return;
 }
 
 async function settleCash(host) {
@@ -258,11 +241,10 @@ async function settleCash(host) {
      plan's FIX: it always said "the larger of the two"), two readings of
      the same cash driver by driver, the table unchanged, and a † band with
      Cash banked computed from the hand-in record. */
-  const ak = contract();
   const [c, rev, hand] = await Promise.all([
     q('/api/settlement/cash-exposure'),
     q('/api/revenue').catch(() => null),
-    ak ? qAll('/api/ledger/entries', { type_code: 'cash_deposit' }).catch(() => null) : null,
+    qAll('/api/ledger/entries', { type_code: 'cash_deposit' }).catch(() => null),
   ]);
   host.innerHTML = '';
   const reported = rev && rev.totals
@@ -303,13 +285,13 @@ async function settleCash(host) {
     const known = +c.total_cash_value_known || 0;
     const seen = c.value_known_pct == null ? null : +c.value_known_pct;
     const blind = seen == null ? null : Math.round(100 - seen);
-    if (ak) { AKC.band = el('section', 'cband'); AKC.band.append(secHead('00', 'At a glance', windowLabel())); host.append(AKC.band); }
+    AKC.band = el('section', 'cband'); AKC.band.append(secHead('00', 'At a glance', windowLabel())); host.append(AKC.band);
     AKC.figure = money(known);
     /* Completed cash trips only, at the platform's own cash figure where it
        has one (the API reads trip_cash since CAL-C1). A trip with no amount
        is one the platform has not priced YET — not a booking that never ran,
        which put no cash in a hand and is no longer counted. */
-    verdict(ak ? AKC.band : host, {
+    verdict(AKC.band, {
       claim: blind
         ? `${blind}% of cash trips have no amount yet`
         /* TAKEN, not held (the review of the cash fixes): this is every
@@ -378,7 +360,7 @@ async function settleCash(host) {
         : (c.truncated ? `${fmt(c.drivers.length)} shown below` : 'every one of them listed below')),
       cohort: c.drivers.length ? 'settlement-cash' : null },
   ];
-  if (ak) {
+  {
     const known = +c.total_cash_value_known || 0;
     const byLabel = Object.fromEntries(CASH_TILES.map((t) => [t.label, t]));
     const plat = byLabel['Cash the platforms report'];
@@ -412,7 +394,7 @@ async function settleCash(host) {
       sp.body.append(el('p', 'cap', esc(`${fmt(both.length)} of ${fmt(c.drivers.length)} rows carry both readings; `
         + `${fmt(one)} carry only one, and a dot needs both.`)));
     }
-  } else host.append(kpiRow(CASH_TILES));
+  }
   if (c.caveat) host.append(note(c.caveat));
   if (!c.drivers.length) return empty(host, 'No cash booking in this window');
   /* Sortable, and defaulting to the column somebody actually reconciles on.
@@ -519,12 +501,7 @@ async function settleCash(host) {
   if (c.truncated) cp.body.append(note(
     `Listing the ${fmt(c.drivers.length)} drivers holding the most cash, of ${fmt(c.driver_count)}. `
     + 'The totals above are over all of them.'));
-  if (ak) { cashAbsence(host, c, hand); return; }
-  host.append(note('A fare collected by a supervisor is deliberately excluded: this is the money a '
-    + 'driver personally ends a shift holding, which is the number a cash-handling control is sized on. '
-    + 'It is also why this page counts fewer cash trips than the mix tab beside it — the difference '
-    + 'is the supervisor-collected ones, which are the fleet\'s money already, and the cash bookings that '
-    + 'never ran, which put no cash in anybody\'s hand.'));
+  cashAbsence(host, c, hand); return;
 }
 function cashAbsence(host, c, hand) {
   const rows = hand?.totals?.rows || 0;
@@ -556,7 +533,6 @@ async function settleReceivables(host) {
      tiles and "bookings with no fare" as a 00 band, the ageing table as bars
      of amount per bucket (every column kept in the labels), the age pills'
      tones through the foundation, and the exposure note in the † band. */
-  const ak = contract();
   loading(host);
   const r = await q('/api/settlement/receivables');
   host.innerHTML = '';
@@ -583,7 +559,7 @@ async function settleReceivables(host) {
           + 'the fleet holds',
       tone: (r.oldest_days ?? 0) > 60 ? 'warn' : null },
   ];
-  if (ak) {
+  {
     const band = el('section', 'cband');
     band.append(secHead('00', 'At a glance', windowLabel()));
     host.append(band);
@@ -595,7 +571,7 @@ async function settleReceivables(host) {
           : 'the answer counts more priced bookings than bookings, so the difference is not a count of anything' }
         : { label: 'Bookings with no fare', value: fmt(noFare),
           sub: noFare ? 'owed, with no amount against them — the outstanding figure is over the rest' : 'every outstanding booking carries a fare' }]);
-  } else host.append(kpiRow(RECV_TILES));
+  }
   /* r.ageing.buckets, not r.buckets.
      ─────────────────────────────────────────────────────────────────────
      The endpoint has always nested these one level down, inside `ageing`
@@ -607,7 +583,7 @@ async function settleReceivables(host) {
      outstanding receivables that the endpoint computed, shipped, and nobody
      ever saw. */
   const buckets = r.ageing?.buckets;
-  if (ak && buckets?.length) {
+  if (buckets?.length) {
     const ap = panel('How old the unpaid work is', 'Amount per age, with its bookings and counterparties. A bucket with nothing in it is a measured nought.', 'recv-ageing');
     host.append(ap.panel);
     hbars(ap.body, buckets.map((x) => ({ label: `${x.label} · ${countOf(x.trips || 0, 'booking')}, ${countOf(x.counterparties || 0, 'counterparty', 'counterparties')}`,
@@ -656,17 +632,12 @@ async function settleReceivables(host) {
     { label: 'Newest', key: 'newest', render: (x) => dateStr(x.newest) },
   ], { sortable: true, sortId: 'recv', defaultSort: { key: 'amount', dir: 'desc' },
     capped: r.truncated ? `all ${fmt(r.counterparties)} counterparties` : null }));
-  if (ak) {
-    const absHost = el('div'); host.append(absHost);
-    absenceBand(absHost, [
-      { label: 'Whether any of it has since been collected', fig: null, none: 'Not in this data',
-        why: '"Outstanding" means the fare was recorded as settled after the ride — charged to a room, to a property account, '
-          + 'or against an employee\u2019s salary. Whether it has since been collected is not in this data: this is the exposure, not the ledger.' },
-    ]);
-    pageFoot({ colophon: [windowLabel(), `${money(r.total)} outstanding`] }, host);
-    return;
-  }
-  host.append(note('"Outstanding" here means the fare was recorded as settled after the ride — '
-    + 'charged to a room, to a property account, or against an employee’s salary. Whether it has since '
-    + 'been collected is not in this data; this is the exposure, not the ledger.'));
+  const absHost = el('div'); host.append(absHost);
+  absenceBand(absHost, [
+    { label: 'Whether any of it has since been collected', fig: null, none: 'Not in this data',
+      why: '"Outstanding" means the fare was recorded as settled after the ride — charged to a room, to a property account, '
+        + 'or against an employee\u2019s salary. Whether it has since been collected is not in this data: this is the exposure, not the ledger.' },
+  ]);
+  pageFoot({ colophon: [windowLabel(), `${money(r.total)} outstanding`] }, host);
+  return;
 }

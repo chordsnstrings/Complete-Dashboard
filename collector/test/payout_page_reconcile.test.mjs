@@ -267,12 +267,11 @@ console.log('a transfer with no stated period renders an absence with its reason
   check('…and the reason it is missing is printed under the table',
     /nobody has asked Uber live about any of these days/.test(r.panelText || ''));
 
-  /* dateStr() renders "Sep 14, 2026 · Monday". The Bolt transfer arrived on
-     7 Sep and the Uber wire on 14 Sep, and "Sep 7," is not a substring of
-     "Sep 14," — so the two rows are told apart by the date they arrived,
+  /* dateStr() renders "14 Sep · Mon" (one date style since 2026-12-25). The
+     Bolt transfer arrived on 7 Sep and the Uber wire on 14 Sep — so the two rows are told apart by the date they arrived,
      which is the column the whole page is organised on. */
-  const bolt = (r.rows || []).find((x) => x.first.startsWith('Sep 7, 2026'));
-  const uber = (r.rows || []).find((x) => x.first.startsWith('Sep 14, 2026'));
+  const bolt = (r.rows || []).find((x) => x.first.startsWith('7 Sep'));
+  const uber = (r.rows || []).find((x) => x.first.startsWith('14 Sep'));
 
   /* THE ASSERTION THIS FILE EXISTS FOR.
      REVERSION THAT PROVES IT: in api/public/payouts.js, change the Difference

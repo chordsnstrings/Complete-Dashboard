@@ -101,7 +101,7 @@ const blank = (raw) => raw
   check('a 12:40Z collector run is 16:40, not 08:40',
     ui.timeStr('2026-09-02T12:40:13.916Z') === '16:40', ui.timeStr('2026-09-02T12:40:13.916Z'));
   check('a 23:10Z analyst pass is on the NEXT Dubai day',
-    /Sep\s*2\b/.test(ui.dtStr('2026-09-01T23:10:13.470Z'))
+    /\b2 Sep\b/.test(ui.dtStr('2026-09-01T23:10:13.470Z'))
     && /03:10/.test(ui.dtStr('2026-09-01T23:10:13.470Z')),
     ui.dtStr('2026-09-01T23:10:13.470Z'));
   /* And every screen that shows a run/fix time must be able to reach them:
@@ -144,7 +144,14 @@ const blank = (raw) => raw
        Dubai one and not the local one" rather than a hardcoded clock. */
     const CASES = [
       { route: 'sources', api: '/api/status', label: 'a collector run time',
-        pick: (rows) => rows.map((r) => r.finished_at).filter(Boolean).sort().pop(),
+        /* A run that went wrong prints its reason where the others print their
+           time, so the newest run OF ANY KIND is not always on the screen: at
+           11:26 on 2026-12-25 it was a partial Bolt run, and this asked for a
+           time no row had. The newest finish among the latest run of each
+           collector that has no error is always printed. */
+        pick: (rows) => { const last = new Map();
+          for (const r of rows) { const k = `${r.source}|${r.fleet_id || ''}`; if ((r.finished_at || '') > (last.get(k)?.finished_at || '')) last.set(k, r); }
+          return [...last.values()].filter((r) => !r.error).map((r) => r.finished_at).filter(Boolean).sort().pop(); },
         opts: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, kind: 'time' },
       { route: 'live', api: '/api/live', label: 'a tracker fix time',
         pick: (rows) => rows.map((r) => r.polled_at).filter(Boolean).sort().pop(),
@@ -175,7 +182,7 @@ const blank = (raw) => raw
         const d = new Date(raw);
         const f = (tz) => (kind === 'time'
           ? new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: tz }).format(d)
-          : new Intl.DateTimeFormat('en-US', { ...opts, timeZone: tz }).format(d));
+          : new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: tz }).format(d));   // "25 Dec": the one date style
         return { text: document.body.innerText, dubai: f('Asia/Dubai'), local: f('America/New_York') };
       }, { raw, opts: c.opts, kind: c.kind });
 

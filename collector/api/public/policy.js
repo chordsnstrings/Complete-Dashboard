@@ -22,8 +22,7 @@
    carrying how many people are over the proposed line against how many are
    over the current one. Moving a lending threshold without seeing who it moves
    is the decision this page exists to stop somebody making blind. */
-import { el, esc, panel, note, loading, tableFrom, kpiRow, money,
-  contract, glance, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, kpiRow, money, glance, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
 import { ledgerBand, formBars, amountBands, firstReason, booksRecorded } from './ledger_ak.js';
 import { api } from './data.js';
@@ -46,20 +45,18 @@ export async function renderPolicy(root) {
      are Where it stands' own notes (its tiles become 00's); Move it and
      Every line where they were; then what a line needs and how much of it
      exists, and the † band. One extra GET, the exposure read. */
-  const ak = contract();
-  const AK = ak ? ledgerBand() : null;
-  const lead = ak ? el('div', 'pol-lead') : null;
-  const after = ak ? el('div') : null;
-  const exP = ak ? api('/api/ledger/exposure').catch(() => null) : null;
-  if (ak) { AK.band.insertBefore(lead, AK.tiles); root.append(AK.band, formPanel.panel, histPanel.panel, after); loading(AK.tiles); }
-  else root.append(head.panel, formPanel.panel, histPanel.panel);
+  const AK = ledgerBand();
+  const lead = el('div', 'pol-lead');
+  const after = el('div');
+  const exP = api('/api/ledger/exposure').catch(() => null);
+  AK.band.insertBefore(lead, AK.tiles); root.append(AK.band, formPanel.panel, histPanel.panel, after); loading(AK.tiles);
   loading(head.body);
 
   async function refresh() {
     const d = await api('/api/ledger/policy').catch(() => null);
     head.body.innerHTML = '';
     histPanel.body.innerHTML = '';
-    if (!d) { (ak ? lead : head.body).append(note('The policy could not be read.', 'bad')); return; }
+    if (!d) { (lead).append(note('The policy could not be read.', 'bad')); return; }
 
     if (d.current) {
       /* kpiRow rather than a hand-rolled headline: it is the product's own
@@ -87,12 +84,12 @@ export async function renderPolicy(root) {
     head.body.append(note(d.attribution_only, 'ok'));
 
     /* Under the contract the notes above are 00's opening lines. */
-    if (ak) lead.replaceChildren(...[...head.body.children].filter((c) => !c.classList.contains('kpis')));
+    lead.replaceChildren(...[...head.body.children].filter((c) => !c.classList.contains('kpis')));
     if (!d.history.length) {
       /* "below" was untrue: the form is ABOVE this panel (the plan's FIX,
          taken under the contract; the old skin keeps its sentence). */
       histPanel.body.append(note('No line has ever been set, so there is nothing to read back. '
-        + `The first one recorded ${ak ? 'above' : 'below'} starts this history.`, 'warn'));
+        + `The first one recorded above starts this history.`, 'warn'));
     } else {
       histPanel.body.append(tableFrom(d.history, [
         { label: 'Line', key: 'pct', num: true,
@@ -117,7 +114,7 @@ export async function renderPolicy(root) {
         { label: 'Why', key: 'note', render: (r) => esc(r.note || '—') },
       ], { cards: true, cardLead: 'pct' }));
     }
-    if (ak) policyContract(AK, after, root, d, await exP);
+    policyContract(AK, after, root, d, await exP);
     return d;
   }
 
@@ -145,11 +142,11 @@ export async function renderPolicy(root) {
     + 'which every driver in the fleet reads as over it.');
   /* Under the contract the line's field says what it holds: a visible box
      with a "%" after it (the plan: it read as a blank gap under its label). */
-  if (ak) {
+  {
     const box = el('span', 'ak-pct');
     box.append(pct, el('span', 'ak-pct-u', '%'));
     pW.append(box, pctNote);
-  } else pW.append(pct, pctNote);
+  }
 
   const dW = field('Applying from');
   const from = el('input', 'depinput');
@@ -263,7 +260,7 @@ function policyContract(AK, after, root, d, ex) {
   after.innerHTML = '';
   if (!ex) { after.append(note('The exposure read did not answer, so what a line needs cannot be counted here.', 'warn')); return; }
   const g = el('div', 'grid g3'); after.append(g);
-  const need = panel('What a lending line needs, and how much of it exists', `Each over the ${fmt(n)} people on the exposure read.`, 'policy-needs');
+  const need = panel('What an advance limit needs, and how much of it exists', `Each over the ${fmt(n)} people on the exposure read.`, 'policy-needs');
   const spread = panel('How the cash-fare ceiling spreads', 'Every cash fare on record, per driver, less what card settled of the fares from 1 Aug 2026 — a ceiling, not a balance.', 'policy-ceiling');
   const halves = panel('Both halves of the ratio on the same person', 'A line judges cash against what a driver generates; it can judge only people with both.', 'policy-halves');
   g.append(need.panel, spread.panel, halves.panel);

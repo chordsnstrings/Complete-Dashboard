@@ -38,11 +38,11 @@
    Absent, never zero: no target, a class withheld from the reader's role, a
    day still waiting for fares — each is said in words where its figure would
    have been. */
-import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, countOf, sourceLabel, panel, secHead, loading, contract } from './ui.js';
+import { api, alive, currentGen, href, parseHash } from './data.js';
+import { el, esc, money, countOf, sourceLabel, panel, secHead, loading, glance, statement } from './ui.js';
 import { fmt } from './charts.js';
 import { withheldSentence } from './access_model.js';
-import { downloadFile, classesHtml } from './target.js';
+import { downloadFile, classesHtml, dayVsPlan, daysVsPlan } from './target.js';
 /* In pagemeta.js: the shell's Excel button points at the month's workbook
    before this module has loaded. Still exported from here, as it was. */
 import { isMonth, workbookUrl } from './pagemeta.js';
@@ -75,13 +75,15 @@ export const shiftMonth = (m, k) => {
 };
 
 const aed = (v) => (v == null ? '—' : money(v));
+/* '2026-12-24' → 'Thu 24 Dec 2026': one way to write a date. */
+const dayWord = (d) => { const x = new Date(`${d}T12:00:00Z`); return Number.isNaN(+x) ? String(d || '') : `${WD3[x.getUTCDay()]} ${x.getUTCDate()} ${MONTHS[x.getUTCMonth()].slice(0, 3)} ${x.getUTCFullYear()}`; };
 const n0 = (v) => (v == null ? '—' : fmt(v));
 /* The trips minimum as a driver's target counts it: by weekday when the month
    is weighted (api/target_weights.js), the flat number — word for word as
    before — when it is not. */
 const WD3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekdayMinimums = (min, w) => [1, 2, 3, 4, 5, 6, 0].map((i) => `${WD3[i]} ${Math.max(1, Math.round(min * Number(w[i])))}`).join(', ');
-const tripsMinWord = (v, min, flat) => (v.trips_summary?.weighted ? 'the day’s minimum' : `${min}${flat ? ` ${flat}` : ''}`);
+const tripsMinWord = (v, min) => (v.trips_summary?.weighted ? 'the day’s minimum' : `${min}`);
 const pc = (v) => (v == null ? '—' : `${fmt(v, 1)}%`);
 const tone = (v) => (v == null ? null : v >= 0 ? 'over' : 'under');
 const said = (cls, lvl) => withheldSentence(cls, { level: lvl === 'A' || lvl === 'M' ? lvl : '' });
@@ -110,83 +112,90 @@ const cell = (key, label, value, subs, t2 = null) => `<div class="tg-cell${t2 ? 
   + subs.filter(Boolean).map((x) => `<span class="tg-sub${x.tone ? ` tg-${x.tone}` : ''}">${esc(x.text ?? x)}</span>`).join('')
   + '</div>';
 
-/* ── 00 · the month ─────────────────────────────────────────────────────── */
-/** The month's five cells — target, earned, the two paces, what every day
-    left must bring — then the trips and any day still waiting, in words. */
-export function monthHtml(v) {
-  const wh = v._withheld || {};
+/* ── where the month lands ─────────────────────────────────────────────── */
+/** The month's figures: where it ends first, then what that is short of the
+    target, the same at the recent run-rate, and what each day left must
+    bring. A month that is over has landed: what it came to, and its days. */
+export function monthTiles(v) {
   const s = v.summary;
   const tj = v.trajectory;
-  if (!s) return `<p class="tg-absent">${esc(v.why || `No target is set for ${v.month_name}.`)}</p>`;
-  if (s.month_target == null) return `<p class="tg-absent">${esc(wh.REV != null ? said('REV', wh.REV) : 'The month’s target could not be read.')}</p>`;
+  if (!s || s.month_target == null) return [];
   const past = v.days.filter((d) => d.state === 'past');
-  const lastPast = past.length ? past[past.length - 1].label : null;
-  const over = s.days_left === 0 && past.length > 0;
-  const cells = [];
-  /* The cars the rate is spread over: this month's are the cars earning now
-     (the Target page's figure); a month that is over was set over the cars
-     of its own save — today's fleet says nothing about August. */
-  cells.push(cell('target', 'Month target', aed(s.month_target), [
-    s.kind === 'class' ? `targets by vehicle class — ${money(s.rate)} a car on an average day on average over ${countOf(s.cars_now, 'car')}`
-      : over ? `${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'}, set over ${countOf(s.rate_cars ?? s.cars_at_set, 'car')}`
-        : `${money(s.rate)} a car ${s.weighted ? 'on an average day' : 'a day'} over ${countOf(s.cars_now, 'car')}`,
-    `${countOf(v.days_in_month, 'day')} · gross fares, before commission`]));
-  cells.push(cell('earned', lastPast ? `Earned to ${lastPast}` : 'Earned so far', past.length ? aed(s.earned) : '—', [
-    past.length ? `of ${money(s.planned)} planned to then` : 'Nothing of the month has finished yet.',
-    past.length ? { text: s.ahead >= 0 ? `▲ ${money(s.ahead)} ahead of plan` : `▼ ${money(-s.ahead)} behind plan`,
-      tone: s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under') } : null]));
-  if (over) {
-    /* A month that is over has no pace to carry and no day left to ask of:
-       what it came to, how many of its days made their target, and its best
-       and worst day, instead. */
+  const vp = daysVsPlan(v.days);
+  if (s.days_left === 0 && past.length) {
     const end = s.earned - s.month_target;
-    cells.push(cell('ended', 'The month ended', end >= 0 ? '▲ Target met' : '▼ Target missed', [
-      { text: gapWords(end), tone: tone(end) },
-      `${money(s.earned)} — ${pc((100 * s.earned) / s.month_target)} of the target`], tone(end)));
-    cells.push(cell('days', 'Days on target', `${n0(s.over)} of ${n0(s.days_gone)}`, [
-      `${countOf(s.under, 'day')} under${s.unsettled ? ` · ${countOf(s.unsettled, 'day')} not settled yet` : ''}`,
-      `${money(s.avg_day)} a day on average`]));
-    cells.push(cell('best', 'Best day, worst day', s.best ? `${s.best.label}` : '—', [
-      s.best ? `${money(s.best.earned)} on the best` : null,
-      s.worst ? `${s.worst.label}: ${money(s.worst.earned)} on the worst` : null]));
-    return `<div class="targetnow tg-page"><div class="tg-cells tg-cells5">${cells.join('')}</div></div>`
-      + monthNotes(v, lastPast, wh).map((x) => `<p class="mt-note">${esc(x)}</p>`).join('');
+    return [
+      { label: 'Gross Revenue for the month', value: money(s.earned), hero: true, key: 'mt-end', sub: `${pc((100 * s.earned) / s.month_target)} of the target` },
+      { label: end >= 0 ? 'Over the target' : 'Short of the target', value: money(Math.abs(end)), tone: tone(end), arrow: end >= 0 ? '▲' : '▼', key: 'mt-gap', sub: `target ${money(s.month_target)}` },
+      { label: 'Days on plan', value: `${n0(vp.over)} of ${n0(vp.gone)}`, key: 'mt-days-on', sub: vp.unsettled ? `${countOf(vp.unsettled, 'day')} not settled yet` : null },
+      { label: 'Average day', value: aed(s.avg_day), key: 'mt-avg', sub: null },
+      s.best ? { label: 'Best day', value: money(s.best.earned), key: 'mt-best', sub: `${s.best.label}; worst ${s.worst.label}` } : null,
+    ].filter(Boolean);
   }
-  /* Each pace: the headline is the gap — "how short or more we would be" —
-     and the month's end and the pace behind it are its subs. */
-  const pace = (key, label, p, none, how) => (p
-    ? cell(key, label, gapWords(p.vs_target), [`the month ends at ${money(p.month_end)} — ${pc(p.pct)} of the target`, how(p)],
-      tone(p.vs_target))
-    : cell(key, label, '—', [none]));
-  cells.push(pace('avg', 'At the average day so far', tj?.avg, 'Nothing of the month has finished yet.',
-    (p) => (p.basis === 'plan'
-      ? `${pc(p.share_of_plan)} of plan over ${countOf(p.days, 'day')}, carried over the days left as each weekday is planned — the Target page’s “at this pace”`
-      : `${money(p.per_day)} a day over ${countOf(p.days, 'day')} — the Target page’s “at this pace”`)));
-  const rn = tj?.recent?.days || 7;
-  const dayOf = (d) => v.days.find((x) => x.day === d)?.label || d;
-  cells.push(pace('recent', `At the last ${rn} settled ${rn === 1 ? 'day' : 'days'}`, tj?.recent, 'No day of the month has settled yet.',
-    (p) => (p.per_average_day != null
-      ? `${money(p.per_average_day)} an average day, ${dayOf(p.from)} to ${dayOf(p.to)}, carried over the ${countOf(s.days_left, 'day')} left by weekday`
-      : `${money(p.per_day)} a day, ${dayOf(p.from)} to ${dayOf(p.to)}, carried over the ${countOf(s.days_left, 'day')} left`)));
-  if (s.days_left > 0) {
-    const r = tj?.recent;
-    const enough = r && s.per_day_left != null ? r.per_day - s.per_day_left : null;
-    cells.push(cell('left', 'Every day left must bring', aed(s.per_day_left), [
-      `${countOf(s.days_left, 'day')} left, today included · ${money(s.to_go)} still to earn`,
-      enough == null ? null : { text: enough >= 0
-        ? `▲ the last ${countOf(r.days, 'settled day')} averaged ${money(r.per_day)} — enough`
-        : `▼ the last ${countOf(r.days, 'settled day')} averaged ${money(r.per_day)} — ${money(-enough)} a day short`, tone: tone(enough) }]));
-  } else {
-    cells.push(cell('left', 'Every day left must bring', '—', ['No day of the month is left to ask of.']));
-  }
-  return `<div class="targetnow tg-page"><div class="tg-cells tg-cells5">${cells.join('')}</div></div>`
-    + monthNotes(v, lastPast, wh).map((x) => `<p class="mt-note">${esc(x)}</p>`).join('');
+  const a = tj?.avg; const r = tj?.recent;
+  const none = 'no day of the month has finished yet';
+  return [
+    a ? { label: 'Month-end forecast', value: money(a.month_end), hero: true, key: 'mt-end', sub: `${pc(a.pct)} of the target, at the pace so far` }
+      : { label: 'Month-end forecast', na: none, hero: true, key: 'mt-end' },
+    a ? { label: a.vs_target >= 0 ? 'Forecast over target' : 'Forecast shortfall', value: money(Math.abs(a.vs_target)), tone: tone(a.vs_target), arrow: a.vs_target >= 0 ? '▲' : '▼', key: 'mt-gap', sub: `target ${money(s.month_target)}` } : null,
+    r ? { label: 'Forecast at recent run-rate', value: money(r.month_end), key: 'mt-recent', sub: `last ${countOf(r.days, 'settled day')}, ${pc(r.pct)}` } : null,
+    s.per_day_left != null ? { label: 'Needed a day from here', value: money(s.per_day_left), key: 'mt-need',
+      sub: r && r.per_day > 0 ? `${fmt(s.per_day_left / r.per_day, 1)}× the last ${countOf(r.days, 'day')}` : null } : null,
+    { label: 'Days left', value: n0(s.days_left), key: 'mt-left', sub: 'today included' },
+  ].filter(Boolean);
+}
+/** The month in lines that add up. Null when a figure is withheld. */
+export function monthBridge(v) {
+  const s = v.summary; const a = v.trajectory?.avg;
+  if (!s || s.month_target == null || s.earned == null || !(s.days_gone > 0)) return null;
+  const past = v.days.filter((d) => d.state === 'past');
+  const span = `${Number(past[0].day.slice(8))} to ${past[past.length - 1].label}`;
+  const open = s.days_left > 0 && a;
+  const end = open ? a.vs_target : s.earned - s.month_target;
+  return statement([
+    { label: `Plan as set, ${span}`, value: money(s.planned) },
+    { label: `Gross Revenue, ${span}`, value: money(s.earned), note: s.unsettled ? `${countOf(s.unsettled, 'day')} not settled yet` : null },
+    { label: `${s.ahead >= 0 ? 'Ahead of plan' : 'Behind plan'}${s.days_left > 0 ? ' so far' : ''}`, value: money(s.ahead), kind: 'sub', note: s.planned > 0 ? `${pc((100 * s.earned) / s.planned)} of plan` : null },
+    { label: 'Month target', value: money(s.month_target), note: s.cars_at_set ? `set over ${countOf(s.cars_at_set, 'car')}` : null },
+    open ? { label: `Still to bring in, ${countOf(s.days_left, 'day')}`, value: money(s.to_go), kind: 'of' } : null,
+    open ? { label: 'Forecast for those days', value: money(a.month_end - s.earned), kind: 'of', note: 'at the pace so far, each weekday as planned' } : null,
+    { label: open ? (end >= 0 ? 'Forecast over target at month end' : 'Forecast shortfall at month end') : (end >= 0 ? 'Over target' : 'Short of target'), value: money(end), kind: 'total' },
+  ]);
+}
+
+/* What there is to decide, once the days left need over twice what the recent
+   days brought: the page said "2.4× the last 7 days" and left it there (the
+   audit, 2026-12-24). Measured, not judged: what each day left needs, what the
+   last days and the best day brought, the gap to find — and the two ways to
+   close it. Null when the target is still within that, or a figure withheld. */
+export const DECIDE_AT = 2;
+export function decision(v) {
+  const s = v.summary; const r = v.trajectory?.recent;
+  if (!s || !(s.days_left > 0) || s.per_day_left == null || !r || !(r.per_day > 0)) return null;
+  const times = s.per_day_left / r.per_day;
+  if (!(times > DECIDE_AT)) return null;
+  return { times, need: s.per_day_left, recent: r.per_day, days: r.days, gap: s.per_day_left - r.per_day,
+    best: s.best?.earned != null ? s.best : null, bestDoes: s.best?.earned != null ? s.best.earned >= s.per_day_left : null };
+}
+function decisionEl(v) {
+  const d = decision(v);
+  if (!d) return null;
+  const box = el('div'); box.dataset.mt = 'decide';
+  box.append(el('h3', 'sub-h', 'To decide: a new target, or more revenue a day'), statement([
+    { label: 'Needed a day from here', value: money(d.need), note: `${fmt(d.times, 1)}× the last ${countOf(d.days, 'settled day')}` },
+    { label: `Average of the last ${countOf(d.days, 'settled day')}`, value: money(d.recent) },
+    { label: 'More to find a day, on average', value: money(d.gap), kind: 'sub', note: `for ${countOf(v.summary.days_left, 'day')}, today included` },
+    d.best ? { label: 'Best day this month', value: money(d.best.earned), note: `${d.best.label}${d.bestDoes ? '' : '; no day has brought what each day left needs'}` } : null,
+  ]), el('p', 'cap', `Set a new target in <a href="${esc(href('access'))}">Settings › Access</a>, or close the gap from the <a href="${esc(href('playbook'))}">Action list</a>.`));
+  return box;
 }
 
 /* Under the cells: the trips, and each day not settled yet with its OWN
    reason — a channel still to deliver it reads as that, not as Uber's fares
    (the house rule: absent with the true reason or not at all). */
-function monthNotes(v, lastPast, wh) {
+export function monthNotes(v, wh = v._withheld || {}) {
+  const gonePast = (v.days || []).filter((d) => d.state === 'past');
+  const lastPast = gonePast.length ? gonePast[gonePast.length - 1].label : null;
   const notes = [];
   const ts = v.trips_summary;
   const closed = v.summary && v.summary.days_left === 0;
@@ -206,7 +215,7 @@ function monthNotes(v, lastPast, wh) {
   const un = v.trajectory?.unsettled || [];
   if (un.length) {
     notes.push(`${un.map((d) => `Not settled yet, ${d.label}: ${d.why || `${pc(d.coverage)} of its bookings priced.`}`).join(' ')} `
-      + `${un.length === 1 ? 'It counts' : 'They count'} at what is on record so far, so the earned figure${closed ? '' : ' and both paces'} may read low until ${un.length === 1 ? 'it settles' : 'they settle'}.`);
+      + `${un.length === 1 ? 'It counts' : 'They count'} at what is on record so far, so Gross Revenue${closed ? '' : ' and both paces'} may read low until ${un.length === 1 ? 'it settles' : 'they settle'}.`);
   }
   return notes;
 }
@@ -215,25 +224,31 @@ function monthNotes(v, lastPast, wh) {
 /* A day's colour: green over and red under only once finished and settled,
    grey while it waits for fares, ink for today, nothing filled to come. */
 const dayState = (d) => (d.state === 'today' ? 'now' : d.state === 'future' ? 'future'
-  : d.verdict === 'over' ? 'over' : d.verdict === 'under' ? 'under' : 'wait');
+  : ({ over: 'over', under: 'under' })[dayVsPlan(d)?.verdict] || 'wait');
 const dayTip = (d) => {
-  if (d.state === 'future') return `${d.label}: target ${money(d.needed)} if today is met`;
-  if (d.state === 'today') return `${d.label}, today: target ${money(d.needed)} · ${money(d.earned)} on record so far`;
-  const base = `${d.label}: target ${money(d.needed)} · gross ${money(d.earned)}`;
-  if (d.verdict === 'over') return `${base} · over by ${money(d.diff)}${d.provisional ? ' at least — not settled yet' : ''}`;
-  if (d.verdict === 'under') return `${base} · missed by ${money(-d.diff)} (${pc(d.pct)} of the target)`;
-  return `${base} · not settled yet${d.why ? ` — ${d.why}` : ''}`;
+  if (d.state === 'future') return `${d.label}: plan as set ${aed(d.plan)}`;
+  if (d.state === 'today') return `${d.label}, today: plan as set ${aed(d.plan)}, catch-up target ${aed(d.needed)}, ${aed(d.earned)} on record so far`;
+  const p = dayVsPlan(d);
+  const base = `${d.label}: Gross Revenue ${aed(d.earned)}, plan as set ${aed(d.plan)}`;
+  if (p?.verdict === 'over') return `${base}, over by ${money(p.diff)}${p.provisional ? ' at least, not settled yet' : ''}`;
+  if (p?.verdict === 'under') return `${base}, under by ${money(-p.diff)} (${pc(p.pct)} of plan)`;
+  return `${base}, not settled yet${d.why ? `: ${d.why}` : ''}`;
 };
 
+/* The gap's figure is printed over a day from ~26px a column; narrower, it is
+   left to the table and the tooltip rather than printed over its neighbour —
+   and the key does not explain labels that are not there. */
+const DAYS_PL = 40, DAYS_PR = 4;
+const labelsFit = (v, W) => (W - DAYS_PL - DAYS_PR) / Math.max(1, (v.days || []).length) >= 26;
 /** The month in one chart: each day's target, its gross and the gap. Drawn
     at the width it is shown at, so its figures stay at reading size. */
 export function dayChart(v, { W = 1300 } = {}) {
   const days = v.days || [];
   const n = Math.max(1, days.length);
   const H = W < 700 ? 210 : 270;
-  const pl = 40, pr = 4, pt = 20, pb = 22;
+  const pl = DAYS_PL, pr = DAYS_PR, pt = 20, pb = 22;
   const iw = W - pl - pr, ih = H - pt - pb, step = iw / n, bw = step * 0.62;
-  const hi = Math.max(1, ...days.map((d) => Math.max(d.needed || 0, d.earned || 0)));
+  const hi = Math.max(1, ...days.map((d) => Math.max(d.plan || 0, d.earned || 0)));
   const st = niceStep(hi);
   const top = Math.ceil(hi / st) * st;
   const y = (val) => pt + ih - (ih * Math.max(0, val || 0)) / top;
@@ -242,9 +257,7 @@ export function dayChart(v, { W = 1300 } = {}) {
     parts.push(`<line class="mc-grid" x1="${pl}" x2="${W - pr}" y1="${y(g).toFixed(1)}" y2="${y(g).toFixed(1)}"/>`
       + `<text class="mc-y" x="${pl - 6}" y="${(y(g) + 4).toFixed(1)}" text-anchor="end">${kilo(g)}</text>`);
   }
-  /* The gap's figure fits a day's column from ~34px; narrower, it is left
-     to the table and the tooltip rather than printed over its neighbour. */
-  const labels = step >= 26;
+  const labels = labelsFit(v, W);
   const compact = step < 36;
   const every = step >= 18 ? 1 : step >= 9 ? 2 : 5;
   days.forEach((d, i) => {
@@ -254,13 +267,14 @@ export function dayChart(v, { W = 1300 } = {}) {
     if (d.earned != null && d.earned > 0) {
       g.push(`<rect class="mc-done" x="${bx.toFixed(1)}" y="${y(d.earned).toFixed(1)}" width="${bw.toFixed(1)}" height="${(pt + ih - y(d.earned)).toFixed(1)}"/>`);
     }
-    if (d.needed > 0) {
-      g.push(`<rect class="mc-need" x="${bx.toFixed(1)}" y="${y(d.needed).toFixed(1)}" width="${bw.toFixed(1)}" height="${(pt + ih - y(d.needed)).toFixed(1)}"/>`);
+    if (d.plan > 0) {
+      g.push(`<rect class="mc-need" x="${bx.toFixed(1)}" y="${y(d.plan).toFixed(1)}" width="${bw.toFixed(1)}" height="${(pt + ih - y(d.plan)).toFixed(1)}"/>`);
     }
-    if (labels && (d.verdict === 'over' || d.verdict === 'under') && d.diff != null) {
-      const ty = Math.min(y(d.needed), y(d.earned)) - 5;
-      const txt = `${d.diff >= 0 ? '+' : '−'}${compact ? kilo0(d.diff) : kilo(d.diff)}`;
-      g.push(`<text class="mc-lab tg-${d.verdict}" x="${(bx + bw / 2).toFixed(1)}" y="${Math.max(10, ty).toFixed(1)}" text-anchor="middle">${txt}</text>`);
+    const p = dayVsPlan(d);
+    if (labels && p && p.verdict !== 'unsettled') {
+      const ty = Math.min(y(d.plan), y(d.earned)) - 5;
+      const txt = `${p.diff >= 0 ? '▲' : '▼'}${compact ? kilo0(p.diff) : kilo(p.diff)}`;
+      g.push(`<text class="mc-lab tg-${p.verdict}" x="${(bx + bw / 2).toFixed(1)}" y="${Math.max(10, ty).toFixed(1)}" text-anchor="middle">${txt}</text>`);
     }
     if (i % every === 0 || d.state === 'today') {
       g.push(`<text class="mc-x${d.state === 'today' ? ' mc-xnow' : ''}" x="${(bx + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${Number(d.day.slice(8))}</text>`);
@@ -268,14 +282,18 @@ export function dayChart(v, { W = 1300 } = {}) {
     g.push('</g>');
     parts.push(g.join(''));
   });
-  return `<svg class="mc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${v.month_name}, day by day: each day’s target, its gross fares, and how much it was over or missed by`)}">`
+  return `<svg class="mc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${v.month_name}, day by day: each day’s plan as set, its Gross Revenue, and how far over or under it came`)}">`
     + `<line class="mc-base" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>${parts.join('')}</svg>`;
 }
 
-const DAY_KEY = '<p class="hp-key"><span class="hk hk-done-over"></span>gross, over its target'
-  + '<span class="hk hk-done-under"></span>gross, under<span class="hk hk-done-arriving mt-hk-wait"></span>not settled yet'
-  + '<span class="hk hk-done-now"></span>today so far, on record<span class="hk hk-need"></span>the day’s target'
-  + '<span class="hk hk-catch"></span>target to come · figures over the bars: AED over (+) or missed (−), in thousands</p>';
+/* Fifteen words or fewer: focus.js folds a longer block away as prose, and at
+   21 this key was, leaving red and green bars with nothing to say which is
+   which (production, 2026-12-25). Every figure in full is on hover and in the
+   table. */
+const dayKey = (labels) => '<p class="hp-key"><span class="hk hk-done-over"></span>▲ over plan'
+  + '<span class="hk hk-done-under"></span>▼ under plan<span class="hk hk-done-arriving mt-hk-wait"></span>not settled yet'
+  + '<span class="hk hk-done-now"></span>today<span class="hk hk-need"></span>plan as set'
+  + (labels ? '<span class="hk"></span>labels: AED thousands' : '') + '</p>';
 
 /** The days in figures: target, gross, over or missed, trips. */
 export function daysTable(v) {
@@ -288,13 +306,14 @@ export function daysTable(v) {
       : `${esc(d.label)}${d.state === 'today' ? ' <span class="mt-dim">· today</span>' : ''}`;
     const gross = d.state === 'future' ? '<span class="mt-dim">to come</span>'
       : `${esc(aed(d.earned))}${d.state === 'today' ? ' <span class="mt-dim">so far</span>' : ''}`;
-    const gapCell = d.state !== 'past' ? '<span class="mt-dim">—</span>'
-      : d.verdict === 'over' ? `<span class="tg-over">▲ Over by ${esc(money(d.diff))}</span>${d.provisional ? ' <span class="mt-dim">at least</span>' : ''}`
-        : d.verdict === 'under' ? `<span class="tg-under">▼ Missed by ${esc(money(-d.diff))}</span>`
+    const p = dayVsPlan(d);
+    const gapCell = !p ? '<span class="mt-dim">—</span>'
+      : p.verdict === 'over' ? `<span class="tg-over">▲ ${esc(money(p.diff))} over</span>${p.provisional ? ' <span class="mt-dim">at least</span>' : ''}`
+        : p.verdict === 'under' ? `<span class="tg-under">▼ ${esc(money(-p.diff))} under</span>`
           /* Its true reason in short — fares still arriving, or a channel
              still to deliver it — and the whole of it on hover. */
-          : d.verdict === 'unsettled' ? `<span class="mt-dim"${d.why ? ` title="${esc(d.why)}"` : ''}>Not settled yet · ${d.coverage != null && d.coverage < 99
-            ? `${esc(pc(d.coverage))} priced` : 'a channel still to deliver it'}</span>` : '<span class="mt-dim">—</span>';
+          : `<span class="mt-dim"${d.why ? ` title="${esc(d.why)}"` : ''}>Not settled yet · ${d.coverage != null && d.coverage < 99
+            ? `${esc(pc(d.coverage))} priced` : 'a channel still to deliver it'}</span>`;
     const trips = tripsHidden || d.state === 'future' ? '<span class="mt-dim">—</span>'
       : `${esc(n0(d.trips))} <span class="mt-dim">/ ${esc(n0(d.trips_target))}</span>`;
     const tv = d.state !== 'past' || tripsHidden ? '<span class="mt-dim">—</span>'
@@ -304,20 +323,21 @@ export function daysTable(v) {
       : d.trips_verdict === 'over' ? `<span class="tg-over">▲ ${d.trips_diff ? `${esc(n0(d.trips_diff))} over` : 'met'}</span>`
         : d.trips_verdict === 'under' ? `<span class="tg-under">▼ ${esc(n0(-d.trips_diff))} under</span>`
           : d.trips_verdict === 'unsettled' ? '<span class="mt-dim">not settled</span>' : '<span class="mt-dim">—</span>';
-    return `<tr${cls}><th scope="row" class="l">${day}</th><td>${esc(aed(d.needed))}</td><td>${gross}</td>`
-      + `<td class="l">${gapCell}</td><td>${d.state === 'past' ? esc(pc(d.pct)) : '<span class="mt-dim">—</span>'}</td>`
+    return `<tr${cls}><th scope="row" class="l">${day}</th><td>${esc(aed(d.plan))}</td><td>${gross}</td>`
+      + `<td>${gapCell}</td><td>${p ? esc(pc(p.pct)) : '<span class="mt-dim">—</span>'}</td>`
+      + `<td><span class="mt-dim">${esc(aed(d.needed))}</span></td>`
       + `<td>${trips}</td><td class="l">${tv}</td></tr>`;
   }).join('');
   const past = v.days.filter((d) => d.state === 'past');
   const foot = s && past.length
-    ? `<tfoot><tr><th scope="row" class="l">To ${esc(past[past.length - 1].label)}</th><td>${esc(aed(s.planned))} <span class="mt-dim">planned</span></td>`
-      + `<td>${esc(aed(s.earned))}</td><td class="l"><span class="tg-${s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under')}">${esc(gapWords(s.ahead, { over: 'ahead of plan', short: 'behind plan' }))}</span></td>`
-      + `<td>${s.planned ? esc(pc((100 * s.earned) / s.planned)) : '—'}</td>`
+    ? `<tfoot><tr><th scope="row" class="l">To ${esc(past[past.length - 1].label)}</th><td>${esc(aed(s.planned))}</td>`
+      + `<td>${esc(aed(s.earned))}</td><td><span class="tg-${s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under')}">${esc(s.ahead == null ? '—' : `${s.ahead >= 0 ? '▲' : '▼'} ${money(Math.abs(s.ahead))} ${s.ahead >= 0 ? 'over' : 'under'}`)}</span></td>`
+      + `<td>${s.planned ? esc(pc((100 * s.earned) / s.planned)) : '—'}</td><td><span class="mt-dim">does not add up</span></td>`
       + `<td>${tripsHidden || !v.trips_summary ? '—' : `${esc(n0(v.trips_summary.trips))} <span class="mt-dim">/ ${esc(n0(v.trips_summary.needed))}</span>`}</td><td></td></tr></tfoot>`
     : '';
-  return '<div class="tablewrap"><table class="mt-t mt-days"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Target</th>'
-    + '<th scope="col">Gross, all platforms</th><th scope="col" class="l">Over or missed</th><th scope="col">% of target</th>'
-    + `<th scope="col">Trips / needed</th><th scope="col" class="l">Trips</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
+  return '<div class="tablewrap"><table class="mt-t mt-days"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Plan as set</th>'
+    + '<th scope="col">Gross Revenue</th><th scope="col">Variance to plan</th><th scope="col">% of plan</th><th scope="col">Catch-up target</th>'
+    + `<th scope="col">Trips / needed</th><th scope="col" class="l">Against the minimum</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
 }
 
 /** Panel 01's body: the sentence, the chart, its key, the table. */
@@ -327,18 +347,12 @@ export function daysHtml(v, { W = 1300 } = {}) {
   if (!v.summary) return `<p class="tg-absent">${esc(v.why || `No target is set for ${v.month_name}.`)}</p>${daysTable(v)}`;
   const wh = v._withheld || {};
   if (v.summary.month_target == null && wh.REV != null) return `<p class="tg-absent">${esc(said('REV', wh.REV))}</p>${daysTable(v)}`;
-  const s = v.summary;
-  const judged = s.over + s.under;
-  const lede = judged || s.unsettled
-    ? `${countOf(s.over, 'day')} over target, ${countOf(s.under, 'day')} under${s.unsettled ? `, ${countOf(s.unsettled, 'day')} not settled yet` : ''}. `
-      + (s.weighted
-        ? (v.summary?.kind === 'class'
-          ? 'A day’s target is its share of the month — each car that earned in the week before it, at its class’s AED a car on an average day, × the day’s weekday weight (a Sunday is asked for less than a Thursday) — plus the month’s shortfall so far caught up over the days left in the same proportions: the Target page’s figure.'
-          : 'A day’s target is its share of the month — AED a car on an average day × the cars that earned in the week before it × its weekday’s weight, learned from the fleet’s last 8 weeks (a Sunday is asked for less than a Thursday) — plus the month’s shortfall so far caught up over the days left in the same proportions: the Target page’s figure.')
-        : 'A day’s target is its share of the month (AED a car a day × the cars that earned in the week before it), plus the month’s shortfall so far spread over the days left — the Target page’s figure.')
-      + ' Gross is fares on every platform, before any commission.'
-    : 'No day of the month has finished yet — a day is judged the morning after it.';
-  return `<p class="mt-lede">${esc(lede)}</p>${dayChart(v, { W })}${DAY_KEY}${daysTable(v)}`;
+  const n = daysVsPlan(v.days);
+  const lede = n.gone
+    ? `${countOf(n.over, 'day')} on plan, ${countOf(n.under, 'day')} under${n.unsettled ? `, ${countOf(n.unsettled, 'day')} not settled yet` : ''}. `
+      + 'A day’s plan as set is its share of the month target. Its catch-up target adds a share of what the days before it fell short by, so that column does not add up.'
+    : 'No day of the month has finished yet. A day is judged the morning after it.';
+  return `<p class="mt-lede">${esc(lede)}</p>${dayChart(v, { W })}${dayKey(labelsFit(v, W))}${daysTable(v)}`;
 }
 
 /* ── 02 · where the month lands ─────────────────────────────────────────── */
@@ -395,7 +409,7 @@ export function pathChart(v, { W = 1300 } = {}) {
       parts.push(`<text class="mp-x" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${Number(p.day.slice(8))}</text>`);
     }
   });
-  return `<svg class="mp" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${v.month_name} added up day by day: the target’s path, what was earned, and where the month ends at each pace`)}">`
+  return `<svg class="mp" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${v.month_name} added up day by day: the plan as set, Gross Revenue so far, and where the month ends at each pace`)}">`
     + `<line class="mp-base" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>${parts.join('')}</svg>`;
 }
 
@@ -405,7 +419,6 @@ export function pathHtml(v, { W = 1300 } = {}) {
   const wh = v._withheld || {};
   if (!tj) return `<p class="tg-absent">${esc(v.why || `No target is set for ${v.month_name}.`)}</p>`;
   if (tj.target == null && wh.REV != null) return `<p class="tg-absent">${esc(said('REV', wh.REV))}</p>`;
-  const last = [...tj.series].reverse().find((p) => p.earned_to_date != null);
   const lines = [];
   if (tj.days_left === 0 && tj.avg) {
     /* A month that is over has landed: one sentence, no pace. */
@@ -424,10 +437,12 @@ export function pathHtml(v, { W = 1300 } = {}) {
     lines.push(esc(`To land the target, every day left — ${countOf(tj.days_left, 'day')}, today included — must bring ${money(tj.per_day_left)} on average.`));
   }
   if (!lines.length) lines.push(esc('Nothing of the month has finished yet, so there is no pace to carry forward.'));
-  const key = '<p class="hp-key"><span class="hk mt-hk-plan"></span>the target’s path, day by day'
-    + `<span class="hk mt-hk-earned"></span>earned${last ? `, ${money(last.earned_to_date)} to ${last.label}` : ''}`
-    + (tj.avg && tj.days_left > 0 ? `<span class="hk mt-hk-avg"></span>at the average day → ${money(tj.avg.month_end)}` : '')
-    + (tj.recent && tj.days_left > 0 ? `<span class="hk mt-hk-recent"></span>at the last ${tj.recent.days} days → ${money(tj.recent.month_end)}` : '')
+  /* Each line's end is in the tiles and the sentences above; the key only says
+     which line is which, short enough to stay on the page (see dayKey). */
+  const open = tj.days_left > 0;
+  const key = '<p class="hp-key"><span class="hk mt-hk-plan"></span>plan as set<span class="hk mt-hk-earned"></span>Gross Revenue'
+    + (tj.avg && open ? '<span class="hk mt-hk-avg"></span>at the pace so far' : '')
+    + (tj.recent && open ? `<span class="hk mt-hk-recent"></span>at the last ${countOf(tj.recent.days, 'day')}` : '')
     + '</p>';
   return `<div class="mt-paces">${lines.map((l) => `<p>${l}</p>`).join('')}</div>${pathChart(v, { W })}${key}`;
 }
@@ -462,35 +477,45 @@ export function driversHtml(v, by = 'money') {
   const tOn = rows.filter((r) => r.trips_on === true).length;
   const tOff = rows.filter((r) => r.trips_on === false).length;
   const tt = dr.totals || {};
+  const perDay = rows.filter((r) => r.days_driven > 0 && r.trips != null).map((r) => r.trips / r.days_driven).sort((a, b) => a - b);
+  const medianTrips = perDay.length ? perDay[Math.floor(perDay.length / 2)] : null;
   /* No money target to be behind (none set, or withheld): the trips list,
      which always has one. */
   if (by === 'money' && !moneyKnown && tKnown) by = 'trips';
   const cells = [
-    cell('active', 'Active drivers', n0(N), [`a completed trip in the 8 days to a counted day`,
+    cell('active', 'Active drivers (8-day)', n0(N), [`a completed trip in the 8 days to a counted day`,
       `${countOf(dr.counted_days, 'day')} counted: ${dayOf(dr.from)} to ${dayOf(dr.through)}`]),
-    cell('money', 'On target for money', moneyKnown ? `${n0(mOn)} of ${n0(N)}` : '—', [
+    cell('money', 'On their Gross Revenue target', moneyKnown ? `${n0(mOn)} of ${n0(N)}` : '—', [
       moneyKnown ? { text: `▼ ${countOf(mOff, 'driver')} behind`, tone: mOff ? 'under' : null }
         : (dr.money_why || (wh.EARN != null ? said('EARN', wh.EARN) : 'Not measured.')),
       tt.targets != null ? `their targets add up to ${money(tt.targets)} — the plan for the counted days` : null]),
-    cell('trips', `On target for trips · ${tripsMinWord(v, dr.min, 'a day')}`, tKnown ? `${n0(tOn)} of ${n0(N)}` : '—', [
+    cell('trips', `At the trip minimum, ${dr.min} ${v.trips_summary?.weighted ? 'on an average day' : 'a day'}`, tKnown ? `${n0(tOn)} of ${n0(N)}` : '—', [
       tKnown ? { text: `▼ ${countOf(tOff, 'driver')} behind`, tone: tOff ? 'under' : null }
-        : (wh.BK != null ? said('BK', wh.BK) : 'Not measured.')]),
-    cell('none', 'Fares on no named driver', aed(tt.unattributed), [
+        : (wh.BK != null ? said('BK', wh.BK) : 'Not measured.'),
+      /* Is the minimum within reach? The figure that says it: what a driver
+         does on a day they drive. */
+      medianTrips != null ? `half of them do ${fmt(medianTrips, 1)} trips or more on a day driven` : null,
+      tKnown && rows.some((r) => r.trips_pct != null) ? `${n0(rows.filter((r) => r.trips_pct >= 50).length)} of ${n0(N)} did at least half of their trip target` : null]),
+    !tt.unattributed ? null : cell('none', 'Fares on no named driver', aed(tt.unattributed), [
       'bookings that name no driver: in the fleet’s total, in nobody’s row',
       tt.fleet_gross != null ? `of ${money(tt.fleet_gross)} on the counted days` : null]),
-  ];
+  ].filter(Boolean);
   const list = behindList(rows, by);
   const pool = by === 'trips' ? tOff : mOff;
   const pick = '<div class="chips mt-pick" role="group" aria-label="Which list">'
     + ['money', 'trips'].map((k) => `<button type="button" class="chip${by === k ? ' on' : ''}" data-by="${k}" aria-pressed="${by === k}">`
-      + `${k === 'money' ? 'Behind on money' : 'Behind on trips'} (${n0(k === 'money' ? mOff : tOff)})</button>`).join('')
+      + `${k === 'money' ? 'Behind on Gross Revenue' : 'Behind on trips'} (${n0(k === 'money' ? mOff : tOff)})</button>`).join('')
     + '<button type="button" class="btn sec mt-xlsx" data-xlsx="1">Excel ⤓ every driver</button>'
     + '<span class="mt-xmsg" role="status" hidden></span></div>';
-  const head = !pool ? '' : `<p class="mt-lede">${esc(by === 'trips'
-    ? `The ${pool > SHOW_BEHIND ? `${SHOW_BEHIND} drivers furthest` : `${countOf(pool, 'driver')}`} below ${tripsMinWord(v, dr.min, '')} trips for every counted day they were active, most trips short first.`
-    : `The ${pool > SHOW_BEHIND ? `${SHOW_BEHIND} drivers furthest` : `${countOf(pool, 'driver')}`} below their money target, most AED short first.`)}`
-    + `${pool > SHOW_BEHIND ? esc(` ${countOf(pool - SHOW_BEHIND, 'more driver')} ${pool - SHOW_BEHIND === 1 ? 'is' : 'are'} behind as well — every driver is in the Excel file.`) : ''}</p>`;
+  /* How much of the list is on the page, in a line short enough to stay on it:
+     "the 30 furthest … 61 more" was 24 words, so focus.js folded it and the
+     table ended at 30 without saying so (production, 2026-12-25). */
+  const order = `most ${by === 'trips' ? 'trips' : 'AED'} short first`;
+  const head = !pool ? '' : `<p class="mt-lede" data-mt="shown">${esc(pool > list.length
+    ? `Showing ${n0(list.length)} of ${countOf(pool, 'driver')} behind, ${order}. Excel has them all.`
+    : `${pool === 1 ? 'The one driver' : `All ${countOf(pool, 'driver')}`} behind, ${order}.`)}</p>`;
   const notes = [];
+  if (tt.unattributed === 0) notes.push('Every fare on the counted days is on a named driver.');
   if (dr.left_out?.length) {
     notes.push(`Not counted yet — a driver is measured only on settled days: ${dr.left_out.map((d) => `${d.label}${d.why ? ` (${d.why.replace(/\.$/, '')})` : ''}`).join('; ')}.`);
   }
@@ -498,10 +523,10 @@ export function driversHtml(v, by = 'money') {
   if (wh.ID != null) notes.push(said('ID', wh.ID));
   if (wh.EARN != null && moneyKnown) notes.push(said('EARN', wh.EARN));
   const table = !list.length
-    ? `<p class="tg-absent">${esc(by === 'trips' ? (tKnown ? `Every active driver reached ${tripsMinWord(v, dr.min, '')} trips for each counted day they were active.` : 'Trips are not measured for your role.')
+    ? `<p class="tg-absent">${esc(by === 'trips' ? (tKnown ? `Every active driver reached ${tripsMinWord(v, dr.min)} trips for each counted day they were active.` : 'Trips are not measured for your role.')
       : (moneyKnown ? 'Every active driver reached their money target.' : (dr.money_why || 'Money targets are not measured for your role.')))}</p>`
     : '<div class="tablewrap"><table class="mt-t mt-drv"><thead><tr><th scope="col">#</th><th scope="col" class="l">Driver</th>'
-      + '<th scope="col" class="l">Fleet</th><th scope="col">Days active</th><th scope="col">Gross</th><th scope="col">Money target</th>'
+      + '<th scope="col" class="l">Fleet</th><th scope="col">Days in target window</th><th scope="col">Days driven</th><th scope="col">Gross Revenue</th><th scope="col">Target</th>'
       + '<th scope="col">Short by</th><th scope="col">% of target</th><th scope="col">Trips / target</th><th scope="col">Trips short</th></tr></thead><tbody>'
       + list.map((r, i) => {
         const who = r.name ? (r.driver_ext_id ? `<a href="${esc(href('driver', r.driver_ext_id))}">${esc(r.name)}</a>` : esc(r.name))
@@ -509,15 +534,15 @@ export function driversHtml(v, by = 'money') {
         const plat = (r.platforms || []).map(sourceLabel).join(', ');
         return `<tr><td class="mt-dim">${i + 1}</td><th scope="row" class="l">${who}${plat ? ` <span class="mt-dim">· ${esc(plat)}</span>` : ''}</th>`
           + `<td class="l">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}</td>`
-          + `<td>${esc(n0(r.days_active))} <span class="mt-dim">· drove ${esc(n0(r.days_driven))}</span></td>`
+          + `<td>${esc(n0(r.days_active))}</td><td>${esc(n0(r.days_driven))}</td>`
           + `<td>${esc(aed(r.gross))}</td><td>${esc(aed(r.gross_target))}</td>`
-          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))}</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
+          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
           + `<td>${esc(pc(r.gross_pct))}</td>`
           + `<td>${esc(n0(r.trips))} <span class="mt-dim">/ ${esc(n0(r.trips_target))}</span></td>`
-          + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))}</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;
+          + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))} short</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;
       }).join('')
       + '</tbody></table></div>';
-  const rule = `<p class="cap mt-rule">${esc(`How a driver’s target is set. Money: each counted day’s plan — its share of the month’s target — is divided among the drivers active that day (a completed trip in the 8 days to it)${v.summary?.kind === 'class' ? ', in proportion to the daily target of the class of car each drove that day (on a day off, the car they last drove) — a day under one rate for every car is divided equally' : ' equally'}; a driver’s target is the sum of their shares, so every driver reaching theirs is the fleet reaching its plan. Gross is their fares on every platform, before commission, on the same days. Trips: ${tripsMinWord(v, dr.min, '')} for every counted day they were active.${v.trips_summary?.weighted ? ` Each weekday asks its share of ${dr.min} on an average day: ${weekdayMinimums(dr.min, v.trips_summary.weights)}.` : ''} A counted day is a finished day whose fares are all in — every channel delivered and 99% of its bookings priced.`)}</p>`;
+  const rule = `<p class="cap mt-rule">${esc(`How a driver’s target is set. Money: each counted day’s plan — its share of the month’s target — is divided among the drivers active that day (a completed trip in the 8 days to it)${v.summary?.kind === 'class' ? ', in proportion to the daily target of the class of car each drove that day (on a day off, the car they last drove) — a day under one rate for every car is divided equally' : ' equally'}; a driver’s target is the sum of their shares, so every driver reaching theirs is the fleet reaching its plan. Gross Revenue is their fares on every platform, before commission, on the same days. Trips: ${tripsMinWord(v, dr.min)} for every counted day they were active.${v.trips_summary?.weighted ? ` Each weekday asks its share of ${dr.min} on an average day: ${weekdayMinimums(dr.min, v.trips_summary.weights)}.` : ''} A counted day is a finished day whose fares are all in — every channel delivered and 99% of its bookings priced.`)}</p>`;
   return `<div class="targetnow tg-page"><div class="tg-cells">${cells.join('')}</div></div>`
     + `${pick}${head}${notes.map((x) => `<p class="mt-note">${esc(x)}</p>`).join('')}${table}${rule}`;
 }
@@ -528,7 +553,7 @@ export function noteHtml(v) {
   const prev = shiftMonth(v.month, -1);
   const next = shiftMonth(v.month, 1);
   const link = (m, text) => `<a href="${esc(m === now ? href('month-target') : href('month-target', m))}">${esc(text)}</a>`;
-  return `${esc(`${v.month_name} · both fleets · gross fares before commission · as of ${v.today}`)}`
+  return `${esc(`${v.month_name} · both fleets · Gross Revenue, before platform commission · as of ${v.days.find((d) => d.day === v.today)?.label || dayWord(v.today)}`)}`
     + ` <span class="mt-nav">${link(prev, `‹ ${monthWord(prev)}`)}${next <= now ? ` ${link(next, `${monthWord(next)} ›`)}` : ''}</span>`;
 }
 
@@ -537,33 +562,28 @@ export function noteHtml(v) {
     for this one. Redrawn every REFRESH_MS while it is the page open. */
 export async function monthTargetPage(root, param = null) {
   const gen = currentGen();
-  const ak = contract();
   const month = isMonth(param) ? String(param) : null;
   const note = el('span');
   const head = el('div');
-  if (ak) {
-    const band = el('section', 'cband mt-month');
-    band.append(secHead('00', 'The month', note), head);
-    root.append(band);
-  } else {
-    /* The note in the panel's own caption paragraph, as on #target: a bare
-       span between a heading and its body sits off the spacing rule. */
-    const p = panel('The month', null, 'mt-month');
-    const cap = el('p', 'cap');
-    cap.append(note);
-    p.panel.querySelector('h3')?.after(cap);
-    p.body.append(head);
-    root.append(p.panel);
-  }
-  const cls = panel('By vehicle class', null, 'mt-classes');
-  root.append(cls.panel);
-  const days = panel('Day by day: target, gross and the gap', null, 'mt-days');
-  const path = panel('Where the month lands', null, 'mt-path');
-  const drv = panel('Drivers behind target', null, 'mt-drivers');
-  root.append(days.panel, path.panel, drv.panel);
+  const bridge = el('div');
+  const notes = el('div');
+  const band = el('section', 'cband mt-month');
+  band.append(secHead(null, 'Where the month lands', note), head, bridge, notes);
+  root.append(band);
+  const path = panel('Gross Revenue against the plan', null, 'mt-path');
+  const days = panel('Day by day', null, 'mt-days');
+  const drv = panel('Drivers against target', null, 'mt-drivers');
+  root.append(path.panel, days.panel, drv.panel);
+  /* By class: on the Today page for this month (one table, one place); here
+     for a month gone by, which that page does not show. */
+  const cls = month ? panel('By vehicle class', null, 'mt-classes') : { body: el('div') };
+  if (month) root.append(cls.panel);
   [head, cls.body, days.body, path.body, drv.body].forEach((b) => loading(b));
 
-  let by = 'money';
+  /* #month-target/month/trips, or /2026-11/trips: the address the Target page's
+     trip-minimum line gives, opened on the trips list. */
+  const at = parseHash();
+  let by = at.view === 'month-target' && at.sub === 'trips' ? 'trips' : 'money';
   let last = null;
   const paintDrivers = () => { if (last) drv.body.innerHTML = driversHtml(last, by); };
   drv.body.addEventListener('click', async (e) => {
@@ -595,7 +615,18 @@ export async function monthTargetPage(root, param = null) {
        size the key is printed at — the hourly charts' rule. */
     const W = Math.max(320, Math.round(days.body.getBoundingClientRect().width) || 1300);
     note.innerHTML = noteHtml(v);
-    head.innerHTML = monthHtml(v);
+    head.innerHTML = ''; bridge.innerHTML = ''; notes.innerHTML = '';
+    const wh = v._withheld || {};
+    const tiles = monthTiles(v);
+    if (tiles.length) {
+      glance(head, tiles.map(({ tone: t2, arrow, ...x }) => (arrow ? { ...x, value: `${arrow} ${x.value}` } : x)));
+      tiles.forEach((x) => { if (x.tone) head.querySelector(`[data-kpi="${x.key}"] .n`)?.classList.add(`tg-${x.tone}`); });
+      const b = monthBridge(v); if (b) bridge.append(b);
+      const d = decisionEl(v); if (d) bridge.append(d);
+      notes.innerHTML = monthNotes(v, wh).map((x) => `<p class="mt-note">${esc(x)}</p>`).join('');
+    } else {
+      head.innerHTML = `<p class="tg-absent">${esc(v.summary && wh.REV != null ? said('REV', wh.REV) : v.why || `No target is set for ${v.month_name}.`)}</p>`;
+    }
     cls.body.innerHTML = classesHtml(v);
     days.body.innerHTML = daysHtml(v, { W });
     path.body.innerHTML = pathHtml(v, { W });
@@ -603,6 +634,7 @@ export async function monthTargetPage(root, param = null) {
     return true;
   };
   await draw();
+  if (by === 'trips' && last && alive(gen)) drv.panel.scrollIntoView({ block: 'start' });
   const timer = setInterval(async () => {
     if (!alive(gen) || document.hidden) { if (!alive(gen)) clearInterval(timer); return; }
     await draw().catch(() => {});

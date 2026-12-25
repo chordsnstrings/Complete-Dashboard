@@ -4693,11 +4693,11 @@ app.get('/api/reconcile', (req, r) => {
 });
 
 app.get('/api/recommendations', (_, r) => r.json({ shown: 3, truncated: false, history: 42, rows: [
-  { platform: 'uber', rec_type: 'acceptance_rate', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'acceptance_rate', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 0.79, target_value: 0.85, flagged_count: 14, flagged: true, updated_at: new Date().toISOString() },
-  { platform: 'uber', rec_type: 'cancellation_rate', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'cancellation_rate', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 0.11, target_value: 0.06, flagged_count: 9, flagged: true, updated_at: new Date().toISOString() },
-  { platform: 'uber', rec_type: 'driver_rating', period_start: dayISO(28), period_end: dayISO(0),
+  { platform: 'uber', fleet_id: 'ecosine', rec_type: 'driver_rating', period_start: dayISO(28), period_end: dayISO(0),
     org_value: 4.82, target_value: 4.7, flagged_count: 2, flagged: false, updated_at: new Date().toISOString() },
 ] }));
 
@@ -8503,42 +8503,41 @@ app.get('/api/playbook', (req, r) => {
       ? Math.round(a.ceiling * rate) : null });
   const actions = [
     mk({ id: 'renew_documents', group: 'Protect', horizon: 'today',
-      title: 'Renew 8 vehicle documents expiring within 7 days',
-      why: '8 vehicles stop being able to work legally within the week, and 19 more within 45 days. This is '
-        + 'the only item here that avoids a loss rather than chasing a gain.',
+      due: 'Within 7 days', title: 'Renew documents on 8 cars',
+      why: '8 cars can no longer work legally once their documents lapse this week. 19 more have a document expiring within 45 days.',
       basis: 'vehicle_document rows with an expiry date inside 45 days, counted in the database rather than '
         + 'from a capped list, because this tile makes a claim about whether a car may legally drive.',
       direction: 'protect',
-      size: 8, size_unit: 'vehicles', ceiling: 8 * median, ceiling_unit: 'bookings/month protected',
+      size: 8, size_unit: 'cars', ceiling: 8 * median, ceiling_unit: 'bookings/month at stake',
       aed_measured: null, certainty: 'measured', effort: 'low', link: '#compliance',
-      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, expires_at: `2026-08-${25 + (i % 5)}`, days_left: 3 + i })) }),
+      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, doc_type: 'Vehicle Registration Form', expires_at: `2026-08-${25 + (i % 5)}`, days_left: 3 + i })) }),
     mk({ id: 'collect_receivables', group: 'Collect', horizon: 'this week',
-      title: 'Chase AED 58,721.00 owed across 44 counterparties', // as api/playbook_routes.js writes it (aedText)
+      title: 'Collect Accounts Receivable from 44 accounts',
       why: '458 bookings in this window settle on account or against salary rather than at the kerb. The '
         + 'oldest is 45 days old.',
       basis: 'Sum of price over trip_ext rows flagged is_receivable — room charges, company accounts and '
         + 'salary postings. Measured, because these are the channels that report a fare.',
-      size: 44, size_unit: 'counterparties', aed_measured: 58721,
+      size: 44, size_unit: 'accounts', aed_measured: 58721,
       certainty: 'measured', effort: 'low', link: '#settlement/receivables' }),
     mk({ id: 'reconcile_cash', group: 'Collect', horizon: 'this week',
-      title: 'Reconcile cash held by 86 drivers across 1,779 bookings',
-      why: '1,681 of those bookings come from a channel that reports no fare, so the AED figure is a floor '
-        + 'over the 98 that do.',
+      title: 'Reconcile cash with 86 drivers',
+      why: 'These drivers took cash on 1,779 bookings in this window. 1,681 of those bookings carry no fare, so the '
+        + 'amount taken is at least this, counted over the 98 that do.',
       basis: 'trip_ext rows where the driver personally holds the money — a supervisor-collected fare is '
         + 'deliberately excluded, because it is not what a cash-handling control is sized on.',
-      size: 86, size_unit: 'drivers holding cash', aed_measured: 7972,
+      size: 86, size_unit: 'drivers', aed_measured: 7972,
       certainty: 'partly measured', effort: 'low', link: '#settlement/cash' }),
     mk({ id: 'recover_blocked_vehicles', group: 'Deploy', horizon: 'this week',
-      title: 'Reassign 31 vehicles held by drivers who cannot earn on them',
+      title: 'Reassign 31 cars held by drivers who cannot earn on them', best_case: true,
       why: 'Each of these people is suspended or deactivated on the platform whose vehicle they are holding. '
         + 'The car is the constraint in this business, not the person, so this is the cheapest capacity in it.',
       basis: 'driver_platform_state rows where the provider itself reports the driver stopped AND a plate is '
         + 'attached. This is the provider’s assertion, not an inference from quiet weeks.',
-      size: 31, size_unit: 'vehicles', ceiling: 31 * median, ceiling_unit: 'bookings/month',
+      size: 31, size_unit: 'cars', ceiling: 31 * median, ceiling_unit: 'bookings/month',
       aed_measured: null, certainty: 'ceiling', effort: 'low', link: '#roster/blocked',
       detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, driver: drivers[i], state: 'suspended' })) }),
     mk({ id: 'staff_thin_slots', group: 'Cover', horizon: 'next rota',
-      title: 'Roster 14 hours that reliably carry work and have three drivers or fewer',
+      title: 'Cover 14 busy hours that have three drivers or fewer',
       why: 'The worst is Saturday at 19:00 — 186 bookings across 12 occurrences, covered by 2. An hour held '
         + 'up by that few people stops working the day one of them is off.',
       basis: 'Weekday-hour cells with at least 20 bookings over at least 3 occurrences and 3 or fewer '
@@ -8549,13 +8548,14 @@ app.get('/api/playbook', (req, r) => {
         { slot: 'Friday 20:00', trips: 154, drivers: 3, per_occurrence: 12.8 },
         { slot: 'Thursday 03:00', trips: 96, drivers: 2, per_occurrence: 8.0 }] }),
     mk({ id: 'redeploy_idle_vehicles', group: 'Deploy', horizon: 'this month',
-      title: 'Put 67 vehicles back to work — they took no booking at all this window',
-      why: '64 of 131 vehicles earned. 39 of the idle ones did not move either; 28 drove without a booking '
-        + 'behind them, which is a different problem with a different fix.',
-      basis: 'Every vehicle in vehicle_profile with zero bookings in the window. The ceiling is 67 × the '
+      title: 'Return 40 idle cars to service', best_case: true,
+      why: 'These cars took no booking in this window. 12 did not move either; 28 moved without a booking. 7 more idle '
+        + 'cars are held by a driver who cannot earn, and counted under that action. 20 more plates on record are left out: '
+        + 'the tracker has stopped listing them and nothing else has a record of them.',
+      basis: 'Every vehicle in vehicle_profile with zero bookings in the window. Best case: 40 × the '
         + 'fleet’s MEDIAN earning vehicle (92 bookings), not its mean — a handful of very busy cars would '
         + 'otherwise set the target for every idle one.',
-      size: 67, size_unit: 'vehicles', ceiling: 67 * median, ceiling_unit: 'bookings/month',
+      size: 40, size_unit: 'cars', ceiling: 40 * median, ceiling_unit: 'bookings/month',
       aed_measured: null, certainty: 'ceiling', effort: 'high', link: '#vehicles',
       detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, journeys: i * 3,
         last_booking: i > 3 ? null : '2026-07-1' + i,
@@ -8563,7 +8563,7 @@ app.get('/api/playbook', (req, r) => {
         driver_n: i ? 1 : 0,
         held_by: i ? { name: drivers[i % drivers.length], id: `drv-${i}`, day: '2026-07-14' } : null })) }),
     mk({ id: 'reduce_cancellations', group: 'Improve', horizon: 'this month',
-      title: 'Recover some of 412 bookings lost at the door (5.9%)',
+      title: 'Win back some of 412 cancelled bookings',
       why: 'These were offered and did not complete — a rider no-show, a driver rejection, or a cancellation. '
         + 'Every one is demand the fleet already had.',
       basis: 'trip_norm.outcome, which normalises across platforms: Bolt reports a completed trip as '
@@ -8572,7 +8572,7 @@ app.get('/api/playbook', (req, r) => {
       ceiling_unit: 'bookings/month if a quarter are recoverable',
       aed_measured: null, certainty: 'ceiling', effort: 'medium', link: '#platforms/funnel' }),
     mk({ id: 'cut_return_deadhead', group: 'Improve', horizon: 'this month',
-      title: 'Cut 3,184 km of unpaid return running from 8 drop-off areas',
+      title: 'Cut empty km from 8 drop-off areas',
       why: 'The worst is Jebel Ali Free Zone: 34 drops averaging 28 km of empty running afterwards. A short '
         + 'paid trip ending somewhere remote costs more than a long one ending on a rank.',
       basis: 'Straight-line distance from the drop-off point to where the driver actually ended the job, '
@@ -8585,6 +8585,7 @@ app.get('/api/playbook', (req, r) => {
   r.json({
     window: ['2026-07-22', '2026-08-21'], window_days: 31, actions,
     fleet: { vehicles_seen: 131, earning: 64, moved_only: 28, still: 39, journeys_in_window: 1840,
+      on_list: 111, off_list: 20, idle_on_list: 47, revenue_per_trip: 64.25, priced_trips: 20158,
       median_bookings: median,
       median_bookings_window: median, median_unit: 'bookings per 30 days',
       // What capacity genuinely ADDED produces — about a third of the median

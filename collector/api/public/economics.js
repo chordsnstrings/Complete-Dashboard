@@ -38,9 +38,9 @@
    pretends to be one. */
 
 import { areaChart, hbars, scatter, barChart, empty, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, entity,
+import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity,
   dayStr, money, pct, sourceLabel, sourceToken, countOf, plural, verdict,
-  alertRateFigure, contract, glance, secHead, absenceBand, pageFoot, highlight, chanChip, fareMoneyWord, inFaresWord } from './ui.js';
+  alertRateFigure, glance, secHead, absenceBand, pageFoot, highlight, chanChip, fareMoneyWord, inFaresWord } from './ui.js';
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 import { makeMap, fitTo } from './map.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
@@ -141,10 +141,9 @@ export async function renderEconomics(root) {
      #unit/drivers). The Money in tab's contract is its own function sharing
      the verdict, the tiles, the ledgers and the map with the old one; the
      two list tabs take a flag, and build the old page when it is off. */
-  const c = contract();
-  if (tab === 'assets') return assetsTab(host, { contract: c });
-  if (tab === 'drivers') return driversTab(host, { contract: c });
-  return c ? moneyTabContract(host) : moneyTab(host);
+  if (tab === 'assets') return assetsTab(host);
+  if (tab === 'drivers') return driversTab(host);
+  return moneyTabContract(host);
 }
 
 /* The sentence every tab has to carry: money did not exist before February,
@@ -558,7 +557,7 @@ function rankPeople({ pbest, pworst }, D, { gate, days, nDays }) {
        availability. The column is pruned per list, so under the contract the
        reason is the list's own; the old skin's sentence is unchanged. */
     { label: 'Per online h', key: 'aed_per_measured_hour', num: true,
-      absent: contract() && (+dt.people_with_availability || 0) > 0
+      absent: (+dt.people_with_availability || 0) > 0
         ? `none of the drivers on this list has measured online hours — availability is measured for `
           + `${fmt(dt.people_with_availability)} of ${fmt(dt.people)} people in this window`
         : 'availability has not been collected for anyone in this window — Uber serves the '
@@ -588,138 +587,6 @@ function rankPeople({ pbest, pworst }, D, { gate, days, nDays }) {
       `${fmt(dt.drove_unpaid)} more people drove in this window with no payout reaching them at `
       + 'all, and are not on either list — see Every driver.'));
   }
-}
-
-/* ── tab: the money ─────────────────────────────────────────────────────── */
-async function moneyTab(root) {
-  const vuHost = el('div'); root.append(vuHost);
-  const covHost = el('div'); root.append(covHost);
-  const kpiHost = el('div'); root.append(kpiHost); loading(kpiHost);
-
-  const g1 = el('div', 'grid g23'); root.append(g1);
-  const conc = panel('Which cars earn the money',
-    'A steep line means a few cars earn most of it. Click a point to open that car.');
-  g1.append(conc.panel);
-  const chan = panel('Money per km, by channel',
-    'Compare a channel with itself over time. A payout is after commission, a fare is not.');
-  g1.append(chan.panel);
-
-  const g2 = el('div', 'grid g2'); root.append(g2);
-  /* ENOUGH OF THE WINDOW TO CARRY A RATE — AND THE WINDOW IS NOT ALWAYS A MONTH.
-     ─────────────────────────────────────────────────────────────────────────
-     The gate was a flat ten days. That is right for a month and IMPOSSIBLE for
-     any window shorter than ten, and this product's DEFAULT window is the
-     calendar month — so on the 1st of every month it emptied four of this
-     page's eight panels, and again on the 2nd, and every day to the 10th.
-
-     Measured on production on 2026-09-01: 84 vehicles and 94 drivers cleared
-     it at days=30, and ZERO at period=month, which is what the page opens on.
-     The render audit called it "4 of 8 panels have no data".
-
-     A third of the window, capped at ten and floored at one: a month still
-     asks for ten days, a week asks for three, and a one-day window ranks on
-     the day itself rather than showing four empty panels. Every caption and
-     every empty state below prints the gate it actually used, because "at
-     least 10" over a three-day window was a sentence about a different page. */
-  const best = panel('Cars earning most per day worked',
-    'Enough earning days to carry a rate, so a car that worked once for a good fare does not lead '
-    + 'the fleet.', 'unit-cars-top');
-  g2.append(best.panel);
-  const worst = panel('Cars earning least per day worked',
-    'The same threshold. These held a driver and produced almost nothing — the row above the ones '
-    + 'that produced nothing at all.', 'unit-cars-bottom');
-  g2.append(worst.panel);
-
-  const dead = panel('Insured cars that earned nothing',
-    'Papers still valid, no money in this window. This product holds no cost data.');
-  root.append(dead.panel);
-
-  const mapP = panel('Where each car was last seen',
-    'Each car at its last known position, coloured by whether it earned in this window.');
-  mapP.panel.classList.add('mapwrap');
-  root.append(mapP.panel);
-
-  const g3 = el('div', 'grid g2'); root.append(g3);
-  const pbest = panel('Drivers earning most per day worked', 'Enough days driven to carry a rate',
-    'unit-drivers-top');
-  g3.append(pbest.panel);
-  const pworst = panel('Drivers earning least per day worked',
-    'The same threshold. They worked the days, the money per day is what is low',
-    'unit-drivers-bottom');
-  g3.append(pworst.panel);
-
-  [conc.body, chan.body, best.body, worst.body, dead.body, mapP.body, pbest.body, pworst.body]
-    .forEach(loading);
-
-  /* Two requests, and deliberately not a third.
-     ─────────────────────────────────────────────────────────────────────
-     The map below wants a position per vehicle, and the obvious way to get one
-     is /api/live. It is also the slowest answer this product serves — it is
-     the one thing here that cannot be cached, because it is different every
-     five minutes, and under load production has taken over a minute to return
-     it. Asked for here, every figure on the first screen would sit behind that
-     poll for a map at the bottom of the page.
-
-     It is not needed. /api/live reads the newest telemetry_snapshot row per
-     plate, and the asset ledger already carries exactly that row — the same
-     DISTINCT ON, in the same query that produced the table. Drawing the map
-     from the ledger costs nothing, removes the slowest request on the page,
-     and guarantees the marker and the row it belongs to describe one vehicle
-     rather than two answers fetched a minute apart. */
-  const [A, D, K] = await Promise.all([
-    q('/api/economics/assets'), q('/api/economics/drivers'),
-    /* Finance's own figure, fetched rather than recomputed. This page places
-       money on vehicles by walking payouts through custody to a plate, and
-       /api/kpis sums the same payout rows without that walk — measured on
-       production the two differ by about AED 1,450 on Uber and by 4,000 on
-       Yango in the other direction. Both are real; presenting either as "the
-       fleet's money" without the other was the problem. Comparing against the
-       number Finance actually renders means the two cannot drift. */
-    q('/api/kpis').catch(() => null),
-  ]);
-  const t = A.totals, dt = D.totals;
-
-  /* Fields read off /api/economics/drivers on production: totals carries
-     people, earning, drove_unpaid, idle, money, payouts, fares, bookings, km,
-     worked_days, aed_per_day_worked, aed_per_booking, aed_per_km.
-
-     Unit economics is a page of rates, and a rate is a lie if its denominator
-     is wrong. The one that matters here is that "per driver" over the whole
-     roster and "per driver who worked" are different numbers, and the gap
-     between them is the headline. */
-  verdict(vuHost, moneyVerdict(dt));
-
-  coverageNote(covHost, A.coverage, A.window_days);
-
-  kpiHost.replaceWith(kpiRow(moneyTiles(A, K)));
-
-  /* Why this total is not the one on #revenue.
-     ─────────────────────────────────────────────────────────────────────────
-     Both pages answer "what did this fleet take in", both are right, and they
-     differ — by 0.8% over a year and by 53% over a week. A reader who notices
-     that and finds nothing explaining it has to assume one of the two pages is
-     broken, which is a worse outcome than either number. Stated where the
-     larger figure is, with the mechanism rather than a hedge. */
-  root.append(note('This page puts a weekly payout on the days the driver actually drove. Money by platform '
-    + 'spreads the same payout over all seven days of the period. Both are right, so the two '
-    + 'totals differ most over a short range.'));
-
-  drawConcentration(conc, A);
-
-  drawYields(chan, A);
-
-  const rk = rankCars({ best, worst, pbest, pworst }, A);
-
-  deadList(dead, A, rk.open);
-
-  rankPeople({ pbest, pworst }, D, rk);
-  /* The map. Position comes from the live feed, money from the ledger, joined
-     on the plate — a vehicle with no fix simply does not appear, and the
-     caption says how many that is rather than letting the map imply a smaller
-     fleet than there is.
-
-     Drawn from the ledger's own last fix — see above. */
-  await assetMap(mapP.body, A.rows);
 }
 
 /* One marker per vehicle, at its last fix, coloured by band.
@@ -788,15 +655,15 @@ const FORM_SW = { earning: 'sw ak-sw-round', moved_unpaid: 'sw ak-sw-round', sti
 const FORM_SW_STYLE = { earning: 'background:var(--ink)', moved_unpaid: 'background:var(--sem-neg)', still: '' };
 
 /* ── tab: every vehicle ─────────────────────────────────────────────────── */
-async function assetsTab(root, { contract: ak = false } = {}) {
+async function assetsTab(root) {
   const gen = currentGen();
   /* Under the contract the coverage note and the tiles are the 00 band,
      ahead of the search bar; the old skin's order is unchanged. */
-  const akBand = ak ? el('section', 'cband') : null;
-  const akTiles = ak ? el('div') : null;
-  if (ak) { akBand.append(secHead('00', 'At a glance', windowLabel())); root.append(akBand); }
-  const covHost = el('div'); (ak ? akBand : root).append(covHost);
-  if (ak) akBand.append(akTiles);
+  const akBand = el('section', 'cband');
+  const akTiles = el('div');
+  akBand.append(secHead('00', 'At a glance', windowLabel())); root.append(akBand);
+  const covHost = el('div'); (akBand).append(covHost);
+  akBand.append(akTiles);
   const bar = el('div', 'toolbar');
   bar.innerHTML = '<input id="ueq" type="search" placeholder="Search by plate, make, model or driver…">'
     + '<span class="chips" id="ueb"></span><span class="cap" id="uen"></span>';
@@ -809,12 +676,11 @@ async function assetsTab(root, { contract: ak = false } = {}) {
   [sc.body, tblP.body].forEach(loading);
 
   const A = await q('/api/economics/assets');
-  if (ak && !alive(gen)) return;
+  if (!alive(gen)) return;
   coverageNote(covHost, A.coverage, A.window_days);
   const t = A.totals;
 
-  (ak ? (tiles) => glance(akTiles, tiles.map((x, i) => ({ ...x, tone: null, hero: i === 0 })))
-    : (tiles) => root.insertBefore(kpiRow(tiles), bar))([
+  ((tiles) => glance(akTiles, tiles.map((x, i) => ({ ...x, tone: null, hero: i === 0 }))))([
     { label: 'Net earnings', value: money(t.money), sub: `over ${fmt(A.window_days)} days` },
     { label: 'Per earning vehicle-day', value: money(t.aed_per_earning_day),
       sub: `${fmt(t.earning_vehicle_days)} earned · ${fmt(t.idle_vehicle_days)} idle` },
@@ -828,9 +694,7 @@ async function assetsTab(root, { contract: ak = false } = {}) {
       tone: t.idle_but_documented ? 'critical' : 'good', sub: 'papers current, earned nothing',
       cohort: t.idle_but_documented ? 'unit-idle-documented' : null },
   ]);
-  if (ak) {
-    pageFoot({ colophon: [windowLabel(), `${fmt(A.rows.length)} vehicles`, `${money(t.money)} in`] }, root);
-  }
+  pageFoot({ colophon: [windowLabel(), `${fmt(A.rows.length)} vehicles`, `${money(t.money)} in`] }, root);
 
   const withKm = A.rows.filter((r) => (r.km ?? 0) > 0 && (r.money ?? 0) > 0);
   if (!withKm.length) empty(sc.body, 'No vehicle has both distance and money in this range');
@@ -842,7 +706,7 @@ async function assetsTab(root, { contract: ak = false } = {}) {
        second mark. */
     scatter(sc.body, withKm, { x: 'km', y: 'money', label: 'plate',
       xLabel: 'booked km', yLabel: 'net earnings (AED)', yFmt: (v) => money(v),
-      ...(ak && num(t.aed_per_km) != null ? { refLine: { slope: num(t.aed_per_km) } } : {}),
+      ...(num(t.aed_per_km) != null ? { refLine: { slope: num(t.aed_per_km) } } : {}),
       onClick: (r) => { location.hash = href('vehicle', r.plate); } });
     sc.body.append(el('p', 'cap',
       `${fmt(withKm.length)} of ${fmt(A.rows.length)} vehicles have both. The fleet averages `
@@ -850,7 +714,7 @@ async function assetsTab(root, { contract: ak = false } = {}) {
          passed scatter() a refLine — so the sentence named a mark the reader
          could not find. It names the rate instead. Drawing the line is the
          page phase's (a visible change to the old skin). */
-      + `${money(t.aed_per_km, 'AED', 2)} per km${ak && num(t.aed_per_km) != null ? ' (the line)' : ''}; a car earning well under that for each km is doing distance `
+      + `${money(t.aed_per_km, 'AED', 2)} per km${num(t.aed_per_km) != null ? ' (the line)' : ''}; a car earning well under that for each km is doing distance `
       + 'that is not being paid for, which on this fleet usually means a car working a channel '
       + 'that prices nothing per trip while its driver’s payout goes somewhere else.'));
   }
@@ -938,13 +802,13 @@ async function assetsTab(root, { contract: ak = false } = {}) {
 }
 
 /* ── tab: every driver ──────────────────────────────────────────────────── */
-async function driversTab(root, { contract: ak = false } = {}) {
+async function driversTab(root) {
   const gen = currentGen();
-  const akBand = ak ? el('section', 'cband') : null;
-  const akTiles = ak ? el('div') : null;
-  if (ak) { akBand.append(secHead('00', 'At a glance', windowLabel())); root.append(akBand); }
-  const covHost = el('div'); (ak ? akBand : root).append(covHost);
-  if (ak) akBand.append(akTiles);
+  const akBand = el('section', 'cband');
+  const akTiles = el('div');
+  akBand.append(secHead('00', 'At a glance', windowLabel())); root.append(akBand);
+  const covHost = el('div'); (akBand).append(covHost);
+  akBand.append(akTiles);
   const bar = el('div', 'toolbar');
   bar.innerHTML = '<input id="udq" type="search" placeholder="Search by name…">'
     + '<span class="chips" id="udb"></span><span class="cap" id="udn"></span>';
@@ -954,7 +818,7 @@ async function driversTab(root, { contract: ak = false } = {}) {
   loading(tblP.body);
 
   const D = await q('/api/economics/drivers');
-  if (ak && !alive(gen)) return;
+  if (!alive(gen)) return;
   coverageNote(covHost, D.coverage, D.window_days);
   const t = D.totals;
 
@@ -970,8 +834,7 @@ async function driversTab(root, { contract: ak = false } = {}) {
       ? { label: x.label, na: 'no online hours were measured for anyone in this window', sub: 'Uber\u2019s availability feed serves the last 31 days and nothing older' }
       : { ...x, sub: `over the ${countOf(t.people_with_availability || 0, 'person', 'people')} of ${fmt(t.people)} whose online hours `
         + `are measured — ${fmt(t.measured_hours_online)} hours` });
-  (ak ? (tiles) => glance(akTiles, tiles.map((x, i) => ({ ...hourTile(x), tone: null, hero: i === 0 })))
-    : (tiles) => root.insertBefore(kpiRow(tiles), bar))([
+  ((tiles) => glance(akTiles, tiles.map((x, i) => ({ ...hourTile(x), tone: null, hero: i === 0 }))))([
     /* The two halves are the CHOSEN ones now — see the income rule in
        api/economics_routes.js. They add to the figure above them, which they
        did not while a channel reporting both a fare and a payout contributed
@@ -1018,9 +881,7 @@ async function driversTab(root, { contract: ak = false } = {}) {
       value: t.aed_per_measured_hour != null ? money(t.aed_per_measured_hour) : '—',
       sub: t.hours_note },
   ]);
-  if (ak) {
-    pageFoot({ colophon: [windowLabel(), `${fmt(D.rows.length)} people`, `${money(t.money)} to drivers`] }, root);
-  }
+  pageFoot({ colophon: [windowLabel(), `${fmt(D.rows.length)} people`, `${money(t.money)} to drivers`] }, root);
 
   const cols = [
     { label: 'Driver', key: 'driver_name',
@@ -1209,7 +1070,7 @@ async function moneyTabContract(root) {
   verdict(vuHost, moneyVerdict(dt));
   coverageNote(covHost, A.coverage, A.window_days);
   glance(tiles, moneyTiles(A, K).filter(Boolean).map((x, i) => ({ ...x, tone: null, hero: i === 0 })));
-  gcap.append(note('This page puts a weekly payout on the days the driver actually drove. Money by platform '
+  gcap.append(note('This page puts a weekly payout on the days the driver actually drove. Revenue by platform '
     + 'spreads the same payout over all seven days of the period. Both are right, so the two '
     + 'totals differ most over a short range.'));
 

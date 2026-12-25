@@ -20,8 +20,7 @@
 
 import { donut, hbars, areaChart, stackedBar, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, entity,
-  dayStr, dateStr, dtStr, money, pct, tripTime, sourceLabel, countOf, plural, noneChosen, verdict,
-  contract, glance, secHead, absenceBand, pageFoot, notRepeated, andList } from './ui.js';
+  dayStr, dateStr, money, pct, tripTime, countOf, noneChosen, verdict, glance, secHead, absenceBand, pageFoot, notRepeated, andList } from './ui.js';
 import { q, qAll, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { PROPERTY_TABS } from './pagemeta.js';
@@ -54,10 +53,7 @@ export async function renderCorporate(root, tab = 'overview') {
   root.innerHTML = '';
   root.append(tabBar(CORP_TABS, tab, (id) => href('corporate', id === 'overview' ? null : id)));
   const host = el('div', 'stack'); root.append(host);
-  /* The overview under the page contract is its own function (plan §4
-     corporate/overview); the other four tabs are restyled only, with the
-     plan's fixes gated on contract() inside them. */
-  const page = { overview: contract() ? corpOverviewContract : corpOverview, properties: corpProperties,
+  const page = { overview: corpOverviewContract, properties: corpProperties,
     guests: corpGuests, leakage: corpLeakage, approach: corpApproach }[tab] || corpOverview;
   await page(host);
 }
@@ -196,7 +192,7 @@ async function corpOverview(host) {
 
   if (!s.bookings) {
     host.append(note('No corporate bookings in this window. The hotel collector writes to the '
-      + 'same trip table as every other channel — check Data sources if this looks wrong.'));
+      + 'same trip table as every other channel — check Collection health if this looks wrong.'));
     return;
   }
 
@@ -283,7 +279,6 @@ async function corpOverview(host) {
 
 /* ── properties ───────────────────────────────────────────────────────── */
 async function corpProperties(host) {
-  const ak = contract();
   loading(host);
   const rows = await q('/api/corporate/properties');
   host.innerHTML = '';
@@ -295,7 +290,7 @@ async function corpProperties(host) {
     `${fmt(totalB)} bookings worth ${money(totalR)} in this window, ordered by revenue.`);
   host.append(pp.panel);
   pp.body.append(tableFrom(rows, [
-    { label: 'Property', key: 'name', render: (r) => (ak && r.partner_id == null
+    { label: 'Property', key: 'name', render: (r) => (r.partner_id == null
       ? `<span class="ent-off" title="no booking names its property — partner id is empty">${esc(r.name)}</span>`
       : entity('property', r.partner_id, r.name)) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => `${fmt(r.bookings)} <small class="dim">${pct((r.bookings / totalB) * 100, 1)}</small>` },
@@ -330,7 +325,7 @@ async function corpProperties(host) {
     + 'distance of every booking, priced or not.'));
   /* The reason on an unnamed row is a title under the contract, and a title
      is read by a pointer, not by a phone — so it is also said. */
-  const nameless = ak ? rows.filter((r) => r.partner_id == null) : [];
+  const nameless = rows.filter((r) => r.partner_id == null);
   if (nameless.length) {
     pp.body.append(el('p', 'cap', esc(`${andList(nameless.map((r) => r.name))}: no booking names its property — the `
       + `partner id is empty — so ${nameless.length === 1 ? 'this row has' : 'these rows have'} no property page to open.`)));
@@ -458,7 +453,7 @@ async function corpGuests(host) {
 const purposeNote = (rows) => {
   const named = (rows || []).filter((r) => (r.purpose || '').trim());
   if (!named.length || named.length === rows.length) return null;
-  if (contract() && !named.some((r) => r.property)) {
+  if (!named.some((r) => r.property)) {
     return el('p', 'cap', `Purpose is empty on ${fmt(rows.length - named.length)} of these `
       + `${countOf(rows.length, 'row')}. No row here names its property, so which booking sources record a `
       + 'purpose cannot be said from these rows.');
@@ -491,23 +486,22 @@ const GUEST_COLS = [
 
 /* ── leakage ──────────────────────────────────────────────────────────── */
 async function corpLeakage(host, kind = state.sub) {
-  const ak = contract();
   loading(host);
   const [l, s0] = await Promise.all([q('/api/corporate/leakage', kind ? { kind } : {}),
-    ak ? q('/api/corporate/summary').catch(() => null) : Promise.resolve(null)]);
+    q('/api/corporate/summary').catch(() => null)]);
   host.innerHTML = '';
-  const strip = el('div', ak ? 'leaks ak-rank' : 'leaks');
+  const strip = el('div', 'leaks ak-rank');
   /* Under the contract: the authorisation check with no booking in scope is
      not a measured nought (plan §4 corporate/leakage) — 1 of 6 properties
      requires approval and no booking was at it. It reads "nothing in scope",
      as an outline, with the reason on it. */
-  const noScope = (k) => ak && k.kind === 'unauthorized' && !k.disabled && s0?.approval_required_bookings === 0;
+  const noScope = (k) => k.kind === 'unauthorized' && !k.disabled && s0?.approval_required_bookings === 0;
   /* And the counters are a RANKED check list under the contract (plan §4):
      the largest first, a measured nought after every count, and a check
      that cannot fire or had nothing in scope last — each still the address
      of its bookings. The old skin keeps the server's order. */
   const rank = (k) => (k.disabled || noScope(k) ? -1 : +k.n || 0);
-  const kinds = ak ? [...l.kinds].sort((a, b) => rank(b) - rank(a)) : l.kinds;
+  const kinds = [...l.kinds].sort((a, b) => rank(b) - rank(a));
   kinds.forEach((k) => {
     // A category that CANNOT fire is not the same as one that found nothing,
     // and must not read as a clean bill of health.
@@ -522,7 +516,7 @@ async function corpLeakage(host, kind = state.sub) {
     strip.append(a);
   });
   host.append(strip);
-  const ns = ak ? l.kinds.find(noScope) : null;
+  const ns = l.kinds.find(noScope);
   if (ns) {
     host.append(el('p', 'cap leak-why', esc(`${ns.label}: nothing in scope, not a measured nought — `
       + `${fmt(l.summary.properties_requiring_approval)} of ${fmt(l.summary.properties)} properties require an authorisation `
@@ -645,7 +639,7 @@ async function corpApproach(host) {
   const { panel: p, body: chart } = panel('Empty km before pickup, by ' + by,
     'Driver to pickup only. The return leg is a separate column in the table below.');
   hbars(chart, rows.slice(0, 15).map((r) => ({ label: r.label, n: +r.deadhead_km || 0 })),
-    { valueFmt: (v) => `${fmt(v, 1)} km`, color: contract() ? '--c-hotel' : '--s3', signed: false });
+    { valueFmt: (v) => `${fmt(v, 1)} km`, color: '--c-hotel', signed: false });
   chart.append(el('p', 'cap', rows.length > 15
     ? `The 15 largest of ${countOf(rows.length, 'group')}, by total approach kilometres.`
     : `All ${countOf(rows.length, 'group')}, by total approach kilometres.`));
@@ -716,7 +710,7 @@ async function corpApproach(host) {
       'How far the driver drove after the passenger got out. At least three measured drops each.');
     body.append(sp);
     hbars(sb, stranding.slice(0, 12).map((r) => ({ label: r.place, n: +r.avg_return_km || 0 })),
-      { valueFmt: (v) => `${fmt(v, 2)} km`, color: contract() ? '--c-hotel' : '--s8' });
+      { valueFmt: (v) => `${fmt(v, 2)} km`, color: '--c-hotel' });
     sb.append(tableFrom(stranding, [
       { label: 'Drop-off area', key: 'place' },
       { label: 'Drops', key: 'drops', num: true },
@@ -841,65 +835,7 @@ export async function renderProperty(root, id, tab = 'overview', onDetail) {
 
   /* The overview under the page contract (plan §4 property/overview); the
      Passengers and Drivers tabs above are restyled only. */
-  if (contract()) return propertyOverviewContract(host, d, id);
-  const pr = d.profile;
-  host.append(kpiRow(propertyTiles(pr)));
-  const g = grid(); host.append(g);
-  add(g, 'Bookings and revenue per day', 'Two series, because a quiet day of expensive charters and a '
-    + 'busy day of short hops are the same bar on a booking count.', (body) => {
-    body.innerHTML = '';
-    const a = el('div'); const b = el('div');
-    body.append(el('p', 'cap', 'Bookings'), a);
-    areaChart(a, d.daily, { x: 'day', y: 'bookings' });
-    if (d.daily.some((x) => x.revenue != null)) {
-      body.append(el('p', 'cap', 'Revenue'), b);
-      areaChart(b, d.daily, { x: 'day', y: 'revenue', color: '--s3', valueFmt: (v) => money(v) });
-    }
-  });
-  /* Counts AND money. "hourly 14 bookings" is 5% of the bookings and 11.7% of
-     the revenue, and the donut charted only the first — so the booking type
-     this property is actually worth money on was the smallest slice. Both
-     `types[].revenue` and `payments[].revenue` came back and were dropped. */
-  add(g, 'What they book', 'Bookings by type, with what each type is worth.', (body) => {
-    body.innerHTML = '';
-    const rows = d.types.map((t) => ({ label: String(t.label || '—').replace(/_/g, ' '), n: t.n, revenue: t.revenue }));
-    donut(body, rows);
-    if (rows.some((r) => r.revenue != null)) {
-      const tot = rows.reduce((a, r) => a + (+r.revenue || 0), 0);
-      body.append(tableFrom(rows, [
-        { label: 'Type', key: 'label' },
-        { label: 'Bookings', key: 'n', num: true },
-        { label: 'Revenue', key: 'revenue', num: true,
-          render: (r) => (r.revenue == null
-            ? '<span class="ent-off" title="no booking of this type reports a fare">—</span>'
-            : `${money(r.revenue)}<span class="dim"> · ${pct(tot ? (r.revenue / tot) * 100 : 0, 1)}</span>`) },
-      ], { compact: true, sortable: true, sortId: 'ptypes', defaultSort: { key: 'revenue', dir: 'desc' } }));
-    }
-  });
-  add(g, 'How they settle', 'The provider’s own label, and what it means for us.', (body) => {
-    body.innerHTML = '';
-    const rows = d.payments.map((p2) => ({
-      label: `${p2.label} — ${p2.label_class || 'unclassified'}`, n: p2.n,
-      revenue: p2.revenue, cls: p2.label_class }));
-    hbars(body, rows, { signed: false });
-    const owed = rows.filter((r) => ['on_account', 'salary'].includes(r.cls));
-    if (owed.length) {
-      /* Money this property owes, on the property's own page. It was in the
-         payload and the only place it surfaced was #settlement/receivables,
-         where this hotel is spread across eight rows. */
-      const amount = owed.reduce((a, r) => a + (+r.revenue || 0), 0);
-      const line = el('p', 'cap');
-      line.innerHTML = `${countOf(owed.reduce((a, r) => a + r.n, 0), 'booking')} settled AFTER the ride`
-        + (amount ? `, worth ${esc(money(amount))}` : '')
-        + ` — <a class="lnk" href="${href('settlement', 'receivables')}">what is outstanding across every `
-        + 'counterparty</a>.';
-      body.append(line);
-    }
-  });
-  add(g, 'When they travel', null, (body) => {
-    body.innerHTML = '';
-    donut(body, d.dayparts.map((x) => ({ label: x.label, n: x.n })));
-  });
+  return propertyOverviewContract(host, d, id);
 }
 
 /* ── #corporate under the page contract (plan §4 corporate/overview, with
@@ -978,7 +914,7 @@ async function corpOverviewContract(host) {
   }
   if (!s.bookings) {
     host.append(note('No corporate bookings in this window. The hotel collector writes to the '
-      + 'same trip table as every other channel — check Data sources if this looks wrong.'));
+      + 'same trip table as every other channel — check Collection health if this looks wrong.'));
     return;
   }
 
