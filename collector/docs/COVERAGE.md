@@ -13508,10 +13508,10 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **A list joined to the car list loses the cars that left it.** Garage › Costs was `JOIN`ed and the Income Statement
   `LEFT JOIN`ed, so an invoice of a car no longer listed was in one total and not in the other.
 
-- **A time read into JavaScript and sent back does not find its own row on the real database.** Postgres keeps
-  microseconds and a JS `Date` keeps milliseconds, so `WHERE added_at = $1` matched nothing and no old load could be
-  undone. PGlite's clock stops at the millisecond, so the suite was green. Compare inside SQL, and prove such a query on
-  PostgreSQL (`test/garage_pg.test.mjs`).
+- **A time read into JavaScript and sent back does not equal its own row on the real database.** Postgres keeps
+  microseconds and a JS `Date` keeps milliseconds, so `added_at <> $1` was true of every line of a load: each read as
+  added to by hand, and no load of the old records could be undone. PGlite's clock stops at the millisecond, so the
+  suite was green. Compare inside SQL, and prove such a query on PostgreSQL (`test/garage_pg.test.mjs`).
 - **A driver's or a car's km counts for the alert rate only in a car the feed watched.** The fleet's rate left the 36
   unwatched cars out and the drivers' rates did not, so a driver of two cars looked safer than he was. One list decides:
   `WATCHED_PLATES_SQL` in `api/alert_coverage_sql.js`.
