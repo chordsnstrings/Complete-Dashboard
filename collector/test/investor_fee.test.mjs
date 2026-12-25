@@ -108,7 +108,7 @@ check('both stay on the page, each naming the other', list.fees.length === 2 && 
 const paid = (await get(`/api/finance/income-statement?${NOV}`)).body;
 check('a corrected entry stops counting: 15 of 30 days of 3,000 is 1,500', F(paid.investors.fees.value) === 150000 && paid.investors.fees.at_least === false, JSON.stringify(paid.investors.fees));
 check('the fee is income beside Net Revenue, not inside it', F(paid.net_revenue) === F(now.net_revenue) && F(paid.investors.net_revenue_and_fees) === F(now.net_revenue) + 150000);
-check('one fee at a time: an overlapping one is refused, naming the entry', /already has a fee for some of those days \(entry/.test((await post(P, { person_id: 1, monthly_aed: 100, starts_on: '2026-12-01' })).body.detail || ''));
+check('one fee at a time: an overlapping one is refused, naming the entry', /already have a fee for some of those days \(entry/.test((await post(P, { person_id: 1, monthly_aed: 100, starts_on: '2026-12-01' })).body.detail || ''));
 check('an entry is corrected once', /already corrected/.test((await post(P, { person_id: 1, monthly_aed: 100, starts_on: '2026-11-16', replaces_id: f1.body.id })).body.detail || ''));
 await post('/api/driver-category', { person_id: 2, category: 'investor', effective_from: '2026-11-16' });
 const two = (await get(`/api/finance/income-statement?${NOV}`)).body;
@@ -124,6 +124,21 @@ check('marked a mistake: it stops counting and stays on the page', gone.body.ok 
   check('a whole month is the whole amount, whatever its length', feesDue(who, fee, '2026-02-01', '2026-02-28').value === 1000);
   check('part months by their days; nothing after he stops being an investor', F(feesDue(who, fee, '2026-01-01', '2026-04-30').value) === 170968);
   check('a fee whose last day has passed is not due after it', feesDue(who, [{ ...fee[0], ends_on: '2026-01-31' }], '2026-02-01', '2026-02-28').value === null);
+}
+
+/* Two people saving at once. Measured on a real Postgres, 2026-12-25: four first
+   fees sent together left three in force, and four corrections of one entry gave
+   one a database error. This store runs one statement at a time, so what is held
+   here is the order: the lock, then the reads, then the insert, in one
+   transaction. Proved by taking the lock out of api/investor_routes.js. */
+{
+  const said = [], real = db.query.bind(db);
+  db.query = (t, p) => { said.push(String(typeof t === 'string' ? t : t?.text)); return real(t, p); };
+  const f3 = await post(P, { person_id: 1, monthly_aed: 3000, starts_on: '2026-12-01' });
+  db.query = real;
+  const at = (re) => said.findIndex((x) => re.test(x));
+  const [b, l, r, i, c] = [/^BEGIN/i, /pg_advisory_xact_lock/, /FROM investor_fee/, /INSERT INTO investor_fee/, /^COMMIT/i].map(at);
+  check('one fee is saved under a lock: begin, lock, read, insert, commit', f3.body.ok === true && b >= 0 && b < l && l < r && r < i && i < c, JSON.stringify([b, l, r, i, c, f3.body]));
 }
 
 console.log('\n4. who may');

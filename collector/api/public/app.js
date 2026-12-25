@@ -3615,7 +3615,7 @@ async function financeContract(root) {
   const counted = k.accounted_payouts == null ? 0 : +k.accounted_payouts;
   const elsewhere = k.uncounted_payouts != null ? +k.uncounted_payouts
     : (wired != null && wired - counted >= 1 ? wired - counted : 0);
-  const rows = reg?.totals?.rows;
+  const rows = reg?.totals?.standing ?? reg?.totals?.rows;
   const span = reg && (reg.from || reg.to) ? `between ${reg.from || 'the first entry'} and ${reg.to || 'today'}` : 'over the whole record';
   absenceBand(absHost, [
     { label: 'Trips that carry a fare', hl: true, fig: k.priced_pct != null ? pct(k.priced_pct, 1) : null, none: 'None',

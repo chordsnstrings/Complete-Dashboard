@@ -167,7 +167,7 @@ function depositsContract(AK, top, after, root, people, d, hand, hist) {
   const n = people.length;
   const c = ceiling(people);
   const known = people.filter((p) => p.owes?.cash != null).length;
-  const handed = hand?.totals ? hand.totals.rows : null;
+  const handed = hand?.totals ? hand.totals.standing ?? hand.totals.rows : null;
   glance(AK.tiles, [
     c.n ? { label: 'Ceiling on cash outstanding', value: aed(c.sum), hero: true,
       sub: `cash fares on record${cardWords(c) ? `, ${cardWords(c)}` : ''}, not a balance · `

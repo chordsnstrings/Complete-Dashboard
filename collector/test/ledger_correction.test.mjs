@@ -20,7 +20,11 @@
    PROVED BY REVERTING, 2026-12-25: with the `reverses_id` branch taken out of
    POST /api/ledger/entry, section 1 fails (the "correction" is refused); with
    api/where_money_routes.js reading driver_ledger instead of
-   driver_ledger_standing, section 3 fails with the wrong 700 still handed in. */
+   driver_ledger_standing, section 3 fails with the wrong 700 still handed in.
+   The independent review of the same day: with `stands` taken out of
+   api/register_routes.js, "cash taken" counts 5,800 of advances where 800
+   stands; with the duplicate check reading driver_ledger, the salary typed after
+   its correction is refused as "already has a Salary of 3000". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -97,8 +101,15 @@ const st = (await get('/api/driver/register?person=1&from=2026-12-01&to=2026-12-
 const line = (id) => st.lines.find((l) => l.entry_id === id);
 check('the driver’s own statement shows both halves, each naming the other', line(adv)?.corrected_by === Number(fix.id) && line(Number(fix.id))?.reverses_id === adv
   && line(keep)?.corrected_by === null, JSON.stringify([line(adv), line(keep)]).slice(0, 300));
+const terms = st.over_window.cash_taken_terms;
+check('cash taken over the window counts the advance and the hand-in that stand, not the corrected ones',
+  close(terms.cash_advance, 800) && terms.cash_advance_rows === 1 && close(terms.cash_deposit, -300) && terms.cash_deposit_rows === 1
+  && close(st.over_window.cash_taken, 500), JSON.stringify(terms).slice(0, 300));
+check('the register says how many entries stand, beside how many it lists', reg.totals.rows === 3 && reg.totals.standing === 1, JSON.stringify(reg.totals));
 const pay = await save('salary', 3000, '2026-12-01');
 await post({ reverses_id: pay, amount: 3000, note: 'the wrong month', entered_by: 'ahsan', dry_run: false });
+const again = await post({ person_id: 1, type_code: 'salary', amount: 3000, effective_on: '2026-12-01', entered_by: 'ahsan', note: 'typed again', receipt_sha: 'a'.repeat(64) });
+check('the same salary typed after a correction is not called a duplicate of the one that was undone', again.body.ok === true, JSON.stringify(again.body.refused));
 const is = (await get('/api/finance/income-statement?from=2026-12-01&to=2026-12-31')).body;
 const dp = is.cost_of_revenue.lines.find((l) => l.key === 'driver_pay');
 check('a salary taken back leaves driver pay NOT RECORDED, not AED 0.00', dp.value === null && /no salary has ever been recorded/.test(dp.absent_reason), JSON.stringify(dp));

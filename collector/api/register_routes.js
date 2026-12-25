@@ -542,13 +542,22 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        book would fold a charging advance and a debt write-off into a cash
        figure. The deposit half takes the whole cash book EXCEPT the opening,
        matching the exposure route's `handed` CTE, so a future settling type
-       is picked up without another edit. */
+       is picked up without another edit.
+
+       ONLY WHAT STANDS. A corrected entry and the correction that undoes it
+       cancel in the running balances above, but the two are under different
+       types, so a sum by type kept one half: found 2026-12-25 on made-up data,
+       a cash advance of 777.77 that had been corrected still added 777.77 to
+       cash taken, and a corrected opening count was taken off the deposits.
+       Same rule as the driver_ledger_standing view (sql/schema_v151.sql). */
+    const stands = (l) => l.corrected_by == null && l.reverses_id == null;
+    const isAdvance = (l) => l.type_code === 'cash_advance' && stands(l);
+    const isDeposit = (l) => l.book === 'cash' && l.type_code !== 'cash_opening' && stands(l);
     const cashFares = sum((l) => l.cash_in);
-    const cashAdvance = sum((l) => (l.type_code === 'cash_advance' ? l.amount : 0));
-    const cashDeposit = sum((l) => (l.book === 'cash' && l.type_code !== 'cash_opening'
-      ? l.amount : 0));
-    const cashAdvanceRows = count((l) => l.type_code === 'cash_advance');
-    const cashDepositRows = count((l) => l.book === 'cash' && l.type_code !== 'cash_opening');
+    const cashAdvance = sum((l) => (isAdvance(l) ? l.amount : 0));
+    const cashDeposit = sum((l) => (isDeposit(l) ? l.amount : 0));
+    const cashAdvanceRows = count(isAdvance);
+    const cashDepositRows = count(isDeposit);
     const cashTripRows = count((l) => l.kind === 'trip' && l.cash_in != null);
     /* CARD-3b: what card payments settled of this window's cash fares from
        NET_FROM comes off (src/card_notes.js). Not taken off, the reason why. */

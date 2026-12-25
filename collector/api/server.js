@@ -7679,7 +7679,7 @@ teslaKeeperRoutes(app, { q, wrap });
    (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
 driverCategoryRoutes(app, { q, wrap });
 /* What an Investor pays the company a month (api/investor.js). */
-investorRoutes(app, { q, wrap });
+investorRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });

@@ -603,7 +603,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
     if (who.absent_reason) {
       return res.json({
         from, to, person_id: null, book, type_code: null,
-        totals: { rows: 0, verification_rows: 0, corrections: 0, advance: null, cash: null,
+        totals: { rows: 0, verification_rows: 0, corrections: 0, standing: 0, advance: null, cash: null,
           deduction: null, pay: null, excludes_verification: true },
         shown: 0, listed_why: null, entries: [], by_person: [],
         absent_reason: who.absent_reason,
@@ -638,6 +638,9 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
       `SELECT count(*)::int AS rows,
               count(*) FILTER (WHERE e.entry_source = 'verification')::int AS verification_rows,
               count(*) FILTER (WHERE e.reverses_id IS NOT NULL)::int AS corrections,
+              /* What the sums beside it are over: a corrected entry and its
+                 correction are both on the list and are not two more hand-ins. */
+              count(s.id)::int AS standing,
               round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
                 AND e.book = 'advance')::numeric, 2) AS advance,
               round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
@@ -722,7 +725,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
       totals: {
         rows: tot.rows,
         verification_rows: tot.verification_rows,
-        corrections: tot.corrections || 0,
+        corrections: tot.corrections || 0, standing: tot.standing || 0,
         advance: tot.advance == null ? null : Number(tot.advance),
         cash: tot.cash == null ? null : Number(tot.cash),
         deduction: tot.deduction == null ? null : Number(tot.deduction),
@@ -1004,12 +1007,13 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* A DUPLICATE IS WARNED ABOUT, NOT REFUSED. Two supervisors logging one
            handover is the commonest real error, and refusing outright would
            also refuse the genuine case of a driver taking the same amount twice
-           in a day. */
+           in a day. An entry that was corrected does not stand, so the right one
+           typed after it is not its duplicate. */
         const [dupe] = await tq(
           `SELECT id, entered_by, to_char(entered_at, 'YYYY-MM-DD HH24:MI') AS at
-             FROM driver_ledger
+             FROM driver_ledger_standing
             WHERE person_id = $1 AND type_code = $2 AND abs(amount) = $3
-              AND effective_on = $4::date AND entry_source <> 'verification'
+              AND effective_on = $4::date
             ORDER BY id DESC LIMIT 1`, [personId, type.code, amount, day]);
         if (dupe && b.allow_duplicate !== true) {
           return { refused: [`${personName} already has a ${type.label} of ${amount} on ${day}, `

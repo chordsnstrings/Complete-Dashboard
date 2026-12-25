@@ -9452,7 +9452,7 @@ app.get('/api/ledger/entries', (req, r) => {
      entry in the fleet under their own name, on their own page. */
   if (ext && !LEDGER_ACCOUNTS[ext]) {
     return r.json({ from: null, to: null, person_id: null, book: book || null,
-      totals: { rows: 0, verification_rows: 0, corrections: 0, advance: null, cash: null,
+      totals: { rows: 0, verification_rows: 0, corrections: 0, standing: 0, advance: null, cash: null,
         deduction: null, pay: null, excludes_verification: true },
       shown: 0, listed_why: null, entries: [], absent_reason: ledgerAbsent });
   }
@@ -9535,7 +9535,7 @@ app.get('/api/ledger/entries', (req, r) => {
     resolved_from: ext ? `account:uber:${ext}` : null,
     absent_reason: null,
     by_person: [...by.values()].sort((a, b) => b.net - a.net),
-    totals: { rows: rows.length, verification_rows: 0, corrections: 0,
+    totals: { rows: rows.length, verification_rows: 0, corrections: 0, standing: rows.length,
       advance: sum('advance'), cash: sum('cash'), deduction: sum('deduction'), pay: sum('pay'),
       excludes_verification: true },
     shown: rows.length, listed_why: null, entries: rows,

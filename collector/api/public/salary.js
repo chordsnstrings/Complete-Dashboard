@@ -123,19 +123,22 @@ export async function renderSalary(root) {
       api(`/api/ledger/entries?book=pay&from=${ym}-01&to=${lastDay(ym)}`).catch(() => null),
       api(`/api/ledger/entries?book=pay&from=${prev}-01&to=${lastDay(prev)}`).catch(() => null),
     ]);
+    /* A salary that was corrected is not a salary recorded: its row opens for
+       the right one, and it is not last month's figure to type against. */
+    const paid = (reg) => (reg?.entries || []).filter((e) => e.type_code === 'salary' && e.corrected_by == null);
     const already = new Map();
-    (thisM?.entries || []).filter((e) => e.type_code === 'salary')
+    paid(thisM)
       .forEach((e) => already.set(e.person_id, e));
     const before = new Map();
-    (prevM?.entries || []).filter((e) => e.type_code === 'salary')
+    paid(prevM)
       .forEach((e) => before.set(e.person_id, Math.abs(e.amount)));
 
     gridPanel.body.innerHTML = '';
     const done = already.size;
     gridPanel.body.append(note(done
       ? `${done} of ${people.length} already have a salary recorded for ${esc(ym)}. Those rows `
-        + 'are locked — a second entry for the same month would be a duplicate, and the way to '
-        + 'correct one is a reversing entry, never an edit.'
+        + 'are locked: a second entry for the same month would be a duplicate. To correct one, use '
+        + 'Correct beside it on the driver’s Money tab, then enter the right amount here.'
       : `Nothing recorded for ${esc(ym)} yet.`, done ? 'ok' : null));
 
     inputs.clear();
@@ -283,7 +286,7 @@ function salaryContract(AK, after, root, people, { ym, prev, already, before, pa
   const sp = amountBands(spread.body, gen.map((p) => p.earned), { noun: 'people', aria: 'People by generated amount' });
   if (sp) spread.body.append(el('p', 'cap', esc(`${fmt(sp.n)} people with a generated figure above nought, in ${aed(sp.step)} bands, each named by its lower edge, over the whole record.`)));
 
-  const pays = payAll?.totals?.rows;
+  const pays = payAll?.totals?.standing ?? payAll?.totals?.rows;
   const absHost = el('div'); after.append(absHost);
   absenceBand(absHost, [
     { label: 'Wage runs on the pay book', fig: pays ? `${fmt(pays)} rows` : null, none: payAll ? 'None, ever' : 'Not loaded',

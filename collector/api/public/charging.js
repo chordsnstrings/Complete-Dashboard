@@ -508,7 +508,7 @@ function chargingContract(AK, both, reg, dir, pd = null) {
           + ' — the register is kept by hand, so this is no record, not a measured nought' },
     { label: 'Drivers with one', value: dir?.ok ? `${fmt(people.length)} of ${fmt(roster)}` : fmt(people.length),
       sub: dir?.ok ? 'of everyone the form can record against' : 'the list of drivers could not be read, so there is no denominator' },
-    { label: 'Entries', value: fmt(t.rows),
+    { label: 'Entries', value: fmt(t.standing ?? t.rows),
       sub: t.verification_rows ? `${fmt(t.verification_rows)} verification rows excluded from the figures`
         : 'each with a photograph of its proof' },
     pdRead(pd)
