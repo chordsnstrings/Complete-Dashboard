@@ -777,16 +777,22 @@ export const RULES = {
         : absent('No booking is on record for these dates.');
     }
     const lead = num(A.cancel_pct) != null
-      ? `${F(t.cancelled)} of ${F(A.with_outcome)} bookings (${P(A.cancel_pct, 1)}) were cancelled ${winPhrase(ctx.win)}.`
+      ? `${F(t.cancelled)} of ${C(A.with_outcome, 'booking')} (${P(A.cancel_pct, 1)}) ${num(t.cancelled) === 1 ? 'was' : 'were'} cancelled ${winPhrase(ctx.win)}.`
       : `${C(t.cancelled, 'booking')} ${num(t.cancelled) === 1 ? 'was' : 'were'} cancelled ${winPhrase(ctx.win)}.`;
-    const text = `${lead} Riders cancelled ${P((num(t.by_rider) / num(t.cancelled)) * 100, 0)} of them. `
-      + `Drivers cancelled ${F(t.dropped)} after accepting`
-      + (num(A.rate_pct) != null ? `, ${P(A.rate_pct, 1)} of the bookings they accepted.` : '.');
+    /* With only Yango chosen nobody is named for any of them: "drivers
+       cancelled 0, 0.0% of the bookings they accepted" was untrue. */
+    const unsaid = num(t.unattributed) === num(t.cancelled);
+    const from = [...new Set((d.rows || []).flatMap((r) => r.unattributed_platforms || []))].map(sourceLabel);
+    const riders = !num(t.by_rider) ? 'No rider cancelled one.' : num(t.cancelled) === 1 ? 'The rider cancelled it.' : `Riders cancelled ${num(t.by_rider) === num(t.cancelled) ? 'all' : P((num(t.by_rider) / num(t.cancelled)) * 100, 0)} of them.`;
+    const text = unsaid ? `${lead} ${from.length ? andList(from) : 'The platform'} ${from.length > 1 ? 'do' : 'does'} not say who cancelled.`
+      : `${lead} ${riders} `
+      + (num(t.dropped) ? `Drivers cancelled ${F(t.dropped)} after accepting${num(A.rate_pct) != null ? `, ${P(A.rate_pct, 1)} of the bookings they accepted` : ''}.`
+        : `No driver cancelled after accepting${num(t.unattributed) ? ' on the platforms that say who' : ''}.`);
     const five = (d.rows || []).filter((r) => num(r.dropped) >= 5).length;
     const acts = [];
     if (five) acts.push(act(`${C(five, 'driver')} each cancelled 5 or more bookings after accepting: call them`, ctx.href('cancellations'), 'canc-drivers'));
     return { text, basis: `Basis: every booking on ${scopeWords(ctx)}. A Bolt offer the driver never took is not an accepted booking.`,
-      acts, none: 'Nothing to act on: no driver cancelled 5 or more bookings after accepting.' };
+      acts, none: unsaid ? 'Nothing to act on here: who cancelled is not known.' : 'Nothing to act on: no driver cancelled 5 or more bookings after accepting.' };
   },
 
   /* #roster — "Who on the books is not earning, and why?"
@@ -804,7 +810,7 @@ export const RULES = {
     const parts = [`${F(idle)} ${plural(idle, 'is', 'are')} idle`, `${F(never)} never started`,
       waiting ? `${F(waiting)} ${plural(waiting, 'is', 'are')} onboarding or refused` : null,
       blocked ? `${F(blocked)} ${plural(blocked, 'is', 'are')} blocked on every platform${holding ? ` (${F(holding)} still ${holding === 1 ? 'holds' : 'hold'} a car)` : ''}` : null,
-      unread ? `${F(unread)} cannot be told` : null].filter(Boolean);
+      unread ? `the status of ${F(unread)} is not known` : null].filter(Boolean);
     const text = `${C(people, 'driver')} on the books. ${F(working)} drove ${winPhrase(ctx.win)}, `
       + `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}.`;
     const acts = [];
@@ -966,7 +972,7 @@ export const RULES = {
     const late = (v.stopped || []).filter((s) => !s.waiting);
     if (late.length) acts.push(act(`${C(late.length, 'day')} with no cash reminder sent: ask for that day’s cash by hand`, ctx.href('messages'), 'Daily cash hand-in run'));
     if (!decided) return { text: `${when}, no text to a driver was sent or held back.`, acts, none: 'Nothing to act on in these days.' };
-    return { text: `${when}, ${C(c.sent, 'text')} went to drivers; ${F(c.delivered)} ${c.delivered === 1 ? 'is' : 'are'} confirmed delivered. ${c.failed ? F(c.failed) : 'None'} failed and ${c.held ? F(c.held) : 'none'} ${c.held === 1 || !c.held ? 'was' : 'were'} held back.${why}`,
+    return { text: `${when}, ${C(c.sent, 'text')} went to drivers${c.sent ? `; ${c.delivered ? F(c.delivered) : 'none'} ${c.delivered > 1 ? 'are' : 'is'} confirmed delivered` : ''}.${c.queued ? ` ${F(c.queued)} ${c.queued === 1 ? 'is' : 'are'} queued.` : ''} ${c.failed ? F(c.failed) : 'None'} failed and ${c.held ? F(c.held) : 'none'} ${c.held === 1 || !c.held ? 'was' : 'were'} held back.${why}`,
       basis: 'Basis: every text the product decided on in these days, Dubai time. Staff codes are not counted.',
       acts, none: 'Nothing to act on: no text failed and no number is shared by two people.' };
   },

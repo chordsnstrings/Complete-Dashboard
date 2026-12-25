@@ -354,7 +354,7 @@ await (async () => {
         bar: [...document.querySelectorAll('#filters select, #filters .chip')].filter((x) => x.offsetParent).length };
     });
     check('…the first line answers it: the days, sent, delivered, held and why',
-      /From \d+ \w+ \d{4} to \d+ \w+ \d{4}, 2 texts went to drivers; 1 is confirmed delivered\. None failed and 1 was held back\. The most common reason \(1\): this number is also on another person’s record/.test(m.answer), m.answer.slice(0, 500));
+      /From \d+ \w+ \d{4} to \d+ \w+ \d{4}, 2 texts went to drivers; 1 is confirmed delivered\. 1 is queued\. None failed and 1 was held back\. The most common reason \(1\): this number is also on another person’s record/.test(m.answer), m.answer.slice(0, 500));
     check('…the tile says sent AND delivered', /delivered 1 \(report received\)/.test(await page.locator('#view .kpis.glance').innerText()));
     check('…the daily run is a table of days, its reasons in words and never a code key',
       /Drivers who took cash/i.test(m.runs) && /AED 61\.50/.test(m.runs) && /also on another person’s record/.test(m.runs)

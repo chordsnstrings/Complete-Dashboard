@@ -54,6 +54,13 @@ const NAME = {
   declined: 'Offers declined or missed (Bolt only)',
 };
 const share = (a, b) => (Number(b) ? `${((Number(a) / Number(b)) * 100).toFixed(1)}%` : null);
+/* Every cancellation of a row (or of the page) came from a platform that does
+   not say who cancelled. A 0 beside it, for the rider or for the driver, would
+   be a count nobody made: with Yango alone chosen the page said the drivers
+   had cancelled none (review of 2026-12-25). */
+const unsaid = (r) => Number(r.cancelled) > 0 && Number(r.unattributed) === Number(r.cancelled);
+const noBolt = (d) => d.on_offer_channel?.drivers === 0;
+const NOT_SAID = '<span class="dim" title="The platform does not say who cancelled">not reported</span>';
 /* "(Yango)" is said from the rows: whichever platforms filed a cancellation
    with nobody named. */
 const partyName = (up) => `Party not reported${up.length ? ` (${up.map(sourceLabel).join(', ')})` : ''}`;
@@ -113,6 +120,14 @@ export async function renderCancellations(root) {
   const up = [...new Set(rows.flatMap((r) => r.unattributed_platforms || []))].sort();
   answer(root, 'cancellations', { d });
 
+  /* No booking at all: six tiles of 0 would be six measurements of nothing. */
+  if (A.bookings === 0) {
+    const p = panel('Drivers with a cancelled booking', '');
+    p.body.append(note('No booking is on record for these dates, so there is nothing to have been cancelled.'));
+    root.append(p.panel);
+    pageFoot({ colophon: [windowLabel(), 'no booking on record'] }, root);
+    return;
+  }
   const hist = await histP;
   /* The dates beside the name of the window: "This month" alone is a different
      set of days for every reader who opens it. */
@@ -120,29 +135,35 @@ export async function renderCancellations(root) {
   const on = d.on_offer_channel || {}, off = d.off_offer_channel || {};
   const split = [on.rate_pct != null ? `Bolt drivers ${pct(on.rate_pct, 1)}` : null,
     off.rate_pct != null ? `others ${pct(off.rate_pct, 1)}` : null].filter(Boolean).join(' · ');
-  const noneOwn = rows.filter((r) => !r.dropped).length;
+  /* "Cancelled none themselves" only of drivers whose every cancellation names
+     somebody else: a Yango cancellation could be theirs. */
+  const noneOwn = rows.filter((r) => !r.dropped && !r.unattributed).length;
+  const quiet = unsaid(t), says = `${andList(up.map(sourceLabel))} ${up.length === 1 ? 'does' : 'do'} not say who`;
   glance(band.tilesHost, bandTiles([
     { label: NAME.rate, hero: true, value: A.rate_pct == null ? '—' : pct(A.rate_pct, 1),
-      na: A.rate_pct != null ? null : A.accepted === 0 ? 'No accepted booking in these dates, so there is nothing to divide by.'
+      na: A.rate_pct != null ? null : quiet ? `${says} cancelled, so it cannot be worked out.` : A.accepted === 0 ? 'No accepted booking in these dates, so there is nothing to divide by.'
         : 'The fleet’s accepted bookings did not come with this answer.',
       sub: split || null },
     { label: NAME.all, value: fmt(t.cancelled), ...lineFor(hist, 'cancelled'),
       ...(A.cancel_pct != null ? { sub: `${pct(A.cancel_pct, 1)} of ${fmt(A.with_outcome)} bookings` } : {}) },
-    { label: NAME.rider, value: fmt(t.by_rider), sub: t.cancelled ? `${share(t.by_rider, t.cancelled)} of cancellations` : null },
-    { label: NAME.dropped, value: fmt(t.dropped),
+    quiet ? { label: NAME.rider, value: '—', na: `${says} cancelled` } : { label: NAME.rider, value: fmt(t.by_rider), sub: t.cancelled ? `${share(t.by_rider, t.cancelled)} of cancellations` : null },
+    quiet ? { label: NAME.dropped, value: '—', na: `${says} cancelled` } : { label: NAME.dropped, value: fmt(t.dropped),
       sub: !rows.length ? null : `${t.cancelled ? `${share(t.dropped, t.cancelled)} of cancellations` : ''}${noneOwn ? ` · ${countOf(noneOwn, 'driver')} cancelled none themselves` : ''}` },
-    { label: NAME.declined, value: fmt(t.declined), sub: 'no rider was left waiting' },
+    /* Bolt alone files an offer, so with no Bolt booking in these dates there
+       is nothing to count: a 0 would read as offers always taken. */
+    noBolt(d) ? { label: NAME.declined, value: '—', na: 'No Bolt booking in these dates' }
+      : { label: NAME.declined, value: fmt(t.declined), sub: Number(t.declined) ? 'no rider was left waiting' : null },
     /* Rendered even at zero — a zero here means "every platform in these dates
        names who cancelled", which is a fact worth having, and a tile that
        vanishes at zero leaves a reader unsure whether it was measured. */
     { label: partyName(up), value: fmt(t.unattributed || 0),
-      sub: t.unattributed ? `${up.map(sourceLabel).join(' and ')} ${up.length === 1 ? 'does' : 'do'} not say who` : 'every platform said who' },
+      sub: t.unattributed ? says : t.cancelled ? 'every platform said who' : 'nothing was cancelled' },
   ]).tiles);
 
   if (!rows.length) {
     const p = panel('Drivers with a cancelled booking', '');
-    p.body.append(note(A.bookings ? `None of the ${countOf(A.bookings, 'booking')} in these dates was cancelled.`
-      : 'No booking is on record for these dates, so there is nothing to have been cancelled.'));
+    p.body.append(note(A.bookings === 1 ? 'The one booking in these dates was not cancelled.'
+      : A.bookings ? `None of the ${countOf(A.bookings, 'booking')} in these dates was cancelled.` : 'No booking was cancelled in these dates.'));
     root.append(p.panel);
     cancAbsence(root, d, up);
     return;
@@ -171,7 +192,7 @@ function cancWho(root, d, t, rows, up) {
     { who: 'Driver, after accepting', n: Number(t.dropped) || 0 },
     { who: 'Offer declined or missed (Bolt)', n: Number(t.declined) || 0 },
     { who: partyName(up), n: Number(t.unattributed) || 0 },
-  ];
+  ].filter((x, i) => i === 3 || (!unsaid(t) && !(i === 2 && noBolt(d))));
   a.body.append(tableFrom(lines, [
     { label: 'Who cancelled', key: 'who' },
     { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
@@ -184,6 +205,7 @@ function cancWho(root, d, t, rows, up) {
     { label: `Cancelled after accepting, Uber: ${fmt(sum('driver_cancelled_uber'))}`, n: sum('driver_cancelled_uber'), c: '--c-uber' },
     { label: `Cancelled after accepting, Bolt: ${fmt(sum('driver_after_accept'))}`, n: sum('driver_after_accept'), c: '--c-bolt' },
   ].filter((x) => x.n > 0);
+  if (unsaid(t)) { b.body.append(note(`Not known: ${andList(up.map(sourceLabel))} ${up.length === 1 ? 'does' : 'do'} not say who cancelled.`)); return; }
   if (!parts.length) { b.body.append(note('No driver cancelled a booking or declined an offer in these dates.')); return; }
   const box = el('div'); b.body.append(box);
   stackedBar(box, parts, { colorFor: (x) => x.c, aria: 'What the drivers did' });
@@ -194,7 +216,7 @@ function cancWho(root, d, t, rows, up) {
 function cancTable(root, d, t, rows, up) {
   const A = d.all || {};
   const p = panel('Drivers with a cancelled booking',
-    'Most cancelled after accepting first. The rate is that count out of the bookings they accepted.', 'canc-drivers');
+    'Most cancelled after accepting first. The rate is out of the bookings they accepted.', 'canc-drivers');
   root.append(p.panel);
   /* The list, or the same drivers with their phone numbers. The number is what
      somebody RINGING needs and nobody reading does; it stood in the third
@@ -204,7 +226,7 @@ function cancTable(root, d, t, rows, up) {
   const btn = (label) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; bar.append(b); return b; };
   const bList = btn('Cancellations'), bCall = btn('Phone list');
   const view = rows.map((r) => ({ ...r,
-    rate: r.accepted ? (r.dropped / r.accepted) * 100 : null,
+    rate: r.accepted && !unsaid(r) ? (r.dropped / r.accepted) * 100 : null,
     declined: r.on_offer_channel ? r.declined : null }));
   const driver = { label: 'Driver', key: 'driver_name',
     /* driver_ext_id, not driver_ext_ids[0]: the endpoint returns a stable
@@ -223,17 +245,18 @@ function cancTable(root, d, t, rows, up) {
     } };
   const own = { label: NAME.dropped, key: 'dropped', num: true,
     absent: 'A blank here is a driver who cancelled no booking they had accepted.',
-    render: (r) => (r.dropped
+    render: (r) => (unsaid(r) ? NOT_SAID : r.dropped
       ? `<span title="${esc(droppedDetail(r) || '')}"${r.dropped >= 5 ? ' style="font-weight:600"' : ''}>${fmt(r.dropped)}</span>`
       : '0') };
   const rate = { label: NAME.rate, key: 'rate', num: true,
-    render: (r) => (r.rate == null ? '<span class="dim">no accepted booking</span>' : pct(r.rate, 1)) };
+    render: (r) => (r.rate == null ? (unsaid(r) ? NOT_SAID : '<span class="dim">no accepted booking</span>') : pct(r.rate, 1)) };
+  const own_ = (n) => (unsaid(t) ? '' : fmt(n)), offers = noBolt(d) ? '' : fmt(t.declined);
   const drawList = () => tableFrom(view, [
     driver,
     { label: 'Bookings', key: 'bookings', num: true },
     own, rate,
     { label: NAME.declined, key: 'declined', num: true, render: declinedCell },
-    { label: NAME.rider, key: 'by_rider', num: true },
+    { label: NAME.rider, key: 'by_rider', num: true, render: (r) => (unsaid(r) ? NOT_SAID : fmt(r.by_rider)) },
     { label: partyName(up), key: 'unattributed', num: true,
       absent: 'A blank here is a driver whose platforms all said who cancelled.',
       render: (r) => (r.unattributed
@@ -249,12 +272,12 @@ function cancTable(root, d, t, rows, up) {
        rows the server ordered, so the two must name the same column. */
   ], { sortable: true, defaultSort: { key: 'dropped', dir: 'desc' },
     foot: [
-      { driver_name: `These ${countOf(rows.length, 'driver')}`, bookings: fmt(rows.reduce((a, r) => a + (r.bookings || 0), 0)),
-        dropped: fmt(t.dropped), rate: share(t.dropped, rows.reduce((a, r) => a + (r.accepted || 0), 0)) || '',
-        declined: fmt(t.declined), by_rider: fmt(t.by_rider), unattributed: fmt(t.unattributed || 0), cancelled: fmt(t.cancelled) },
-      ...(A.bookings != null ? [{ driver_name: `All ${countOf(A.drivers, 'driver')} with a booking`, bookings: fmt(A.bookings),
-        dropped: fmt(A.dropped), rate: A.rate_pct == null ? '' : pct(A.rate_pct, 1),
-        declined: fmt(t.declined), by_rider: fmt(t.by_rider), unattributed: fmt(t.unattributed || 0), cancelled: fmt(A.cancelled) }] : []),
+      { driver_name: rows.length === 1 ? 'This driver' : `These ${countOf(rows.length, 'driver')}`, bookings: fmt(rows.reduce((a, r) => a + (r.bookings || 0), 0)),
+        dropped: own_(t.dropped), rate: unsaid(t) ? '' : share(t.dropped, rows.reduce((a, r) => a + (r.accepted || 0), 0)) || '',
+        declined: offers, by_rider: own_(t.by_rider), unattributed: fmt(t.unattributed || 0), cancelled: fmt(t.cancelled) },
+      ...(A.bookings != null ? [{ driver_name: A.drivers === 1 ? 'The one driver with a booking' : `All ${countOf(A.drivers, 'driver')} with a booking`, bookings: fmt(A.bookings),
+        dropped: own_(A.dropped), rate: A.rate_pct == null ? '' : pct(A.rate_pct, 1),
+        declined: offers, by_rider: own_(t.by_rider), unattributed: fmt(t.unattributed || 0), cancelled: fmt(A.cancelled) }] : []),
     ] });
   /* The only thing on this page that may build a tel: href — ui.js's
      dialable() puts a stored 971… into E.164 so the phone actually dials, and
@@ -300,7 +323,8 @@ function cancByDriver(root, d, rows) {
     'Cancelled by the driver after accepting, out of the bookings they accepted. Highest first.', 'canc-rate');
   root.append(p.panel);
   if (!all.length) {
-    p.body.append(note(`No driver cancelled ${CHART_MIN} or more bookings after accepting in these dates.`));
+    p.body.append(note(unsaid(d.totals || {}) ? 'Not known: the platform does not say who cancelled.'
+      : `No driver cancelled ${CHART_MIN} or more bookings after accepting in these dates.`));
     return;
   }
   const top = all.slice(0, CHART_MAX), max = top[0].n;
@@ -343,9 +367,11 @@ function cancByGroup(root, d) {
     { label: 'Group', key: 'who' },
     { label: 'Drivers', key: 'drivers', num: true },
     { label: 'Accepted bookings', key: 'accepted', num: true, render: (r) => fmt(r.accepted) },
-    { label: NAME.dropped, key: 'dropped', num: true, render: (r) => fmt(r.dropped) },
-    { label: NAME.rate, key: 'rate_pct', num: true, render: (r) => (r.rate_pct == null ? '—' : pct(r.rate_pct, 1)) },
-  ], { compact: true, foot: { who: 'The whole fleet', drivers: fmt(A.drivers), accepted: fmt(A.accepted), dropped: fmt(A.dropped),
+    /* A group with accepted bookings and no rate is one whose every
+       cancellation came with nobody named. */
+    { label: NAME.dropped, key: 'dropped', num: true, render: (r) => (r.rate_pct == null ? NOT_SAID : fmt(r.dropped)) },
+    { label: NAME.rate, key: 'rate_pct', num: true, render: (r) => (r.rate_pct == null ? NOT_SAID : pct(r.rate_pct, 1)) },
+  ], { compact: true, foot: { who: 'The whole fleet', drivers: fmt(A.drivers), accepted: fmt(A.accepted), dropped: A.rate_pct == null ? '' : fmt(A.dropped),
     rate_pct: A.rate_pct == null ? '' : pct(A.rate_pct, 1) } }));
 }
 
@@ -355,9 +381,9 @@ function cancAbsence(root, d, up) {
   const t = d.totals || {};
   const host = el('div'); root.append(host);
   absenceBand(host, [
-    { label: 'Who cancelled', hl: !!t.unattributed, fig: t.unattributed ? `${fmt(t.unattributed)} not said` : null, none: 'Always said',
+    { label: 'Who cancelled', hl: !!t.unattributed, fig: t.unattributed ? `${fmt(t.unattributed)} not said` : null, none: t.cancelled ? 'Always said' : 'Nothing cancelled',
       why: t.unattributed ? `${andList(up.map(sourceLabel))} ${up.length === 1 ? 'does' : 'do'} not say who cancelled.`
-        : 'Every platform here says who cancelled.' },
+        : t.cancelled ? 'Every platform here says who cancelled.' : 'No booking was cancelled in these dates.' },
     { label: 'Offers on other platforms', fig: null, none: 'Not sent',
       why: 'Only Bolt sends the offers a driver declined or missed.' },
   ], { name: 'Not measured' });

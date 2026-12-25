@@ -564,9 +564,9 @@ const HR_PEOPLE = [
   hrPerson({ fleet_id: 'ecosine', employee_id: 'D105', name: 'Testperson Unmatched', match_basis: 'none',
     unmatched_ids: [
       { platform: 'bolt', ext_id: 'b0b0b0b0-0000-4000-8000-000000000105', column: 'bolt_id',
-        reason: 'Bolt files this id only in its list of drivers, and it refuses that list for Ecosine, so the id cannot be matched yet' },
+        reason: 'Bolt refuses Ecosine the driver list that carries it' },
       { platform: 'yay', ext_id: 'd0d0000000000000000000105', column: 'yay_id',
-        reason: 'FleetMirror does not collect YAY, so there is nothing to match the id to' }],
+        reason: 'FleetMirror does not collect YAY' }],
     documents: hrDocs([300, 300, 300, null, 80]) }),
   hrPerson({ fleet_id: 'egari', employee_id: 'EG202', name: drivers[5],
     accounts: [{ platform: 'uber', ext_id: 'drv-5', via: 'uber_id', fleet_id: 'egari', name: drivers[5], person_id: 406 }],
@@ -2640,7 +2640,7 @@ const SMS_WHY = {
   channel_not_collected: 'Every channel this driver took cash on yesterday failed to collect, so there is no certain amount to ask for. Cash on a channel that did collect is always sent.',
   driver_not_certain: 'The evidence does not name exactly one driver on fresh information.',
   card_sheet_not_ready: 'The card payments sheet still did not include the day by 20:00 Dubai, so no reminder was sent: an amount with that day’s card payments left in would ask drivers for cash they no longer hold.',
-  dry_run: 'Dry run: decided and written here, not sent. Switch the goal texts to On in Access → Settings to send them.',
+  dry_run: 'Dry run: decided and written here, not sent. Set “today’s trip goal” to On in Access → Settings to send them.',
 };
 app.get('/api/sms/log', (req, r) => {
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();

@@ -887,7 +887,7 @@ if (want('roster')) {
     check('the headcount is an addition: records, less second records, plus those on no list, is the Drivers page',
       hc && hc.body.length === 5 && hc.body[0][1] === n(t.records) && hc.body[1][1] === `−${n(t.records - t.people)}` && hc.body[2][1] === n(t.people)
       && hc.body[3][1] === n(t.off_roster) && hc.body[4][1] === n(t.people + t.off_roster), JSON.stringify(hc?.body));
-    check('…and the possible duplicates are counted there with a link to review them', /Possible duplicate records, to review|shares its name/.test(hc?.text || '')
+    check('…and the possible duplicates are counted there with a link to review them', /Possible duplicate records, to review|shares a name with somebody who has/.test(hc?.text || '')
       && (!/to review/.test(hc.text) || hc.links.some((h) => /same-person/.test(h))), hc?.text);
     const st = await panelBy(page, 'Status of every driver');
     check('the statuses: one bar, no ring, every part opening its drivers', s.rings === 0 && st.segs.length > 0
@@ -913,7 +913,7 @@ if (want('roster')) {
     const noReason = P.filter((r) => !r.reason).length;
     check('not measured: the drivers with no reason counted, company accounts and Net Revenue said to be missing with the reason',
       ab['Platform’s reason for a status']?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one') && /No platform marks one/.test(ab['Company accounts']?.why || '')
-      && /before each platform’s commission/.test(ab['Net Revenue per driver']?.why || '') && ab['Who is one person']?.why === d.caveat, JSON.stringify(s.abs));
+      && /before commission/.test(ab['Net Revenue per driver']?.why || '') && /same name, or confirmed on Possible duplicates/.test(ab['Who is one person']?.why || ''), JSON.stringify(s.abs));
     const words = await page.evaluate(() => document.querySelector('#view').textContent);
     check('no word on the page that only this codebase knows', !JARGON.test(words), (words.match(JARGON) || [])[0]);
     check('the colophon names the window and the roster', new RegExp(`${n(t.people)} on the books`).test(s.colophon), s.colophon);
@@ -940,7 +940,7 @@ if (want('roster')) {
     check('idle: idle for longest, the oldest last booking first, ink bars', dp && JSON.stringify(dp.bars.map((b) => b[1])) === JSON.stringify(P.map((r) => `${r.days_since_last_trip} days`))
       && dp.bars.every((b) => /--mk-fill/.test(b[2])), JSON.stringify([dp?.bars, P.map((r) => r.days_since_last_trip)]));
     const loose = await page.evaluate(() => [...document.querySelectorAll('#view > * .note, #view .stack > .note')].map((x) => x.textContent));
-    check('idle: "widen the dates" said once, in the band', /Widen the dates before you act/.test(s.abs.find((a) => a.label === 'Why they took no booking')?.why || '')
+    check('idle: "widen the dates" said once, in the band', /Widen the dates first/.test(s.abs.find((a) => a.label === 'Why they took no booking')?.why || '')
       && !loose.some((x) => /Widen the dates/.test(x)), JSON.stringify(loose));
     await ctx.close();
   }
@@ -955,7 +955,7 @@ if (want('roster')) {
     });
     check('blocked: who holds a car, the plates linked, said once', !holding.length
       || (r.cell && r.links > 0 && r.fig === `${holding.length} of ${P.length}` && !r.loose), JSON.stringify(r));
-    check('blocked: no cost is claimed that is not recorded', !holding.length || (/are not recorded in FleetMirror/.test(r.why) && !/depreciat/.test(r.why)), r.why);
+    check('blocked: no cost is claimed that is not recorded', !holding.length || (/at what cost, is not recorded/.test(r.why) && !/depreciat/.test(r.why)), r.why);
     await ctx.close();
   }
   {
@@ -1342,7 +1342,7 @@ if (want('hr-roster')) {
     check('the age of HR’s dates is the first thing under the answer', /^HR data as of \d+ \w+ \d{4}, 1 day old\.$/.test(asOf), asOf);
     const ex = await page.evaluate(() => { const p = document.querySelector('[data-panel="hr-expiry"]'); return { foot: [...p.querySelectorAll('tfoot td')].map((x) => x.textContent.trim()), text: p.textContent, cmp: p.querySelector('[data-hr="compliance"]')?.textContent, to: p.querySelector('[data-hr="compliance"] a')?.getAttribute('href') }; });
     check('the documents table is totalled, says who has no date, and why Compliance counts more', ex.foot[0] === 'All documents' && ex.foot.at(-1) === n(t.on_list * 5)
-      && ex.text.includes(`no visa date for ${t.expiring.visa.missing} people`) && /dates platforms hold for drivers HR has no date for/.test(ex.cmp) && /#compliance/.test(ex.to), JSON.stringify(ex));
+      && ex.text.includes(`no visa date for ${t.expiring.visa.missing} people`) && /adds platform dates for drivers without an HR date/.test(ex.cmp) && /#compliance/.test(ex.to), JSON.stringify(ex));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const cells = await page.evaluate(() => ({ tags: document.querySelectorAll('[data-hr="roster-table"] td .tag.ok, [data-hr="roster-table"] td .tag.warn, [data-hr="roster-table"] td .tag.err').length,
       neg: [...document.querySelectorAll('[data-hr="roster-table"] td span[style*="--sem-neg"]')].map((x) => x.textContent) }));

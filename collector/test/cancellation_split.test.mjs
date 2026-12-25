@@ -149,6 +149,10 @@ check('and names which channels file an offer at all, rather than the page guess
   const y = (await get('/api/cancellations?from=2026-08-01&to=2026-08-31&platform=yango')).body;
   check('the platform chip narrows the rows, the totals and the fleet figures',
     y.totals.cancelled === 5 && y.rows.length === 1 && y.all.bookings === 25 && y.platform === 'yango', JSON.stringify([y.totals, y.all]));
+  /* Review of 2026-12-25: five cancellations, none with a party named, and the
+     route answered rate_pct 0, which the page printed as "0.0%". */
+  check('…with every cancellation unattributed, the driver cancellation rate is null, never 0%',
+    y.totals.unattributed === y.totals.cancelled && y.all.rate_pct === null && y.off_offer_channel.rate_pct === null && y.all.cancel_pct === 20, JSON.stringify(y.all));
   const e = (await get('/api/cancellations?from=2026-08-01&to=2026-08-31&fleet=egari')).body;
   check('and so does the fleet chip: no booking in that fleet is nothing to divide by, not 0%',
     e.rows.length === 0 && e.all.bookings === 0 && e.all.rate_pct === null && e.all.cancel_pct === null, JSON.stringify(e.all));

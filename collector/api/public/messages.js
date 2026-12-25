@@ -253,7 +253,9 @@ function logTiles(c, staff) {
 }
 
 async function renderLog(root, kind, staff) {
-  const hold = el('div'); root.append(hold);
+  /* 'stack' for the space between panels: in a bare div each heading's rule
+     stood on the last line of the panel above it. */
+  const hold = el('div', 'stack'); root.append(hold);
   const draw = async () => {
     hold.replaceChildren();
     loading(hold);
@@ -331,7 +333,7 @@ async function renderNext(root) {
   root.append(p.panel);
   const btns = el('div', 'chips');
   btns.innerHTML = PREVIEWS.map(([k, l]) => `<button type="button" class="chip" data-k="${k}">${l}</button>`).join(' ');
-  const out = el('div');
+  const out = el('div', 'stack');
   out.dataset.msgOut = '';
   p.body.append(btns, out);
   const driver = { label: 'Driver', key: 'person', render: (x) => entity('driver', `p${x.person}`, x.name || 'name not on file') };
@@ -404,7 +406,7 @@ async function renderNext(root) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Whether the real run will do this', fig: null, none: 'Not knowable now',
-      why: 'The real run decides when it is due, from what has arrived by then. A late Uber catch-up or a new journey changes it.' },
+      why: 'The real run decides later, from the data that has arrived by then.' },
   ]);
   await run('cash');
 }
@@ -454,9 +456,12 @@ function absence(host, d, staff) {
       why: left ? `The page lists the newest ${fmt(LOG_LIMIT)}. The tiles count all of them.` : 'Every message of these days is in the list above.' },
     { label: 'Sent with no delivery report', hl: c.no_report > 0, fig: c.no_report ? `${fmt(c.no_report)} of ${fmt(c.sent)}` : null,
       none: c.sent ? 'Every one reported' : 'Nothing sent',
-      why: 'The SMS provider is asked for a report for two days. Without one, a text is only known to have been accepted.' },
-    { label: 'SMS cost in AED', fig: null, none: c.cost > 0 ? `Provider’s total ${Number(c.cost).toFixed(3)}, no currency` : 'No charge reported',
-      why: 'The SMS provider reports a charge for each text but not its currency, so it cannot be booked as an expense.' },
+      why: c.sent ? 'Reports are asked for two days. Without one, a text is only known as accepted.' : 'No text was sent in these days.' },
+    { label: 'SMS cost in AED', fig: null, none: c.cost > 0 ? `Provider’s total ${Number(c.cost).toFixed(3)}, no currency` : c.sent ? 'No charge reported' : 'Nothing sent',
+      /* Three cases, three reasons: with nothing charged it still said "the
+         provider reports a charge for each text". */
+      why: c.cost > 0 ? 'The provider gives no currency with its charge, so it cannot be booked yet.'
+        : c.sent ? 'The provider sent no charge for these texts.' : 'No text was sent in these days.' },
     ...(staff ? [{ label: 'What a staff code said', fig: null, none: 'Never kept',
       why: 'Only that a code went, and to which number, is recorded.' }] : []),
   ]);

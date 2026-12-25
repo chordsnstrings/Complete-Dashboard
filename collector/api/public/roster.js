@@ -104,6 +104,12 @@ const FILTER = {
   blocked: (x) => x.category === 'blocked',
 };
 const share = (a, b) => (b ? `${((a / b) * 100).toFixed(1)}%` : null);
+/* With a platform or fleet chosen, an empty list says nothing about whether the
+   platforms have sent theirs: "no platform has sent its list yet" was printed
+   under a chip naming one that lists nobody (review of 2026-12-25). */
+const nobodyListed = () => (state.platform || state.fleet
+  ? 'Nobody is on a platform’s list of drivers for the platform and fleet chosen above.'
+  : 'No platform has sent its list of drivers yet. It appears after the next collection.');
 
 export async function renderRoster(root) {
   const tab = ROSTER_TABS.some((t) => t.id === state.param) ? state.param : 'all';
@@ -117,6 +123,9 @@ export async function renderRoster(root) {
   host.innerHTML = '';
   answer(root, 'roster', d);
   const t = d.totals;
+  /* Before the tiles: "0 of the 0 drivers on the books" and seven zeros over
+     nobody were seven measurements of an empty list. */
+  if (!d.people.length) { host.append(note(nobodyListed())); return; }
   const AKB = glanceBand(host, windowLabel());
 
   /* Only people who have produced nothing are given a possible duplicate. Two
@@ -162,12 +171,6 @@ export async function renderRoster(root) {
   ];
   glance(AKB.tilesHost, bandTiles(TILES).tiles);
 
-  if (!d.people.length) {
-    host.append(note('No platform has sent its list of drivers yet. Uber sends it with the driver status '
-      + 'and Bolt with its driver list, so it appears after the next collection.'));
-    return;
-  }
-
   if (tab === 'all') {
     headcount(host, t, people, d.people_basis);
     statusBar(host, d.people);
@@ -187,14 +190,15 @@ export async function renderRoster(root) {
   }
 
   const TITLE = {
-    all: ['Everyone on the books', 'Every person a platform lists as a driver, whether or not they have ever driven.'],
-    pipeline: ['Never driven and onboarding', 'Drivers with no booking yet, drivers waiting to start, and drivers a '
-      + 'platform refused. The Status column says which.'],
-    idle: ['Idle: allowed to work, no booking', 'Allowed to work on at least one platform, with no booking in these dates.'],
-    blocked: ['Blocked on every platform', 'Every platform this person holds an account on refuses them work.'],
+    /* Short: a line over 15 words is cut to its first half (focus.js), and the
+       half it lost here was which dates the money is for. */
+    all: ['Everyone on the books', 'Everyone a platform lists.'],
+    pipeline: ['Never driven and onboarding', 'Waiting, refused or never started.'],
+    idle: ['Idle: allowed to work, no booking', 'No booking in these dates.'],
+    blocked: ['Blocked on every platform', 'Refused by every platform.'],
   };
   const [rTitle, rSub] = TITLE[tab] || TITLE.all;
-  const rp = panel(`${rTitle}: ${countOf(shown.length, 'driver')}`, `${rSub} Dates for the bookings and money: ${windowLabel()}.`, 'roster-table');
+  const rp = panel(`${rTitle}: ${countOf(shown.length, 'driver')}`, `${rSub} Bookings and money: ${windowLabel()}.`, 'roster-table');
   host.append(rp.panel);
   const rosterTable = tableFrom(shown, columns(shown), { sortable: true, sortId: 'roster', defaultSort: { key: 'trips', dir: 'desc' },
     foot: totalRow(shown) });
@@ -299,9 +303,9 @@ function headcount(host, t, people, basis) {
   ].filter(Boolean)));
   if (basis) p.body.append(note(basis));
   p.body.append(el('p', 'cap', twins
-    ? `Possible duplicate records, to review: <b>${fmt(twins)}</b>. Each shares every word of a name with a driver who works. They are counted as `
-      + `separate people until somebody confirms them on <a href="${href('same-person')}">Same person</a>.`
-    : 'No record here shares its name with a driver who works.'));
+    ? `Possible duplicate records, to review: <b>${fmt(twins)}</b>. Each shares every word of a name with somebody who has driven. They are counted as `
+      + `separate people until somebody confirms them on <a href="${href('same-person')}">Possible duplicates</a>.`
+    : 'Nobody here who has never driven shares a name with somebody who has.'));
 }
 
 /* What everyone is doing: one bar with the counts written on it, so it adds
@@ -396,11 +400,10 @@ function carsHeld(shown) {
   const per = new Map();
   holding.forEach((x) => (x.plates || []).forEach((p2) => per.set(p2, (per.get(p2) || 0) + 1)));
   const plates = [...per.entries()].sort((a, b) => b[1] - a[1]);
-  return { n: holding.length, html: `${countOf(holding.length, 'blocked driver')} still ${plural(holding.length, 'has', 'have')} a car, across `
-    + `${countOf(plates.length, 'car')}: `
+  return { n: holding.length, html: `${countOf(holding.length, 'blocked driver')} still ${plural(holding.length, 'has', 'have')} ${plates.length === 1 ? 'a car' : countOf(plates.length, 'car')}: `
     + plates.slice(0, 12).map(([p2, k]) => entity('vehicle', p2, p2) + (k > 1 ? ` <span class="dim">(${k} drivers)</span>` : '')).join(', ')
     + (plates.length > 12 ? ` <span class="dim">and ${fmt(plates.length - 12)} more</span>` : '')
-    + '. What a car standing idle costs, and since which day each has been held while blocked, are not recorded in FleetMirror.' };
+    + '. Since when, and at what cost, is not recorded.' };
 }
 function rosterAbsence(host, d, shown, tab, held = null) {
   const noReason = shown.filter((r) => !r.reason).length;
@@ -408,15 +411,15 @@ function rosterAbsence(host, d, shown, tab, held = null) {
     { label: 'Platform’s reason for a status', fig: noReason ? `${fmt(noReason)} of ${fmt(shown.length)}` : null, none: 'Every driver has one',
       why: noReason ? `${countOf(noReason, 'driver')} ${plural(noReason, 'carries', 'carry')} no reason. A platform gives one only when it blocks somebody.` : 'Every driver here carries a reason.' },
     { label: `${T.NET_REVENUE} per driver`, fig: null, none: 'Not on this page',
-      why: `${T.GROSS_REVENUE} here is before each platform’s commission. What is left after it is on the driver’s own page, under Money.` },
+      why: `${T.GROSS_REVENUE} here is before commission. The driver’s page has ${T.NET_REVENUE}, under Money.` },
     { label: 'Company accounts', fig: null, none: 'Not marked',
-      why: 'An account a platform opened for the company, not for a person, is counted as a driver here. No platform marks one.' },
-    { label: 'Who is one person', fig: null, none: 'By name, then by review', why: d.caveat || 'Platform accounts with the same name are counted as one person.' },
+      why: 'An account opened for the company counts as a driver here. No platform marks one.' },
+    { label: 'Who is one person', fig: null, none: 'By name, then by review', why: 'Records with the same name, or confirmed on Possible duplicates, count as one person.' },
   ];
   if (held) cells.unshift({ label: 'Blocked but holding a car', hl: true, fig: `${fmt(held.n)} of ${fmt(shown.length)}`, html: true, why: held.html });
   if (tab === 'idle') {
     cells.unshift({ label: 'Why they took no booking', fig: null, none: 'Not recorded',
-      why: 'A driver on leave and a driver who has quietly stopped look the same in a short period. Widen the dates before you act on it.' });
+      why: 'A driver on leave looks the same as one who stopped. Widen the dates first.' });
   }
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, cells);
@@ -438,11 +441,11 @@ async function rosterStates(host) {
     { label: 'Platforms that send no status', value: fmt(none.length), sub: none.map((r) => sourceLabel(r.platform)).join(', ') || null },
   ];
   glance(AKB.tilesHost, bandTiles(TILES, { reasons: { 'Oldest reading': 'no account carries the time it was read', 'Newest reading': 'no account carries the time it was read' } }).tiles);
-  if (!d.by_state.length) return empty(host, 'No platform has sent its list of drivers yet');
+  if (!d.by_state.length) return empty(host, nobodyListed());
   statesMultiples(host, d.by_state);
   if (words.length) {
     const { panel: p, body } = panel('Words we do not know',
-      'The platform sent a word we cannot place. It is kept as sent, and nothing is said about whether these drivers can work.');
+      'Kept as the platform sent it. Whether these drivers can work is not known.');
     body.append(tableFrom(words, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'The platform’s word', key: 'word', render: (r) => `<span title="${esc(r.word)}">${esc(ownWord(r.word))}</span>` },

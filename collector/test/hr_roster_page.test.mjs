@@ -81,7 +81,7 @@ if (!rendered) {
   check('someone dropped by a newer export says which export', /No, removed by the export of/.test(roster));
   check('a date carried from an earlier export says so', /from the .* export, blank in the latest/.test(roster));
   check('an HR id that cannot be matched says what was not found, and why, on the page', /Bolt id from HR not found in Bolt data/.test(roster) && /YAY: not collected by FleetMirror/.test(roster)
-    && /it refuses that list for Ecosine/.test(await words('[data-panel="hr-roster"]')));
+    && /Bolt refuses Ecosine the driver list/.test(await words('[data-panel="hr-roster"]')));
   const links = await page.$$eval('[data-panel="hr-roster"] a[href^="#driver/"]', (as) => as.map((a) => a.getAttribute('href')));
   check('matched accounts open the existing driver page, by person', links.some((h) => h.startsWith('#driver/p401')), links.slice(0, 6).join(' '));
   const rows = async () => page.$$eval('[data-hr="roster-table"] tbody tr', (trs) => trs.length);

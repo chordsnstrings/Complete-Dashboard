@@ -340,7 +340,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     r.text === '280 drivers on the books. 115 drove this month, 60 are idle, 76 never started and 24 are blocked on every platform (1 still holds a car).', r.text);
   check('#roster: the people waiting to start and the ones nobody can place are counted, so the parts add up',
     run('roster', { totals: { people: 10, working: 4, idle_this_window: 1, never_started: 2, in_pipeline: 1, blocked: 0, unclassified: 1, activity_unknown: 1 }, people: [] }).text
-      === '10 drivers on the books. 4 drove this month, 1 is idle, 2 never started, 1 is onboarding or refused and 2 cannot be told.');
+      === '10 drivers on the books. 4 drove this month, 1 is idle, 2 never started, 1 is onboarding or refused and the status of 2 is not known.');
   check('…acts open the cohort lists the tiles open, the car held while stopped first',
     J(r.acts.map((a) => a.href)) === J(['#cohort/roster-blocked-holding', '#cohort/roster-blocked', '#cohort/roster-idle']), J(r.acts));
   check('#roster: not loaded → absent', run('roster', {}).absent === 'The list of drivers did not load.');

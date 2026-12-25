@@ -18,7 +18,7 @@
 import { empty, fmt, areaChart, chartBox } from './charts.js';
 import { el, esc, panel, loading, tableFrom, entity, note, plural,
   countOf, sourceLabel, signed, verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, statement } from './ui.js';
-import { q, href } from './data.js';
+import { api, href } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -91,7 +91,9 @@ function flowChart(host, flow) {
 export async function renderRetention(root) {
   root.innerHTML = '';
   loading(root);
-  const d = await q('/api/retention');
+  /* api() and not q(): the page has no chips and says "on any platform", so a
+     platform left in the address by another page must not narrow it unseen. */
+  const d = await api('/api/retention');
   root.innerHTML = '';
   answer(root, 'retention', d);
 
@@ -137,7 +139,7 @@ export async function renderRetention(root) {
     { label: real.length ? `New-driver retention since ${MONTH(real[0].cohort)}` : 'New-driver retention', value: share0(kept, recruited) || '—',
       sub: recruited ? `${fmt(kept)} of ${fmt(recruited)} still drove in ${M}` : null },
     { label: 'Median tenure of leavers', value: t.median_months_leavers != null ? countOf(t.median_months_leavers, 'month') : '—',
-      sub: t.median_months_so_far_stayers != null ? `drivers still active: ${t.median_months_so_far_stayers}+ months` : null },
+      sub: [t.leavers != null ? `${fmt(t.leavers)} who left` : null, t.median_months_so_far_stayers != null ? `still active: ${t.median_months_so_far_stayers}+ months` : null].filter(Boolean).join('; ') || null },
   ];
   glance(AKB.tilesHost, bandTiles(TILES.map((x) => (x.delta ? x : { ...x, delta: undefined })), { reasons: {
     'Monthly leaver rate': 'needs two complete months', 'New-driver retention': 'only one month is complete', 'Median tenure of leavers': 'nobody has left yet' } }).tiles);
@@ -190,10 +192,10 @@ function bridge(root, d, before, now) {
    counted (api/public/name_twin.js). */
 const lookAlike = (r) => (r.possible_duplicate_of ? `<br><small class="dim" data-dup>Possibly the same driver as ${
   entity('driver', r.possible_duplicate_of.driver_ext_id, r.possible_duplicate_of.name)}</small>` : '');
-const platformsCell = (r) => ((r.platforms || []).map(sourceLabel).join(', ') || '<span class="ent-off" title="no platform is named on their bookings">—</span>');
+const platformsCell = (r) => ((r.platforms || []).map(sourceLabel).join(', ') || '<span class="ent-off" title="the monthly summary does not name the platform">—</span>');
 function lookAlikes(body, rows, what) {
   const k = rows.filter((r) => r.possible_duplicate_of).length;
-  if (k) body.append(el('p', 'cap', `<b>${fmt(k)} of these ${fmt(rows.length)} ${what}</b> may be a second record of another driver. Check them on <a href="${href('same-person')}">Same person</a>.`));
+  if (k) body.append(el('p', 'cap', `<b>${fmt(k)} of these ${fmt(rows.length)} ${what}</b> may be a second record: check on <a href="${href('same-person')}">Possible duplicates</a>.`));
 }
 
 function people(root, d, M, before) {
@@ -271,7 +273,7 @@ function headcount(root, flow) {
    unless the heading says so; "Still active" is the figure that only falls. */
 function cohortGrid(root, d, M) {
   const { panel: cp, body: cb } = panel('How long each month’s new drivers stay',
-    'Share of each intake who drove in that month. A driver who comes back counts again.', 'ret-cohorts');
+    'Share of each intake who drove that month. A driver who comes back counts again.', 'ret-cohorts');
   root.append(cp);
   const maxOffset = Math.max(...d.cohorts.map((c) => c.months_observed));
   const row = (c) => {
@@ -306,11 +308,13 @@ function absence(root, d, t) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Reason for leaving', fig: null, none: 'Not recorded',
-      why: 'No platform says why a driver stops working. It is known only when somebody asks the driver.' },
+      why: 'No platform says why a driver stops working. Only the driver can tell you.' },
     { label: 'The month in progress', fig: d.current_month_excluded ? MONTH(d.current_month_excluded) : null, none: 'Every month is complete',
       why: d.current_month_excluded ? 'Not counted: a driver who has not worked yet this month has not left.' : 'No month is left out.' },
     { label: 'Tenure of drivers still active', fig: t.median_months_so_far_stayers != null ? `${t.median_months_so_far_stayers}+ months` : null, none: 'Not measured',
-      why: `Half of the ${countOf(N(t.stayers), 'active driver')} have worked this long or longer, and they have not finished. The ${countOf(N(t.leavers), 'driver')} who left stayed ${t.median_months_leavers ?? '—'} months.` },
+      /* It went on "The 152 drivers who left stayed 9 months": 9 is their
+         median, so half of them stayed longer. The tile says the median. */
+      why: `Half of the ${countOf(N(t.stayers), 'active driver')} have worked this long or longer so far.` },
   ]);
   pageFoot({ colophon: [d.last_complete_month ? `to ${MONTH(d.last_complete_month)}` : 'no complete month', `${countOf(N(d.people_total), 'driver')} since the record began`] }, root);
 }

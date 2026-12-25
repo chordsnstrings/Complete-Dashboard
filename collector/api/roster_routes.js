@@ -489,7 +489,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
           + 'credentials — for them it is the only fleet we hold.'
         : null,
       caveat: 'Platform accounts with the same name are counted as one person, and so are records '
-        + 'somebody confirmed on the Same person page.'
+        + 'somebody confirmed on the Possible duplicates page.'
         + (withTrips.size
           /* Channel names as the dashboard writes them; this sentence is read
              beside a Platforms column that has always said Uber, not uber. */

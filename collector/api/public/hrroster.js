@@ -169,7 +169,7 @@ function notFound(rows) {
     by.get(k).n += 1;
   }
   return [...by.values()].sort((a, b) => b.n - a.n)
-    .map((u) => `${countOf(u.n, 'driver')} with “${notHeld(u.platform)}”: ${u.reason}.`);
+    .map((u) => `${countOf(u.n, 'driver')}, ${u.platform === 'yay' ? 'YAY' : sourceLabel(u.platform)} id not matched: ${u.reason}.`);
 }
 
 function rosterTable(people, v) {
@@ -303,8 +303,8 @@ export async function renderHrRoster(root, only = null) {
   const head = el('div'); root.append(head); loading(head);
   const expiryP = panel('Documents by expiry status', null, 'hr-expiry');
   const rosterP = panel('Drivers, soonest expiry first', 'One line for each person on HR’s export.', 'hr-roster');
-  const importP = panel('Upload a new HR export', 'The HR system’s active-drivers workbook, as it exports it. Preview it first: nothing is saved until you commit.', 'hr-import');
-  const histP = panel('Upload history', 'Every export is kept as it was. A newer one never overwrites an older one.', 'hr-uploads');
+  const importP = panel('Upload a new HR export', 'HR’s active-drivers workbook. Preview it first: nothing is saved until you commit.', 'hr-import');
+  const histP = panel('Upload history', 'Every export is kept. An older one uploaded late is history only.', 'hr-uploads');
   root.append(expiryP.panel, rosterP.panel, importP.panel, histP.panel);
   [expiryP.body, rosterP.body, histP.body].forEach((b) => loading(b));
 
@@ -427,7 +427,9 @@ export async function renderHrRoster(root, only = null) {
          read that failed. */
       if (e?.name === 'WithheldError') head.append(closedBlock({ view: 'hr-roster', title: 'This is not shown to your role', detail: e.message }));
       else head.append(note(`The HR documents could not be read: ${String(e && e.message ? e.message : e)}`, 'warn'));
-      expiryP.panel.remove(); rosterP.body.innerHTML = ''; histP.body.innerHTML = '';
+      /* The headings go too: "Drivers, soonest expiry first" over nothing read
+         as an export with no drivers on it. */
+      AKB.band.remove(); expiryP.panel.remove(); rosterP.panel.remove(); histP.panel.remove();
       return;
     }
     head.innerHTML = '';
@@ -542,7 +544,7 @@ export async function renderHrRoster(root, only = null) {
       { label: 'Uploaded on', key: 'uploaded_at', render: (u) => esc(dateStr(u.uploaded_at)) },
       { label: 'File', key: 'filename', render: (u) => `<span title="file fingerprint (SHA-256): ${esc(u.sha256)}">${esc(u.filename || 'not named')}</span>` },
     ], { compact: true }));
-    histP.body.append(el('p', 'cap', `${countOf(v.uploads.length, 'export')} on file. The same file twice is refused. An older export uploaded late is kept as history only.`));
+    histP.body.append(el('p', 'cap', `${countOf(v.uploads.length, 'export')} on file. The same file cannot be uploaded twice.`));
     hrAbsence(root, v);
   };
   await draw();
@@ -554,12 +556,12 @@ export async function renderHrRoster(root, only = null) {
    is fetched after the page is drawn, and without it the sentence stands. */
 async function complianceLine(host, here) {
   const link = `<a href="${href('compliance')}">Compliance</a>`;
-  host.innerHTML = `${link} counts more expired licences than this page: it also uses the dates platforms hold for drivers HR has no date for.`;
+  host.innerHTML = `${link} counts more expired licences: it adds platform dates for drivers without an HR date.`;
   try {
     const n = (await api('/api/compliance/drivers'))?.people_totals?.expired;
     if (Number.isFinite(Number(n)) && Number(n) > here) {
-      host.innerHTML = `${link} counts <b>${fmt(n)}</b> drivers with an expired licence, not ${fmt(here)}: it also uses the dates platforms hold for drivers HR has no date for.`;
-    } else if (n != null) host.innerHTML = `${link} also uses the licence dates platforms hold for drivers HR has no date for.`;
+      host.innerHTML = `${link} counts <b>${fmt(n)}</b> expired licences: it adds platform dates for drivers without an HR date.`;
+    } else if (n != null) host.innerHTML = `${link} also uses platform licence dates for drivers without an HR date.`;
   } catch { /* the sentence without the number is still true */ }
 }
 
@@ -571,13 +573,13 @@ function hrAbsence(root, v) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Renewals since the export', fig: null, none: 'Not known',
-      why: `HR’s dates are as of ${dateStr(v.latest.export_date)}. A renewal since then appears with the next export.` },
+      why: `HR’s dates are of ${dateStr(v.latest.export_date)}. Renewals since then come with the next export.` },
     { label: 'Document numbers', fig: null, none: 'Held, not shown',
-      why: 'This page says how many numbers HR filed, never the number. Visa numbers are not kept.' },
+      why: 'This page counts them and never shows one. Visa numbers are not kept.' },
     { label: 'A date HR did not file', hl: missing > 0, fig: missing ? `${fmt(missing)} documents` : null, none: 'None',
       why: missing ? 'HR filed no expiry date for these, so they are neither in date nor expired.' : 'Every document on the latest export carries a date.' },
     { label: 'Drivers not linked to any platform account', fig: t.matched?.none ? countOf(t.matched.none, 'person', 'people') : null, none: 'None',
-      why: 'No platform id HR filed for them is known, and their phone is on no record FleetMirror holds.' },
+      why: 'No id or phone HR filed for them matches a FleetMirror record.' },
   ]);
   pageFoot({ colophon: [`HR export of ${dateStr(v.latest.export_date)}`, countOf(t.on_list, 'driver')] }, root);
 }

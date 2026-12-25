@@ -78,14 +78,18 @@ export function cancellationRoutes(app, { q, wrap }) {
        over the bookings that reached them (bookings less Bolt's declined or
        missed offers). `cancel_pct` is /api/kpis cancel_pct: not completed over
        bookings with an outcome. Null, never 0, where there is nothing to
-       divide by. */
+       divide by, and null too where every cancellation in the group is one
+       whose platform does not say who cancelled: with Yango alone chosen the
+       page read "Driver cancellation rate 0.0%" over six cancellations nobody
+       had been named for (review of 2026-12-25). */
     const pct1 = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
     const group = (list) => {
       const sum = (k) => list.reduce((a, r) => a + (r[k] || 0), 0);
       const g = { drivers: list.filter((r) => r.person_key).length, bookings: sum('bookings'),
         with_outcome: sum('with_outcome'), completed: sum('completed'),
         accepted: sum('accepted'), cancelled: sum('cancelled'), dropped: sum('dropped') };
-      return { ...g, rate_pct: pct1(g.dropped, g.accepted), cancel_pct: pct1(g.cancelled, g.with_outcome) };
+      const unsaid = g.cancelled > 0 && sum('unattributed') === g.cancelled;
+      return { ...g, rate_pct: unsaid ? null : pct1(g.dropped, g.accepted), cancel_pct: pct1(g.cancelled, g.with_outcome) };
     };
 
     /* WHAT THIS PAGE CANNOT TELL YOU, computed rather than asserted.

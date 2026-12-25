@@ -1419,7 +1419,7 @@ function settingsTab(host, ctx) {
   /* The goal texts (src/target_sms.js): three states, dry run by default. */
   {
     const sel = h('select', { class: 'depinput acx-in', 'data-acx': 'sms_target' },
-      h('option', { value: 'dry' }, 'Dry run — decided and shown on Messages, nothing sent'),
+      h('option', { value: 'dry' }, 'Dry run — decided and shown in the SMS log, nothing sent'),
       h('option', { value: 'on' }, 'On — messages are sent'), h('option', { value: 'off' }, 'Off — nothing is decided or sent'));
     sel.value = ['on', 'off'].includes(cfg.sms_target) ? cfg.sms_target : 'dry';
     one('Driver text: today’s trip goal (13:00 and 18:00)', 'sms_target', sel,
@@ -1427,7 +1427,7 @@ function settingsTab(host, ctx) {
       + 'counted across every app they drive on) is texted how many they have, how many are left, and the busiest areas '
       + 'for the next hours. A driver on pace — at least 85% of what a usual day has reported by now — or already at the '
       + 'goal gets nothing; so does one who has not started today. If the latest collection is over 45 minutes old the '
-      + 'slot waits, and at :30 gives up rather than text on old numbers. The Messages page shows every decision.',
+      + 'slot waits, and at :30 gives up rather than text on old numbers. The SMS log shows every decision.',
       () => sel.value,
       (v) => (v === 'off' ? 'Goal texts are switched off.' : v === 'dry' ? 'Goal texts are a dry run: decided and shown, not sent.'
         : 'Goal texts are on.'), 'Sending');
