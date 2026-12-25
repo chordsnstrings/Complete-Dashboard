@@ -76,28 +76,31 @@ const { dayMonth } = await import('../api/public/tz.js');
   const skin = 'arkiv';
   console.log(`\n#vehicles — PowerDrive charges per car — ${skin}`);
   const { ctx, page, answer } = await open(skin, 'vehicles');
-  await page.waitForSelector('table th', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('[data-panel="veh-list"] table th', { timeout: 20000 }).catch(() => {});
+  /* The column says what the charging COST since 2026-12-25: it printed the
+     number of sessions under "PowerDrive charges", which read as money. The
+     sessions and the kWh are on hover. */
   const g = await page.evaluate(() => {
-    /* The directory: the table with a Make & model column (the page has others with a Plate column). */
-    const t = [...document.querySelectorAll('table')].find((x) => [...x.querySelectorAll('thead th')].some((h) => /^Make & model/i.test(h.textContent.trim())));
+    const t = document.querySelector('[data-panel="veh-list"] table');
     if (!t) return null;
     const ths = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const at = ths.findIndex((h) => /PowerDrive charges/i.test(h));
+    const at = ths.findIndex((h) => /^Charging cost \(AED\)/i.test(h));
     const rows = [...t.querySelectorAll('tbody tr')].map((tr) => {
       const td = tr.querySelectorAll('td');
-      return { plate: td[0]?.textContent.trim(), cell: at < 0 ? null : td[at]?.textContent.trim(), title: at < 0 ? null : td[at]?.querySelector('[title]')?.getAttribute('title') || '' };
+      return { plate: td[0]?.querySelector('a')?.textContent.trim(), cell: at < 0 ? null : td[at]?.textContent.trim(), title: at < 0 ? null : td[at]?.querySelector('[title]')?.getAttribute('title') || '' };
     });
     return { at, rows };
   });
   {
     const s = answer('/api/charging/sessions');
-    const by = new Map((s?.vehicles || []).map((v) => [v.plate, v.charges]));
-    const charged = g?.rows.filter((r) => by.has(r.plate)) || [];
+    const by = new Map((s?.vehicles || []).map((v) => [v.plate, v]));
+    const charged = g?.rows.filter((r) => by.get(r.plate)?.cost != null) || [];
     const none = g?.rows.filter((r) => r.plate && !by.has(r.plate)) || [];
-    check('a car PowerDrive charged shows its count in the window, as /api/charging/sessions gives it',
-      g && g.at > 0 && charged.length > 0 && charged.every((r) => r.cell === String(by.get(r.plate))), JSON.stringify(charged.slice(0, 3)));
+    check('a car PowerDrive charged shows what it cost in the window, with the charges and the kWh on hover',
+      g && g.at > 0 && charged.length > 0 && charged.every((r) => r.cell === (+by.get(r.plate).cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        && new RegExp(`^${by.get(r.plate).charges} charges?, .* kWh$`).test(r.title)), JSON.stringify(charged.slice(0, 3)));
     check('…a car with none reads a dash with why — never 0', none.length > 0
-      && none.every((r) => r.cell === '—' && /no PowerDrive charge put on this car/.test(r.title)), JSON.stringify(none.slice(0, 2)));
+      && none.every((r) => r.cell === '—' && /no PowerDrive charge on this car/.test(r.title)), JSON.stringify(none.slice(0, 2)));
   }
   await ctx.close();
 }

@@ -35,89 +35,104 @@ if (want('vehicles')) {
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
+  /* REWRITTEN 2026-12-25 with the page (vehicles.js). What it proves: one
+     fleet size, one money (each car's share of the fleet's Net Revenue, and
+     the parts add up to the fleet's), one rule for a silent tracker, a total
+     under each table that is the sum of its rows, and the plates that are not
+     cars in a panel of their own.
+     PROVED BY REVERTING: with the tile summing the directory's old `payout`
+     the money check fails; with carsOnly `cars = rows` the fleet size, the
+     total row and the statement fail; with `stale` for the silent rule the
+     tracker tile fails; with three values back in the Car cell the one-value
+     check fails. */
   {
     const { ctx, page, answer } = await open('arkiv', 'vehicles');
     const s = await shape(page);
-    const R = answer('/api/vehicles/directory') || [];
-    const paid = R.filter((r) => +r.payout > 0);
-    const pay = paid.reduce((a, r) => a + +r.payout, 0);
-    const km = paid.reduce((a, r) => a + (+r.km || 0), 0);
-    check('00: the verdict in the band; the money the cars brought in, the chosen payouts summed', s.vdctIn00
-      && s.values['Money the cars brought in'] === aedOf(pay), JSON.stringify([s.values['Money the cars brought in'], pay]));
-    check('a kilometre returns: that payout over the booked km of the cars it reached, sum over sum', s.values['A kilometre returns'] === aedOf(pay / km), JSON.stringify([s.values['A kilometre returns'], pay / km]));
-    const f = await vfig(page);
-    check('ruling 7: the tile the verdict IS folds into it (the moved-no-booking count when there is one)', !Object.entries(s.values).some(([l, v]) => v === f && l === 'Moved, no booking'), JSON.stringify([f, s.values]));
-    const reg = await page.evaluate(() => { const r = document.querySelector('#view .cband .vdir-reg'); return r ? [...r.querySelectorAll('.kpi .l')].map((l) => l.textContent.trim()) : []; });
-    check('the register as its own row: Vehicles, cars by VIN, the two-channel tiles, Tracked, Documents due', reg[0] === 'Vehicles' && reg.includes('Cars, by VIN')
-      && reg.includes('Tracked') && reg.includes('Documents due'), JSON.stringify(reg));
-    const heroes = await page.evaluate(() => document.querySelectorAll('#view .cband .kpi.is-hero').length);
-    check('one hero at most, and none in the register row', heroes <= 1 && !(await page.evaluate(() => !!document.querySelector('#view .vdir-reg .kpi.is-hero'))), String(heroes));
-    check('every cohort link kept', ['Did not move', 'Documents due'].every((l) => !(l in s.values) || s.hrefs[l] == null || /cohort/.test(s.hrefs[l])), JSON.stringify(s.hrefs));
-    check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const chips = await page.evaluate(() => { const t = [...document.querySelectorAll('#view .panel')].find((p) => p.querySelector('h3')?.textContent === 'Every vehicle');
-      return { all: t.querySelectorAll('tbody .pill').length, toned: [...t.querySelectorAll('tbody .pill')].filter((x) => /\b(ok|warn|bad)\b/.test(x.className)).length }; });
-    check('the table\'s tracker and document chips are outline chips: none carries a tone', chips.all > 0 && chips.toned === 0, JSON.stringify(chips));
+    const D = answer('/api/vehicles/directory') || [];
+    const S = answer('/api/money/split/cars');
+    const cars = D.filter((r) => r.vin); const inCars = new Set(cars.map((r) => r.plate));
+    const net = S.rows.filter((r) => inCars.has(r.plate));
+    const f2 = (v) => Math.round(v * 100) / 100;
+    const tot = (rows, k) => f2(rows.reduce((a, r) => a + (+r[k] || 0), 0));
+    const km = net.filter((r) => +r.net_revenue).reduce((a, r) => a + (+r.km || 0), 0);
+    check('00: the fleet is the cars with a VIN, once', s.values['Cars in service'] === n(cars.length), JSON.stringify([s.values, cars.length]));
+    check('the money tile is Net Revenue of those cars, from the split', s.values['Net Revenue'] === aedOf(tot(net, 'net_revenue')), JSON.stringify([s.values['Net Revenue'], tot(net, 'net_revenue')]));
+    check('…and per booked km is that money over those cars’ own km', s.values['Net Revenue per booked km'] === aedOf(tot(net, 'net_revenue') / km), JSON.stringify([s.values['Net Revenue per booked km'], km]));
+    const silent = cars.filter((r) => r.last_fix && r.fix_age_min >= 1440).length;
+    check('Tracker silent over 24 h: Live fleet’s rule, with the rest of the late ones named', s.values['Tracker silent over 24 h'] === n(silent) && silent > 0
+      && new RegExp(`${n(cars.filter((r) => r.last_fix && r.stale && !(r.fix_age_min >= 1440)).length)} more late today`).test(await txtOf(page, '#view .cband')), JSON.stringify([s.values['Tracker silent over 24 h'], silent, cars.map((r) => [r.stale, r.fix_age_min])]));
+    check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.bare));
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-money"] .stmt > *, [data-panel="veh-money"] .stmt tr')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+    const lineOf = (re) => { const t = st.find((x) => re.test(x)) || ''; const m = /([−-]?)AED ([\d,]+\.\d\d)/.exec(t); return m ? (m[1] ? -1 : 1) * Number(m[2].replace(/,/g, '')) : null; };
+    const parts = [/^Net Revenue of the cars in service/, /^On plates with no VIN/, /^Revenue not linked to a car/].map(lineOf);
+    const all = st.map((t) => /^Net Revenue ?AED ([\d,]+\.\d\d)/.exec(t)?.[1]).find(Boolean);
+    check('the statement: the cars, the plates with no VIN and what is on no car add up to the fleet’s Net Revenue, to the fils',
+      parts.every((v) => v != null) && f2(parts.reduce((a, v) => a + v, 0)) === f2(S.fleet.net_revenue) && all === f2(S.fleet.net_revenue).toLocaleString('en-US', { minimumFractionDigits: 2 }), JSON.stringify([parts, all, S.fleet.net_revenue]));
+    check('…a cost with no record is a dash with its reason, and Gross Profit is not shown while one is missing',
+      st.some((t) => /^Less driver pay ?—.{10,}/.test(t)) && st.some((t) => /^Gross Profit of the cars ?—.*not shown until every cost/.test(t)), JSON.stringify(st.slice(-6)));
+    const table = () => page.evaluate(() => { const t = document.querySelector('[data-panel="veh-list"] table');
+      return { heads: [...t.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()),
+        rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())),
+        foot: [...(t.querySelector('tfoot tr')?.cells || [])].map((c) => c.textContent.replace(/\s+/g, ' ').trim()) }; });
+    const colSum = (t, h) => { const i = t.heads.indexOf(h); return [f2(t.rows.reduce((a, r) => a + (Number(r[i].replace(/[,−%]/g, (c) => (c === '−' ? '-' : ''))) || 0), 0)), Number((t.foot[i] || '').replace(/,/g, ''))]; };
+    const rev = await table();
+    check('Every car in service: a row per car, and the total row is the sum of the rows', rev.rows.length === cars.length
+      && ['Trips', 'Booked km', 'Net Revenue (AED)', 'Gross Revenue (AED)', 'Charging cost (AED)'].every((h) => { const [a, b] = colSum(rev, h); return Number.isFinite(b) && Math.abs(a - b) < (h === 'Booked km' ? rev.rows.length : 0.005); }),
+      JSON.stringify([rev.heads, rev.foot]));
+    check('…and its total is the tile’s figure', `AED ${rev.foot[rev.heads.indexOf('Net Revenue (AED)')]}` === s.values['Net Revenue'], JSON.stringify(rev.foot));
+    await page.click('[data-panel="veh-list"] .chip[data-v="use"]'); const use = await table();
+    await page.click('[data-panel="veh-list"] .chip[data-v="compliance"]'); const comp = await table();
+    check('three views of at most ten columns, in the place of one table of twenty', [rev, use, comp].every((t) => t.heads.length <= 10 && t.rows.length === cars.length)
+      && use.heads.includes('Days in use') && use.heads.includes('Tracked km') && comp.heads.includes('Safety alerts per 100 km') && comp.heads.includes('VIN'), JSON.stringify([use.heads, comp.heads]));
+    check('one value in a cell: no cell in the Use view holds two numbers', use.rows.every((r) => r.slice(1).every((c) => /^(—|-?[\d,.]+%?)$/.test(c))), JSON.stringify(use.rows[0]));
+    const chosen = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-list"] .chip')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]));
+    check('the view that is open is marked for a screen reader, not by colour alone', JSON.stringify(chosen) === JSON.stringify([['Revenue', 'false'], ['Use', 'false'], ['Compliance', 'true']]), JSON.stringify(chosen));
     const H = s.heads;
-    /* "Where cars spent the night" (api/public/overnight.js, OVN) sits between
-       the idle hours and the table; this check predates it and failed on every
-       run after it landed (found 2026-11-25 — CI skips browser files). */
-    const ovn = H.indexOf('Where cars spent the night');
-    check('order: 00 → money | per km → idle hours → where they spent the night → the table (search on it) → spread → tier → booked vs tracked → †',
-      H.indexOf('Money against distance') === 1 && H.indexOf('What a kilometre returned') === 2 && H.indexOf('Idle hours between drivers') === 3
-      && ovn === 4 && H.indexOf('Every vehicle') === 5 && H.indexOf('Booked against tracked distance') > H.indexOf('Which assets serve which tier') && /^† /.test(H.at(-1)), JSON.stringify(H));
-    const search = await page.evaluate(() => { const b = document.querySelector('#vdq')?.closest('.toolbar'); return b?.nextElementSibling?.querySelector('h3')?.textContent || ''; });
-    check('the search sits directly on the table it searches', search === 'Every vehicle', search);
-    const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="veh-money"] svg circle.sc-dot').length);
-    check('money against distance: a dot per car with a payout and a booked distance', dots === R.filter((r) => +r.payout > 0 && +r.km > 0).length, String(dots));
+    check('order: 00, money and documents, per km, the table, idle time, the night, use, products, clean-up, †',
+      JSON.stringify(H.slice(1)) === JSON.stringify(['Revenue and running cost of the cars', 'Documents due', 'Booked km against Net Revenue', 'Net Revenue per booked km: the twelve lowest cars', 'Every car in service',
+        'Idle time between drivers', 'Where cars spent the night', 'Bookings per car', 'Booked against tracked distance', 'Trips by Uber product, per car', 'Register clean-up', H.at(-1)]) && /^† /.test(H.at(-1)), JSON.stringify(H));
+    const due = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-docs"] tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    check('Documents due names the car, the document and the date, for as many cars as the tile counts',
+      n(new Set(due.map((r) => r[0])).size) === s.values['Documents due'] && due.every((r) => r[1] && /\d{4}/.test(r[2]) && /expired|day/i.test(r[3])), JSON.stringify(due));
+    const dots = await page.evaluate(() => [document.querySelectorAll('[data-panel="veh-scatter"] svg').length, document.querySelectorAll('[data-panel="veh-scatter"] svg circle.sc-dot').length, !!document.querySelector('[data-panel="veh-scatter"] svg .sc-ref')]);
+    check('one chart of booked km against Net Revenue, a dot per car, with the fleet’s own line', dots[0] === 1 && dots[1] === net.filter((r) => +r.net_revenue && +r.km > 0).length && dots[2], JSON.stringify(dots));
     const per = await bars(page, 'veh-perkm');
-    const want = R.filter((r) => +r.payout > 0 && +r.km >= 100).map((r) => Math.round((+r.payout / +r.km) * 100) / 100).sort((a, b) => a - b).slice(0, 12);
-    check('what a kilometre returned: the lowest twelve over 100 km, ascending, in the job token', per.length === want.length
-      && per.every((b, i) => b.v === `${aedOf(want[i])}/km` && /--mk-fill/.test(b.fill)), JSON.stringify([per.slice(0, 3), want.slice(0, 3)]));
+    const want = net.filter((r) => +r.net_revenue && +r.km >= 100).map((r) => f2(+r.net_revenue / +r.km)).sort((a, b) => a - b).slice(0, 12);
+    check('per booked km: the lowest twelve over 100 km, ascending, in the job token', per.length === want.length && want.length > 0
+      && per.every((b, i) => b.v === aedOf(want[i]) && /--mk-fill/.test(b.fill)), JSON.stringify([per.slice(0, 3), want.slice(0, 3)]));
     const bt = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-panel="veh-booked"] svg circle.sc-dot').length, ref: !!document.querySelector('[data-panel="veh-booked"] svg .sc-ref') }));
-    check('booked against tracked: a dot per car with both, and the line where they agree', bt.ref && bt.dots === R.filter((r) => +r.km > 0 && +r.telematics_km > 0).length, JSON.stringify(bt));
-    const idle = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].filter((p) => /^(Idle hours between drivers|Fleet spread)$/.test(p.querySelector('h3')?.textContent || ''))
-      .flatMap((p) => [...p.querySelectorAll('.hb .fill')].map((f) => f.getAttribute('style'))));
-    check('idle hours and fleet spread in the job token — a vehicle is not a channel', idle.length > 0 && idle.every((x) => /--mk-fill/.test(x)), JSON.stringify(idle.slice(0, 2)));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const still = s.values['Did not move'];
-    check('†: what a car costs (not held), the plates that never moved (the tile\'s own count), which distance is right', ab['What a car costs']?.fig === 'Not held'
-      && (still && still !== '0' ? ab['Plates that never moved']?.fig === `${still} of ${n(R.length)}` : ab['Plates that never moved']?.none) && !!ab['Which distance is right'], JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const cap = await page.evaluate(() => { const r = document.querySelector('#view .cband .vdir-reg');
-      return r ? { cap: r.querySelector(':scope > p.cap')?.textContent, inGrid: !!r.closest('.kpis') } : null; });
-    check('the register row keeps its caption and sits beside the tile grid, not inside it', cap && cap.cap === 'The register' && !cap.inGrid, JSON.stringify(cap));
+    check('booked against tracked: a dot per car with both, and the line where they agree', bt.ref && bt.dots === cars.filter((r) => +r.km > 0 && +r.telematics_km > 0).length, JSON.stringify(bt));
+    const ho = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-handover"] thead th')].map((h) => h.textContent.trim()));
+    check('idle time: the longest gap and when it started are two columns', ho.includes('Longest gap (h)') && ho.includes('Longest gap started'), JSON.stringify(ho));
+    const cl = await txtOf(page, '[data-panel="veh-register"]');
+    check('Register clean-up lists the plates that are no car, by name, and says what to do', D.filter((r) => !r.vin).every((r) => cl.includes(r.plate))
+      && new RegExp(`${D.length} plates on the register: ${cars.length} cars in service, ${D.length - cars.length} not counted`).test(cl) && /Add the VIN on a platform/.test(cl), cl.slice(0, 400));
+    const words = await txtOf(page, '#view');
+    check('no retired word is left on the page', !/payout|Set aside|gone quiet|no money|tier\b|Moved, no/i.test(words), (/.{30}(payout|Set aside|gone quiet|no money|tier\b|Moved, no).{30}/i.exec(words) || [''])[0]);
     await ctx.close();
   }
   {
-    /* A car paid only on the fare it charges: its own chart, its own unit. */
-    const fareOnly = (q, real) => (real || []).map((r, i) => (i === 0 ? { ...r, payout: null, revenue: 9876.5 } : r));
-    const { ctx, page } = await open('arkiv', 'vehicles', { fixtures: { '/api/vehicles/directory': fareOnly } });
-    const r = await page.evaluate(() => { const p = document.querySelector('[data-panel="veh-money"]');
-      return { h4: [...(p?.querySelectorAll('h4') || [])].map((h) => h.textContent), svgs: p ? p.querySelectorAll('svg').length : 0 }; });
-    check('a fare-basis-only car goes in its own chart, in fares — never on the payout axis', r.h4.includes('Cars paid only on the fare they charge') && r.svgs === 2, JSON.stringify(r));
+    /* The split does not answer (made up): every money figure is absent with
+       that reason, and nothing falls back to another basis. */
+    const { ctx, page } = await open('arkiv', 'vehicles', { fixtures: { '/api/money/split/cars': () => ({ fleet: { net_revenue: null }, not_placed: { parts: [] }, rows: [] }) } });
+    const s = await shape(page);
+    const cell = await page.evaluate(() => { const t = document.querySelector('[data-panel="veh-list"] table'); const i = [...t.querySelectorAll('thead th')].findIndex((h) => /^Net Revenue/.test(h.textContent));
+      return [...t.querySelectorAll('tbody tr')].map((r) => [r.cells[i].textContent.trim(), r.cells[i].querySelector('[title]')?.title || '']); });
+    check('a car with no revenue is a dash with why, never AED 0.00', cell.length > 0 && cell.every(([v, w]) => v === '—' && w === 'no paid trip on this car in these dates'), JSON.stringify(cell.slice(0, 2)));
+    check('…and per booked km is absent with its reason', s.values['Net Revenue per booked km'] == null || !/AED/.test(s.values['Net Revenue per booked km']), JSON.stringify(s.values));
     await ctx.close();
   }
   {
-    /* A plate with neither a booking nor a journey (synthetic): the tile
-       counts it and the † band carries the same count, of the whole list. */
-    const still = (q, real) => (real || []).map((r, i) => (i === 1 ? { ...r, trips: 0, telematics_journeys: 0, payout: null, revenue: null, km: null }
-      : i === 2 ? { ...r, payout: 400, km: 40, doc_days_left: -5 } : r));
+    /* A car with neither a booking nor a journey (made up): the tile counts it
+       and the † band carries the same count, of the cars in service. */
+    const still = (q, real) => (real || []).map((r, i) => (i === 1 ? { ...r, trips: 0, telematics_journeys: 0, cab_days_moved: 0 } : r));
     const { ctx, page, answer } = await open('arkiv', 'vehicles', { fixtures: { '/api/vehicles/directory': still } });
     const s = await shape(page);
-    const R = answer('/api/vehicles/directory') || [];
-    const k = R.filter((r) => !r.trips && !r.telematics_journeys).length;
+    const cars = (answer('/api/vehicles/directory') || []).filter((r) => r.vin);
+    const k = cars.filter((r) => !r.trips && !r.telematics_journeys && !r.cab_days_moved).length;
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('a plate that never moved: the tile and the † cell carry the same count', k > 0 && s.values['Did not move'] === n(k)
-      && ab['Plates that never moved']?.fig === `${n(k)} of ${n(R.length)}`, JSON.stringify([k, s.values['Did not move'], ab['Plates that never moved']]));
-    /* And a car with a payout over 40 booked km: under the 100 km floor, so
-       never ranked by what its kilometre returned, however low or high. */
-    const per = await bars(page, 'veh-perkm');
-    const low = R.find((r) => +r.km === 40);
-    const exp = await page.evaluate(() => { const t = [...document.querySelectorAll('#view .panel')].find((p) => p.querySelector('h3')?.textContent === 'Every vehicle');
-      const hs = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim()); const i = hs.findIndex((h) => /^Documents/.test(h));
-      const c = [...t.querySelectorAll('tbody tr')].map((tr) => tr.children[i]).find((td) => /expired/.test(td?.textContent || ''));
-      return c ? { txt: c.textContent.trim(), neg: /--sem-neg/.test(c.innerHTML), pill: !!c.querySelector('.pill') } : null; });
-    check('an expired document says so in the negative colour, as text — no chip, no fill', !!exp && exp.txt === 'expired' && exp.neg && !exp.pill, JSON.stringify(exp));
-    check('what a kilometre returned: a car under the 100 km floor is never ranked', !!low && per.length > 0 && !per.some((b) => b.k === low.plate), JSON.stringify([low?.plate, per.map((b) => b.k)]));
+    check('a car that never moved: the tile and the † cell carry the same count', k > 0 && s.values['Never moved'] === n(k)
+      && ab['Cars that never moved']?.fig === `${n(k)} of ${n(cars.length)}`, JSON.stringify([k, s.values['Never moved'], ab['Cars that never moved']]));
     await ctx.close();
   }
   {

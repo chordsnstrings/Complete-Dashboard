@@ -102,40 +102,32 @@ console.log('\n#vehicles');
         trips: 0, telematics_journeys: 0, cab_days_moved: 0, set_aside: 'departed' } : r));
     },
   } });
-  const veh = await page.evaluate(() => [...document.querySelectorAll('#view .kpi')]
-    .map((k) => k.textContent.replace(/\s+/g, ' ').trim()).find((s) => /^Vehicles\b/i.test(s)) || '');
-  check('the Vehicles tile counts the plates still on record, not the set-aside ones',
-    veh.includes(String(total - 2)) && !veh.includes(String(total)) && /2 more set aside/.test(veh), `${veh} (of ${total})`);
-  check('a note under the verdict names them, with the roster’s reason, where a reader can see it',
-    await seenNote(page, '2 plates are set aside: the tracker has stopped listing them'));
-  check('the search count says it too', /\d+ vehicles · 2 set aside/.test(await text(page, '#vdn')), await text(page, '#vdn'));
-  /* After a keystroke, and after the box is cleared (review, 2026-11-12):
-     the search handler counted every row, so the first keystroke put the
-     set-aside plates back into "N of M vehicles" and clearing kept them. */
-  await page.fill('#vdq', 'zz-no-such-car');
+  /* The fleet is the plates with a VIN; the plates set aside, and any other
+     plate with no VIN, are in Register clean-up with their names (2026-12-25:
+     the page counted the fleet five ways). `noVin` is the mock's own plate
+     with no VIN. */
+  const noVin = 1, cars = total - 2 - noVin;
+  const tile = await page.evaluate(() => [...document.querySelectorAll('#view .kpi')]
+    .map((k) => k.textContent.replace(/\s+/g, ' ').trim()).find((s) => /^Cars in service/i.test(s)) || '');
+  check('the fleet tile counts the cars in service, and says how many more plates are not counted',
+    new RegExp(`^Cars in service ?${cars}(?!\\d)`).test(tile) && new RegExp(`${2 + noVin} more plates not counted`).test(tile), `${tile} (of ${total})`);
+  const clean = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-register"] details')].map((d) => d.textContent.replace(/\s+/g, ' ').trim()));
+  check('Register clean-up names the retired plates, with the roster’s own reason',
+    clean.some((t) => /^Retired plates \(not counted\): 2(?!\d)/.test(t) && t.includes(lastPlate) && /The tracker has stopped listing them/.test(t)), JSON.stringify(clean));
+  check('…and the plates with no VIN apart from them', clean.some((t) => new RegExp(`^Plates with no VIN \\(not counted\\): ${noVin}(?!\\d)`).test(t)), JSON.stringify(clean));
+  check('the search count counts the cars', (await text(page, '#vdn')).trim() === `${cars} cars`, await text(page, '#vdn'));
   /* Read from the note's text, not innerText: under the contract the focus
-     pass folds a plain note out of sight within a second or two (a separate,
-     older matter, recorded in FIX-STATUS WIRE), and this check is about what
-     the sentence counts. */
-  const noMatch = await page.evaluate(() => [...document.querySelectorAll('#view .note')]
-    .map((n) => n.textContent.replace(/\s+/g, ' ')).find((x) => /No vehicle matches/.test(x)) || '');
-  check('a search that matches nothing names the set-aside plates apart from the vehicles on the books',
-    noMatch.includes(`across the ${total - 2} vehicles on the books and the 2 plates set aside`), noMatch);
-  /* And the box filters at all: it read `…` + `${driver}`.toLowerCase()
-     .includes(t), a string plus a boolean, so every term kept every row
-     (pre-existing since 2026-08-21, found here). */
+     pass folds a plain note out of sight within a second or two. */
+  await page.fill('#vdq', 'zz-no-such-car');
+  const noMatch = await page.evaluate(() => document.querySelector('[data-panel="veh-list"]').textContent.replace(/\s+/g, ' '));
+  check('a search that matches nothing says how many cars were searched', noMatch.includes(`No car in service matches “zz-no-such-car”. All ${cars} are searched`), noMatch.slice(0, 300));
   await page.fill('#vdq', lastPlate);
-  check('searching one set-aside plate finds that row alone, and counts it apart',
-    (await text(page, '#vdn')).trim() === `0 of ${total - 2} vehicles · 1 set aside`
-    && (await page.evaluate(() => [...document.querySelectorAll('#view .panel')]
-      .find((x) => /^Every vehicle/.test(x.querySelector('h3')?.textContent || ''))
-      ?.querySelectorAll('table tbody tr').length)) === 1,
-    `${await text(page, '#vdn')} for ${lastPlate}`);
+  const one = await page.evaluate(() => { const p = document.querySelector('[data-panel="veh-list"]');
+    return { t: p.textContent.replace(/\s+/g, ' '), rows: p.querySelectorAll('tbody tr').length }; });
+  check('searching a retired plate says where it is, and lists it as no car', one.rows === 0
+    && one.t.includes(`1 plate in Register clean-up also matches: ${lastPlate}`) && (await text(page, '#vdn')).trim() === `0 of ${cars} cars`, one.t.slice(0, 260));
   await page.fill('#vdq', '');
-  check('and the cleared search counts the vehicles, not the set-aside plates',
-    (await text(page, '#vdn')).trim() === `${total - 2} of ${total - 2} vehicles · 2 set aside`, await text(page, '#vdn'));
-  check('the row’s tracker cell reads "set aside", not "quiet"', await page.evaluate(() =>
-    [...document.querySelectorAll('#view table td')].some((td) => td.textContent.trim() === 'set aside')));
+  check('and the cleared search counts the cars again', (await text(page, '#vdn')).trim() === `${cars} cars`, await text(page, '#vdn'));
   await ctx.close();
 }
 

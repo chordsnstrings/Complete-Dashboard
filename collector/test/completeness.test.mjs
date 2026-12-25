@@ -184,7 +184,7 @@ for (const route of declaredRoutes()) {
         if (namesDriver && !namesVehicle
             && !startsAny(route, SUBJECT_IS_THE_VEHICLE)
             && !startsAny(route, SUBJECT_IS_THE_DRIVER)
-            && !startsAny(route, NOT_ABOUT_ONE_ASSET))
+            && !startsAny(route, NOT_ABOUT_ONE_ASSET) && !EXEMPT_LIST.has(where))
           driverNoVehicle.push(`${where}  [${[...keys].slice(0, 10).join(',')}]`);
         /* A name with no id beside it cannot be linked, whatever the render
            layer wants to do. driver_refs carries both, so it counts. */

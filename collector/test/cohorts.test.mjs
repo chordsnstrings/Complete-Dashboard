@@ -108,9 +108,9 @@ const dir = [
   { plate: 'V1', vin: 'VIN1', trips: 42, telematics_journeys: 60, cab_days_moved: 0, last_fix: '2026-08-28T00:00:00Z', stale: false, doc_days_left: 90 },
   { plate: 'V2', vin: 'VIN2', trips: 0, telematics_journeys: 38, cab_days_moved: 0, last_fix: '2026-08-28T00:00:00Z', stale: false, doc_days_left: 12 },
   { plate: 'V3', vin: 'VIN3', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: null, stale: null, doc_days_left: null },
-  { plate: 'V4', vin: 'VIN4', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: '2026-07-01T00:00:00Z', stale: true, doc_days_left: 200 },
+  { plate: 'V4', vin: 'VIN4', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: '2026-07-01T00:00:00Z', stale: true, fix_age_min: 83000, doc_days_left: 200 },
   { plate: 'V5', vin: null, trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: null, stale: null, doc_days_left: null },
-  { plate: 'V6', vin: 'VIN6', trips: 0, telematics_journeys: 0, cab_days_moved: 5, last_fix: '2026-08-28T00:00:00Z', stale: false, doc_days_left: 300 },
+  { plate: 'V6', vin: 'VIN6', trips: 0, telematics_journeys: 0, cab_days_moved: 5, last_fix: '2026-08-28T00:00:00Z', stale: true, fix_age_min: 400, doc_days_left: 300 },
   { plate: 'V7', vin: 'VIN7', trips: 3, telematics_journeys: 0, cab_days_moved: 0, last_fix: '2026-08-28T00:00:00Z', stale: false, doc_days_left: null, doc_expired_undated: true },
 ];
 check('moved-with-no-booking is the middle bucket, not every idle car — CABMAN movement included',
@@ -123,7 +123,9 @@ check('did-not-move excludes the car that moved without a booking, and the plate
    nothing has ever reported is not "a tracker that has gone quiet". */
 check('untracked is only the car with no fix at all, never a plate with no VIN',
   JSON.stringify(m('vehicles-untracked', dir)) === '["V3"]', JSON.stringify(m('vehicles-untracked', dir)));
-check('gone-quiet excludes the car that never reported',
+/* V6 is late (400 minutes, past its tracker's rhythm) and not silent. PROVED
+   BY REVERTING, 2026-12-25: on the old test, `stale`, V6 is in this list. */
+check('silent over 24 h is Live fleet’s rule: not the car that never reported, not the car that is only late today',
   JSON.stringify(m('vehicles-stale', dir)) === '["V4"]');
 check('the two tracker cohorts do not overlap',
   m('vehicles-untracked', dir).every((x) => !m('vehicles-stale', dir).includes(x)));
@@ -231,11 +233,10 @@ check('a person with no ids array still yields their one account',
    sentence is not the same as their being unable to disagree. Where the tile
    is computed in the browser from rows it already holds, it calls membersOf. */
 {
-  const veh = readFileSync(new URL('../api/public/vehicle.js', import.meta.url), 'utf8');
+  const veh = readFileSync(new URL('../api/public/vehicles.js', import.meta.url), 'utf8');
   check('the vehicles tiles count through the registry',
-    /membersOf\('vehicles-moved-no-booking', rows\)/.test(veh)
-    && /membersOf\('vehicles-still', rows\)/.test(veh)
-    && /membersOf\('vehicles-docs-due', rows\)/.test(veh));
+    /const n = \(k\) => membersOf\(k, rows\)\.length/.test(veh)
+    && ['vehicles-moved-no-booking', 'vehicles-still', 'vehicles-docs-due', 'vehicles-stale'].every((k) => veh.includes(`n('${k}')`)));
   check('and no longer re-derive the same filter inline',
     !/rows\.filter\(\(r\) => !r\.trips && r\.telematics_journeys > 0\)/.test(veh));
   const app = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
@@ -258,7 +259,7 @@ check('a person with no ids array still yields their one account',
    inline. These are the three files whose tiles this replaces. */
 for (const [file, key] of [
   ['api/public/economics.js', 'unit-drove-unpaid'],
-  ['api/public/vehicle.js', 'vehicles-moved-no-booking'],
+  ['api/public/vehicles.js', 'vehicles-moved-no-booking'],
   ['api/public/roster.js', 'roster-blocked'],
 ]) {
   const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');

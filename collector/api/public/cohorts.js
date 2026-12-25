@@ -117,17 +117,18 @@ export const COHORTS = {
   'vehicles-stale': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
     from: 'vehicles', fromLabel: 'Vehicles',
-    label: 'Tracker gone quiet',
-    question: 'Which cars have a tracker that has gone quiet — no fix in 30 minutes (FMS) or 2 hours (CABMAN)?',
-    why: 'A tracker that stops reporting looks exactly like a car that stopped moving, '
-      + 'and only one of those is a fleet problem.',
-    test: (r) => !!r.vin && !!r.stale && !!r.last_fix,
+    label: 'Tracker silent over 24 h',
+    question: 'Which cars have a tracker that has sent no position for 24 hours or more?',
+    why: 'A dead tracker looks the same as a parked car. Only one of the two needs a repair.',
+    /* Live fleet's rule for "silent over a day" (app.js V.live). This list
+       had a third rule of its own: any car past its tracker's rhythm. */
+    test: (r) => !!r.vin && !!r.last_fix && r.fix_age_min != null && r.fix_age_min >= 1440,
   },
   'vehicles-docs-due': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
     from: 'vehicles', fromLabel: 'Vehicles',
     label: 'Documents due',
-    question: 'Which cars have a document expiring within 30 days?',
+    question: 'Which cars have a document that has expired, or expires within 30 days?',
     why: 'A lapsed registration or insurance takes the car off the road on the day it '
       + 'expires, whatever it was earning.',
     test: (r) => !!r.vin && (r.doc_expired_undated || (r.doc_days_left != null && r.doc_days_left < 30)),

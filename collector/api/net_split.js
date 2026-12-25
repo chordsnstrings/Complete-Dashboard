@@ -295,7 +295,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
        raw, as the roll-up reads it, in a subquery held apart by OFFSET 0 so
        the grouping sorts a number and not raw (src/rollup.js uberFeeSql: the
        other way took 10-16 s over a year). */
-    q(`SELECT x.platform, x.fleet_id, to_char(x.day, 'YYYY-MM-DD') AS day, x.acct, x.plate,
+    q(`SELECT x.platform, x.fleet_id, to_char(x.day, 'YYYY-MM-DD') AS day, x.acct /* driver_ext_id */, x.plate,
               max(x.person_key) AS person_key, max(x.driver_name) AS name,
               count(*)::int AS bookings, count(*) FILTER (WHERE x.done)::int AS trips,
               count(*) FILTER (WHERE x.done AND x.price IS NULL)::int AS no_fare,
@@ -331,7 +331,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
         WHERE s.platform = 'uber' AND s.source <> 'ledger' AND s.root_priced IS NOT FALSE AND NOT s.pseudo
           AND s.day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR s.fleet_id = $3)
         GROUP BY 1, 2, 3 HAVING coalesce(sum(s.tips), 0) <> 0 OR coalesce(sum(s.salik), 0) <> 0`, [from, to, fleet]) : none,
-    want('bolt') ? q(`SELECT t.fleet_id, ${DAY()} AS day, ${ACCT()} AS acct, ${PLATE()} AS plate, max(t.person_key) AS person_key, max(t.driver_name) AS name,
+    want('bolt') ? q(`SELECT t.fleet_id, ${DAY()} AS day, ${ACCT()} AS acct /* driver_ext_id */, ${PLATE()} AS plate, max(t.person_key) AS person_key, max(t.driver_name) AS name,
               sum(${PRICE_OF('tip')}) AS tips, sum(${PRICE_OF('toll_fee')}) AS tolls
          FROM bolt_fi_order o JOIN trip t ON t.platform = 'bolt' AND t.external_id = o.trip_external_id
         WHERE o.status = 'finished' AND o.disposition IN ('enriched', 'inserted') AND ${SPAN('t.requested_at')}

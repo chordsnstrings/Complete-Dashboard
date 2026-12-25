@@ -682,6 +682,9 @@ app.get('/api/compliance/vehicles', (_, r) => {
   mkDoc('L20048','Tesla','Model Y',5,'Najeeb Ullah Khan'), mkDoc('L41452','BYD','Han EV',5,'Asad Khan Khan'),
   mkDoc('L40959','BYD','Han EV',5,null), mkDoc('L39421','Tesla','Model Y',13,'Roy Ocdol'),
   mkDoc('L40547','Tesla','Model Y',13,null), mkDoc('L44259','Lexus','ES 300h',33,'Muhammad Khalid Gul'),
+  /* The two cars the vehicle directory calls due (doc_days_left 5 and -12), so
+     the count and the list on #vehicles are of the same cars. */
+  mkDoc(plates[0],'Tesla','Model Y',5,drivers[0]), mkDoc(plates[1],'BYD','Han EV',-12,drivers[1]),
 ];
   // Totals come from the database in production, not from the list —
   // the page's legal claims must not be a filter over a capped array.

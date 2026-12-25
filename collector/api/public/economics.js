@@ -28,6 +28,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, stateme
   dayStr, money, pct, sourceLabel, sourceToken, countOf, plural, verdict, chanChip,
   alertRateFigure, glance, secHead, absenceBand, pageFoot, highlight } from './ui.js';
 import { T } from './terms.js';
+import { chargingOn, otherCostLines, chargingNote } from './carcosts.js';
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { UNIT_TABS } from './pagemeta.js';
@@ -171,25 +172,14 @@ function addsUp(host, t, inc) {
 /* ── the same day, less what running the car costs ─────────────────────── */
 function perCarDay(host, A, inc, ch) {
   const t = A.totals, days = t.earning_vehicle_days;
-  const line = (k) => (inc?.cost_of_revenue?.lines || []).find((l) => l.key === k);
   const own = new Set(A.rows.filter((r) => !r.not_on_this_fleet).map((r) => r.plate));
-  const cars = (ch?.vehicles || []).filter((v) => own.has(v.plate) && num(v.cost) != null);
-  const spent = cars.reduce((a, v) => a + Number(v.cost), 0);
-  const charging = state.platform ? { na: 'charging is a cost of the car, not of one platform, so it is not split by platform' }
-    : !ch ? { na: 'the charging record did not load' }
-      : !days ? { na: 'no car earned in these dates, so there is no day to spread it on' }
-        : !cars.length ? { na: ch.why || 'no PowerDrive charge was put on a car in these dates' }
-          : { value: money(-spent / days), note: `${money(spent)} of PowerDrive charging on ${countOf(cars.length, 'car')}, VAT included, over the same ${countOf(days, 'day')}. `
-            + `Charges on no car are on the Charging page` };
-  const other = (k) => { const l = line(k); return l?.value != null && days ? { value: money(l.value / days), note: l.note || '' }
-    : { na: l?.absent_reason || (inc ? 'not recorded for these dates' : 'the Income Statement did not load, so its reason is not here') }; };
+  const c = chargingOn(ch, own);
+  const charging = c.na ? { na: c.na } : !days ? { na: 'no car earned in these dates, so there is no day to spread it on' }
+    : { value: money(-c.spent / days), note: `${chargingNote(c)}, over the same ${countOf(days, 'day')}. Charges on no car are on the Charging page` };
   host.append(statement([
     { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: 'no car had a paid trip in these dates' } : { value: money(t.aed_per_earning_day), note: `${T.NET_REVENUE}, over ${countOf(days, 'day')} a car earned` }) },
     { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...charging },
-    { label: `Less ${T.DRIVER_PAY.toLowerCase()}`, ...other('driver_pay') },
-    { label: 'Less Salik the fleet pays', ...other('salik_paid') },
-    { label: 'Less garage work', na: 'held per visit on Garage, not joined to this page yet' },
-    { label: 'Less lease and insurance', na: 'not recorded in FleetMirror' },
+    ...otherCostLines(inc, days),
     { kind: 'total', label: 'Contribution per Car-Day', na: 'not shown until every cost above is recorded: with some missing it would read as profit' },
   ]));
 }
@@ -239,7 +229,7 @@ function drawYields(chan, A) {
 function rankCars({ best, worst, pbest, pworst }, A) {
   const cols = [
     { label: 'Car', key: 'plate', render: carCell },
-    { label: 'Driver', key: 'current_driver', render: carDriver },
+    { label: 'Driver', key: 'current_driver', render: (r) => (r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => amt(r.money) },
     { label: 'Days', key: 'days_earning', num: true, render: (r) => fmt(r.days_earning) },
     { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: (r) => amt(r.aed_per_earning_day) },
@@ -305,7 +295,7 @@ function deadList(dead, A, open) {
     { label: 'Car', key: 'plate', render: carCell },
     { label: 'Make and model', key: 'model', nosort: true, render: (r) => esc([r.year, r.make, r.model].filter(Boolean).join(' ') || '—') },
     { label: 'Driver', key: 'current_driver',
-      render: (r) => (r.current_driver_id ? `${carDriver(r)}<span class="dim"> since ${esc(dayStr(r.driver_as_of))}</span>` : carDriver(r)) },
+      render: (r) => (r.current_driver_id ? `${entity('driver', r.current_driver_id, r.current_driver)}<span class="dim"> since ${esc(dayStr(r.driver_as_of))}</span>` : carDriver(r)) },
     { label: 'Days not moved', key: 'idle_days', num: true, render: (r) => fmt(r.idle_days) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
     { label: 'Tracker journeys', key: 'telematics_journeys', num: true, render: (r) => (r.telematics_journeys ? `<b>${fmt(r.telematics_journeys)}</b>` : fmt(0)) },
@@ -577,7 +567,7 @@ async function assetsTab(root) {
     { label: 'Car', key: 'plate', render: (r) => `${carCell(r)}<br><span class="dim">${esc([r.year, r.make, r.model].filter(Boolean).join(' '))}</span>` },
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? pill(sourceLabel(r.fleet_id), 'plat')
       : absent(r.not_on_this_fleet ? 'registered to the other fleet; it took this fleet’s trips' : 'no source names a fleet for this car')) },
-    { label: 'Driver', key: 'current_driver', render: carDriver },
+    { label: 'Driver', key: 'current_driver', render: (r) => (r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: orWhy('money', (r) => r.money_absent_reason || 'not measured') },
     { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: orWhy('aed_per_earning_day', 'no paid trip on this car in these dates') },
     { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: orWhy('aed_per_km', 'no revenue, or no trip carrying a distance') },

@@ -391,10 +391,10 @@ export const RULES = {
     const acts = [];
     if (moved) acts.push(act(`${C(moved, 'car')} moved with nothing paying for it — review ${moved === 1 ? 'its' : 'their'} journeys`, ctx.href('cohort', 'vehicles-moved-no-booking')));
     if (still) acts.push(act(`${C(still, 'car')} did not move at all — find ${still === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-still')));
-    if (stale) acts.push(act(`${C(stale, 'tracker')} ${stale === 1 ? 'has' : 'have'} gone quiet — check ${stale === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-stale')));
-    if (docs) acts.push(act(`${C(docs, 'car')} ${docs === 1 ? 'has' : 'have'} a document expiring within 30 days`, ctx.href('cohort', 'vehicles-docs-due')));
+    if (stale) acts.push(act(`${C(stale, 'tracker')} silent over 24 hours — check ${stale === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-stale')));
+    if (docs) acts.push(act(`${C(docs, 'car')} ${docs === 1 ? 'has' : 'have'} a document that expired or expires within 30 days`, ctx.href('cohort', 'vehicles-docs-due')));
     return { text,
-      basis: 'Basis: every plate with a VIN in the vehicle directory, over the window; a plate with no VIN is set aside, not counted.',
+      basis: 'Basis: the cars in service, which is every plate with a VIN. A plate with no VIN is in Register clean-up and is not counted.',
       acts, none: 'Nothing to act on: every car took a booking, every tracker is reporting and no document is due.' };
   },
 

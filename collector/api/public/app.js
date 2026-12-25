@@ -980,7 +980,7 @@ const PAGE_OF = {
   unauthorized: './segments.js',
   unit: './economics.js',
   vehicle: './vehicle.js',
-  vehicles: './vehicle.js',
+  vehicles: './vehicles.js',
   watchlist: './lowperf.js',
 };
 const loaded = new Map();            // module address → the module, once in hand
@@ -2357,102 +2357,7 @@ V.providers = async (root) => {
 V.roster = async (root) => (await page('roster')).renderRoster(root);
 V.analyst = async (root) => (await page('analyst')).renderAnalyst(root);
 
-V.vehicles = async (root) => {
-  const gen = currentGen();
-  const { renderVehicleDirectory, vdirTail } = await page('vehicles');
-  /* /api/vehicles is not fetched at all any more.
-     ───────────────────────────────────────────────────────────────────────
-     It cost 12.2s cold at a 365-day window — of a 43.7s page — and everything
-     this view took from it (plate, trips, and a total) is already on
-     /api/vehicles/directory, which the directory above has just fetched for
-     all 140 vehicles. The two were also awaited in sequence, so the second
-     request did not start until the first finished. The directory's rows are
-     reused and the tier request now runs alongside it. */
-  const dirP = renderVehicleDirectory(root);
-  const tierP2 = q('/api/product/by-vehicle').catch(() => []);
-  const rows = (await dirP) || [];
-  if (!alive(gen)) return;
-  answer(root, 'vehicles', { rows });
-  const spread = panel('Fleet spread', 'How trips are spread across the fleet. A long tail means cars carrying no work.');
-  root.append(spread.panel); loading(spread.body);
-  const tierP = panel('Which assets serve which tier',
-    'Uber Black and Comfort earn several times what UberX does per trip, so tier is an allocation decision. This is which cars are actually taking that work.');
-  root.append(tierP.panel); loading(tierP.body);
-
-  const byTier = await tierP2;
-  if (!alive(gen)) return;
-  const earning = rows.filter((r) => (+r.trips || 0) > 0)
-    .sort((a, b) => (+b.trips || 0) - (+a.trips || 0));
-  /* A vehicle is not a channel: ink bars under the page contract. */
-  hbars(spread.body, earning.slice(0, 14).map((r) => ({ label: r.plate, n: +r.trips || 0 })), { color: '--mk-fill', signed: false,
-    onClick: (d) => { location.hash = href('vehicle', d.label); } });
-  /* Out of the CARS, not every plate with a record (FIXLIST V2). */
-  const carsN = rows.filter((r) => r.vin).length;
-  spread.body.append(el('p', 'cap', earning.length > 14
-    ? `The 14 busiest of ${fmt(earning.length)} vehicles with a booking in this range; the fleet is `
-      + `${fmt(carsN)} cars. Every one of them is in the directory above.`
-    : `Every one of the ${fmt(earning.length)} vehicles with a booking in this range; the fleet is `
-      + `${fmt(carsN)} cars.`));
-
-  tierP.body.innerHTML = '';
-  if (!byTier.length) {
-    tierP.body.append(note('No product tier recorded against vehicles in this range. Uber names the tier on each trip, so this fills in with the Uber feed.'));
-  } else {
-    // Pivot to one row per plate, one column per tier — the shape that answers
-    // "is the premium work concentrated, and on which cars".
-    const tiers = [...new Set(byTier.map((r) => r.product))]
-      .sort((a, b) => byTier.filter((x) => x.product === b).reduce((s, x) => s + x.trips, 0)
-                    - byTier.filter((x) => x.product === a).reduce((s, x) => s + x.trips, 0))
-      .slice(0, 6);
-    const byPlate = new Map();
-    for (const r of byTier) {
-      const cur = byPlate.get(r.plate) || { plate: r.plate, total: 0 };
-      cur[r.product] = r.trips; cur.total += r.trips;
-      // Custody comes back on every row for the plate; keep the first.
-      if (!cur.driver_refs) { cur.driver_refs = r.driver_refs; cur.driver_n = r.driver_n; }
-      byPlate.set(r.plate, cur);
-    }
-    /* The concentration sentence is computed over ALL vehicles; the slice is
-       for the table only. Computing it over the visible 30 made both the count
-       and the share wrong, and wrong in the direction that makes the fleet look
-       more concentrated than it is — which is that sentence's whole point. */
-    const allPlates = [...byPlate.values()].sort((a, b) => b.total - a.total);
-    const pivot = allPlates.slice(0, 30);
-    tierP.body.append(tableFrom(pivot, [
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-      { label: 'Driven by', key: 'driver_refs', render: (r) => custody(r)
-        + (r.driver_n > (r.driver_refs || []).length
-          ? ` <span class="dim">+${fmt(r.driver_n - (r.driver_refs || []).length)}</span>` : '') },
-      /* tierLabel, not the raw key: the hotel channel's product names are
-         database enums (drop_off, pick_and_drop) and they were sitting in the
-         header row beside Uber's Comfort and Black. */
-      ...tiers.map((t) => ({ label: tierLabel(t), key: t, num: true,
-        absent: `no vehicle in this table took a ${tierLabel(t)} booking in this window — the `
-          + 'column is here because some vehicle on the fleet did',
-        render: (r) => (r[t] ? `${fmt(r[t])}<span class="dim"> · ${Math.round((r[t] / r.total) * 100)}%</span>` : '—') })),
-      { label: 'Total', key: 'total', num: true, render: (r) => fmt(r.total) },
-    ], { sortable: true, sortId: 'vtier', defaultSort: { key: 'total', dir: 'desc' } }));
-    if (allPlates.length > pivot.length) {
-      tierP.body.append(el('p', 'cap',
-        `Showing the ${fmt(pivot.length)} busiest of ${fmt(allPlates.length)} vehicles.`));
-    }
-    // Concentration is the actionable part: a premium tier served by two cars
-    // is a single point of failure for the fleet's best-earning work.
-    const premium = tiers.find((t) => /black|lux|premier|comfort/i.test(t));
-    if (premium) {
-      const serving = allPlates.filter((r) => r[premium]).sort((a, b) => (b[premium] || 0) - (a[premium] || 0));
-      const total = serving.reduce((a, r) => a + r[premium], 0);
-      const topTwo = serving.slice(0, 2).reduce((a, r) => a + r[premium], 0);
-      tierP.body.append(el('p', 'cap',
-        `${countOf(serving.length, 'vehicle')} took ${esc(premium)} work. ` +
-        (serving.length && total
-          ? `The top two carried ${Math.round((topTwo / total) * 100)}% of it` +
-            (serving.length <= 3 ? ' — losing one of those cars takes most of the tier with it.' : '.')
-          : '')));
-    }
-  }
-  vdirTail(root, rows);
-};
+V.vehicles = async (root) => (await page('vehicles')).renderVehicles(root);
 
 // The per-vehicle pages. `state.param` is the plate, `state.sub` is the tab.
 V.vehicle = async (root) => (await page('vehicle')).renderVehicle(root, state.param, state.sub || 'overview');

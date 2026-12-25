@@ -184,16 +184,17 @@ check('a directory row carries the fee taken off its Fares (\u221275 on the unfi
   near(vr.fares_uber_fee, -75) && vrf.fares_uber_fee === null
     && carFaresNetOfUberFee([vr]) && !carFaresNetOfUberFee([vrf]), j([vr.fares_uber_fee, vrf.fares_uber_fee]));
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
-const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicle.js');
+const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicles.js');
 check('the Revenue page\u2019s Per km takes the word from fareMoneyWord',
   /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc));
 /* Revenue per car and driver has one basis on every platform since 2026-12-25
    (net=1, api/net_ledgers.js), so it has no basis to put a word on. */
 check('Revenue per car and driver reads Net Revenue on every platform, and names no other basis',
   /const NET = \{ net: 1 \}/.test(ecoSrc) && !/fareMoneyWord|partial_fares|gross fare|net payout/.test(ecoSrc));
-check('the Vehicles page says "a rider\u2019s charge" / "before commission" only where no Uber fee was taken',
-  (vehSrc.match(/carFaresNetOfUberFee\(rows/g) || []).length === 2
-    && /netUber\s*\? 'the fares, Uber/.test(vehSrc) && /\(netUber\s*\? `no payout reaches any car in this window; \$\{money\(fares\)\} on fare-basis channels is counted from the fares/.test(vehSrc));
+/* The Vehicles page had the same two bases, and a sentence for each. It reads
+   Net Revenue from the split on every platform now (api/net_split.js). */
+check('the Vehicles page reads Net Revenue per car from the split, and names no other basis',
+  /qAll\('\/api\/money\/split\/cars'\)/.test(vehSrc) && !/fares_uber_fee|carFaresNetOfUberFee|before commission|\.payout\b/.test(vehSrc));
 /* The fares half of every Money in / Net earnings / Accounted tile says
    "in fares" beside accounted_fares; its Uber part is not gross any more, so
    the fleet income carries the fee inside it and the tiles say so. */
@@ -209,16 +210,16 @@ check('fleetIncome names Uber\u2019s fee inside accounted_fares (\u221275) on ev
 check('\u2026and the tiles\u2019 words follow it: "in fares (Uber\u2019s less Uber\u2019s own fee)" there, "in fares" on the filed day',
   inFaresWord(K) === 'in fares (Uber\u2019s less Uber\u2019s own fee)' && inFaresWord(VKF) === 'in fares',
   j([inFaresWord(K), inFaresWord(VKF)]));
-const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
+const carSrc = src('vehicle.js'); const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
 const bare = /\$\{money\(n?\(?[a-z]\.accounted_fares\)?\)\} in fares/;
 check('every Net earnings / Accounted sub-line takes the word from inFaresWord, none says a bare "in fares"',
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
-  [daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
-    && /* one car page since the Classic twin went, 2026-12-25 */ (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
+  [daySrc, revSrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
+    && /* one car page since the Classic twin went, 2026-12-25 */ (carSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
     && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
-    && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1
+    && (carSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1
     && /sub: k\.accounted_fares_uber_fee != null/.test(appSrc));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);

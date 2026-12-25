@@ -148,7 +148,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 {
   const rows = [
     { vin: 'A', trips: 5, last_fix: 1 }, { vin: 'B', trips: 0, telematics_journeys: 2, last_fix: 1 },
-    { vin: 'C', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: 1, stale: true }, { vin: 'D', trips: 3, doc_days_left: 5, last_fix: 1 },
+    { vin: 'C', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: 1, stale: true, fix_age_min: 2000 }, { vin: 'D', trips: 3, doc_days_left: 5, last_fix: 1 },
     { vin: null, trips: 9 },
   ];
   const r = run('vehicles', { rows });
@@ -489,7 +489,7 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
   'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
