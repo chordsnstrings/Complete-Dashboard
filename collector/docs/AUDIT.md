@@ -3629,3 +3629,45 @@ licence days with a "d" ("1,153d"). #roster's Paid and Trips ever, and the state
 showed the row's own figures; why the tool expected others there was not traced.
 
 **Link audit:** nothing broken.
+
+## Production sweep after PR 103 — 2026-12-25
+
+Read-only, through `bin/prod-mirror.mjs`, 09:08 to 10:00 UTC and on. Production was watched and did not restart.
+
+| Pass | Result |
+|---|---|
+| Links, 133 routes | nothing broken |
+| Live invariants (`live-audit`) | 47 hold, 6 do not: the same 6 as before Stage 1 |
+| Endpoints (`page-audit`), 7 and 30 days | no failure of the product: the 40 listed are addresses that only take a POST, asked with GET |
+| Figures against the API, 1440 px (133 routes) and 412 px (145) | **no wrong figure.** 5 pages flagged, all 5 the tool's mistake |
+| Every page drawn, light, 1500 / 820 / 412 px | below |
+| Every page drawn, dark, 1500 / 412 px | the same findings as light and nothing of its own |
+
+**The tools were wrong three more times, and are fixed.**
+- `numbers-audit`: one endpoint asked for two windows (#top-performers loads the week before for the change in its tiles)
+  had the other week's money demanded of the row: 46 figures. Two records under one name, and "1,153d", were the rest.
+- `render-audit` called a cell empty when it shows its figure as a shade and holds the words in its title: 228 times on
+  the hour grids of #online-hours and #low-performers.
+
+**Fixed in PR 104.**
+
+| Page | What was wrong |
+|---|---|
+| #month-target/2026-08 | seven columns of dashes for a month with no target |
+| #platforms/funnel | Gross, Cash share and Commission all dashes, with a reason for one of them |
+| #corporate/guests, /leakage | Property all dashes and no reason (COVERAGE "Hotel bookings") |
+| #causes | "Coming up in Dubai" ended at 100 events and did not say there were more |
+| #providers, 412 px | 53 px wider than the screen: an error message quoting a long address |
+| #platforms | a panel 4 px too wide |
+| #overview | "Top drivers" did not say it was the top 12 of how many |
+
+**Looked at, and right:** #forecast's 25 rows are 13 months seen and 12 forecast. #low-performers' day table has two
+heading rows over the same 27 columns. #segments for 180 days is blank for some seconds on a cold first look and was
+drawn in 2.6 s on the second.
+
+**Left, for the stage that rebuilds the page:** colours with no arrow or word beside them (#trips, #compliance,
+#unauthorized, #demand, #low-performers and the car page's target line); columns nearly all empty (#roster "Bolt score",
+#corporate/guests "Purpose", a driver's Territory "Nights", #reconcile "Of which cash"); 14 pages at 1500 px where a
+panel takes more than 4.5 s on a cold look. The six 404s are made-up ids the route list asks for.
+
+The phone screens (`UI=phone`, 390 px) were still being walked when this was written.

@@ -327,12 +327,13 @@ export const SETTING_DEFS = [
      can approve. That approval yields a refresh token, and the refresh token
      is what lives here — it is the only one of the three that cannot be
      recovered without a human going back to Tesla and signing in again. */
-  { key: 'TESLA_CLIENT_ID', group: 'Tesla', label: 'OAuth client id', secret: true },
-  { key: 'TESLA_CLIENT_SECRET', group: 'Tesla', label: 'OAuth client secret', secret: true },
+  { key: 'TESLA_CLIENT_ID', group: 'Tesla', label: 'Client ID', secret: true,
+    hint: 'From the app in Tesla’s developer account. Save it together with the secret below.' },
+  { key: 'TESLA_CLIENT_SECRET', group: 'Tesla', label: 'Client secret', secret: true,
+    hint: 'If Tesla gives a new one, paste it here and nowhere else. It is used within 4 hours.' },
   { key: 'TESLA_REFRESH_TOKEN', group: 'Tesla', label: 'Refresh token (from the Tesla sign-in)',
     secret: true,
-    hint: 'Issued when the Tesla account owner approves access. Until it is set, no Tesla-native '
-      + 'data can be read at all — the partner credentials above authenticate the app, not the cars.' },
+    hint: 'Only for a personal Tesla account. The business account used now does not need it: leave it as it is.' },
   /* THE PENDING SIGN-IN, and it is here rather than in memory because the
      link is meant to be FORWARDED.
      ────────────────────────────────────────────────────────────────────────
@@ -404,7 +405,7 @@ export const SETTING_DEFS = [
   { key: 'TESLA_ACCESS_TOKEN', group: 'Tesla', label: 'Access token (set by the GitHub job “Tesla token”)',
     secret: true,
     hint: 'Set automatically every 4 hours; each one lasts 8. Tesla refuses this server’s sign-in, so '
-      + 'a GitHub job asks and saves it here. If it stops, run that job by hand on GitHub.' },
+      + 'a GitHub job takes the client ID and secret above, asks, and saves it here. If it stops, run that job by hand on GitHub.' },
   { key: 'TESLA_ACCESS_EXPIRES', group: 'Tesla', label: 'Access token expiry (epoch ms)',
     secret: false,
     hint: 'Set beside the token, so an expired one is said to be expired and not refused by Tesla.' },

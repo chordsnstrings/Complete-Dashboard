@@ -54,6 +54,8 @@ import { platformFares, platformPayouts, platformStatements, payoutPeople, fleet
   uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
 import { resolveOpenFill, applyFillToPlatforms, nameDerived, heldFill, filedStatement, runningWeekSql, runningWeekOf, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { teslaRoutes } from './tesla_routes.js';
+/* The two addresses that answer one job on GitHub and nobody else. */
+import { teslaKeeperRoutes } from './tesla_keeper_routes.js';
 /* What every Tesla last said about itself (src/sources/tesla.js), its needs and
    its predicted range. Reads our own tables and never calls Tesla. */
 import { teslaFleetRoutes } from './tesla_fleet_routes.js';
@@ -7110,12 +7112,15 @@ app.get('/api/events/web', wrap(async (req, res) => {
             raw->>'found_on' AS found_on, raw->'citation'->>'title' AS source_title,
             coalesce((raw->>'model_url_unverified')::boolean, false) AS url_unverified,
             coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(raw->'citations') = 'array'
-                                             THEN raw->'citations' END), 0) AS citations_n
+                                             THEN raw->'citations' END), 0) AS citations_n,
+            count(*) OVER () AS found
        FROM world_event
       WHERE source = 'web' AND coalesce(ends_on, starts_on) >= $1::date
       ORDER BY starts_on, title LIMIT 100`, [today]);
-  res.json({ today, tier: tier || null,
-    events: events.map((e) => ({ ...e,
+  /* `total` is how many there are before the hundred: production held more on
+     2026-12-25 and the list ended at 100 without a word. */
+  res.json({ today, tier: tier || null, total: Number(events[0]?.found || 0),
+    events: events.map(({ found, ...e }) => ({ ...e,
       expected_attendance: e.expected_attendance == null ? null : Number(e.expected_attendance),
       citations_n: Number(e.citations_n) })) });
 }));
@@ -7665,6 +7670,9 @@ uberLiveMoneyRoutes(app, { q, wrap });
    photograph, money and rank for another site to read — a fixed list of
    fields, never a row. Outside the test slice like the module above. */
 publicApiRoutes(app, { q, wrap });
+/* The Tesla key, to the one job that can sign in to Tesla, and the token back
+   (api/tesla_keeper_routes.js). It proves who is asking by itself. */
+teslaKeeperRoutes(app, { q, wrap });
 /* Driver category: the list with its flags, one person's history, and the set
    (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
 driverCategoryRoutes(app, { q, wrap });

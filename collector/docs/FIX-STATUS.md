@@ -9280,8 +9280,10 @@ utilize these for vehicle maintenance as well", then "can we also predict the ra
 
 - **Free reads only.** One network function with a list of the free addresses. The car is never woken and nothing is
   sent to it. The paid odometer and the car's location are not read: the operator has not decided on them.
-- **The token** is fetched by a GitHub job every four hours, because Tesla refuses sign-in from production's network. It
-  needs TESLA_CLIENT_ID and TESLA_CLIENT_SECRET as repository secrets. COVERAGE "Tesla" has the schedule and the limits.
+- **The token** is fetched by a GitHub job every four hours, because Tesla refuses sign-in from production's network. The
+  client ID and secret are saved in FleetMirror, Settings → Tesla (the operator: "do it in fleetmirror"), and GitHub
+  holds nothing: the job proves which job it is with a statement GitHub signs, and only that job gets the key
+  (`api/tesla_keeper_routes.js`, `test/tesla_keeper.test.mjs` 60). COVERAGE "Tesla" has the schedule and the limits.
 - **Tesla health** (`#car-health`): a very low tyre and a low battery to do now; a warning that asks for service, a car
   at Tesla, a warranty ending and a silent car soon; then every Tesla. An old reading says how old it is.
 - **Range.** Tesla's own figure, called Tesla's, until a car has five stretches and 100% of battery used. Then what that
@@ -9289,7 +9291,9 @@ utilize these for vehicle maintenance as well", then "can we also predict the ra
   77 Teslas on the live map had a tracker reading from the last day; 33 have no tracker that counts kilometres.
 
 **Found by the review and fixed:** a wrong VIN in Yango's list put one car's battery and tyre warning on another plate;
-a Tesla without a token was told to save a key in Settings, where none is kept; the range could learn across a charge.
+a Tesla without a token was told to save a key in Settings, where none was kept then; the range could learn across a
+charge. A second review, of the key's hand-over alone, found no way for anybody else to collect it, and two faults: the
+region setting could send the token to another address, and the job's second try was refused as used.
 
 ## GAR – The garage (2026-12-25)
 

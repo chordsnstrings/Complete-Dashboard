@@ -3673,7 +3673,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js, beside GET /api/events. Body {today, tier, events}. tier is the newest collection_run row with source 'events' and mode 'web' ({status, error, finished_at, rows_written, window_start, window_end}) or null when the web search tier has never run; error is the true reason it could not search (src/sources/events_web.js REASON). events are world_event rows with source 'web' that have not yet ended in Dubai (at most 100): {code, title, category, starts_on, ends_on, expected_effect, confidence, url, summary, venue, area, expected_attendance, found_on, source_title, url_unverified, citations_n}. Leads a model found by ModelArk's built-in web search, not fleet data; the route ignores ?fleet. url is set only when the search's own citations carry it."
+  "notes": "api/server.js, beside GET /api/events. Body {today, tier, total, events}. total is how many there are before the hundred. tier is the newest collection_run row with source 'events' and mode 'web' ({status, error, finished_at, rows_written, window_start, window_end}) or null when the web search tier has never run; error is the true reason it could not search (src/sources/events_web.js REASON). events are world_event rows with source 'web' that have not yet ended in Dubai (at most 100): {code, title, category, starts_on, ends_on, expected_effect, confidence, url, summary, venue, area, expected_attendance, found_on, source_title, url_unverified, citations_n}. Leads a model found by ModelArk's built-in web search, not fleet data; the route ignores ?fleet. url is set only when the search's own citations carry it."
  },
  {
   "method": "GET",
@@ -10974,5 +10974,39 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/tesla_fleet_routes.js, read by the vehicle page's Garage tab (api/public/vehgarage.js). ?plate=. Body {car (the shape of /api/tesla/fleet)|null, why, history[] (30 Dubai days) {day, battery_min, battery_max, tyre_min_bar, warn}, alerts[] {at, text, times}, services[] {visit_id, at, completed_at, place, status, work[{description, pay_type}], total, currency, garage_visit_id}, warranties[], supercharges[] (200 newest) {at, place, kwh, cost, minutes}, supercharge_total {sessions, kwh, cost, cost_unknown}}. Money is AED or null, never 0 for unknown. 'param': with ?fleet= a car of another fleet answers car null, like a car not on the account. LOC: where the car was charged. The service centre's name is not a position: it is Tesla's own building."
+ },
+ {
+  "method": "POST",
+  "path": "/api/tesla/keeper/key",
+  "subject": "CRED",
+  "carries": [
+   "CRED"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "public": true,
+  "notes": "api/tesla_keeper_routes.js. NOT A PAGE'S ADDRESS and not open: `public` because its caller has no account here. It answers ONE GitHub job (.github/workflows/tesla-token.yml on the production branch), proved by a statement GitHub signs (repository_id, ref, workflow_ref, event_name, aud, exp, jti single use); everybody else, signed in or not, gets 401 or 403. Body {client_id, client_secret, region}: the only address that gives out a stored secret. no-store, and source_state tesla/keeper records each collection."
+ },
+ {
+  "method": "POST",
+  "path": "/api/tesla/keeper/token",
+  "subject": "CRED",
+  "carries": [
+   "CRED"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "public": true,
+  "notes": "api/tesla_keeper_routes.js. The same one job, proved the same way, brings back Tesla's access token: {access_token, expires_in} -> {ok, until}. Writes TESLA_ACCESS_TOKEN, TESLA_ACCESS_EXPIRES and source_state tesla/keeper. It never repeats the token."
  }
 ]

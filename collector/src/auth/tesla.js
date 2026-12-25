@@ -12,9 +12,10 @@
    It gives an 8-hour access token and NO refresh token, so nothing here can
    renew it. This server cannot ask for one either: Tesla's edge answers its
    network 403. A GitHub job (.github/workflows/tesla-token.yml) asks every
-   four hours with `bin/tesla-token.mjs mint` and leaves the token in
+   four hours with `bin/tesla-token.mjs keep` and leaves the token in
    TESLA_ACCESS_TOKEN with its end in TESLA_ACCESS_EXPIRES. The client id and
-   secret stay on GitHub, so accessToken() below must work with neither here.
+   secret are saved in Settings and the job collects them each time
+   (api/tesla_keeper_routes.js). accessToken() below never needs them.
 
    THIRD-PARTY token — `authorization_code`, and only the person who owns the
    vehicles in their Tesla account can create one, by signing in and approving
@@ -83,9 +84,15 @@ export const TESLA_AUTH = teslaTokenHost();
 export const READ_SCOPES = 'openid offline_access vehicle_device_data vehicle_location '
   + 'vehicle_charging_cmds';
 
-export const teslaRegion = () => String(get('TESLA_REGION', 'eu') || 'eu').trim().toLowerCase();
+/* ONE OF THREE WORDS, never whatever the setting holds. It becomes part of the
+   address our token is sent to: `x@somebody.example/#` in it sent the token to
+   somebody.example (the review of 2026-12-25 proved it), and Settings can be
+   written by anybody who can reach them. */
+export const TESLA_REGIONS = Object.freeze(['eu', 'na', 'cn']);
+const oneRegion = (v) => { const r = String(v || '').trim().toLowerCase(); return TESLA_REGIONS.includes(r) ? r : 'eu'; };
+export const teslaRegion = () => oneRegion(get('TESLA_REGION', 'eu'));
 export const teslaBase = (region = teslaRegion()) =>
-  `https://fleet-api.prd.${region}.vn.cloud.tesla.com`;
+  `https://fleet-api.prd.${oneRegion(region)}.vn.cloud.tesla.com`;
 
 const creds = () => ({
   id: get('TESLA_CLIENT_ID', ''),
@@ -186,7 +193,7 @@ export async function accessToken() {
   }
   if (!refresh) {
     return { err: 'No Tesla token has been stored yet. The GitHub job "Tesla token" stores one every 4 hours, '
-      + 'once the repository holds the secrets TESLA_CLIENT_ID and TESLA_CLIENT_SECRET.', missing: true };
+      + 'once the Tesla client ID and secret are saved in Settings.', missing: true };
   }
   if (!id || !secret) return { err: 'TESLA_CLIENT_ID and TESLA_CLIENT_SECRET are not set' };
   const { data, status } = await http(`${teslaTokenHost()}/token`, {

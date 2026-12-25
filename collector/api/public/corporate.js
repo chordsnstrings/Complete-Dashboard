@@ -33,6 +33,12 @@ const COST = 'no booking in this group carries a cost — the hotel channel repo
 const ROOM = 'no booking in this group names a room — the hotel channel writes an empty string '
   + 'into roomNumber more often than a number, and a blank is not a room';
 
+/* Measured on production, 2026-12-25: no hotel booking since July carries the
+   hotel (`partner_id` empty on all of them; the feed's `hotel` field went, and
+   `hotelOperator`, the person who took the booking, is what it sends). The
+   column stood there as 300 dashes and said nothing. */
+const HOTEL_NAME = 'the hotel portal stopped sending the hotel\u2019s name in July 2026';
+
 export const CORP_TABS = [
   { id: 'overview', label: 'Overview', ic: '◱' },
   { id: 'properties', label: 'Properties', ic: '❑' },
@@ -384,7 +390,7 @@ async function corpGuests(host) {
       }
       body.append(tableFrom(g.rooms, [
         { label: 'Room', key: 'room_no', absent: ROOM },
-        { label: 'Property', key: 'property',
+        { label: 'Property', key: 'property', absent: HOTEL_NAME,
           render: (r) => entity('property', r.partner_id, r.property)
             + (r.properties > 1 ? ` <span class="dim">+${r.properties - 1} more</span>` : '') },
         { label: 'Bookings', key: 'bookings', num: true },
@@ -475,7 +481,7 @@ const purposeNote = (rows) => {
 
 const GUEST_COLS = [
   { label: 'Record', key: 'guest_id', render: (r) => `<code>${esc(String(r.guest_id).slice(-8))}</code>` },
-  { label: 'Property', key: 'property', render: (r) => entity('property', r.partner_id, r.property) },
+  { label: 'Property', key: 'property', absent: HOTEL_NAME, render: (r) => entity('property', r.partner_id, r.property) },
   { label: 'Room', key: 'room_no', absent: ROOM },
   { label: 'Bookings', key: 'bookings', num: true },
   { label: 'Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
@@ -553,7 +559,7 @@ async function corpLeakage(host, kind = state.sub) {
   if (!l.rows.length) { empty(body, 'Nothing in this category for this window'); return; }
   body.append(tableFrom(l.rows, [
     { label: 'When', key: 'requested_at', render: (r) => tripTime(r.plate, r.requested_at) },
-    { label: 'Property', key: 'property', render: (r) => entity('property', r.partner_id, r.property) },
+    { label: 'Property', key: 'property', absent: HOTEL_NAME, render: (r) => entity('property', r.partner_id, r.property) },
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
     { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Type', key: 'product', render: (r) => esc(String(r.product || '—').replace(/_/g, ' ')) },

@@ -1302,6 +1302,7 @@ thead th .sarr{font-style:normal;margin-left:.4em;opacity:.85}
 .note{
   font-size:var(--t5);color:var(--grey-strong);background:var(--surface-2);
   border-left:2px solid var(--accent);border-radius:0 var(--r-sm) var(--r-sm) 0;padding:9px 13px;
+  overflow-wrap:anywhere;   /* a provider's error quotes its address: 71 px past a phone's edge on #providers */
 }
 .sec{
   font-family:"IBM Plex Mono",monospace;font-size:var(--t2);letter-spacing:.15em;text-transform:uppercase;
@@ -2530,7 +2531,7 @@ button.domb-seg{border:0;font:inherit;cursor:pointer;height:100%;
 button.domb-seg:hover{filter:brightness(1.08)}
 button.domb-seg:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 button.domb-key{all:unset;display:flex;flex-wrap:wrap;align-items:baseline;gap:7px;
-  font-size:var(--t6);cursor:pointer;border-radius:var(--r-sm);padding:2px 4px;margin:-2px -4px;
+  font-size:var(--t6);cursor:pointer;border-radius:var(--r-sm);padding:2px 4px 2px 0;margin:-2px 0;
   transition:background .16s var(--ease)}
 button.domb-key:hover{background:var(--surface-2)}
 button.domb-key:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

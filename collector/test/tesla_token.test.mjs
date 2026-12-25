@@ -13,8 +13,10 @@
      4. it fails loudly: exit 1, a sentence a person can act on;
      5. a stored token works with no refresh token and no client id here, and
         an expired one says so instead of "nobody has approved this";
-     6. the workflow: every 4 hours and by hand, never on a pull request, read
-        permission only, green with a notice while the secrets are missing.
+     6. the workflow: every 4 hours and by hand, never on a pull request, no
+        secret of ours in it, and no permission but to read the code and to
+        prove which job it is. How FleetMirror checks that proof, and the job
+        from end to end, is test/tesla_keeper.test.mjs.
    Made-up keys only.
    REVERSIONS, run 2026-12-25: `if (held)` back to `if (held && refresh)` in
    accessToken fails "an expired one says it expired"; quoting Tesla's answer
@@ -176,12 +178,11 @@ console.log('\n6. the workflow');
   check('every 4 hours, at an odd minute', !!cron && Number(cron[1]) % 2 === 1 && hours.length === 6 && hours.every((h, i) => !i || h - hours[i - 1] === 4), cron?.[0]);
   check('and by hand', /^ {2}workflow_dispatch:/m.test(code));
   check('never on a pull request or a push', !/pull_request|\bpush:/.test(code));
-  check('it may read the code and nothing else', /^permissions:\n {2}contents: read\n/m.test(code) && (code.match(/permissions:/g) || []).length === 1 && !/: write/.test(code));
-  check('missing secrets: green, with a notice naming both', /::notice[^\n]*TESLA_CLIENT_ID and TESLA_CLIENT_SECRET[^\n]*\n\s*exit 0/.test(code));
-  check('the secrets reach one step only, by env and never on a command line', (code.match(/secrets\.TESLA_CLIENT_SECRET/g) || []).length === 1
-    && !/run:[^\n]*secrets\./.test(code) && code.split('run: |')[1] && !code.split('run: |')[1].includes('secrets.'));
+  check('it may read the code and prove which job it is, and nothing else', /^permissions:\n {2}contents: read\n {2}id-token: write\n\n/m.test(code)
+    && (code.match(/permissions:/g) || []).length === 1 && (code.match(/: write/g) || []).length === 1);
+  check('no secret is kept on GitHub: the workflow names none', !/secrets\.|TESLA_CLIENT|ADMIN_TOKEN/.test(code));
   check('only GitHub\'s own actions run in the job', (code.match(/uses: ([^\s@]+)/g) || []).every((u) => u.startsWith('uses: actions/')));
-  check('it runs mint and nothing is installed beside the key', /node bin\/tesla-token\.mjs mint/.test(code) && !/npm (ci|i|install)/.test(code));
+  check('it runs keep and nothing is installed beside the key', /run: node bin\/tesla-token\.mjs keep$/m.test(code) && !/npm (ci|i|install)/.test(code));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

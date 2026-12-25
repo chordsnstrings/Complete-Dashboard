@@ -115,6 +115,12 @@ const draw = async () => {
         esc(d.plate), d.trips, d.km.toLocaleString('en-US')]));
     return;
   }
+  if (route === 'weeks' || route === 'neither') {
+    const now = await J('/api/economics/drivers?week=2'); await J('/api/economics/drivers?week=1');
+    view.innerHTML = '<h3>Top earners</h3>' + table([['Driver', 'driver_name'], ['Net earnings', 'money'], ['Km', 'km']],
+      now.rows.map((d) => [esc(d.driver_name), route === 'neither' ? '—' : d.money.toLocaleString('en-US'), d.km.toLocaleString('en-US')]));
+    return;
+  }
   if (route === 'twins') {
     const people = await J('/api/roster');
     view.innerHTML = '<h3>Roster</h3>' + table(
@@ -142,7 +148,7 @@ const stub = async (answers) => {
       res.writeHead(200, { 'content-type': 'text/html' });
       return res.end(PAGE);
     }
-    const body = answers[path];
+    const body = answers[req.url] ?? answers[path];
     res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(body === undefined ? { error: 'no such endpoint' } : body));
   });
@@ -155,6 +161,8 @@ const s = await stub({
   '/api/platforms': PLATFORMS,
   '/api/drivers/leaderboard': LEADERBOARD,
   '/api/roster': ROSTER,
+  '/api/economics/drivers?week=2': { rows: [{ driver_name: 'Test Driver Four', money: 4512, km: 1381 }] },
+  '/api/economics/drivers?week=1': { rows: [{ driver_name: 'Test Driver Four', money: 6154, km: 1725 }] },
 });
 /* Its own cwd: the tool writes docs/audit/numbers-<today>.json beside
    wherever it is run, and a test must not overwrite the real report. */
@@ -162,7 +170,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'numaudit-'));
 const out = await new Promise((resolve) => {
   const p = spawn(process.execPath, [join(ROOT, 'bin', 'numbers-audit.mjs')], {
     cwd,
-    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden,twins', SETTLE: '900', EXPLAIN: '1' },
+    env: { ...process.env, BASE: s.base, ONLY: 'props,top,hidden,twins,weeks,neither', SETTLE: '900', EXPLAIN: '1' },
   });
   let o = '';
   p.stdout.on('data', (d) => { o += d; });
@@ -206,6 +214,13 @@ check('the figures of a person’s other record are not demanded of the empty on
 /* 6. "1,153d" is 1153. */
 check('a count with its unit glued on is read whole',
   !/Licence should be 1153/.test(out), out.trim().slice(-2200));
+
+/* 7. One endpoint asked for this week and the week before; the table draws
+      this week. And the control: a row that holds neither is still reported. */
+check('the week before\u2019s money is not demanded of a row drawn from this week',
+  !/#weeks\n/.test(out) && compared('weeks') > 0, out.trim().slice(-2200));
+check('a row that shows neither week\u2019s money is still reported',
+  /#neither\n[\s\S]*Net earnings should be (4512|6154)/.test(out), out.trim().slice(-2200));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

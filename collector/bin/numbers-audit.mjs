@@ -337,7 +337,18 @@ for (const route of routes) {
   seen.forEach(([u, body]) => latest.set(u, body));
 
   const pairs = [];
-  latest.forEach((body, u) => rowFigures(body).forEach((f) => pairs.push({ ...f, url: u.split('?')[0] })));
+  latest.forEach((body, u) => rowFigures(body).forEach((f) => pairs.push({ ...f, url: u.split('?')[0], asked: u })));
+  /* THE SAME ENDPOINT, ASKED FOR TWO WINDOWS. #top-performers asks
+     /api/economics/drivers for the week it draws and for the week before, for
+     the change in its tiles. Both answers name the same drivers, and the week
+     before's money was demanded of the rows drawn from this week: 46 figures
+     "missing" from a page that was right (production, phone, 2026-12-25). So
+     a figure counts as shown when the row holds what ANOTHER answer of the
+     same endpoint says for the same person and field. A row that holds none
+     of the answers is still reported. */
+  const windows = new Map();
+  for (const f of pairs) { const k = `${f.url}|${f.id}|${f.key}`; windows.set(k, [...(windows.get(k) || []), f]); }
+  const otherWindows = (f) => (windows.get(`${f.url}|${f.id}|${f.key}`) || []).filter((x) => x.asked !== f.asked).map((x) => x.n);
   /* Every NUMERIC field each endpoint offers per identity, whatever its size.
      The rival test below has to see fields the thousand-row floor throws
      away: the source table's rows_24h is 0 for the ledger, and 0 never
@@ -678,7 +689,7 @@ for (const route of routes) {
       };
       const near = (r, v) => forms(v, f.key).some((x) => r.nums.includes(x));
       D.compared += 1;
-      if (!rows.some((r) => near(r, f.n)) && !anywhere(f.n)) missing.push({ ...f, col, as: want });
+      if (!rows.some((r) => near(r, f.n) || otherWindows(f).some((v) => near(r, v))) && !anywhere(f.n)) missing.push({ ...f, col, as: want });
       break;
     }
   }

@@ -43,6 +43,11 @@ check('the bare prefixes are not sign-in routes (/api/auth/ is the banner by ano
   !lookupEntry('GET', '/api/auth/')?.self && !lookupEntry('GET', '/api/access/')?.self);
 
 console.log('\n2. every entry is well formed');
+/* The Tesla token job on GitHub has no account here: it proves which job it is
+   with a statement GitHub signs, inside the handler (api/tesla_keeper_routes.js,
+   test/tesla_keeper.test.mjs). Named one by one, so any other write marked
+   public, or left with no action, still fails below. */
+const JOB_ONLY = ['/api/tesla/keeper/key', '/api/tesla/keeper/token'];
 const bad = [];
 for (const e of allEntries()) {
   const k = `${e.method} ${e.path}`;
@@ -60,7 +65,7 @@ for (const e of allEntries()) {
   if (!['param', 'rows', 'global', 'mixed', 'narrow'].includes(e.fleet)) bad.push(`${k}: fleet ${e.fleet}`);
   if (e.fleet === 'rows' && !e.fleetRows.length) bad.push(`${k}: rows without paths`);
   if (e.cap && !CAP_CODES.includes(e.cap)) bad.push(`${k}: cap ${e.cap}`);
-  if (e.method !== 'GET' && !e.cap) bad.push(`${k}: a write with no action`);
+  if (e.method !== 'GET' && !e.cap && !JOB_ONLY.includes(e.path)) bad.push(`${k}: a write with no action`);
   if (e.search && (!e.search.param || !Array.isArray(e.search.classes)
     || !e.search.classes.every((c) => CLASS_CODES.includes(c)))) bad.push(`${k}: search ${JSON.stringify(e.search)}`);
   if (e.capBy) for (const c of [e.capBy.default, ...Object.values(e.capBy.map)]) if (!CAP_CODES.includes(c)) bad.push(`${k}: capBy ${c}`);
@@ -100,9 +105,11 @@ check('only the assistant\'s stored conversation shapes tables by their source r
 /* The public driver API is the one deliberate addition (operator, 2026-12-16:
    "the api will be public" — FIX-STATUS PUB). Named here path by path, so any
    other route marked public still fails this check. */
-const PUBLIC_OK = ['/api/health', '/api/ready', '/api/public/v1/drivers', '/api/public/v1/drivers/:id', '/api/public/v1/drivers/:id/photo'];
-check('only the health checks and the public driver API answer without signing in', pub.every((p) => PUBLIC_OK.includes(p)), pub.join(', '));
-check('every change needs an action', allEntries().filter((e) => e.method !== 'GET').every((e) => e.cap));
+const PUBLIC_OK = ['/api/health', '/api/ready', '/api/public/v1/drivers', '/api/public/v1/drivers/:id', '/api/public/v1/drivers/:id/photo', ...JOB_ONLY];
+check('only the health checks, the public driver API and the Tesla job answer without signing in', pub.every((p) => PUBLIC_OK.includes(p)), pub.join(', '));
+check('every change needs an action', allEntries().filter((e) => e.method !== 'GET' && !JOB_ONLY.includes(e.path)).every((e) => e.cap));
+check('the two addresses of the Tesla job: exactly these, and a person\'s role never reaches them',
+  JSON.stringify(allEntries().filter((e) => e.method !== 'GET' && e.public).map((e) => e.path)) === JSON.stringify(JOB_ONLY));
 check('raw records and query plans are the Owner’s alone (subject RAW)',
   ['/api/schema/raw-fields', '/api/schema/raw-values', '/api/unauthorized/attributed/plan']
     .every((p) => lookupEntry('GET', p)?.subject === 'RAW'));

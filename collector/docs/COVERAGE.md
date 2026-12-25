@@ -13289,6 +13289,13 @@ These belong with "Traps that have cost time more than once".
   asks again with `cut` = the minute of the last run. Any new caller must do the same.
 - **A share of a whole number is not whole.** Judge it on the figure the page prints, or it says "under by 0".
 
+## Hotel bookings: the hotel itself is no longer in the feed (measured 2026-12-25)
+
+- **No hotel booking since July 2026 says which hotel it was for.** The booking's `hotel` field is gone and `partner_id`
+  is empty on every one. `hotelOperator` is still sent: it is the person who took the booking, not the hotel. So a hotel's
+  payment is recorded against bookings, not against a hotel (`sql/schema_v147.sql`), and the Property column of the
+  Hotels pages says why it is empty.
+
 ## Tesla: a business key that sees the fleet — measured 2026-12-25, collected since
 
 **This replaces the September finding that "a partner token sees no cars".** That was the old application. The operator
@@ -13338,12 +13345,21 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 
 ### How it runs, and what a deploy needs
 
-- **Token:** `.github/workflows/tesla-token.yml` runs `node bin/tesla-token.mjs mint` at 23 past every fourth hour and by
-  hand, and saves TESLA_ACCESS_TOKEN and TESLA_ACCESS_EXPIRES with `PUT /api/settings`. It needs two repository secrets,
-  TESLA_CLIENT_ID and TESLA_CLIENT_SECRET (and ADMIN_TOKEN if the API has one set). Without them it ends green with a
-  notice. The repository and its logs are public, so it prints no value and nothing either side answered. GitHub runs a
-  schedule only from the default branch, often late, and stops it after 60 days without a commit. **If sign-in is ever
-  made compulsory on the API (`enforced`), this anonymous write is refused** and the job needs an account of its own.
+- **The key is saved in FleetMirror**, Settings → Tesla (the operator, 2026-12-25: "do it in fleetmirror"), and nowhere
+  on GitHub. A new secret from Tesla is pasted there and nothing else changes.
+- **Token:** `.github/workflows/tesla-token.yml` runs `node bin/tesla-token.mjs keep` at 23 past every fourth hour and by
+  hand. GitHub signs a statement of which repository, branch, workflow file and event the run is (OIDC, `id-token:
+  write`); `api/tesla_keeper_routes.js` checks it against GitHub's published keys and gives that one job the key, once
+  per statement, and takes the token back the same way. `source_state` tesla/keeper says when each last happened, and
+  with which run. No key saved: the job ends green with a notice. The repository and its logs are public, so it prints no
+  value. GitHub runs a schedule only from the default branch, often late, and stops it after 60 days without a commit.
+  **Rename the workflow file, move the repository to another owner or change the production branch, and `KEEPER` in that
+  module must change too**, or every run is refused. It goes on working when sign-in is made compulsory (`enforced`):
+  the two addresses do not use an account.
+- **A GitHub statement lives 6 hours;** we take one only in its first 15 minutes, so a run asks for a new one each time.
+- **TESLA_REGION is one of three words** (`eu`, `na`, `cn`). It becomes part of the address the token is sent to, and
+  until 2026-12-25 any text in it was used: `x@somebody.example/#` sent the token to somebody.example. Found by the
+  review of the keeper, proved with made-up keys. **Any setting that becomes part of an address needs a list like that.**
 - **Collector, Dubai time:** readings at :13 and :43; alerts at :29 past 01, 04, 07 … 22; service visits, warranties,
   Superchargers and the learned range at 03:19. All of it once, 14 minutes after a first start. The half-hourly pass logs
   mode `realtime`, so it does not empty the API's cache twice an hour. By hand: `node src/index.js tesla [read|alerts|night]`.

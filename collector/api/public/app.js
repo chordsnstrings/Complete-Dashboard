@@ -2971,9 +2971,12 @@ async function platformFunnel(root) {
     { label: 'They cancelled', key: 'cancelled_driver', num: true, render: (r) => fmt(r.cancelled_driver) },
     { label: 'Rider cancelled', key: 'cancelled_client', num: true, render: (r) => fmt(r.cancelled_client) },
     { label: 'Hours', key: 'hours', num: true, render: (r) => fmt(r.hours, 1) },
-    { label: 'Gross', key: 'gross', num: true, render: (r) => money(r.gross) },
-    { label: 'Cash share', key: 'cash_pct', num: true, render: (r) => pct(r.cash_pct, 0) },
-    { label: 'Commission', key: 'commission_cost', num: true, render: (r) => money(r.commission_cost) },
+    /* Each says its own reason and leaves the table when no channel reports it:
+       a note under the table covered two of the three, and all three stood
+       there as dashes on production (2026-12-25). */
+    { label: 'Gross', key: 'gross', num: true, absent: 'the channel reports offers here and money elsewhere: Earnings has it', render: (r) => money(r.gross) },
+    { label: 'Cash share', key: 'cash_pct', num: true, absent: 'the channel reports offers here and not how the rider paid', render: (r) => pct(r.cash_pct, 0) },
+    { label: 'Commission', key: 'commission_cost', num: true, absent: 'the channel reports offers here and its fee elsewhere: Earnings has it', render: (r) => money(r.commission_cost) },
     /* Null on every row with metrics, because the endpoint returns state rows
        and metric rows as disjoint sets and this view filters to the metric
        ones. Said out loud rather than printing a column of dashes that reads

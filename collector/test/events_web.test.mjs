@@ -368,6 +368,13 @@ console.log('\n3. collectWeb on PGlite: written, idempotent, once a day, the rea
     fwd2.events?.length === 2 && run?.url === 'https://www.example.com/events/dubai-run/' && run?.citations_n === 2
     && run?.found_on === dubaiIso(THIRD) && (fwd2.events || []).find((e) => e.title === 'Expo week')?.url === null,
     JSON.stringify(fwd2.events).slice(0, 400));
+  check('…and how many there are in all', fwd2.total === 2 && !('found' in (fwd2.events[0] || {})), String(fwd2.total));
+  await db.query(`INSERT INTO world_event (source, code, title, category, scope, starts_on, ends_on, expected_effect, confidence)
+                  SELECT 'web', 'cut-' || g, 'Cut ' || g, 'concert', 'dubai', d, d, 'demand_up', 0.5
+                    FROM generate_series(1, 120) g, (SELECT (now() AT TIME ZONE 'Asia/Dubai')::date + 2 AS d) x`);
+  const cut = (await get('/api/events/web')).body || {};
+  check('a list cut at 100 says how many there really are', cut.events?.length === 100 && cut.total === 122, `${cut.events?.length} of ${cut.total}`);
+  await db.query("DELETE FROM world_event WHERE source = 'web' AND code LIKE 'cut-%'");
   api.close();
 
   /* REVIEW 2026-11-16: a web lead inside a finished month is a break
