@@ -41,6 +41,11 @@ import { cabmanSeat } from './api/feed_routes.js';
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
 import { assembleWhere, assembleDriver, incomeStatement as wmIncome, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
+/* #causes: the same rules the server applies. */
+import { sameChannels, yearOnYear } from './src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from './src/dubai_tourism.js';
+import { foldEvents } from './src/event_fold.js';
+import { notComparable } from './src/analyst.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -3499,12 +3504,20 @@ app.get('/api/trend/monthly', (_, r) => {
           partial_month: false, days_in_record: null, outside_booking_record: null };
   });
   const breaks = [];
+  /* The channels of each month, for the "is this one business" check
+     (src/seasonal.js): the hotel channel starts in July 2026. */
+  const mix = new Map(months.filter((m) => m.trips > 0).map((m) => [m.m, new Map((m.booking_platforms || []).includes('hotel')
+    ? [['hotel', 920], ['uber', m.trips - 920]] : [['uber', m.trips]])]));
   for (let i = 1; i < months.length; i++) {
     const a = months[i - 1], b = months[i];
     if (a.no_data || b.no_data || !a.trips) continue;
     const d = (b.trips - a.trips) / a.trips;
     if (Math.abs(d) < 0.3) continue;
+    const chan = sameChannels(mix.get(a.m), mix.get(b.m));
     breaks.push({ from: a.m, to: b.m, change_pct: Math.round(d * 100),
+      comparable: chan.comparable, like_from: chan.like_from, like_to: chan.like_to, stopped: chan.stopped,
+      started: chan.started.map((c) => ({ ...c, first: true })),
+      city: CITY_CONTEXT.filter((c) => c.m === a.m || c.m === b.m).map((c) => ({ m: c.m, kind: c.kind, text: c.short })),
       trips_from: a.trips, trips_to: b.trips,
       drivers_from: a.drivers_known ? a.drivers : null,
       drivers_to: b.drivers_known ? b.drivers : null,
@@ -3518,26 +3531,28 @@ app.get('/api/trend/monthly', (_, r) => {
   }
   // No gaps any more: the Uber backfill closed the 299-day hole, so every
   // month between the first and last trip on record has data.
-  r.json({ source: 'rollup', months, breaks, gaps: [] });
+  const whole = [...months].reverse().find((m) => !m.no_data && !m.partial_month && m.trips > 0);
+  r.json({ source: 'rollup', months, breaks, gaps: [],
+    year_ago: whole ? yearOnYear(months, { byPlatform: mix }).find((x) => x.m === whole.m) || null : null });
 });
 
 const EV = [
-  { title: 'Ramadan 1447', category: 'holiday', scope: 'uae', starts_on: '2026-02-18', ends_on: '2026-03-19',
+  { source: 'calendar', title: 'Ramadan 1447', category: 'holiday', scope: 'uae', starts_on: '2026-02-18', ends_on: '2026-03-19',
     expected_effect: 'demand_down', confidence: 0.85,
     summary: 'Daytime demand collapses and shifts to the hours after iftar; total volume typically falls.' },
-  { title: 'Eid al-Fitr 1447', category: 'holiday', scope: 'uae', starts_on: '2026-03-19', ends_on: '2026-03-22',
+  { source: 'calendar', title: 'Eid al-Fitr 1447', category: 'holiday', scope: 'uae', starts_on: '2026-03-19', ends_on: '2026-03-22',
     expected_effect: 'demand_up', confidence: 0.7, summary: 'Sharp short spike in evening and late-night trips.' },
-  { title: 'Dubai summer 2026', category: 'seasonal', scope: 'dubai', starts_on: '2026-06-15', ends_on: '2026-09-15',
+  { source: 'seasonal', title: 'Dubai summer 2026', category: 'seasonal', scope: 'dubai', starts_on: '2026-06-15', ends_on: '2026-09-15',
     expected_effect: 'demand_down', confidence: 0.75,
     summary: 'Residents leave the country and outdoor activity stops; EV range also falls under continuous AC load.' },
-  { title: 'UAE school summer break 2026', category: 'seasonal', scope: 'uae', starts_on: '2026-07-01', ends_on: '2026-08-31',
+  { source: 'seasonal', title: 'UAE school summer break 2026', category: 'seasonal', scope: 'uae', starts_on: '2026-07-01', ends_on: '2026-08-31',
     expected_effect: 'demand_down', confidence: 0.6, summary: 'School-run and family trips disappear for two months.' },
-  { title: 'Dubai high season 2025-26', category: 'seasonal', scope: 'dubai', starts_on: '2025-11-01', ends_on: '2026-04-15',
+  { source: 'seasonal', title: 'Dubai high season 2025-26', category: 'seasonal', scope: 'dubai', starts_on: '2025-11-01', ends_on: '2026-04-15',
     expected_effect: 'demand_up', confidence: 0.8, summary: 'Tourist arrivals peak; airport and hotel transfers rise.' },
-  { title: 'Regional tension, Strait of Hormuz', category: 'geopolitical', scope: 'gulf', starts_on: '2026-05-02', ends_on: '2026-06-10',
+  { source: 'manual', title: 'Regional tension, Strait of Hormuz', category: 'geopolitical', scope: 'gulf', starts_on: '2026-05-02', ends_on: '2026-06-10',
     expected_effect: 'demand_down', confidence: 0.45,
     summary: 'Reduced inbound travel and cautious discretionary spend; effect on ride demand is indirect.' },
-  { title: 'UAE fuel price revision', category: 'economic', scope: 'uae', starts_on: '2026-08-01', ends_on: '2026-08-01',
+  { source: 'news', title: 'UAE fuel price revision', category: 'economic', scope: 'uae', starts_on: '2026-08-01', ends_on: '2026-08-01',
     expected_effect: 'cost_up', confidence: 0.5, summary: 'Affects the ICE portion of the fleet only; the EV fleet is unaffected.' },
   /* A web-search lead (src/sources/events_web.js) inside the record, so the
      events table's "found by web search" marking has a row to draw. */
@@ -3545,7 +3560,7 @@ const EV = [
     starts_on: '2026-11-23', ends_on: '2026-11-23', expected_effect: 'demand_down', confidence: 0.7,
     url: 'https://example.com/dubai-run', summary: 'Sheikh Zayed Road, Downtown — about 300,000 expected' },
 ];
-app.get('/api/events', (_, r) => r.json(EV));
+app.get('/api/events', (_, r) => r.json(foldEvents(EV).reverse()));
 
 /* The forward view (api/server.js /api/events/web): the web tier's newest run
    and the leads that have not ended. One lead carries a verified url, one had
@@ -3556,22 +3571,25 @@ app.get('/api/events/web', (_, r) => r.json({
   today: dayISO(0),
   tier: { status: 'ok', error: null, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(),
     rows_written: 3, window_start: dayISO(0), window_end: dayISO(-20) },
-  total: 3,
+  total: 3, found: 24,
+  running: [{ code: `lantern-festival:${dayISO(6)}`, title: 'Dubai Lantern Festival', category: 'festival', starts_on: dayISO(6), ends_on: dayISO(-20),
+    expected_effect: 'demand_up', confidence: 0.9, url: null, summary: null, venue: null, area: 'Dubai', expected_attendance: null, found_on: dayISO(0),
+    source_title: null, url_unverified: false, citations_n: 9, start_open: true, end_open: true, found_n: 7 }],
   events: [
     { code: `dp-world-tour-championship:${dayISO(-2)}`, title: 'DP World Tour Championship', category: 'sports',
       starts_on: dayISO(-2), ends_on: dayISO(-5), expected_effect: 'demand_up', confidence: 0.6,
       url: 'https://example.com/dp-world-tour', summary: 'Jumeirah Golf Estates, Dubailand — about 60,000 expected',
       venue: 'Jumeirah Golf Estates', area: 'Dubailand', expected_attendance: 60000, found_on: dayISO(0),
-      source_title: 'DP World Tour Championship 2026 — tickets', url_unverified: false, citations_n: 9 },
+      source_title: 'DP World Tour Championship 2026 — tickets', url_unverified: false, citations_n: 9, start_open: false, end_open: false, found_n: 2 },
     { code: `arena-concert:${dayISO(-6)}`, title: 'Headline concert at Coca-Cola Arena', category: 'concert',
       starts_on: dayISO(-6), ends_on: dayISO(-6), expected_effect: 'demand_up', confidence: 0.75,
       url: null, summary: 'Coca-Cola Arena, City Walk — about 17,000 expected',
       venue: 'Coca-Cola Arena', area: 'City Walk', expected_attendance: 17000, found_on: dayISO(1),
-      source_title: null, url_unverified: true, citations_n: 9 },
+      source_title: null, url_unverified: true, citations_n: 9, start_open: false, end_open: false, found_n: 4 },
     { code: `uae-national-day:${dayISO(-15)}`, title: 'UAE National Day holiday', category: 'holiday',
       starts_on: dayISO(-15), ends_on: dayISO(-16), expected_effect: 'unknown', confidence: null,
       url: null, summary: null, venue: null, area: null, expected_attendance: null, found_on: dayISO(0),
-      source_title: null, url_unverified: false, citations_n: 9 },
+      source_title: null, url_unverified: false, citations_n: 9, start_open: false, end_open: false, found_n: 1 },
   ],
 }));
 
@@ -5031,7 +5049,12 @@ app.get('/api/corporate/stranding', (_, r) => {
     }));
   r.json({ rows, total: rows.length + 5, shown: rows.length, truncated: true });
 });
+/* The highest car of each model IS one of the cars below. It was typed in, and
+   a car at 12.5% stood under a "highest of this model" of 10.1%. */
+const tierOf = (i) => { const trips = 400 - i * 40, black = i % 3 === 0 ? 0 : 30 - i * 3, comfort = i % 4 === 0 ? 2 : 20 - i * 2; return ((black + comfort) / trips) * 100; };
+const TIER_BEST = [0, 1].map((odd) => Math.round(Math.max(...plates.map((_, i) => (i % 2 === odd ? tierOf(i) : 0))) * 10) / 10);
 app.get('/api/tiers/by-vehicle', (_, r) => r.json({
+  window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
   fleet_premium_pct: 12.1,
   /* The trip floor the two comparison columns rest on, and how many cars
      cleared it — returned so the page can name it instead of hardcoding a
@@ -5047,7 +5070,7 @@ app.get('/api/tiers/by-vehicle', (_, r) => r.json({
       year: 2024, colour: i % 2 ? 'black' : 'white',
       premium_pct: Math.round((premium / trips) * 1000) / 10,
       model_key: i % 2 ? 'Lexus ES' : 'BYD Han EV', model_premium_pct: i % 2 ? 11.2 : 8.4,
-      model_best_pct: i % 2 ? 14.2 : 10.1,
+      model_best_pct: TIER_BEST[i % 2],
       driver_refs: [{ name: drivers[i % drivers.length], id: `drv-${i % drivers.length}`, days: 24 },
         { name: drivers[(i + 1) % drivers.length], id: `drv-${(i + 1) % drivers.length}`, days: 4 }],
       driver_n: 2 + (i % 2),
@@ -5055,7 +5078,7 @@ app.get('/api/tiers/by-vehicle', (_, r) => r.json({
       // The shortfall is against the same MODEL's best, never the fleet's — a
       // BYD compared against a Lexus is a spec sheet, not a finding.
       premium_gap_pct: (() => {
-        const best = i % 2 ? 14.2 : 10.1, mine = (premium / trips) * 100;
+        const best = TIER_BEST[i % 2], mine = (premium / trips) * 100;
         return best - mine > 5 ? Math.round((best - mine) * 10) / 10 : null;
       })() };
   }),
@@ -5251,7 +5274,7 @@ app.get('/api/funnel/drivers', (_, r) => {
   commission_cost: 800 - i * 50, gross: 4000 - i * 260, hours: Math.round((360000 - i * 20000) / 360) / 10,
   cash_pct: Math.round(((3000 - i * 200) / (4000 - i * 260)) * 1000) / 10,
   }));
-  r.json({ rows, total: rows.length, shown: rows.length, truncated: false });
+  r.json({ window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) }, rows, total: rows.length, shown: rows.length, truncated: false });
 });
 
 
@@ -5272,6 +5295,22 @@ app.get('/api/analyst/findings', (req, r) => {
       segment_n: 696, baseline_n: 557, effect: 3.8, effect_pct: 181.0, p_value: null,
       claimed_value: null, why: 'Every approach kilometre is driven with nobody paying.',
       action: 'Stage two cars at the property between 07:00 and 10:00 rather than dispatching from Business Bay.' },
+    { verdict: 'confirmed', claim: 'Bolt platform trips have a higher cancellation rate than all other platforms', dimension: 'platform',
+      verdict_reason: 'cancellation rate for bolt is 51.1% against 9.2% across the other 3,612 trips (p = <0.001)',
+      metric: 'cancel_pct', segment: 'bolt', measured_value: 51.1, baseline_value: 9.2,
+      segment_n: 1068, baseline_n: 3612, effect: 41.9, effect_pct: 455.4, p_value: 0,
+      claimed_value: null, why: 'Half the cars sent to a Bolt rider come back empty.',
+      action: 'Audit Bolt dispatch matching and driver acceptance this week.' },
+    { verdict: 'confirmed', claim: 'Hotel platform trips have a higher completion rate than all other platforms', dimension: 'platform',
+      verdict_reason: 'completion rate for hotel is 99.6% against 88.4% across the other 4,140 trips (p = <0.001)',
+      metric: 'completion_pct', segment: 'hotel', measured_value: 99.6, baseline_value: 88.4,
+      segment_n: 443, baseline_n: 4140, effect: 11.2, effect_pct: 12.7, p_value: 0,
+      claimed_value: null, why: 'Hotel work is the most dependable work the fleet has.', action: 'Put the steadiest drivers on hotel bookings.' },
+    { verdict: 'confirmed', claim: 'Uber platform trips have a higher average trip distance than all others', dimension: 'platform',
+      verdict_reason: 'average trip distance for uber is 14.2km against 12.3km across the other 1,943 records (p = <0.001)',
+      metric: 'avg_km', segment: 'uber', measured_value: 14.2, baseline_value: 12.3, compared_with: null,
+      segment_n: 1600, baseline_n: 1943, effect: 1.9, effect_pct: 15.4, p_value: 0,
+      claimed_value: null, why: 'Longer trips need more range.', action: 'Send long-range cars to Uber.' },
     { verdict: 'refuted', claim: 'Night trips are cancelled more often than the rest of the day',
       verdict_reason: 'cancellation rate for night is 4.1%, lower than the 7.2% elsewhere — the claim says higher',
       metric: 'cancel_pct', segment: 'night', measured_value: 4.1, baseline_value: 7.2,
@@ -5287,16 +5326,29 @@ app.get('/api/analyst/findings', (req, r) => {
       metric: 'avg_fare', segment: 'Black', measured_value: null, baseline_value: null,
       segment_n: 0, baseline_n: 1245, effect: null, effect_pct: null, p_value: null,
       claimed_value: 180, why: 'Tier pricing would be the clearest lever on revenue per kilometre.', action: null },
-  ].map((f, i) => ({ ...f, id: i + 1, run_id: 'an-20260821', dimension: 'settlement',
-    unit: f.metric === 'avg_deadhead_km' ? 'km' : f.metric === 'avg_fare' ? 'AED' : '%',
+  ].map((f, i) => ({ ...f, id: i + 1, run_id: 'an-20260821',
+    dimension: f.dimension || { 'Palm Grand': 'property', night: 'daypart', Friday: 'weekday', Black: 'tier' }[f.segment] || 'settlement',
+    unit: { avg_deadhead_km: 'km', avg_km: 'km', avg_minutes: 'min', avg_fare: 'AED' }[f.metric] || '%',
     metric_label: f.metric,
-    direction: f.effect != null && f.effect < 0 ? 'lower' : 'higher', check_kind: 'rate_gap',
+    /* What was CLAIMED: a rejected claim is one whose figures point the other way. */
+    direction: (f.effect != null && f.effect < 0) !== (f.verdict === 'refuted') ? 'lower' : 'higher', check_kind: 'rate_gap',
     model: 'glm-5-2-260617', created_at: new Date().toISOString(),
     window_start: dayISO(30), window_end: dayISO(0) }));
   const want = String(req.query.verdict || 'confirmed').split(',');
-  r.json({ confirmed: 2, refuted: 1, immaterial: 1, unsupported: 1, runs: 3,
+  /* One row a claim, as api/analytics_routes.js groups them: these eight were
+     each checked on some of the 29 nights. */
+  const claims = all.map((f, i) => {
+    const nights = [29, 12, 7, 28, 11, 1, 4, 1][i], ok = f.verdict === 'confirmed', ago = i === 2 ? 6 : 0;
+    const at = (n) => new Date(Date.now() - n * 864e5).toISOString();
+    return { ...f, compared_with: f.compared_with === null ? null : 'bookings', created_at: at(ago),
+      nights_checked: nights, nights_confirmed: ok ? nights : 0, first_confirmed: ok ? at(ago + nights - 1) : null, last_confirmed: ok ? at(ago) : null,
+      measured_min: ok ? +(f.measured_value * 0.97).toFixed(1) : null, measured_max: ok ? +(f.measured_value * 1.02).toFixed(1) : null };
+  }).map((f) => ({ ...f, not_comparable: notComparable(f) }));
+  const distinct = { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0, not_comparable: 0 };
+  claims.forEach((f) => { distinct[f.not_comparable ? 'not_comparable' : f.verdict] += 1; });
+  r.json({ confirmed: 87, refuted: 1, immaterial: 4, unsupported: 1, runs: 29, nights: 29, claims, distinct,
     last_run: new Date().toISOString(), model: 'glm-5-2-260617',
-    findings: all.filter((f) => want.includes(f.verdict)),
+    findings: req.query.view === 'claims' ? [] : all.filter((f) => want.includes(f.verdict)),
     fleet: null,
     /* Whether the model that writes these is configured at all. An empty list
        means "no finding" only when the generator can run; with ARK_API_KEY
@@ -6110,8 +6162,11 @@ app.get('/api/drivers/leaderboard', (_, r) => r.json({
     completion_pct: 96 - i })) }));
 app.get('/api/mix/detail', (req, r) => {
   if (req.query.by === 'payment') {
+    /* 1,881 in the groups and 162 with no payment type: 2,043, /api/kpis's own
+       bookings. It said 402 and 'fms'; the route counts bookings only, and its
+       parts add up to its total. */
     return r.json({ dimension: 'payment', per_platform: false, total_trips: 2043,
-      unlabelled_trips: 402, unlabelled_platforms: ['fms'],
+      unlabelled_trips: 162, unlabelled_priced_n: 0, unlabelled_revenue: null, unlabelled_platforms: ['uber'],
       groups: [
         { platform: null, label: 'braintree', n: 620, revenue: null, priced_n: 0 },
         { platform: null, label: 'apple_pay', n: 402, revenue: null, priced_n: 0 },
@@ -6127,7 +6182,7 @@ app.get('/api/mix/detail', (req, r) => {
       ] });
   }
   r.json({ dimension: req.query.by || 'product', per_platform: true, total_trips: 2043,
-    unlabelled_trips: 0, unlabelled_platforms: [], groups: [] });
+    unlabelled_trips: 0, unlabelled_priced_n: 0, unlabelled_revenue: null, unlabelled_platforms: [], groups: [] });
 });
 
 
@@ -6673,14 +6728,18 @@ app.get('/api/trips/list', (req, r) => {
       pickup_addr: `Shop ${i} - ${AREAS[i % 5]} - Dubai - UAE`,
       dropoff_addr: `Villa ${i} - ${AREAS[(i + 2) % 5]} - Dubai - UAE`,
       distance_km: Math.round((4 + (i % 23)) * 10) / 10,
-      duration_s: 900 + (i % 40) * 30,
-      status: booking ? (i % 9 === 4 ? 'rider_cancelled' : 'completed') : 'completed',
-      outcome: booking && i % 9 === 4 ? 'not_completed' : 'completed',
-      product: hotel ? 'pick_and_drop' : 'UberX',
-      payment_type: hotel ? 'on_account' : 'card',
+      /* No channel sends a ride's duration: null on every production booking. */
+      duration_s: null,
+      /* The codes the providers send, not the words a page makes of them: the
+         mock said "card" and "on_account", which no provider writes, so a page
+         printing "braintree" and "driver_did_not_respond" passed on it. */
+      status: !booking ? 'completed' : i === 1 ? 'started' : i % 9 === 4 ? (i % 2 ? 'driver_cancelled' : 'rider_cancelled') : 'completed',
+      outcome: !booking ? null : i === 1 ? 'other' : i % 9 === 4 ? 'not_completed' : 'completed',
+      product: !booking ? null : hotel ? 'pick_and_drop' : 'UberX',
+      payment_type: !booking ? null : hotel ? (i % 55 === 0 ? 'foc-complimentary' : 'room-charge') : ['braintree', 'offline', 'cash', 'apple_pay'][i % 4],
       price: hotel ? 60 + (i % 90) : null,
       currency: 'AED',
-      has_fare: hotel,
+      has_fare: hotel && i % 55 !== 0,
       is_booking: booking,
       /* Whether the provider's own payments record shows money against this
          trip. A cancellation carrying one WAS billed and must never be
@@ -6707,8 +6766,8 @@ app.get('/api/trips/list', (req, r) => {
     rows: page, total: rows.length, shown: page.length, offset, limit,
     truncated: offset + page.length < rows.length,
     window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
-    /* THREE reasons a fare cell is empty, and they are not the same fact: a
-       cancellation with no payments record charged nothing and never will; a
+    /* The reasons a fare cell is empty, and they are not the same fact: a
+       cancellation with no payments record charged nothing; a
        cancellation the provider DID bill for is money we have not recovered
        yet; and a completed ride without one is a week the payments walk has
        not reached, or a ride given away.
@@ -6718,18 +6777,23 @@ app.get('/api/trips/list', (req, r) => {
        the window, and so did this fixture, which is how a fixture stops being
        able to catch anything. */
     completed: rows.filter((r) => r.outcome === 'completed').length,
-    unpriced_cancelled: rows.filter((r) => !r.has_fare && r.outcome !== 'completed'
+    unpriced_cancelled: rows.filter((r) => !r.has_fare && r.outcome === 'not_completed'
       && !r.charged_off_trip).length,
-    unpriced_but_charged: rows.filter((r) => !r.has_fare && r.outcome !== 'completed'
+    unpriced_but_charged: rows.filter((r) => !r.has_fare && r.outcome === 'not_completed'
       && r.charged_off_trip).length,
     unpriced_completed: rows.filter((r) => !r.has_fare && r.outcome === 'completed').length,
+    unpriced_complimentary: rows.filter((r) => !r.has_fare && r.outcome === 'completed'
+      && r.payment_type === 'foc-complimentary').length,
+    unpriced_open: rows.filter((r) => !r.has_fare && !['completed', 'not_completed'].includes(r.outcome)).length,
     derived_fares: rows.filter((r) => r.fare_derived).length,
     priced: rows.filter((x) => x.has_fare).length,
-    note: 'One row per booking. A price appears only where the channel publishes one. '
-      + 'A cancelled ride with no payments record charged nothing and never will. '
-      + 'A cancelled ride the provider DID bill for shows here as unpriced_but_charged — the fare '
-      + 'column is not populated on a cancellation fee, so its value is recovered from the earnings '
-      + 'and the service fee on the same row and flagged fare_derived.',
+    /* The totals of the search, as the server sends them since 2026-12-25. */
+    revenue: rows.some((x) => x.has_fare) ? +rows.filter((x) => x.has_fare).reduce((s, x) => s + x.price, 0).toFixed(2) : null,
+    km: +rows.reduce((s, x) => s + (x.distance_km || 0), 0).toFixed(1),
+    km_n: rows.filter((x) => x.distance_km != null).length,
+    notes: ['\u2014 means there is no fare. Uber sends its fares hours after the trip, in a separate payments report.',
+      'A cancelled booking that has a fare was charged a cancellation fee.',
+      'A complimentary ride has no fare, because nobody paid for it.'],
   });
 });
 
@@ -9799,7 +9863,10 @@ app.get('/api/airport', (req, r) => {
     const ud = apAddDays(today, -k);
     if (ud < apAddDays(from, -1) || ud > day) continue;
     for (const ap of ['OMDB', 'OMDW']) {
-      const list = AP_FIX[ap];
+      /* One day in the window whose list came in thin, as 7–9 December 2026
+         did on production (111, 90 and 77 landings against a usual 430): one
+         flight in five, so the page has a day to mark incomplete. */
+      const list = k === 12 ? AP_FIX[ap].filter((_, i) => i % 5 === 0) : AP_FIX[ap];
       coverage.push({ airport: ap, utc_day: ud, status: 'collected', landings: list.length });
       const shift = Date.parse(`${ud}T00:00:00Z`) / 1000 - AP_BASE;
       for (const f of list) {
@@ -9835,11 +9902,13 @@ app.get('/api/airport', (req, r) => {
     for (let h = 0; h < 24; h++) {
       const prev = h ? lAt(d, h - 1) : lAt(apAddDays(d, -1), 23);
       const pu = Math.floor(prev / 6);
-      if (pu) bookings.push({ d, h, platform: 'uber', pu: 'OMDB', dr: null, n: Math.ceil(pu * 0.6), done: Math.ceil(pu * 0.5), noaddr: 0 });
-      if (pu > 1) bookings.push({ d, h, platform: 'hotel', pu: 'OMDB', dr: null, n: Math.floor(pu * 0.4), done: Math.floor(pu * 0.4), noaddr: 0 });
-      bookings.push({ d, h, platform: 'bolt', pu: null, dr: 'OMDB', n: 1 + (h % 3 === 0 ? 1 : 0), done: 1, noaddr: 0 });
-      bookings.push({ d, h, platform: 'uber', pu: null, dr: h % 5 === 0 ? 'OMDW' : null, n: 18 + (h % 7), done: 15, noaddr: 0 });
-      bookings.push({ d, h, platform: 'yango', pu: null, dr: null, n: 3, done: 2, noaddr: 1 });
+      if (pu) bookings.push({ d, h, platform: 'uber', pu: 'OMDB', dr: null, n: Math.ceil(pu * 0.6), done: Math.ceil(pu * 0.5), noaddr: 0,
+        revenue: Math.ceil(pu * 0.5) * 71.5, priced: Math.ceil(pu * 0.5) });
+      if (pu > 1) bookings.push({ d, h, platform: 'hotel', pu: 'OMDB', dr: null, n: Math.floor(pu * 0.4), done: Math.floor(pu * 0.4), noaddr: 0,
+        revenue: Math.floor(pu * 0.4) * 118, priced: Math.floor(pu * 0.4) });
+      bookings.push({ d, h, platform: 'bolt', pu: null, dr: 'OMDB', n: 1 + (h % 3 === 0 ? 1 : 0), done: 1, noaddr: 0, revenue: 59, priced: 1 });
+      bookings.push({ d, h, platform: 'uber', pu: null, dr: h % 5 === 0 ? 'OMDW' : null, n: 18 + (h % 7), done: 15, noaddr: 0, revenue: 15 * 62.5, priced: 15 });
+      bookings.push({ d, h, platform: 'yango', pu: null, dr: null, n: 3, done: 2, noaddr: 1, revenue: 2 * 51, priced: 2 });
     }
   }
   const rows = (m) => [...m].map(([origin, n]) => ({ origin, n }));

@@ -15,6 +15,7 @@
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
+import { monthYear as monthName } from '../api/public/tz.js';
 
 const { check, start, open, done } = harness('Arkiv page phase — Work');
 await start();
@@ -43,8 +44,9 @@ const dubai = () => {
 /* ══ #demand ══════════════════════════════════════════════════════════════ */
 if (want('demand')) {
   console.log('\n#demand');
-  const HEADS = ['At a glance', 'Every hour of every weekday', 'The shape of a day', 'The shape of a week',
-    'A weekend day is a different day', 'Daily volume', 'Trips against weather and holidays', '† What this page does not know'];
+  /* The approved mockup's order (2026-12-25): the answer, when, then the days. */
+  const HEADS = ['At a glance', 'Bookings by weekday and hour', 'Bookings by hour, on an average day', 'Bookings by day', 'Day by day',
+    'Bookings by weekday, on an average day', 'A weekday against a weekend day', 'Weather and calendar', '† What this page does not know'];
   /* "old skin: the old page — no 00 band, the hourly curve…"
      — deleted: the Classic screen was removed (2026-12-25), and
      ?skin=classic draws the Arkiv page checked below. */
@@ -53,9 +55,9 @@ if (want('demand')) {
     const s = await shape(page);
     const D = answer('/api/trips/daily'), G = answer('/api/trips/heatmap');
     check('the section order is the plan\'s', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('the verdict (unchanged arithmetic) is 00\'s statement and its figure is not a tile (ruling 7)',
-      s.vdctIn00 && !!vfig && !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line answers the page, and no second figure stands beside it', s.vdctIn00 && /^Bookings peak at \d\d:00( and on \w+days)?\.$/.test(claim)
+      && await page.evaluate(() => !document.querySelector('#view .cband .vdct-fig')), claim);
     /* 02 and the hero agree: the hero is the tallest SOLID column. */
     const day = await fills(page, '[data-panel="demand-day"]');
     const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-day"] svg text.axis')].length);
@@ -63,8 +65,8 @@ if (want('demand')) {
     const top = solid.reduce((a, b) => (b.h > a.h ? b : a), solid[0]);
     check('02 draws the day as 24 columns and hatches at most the hour in progress',
       day.length === 24 && day.filter((b) => hatched(b.f)).length <= 1 && hrs > 0, JSON.stringify(day.map((b) => b.f.slice(0, 6))));
-    check('…and the hero, the busiest hour, is its tallest solid column', s.hero === 'The busiest hour'
-      && s.values['The busiest hour'] === `${String(top.i).padStart(2, '0')}:00`, `${s.values['The busiest hour']} vs ${top.i}`);
+    check('…and the hero, the busiest hour, is its tallest solid column', s.hero === 'Busiest hour'
+      && s.values['Busiest hour'] === `${String(top.i).padStart(2, '0')}:00`, `${s.values['Busiest hour']} vs ${top.i}`);
     /* 03 per occurrence, recomputed from the two answers the page read. */
     const now = dubai();
     const dow = (d) => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).getUTCDay();
@@ -85,19 +87,30 @@ if (want('demand')) {
     check('…and the busiest weekday tile is the top of it', s.values['Busiest weekday'] === want3[0][0], s.values['Busiest weekday']);
     const two = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-weekend"] svg')].length);
     check('04: a weekday and a weekend day, side by side', two === 2 && /Monday to Friday/.test(await txtOf(page, '[data-panel="demand-weekend"]')), String(two));
-    check('demand nobody served is ABSENT with its reason', /no feed reports a request that no car took/.test(s.na['Demand nobody served'] || ''), JSON.stringify(s.na));
+    check('unserved requests are ABSENT with the reason', /no feed reports a request that no car took/.test(s.na['Unserved requests'] || ''), JSON.stringify(s.na));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const temp = await page.evaluate(() => {
-      const t = document.querySelector('[data-panel="demand-weather"] table');
+      const t = document.querySelector('[data-panel="demand-days"] table');
       if (!t) return null;
       const i = [...t.querySelectorAll('thead th')].findIndex((th) => /Max temp/.test(th.textContent));
       return i < 0 ? null : [...t.querySelectorAll('tbody tr')].filter((tr) => tr.children[i]?.querySelector('.pill')).length;
     });
-    check('the weather table\'s Max temp is a plain figure, not a toned pill (a hot day is not worse)', temp === 0 || temp === null, String(temp));
-    const cells = new Set(G.map((c) => `${c.dow}:${c.h}`)).size;
+    check('the weather table\'s Max temp is a plain figure, not a toned pill (a hot day is not worse)', temp === 0, String(temp));
+    const cells = new Set(G.filter((c) => +c.trips > 0).map((c) => `${c.dow}:${c.h}`)).size;
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† cells with no reading are counted from the heatmap answer', ab['Cells with no reading']?.fig === `${168 - cells} of 168`, JSON.stringify(ab['Cells with no reading']));
-    check('the heatmap still opens #slot and lists the busiest slots', /Busiest slots:/.test(await txtOf(page, '[data-panel="demand-heat"]')));
+    check('† hours with no booking are counted from the heatmap answer', ab['Hours of the week with no booking']?.fig === `${168 - cells} of 168`, JSON.stringify(ab['Hours of the week with no booking']));
+    const slots = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-heat"] details a')].map((a) => a.getAttribute('href')));
+    check('the busiest hours are links a keyboard can reach', slots.length === 10 && slots.every((x) => /^#slot\/\d\/\d+/.test(x)), JSON.stringify(slots.slice(0, 2)));
+    /* The table's two foot rows, recomputed from the answer. */
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-days"] tfoot tr')].map((r) => [...r.children].map((c) => c.textContent.trim())));
+    const whole = D.filter((r) => String(r.d).slice(0, 10) !== now.day && !r.uncollected), all = (k, l = D) => l.reduce((a, r) => a + (+r[k] || 0), 0);
+    check('the day table ends with an average day (today and uncollected days out) and a total of every day',
+      foot.length === 2 && foot[0][0] === `Average of ${whole.length} whole days` && foot[0][1] === Math.round(all('trips', whole) / whole.length).toLocaleString('en-US')
+        && foot[1][0] === `All ${D.length} days` && foot[1][1] === all('trips').toLocaleString('en-US') && foot[1].includes(aed(all('revenue')))
+        && foot[1].includes(aed(all('revenue') / all('priced_trips'))), JSON.stringify(foot));
+    const gone = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-days"] tbody tr')].filter((r) => /not collected/.test(r.textContent))
+      .map((r) => [...r.children].slice(1, 8).map((c) => c.textContent.trim())));
+    check('a day nobody collected prints dashes, never noughts', gone.length === D.filter((r) => r.uncollected).length && gone.length > 0 && gone.every((r) => r.every((x) => x === '—')), JSON.stringify(gone[0]));
     await ctx.close();
   }
   {
@@ -136,25 +149,40 @@ if (want('trips')) {
     const { ctx, page, answer } = await open('arkiv', 'trips');
     const s = await shape(page);
     const L = answer('/api/trips/list'), K = answer('/api/kpis');
-    check('00 leads, the table directly under it (the plan\'s departure: operators come to find a job), then the charts and †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings', 'Whether the booking carries a price', 'How the fare settles',
-        'Every booking, a day at a time', 'How much of a day gets cancelled', '† What this page does not know']), JSON.stringify(s.heads));
-    check('Carrying a fare is the hero, the list answer\'s window count', s.hero === 'Carrying a fare' && s.values['Carrying a fare'] === (+L.priced).toLocaleString('en-US'), JSON.stringify(s.values));
-    check('Bookings, Completed and Cancelled are /api/kpis\'s, the cancellations split by who',
-      s.values.Bookings === (+K.trips).toLocaleString('en-US') && s.values.Completed === `${(+K.completion_pct).toFixed(1)}%`
-      && s.subs.Cancelled.includes(`${(+K.cancelled_by_rider).toLocaleString('en-US')} by the rider`), JSON.stringify([s.values, s.subs.Cancelled]));
-    check('Mean fare is the kpis mean over priced bookings', s.values['Mean fare'] === aed(K.avg_fare), s.values['Mean fare']);
-    check('how long a ride took is ABSENT with the true reason', /request to end is not ride time/.test(s.na['How long a ride took'] || ''), JSON.stringify(s.na));
-    const t = await page.evaluate(() => ({ th: [...document.querySelectorAll('[data-panel="trips-list"] thead th')].map((x) => x.textContent.trim()),
-      links: [...document.querySelectorAll('[data-panel="trips-list"] tbody a[href^="#trip/"]')].length,
-      toned: document.querySelectorAll('[data-panel="trips-list"] .tag.ok, [data-panel="trips-list"] .tag.bad').length }));
+    const f0 = (v) => (+v).toLocaleString('en-US');
+    /* Rewritten 2026-12-25 with the page (the audit, trips 0 to 11): it leads
+       with the bookings and the money, not with a count of fares. Proved by
+       taking the Bolt offers out of trips.js cancelledBy: the parts fail. */
+    check('00 leads, the table directly under it (the plan\'s departure: operators come to find a job), then who ended them, the fares, the money, the days and †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings, newest first', 'Cancellations, by who ended the booking', 'Fare status',
+        'Gross Revenue by payment method, and where that money sits', 'Bookings by day', 'Cancellation Rate % by day', '† What this page does not know']), JSON.stringify(s.heads));
+    check('Bookings is the hero, and it, Trips Completed, the rate and the money are /api/kpis\'s', s.hero === 'Bookings' && s.values.Bookings === f0(K.trips)
+      && s.values['Trips Completed'] === f0(K.completed_trips) && s.values['Cancellation Rate'] === `${(+K.cancel_pct).toFixed(1)}%`
+      && s.values['Gross Revenue'] === aed(K.revenue) && s.values['Revenue per Trip'] === aed(K.avg_fare), JSON.stringify(s.values));
+    check('drivers and cars are two figures, each with what "active" means', s.values['Active Drivers'] === f0(K.drivers) && s.values['Active Cars'] === f0(K.vehicles)
+      && /in these dates/.test(s.subs['Active Drivers']), JSON.stringify(s.subs));
+    check('the count of fares is still here, from the list\'s own answer', s.values['Bookings with a fare'] === f0(L.priced), s.values['Bookings with a fare']);
+    /* "no channel sends it" was not so: Bolt's order feed files it (review, 2026-12-25). */
+    check('how long a ride took is ABSENT with the true reason', /only Bolt files it/.test(s.na['Ride duration'] || ''), JSON.stringify(s.na));
+    const t = await page.evaluate(() => { const rows = (k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.cells].map((c) => c.innerText.trim()));
+      return { th: [...document.querySelectorAll('[data-panel="trips-list"] thead th')].map((x) => x.textContent.trim()),
+        links: [...document.querySelectorAll('[data-panel="trips-list"] tbody a[href^="#trip/"]')].length,
+        toned: document.querySelectorAll('[data-panel="trips-list"] .tag.ok, [data-panel="trips-list"] .tag.bad').length,
+        ended: rows('trips-ended'), endedTotal: document.querySelector('[data-panel="trips-ended"] tfoot')?.innerText.replace(/\s+/g, ' ') || '',
+        fare: rows('trips-price') }; });
     const bookable = L.rows.filter((r) => r.external_id && r.is_booking !== false).length;
-    check('the nine columns kept, Tier, Payment and a link to the booking page added on every booking row',
-      ['When', 'Channel', 'Driver', 'Vehicle', 'From', 'To', 'Km', 'Outcome', 'Fare', 'Tier', 'Payment', 'Booking'].every((h) => t.th.includes(h))
-      && t.links === bookable, JSON.stringify(t));
+    check('every column kept, the fleet in its own, and the booking page behind every booking row',
+      ['When', 'Channel', 'Fleet', 'Driver', 'Car', 'From', 'To', 'Km', 'Outcome', 'Fare (gross)', 'Car type', 'Paid by'].every((h) => t.th.includes(h))
+      && t.links === bookable, JSON.stringify(t.th));
     check('outcome tags lose their green/red fills', t.toned === 0, String(t.toned));
-    const ab = s.abs.find((a) => a.label === 'How long a ride took');
-    check('† ride time counts the rows with no duration', ab?.none && /duration_s is empty/.test(ab.why), JSON.stringify(ab));
+    const n = (x) => Number(String(x).replace(/,/g, ''));
+    check('the ways a booking was cancelled add up to the total beside them, Bolt\'s untaken offers included',
+      t.ended.reduce((a, r) => a + n(r[1]), 0) === +K.cancelled_trips && t.ended.some((r) => /Offer not taken/.test(r[0]) && n(r[1]) === +K.declined_offers)
+      && t.endedTotal.includes(f0(K.cancelled_trips)), JSON.stringify([t.ended, t.endedTotal]));
+    check('the fare status adds up to the bookings, and a part of a part is indented and left out of the sum',
+      t.fare.filter((r) => !/^of which/.test(r[0])).reduce((a, r) => a + n(r[1]), 0) === +L.total && t.fare.some((r) => /^of which taken from the driver statement/.test(r[0]) && r[2] === ''), JSON.stringify(t.fare));
+    const ab = s.abs.find((a) => a.label === 'Ride duration');
+    check('† ride time says why it is missing, with no database word in it', ab?.none && /^Only Bolt files it/.test(ab.why) && !/duration_s/.test(ab.why), JSON.stringify(ab));
     /* The search still narrows the table and says so beside it. */
     await page.fill('[data-panel="trips-list"] input[type=search]', 'zzzz-no-such-thing');
     await page.waitForTimeout(1500);
@@ -243,28 +271,26 @@ if (want('platforms')) {
   console.log('\n#platforms');
   /* "old skin: <tab> has no 00 band", for the three tabs — deleted: the Classic screen was removed (2026-12-25), and
      ?skin=classic draws the Arkiv page checked below. */
+  /* The page was rebuilt on 2026-12-25 (api/public/platforms.js, the audit's
+     13 issues); its own suite is test/platforms_page.test.mjs, with every
+     figure. What stays here is the contract every page of this file is held
+     to: the heads in order, the first line inside 00, no tone on a tile, no
+     bare dash, each figure against the answer the page itself received. */
   {
     const { ctx, page, answer } = await open('arkiv', 'platforms');
     const s = await shape(page);
-    const M = answer('/api/mix', (q) => q.by === 'platform'), K = answer('/api/kpis', (q) => !q.platform);
-    const total = M.reduce((a, r) => a + (+r.n || 0), 0);
-    check('share: 00, the dominance bar, completion and km by channel, the fleets, coverage, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Every booking, by channel', 'Completion by channel, against the fleet',
-        'How far a booking goes, by channel', 'Trips by fleet', 'Coverage & history depth', '† What this page does not know']), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('…no tile repeats the verdict\'s figure (the leading channel\'s share is the verdict\'s)', !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
-    check('…bookings across every channel leads, from the mix answer', s.hero === 'Bookings across every channel' && s.values['Bookings across every channel'] === total.toLocaleString('en-US'), JSON.stringify(s.values));
-    check('…work turned down is the kpis answer\'s declined offers', s.values['Work turned down'] === (+K.declined_offers).toLocaleString('en-US') || /offer/.test(s.na['Work turned down'] || ''), JSON.stringify([s.values, s.na]));
-    const sub = await txtOf(page, '#view .cband .vdct');
-    const fmsDead = !M.some((r) => r.label === 'fms');
-    check('the verdict\'s sub no longer says the tracker "delivered nothing": it files journeys, not bookings (the plan\'s fix)',
-      !/FMS telematics[^.]*delivered nothing/.test(sub) && (!fmsDead || /files journeys, not bookings/.test(sub)), sub.slice(0, 400));
+    const M = answer('/api/mix', (q) => q.by === 'platform');
+    const total = M.reduce((a, r) => a + (+r.n || 0), 0), lead = [...M].sort((a, b) => b.n - a.n)[0];
+    check('share: 00, the channels in one table, the bar, completion and outcomes, km and fleets, what is held, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Channels side by side', 'Share of bookings', 'Completion rate by channel',
+        'How each channel’s bookings ended', 'Average trip distance by channel', 'Bookings by fleet', 'Data held per channel', '† What this page does not know']), JSON.stringify(s.heads));
+    const hero = `${((lead.n / total) * 100).toFixed(1)}%`;
+    check('…the leading channel\'s share leads, from the mix answer', s.values[s.hero] === hero && s.subs[s.hero].includes(total.toLocaleString('en-US')), JSON.stringify([s.hero, s.values, s.subs]));
     const ctl = await page.evaluate(() => [...document.querySelectorAll('[data-panel="plat-share"] button, [data-panel="plat-share"] [role="button"]')].length);
     check('the dominance bar is still the channel filter — its segments are buttons', ctl > 0, String(ctl));
-    const fleet = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Trips by fleet');
-      return p ? { ring: !!p.querySelector('svg.donut') } : null; });
-    check('the fleets are a two-part bar, not a ring', fleet && !fleet.ring, JSON.stringify(fleet));
-    check('† four cells, the tracker among them', s.abs.length === 4 && s.abs.some((a) => a.label === 'The tracker as a channel'), JSON.stringify(s.abs.map((a) => a.label)));
+    const fleet = await page.evaluate(() => !!document.querySelector('[data-panel="plat-fleet"] svg.donut'));
+    check('the fleets are a two-part bar, not a ring', !fleet);
+    check('† three cells, the tracker among them, as journeys and not as a channel', s.abs.length === 3 && s.abs.some((a) => a.label === 'Tracker journeys (not bookings)'), JSON.stringify(s.abs.map((a) => a.label)));
     check('no tile wears a tone', (await toned(page)).length === 0);
     await ctx.close();
   }
@@ -272,28 +298,26 @@ if (want('platforms')) {
     const { ctx, page, answer } = await open('arkiv', 'platforms/tiers');
     const s = await shape(page);
     const P = answer('/api/mix', (q) => q.by === 'product');
-    check('tiers: the four tiles as a band, premium share the hero', s.hero === 'Premium share' && s.glance === 4, JSON.stringify(s.labels));
-    const asked = await bars(page, '[data-panel="tiers-asked"]');
-    check('01: one bar per tier the riders asked for, from the product mix', asked.length === P.filter((r) => +r.n > 0).length, `${asked.length}`);
+    check('car types: five tiles as a band, premium trips the hero', s.hero === 'Premium trips' && s.glance === 5, JSON.stringify(s.labels));
+    const asked = await page.evaluate(() => document.querySelectorAll('[data-panel="tiers-asked"] tbody tr').length);
+    check('01: one row per car type the riders asked for, from the product mix', asked === P.filter((r) => +r.n > 0).length, `${asked}`);
     /* The bars name the job token --mk-fill (the lead's ruling, main 9a96fe8:
        default bars are asked for by job); under Arkiv it resolves to ink. So
        compare the PAINTED colour to ink's, not the token's spelling. */
-    const ink = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /Gap to the best car/.test(x.querySelector('h3')?.textContent || ''));
+    const ink = await page.evaluate(() => { const p = document.querySelector('[data-panel="tiers-spread"]');
       const probe = document.createElement('i'); probe.style.color = 'var(--ink)'; document.body.append(probe);
       const want = getComputedStyle(probe).color; probe.remove();
-      return { want, got: p ? [...p.querySelectorAll('.hb .fill')].map((f) => getComputedStyle(f).backgroundColor) : [] }; });
-    check('the gap bars are ink — a shortfall against a peer is not a channel colour', ink.got.length === 0 || ink.got.every((b) => b === ink.want), JSON.stringify(ink));
+      return { want, got: p ? [...p.querySelectorAll('.hb .fill')].map((f) => getComputedStyle(f).backgroundColor) : null }; });
+    check('the spread bars are ink — a spread within a model is not a channel colour', ink.got && ink.got.every((b) => b === ink.want), JSON.stringify(ink));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     await ctx.close();
   }
   {
-    const { ctx, page, answer } = await open('arkiv', 'platforms/funnel');
+    const { ctx, page } = await open('arkiv', 'platforms/funnel');
     const s = await shape(page);
-    const K = answer('/api/kpis');
-    check('funnel: the five tiles as a band, untoned, none a bare dash', s.glance === 5 && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.labels));
-    const down = await bars(page, '[data-panel="funnel-down"]');
-    const n = [K.cancelled_by_rider, K.declined_offers, K.cancelled_by_driver, K.cancelled_unsaid].filter((x) => x != null).length;
-    check('01: what any channel says about work turned down, each bar naming who files it', down.length === n && down.every(([k]) => / · /.test(k)), JSON.stringify(down));
+    check('offers: the five tiles as a band, untoned, none a bare dash', s.glance === 5 && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.labels));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="funnel-channels"] tbody tr')].map((r) => r.cells[0].textContent.trim()));
+    check('01: a row per channel of the fleet, whether or not it files an offer', JSON.stringify(rows) === JSON.stringify(['Uber', 'Bolt', 'Hotel', 'Yango']), JSON.stringify(rows));
     await ctx.close();
   }
   for (const tab of ['platforms', 'platforms/tiers', 'platforms/funnel']) {
@@ -367,28 +391,69 @@ if (want('causes')) {
     const { ctx, page, answer } = await open('arkiv', 'causes');
     const s = await shape(page);
     const T = answer('/api/trend/monthly'), B = answer('/api/breaks');
-    /* "Coming up in Dubai" (EVW, 2026-11-16): the leads the web search found
-       for the next 21 days, beside the events already on the record. */
-    check('the plan\'s order: 00, the trend, what moved, drivers | per driver, the cards, gaps, events, coming up, fewer drivers, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Trips per month', 'What moved, at each break', 'How many drivers', 'What each one did',
-        'Big jumps between months', 'Coverage gaps', 'What was on in Dubai', 'Coming up in Dubai', 'Fewer drivers, or less work?', '† What this page does not know']), JSON.stringify(s.heads));
-    check('the largest move is the hero, and no tile repeats the verdict\'s figure', s.hero === 'Largest move'
-      && !Object.values(s.values).includes(await txtOf(page, '#view .cband .vdct-fig > b')), JSON.stringify(s.values));
-    const all = [...(T.breaks || [])].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct));
-    const big = all.find((b) => !b.boundary_artifact) || all[0];
-    const sp = big && big.drivers_from && big.drivers_to ? (() => { const p0 = big.trips_from / big.drivers_from; const head = (big.drivers_to - big.drivers_from) * p0;
-      return Math.round((head / (big.trips_to - big.trips_from)) * 100); })() : null;
-    check('the headcount\'s share of the largest move is ΔD·p₀ over ΔT', sp == null ? !!s.na['The headcount explains'] : s.values['The headcount explains'] === `${sp}%`,
-      `${s.values['The headcount explains']} vs ${sp}`);
-    const real = all.filter((b) => !b.boundary_artifact && b.drivers_from && b.drivers_to);
-    const deco = await bars(page, '[data-panel="causes-deco"]');
-    check('02: a headcount bar and a per-driver bar for every real break that names its drivers', deco.length === real.length * 2, `${deco.length} vs ${real.length * 2}`);
-    const cards = Array.isArray(B) ? B.length : 0;
-    const folded = await page.evaluate(() => document.querySelectorAll('#view details.causes-fold .bk, #view details.causes-fold > div').length);
-    check('the break cards fold after the first four — nothing removed', cards > 4 ? folded > 0 : folded === 0, `${cards} cards, ${folded} folded`);
-    const fms = (Array.isArray(B) ? B : []).some((b) => b.platform === 'fms');
-    check('an FMS break card says journeys, not trips (the plan\'s fix)', !fms || /journeys on FMS/.test(await txtOf(page, '#view')), String(fms));
+    /* The approved order (the audit, Causes 1 to 10): the answer, one table of
+       changes, the months drawn, then and now, the events, the channels shut. */
+    check('the order: 00, the changes, the months, drivers | per driver, then and now, coming up, what was on, the channels, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Sharp monthly changes, and what moved', 'Bookings per month', 'Drivers working', 'Bookings per driver',
+        'Then and now: fewer drivers, or less work each?', 'Coming up in Dubai', 'What was on in Dubai', 'The same changes, one channel at a time', '† What this page does not know']), JSON.stringify(s.heads));
+    const breaks = T.breaks || [];
+    const rowsOf = () => page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-breaks"] tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    const R = await rowsOf();
+    check('one row a change, newest first', R.length === breaks.length && R[0]?.[0].includes(monthName(breaks[breaks.length - 1].to)), `${R.length} vs ${breaks.length}: ${R[0]?.[0]}`);
+    const int = (x) => Number(String(x).replace(/\u2212/g, '-').replace(/ .*$/, '').replace(/[^\d.-]/g, ''));
+    const drawn = R.map((r, i) => ({ r, b: breaks[breaks.length - 1 - i] }));
+    const real = drawn.filter(({ b }) => !b.boundary_artifact && b.comparable !== 'no' && b.drivers_from && b.drivers_to);
+    check('the part from drivers is ΔD × the old bookings per driver, and the two parts add up', real.length > 0 && real.every(({ r, b }) => {
+      const head = Math.round((b.drivers_to - b.drivers_from) * (b.trips_from / b.drivers_from));
+      return int(r[2]) === head && Math.abs(int(r[2]) + int(r[3]) - (b.trips_to - b.trips_from)) <= 1; }), JSON.stringify(real.map((x) => x.r.slice(0, 4))));
+    const data = drawn.filter(({ b }) => b.boundary_artifact || b.comparable === 'no');
+    check('a change that is only about the data is not split, and says why', data.every(({ r }) => r[2] === '\u2014' && r[3] === '\u2014' && /Not a business change: /.test(r[6])), JSON.stringify(data.map((x) => x.r)));
+    /* The headline: the last whole month against the same month a year before,
+       and the largest change by BOOKINGS among the fair ones. */
+    const fair = breaks.filter((b) => !b.boundary_artifact && b.comparable !== 'no');
+    const top = fair.reduce((x, b) => (!x || Math.abs(b.trips_to - b.trips_from) > Math.abs(x.trips_to - x.trips_from) ? b : x), null);
+    const pct = (v) => (v < 0 ? `\u2212${Math.abs(v)}%` : v > 0 ? `+${v}%` : '0%');
+    check('the largest change is the one of most bookings on the same channels', s.values['Largest change, same channels'] === pct(top.change_pct), `${s.values['Largest change, same channels']} vs ${top.change_pct}`);
+    /* The practice record starts inside August 2025, so its last whole month
+       has nothing fair a year earlier: absent, and the reason is that one. */
+    const y = T.year_ago, V = await txtOf(page, '#view .cband .vdct');
+    check('a year earlier the record holds only in part: absent with that reason, and the largest change leads', !!y && y.ratio == null
+      && /holds only \d+ of its \d+ days/.test(s.na[`${monthName(y.m)} against ${monthName(y.ly_m)}`] || '') && V.startsWith(`The largest change was `), `${JSON.stringify(s.na)} ${V.slice(0, 160)}`);
+    check('the cause of a change is absent, with the reason', !!s.na['Cause of a change'], JSON.stringify(s.na));
+    const folds = await page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-channels"] details')].map((d) => [d.open, d.querySelector('summary').textContent, d.querySelectorAll('tbody tr').length]));
+    const nB = (p) => (Array.isArray(B) ? B : []).filter(p).length;
+    check('every change on one channel is kept, shut; the tracker\'s are journeys', folds.every((f) => f[0] === false)
+      && folds.reduce((n, f) => n + f[2], 0) === nB(() => true) && (!nB((b) => b.platform === 'fms') || /GPS tracker journeys/.test(folds.map((f) => f[1]).join())), JSON.stringify(folds));
+    /* The event's own summary is outside this: it is the event's text. */
+    const words = await page.evaluate(() => { const v = document.querySelector('#view').cloneNode(true); v.querySelector('[data-panel="causes-events"]')?.remove(); return v.textContent; });
+    check('no "supply" or "demand" for a figure that measures neither, and no advice', !/\bsupply\b|\bdemand\b|attributable|headcount|What this implies|Recruitment/i.test(words), (words.match(/.{30}(\bsupply\b|\bdemand\b|attributable|headcount|What this implies|Recruitment).{30}/i) || [''])[0]);
     check('no tile wears a tone', (await toned(page)).length === 0);
+    await ctx.close();
+  }
+  /* The year-on-year first line, and a channel's data start. Taken out of
+     causes.js one at a time: the `comparable === 'no'` line of notBusiness →
+     1 of these fails; `like_ratio` sentence → 1; the biggest by percent
+     instead of by bookings → 1; eventsAt without the both-months test → 1. */
+  {
+    const M = (m, trips, drivers, more = {}) => ({ m, trips, drivers, drivers_known: true, earning_vehicles: drivers, no_data: false, partial_month: false, booking_platforms: ['uber'], ...more });
+    const Brk = (from, to, a, b, da, db, more = {}) => ({ from, to, change_pct: Math.round((b / a - 1) * 100), trips_from: a, trips_to: b, drivers_from: da, drivers_to: db,
+      boundary_artifact: false, partial_side: null, comparable: 'yes', started: [], stopped: [], city: [], ...more });
+    const trend = { source: 'rollup', gaps: [], months: [M('2025-03', 2000, 100), M('2025-04', 24000, 110), M('2025-10', 12000, 100), M('2025-11', 40000, 160), M('2026-02', 30000, 130), M('2026-03', 7000, 100), M('2026-11', 27000, 120)],
+      breaks: [Brk('2025-03', '2025-04', 2000, 24000, 100, 110, { comparable: 'no', started: [{ platform: 'uber', trips: 21000, first: true }] }),
+        Brk('2025-10', '2025-11', 12000, 26000, 100, 104), Brk('2026-02', '2026-03', 30000, 7000, 130, 100)],
+      year_ago: { m: '2026-11', ly_m: '2025-11', trips: 27000, ly_trips: 40000, drivers: 120, ly_drivers: 160, ratio: 0.675, like_ratio: 0.65, comparable: 'partly', new_channels: [{ platform: 'hotel', trips: 1000 }] } };
+    const events = [
+      { source: 'web', title: 'Test all-year fair', category: 'festival', starts_on: '2026-01-01', ends_on: '2026-06-30', expected_effect: 'demand_up' },
+      { source: 'web', title: 'Test March race', category: 'sports', starts_on: '2026-03-20', ends_on: '2026-03-21', expected_effect: 'demand_up', url: 'https://example.com/race' }];
+    const { ctx, page } = await open('arkiv', 'causes', { fixtures: { '/api/trend/monthly': trend, '/api/events': events } });
+    const s = await shape(page), V = await txtOf(page, '#view .cband .vdct');
+    check('the first line is the last whole month against a year earlier', V.startsWith('Bookings in Nov 2026 were 32% below Nov 2025.') && /27,000 against 40,000\./.test(V), V);
+    check('…and what it is without the channel only one of them has', /Without the Hotel channel, held in only one of the two months, it was 35% below\./.test(V), V);
+    check('the largest change is a fall of 23,000 bookings, not a rise of 117% nor the start of a channel', s.values['Largest change, same channels'] === '\u221277%', JSON.stringify(s.values));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-breaks"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')));
+    check('the month a channel\'s data starts is named as that', /Not a business change: Uber\u2019s data starts in Apr 2025\./.test(rows[2] || ''), rows[2]);
+    check('an event on in both months from end to end is not offered beside the change; one inside it is, with its source', /Test March race, 20 Mar 2026|Test March race, 20 Mar/.test(rows[0] || '') && !/all-year/.test(rows[0] || '')
+      && await page.evaluate(() => !!document.querySelector('[data-panel="causes-breaks"] a[href="https://example.com/race"][rel~="noopener"]')), rows[0]);
     await ctx.close();
   }
   {

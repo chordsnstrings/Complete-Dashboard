@@ -113,6 +113,16 @@ export const windowLabel = () => {
   }
   return state.period ? periodLabel(state.period) : `Last ${state.days} days`;
 };
+/* "This month, 25 Nov – 25 Dec 2026": the window by name AND by its days, from
+   the dates the server says it answered over (`window` on the answer). The
+   client never works out a calendar period's dates (windowParams below), so a
+   page whose answer names no dates prints the name alone. */
+export const windowNote = (from, to) => {
+  const a = dayLabel(String(from || '').slice(0, 10)), b = dayLabel(String(to || '').slice(0, 10));
+  if (!a || !b || (state.from && state.to)) return windowLabel();
+  const [ay, by] = [a.slice(-4), b.slice(-4)];
+  return `${windowLabel()}, ${a === b ? b : `${ay === by ? a.slice(0, -5) : a} – ${b}`}`;
+};
 /* `auto` is a real value the server understands, not the absence of one:
    absent means `day`, so that every caller written before the grain existed
    keeps getting the shape it already parses. */
@@ -571,6 +581,11 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      platform and an id and nothing else — a range, a channel or a fleet
      control above it would govern nothing, and would ride along into every
      link leaving the page. */
+  /* #analyst (2026-12-25): each nightly check covers the whole fleet, every
+     channel, over its own last 30 days. The chips narrowed nothing (a chosen
+     fleet emptied the page: no check is made for one fleet) and the range
+     chose which nights' checks to list, not what they measured. */
+  'analyst',
   'compliance', 'forecast', 'retention', 'capacity', 'map', 'segment', 'trip',
   /* #feeds is every car Uber lists as active NOW, judged on readings in the
      last day. /api/vehicles/feeds takes no window, no platform (it is Uber's

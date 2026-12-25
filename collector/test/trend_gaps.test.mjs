@@ -374,6 +374,46 @@ check('a break where the platform mix changed says so',
     JSON.stringify([junR?.accounted_fares, junR?.accounted_payouts, junR?.undercovered_bookings]));
 }
 
+/* ── Are the two months one business? (2026-12-25) ─────────────────────────
+   Production's largest "move" was +1,029%, March to April 2025, and #causes
+   led with it. Uber's first booking in the record is 5 April 2025: 88% of that
+   April is a channel March could not have held. Every step now says which
+   channels began or ended with it (src/seasonal.js sameChannels) and what the
+   change is without them, and the last whole month carries the same month a
+   year before. Over both paths this route has, the live grain and the rollup.
+   Taken out, one at a time: `worst >= newChannelShare` → 1 failed; `first:`
+   → false always → 1 failed; the year_ago line → 1 failed; the `city` line
+   → 1 failed. */
+{
+  const { refreshRollups } = await import('../src/rollup.js');
+  const put = async (platform, month, count, tag) => {
+    for (let i = 0; i < count; i++) await mk(platform, `${tag}${month}${i}`, `${month}-${String((i % 27) + 1).padStart(2, '0')}`, `d${i % 5}`);
+  };
+  /* Bolt alone from February to March; Uber begins in April with six times
+     Bolt's bookings; Yango begins in May with a few. */
+  await q(`DELETE FROM trip`); await q(`DELETE FROM driver_payout_day`);
+  for (const m of ['2026-01', '2026-02', '2026-03']) await put('bolt', m, 27, 'b');
+  for (const m of ['2026-04', '2026-05', '2026-06']) { await put('bolt', m, 27, 'b'); }
+  await put('uber', '2026-04', 162, 'u'); await put('uber', '2026-05', 54, 'u'); await put('uber', '2026-06', 162, 'u');
+  await put('yango', '2026-05', 9, 'y'); await put('yango', '2026-06', 9, 'y');
+  const ask = async () => { const r = (await get('/api/trend/monthly')).body; return { r, b: (to) => (r.breaks || []).find((x) => x.to === to) || {} }; };
+  await refreshRollups({ db });
+  const { r, b } = await ask();
+  const apr = b('2026-04'), may = b('2026-05'), jun = b('2026-06');
+  check('a step that is mostly a channel beginning is not one business', apr.comparable === 'no' && apr.started?.[0]?.platform === 'uber' && apr.started[0].trips === 162 && apr.started[0].first === true, JSON.stringify(apr));
+  check('…and without that channel nothing moved', apr.like_from === 27 && apr.like_to === 27, JSON.stringify([apr.like_from, apr.like_to]));
+  check('a step where a small channel begins is still one, and names it', may.comparable === 'partly' && may.started?.[0]?.platform === 'yango' && may.like_from === 189 && may.like_to === 81, JSON.stringify(may));
+  check('a step on the same channels is comparable outright', jun.comparable === 'yes' && !jun.started.length && !jun.stopped.length, JSON.stringify(jun));
+  check('what the city published about a month travels with its step', (apr.city || []).some((c) => c.m === '2026-03' && /airspace/.test(c.text)) && (jun.city || []).length === 0, JSON.stringify([apr.city, jun.city]));
+  check('no year before it: the year-ago row has no ratio and says why', r.year_ago === null || (r.year_ago.ratio == null && !!r.year_ago.reason), JSON.stringify(r.year_ago));
+  await put('uber', '2025-05', 108, 'u'); await put('uber', '2025-04', 27, 'u'); await put('uber', '2025-06', 27, 'u');
+  await refreshRollups({ db });
+  const y = (await ask()).r;
+  const want = y.months.filter((m) => m.trips > 0 && !m.partial_month).pop();
+  check('the last whole month is set against the same month a year earlier', y.year_ago?.m === want?.m && y.year_ago?.ly_m === `${+want.m.slice(0, 4) - 1}${want.m.slice(4)}`
+    && y.year_ago.trips === want.trips, JSON.stringify([want?.m, y.year_ago]));
+}
+
 server.close();
 
 console.log(`\n${pass} passed, ${fail} failed`);

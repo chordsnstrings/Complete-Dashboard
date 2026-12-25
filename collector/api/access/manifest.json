@@ -209,7 +209,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -219,7 +224,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -229,7 +239,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -239,7 +254,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -249,7 +269,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -259,14 +284,21 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
     "class": "BK",
     "paths": [
      "findings[].segment_n",
-     "findings[].baseline_n"
+     "findings[].baseline_n",
+     "claims[].segment_n",
+     "claims[].baseline_n"
     ]
    },
    {
@@ -276,6 +308,7 @@
      "last_pass",
      "empty_reason",
      "runs",
+     "nights",
      "last_run",
      "model"
     ]
@@ -286,7 +319,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/analytics_routes.js:2090-2190 (response at 2155). findings[] = SELECT * FROM analyst_finding (sql/schema_v10.sql:20-50): {id, run_id, window_start, window_end, fleet_id, claim, why, action, check_kind, metric, dimension, segment, direction, claimed_value, measured_value, baseline_value, segment_n, baseline_n, effect, effect_pct, p_value, verdict, verdict_reason, model, created_at}, plus unit a"
+  "notes": "claims[] is one row a claim (dimension, segment, metric, direction) at its latest check, with nights_checked, nights_confirmed, first_confirmed, last_confirmed, measured_min, measured_max, metric_label and not_comparable; distinct{confirmed, refuted, immaterial, unsupported, not_comparable} counts them; view=claims leaves findings[] empty. api/analytics_routes.js:2090-2190 (response at 2155). findings[] = SELECT * FROM analyst_finding (sql/schema_v10.sql:20-50): {id, run_id, window_start, window_end, fleet_id, claim, why, action, check_kind, metric, dimension, segment, direction, claimed_value, measured_value, baseline_value, segment_n, baseline_n, effect, effect_pct, p_value, verdict, verdict_reason, model, created_at}, plus unit a"
  },
  {
   "method": "GET",
@@ -3657,7 +3690,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:6461-6470. The body is an array (at most 300) of world_event rows {source, code, title, category, scope, starts_on, ends_on, expected_effect, confidence, url, summary} over win(req). These are external or operator context (holidays, weather, news, manual notes), not fleet data, and the route ignores ?fleet. Operator-added rows (source='manual', POST below) hold free text an admin typ"
+  "notes": "api/server.js:6461-6470. The body is an array of events, one row an event (src/event_fold.js), newest first, built from world_event rows {source, code, title, category, scope, starts_on, ends_on, expected_effect, confidence, url, summary, venue, area, found_on, source_title, url_unverified, start_open, end_open, found_n} over win(req); a news headline is kept only when it is in English and names Dubai or the UAE. These are external or operator context (holidays, weather, news, manual notes), not fleet data, and the route ignores ?fleet. Operator-added rows (source='manual', POST below) hold free text an admin typ"
  },
  {
   "method": "GET",
@@ -3673,7 +3706,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js, beside GET /api/events. Body {today, tier, total, events}. total is how many there are before the hundred. tier is the newest collection_run row with source 'events' and mode 'web' ({status, error, finished_at, rows_written, window_start, window_end}) or null when the web search tier has never run; error is the true reason it could not search (src/sources/events_web.js REASON). events are world_event rows with source 'web' that have not yet ended in Dubai (at most 100): {code, title, category, starts_on, ends_on, expected_effect, confidence, url, summary, venue, area, expected_attendance, found_on, source_title, url_unverified, citations_n}. Leads a model found by ModelArk's built-in web search, not fleet data; the route ignores ?fleet. url is set only when the search's own citations carry it."
+  "notes": "api/server.js, beside GET /api/events. Body {today, tier, total, found, events, running}. events is what is still to start, one row an event (src/event_fold.js); running is what is on already; found is how many findings stand behind both; total is how many events there are before the hundred. tier is the newest collection_run row with source 'events' and mode 'web' ({status, error, finished_at, rows_written, window_start, window_end}) or null when the web search tier has never run; error is the true reason it could not search (src/sources/events_web.js REASON). Both lists are world_event rows with source 'web' that have not yet ended in Dubai: {code, title, category, starts_on, ends_on, start_open, end_open, expected_effect, confidence, url, summary, venue, area, expected_attendance, found_on, found_n, source_title, url_unverified, citations_n}. Leads a model found by ModelArk's built-in web search, not fleet data; the route ignores ?fleet. url is set only when the search's own citations carry it."
  },
  {
   "method": "GET",
@@ -4788,6 +4821,7 @@
    {
     "class": "REV",
     "paths": [
+     "unlabelled_revenue",
      "groups[].revenue",
      "groups[].revenue_per_trip",
      "groups[].revenue_per_km"
@@ -7387,7 +7421,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "NOT A SECOND ROUTE. The inventory's second entry (its line 4781, now api/server.js:4793) is a block comment inside the same handler that quotes \"app.get('/api/trend/monthly'\" while explaining test/trend_gaps.test.mjs. grep finds exactly one app.get for this path (api/server.js:4696). It is classified identically to the entry above, and the manifest needs only one entry."
+  "notes": "NOT A SECOND ROUTE. The inventory's second entry (its line 4781, now api/server.js:4793) is a block comment inside the same handler that quotes \"app.get('/api/trend/monthly'\" while explaining test/trend_gaps.test.mjs. grep finds exactly one app.get for this path (api/server.js:4696). It is classified identically to the entry above, and the manifest needs only one entry. Each breaks[] row also carries {comparable, like_from, like_to, started[], stopped[], city[]} (which channels began or ended with the step, and the city's published figures) and the body carries year_ago (the last whole month beside the same month a year before): booking and driver counts, no money."
  },
  {
   "method": "GET",
@@ -7590,6 +7624,7 @@
     "class": "ID",
     "paths": [
      "rows[].driver_name",
+     "rows[].filed_name",
      "rows[].driver_ext_id"
     ]
    },
@@ -7609,13 +7644,15 @@
    {
     "class": "REV",
     "paths": [
-     "rows[].price"
+     "rows[].price",
+     "revenue"
     ]
    },
    {
     "class": "EARN",
     "paths": [
-     "rows[].price"
+     "rows[].price",
+     "revenue"
     ]
    }
   ],
@@ -7632,7 +7669,7 @@
     "VEH"
    ]
   },
-  "notes": "api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
+  "notes": "revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
  },
  {
   "method": "GET",
@@ -10041,10 +10078,22 @@
   "subject": "BK",
   "carries": [
    "BK",
+   "REV",
    "SYS"
   ],
   "grain": "aggregate",
   "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "bookings.totals.revenue",
+     "bookings.platforms[].revenue",
+     "impact.revenue",
+     "impact.revenue_per_pickup",
+     "impact.fleet_revenue_per_trip",
+     "impact.daily[].revenue"
+    ]
+   },
    {
     "class": "SYS",
     "paths": [
@@ -10058,7 +10107,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/airport_routes.js (2026-11-16, FIX-STATUS FLT). One Dubai day at OMDB, OMDW or both: landings[24] by Dubai hour from flight_landing (OpenSky nightly list) or flight_live_landing (live estimates, labelled), each hour absent with its reason when neither covers it; bookings[24] airport pickups and drop-offs by hour and by platform (api/airport_sql.js address rule, any outcome) and the day totals; origins (top departure airports, OpenSky estimate); impact over days=7..90: lags 0-3 h {r, pickups_per_10_landings, slope}, best lag, daily[] {landings, pickups, dropoffs, bookings, share_pct}, absent_why under 7 complete days, caveat. Landings are not fleet data and are the same for every reader; fleet= narrows the bookings only (handler honours it). No names, no plates, no addresses: counts only. SYS: arrivals_run and live carry the collector state and its error text."
+  "notes": "api/airport_routes.js (2026-11-16, FIX-STATUS FLT). One Dubai day at OMDB, OMDW or both: landings[24] by Dubai hour from flight_landing (OpenSky nightly list) or flight_live_landing (live estimates, labelled), each hour absent with its reason when neither covers it; bookings[24] airport pickups and drop-offs by hour and by platform (api/airport_sql.js address rule, any outcome) and the day totals; origins (top departure airports, OpenSky estimate); impact over days=7..90: lags 0-3 h {r, pickups_per_10_landings, slope}, best lag, daily[] {landings, landings_est, incomplete, pickups, dropoffs, bookings, share_pct, revenue, priced}, days_incomplete (a collected list under half the usual day: marked, left out of the comparison), absent_why under 7 complete days, caveat. Landings are not fleet data and are the same for every reader; fleet= narrows the bookings only (handler honours it). No names, no plates, no addresses: counts, and since 2026-12-25 the Gross Revenue of the airport pickups (REV: the day, by platform, by day, per trip) with priced counts. SYS: arrivals_run and live carry the collector state and its error text."
  },
  {
   "method": "GET",

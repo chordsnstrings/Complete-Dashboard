@@ -49,6 +49,10 @@ import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
   isPeriod, periodPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
+import { yearOnYear, sameChannels } from '../src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
+import { foldEvents, isEnglish, isAboutHere } from '../src/event_fold.js';
+import { canonicalName, idsNamed } from './identity_map.js';
 import { responseCache } from './cache.js';
 import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY,
   uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
@@ -1297,14 +1301,15 @@ app.get('/api/trips/list', wrap(async (req, res) => {
      row itself (the page's subject) and is always searchable. */
   const within = req.query._fmsearch == null ? null : String(req.query._fmsearch).split(',');
   const may = (cls) => within == null || within.includes(cls);
+  const named = term && may('ID') ? idsNamed(term) : [];
   const arms = [
     may('VEH') && 'lower(plate) LIKE $5',
-    may('ID') && 'lower(driver_name) LIKE $5',
+    may('ID') && `lower(driver_name) LIKE $5${named.length ? ' OR driver_ext_id = ANY($6::text[])' : ''}`,
     may('LOC') && 'lower(pickup_addr) LIKE $5 OR lower(dropoff_addr) LIKE $5',
     'lower(external_id) LIKE $5',
   ].filter(Boolean);
   const search = term ? `AND (${arms.join(' OR ')})` : '';
-  const args = term ? [...p, `%${term}%`] : p;
+  const args = term ? [...p, `%${term}%`, ...(named.length ? [named] : [])] : p;
 
   /* Telematics is a different population and gets asked for explicitly. */
   const kind = req.query.kind === 'telematics' ? 'NOT is_booking'
@@ -1340,7 +1345,16 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     q(`SELECT count(*)::int n,
               count(*) FILTER (WHERE has_fare)::int priced,
               count(*) FILTER (WHERE outcome = 'completed')::int completed,
-              count(*) FILTER (WHERE NOT has_fare AND outcome <> 'completed'
+              /* THE TOTALS OF WHAT WAS SEARCHED FOR (audit 2026-12-25, trips
+                 5). A search for a driver or a car answered a list and no
+                 total, so "how much did this car take" meant adding a
+                 hundred rows by hand. Money and distance by the same two
+                 rules every other page uses (has_fare, has_distance), so the
+                 unsearched list ties to /api/kpis. */
+              sum(price) FILTER (WHERE has_fare)::float AS revenue,
+              sum(distance_km) FILTER (WHERE has_distance)::float AS km,
+              count(*) FILTER (WHERE has_distance)::int km_n,
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'not_completed'
                                  AND NOT (raw ? 'uber_payments'
                                    AND coalesce((raw->'uber_payments'->>'earnings')::numeric,0) <> 0)
                               )::int unpriced_cancelled,
@@ -1350,15 +1364,35 @@ app.get('/api/trips/list', wrap(async (req, res) => {
                  8 in the trailing thirty days and 27 in May 2026 alone, worth
                  AED 15.00 to AED 90.00 each. They were counted as "cancelled
                  and charged nothing" and the note below said so in words. */
-              count(*) FILTER (WHERE NOT has_fare AND outcome <> 'completed'
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'not_completed'
                                  AND raw ? 'uber_payments'
                                  AND coalesce((raw->'uber_payments'->>'earnings')::numeric,0) <> 0
                               )::int unpriced_but_charged,
               count(*) FILTER (WHERE NOT has_fare AND outcome = 'completed')::int unpriced_completed,
+              /* Two groups that were counted under somebody else's name
+                 (2026-12-25). A free ride is completed and will never have a
+                 fare: 6 of the 7 bookings the page called "completed, fare
+                 not filed yet" were the hotel's complimentary rides. And a
+                 trip still under way, or a split fare, was "cancelled, never
+                 charged" because the test was "anything but completed". */
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'completed'
+                                 AND lower(coalesce(payment_type, '')) IN ('foc-complimentary', 'foc', 'complimentary')
+                              )::int unpriced_complimentary,
+              count(*) FILTER (WHERE NOT has_fare
+                                 AND coalesce(outcome, '') NOT IN ('completed', 'not_completed'))::int unpriced_open,
               count(*) FILTER (WHERE (raw->'uber_payments'->>'fare_derived')::bool)::int derived_fares
          FROM trip_norm WHERE ${where}`, args),
   ]);
   const total = t?.n ?? rows.length;
+  /* ONE NAME A PERSON (audit 2026-12-25, cross-cutting 7). Each channel files
+     its own spelling, so one driver was two or three names down this list and
+     a fourth on the page the name opens. A person in the register is shown
+     under the register's name, as on their own page; `filed_name` keeps what
+     the channel wrote where that differs. */
+  for (const r of rows) {
+    const one = canonicalName(r.driver_ext_id);
+    if (one && one !== r.driver_name) { r.filed_name = r.driver_name; r.driver_name = one; }
+  }
   res.json({
     rows, total, shown: rows.length, offset, limit,
     truncated: offset + rows.length < total,
@@ -1382,7 +1416,12 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     unpriced_cancelled: t?.unpriced_cancelled ?? 0,
     unpriced_but_charged: t?.unpriced_but_charged ?? 0,
     unpriced_completed: t?.unpriced_completed ?? 0,
+    unpriced_complimentary: t?.unpriced_complimentary ?? 0,
+    unpriced_open: t?.unpriced_open ?? 0,
     derived_fares: t?.derived_fares ?? 0,
+    revenue: t?.revenue == null ? null : +Number(t.revenue).toFixed(2),
+    km: t?.km == null ? null : +Number(t.km).toFixed(1),
+    km_n: t?.km_n ?? 0,
     /* THREE REASONS, NOT TWO, AND THE THIRD IS THE ONE THAT WAS A LIE.
        ─────────────────────────────────────────────────────────────────────
        This note asserted that a cancelled ride with no fare "charged nothing
@@ -1398,14 +1437,17 @@ app.get('/api/trips/list', wrap(async (req, res) => {
        fix that fills those fares in (src/sources/uber.js deriveFare) means the
        count should fall to zero as each week is re-walked. While it is not
        zero, the number is published rather than the reassurance. */
-    note: 'One row per booking. A price appears only where the channel publishes one. '
-      + 'A cancelled ride with no payments record charged nothing and never will. '
-      + 'A cancelled ride the provider DID bill for shows here as unpriced_but_charged — the fare '
-      + 'column is not populated on a cancellation fee, so its value is recovered from the earnings '
-      + 'and the service fee on the same row and flagged fare_derived. '
-      + 'A completed ride with no fare is either a week the provider’s separate payments report has '
-      + 'not been collected for yet — Uber files its fares there rather than on the trip — or a ride '
-      + 'given away, which carries a price the has_fare rule excludes.',
+    /* In a reader's words since 2026-12-25 (the audit, trips 1): it said
+       "unpriced_but_charged", "fare_derived" and "the has_fare rule" on the
+       screen. The page prints these lines one under the other; the reason for
+       ONE row is on that row's own cell. Not "Uber's weekly report": the
+       report covers a week, and it is read every hour (src/run.js
+       fareRefresh), so a fare is hours behind its trip and not days. */
+    notes: [
+      '\u2014 means there is no fare. Uber sends its fares hours after the trip, in a separate payments report.',
+      'A cancelled booking that has a fare was charged a cancellation fee.',
+      'A complimentary ride has no fare, because nobody paid for it.',
+    ],
   });
 }));
 
@@ -1804,6 +1846,11 @@ app.get('/api/mix/detail', wrap(async (req, res) => {
     per_platform: dim.per_platform,
     total_trips: total,
     unlabelled_trips: unlabelled.reduce((a, r) => a + r.n, 0),
+    /* What they earned, so that a table of the groups with one row for these
+       ties to Gross Revenue (the audit, trips 6: the counts were two short). */
+    unlabelled_priced_n: unlabelled.reduce((a, r) => a + r.priced_n, 0),
+    unlabelled_revenue: unlabelled.some((r) => r.priced_n)
+      ? +unlabelled.reduce((a, r) => a + (+r.revenue || 0), 0).toFixed(2) : null,
     unlabelled_platforms: [...new Set(unlabelled.map((r) => r.platform))],
     groups: labelled.map((r) => ({
       platform: r.platform, label: r.label, n: r.n,
@@ -5292,7 +5339,7 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
        AND ($2::text IS NULL OR fleet_id = $2)`,
     [req.query.platform || null, trendFleet]);
   if (!observed.length && !stmtSpan[0]?.a) {
-    return res.json({ months: [], breaks: [], gaps: [], source: trendSource });
+    return res.json({ months: [], breaks: [], gaps: [], year_ago: null, source: trendSource });
   }
 
   /* A month with no rows is ambiguous: the fleet may have stood still, or we
@@ -5657,6 +5704,20 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
           outside_booking_record: null });
   }
 
+  /* The channels each month's bookings came from, off the per-channel rows
+     read above, so a month a channel's data STARTS in is not read as growth.
+     Null, not an empty Map, where the grain is not there: "could not be
+     checked" is a different answer from "no channel". */
+  const mix = platMonths.reduce((acc, r) => {
+    if (!(+r.bookings > 0)) return acc;
+    if (!acc.has(r.m)) acc.set(r.m, new Map());
+    acc.get(r.m).set(r.platform, Number(r.bookings));
+    return acc;
+  }, new Map());
+  const byPlatform = mix.size ? mix : null;
+  const firstMonth = new Map();
+  for (const m of [...mix.keys()].sort()) for (const p of mix.get(m).keys()) if (!firstMonth.has(p)) firstMonth.set(p, m);
+
   // Month-over-month breaks, computed only between months we actually observed.
   const breaks = [];
   for (let i = 1; i < months.length; i++) {
@@ -5664,8 +5725,17 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     if (a.no_data || b.no_data || !a.trips) continue;   // never step across a hole
     const d = (b.trips - a.trips) / a.trips;
     if (Math.abs(d) < 0.3) continue;
+    const chan = sameChannels(mix.get(a.m), mix.get(b.m));
     breaks.push({
       from: a.m, to: b.m, change_pct: Math.round(d * 100),
+      /* Whether the two months are two readings of one business, and which
+         channel is in one of them only. `first` is true where the later month
+         is the channel's first in the whole record: its DATA starts there. */
+      comparable: chan.comparable, like_from: chan.like_from, like_to: chan.like_to,
+      /* What the city published about either month (src/dubai_tourism.js, the
+         list #forecast prints with its sources). */
+      city: CITY_CONTEXT.filter((c) => c.m === a.m || c.m === b.m).map((c) => ({ m: c.m, kind: c.kind, text: c.short })),
+      started: chan.started.map((c) => ({ ...c, first: firstMonth.get(c.platform) === b.m })), stopped: chan.stopped,
       /* A move into or out of a month the record only partly covers is not a
          business event. Collection here starts on 21 August, so August holds
          eleven days and September reads as +344% against it. Reported rather
@@ -5703,7 +5773,13 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
   }
   if (run) gaps.push(run);
 
-  res.json({ months, breaks, gaps, source: trendSource });
+  /* The last whole month against the same month a year earlier, by the rule
+     #forecast uses (src/seasonal.js). Null where the record holds no year-ago
+     month to set it against. */
+  const whole = [...months].reverse().find((m) => !m.no_data && !m.partial_month && !m.outside_booking_record && m.trips > 0);
+  const year_ago = whole ? yearOnYear(months, { byPlatform }).find((r) => r.m === whole.m) || null : null;
+
+  res.json({ months, breaks, gaps, year_ago, source: trendSource });
 }));
 
 // external context joined to the day (weather + calendar) for causality overlays
@@ -7068,12 +7144,22 @@ app.get('/api/breaks', wrap(async (req, res) => {
 
 app.get('/api/events', wrap(async (req, res) => {
   const [from, to] = [...win(req)];
-  res.json(await q(
-    `SELECT source, code, title, category, scope, starts_on, ends_on,
-            expected_effect, confidence, url, summary
+  /* LIMIT 300, newest first, was counted in FINDINGS: the web search writes
+     about twenty a day, so within weeks they would have pushed Ramadan and the
+     school terms out of the answer. Folded first (src/event_fold.js), and a
+     headline is kept only when it is in English and names Dubai or the UAE:
+     production offered Chinese oil prices as a reason for March 2026. */
+  const rows = await q(
+    `SELECT source, code, title, category, scope, to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(coalesce(ends_on, starts_on), 'YYYY-MM-DD') AS ends_on,
+            expected_effect, confidence, url, summary,
+            raw->>'venue' AS venue, raw->>'area' AS area,
+            raw->>'found_on' AS found_on, raw->'citation'->>'title' AS source_title,
+            coalesce((raw->>'model_url_unverified')::boolean, false) AS url_unverified
      FROM world_event
      WHERE starts_on <= $2 AND coalesce(ends_on, starts_on) >= $1
-     ORDER BY starts_on DESC LIMIT 300`, [from, to]));
+     ORDER BY starts_on DESC LIMIT 5000`, [from, to]);
+  res.json(foldEvents(rows.filter((r) => r.source !== 'news' || (isEnglish(r.title) && isAboutHere(r.title)))).reverse());
 }));
 
 /* What is coming up, found by web search — and, when nothing was found, why.
@@ -7112,17 +7198,22 @@ app.get('/api/events/web', wrap(async (req, res) => {
             raw->>'found_on' AS found_on, raw->'citation'->>'title' AS source_title,
             coalesce((raw->>'model_url_unverified')::boolean, false) AS url_unverified,
             coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(raw->'citations') = 'array'
-                                             THEN raw->'citations' END), 0) AS citations_n,
-            count(*) OVER () AS found
+                                             THEN raw->'citations' END), 0) AS citations_n
        FROM world_event
       WHERE source = 'web' AND coalesce(ends_on, starts_on) >= $1::date
-      ORDER BY starts_on, title LIMIT 100`, [today]);
-  /* `total` is how many there are before the hundred: production held more on
-     2026-12-25 and the list ended at 100 without a word. */
-  res.json({ today, tier: tier || null, total: Number(events[0]?.found || 0),
-    events: events.map(({ found, ...e }) => ({ ...e,
-      expected_attendance: e.expected_attendance == null ? null : Number(e.expected_attendance),
-      citations_n: Number(e.citations_n) })) });
+      ORDER BY starts_on, title LIMIT 5000`, [today]);
+  /* One row an event (src/event_fold.js): 117 findings on 2026-12-25 were 57
+     events, the Shopping Festival twenty of them. `events` is what is still to
+     START; `running` is what is on already, whose start is before today or is
+     only the first day a search asked about. `total` counts the events to
+     come, `found` the findings behind both lists. */
+  const all = foldEvents(events.map((e) => ({ ...e,
+    expected_attendance: e.expected_attendance == null ? null : Number(e.expected_attendance),
+    citations_n: Number(e.citations_n) })));
+  const on = (e) => e.starts_on < today || (e.starts_on === today && e.start_open);
+  const upcoming = all.filter((e) => !on(e));
+  res.json({ today, tier: tier || null, total: upcoming.length, found: events.length,
+    events: upcoming.slice(0, 100), running: all.filter(on) });
 }));
 
 // operator-added context — the people who run the fleet know things the APIs never will

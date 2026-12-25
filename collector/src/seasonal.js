@@ -93,12 +93,28 @@ const shared = (mixA, mixB) => {
   return { trips: n, platforms: names.sort() };
 };
 
+/* The same question asked of two months NEXT to each other (#causes). April
+   2025 holds 24,247 bookings against March's 2,148, and the page led with
+   "the largest real move is +1,029%": 88% of April is Uber, whose first
+   booking in the record is on 5 April 2025. The threshold is yearOnYear's own,
+   so a pair refused on one page cannot be the headline of another. */
+export const NEW_CHANNEL_SHARE = 0.5;
+export function sameChannels(mixA, mixB, { newChannelShare = NEW_CHANNEL_SHARE } = {}) {
+  if (!mixA || !mixB) return { comparable: 'unchecked', started: [], stopped: [], like_from: null, like_to: null };
+  const started = exclusive(mixB, mixA), stopped = exclusive(mixA, mixB);
+  const all = (m) => sum([...m.values()]);
+  const worst = Math.max(all(mixB) ? sum(started.map((c) => c.trips)) / all(mixB) : 0,
+    all(mixA) ? sum(stopped.map((c) => c.trips)) / all(mixA) : 0);
+  return { comparable: worst >= newChannelShare ? 'no' : worst > 0 ? 'partly' : 'yes', started, stopped,
+    like_from: shared(mixA, mixB).trips, like_to: shared(mixB, mixA).trips };
+}
+
 /* ── month against the same month a year earlier ────────────────────────── */
 /* One row per observed month that HAS a year-ago month in the record, carrying
    both sides of every figure the operator asked to see side by side: bookings,
    active vehicles, and bookings per active vehicle. A fleet that grew is not a
    fleet that got busier, and the two must not be able to read the same. */
-export function yearOnYear(months, { byPlatform = null, newChannelShare = 0.5 } = {}) {
+export function yearOnYear(months, { byPlatform = null, newChannelShare = NEW_CHANNEL_SHARE } = {}) {
   const by = new Map(months.map((m) => [m.m, m]));
   const rows = [];
   for (const cur of months) {

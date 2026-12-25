@@ -144,6 +144,8 @@ export function reconcile() {
    the level is set by how far Dubai's visitor numbers come back. */
 export const CONTEXT = [
   { m: '2026-03', kind: 'shock',
+    /* One line for a table cell (#causes); `detail` is the whole of it. */
+    short: 'Regional conflict closed airspace from late February 2026. Dubai hotels were about 36% full in March, against over 71% a year earlier.',
     headline: 'Dubai tourism collapsed, and the fleet went with it',
     detail: 'Regional conflict from late February 2026 closed airspace and cut travel across the '
       + 'Gulf. Dubai hotel occupancy fell to about 36% in March 2026 against over 71% in March '
@@ -151,6 +153,7 @@ export const CONTEXT = [
       + 'a year earlier. This fleet’s bookings fell 77% in the same month. The break this '
       + 'page refuses to fit across is a city-wide event, not a fleet one.' },
   { m: '2026-08', kind: 'recovery',
+    short: 'Dubai had 869,000 overnight visitors in August 2026, the most since February.',
     headline: 'The recovery is the city’s, too',
     detail: 'DET reported 869,000 international overnight visitors in August 2026, the strongest '
       + 'month since February, after month-on-month growth in double digits since March, and '

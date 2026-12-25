@@ -1,781 +1,473 @@
-/* Why the numbers moved.
+/* #causes, Why bookings changed: the months bookings rose or fell sharply,
+   and whether that was more drivers or more work for each of them.
    ──────────────────────────────────────────────────────────────────────────
-   The fleet's volume has swung by 70–170% month over month. Every one of those
-   swings has a cause, and the cause determines the fix — losing drivers and
-   losing demand look identical on a trip-count chart and need opposite
-   responses. This page separates them, and puts the outside world beside them:
-   Ramadan, the summer exodus, school terms, regional conflict, weather.
+   Rebuilt 2026-12-25 to the approved mockup (the audit, Causes 0 to 10). The
+   measurements that decided it, on production:
 
-   Three honesty rules run through it:
+   1. THE HEADLINE WAS A DATA START. "The largest real move is +1,029%, Mar 25
+      to Apr 25": Uber's first booking in the record is on 5 April 2025, and
+      88% of that April is Uber. The server compares the CHANNELS of the two
+      months now (src/seasonal.js sameChannels, the rule #forecast already
+      used), and such a pair stays in the table with its reason and out of the
+      headline.
+   2. "Fewer drivers, or less work?" averaged January to March 2025, when only
+      Bolt was collected, against the last months, when four channels were.
+      It starts where the channels are the same.
+   3. THIRTY-TWO CARDS, a channel each, ordered by size, each with headlines in
+      Chinese and Turkish, and "supply" and "demand" as the names of two
+      figures that measure neither: bookings per driver is how much each
+      driver did, not how much work there was. One table now, newest first;
+      the channels and the tracker's journeys are shut below it.
+   4. The same festival 28 times. One row an event (src/event_fold.js).
 
-   1. A month we hold no data for is drawn as a hole, never smoothed over. The
-      dashboard previously reported "-82%, drivers 102 → 0" for a stretch where
-      nothing had been collected.
-   2. Telematics trips carry no driver id, so a month sourced only from FMS
-      cannot say how many drivers worked. That reads as "not attributable",
-      not as zero.
-   3. An overlapping world event is a candidate, not a cause. Nothing here
-      claims to have proved anything. */
+   Three rules stay:
+   · a month we hold no data for is drawn as an outline, never as zero;
+   · tracker journeys name no driver, so they are never split;
+   · an event at the time is a candidate. Nothing here says it was the cause. */
+import { empty, gapBars } from './charts.js';
+import { el, esc, sentence, panel, loading, tableFrom, note, fmt, money, dtStr, dayStr, sourceLabel, countOf, plural, signed, andList,
+  verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
+import { api, qChan, href, hrefFilter, state } from './data.js';
+import { dayMonth, dubaiDay, monthYear } from './tz.js';
 
-import { empty, markForm, gapBars, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, pill, note, dayStr, dateStr, dtStr, fmt, pct,
-  sourceLabel, countOf, plural, signed, verdict, money } from './ui.js';
-import { api, qChan, href, hrefFilter } from './data.js';
-import { glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+const DASH = '\u2014', ARROW = '\u2192';
+const keep = (n) => { n.dataset.fx = 'keep'; return n; };
+const cap = (words) => keep(el('p', 'cap', esc(words)));
+const off = (why, words = DASH) => `<span class="ent-off" title="${esc(why)}">${esc(words)}</span>`;
+const MONTH = (m) => monthYear(m) || String(m);
+/* "Feb to Mar 2026", "Dec 2025 to Jan 2026". */
+const pair = (a, b) => (String(a).slice(0, 4) === String(b).slice(0, 4) ? `${MONTH(a).split(' ')[0]} to ${MONTH(b)}` : `${MONTH(a)} to ${MONTH(b)}`);
+const day10 = (v) => String(v ?? '').slice(0, 10);
 
-/* How much of a partial month is actually in the record.
-   ─────────────────────────────────────────────────────────────────────────
-   The tooltip asked for `days_covered` and `days_in_month`, and the endpoint
-   returns neither: it sends `days_in_record`. So every partial bar fell through
-   to "the record starts or stops inside this month" and the number was never
-   drawn — on the page whose headline finding is a +377% break, which exists
-   because August 2025 holds ELEVEN days against September's thirty. That is the
-   number that turns the break from a collapse into an artefact, and it was
-   fetched on every visit and shown nowhere.
-
-   The month's own length is arithmetic on the month string — day 0 of the next
-   month — and involves no clock reading and no timezone. */
+/* How much of a partial month is in the record: arithmetic on the month's own
+   string, so no clock and no timezone is read. */
 const daysInMonth = (m) => {
   const [y, mm] = String(m || '').split('-').map(Number);
   return (y && mm) ? new Date(Date.UTC(y, mm, 0)).getUTCDate() : null;
 };
-const partialDays = (m) => {
-  const have = m.days_in_record ?? m.days_covered;
-  if (have == null) return '';
-  const all = m.days_in_month ?? daysInMonth(m.m);
-  return all ? `${fmt(have)} of ${fmt(all)} days collected` : `${countOf(have, 'day')} collected`;
-};
+const lastDay = (m) => `${m}-${String(daysInMonth(m)).padStart(2, '0')}`;
+const partialDays = (m) => (m?.days_in_record == null ? '' : `${fmt(m.days_in_record)} of its ${fmt(daysInMonth(m.m))} days`);
 
-/* A month the BOOKING record does not reach, which is not a partial month and
-   has no day count at all.
-   ─────────────────────────────────────────────────────────────────────────
-   The telematics boxes were running before the first ride we hold was booked.
-   Production on 2026-09-05 serves October 2024 as 0 bookings against 6,960
-   telematics journeys and November 2024 as 0 against 9,588, while the first
-   booking in the record is 19 December 2024. Both months therefore sit wholly
-   outside the booking span, and the endpoint's day count for them was the
-   result of clamping a negative overlap up to one — so this caption would have
-   read "1 of 31 days collected" in the bar tooltip and again in the clicked
-   note, directly beside the fleet's own count of thousands of journeys.
-
-   There is no reading of that month under which 1 is right: the record holds
-   every day of its telematics and none of its bookings. So the count is absent
-   and this is the reason printed in its place — which side of the booking
-   record the month falls on, and nothing about what the fleet did, because a
-   month with no booked ride in the record may be a month the fleet took no
-   booking or a channel whose collected history does not reach back that far,
-   and the endpoint cannot tell the two apart either. */
-const outsideRecordWhy = (m) => (m.outside_booking_record === 'before'
-  ? 'the record’s first booking comes after it'
-  : m.outside_booking_record === 'after'
-    ? 'the record’s last booking comes before it'
-    : '');
-
-const MONTH = (m) => {
-  const [y, mm] = String(m).slice(0, 7).split('-');
-  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mm - 1]} ${y.slice(2)}`;
-};
-
-/* A cause reads differently depending on which way the number went: the same
-   "demand" verdict means the work stopped arriving on a fall and started
-   arriving on a rise, and the implied action is opposite. */
-const ATTRIBUTION = {
-  supply: {
-    label: 'Supply', tone: 'warn',
-    down: {
-      why: 'Fewer drivers working, each doing about as much as before. The fleet lost people, not demand.',
-      fix: 'A recruitment and retention problem. More marketing spend will not fix it.',
-    },
-    up: {
-      why: 'More drivers working, each doing about as much as before. The fleet added people and the work was there for them.',
-      fix: 'Growth came from headcount, so it will stop when hiring stops. Check the new drivers are earning enough to stay.',
-    },
-  },
-  demand: {
-    label: 'Demand', tone: 'bad',
-    down: {
-      why: 'Roughly the same drivers, each completing far less. The work stopped arriving.',
-      fix: 'Look at platform allocation, pricing tier and positioning — adding drivers makes it worse.',
-    },
-    up: {
-      why: 'Roughly the same drivers, each completing far more. More work arrived rather than more people.',
-      fix: 'Existing drivers absorbed it. Find the headroom before it becomes a queue — this is when to add capacity.',
-    },
-  },
-  mixed: {
-    label: 'Mixed', tone: 'warn',
-    down: { why: 'Driver count and per-driver output both fell. Neither explains it alone.',
-      fix: 'Split the window finer before acting; the two causes may not have coincided.' },
-    up: { why: 'Driver count and per-driver output both rose. Neither explains it alone.',
-      fix: 'Split the window finer before crediting either; the two may not have coincided.' },
-  },
-  unattributable: {
-    label: 'Not attributable', tone: null,
-    down: { why: 'One side of this comparison has no driver ids, so supply and demand cannot be separated.',
-      fix: 'The trip volume moved and that is real; the cause needs a source that names drivers.' },
-    up: { why: 'One side of this comparison has no driver ids, so supply and demand cannot be separated.',
-      fix: 'The trip volume moved and that is real; the cause needs a source that names drivers.' },
-  },
-};
-
-/* ── the year at a glance, with holes drawn as holes ─────────────────────── */
-function trendChart(host, months, onPick) {
-  host.innerHTML = '';
-  if (!months.length) return empty(host);
-  const W = 900, H = 260, P = { l: 52, r: 14, t: 16, b: 42 };
-  const max = Math.max(1, ...months.map((m) => m.trips));
-  const iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const step = iw / months.length, bw = Math.min(step * 0.66, 46);
-  const Y = (v) => P.t + ih - (v / max) * ih;
-  /* A month we hold no data for is an OUTLINE in both skins: dashed over a
-     pale fill in the old one, and SPEC §5's 1px solid grey-2 with no fill
-     under Arkiv (a pale fill reads as a small value). A partial month is a
-     hatch in both. So the caption below can name both without asking the
-     form — it is this function's own drawing, not gapBars'. */
-  const outline = markForm().absent === 'outline';
-  const voidPaint = outline ? 'fill="none" stroke="var(--abs-outline)"'
-    : 'fill="var(--surface-2)" stroke="var(--rule-strong)" stroke-dasharray="3,3"';
-  const out = [`<svg viewBox="0 0 ${W} ${H}" role="img">`,
-    `<defs><pattern id="partHatch" width="6" height="6" patternUnits="userSpaceOnUse"
-      patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--b300)"/>
-      <line x1="0" y1="0" x2="0" y2="6" stroke="var(--surface)" stroke-width="2"/></pattern></defs>`];
-  for (let g = 0; g <= 3; g++) {
-    const v = (max / 3) * g;
-    out.push(`<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--rule)"/>`);
-    out.push(`<text x="${P.l - 8}" y="${Y(v) + 4}" font-size="10" fill="var(--grey)" text-anchor="end">${fmt(Math.round(v))}</text>`);
+/* ── what moved ────────────────────────────────────────────────────────────
+   The split is exact: ΔT = ΔD·p₀ + D₁·Δp, with p bookings per driver. */
+export function splitBreak(b) {
+  if (!b.drivers_from || !b.drivers_to) return null;
+  const t0 = +b.trips_from, t1 = +b.trips_to, d0 = +b.drivers_from, d1 = +b.drivers_to;
+  const p0 = t0 / d0, p1 = t1 / d1;
+  return { head: (d1 - d0) * p0, per: d1 * (p1 - p0), total: t1 - t0, p0, p1 };
+}
+/* …and in words. Two thirds or more of the change is "mostly". Where the two
+   parts pull apart, the one that went the other way is named. */
+export function movedBy(sp) {
+  if (!sp || !sp.total) return null;
+  const drivers = sp.head < 0 ? 'fewer drivers worked' : 'more drivers worked';
+  const work = sp.per < 0 ? 'each driver did less' : 'each driver did more';
+  if (Math.sign(sp.head) !== Math.sign(sp.per) && sp.head && sp.per) {
+    return Math.sign(sp.per) === Math.sign(sp.total) ? `${work}, while ${drivers}` : `${drivers}, while ${work}`;
   }
-  months.forEach((m, i) => {
-    const x = P.l + step * i + (step - bw) / 2;
-    if (m.no_data) {
-      // An OUTLINED placeholder, so the eye reads "nothing here" rather than
-      // "zero". (This said "hatched"; it has always been drawn as an outline.)
-      out.push(`<rect x="${x.toFixed(1)}" y="${P.t}" width="${bw.toFixed(1)}" height="${ih}" rx="3"
-        ${voidPaint}/>
-        <text x="${(x + bw / 2).toFixed(1)}" y="${P.t + ih / 2}" font-size="9" fill="var(--grey)"
-          text-anchor="middle" transform="rotate(-90 ${(x + bw / 2).toFixed(1)} ${P.t + ih / 2})">no data</text>`);
-    } else {
-      const h = Math.max(1, ih * (m.trips / max));
-      /* A partial month drawn at full height is a collapse that did not
-         happen. Collection began on the 21st of the first month and stops
-         inside the current one, so both ends hold a third of the days of the
-         bars beside them — and the boundary between a partial month and a
-         whole one is where every one of this page's "+377%" breaks comes
-         from. Hatched, and the tooltip says how many days it actually holds. */
-      const part = m.partial_month;
-      out.push(`<rect x="${x.toFixed(1)}" y="${Y(m.trips).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3"
-        fill="${part ? 'url(#partHatch)' : `var(${m.drivers_known ? '--b500' : '--b300'})`}"
-        ${part ? 'stroke="var(--rule-strong)" stroke-width="1"' : ''}
-        data-rise style="animation-delay:${i * 30}ms"
-        data-m="${esc(m.m)}"><title>${MONTH(m.m)} — ${fmt(m.trips)} trips${
-        m.drivers_known ? `, ${m.drivers} drivers` : ', no driver attribution'}${
-        part ? ` — PARTIAL: ${partialDays(m) || 'the record starts or stops inside this month'}`
-          : m.outside_booking_record
-            ? ` — NO BOOKINGS: ${outsideRecordWhy(m)}, so there is no count of days collected for it`
-            : ''}</title></rect>`);
-    }
-    out.push(`<text x="${(x + bw / 2).toFixed(1)}" y="${H - 24}" font-size="10" fill="var(--grey)" text-anchor="middle">${MONTH(m.m)}</text>`);
-  });
-  out.push('</svg>');
-  host.innerHTML = out.join('');
-  if (onPick) host.querySelectorAll('rect[data-m]').forEach((r) => {
-    r.style.cursor = 'pointer';
-    r.onclick = () => onPick(r.getAttribute('data-m'));
-  });
-  host.append(el('div', 'legend', `
-    <span><i style="background:var(--b500)"></i>trips, drivers named</span>
-    <span><i style="background:var(--b300)"></i>trips, no driver attribution</span>
-    <span><i style="background:repeating-linear-gradient(45deg,var(--b300),var(--b300)2px,var(--surface)2px,var(--surface)4px)"></i>partial month — fewer days than the bars beside it</span>
-    <span><i style="${outline ? 'background:none;border:1px solid var(--abs-outline)'
-      : 'background:var(--surface-2);border:1px dashed var(--rule-strong)'}"></i>no data collected</span>`));
+  const share = Math.abs(sp.head) / (Math.abs(sp.head) + Math.abs(sp.per));
+  return share >= 2 / 3 ? `mostly because ${drivers}` : share <= 1 / 3 ? `mostly because ${work}` : `${drivers} and ${work}`;
+}
+/* Is this step two readings of one business? The reason, where it is not. */
+function notBusiness(b, byMonth) {
+  if (b.boundary_artifact) {
+    const m = byMonth.get(b.partial_side), d = partialDays(m);
+    return `${MONTH(b.partial_side)} ${d ? `holds only ${d}` : 'is not a whole month in the record'}`;
+  }
+  if (b.comparable !== 'no') return null;
+  const at = (b.started || [])[0] || (b.stopped || [])[0];
+  if (!at) return 'the two months hold different channels';
+  return (b.started || []).length
+    ? `${sourceLabel(at.platform)}\u2019s ${at.first ? `data starts in ${MONTH(b.to)}` : `bookings are held for ${MONTH(b.to)} and not for ${MONTH(b.from)}`}`
+    : `${sourceLabel(at.platform)}\u2019s bookings are held for ${MONTH(b.from)} and not for ${MONTH(b.to)}`;
 }
 
-/* ── one break, decomposed ───────────────────────────────────────────────── */
-function breakCard(b) {
-  const unit = b.platform === 'fms' ? 'journeys' : 'trips';
-  const a = ATTRIBUTION[b.attribution] || ATTRIBUTION.mixed;
-  const rose = b.change_pct >= 0;
-  const dir = rose ? 'rose' : 'fell';
-  const copy = rose ? a.up : a.down;
-  const card = el('div', 'breakcard');
-  const events = (() => {
-    try { return typeof b.candidate_events === 'string' ? JSON.parse(b.candidate_events) : (b.candidate_events || []); }
-    catch { return []; }
-  })();
-  const asPct = (v) => (v == null ? null : signed(Math.round(v * 100), { unit: '%' }));
-
-  card.innerHTML = `
-    <div class="bk-head">
-      <div>
-        <h4>${MONTH(b.period_from)} → ${MONTH(b.period_to)} · ${unit} ${dir} ${Math.abs(Math.round(b.change_pct * 100))}%</h4>
-        <p class="cap">${fmt(b.value_from)} → ${fmt(b.value_to)} ${unit} on ${esc(sourceLabel(b.platform))}</p>
-      </div>
-      ${pill(a.label, a.tone)}
-    </div>
-    <div class="bk-split">
-      <div class="bk-half">
-        <div class="bk-k">Supply — drivers working</div>
-        <div class="bk-v num">${b.drivers_from == null ? '—' : `${b.drivers_from} → ${b.drivers_to}`}</div>
-        <div class="bk-d">${asPct(b.driver_change_pct) || 'not comparable'}</div>
-      </div>
-      <div class="bk-half">
-        <div class="bk-k">Demand — trips per driver</div>
-        <div class="bk-v num">${b.productivity_change_pct == null ? '—' : asPct(b.productivity_change_pct)}</div>
-        <div class="bk-d">${b.productivity_change_pct == null ? 'not comparable' : 'change in per-driver output'}</div>
-      </div>
-    </div>
-    <p class="bk-why">${esc(copy.why)}</p>
-    <p class="bk-fix"><b>What this implies</b> ${esc(copy.fix)}</p>
-    ${events.length ? `<div class="bk-ev"><div class="bk-k">What else was happening</div>${
-      events.map((e) => `<div class="bk-evrow">
-        <span class="bk-evt">${esc(e.title)}</span>${e.source === 'web'
-          ? ` ${pill('web search', null, 'Found by web search — a direction, not a measurement')}${sourceLink(e)}` : ''}
-        ${pill(String(e.expected_effect || '').replace(/_/g, ' ') || 'unknown',
-          e.expected_effect === 'demand_up' ? 'ok' : e.expected_effect === 'demand_down' ? 'warn' : null)}
-        <span class="cap">${e.confidence != null ? `confidence ${Math.round(e.confidence * 100)}%` : ''}</span>
-      </div>${e.summary ? `<p class="cap">${esc(e.summary)}</p>` : ''}`).join('')
-    }<p class="cap">Overlapping in time. Candidates, not proof — nothing here establishes that these caused the move.</p></div>` : ''}`;
-  return card;
+/* ── the events of the time ────────────────────────────────────────────────
+   What was on in both months from end to end cannot explain a change between
+   them, so it is not offered. Dated facts first, then what was found by
+   search; one headline a subject; three at most. */
+const RANK = { calendar: 0, manual: 1, seasonal: 2, web: 3, news: 4 };
+const FROM_WHERE = { calendar: 'religious calendar', manual: 'added by hand', seasonal: 'yearly calendar', web: 'found by web search', news: 'news' };
+export function eventsAt(b, events, max = 3) {
+  const a = `${b.from}-01`, z = lastDay(b.to), seen = new Set();
+  return (events || []).filter((e) => {
+    const s = day10(e.starts_on), f = day10(e.ends_on) || s;
+    return s <= z && f >= a && !(s <= a && f >= z);
+  }).sort((x, y) => (RANK[x.source] ?? 5) - (RANK[y.source] ?? 5) || day10(x.starts_on).localeCompare(day10(y.starts_on)))
+    .filter((e) => {
+      const k = e.source === 'news' ? `news:${e.code || e.category}` : `${e.source}:${e.title}`;
+      return seen.has(k) ? false : seen.add(k);
+    }).slice(0, max);
 }
-
-export async function renderCauses(root) {
-  /* Under the page contract (plan §4 causes): the verdict and the tiles in a
-     00 band (the largest real move the hero, with its sign; the share of it
-     the headcount explains; bookings per driver); the trend; what moved at
-     each break, split into headcount and per-driver; drivers and bookings per
-     driver by month; the break cards folded after four; the events, the gaps
-     and the fewer-drivers table unchanged; a † band. Whole record, all
-     channels, as before. */
-  const AKB = glanceBand(root, 'The whole record');
-  const vcHost = AKB.vHost; 
-  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
-  /* The caption named the wrong mark: it said "Hatched columns are months we
-     hold no data for", and the chart draws those months as OUTLINES and
-     hatches the PARTIAL months — so a reader looking for the hole was sent to
-     the month that is only short. True in both skins now (trendChart draws
-     the same two forms in each). */
-  const trend = panel('Trips per month', 'Click a month to see what was happening. Outlined columns are '
-    + 'months we hold no data for; hatched ones are partial months, with fewer days than the bars beside them.');
-  root.append(trend.panel);
-  const decoP = panel('What moved, at each break', 'Each real break split into the part the change in headcount explains and the part the change in bookings per driver explains; the two add to the change.', 'causes-deco');
-  const drvP = panel('How many drivers', 'Drivers who took a booking, month by month.', 'causes-drivers');
-  const perP = panel('What each one did', 'Bookings per driver, month by month.', 'causes-per');
-  root.append(decoP.panel); const g0 = el('div', 'grid g2'); g0.append(drvP.panel, perP.panel); root.append(g0);
-  const gapP = panel('Coverage gaps', 'Stretches with no trips from any source. These are collection holes, not quiet months.');
-  const g = el('div', 'grid g23'); root.append(g);
-  const brk = panel('Big jumps between months', 'Moves above 30% from one month to the next, split into drivers and work'); g.append(brk.panel);
-  g.append(gapP.panel);
-  const evP = panel('What was on in Dubai', 'Holidays, seasons and events that change how much work there is'); root.append(evP.panel);
-  /* The forward view, in its own panel because its rows are not the record's:
-     leads for the next three weeks that a model found by web search (EVW). */
-  const webP = panel('Coming up in Dubai', 'Found by web search — a direction, not a measurement', 'causes-web');
-  root.append(webP.panel);
-  [trend.body, brk.body, gapP.body, evP.body, webP.body].forEach(loading);
-
-  /* The chips, sent. Both of these bind fleet and platform server-side — the
-     handlers say so, having been fixed for exactly this — and the page was
-     asking through bare api(), so choosing a fleet on the page whose subject is
-     why the numbers moved described both businesses under one fleet's heading.
-     qChan sends the channel filters and NOT a window: these three endpoints are
-     whole-record by construction, which is why #causes hides the range. */
-  const t = await qChan('/api/trend/monthly');
-  const months = t.months || [];
-  /* Events bounded to the RECORD, not to a hardcoded 2024→2027. The panel
-     fetched four years and rendered 22 rows spanning 2024 to 2028 — including
-     events eighteen months in the future — beside a thirteen-month trend, so
-     most of what it showed could not overlap anything on the page. */
-  const observedMonths = months.filter((m) => !m.no_data).map((m) => m.m).sort();
-  const evFrom = observedMonths.length ? `${observedMonths[0]}-01` : '2024-01-01';
-  /* Calendar arithmetic on a month STRING, not a clock reading — the last day
-     of a month is a property of the month, and no timezone is involved. Built
-     from the day number rather than by formatting a Date, so nothing here can
-     be read as taking a UTC day from the machine's clock. */
-  const lastMonth = observedMonths[observedMonths.length - 1];
-  const evTo = lastMonth
-    ? `${lastMonth}-${String(new Date(Date.UTC(+lastMonth.slice(0, 4), +lastMonth.slice(5, 7), 0)).getUTCDate()).padStart(2, '0')}`
-    : '2027-12-31';
-  const [breaks, events, webLeads] = await Promise.all([
-    qChan('/api/breaks').catch(() => []),
-    api(`/api/events?from=${encodeURIComponent(evFrom)}&to=${encodeURIComponent(evTo)}`).catch(() => []),
-    /* null, not [], on a failure: "the server could not be asked" is not
-       "the search found nothing", and the panel says which. */
-    api('/api/events/web').catch(() => null),
-  ]);
-  const observed = months.filter((m) => !m.no_data);
-  const attributable = observed.filter((m) => m.drivers_known);
-  const totalTrips = observed.reduce((a, m) => a + m.trips, 0);
-  /* The largest move that is a MOVE. A break touching a partial month is a
-     fact about when collection started, and it is always the biggest number
-     on the page — +377% between eleven days of August and a whole September.
-     The real largest is headlined and the artefact is named beside it, rather
-     than the artefact leading and its explanation sitting in a branch that
-     only runs when the stored decomposition is missing. */
-  let causesFigure = null;
-  const allBreaks = [...(t.breaks || [])].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct));
-  const artifacts = allBreaks.filter((b) => b.boundary_artifact);
-  const biggest = allBreaks.find((b) => !b.boundary_artifact) || allBreaks[0];
-
-  /* Fields read off the monthly trend and /api/breaks on production: a break
-     carries change_pct, from, to, boundary_artifact and the supply/demand
-     decomposition. The page's whole job is separating "the fleet changed" from
-     "we started collecting", and the artefact is always the biggest number on
-     it — +377% between eleven days of August and a whole September. */
-  {
-    const gapMonths = (t.gaps || []).reduce((a, x) => a + x.months, 0);
-    const real = allBreaks.filter((b) => !b.boundary_artifact);
-    const vd = {
-      claim: biggest && !biggest.boundary_artifact
-        ? `The largest real move is ${signed(biggest.change_pct, { unit: '%' })}, `
-          + `${MONTH(biggest.from)} to ${MONTH(biggest.to)}`
-        : artifacts.length
-          ? 'Every move above 30% is a collection boundary, not something the fleet did'
-          : `${fmt(observed.length)} months on record with no structural break`,
-      figure: fmt(real.length), unit: 'real breaks',
-      tone: gapMonths ? 'warn' : null,
-      meta: `${observed.length} of ${months.length} months observed`,
-      sub: (artifacts.length
-        ? `${fmt(artifacts.length)} of the ${fmt(allBreaks.length)} moves touch a partial month, `
-          + 'which is when we started collecting rather than anything the fleet did. '
-        : '')
-        + (gapMonths
-          ? `${fmt(gapMonths)} months have no data at all, so any trend drawn across them is drawn across nothing.`
-          : 'The run of months is complete.'),
-    };
-    verdict(vcHost, vd);
-    causesFigure = vd.figure;
-  }
-
-  const CAUSE_TILES = [
-    { label: 'Months observed', value: `${observed.length} of ${months.length}`,
-      sub: (t.gaps || []).length ? `${(t.gaps || []).reduce((a, x) => a + x.months, 0)} months with no data` : 'complete run',
-      tone: (t.gaps || []).length ? 'warn' : 'good' },
-    { label: 'Trips in record', value: fmt(totalTrips), sub: `across ${observed.length} months` },
-    { label: 'Months that name a driver', value: `${attributable.length} of ${observed.length}`,
-      sub: 'months where trips name a driver',
-      tone: attributable.length === observed.length ? 'good' : 'warn' },
-    { label: 'Big jumps between months', value: fmt((t.breaks || []).length),
-      sub: artifacts.length
-        ? `moves above 30% between adjacent months — ${fmt(artifacts.length)} of them `
-          + `${plural(artifacts.length, 'touches', 'touch')} a partial month`
-        : 'moves above 30% between adjacent months' },
-    biggest ? { label: 'Largest move', value: signed(biggest.change_pct, { unit: '%' }),
-      sub: `${MONTH(biggest.from)} → ${MONTH(biggest.to)}`
-        + (biggest.boundary_artifact
-          ? ' — a partial month against a whole one, so this is when we started collecting rather than something the fleet did'
-          : (artifacts.length ? ' — the largest that is not a collection boundary' : '')),
-      tone: biggest.boundary_artifact ? null
-        : Math.abs(biggest.change_pct) > 60 ? 'critical' : 'warn' } : null,
-  ];
-  causesGlance(kpiHost, CAUSE_TILES, { biggest, observed, figure: causesFigure });
-
-  /* Hoisted out of the dead branch. This warning only rendered when the stored
-     decomposition was ABSENT, which is the one case where the reader is
-     already being told the breaks are provisional — and never when the table
-     they apply to was on screen. */
-  if (artifacts.length) {
-    root.append(el('div', 'note warn',
-      `${countOf(artifacts.length, 'break')} on this page ${plural(artifacts.length, 'touches', 'touch')} `
-      + 'a month the record only partly covers — collection started or stopped inside it, so the month '
-      + 'holds fewer days than a full one and the step across that boundary is a fact about our '
-      + 'collector rather than about the fleet. '
-      + artifacts.slice(0, 3).map((b) => `${esc(MONTH(b.from))} → ${esc(MONTH(b.to))} `
-        + `(${signed(b.change_pct, { unit: '%' })})`).join(', ')
-      + `${artifacts.length > 3 ? `, and ${fmt(artifacts.length - 3)} more` : ''}. `
-      + 'They are shown rather than hidden, because a break that silently disappears is its own kind of '
-      + 'lie — but nothing should be concluded from one.'));
-  }
-
-  /* ── the whole year at once, which was never possible before ───────────
-     The Uber history ran 56 days until the backfill finally landed a full
-     year. Thirteen unbroken months make one thing visible that no fragment
-     could: this fleet did not lose demand, it lost drivers. Trips per driver
-     barely moved while the driver count halved and the vehicle count did not.
-     Those are opposite problems with opposite fixes, and a trip-count chart
-     cannot tell them apart — which is the whole reason this page exists. */
-  /* Whole months only. The record starts and ends mid-month, so the first and
-     last months hold fewer days than they appear to — collection here begins
-     on 21 August, giving that month eleven days. Averaging them into a
-     first-third/last-third comparison drags both ends toward zero and
-     understates whatever really moved. */
-  const supply = observed.filter((m) => m.drivers_known && m.trips > 0 && !m.partial_month);
-  const droppedPartial = observed.filter((m) => m.drivers_known && m.trips > 0 && m.partial_month);
-  if (supply.length >= 6) {
-    const per = (m) => (m.drivers ? m.trips / m.drivers : null);
-    const firstThird = supply.slice(0, Math.max(1, Math.floor(supply.length / 3)));
-    const lastThird = supply.slice(-Math.max(1, Math.floor(supply.length / 3)));
-    const mean = (rows, f) => {
-      const v = rows.map(f).filter((x) => x != null && Number.isFinite(x));
-      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-    };
-    const t0 = mean(firstThird, (m) => m.trips), t1 = mean(lastThird, (m) => m.trips);
-    const d0 = mean(firstThird, (m) => m.drivers), d1 = mean(lastThird, (m) => m.drivers);
-    const v0 = mean(firstThird, (m) => m.earning_vehicles), v1 = mean(lastThird, (m) => m.earning_vehicles);
-    const p0 = mean(firstThird, per), p1 = mean(lastThird, per);
-    const move = (a, b) => (a ? Math.round(((b - a) / a) * 100) : null);
-
-    const { panel: sp, body: sb } = panel('Fewer drivers, or less work?',
-      `First ${firstThird.length} attributable months against the last ${lastThird.length}. `
-      + 'Trips per driver is the number that separates the two: it holds steady when the fleet '
-      + 'loses people and falls when the work stops arriving.');
-    root.append(sp);
-    sb.append(tableFrom([
-      { k: 'Bookings per month', a: t0, b: t1, d: move(t0, t1), fmtN: 0 },
-      { k: 'Drivers earning', a: d0, b: d1, d: move(d0, d1), fmtN: 0 },
-      { k: 'Vehicles earning', a: v0, b: v1, d: move(v0, v1), fmtN: 0 },
-      { k: 'Bookings per driver', a: p0, b: p1, d: move(p0, p1), fmtN: 1 },
-    ], [
-      /* The one column with no heading, in a table whose rows are four
-         different measures — so the reader had to infer what "31,890" and
-         "10,021" were being read against from the row label alone. */
-      { label: 'Measure', key: 'k' },
-      { label: `${MONTH(firstThird[0].m)}–${MONTH(firstThird[firstThird.length - 1].m)}`,
-        key: 'a', num: true, render: (r) => (r.a == null ? '—' : fmt(r.a, r.fmtN)) },
-      { label: `${MONTH(lastThird[0].m)}–${MONTH(lastThird[lastThird.length - 1].m)}`,
-        key: 'b', num: true, render: (r) => (r.b == null ? '—' : fmt(r.b, r.fmtN)) },
-      { label: 'Move', key: 'd', num: true, render: (r) => (r.d == null ? '—'
-        : `<span class="pill ${Math.abs(r.d) < 10 ? '' : r.d < 0 ? 'bad' : 'ok'}">${esc(signed(r.d, { unit: '%' }))}</span>`) },
-    ]));
-
-    /* State the reading, and state what would falsify it. A verdict with no
-       stated alternative is an assertion; one that names the number that would
-       change its mind is a finding. */
-    const dMove = move(d0, d1), pMove = move(p0, p1), tMove = move(t0, t1);
-    if (tMove != null && Math.abs(tMove) >= 15) {
-      const supplyLed = dMove != null && pMove != null
-        && Math.abs(dMove) > Math.abs(pMove) * 1.5;
-      const demandLed = pMove != null && dMove != null
-        && Math.abs(pMove) > Math.abs(dMove) * 1.5;
-      sb.append(el('p', 'note',
-        supplyLed
-          ? `Bookings moved ${signed(tMove, { unit: '%' })} and the driver count moved ${signed(dMove, { unit: '%' })}, while each driver's own `
-            + `output moved only ${signed(pMove, { unit: '%' })}. That is a SUPPLY move: the people changed, the work per `
-            + 'person did not. Recruitment and retention, not marketing. It would be wrong if bookings '
-            + 'per driver were the thing that had moved — that number is in the table above and can be checked.'
-          : demandLed
-            ? `Each driver's output moved ${signed(pMove, { unit: '%' })} while the driver count moved only ${signed(dMove, { unit: '%' })}. That is a `
-              + 'DEMAND move: the same people are getting less work. Adding drivers would make it worse.'
-            : `Bookings moved ${signed(tMove, { unit: '%' })}, drivers ${signed(dMove, { unit: '%' })}, output per driver ${signed(pMove, { unit: '%' })}. Both sides moved `
-              + 'together, so neither explains the other on this evidence alone.'));
-      if (v1 != null && v0 != null && Math.abs(move(v0, v1)) < 15 && dMove != null && dMove < -15) {
-        sb.append(el('p', 'note err',
-          `The vehicle count barely moved (${signed(move(v0, v1), { unit: '%' })}) while the driver count fell ${signed(dMove, { unit: '%' })}. `
-          + 'The fleet is still holding the cars it is no longer staffing — that is idle capital with a '
-          + 'registration and an insurance policy attached, and it is on the balance sheet either way.'));
-      }
-    }
-    sb.append(el('p', 'cap',
-      'Attributable whole months only: a month sourced entirely from telematics carries no driver id and '
-      + 'cannot be compared on this axis, and a month the record only partly covers holds fewer days than '
-      + 'it looks like it does. Bookings exclude telematics journeys, which are the same physical trips '
-      + 'seen by the tracker.'
-      + (droppedPartial.length
-        ? ` ${droppedPartial.map((m) => MONTH(m.m)).join(' and ')} `
-          + `${droppedPartial.length > 1 ? 'are' : 'is'} excluded for that reason.`
-        : '')));
-  }
-
-  trendChart(trend.body, months, (m) => {
-    const row = months.find((x) => x.m === m);
-    if (!row || row.no_data) return;
-    const near = (t.breaks || []).filter((b) => b.from === m || b.to === m);
-    trend.body.querySelectorAll('.picked').forEach((n) => n.remove());
-    /* Every noun in this sentence is a destination somewhere in the product,
-       and none of them was a link — the month has a reconciliation page, the
-       channels have a page, the drivers have a directory. */
-    const d = el('div', 'note picked');
-    d.innerHTML = `<a class="lnk" href="${href('reconcile', m)}">${esc(MONTH(m))}</a>: `
-      + `${fmt(row.trips)} bookings on `
-      + ((row.booking_platforms || row.platforms || []).length
-        ? (row.booking_platforms || row.platforms).map((p2) =>
-          `<a class="lnk" href="${hrefFilter('revenue', { platform: p2 })}">${esc(sourceLabel(p2))}</a>`).join(', ')
-        : 'an unknown channel')
-      + (row.telematics_journeys ? `, ${fmt(row.telematics_journeys)} telematics journeys behind them` : '')
-      + (row.drivers_known
-        ? `, <a class="lnk" href="${href('drivers')}">${fmt(row.drivers)} drivers</a>`
-        : ', no driver attribution')
-      + (row.accounted ? `, ${money(row.accounted)} in` : '')
-      /* Uber's earnings API serves roughly the last six months, so a month
-         older than that has bookings, distance and drivers and no money that
-         can ever be collected for it. Without saying so the reader sees a
-         month of work worth nothing and reasonably concludes the fleet had a
-         bad month. */
-      + (row.income_missing ? ' — no platform statement covers this month; its money is not recoverable' : '')
-      + (row.partial_month ? ` — a PARTIAL month${partialDays(row) ? `: ${partialDays(row)}` : ''}. `
-        + 'The record starts or stops inside it, so it holds fewer days than the months beside it '
-        + 'and should not be compared with them directly' : '')
-      /* Never both: the endpoint marks a month partial only where the booking
-         record actually overlaps it, and outside_booking_record only where it
-         does not. */
-      + (row.outside_booking_record
-        ? ` — no booking in the record falls inside this month: ${outsideRecordWhy(row)}. `
-          + 'That is not the same thing as a partial month, and there is no count of days '
-          + 'collected to give for it' : '')
-      + (near.length ? ` — ${countOf(near.length, 'break')} ${plural(near.length, 'touches', 'touch')} this month.` : '');
-    trend.body.append(d);
-  });
-
-  /* ── breaks ── */
-  brk.body.innerHTML = '';
-  const stored = Array.isArray(breaks) ? breaks : [];
-  if (!stored.length && !(t.breaks || []).length) {
-    brk.body.append(note('No month-over-month move above 30% in the record. That is unusual for this fleet — check that the collectors have a full history before reading it as stability.'));
-  } else if (!stored.length) {
-    // The endpoint computes breaks from trips directly; the stored table is
-    // filled by the collector, which may not have run since the last backfill.
-    brk.body.append(note('Breaks are visible in the trend above, but the collector has not yet written its decomposition for them. It runs on the next collection cycle.'));
-    if ((t.breaks || []).some((b) => b.boundary_artifact)) {
-      brk.body.append(el('div', 'note err',
-        'A break marked "boundary" touches a month the record only partly covers — collection started or '
-        + 'stopped inside it, so the month holds fewer days than a full one. That is a fact about when we '
-        + 'began collecting, not about the fleet. It is shown rather than hidden, because a break that '
-        + 'silently disappears is its own kind of lie, but nothing should be concluded from it.'));
-    }
-    brk.body.append(tableFrom(t.breaks || [], [
-      { label: 'From', key: 'from', render: (r) => MONTH(r.from) },
-      { label: 'To', key: 'to', render: (r) => MONTH(r.to) },
-      { label: 'Change', key: 'change_pct', num: true, render: (r) => esc(signed(r.change_pct, { unit: '%' }))
-        + (r.boundary_artifact ? ' <span class="tag warn">boundary</span>' : '') },
-      { label: 'Trips', key: '_t', num: true, render: (r) => `${fmt(r.trips_from)} → ${fmt(r.trips_to)}` },
-      { label: 'Drivers', key: '_d', num: true, render: (r) => (r.drivers_from == null ? 'not comparable' : `${r.drivers_from} → ${r.drivers_to}`) },
-      { label: 'Vehicles earning', key: '_v', num: true,
-        render: (r) => (r.vehicles_from == null ? '—' : `${fmt(r.vehicles_from)} → ${fmt(r.vehicles_to)}`) },
-      /* Distance per booking, over measured bookings only. A swing in trips
-         with a flat km-per-trip is a volume change; one where the trips also
-         got much shorter or longer is a change in the WORK, and the two need
-         different responses. */
-      { label: 'Km per booking', key: '_k', num: true,
-        render: (r) => (r.km_per_trip_from == null || r.km_per_trip_to == null ? '—'
-          : `${fmt(r.km_per_trip_from, 1)} → ${fmt(r.km_per_trip_to, 1)}`) },
-      { label: 'Source mix changed', key: '_p', render: (r) => (r.platform_shift
-        ? pill(`${(r.platform_shift.from || []).join('+')} → ${(r.platform_shift.to || []).join('+')}`, 'warn') : '—') },
-    ]));
-  } else {
-    const cards = stored.sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 12);
-    if (cards.length > 4) {
-      /* Folded after four — nothing removed, the page shorter. */
-      cards.slice(0, 4).forEach((b) => brk.body.append(breakCard(b)));
-      const more = el('details', 'causes-fold');
-      more.append(el('summary', 'cap', `Show the other ${cards.length - 4} ${cards.length - 4 === 1 ? 'break' : 'breaks'}`));
-      cards.slice(4).forEach((b) => more.append(breakCard(b)));
-      brk.body.append(more);
-    } else cards.forEach((b) => brk.body.append(breakCard(b)));
-  }
-
-  /* ── gaps ── */
-  gapP.body.innerHTML = '';
-  const gaps = t.gaps || [];
-  if (!gaps.length) gapP.body.append(note('Every month between the first and last trip on record has data.'));
-  else {
-    gapP.body.append(tableFrom(gaps, [
-      { label: 'From', key: 'from', render: (r) => MONTH(r.from) },
-      { label: 'To', key: 'to', render: (r) => MONTH(r.to) },
-      { label: 'Months', key: 'months', num: true },
-    ], { compact: true }));
-    gapP.body.append(note(
-      'A gap is a hole in what was collected, not evidence the fleet stopped. Comparisons never step across one — ' +
-      'doing so once produced a confident "82% collapse" that had not happened.'));
-  }
-
-  /* ── events ── */
-  evP.body.innerHTML = '';
-  const evs = Array.isArray(events) ? events : [];
-  if (!evs.length) evP.body.append(note('No context events stored yet. The collector derives seasonal and religious dates and classifies regional news on each cycle.'));
-  else {
-    /* Which of these actually touch a break. An event overlapping nothing is
-       context; one overlapping a 70% move is a candidate, and the table gave
-       the reader no way to tell them apart but to compare dates by eye. */
-    const brks = (t.breaks || []).map((b) => ({ ...b,
-      from0: `${b.from}-01`, to1: `${b.to}-28` }));
-    const touches = (r) => brks.filter((b) =>
-      String(r.starts_on || '').slice(0, 10) <= b.to1 && String(r.ends_on || r.starts_on || '').slice(0, 10) >= b.from0);
-    evP.body.append(tableFrom(evs.slice(0, 40), [
-      { label: 'Starts', key: 'starts_on', render: (r) => dateStr(r.starts_on) },
-      { label: 'Ends', key: 'ends_on', render: (r) => dateStr(r.ends_on) },
-      /* A web-search lead is marked where it sits among the record's events:
-         it is a model's reading of a search result, not a derived date or a
-         classified headline, and the confidence beside it is the model's. */
-      { label: 'Event', key: 'title', sortValue: (r) => String(r.title || ''),
-        render: (r) => esc(r.title || '—') + (r.source === 'web'
-          ? ` ${pill('web search', null, 'Found by web search — a direction, not a measurement')}${sourceLink(r)}`
-          : '') },
-      { label: 'Overlaps', key: '_o',
-        sortValue: (r) => touches(r).length,
-        render: (r) => {
-          const hit = touches(r);
-          return hit.length
-            ? hit.slice(0, 2).map((b) => `<span class="pill warn" title="trips moved ${signed(b.change_pct, { unit: '%' })} here">`
-              + `${esc(MONTH(b.from))} → ${esc(MONTH(b.to))}</span>`).join(' ')
-            : '<span class="ent-off" title="no structural break in the record overlaps this event">no break</span>';
-        } },
-      { label: 'Category', key: 'category', render: (r) => pill(r.category || '—') },
-      { label: 'Expected effect', key: 'expected_effect', render: (r) => pill(
-        String(r.expected_effect || 'unknown').replace(/_/g, ' '),
-        r.expected_effect === 'demand_up' ? 'ok' : r.expected_effect === 'demand_down' ? 'warn' : null) },
-      { label: 'Confidence', key: 'confidence', num: true, render: (r) => (r.confidence != null ? pct(r.confidence * 100) : '—') },
-      { label: 'Why it matters', key: 'summary' },
-    ], { sortable: true, sortId: 'events', defaultSort: { key: 'starts_on', dir: 'desc' } }));
-    evP.body.append(el('p', 'cap',
-      `Bounded to the record — ${dateStr(evFrom)} to ${dateStr(evTo)} — because an event eighteen months `
-      + 'after the last trip we hold cannot explain anything on this page. '
-      + (evs.length > 40 ? `Showing 40 of ${countOf(evs.length, 'event')}. ` : '')
-      + 'Seasonal and religious dates are derived; news items are classified by an LLM from regional coverage; '
-      + 'rows marked web search were found by a model searching the web, and their confidence is the model’s own. '
-      + 'Confidence is how strongly the event is expected to move Dubai ride demand, not how certain we are it occurred.'));
-  }
-
-  webLeadsPanel(webP.body, webLeads);
-  causesCharts(decoP, drvP, perP, months, allBreaks);
-  causesAbsence(root, { months, allBreaks, stored });
-}
-
-/* Only an http(s) address becomes a link. The collector keeps a url only when
-   the search cited it (src/sources/events_web.js); this is the page's own
-   guard as well, because an href can execute where a table cell cannot. */
+/* Only an http(s) address becomes a link: the collector keeps one only when
+   the search cited it, and this is the page's own guard as well. */
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\/[^\s"<>]+$/i.test(u) ? u : null);
 const sourceLink = (r) => (safeUrl(r.url)
-  ? ` <a class="lnk" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer"`
-    + `${r.source_title ? ` title="${esc(r.source_title)}"` : ''}>source</a>`
-  : r.url_unverified
-    ? ' <span class="ent-off" title="the model named a page the search did not cite, so it is not linked">'
-      + 'source not cited by the search</span>'
-    : '');
+  ? ` <a class="lnk" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener noreferrer"${r.source_title ? ` title="${esc(r.source_title)}"` : ''}>source</a>`
+  : r.url_unverified ? ` ${off('the model named a page the search did not cite, so it is not linked', 'source not cited by the search')}` : '');
+const D = (v) => dayMonth(`${day10(v)}T12:00:00Z`);
+/* An event's days, said as what we know: the first day a search asked about is
+   not the day a festival started. */
+const when = (e) => {
+  const s = day10(e.starts_on), f = day10(e.ends_on) || s;
+  if (s === f) return D(s);
+  if (e.start_open && e.end_open) return `on by ${D(s)}, still on ${D(f)}`;
+  if (e.start_open) return `on by ${D(s)}, until ${D(f)}`;
+  return `${D(s)} \u2013 ${D(f)}${e.end_open ? ' or later' : ''}`;
+};
+const EFFECT = { demand_up: 'busier', demand_down: 'quieter', supply_down: 'fewer cars out', supply_up: 'more cars out', risk_up: 'more risk', cost_up: 'higher costs' };
+const effect = (r) => {
+  const w = EFFECT[r.expected_effect];
+  if (!w) return off('nobody has said which way it would move bookings', 'not known');
+  /* The number beside it was "confidence 95%", which read as a measurement. */
+  const sure = r.confidence == null ? '' : r.source === 'web' || r.source === 'news'
+    ? ` title="The model that read the page put its own certainty at ${Math.round(r.confidence * 100)}%. It is not a measurement."` : ` title="Weight given to it: ${Math.round(r.confidence * 100)}%. It is not a measurement."`;
+  return `<span${sure}>${esc(w)}</span>`;
+};
+const CATEGORY = { seasonal: 'season', geopolitical: 'regional', regulatory: 'rules' };
 
-/* ── coming up in Dubai: the web-search leads (EVW, 2026-11-16) ─────────────
-   Three states, each said rather than left to an empty table:
-     · the tier has never run → no row in collection_run, said as such;
-     · its last attempt failed → the run's own reason, verbatim — the
-       BytePlus console switch, no key, a timeout;
-     · it ran → the leads, or "searched and found nothing".
-   With no leads to show, the state is the house empty state (charts.js
-   empty(): "Nothing to show" with the reason), which the Arkiv focus pass
-   never folds — the reason IS the panel. With leads from an earlier search
-   still in hand, a failed latest attempt heads them as a warning, reason
-   first, so the one line the focus pass keeps on the face is the cause, not
-   a preamble. The confidence is the MODEL'S, and the caption says so in the
-   words the operator was promised: a direction, not a measurement. Dates are
-   dayStr (the year only when it is not this one), and the table becomes
-   cards at phone width rather than a nine-column scroller. */
-function webLeadsPanel(host, w) {
-  host.innerHTML = '';
-  if (!w || typeof w !== 'object' || !Array.isArray(w.events)) {
-    empty(host, 'The web search leads could not be read from the server, so whether a search ran is not known here.');
+export async function renderCauses(root) {
+  const { band, vHost, tilesHost } = glanceBand(root, 'Every month held: the date range does not apply here');
+  const brk = panel('Sharp monthly changes, and what moved', 'Every step of more than 30% from one month to the next, newest first', 'causes-breaks');
+  const trend = panel('Bookings per month', 'Choose a month for its figures', 'causes-trend');
+  const g0 = el('div', 'grid g2');
+  const drvP = panel('Drivers working', 'Drivers with at least one booking in the month', 'causes-drivers');
+  const perP = panel('Bookings per driver', 'Bookings \u00f7 drivers working', 'causes-per');
+  g0.append(drvP.panel, perP.panel);
+  const thenP = panel('Then and now: fewer drivers, or less work each?', null, 'causes-then');
+  const webP = panel('Coming up in Dubai', 'Public events in the next three weeks, found by web search', 'causes-web');
+  const evP = panel('What was on in Dubai', 'Holidays, seasons and events over the months of this record', 'causes-events');
+  const moreP = panel('The same changes, one channel at a time', 'Shut by default: the table at the top counts every channel together', 'causes-channels');
+  root.append(brk.panel, trend.panel, g0, thenP.panel, webP.panel, evP.panel, moreP.panel);
+  const bodies = [tilesHost, brk.body, trend.body, drvP.body, perP.body, thenP.body, webP.body, evP.body, moreP.body];
+  bodies.forEach(loading);
+
+  /* The fleet and platform chips are sent (qChan), the dates are not: these
+     endpoints are whole-record, which is why this page hides the range. */
+  const t = await qChan('/api/trend/monthly');
+  const months = t.months || [], breaks = t.breaks || [];
+  const held = months.filter((m) => !m.no_data).map((m) => m.m).sort();
+  const last = held[held.length - 1];
+  if (last) band.querySelector('.sechd-note').textContent = `${MONTH(held[0])} to ${MONTH(last)}, every month held: the date range does not apply here`;
+  const [stored, events, web] = await Promise.all([
+    qChan('/api/breaks').catch(() => null),
+    api(`/api/events?from=${held.length ? `${held[0]}-01` : '2024-01-01'}&to=${last ? lastDay(last) : '2027-12-31'}`).catch(() => null),
+    /* null, not [], on a failure: "could not be asked" is not "found nothing". */
+    api('/api/events/web').catch(() => null),
+  ]);
+  bodies.forEach((b) => { b.innerHTML = ''; });
+  const byMonth = new Map(months.map((m) => [m.m, m]));
+
+  const rows = [...breaks].reverse().map((b) => ({ ...b, sp: splitBreak(b), not: notBusiness(b, byMonth), at: eventsAt(b, events) }));
+  causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth });
+  breakTable(brk.body, rows, events, held.length);
+  trendChart(trend.body, months, breaks);
+  driverCharts(drvP.body, perP.body, months);
+  thenAndNow(thenP, months, breaks);
+  comingUp(webP.body, web);
+  wasOn(evP.body, events, rows);
+  channelTables(moreP.body, stored);
+  causesAbsence(root, { months, breaks, rows });
+}
+
+/* What the page's filters narrow it to: "no booking is in the record" is not
+   true of a business that has thousands on another channel. */
+const scope = () => `${state.platform ? ` on ${sourceLabel(state.platform)}` : ''}${state.fleet ? ` in ${sentence(state.fleet)}` : ''}`;
+
+/* ── the first line and the figures ────────────────────────────────────── */
+function causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth }) {
+  const y = t.year_ago || null;
+  const fair = rows.filter((r) => !r.not && r.change_pct != null);
+  /* The largest by BOOKINGS. By percent a rise always wins: +108% on 14,234
+     came before a fall of 23,785 bookings, because no fall can pass 100%. */
+  const top = fair.reduce((b, r) => (!b || Math.abs(r.trips_to - r.trips_from) > Math.abs(b.trips_to - b.trips_from) ? r : b), null);
+  const now = y ? MONTH(y.m) : null, then = y ? MONTH(y.ly_m) : null;
+  const yes = y && y.ratio != null && y.comparable !== 'no';
+  const pct = (r) => Math.round((r - 1) * 100);
+  const fell = (p) => (p < 0 ? `${fmt(Math.abs(p))}% below` : p > 0 ? `${fmt(p)}% above` : 'level with');
+  const claim = yes ? `Bookings in ${now} were ${fell(pct(y.ratio))} ${then}.`
+    : top ? `The largest change was ${pair(top.from, top.to)}: bookings ${top.change_pct < 0 ? 'fell' : 'rose'} ${fmt(Math.abs(top.change_pct))}%.`
+      : months.length > 1 ? `No month in ${countOf(months.length, 'month')} changed by more than 30% on the same channels.`
+        /* One month has nothing before it: "No month in 1 month changed" was a
+           finding about a comparison nobody could make. */
+        : months.length ? `The record holds one month, ${MONTH(months[0].m)}, so there is no change to show yet.` : null;
+  const says = [];
+  if (yes) {
+    says.push(`${fmt(y.trips)} against ${fmt(y.ly_trips)}.`);
+    /* The channels both months carry, where one has started or stopped since. */
+    const odd = [...(y.new_channels || []), ...(y.lost_channels || [])].map((c) => sourceLabel(c.platform));
+    if (y.comparable === 'partly' && y.like_ratio != null && odd.length) {
+      says.push(`Without the ${andList(odd)} ${plural(odd.length, 'channel')}, held in only one of the two months, it was ${fell(pct(y.like_ratio))}.`);
+    }
+  }
+  if (top && yes) {
+    says.push(`The largest change on the same channels was ${pair(top.from, top.to)}: bookings ${top.change_pct < 0 ? 'fell' : 'rose'} ${fmt(Math.abs(top.change_pct))}%`
+      + `${movedBy(top.sp) ? `, ${movedBy(top.sp)}` : ''}.`);
+  } else if (top && movedBy(top.sp)) says.push(`${fmt(top.trips_from)} to ${fmt(top.trips_to)}: ${movedBy(top.sp)}.`);
+  if (claim) {
+    const v = verdict(vHost, { claim, sub: says.join(' ') || null });
+    const s = v.querySelector('.vdct-sub'); if (s) keep(s);
+  }
+  const lyRow = y ? byMonth.get(y.ly_m) : null;
+  const whyNot = !y ? 'no whole month in the record yet'
+    : y.ly_trips == null ? `no bookings are held for ${then}`
+      : lyRow?.partial_month ? `${then} holds only ${partialDays(lyRow) || 'part of its days'}`
+        : `most of one month is a channel the other does not have`;
+  const per = (n, d) => (n != null && d ? n / d : null);
+  const last = y || (() => { const m = [...months].reverse().find((x) => x.drivers_known && !x.partial_month && x.trips > 0); return m ? { m: m.m, trips: m.trips, drivers: m.drivers } : null; })();
+  const lm = last ? MONTH(last.m) : 'the last whole month';
+  const ly = (v, d = 0) => (y && v != null && !lyRow?.partial_month ? `${fmt(v, d)} in ${then}` : '');
+  const { tiles } = bandTiles([
+    { label: y ? `${now} against ${then}` : 'Against a year earlier', value: yes ? signed(pct(y.ratio), { unit: '%' }) : null, hero: true,
+      sub: yes ? `${fmt(y.trips)} against ${fmt(y.ly_trips)} bookings` : null },
+    { label: 'Largest change, same channels', value: top ? signed(top.change_pct, { unit: '%' }) : null,
+      sub: top ? `${pair(top.from, top.to)}: ${fmt(top.trips_from)} to ${fmt(top.trips_to)}` : null },
+    { label: `Drivers working, ${lm}`, value: last?.drivers ? fmt(last.drivers) : null, sub: ly(y?.ly_drivers) },
+    { label: `Bookings per driver, ${lm}`, value: per(last?.trips, last?.drivers) == null ? null : fmt(per(last.trips, last.drivers)),
+      sub: ly(per(y?.ly_trips, y?.ly_drivers)) },
+    { label: 'Cause of a change', na: 'no feed says why a month moved' },
+  ], { reasons: { [y ? `${now} against ${then}` : 'Against a year earlier']: whyNot,
+    'Largest change, same channels': months.length > 1 ? 'no step of more than 30% on the same channels' : 'needs two months in the record',
+    [`Drivers working, ${lm}`]: 'no whole month names its drivers', [`Bookings per driver, ${lm}`]: 'no whole month names its drivers' } });
+  glance(tilesHost, tiles);
+}
+
+/* ── one table of changes ──────────────────────────────────────────────── */
+function breakTable(host, rows, events, held) {
+  if (!rows.length) {
+    /* As the panel's own empty state: a note is folded behind a "1 note" link
+       (focus.js), and the panel then showed nothing at all. */
+    empty(host, !held ? `No booking${scope()} is in the record yet.`
+      : held === 1 ? 'The record holds one month, so there is no month before it to compare with.'
+        : 'No month in the record is more than 30% above or below the month before it.');
     return;
   }
-  const tier = w.tier || null;
-  const evs = w.events;
+  const n = (v) => esc(signed(Math.round(v)));
+  const share = (part, sp) => (Math.sign(part) === Math.sign(sp.total) && Math.sign(sp.head) === Math.sign(sp.per)
+    ? ` <span class="dim">${Math.round((100 * part) / sp.total)}%</span>` : '');
+  const no = (r) => off(r.not ? `not split: ${r.not}` : 'one of the two months names no driver');
+  host.append(tableFrom(rows, [
+    { label: 'Months', key: 'to', render: (r) => `<span style="white-space:nowrap">${esc(pair(r.from, r.to))}</span>` },
+    { label: 'Change in bookings', key: 'change_pct', num: true, render: (r) => `${n(r.trips_to - r.trips_from)} <span class="dim">${esc(signed(r.change_pct, { unit: '%' }))}</span>` },
+    { label: 'From drivers working', key: '_h', num: true, render: (r) => (r.not || !r.sp ? no(r) : `${n(r.sp.head)}${share(r.sp.head, r.sp)}`) },
+    { label: 'From bookings per driver', key: '_p', num: true, render: (r) => (r.not || !r.sp ? no(r) : `${n(r.sp.per)}${share(r.sp.per, r.sp)}`) },
+    { label: 'Drivers working', key: 'drivers_to', num: true, render: (r) => (r.drivers_from == null ? off('one of the two months names no driver') : `${fmt(r.drivers_from)} ${ARROW} ${fmt(r.drivers_to)}`) },
+    { label: 'Bookings per driver', key: '_b', num: true, render: (r) => (!r.sp ? off('one of the two months names no driver') : `${fmt(r.sp.p0)} ${ARROW} ${fmt(r.sp.p1)}`) },
+    { label: 'At the time (not proof)', key: '_e', render: (r) => {
+      if (r.not) return `<b>Not a business change:</b> ${esc(r.not)}.`;
+      const small = (r.started || []).filter((c) => c.first).map((c) => `${sourceLabel(c.platform)}\u2019s data starts in ${MONTH(r.to)} (${countOf(c.trips, 'booking')})`);
+      const city = (r.city || []).map((c) => `${esc(c.text)} <a class="lnk" href="${href('forecast')}">Forecast</a>`);
+      const lines = [...city, ...r.at.map((e) => `${esc(e.title)}, ${esc(when(e))} <span class="dim">${esc(FROM_WHERE[e.source] || e.source || '')}</span>${sourceLink(e)}`)].slice(0, 3);
+      return [...lines, ...small.map(esc)].map((x) => `<div>${x}</div>`).join('')
+        || off(events ? 'no event in our calendar, the news or the web search touches these two months' : 'the events did not load', events ? 'nothing on record' : 'not loaded');
+    } },
+  ], { compact: true, cards: true, cardLead: 'to' }));
+  host.append(cap('The two parts add up to the change. Bookings per driver is how much each driver did: it does not say why.'));
+  host.append(cap('Events are what was on in those months. Nothing here shows that they caused the change.'));
+}
+
+/* ── the months, drawn ─────────────────────────────────────────────────── */
+function trendChart(host, months, breaks) {
+  if (!months.length) { empty(host, 'No month in the record.'); return; }
+  const chart = el('div'), said = el('div');
+  host.append(chart, said);
+  const rows = months.map((m) => ({ ...m, x: MONTH(m.m), none: m.no_data || !!m.outside_booking_record || !(m.trips > 0), part: !!m.partial_month }));
+  gapBars(chart, rows, { x: 'x', y: 'trips', label: 'bookings', color: '--ink', gapKey: 'none', gapLabel: 'no booking is held for this month',
+    bucketNoun: 'months', inProgress: false, hatchIf: (r) => r.part, hatchNote: 'only part of this month is in the record',
+    onClick: (r) => monthNote(said, r, breaks) });
+  const part = rows.filter((r) => r.part);
+  if (part.length) host.append(cap(`Hatched: only part of the month is held. ${part.map((r) => `${r.x} has ${partialDays(r)}`).join('; ')}.`));
+}
+/* The month a bar stands for, with every noun a way on. */
+function monthNote(host, row, breaks) {
+  host.innerHTML = '';
+  const chans = row.booking_platforms || [];
+  const near = breaks.filter((b) => b.from === row.m || b.to === row.m);
+  const d = keep(el('div', 'note picked'));
+  if (row.none) {
+    /* Before the record, after it, or a hole in it: three different facts. */
+    d.innerHTML = `${esc(MONTH(row.m))}: ${esc(row.outside_booking_record === 'before' ? 'the first booking we hold comes after it'
+      : row.outside_booking_record === 'after' ? 'the last booking we hold comes before it' : 'nothing was collected for it')}`
+      + `${row.telematics_journeys ? `. The GPS tracker recorded ${fmt(row.telematics_journeys)} journeys` : ''}.`;
+    host.append(d);
+    return;
+  }
+  d.innerHTML = [
+    `<a class="lnk" href="${href('reconcile', row.m)}">${esc(MONTH(row.m))}</a>: ${countOf(row.trips, 'booking')}`
+      + (chans.length ? ` on ${chans.map((p) => `<a class="lnk" href="${hrefFilter('revenue', { platform: p })}">${esc(sourceLabel(p))}</a>`).join(', ')}` : ''),
+    row.drivers_known ? `<a class="lnk" href="${href('drivers')}">${countOf(row.drivers, 'driver')}</a> working` : 'no booking names its driver',
+    row.earning_vehicles ? `${countOf(row.earning_vehicles, 'car')} with a booking` : null,
+    row.measured_trips ? `${fmt(row.km / row.measured_trips, 1)} km a booking` : null,
+    row.telematics_journeys ? `${countOf(row.telematics_journeys, 'GPS tracker journey')}, which are not bookings` : null,
+    row.accounted ? `${money(row.accounted)} in` : null,
+    /* Uber answers for about six months back, so an older month has work and
+       no money that can ever be collected. Said, or the month reads as one
+       the fleet earned nothing in. */
+    row.income_missing ? 'no platform statement covers this month, and none can be collected now' : null,
+    row.partial_month ? `only ${partialDays(row) || 'part of the month'} held, so do not set it beside a whole month` : null,
+    near.length ? `${countOf(near.length, 'sharp change')} ${plural(near.length, 'touches', 'touch')} it` : null,
+  ].filter(Boolean).join(' · ');
+  host.append(d);
+}
+
+function driverCharts(drvHost, perHost, months) {
+  if (!months.length) { empty(drvHost, 'No month in the record.'); empty(perHost, 'No month in the record.'); return; }
+  const rows = months.map((m) => ({ m: MONTH(m.m), drivers: m.drivers_known ? +m.drivers : null,
+    per: m.drivers_known && m.drivers ? +(m.trips / m.drivers).toFixed(1) : null, none: m.no_data || !m.drivers_known, part: !!m.partial_month }));
+  const same = { x: 'm', color: '--ink', gapKey: 'none', gapLabel: 'no booking that names a driver is held', bucketNoun: 'months', inProgress: false,
+    hatchIf: (r) => r.part, hatchNote: 'only part of this month is in the record' };
+  gapBars(drvHost, rows, { ...same, y: 'drivers', label: 'drivers', valueFmt: (v) => fmt(v) });
+  gapBars(perHost, rows, { ...same, y: 'per', label: 'bookings per driver', valueFmt: (v) => fmt(v) });
+}
+
+/* ── then and now ──────────────────────────────────────────────────────────
+   The first third of the comparable months against the last. "Comparable"
+   starts after the last month a channel's data began in: an average that
+   mixes three Bolt-only months with four-channel months measures the
+   collector. Whole months only. */
+export function thirds(months, breaks) {
+  const from = breaks.filter((b) => b.comparable === 'no').map((b) => b.to).sort().pop() || '';
+  const use = months.filter((m) => !m.no_data && m.drivers_known && m.trips > 0 && !m.partial_month && m.m >= from);
+  const k = Math.floor(use.length / 3);
+  return use.length >= 6 ? { first: use.slice(0, k), last: use.slice(-k), from } : { first: [], last: [], from, have: use.length };
+}
+function thenAndNow(p, months, breaks) {
+  const { first, last, from, have } = thirds(months, breaks);
+  if (!first.length) {
+    empty(p.body, `Needs six whole months on the same channels; the record holds ${fmt(have || 0)}${from ? ` since ${MONTH(from)}` : ''}.`);
+    return;
+  }
+  const mean = (list, f) => { const v = list.map(f).filter((x) => x != null && Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const range = (l) => `${MONTH(l[0].m)} \u2013 ${MONTH(l[l.length - 1].m)}`;
+  const line = (k, f, d = 0) => { const a = mean(first, f), b = mean(last, f); return { k, a, b, d, move: a ? Math.round(((b - a) / a) * 100) : null }; };
+  const L = [line('Bookings a month', (m) => m.trips), line('Drivers working', (m) => m.drivers), line('Cars with a booking', (m) => m.earning_vehicles),
+    line('Bookings per driver', (m) => (m.drivers ? m.trips / m.drivers : null))];
+  p.body.append(tableFrom(L, [
+    { label: 'On an average month', key: 'k' },
+    { label: range(first), key: 'a', num: true, render: (r) => (r.a == null ? DASH : fmt(r.a, r.d)) },
+    { label: range(last), key: 'b', num: true, render: (r) => (r.b == null ? DASH : fmt(r.b, r.d)) },
+    { label: 'Change', key: 'move', num: true, render: (r) => (r.move == null ? DASH : esc(signed(r.move, { unit: '%' }))) },
+  ], { compact: true }));
+  const [T, Dr, , P] = L.map((r) => r.move);
+  const word = (v) => (v > 0 ? `rose ${v}%` : v < 0 ? `fell ${Math.abs(v)}%` : 'did not move');
+  if (T != null && Dr != null && P != null) p.body.append(cap(`Bookings ${word(T)}. Drivers working ${word(Dr)}, and bookings per driver ${word(P)}.`));
+  if (from) p.body.append(cap(`Counted from ${MONTH(from)}: before it the record holds fewer channels, so the months are not comparable.`));
+}
+
+/* ── coming up: the web search's findings (EVW) ────────────────────────────
+   Three states, each said: the search has never run; its last try failed,
+   with the run's own reason; it ran and found nothing. */
+function comingUp(host, w) {
+  if (!w || typeof w !== 'object' || !Array.isArray(w.events)) {
+    empty(host, 'The web search findings could not be read from the server, so whether a search ran is not known here.');
+    return;
+  }
+  const tier = w.tier || null, evs = w.events, on = w.running || [];
   const Cap = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
   const reason = tier?.status === 'error' ? Cap(tier.error || 'the last attempt recorded no reason') : null;
-  const when = tier?.finished_at ? dtStr(tier.finished_at) : null;
-  if (!evs.length) {
+  const at = tier?.finished_at ? dtStr(tier.finished_at) : null;
+  if (!evs.length && !on.length) {
     empty(host, !tier
       ? 'The web search has not run yet: it runs once a day with the events collection, and no run is on record.'
       : reason
-        /* "gave no leads", not "did not run": half the reasons in the
-           error column are a search that DID run — a timeout (possibly
-           billed), an answer that could not be read, every lead refused — and
-           "did not run" in front of those is a preface that is not true
-           (EVW review, 2026-11-16). The reason after it says which. */
-        ? `The latest web search gave no leads. ${reason}.${when ? ` Last attempt ${when}.` : ''}`
-        : `The search${when ? ` on ${when}` : ''} found no public event in Dubai between ${dayStr(tier.window_start)} `
-          + `and ${dayStr(tier.window_end)} that it expects to move ride demand.`);
-  } else {
-    if (reason) {
-      host.append(note(`${reason} — so the latest attempt${when ? ` (${when})` : ''} added nothing; `
-        + 'the leads below are from earlier searches, dated by the day each was last found.', 'warn'));
-    }
-    host.append(tableFrom(evs, [
-      { label: 'Starts', key: 'starts_on', render: (r) => dayStr(r.starts_on) },
-      { label: 'Ends', key: 'ends_on', render: (r) => (r.ends_on && r.ends_on !== r.starts_on ? dayStr(r.ends_on) : '—') },
-      { label: 'Event', key: 'title', sortValue: (r) => String(r.title || ''),
-        render: (r) => `${esc(r.title || '—')} ${pill('web search', null, 'Found by web search — a direction, not a measurement')}${sourceLink(r)}` },
-      { label: 'Where', key: 'venue', render: (r) => esc([r.venue, r.area].filter(Boolean).join(', ') || '—') },
-      { label: 'Category', key: 'category', render: (r) => pill(r.category || '—') },
-      { label: 'Expected effect', key: 'expected_effect', render: (r) => pill(
-        String(r.expected_effect || 'unknown').replace(/_/g, ' '),
-        r.expected_effect === 'demand_up' ? 'ok' : r.expected_effect === 'demand_down' ? 'warn' : null) },
-      { label: 'Expected crowd', key: 'expected_attendance', num: true,
-        render: (r) => (r.expected_attendance != null ? fmt(r.expected_attendance) : '—') },
-      { label: 'Model confidence', key: 'confidence', num: true,
-        render: (r) => (r.confidence != null ? pct(r.confidence * 100) : '—') },
-      { label: 'Found', key: 'found_on', render: (r) => (r.found_on ? dayStr(r.found_on) : '—') },
-    ], { sortable: true, sortId: 'webleads', defaultSort: { key: 'starts_on', dir: 'asc' },
-      cards: true, cardLead: 'title' }));
-    if (+w.total > evs.length) host.append(el('p', 'cap', `The first ${fmt(evs.length)} of ${fmt(w.total)} events, soonest first.`));
+        ? `The latest web search gave no leads. ${reason}.${at ? ` Last attempt ${at}.` : ''}`
+        : `The search${at ? ` on ${at}` : ''} found no public event in Dubai between ${dayStr(tier.window_start)} and ${dayStr(tier.window_end)} that it expects to move ride demand.`);
+    return;
   }
-  host.append(el('p', 'cap',
-    /* The search is BytePlus SearchInfinity and the reading is the analyst
-       model on ModelArk (src/sources/events_web.js, EVW2): said as two steps,
-       because the link is the search's and the dates and confidence are the
-       model's reading of what the search returned. */
-    'Found by web search — a direction, not a measurement. Once a day BytePlus SearchInfinity searches the web for public '
-    + 'events in Dubai over the next 21 days — concerts, sports, conferences and exhibitions, festivals, holidays and '
-    + 'closures, major disruptions — and a model on BytePlus ModelArk reads only the pages it returned into this list. '
-    + 'Confidence is the model’s own estimate that an event moves ride demand; the source link is the page the search '
-    + 'returned for it, and a crowd figure appears only where a source stated one. '
-    + 'Nothing here has been measured against a trip.'));
+  if (reason) {
+    host.append(note(`${reason}. The latest attempt${at ? ` (${at})` : ''} added nothing: what follows is from earlier searches.`, 'warn'));
+  }
+  if (evs.length) {
+    foldRows(host, tableFrom(evs, [
+      { label: 'When', key: 'starts_on', render: (r) => `<span style="white-space:nowrap">${esc(when(r))}</span>` },
+      { label: 'Event', key: 'title', render: (r) => `${esc(r.title || DASH)}${sourceLink(r)}` },
+      { label: 'Where', key: 'venue', absent: 'no finding names a place', render: (r) => esc([r.venue, r.area].filter(Boolean).join(', ')) || off('the search gave no place', 'not given') },
+      { label: 'Kind', key: 'category', render: (r) => esc(CATEGORY[r.category] || r.category || DASH) },
+      { label: 'Likely effect', key: 'expected_effect', render: effect },
+      { label: 'Crowd expected', key: 'expected_attendance', num: true, absent: 'no source states a crowd',
+        render: (r) => (r.expected_attendance != null ? fmt(r.expected_attendance) : off('no source states one', 'not stated')) },
+      { label: 'Last found', key: 'found_on', render: (r) => (r.found_on ? D(r.found_on) : DASH) },
+    ], { compact: true, cards: true, cardLead: 'title' }), { shown: 10, total: evs.length, noun: 'event', key: 'causes-web' });
+    if (+w.total > evs.length) host.append(cap(`The first ${fmt(evs.length)} of ${fmt(w.total)} events, soonest first.`));
+  } else host.append(cap('No event that has still to start was found.'));
+  /* What is on already is not "coming up". It is one line, with what is known
+     of its end. */
+  if (on.length) {
+    const p = el('p', 'cap');
+    p.innerHTML = `<b>On already:</b> ${on.map((e) => `${esc(e.title)} (${e.end_open ? `still on ${esc(D(e.ends_on))}` : `until ${esc(D(e.ends_on))}`})${sourceLink(e)}`).join('; ')}.`;
+    host.append(keep(p));
+  }
+  host.append(cap('Found by a web search once a day and read by a model. It is a lead, not a measurement: check the source before planning on it.'));
 }
 
-/* ── #causes under the page contract ───────────────────────────────────────
-   The decomposition is exact: ΔT = ΔD·p₀ + D₁·Δp, with p bookings per
-   driver — the headcount term and the per-driver term add to the change.
-   A break whose channel names no driver (FMS) cannot be split, and is said
-   so rather than drawn. */
-function splitBreak(b) {
-  if (b.drivers_from == null || b.drivers_to == null || !b.drivers_from || !b.drivers_to) return null;
-  const t0 = +b.trips_from, t1 = +b.trips_to, d0 = +b.drivers_from, d1 = +b.drivers_to;
-  const p0 = t0 / d0, p1 = t1 / d1;
-  return { head: (d1 - d0) * p0, per: d1 * (p1 - p0), total: t1 - t0 };
+/* ── what was on, over the record ──────────────────────────────────────── */
+function wasOn(host, all, rows) {
+  if (!all) { empty(host, 'The events did not load.'); return; }
+  /* What has started by today. The record's last month is asked for whole, so
+     on 25 December the list opened with the fireworks of the 31st. */
+  const today = dubaiDay(new Date()), events = all.filter((e) => day10(e.starts_on) <= today);
+  /* Only changes that are about the business: "Dec holds 25 of its 31 days"
+     is not something an event can have moved. */
+  const breaks = rows.filter((r) => !r.not);
+  if (!events.length) { empty(host, 'No event is held for the months of this record.'); return; }
+  const touches = (e) => breaks.filter((b) => day10(e.starts_on) <= lastDay(b.to) && (day10(e.ends_on) || day10(e.starts_on)) >= `${b.from}-01`);
+  foldRows(host, tableFrom(events, [
+    { label: 'When', key: 'starts_on', render: (r) => `<span style="white-space:nowrap">${esc(when(r))}</span>` },
+    { label: 'Event', key: 'title', render: (r) => `${esc(r.title || DASH)}${sourceLink(r)}` },
+    { label: 'Kind', key: 'category', render: (r) => esc(CATEGORY[r.category] || r.category || DASH) },
+    { label: 'Likely effect', key: 'expected_effect', render: effect },
+    { label: 'Same months as a sharp change', key: '_o', render: (r) => touches(r).slice(0, 2).map((b) => `${esc(pair(b.from, b.to))} <span class="dim">${esc(signed(b.change_pct, { unit: '%' }))}</span>`).join('<br>')
+      || off('no change of more than 30% falls in the months of this event', 'none') },
+    { label: 'Detail', key: 'summary', absent: 'no detail is held for these', render: (r) => esc(r.summary || '') || DASH },
+    { label: 'From', key: 'source', render: (r) => `<span class="dim">${esc(FROM_WHERE[r.source] || r.source || '')}</span>` },
+  ], { compact: true, cards: true, cardLead: 'title' }), { shown: 10, total: events.length, noun: 'event', key: 'causes-events' });
+  host.append(cap('One row an event, however often the search found it. A headline is listed only when it is in English and names Dubai or the UAE.'));
 }
-function causesGlance(host, tiles, { biggest, observed, figure }) {
-  const sp = biggest ? splitBreak(biggest) : null;
-  const last = [...observed].reverse().find((m) => m.drivers_known && m.drivers && !m.partial_month);
-  const extra = [
-    sp && sp.total ? { label: 'The headcount explains', value: `${Math.round((sp.head / sp.total) * 100)}%`,
-      sub: `of the ${MONTH(biggest.from)} → ${MONTH(biggest.to)} move; bookings per driver explain the rest` }
-      : { label: 'The headcount explains', na: biggest ? 'the largest move names no driver on one side, so it cannot be split' : 'no break in the record' },
-    last ? { label: 'Bookings per driver', value: fmt(last.trips / last.drivers, 1), sub: `in ${MONTH(last.m)}, the last whole month that names its drivers`,
-      spark: observed.filter((m) => m.drivers_known && m.drivers).map((m) => m.trips / m.drivers) }
-      : { label: 'Bookings per driver', na: 'no whole month in the record names its drivers' },
-  ];
-  const withHero = tiles.filter(Boolean).map((x) => (x.label === 'Largest move' ? { ...x, hero: true } : x));
-  glance(host, bandTiles([...withHero, ...extra], { figure }).tiles);
+
+/* ── one channel at a time, and the tracker, both shut ─────────────────── */
+function channelTables(host, stored) {
+  if (!stored) { empty(host, 'The changes by channel did not load.'); return; }
+  if (!stored.length) { empty(host, 'The changes by channel are worked out after each collection, and none is on record yet.'); return; }
+  const m7 = (v) => String(v || '').slice(0, 7);
+  const list = [...stored].map((b) => ({ ...b, from: m7(b.period_from), to: m7(b.period_to) }))
+    .sort((a, b) => b.to.localeCompare(a.to) || Math.abs(b.value_to - b.value_from) - Math.abs(a.value_to - a.value_from));
+  const step = (a, b) => (a == null || b == null ? off('no driver is named on one side') : `${fmt(a)} ${ARROW} ${fmt(b)}`);
+  const of = (v) => (v == null ? off('no driver is named on one side') : esc(signed(Math.round(v * 100), { unit: '%' })));
+  const base = [
+    { label: 'Months', key: 'to', render: (r) => `<span style="white-space:nowrap">${esc(pair(r.from, r.to))}</span>` },
+    { label: 'Channel', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
+    { label: 'Change', key: 'change_pct', num: true, render: (r) => of(r.change_pct) }];
+  const fold = (title, rows, cols, words) => {
+    if (!rows.length) return;
+    const f = el('details', 'fold');
+    f.append(el('summary', null, esc(title)), tableFrom(rows, cols, { compact: true }), cap(words));
+    host.append(f);
+  };
+  const book = list.filter((b) => b.platform !== 'fms'), gps = list.filter((b) => b.platform === 'fms');
+  fold(`Bookings: ${countOf(book.length, 'change')} on one channel`, book, [...base,
+    { label: 'Bookings', key: 'value_to', num: true, render: (r) => step(r.value_from, r.value_to) },
+    { label: 'Drivers working', key: 'drivers_to', num: true, render: (r) => step(r.drivers_from, r.drivers_to) },
+    { label: 'Change in bookings per driver', key: 'productivity_change_pct', num: true, render: (r) => of(r.productivity_change_pct) },
+  ], 'A driver who works on two channels is counted once on each here, and once in the table at the top.');
+  fold(`GPS tracker journeys: ${countOf(gps.length, 'change')}`, gps, [...base,
+    { label: 'Journeys', key: 'value_to', num: true, render: (r) => step(r.value_from, r.value_to) },
+  ], 'Journeys are not bookings, and the tracker names no driver, so these changes cannot be split.');
 }
-function causesCharts(decoP, drvP, perP, months, allBreaks) {
-  const real = allBreaks.filter((b) => !b.boundary_artifact);
-  const parts = real.map((b) => ({ b, sp: splitBreak(b) }));
-  const drawn = parts.filter((x) => x.sp);
-  if (!drawn.length) empty(decoP.body, 'No real break in the record names its drivers on both sides.');
-  else {
-    hbars(decoP.body, drawn.flatMap(({ b, sp }) => [
-      { label: `${MONTH(b.from)} → ${MONTH(b.to)} · headcount`, n: Math.round(sp.head) },
-      { label: `${MONTH(b.from)} → ${MONTH(b.to)} · per driver`, n: Math.round(sp.per) },
-    ]), { signed: true, color: '--mk-fill', negColor: '--mk-neg', valueFmt: (v) => `${fmt(v)} bookings`,
-      legend: [['--mk-fill', 'added bookings'], ['--mk-neg', 'took bookings away']] });
-    const un = parts.filter((x) => !x.sp).map((x) => `${MONTH(x.b.from)} → ${MONTH(x.b.to)}`);
-    if (un.length) decoP.body.append(el('p', 'cap', esc(`Unattributable, and not drawn: ${un.join(', ')} — a side of the break names no driver.`)));
-  }
-  const rows = months.map((m) => ({ m: MONTH(m.m), drivers: m.drivers_known ? +m.drivers : null,
-    per: m.drivers_known && m.drivers ? +(m.trips / m.drivers).toFixed(1) : null,
-    none: m.no_data || !m.drivers_known, part: !!m.partial_month }));
-  gapBars(drvP.body, rows, { x: 'm', y: 'drivers', label: 'drivers', color: '--ink', gapKey: 'none',
-    gapLabel: 'no data, or no driver named, in this month', bucketNoun: 'months', inProgress: false,
-    hatchIf: (r) => r.part, hatchNote: 'a partial month — fewer days than the months beside it', valueFmt: (v) => fmt(v) });
-  gapBars(perP.body, rows, { x: 'm', y: 'per', label: 'bookings per driver', color: '--ink', gapKey: 'none',
-    gapLabel: 'no data, or no driver named, in this month', bucketNoun: 'months', inProgress: false,
-    hatchIf: (r) => r.part, hatchNote: 'a partial month — fewer days than the months beside it', valueFmt: (v) => fmt(v, 1) });
-}
-function causesAbsence(root, { months, allBreaks, stored }) {
-  const noData = months.filter((m) => m.no_data).length;
-  const art = allBreaks.filter((b) => b.boundary_artifact).length;
+
+function causesAbsence(root, { months, breaks, rows }) {
+  const seen = months.filter((m) => !m.no_data), named = seen.filter((m) => m.drivers_known).length;
+  const gone = months.filter((m) => m.no_data || m.outside_booking_record);
+  const data = rows.filter((r) => r.not);
+  const NONE = 'No month is in the record yet.';
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'What caused a break', fig: null, none: 'Not measured',
-      why: 'The candidate events on each card are candidates, not proof: nothing in any feed says why a month moved.' },
-    { label: 'Months with no data', hl: !!noData, fig: `${fmt(noData)} of ${fmt(months.length)}`,
-      why: noData ? 'Collection holes, not quiet months; no comparison steps across one.' : 'Every month in the record has data.' },
-    { label: 'Moves at a collection boundary', fig: fmt(art),
-      why: art ? 'A move touching a partial month is when collection started or stopped, not something the fleet did.' : 'No move touches a partial month.' },
-    { label: 'Breaks off the booking channels', fig: fmt(stored.filter((b) => b.platform === 'fms').length),
-      why: 'The tracker\u2019s breaks are in journeys and name no driver, so they cannot be split into headcount and work.' },
+    { label: 'What caused a change', fig: null, none: 'Not measured', why: 'No feed says why. An event beside a change is a candidate, not proof.' },
+    { label: 'Months with no booking held', hl: !!gone.length, fig: `${fmt(gone.length)} of ${fmt(months.length)}`,
+      why: gone.length ? `${andList(gone.slice(0, 4).map((m) => MONTH(m.m)))}${gone.length > 4 ? ' and more' : ''}. Not quiet months: we hold nothing.` : months.length ? 'Every month of the record holds bookings.' : NONE },
+    { label: 'Changes that are only about the data', fig: `${fmt(data.length)} of ${fmt(breaks.length)}`,
+      why: data.length ? 'A month held in part, or a channel\u2019s first month.' : breaks.length ? 'None of the changes touches the start or end of a channel\u2019s data.' : 'No change of more than 30% is on record.' },
+    { label: 'Months that name their drivers', fig: `${fmt(named)} of ${fmt(seen.length)}`,
+      why: !seen.length ? NONE : named === seen.length ? 'Every month can be split into drivers and work per driver.' : 'The others hold tracker journeys only, and those name no driver.' },
   ]);
-  pageFoot({ colophon: ['The whole record', `${fmt(months.length)} months`] }, root);
+  pageFoot({ colophon: ['Whole history', countOf(months.length, 'month'), countOf(seen.reduce((a, m) => a + (+m.trips || 0), 0), 'booking')] }, root);
 }

@@ -246,7 +246,7 @@ export const RULES = {
     }
     const cancel = num(k.cancel_pct);
     if (cancel != null && cancel >= 15) {
-      acts.push(act(`${F(cancel, 1)}% of bookings did not complete — the acceptance funnel says whose failure each was`, ctx.href('platforms')));
+      acts.push(act(`${F(cancel, 1)}% of bookings did not complete — Platforms says how each one ended`, ctx.href('platforms')));
     }
     return { text,
       basis: `Basis: every booking taken, cancelled ones included — ${scopeWords(ctx)}.${ch != null && prev ? ' The change is against the same number of days just before.' : ''}`,
@@ -737,30 +737,34 @@ export const RULES = {
       acts, none: 'Nothing to act on: every surface answered and every field is kept.' };
   },
 
-  /* #analyst — "What did the model claim, and what survived the check?"
-     data: /api/analyst/findings (the counts are per verdict, every tab) */
+  /* #analyst — "What did the nightly check find that is worth acting on?"
+     data: /api/analyst/findings?view=claims. Counted in distinct findings:
+     "228 judgements survived" was 28 claims restated nightly (Analyst 0).
+     `found` (that sentence) and `problems` come with the call, from
+     findingwords.js: importing it here put a 25th module on every page's
+     first load (test/lazy_pages.test.mjs). */
   analyst(d, ctx) {
-    if (!d) return absent('The analyst’s findings did not load.');
-    const lp = d.last_pass || null;
-    const total = ['confirmed', 'refuted', 'immaterial', 'unsupported'].reduce((a, k) => a + (num(d[k]) || 0), 0);
+    if (!d) return absent('The automated findings did not load.');
+    const lp = d.last_pass || null, n = d.distinct || {};
+    const total = ['confirmed', 'refuted', 'immaterial', 'unsupported', 'not_comparable'].reduce((a, k) => a + (num(n[k]) || 0), 0);
     const fail = lp && lp.outcome === 'failed'
-      ? `The analyst’s last pass could not reach the model (${dtStr(lp.finished_at)} Dubai): ${String(lp.error || 'no reason was recorded').replace(/\.$/, '')}` : null;
+      ? `The last check could not reach the model (${dtStr(lp.finished_at)} Dubai): ${String(lp.error || 'no reason was recorded').replace(/\.$/, '')}` : null;
     if (!total) {
-      if (fail) return absent(`${ended(fail)} Nothing has been judged since.`, { acts: [act('See what the collector can reach', ctx.href('sources'))] });
+      if (fail) return absent(`${ended(fail)} Nothing has been checked since.`, { acts: [act('See what the collector can reach', ctx.href('sources'))] });
       if (d.configured === false || lp?.outcome === 'no_model') {
-        return absent('No model is configured for the analyst, so no pass runs and nothing is judged.', { acts: [act('Set the model credential', ctx.href('settings'))] });
+        return absent('No model is set up for the nightly check, so none runs and nothing is found.', { acts: [act('Set the model credential', ctx.href('settings'))] });
       }
-      return absent('No analyst pass has run yet, so no claim has been made or checked.');
+      return absent('No nightly check has run yet, so there is no finding to show.');
     }
-    const text = `${C(d.confirmed, 'judgement')} survived the check over ${C(d.runs, 'pass', 'passes')}; `
-      + `${F(num(d.refuted) || 0)} ${num(d.refuted) === 1 ? 'was' : 'were'} contradicted by the data and `
-      + `${F(num(d.immaterial) || 0)} ${num(d.immaterial) === 1 ? 'was' : 'were'} true but too small to act on.`;
+    const text = `${d.found} ${num(n.refuted) ? F(num(n.refuted)) : 'None'} ${num(n.refuted) > 1 ? 'were' : 'was'} rejected and `
+      + `${F(num(n.immaterial) || 0)} ${num(n.immaterial) === 1 ? 'is' : 'are'} true but too small to matter.`;
     const acts = [];
-    if (fail) acts.push(act(`${fail} — nothing new is judged until it is fixed`, ctx.href('sources')));
-    if (num(d.confirmed)) acts.push(act(`${C(d.confirmed, 'confirmed judgement')} to review — nothing records whether any was acted on`, ctx.href('analyst')));
+    if (fail) acts.push(act(`${fail}: nothing new is checked until it is fixed`, ctx.href('sources')));
+    const bad = num(d.problems) || 0;
+    if (bad) acts.push(act(`${C(bad, 'confirmed problem')} to review`, ctx.href('analyst')));
     return { text,
-      basis: `Basis: every claim the model made${d.model ? ` (${d.model})` : ''}, each checked against the database before it is shown.`,
-      acts, none: 'Nothing to act on: no claim survived the check.' };
+      basis: `Basis: every pattern the model proposed over ${C(d.nights ?? d.runs, 'night')}, each measured in the database and counted once, at its latest check.`,
+      acts, none: 'Nothing to act on: no problem is confirmed.' };
   },
 
   /* ── Beyond the main pages ─────────────────────────────────────────────── */

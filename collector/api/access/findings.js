@@ -51,6 +51,18 @@ export const findingKey = (src = {}) => ({
 
 /* The finding as the rules last wrote it, or null when no rule finds it. */
 export async function currentFinding(db, key) {
+  /* An automated finding (#analyst, 2026-12-25) is one too: its measure and
+     direction are the rule ('analyst:cancel_pct:higher'), its group is what it
+     is about (daypart, night). It is open while the last check of it still
+     confirms it. The same permission, the same row, the same audit log. */
+  const [kind, metric, direction] = key.code.split(':');
+  if (kind === 'analyst') {
+    const { rows } = await db.query(
+      `SELECT fleet_id, created_at AS computed_at, claim AS title, verdict FROM analyst_finding
+        WHERE metric = $1 AND direction = $2 AND COALESCE(dimension, '') = $3 AND COALESCE(segment, '') = $4
+        ORDER BY created_at DESC, id DESC LIMIT 1`, [metric || '', direction || '', key.entity_type, key.entity_id]);
+    return rows[0]?.verdict === 'confirmed' ? rows[0] : null;
+  }
   const { rows } = await db.query(
     `SELECT fleet_id, computed_at, title FROM insight
       WHERE code = $1 AND COALESCE(entity_type, '') = $2 AND COALESCE(entity_id, '') = $3

@@ -86,6 +86,11 @@ const NOT_A_TRUNCATION = new Set([
      truncation would be silently tolerated by the entry that was added when
      it was not one. */
   '/api/forecast.calendar.months',
+  /* One row an hour of the day that had a booking, so never more than 24. The
+     fixture has bookings in fourteen of them, and data_retention_routes.js
+     gained an unrelated LIMIT 14 (failing before 67dd746 too, 2026-12-25).
+     Held by a guard below: the route must keep having no LIMIT. */
+  '/api/trips/hourly',
 ]);
 
 const silent = [];
@@ -136,6 +141,13 @@ for (const route of declaredRoutes()) {
   const n = (body?.calendar?.months || []).length;
   check('and the route returns every month the source declares, not a page of them',
     n === CALENDAR.size, `route returned ${n} of ${CALENDAR.size}`);
+}
+
+{
+  const src = readFileSync('api/server.js', 'utf8');
+  const at = src.indexOf("app.get('/api/trips/hourly'"), route = src.slice(at, src.indexOf("\napp.get('", at + 10));
+  const { body } = await get(`/api/trips/hourly?${WIN}`);
+  check('the hours of the day are a span and not a page: no LIMIT, and never more than 24', at > 0 && !/\bLIMIT\b/.test(route) && body.length <= 24, `${body.length}`);
 }
 
 check('no list comes back at its cap without saying how many there really are',

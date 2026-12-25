@@ -35,7 +35,13 @@
        and the daily totals.
      · the impact taking every day up to today, complete or not → "too few
        complete days → absent with that reason".
-     · `isFuture` always false → "an hour after now is future". */
+     · `isFuture` always false → "an hour after now is future".
+   And on 2026-12-25 (audit, airport 3, 5, 6; section C and the money):
+     · LOW_DAY_SHARE = 0 → "a day at a fifth of the usual is marked" and "…and
+       stays out of the comparison";
+     · `landings_est: null` → "a day not confirmed yet carries its estimate";
+     · `sum(price)` without the has_fare filter → "a complimentary ride is not
+       revenue". */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -155,10 +161,10 @@ console.log('\nA · the route, on PGlite');
   }
   check(`…pickups per 10 landings at that lag (${(10 * sumP / sumL).toFixed(2)})`, Math.abs(im.pickups_per_10_landings - (10 * sumP) / sumL) < 0.02, String(im.pickups_per_10_landings));
   check('…the daily totals, ten days, each with its landings and pickups', (im.daily || []).length === 10 && im.daily.every((x) => x.landings > 0 && x.pickups === want.pickups[x.day]), J(im.daily?.[0]));
-  check('…and the caveat that correlation is not causation', /not causation/i.test(im.caveat || ''));
+  check('…and the caveat that rising together is not causing', /not the same as causing/i.test(im.caveat || ''));
   const top = b.origins?.day?.top || [];
   check('top origins carry a name where one is known, and the unknown are counted apart', top[0]?.origin && top.some((x) => x.name) && b.origins.day.unknown === 163, J(top.slice(0, 3)));
-  check('…and a flight that left and landed at DXB says what that may be', top.find((x) => x.origin === 'OMDB')?.note?.includes('go-around'));
+  check('…and a flight that left and landed at DXB says what that may be', top.find((x) => x.origin === 'OMDB')?.note?.includes('test flight'));
 
   const e = (await get(`/api/airport?day=${yday}&days=10&fleet=egari`)).body;
   check('fleet= narrows the bookings…', e.bookings.totals.pickups === want.egari[yday], `${e.bookings.totals.pickups} vs ${want.egari[yday]}`);
@@ -220,6 +226,55 @@ console.log('\nB · airportShape at a fixed clock');
   check('between 00:00 and 03:59 Dubai, the UTC day in progress is “not published yet”, never “not asked yet”',
     /^not published yet/.test(t0.why || '') && /^not published yet/.test(y10.why || '') && !/not asked/.test(`${t0.why} ${y10.why}`),
     `${t0.why} | ${y10.why}`);
+}
+
+console.log('\nC · incomplete lists, estimates and money (audit of 2026-12-25)');
+{
+  const day = '2026-12-10', nowMs = Date.parse('2026-12-11T08:00:00Z');
+  const days = 10, coverage = [], landed = [], bookings = [];
+  for (let i = -1; i < days; i++) {
+    const ud = addDays(day, -(days - 1) + i);
+    coverage.push({ airport: 'OMDB', utc_day: ud, status: 'collected' });
+  }
+  for (let i = 0; i < days; i++) {
+    const d = addDays(day, -i);
+    for (let h = 0; h < 24; h++) {
+      const n = 10 + (h % 6) * 4;
+      landed.push({ airport: 'OMDB', d, h, n: i === 3 ? Math.floor(n / 5) : n });
+      bookings.push({ d, h, platform: 'uber', pu: 'OMDB', dr: null, n: h % 6 === 5 ? 2 : 1, done: 1, noaddr: 0, revenue: '80.50', priced: 1 });
+      bookings.push({ d, h, platform: 'bolt', pu: null, dr: null, n: 4, done: 3, noaddr: 0, revenue: '150.00', priced: 3 });
+    }
+  }
+  const s = airportShape({ day, airport: 'OMDB', days, nowMs, coverage, landed, bookings });
+  const low = s.impact.daily.find((x) => x.day === addDays(day, -3));
+  check('a day at a fifth of the usual is marked, with the count and the usual one', low.incomplete === true && low.landings === 88 && /88 landings for this day, against 480 on a usual day/.test(low.incomplete_why), J(low));
+  check('…its count is still there, and the other days are not marked', s.impact.daily.filter((x) => x.incomplete).length === 1 && s.impact.daily.every((x) => x.landings > 0));
+  check('…and stays out of the comparison', s.impact.days_complete === 9 && !s.impact.complete_days.includes(low.day) && J(s.impact.days_incomplete) === J([low.day]), J([s.impact.days_complete, s.impact.days_incomplete]));
+  check('the day’s Gross Revenue and priced count are the pickups’ alone', s.bookings.totals.revenue === 24 * 80.5 && s.bookings.totals.priced === 24, J(s.bookings.totals));
+  check('revenue per airport trip against the fleet’s, each over its priced bookings', s.impact.revenue_per_pickup === 80.5
+    && s.impact.fleet_revenue_per_trip === 57.63, J([s.impact.revenue_per_pickup, s.impact.fleet_revenue_per_trip]));
+  check('a platform with no airport pickup has no revenue figure, not a zero', s.bookings.platforms.find((p) => p.platform === 'bolt').revenue === null);
+
+  const T0 = '2026-11-16';
+  const t = airportShape({ day: T0, airport: 'OMDB', days: 7, nowMs: Date.parse('2026-11-16T10:30:00Z'),
+    coverage: [{ airport: 'OMDB', utc_day: '2026-11-15', status: 'collected' }],
+    landed: [{ airport: 'OMDB', d: T0, h: 1, n: 7 }], live: [{ airport: 'OMDB', d: T0, h: 9, n: 4 }],
+    liveHours: [{ d: T0, h: 9, polls: 30, polls_ok: 30 }] });
+  const row = t.impact.daily.find((x) => x.day === T0);
+  check('a day not confirmed yet carries its estimate, the same as the day’s own total so far', row.landings === null
+    && row.landings_est?.n === t.landings.total_so_far && row.landings_est.n === 11 && row.landings_est.hours === 5 && row.landings_est.hours_past === 15, J(row.landings_est));
+
+  /* The money through the route's own SQL: a complimentary ride carries a
+     price nobody paid. */
+  const hotelOf = async () => (await get(`/api/airport?day=${yday}&airport=OMDB&days=7`)).body.bookings.platforms.find((p) => p.platform === 'hotel')
+    || { pickups: 0, priced: 0, revenue: 0 };
+  const was = await hotelOf();
+  await db.query(`INSERT INTO trip (platform, fleet_id, external_id, requested_at, status, price, payment_type, pickup_addr)
+    VALUES ('hotel', 'ecosine', 'ap-money-1', (($1::date + time '12:10') AT TIME ZONE 'Asia/Dubai'), 'completed', 200, 'room-charge', 'Terminal 1, Dubai International Airport (DXB)'),
+           ('hotel', 'ecosine', 'ap-money-2', (($1::date + time '12:20') AT TIME ZONE 'Asia/Dubai'), 'completed', 999, 'foc-complimentary', 'Terminal 1, Dubai International Airport (DXB)')`, [yday]);
+  const is = await hotelOf();
+  check('a complimentary ride is not revenue: two more pickups, one more priced, AED 200 more', is.pickups - was.pickups === 2 && is.priced - was.priced === 1
+    && Math.round(is.revenue - (was.revenue || 0)) === 200, J([was, is]));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -504,8 +504,8 @@ if (NARROW !== WIDE) {
      top-level declaration instead of to the end of the file.
      ─────────────────────────────────────────────────────────────────────────
      The helpers a view delegates to sit directly beneath it in this file —
-     V.platforms is five lines dispatching to platformShare, platformTiers and
-     platformFunnel — so slicing to the next V.x is what reaches them, and
+     V.finance is one line dispatching to financeContract and the functions
+     under it — so slicing to the next V.x is what reaches them, and
      bounding every view more tightly costs three views their real endpoints.
 
      But V.settings is the LAST view declared, so "the next V.x" found nothing

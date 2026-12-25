@@ -1356,6 +1356,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT count(DISTINCT plate)::int vehicles FROM trip_ext
         WHERE ${F} AND platform = 'uber' AND plate IS NOT NULL`, p);
     res.json({
+      /* The days these are, for the page's first line (windowNote). */
+      window: { from: p[0], to: p[1] },
       fleet_premium_pct: fleetPct,
       /* The floor the two comparison columns rest on, RETURNED rather than
          written into a tooltip on the page. It is a sample-size guard, not a
@@ -1370,7 +1372,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       truncated: (vt?.vehicles ?? 0) > rows.length,
       vehicles: rows.map((r) => {
         const k = [r.make, r.model].filter(Boolean).join(' ') || '(unknown)';
-        const m = byModel.get(k);
+        /* Plates the register names no model for are not one model: they were
+           compared with one another, and a van stood "38 points below" a sedan. */
+        const m = k === '(unknown)' ? null : byModel.get(k);
         const pctv = share(r.premium, r.trips);
         return {
           ...r, premium_pct: pctv,
@@ -2182,7 +2186,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                         ORDER BY platform, person_key, period_days DESC, period_start DESC)
          SELECT count(*)::int drivers FROM best WHERE offered IS NOT NULL`, fp),
     ]);
-    res.json({ rows: rows.map((r) => ({
+    res.json({ window: { from, to }, rows: rows.map((r) => ({
       ...r,
       accept_pct: r.offered > 0 ? round((r.accepted / r.offered) * 100, 1) : null,
       complete_pct: r.accepted > 0 ? round((r.completed / r.accepted) * 100, 1) : null,
@@ -2238,7 +2242,9 @@ export function analystRoutes(app, { q, wrap, range }) {
        not applied: a finding is a claim about a metric and a segment, and the
        segment may itself BE a platform — narrowing the list by one would hide
        every finding about the others rather than narrowing anything. */
-    const rows = await q(
+    /* `view=claims`: the page and the phone read one row a claim (below) and
+       never the 230 nightly rows behind them, so they do not ask for those. */
+    const rows = req.query.view === 'claims' ? [] : await q(
       /* Overlap, not containment.
          ─────────────────────────────────────────────────────────────────────
          A pass runs over "the last 30 days" measured from the collector's
@@ -2260,17 +2266,54 @@ export function analystRoutes(app, { q, wrap, range }) {
     // The unit belongs to the metric, not to a guess at the front end: a page
     // deriving "%" from a column name printed a distance difference as a bare
     // number and a fare difference as a percentage.
-    const { METRICS } = await import('../src/analyst.js');
+    const { METRICS, notComparable } = await import('../src/analyst.js');
     for (const r of rows) {
       r.unit = METRICS[r.metric]?.unit ?? '';
       r.metric_label = METRICS[r.metric]?.label ?? r.metric;
+    }
+    /* ── One finding, however many nights confirmed it (2026-12-25) ────────
+       Production: "228 judgements survived the check". The model makes the
+       same claims again every night; 336 stored checks are 28 claims. So a
+       claim is its dimension, segment, metric and direction, it is counted
+       once, under its LATEST check, and it carries how many nights confirmed
+       it and between which values. A claim confirmed in November and too
+       small tonight is too small, and `last_confirmed` says since when.
+       `not_comparable` (src/analyst.js) is counted apart: a tracker journey
+       or an Uber adjustment set against bookings decides nothing. */
+    const claims = await q(
+      `WITH w AS (
+         SELECT * FROM analyst_finding
+          WHERE window_start <= $2::date AND window_end >= $1::date
+            AND ($3::text IS NULL OR fleet_id = $3)
+       ), g AS (
+         SELECT (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS id,
+                count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date)::int AS nights_checked,
+                count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date) FILTER (WHERE verdict = 'confirmed')::int AS nights_confirmed,
+                min(created_at) FILTER (WHERE verdict = 'confirmed') AS first_confirmed,
+                max(created_at) FILTER (WHERE verdict = 'confirmed') AS last_confirmed,
+                min(measured_value) FILTER (WHERE verdict = 'confirmed') AS measured_min,
+                max(measured_value) FILTER (WHERE verdict = 'confirmed') AS measured_max
+           FROM w GROUP BY dimension, segment, metric, direction
+       )
+       SELECT w.*, g.nights_checked, g.nights_confirmed, g.first_confirmed, g.last_confirmed, g.measured_min, g.measured_max
+         FROM g JOIN w ON w.id = g.id
+        ORDER BY w.created_at DESC, abs(coalesce(w.effect_pct, 0)) DESC, w.id
+        LIMIT 300`, [from, to, req.query.fleet || null]);
+    const distinct = { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0, not_comparable: 0 };
+    for (const c of claims) {
+      c.unit = METRICS[c.metric]?.unit ?? '';
+      c.metric_label = METRICS[c.metric]?.label ?? c.metric;
+      c.not_comparable = notComparable(c);
+      if (c.not_comparable) distinct.not_comparable += 1;
+      else if (c.verdict in distinct) distinct[c.verdict] += 1;
     }
     const [counts] = await q(
       `SELECT count(*) FILTER (WHERE verdict = 'confirmed')::int confirmed,
               count(*) FILTER (WHERE verdict = 'refuted')::int refuted,
               count(*) FILTER (WHERE verdict = 'immaterial')::int immaterial,
               count(*) FILTER (WHERE verdict = 'unsupported')::int unsupported,
-              count(DISTINCT run_id)::int runs, max(created_at) last_run, max(model) model
+              count(DISTINCT run_id)::int runs, max(created_at) last_run, max(model) model,
+              count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date)::int nights
        FROM analyst_finding
        /* The same overlap the list above uses. These two predicates were
           written apart and drifted apart: the list matched by overlap and the
@@ -2295,7 +2338,7 @@ export function analystRoutes(app, { q, wrap, range }) {
               duration_ms, finished_at
          FROM analyst_run ORDER BY finished_at DESC LIMIT 1`).catch(() => []);
     res.json({
-      ...counts, findings: rows,
+      ...counts, findings: rows, claims, distinct,
       fleet: req.query.fleet || null,
       /* Whether the model that writes these is configured at all. An empty
          list means "no finding" only when the generator can run; with
@@ -2305,7 +2348,7 @@ export function analystRoutes(app, { q, wrap, range }) {
       last_pass: lastRun || null,
       /* The sentence the page prints above an empty list, composed here so
          every surface that shows it says the same thing. */
-      empty_reason: rows.length ? null
+      empty_reason: rows.length || claims.some((c) => verdicts.includes(c.verdict)) ? null
         : !lastRun ? 'the analyst has not run yet — no pass has been recorded'
           : lastRun.outcome === 'failed'
             ? `the last pass could not reach the model: ${lastRun.error || 'the call failed'}`

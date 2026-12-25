@@ -18,7 +18,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import express from 'express';
 import { readFileSync } from 'node:fs';
-import { analyticsRoutes } from '../api/analytics_routes.js';
+import { analyticsRoutes, analystRoutes } from '../api/analytics_routes.js';
 import { refreshPayouts, refreshRollups } from '../src/rollup.js';
 import { logRun } from '../src/db.js';
 
@@ -168,6 +168,7 @@ const range = (req) => {
 const F = `local_day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR platform=$3) AND ($4::text IS NULL OR fleet_id=$4)`;
 const FB = `${F} AND is_booking`;
 analyticsRoutes(app, { q, wrap, range, F, FB });
+analystRoutes(app, { q, wrap, range });
 const server = app.listen(0);
 const port = server.address().port;
 const get = async (p) => (await fetch(`http://127.0.0.1:${port}${p}`)).json();
@@ -1071,6 +1072,48 @@ const W = 'from=2026-08-01&to=2026-08-31';
     JSON.stringify(after.sources.find((s) => s.source === 'hotel').days));
 }
 
+/* The Car types and Offers pages said "This month" over dates nobody could
+   read: the answers now name the days they are over (data.js windowNote).
+   REVERSION: `window` taken out of either answer. */
+for (const r of ['tiers/by-vehicle', 'funnel/drivers']) {
+  const w = (await get(`/api/${r}?from=2026-08-01&to=2026-08-31`)).window;
+  check(`/api/${r} says which days it answered over`, w?.from === '2026-08-01' && w?.to === '2026-08-31', JSON.stringify(w));
+}
+
+/* ── One finding, however many nights confirmed it (2026-12-25) ─────────────
+   Production's Automated findings page said "228 judgements survived the
+   check": 28 claims, made again every night. Taken out to prove it:
+   · `DESC` ← `ASC` in the claims' array_agg (the first check in place of the
+     latest) fails "counted under its latest check";
+   · `not_comparable = notComparable(c)` ← null fails "counted apart";
+   · `view === 'claims' ? []` removed fails "leaves the nightly rows out". */
+console.log('\nAutomated findings: one row a claim');
+{
+  const add = (seg, metric, dirn, verdict, day, value, more = {}) => q(
+    `INSERT INTO analyst_finding (run_id, window_start, window_end, fleet_id, claim, metric, dimension, segment, direction, verdict,
+       measured_value, baseline_value, segment_n, baseline_n, effect, effect_pct, p_value, model, created_at, compared_with, check_kind, verdict_reason)
+     VALUES ($1, '2026-08-01', '2026-08-31', NULL, 'a claim', $2, $3, $4, $5, $6, $7::numeric, 10, 100, 900, 4, 50, 0.0001, 'm', $8, $9, 'rate_gap', 'r')`,
+    [`run-${day}`, metric, more.dim || 'platform', seg, dirn, verdict, value, `2026-08-${day}T23:10:00Z`, more.with ?? null]);
+  for (const [day, v] of [['20', 50], ['21', 52], ['22', 51]]) await add('bolt', 'cancel_pct', 'higher', 'confirmed', day, v, { with: 'bookings' });
+  await add('morning', 'cancel_pct', 'lower', 'confirmed', '20', 6, { dim: 'daypart' });
+  await add('morning', 'cancel_pct', 'lower', 'immaterial', '22', 9, { dim: 'daypart' });
+  await add('uber', 'avg_km', 'higher', 'confirmed', '21', 14);
+  const W = 'from=2026-08-01&to=2026-08-31';
+  const d = await get(`/api/analyst/findings?${W}&view=claims`);
+  const c = Object.fromEntries((d.claims || []).map((x) => [`${x.segment}|${x.metric}`, x]));
+  check('six checks are three claims', d.claims.length === 3, JSON.stringify(d.claims.map((x) => [x.segment, x.metric, x.verdict])));
+  const bolt = c['bolt|cancel_pct'];
+  check('a claim says on how many nights it was confirmed, since when, and between which values',
+    bolt.nights_confirmed === 3 && Number(bolt.measured_min) === 50 && Number(bolt.measured_max) === 52
+      && bolt.first_confirmed.startsWith('2026-08-20') && bolt.last_confirmed.startsWith('2026-08-22') && Number(bolt.measured_value) === 51 && bolt.unit === '%', JSON.stringify(bolt));
+  check('it is counted under its latest check: confirmed on the 20th, too small on the 22nd, is too small',
+    c['morning|cancel_pct'].verdict === 'immaterial' && c['morning|cancel_pct'].nights_confirmed === 1, JSON.stringify(c['morning|cancel_pct']));
+  check('a distance set against tracker journeys is counted apart, never confirmed', c['uber|avg_km'].not_comparable === 'tracker_in_rest'
+    && JSON.stringify(d.distinct) === JSON.stringify({ confirmed: 1, refuted: 0, immaterial: 1, unsupported: 0, not_comparable: 1 }), JSON.stringify(d.distinct));
+  check('the nightly counts stay for whoever reads them, and view=claims leaves the nightly rows out', d.confirmed === 5 && d.nights === 3 && d.findings.length === 0
+    && (await get(`/api/analyst/findings?${W}`)).findings.length === 5, JSON.stringify([d.confirmed, d.nights, d.findings.length]));
+}
+
 server.close();
 /* The list and the counts must answer the same window question. They were
    written apart and drifted: the list matched by overlap, the counts by
@@ -1079,7 +1122,7 @@ server.close();
 {
   const src = readFileSync(new URL('../api/analytics_routes.js', import.meta.url), 'utf8');
   const overlap = (src.match(/window_start <= \$2::date AND window_end >= \$1::date/g) || []).length;
-  check('one window rule, used by both the list and the counts', overlap === 2, `found ${overlap}`);
+  check('one window rule, used by the list, the claims and the counts', overlap === 3, `found ${overlap}`);
   check('and no containment predicate is left on analyst_finding',
     !/window_start >= \$1::date AND window_end <= \$2::date/.test(src));
 }

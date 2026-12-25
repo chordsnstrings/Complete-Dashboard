@@ -35,6 +35,16 @@
    the process runs under a NON-Dubai zone, because a page that is only right
    in Dubai is the bug this product already has a guard for.
 
+   Re-pointed 2026-12-25, when #demand moved to demand.js and was rebuilt to the
+   approved mockup: the headline is a sentence with the peak hour, the daily
+   rate is a tile, "Temp vs volume" reads "Temperature and bookings" in words,
+   and the busiest hours are a shut list of links. Section 1c is new and holds
+   the window past three months, whose series comes in WEEKS.
+   Proved by taking each out: the \u00b11 guard in link() (n < 3) → 2 fail; today
+   left in the whole days (splitLive's unfinished → false) → 10 fail; the
+   day-grain request replaced by the weekly rows → 4 fail; the uncollected
+   test in the day table's average → 1 fail.
+
      node test/live_day.test.mjs */
 process.env.TZ = 'Pacific/Honolulu';
 
@@ -99,13 +109,14 @@ const shell = express();
 shell.use(express.static('api/public'));
 shell.use('/api', (req, res) => {
   const path = `/api${req.path}`;
-  res.json(path in stub ? stub[path] : []);
+  const a = stub[path];
+  res.json(typeof a === 'function' ? a(req.query) : a ?? []);
 });
 const server = shell.listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await launchChromium();
-const ctx = await browser.newContext({ viewport: { width: 1500, height: 1600 } });
+const ctx = await browser.newContext({ viewport: { width: 1500, height: 1600 }, reducedMotion: 'reduce' });
 /* 15:17 in Dubai on 2026-09-02, the minute the audit was taken. setFixedTime
    rather than install(): the page's own timers must keep running or nothing
    ever renders. */
@@ -122,7 +133,7 @@ await page.goto(`${base}/?ui=desktop#demand?from=2026-09-01&to=2026-09-02`, { wa
 for (let i = 0; i < 120; i++) {
   const ready = await page.evaluate(() => {
     const t = document.body.innerText;
-    return /Busiest slots:/.test(t) && /Temp vs volume/.test(t)
+    return /busiest hours of the week/.test(t) && /Temperature and bookings/.test(t)
       && document.querySelectorAll('table tbody tr').length >= 2;
   });
   if (ready) { await page.waitForTimeout(300); break; }
@@ -132,9 +143,9 @@ const demand = await page.evaluate(() => {
   const t = (n) => (n?.textContent || '').replace(/\s+/g, ' ').trim();
   return {
     claim: t(document.querySelector('.vdct-claim')),
-    figure: t(document.querySelector('.vdct-fig b')),
-    unit: t(document.querySelector('.vdct-fig i')),
-    meta: t(document.querySelector('.vdct-meta')),
+    foot: [...document.querySelectorAll('[data-panel="demand-days"] tfoot tr')].map((r) => [...r.children].map((c) => t(c))),
+    first: t(document.querySelector('[data-panel="demand-days"] tbody tr')),
+    hot: t(document.querySelector('[data-panel="demand-heat"] details a')),
     sub: t(document.querySelector('.vdct-sub')),
     kpis: [...document.querySelectorAll('.kpi')].map((k) => ({
       label: t(k.querySelector('.l')), value: t(k.querySelector('.n')), sub: t(k.querySelector('.s')) })),
@@ -144,33 +155,93 @@ const demand = await page.evaluate(() => {
 
 console.log('\nthe busiest hour is the busiest hour of a whole day');
 check('the headline does not name 08:00, whose 91 is 47 Tuesday + 44 Wednesday',
-  !/busiest hour[^.]*\b08:00/.test(demand.claim), demand.claim);
+  !/\b08:00/.test(demand.claim), demand.claim);
 check('…it names 18:00, the busiest hour of the only day that finished',
   /\b18:00\b/.test(demand.claim), demand.claim);
-check('…which is what the page’s own heatmap caption says',
-  /Busiest slots: Tue 18:00/.test(demand.body),
-  flat((demand.body.match(/Busiest slots:[^·]*·[^·]*·[^·]*/) || [''])[0]));
+check('…which is what the page’s own list of busiest hours starts with',
+  demand.hot === 'Tuesday 18:00', demand.hot);
+const tile = (l) => demand.kpis.find((k) => k.label === l) || {};
+check('…and it says "on Tuesdays" of no single Tuesday', !/Tuesdays/.test(demand.claim), demand.claim);
 
 console.log('\na 15-hour day is not averaged with a 24-hour one');
-check('the daily rate is not (662 + 361) / 2', demand.figure !== '512', demand.figure);
+const rate = tile('Average bookings per day');
+check('the daily rate is not (662 + 361) / 2', !!rate.value && rate.value !== '512', JSON.stringify(rate));
 check('…it is 662, the one day in this window that finished',
-  demand.figure === '662', `${demand.figure} ${demand.unit}`);
-check('…and the sentence says today is still being collected rather than counted',
-  /still being collected|not averaged|so far/i.test(`${demand.meta} ${demand.sub}`),
-  flat(`${demand.meta} — ${demand.sub}`));
-check('…naming what today has so far, so it agrees with the chart below it',
-  new RegExp(`\\b${sum(WED)}\\b`).test(`${demand.meta} ${demand.sub}`),
-  flat(`${demand.meta} — ${demand.sub}`));
+  rate.value === '662' && /over 1 whole day, today excluded/.test(rate.sub), JSON.stringify(rate));
+check('…and the sentence says today is not counted, with what it has so far',
+  new RegExp(`Today is not counted: ${sum(WED)} so far, to 15:17`).test(demand.sub), demand.sub);
+check('…today heads the day table and says it is unfinished', /^Wed 2 Sep today, so far/.test(demand.first), demand.first);
+check('…and the only whole day gets no "average" row, just the total of both',
+  demand.foot.length === 1 && demand.foot[0][0] === 'All 2 days' && demand.foot[0][1] === (sum(TUE) + sum(WED)).toLocaleString('en-US'),
+  JSON.stringify(demand.foot));
+check('…with Gross Revenue over the bookings that have a fare',
+  demand.foot[0].includes('AED 4,809.94') && demand.foot[0].includes('AED 71.79'), JSON.stringify(demand.foot));
 
 console.log('\nPearson’s r over two points is ±1 whatever the two points are');
-const tempTile = demand.kpis.find((k) => /Temp vs volume/i.test(k.label)) || {};
-check('the correlation tile is on the page', !!tempTile.label, JSON.stringify(demand.kpis.map((k) => k.label)));
-check('…and does not print the ±1.00 that two points always give',
-  !/^[\u2212-]?1\.00$/.test(tempTile.value || ''), `${tempTile.value} — ${tempTile.sub}`);
-check('…nor concludes that hotter days run quieter from it',
-  !/hotter days run quieter/.test(tempTile.sub || ''), `${tempTile.value} — ${tempTile.sub}`);
-check('…it says how many complete days a correlation needs',
-  /three|3 /.test(tempTile.sub || ''), `${tempTile.value} — ${tempTile.sub}`);
+const tempTile = demand.kpis.find((k) => /Temperature and bookings/i.test(k.label)) || {};
+check('the temperature tile is on the page', !!tempTile.label, JSON.stringify(demand.kpis.map((k) => k.label)));
+check('…and prints no link, and no ±1.00, from two points',
+  tempTile.value === 'Not known', `${tempTile.value} — ${tempTile.sub}`);
+check('…it says how many whole days are needed and how many there are',
+  /needs three whole days; these dates have 1/.test(tempTile.sub || ''), `${tempTile.value} — ${tempTile.sub}`);
+check('a day of 42°C is counted only when it finished (today reached 44.1°C)',
+  !demand.kpis.some((k) => /42/.test(k.label)) && /no day reached 42/.test(tile('Hottest day').sub || ''), JSON.stringify(demand.kpis));
+
+/* ── 1c. past three months the series comes in weeks ───────────────────── */
+/* 26 weeks of days, 100 bookings on a weekday and 200 at the weekend, every
+   Monday the hottest day of its week. By the week every bucket holds 900
+   bookings, so a page that reads weekdays and weather off the buckets has no
+   weekday at all and compares a WEEK's bookings with a Monday's heat. */
+const DAY0 = Date.UTC(2026, 1, 2, 12);                          // Monday 2 Feb 2026
+const LONG = Array.from({ length: 182 }, (_, i) => {
+  const at = new Date(DAY0 + i * 864e5), dow = at.getUTCDay(), we = dow === 0 || dow === 6;
+  const lost = i === 30;
+  return { d: at.toISOString().slice(0, 10), trips: lost ? 0 : we ? 200 : 100, completed: lost ? 0 : we ? 180 : 90, cancelled: lost ? 0 : we ? 20 : 10,
+    telematics_journeys: 0, km: '1000', revenue: lost ? null : we ? '10000.00' : '5000.00', priced_trips: lost ? 0 : we ? 180 : 90, drivers: 40,
+    sources_silent: 0, sources_expected: 4, silent_sources: null, uncollected: lost };
+});
+const WEEKS = Array.from({ length: 26 }, (_, i) => {
+  const w = LONG.slice(i * 7, i * 7 + 7), add = (k) => w.reduce((a, r) => a + (+r[k] || 0), 0);
+  return { d: w[0].d, grain: 'week', first_day: w[0].d, last_day: w[6].d, days: 7, of_days: 7, partial: false, uncollected_days: w.filter((r) => r.uncollected).length,
+    uncollected: false, trips: add('trips'), completed: add('completed'), cancelled: add('cancelled'), telematics_journeys: 0, km: '7000',
+    revenue: String(add('revenue')), priced_trips: add('priced_trips'), drivers: 40, sources_silent: 0 };
+});
+stub['/api/trips/daily'] = (qs) => (qs.grain === 'day' ? LONG : WEEKS);
+stub['/api/trips/hourly'] = Array.from({ length: 24 }, (_, h) => ({ h, trips: h === 17 ? 5000 : 800 }));
+stub['/api/trips/heatmap'] = Array.from({ length: 168 }, (_, i) => ({ dow: Math.floor(i / 24), h: i % 24, trips: (Math.floor(i / 24) % 6 === 0 ? 5200 : 2600) / 24 }));
+stub['/api/context'] = LONG.map((r) => ({ day: r.d, temp_max: new Date(`${r.d}T12:00:00Z`).getUTCDay() === 6 ? 43 : 30, precipitation: 0, wind_max: 10,
+  is_holiday: false, is_ramadan: false, is_forecast: false }));
+const ctx3 = await browser.newContext({ viewport: { width: 1500, height: 1600 }, reducedMotion: 'reduce' });
+await ctx3.clock.setFixedTime(new Date('2026-09-02T11:17:00Z'));
+const page3 = await ctx3.newPage();
+await page3.goto(`${base}/?ui=desktop#demand?from=2026-02-02&to=2026-08-02`, { waitUntil: 'domcontentloaded' });
+for (let i = 0; i < 120; i++) {
+  if (await page3.evaluate(() => /Temperature and bookings/.test(document.body.innerText) && !!document.querySelector('[data-panel="demand-days"] tfoot'))) { await page3.waitForTimeout(400); break; }
+  await page3.waitForTimeout(250);
+}
+const long = await page3.evaluate(() => {
+  const t = (n) => (n?.textContent || '').replace(/\s+/g, ' ').trim();
+  return { claim: t(document.querySelector('.vdct-claim')), sub: t(document.querySelector('.vdct-sub')),
+    kpis: Object.fromEntries([...document.querySelectorAll('.kpi')].map((k) => [t(k.querySelector('.l')), [t(k.querySelector('.n')), t(k.querySelector('.s'))]])),
+    link: [...document.querySelectorAll('.kpi')].find((k) => /Temperature and bookings/.test(k.textContent))?.title || '',
+    week: [...document.querySelectorAll('[data-panel="demand-week"] .hb')].map((h) => t(h)),
+    foot: [...document.querySelectorAll('[data-panel="demand-days"] tfoot tr')].map((r) => [...r.children].map((c) => t(c))),
+    title: t(document.querySelector('[data-panel="demand-daily"]')).slice(0, 60),
+    rows: document.querySelectorAll('[data-panel="demand-days"] tbody tr').length };
+});
+console.log('\na window drawn in weeks still has weekdays, days and weather');
+check('the chart says its bars are weeks', /^Bookings by weekEach bar is a whole week/.test(long.title), long.title);
+check('the busiest weekday is found, over its own count of days', /^S(atur|un)day$/.test(long.kpis['Busiest weekday']?.[0]) && long.week.length === 7
+  && long.week.some((x) => /Monday · 26 days/.test(x)), JSON.stringify([long.kpis['Busiest weekday'], long.week]));
+check('the day nobody collected is out of the average and named', long.kpis['Average bookings per day']?.[1] === 'over 181 whole days'
+  && /1 day of these dates was never collected and is left out/.test(long.sub), JSON.stringify([long.kpis['Average bookings per day'], long.sub]));
+check('a hot day is a DAY\u2019s bookings (200 on a Saturday), never a week\u2019s 900',
+  long.kpis['Bookings on a 42\u00b0C day']?.[0] === '200', JSON.stringify(long.kpis));
+check('the link is measured over the days, and its number waits on hover', long.kpis['Temperature and bookings']?.[0] === 'Hotter was busier'
+  && long.kpis['Temperature and bookings'][1] === 'over 181 whole days' && /^Correlation 0\.\d\d, on a scale/.test(long.link), JSON.stringify([long.kpis['Temperature and bookings'], long.link]));
+check('the table\u2019s totals cover every day, not only the rows drawn', long.foot[1]?.[0] === 'All 182 days' && long.foot[1][1] === '23,300'
+  && long.foot[0][0] === 'Average of 181 whole days' && long.foot[0][1] === '129', JSON.stringify([long.foot, long.rows]));
+await ctx3.close();
 
 /* ── 1b. the #corridors wave panel says which days it is over ──────────── */
 /* The endpoint's answer for the window Sep 1–2 once today is held out: the
@@ -189,7 +260,7 @@ stub['/api/geo/corridors'] = {
   shown: 1, truncated: false, origins_shown: 1, origins_truncated: false,
   duration_measured: 7, duration_reported: 0,
 };
-const ctx2 = await browser.newContext({ viewport: { width: 1500, height: 1600 } });
+const ctx2 = await browser.newContext({ viewport: { width: 1500, height: 1600 }, reducedMotion: 'reduce' });
 await ctx2.clock.setFixedTime(new Date('2026-09-02T11:17:00Z'));
 const page2 = await ctx2.newPage();
 await page2.goto(`${base}/?ui=desktop`, { waitUntil: 'domcontentloaded' });
