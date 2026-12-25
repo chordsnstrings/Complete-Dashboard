@@ -169,7 +169,7 @@ export const VIEW_SUBJECT = Object.freeze({
   day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', income: 'REV', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
-     places, Trips is bookings, Unexplained trips names a likely culprit. */
+     places, Trips is bookings, Unauthorized trips names a likely driver. */
   'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE',
   'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',

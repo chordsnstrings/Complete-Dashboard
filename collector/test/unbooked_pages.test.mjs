@@ -14,8 +14,8 @@
      §6  390px, dark, and the phone's shell hold every page.
 
    TAKEN OUT, AND THIS FAILS (each tried, then put back):
-     unbooked.js agreeForm(), the box filled with est_low → "the box is empty";
-     unbooked.js decisionPanel(), the c.blocked branch → "only naming ... or
+     to_review.js agreeForm(), the box filled with est_low → "the box is empty";
+     to_review.js decisionPanel(), the c.blocked branch → "only naming ... or
        closing";
      recovered.js stale() not disabling Save → "a change makes the check void";
      recovered.js check.onclick sending dry_run false → "the check saves
@@ -24,7 +24,7 @@
        real one is held by test/unbooked_routes.test.mjs, section 10). */
 import { launchChromium } from './browser.mjs';
 import { app } from '../mockapi.mjs';
-import { reviewLine, stepsOf, whyNamed, sensorWords } from '../api/public/unbooked.js';
+import { reviewLine, stepsOf, whyNamed, sensorWords } from '../api/public/to_review.js';
 import { monthLine, lookLines } from '../api/public/recovered.js';
 
 let pass = 0, fail = 0;
@@ -98,7 +98,7 @@ check('agreed: the money is still to come, and is not called received', /AED 62\
 check('every step is in the history with its person', (await v.page.$$eval('[data-panel="ub-history"] .g-ask', (r) => r.length)) === 5);
 await v.go('to-review/418'); check('an agreed trip that also has a booking asks which is right', /Which one is right/.test(await v.text()) && await has('[data-act="keep-booking"]') && await has('[data-act="keep-trip"]') && !(await has('a[href^="#recovered-trip"].btn.primary')));
 await v.go('to-review/99999'); check('a case that does not exist says so', /no case|not found|No such/i.test(await v.text()), await v.text());
-await v.go('to-review/setup'); t = await v.text(); check('every rule says whether anybody has set it', /assumed, nobody has set it/.test(t) && /12 rules are still the plan’s own figure/.test(t)); check('asking by text is off', /Ask the driver by text message[^|]*?Off/.test(t));
+await v.go('to-review/setup'); t = await v.text(); check('every rule says whether anybody has set it', /assumed, nobody has set it/.test(t) && /13 rules are still the plan’s own figure/.test(t)); check('asking by text is off', /Ask the driver by text message[^|]*?Off/.test(t));
 check('nothing threw', !v.errs.length, v.errs); await v.ctx.close();
 
 console.log('\n§3 the money');

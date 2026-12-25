@@ -673,9 +673,9 @@ function unbookedOnDay(root, { res, day, list }) {
       ? `<span><b>${esc(String(r.passengers))}</b> aboard by seat count</span>`
       : `<span class="dim">aboard not counted — ${esc(r.sources.join(' and '))} gives no seat count</span>`;
     const forgone = r.forgone != null
-      ? `<span${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}><b>${esc(money(r.forgone))}</b> fares forgone${
+      ? `<span${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}><b>${esc(money(r.forgone))}</b> est. lost revenue${
         r.rate != null ? ` at this day’s <b>AED ${esc(fmt(r.rate, 2))}</b>/km` : ''}</span>`
-      : `<span class="dim"${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}>fares forgone not valued — ${esc(r.km == null
+      : `<span class="dim"${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}>lost revenue not estimated: ${esc(r.km == null
         ? 'no distance was measured' : 'no booking that day carries both a fare and a distance')}</span>`;
     const nearest = r.nearest
       ? `<span>nearest booking <b>${esc(dur(r.nearest.gapMin))}</b> away${r.nearest.platform ? ` · ${esc(sourceLabel(r.nearest.platform))}` : ''}${

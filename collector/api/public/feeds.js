@@ -70,7 +70,7 @@ function phoneCell(r) {
   if (!refs.length) return '<span class="ent-off">no driver known</span>';
   const has = refs.some((d) => dialable(d.phone));
   if (!has) return '<span class="ent-off">no phone on file</span>';
-  if (!shownPhones.has(r.plate)) return `<button type="button" class="lnk fd-ph" data-phone="${esc(r.plate)}">Show the number</button>`;
+  if (!shownPhones.has(r.plate)) return `<button type="button" class="fd-ph" data-phone="${esc(r.plate)}">Show the number</button>`;
   return refs.map((d) => {
     /* With two drivers each number carries its owner's whole name: a list of
        two numbers beside two names is a guess about which is whose. */
@@ -121,7 +121,7 @@ function diagnosis(r, ctx) {
   const gone = r.last_at && ctx.feedLast && Date.parse(ctx.feedLast) - Date.parse(r.last_at) > GONE_DAYS * 864e5;
   if (gone) return { chip: negChip('Unit gone'), text: `Unit not seen since ${monthOf(r.last_at)}: replace or remove it.` };
   if (!r.last_at) return { chip: negChip('Never sent'), text: 'On CABMAN’s list, but it has never sent a reading: check that a unit is fitted.' };
-  if (r.verdict === 'silent' && ctx.down) return { chip: offChip('Not judged'), text: 'The CABMAN feed is down, so this says nothing about the unit.' };
+  if (r.verdict === 'silent' && ctx.down) return { chip: offChip('Not judged'), text: '' };
   const c = CAB_CHIP[r.verdict] || { word: r.verdict };
   return { chip: c.bad ? negChip(c.word) : c.good ? posChip(c.word) : pill(c.word), text: cap1(r.verdict_text) };
 }
@@ -210,7 +210,7 @@ function renderCabman(host, d, feed) {
       { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.vehicle_page ? r.plate : null, r.plate)
         + `<div class="dim">${esc(sourceLabel(r.fleet_id))}</div>` },
       { label: 'Diagnosis', key: 'verdict', sortValue: (r) => r.rank, render: (r) => { const x = diagnosis(r, ctx);
-        return `${x.chip}<div>${esc(x.text)}</div>` + (ctx.down ? '' : (r.notes || []).map((n) => `<div class="dim">${esc(cap1(n))}</div>`).join('')); } },
+        return `${x.chip}${x.text ? `<div>${esc(x.text)}</div>` : ''}` + (ctx.down ? '' : (r.notes || []).map((n) => `<div class="dim">${esc(cap1(n))}</div>`).join('')); } },
       { label: `Last reading (${d.window_hours} h)`, key: 'receiving', sortValue: (r) => (r.last_at ? Date.parse(r.last_at) : 0), render: (r) => cabUnitCell(r, d.window_hours, ctx.down) },
       ...(any ? [{ label: `Movement, ${days} days`, key: 'km', sortValue: (r) => r.km, render: (r) => cabMoveCell(r, days) },
         { label: 'Seat readings', key: 'occupied_readings', sortValue: (r) => r.occupied_pct, render: (r) => cabSeatCell(r, days) }] : []),
@@ -218,8 +218,9 @@ function renderCabman(host, d, feed) {
     ], { sortable: true, sortId: 'feeds-cabman', cards: true, cardLead: 'plate' }));
   }
   if (t.bookings_read) {
-    p.body.append(el('p', 'cap', `Of ${fmt(t.bookings)} completed bookings, ${fmt(t.bookings_read)} had a seat reading, and the seat said “passenger” in ${fmt(t.bookings_seat_seen)} of those${
-      pct1(Math.round((1000 * t.bookings_seat_seen) / t.bookings_read) / 10)}.`));
+    const c = el('p', 'cap', `Of ${fmt(t.bookings)} completed bookings, ${fmt(t.bookings_read)} had a seat reading, and the seat said “passenger” in ${fmt(t.bookings_seat_seen)} of those${
+      pct1(Math.round((1000 * t.bookings_seat_seen) / t.bookings_read) / 10)}.`);
+    c.dataset.fx = 'keep'; p.body.append(c);
   }
   /* The plates CABMAN stopped listing: counted, with the check that says
      whether any of them was ever ours, never silently dropped. */
@@ -230,10 +231,10 @@ function renderCabman(host, d, feed) {
     dep.plates ? ['Not in the table', `${countOf(dep.plates, 'plate')} CABMAN has stopped listing (${andList(when)}${(dep.groups || []).length > 3 ? ', and others' : ''}). `
       + (dep.with_bookings ? `${fmt(dep.with_bookings)} of them did have bookings with us, so look at them on Vehicles.`
         : 'Not one of them ever had a booking with either fleet: they are other companies’ cars that CABMAN used to send.')] : null,
-    ['Movement', `from CABMAN’s own positions, never another tracker’s. A step counts when two readings are at most ${r.gap_min} minutes and under ${r.hop_km} km apart. With no such step nothing is measured, and the cell says so.`],
+    ['Movement', `from CABMAN’s own positions, never another tracker’s. A step counts when two readings are at most ${r.gap_min} minutes and under ${r.hop_km} km apart. With no such step nothing is measured, and the cell says so. A day is 24 hours counted back from now, and counts as moved at 1 km.`],
     ['Seat readings', 'the pad counts passengers; 1 or more is “passenger”. CABMAN’s own trip flag, Engaged, is the same pad, so it is not a second witness. The bookings and the movement are.'],
-    ['Against bookings', `every completed booking on the car (Uber, Bolt, Yango, hotel), checked on the readings from ${r.pad_min} minutes before it was requested, but never before the ride before it ended, to its end. FMS journeys are not bookings.`],
-    ['Diagnosis', `the pad is judged from ${fmt(r.min_bookings)} bookings with a seat reading, and works at ${fmt(Math.round((r.ok_share || 0) * 100))}% or more. A booking of ${r.trip_km} km or more and ${r.still_min} minutes or more, with at least ${r.still_readings} readings, through which the unit moved under ${r.still_km} km, is stood still through; at ${fmt(Math.round((r.elsewhere_share || 0) * 100))}% of them the unit may be in another car. A unit is gone when its last reading is ${GONE_DAYS} days older than the newest of the whole feed.`],
+    ['Against bookings', `every completed booking on the car (Uber, Bolt, Yango, hotel), checked on the readings from ${r.pad_min} minutes before it was requested, but never before the last booking ended, to ${r.pad_min} minutes after it ended. FMS journeys are not bookings. A hotel booking’s times are not the ride’s (a car waits at the airport for its guest), so its seat is judged from its start to its close, at least about 2 minutes a km and at most 3 hours, and it is never judged for standing still. A booking with no seat reading says nothing about the pad and is counted apart.`],
+    ['Diagnosis', `the pad is judged from ${fmt(r.min_bookings)} bookings with a seat reading, and works at ${fmt(Math.round((r.ok_share || 0) * 100))}% or more. The car stood still through a booking of ${r.trip_km} km and ${r.still_min} minutes or more when at least ${r.still_readings} readings, covering ${fmt(Math.round((r.still_cover || 0) * 100))}% of it, moved under ${r.still_km} km. At ${fmt(Math.round((r.elsewhere_share || 0) * 100))}% of the bookings measured, and at least three, the unit may be in another car. A unit is gone when its last reading is ${GONE_DAYS} days older than the newest of the whole feed.`],
   ].filter(Boolean);
   p.body.append(el('div', 'cap', lines.map(([k, x]) => `<div><b>${esc(k)}:</b> ${esc(x)}</div>`).join('')));
 }
@@ -288,7 +289,6 @@ export async function renderFeeds(root) {
   }
 
   const AKB = glanceBand(root, `Readings to ${dtStr(d.as_of)}. Sending means at least one reading in the last ${hours} hours`);
-  const no = (f) => `${fmt(t[f]?.not_receiving ?? 0)} sent nothing in ${hours} hours`;
   glance(AKB.tilesHost, bandTiles([
     { label: 'No data at all', value: fmt(nd.vehicles ?? 0), key: 'none-no', hero: true,
       sub: nd.vehicles ? `${countOf(nd.vehicles, 'car')} (${ndFleets.join(', ')})${nd.never ? `, including ${fmt(nd.never)} that ${plural(nd.never, 'has', 'have')} never sent anything` : ''}`
@@ -296,10 +296,10 @@ export async function renderFeeds(root) {
     { label: 'Active on Uber', value: fmt(total), key: 'active',
       sub: inService ? `of ${countOf(inService.cars, 'car')} in service` : 'on Uber’s own list' },
     { label: 'Sending FMS data', value: fmt(t.fms?.receiving ?? 0), key: 'fms-yes',
-      sub: feeds.fms?.down ? 'the FMS feed is down' : `${no('fms')}. Seat count: ${fmt(t.fms_seat?.receiving ?? 0)} sending, ${fmt(t.fms_seat?.not_receiving ?? 0)} not` },
+      sub: feeds.fms?.down ? 'the FMS feed is down' : `${fmt(t.fms?.not_receiving ?? 0)} not. Seat count: ${fmt(t.fms_seat?.receiving ?? 0)}, ${fmt(t.fms_seat?.not_receiving ?? 0)} not` },
     { label: 'Sending CABMAN data', value: fmt(t.seat?.receiving ?? 0), key: 'seat-yes',
-      sub: feeds.seat?.down ? `the feed is down since ${dtStr(feeds.seat.last_at)}`
-        : noAccount.length ? `${fmt((t.seat?.not_receiving ?? 0) - noAccount.length)} sent nothing in ${hours} hours, ${fmt(noAccount.length)} on ${andList(noAccountFleets)} with no CABMAN account` : no('seat') },
+      sub: feeds.seat?.down ? `feed down since ${dtStr(feeds.seat.last_at)}`
+        : noAccount.length ? `${fmt((t.seat?.not_receiving ?? 0) - noAccount.length)} not, ${fmt(noAccount.length)} with no account` : `${fmt(t.seat?.not_receiving ?? 0)} not` },
   ]).tiles);
 
   const fleets = Object.entries(t.fleets || {}).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`);

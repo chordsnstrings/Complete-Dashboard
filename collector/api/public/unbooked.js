@@ -1,424 +1,197 @@
-/* UNAUTHORIZED TRIPS › TO REVIEW, one case, and the places and rules it goes by
-   (docs/COMPANY-SYSTEM-PLAN.md section 5A, mockup new-review).
-   ─────────────────────────────────────────────────────────────────────────
-   The page answers one question for each trip: what was it, and what do we do
-   about it. Three rules shape it:
-     · THE ESTIMATE NEVER FILLS THE AMOUNT. It stands beside the form as "est."
-       with what it rests on; the box is empty until a person types;
-     · A DRIVER IS NAMED WITH HOW HE CAME TO BE NAMED, always, and "it was not
-       me" stops the case until a person has looked;
-     · every button is one step of the path drawn above it, and the server
-       refuses a step out of order in words (api/unbooked_routes.js).
-   Reads are never a kept copy (garage_ui.js read), because the page is a form. */
-import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, verdict, tabBar, pageFoot, countOf, plural, fmt,
-  dayStr, dtStr, timeStr, entity, statement, sourceLabel, segSourceLabel, foldChildren } from './ui.js';
-import { href, personAddr } from './data.js';
-import { canDo, levelOf, fleetList, fleetLabel, allFleetsLabel } from './access.js';
-import { read, send, recorder, whoField, input, area, select, choice, digits, saveLine, today } from './garage_ui.js';
-import { PATH, STATUS_LABEL, GRADE, REFUSED, REFUSED_LABEL, ANSWERS, ANSWER_LABEL, WAYS, WAY_LABEL, PLACE_KINDS, PLACE_LABEL, NAMED_BY, TESTS, RULE, EST_BASIS } from './unbooked_model.js';
-import { verdictLabel } from './unauthorized_words.js';
+/* Journeys no channel booked, as RIDES on a person's own timeline.
+   ───────────────────────────────────────────────────────────────────────
+   The operator, 2026-10-14: "unauthorized trips should show on activity tab
+   and daily pages". /api/driver/unauthorized already answers which unbooked
+   journeys a person is named beside and which they are one of several
+   candidates for (api/unauthorized_routes.js); the Unauthorized trips tab lists
+   them. This turns that answer into marks the Activity tab and the day page
+   can lay on the same clock as the person's jobs.
 
-export const aed = (v) => money(v, 'AED');
-export const mayDecide = () => canDo('finding.own');
-export const mayTakeMoney = () => canDo('cash.record');
-export const seesMoney = () => levelOf('CASH') === 'F';
-const seesWho = () => levelOf('ACCUSE') === 'F' && levelOf('ID') === 'F';
+   THREE RULES, each inherited from the tab that already shows these.
 
-/* "1 January 2027": the start day is the one date on these pages that is
-   always in another year sooner or later. */
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const longDay = (iso, year = true) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${MONTHS[m - 1]} ${d}${year ? `, ${y}` : ''}`; };
-export const est = (r) => (r.est_low == null ? null : `est. ${aed(r.est_low)} to ${money(r.est_high)}`);
-const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
-const estWhy = (r) => (r.est_basis && EST_BASIS[r.est_basis] ? EST_BASIS[r.est_basis](fmt(r.est_bookings)) : '');
-export const NO_EST = 'none of our own bookings is near enough to compare';
-export const driverHtml = (r) => (r.driver
-  ? entity('driver', r.driver_id ? personAddr(r.driver_id) : null, r.driver)
-  : `<span class="g-none">${seesWho() ? 'Nobody on record' : 'not shown to your role'}</span>`);
-const where = (r) => `${r.from || 'a place with no name'} to ${r.to || 'a place with no name'}`;
-export const waited = (w) => (!w ? '' : w.days < 1 ? 'since today' : countOf(w.days, 'day'));
+   A RIDE ONCE. Since 2026-09-23 one ride an FMS car made is usually two
+   segments — FMS's live seat count and FMS's journey — and they can land on
+   DIFFERENT sides of the split: measured on production 2026-10-14, a ride at
+   17:06 on 13 October was named by one reading (last trip on the car) and one
+   of several by the other. Drawing by `counts_once` alone would quietly
+   downgrade it; drawing every segment would draw one ride twice. So segments
+   on one car that overlap in time are one ride, the ride is NAMED if any
+   reading names this person, and a ride its readings disagree about says so.
+   That person's fortnight: the server's totals were 6 named + 12 candidate,
+   the rides here 7 + 11 — the same 18, the one ride moved and said.
 
-/* ── which fleet: a supervisor reviews one ──────────────────────────────── */
-let FLEET = null;
-const withFleet = (path) => (FLEET ? `${path}${path.includes('?') ? '&' : '?'}fleet=${encodeURIComponent(FLEET)}` : path);
-export function fleetChips(redraw) {
-  const list = fleetList(); if (list.length < 2) return null;
-  const box = el('div', 'depchips ub-fleets'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Fleet');
-  for (const f of [{ id: null, name: allFleetsLabel() }, ...list]) {
-    const b = el('button', `depchip${FLEET === f.id ? ' on' : ''}`, esc(f.name)); b.type = 'button'; b.setAttribute('aria-pressed', String(FLEET === f.id));
-    b.onclick = () => { FLEET = f.id; redraw(); }; box.append(b);
-  }
-  return box;
-}
-export const fleetNow = () => FLEET;
+   THE RUNG IN WORDS. Named-by-time, the operator's last-trip rule and
+   day-custody are different strengths of claim, and the tab says which in
+   words beside the row (api/public/driver.js TIER_LABEL); a mark says it in
+   its title and every list entry in its text. None of them is a record of the
+   journey, and nothing here calls it the person's trip.
 
-const TABS = [['review', 'To review'], ['waiting', 'Waiting for the driver'], ['decide', 'To decide'], ['agreed', 'Amount agreed'], ['closed', 'Closed'], ['setup', 'Places and rules']];
-/* The first line of the page. */
-export function reviewLine(d) {
-  const c = d.counts;
-  if (!d.started) return `No case opens for a trip before ${longDay(d.start_day)}, so nothing is waiting.`;
-  if (!c.open) return 'No trip is waiting for a decision.';
-  return `${countOf(c.open, 'trip')} ${plural(c.open, 'is', 'are')} waiting. The oldest has waited ${c.oldest_days < 1 ? 'less than a day' : countOf(c.oldest_days, 'day')}.`;
-}
-const lateWords = (n, days) => (n ? `${fmt(n)} ${plural(n, 'has', 'have')} waited more than ${countOf(days, 'day')}` : null);
+   A FAILED ANSWER IS NOT A CLEAN RECORD. A request that threw, or came back
+   without the shape, is said as a failure; a day the seat sensor did not
+   watch is not a day with no unbooked journey. */
+import { dubaiDay, dubaiClock } from './tz.js';
 
-export async function renderToReview(root, param = null) {
-  if (/^\d+$/.test(String(param || ''))) return renderCase(root, param);
-  if (param === 'setup') return renderSetup(root);
-  const show = TABS.some(([k]) => k === param) ? param : 'review';
-  root.innerHTML = '';
-  const { band, vHost, tilesHost } = glanceBand(root, 'Now, in Dubai'); loading(tilesHost);
-  let d;
-  try { d = await read(withFleet(`/api/unbooked/cases?show=${show}`)); } catch (e) {
-    if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(`The trips could not be read: ${e.message}`, 'err')); return;
-  }
-  if (!root.isConnected) return;
-  const redraw = () => renderToReview(root, param);
-  const c = d.counts; const R = d.rules;
-  verdict(vHost, { claim: reviewLine(d) });
-  tilesHost.classList.add('g-two');
-  glance(tilesHost, [
-    { key: 'ub-review', label: 'To review', value: c.review, sub: lateWords(c.review_late, R.review_days) || (c.review ? `${fmt(c.review_new)} nobody has looked at` : 'nothing to look at') },
-    { key: 'ub-waiting', label: 'Waiting for the driver’s answer', value: c.waiting, sub: lateWords(c.waiting_late, R.answer_days) || (c.waiting ? 'all inside the time he has' : 'nobody is asked') },
-    { key: 'ub-decide', label: 'To decide', value: c.decide + c.choose_one, sub: [c.decide ? `${fmt(c.decide)} answered` : null, c.choose_one ? `${fmt(c.choose_one)} also found as a booking` : null].filter(Boolean).join(', ') || 'nothing to decide' },
-    { key: 'ub-receive', label: 'Agreed, money to come', value: c.to_receive, sub: c.to_receive ? 'the cash desk takes it' : 'nothing is owed' },
-  ]);
-  const chips = fleetChips(redraw); if (chips) root.append(chips);
-
-  if (d.sensor_holds.length) root.append(holdsPanel(d.sensor_holds, redraw).panel);
-
-  const n = { review: c.review, waiting: c.waiting, decide: c.decide + c.choose_one };
-  root.append(tabBar(TABS.map(([id, label]) => ({ id, label: n[id] ? `${label} ${fmt(n[id])}` : label })), show, (id) => href('to-review', id === 'review' ? null : id)));
-  const list = panel(TABS.find(([k]) => k === show)[1], {
-    review: 'Strong cases first. The driver may be asked at once on a strong one.', waiting: 'The one who has waited longest is first.', decide: 'He has answered, or a booking was found for the same trip.',
-    agreed: 'Money counts when it arrives.', closed: 'Not a paid trip, or a booking was found.' }[show], 'ub-list');
-  root.append(list.panel);
-  if (!d.rows.length) list.body.append(note(!d.started ? `Cases open for journeys from ${longDay(d.start_day)}. Set the day under Places and rules.` : 'None in this list.', 'ok'));
-  else list.body.append(caseTable(d.rows, show));
-  if (d.truncated) list.body.append(note(`The first ${fmt(d.shown)} are shown.`));
-  pageFoot({ basis: `Journeys come from the seat sensors and FMS. The driver is named from the bookings before and after. The usual fare comes from our own past bookings. `
-      + `A shorter trip than ${fmt(R.min_km)} km, or one within ${fmt(R.near_min)} minutes of a booking, is counted and nobody is asked. These limits are rules with a start day, under Places and rules.`,
-    colophon: ['Now · Dubai time', FLEET ? fleetLabel(FLEET) : allFleetsLabel(), `Cases open from ${longDay(d.start_day)}`] }, root);
-}
-
-function caseTable(rows, show) {
-  const open = !['agreed', 'closed'].includes(show);
-  const cols = [
-    { label: 'Trip', key: 'started_at', render: (r) => `<a href="${esc(href('to-review', r.id))}"><b>${esc(dtStr(r.started_at))}</b></a><div class="dim">${esc(where(r))}</div>` },
-    { label: 'Car', key: 'plate', render: (r) => `${entity('vehicle', r.plate, r.plate)}<div class="dim">${esc(fleetLabel(r.fleet_id))}</div>` },
-    { label: 'Distance', key: 'km', num: true, render: (r) => (r.km == null ? '<span class="g-none">not measured</span>' : `${fmt(r.km, 1)} km`) },
-    { label: 'Driver', key: 'driver', render: (r) => `${driverHtml(r)}${r.driver ? `<div class="dim">${esc(NAMED_BY[r.named_by] || '')}</div>` : ''}` },
-    ...(open ? [
-      { label: 'Evidence', key: 'grade', render: (r) => esc(GRADE[r.grade]?.label || r.grade) },
-      { label: 'Usually pays', key: 'est_low', num: true, render: (r) => esc(est(r) || '—') },
-      { label: 'Waiting', key: 'wait', num: true, sortValue: (r) => r.wait?.days ?? -1,
-        render: (r) => (r.choose_one ? 'choose one' : r.wait?.late ? `<span class="g-bad">${esc(waited(r.wait))}, late</span>` : esc(waited(r.wait))) },
-    ] : show === 'agreed' ? [
-      { label: 'Agreed', key: 'agreed', num: true, render: (r) => (r.agreed == null ? '—' : esc(money(r.agreed))) },
-      { label: 'Received', key: 'received', num: true, render: (r) => esc(money(r.received)) },
-      { label: 'Still to come', key: 'still', num: true, render: (r) => (r.still == null ? '—' : esc(money(r.still))) },
-    ] : [
-      { label: 'Result', key: 'status', render: (r) => esc(resultWords(r)) },
-      { label: 'Closed', key: 'decided_at', render: (r) => esc(dayStr(r.decided_at)) },
-    ]),
-    { label: 'Action', render: (r) => `<a class="btn g-act" href="${esc(href('to-review', r.id))}">${{ review: 'Look', waiting: 'Record his answer', decide: 'Decide', agreed: r.still > 0 ? 'Take the money' : 'Open', closed: 'Open' }[show]}</a>` },
-  ];
-  return tableFrom(rows, cols, { sortable: true, sortId: `ub-${show}`, cards: true, cardLead: 'started_at' });
-}
-export const resultWords = (r) => (r.status === 'explained' ? `A booking was found on ${sourceLabel(r.booking?.platform)}` : r.status === 'refused' ? REFUSED_LABEL[r.refused_why] || 'Not a paid trip' : STATUS_LABEL[r.status]);
-
-/* Cars that open no more cases, because drivers keep saying the sensor is
-   wrong. The next step is a person with the car, so the garage is one press. */
-function holdsPanel(holds, redraw) {
-  const p = panel('Check the seat sensor on these cars', 'Until its sensor is checked, the car opens no case.', 'ub-holds');
-  const box = el('div', 'g-asks');
-  for (const h of holds) {
-    const a = el('div', 'g-ask'); a.dataset.plate = h.plate;
-    a.innerHTML = `<div class="g-ask-w"><b>${entity('vehicle', h.plate, h.plate)}</b><span class="dim">Stopped ${esc(dayStr(h.held_from))}, after ${esc(countOf(h.answers, 'answer'))} that the sensor was wrong</span></div>`
-      + `<div class="g-ask-a">${canDo('garage.record') ? `<a class="btn" href="${esc(href('garage-visit', 'new', h.plate))}">Send it to a garage</a>` : ''}${mayDecide() ? '<button class="btn" type="button">It was checked</button>' : ''}</div><div class="g-under"></div>`;
-    const b = a.querySelector('button'); const u = a.querySelector('.g-under');
-    if (b) b.onclick = () => { if (u.firstChild) { u.innerHTML = ''; return; } const f = form(u); const w = area(f, 'What was found', { key: 'note' }); whoField(f);
-      saveLine(f, { label: 'It opens cases again', path: '/api/unbooked/sensor', check: () => (w.value.trim().length < 3 ? ['Write what was found.'] : []), body: () => ({ plate: h.plate, note: w.value.trim() }), done: redraw, cancel: () => { u.innerHTML = ''; } }); };
-    box.append(a);
-  }
-  p.body.append(box);
-  return p;
-}
-const form = (host) => { const f = el('div', 'depform g-form g-grid'); host.append(f); return f; };
-
-/* ── one case ───────────────────────────────────────────────────────────── */
-/* The path, with who and when under each step already done. */
-export function stepsOf(c) {
-  const closed = ['refused', 'explained'].includes(c.status);
-  const order = PATH.map((p) => p.code); const at = order.indexOf(c.step);
-  const under = { found: dtStr(c.opened_at), reviewed: c.reviewed_at ? `${dayStr(c.reviewed_at)}${c.reviewed_by ? `, ${c.reviewed_by}` : ''}` : null,
-    asked: c.asked_at ? `${dayStr(c.asked_at)}, ${c.asked_how === 'text' ? 'by text' : `by ${c.asked_by}`}` : null,
-    answered: c.answered_at ? ANSWER_LABEL[c.answer] || dayStr(c.answered_at) : null, confirmed: c.agreed == null ? null : aed(c.agreed),
-    received: c.agreed == null ? null : c.still > 0 ? `${aed(c.received)} so far` : aed(c.received) };
-  return PATH.map((p, i) => {
-    const done = closed ? Boolean(under[p.code]) && i <= 3 : i <= at;
-    return { ...p, done, now: !closed && i === at + 1, at: under[p.code] || null };
-  });
-}
-/* Why this driver, in one sentence with its minutes. */
-export function whyNamed(c) {
-  const d = c.evidence?.driver || {};
-  if (c.person_how === 'person') return 'A person named him. The reason is under What was done';
-  if (d.tier === 'bracketed' && d.before_min != null && d.after_min != null) return `His booking before it ended ${countOf(Math.round(d.before_min), 'minute')} earlier, and his next began ${countOf(Math.round(d.after_min), 'minute')} after`;
-  if (d.tier === 'last_trip' && d.last_trip_min != null) return `He had the last booking on this car, ${countOf(Math.round(d.last_trip_min), 'minute')} before it`;
-  return NAMED_BY[d.tier] || NAMED_BY.unknown;
-}
-/* Which sensor saw it: each of the three is a seat reading. */
-export const sensorWords = (e) => [...new Set((e?.sources || []).map((x) => segSourceLabel({ source: x })))].join(' and ') || 'not recorded';
-/* Facts in words, beside their names: statement() is for sums, and set these
-   sentences in its column of figures. */
-export function facts(list) {
-  const d = el('dl', 'ub-facts');
-  for (const x of list.filter(Boolean)) {
-    const row = el('div', x.total ? 'ub-total' : null, `<dt>${esc(x.label)}</dt><dd>${x.value == null ? `<span class="g-none">${esc(x.na || 'not known')}</span>` : esc(x.value)}${x.note ? `<span class="dim">${esc(x.note)}</span>` : ''}</dd>`);
-    /* Evidence is what the page is for: never folded away as a long note. */
-    for (const n of [row, ...row.querySelectorAll('*')]) n.dataset.fx = 'keep';
-    d.append(row);
-  }
-  return d;
-}
-
-async function renderCase(root, id) {
-  root.innerHTML = '';
-  const { band, vHost, tilesHost } = glanceBand(root, 'One trip'); loading(tilesHost);
-  let c;
-  try { c = await read(`/api/unbooked/case?id=${encodeURIComponent(id)}`); } catch (e) {
-    if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(e.message, 'err')); return;
-  }
-  if (!root.isConnected) return;
-  tilesHost.remove();
-  const redraw = () => renderCase(root, id);
-  const e = c.evidence || {}; const open = ['found', 'reviewed', 'asked', 'answered'].includes(c.status);
-  verdict(vHost, { claim: `${c.driver || 'Car'} ${c.driver ? 'and car ' : ''}${c.plate}: ${countOf(Math.round(c.minutes || 0), 'minute')} on ${longDay(dubaiDayOf(c.started_at))} with no booking.`,
-    sub: open ? `${STATUS_LABEL[c.status]}.${c.wait?.late ? ` It has waited ${waited(c.wait)}: the limit is ${countOf(c.wait.limit, 'day')}.` : ''}` : c.status === 'confirmed' ? moneyLine(c) : `Closed: ${resultWords(c)}.` });
-
-  const ps = panel('Where it stands', null, 'ub-steps'); root.append(ps.panel);
-  const ol = el('ol', 'g-steps');
-  for (const s of stepsOf(c)) {
-    const li = el('li', s.now ? 'now' : s.done ? 'done' : 'todo'); li.dataset.step = s.code; if (s.now) li.setAttribute('aria-current', 'step');
-    li.innerHTML = `<b><span aria-hidden="true">${s.now ? '●' : s.done ? '✓' : '○'}</span> ${esc(s.label)}</b><span class="dim">${esc(s.now ? 'next' : s.at || (s.done ? 'done' : 'not yet'))}</span>`;
-    ol.append(li);
-  }
-  ps.body.append(ol);
-  const stop = (html) => { const n = el('div', 'g-warn'); n.dataset.fx = 'keep'; n.innerHTML = html; ps.body.append(n); };
-  if (c.blocked) stop('<b>The driver said it was not him.</b> Nothing more happens until a person names who was driving, or closes the case.');
-  if (c.choose_one) stop(`<b>A booking was found for the same trip, on ${esc(sourceLabel(c.booking?.platform))}.</b> Choose one below. Until then this money is in no total, so the trip is not counted twice.`);
-  else if (c.booking_now) stop(`<b>A booking on ${esc(sourceLabel(c.booking_now.platform))} now covers this trip.</b> Its fare is already in our figures. ${open ? 'The case closes by itself at the next check, within the hour.' : 'You will be asked to choose one at the next check, within the hour.'}`);
-  if (c.verdict_now && open) stop(`<b>The trackers’ record of this trip has changed.</b> It now reads “${esc(verdictLabel(c.verdict_now))}”. The case below shows what was seen when it opened.`);
-
-  const saw = panel('What the app saw', 'Kept as it was when the case opened.', 'ub-saw'); root.append(saw.panel);
-  saw.body.append(facts([
-    { label: 'When', value: `${dayStr(c.started_at)}, ${timeStr(c.started_at)} to ${timeStr(c.ended_at)}` },
-    { label: 'Where', value: where(c), note: c.from && c.to ? null : 'no booking of ours names that place' },
-    { label: 'Distance', value: c.km == null ? null : `${fmt(c.km, 1)} km`, na: c.km == null ? 'not measured' : null },
-    { label: 'Which sensor', value: sensorWords(e) },
-    { label: 'Nearest booking', value: e.nearest?.minutes == null ? 'None that day on this car' : `${countOf(Math.abs(Math.round(e.nearest.minutes)), 'minute')} away, on ${sourceLabel(e.nearest.platform)}` },
-    { label: c.driver ? `Why ${c.driver} is named` : 'The driver', value: whyNamed(c) },
-    { label: 'Evidence', value: GRADE[c.grade]?.label, note: (e.failed || []).length ? `${TESTS[e.failed[0]]}.` : GRADE[c.grade]?.says },
-    { total: true, label: 'What such a trip usually pays', value: est(c), na: est(c) ? null : NO_EST, note: est(c) ? `${cap(estWhy(c))}. Never charged by itself.` : null },
-  ]));
-  const links = el('p', 'cap'); links.innerHTML = `<a href="${esc(href('segment', c.plate, new Date(c.started_at).toISOString()))}">See the trip on the map</a>`; saw.body.append(links);
-
-  if (mayDecide()) root.append(decisionPanel(c, redraw).panel);
-  else root.append(note('Your role can read this case. A supervisor decides it.'));
-  if (c.agreed != null && (seesMoney() || c.money.length)) root.append(moneyPanel(c, redraw).panel);
-
-  const h = panel('What was done', 'Nothing here is ever changed or removed.', 'ub-history'); root.append(h.panel);
-  const box = el('div', 'g-asks');
-  for (const x of [...c.events].reverse()) box.append(el('div', 'g-ask', `<div class="g-ask-w"><b>${esc(eventWords(x))}</b><span class="dim">${esc(dtStr(x.at))}, ${esc(x.by_whom)}${x.note ? `: ${esc(x.note)}` : ''}</span></div>`));
-  h.body.append(box); foldChildren(h.body, box, { shown: 8, noun: 'line', key: 'ub-history' });
-  pageFoot({ basis: 'The trip comes from the seat sensors and FMS, the driver from the bookings around it, the usual fare from our own past bookings. A driver who was not paid keeps no mark against him.',
-    colophon: [`Case ${c.id}`, fleetLabel(c.fleet_id), `Opened ${dtStr(c.opened_at)}`] }, root);
-}
-const dubaiDayOf = (v) => new Date(new Date(v).getTime() + 4 * 3600e3).toISOString().slice(0, 10);
-export const moneyLine = (c) => `${aed(c.agreed)} is agreed. ${c.received ? `${aed(c.received)} has come` : 'None of it has come'}${c.written_off ? `, ${aed(c.written_off)} is written off` : ''}${c.still > 0 ? `, ${aed(c.still)} is still to come` : ''}.`;
-/* One line of the history in words. */
-export function eventWords(x) {
-  const d = x.detail || {};
-  return { opened: `Found by the app: ${(GRADE[d.grade]?.label || '').toLowerCase()} evidence`, reviewed: 'Looked at', named: 'The driver was named by a person',
-    asked: d.how === 'text' ? 'The driver was sent a text' : 'The driver was asked', answered: `He answered: ${ANSWER_LABEL[d.answer] || ''}`,
-    agreed: `${d.amount == null ? 'An amount' : aed(d.amount)} agreed${d.way ? `, ${(WAY_LABEL[d.way] || '').toLowerCase()}` : ''}`, refused: `Closed: ${REFUSED_LABEL[d.why] || 'not a paid trip'}`,
-    reopened: 'Opened again', explained: `Closed: a booking was found on ${sourceLabel(d.platform)}`, choose_one: `A booking was found on ${sourceLabel(d.platform)} for a trip already agreed`,
-    booking_noted: `A booking was found on ${sourceLabel(d.platform)}`, kept_trip: 'Chosen: the booking is another trip', kept_booking: 'Chosen: it was the booking',
-    received: `${d.amount == null ? 'Money' : aed(d.amount)} received`, written_off: `${d.amount == null ? 'Money' : aed(d.amount)} written off`, undone: `${d.amount == null ? 'An entry' : aed(d.amount)} undone` }[x.what] || 'A change';
-}
-
-/* Buttons that open one form at a time under them. */
-function actions(host, list) {
-  const bar = el('div', 'g-next'); const under = el('div', 'g-under'); host.append(bar, under);
-  for (const a of list.filter(Boolean)) {
-    const b = el('button', `btn${a.primary ? ' primary' : ''}`, esc(a.label)); b.type = 'button'; b.dataset.act = a.key;
-    b.onclick = () => { const was = under.dataset.open === a.key; under.innerHTML = ''; under.dataset.open = ''; if (was) return; under.dataset.open = a.key;
-      const f = form(under); a.form(f, () => { under.innerHTML = ''; under.dataset.open = ''; }); f.querySelector('input,select,textarea,button')?.focus({ preventScroll: true }); };
-    bar.append(b);
-  }
-  return bar;
-}
-/* One step: whatever the form asks, then the server's own answer in words. */
-const stepForm = (c, step, label, redraw, build) => (f, shut) => {
-  const b = build ? build(f) : { check: () => [], body: () => ({}) }; whoField(f);
-  saveLine(f, { label, path: '/api/unbooked/case/step', check: b.check || (() => []), body: () => ({ case_id: c.id, step, ...b.body() }), cancel: shut,
-    done: async (out) => { SAID = [out.say, out.warning].filter(Boolean); await redraw(); } });
+export const RUNG = {
+  bracketed: 'named by time — their own Uber trips on the car either side of it',
+  last_trip: 'the last Uber trip on the car before it was theirs (the operator’s rule)',
+  sole_custodian: 'the only person on record holding the car that day',
+  ambiguous: 'one of several people who held the car',
 };
-let SAID = null;
-const noteBox = (f, label = 'Note (you may leave it empty)') => { const w = area(f, label, { key: 'note' }); return () => w.value.trim() || null; };
-const askNote = (f, label) => { const w = area(f, label, { key: 'note' }); return { value: () => w.value.trim(), check: () => (w.value.trim().length < 3 ? ['Write why, in a few words.'] : []) }; };
+/* The same rungs, short enough to sit in a row's facts beside the pill.
+   RUNG stays the sentence; this is its name, in the Activity tab's own words
+   (driver.js: "by time", "by the last trip on the car", "by day-custody
+   alone") and keeping what makes each an inference: "on record", "that day",
+   "the operator's rule". The first draft's "by the only person holding the
+   car" dropped all three and read as a person doing the naming (the review,
+   2026-11-11). */
+export const RUNG_SHORT = {
+  bracketed: 'by time — their own Uber trips either side of it',
+  last_trip: 'by the last Uber trip on the car — the operator’s rule',
+  sole_custodian: 'by day-custody alone — the only person on record with the car that day',
+  ambiguous: 'one of several on record with the car that day',
+};
+const NAMED = new Set(['bracketed', 'last_trip', 'sole_custodian']);
+const STRENGTH = { bracketed: 3, last_trip: 2, sole_custodian: 1, ambiguous: 0 };
 
-function decisionPanel(c, redraw) {
-  const p = panel('Your decision', null, 'ub-decide');
-  if (SAID) { for (const s of SAID) p.body.append(note(s, 'ok')); SAID = null; }
-  const refuse = { key: 'refuse', label: 'It was not a paid trip', form: stepForm(c, 'refuse', 'Close the case', redraw, (f) => {
-    const w = select(f, 'What it was', [{ code: '', label: 'Choose' }, ...REFUSED], { key: 'why' }); const n = noteBox(f);
-    return { check: () => [...(w.value ? [] : ['Choose what it was.']), ...(w.value === 'other' && !n() ? ['Say what it was.'] : [])], body: () => ({ why: w.value, note: n() }) }; }) };
-  const name = (label) => ({ key: 'name', label, form: stepForm(c, 'name', 'Name this driver', redraw, (f) => { const d = driverBox(f); const n = askNote(f, 'How you know it was him');
-    return { check: () => [...(d.id() ? [] : ['Pick the driver from the list.']), ...n.check()], body: () => ({ person_id: d.id(), person_name: d.name(), note: n.value() }) }; }) });
-  const ask = (label) => ({ key: 'ask', primary: true, label, form: stepForm(c, 'ask', 'I have asked him', redraw, (f) => {
-    const how = c.rules?.ask_by_text === 'on' ? choice(f, 'How', [{ code: 'person', label: 'I asked him myself' }, { code: 'text', label: 'Send him the text' }], { value: 'person', key: 'how' }) : null; const n = noteBox(f);
-    return { body: () => ({ how: how?.value || 'person', note: n() }) }; }) });
-  const say = (t) => p.body.append(el('p', 'cap ub-say', esc(t)));
+/* Is this a body the route actually answered? The tab's own test: the
+   attributed list and the coverage must both be there. */
+export const readable = (res) => !!(res && res.attributed && Array.isArray(res.attributed.rows) && res.coverage);
 
-  if (c.choose_one) {
-    say('An agreed trip and a booking claim the same journey. Which one is right?');
-    actions(p.body, [
-      { key: 'keep-booking', primary: true, label: 'It was the booking', form: stepForm(c, 'choose', 'Keep the booking', redraw, (f) => { const n = askNote(f, 'How you know'); return { check: n.check, body: () => ({ keep: 'booking', note: n.value() }) }; }) },
-      { key: 'keep-trip', label: 'They are two trips', form: stepForm(c, 'choose', 'Keep the recovered trip', redraw, (f) => { const n = askNote(f, 'How you know'); return { check: n.check, body: () => ({ keep: 'trip', note: n.value() }) }; }) }]);
-  } else if (['refused', 'explained'].includes(c.status)) {
-    say(`Closed${c.decided_by ? ` by ${c.decided_by}` : ''}: ${resultWords(c)}. Somebody else can open it again when the driver disagrees or new facts come.`);
-    actions(p.body, [{ key: 'reopen', label: 'Open it again', form: stepForm(c, 'reopen', 'Open it again', redraw, (f) => { const n = askNote(f, 'Why it is opened again'); return { check: n.check, body: () => ({ note: n.value() }) }; }) }]);
-  } else if (c.status === 'confirmed') {
-    say(`Agreed by ${c.decided_by}. The money is recorded by the cash desk.`);
-    actions(p.body, c.received || c.written_off ? [] : [{ key: 'reopen', label: 'Open it again', form: stepForm(c, 'reopen', 'Open it again', redraw, (f) => { const n = askNote(f, 'Why it is opened again'); return { check: n.check, body: () => ({ note: n.value() }) }; }) }]);
-  } else if (c.blocked) actions(p.body, [{ ...name('Name who was driving'), primary: true }, refuse]);
-  else if (c.status === 'answered') {
-    agreeForm(p.body, c, redraw);
-    actions(p.body, [refuse, { ...ask('Ask the driver again'), primary: false }, name('It was another driver')]);
-  } else if (c.status === 'asked') {
-    say(`Asked ${c.asked_how === 'text' ? 'by text' : `by ${c.asked_by}`} on ${dayStr(c.asked_at)}. No answer is not a yes: a person decides.`);
-    actions(p.body, [{ key: 'answer', primary: true, label: 'Record his answer', form: stepForm(c, 'answer', 'Save his answer', redraw, (f) => { const a = choice(f, 'What he said', ANSWERS, { key: 'answer' }); const n = noteBox(f, 'In his words (you may leave it empty)');
-      return { check: () => (a.value ? [] : ['Choose what he said.']), body: () => ({ answer: a.value, note: n() }) }; }) }, refuse, name('It was another driver')]);
-  } else {
-    const first = c.status === 'found' && c.grade !== 'strong';
-    if (!c.driver_id) { say('No driver is on record for this trip, so nobody can be asked yet.'); actions(p.body, [{ ...name('Name the driver'), primary: true }, refuse]); }
-    else if (first) { say('One test failed, so look at it before the driver is asked.'); actions(p.body, [{ key: 'look', primary: true, label: 'I have looked at it', form: stepForm(c, 'look', 'Mark as looked at', redraw, (f) => { const n = noteBox(f); return { body: () => ({ note: n() }) }; }) }, refuse, name('It was another driver')]); }
-    else { say(c.rules?.ask_by_text === 'on' ? 'Ask the driver yourself, or send him the text.' : 'Ask the driver yourself. The app sends him nothing from this page.'); actions(p.body, [ask('Ask the driver'), refuse, name('It was another driver')]); }
+/* Minutes since Dubai midnight of an instant, and its Dubai day — through
+   tz.js, never by adding four hours to a UTC clock (test/timezone.test.mjs). */
+const dayOf = (ms) => dubaiDay(new Date(ms));
+const minOf = (ms) => { const c = dubaiClock(new Date(ms)); return c.hour * 60 + c.minute; };
+/* HH:MM in Dubai, for the pages that print a ride's times. */
+export const clockOf = (ms) => dubaiClock(new Date(ms)).hhmm;
+
+/* Every reading on both sides of the split, folded into rides BY THE
+   SERVER'S OWN RULE (the response's dedupe_rule): a ride is the reading the
+   server counts once — FMS trip seat count before CABMAN before FMS live — and
+   its time and distance are that reading's. Every other reading is attached
+   to the counted one on the same car it overlaps most, and only lends the
+   ride its strength: a ride is NAMED if any reading of it names this person.
+   Built this way the rides here are the rides the Unauthorized trips tab
+   counts, and a ride its readings disagree about is said, not resolved. */
+export function ridesOf(res) {
+  if (!readable(res)) return null;
+  const segs = [
+    ...(res.attributed.rows || []).map((r) => ({ ...r, _side: 'named' })),
+    ...((res.also_a_candidate && res.also_a_candidate.rows) || []).map((r) => ({ ...r, _side: 'candidate' })),
+  ].filter((r) => r.started_at && r.plate)
+    .map((r) => ({ ...r, _s: Date.parse(r.started_at), _e: Date.parse(r.ended_at || r.started_at) }));
+  const anchors = segs.filter((g) => g.counts_once !== false);
+  const rides = anchors.map((a) => ({ plate: a.plate, start: a._s, end: Math.max(a._s, a._e), anchor: a, segs: [a] }));
+  const overlap = (a, b) => Math.max(0, Math.min(a._e, b.end) - Math.max(a._s, b.start));
+  for (const g of segs.filter((x) => x.counts_once === false)) {
+    let best = null; let most = 0;
+    for (const r of rides) {
+      if (r.plate !== g.plate) continue;
+      const o = overlap(g, r);
+      if (o > most || (o === most && o > 0 && best && Math.abs(r.start - g._s) < Math.abs(best.start - g._s))) { best = r; most = o; }
+    }
+    /* A reading the server counted under no ride is its own — it should not
+       happen, and dropping it would hide a journey. */
+    if (best) best.segs.push(g);
+    else rides.push({ plate: g.plate, start: g._s, end: Math.max(g._s, g._e), anchor: g, segs: [g] });
   }
-  return p;
-}
-/* What the passenger paid: the box starts empty, always. */
-function agreeForm(host, c, redraw) {
-  const f = form(host); f.dataset.form = 'agree';
-  const amt = input(f, 'What the passenger paid (AED)', { mode: 'decimal', placeholder: '0.00', key: 'amount', hint: est(c) ? `Such a trip usually pays ${est(c)}.` : 'We have no booking like it to compare with.' });
-  const way = select(f, 'How he will pay it', [{ code: '', label: 'Choose' }, ...WAYS], { key: 'way' }); const n = noteBox(f); whoField(f);
-  const s = saveLine(f, { label: 'Agree', path: '/api/unbooked/case/step',
-    check: () => [...(digits(amt.value) > 0 ? [] : ['Write the amount in AED.']), ...(way.value ? [] : ['Choose how he will pay it.'])],
-    body: () => ({ case_id: c.id, step: 'agree', amount: amt.value.trim(), way: way.value, note: n() }), done: async (out) => { SAID = [out.say, out.warning].filter(Boolean); await redraw(); } });
-  amt.oninput = () => { const v = digits(amt.value); s.save.textContent = v > 0 ? `Agree ${aed(v)}` : 'Agree'; };
-}
-/* The driver, from the list of people: a typed name cannot settle who it is. */
-function driverBox(f) {
-  const i = input(f, 'The driver', { list: 'ub-people', placeholder: 'Type a name', key: 'person' }); i.autocomplete = 'off';
-  const dl = el('datalist'); dl.id = 'ub-people'; i.after(dl); const by = new Map();
-  read('/api/ledger/people').then((d) => { for (const p of d.people || []) if (p.person_id != null) { const k = by.has(p.name) ? `${p.name} (${p.person_id})` : p.name; by.set(k, p.person_id); }
-    dl.innerHTML = [...by.keys()].map((k) => `<option value="${esc(k)}"></option>`).join(''); }).catch(() => { i.placeholder = 'The list of drivers could not be read'; });
-  return { id: () => by.get(i.value.trim()) || null, name: () => i.value.trim() };
+  for (const r of rides) {
+    const a = r.anchor;
+    r.named = r.segs.some((g) => g._side === 'named');
+    r.mixed = r.named && r.segs.some((g) => g._side === 'candidate');
+    /* The strongest rung any reading names this person on, and its working. */
+    const best = [...r.segs].sort((x, y) => (STRENGTH[y.attribution_tier] ?? -1) - (STRENGTH[x.attribution_tier] ?? -1))[0];
+    r.tier = best.attribution_tier;
+    r.evidence = best.attribution_evidence || null;
+    r.km = a.distance_km != null ? Number(a.distance_km) : null;
+    r.from = a.start_place?.area || r.segs.find((g) => g.start_place?.area)?.start_place?.area || null;
+    r.to = a.end_place?.area || r.segs.find((g) => g.end_place?.area)?.end_place?.area || null;
+    r.sources = [...new Set(r.segs.map((g) => g.source_label || g.source))];
+    r.source = a.source;
+    /* WHAT A PERSON CAN ACT ON, from the reading the ride counts (its time
+       and kilometres are that reading's, so its money and its gap are too).
+       The day page printed none of these although every row carries them:
+       the seat count (a sensor reading, not an inference), the fares the
+       fleet did not take at its own AED/km over these kilometres, and how
+       far the nearest booking was. A second reading only fills the seat
+       count when the counted one has none. Each is null when unknown, and
+       a page omits a null rather than print it as zero. */
+    const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    r.passengers = num(a.passengers) ?? r.segs.map((g) => num(g.passengers)).find((v) => v != null) ?? null;
+    r.forgone = num(a.forgone_aed);
+    r.rate = num(a.aed_per_km);
+    r.rateBasis = a.rate_basis || null;
+    r.channels = a.channels_checked ? String(a.channels_checked).split(',').map((s) => s.trim()).filter(Boolean) : [];
+    /* THE NEAREST BOOKING, AS THE RECONCILER JUDGED IT — including whether it
+       ever ran. A cancelled order is a moment, not a ride (src/reconcile.js
+       nearestWords, test/nearest_cancelled.test.mjs): "nearest booking 0m
+       away · Bolt" is exactly what the operator read on 2026-10-14 as "it's a
+       bolt trip, not unauthorized", when 16 of the 17 such bookings were
+       cancelled. The reconciler's own reason says so in words the test pins
+       ("…a bolt booking that never ran — the driver cancelled after
+       accepting it; requested 12 min before…"); a verdict stored before that
+       wording is caught by the booking's own status instead. */
+    const reason = String(a.verdict_reason || '');
+    const never = reason.match(/booking that never ran — ([^;]+)/);
+    const st = String(a.nearest_booking?.status || '').toLowerCase().replace(/^optional_ride_/, '');
+    const didNotRun = !!never || /cancel|no_show|did_not|reject|not_completed/.test(st);
+    r.nearest = num(a.nearest_gap_min) != null
+      ? { platform: a.nearest_platform || null, gapMin: num(a.nearest_gap_min), ranNot: didNotRun,
+        why: never ? never[1].trim() : (didNotRun && st ? `status ${st.replace(/_/g, ' ')}` : null) }
+      : null;
+    r.day = dayOf(r.start);
+    /* The pieces on each Dubai day, for a 24-hour axis: a ride across
+       midnight is drawn on both days, each piece to its own edge. */
+    r.pieces = [];
+    let s = r.start;
+    for (;;) {
+      const d = dayOf(s);
+      const dayEnd = Date.parse(`${d}T00:00:00+04:00`) + 864e5;
+      const e = Math.min(r.end, dayEnd);
+      r.pieces.push({ day: d, s: minOf(s), e: e >= dayEnd ? 1440 : minOf(e) });
+      if (e >= r.end) break;
+      s = e;
+    }
+  }
+  return rides.sort((x, y) => x.start - y.start);
 }
 
-/* ── the money of one case ──────────────────────────────────────────────── */
-function moneyPanel(c, redraw) {
-  const p = panel('The money', 'Only money that has arrived counts as revenue.', 'ub-money');
-  p.body.append(statement([
-    { label: 'Agreed', value: aed(c.agreed), note: c.agreed_way ? WAY_LABEL[c.agreed_way] : null }, { label: 'Received', value: `−${aed(c.received)}` },
-    c.written_off ? { label: 'Written off', value: `−${aed(c.written_off)}` } : null, { kind: 'total', label: 'Still to come', value: aed(c.still) }]));
-  const rows = c.money.filter((m) => m.reverses_id == null);
-  if (rows.length) {
-    const t = tableFrom(rows, [
-      { label: 'Day', key: 'received_on', render: (m) => esc(dayStr(m.received_on)) },
-      { label: 'What', key: 'kind', render: (m) => `${m.kind === 'received' ? esc(WAY_LABEL[m.way] || 'Received') : 'Written off'}<div class="dim">${esc([m.receipt_no && `receipt ${m.receipt_no}`, m.bank_ref && `reference ${m.bank_ref}`, m.note].filter(Boolean).join(', '))}${m.proof_sha ? ` <a href="/api/ledger/receipt/${esc(m.proof_sha)}" target="_blank" rel="noopener">photo</a>` : ''}</div>` },
-      { label: 'AED', key: 'amount', num: true, render: (m) => (m.undone ? `<s>${esc(money(m.amount))}</s> undone` : esc(money(m.amount))) },
-      { label: 'Recorded by', key: 'by_whom', render: (m) => esc(m.by_whom) },
-      ...(mayTakeMoney() ? [{ label: 'Action', render: (m) => (m.undone ? '' : `<button class="btn g-act" type="button" data-undo="${esc(m.id)}">Undo</button>`) }] : []),
-    ], { compact: true });
-    t.addEventListener('click', (ev) => {
-      const b = ev.target.closest('button[data-undo]'); if (!b) return; const tr = b.closest('tr'); const open = tr.nextElementSibling?.classList.contains('g-formrow'); t.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (open) return;
-      const fr = el('tr', 'g-formrow'); const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr); const f = form(td); const n = askNote(f, 'What was wrong with it'); whoField(f);
-      saveLine(f, { label: 'Undo this entry', path: '/api/unbooked/money/undo', check: n.check, body: () => ({ money_id: Number(b.dataset.undo), note: n.value(), dry_run: false }), cancel: () => fr.remove(), done: async (o) => { SAID = [o.say]; await redraw(); } });
-    });
-    p.body.append(t);
-  }
-  if (mayTakeMoney() && c.still > 0 && !c.choose_one) {
-    const bar = actions(p.body, [{ key: 'write-off', label: 'This money will not come', form: (f, shut) => {
-      const a = input(f, 'Amount to write off (AED)', { value: Number(c.still).toFixed(2), mode: 'decimal', key: 'amount' }); const n = askNote(f, 'Why it will not come'); whoField(f);
-      f.append(el('p', 'depnote g-wide', `Somebody other than ${esc(c.decided_by || 'the one who agreed it')} must do this.`));
-      saveLine(f, { label: 'Write it off', path: '/api/unbooked/money', check: () => [...(digits(a.value) > 0 ? [] : ['Write the amount.']), ...n.check()], cancel: shut,
-        body: () => ({ case_id: c.id, kind: 'written_off', amount: a.value.trim(), note: n.value(), dry_run: false }), done: async (o) => { SAID = [o.say]; await redraw(); } }); } }]);
-    const go = el('a', 'btn primary', `Take the ${esc(aed(c.still))}`); go.href = href('recovered-trip', c.id); bar.prepend(go);
-  }
-  return p;
+/* One line saying what a ride is, for a title or a list. */
+export function rideWords(r, { clock }) {
+  const when = `${clock(r.start)}–${clock(r.end)}`;
+  const where = r.from || r.to ? ` · ${r.from || 'unnamed ground'} → ${r.to || 'unnamed ground'}` : '';
+  const km = r.km != null ? ` · ${r.km.toFixed(1)} km` : '';
+  const rung = r.mixed
+    ? 'named by one sensor reading, one of several by the other'
+    : r.named ? RUNG[r.tier] || r.tier : RUNG.ambiguous;
+  return { when, line: `unbooked journey ${when} · ${r.plate}${km}${where} — ${rung}`, rung };
 }
 
-const unitWords = (u, v) => (u === '%' ? `${fmt(v)}%` : u === 'AED' ? aed(v) : u === 'km' ? `${fmt(v)} km` : countOf(v, u.replace(/s$/, '')));
-/* ── places and rules ───────────────────────────────────────────────────── */
-async function renderSetup(root) {
-  root.innerHTML = '';
-  root.append(tabBar(TABS.map(([id, label]) => ({ id, label })), 'setup', (id) => href('to-review', id === 'review' ? null : id)));
-  const host = el('div'); root.append(host); loading(host);
-  let d;
-  try { d = await read('/api/unbooked/setup'); } catch (e) { if (e?.name === 'WithheldError') throw e; host.innerHTML = ''; host.append(note(`The rules could not be read: ${e.message}`, 'err')); return; }
-  if (!root.isConnected) return;
-  host.remove(); const redraw = () => renderSetup(root); const said = SAID; SAID = null;
-  for (const s of said || []) root.append(note(s, 'ok'));
-
-  const r = panel('The rules', 'Each has the day it starts. A change never touches what was decided under the old one.', 'ub-rules'); root.append(r.panel);
-  const guessed = d.rules.filter((x) => x.assumed).length;
-  if (guessed) r.body.append(note(`${countOf(guessed, 'rule')} ${plural(guessed, 'is', 'are')} still the plan’s own figure. Nobody has confirmed ${plural(guessed, 'it', 'them')} yet.`));
-  const shown = (x) => (RULE[x.code].kind === 'day' ? longDay(x.value) : RULE[x.code].kind === 'switch' ? (x.value === 'on' ? 'On' : 'Off') : unitWords(RULE[x.code].unit, Number(x.value)));
-  const t = tableFrom(d.rules, [
-    { label: 'Rule', key: 'code', render: (x) => `<b>${esc(RULE[x.code].label)}</b><div class="dim">${esc(RULE[x.code].says)}</div>` },
-    { label: 'Now', key: 'value', render: (x) => esc(shown(x)) },
-    { label: 'Set by', key: 'assumed', render: (x) => { const next = x.history.find((h) => h.from_day > today()); const cur = x.history.find((h) => h.from_day <= today());
-      return `${x.assumed ? '<span class="g-none">assumed, nobody has set it</span>' : `${esc(cur?.set_by || '')}<div class="dim">since ${esc(dayStr(cur?.from_day))}${cur?.note ? `: ${esc(cur.note)}` : ''}</div>`}${next ? `<div class="dim">${esc(shown({ ...x, value: next.value }))} from ${esc(dayStr(next.from_day))}</div>` : ''}`; } },
-    ...(canDo('cash.policy') ? [{ label: 'Action', render: (x) => `<button class="btn g-act" type="button" data-rule="${esc(x.code)}">Change</button>` }] : []),
-  ], { compact: true, cards: true, cardLead: 'code' });
-  t.addEventListener('click', (ev) => {
-    const b = ev.target.closest('button[data-rule]'); if (!b) return; const tr = b.closest('tr'); const open = tr.nextElementSibling?.classList.contains('g-formrow'); t.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (open) return;
-    const rule = RULE[b.dataset.rule]; const cur = d.rules.find((x) => x.code === rule.code); const fr = el('tr', 'g-formrow'); const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr); const f = form(td);
-    const v = rule.kind === 'switch' ? choice(f, rule.label, [{ code: 'on', label: 'On' }, { code: 'off', label: 'Off' }], { value: cur.value, key: 'value' })
-      : input(f, `${rule.label}${rule.unit ? ` (${rule.unit})` : ''}`, { type: rule.kind === 'day' ? 'date' : 'text', mode: rule.kind === 'number' ? 'numeric' : null, value: String(cur.value), key: 'value' });
-    const from = input(f, 'It starts on', { type: 'date', value: today(), min: today(), key: 'from_day' }); const n = askNote(f, 'Why it changes'); whoField(f);
-    saveLine(f, { label: 'Save the rule', path: '/api/unbooked/rule', check: n.check, body: () => ({ code: rule.code, value: v.value, from_day: from.value, note: n.value() }), cancel: () => fr.remove(), done: async (o) => { SAID = [o.say]; await redraw(); } });
-  });
-  r.body.append(t);
-
-  const pl = panel('Known places', 'A trip that starts or ends here is counted, and nobody is asked about it. A garage’s pin comes from the Garage page.', 'ub-places'); root.append(pl.panel);
-  if (!d.places.length) pl.body.append(note('No place is known yet. Add the yard and the staff housing first: a trip home is not a paid trip.', 'warn'));
-  else {
-    const pt = tableFrom(d.places, [
-      { label: 'Place', key: 'name', render: (x) => `<b>${esc(x.name)}</b><div class="dim">${esc(PLACE_LABEL[x.kind] || x.kind)}</div>` },
-      { label: 'Around it', key: 'radius_m', num: true, render: (x) => `${fmt(x.radius_m)} m` },
-      { label: 'Pin', key: 'lat', render: (x) => (x.lat == null || levelOf('LOC') !== 'F' ? '<span class="g-none">not shown to your role</span>' : `<a href="https://www.google.com/maps?q=${esc(x.lat)},${esc(x.lng)}" target="_blank" rel="noopener">See it on the map</a>`) },
-      ...(mayDecide() ? [{ label: 'Action', render: (x) => (String(x.id).startsWith('p') ? `<button class="btn g-act" type="button" data-gone="${esc(x.id)}">Remove</button>` : `<a class="btn g-act" href="${esc(href('garage'))}">Garage page</a>`) }] : []),
-    ], { compact: true });
-    pt.addEventListener('click', async (ev) => { const b = ev.target.closest('button[data-gone]'); if (!b) return;
-      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Press again to remove'; return; }
-      const who = recorder(); if (!who) { pl.body.append(note('Say who is recording this, in the form below.', 'warn')); return; }
-      const o = await send('/api/unbooked/place', { remove: b.dataset.gone, by: who }); if (o.error) pl.body.append(note(o.error, 'err')); else { SAID = [o.say]; await redraw(); } });
-    pl.body.append(pt);
+/* What the seat sensor watched, in a sentence, so a day with no mark is
+   never read as a day with nothing on it. */
+export function coverageWords(cov) {
+  if (!cov) return 'What the seat sensor watched could not be read.';
+  if (!cov.days_in_window) return '';
+  if (!cov.days_with_data) {
+    return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held'} in this window, `
+      + 'so an unbooked journey could not have been seen — no mark here means nothing was watched, not nothing happened.';
   }
-  if (mayDecide()) {
-    const f = form(pl.body); f.dataset.form = 'place';
-    f.append(el('p', 'g-formhead g-wide', 'Add a place'));
-    const kind = select(f, 'What it is', [{ code: '', label: 'Choose' }, ...PLACE_KINDS.filter((k) => k.code !== 'garage')], { key: 'kind' }); const name = input(f, 'Name', { key: 'name', placeholder: 'Main yard' });
-    const pin = input(f, 'Pin from the map', { key: 'pin', placeholder: '25.1234, 55.1234', hint: 'In Google Maps, press and hold the place, then copy the two numbers.' }); const rad = input(f, 'Distance around it (meters)', { value: '200', mode: 'numeric', key: 'radius' }); whoField(f);
-    const two = () => pin.value.split(/[,\s]+/).filter(Boolean);
-    saveLine(f, { label: 'Add the place', path: '/api/unbooked/place', check: () => [...(kind.value ? [] : ['Choose what it is.']), ...(name.value.trim() ? [] : ['Give it a name.']), ...(two().length === 2 ? [] : ['Paste the two numbers of the pin.'])],
-      body: () => ({ kind: kind.value, name: name.value.trim(), lat: two()[0], lng: two()[1], radius_m: rad.value.trim() }), done: async (o) => { SAID = [o.say]; await redraw(); } });
-  }
-  pageFoot({ basis: 'PowerDrive does not send where its charging sites are, so each one is added here by hand.', colophon: ['Places and rules', 'Unauthorized trips'] }, root);
+  return `The seat sensor watched ${cov.days_with_data} of ${cov.days_in_window} days `
+    + `of ${cov.scope || 'the cars this person held'}`
+    + (cov.days_with_data < cov.days_in_window ? '; a day it did not watch can carry no mark' : '') + '.';
 }
+
+/* The server returns at most 400 readings, newest first, and says
+   `truncated` when it hit the cap (api/unauthorized_routes.js). Days older
+   than the oldest reading returned can then carry rides nothing here marks,
+   so the pages say where the answer stops instead of letting a bare early
+   day read as a clean one. '' when the answer is whole. */
+export function truncationWords(res) {
+  if (!res || !res.truncated) return '';
+  const all = [...((res.attributed && res.attributed.rows) || []), ...((res.also_a_candidate && res.also_a_candidate.rows) || [])];
+  const oldest = all.map((r) => Date.parse(r.started_at)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+  const from = oldest != null ? dayOf(oldest) : null;
+  return `The server returned only its newest ${all.length} sensor readings${from ? `, reaching back to ${from}` : ''}; `
+    + `${from ? 'a day before that' : 'an earlier day'} can carry a journey that is not marked here.`;
+}
+
+export const todayDubai = () => dubaiDay();

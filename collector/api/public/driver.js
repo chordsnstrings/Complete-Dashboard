@@ -21,7 +21,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   sourceLabel, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen, verdict, foldRows,
   avatar,
   alertRateFigure, splitAlerts, standingNote,
-  UBER_FARE_WHY, dialable, segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, sourceToken, chanChip } from './ui.js';
+  UBER_FARE_WHY, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, sourceToken, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
 import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile } from './moneytiles.js';
 import { CHANNEL_ORDER } from './tokens.js';
@@ -67,6 +67,7 @@ import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, ca
 import { drawWhereMoneyWent } from './earnwhere.js';
 /* The Earnings tab's At a glance, from the money statement (FIX-STATUS WTM1b). */
 import { earnGlance, statementCarriesMoney } from './earnglance.js';
+import { tabUnauthorized } from './driver_unauthorized.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { makeMap, fitTo } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
@@ -284,7 +285,7 @@ function startScatter(host, days) {
    and a single tally of them is the number that would get quoted (see the
    long note on total_basis in api/unauthorized_routes.js). None of it is
    drawn as the person's trip, and the working behind each ride is on the
-   Unexplained trips tab, linked.
+   Unauthorized trips tab, linked.
 
    A failed request says so and claims nothing; a role without ACCUSE is told
    its role does not see this; a day the seat sensor did not watch is said. */
@@ -353,7 +354,7 @@ async function unbookedOnBars(barsHost, host, id, prof) {
   const cand = rides.filter((r) => !r.named);
   const byTier = (t) => named.filter((r) => r.tier === t).length;
   const mixed = named.filter((r) => r.mixed).length;
-  const link = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'unauthorized')}">Unexplained trips ↗</a>`;
+  const link = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'unauthorized')}">Unauthorized trips ↗</a>`;
   const said = !rides.length
     ? `No journey that no channel booked names this person, or lists them among those who held the car, in this window. ${esc(coverageWords(res.coverage))}`
     : esc(`Journeys no channel booked, on the cars this person held: ${countOf(named.length, 'ride')} where they are named beside it`
@@ -3294,7 +3295,7 @@ async function tabTrips(root, id) {
      sitting in somebody's list of trips is read as something they did, and on a
      page that mixes them a maybe becomes an accusation the moment anybody
      screenshots it. They are one click away, under their own heading and their
-     own count, on the Unexplained trips tab — and the caption under this table
+     own count, on the Unauthorized trips tab — and the caption under this table
      says how many there are so the number is never hidden, only kept out of a
      list it would change the meaning of.
 
@@ -3342,11 +3343,11 @@ async function tabTrips(root, id) {
     return empty(p.body, 'No trip on any channel for this driver in this window. Widen the range above '
       + '— this person may simply not have worked in it. '
       + (!un
-        ? 'The unexplained-journey list could not be loaded, so nothing here says whether there '
+        ? 'The list of unauthorized trips could not be loaded, so nothing here says whether there '
         + 'were any.'
         : cov && cov.days_with_data === 0
           ? 'No seat-occupancy evidence from CABMAN DT or FMS covers this window either, so this is '
-          + 'not a record of no unexplained journeys — it is an absence of the sensor that would '
+          + 'not a record of no unauthorized trips: no sensor was there that would '
           + `find them. ${cov.note || ''}`
           : 'No journey with no booking against it is attributed to them here either.'));
   }
@@ -3401,7 +3402,7 @@ async function tabTrips(root, id) {
     { label: 'Requested', key: 'requested_at', render: (r) => (r.kind === 'unexplained'
       ? `<span style="display:block;margin-bottom:3px">${pill('no booking', 'bad',
         `${segSourceLabel(r)} saw a passenger aboard and no channel booked the journey. The name `
-        + 'beside it is an inference, not a trip record — open the Unexplained trips tab for the '
+        + 'beside it is an inference, not a trip record — open the Unauthorized trips tab for the '
         + 'rule that named this person and the measurement behind it.')}</span>`
         + tripTime(r.plate, r.requested_at)
         /* Which provider saw it, and when it ended by that provider's clock:
@@ -3421,7 +3422,7 @@ async function tabTrips(root, id) {
        sized by its own heading and anything longer widens the table. */
     { label: 'Platform', key: 'platform', render: (r) => (r.kind === 'unexplained'
       ? '<span class="ent-off" title="no channel booked this journey — that is what makes it '
-        + 'unexplained, and it is measured against bolt, hotel, uber and yango alike">none</span>'
+        + 'unauthorized, and it is measured against bolt, hotel, uber and yango alike">none</span>'
       : sourceLabel(r.platform)) },
     { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     /* A BOOKING'S ADDRESS AND A SEGMENT'S PLACE ARE NOT THE SAME CLAIM.
@@ -3670,7 +3671,7 @@ async function tabTrips(root, id) {
     if (droppedUn) {
       caps.push(`${fmt(droppedUn)} of the journeys with no booking against them are older than `
         + `the ${fmt(DRAW)} rows drawn here and are NOT in this table — they are on the `
-        + 'Unexplained trips tab, in full, with the rule that named this person on each');
+        + 'Unauthorized trips tab, in full, with the rule that named this person on each');
     }
     /* Both numbers, always: how many are loaded, and how many exist. "The
        server sent the 500 newest" is true and unusable — 500 of how many?
@@ -3696,12 +3697,12 @@ async function tabTrips(root, id) {
       host.append(el('p', 'cap', amb
         ? `${fmt(amb)} further ${plural(amb, 'journey', 'journeys')} with no booking happened on a `
           + 'car this person held that day, alongside somebody else — nothing in the record says '
-          + 'which of them was driving, so they are not in this list. They are on the Unexplained '
+          + 'which of them was driving, so they are not in this list. They are on the Unauthorized '
           + 'trips tab, under their own heading.'
         : 'No journey with no booking against it has this person as one of several candidates in '
           + 'this window — every one that touches them is in the list above, named.'));
     } else {
-      host.append(el('p', 'cap', 'The unexplained-journey list could not be loaded, so this table is '
+      host.append(el('p', 'cap', 'The list of unauthorized trips could not be loaded, so this table is '
         + 'bookings only. That is a failure of the request, not a finding about this driver.'));
     }
 
@@ -3741,7 +3742,7 @@ async function tabTrips(root, id) {
       ? `${fmt(nb)} of ${fmt(total)} bookings loaded`
       : `${fmt(nb)} ${plural(nb, 'booking')}`;
     const unsaid = !un
-      ? 'unexplained journeys could not be loaded'
+      ? 'unauthorized trips could not be loaded'
       : `${fmt(nu)} with no booking`;
     const filtered = n === rows.length ? '' : `${fmt(n)} of ${fmt(rows.length)} shown · `;
     bar.querySelector('#tn').textContent = `${filtered}${loaded} · ${unsaid}`;
@@ -3757,23 +3758,11 @@ async function tabTrips(root, id) {
   pageFoot({ colophon: [windowLabel(), `${fmt(bookings.length)} ${plural(bookings.length, 'booking')}`] }, root);
 }
 
-/* ── unexplained journeys: the pieces the two tabs share ──────────────────
-   An unauthorized trip is, BY DEFINITION, a journey with no booking against
-   it. There is therefore no record naming its driver — if there were, the
-   reconciler would have matched it and the verdict would not be
-   `unauthorized`. So every name rendered below is an INFERENCE, and naming
-   the wrong person accuses an innocent employee of theft.
-
-   These helpers exist because the SAME journey is rendered on two tabs — its
-   own tab below, and interleaved with the bookings on Trips — and a journey
-   that reads one way here and another way on the tab beside it is two claims
-   about one fact.
-
-   segPlace and segForgone are lifted from api/public/segments.js rather than
-   imported: both are module-private there and that file is the segments view,
-   which this change does not own. A copy carrying this note is cheaper than
-   widening another view's exports, and both copies render the same jsonb the
-   same SQL builds — api/place_sql.js placeEnds() and forgone(). */
+/* ── a place on the Trips tab's unbooked rows ─────────────────────────────
+   A journey no platform booked carries only a coordinate, and the area name
+   beside it comes from the fleet's own trip endpoints (api/place_sql.js).
+   The tab that lists these journeys, with the rule behind each name, is
+   ./driver_unauthorized.js. */
 const segPlace = (place, lat, lng) => {
   if (place && place.area) {
     const votes = place.votes == null ? '' : ` · ${fmt(place.votes)} of ${fmt(place.seen ?? place.votes)}`
@@ -3792,456 +3781,6 @@ const segPlace = (place, lat, lng) => {
   return '<span class="ent-off" title="the fleet has never driven near enough to this spot '
     + `to have a name for it">${esc(Number(lat).toFixed(3))}, ${esc(Number(lng).toFixed(3))}</span>`;
 };
-const segPlaces = (r) => '<span style="white-space:nowrap">'
-  + segPlace(r.start_place, r.start_lat, r.start_lng)
-  + '<span class="dim"> → </span>'
-  + segPlace(r.end_place, r.end_lat, r.end_lng) + '</span>';
-
-/* AED, and never under the word cost: it is the revenue those kilometres would
-   have earned had they been sold. The rate is on the row so the tooltip can
-   state it — a money figure whose rate is unstated is what this product spent
-   a month removing from its money pages. */
-const segForgone = (r) => (r.forgone_aed == null
-  ? `<span class="ent-off" title="${esc(r.rate_basis || 'no distance was measured across this interval')}">—</span>`
-  : `<span title="${esc(r.rate_basis || '')}">${money(r.forgone_aed)}</span>`);
-
-/* The journey's own clock, and the car's replay of the day behind it. Linked
-   through tripTime() — the same destination a booking's timestamp gives on the
-   Trips tab — because the first thing an operator does with a journey nobody
-   booked is watch the car drive it. */
-/* With its provider: CABMAN DT, FMS's live seat count or an FMS journey. A
-   ride two providers saw is two rows, each with its own times. */
-const segWhen = (r) => tripTime(r.plate, r.started_at)
-  + `<span class="dim"> → ${esc(timeStr(r.ended_at))}</span>`
-  + (r.duration_min == null ? '' : `<span class="dim"> · ${fmt(r.duration_min)} min</span>`)
-  + `<span class="dim" style="display:block;font-size:11px">${esc(segSourceLabel(r))}</span>`;
-
-/* WHICH RULE NAMED THIS PERSON, IN FOUR WORDS.
-   The tier pill is deliberately UNCOLOURED, and that is not an oversight.
-   Every other pill in this product encodes good or bad; a colour ramp down a
-   column of tiers would rank people by how strongly the product suspects them,
-   which is precisely the choice api/unauthorized_sql.js's ladder refuses to
-   make. The distinction is carried in words, and the working is in the
-   evidence column beside it. */
-/* FIVE RUNGS. `last_trip` — the operator's own rule, and the rung that carries
-   most of this list — was added to the ladder in api/unauthorized_sql.js and
-   this map was not updated with it, so a row on it rendered its raw key. */
-const TIER_LABEL = { bracketed: 'named by time', last_trip: 'last trip on the car',
-  sole_custodian: 'sole custodian', ambiguous: 'one of several', unknown: 'nobody named' };
-const tierPill = (r, means) => pill(TIER_LABEL[r.attribution_tier] || r.attribution_tier || '—',
-  null, means?.[r.attribution_tier] || null);
-
-/* THE EVIDENCE, ON THE SCREEN AND NOT IN A TOOLTIP.
-   ─────────────────────────────────────────────────────────────────────────
-   api/public/ui.js says it about pills — "a fact a reader has to hover to find
-   is a fact most readers never see" — and it matters more here than anywhere
-   else in the product: the sentence IS the claim. api/public/segments.js clips
-   its `Why` column to eighty characters because a reconciler's reason is
-   context; this is the working behind a name beside a theft, and a reader has
-   to be able to check it against the car's own trip list without first
-   discovering that there is something to check.
-
-   Everything the endpoint deliberately keeps OUT of the candidate list is
-   printed here, dimmed and labelled: the clock skew that made time unusable,
-   Uber's status feed (corroboration, never attribution), and the nearest
-   booking — which names a person for free and must never be read as one. */
-/* BOUNDED AT BOTH ENDS, AND THE LOWER BOUND IS THE ONE THAT WAS MEASURED.
-   ─────────────────────────────────────────────────────────────────────────
-   A max-width alone was wrong, and the first render of this tab proved it. On
-   the ambiguous table — which carries a Candidates column holding two full
-   names — the browser gave the evidence column the width left over, which was
-   about four characters: the sentence wrapped to roughly a hundred lines and
-   each row stood 300 pixels tall. A max-width tells a table what a cell may
-   not exceed and says nothing about what it must claim, and the table's own
-   algorithm will always spend the width on the columns that cannot wrap.
-
-   So the span carries a min-width as well. The cell then claims a readable
-   measure, the table gets wider than the panel, and .tscroll scrolls it
-   sideways with the fade cue api/public/ui.js scrollCue() draws — which is the
-   behaviour every wide table in this product already has, and is far better
-   than a legible-in-principle sentence nobody can read. */
-const EV = 'display:block;min-width:30ch;max-width:56ch';
-/* THE ONE SENTENCE THAT MUST NEVER BE A TOOLTIP STAYS IN THE CELL; the rest
-   goes behind a disclosure.
-   ─────────────────────────────────────────────────────────────────────────
-   Measured in Chromium on a driver with one attributed journey: at 1,440px the
-   row stood 284px tall with the evidence column at 377px; at 1,280px the same
-   ONE row was 418px tall with the column squeezed to 271px — more than a third
-   of the viewport for one journey, with every other cell floating in ~200px of
-   vertical whitespace. Four stacked paragraphs in a cell bounded at 30ch set
-   the height of the whole row. The attribution sentence is the claim and stays
-   on the screen; the clock skew, the status feed and the nearest booking are
-   context and open on demand. */
-const segMore = (html, n) => (html
-  ? `<details style="margin-top:4px"><summary class="dim" style="cursor:pointer">`
-    + `${n} more note${n === 1 ? '' : 's'} on this journey</summary>${html}</details>`
-  : '');
-const segEvidence = (r) => {
-  const lines = [`<span class="wrap" style="${EV}">${esc(r.attribution_evidence
-    || 'No evidence sentence was recorded for this journey, which is itself a fault — a name '
-     + 'with no working behind it is exactly what this tab exists to prevent.')}</span>`];
-  if (r.clock_skew_min != null) {
-    lines.push(`<span class="wrap dim" style="${EV}">This tracker’s clock is ${fmt(r.clock_skew_min)} `
-      + 'minutes behind, so no booking on any channel could honestly be compared against this '
-      + 'window by time. That is why nothing here is named by time.</span>');
-  }
-  /* Rendered per row ONLY when it differs from the one hoisted to the panel.
-     driver_status_event is append-only from 2026-09-14 with no backfill, so
-     the server returns the identical sentence for essentially every row —
-     "Uber's own driver-status feed holds nothing yet, so nothing here either
-     confirms or contradicts the name above." — and the cell repeated one
-     three-line paragraph down the whole table, in the narrowest column on the
-     page, competing for width with the evidence sentence, which does differ. */
-  if (r.status_note && r.status_note !== r._hoisted_status) {
-    lines.push(`<span class="wrap dim" style="${EV}">${esc(r.status_note)}</span>`);
-  }
-  /* THE NEAREST BOOKING'S DRIVER NAME IS NOT PRINTED HERE, AND THAT IS THE
-     WHOLE POINT OF THE LINE.
-     ─────────────────────────────────────────────────────────────────────
-     This cell used to end `… The booking is on Uber, driven by <name>.` — and
-     the server's own `means` string, immediately before it, ends "…so this
-     name is deliberately absent from the candidate list above". The UI printed
-     the name the sentence had just said was withheld, and it printed it LAST,
-     directly beneath the stacked candidate list, on a panel whose warn box
-     reads "Nobody is accused here … every candidate is listed and none is
-     chosen". The nearest booking is very often one of those candidates, so a
-     reader who read the paragraph to the end was handed the tiebreaker the
-     ladder had refused to make — off a pointer whose median gap over
-     production's 106 populated rows is 97 minutes and whose maximum is 11,309,
-     and which by construction did NOT explain the journey. On production
-     nearest_trip_id is populated on 106 of 120 segments, so it fired on nearly
-     every row.
-
-     api/public/segments.js has never rendered it. Two surfaces, one ladder,
-     one claim: the platform and the gap are context and stay; the name belongs
-     on the segment page behind an explicit disclosure, not in the evidence
-     cell of a row that lists candidates. */
-  if (r.nearest_booking) {
-    const nb = r.nearest_booking;
-    lines.push(`<span class="wrap dim" style="${EV}">${esc(nb.means || '')} It is a `
-      + `${esc(sourceLabel(nb.platform))} booking. Its driver is deliberately not named here: `
-      + 'it did not explain this journey, so naming them would offer a tiebreaker the evidence '
-      + 'does not support.</span>');
-  }
-  return lines[0] + segMore(lines.slice(1).join(''), lines.length - 1);
-};
-
-/* Every candidate, in the order the server sent them — which is NAME order,
-   never trip count and never is_primary, because any ordering the evidence
-   knows is read as a ranking. Rendered through entity() so each one is
-   openable: a reader who wants to argue with a name has to be able to go and
-   look at that person. */
-const segCandidates = (r) => {
-  const c = r.attribution_candidates || [];
-  if (!c.length) {
-    return '<span class="ent-off" title="no booking on any channel names a driver for this car '
-      + 'on this day, so there is nobody to offer">nobody</span>';
-  }
-  /* ONE PER LINE, not comma-joined, and the reason is measured rather than
-     aesthetic: joined on one line the column claimed ~290px of a 1,440px page
-     and pushed the evidence sentence off the right edge of the table entirely.
-     Stacked, the column is the width of the longest single name and the
-     sentence that says "every candidate is listed; none is chosen" stays on
-     the screen beside the names it is about. It also reads as a LIST, which is
-     what it is — two people the record cannot separate, not a pair. */
-  return c.map((x) => `<span style="display:block">${entity('driver', x.id, x.name)}</span>`).join('');
-};
-
-/* One table shape for both lists, because the difference between them is the
-   HEADING and the sentence above it, never the columns. `candidates` adds the
-   column that names everyone in the frame, which is the whole content of the
-   second list and redundant in the first — there, the person whose page this
-   is IS the candidate. */
-/* THE TIER RIDES IN THE FIRST CELL AS WELL AS IN ITS OWN COLUMN.
-   ─────────────────────────────────────────────────────────────────────────
-   Seven columns, with Named-by sixth and The-evidence seventh. At phone width
-   .tscroll keeps the first three, so the two cells that QUALIFY the accusation
-   were the first to disappear behind a sideways scroll: rendered at 430px both
-   tables printed "Scroll the table sideways for 5 more columns: … Named by,
-   The evidence", and what a phone showed was a journey date, a duration and a
-   plate under a heading naming one person. A screenshot taken on a phone was a
-   list of journeys attached to a named person with every qualifier off-screen,
-   which is exactly the artefact the tier-in-front-of-the-name discipline
-   exists to prevent — and the Trips tab already solves it the same way, with
-   its "no booking" pill above the timestamp. */
-const unexplainedTable = (rows, { means, candidates = false, sortId }) => tableFrom(rows, [
-  { label: 'Journey', key: 'started_at',
-    render: (r) => `<span class="dim" style="display:block;font-size:11px" title="${
-      esc(means?.[r.attribution_tier] || '')}">${esc(TIER_LABEL[r.attribution_tier]
-      || r.attribution_tier || 'no rung reached')}</span>${segWhen(r)}` },
-  { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-  { label: 'From → to', key: 'start_place', render: segPlaces },
-  /* Null is not zero. A journey with no measured distance did not travel
-     nothing — it was not measured, and "0 km" beside an occupancy verdict is a
-     claim that the car did not move. */
-  { label: 'Distance', key: 'distance_km', num: true,
-    render: (r) => (r.distance_km == null
-      ? '<span class="ent-off" title="no distance was measured across this interval">—</span>'
-      : `${fmt(r.distance_km, 1)} km`) },
-  { label: 'Worth', key: 'forgone_aed', num: true, render: segForgone },
-  /* Keyed on the COUNT so the column sorts by how many people are in the
-     frame, but deliberately not `num`: that right-aligns the cell, and a
-     stacked list of names ragged against the right edge reads as a figure
-     rather than as a list of people. */
-  ...(candidates
-    ? [{ label: 'Candidates', key: 'attribution_candidate_count',
-      render: (r) => segCandidates(r) }]
-    : [{ label: 'Named by', key: 'attribution_tier', render: (r) => tierPill(r, means) }]),
-  { label: 'The evidence', key: 'attribution_evidence', render: segEvidence },
-], { sortable: true, sortId, defaultSort: { key: 'started_at', dir: 'desc' },
-  /* The row opens the SEGMENT, which is where the case for and against it is
-     argued in full. A name on this page that leads nowhere is a name nobody
-     can check. */
-  onRow: (r) => { location.hash = href('segment', r.plate, r.started_at, r.source ? { source: r.source } : null); } });
-
-/* ── tab: unexplained trips ───────────────────────────────────────────────
-   Asked for in these words: "we can get the unauthorized trips on the time and
-   date and we can match who drove that car using uber and put it on their
-   profile along with another tab of all unauthorized trips".
-
-   THREE DISCIPLINES, AND THEY ARE THE WHOLE DESIGN OF THIS TAB.
-
-   1. THE TWO LISTS ARE NEVER ONE TABLE. /api/driver/unauthorized returns
-      `attributed` and `also_a_candidate` as separate objects with separate
-      totals and separate sentences precisely so that a page cannot print them
-      under one heading and one count — and the count is what gets quoted. A
-      journey this person is NAMED beside and a journey they are one of three
-      people who held the car on are two different claims about them, and
-      mixing them turns a maybe into an accusation. Two panels, the second
-      below the first, under a heading that says in words that no claim is
-      being made.
-
-   2. AN EMPTY TAB IS NEVER AN EXONERATION. When CABMAN was the only seat
-      sensor — a five-minute realtime poll with no history, Ecosine only —
-      27 of 108 days over 2026-06-01..2026-09-16 carried any segment at all.
-      Since 2026-09-23 FMS is a second provider (its live seat count from that
-      day, its journeys about two years deep but judged only over windows the
-      reconciler has run), and Egari is covered by FMS. Coverage is still
-      partial and still uneven, so "nothing found" and "nothing was looked at"
-      are different facts about a person, and coverage.note — which states
-      which one this is, per provider — is printed ABOVE the tables rather than
-      under them. The empty state says which of the two it is and never
-      implies a check that did not run.
-
-   3. THE CONTRACT TRAVELS WITH THE NAMES. `note` on the response is the
-      sentence that says every name here is an inference; it is rendered on the
-      page, not left in the JSON. */
-async function tabUnauthorized(root, id) {
-  const p = panel('Journeys with no booking against them',
-    'What the seat sensor saw with a passenger aboard that no channel booked — and the rule '
-    + 'that put this person’s name beside it');
-  root.append(p.panel); loading(p.body);
-
-  let res;
-  try { res = await qAll('/api/driver/unauthorized', { id }); }
-  catch (e) {
-    p.body.innerHTML = '';
-    /* ABSENT WITH A REASON, and the reason is about US. A failed request and a
-       driver with no unexplained journey are different facts, and a blank
-       panel is indistinguishable from the second. */
-    p.body.append(note('The unexplained-journey list could not be loaded just now. This says '
-      + 'nothing about whether this person has any — the request for it failed.', 'warn'));
-    return;
-  }
-
-  /* A 200 CARRYING THE WRONG BODY IS A FAILURE, NOT A MEASURED EMPTINESS.
-     ───────────────────────────────────────────────────────────────────────
-     The try/catch above defends against a THROWN request. It does nothing
-     about a response that arrives 200 with a shape this tab cannot read — a
-     bare `[]` from a mock's catch-all route, a proxy or a cache that rewrote
-     the body, a deploy where the endpoint is not there yet. The three
-     `res.x || {…}` defaults below silently converted that into a clean record:
-     cov.days_with_data came back `undefined`, so the `=== 0` test further down
-     was FALSE and the page took the "we looked and found nothing" branch
-     instead of the "nothing was looked at" branch, and then printed two
-     positive factual claims about data it had never fetched — "No unexplained
-     journey in this window names this person, across the 0 of 0 days the seat
-     sensor actually watched. That is what was measured" and "On every
-     unexplained journey in this window where this person held the car, the
-     record named them alone or named somebody else."
-
-     Every driver in the fleet, exonerated in writing by a request that
-     returned nothing. So the shape is checked, and a body that does not carry
-     it takes the same path a thrown request takes. */
-  if (!res || !res.attributed || !res.attributed.rows || !res.coverage) {
-    p.body.innerHTML = '';
-    p.body.append(note('The unexplained-journey list came back in a form this page cannot read, '
-      + 'so nothing below was loaded. This says NOTHING about whether this person has any '
-      + 'unexplained journeys — it is a failure of the request, not a finding about them. Try '
-      + 'again, or check that the attribution service is deployed.', 'warn'));
-    return;
-  }
-
-  const att = res.attributed;
-  const cand = res.also_a_candidate || { rows: [], total: 0 };
-  const cov = res.coverage;
-  p.body.innerHTML = '';
-
-  /* Above everything, because it changes how every count below is read. */
-  if (cov.note) p.body.append(note(cov.note, 'warn'));
-  p.body.append(note(res.note));
-
-  const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] == null ? 0 : Number(r[k])), 0);
-  /* THE MONEY IS SPLIT BY RUNG, because the tile is the most quotable object
-     on the tab and it is the one that reads as a debt this person owes.
-     ───────────────────────────────────────────────────────────────────────
-     "Revenue forgone AED 811", in warning colour, summed bracketed +
-     last_trip + sole_custodian with a sub-line naming only the rate. Every one
-     of the eight contributing rows on the measured example was sole_custodian,
-     and the product's own words for that rung are "this is custody, not
-     driving". A manager quoting AED 811 has converted eight custody records
-     into a monetary claim, with the qualifier one tile to the left. */
-  /* A RIDE ONCE. From 2026-09-23 one ride on an FMS car is normally two rows
-     — FMS's live count and FMS's journey — and summing both would count its
-     kilometres and its worth twice. The server marks the row that represents
-     the ride (counts_once, the same rule as every combined figure), and these
-     sums read only those. */
-  const once = att.rows.filter((r) => r.counts_once !== false);
-  const byTime = once.filter((r) => r.attribution_tier === 'bracketed');
-  const byRule = once.filter((r) => r.attribution_tier !== 'bracketed');
-  const km = sum(once, 'distance_km');
-  const aed = sum(once, 'forgone_aed');
-  const kmTime = sum(byTime, 'distance_km');
-  const aedTime = sum(byTime, 'forgone_aed');
-  const UN_TILES = [
-    { label: 'Named beside', value: fmt(att.total), key: 'unauth-attributed',
-      tone: att.total ? 'warn' : null,
-      sub: att.total ? 'journeys no channel booked, a ride counted once across providers'
-        + (att.by_source ? ` · segments: ${[['cabman', 'CABMAN DT'], ['fms_live', 'FMS live seat count'],
-          ['fms_trip', 'FMS trip seat count']].map(([k, l]) => `${l} ${fmt(att.by_source[k] || 0)}`).join(' · ')}` : '')
-        : 'no journey in this window names them' },
-    { label: 'Named by time', value: fmt(att.by_tier?.bracketed || 0),
-      sub: 'their own Uber trips bracket the window' },
-    { label: 'Last trip on the car', value: fmt(att.by_tier?.last_trip || 0),
-      sub: 'the operator’s rule — theirs was the last Uber trip on that car before the '
-        + 'journey. An inference from the car’s record, not about this journey' },
-    { label: 'Sole custodian', value: fmt(att.by_tier?.sole_custodian || 0),
-      sub: 'only person holding the car that day — custody, not driving' },
-    { label: 'One of several', value: fmt(cand.total), key: 'unauth-candidate',
-      sub: cand.total ? 'no claim is made on these' : 'none in this window' },
-    { label: 'Distance', value: km ? `${fmt(km, 1)} km` : '—',
-      sub: kmTime === km
-        ? 'all of it across journeys narrowed to this person BY TIME'
-        : `${fmt(kmTime, 1)} km across journeys narrowed by time · `
-          + `${fmt(km - kmTime, 1)} km across journeys where the car’s own day, not this `
-          + 'journey, put their name here' },
-    /* Revenue forgone, never "cost": the fuel and wear behind these kilometres
-       is a different, smaller number this product cannot measure. And never
-       one figure across three rungs — see the block above. */
-    { label: 'Revenue forgone', value: aed ? money(aed, 'AED', 0) : '—',
-      /* NO WARNING COLOUR unless the whole of it rests on a time measurement.
-         A tone is read as a verdict, and most of this figure is custody. */
-      tone: aed && aedTime === aed ? 'warn' : null,
-      sub: res.value?.aed_per_km == null ? 'no rate exists for this window'
-        : `${money(aedTime, 'AED', 0)} across journeys narrowed to this person BY TIME · `
-          + `${money(aed - aedTime, 'AED', 0)} across journeys named off the car’s own day `
-          + 'instead — custody is not driving, and this second figure is not a debt anybody '
-          + `owes. Both at ${money(res.value.aed_per_km)}/km, the fleet’s own rate here. Revenue `
-          + 'forgone, not money paid out.' },
-  ];
-  unauthGlance(p, UN_TILES, cov);
-
-  /* THE STATUS-FEED SENTENCE, ONCE, WHEN IT IS THE SAME ON EVERY ROW.
-     driver_status_event is append-only from 2026-09-14 with no backfill, so
-     the server returns one identical sentence for essentially every row. It
-     was rendered per row, three wrapped lines each, in the narrowest column on
-     the page, saying nothing that differed between them. */
-  const allRows = att.rows.concat(cand.rows);
-  const notes = [...new Set(allRows.map((r) => r.status_note).filter(Boolean))];
-  const hoisted = notes.length === 1 && allRows.every((r) => r.status_note) ? notes[0] : null;
-  if (hoisted) {
-    allRows.forEach((r) => { r._hoisted_status = hoisted; });
-    p.body.append(el('p', 'cap', `Uber’s own driver-status feed, on every row below: ${hoisted}`));
-  }
-
-  /* ── what this person is NAMED beside ─────────────────────────────────── */
-  const a = panel(att.heading, att.means);
-  root.append(a.panel);
-  if (att.rows.length) {
-    a.body.append(unexplainedTable(att.rows, { means: res.tier_means, sortId: 'dunauth' }));
-  } else {
-    /* THREE DIFFERENT ABSENCES, THREE DIFFERENT SENTENCES. A single "none
-       found" here would read as a clean record, and on two of the three it
-       would be a clean record nobody measured. */
-    empty(a.body, cov.days_with_data === 0
-      ? 'No seat-occupancy evidence from CABMAN DT or FMS exists for this window at all, so this is '
-        + 'not a record of nothing found — nothing was looked at. Widen the range, or read the note above.'
-      : cand.total
-        ? 'No journey in this window is attributed to this person. They are one of several '
-          + `candidates on ${fmt(cand.total)} ${plural(cand.total, 'journey', 'journeys')}, listed `
-          + 'separately below — and being a candidate is not being named.'
-        /* THE DAYS ARE NOW COUNTED OVER THE CARS THIS PERSON HELD.
-           ─────────────────────────────────────────────────────────────────
-           This sentence used to print coverageOf()'s FLEET-WIDE day count —
-           days on which ANY car in the fleet produced a segment — as though it
-           were a statement about them. A driver whose cars carry no sensor at
-           all read as "across the 27 of 108 days the seat sensor actually
-           watched": an exoneration nobody measured, which is the mirror of the
-           accusation nobody measured that the rest of this tab exists to
-           avoid. The endpoint now scopes the count to their own plates and
-           says so in `coverage.scope`; this prints what it was actually a
-           count over, and refuses to print a measurement sentence at all when
-           either number is missing. */
-        : (cov.days_with_data == null || cov.days_in_window == null
-          ? 'No unexplained journey in this window names this person. How many days the seat '
-            + 'sensors covered could not be measured here, so this is not a statement about '
-            + 'the days they did not cover.'
-          : `No unexplained journey in this window names this person, across the ${fmt(cov.days_with_data)} `
-            + `of ${fmt(cov.days_in_window)} days a seat-sensor provider watched ${
-              esc(cov.scope || 'the cars this person held')}${cov.by_source
-              ? ` (${['cabman', 'fms_live', 'fms_trip'].map((k) => `${cov.by_source[k]?.label || k} `
-                + `${fmt(cov.by_source[k]?.days_with_data || 0)}`).join(', ')} days)` : ''}. That is what `
-            + 'was measured; it is not a statement about the days it did not cover.'));
-  }
-
-  /* ── …and what they are merely one of several candidates for ──────────── */
-  const c = panel(cand.heading, cand.means);
-  root.append(c.panel);
-  if (cand.rows.length) {
-    /* The strongest wording on the page, above the table rather than under it.
-       This list exists to be read as NOT an accusation, and a heading alone
-       has never stopped a table being quoted as one. */
-    c.body.append(note('Nobody is accused here. Each of these journeys has more than one person '
-      + 'who held the car that day and nothing in the record separates them, so every candidate '
-      + 'is listed and none is chosen. These rows must never be counted together with the ones '
-      + 'above.', 'warn'));
-    c.body.append(unexplainedTable(cand.rows, { means: res.tier_means, candidates: true, sortId: 'dunauthc' }));
-  } else {
-    empty(c.body, cov.days_with_data === 0
-      ? 'Nothing was looked at in this window — see the note at the top of the page.'
-      : 'On every unexplained journey in this window where this person held the car, the record '
-        + 'named them alone or named somebody else. There is no journey here they are merely a '
-        + 'candidate for.');
-  }
-
-  /* The totals above are counted over the window by the endpoint, so they are
-     exact even when the tables are short. The response says which in words. */
-  if (res.total_basis) c.body.append(el('p', 'cap', res.total_basis));
-}
-
-/* ── #driver/unauthorized under the page contract ────────────────────────
-   Restyle only, plus the plan's ONE TRUTH FIX. When no seat-occupancy
-   evidence exists for the window (coverage.days_with_data === 0) the tab's
-   own note says nothing was looked at — and the old row then printed five
-   counts of 0 and "AED 0 … AED 0" under Revenue forgone, a measurement
-   nobody took. Under the contract every tile is ABSENT with that reason
-   instead. Where evidence exists, the tiles are the old row's, untoned (a
-   tone reads as a verdict, and most of this is custody). The band goes
-   ABOVE the panel, and only once the answer has been read: a failed or
-   unreadable request keeps its own note and draws no band at all. */
-function unauthGlance(p, tiles, cov) {
-  const holder = el('div');
-  const AKB = glanceBand(holder, windowLabel());
-  p.panel.before(AKB.band);
-  const nothing = cov.days_with_data === 0;
-  const why = 'no seat-occupancy evidence from CABMAN DT or FMS exists for this window — nothing was looked at';
-  const list = nothing ? tiles.map((t) => ({ label: t.label, na: why, ...(t.key ? { key: t.key } : {}) }))
-    : tiles.map((t, i) => (i === 0 ? { ...t, hero: true } : t));
-  glance(AKB.tilesHost, bandTiles(list, { reasons: {
-    Distance: 'no journey in this window names this person, so there is no distance to add',
-    'Revenue forgone': 'no journey in this window names this person, so there is nothing forgone to add' } }).tiles);
-  pageFoot({ colophon: [windowLabel(), nothing ? 'no seat evidence' : cov.days_with_data != null && cov.days_in_window != null ? `${fmt(cov.days_with_data)} of ${fmt(cov.days_in_window)} days watched` : 'coverage not measured'] }, p.panel.parentNode);
-}
 
 /* ── the window said out loud, once, above every tab ──────────────────────
    THE DEFECT THIS EXISTS FOR.
