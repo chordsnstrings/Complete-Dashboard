@@ -143,6 +143,12 @@ const EXEMPT_LIST = new Set([
      that has never been held by anyone. That is the row's whole content, and
      there is no honest driver to name in it. */
   '/api/playbook.actions[].detail',
+  /* The split of the fleet's Net Revenue (api/net_split.js): money placed on a
+     car or on a person, and nothing else. A page joins it by plate or by
+     person onto a list that already names both (the vehicle directory, the
+     economics ledgers with net=1); a second driver column here would be a
+     second answer to who had the car. */
+  '/api/money/split/cars.rows', '/api/money/split/drivers.rows',
 ]);
 
 const plateNoDriver = [], driverNoVehicle = [], nameNoId = [], broke = [];

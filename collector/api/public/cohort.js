@@ -257,7 +257,7 @@ export async function renderCohort(root, key) {
 
   /* The tile's own fetch, repeated exactly — including whether the chips apply
      to it. A cohort read through a different door would be a different set. */
-  const payload = await (c.chips ? q(c.source) : qAll(c.source));
+  const payload = await (c.chips ? q(c.source, c.query) : qAll(c.source, c.query));
   const rows = membersOf(key, payload);
   /* Skeletons are REPLACED, not appended past. verdict() and foldRows() both
      append, so leaving the placeholders in place renders a finished page with

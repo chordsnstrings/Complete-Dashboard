@@ -151,6 +151,14 @@ console.log('\n3. the car and driver ledgers, asked with net=1');
   const car = a.rows.find((r) => r.plate === 'A11111');
   check('an earning day is a day with a fare on it, and the rates divide by what they say', car.days_earning === 2 && car.trips === 4
     && F100(car.aed_per_earning_day) === Math.round(F100(car.money) / 2) && F100(car.aed_per_trip) === Math.round(F100(car.money) / 4), JSON.stringify(car));
+  {
+    /* A completed trip with no fare on it: counted as a trip, named, worth nothing. */
+    const n0 = a.totals.no_fare_trips;
+    await q(`UPDATE trip SET price = NULL WHERE external_id = (SELECT external_id FROM trip WHERE plate = 'A11111' AND platform = 'uber' AND status = 'completed' ORDER BY external_id LIMIT 1)`);
+    const b = (await get(`/api/economics/assets?${W3}&net=1&_=2`)).body;
+    check('a completed trip with no fare is counted and named', b.totals.no_fare_trips === n0 + 1 && b.totals.trips === a.totals.trips
+      && b.rows.find((r) => r.plate === 'A11111').no_fare_trips === 1, `${n0} ${b.totals.no_fare_trips}`);
+  }
   check('no mixed-basis column rides under a net answer', !('payouts' in car) && !('fares' in car) && !('payouts' in a.totals) && a.basis === 'net_revenue');
   const plain = (await get(`/api/economics/assets?${W3}`)).body;
   check('without net=1 the answer is the one the other pages read, unchanged', 'payouts' in plain.rows[0] && !('basis' in plain));

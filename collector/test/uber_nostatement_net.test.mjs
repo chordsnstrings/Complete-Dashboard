@@ -185,9 +185,12 @@ check('a directory row carries the fee taken off its Fares (\u221275 on the unfi
     && carFaresNetOfUberFee([vr]) && !carFaresNetOfUberFee([vrf]), j([vr.fares_uber_fee, vrf.fares_uber_fee]));
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
 const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicle.js');
-check('the Revenue page\u2019s Per km and the Economics channel pill take the word from fareMoneyWord',
-  /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc)
-    && /'partial_fares' \? fareMoneyWord\(r\) : 'net payout'/.test(ecoSrc) && !/\? 'gross fare' : 'net payout'/.test(ecoSrc));
+check('the Revenue page\u2019s Per km takes the word from fareMoneyWord',
+  /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc));
+/* Revenue per car and driver has one basis on every platform since 2026-12-25
+   (net=1, api/net_ledgers.js), so it has no basis to put a word on. */
+check('Revenue per car and driver reads Net Revenue on every platform, and names no other basis',
+  /const NET = \{ net: 1 \}/.test(ecoSrc) && !/fareMoneyWord|partial_fares|gross fare|net payout/.test(ecoSrc));
 check('the Vehicles page says "a rider\u2019s charge" / "before commission" only where no Uber fee was taken',
   (vehSrc.match(/carFaresNetOfUberFee\(rows/g) || []).length === 2
     && /netUber\s*\? 'the fares, Uber/.test(vehSrc) && /\(netUber\s*\? `no payout reaches any car in this window; \$\{money\(fares\)\} on fare-basis channels is counted from the fares/.test(vehSrc));

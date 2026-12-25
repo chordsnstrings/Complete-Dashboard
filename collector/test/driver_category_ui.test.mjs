@@ -313,6 +313,49 @@ console.log('\n6. the Arkiv skin draws the page');
   await v.close();
 }
 
+/* 7. INVESTOR FEES (docs/MASTER-PLAN.md stage 2, api/public/investor_fees.js).
+   PROVED BY REVERTING, 2026-12-25: without `replaces_id` in the body the
+   correction check fails; without the `!d.people.length` test in investorFees()
+   the "nobody is an investor" check fails. */
+console.log('\n7. investor fees');
+{
+  const sel = '[data-panel="dcat-investor-fees"]';
+  const v = await open('driver-category', {});
+  check('a visitor sees the fee and no form', /2,500\.00/.test(await text(v.page, sel)) && (await v.page.locator(`${sel} form`).count()) === 0, (await text(v.page, sel)).slice(0, 200));
+  await v.close();
+
+  const h = await open('driver-category', { me: HR });
+  const row = `${sel} tbody tr`;
+  check('the fee is listed with its days, its state and who entered it', /In force/i.test(await text(h.page, row)) && /every fee here still runs/.test(await words(h.page, sel)) && /hr@example\.test/.test(await text(h.page, row)), await text(h.page, row));
+  const bodies = [];
+  h.page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/investor-fees')) bodies.push(JSON.parse(q.postData())); });
+  await h.page.locator(`${sel} [data-fee]`).first().click();
+  await h.page.fill(`${sel} input[name="monthly_aed"]`, '2750.50');
+  await h.page.fill(`${sel} input[name="note"]`, 'The agreement says 2,750.50');
+  await h.page.locator(`${sel} button[type=submit]`).click();
+  await h.page.waitForTimeout(1200);
+  check('a correction names the entry it corrects', bodies.length === 1 && bodies[0].replaces_id === 1 && bodies[0].monthly_aed === 2750.5 && bodies[0].ends_on === null, JSON.stringify(bodies));
+  const after = (await h.page.locator(sel).innerText()).replace(/\s+/g, ' ');
+  check('…both entries stay on the list, the first one marked corrected', /2,500\.00/.test(after) && /2,750\.50/.test(after) && /Corrected by entry 2/i.test(after) && /corrects 1/.test(after), after.slice(0, 400));
+  await h.page.locator(`${sel} [data-fee="2"]`).click();
+  await h.page.locator('#inf-drop').click();
+  await h.page.waitForTimeout(1200);
+  check('an entry that should not be there is marked as a mistake by a third one', bodies[1]?.remove === true && bodies[1].replaces_id === 2 && /Marks a mistake/i.test((await h.page.locator(sel).innerText())), JSON.stringify(bodies[1]));
+  check('…and an investor with no fee in force is said', /1 investor with no fee in force today/.test(await words(h.page, sel)), await words(h.page, sel));
+  check('no page error', h.errs.length === 0, h.errs.join(' | '));
+  await shot(h.page, 'dcat-investor-fees');
+  await h.close();
+
+  /* Nobody is or was an investor: no panel, no empty line. */
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  await page.route('**/api/driver-category/investor-fees*', (r) => r.fulfill({ json: { today: '2026-12-25', people: [] } }));
+  await page.goto(`${base}/?ui=desktop#driver-category`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(600);
+  check('with nobody ever an investor there is no panel at all', (await page.locator(sel).count()) === 0 && (await page.locator('[data-panel="dcat-people"] tbody tr').count()) > 0);
+  await ctx.close();
+}
+
 await browser.close();
 srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -305,6 +305,7 @@ const assetsBody = async () => {
       earning_vehicle_days: earning.length,
       idle_vehicle_days: sum((r) => r.idle_days),
       forgone_at_own_rate: sum((r) => r.forgone_at_own_rate) || null,
+      idle_days_priced: rows.reduce((n, r) => n + (r.forgone_at_own_rate != null ? r.idle_days : 0), 0),
       money: sum((r) => r.money) || null,
       aed_per_earning_day: Math.round((sum((r) => r.money) / earning.length) * 100) / 100 } };
 };
@@ -556,22 +557,16 @@ const idleTile = unitTiles.find((k) => k.key === 'unit-idle-days');
 const perDay = unitTiles.find((k) => k.key === 'unit-aed-per-earning-day');
 check('the tile is there and counts every idle day', idleTile?.value === '289',
   `value "${idleTile?.value}"`);
-check('…and does not pair that count with a bare figure',
-  !/^AED [\d,]+ at each asset’s own daily rate/.test(idleTile.sub), `sub was "${idleTile.sub}"`);
-check('…it says the money was measured over 7 of the 289',
-  // Was "AED 2,056" — to the fils since the money ruling of 2026-09-23.
-  /AED 2,056\.00 over the 7 of them held by a car that has earned/.test(idleTile.sub),
-  `sub was "${idleTile.sub}"`);
-check('…and why the other 282 carry nothing',
-  /the other 282 belong to cars that have never earned/.test(idleTile.sub),
-  `sub was "${idleTile.sub}"`);
-/* The reading the old tile invited: 2056 / 289 = AED 7.11 a day, against the
-   per-earning-day tile three places above it. The sub-line has to make the
-   division impossible to make by accident. */
-// Was 'AED 294': this tile passed `'AED', 0` until the money ruling of 2026-09-23.
-check('…so the tile cannot be read as AED 7 a day beside a AED 293.71 one',
-  /over the 7 of them/.test(idleTile.sub) && perDay?.value === 'AED 293.71',
-  `per-day tile "${perDay?.value}", idle sub "${idleTile.sub}"`);
+/* Two figures over two bases are two tiles (docs/MASTER-PLAN.md stage 2): the
+   money no longer sits in the idle count's sub-line, where 2,056 beside 289
+   read as AED 7 a day. Its own tile says the 7 days it was measured over. */
+const forgone = unitTiles.find((k) => k.label === 'Revenue forgone');
+check('…and carries no money of its own', !/AED/.test(idleTile.sub), `sub was "${idleTile.sub}"`);
+check('Revenue forgone is its own tile, over the 7 days it was measured on',
+  forgone?.value === 'AED 2,056.00' && /over 7 days of cars that earn/.test(forgone?.sub || ''), JSON.stringify(forgone));
+check('…so neither can be read as AED 7 a day beside a AED 293.71 one', perDay?.value === 'AED 293.71', `per-day tile "${perDay?.value}"`);
+const pageText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('…and the page says why the other 282 carry nothing', /The other 282 Idle Car-Days belong to cars that earned nothing here/.test(pageText), '');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close(); server.close(); mockServer.close();

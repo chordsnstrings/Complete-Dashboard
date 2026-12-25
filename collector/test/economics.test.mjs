@@ -309,10 +309,10 @@ check('people arrive ranked by money',
 {
   const src = readFileSync('api/public/economics.js', 'utf8');
   check('the per-hour tile renders the rate the response carries',
-    /value: t\.aed_per_measured_hour != null \? money\(t\.aed_per_measured_hour\) : '—'/.test(src),
+    /value: money\(t\.aed_per_measured_hour\)/.test(src),
     'the figure was in the same object the sub-line came from');
   check('and still says nothing when nothing was measured',
-    /t\.aed_per_measured_hour != null/.test(src),
+    /t\.aed_per_measured_hour == null\s*\? \{ na: 'no online hours were measured for anyone in these dates'/.test(src),
     'Uber reports no online hours, and AED 0 per hour is a different claim from "nobody reported one"');
 }
 

@@ -33,154 +33,168 @@ const toned = (page) => page.evaluate(() => [...document.querySelectorAll('#view
 const keys = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)]
   .map((t) => t.getAttribute('data-kpi')).filter(Boolean), sel);
 
-/* ══ #unit — Money in ═════════════════════════════════════════════════════ */
+/* ══ #unit — Revenue per car and driver ═══════════════════════════════════
+   docs/MASTER-PLAN.md stage 2. The page reads the ledgers on Net Revenue
+   (net=1). PROVED BY REVERTING, 2026-12-25: with the page asking without
+   net=1, "the cars plus the line that names no car are the fleet's figure"
+   and the platform table's total fail. */
 console.log('\n#unit');
-const UNIT_HEADS = ['At a glance', 'What a car earns on a day it earns anything', 'Which cars earn the money',
-  'Money per km, by channel', 'Cars earning most per day worked', 'Cars earning least per day worked',
-  'Drivers earning most per day worked', 'Drivers earning least per day worked',
-  'What a person earns on a day they work', 'Days earned against the rate, one dot per car', 'What the cars did',
-  'What the people did', 'The hours behind the hourly rate', 'Insured cars that earned nothing',
-  'Where each car was last seen', '† What this page does not know'];
-/* The Classic #unit tile row's data-kpi keys, measured on the baseline
-   checkout of the last commit with the Classic screen (2026-12-25). Rule 1
-   keeps every one of them on the Arkiv tiles. */
-const CLASSIC_UNIT_KEYS = ['unit-aed-per-earning-day', 'unit-idle-days'];
+const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue', 'Revenue per Car-Day, less running cost',
+  'Cars by revenue per earning day', 'How few cars bring in the revenue', 'Net Revenue per km, by platform',
+  'Cars with the highest revenue per earning day', 'Cars with the lowest revenue per earning day',
+  'Drivers with the highest revenue per day driven', 'Drivers with the lowest revenue per day driven',
+  'Drivers by revenue per day driven', 'Days earned against revenue per day, one dot per car', 'What the cars did',
+  'What the drivers did', 'Utilization of online hours', 'Insured cars with no revenue', '† What this page does not know'];
+const UNIT_TILES = ['Revenue per Car-Day', 'Active Cars', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Revenue per km',
+  'Revenue per Trip', 'Revenue per Online Hour', 'Active Drivers', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
+const stmt = (page, key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] .stmt tr`)].map((tr) => ({ kind: tr.className.replace('st-', ''),
+  label: tr.querySelector('th').textContent.trim(), value: tr.querySelector('td.num').textContent.trim(), note: tr.querySelector('.st-n').textContent.trim() })), key);
+const fil = (x) => Math.round(Number(String(x).replace('−', '-').replace(/[^0-9.-]/g, '')) * 100);
 const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bottom', 'unit-drivers-top', 'unit-drivers-bottom']
   .map((k) => document.querySelector(`[data-panel="${k}"] .cap, [data-panel="${k}"] > p`)?.textContent.replace(/\s+/g, ' ').trim() || ''));
-/* The Classic screen was removed (2026-12-25): "the old page — no 00 band,
-   its tile row, none of the contract's charts" has no page left to read. */
 {
   const { ctx, page, answer } = await open('arkiv', 'unit');
   const s = await shape(page);
-  const A = answer('/api/economics/assets'), D = answer('/api/economics/drivers'), K = answer('/api/kpis');
-  const t = A.totals, dt = D.totals;
-  check('the section order is the plan\'s: 00, the car histogram, the curve beside the yields, the four ledgers, '
-    + 'the people and the cars spread out, the idle-and-insured list, the map, †',
-  JSON.stringify(s.heads) === JSON.stringify(UNIT_HEADS), JSON.stringify(s.heads));
+  const A = answer('/api/economics/assets'), D = answer('/api/economics/drivers'), inc = answer('/api/finance/income-statement'), ch = answer('/api/charging/sessions');
+  const t = A.totals, dt = D.totals, np = t.not_placed;
+  check('both ledgers were asked for Net Revenue', A.basis === 'net_revenue' && D.basis === 'net_revenue', `${A.basis} ${D.basis}`);
+  check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(UNIT_HEADS), JSON.stringify(s.heads));
   const order = await page.evaluate(() => { const v = document.querySelector('#view');
     return [v.firstElementChild.className, v.children[1]?.firstElementChild?.className]; });
   check('the tab bar is kept, and 00 is the first thing under it', order[0].includes('tabs') && order[1] === 'cband', JSON.stringify(order));
-  check('the verdict is 00\'s statement (ruling 7)', s.vdctIn00);
-  check('all eight tiles, in one band, Money placed on cars the hero with the assets answer\'s total',
-    s.glance === 8 && s.glanceBands === 1 && s.hero === 'Money placed on cars'
-    && s.values['Money placed on cars'] === aed(t.money), JSON.stringify(s.values));
-  const unitKeys = await keys(page, '#view .kpis.glance > .kpi');
-  check('…the tiles\' keys are the old page\'s, every one (rule 1)',
-    JSON.stringify(unitKeys) === JSON.stringify(CLASSIC_UNIT_KEYS), JSON.stringify(unitKeys));
-  check('…and the Finance comparison and the refusal to price never-earned idle days are still on their tiles',
-    s.subs['Money placed on cars'].includes(`against ${aed(K.accounted)} on Finance`)
-    && /have never earned, which have no rate of their own/.test(s.subs['Days a car sat idle']), s.subs['Days a car sat idle']);
+  check('the first line answers the page: what a car brings in on a day it earns', (await txtOf(page, '.vdct-claim')) === `A car brings in ${aed(t.aed_per_earning_day)} on a day it earns`, await txtOf(page, '.vdct-claim'));
+  check('Revenue per Car-Day leads, and every figure has its own tile', s.hero === 'Revenue per Car-Day' && s.values['Revenue per Car-Day'] === aed(t.aed_per_earning_day)
+    && JSON.stringify(Object.keys(s.values)) === JSON.stringify(UNIT_TILES), JSON.stringify(Object.keys(s.values)));
+  check('Idle Car-Days and Revenue forgone are two figures, and the second says over how many days',
+    s.values['Idle Car-Days'] === String(t.idle_vehicle_days) && s.values['Revenue forgone'] === aed(t.forgone_at_own_rate) && s.subs['Revenue forgone'].includes(`over ${t.idle_days_priced} days`), JSON.stringify(s.subs));
+  check('the hourly figure says how many drivers are measured', s.subs['Revenue per Online Hour'] === `${dt.people_with_availability} of ${dt.people} drivers measured`, s.subs['Revenue per Online Hour']);
+  check('no tile sub-line runs to a paragraph', Object.values(s.subs).every((x) => x.length <= 60), JSON.stringify(s.subs));
   check('no tile wears a tone — a level is not better or worse', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-  check('Cars earning and Insured and idle still open their cohorts', s.hrefs['Cars earning']?.startsWith('#cohort/unit-moved-unpaid')
-    && s.hrefs['Insured and idle']?.startsWith('#cohort/unit-idle-documented'), JSON.stringify(s.hrefs));
+  check('Active Cars, Active Drivers and Insured cars with no revenue open their lists', s.hrefs['Active Cars']?.startsWith('#cohort/unit-moved-unpaid')
+    && s.hrefs['Active Drivers']?.startsWith('#cohort/unit-drove-unpaid') && s.hrefs['Insured cars with no revenue']?.startsWith('#cohort/unit-idle-documented'), JSON.stringify(s.hrefs));
 
+  const adds = await stmt(page, 'unit-adds');
+  const sum = (k) => adds.filter((x) => x.kind === k).reduce((a, x) => a + fil(x.value), 0);
+  check('the cars plus the line that names no car are the fleet’s figure, to the fils', fil(adds[0].value) + fil(adds[1].value) === fil(adds.at(-1).value)
+    && fil(adds.at(-1).value) === fil(t.fleet_net_revenue) && adds.at(-1).label === 'Net Revenue', JSON.stringify(adds));
+  check('…and its parts add up to it, each with its reason', sum('of') === fil(np.net_revenue) && adds.filter((x) => x.kind === 'of').every((x) => x.note), JSON.stringify(adds));
+  const cost = await stmt(page, 'unit-cost');
+  const own = new Set(A.rows.map((r) => r.plate));
+  const spent = ch.vehicles.filter((v) => own.has(v.plate)).reduce((a, v) => a + v.cost, 0);
+  check('charging is joined: the cars’ own charging over the same earning days', fil(cost.find((x) => x.label === 'Less charging cost').value) === -Math.round(spent / t.earning_vehicle_days * 100), JSON.stringify(cost));
+  check('every other cost says its true reason, and no profit is claimed', ['Less driver pay', 'Less Salik the fleet pays', 'Less garage work', 'Less lease and insurance', 'Contribution per Car-Day']
+    .every((l) => { const x = cost.find((c) => c.label === l); return x && x.value === '—' && x.note; })
+    && cost.find((c) => c.label === 'Less driver pay').note === inc.cost_of_revenue.lines.find((l) => l.key === 'driver_pay').absent_reason, JSON.stringify(cost));
+  check('nothing on the page says there is no cost feed', !/No cost feed|holds no cost data/i.test(await txtOf(page, '#view')));
+
+  const axes = (k) => page.evaluate((key) => [...document.querySelectorAll(`[data-panel="${key}"] .ax-t`)].map((x) => x.textContent.trim()), k);
+  check('the three charts name both axes', JSON.stringify([await axes('unit-hist'), await axes('unit-phist'), await axes('unit-conc')])
+    === JSON.stringify([['Number of cars', 'AED per earning day'], ['Number of drivers', 'AED per day driven'], ['Share of Net Revenue, running total', 'Cars, highest revenue first']]));
+  const money = A.rows.filter((r) => r.money > 0).map((r) => r.money);
+  const top = Math.min(20, money.length), pc = (money.slice(0, top).reduce((a, x) => a + x, 0) / money.reduce((a, x) => a + x, 0) * 100).toFixed(1);
+  check('the curve’s reading is stated under its title', (await txtOf(page, '[data-panel="unit-conc"] p.cap')) === `The top ${top} cars bring in ${pc}% of the Net Revenue on cars.`, await txtOf(page, '[data-panel="unit-conc"] p.cap'));
+  const chan = await page.evaluate(() => { const x = document.querySelector('[data-panel="unit-chan"] table');
+    return { rows: [...x.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent.trim())), foot: [...x.querySelectorAll('tfoot td')].map((c) => c.textContent.trim()) }; });
+  check('per km is one basis on every platform, and its total is the cars’ Net Revenue', chan.rows.length === A.by_platform.length
+    && fil(chan.foot[1]) === fil(t.money) && chan.rows.reduce((a, r) => a + fil(r[1]), 0) === fil(t.money), JSON.stringify(chan));
   const perDay = A.rows.map((r) => r.aed_per_earning_day).filter((x) => x != null).map(Number).sort((a, b) => a - b);
-  const hcap = await txtOf(page, '[data-panel="unit-hist"] .cap');
-  check('01 is drawn over every car with a daily rate, and its median is the rows\' median',
-    hcap.includes(`over ${perDay.length} cars that earned`) && hcap.includes(`median ${aed(perDay[Math.floor(perDay.length / 2)])}`)
-    && !!(await page.$('[data-panel="unit-hist"] svg')), hcap);
-  check('…with the fleet rate the assets answer carries', hcap.includes(`the fleet rate is ${aed(t.aed_per_earning_day)}`), hcap);
-  /* The threshold is the window's (economics.js): ten earning days, or a
-     third of a shorter window, said in the caption. */
+  const hist = await txtOf(page, '[data-panel="unit-hist"]');
+  check('the spread is over every car with a daily rate, with the middle car and the fleet’s rate', hist.includes(`${perDay.length} cars that earned`)
+    && hist.includes(`The middle car brings in ${aed(perDay[Math.floor(perDay.length / 2)])} a day`) && hist.includes(`The fleet’s rate is ${aed(t.aed_per_earning_day)}`), hist);
+  /* The floor is the window's (economics.js): ten earning days, or a third of a shorter one. */
   const wDays = A.window_days || 30;
   const gate = Math.max(1, Math.min(10, Math.ceil(wDays / 3)));
   const nD = (n, noun) => `${n === 1 ? 'one' : n} ${noun}${n === 1 ? '' : 's'}`;
-  const short = gate < 10 ? ` The window is ${nD(wDays, 'day')}, so the usual ten would rank nobody.` : '';
-  const wantCaps = [`At least ${nD(gate, 'earning day')}, so a car that worked once for a good fare does not lead the fleet.${short}`,
-    'The same threshold. These held a driver and earned almost nothing.', `At least ${nD(gate, 'day')} driven.${short}`,
-    `At least ${nD(gate, 'day')} driven. They worked the days, the money per day is what is low.`];
   const caps = await ledgerCaps(page);
-  check('the four ranked ledgers keep their threshold captions word for word, at the window\'s threshold',
-    JSON.stringify(caps) === JSON.stringify(wantCaps), JSON.stringify([caps, wantCaps]));
+  check('the four ranked lists say the floor of days they use', caps[0].startsWith(`Cars with at least ${nD(gate, 'earning day')}`) && caps[1].includes(nD(gate, 'earning day'))
+    && caps[2].startsWith(`Drivers with at least ${nD(gate, 'day')} driven`) && caps[3].startsWith(`At least ${nD(gate, 'day')} driven`), JSON.stringify(caps));
+  const fit = await page.evaluate(() => ['unit-drivers-top', 'unit-drivers-bottom', 'unit-cars-top', 'unit-cars-bottom'].map((k) => { const w = document.querySelector(`[data-panel="${k}"] .tscroll`); return w.scrollWidth - w.clientWidth; }));
+  check('the four ranked lists fit at 1440 without a sideways scroll', fit.every((x) => x <= 1), fit.join());
+  check('Online hours has its own column', await page.evaluate(() => [...document.querySelectorAll('[data-panel="unit-drivers-top"] th')].some((h) => h.textContent.trim() === 'Online hours')));
   const did = await page.evaluate(() => ['unit-cars-did', 'unit-people-did', 'unit-hours'].map((k) => [...document
     .querySelectorAll(`[data-panel="${k}"] .hb`)].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()])));
-  check('what the cars did: earning, moved with no money, never moved — the assets totals',
+  check('what the cars did: earned, moved with no revenue, never moved — the answer’s totals',
     did[0].map(([, v]) => v.split(' ')[0]).join() === [t.earning, t.moved_unpaid, t.still].join(), JSON.stringify(did[0]));
-  check('what the people did: the drivers totals', did[1].map(([, v]) => v.split(' ')[0]).join() === [dt.earning, dt.drove_unpaid, dt.idle].join(),
-    JSON.stringify(did[1]));
-  const hrs = await txtOf(page, '[data-panel="unit-hours"] .cap');
-  check('the hours behind the hourly rate are the measured people\'s, and say how many',
-    did[2].length === 2 && hrs.includes(`by the ${dt.people_with_availability} people whose availability is measured`)
-    && hrs.includes(`${aed(dt.aed_per_measured_hour)} an hour`), `${JSON.stringify(did[2])} ${hrs}`);
+  check('what the drivers did: the answer’s totals', did[1].map(([, v]) => v.split(' ')[0]).join() === [dt.earning, dt.drove_unpaid, dt.idle].join(), JSON.stringify(did[1]));
+  check('…and each says who is counted', (await txtOf(page, '[data-panel="unit-cars-did"]')).includes(`${t.vehicles} cars on the fleet list`)
+    && (await txtOf(page, '[data-panel="unit-people-did"]')).includes('everybody who drove in these dates, or whose platform account was in a payout file'));
+  const hrs = await txtOf(page, '[data-panel="unit-hours"]');
+  check('utilization is hours with a passenger over hours online, for the measured drivers', did[2].length === 2 && hrs.includes(`Measured for ${dt.people_with_availability} of ${dt.people} drivers`)
+    && hrs.includes(`Utilization ${((dt.measured_hours_online - dt.measured_idle_h) / dt.measured_hours_online * 100).toFixed(1)}%`), hrs);
+  const dead = await txtOf(page, '[data-panel="unit-dead"]');
+  check('the documents are said in words, and tracker journeys are defined', /Expires (today|in \d+ days?)/i.test(dead) && dead.includes('Tracker journeys are drives the car’s own tracker recorded'), dead.slice(0, 500));
+  check('the map is folded away, and drawn when it is opened', await page.evaluate(async () => { const d = document.querySelector('details[data-panel="unit-map"]'); const shut = !d.open && !d.querySelector('.legend');
+    d.open = true; await new Promise((r) => setTimeout(r, 2500)); return shut && !!d.querySelector('.legend'); }));
   const leg = await page.evaluate(() => [...document.querySelectorAll('[data-panel="unit-map"] .legend i')]
     .map((i) => ({ cls: i.className, bg: getComputedStyle(i).backgroundColor, ring: getComputedStyle(i).boxShadow })));
   check('the map\'s legend is by FORM: an ink dot, the negative dot, and the absence outline for a car that never moved',
     leg.length === 3 && leg[2].cls.includes('ak-sw-out') && leg[2].bg === 'rgba(0, 0, 0, 0)' && /inset/.test(leg[2].ring)
     && leg[0].bg !== leg[1].bg, JSON.stringify(leg));
-  check('the † band: the cost nobody holds, the measured hours, Finance\'s figure, the bookings before money',
-    s.abs.length === 4 && s.abs[0].none && s.abs[1].fig === `${dt.people_with_availability} of ${dt.people}`
-    && s.abs[2].fig === aed(K.accounted) && s.abs[2].why.includes(aed(t.money)), JSON.stringify(s.abs));
-  check('three highlights at most: the hero, the busiest band, the measured hours', s.hl === 3, String(s.hl));
-  check('the colophon counts the earning cars and the money', s.colophon.includes(`${t.earning} of ${t.vehicles} cars earning`)
-    && s.colophon.includes(aed(t.money)), s.colophon);
+  check('the † band: the costs, the idle days, the measured drivers, the trips with no fare', s.abs.length === 4 && s.abs[0].none && s.abs[1].fig === aed(t.forgone_at_own_rate)
+    && s.abs[2].fig === `${dt.people_with_availability} of ${dt.people}` && s.abs[3].fig === String(t.no_fare_trips), JSON.stringify(s.abs));
+  check('three highlights at most: the hero, the busiest band, the measured drivers', s.hl === 3, String(s.hl));
+  check('the colophon counts the cars that earned and the money', s.colophon.includes(`${t.earning} of ${t.vehicles} cars earned`) && s.colophon.includes(aed(t.money)), s.colophon);
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }
 {
   const { ctx, page } = await open('arkiv', 'unit', { width: 390, scheme: 'dark' });
   const s = await shape(page);
-  const ink = await page.evaluate(() => {
-    const i = document.querySelector('[data-panel="unit-map"] .legend i');
-    const probe = document.createElement('i'); probe.style.color = 'var(--ink)'; document.body.append(probe);
-    return [i && getComputedStyle(i).backgroundColor, getComputedStyle(probe).color];
-  });
   check('390, dark: every section, no sideways scroll', s.heads.length === UNIT_HEADS.length && s.overflowX <= 0, `${s.heads.length} ${s.overflowX}`);
-  check('…and the earning dot is the dark theme\'s ink, not a fixed black', ink[0] && ink[0] === ink[1], JSON.stringify(ink));
   await ctx.close();
 }
-/* The ranked lists prune a column nobody on the list has. The reason said
-   "availability has not been collected for anyone in this window" whenever
-   ONE list's ten rows had no hours — while the verdict counted the people
-   whose availability was measured. Under the contract the reason is the
-   list's own. */
+/* An investor's fares are every driver's Net Revenue and not the company's:
+   the page says both, and with nobody marked there is no such line. */
 {
-  const noHours = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, measured_hours_online: null,
-    measured_idle_h: null, aed_per_measured_hour: null })) });
-  const why = (page) => txtOf(page, '[data-panel="unit-drivers-bottom"] .pbody');
+  const inv = (_q, real) => ({ ...real, net_revenue: real.net_revenue - 1000, investors: { people: 1, net_revenue_all_drivers: real.net_revenue, net_revenue: 1000, by_platform: [], fees: { value: null } } });
+  const { ctx, page } = await open('arkiv', 'unit', { fixtures: { '/api/finance/income-statement': inv } });
+  const x = await stmt(page, 'unit-adds');
+  check('with an investor the total is named for every driver, and the company’s follows', x.some((l) => l.label === 'Net Revenue, all drivers') && x.some((l) => l.label.startsWith('Investor drivers') && l.value === '−AED 1,000.00')
+    && x.at(-1).label === 'Net Revenue', JSON.stringify(x));
+  await ctx.close();
+}
+/* The ranked lists prune a column nobody on the list has; the reason is the
+   list's own, beside how many drivers are measured. */
+{
+  const noHours = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, measured_hours_online: null, measured_idle_h: null, aed_per_measured_hour: null })) });
   const a = await open('arkiv', 'unit', { fixtures: { '/api/economics/drivers': noHours } });
   const dt = a.answer('/api/economics/drivers').totals;
-  const wa = await why(a.page);
+  const wa = await txtOf(a.page, '[data-panel="unit-drivers-bottom"] .pbody');
   check('a list with no measured hours says so of the list, and counts who is measured',
-    wa.includes('none of the drivers on this list has measured online hours')
-    && wa.includes(`availability is measured for ${dt.people_with_availability} of ${dt.people} people`)
-    && !wa.includes('for anyone in this window'), wa.slice(0, 400));
+    wa.includes('none of the drivers on this list has measured online hours') && wa.includes(`measured for ${dt.people_with_availability} of ${dt.people} drivers`)
+    && !wa.includes('for anyone in these dates'), wa.slice(0, 400));
   await a.ctx.close();
-  /* The Classic screen was removed (2026-12-25): "the old skin keeps its
-     sentence" has no page left to read. */
 }
 
-/* ══ #unit/assets — Every vehicle ═════════════════════════════════════════ */
+/* ══ #unit/assets — Every car ═════════════════════════════════════════════ */
 console.log('\n#unit/assets');
+const footOf = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view table tfoot td')].map((c, i) => [document.querySelectorAll('#view table thead th')[i].dataset.key, c.textContent.trim()])));
 {
   const { ctx, page, answer } = await open('arkiv', 'unit/assets');
   const s = await shape(page);
   const A = answer('/api/economics/assets');
   const t = A.totals;
   const r = await page.evaluate(() => ({
-    order: [document.querySelector('#view').firstElementChild.className,
-      document.querySelector('#view').children[1]?.firstElementChild?.className],
-    cov: !!document.querySelector('#view .cband .note, #view .cband p'),
+    order: [document.querySelector('#view').firstElementChild.className, document.querySelector('#view').children[1]?.firstElementChild?.className],
     ref: !!document.querySelector('#view svg .sc-ref'),
-    filters: document.querySelectorAll('#view .btnrow button, #view .btnrow a.btn, #view .bandbtns button').length,
     search: !!document.querySelector('#view input[type="search"], #view input[type="text"]'),
     rows: document.querySelectorAll('#view table tbody tr').length,
   }));
-  const cap = await page.evaluate(() => [...document.querySelectorAll('#view .panel .cap')].map((c) => c.textContent)
-    .find((x) => /per km/.test(x)) || '');
-  check('the tab bar, then 00 with the coverage note in it', r.order[0].includes('tabs') && r.order[1] === 'cband' && r.cov, JSON.stringify(r.order));
-  check('all six tiles, Money in the hero with the answer\'s total, none toned',
-    s.glance === 6 && s.hero === 'Net earnings' && s.values['Net earnings'] === aed(t.money) && (await toned(page)).length === 0,
-    JSON.stringify(s.values));
-  check('Moved, no money / Never moved / Insured and idle still open their cohorts',
-    ['Moved, no money', 'Never moved', 'Insured and idle'].every((l) => s.hrefs[l]?.startsWith('#cohort/')), JSON.stringify(s.hrefs));
-  check('the search and the band filters are kept, and the table holds every vehicle',
-    r.search && r.rows === A.rows.length, JSON.stringify(r));
+  check('the tab bar, then 00', r.order[0].includes('tabs') && r.order[1] === 'cband', JSON.stringify(r.order));
+  check('all six tiles, Net Revenue the hero with the answer\'s total, none toned',
+    s.glance === 6 && s.hero === 'Net Revenue attributed to cars' && s.values['Net Revenue attributed to cars'] === aed(t.money) && (await toned(page)).length === 0, JSON.stringify(s.values));
+  check('Moved, Never moved and Insured cars with no revenue open their lists',
+    ['Moved, no revenue', 'Never moved', 'Insured cars with no revenue'].every((l) => s.hrefs[l]?.startsWith('#cohort/')), JSON.stringify(s.hrefs));
+  check('the search is kept, and the table holds every car', r.search && r.rows === A.rows.length, JSON.stringify(r));
+  const f = await footOf(page);
+  check('the total row is the tile’s figure, and its rates are the fleet’s', fil(f.money) === fil(t.money) && fil(f.aed_per_km) === fil(t.aed_per_km) && fil(f.aed_per_earning_day) === fil(t.aed_per_earning_day) && fil(f.aed_per_trip) === fil(t.aed_per_trip), JSON.stringify(f));
+  await page.click('#view .toolbar .chip[data-b="earning"]');
+  check('a filter re-adds the total row and says how many cars it is over', (await footOf(page)).plate === `${t.earning} cars shown`, JSON.stringify(await footOf(page)));
+  const cap = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].map((c) => c.textContent).find((x) => /per km \(the line\)/.test(x)) || '');
   check('the line the caption describes is drawn, at the fleet\'s own rate', r.ref && cap.includes(`${aed(t.aed_per_km)} per km (the line)`), cap);
-  check('the colophon', s.colophon.includes(`${A.rows.length} vehicles`) && s.colophon.includes(aed(t.money)), s.colophon);
+  check('the colophon', s.colophon.includes(`${A.rows.length} cars`) && s.colophon.includes(aed(t.money)), s.colophon);
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
-  /* The Classic screen was removed (2026-12-25): its old-skin check went
-     with it. */
 }
 
 /* ══ #unit/drivers — Every driver ═════════════════════════════════════════ */
@@ -190,28 +204,23 @@ console.log('\n#unit/drivers');
   const s = await shape(page);
   const D = answer('/api/economics/drivers');
   const dt = D.totals;
-  check('seven tiles, Money to drivers the hero with the answer\'s total, none toned',
-    s.glance === 7 && s.hero === 'Money to drivers' && s.values['Money to drivers'] === aed(dt.money) && (await toned(page)).length === 0,
-    JSON.stringify(s.values));
-  check('Per hour online names the people it is computed over — not the hours_note that contradicted the verdict',
-    s.values['Per hour online'] === aed(dt.aed_per_measured_hour)
-    && s.subs['Per hour online'].startsWith(`over the ${dt.people_with_availability} people of ${dt.people} whose online hours are measured`)
-    && !s.subs['Per hour online'].includes(dt.hours_note), s.subs['Per hour online']);
-  check('Drove, no money and Earned nothing still open their cohorts', s.hrefs['Drove, no money']?.startsWith('#cohort/unit-drove-unpaid')
-    && s.hrefs['Earned nothing']?.startsWith('#cohort/unit-earned-nothing'), JSON.stringify(s.hrefs));
-  check('the table holds every person', (await page.$$eval('#view table tbody tr', (x) => x.length)) === D.rows.length);
-  check('the colophon', s.colophon.includes(`${D.rows.length} people`) && s.colophon.includes(aed(dt.money)), s.colophon);
+  check('eight tiles, Net Revenue the hero with the answer\'s total, none toned',
+    s.glance === 8 && s.hero === 'Net Revenue attributed to drivers' && s.values['Net Revenue attributed to drivers'] === aed(dt.money) && (await toned(page)).length === 0, JSON.stringify(s.values));
+  check('…and Not placed on any driver beside it: the two are the fleet’s figure', fil(s.values['Not placed on any driver']) + fil(dt.money) === fil(dt.fleet_net_revenue), JSON.stringify(s.values));
+  check('Revenue per Online Hour names the drivers it is computed over', s.values['Revenue per Online Hour'] === aed(dt.aed_per_measured_hour)
+    && s.subs['Revenue per Online Hour'].startsWith(`${dt.people_with_availability} of ${dt.people} drivers measured`), s.subs['Revenue per Online Hour']);
+  check('Drove, no fare and No completed trip open their lists', s.hrefs['Drove, no fare']?.startsWith('#cohort/unit-drove-unpaid')
+    && s.hrefs['No completed trip']?.startsWith('#cohort/unit-earned-nothing'), JSON.stringify(s.hrefs));
+  check('the table holds every driver, and its total row is the tile’s figure', (await page.$$eval('#view table tbody tr', (x) => x.length)) === D.rows.length && fil((await footOf(page)).money) === fil(dt.money), JSON.stringify(await footOf(page)));
+  check('the colophon', s.colophon.includes(`${D.rows.length} drivers`) && s.colophon.includes(aed(dt.money)), s.colophon);
   await ctx.close();
-  /* The Classic screen was removed (2026-12-25): "its tile still carries the
-     API's hours_note" has no page left to read. */
 }
 {
-  const none = (_q, real) => ({ ...real, totals: { ...real.totals, aed_per_measured_hour: null, measured_hours_online: null,
-    people_with_availability: 0 } });
+  const none = (_q, real) => ({ ...real, totals: { ...real.totals, aed_per_measured_hour: null, measured_hours_online: null, people_with_availability: 0 } });
   const { ctx, page } = await open('arkiv', 'unit/drivers', { fixtures: { '/api/economics/drivers': none } });
   const s = await shape(page);
-  check('with nothing measured, Per hour online is ABSENT with the reason, not a dash',
-    s.na['Per hour online'] === 'no online hours were measured for anyone in this window' && s.bare.length === 0, JSON.stringify(s.na));
+  check('with nothing measured, Revenue per Online Hour is ABSENT with the reason, not a dash',
+    s.na['Revenue per Online Hour'] === 'no online hours were measured for anyone in these dates' && s.bare.length === 0, JSON.stringify(s.na));
   await ctx.close();
 }
 

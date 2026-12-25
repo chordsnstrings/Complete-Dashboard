@@ -6,6 +6,7 @@ import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBod
 import express from 'express';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
+import { mountSplitMocks } from './mock_split.mjs';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -8788,13 +8789,14 @@ const uAssets = plates.map((pl, i) => {
   };
 }).sort((a, b) => (b.money ?? 0) - (a.money ?? 0));
 
-app.get('/api/economics/assets', (_, r) => {
+const splitMocks = mountSplitMocks(app, { plates, drivers, windowDays: uWindowDays, dayISO });
+app.get('/api/economics/assets', (req, r) => {
   const sum = (f) => Math.round(uAssets.reduce((a, x) => a + (Number(f(x)) || 0), 0) * 100) / 100;
   const money = sum((x) => x.money);
   const earningDays = uAssets.reduce((a, x) => a + x.days_earning, 0);
   const km = sum((x) => x.km);
   const bookings = uAssets.reduce((a, x) => a + x.bookings, 0);
-  r.json({
+  r.json(splitMocks.onNet(req, {
     window: [dayISO(uWindowDays), dayISO(0)], window_days: uWindowDays,
     alert_coverage: alertCoverage(uWindowDays),
     /* FIXLIST V3: days a car moved that only CABMAN saw (above walking pace),
@@ -8847,10 +8849,10 @@ app.get('/api/economics/assets', (_, r) => {
       note: 'Bank payouts exist from 2026-02-06. The Uber earnings API serves nothing earlier, so '
         + 'bookings before that date carry no money and never will.',
     },
-  });
+  }, 'assets'));
 });
 
-app.get('/api/economics/drivers', (_, r) => {
+app.get('/api/economics/drivers', (req, r) => {
   const rt = (a, b) => (b > 0 && a != null ? Math.round((a / b) * 100) / 100 : null);
   const rows = [
     ...drivers.map((name, i) => {
@@ -8862,7 +8864,7 @@ app.get('/api/economics/drivers', (_, r) => {
       const fares = i % 3 === 0 ? 640 - i * 30 : null;
       const money = payouts == null && fares == null ? null : (payouts || 0) + (fares || 0);
       return {
-        driver_ext_id: 'drv-' + i, driver_name: name,
+        key: 'p:' + (100 + i), driver_ext_id: 'drv-' + i, driver_name: name,
         ids: i % 3 === 0 ? ['drv-' + i, 'y-' + i] : ['drv-' + i],
         accounts: i % 3 === 0 ? 2 : 1,
         platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
@@ -8929,7 +8931,7 @@ app.get('/api/economics/drivers', (_, r) => {
     }),
     /* On the books, no trip and no money — the row a ledger built from the trip
        table can never contain. */
-    { driver_ext_id: 'drv-idle', driver_name: 'Saeed Al Mansoori', ids: ['drv-idle'], accounts: 1,
+    { key: 'id:drv-idle', driver_ext_id: 'drv-idle', driver_name: 'Saeed Al Mansoori', ids: ['drv-idle'], accounts: 1,
       platforms: [], fleet_id: 'ecosine', money: null, payouts: null, fares: null, cash: null,
       bookings: 0, completed: 0, completion_pct: null, km: null, vehicles: 0, plates: [],
       days_worked: 0, payout_days: 0, idle_days: uWindowDays, window_days: uWindowDays,
@@ -8949,7 +8951,7 @@ app.get('/api/economics/drivers', (_, r) => {
   const money = sum((x) => x.money);
   const worked = rows.reduce((a, x) => a + x.days_worked, 0);
   const bookings = rows.reduce((a, x) => a + x.bookings, 0);
-  r.json({
+  r.json(splitMocks.onNet(req, {
     window: [dayISO(uWindowDays), dayISO(0)], window_days: uWindowDays,
     alert_coverage: alertCoverage(uWindowDays), rows,
     totals: {
@@ -8976,7 +8978,7 @@ app.get('/api/economics/drivers', (_, r) => {
       note: 'Bank payouts exist from 2026-02-06. The Uber earnings API serves nothing earlier, so '
         + 'bookings before that date carry no money and never will.',
     },
-  });
+  }, 'drivers'));
 });
 
 // Anything not fixtured above answers with an empty list rather than a 404,
@@ -9976,6 +9978,28 @@ app.get('/api/driver-category', (_, r) => r.json({ today: dayISO(0), rules: DCAT
   notes: { owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it \u2014 that is the Cash page.',
     still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',
     fleet: 'A person\u2019s fleet is the one his most recent day of work says.' } }));
+/* Investor fees (api/investor_routes.js): everybody the practice list has as
+   Investor, and the fees entered since the server started, plus one. */
+const INV_FEES = [];
+app.get('/api/driver-category/investor-fees', (_, r) => {
+  const today = dayISO(0);
+  const inv = drivers.map((_n, i) => dcatRow(i)).filter((x) => x.category === 'investor');
+  if (inv.length && !INV_FEES.length) INV_FEES.push({ id: 1, person_id: inv[0].person_id, monthly_aed: 2500, starts_on: inv[0].since, ends_on: null, replaces_id: null, note: null, set_by: 'hr@example.test', set_at: `${dayISO(3)}T09:00:00.000Z` });
+  const by = (id) => INV_FEES.find((x) => x.replaces_id === id)?.id ?? null;
+  r.json({ today, people: inv.map((x) => { const fees = INV_FEES.filter((f) => f.person_id === x.person_id)
+    .map(({ person_id: _p, ...f }) => ({ ...f, stands: f.monthly_aed != null && by(f.id) == null, replaced_by: by(f.id) }));
+  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, fees }; }) });
+});
+app.post('/api/driver-category/investor-fees', express.json(), (req, r) => {
+  const b = req.body || {};
+  const row = drivers.map((_n, i) => dcatRow(i)).find((x) => x.person_id === Number(b.person_id));
+  if (!row) return r.status(404).json({ error: 'invalid', detail: `There is no person record ${b.person_id}.` });
+  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee must be more than nought.' });
+  const f = { id: INV_FEES.length + 1, person_id: row.person_id, monthly_aed: b.remove ? null : Number(b.monthly_aed), starts_on: b.starts_on || INV_FEES.find((x) => x.id === b.replaces_id)?.starts_on,
+    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'you@example.test', set_at: new Date().toISOString() };
+  INV_FEES.push(f);
+  r.json({ ok: true, id: f.id, person_id: row.person_id, name: row.name, fee: f });
+});
 app.get('/api/driver-category/:person/history', (req, r) => {
   const n = Number(String(req.params.person).replace(/^p/i, ''));
   const i = n >= 401 ? n - 401 : n - 100;

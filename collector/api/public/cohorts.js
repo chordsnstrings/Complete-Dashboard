@@ -16,40 +16,41 @@
    Pure: no DOM, no fetch, no imports. api/public/cohort.js renders it and
    test/cohorts.test.mjs checks every predicate against real payload shapes. */
 
-/* Rows of the endpoint named by `source`. `pick` says where in the response
-   they are — a bare array for the directories, `.rows` for the ledgers. */
+/* Rows of the endpoint named by `source`, asked with `query` where the page
+   asks that way too. `pick` says where in the response they are — a bare
+   array for the directories, `.rows` for the ledgers. */
 export const COHORTS = {
-  /* ── Unit economics · the driver ledger ──────────────────────────────── */
+  /* ── Revenue per car and driver · the driver ledger ──────────────────────────────── */
   'unit-drove-unpaid': {
-    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Drove and was paid nothing',
-    question: 'Who took bookings in this window and has no money against their name?',
-    why: 'Work happened and no channel has paid for it. Either the payout has not landed '
-      + 'yet, or the account it landed in is not the one that drove.',
+    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Drove, no fare',
+    question: 'Who completed trips in these dates with no fare on any of them?',
+    why: 'The trips happened and the platform sent no fare for them, or the account that '
+      + 'carries the fares is not the one that drove.',
     test: (r) => r.band === 'drove_unpaid',
   },
   'unit-earned-nothing': {
-    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Earned nothing',
-    question: 'Who is on the books, took no booking and was paid nothing?',
-    why: 'Every rate on Money per car per day divides by the people who earned. These are the '
-      + 'people left out of that divide, and the reason the two per-driver figures differ.',
+    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'No completed trip',
+    question: 'Who is on the books and completed no trip in these dates?',
+    why: 'The revenue per driver divides by the people who earned. These are the people left '
+      + 'out of it. Uber lists every account it holds, so many of them do not work here now.',
     test: (r) => r.band === 'idle',
   },
   'unit-no-hours': {
-    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Earning, with no measured hours',
     question: 'Who earned money in a window where nothing measured how long they were online?',
     why: 'The money-per-online-hour rate can only count people whose availability was '
       + 'collected. These earned and are not in it.',
-    test: (r) => (Number(r.money) || 0) > 0 && !(Number(r.measured_hours_online) > 0),
+    test: (r) => r.band === 'earning' && !(Number(r.measured_hours_online) > 0),
   },
   'unit-licence-due': {
-    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Licence expiring',
     question: 'Whose licence runs out within 30 days?',
     why: 'A driver whose licence lapses stops earning on the day it does, and the fleet '
@@ -57,28 +58,26 @@ export const COHORTS = {
     test: (r) => r.licence_days_left != null && r.licence_days_left < 30,
   },
 
-  /* ── Unit economics · the asset ledger ───────────────────────────────── */
+  /* ── Revenue per car and driver · the car ledger ───────────────────────────────── */
   'unit-idle-documented': {
-    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Insured and idle',
-    question: 'Which cars earned nothing while their papers were still current?',
-    why: 'The fleet is paying to keep these road-legal and getting nothing back. This is '
-      + 'as close to "losing money" as the record honestly gets.',
-    test: (r) => !r.money && r.doc_days_left != null && r.doc_days_left >= 0,
+    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Insured cars with no revenue',
+    question: 'Which cars had no paid trip while their documents were still in date?',
+    why: 'The fleet pays to keep these on the road and gets nothing back.',
+    test: (r) => r.band !== 'earning' && r.doc_days_left != null && r.doc_days_left >= 0,
   },
   'unit-moved-unpaid': {
-    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Moved without earning',
-    question: 'Which cars drove in this window with no money against them?',
-    why: 'The tracker logged the kilometres and no channel reported a booking that pays '
-      + 'for them.',
+    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Moved, no revenue',
+    question: 'Which cars drove in these dates with no paid trip?',
+    why: 'The tracker saw them drive and no platform reported a trip that pays for it.',
     test: (r) => r.band === 'moved_unpaid',
   },
   'unit-still': {
-    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Never moved',
     question: 'Which cars did not move at all in this window?',
     why: 'No booking and no journey. An asset with a cost and no output.',

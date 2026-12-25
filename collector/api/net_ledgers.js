@@ -23,7 +23,9 @@
                     fares (CAL-K4), and Net Revenue reads the fares.
 
    Pure. The mixed-basis columns (fares, payouts, statement_net, ...) are left
-   out of a net answer rather than carried beside it under the same names. */
+   out of a net answer rather than carried beside it under the same names, and
+   so is `coverage`: it says where payout statements begin, and Net Revenue
+   reads the fare on the trip. `no_fare_trips` is what this basis cannot see. */
 import { splitRow, notPlaced, placedByPlatform, aedOf, netOf } from './net_split.js';
 
 const round = (v, d = 2) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
@@ -37,17 +39,20 @@ const without = (o, keys) => { const x = { ...o }; for (const k of keys) delete 
 
 /** The money of one row of the split, under the ledgers' own names. */
 const moneyOf = (r, by, none) => {
-  if (!r) return { money: null, money_absent_reason: none, gross_revenue: null, platform_commission: null, tips: null, tolls: null, trips: 0, days_earning: 0 };
+  if (!r) return { money: null, money_absent_reason: none, gross_revenue: null, platform_commission: null, tips: null, tolls: null, trips: 0, no_fare_trips: 0, days_earning: 0 };
   const s = splitRow(r, { by });
   const paid = r.gross > 0 || netOf(r) !== 0 || r.absent;
   return { money: paid ? s.net_revenue : null, money_absent_reason: s.net_revenue_absent_reason || (paid ? null : none),
-    gross_revenue: s.gross_revenue, platform_commission: s.platform_commission, tips: s.tips, tolls: s.tolls, trips: s.trips, days_earning: s.days_earning };
+    gross_revenue: s.gross_revenue, platform_commission: s.platform_commission, tips: s.tips, tolls: s.tolls, trips: s.trips, no_fare_trips: s.no_fare_trips, days_earning: s.days_earning };
 };
 /** Totals every net answer carries: what is on the rows, what is on none, and the fleet. */
 const totalsOf = (s, side) => ({
   money: aedOf(side.rows.reduce((a, r) => a + (r.absent ? 0 : netOf(r)), 0)),
   gross_revenue: aedOf(side.rows.reduce((a, r) => a + r.gross, 0)),
   fleet_net_revenue: aedOf(s.fleet.fils), fleet_net_revenue_absent_reason: s.fleet.absent_reason,
+  /* Completed trips with no fare on them, on a row or not: they are in the
+     trip counts and no money of theirs is anywhere. */
+  no_fare_trips: side.rows.reduce((a, r) => a + r.no_fare, 0) + side.not_placed.no_fare,
   not_placed: notPlaced(side) });
 
 /** /api/economics/assets, on Net Revenue. */
@@ -80,7 +85,7 @@ export function assetsOnNet(answer, s) {
   const days = rows.reduce((a, r) => a + (r.days_earning || 0), 0), trips = rows.reduce((a, r) => a + (r.trips || 0), 0), km = sum(rows, (r) => r.km);
   const cars = new Map();
   for (const r of s.cars.rows) for (const k of r.platforms.keys()) cars.set(k, (cars.get(k) || 0) + 1);
-  return { ...answer, basis: 'net_revenue', rows,
+  return { ...without(answer, ['coverage']), basis: 'net_revenue', rows,
     by_platform: placedByPlatform(s, s.cars).map((p) => ({ ...p, money: p.net_revenue, vehicles: cars.get(p.platform) || 0, aed_per_km: rate(p.net_revenue, p.km) })),
     totals: { ...without(answer.totals, [...MIXED, 'unplaced_payouts', 'unplaced_pct', 'unplaced_note']), ...t, vehicles: rows.length,
       earning: n((r) => r.band === 'earning'), moved_unpaid: n((r) => r.band === 'moved_unpaid'), still: n((r) => r.band === 'still'),
@@ -120,7 +125,7 @@ export function driversOnNet(answer, s) {
   const days = rows.reduce((a, r) => a + (r.days_worked || 0), 0), trips = rows.reduce((a, r) => a + (r.trips || 0), 0), km = sum(rows, (r) => r.km);
   const timed = rows.filter((r) => r.measured_hours_online > 0);
   const hours = sum(timed, (r) => r.measured_hours_online), timedMoney = sum(timed, (r) => r.money);
-  return { ...answer, basis: 'net_revenue', rows, by_platform: placedByPlatform(s, s.drivers),
+  return { ...without(answer, ['coverage']), basis: 'net_revenue', rows, by_platform: placedByPlatform(s, s.drivers),
     totals: { ...without(answer.totals, [...MIXED, 'money_unstated', 'open_week_why', 'cash']), ...t, people: rows.length,
       earning: n((r) => r.band === 'earning'), drove_unpaid: n((r) => r.band === 'drove_unpaid'), idle: n((r) => r.band === 'idle'),
       bookings: rows.reduce((a, r) => a + (r.bookings || 0), 0), trips, km, worked_days: days,

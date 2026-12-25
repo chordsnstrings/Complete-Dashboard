@@ -40,6 +40,7 @@ import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, fmt, mo
 import { api, href, currentGen, alive, personAddr } from './data.js';
 import { who, canDo, post, fleetLabel, levelOf } from './access.js';
 import { dubaiDay } from './tz.js';
+import { investorFees } from './investor_fees.js';
 import {
   CAT_KEYS, CAT_KEY_LABEL, SUB_LONG, REASON_LABEL, catKey, catMatches, catText, catBadge, shortDay,
   TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong,
@@ -408,6 +409,9 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   bar.querySelector('#dcall').onchange = (e) => { state.everyone = e.target.checked; drawTable(); };
   bar.querySelector('#dctier').onchange = (e) => { state.tierK = e.target.value; drawTable(); };
   drawTable();
+  /* Only when somebody is or was an investor (investor_fees.js). Marking one
+     redraws this page, so the panel appears with the category that needs it. */
+  await investorFees(editP.panel, { editable, live: () => alive(gen), redraw: () => { if (alive(gen)) window.dispatchEvent(new HashChangeEvent('hashchange')); } });
 }
 
 /* ══ THE TIERS TAB (FIX-STATUS TIER) ═════════════════════════════════════

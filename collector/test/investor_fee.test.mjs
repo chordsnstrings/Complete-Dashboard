@@ -69,7 +69,7 @@ const later = await all();
 check('an investor from December: November is the same, byte for byte', later.every((b, i) => b === before[i]), ROUTES.filter((_, i) => later[i] !== before[i]).join());
 
 await q(`DELETE FROM driver_category_change WHERE category = 'investor'`);
-await q(`INSERT INTO driver_category_change (person_id, category, effective_from, source, set_by) VALUES (1, 'investor', '2026-02-01', 'manual', 'test'), (1, 'company', '2026-10-01', 'manual', 'test')`);
+await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, source, set_by) VALUES (1, 'investor', NULL, '2026-02-01', 'manual', 'test'), (1, 'company', 'commissioned', '2026-10-01', 'manual', 'test')`);
 const earlier = await all();
 check('an investor until September: November is the same, byte for byte', earlier.every((b, i) => b === before[i]), ROUTES.filter((_, i) => earlier[i] !== before[i]).join());
 await q(`DELETE FROM driver_category_change WHERE effective_from IN ('2026-02-01','2026-10-01')`);

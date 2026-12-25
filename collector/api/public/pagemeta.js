@@ -74,8 +74,8 @@ export const PROPERTY_TABS = [
 ];
 
 export const UNIT_TABS = [
-  { id: 'overview', label: 'Net earnings', ic: '◆' },
-  { id: 'assets', label: 'Every vehicle', ic: '▤' },
+  { id: 'overview', label: 'Revenue', ic: '◆' },
+  { id: 'assets', label: 'Every car', ic: '▤' },
   { id: 'drivers', label: 'Every driver', ic: '◧' },
 ];
 

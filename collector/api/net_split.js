@@ -55,7 +55,9 @@
    HOW TO READ IT. makeNetSplit({ q, F, W }) gives netSplit(p), p = range(req).
    split.drivers and split.cars are { rows, not_placed, by }. The API serves them
    at /api/money/split/drivers and /api/money/split/cars (?daily=1 adds each
-   row's days); a page reads them through api/public/net_split.js. */
+   row's days), and ?net=1 on /api/economics/drivers and /api/economics/assets
+   puts the same money on the richer rows of those two ledgers
+   (api/net_ledgers.js). */
 import { HAS_FARE_SQL, UBER_FEE_SQL, COMPLETED_SQL } from './income_sql.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { dubaiToday } from '../src/card_notes.js';
@@ -147,7 +149,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     let a = at.get(k);
     if (!a) {
       a = { platform: c.platform, fleet: c.fleet, day: c.day, acct: c.acct || null, plate: c.plate || null,
-        person_key: c.person_key || null, name: c.name || null, bookings: 0, trips: 0, km: 0, ...blank() };
+        person_key: c.person_key || null, name: c.name || null, bookings: 0, trips: 0, no_fare: 0, km: 0, ...blank() };
       at.set(k, a); atoms.push(a);
     }
     if (!a.name && c.name) a.name = c.name;
@@ -155,7 +157,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     return a;
   };
   const rows = cells.map((c) => ({ c, a: atom(c) }));
-  for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.km += Number(c.km) || 0; }
+  for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.km += Number(c.km) || 0; }
   /* fares, Uber's fee, Bolt's and Yango's commission: each a column rounded
      as a whole per platform, so the column adds up to its own total. */
   const platforms = [...new Set([...cells.map((c) => c.platform), ...(top.by_platform || []).map((b) => b.platform)])];
@@ -223,7 +225,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
 
   const fold = (keyFor, label) => {
     const out = new Map();
-    const loose = { ...blank(), bookings: 0, trips: 0, tipsOnly: 0 };
+    const loose = { ...blank(), bookings: 0, trips: 0, no_fare: 0, tipsOnly: 0 };
     const placedOn = new Map();
     for (const a of atoms) {
       const key = keyFor(a);
@@ -234,13 +236,13 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
       }
       if (key == null) {
         for (const k of LINES) if (!unmeasured.has(a.platform)) loose[k] += a[k];
-        loose.bookings += a.bookings; loose.trips += a.trips;
+        loose.bookings += a.bookings; loose.trips += a.trips; loose.no_fare += a.no_fare;
         if (!a.bookings && !unmeasured.has(a.platform)) loose.tipsOnly += netOf(a);
         continue;
       }
       let r = out.get(key);
-      if (!r) { r = { key, ...blank(), bookings: 0, trips: 0, km: 0, days: new Map(), accts: new Map(), plates: new Map(), platforms: new Map(), absent: null }; out.set(key, r); }
-      r.bookings += a.bookings; r.trips += a.trips; r.km += a.km;
+      if (!r) { r = { key, ...blank(), bookings: 0, trips: 0, no_fare: 0, km: 0, days: new Map(), accts: new Map(), plates: new Map(), platforms: new Map(), absent: null }; out.set(key, r); }
+      r.bookings += a.bookings; r.trips += a.trips; r.no_fare += a.no_fare; r.km += a.km;
       if (a.acct) r.accts.set(a.acct, (r.accts.get(a.acct) || 0) + a.bookings);
       if (a.plate) r.plates.set(a.plate, (r.plates.get(a.plate) || 0) + a.bookings);
       if (a.name && String(a.name).length > String(r.name || '').length) r.name = a.name;
@@ -263,7 +265,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     const parts = [...what.filter((x) => x.fils), ...rest];
     return { by: label, placedOn,
       rows: [...out.values()].sort((a, b) => netOf(b) - netOf(a) || (a.key < b.key ? -1 : 1)),
-      not_placed: { fils: looseNet + restFils, bookings: loose.bookings, parts } };
+      not_placed: { fils: looseNet + restFils, bookings: loose.bookings, trips: loose.trips, no_fare: loose.no_fare, parts } };
   };
   const drivers = fold((a) => (a.acct ? keyOf(a.acct, a.person_key) : null), 'driver');
   const cars = fold((a) => a.plate || null, 'car');
@@ -296,6 +298,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
     q(`SELECT x.platform, x.fleet_id, to_char(x.day, 'YYYY-MM-DD') AS day, x.acct, x.plate,
               max(x.person_key) AS person_key, max(x.driver_name) AS name,
               count(*)::int AS bookings, count(*) FILTER (WHERE x.done)::int AS trips,
+              count(*) FILTER (WHERE x.done AND x.price IS NULL)::int AS no_fare,
               round(coalesce(sum(x.distance_km) FILTER (WHERE x.distance_km > 0 AND x.distance_km < 500), 0)::numeric, 1)::float AS km,
               sum(x.price) FILTER (WHERE x.has_fare) AS fares, sum(x.fee) FILTER (WHERE x.has_fare) AS fee
          FROM (SELECT t.platform, t.fleet_id, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day, ${ACCT()} AS acct, ${PLATE()} AS plate,
@@ -349,7 +352,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
   const K = (x) => [x.platform, x.fleet_id, x.day, x.acct || '', x.plate || ''].join('|');
   const offBy = new Map(off.map((x) => [K(x), num(x.off)]));
   const cells = trips.map((t) => ({ platform: t.platform, fleet: t.fleet_id, day: t.day, acct: t.acct, plate: t.plate,
-    person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
+    person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
   const line = (pl) => (x) => ({ platform: pl, fleet: x.fleet_id, day: x.day, acct: x.acct, plate: x.plate || null,
     person_key: x.person_key, name: x.name, tips: num(x.tips), tolls: num(x.tolls) });
   return assembleSplit({ top, cells, keyOf: personKeyer(spine), names: new Map(people.map((d) => [d.id, d.full_name])),
@@ -385,7 +388,7 @@ export function splitRow(r, { by, daily = false } = {}) {
       : { plate: r.key }),
     gross_revenue: aedOf(r.gross), platform_commission: aedOf(r.fee + r.vat), vat_on_commission: aedOf(r.vat),
     tips: aedOf(r.tips), tolls: aedOf(r.tolls), net_revenue: aedOf(net), net_revenue_absent_reason: r.absent || null,
-    bookings: r.bookings, trips: r.trips, days: [...r.days.values()].filter((d) => d.bookings).length,
+    bookings: r.bookings, trips: r.trips, no_fare_trips: r.no_fare, days: [...r.days.values()].filter((d) => d.bookings).length,
     /* A day it earned: a day with a fare on it. */
     days_earning: [...r.days.values()].filter((d) => d.gross > 0).length, km: Math.round(r.km),
     platforms: top(new Map([...r.platforms].map(([k, v]) => [k, v ?? 0]))).map(([k]) => ({ platform: k, net_revenue: aedOf(r.platforms.get(k)) })),
@@ -395,7 +398,7 @@ export function splitRow(r, { by, daily = false } = {}) {
 }
 
 /** The "Not placed" line, AED, itemised. */
-export const notPlaced = (s) => ({ net_revenue: aedOf(s.not_placed.fils), bookings: s.not_placed.bookings,
+export const notPlaced = (s) => ({ net_revenue: aedOf(s.not_placed.fils), bookings: s.not_placed.bookings, trips: s.not_placed.trips,
   parts: s.not_placed.parts.map((x) => ({ platform: x.platform, line: x.line, amount: aedOf(x.fils), why: x.why })) });
 
 /** What is placed, by platform, AED: the rows' own lines added up. */

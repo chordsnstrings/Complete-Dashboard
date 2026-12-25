@@ -3483,7 +3483,22 @@
      "totals.aed_per_booking",
      "totals.forgone_at_own_rate",
      "totals.unplaced_payouts",
-     "totals.unplaced_pct"
+     "totals.unplaced_pct",
+     "rows[].money_absent_reason",
+     "rows[].gross_revenue",
+     "rows[].platform_commission",
+     "rows[].tips",
+     "rows[].tolls",
+     "rows[].aed_per_trip",
+     "totals.gross_revenue",
+     "totals.fleet_net_revenue",
+     "totals.not_placed",
+     "totals.aed_per_trip",
+     "by_platform[].gross_revenue",
+     "by_platform[].platform_commission",
+     "by_platform[].tips",
+     "by_platform[].tolls",
+     "by_platform[].net_revenue"
     ]
    },
    {
@@ -3520,7 +3535,12 @@
      "by_platform[].chargeable_bookings",
      "by_platform[].uncharged_bookings",
      "totals.bookings",
-     "coverage.unpayable_bookings"
+     "coverage.unpayable_bookings",
+     "rows[].trips",
+     "rows[].no_fare_trips",
+     "by_platform[].trips",
+     "totals.trips",
+     "totals.no_fare_trips"
     ]
    },
    {
@@ -3573,7 +3593,13 @@
      "rows[].aed_per_km",
      "rows[].aed_per_hour_online",
      "rows[].aed_per_measured_hour",
-     "rows[].band"
+     "rows[].band",
+     "rows[].money_absent_reason",
+     "rows[].gross_revenue",
+     "rows[].platform_commission",
+     "rows[].tips",
+     "rows[].tolls",
+     "rows[].aed_per_trip"
     ]
    },
    {
@@ -3586,7 +3612,12 @@
      "totals.measured_money",
      "totals.aed_per_measured_hour",
      "totals.aed_per_booking",
-     "totals.aed_per_km"
+     "totals.aed_per_km",
+     "totals.gross_revenue",
+     "totals.fleet_net_revenue",
+     "totals.not_placed",
+     "totals.aed_per_trip",
+     "by_platform"
     ]
    },
    {
@@ -3596,7 +3627,11 @@
      "rows[].completed",
      "rows[].bookings_per_day",
      "totals.bookings",
-     "coverage.unpayable_bookings"
+     "coverage.unpayable_bookings",
+     "rows[].trips",
+     "rows[].no_fare_trips",
+     "totals.trips",
+     "totals.no_fare_trips"
     ]
    },
    {
@@ -6663,7 +6698,8 @@
      "top.by_platform[].fee",
      "top.by_platform[].fee_parts",
      "top.by_platform[].adjustments",
-     "top.by_platform[].adjustment_parts"
+     "top.by_platform[].adjustment_parts",
+     "top.investors"
     ]
    }
   ],
@@ -6673,6 +6709,116 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/where_money_routes.js (docs/WHERE-THE-MONEY-PLAN.md Phase 1). The fleet's money statement over the window: riders paid − fees + tips/refunds = earned (top), against in the bank (Uber wires by Uber's own daily fleet statement, Bolt payments by the Monday rule, card machine matched to fares), with the office (cash_deposit hand-ins; supervisor cash at the hotel), with drivers (trip_cash − card − hand-ins), owed by platforms, owed by hotels, and Unexplained itemised by reason. collect.people[] is per person: cash collected, paid by card, handed in, with driver, oldest open day. Honours ?fleet and ?platform; card payments are absent with a reason on a filtered answer (they are placed on a person). Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/money/split/drivers",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "EARN",
+   "ID",
+   "REV"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].driver_name",
+     "rows[].driver_ext_id",
+     "rows[].ids",
+     "rows[].person_id",
+     "rows[].key"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "rows[].gross_revenue",
+     "rows[].platform_commission",
+     "rows[].vat_on_commission",
+     "rows[].tips",
+     "rows[].tolls",
+     "rows[].net_revenue",
+     "rows[].net_revenue_absent_reason",
+     "rows[].investor_net_revenue",
+     "rows[].platforms",
+     "rows[].by_day"
+    ]
+   },
+   {
+    "class": "REV",
+    "paths": [
+     "fleet",
+     "placed",
+     "not_placed",
+     "by_platform",
+     "investors"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].bookings",
+     "rows[].trips",
+     "rows[].no_fare_trips"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/net_split_routes.js (docs/REVAMP-PLAN.md, Net Revenue per driver and per car). The fleet's Net Revenue (whereStatement().top.earned) split over persons, with one line for what is on nobody: rows + not_placed = fleet to the fils. Honours ?fleet and ?platform; ?daily=1 adds by_day. Read-only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/money/split/cars",
+  "subject": "VEH",
+  "carries": [
+   "BK",
+   "REV",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "rows[].gross_revenue",
+     "rows[].platform_commission",
+     "rows[].vat_on_commission",
+     "rows[].tips",
+     "rows[].tolls",
+     "rows[].net_revenue",
+     "rows[].net_revenue_absent_reason",
+     "rows[].investor_net_revenue",
+     "rows[].platforms",
+     "rows[].by_day",
+     "fleet",
+     "placed",
+     "not_placed",
+     "by_platform",
+     "investors"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].bookings",
+     "rows[].trips",
+     "rows[].no_fare_trips"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/net_split_routes.js. The same split over cars (plate), with one line for what is on no car. Honours ?fleet and ?platform; ?daily=1 adds by_day. Read-only."
  },
  {
   "method": "GET",
@@ -6699,7 +6845,8 @@
      "by_platform[].tips",
      "by_platform[].tolls",
      "by_platform[].refunds",
-     "by_platform[].net_revenue"
+     "by_platform[].net_revenue",
+     "investors"
     ]
    },
    {
@@ -10222,6 +10369,53 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "notes": "api/driver_category_routes.js (FIX-STATUS DCT). Body {person_id | person_ids[] (at most 500), category company|investor|cancelled, subcategory new|commissioned|fixed_salary (company only), effective_from, new_since (New Driver only; left out, his current start if he is New, else the effective date), last_working_day + cancelled_on + cancel_reason (cancelled only, all three), note}. categoriserOf: 401 unsigned (even in open mode: every row records who set it), 403 without drivers.categorise (HRO, OPS, OWN). Appends one driver_category_change row per person, set_by = the signed-in email; a person whose latest row already says exactly this is left (unchanged[]). Never updates or deletes. Answers {ok, written, unchanged[], shadowed[] (saved but behind a later change), will_move[] (New since 90+ days ago: moved at the next pass), change}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-category/investor-fees",
+  "subject": "ID",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].name"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "people[].monthly_aed",
+     "people[].fees[].monthly_aed"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/investor_routes.js (docs/MASTER-PLAN.md stage 2). Everybody who was ever an Investor with every monthly fee ever entered for them, each entry naming the one it corrects or is corrected by. Read by the Driver category page."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category/investor-fees",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/investor_routes.js. Body {person_id, monthly_aed, starts_on, ends_on, replaces_id, note}, or {person_id, remove: true, replaces_id, note} to mark an entry a mistake. Refused when he is not Investor on starts_on, when the days overlap a standing fee, or when the entry named is already corrected. Entries are never overwritten (sql/schema_v151.sql)."
  },
  {
   "method": "GET",

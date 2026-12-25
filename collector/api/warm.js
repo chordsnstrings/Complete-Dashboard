@@ -131,6 +131,11 @@ const WINDOWS = [30, 7, 90, 365];
    api/public/segments.js): 21–31 s cold on production 2026-10-05, the slowest
    first open left once the driver route was fixed. Default window only. */
 const MONTH_ONLY_UNAUTH = '/api/unauthorized/attributed?verdict=unauthorized&limit=500';
+/* Revenue per car and driver asks its two ledgers on Net Revenue (net=1),
+   which is a cache key of its own. The month the page opens on, and nothing
+   else: the all-days loop builds its address in another order, so a longer
+   window warmed there would be a key nobody asks for. */
+const MONTH_ONLY_NET = ['/api/economics/assets?net=1', '/api/economics/drivers?net=1'];
 /* #low-performers' list as the page and the phone first ask for it: no period
    (the month so far, to yesterday) and hotel-only drivers hidden — listUrl()
    in api/public/lowperf.js on parseParam(null, null). 6.2-7.7 s cold on
@@ -255,7 +260,7 @@ export function startWarmer({ port, pool, everyMs = 60000, enabled = true, minGa
          the timing sweep of 2026-10-05 found /api/vehicles/directory,
          /api/economics/* and the rest cold on first open after each pass.
          First, because it is the one people open. */
-      for (const path of [...PATHS, MONTH_ONLY_UNAUTH]) {
+      for (const path of [...PATHS, MONTH_ONLY_UNAUTH, ...MONTH_ONLY_NET]) {
         if (stopped) return;
         const [base, own] = path.split('?');
         await hit(`http://127.0.0.1:${port}${base}?period=month${own ? `&${own}` : ''}&grain=auto`);

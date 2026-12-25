@@ -64,7 +64,7 @@ console.log('\nthe list itself');
    (move it to the list above) or an unlisted file gains it. */
 console.log('\nnot yet moved (R2), pinned');
 {
-  const NOT_YET = ['actualearnings.js', 'day.js', 'economics.js', 'moneytiles.js', 'performers.js', 'm/screens.js', 'vehicle.js', 'pagemeta.js'];
+  const NOT_YET = ['actualearnings.js', 'day.js', 'moneytiles.js', 'performers.js', 'm/screens.js', 'vehicle.js'];
   const all = ['actualearnings.js', 'day.js', 'economics.js', 'moneytiles.js', 'performers.js', 'm/screens.js', 'driver.js', 'vehicle.js', 'ui.js', 'pagemeta.js', 'earnwhere.js'];
   for (const f of all) {
     const has = /['"`]Net earnings/.test(code(f));
