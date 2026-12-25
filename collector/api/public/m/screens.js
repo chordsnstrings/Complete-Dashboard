@@ -2833,7 +2833,7 @@ let PHONE_SUP = null;
      a second, separate hand-in of the same amount on the same day (the server
        refuses it until somebody says so, and this screen had no way to say so);
      a dropped connection: the words say what is known, every field stays, and
-       the same entry sent again is written once (../sendonce.js);
+       the same entry sent again is written once (../data.js);
      a day other than today: the cash taken last night, recorded this morning. */
 const COLLECT_OVER = 99, COLLECT_FIRST = 8;
 async function deposits(deck, ctx) {
@@ -3044,6 +3044,15 @@ async function deposits(deck, ctx) {
     note: noteIn.value.trim(), receipt_sha: sha,
     ...(twiceBox.checked ? { allow_duplicate: true } : {}),
   });
+  /* What he holds once this is saved: the figure of the list above less what
+     is typed, and "at most" stays with it. More than he is known to hold is
+     said and not refused: a hand-in can cover cash from before the list. */
+  const afterThis = () => {
+    const x = chosen?.person_id == null || held._err ? null : holds().get(String(chosen.person_id));
+    if (!x || !(x.with_driver > 0)) return '';
+    const left = Math.round((x.with_driver - parseAmount(amt.value)) * 100) / 100;
+    return left >= 0 ? ` After it he holds ${held.at_most ? 'at most ' : ''}${money(left)}.` : ` It is ${money(-left)} more than the cash we know he holds.`;
+  };
   const refused = (out) => {
     sentence.style.display = 'none';
     if (!out.duplicate) { say(out.error, true, true); return; }
@@ -3071,7 +3080,7 @@ async function deposits(deck, ctx) {
        screen and the desktop form cannot describe one entry differently. */
     sentence.textContent = out.sentence;
     sentence.style.display = '';
-    state1.textContent = 'Nothing is recorded yet.';
+    state1.textContent = `Nothing is recorded yet.${afterThis()}`;
     state1.classList.remove('bad');
     tone(state1, 'warn');
     save.disabled = false;

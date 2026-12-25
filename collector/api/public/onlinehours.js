@@ -47,7 +47,7 @@ const step = (v, max) => (v > 0 ? `var(${SEQ[Math.min(SEQ.length - 1, Math.floor
 /* Both grids are shades only, and neither said what a shade was worth. */
 const shadeKey = (from, to, words) => `<p class="legend hm-key" data-fx="keep"><span class="hm-strip"><span class="hm-end">${esc(from)}</span>${
   SEQ.map((c) => `<i class="hm-step" style="background:var(${c})"></i>`).join('')}<span class="hm-end">${esc(to)}</span></span><span>${esc(words)}</span></p>`;
-const hourHeads = () => Array.from({ length: 24 }, (_, h) => `<th class="num" style="padding:2px 1px;font-size:10px">${String(h).padStart(2, '0')}</th>`).join('');
+const hourHeads = () => Array.from({ length: 24 }, (_, h) => `<th class="num" style="padding:2px 1px;font-size:var(--t3)">${String(h).padStart(2, '0')}</th>`).join('');
 
 /* Both grids run past the edge at phone width, and nothing on the screen said
    so. Every other table names the columns it cuts (ui.js scrollCue); naming
@@ -274,7 +274,7 @@ export async function renderOnlineHours(root, param) {
     const week = whole.slice(-7);
     const mean = (rows, f) => rows.reduce((a, x) => a + f(x), 0) / rows.length;
     const avgRow = (rows, words) => (rows.length ? `<tr><th>${esc(words)}</th><td class="num">${H1(mean(rows, (x) => x.peak))}</td><td class="num">${H1(mean(rows, (x) => x.total_h))}</td>
-      ${Array.from({ length: 24 }, (_, h) => `<td class="num" style="padding:2px 1px;font-size:10px">${fmt(mean(rows, (x) => x.drivers[h]), 0)}</td>`).join('')}</tr>` : '');
+      ${Array.from({ length: 24 }, (_, h) => `<td class="num" style="padding:2px 1px;font-size:var(--t3)">${fmt(mean(rows, (x) => x.drivers[h]), 0)}</td>`).join('')}</tr>` : '');
     rangeHost.insertAdjacentHTML('beforeend', shadeKey('0', fmt(max), 'accounts online in the hour'));
     const wrap = el('div'); wrap.style.cssText = 'overflow-x:auto';
     const tbl = el('table', 'tbl compact oh-range');

@@ -153,7 +153,6 @@ const SHELL_FILES = [
      every page links /access.css. */
   '/access.js', '/access_model.js', '/access.css',
   /* access.js post() sends every change through it. */
-  '/sendonce.js',
   /* data.js imports ./retention_note.js too (2026-11-12): the line a page
      prints when its window reaches data the retention pass has thinned. */
   '/retention_note.js',

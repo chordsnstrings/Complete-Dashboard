@@ -445,7 +445,7 @@ const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).
    and --s2, which the skin now paints differently from the bars: the key
    must name the job tokens the bars are drawn with. */
 {
-  const keys = ['app.js', 'finance.js', 'reconcile.js', 'driver.js', 'revenue.js', 'optimise.js'].flatMap((f) =>
+  const keys = ['app.js', 'papersdue.js', 'finance.js', 'reconcile.js', 'driver.js', 'revenue.js', 'optimise.js'].flatMap((f) =>
     [...read(f).matchAll(/legend: \[\['(--[a-z0-9-]+)', '[^']*'\], \['(--[a-z0-9-]+)'/g)].map((m) => `${f} ${m[1]} ${m[2]}`));
   /* At least three of the five STEP 2 found (#finance's two sets of bars
      became statements with a total and #reconcile's came out of app.js on
@@ -599,7 +599,7 @@ const PINS = async () => {
   await ctx.close();
 }
 {
-  const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+  const appSrc = readFileSync(new URL('../api/public/fleetmap.js', import.meta.url), 'utf8');
   check('the #live legend draws the stale swatch the way the map draws the pin',
     /box-shadow:inset 0 0 0 2px var\(--abs-outline\)"><\/i>Stale fix/.test(appSrc));
 }

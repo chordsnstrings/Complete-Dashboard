@@ -9,7 +9,7 @@
    "this is a second one" ticked had no such rule.
 
    THE FIX. The browser puts a random key on every change it sends
-   (api/public/sendonce.js, header x-request-key) and sends the SAME key when
+   (api/public/data.js, header x-request-key) and sends the SAME key when
    it has to send the same change again because no answer came. The server keeps
    the answer it gave for a key and gives it again, so the second send is
    answered with what the first one did. A second send that arrives while the

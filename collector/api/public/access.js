@@ -9,7 +9,7 @@
    product behaves exactly as it always has: every page opens, nothing is
    withheld. Signed in, the page follows the person's role. */
 import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, holdersOf } from './access_model.js';
-import { sendOnce } from './sendonce.js';
+import { sendOnce } from './data.js';
 
 export const who = {
   loaded: false, signedIn: false, kind: 'anonymous', mode: 'open',
@@ -389,7 +389,7 @@ export async function getJson(path) {
 /* ── sending a change ─────────────────────────────────────────────────── */
 export async function post(path, body = {}, { method = 'POST', retry = true } = {}) {
   /* sendOnce: a dropped connection is said in words, and the same change sent
-     again is never written twice (./sendonce.js). */
+     again is never written twice (./data.js). */
   const r = await sendOnce(path, {
     method, credentials: 'same-origin', cache: 'no-store',
     headers: { 'content-type': 'application/json', ...csrfHeaders() },

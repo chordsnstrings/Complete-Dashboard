@@ -10,10 +10,9 @@
 
    The fields are the garage's (garage_ui.js), which are the deposit form's. */
 import { el, esc, note, dayStr, statement } from './ui.js';
-import { href } from './data.js';
+import { href, sendOnce } from './data.js';
 import { canDo, post, csrfHeaders } from './access.js';
 import { compress, putReceipt, cameraButton } from './deposit_core.js';
-import { sendOnce } from './sendonce.js';
 import { read, recorder, field, input } from './garage_ui.js';
 
 export { read, recorder };

@@ -712,7 +712,7 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-twice{display:flex;align-items:center;gap:10px;min-height:44px;font-family:var(--sans);font-size:var(--t7)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-twice[hidden]{display:none}
 :root[data-skin="arkiv"][data-ui="phone"] .m-twice input{flex:none;width:24px;height:24px;margin:0}
-:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(.depinput,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:var(--t9)}
+:root[data-skin="arkiv"][data-ui="phone"] :is(.m-page,.m-form) :is(.depinput,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:var(--t9)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page .dep-camera{width:100%;min-height:48px;margin-bottom:8px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page .depcheck{display:flex;align-items:center;min-height:44px;gap:10px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-day{position:relative;display:flex;align-items:center;flex:1 1 auto}

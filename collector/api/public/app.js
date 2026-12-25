@@ -14,7 +14,7 @@ import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow, hasFix, FIX_FRESH_MIN, rosterSentence, rosterRead } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -39,7 +39,6 @@ const answer = (view, page, data) => {
 const clearAnswer = () => document.getElementById(ANSWER_HOST)?.remove();
 import { volatilePath } from './swr.js';
 import { rangePanel } from './daterange.js';
-import { hasFix, FIX_FRESH_MIN, rosterSentence, rosterRead } from './fixes.js';
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_PAGE, sectionOf, viewLabel } from './menu.js';
 import { buildShell, shellFrame, whenStyled } from './shell.js';
 import { startFocus } from './focus.js';

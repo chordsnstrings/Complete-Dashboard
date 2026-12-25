@@ -27,9 +27,8 @@
    changed hands. */
 
 import { who, confirmIdentity } from './access.js';
-import { api } from './data.js';
+import { api, sendOnce } from './data.js';
 import { money } from './ui.js';
-import { sendOnce } from './sendonce.js';
 
 /* The route's limit is 1MB (api/ledger_routes.js). Aim under it with room for
    the multipart-free raw body to be exactly what we measured. */
@@ -106,7 +105,7 @@ export async function putReceipt(blob, by) {
 export async function submitEntry(body, { commit = false } = {}, again = true) {
   let r;
   /* `lost`: no answer came. What was typed stays in the form, and the same
-     entry sent again is written once (./sendonce.js). */
+     entry sent again is written once (./data.js). */
   try {
     r = await sendOnce('/api/ledger/entry', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

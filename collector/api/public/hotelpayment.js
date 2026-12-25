@@ -9,12 +9,11 @@
    check is the real save, rolled back. */
 import { recorderLabel } from './deposit_core.js';
 import { el, esc, panel, note, loading, tableFrom, verdict, pageFoot, money, countOf, dateStr } from './ui.js';
-import { api, currentGen, alive } from './data.js';
+import { api, currentGen, alive, sendOnce } from './data.js';
 import { dubaiDay } from './tz.js';
 import { confirmIdentity } from './access.js';
 import { formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
-import { sendOnce } from './sendonce.js';
 
 /* The words for the two kinds are the ones the receivables page uses
    (api/receivables.js RECEIVABLE_GROUPS), and the server names its own. */

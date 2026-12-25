@@ -22,10 +22,9 @@
      again whatever this page shows. */
 import { el, esc, panel, note, loading, tableFrom, entity, money, countOf, dayStr, dtStr, plural,
   verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
-import { href, personAddr } from './data.js';
+import { href, personAddr, sendOnce } from './data.js';
 import { fleetLabel, unlessWithheld } from './access.js';
 import { compress, cameraButton } from './deposit_core.js';
-import { sendOnce } from './sendonce.js';
 import { WORK_TYPES, WORK_TYPE, VISIT_KINDS, VISIT_STATES, VISIT_STATE, FAULTS, PAYERS, ATTACHMENT_KINDS, REPEAT_DAYS, labelOf } from './garage_model.js';
 import { read, send, seesCosts, costsWhy, mayRecord, mayCost, recorder, whoField, saveLine, input, area, select, choice, field, digits,
   today, addDays, between, localBox, fromBox, seesNames, noName } from './garage_ui.js';

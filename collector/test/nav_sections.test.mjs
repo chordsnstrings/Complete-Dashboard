@@ -173,7 +173,7 @@ console.log('\nno sentence sends a reader to a page by a name it no longer has')
    "Work" appear as ordinary words all over these files. */
 console.log('\nno page reprints the heading the shell already gave it');
 const pages = readdirSync(new URL('../api/public/', import.meta.url))
-  .filter((f) => f.endsWith('.js') && f !== 'app.js');
+  .filter((f) => f.endsWith('.js') && f !== 'app.js' && f !== 'menu.js');
 const echoes = [];
 const OWN = Object.fromEntries([...src.matchAll(/^ {2}'?([\w-]+)'?: '\.\/([\w-]+\.js)',$/gm)].map((m) => [m[1], m[2]]));
 check('every page names the file that draws it', VIEWS.filter((v) => OWN[v.id]).length > 40, String(Object.keys(OWN).length));

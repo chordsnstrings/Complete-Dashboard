@@ -4,8 +4,7 @@
    app.js builds the desktop shell when it is imported, so the phone could not
    draw this page and said "Built for a bigger screen" instead. */
 import { empty, fmt, gapBars, hbars } from './charts.js';
-import { api, href, parseHash, state } from './data.js';
-import { hasFix, FIX_FRESH_MIN, rosterSentence, rosterRead } from './fixes.js';
+import { api, href, parseHash, state, hasFix, FIX_FRESH_MIN, rosterSentence, rosterRead } from './data.js';
 import { CHANNEL_ORDER, channelKey } from './tokens.js';
 import { dubaiDay } from './tz.js';
 import { $, andList, countOf, dayStr, el, entity, esc, kpiTile, kpiTiles, loading, note, panel, plural, sourceLabel } from './ui.js';
