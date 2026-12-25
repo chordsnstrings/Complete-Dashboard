@@ -27,7 +27,14 @@ const person = async (name, ext, platform = 'hotel') => {
   if (ext) await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, display_name, basis) VALUES ($1, $2, $3, $4, 'human')`, [platform, ext, d.id, name]);
   return Number(d.id);
 };
-const day = (ext, d, money) => q(`INSERT INTO driver_day (driver_ext_id, fleet_id, day, completed, money) VALUES ($1, 'ecosine', $2::date, 5, $3)`, [ext, d, money]);
+/* A day at work: the roll-up says when he last drove, and the trip carries the
+   money Net Revenue is split from (api/net_split.js). */
+let trips = 0;
+const day = async (ext, d, money) => {
+  await q(`INSERT INTO driver_day (driver_ext_id, fleet_id, day, completed, money) VALUES ($1, 'ecosine', $2::date, 5, $3)`, [ext, d, money]);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km)
+    VALUES ('hotel', 'ecosine', $1, $2, 'x', 'L1', $3::timestamptz, $3::timestamptz + interval '20 minutes', 'completed', $4, 'room-charge', 'AED', 10)`, [`t${trips += 1}`, ext, `${d}T08:00:00+04:00`, money]);
+};
 const A = await person('Test Driver One', 'h1'); const B = await person('Test Driver Two', 'h2'); const C = await person('Test Driver Three', 'h3');
 await person('Test  driver one', 'h4'); await person('Fleet Office Account', 'h5');
 await day('h1', back(3), 1000); await day('h1', back(200), 9000); await day('h2', back(4), 500); await day('h3', back(2), 2000); await day('h4', back(300), 10);

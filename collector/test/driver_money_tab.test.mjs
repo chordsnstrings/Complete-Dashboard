@@ -130,14 +130,14 @@ console.log('\nwhere their money is (a driver placed on a person)');
       return ks.indexOf('driver-money-where') > -1 && ks.indexOf('driver-money-where') < ks.indexOf('driver-money');
     }));
   check('it says what was earned and that this is where all of it is now', /Net Revenue AED [\d,.]+ over .*where all of it is now/.test(whereTxt), whereTxt.slice(0, 200));
-  check('the six places are tiles', ['In the bank', 'With the office', 'With the driver', 'Owed by platforms', 'Owed by hotels', 'Unexplained']
+  check('the six places are tiles', ['Settled', 'Cash on Hand \\(office\\)', 'With the driver', 'Owed by platforms', 'Owed by hotels', 'Unexplained']
     .every((l) => new RegExp(l, 'i').test(whereTxt)), whereTxt.slice(0, 400));
   /* This driver has a hand-in recorded and an Emirates ID, so With the
      driver is EXACT; the AT MOST case (no hand-in ever) is the arithmetic's,
      test/where_money.test.mjs §3. */
   check('With the driver is a plain figure once a hand-in is recorded and card is known',
     /With the driver\s+AED [\d,.]+/i.test(whereTxt) && !/With the driver\s+at most/i.test(whereTxt), whereTxt.slice(0, 400));
-  check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ Net Revenue/.test(whereTxt));
+  check('and the check line adds them back up to what was earned', /Check: settled .* = AED [\d,.]+ Net Revenue/.test(whereTxt));
   const stmtTxt = await page.$eval('[data-panel="driver-money-statement"]', (e) => e.innerText);
   check('the statement gives tips and tolls a line each (the operator, 2026-12-24)', /Plus Tips/.test(stmtTxt) && /Plus Tolls \(Salik\)/.test(stmtTxt)
     && !/Plus tips and tolls/i.test(stmtTxt), stmtTxt.slice(0, 400));

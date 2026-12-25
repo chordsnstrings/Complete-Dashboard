@@ -91,6 +91,7 @@ import { cardNet, applyCardNet, dubaiToday, daysBack, NET_FROM } from '../src/ca
 import { isPeriod, periodWindow } from './window.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { advanceBook, overLimit } from './driver_accounts.js';
+import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
@@ -1934,7 +1935,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
    timestamp, and says in the response, in words, that what it has is
    attribution and not authentication. A guard that cannot enforce anything is
    worse than none, because it reads as one that can. */
-export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
+export function ledgerPolicyRoutes(app, { q, wrap, tx, F, W }) {
+  const netSplit = makeNetSplit({ q, F, W });
   app.get('/api/ledger/policy', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const scope = String(req.query.scope || 'global');
@@ -2057,7 +2059,7 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
        /api/ledger/entry, and for the same reason: a preview computed by
        different code from the write is a preview of something else. The people
        are read first, outside it, so no lock is held while they are. */
-    const book = await advanceBook(q);
+    const book = await advanceBook(q, netSplit);
     const out = await tx(async (tq) => {
       const [prior] = await tq(
         `SELECT pct, to_char(effective_from,'YYYY-MM-DD') AS effective_from, set_by

@@ -7421,9 +7421,8 @@ app.get('/api/schema/raw-fields', wrap(async (req, res) => {
    ─────────────────────────────────────────────────────────────────────────
    ?table=telemetry_snapshot&key=driverInfo returned 60 rows, each one a whole
    provider record that `raw ->> $2` had serialised into the value column.
-   ?table=trip&platform=hotel&key=driver returned 39, each carrying `password`
-   ($2b$10$Gx5ViZ06m2p15VqHkOxoc…, bcrypt cost 10), `emiratesId`
-   784-2001-4740905-4 and an `ExponentPushToken[…]`. The sampler had no idea
+   ?table=trip&platform=hotel&key=driver returned 39, each carrying a password
+   hash, an identity number and a phone's push token. The sampler had no idea
    what it was sampling: it asked Postgres to group by a field it was handed
    and printed whatever came back.
 
@@ -7575,7 +7574,7 @@ ledgerReceiptRoutes(app, { q, wrap });
 ledgerExposureRoutes(app, { q, wrap });
 ledgerRegisterRoutes(app, { q, wrap });
 ledgerPeopleRoutes(app, { q, wrap });
-ledgerPolicyRoutes(app, { q, wrap, tx: pgTx(pool) });
+ledgerPolicyRoutes(app, { q, wrap, F, W, tx: pgTx(pool) });
 personMergeRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The spreadsheet import. Two routes whose SPLIT is the design: preview takes
    names and writes nothing, commit takes person ids and never a name — which
@@ -7850,7 +7849,7 @@ driverCategoryRoutes(app, { q, wrap });
 investorRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* What each driver owes, holds and is paid: the advance book, one month's
    payroll, and the imports made (api/driver_account_routes.js). */
-driverAccountRoutes(app, { q, wrap });
+driverAccountRoutes(app, { q, wrap, F, W });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });

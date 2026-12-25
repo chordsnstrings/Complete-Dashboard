@@ -238,7 +238,7 @@ console.log('\n4 · a render the reader has left cannot write into the page they
     /function freshView\(\) \{\s*const old = \$\('#view'\);\s*const root = old\.cloneNode\(false\);\s*old\.replaceWith\(root\);/.test(appJs)
       && /const root = freshView\(\);\s*\/\*[\s\S]*?\*\/\s*clearPageFoot\(\);/.test(appJs));
   check('coverage.js no longer awaits /api/coverage without asking whether the reader is still there',
-    /await q\('\/api\/coverage'\)\.catch\(\(\) => \(\{\}\)\);\s*\/\*[\s\S]*?\*\/\s*if \(!alive\(gen\)\) return;/.test(read('coverage.js')));
+    /await q\('\/api\/coverage'\)\.catch\(\(\) => null\);\s*\/\*[\s\S]*?\*\/\s*if \(!alive\(gen\)\) return;/.test(read('coverage.js')));
   await ctx.close();
 }
 

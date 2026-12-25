@@ -55,22 +55,24 @@ export function paidBy(platform, code) {
 }
 export const isFree = (code) => PAID[String(code || '').trim().toLowerCase()] === 'Complimentary';
 
-/* The lines a cashier would keep, in the order the money is found: with a
+/* The names are those of How riders paid (api/analytics_routes.js METHOD), so
+   one way of paying has one name on every page.
+   The lines a cashier would keep, in the order the money is found: with a
    platform, with a hotel, in the bank, with a driver, in the office. `where` is
    where the fare sits UNTIL somebody pays it over; the names are terms.js's. */
 export const PAY_LINES = [
-  { key: 'card', label: 'Card in the platform\u2019s app', where: `${T.AR_PLATFORMS}, until it pays us` },
+  { key: 'card', label: 'Card through the platform', where: `${T.AR_PLATFORMS}, until it pays us` },
   { key: 'wallet', label: 'Apple Pay, Google Pay, PayPal and other wallets', where: `${T.AR_PLATFORMS}, until it pays us` },
   { key: 'app', label: 'In the Bolt or Yango app (card or wallet, not said)', where: `${T.AR_PLATFORMS}, until it pays us` },
-  { key: 'offline', label: 'Outside the Uber app', where: 'To be confirmed: Uber files these as \u201coffline\u201d and does not explain it' },
+  { key: 'offline', label: 'Paid outside the Uber app', where: 'To be confirmed: Uber files these as \u201coffline\u201d and does not explain it' },
   { key: 'adjust', label: 'Uber adjustment (split fare or credit)', where: `${T.AR_PLATFORMS}, until it pays us` },
   { key: 'company', label: 'Company account in the Bolt app', where: `${T.AR_PLATFORMS}, until it pays us` },
   { key: 'cash', label: 'Cash to the driver', where: `${T.CASH_DRIVERS}, until it is handed in` },
   { key: 'supervisor', label: 'Cash to a supervisor', where: T.CASH_OFFICE },
   { key: 'machine', label: 'Card machine in the car', where: 'Cash at Bank, once the bank pays the card machine out' },
-  { key: 'hotel', label: 'Charged to the room or the hotel', where: T.AR_HOTELS },
-  { key: 'salary', label: 'Set against a salary', where: 'Taken from driver pay' },
-  { key: 'free', label: 'Complimentary', where: 'Nobody pays: no fare' },
+  { key: 'hotel', label: 'Billed to a hotel or company', where: T.AR_HOTELS },
+  { key: 'salary', label: 'Taken from a salary', where: 'Taken from driver pay' },
+  { key: 'free', label: 'Free of charge', where: 'Nobody pays: no fare' },
   { key: 'other', label: 'Other codes', where: 'To be confirmed: the platform does not explain the code' },
   { key: 'none', label: 'Payment not recorded', where: 'Not known: the booking says nothing about payment' },
 ];

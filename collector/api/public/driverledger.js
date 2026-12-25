@@ -132,8 +132,8 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
         pl.bank?.parts?.card_on_cash != null ? `card machine ${aed((pl.bank.parts.card_on_cash || 0) + (pl.bank.parts.card_on_pos || 0))}` : null]
         .filter(Boolean).join(' · ') || 'nothing paid in yet' },
     pl.office?.value == null
-      ? { label: 'With the office', value: '—', who: false, sub: pl.office?.absent_reason }
-      : { label: 'With the office', value: `${pl.office.at_least ? 'at least ' : ''}${aed(pl.office.value)}`, who: false,
+      ? { label: T.CASH_OFFICE, value: '—', who: false, sub: pl.office?.absent_reason }
+      : { label: T.CASH_OFFICE, value: `${pl.office.at_least ? 'at least ' : ''}${aed(pl.office.value)}`, who: false,
         sub: pl.office.at_least ? 'cash a supervisor took at the hotel; no hand-in is recorded yet' : 'handed in, as recorded' },
     { label: 'With the driver', value: `${pl.driver?.at_most ? 'at most ' : ''}${aed(pl.driver?.value) || '—'}`, who: false,
       sub: pl.driver?.oldest_open_day ? `oldest cash from ${dmy(pl.driver.oldest_open_day)}${pl.driver.at_most ? ` · ${pl.driver.at_most_reasons[0]}` : ''}`

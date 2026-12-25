@@ -252,8 +252,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
-  /* The words the Fleet activity page uses for the same classes
-     (public/overview.js CLASS), so one way of paying has one name. */
+  /* The names every page uses for the same ways of paying
+     (public/bookingwords.js PAY_LINES), so one way of paying has one name. */
   const LABEL = {
     cash: 'Cash', card: 'Card', wallet: 'Phone wallet or in the app', on_account: 'Billed to a hotel or company',
     salary: 'Taken from a salary', complimentary: 'Free of charge',

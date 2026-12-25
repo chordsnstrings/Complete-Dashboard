@@ -1331,7 +1331,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        is the shape somebody actually wants. Measured on production 2026-09-05
        with curl and no credentials:
        /api/driver/profile?id=67483c64055e070d791000fa returned
-       {emirates_id: '784-1977-5137316-4', licence_no: '123456'}.
+       {emirates_id: '784-YYYY-NNNNNNN-N', licence_no: 'NNNNNNN'}.
 
        The columns are still SELECTed, because an administrator presenting
        x-admin-token gets them, and because the counts and the expiry dates

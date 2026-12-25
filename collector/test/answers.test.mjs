@@ -708,7 +708,7 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live'], 'drivers.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'unauthorized.js': ['unauthorized'], 'app.js': ['live'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'sources.js': ['sources'], 'settings.js': ['settings'], 'coverage.js': ['coverage'],
   'identity.js': ['identity'], 'sameperson.js': ['same-person'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],

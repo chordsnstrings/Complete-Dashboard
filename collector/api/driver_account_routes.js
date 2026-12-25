@@ -7,21 +7,23 @@
    Never cached: a supervisor saves an entry and looks for it here. */
 import { advanceBook, payrollMonth } from './driver_accounts.js';
 import { STANDING } from './cash_held.js';
+import { makeNetSplit } from './net_split.js';
 import { dubaiToday } from '../src/card_notes.js';
 
-export function driverAccountRoutes(app, { q, wrap }) {
+export function driverAccountRoutes(app, { q, wrap, F, W }) {
+  const netSplit = makeNetSplit({ q, F, W });
   app.get('/api/ledger/advance-book', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const person = req.query.person_id == null || req.query.person_id === '' ? null : Number(req.query.person_id);
     if (person != null && !(Number.isSafeInteger(person) && person > 0)) return res.status(400).json({ error: 'person_id must be a person’s number' });
-    res.json(await advanceBook(q, { person }));
+    res.json(await advanceBook(q, netSplit, { person }));
   }));
 
   app.get('/api/ledger/payroll', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const month = String(req.query.month || dubaiToday().slice(0, 7));
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'month must be written YYYY-MM' });
-    res.json(await payrollMonth(q, { month }));
+    res.json(await payrollMonth(q, netSplit, { month }));
   }));
 
   /* An import is found by its batch. The rows still standing are counted

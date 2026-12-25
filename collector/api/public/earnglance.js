@@ -122,7 +122,7 @@ export function earnGlance(S, prof, ctx = {}) {
   const { k = {}, worked = false, bookingsN = 0, labelledTrips = 0, moneyHref = null } = ctx;
   const st = statementState(S, prof, ctx);
   const link = { label: 'Where it is now', value: 'Money tab \u2192', to: moneyHref, who: false, key: 'earn-where-now',
-    sub: 'settled, with the office, still with the driver or still owed \u2014 and every entry that made it so' };
+    sub: 'settled, on hand in the office, still with the driver or still owed \u2014 and every entry that made it so' };
   if (!st.ok) {
     const na = (label, key, why = st.short) => ({ label, key, value: '\u2014', sub: why });
     /* The fare line a platform's own statement files is a fact this tab has

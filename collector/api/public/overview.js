@@ -32,6 +32,7 @@ import { fleetVerdict } from './verdicts.js';
 import { unlessWithheld, canOpenView } from './access.js';
 import { answer } from './answers.js';
 import { T } from './terms.js';
+import { payLines } from './bookingwords.js';
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const dayKey = (v) => String(v ?? '').slice(0, 10);
@@ -46,51 +47,25 @@ const spanLabel = (a, b) => {
 };
 
 /* ── how riders paid ──────────────────────────────────────────────────────
-   Grouped by settlement route, not by the processor's name: charted raw this
-   was nineteen slices whose largest was `braintree`, a payment integration.
-   The classes are the ones the Settlement page uses. `atRide` (#finance): ink
-   for the two routes settled at the ride, grey where the money is somewhere
-   else first, and each label carries what the route earned. */
-const CLASS = {
-  cash: 'Cash', 'cash-driver': 'Cash', 'cash-supervisor': 'Cash',
-  'pos-driver': 'Card', 'pos-supervisor': 'Card', braintree: 'Card', zaakpay: 'Card',
-  kcp_pg: 'Card', card: 'Card', credit_card: 'Card', in_app: 'Card',
-  apple_pay: 'Phone wallet', google_pay: 'Phone wallet', paypal: 'Phone wallet', alipay2: 'Phone wallet',
-  digital: 'Phone wallet', wallet: 'Phone wallet', cashless: 'Phone wallet',
-  'room-charge': 'Billed to a hotel or company', 'hotel-charge': 'Billed to a hotel or company',
-  company: 'Billed to a hotel or company', corporate: 'Billed to a hotel or company', invoice: 'Billed to a hotel or company',
-  business: 'Billed to a hotel or company',
-  'posted-for-salary': 'Taken from a salary', salary: 'Taken from a salary',
-  'foc-complimentary': 'Free of charge', foc: 'Free of charge', complimentary: 'Free of charge',
-  offline: 'Paid outside the Uber app', derivative: 'Uber adjustment (split fare or credit)',
+   Grouped by the way of paying, not by the processor's name: charted raw this
+   was nineteen bars whose largest was `braintree`, a payment integration. The
+   lines and their names are Bookings' and How riders paid's own
+   (bookingwords.js payLines); this page had a third list until 2026-12-25, and
+   called cash given to a supervisor and cash a driver holds one thing. */
+const PAY_TAB = {
+  cash: ['settlement', 'cash'], supervisor: ['settlement', 'cash'], hotel: ['settlement', 'receivables'], salary: ['settlement', 'receivables'],
+  card: ['settlement'], wallet: ['settlement'], app: ['settlement'], free: ['corporate', 'leakage'],
 };
-const CLASS_TAB = {
-  Cash: ['settlement', 'cash'], 'Billed to a hotel or company': ['settlement', 'receivables'],
-  'Taken from a salary': ['settlement', 'receivables'], Card: ['settlement'],
-  'Phone wallet': ['settlement'], 'Free of charge': ['corporate', 'leakage'],
-};
-export function paymentMix(host, detail, { atRide = false } = {}) {
+export function paymentMix(host, detail) {
   host.innerHTML = '';
-  const groups = (detail && detail.groups) || [];
-  if (!groups.length) { empty(host, 'No trip in this range records how it was paid'); return; }
-  const folded = new Map();
-  groups.forEach((g) => {
-    const k = CLASS[String(g.label || '').toLowerCase()] || 'Other';
-    const cur = folded.get(k) || { label: k, n: 0, revenue: 0, priced: 0 };
-    cur.n += g.n; cur.revenue += Number(g.revenue) || 0; cur.priced += g.priced_n || 0;
-    folded.set(k, cur);
-  });
-  const rows = [...folded.values()].sort((a, b) => b.n - a.n);
-  /* `max` above the number of classes: the chart's own fold would add a second
-     "Other" beside this one. */
-  donut(host, atRide ? rows.map((r) => ({ ...r, disp: `${r.label} · ${r.priced
-    ? `${money(r.revenue)} over ${fmt(r.priced)} priced` : 'no fare reported'}` })) : rows, {
+  const rows = payLines(detail).rows.filter((r) => r.key !== 'none').sort((a, b) => b.n - a.n);
+  if (!rows.length) { empty(host, 'No trip in this range records how it was paid'); return; }
+  donut(host, rows, {
     as: 'bars', max: rows.length,
-    ...(atRide ? { label: 'disp', colorFor: (d) => (['Card', 'Phone wallet'].includes(d.label) ? '--ink' : '--grey') } : {}),
-    clickable: (d) => !!CLASS_TAB[d.label],
-    onClick: (d) => { const t = CLASS_TAB[d.label]; if (t) location.hash = href(...t); },
+    clickable: (d) => !!PAY_TAB[d.key],
+    onClick: (d) => { const t = PAY_TAB[d.key]; if (t) location.hash = href(...t); },
   });
-  const owed = rows.filter((r) => ['Billed to a hotel or company', 'Taken from a salary'].includes(r.label));
+  const owed = rows.filter((r) => ['hotel', 'salary'].includes(r.key));
   const cap = el('p', 'cap');
   cap.innerHTML = [
     owed.length ? `${fmt(owed.reduce((a, r) => a + r.n, 0))} are paid after the ride: `

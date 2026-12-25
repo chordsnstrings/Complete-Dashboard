@@ -15,11 +15,9 @@
                   corrected, and the correction, are both out (STANDING).
      Cash held    api/cash_held.js, the one answer, over the last 30 days or
                   from the driver's own count.
-     Net Revenue  a stated period, the last 90 days: Uber after its fee, Bolt
-                  and Yango after their commission, hotel trips at their
-                  price — driver_day.money less COMMISSION_CTES, exactly the
-                  net the tiers are judged on (src/driver_tiers.js). Tips,
-                  tolls and refunds are not in it.
+     Net Revenue  a stated period, the last 90 days: his part of the fleet's
+                  Net Revenue (api/net_split.js), the figure every other page
+                  shows for him.
      Exposure %   (Net owed + cash fares held) ÷ Net Revenue. A cash advance is
                   in Net owed and also in Cash held, because it is money in his
                   pocket either way; in the ratio it is counted ONCE.
@@ -31,7 +29,8 @@
    with no trip in the period, nothing recorded and no category is counted
    and left out of the list, and two records with one name are marked. */
 import { cashHeld, STANDING } from './cash_held.js';
-import { COMMISSION_CTES, SAME_PLATFORM } from '../src/driver_tiers.js';
+import { SAME_PLATFORM } from '../src/driver_tiers.js';
+import { splitRow } from './net_split.js';
 import { dubaiToday, daysBack } from '../src/card_notes.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -43,20 +42,29 @@ export const CASH_DAYS = 30;
 const ACCT = 'acct AS (SELECT driver_id, platform, external_id FROM driver_platform_id WHERE detached_at IS NULL)';
 
 /* Net Revenue per person over [from, to]: person_id (text) → { net, days,
-   absent_reason }. */
-export async function netRevenueByPerson(q, { from, to }) {
-  const rows = await q(`WITH mm AS (SELECT $1::date AS m0, $2::date AS m1), ${ACCT}, ${COMMISSION_CTES}
-    SELECT a.driver_id::text AS person_id,
-           sum(dd.money)::float AS money, coalesce(sum(cm.bolt_off), 0)::float AS bolt_off, coalesce(sum(cm.yango_off), 0)::float AS yango_off,
-           coalesce(bool_or(cm.unmeasured), false) AS unmeasured, count(DISTINCT dd.day) FILTER (WHERE dd.completed > 0)::int AS days
-      FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')}
-      LEFT JOIN cmo cm ON cm.driver_ext_id = dd.driver_ext_id AND cm.day = dd.day, mm
-     WHERE dd.day BETWEEN mm.m0 AND mm.m1 GROUP BY 1`, [from, to]);
-  return new Map(rows.map((r) => {
-    const absent = r.money == null ? 'his trips in these dates carry no money yet'
-      : r.unmeasured ? 'the platform sent no commission for any booking in these dates, so what is left after it is not known' : null;
-    return [r.person_id, { net: absent ? null : r2(r.money - r.bolt_off - r.yango_off), days: r.days, absent_reason: absent }];
-  }));
+   absent_reason }. The fleet's own figure, split (api/net_split.js), so a
+   driver has ONE Net Revenue here, on Revenue per car and driver and on his
+   own page. Until 2026-12-25 this was the base the tiers are judged on, under
+   the same name: no tips, no tolls and no VAT on Uber's commission in it.
+   Kept for ten minutes a window: an entry typed here moves what he owes, never
+   what his trips earned, and ninety days of trips are too many to read again
+   for every save. */
+const kept = new WeakMap();
+const KEEP_MS = 10 * 60e3;
+export async function netRevenueByPerson(netSplit, { from, to }) {
+  const mine = kept.get(netSplit) || kept.set(netSplit, new Map()).get(netSplit);
+  const k = `${from}|${to}`;
+  const hit = mine.get(k);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.run;
+  const run = netSplit([from, to, null, null]).then((s) => new Map(s.drivers.rows.filter((r) => r.key.startsWith('p:')).map((r) => {
+    const x = splitRow(r, { by: 'driver' });
+    const absent = x.net_revenue == null ? x.net_revenue_absent_reason : x.days_earning ? null : 'his trips in these dates carry no money yet';
+    return [r.key.slice(2), { net: absent ? null : x.net_revenue, days: x.days_earning, absent_reason: absent }];
+  })));
+  for (const [old, v] of mine) if (Date.now() - v.at >= KEEP_MS) mine.delete(old);
+  mine.set(k, { at: Date.now(), run });
+  run.catch(() => mine.delete(k));
+  return run;
 }
 
 /* Everybody on the books: name, one account to open him by, fleet, last trip,
@@ -95,7 +103,7 @@ export const overLimit = (rows, pct) => rows.filter((r) => r.exposure_pct != nul
    whatever is recorded: the driver page reads it, so his exposure there is the
    figure Advances & deductions shows for him (until 2026-12-25 the driver page
    divided by everything he had ever earned, and the two disagreed). */
-export async function advanceBook(q, { today = dubaiToday(), person = null } = {}) {
+export async function advanceBook(q, netSplit, { today = dubaiToday(), person = null } = {}) {
   const from = daysBack(today, EXPOSURE_DAYS - 1);
   const cashFrom = daysBack(today, CASH_DAYS - 1);
   const [people, books, net, cash, limit] = await Promise.all([
@@ -108,7 +116,7 @@ export async function advanceBook(q, { today = dubaiToday(), person = null } = {
               sum(l.amount)::float AS net_owed
          FROM driver_ledger l WHERE l.book IN ('advance', 'deduction') AND ${STANDING('l')} AND l.effective_on <= $1::date
         GROUP BY 1`, [today]),
-    netRevenueByPerson(q, { from, to: today }),
+    netRevenueByPerson(netSplit, { from, to: today }),
     cashHeld(q, { from: cashFrom, to: today, today, person }),
     limitInForce(q, today),
   ]);
@@ -148,7 +156,7 @@ export async function advanceBook(q, { today = dubaiToday(), person = null } = {
 
 /* ONE MONTH'S PAY, per person: what is recorded, last month's figure, the
    category and the Net Revenue of the same month. Recorded, never worked out. */
-export async function payrollMonth(q, { month, today = dubaiToday() }) {
+export async function payrollMonth(q, netSplit, { month, today = dubaiToday() }) {
   const from = `${month}-01`;
   const end = daysBack(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10), 1);
   const to = end < today ? end : today;
@@ -158,7 +166,7 @@ export async function payrollMonth(q, { month, today = dubaiToday() }) {
       FROM driver_ledger l WHERE l.type_code = 'salary' AND ${STANDING('l')} AND l.effective_on BETWEEN $1::date AND $2::date GROUP BY 1`, [lo, hi]);
   const [people, now, prev, net, ever] = await Promise.all([
     peopleOnBooks(q, { today }), pays(from, end), pays(`${before}-01`, daysBack(from, 1)),
-    from <= today ? netRevenueByPerson(q, { from, to }) : new Map(),
+    from <= today ? netRevenueByPerson(netSplit, { from, to }) : new Map(),
     q(`SELECT count(*)::int AS entries, to_char(min(effective_on), 'YYYY-MM') AS first FROM driver_ledger l WHERE l.type_code = 'salary' AND ${STANDING('l')}`),
   ]);
   const by = (rs) => new Map(rs.map((r) => [Number(r.person_id), r]));

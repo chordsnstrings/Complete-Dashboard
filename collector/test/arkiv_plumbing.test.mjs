@@ -172,7 +172,7 @@ await (async () => {
   {
     const { ctx, page } = await open('arkiv', 'trips');
     const r = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('#view table tbody tr')];
+      const rows = [...document.querySelectorAll('[data-panel="trips-list"] table tbody tr')];
       const ch = rows.map((t) => t.dataset.ch || '');
       const uber = rows.find((t) => t.dataset.ch === 'uber');
       const td = uber?.querySelector('td');

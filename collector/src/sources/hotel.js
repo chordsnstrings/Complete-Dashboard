@@ -108,7 +108,7 @@ export function believableEnd({ start, end, product, km }) {
 
      GET /api/trip?platform=hotel&id=…  answered 200 and trip.raw.driver
      carried `password` ($2b$10$…, bcrypt cost 10), `emiratesId`
-     784-1999-8885500-5 and `notificationToken` ExponentPushToken[…] — on 12 of
+     784-YYYY-NNNNNNN-N and `notificationToken` ExponentPushToken[…] — on 12 of
      12 hotel trips sampled, and 0 of 36 uber/bolt/yango ones.
 
    This channel is a document store whose booking EMBEDS the whole driver
