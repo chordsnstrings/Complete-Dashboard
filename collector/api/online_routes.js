@@ -519,8 +519,7 @@ export function onlineRoutes(app, { q, wrap }) {
         const chans = channelWords(w.work_platforms);
         basis = 'worked_elsewhere';
         why = `Uber has no online time for this driver on this day, and none is expected: they worked `
-          + `${chans}, and ${w.work_platforms?.length > 1 ? 'those channels never say' : 'that channel never says'} when somebody comes `
-          + `online. ${w.work_trips === 1 ? 'Their one booking' : `The first of their ${w.work_trips} bookings`} `
+          + `${chans}, and online times are not collected from ${w.work_platforms?.length > 1 ? 'those channels' : 'that channel'}. ${w.work_trips === 1 ? 'Their one booking' : `The first of their ${w.work_trips} bookings`} `
           + `was at ${hhmm(workedMin)}, so they were online at or before then — a trip cannot `
           + 'be given to a driver who is not.'
           /* And when that proof lands AFTER the start time it is not proof of

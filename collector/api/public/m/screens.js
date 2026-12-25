@@ -1501,7 +1501,7 @@ async function tripsScreen(deck, ctx) {
 async function more(deck) {
   deck.append(el('p', 'm-sec', 'Analyse'));
   rows(deck, [
-    row({ title: 'Where cars wait', sub: 'where the next trip is', value: '›', to: href('optimise') }),
+    row({ title: 'Where cars wait', sub: 'and which cars to move', value: '›', to: href('optimise') }),
     row({ title: 'Hotels and companies', sub: 'the hotel channel', value: '›', to: href('corporate') }),
     /* Under Analyse and not under "On the desktop", which is where a view with
        no phone screen goes. It has one now. */
@@ -2778,9 +2778,9 @@ async function onlineTime(deck, ctx) {
       { title: 'Uber accounts online', value: fmt(t.drivers), sub: 'a person with two accounts counts twice' },
       { title: 'Online Hours', value: t.online_h == null ? '\u2014' : `${h1(t.online_h)} h`, sub: t.provisional_h > 0
         ? `${h1(t.confirmed_h ?? 0)} confirmed + ${h1(t.provisional_h)} provisional`
-        : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
+        : t.confirmed_h == null ? 'none of it is confirmed yet' : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
       { title: 'Utilization', value: t.utilization_pct == null ? '\u2014' : `${t.utilization_pct}%`, sub: t.utilization_pct == null
-        ? 'no hour of this day is confirmed yet' : 'of the confirmed hours were on a trip' },
+        ? (t.confirmed_h == null ? 'no hour of this day is confirmed yet' : 'nobody was online in the confirmed hours') : 'of the confirmed hours were on a trip' },
       { title: 'Every hour, every driver', sub: 'on the full page', value: '\u203a', to: `#online-hours/${day}` },
     ]);
   };
@@ -2996,7 +2996,7 @@ async function optimise(deck, ctx) {
 
   const statement = lede(deck, {
     claim: med != null ? `After a drop-off, a car waits more than ${med} minutes half of the time`
-      : 'No car took two bookings within four hours, so there is no wait to measure',
+      : 'No area and hour has three waits of up to four hours, so there is no wait to state',
     sub: T && T.idle_pct != null
       ? `On Uber, ${fmt(n(T.idle_pct))}% of online hours were idle: ${fmt(n(T.on_job_h))} of ${fmt(n(T.online_h))} hours went on a trip.`
       : 'No online time was collected for this window, so idle time cannot be told from time off.',
@@ -3007,9 +3007,10 @@ async function optimise(deck, ctx) {
      110px, and "+1,234" at a display size does not fit that. */
   stats(deck, [
     { label: OPS.MEDIAN_WAIT, value: med != null ? `${med} min` : '\u2014', sub: `${fmt(opt.handovers)} waits, per car` },
-    { label: OPS.CAR_WAIT, value: `${fmt(opt.idle_h_between_jobs)} h`, sub: 'gaps up to 4 hours' },
+    { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014', sub: 'gaps up to 4 hours' },
     { label: 'Bookings gained', value: gain.bookings >= 1 ? `+${fmt(Math.round(gain.bookings))}` : '\u2014',
-      sub: gain.bookings >= 1 ? 'if weaker hours reached the median rate' : 'no hour is below the median rate' },
+      sub: gain.bookings >= 1 ? 'if weaker hours reached the median rate'
+        : gain.median != null ? 'no hour is below the median rate' : !bal ? 'the online time did not load' : 'no hour has enough online time' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
 

@@ -114,7 +114,7 @@ console.log('\n/api/online/hours — a past day, from the store');
   check('each account’s own time on a trip', w.drivers.find((d) => d.driver_ext_id === 'acc-a').on_trip_min === 60, JSON.stringify(w.drivers.map((d) => d.on_trip_min)));
   const sup = (await get(`/api/supply/balance?from=${D}&to=${D}&platform=uber`)).body;
   check('…and the day’s hours on a trip are the figure Online time prints for the same day',
-    sup.totals && sup.totals.on_job_h === Math.round(w.totals.on_trip_h) && sup.totals.idle_pct === 100 - w.totals.utilization_pct,
+    sup.totals && sup.totals.on_job_h === w.totals.on_trip_h && sup.totals.online_h === w.totals.online_h && sup.totals.idle_pct === 100 - w.totals.utilization_pct,
     JSON.stringify([sup.totals, w.totals]));
   check('Utilization is one over the other', w.totals.utilization_pct === Math.round((1.5 / 3.6) * 100), String(w.totals.utilization_pct));
   await q(`DELETE FROM trip`);
@@ -166,6 +166,13 @@ console.log('\n/api/online/hours — today: the timeline to its last run, the li
   const dt = d ? d.minutes.reduce((x, y) => x + y, 0) : 0;
   check('a live feed that stopped is not read as everyone still online: D counts to the last poll (10 min), not to now (50)',
     d && Math.abs(dt - 10) < 1, JSON.stringify(d?.minutes));
+  /* Nor is a later hour measured: with the minutes cut at the last poll and the
+     hours taken up to now, every hour since read "0 online, provisional"
+     (review, 2026-12-25). REVERSION: `liveTo = Math.min(d1, now)`. */
+  check('…and what came after its last answer is not measured: the live hours end at the last poll',
+    Math.abs(Date.parse(s.live_to) - (now - 40 * 60e3)) < 2000, JSON.stringify([s.live_to, iso(now - 40 * 60e3)]));
+  check('an account with no confirmed minute has no time on a trip yet, never 0',
+    d && d.on_trip_min === null, JSON.stringify(d?.on_trip_min));
   /* The timeline's run moves past the live minutes. Until the store is
      rebuilt from that run it holds nothing for them, so they are still the
      live feed's — calling them "recorded" read them from an empty store as

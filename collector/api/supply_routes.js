@@ -313,7 +313,7 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
                   sp.span_end AT TIME ZONE 'Asia/Dubai', interval '1 hour') AS g)
        SELECT extract(dow FROM slot)::int AS dow,
               extract(hour FROM slot)::int AS h,
-              round(sum(greatest(0, mins))::numeric / 60, 1) AS online_h,
+              round(sum(greatest(0, mins))::numeric / 60, 4) AS online_h,
               /* ACCOUNTS, and named that way, because this is the one site in
                  the driver-vs-account sweep where folding is not affordable.
                  ──────────────────────────────────────────────────────────
@@ -368,7 +368,7 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
                   date_trunc('hour', j.s AT TIME ZONE 'Asia/Dubai'),
                   j.e AT TIME ZONE 'Asia/Dubai', interval '1 hour') AS g)
        SELECT extract(dow FROM slot)::int AS dow, extract(hour FROM slot)::int AS h,
-              round(sum(greatest(0, mins))::numeric / 60, 1) AS on_job_h
+              round(sum(greatest(0, mins))::numeric / 60, 4) AS on_job_h
          FROM slots GROUP BY 1, 2`, [...bounded, feedPlatforms]);
 
     /* The feed's channels only, for the reason at feedPlatforms (CAL-T3). */
@@ -445,12 +445,18 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
     /* The totals are over the REAL window, not over the per-occurrence figures
        — "80% of the hours drivers were online" is a fact about what happened,
        and normalising it would answer a question nobody asked. */
-    const tot = cells.reduce((a, c) => ({
-      online_h: a.online_h + c.total_online_h,
-      on_job_h: a.on_job_h + (jobBy.get(key(c)) || 0),
-      idle_h: a.idle_h + Math.max(0, c.total_online_h - (jobBy.get(key(c)) || 0)),
-      jobs: a.jobs + c.total_jobs,
-    }), { online_h: 0, on_job_h: 0, idle_h: 0, jobs: 0 });
+    /* From the hours as the query sends them, not from the cells' tenths: 168
+       of those added up are up to half an hour adrift, and for one whole day
+       this is the figure Online hours prints (test/online_hours.test.mjs).
+       Idle is one less the other over the whole window, so the two parts add
+       up to the hours online; adding up the cells' floored ones did not
+       (27,205 online, 7,414 on a trip, 19,792 idle). */
+    const tot = supply.reduce((a, r) => ({ online_h: a.online_h + (+r.online_h || 0),
+      on_job_h: a.on_job_h + (jobBy.get(key(r)) || 0), jobs: a.jobs + (demBy.get(key(r)) || 0) }),
+    { online_h: 0, on_job_h: 0, jobs: 0 });
+    tot.idle_h = Math.max(0, tot.online_h - tot.on_job_h);
+
+    const r1 = (v) => Math.round(v * 10) / 10;
 
     const covered = supply.length > 0;
 
@@ -541,8 +547,12 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
          measured hour there is no such count, so it is null and `uncovered`
          above says why. */
       totals: covered ? {
-        online_h: Math.round(tot.online_h), on_job_h: Math.round(tot.on_job_h),
-        idle_h: Math.round(tot.idle_h), jobs: tot.jobs,
+        /* One decimal (review, 2026-12-25). Whole hours are nothing over a
+           month and too coarse for a day: 3.6 hours on a trip of 27.1 went out
+           as 4 of 27, and the page's Utilization, the one over the other, read
+           14.8% where it was 13.3%, beside an idle share of 87%. */
+        online_h: r1(tot.online_h), on_job_h: r1(tot.on_job_h),
+        idle_h: r1(tot.idle_h), jobs: tot.jobs,
         idle_pct: tot.online_h ? Math.round((tot.idle_h / tot.online_h) * 100) : null,
         jobs_per_online_h: tot.online_h ? Math.round((tot.jobs / tot.online_h) * 100) / 100 : null,
       } : {

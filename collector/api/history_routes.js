@@ -295,7 +295,7 @@ async function lateSeries(q, { from, to, today, fleet, platform, startRaw }) {
   const start = startMinutes(startRaw);
   if (start == null) return absentSeries('late', START_WHY(startRaw));
   if (platform && platform !== 'uber') {
-    return absentSeries('late', `Uber is the only channel here that says when a driver comes online, so with only ${channelLabel(platform)} chosen there is nobody to judge`);
+    return absentSeries('late', `online times are collected from Uber only, so with only ${channelLabel(platform)} chosen there is nobody to judge`);
   }
   const build = await buildOf(q, 'driver_first_online');
   if (!build) {

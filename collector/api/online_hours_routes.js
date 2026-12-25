@@ -103,7 +103,14 @@ export function onlineHoursRoutes(app, { q, wrap }) {
        day's start and the recorded instant, to the earlier of the day's end
        and now — and never before the live feed itself began. */
     const liveFrom = Math.max(d0, recTo ?? d0, LIVE_FROM_MS);
-    const liveTo = Math.min(d1, now);
+    /* AND NEVER PAST ITS LAST ANSWER (review, 2026-12-25). The hours were taken
+       as measured up to this moment whatever the feed had said, so with a feed
+       that had stopped, or had never answered, every later hour read 0 drivers
+       and "Provisional". It answers every two minutes; within ten it is taken
+       as up to date, so the hour in progress stays whole. */
+    const [seen] = await q(`SELECT max(observed_at) AS at FROM driver_status_now WHERE platform = 'uber'`, []);
+    const polled = seen?.at ? new Date(seen.at).getTime() : 0;
+    const liveTo = Math.min(d1, polled >= now - 10 * 60000 ? now : polled);
     const live = liveTo > liveFrom
       ? await q(LIVE_HOURS_SQL, [new Date(liveFrom).toISOString(), new Date(liveTo).toISOString(), fleet])
       : [];
@@ -205,7 +212,10 @@ export function onlineHoursRoutes(app, { q, wrap }) {
         last_at: p.last_at == null ? null : new Date(p.last_at).toISOString(),
         /* Online at the live feed's last look, not five minutes ago. */
         online_now: p.live_last != null && liveTo >= now - 1000 && p.live_last >= liveTo - 5 * 60000,
-        on_trip_min: confirmedTo ? Math.round(tripBy.get(p.driver_ext_id) || 0) : null,
+        /* Null, not 0, for an account with no confirmed minute: what its
+           provisional ones were used for is not known yet. */
+        on_trip_min: confirmedTo && (tripBy.has(p.driver_ext_id) || p.minutes.some((m) => m > 0))
+          ? Math.round(tripBy.get(p.driver_ext_id) || 0) : null,
         first_hour: per.findIndex((m) => m > 0), last_hour: 23 - [...per].reverse().findIndex((m) => m > 0) };
     }).sort((a, b) => b.total_min - a.total_min || String(a.name).localeCompare(String(b.name)));
 

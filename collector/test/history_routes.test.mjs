@@ -187,8 +187,8 @@ for (const start of ['06:00', '07:00', '05:45']) {
       `${a.body.series.late.absent} | ${ot.body.start_why}`);
   }
   const bolt = await H(`page=online-time&from=${D[0]}&to=${D[4]}&start=06:00&platform=bolt`);
-  check('a channel filter other than Uber: absent, because only Uber reports coming online',
-    /only channel here that says when a driver comes online, so with only Bolt chosen/.test(bolt.body.series.late.absent || ''), bolt.body.series.late.absent);
+  check('a channel filter other than Uber: absent, because only Uber’s online times are collected',
+    /online times are collected from Uber only, so with only Bolt chosen/.test(bolt.body.series.late.absent || ''), bolt.body.series.late.absent);
 
   /* THE FLEET CHIP. Egari holds Cyrus (late on the 6th) and the dropped driver
      (late on the 6th); Ecosine holds Ali and Badr. */

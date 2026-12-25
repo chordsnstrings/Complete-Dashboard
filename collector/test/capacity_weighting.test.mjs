@@ -228,6 +228,30 @@ check('an average week: the driver-hours worked, the drivers who worked them, an
   Math.abs(d.week.driver_hours - own.hours / 12) < 0.06 && Math.abs(d.week.drivers - own.drivers / 12) < 0.06
   && Math.abs(d.week.hours_per_driver - own.hours / own.drivers) < 0.11, JSON.stringify([d.week, own]));
 
+/* ── 7. an hour worked once in twelve weeks is not a driver a week ───────
+   (review, 2026-12-25). The averages were over the days that carried a booking
+   in the hour, so one booking at 05:00 on one Monday of the twelve read "1
+   driver now", every Monday, and with one platform chosen the page said every
+   hour had the drivers it needed. REVERSIONS: `times = (c) => c.occurrences`
+   and the first fails (1, not 0.08); without the last day's own hour, the
+   second does (0.92: the last Wednesday counted before its 21:00 had come). */
+trip('2026-08-03', 5, 'a');
+for (let t = WINDOW_START; t < TO; t += DAY) if (new Date(t).getUTCDay() === 3) trip(iso(new Date(t)), 21, 'a');
+for (const r of rows.slice(-12)) {
+  await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, distance_km, status, price)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,9,'completed',30)`, r);
+}
+for (let t = FROM; t <= TO; t += DAY) {
+  await q(`INSERT INTO rollup_day (day, platform, fleet_id, trips, bookings) VALUES ($1,'*','*',4,4) ON CONFLICT DO NOTHING`, [iso(new Date(t))]);
+}
+const g = await (await fetch(`http://127.0.0.1:${port}/api/capacity`)).json();
+const cell = (dow, hour) => g.cells?.find((c) => c.dow === dow && c.hour === hour);
+check('one driver on one Monday of twelve is 0.08 of a driver, not 1',
+  cell(1, 5)?.occurrences_observed === 1 && cell(1, 5).drivers_per_occurrence === 0.08 && cell(1, 5).bookings_per_occurrence === 0.08, JSON.stringify(cell(1, 5)));
+check('…and an hour the last day has not reached is not counted against it',
+  cell(3, 21)?.occurrences_observed === 11 && cell(3, 21).drivers_per_occurrence === 1, JSON.stringify(cell(3, 21)));
+check('…while an hour worked every day is as it was', cell(1, 9)?.drivers_per_occurrence === 2, JSON.stringify(cell(1, 9)));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 server.close(); await db.close();
 process.exit(fail ? 1 : 0);

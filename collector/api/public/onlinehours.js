@@ -127,7 +127,8 @@ export async function renderOnlineHours(root, param) {
       { label: 'Peak hour', value: peak ? SPAN(t.peak_hour) : null,
         sub: peak ? `${fmt(t.peak_drivers)} accounts online${peakSoft ? ', provisional' : ''}` : t.drivers == null ? none : 'nobody was online' },
       { label: OPS.ONLINE_HOURS, value: t.online_h == null ? null : `${H1(t.online_h)} h`,
-        sub: t.online_h == null ? none : soft ? `${H1(t.confirmed_h ?? 0)} confirmed + ${H1(t.provisional_h)} provisional` : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
+        sub: t.online_h == null ? none : soft ? `${H1(t.confirmed_h ?? 0)} confirmed + ${H1(t.provisional_h)} provisional`
+          : t.confirmed_h == null ? 'none of it is confirmed yet' : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
       { label: 'Average online at the same time', value: avgAll == null ? null : H1(avgAll), sub: avgAll == null ? none : 'over the measured hours' },
       t.utilization_pct == null
         ? { label: OPS.UTILIZATION, na: d.confirmed_to ? 'nobody was online in the confirmed hours' : 'no hour of this day is confirmed yet' }
@@ -202,7 +203,7 @@ export async function renderOnlineHours(root, param) {
     tbl.innerHTML = `<thead><tr><th>Driver</th><th class="num">Online (h)</th><th class="num">On a trip (h)</th><th class="num">First online</th><th class="num">Last online</th>${hourHeads()}</tr></thead><tbody>${people.map((p) => `<tr>
         <td>${p.name ? entity('driver', p.driver_ext_id, p.name) : '<span class="ent-off" title="no name on file for this Uber account">unnamed account</span>'}</td>
         <td class="num">${H1(p.total_min / 60)}</td>
-        <td class="num">${p.on_trip_min == null ? '\u2014' : H1(p.on_trip_min / 60)}</td>
+        <td class="num">${p.on_trip_min == null ? '<span class="ent-off" title="known once Uber confirms the hours">\u2014</span>' : H1(p.on_trip_min / 60)}</td>
         <td class="num">${at(p.first_at, p.first_hour)}</td>
         <td class="num">${p.online_now ? 'online now' : at(p.last_at, p.last_hour)}</td>
         ${p.minutes.map((m, h) => `<td title="${esc(`${HH(h)} \u00b7 ${fmt(m, 0)} min${p.live[h] ? ' \u00b7 provisional' : ''}`)}" style="padding:0;min-width:16px;background:${step(m, 60)};${p.live[h] ? 'background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--surface) 3px 4px)' : ''}"></td>`).join('')}</tr>`).join('')}</tbody>`;
@@ -220,7 +221,7 @@ export async function renderOnlineHours(root, param) {
       { label: 'Confirmed up to', fig: d.timeline_to ? (sameDay ? timeStr(d.timeline_to) : `${dayStr(d.timeline_to)}, ${timeStr(d.timeline_to)}`) : null, none: 'Not yet run',
         why: anyLive ? 'Later hours are provisional, from the live feed.' : 'Uber\u2019s record is read every three hours.' },
       { label: 'Days before 28 Jul 2026', fig: null, none: 'Never collected', why: 'Uber keeps only 31 days, so they cannot be filled.' },
-      { label: 'Online on the other platforms', fig: null, none: 'Not sent', why: 'Bolt, Yango and the hotel channel send trips only.' },
+      { label: 'Online on the other platforms', fig: null, none: 'Not collected', why: 'Only Uber\u2019s online times are collected here.' },
       /* The audit asked for this rate or its absence. One calculation per idea:
          money over measured hours is worked out on #unit (economics.js), so
          this page names that one and does not divide a second way. */

@@ -112,7 +112,7 @@ function drawWeek(root, d, plan, plans, draw) {
   verdict(AKB.vHost, {
     claim: short.length
       ? `If ${mon} brings ${bookings}, ${short.length === cells.length ? `all ${fmt(cells.length)}` : `${fmt(short.length)} of the ${fmt(cells.length)}`} hours of the week ${plural(short.length, 'needs', 'need')} more drivers than work ${plural(short.length, 'it', 'them')} now`
-      : `If ${mon} brings ${bookings}, every hour of the week has the drivers it needs`,
+      : `If ${mon} brings ${bookings}, no hour of the week needs another driver`,
     /* A real recommendation: which hours first, and how many people. It read
        "Each hour below opens its own slot page", which is a tip about links. */
     recommend: short.length
@@ -137,9 +137,13 @@ function drawWeek(root, d, plan, plans, draw) {
   if (lift != null && Math.abs(lift) >= 5) {
     const why = el('p', 'cap cap-why');
     why.dataset.fx = 'keep';
-    why.innerHTML = `<b>Why ${lift > 0 ? 'nearly every hour reads short' : 'the hours read covered'}:</b> ${fmt(plan.target)} is ${Math.abs(lift)}% ${lift > 0 ? 'above' : 'below'} `
+    /* Said of the hours as they are: "nearly every hour reads short" stood
+       under "every hour of the week has the drivers it needs", and "the hours
+       read covered" over 34 short ones (review, 2026-12-25). */
+    const reads = !short.length ? 'no hour reads short' : short.length === cells.length ? 'every hour reads short' : `${fmt(short.length)} of the ${fmt(cells.length)} hours read short`;
+    why.innerHTML = `<b>Why ${reads}:</b> ${fmt(plan.target)} is ${Math.abs(lift)}% ${lift > 0 ? 'above' : 'below'} `
       + `the rate of the last ${fmt(d.window_days)} days (${fmt(Math.round(rate))} bookings in ${days} days), and every hour takes the same share of that. `
-      + 'It shows the size of the forecast, not a fault in the rota.';
+      + (short.length ? 'It shows the size of the forecast, not a fault in the rota.' : lift > 0 ? 'The hours are small enough that the rise is under half a driver in each.' : 'It shows the size of the forecast, not spare cover in the rota.');
     AKB.vHost.after(why);
   }
   const sw = el('div', 'chips');
@@ -158,8 +162,9 @@ function drawWeek(root, d, plan, plans, draw) {
   glance(AKB.tilesHost, bandTiles([
     short.length ? { label: 'Extra driver-hours needed a week', hero: true, value: `${fmt(Math.ceil(extra))} h`,
       sub: people(extra) != null ? `about ${fmt(Math.ceil(people(extra)))} more drivers at ${fmt(each, 1)} h each` : 'over the hours that are short' }
-      : { label: 'Driver-hours to spare a week', hero: true, value: `${fmt(Math.floor(sum(spare)))} h`,
-        sub: people(sum(spare)) != null ? `about ${fmt(Math.floor(people(sum(spare))))} drivers at ${fmt(each, 1)} h each` : 'over the hours with cover to spare' },
+      : { label: 'Driver-hours to spare a week', hero: true, value: `${fmt(sum(spare), sum(spare) < 10 ? 1 : 0)} h`,
+        sub: !spare.length ? 'no hour has half a driver to spare'
+          : people(sum(spare)) >= 1 ? `about ${countOf(Math.floor(people(sum(spare))), 'driver')} at ${fmt(each, 1)} h each` : 'less than one driver\u2019s week' },
     { label: `Bookings planned for, ${mon}`, value: fmt(plan.target), sub: d.target_low != null ? `forecast range ${fmt(d.target_low)} to ${fmt(d.target_high)}` : 'no range can be given' },
     { label: 'Hours short of drivers', value: `${fmt(short.length)} of ${fmt(cells.length)}`, sub: spare.length ? `${fmt(spare.length)} with drivers to spare` : 'none with drivers to spare' },
     top ? { label: 'Biggest gap', html: `<a class="ent" href="${slotLink(top)}">${hourName(top)}</a>`, sub: `${signed(top.driver_gap, { d: 1 })} drivers: ${fmt(top.drivers_needed, 1)} needed, ${fmt(top.drivers_per_occurrence, 1)} now` }
@@ -183,7 +188,7 @@ function drawWeek(root, d, plan, plans, draw) {
    empty section saying there was none. Every hour of the week is in it, the
    largest gap first, folded after ten. */
 function hoursTable(root, d, cells, short, spare, mon) {
-  const p = panel(short.length ? 'Hours to add drivers' : 'Hours with drivers to spare',
+  const p = panel(short.length ? 'Hours to add drivers' : spare.length ? 'Hours with drivers to spare' : 'Every hour of the week',
     `${mon}, ${short.length ? 'the largest gap' : 'the most to spare'} first. Press an hour to see who works it.`, 'cap-hours-table');
   root.append(p.panel);
   const rows = [...cells].sort((a, b) => (short.length ? (b.driver_gap ?? -99) - (a.driver_gap ?? -99) : (a.driver_gap ?? 99) - (b.driver_gap ?? 99)));
@@ -216,7 +221,10 @@ function hoursTable(root, d, cells, short, spare, mon) {
   if (reached) {
     p.body.append(el('p', 'cap', `${fmt(reached)} of the ${fmt(short.length)} short ${plural(short.length, 'hour')} ${plural(reached, 'has', 'have')} had that many drivers at least once in the last ${fmt(d.window_days)} days.`));
   }
-  p.body.append(el('p', 'cap', `"Drivers now" is the average number of drivers with a booking in that hour over the last ${fmt(d.window_days)} days. ${esc(d.caveat || '')}`));
+  if (cells.length < 168) {
+    p.body.append(el('p', 'cap', `${countOf(168 - cells.length, 'hour')} of the week had no booking in the last ${fmt(d.window_days)} days, so nothing is worked out for ${plural(168 - cells.length, 'it', 'them')}.`));
+  }
+  p.body.append(el('p', 'cap', `"Drivers now" is the average number of drivers with a booking in that hour over the last ${fmt(d.window_days)} days; a week with none counts as none. ${esc(d.caveat || '')}`));
 }
 
 /* ── 02 · the week ───────────────────────────────────────────────────────── */

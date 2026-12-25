@@ -188,12 +188,17 @@ function routesTable(host, c, repeat) {
     say(`Sorting by money sorts these ${fmt(c.corridors.length)} routes, not all ${fmt(repeat)}: they are the ones booked most often.`);
   }
   const blank = c.corridors.filter((r) => !r.priced).length;
-  if (blank) say(esc(`${countOf(blank, 'route')} ${plural(blank, 'has', 'have')} no fare yet. Those are mostly Uber, and ${UBER_FARE_WHY}.`));
-  if (!anyMin) say('There is no time column: no booking in these dates records both a request and an end time, and no platform sends the length of a ride.');
+  /* The reason belongs to the routes it is said of: "mostly Uber" is counted
+     here, from the platforms of the very rows with no fare. */
+  if (blank) {
+    const uber = c.corridors.filter((r) => !r.priced && (r.platforms || []).includes('uber')).length;
+    say(esc(`${countOf(blank, 'route')} ${plural(blank, 'has', 'have')} no fare yet.${uber ? ` Uber took bookings on ${uber === blank ? (blank === 1 ? 'it' : 'all of them') : fmt(uber)}, and its fares arrive a week at a time.` : ''}`));
+  }
+  if (!anyMin) say('There is no time column: no booking in these dates records both a request and an end time.');
   else if (derived) {
     say('The time contains the approach and the rider\u2019s wait.');
     say(`It runs from the request to the drop-off. ${fmt(c.duration_measured || 0)} bookings record both times`
-      + (filed ? `; on ${fmt(filed)} of them the platform sent the length of the ride itself.` : '. No platform sends the length of a ride.'));
+      + (filed ? `; on ${fmt(filed)} of them the platform sent the length of the ride itself.` : '. None of them came with the length of the ride itself.'));
   }
   say('A booking counts here whether or not it was completed. Gross Revenue is the fares of the bookings that have one.');
 }
@@ -308,8 +313,9 @@ function notKnown(root, c, t, noArea, all) {
   absenceBand(host, [
     { label: 'Pickups with no area recorded', hl: true, fig: fmt(noArea),
       why: noArea ? `${pct((noArea / all) * 100, 1)} of all pickups. No area name in the address.` : 'Every pickup in these dates names an area.' },
-    { label: 'Length of the ride', fig: null, none: 'Not in any feed',
-      why: 'No platform sends it. The minutes here include the wait.' },
+    /* Bolt's order feed does send it (src/sources/bolt_orders.js, duration_s). */
+    { label: 'Length of the ride', fig: null, none: 'Not shown',
+      why: 'Only Bolt sends it. The minutes here include the wait.' },
     { label: 'Whether a route got busier', fig: null, none: 'Not compared',
       why: 'Every figure is for the chosen dates only.' },
   ]);

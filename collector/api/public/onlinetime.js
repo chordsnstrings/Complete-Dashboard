@@ -82,7 +82,7 @@ export const GREY = {
 const MEANS = {
   cannot_earn: 'Uber does not let this account take trips.',
   absent: 'Uber was asked, and has no online time for them.',
-  worked_elsewhere: 'Took bookings on a channel that sends no online times, the first after the start time.',
+  worked_elsewhere: 'Took bookings on a channel whose online times are not collected, the first after the start time.',
   awaiting_feed: 'Took an Uber booking; the online time has not arrived yet.',
   already_online: 'The shift began the day before, so this day has no start.',
   not_asked: 'Uber has not been asked about this day yet.',
@@ -166,6 +166,15 @@ export async function renderOnlineTime(root) {
       if (day !== dubaiDay()) return;
       liveHost.innerHTML = '';
       const t = f.totals || {};
+      /* A list that has never answered counted nobody: "Online now 0" would be
+         a measurement (review, 2026-12-25). */
+      if (f.stale && f.feed_age_min == null) {
+        const none = el('div', 'lstat off');
+        none.innerHTML = '<span class="lstat-dot"></span><b>Live count not available</b>';
+        none.append(el('span', 'lstat-why', 'Uber\u2019s live list has not answered yet. This says nothing about how many drivers are working.'));
+        liveHost.append(none);
+        return;
+      }
       const box = el('div', `lstat${f.stale ? ' stale' : t.working ? ' on' : ' off'}`);
       /* One sentence with its separators inside it: the count and the parts
          were two flex items, so copied or read aloud they ran together as
@@ -183,7 +192,7 @@ export async function renderOnlineTime(root) {
          answering an hour ago is a claim about an hour ago and looks
          identical to one about now. */
       box.append(el('span', 'lstat-why', f.stale
-        ? `Uber\u2019s live list ${f.feed_age_min == null ? 'has not answered, and when it last did is not known' : `last answered ${f.feed_age_min} minutes ago`}. `
+        ? `Uber\u2019s live list last answered ${f.feed_age_min} minutes ago. `
           + 'It normally answers every two minutes, so this may no longer be true.'
         : `${f.basis} Refreshed ${f.feed_age_min === 0 ? 'less than a minute'
           : `${f.feed_age_min} minute${f.feed_age_min === 1 ? '' : 's'}`} ago.`));
@@ -286,7 +295,7 @@ export async function renderOnlineTime(root) {
     ];
     {
       AKB.vHost.innerHTML = '';
-      const waited = med == null ? '' : `. The middle wait for a first booking was ${spanWords(med)}`;
+      const waited = med == null ? '' : `. The median wait for a first booking was ${spanWords(med)}`;
       verdict(AKB.vHost, { claim: !judged ? `Nobody is judged ${when}: there is no start time to judge against`
         : `${t.late ? countOf(t.late, 'driver') : 'No driver'} came online after ${d.expected_start} ${when}, ${fmt(t.on_time ?? 0)} started on time `
           + `and ${fmt(t.unjudged ?? 0)} cannot be judged${waited}` });
@@ -320,7 +329,7 @@ export async function renderOnlineTime(root) {
       glance(AKB.tilesHost, bandTiles(OT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true, ...line } : x)),
         { reasons: { [AFTER]: d.start_why || 'no start time to judge against', 'Started on time': d.start_why || 'no start time to judge against' } }).tiles);
       otGroups(div.body, d, { judged, could, worked, when });
-      otWait(wait.body, w); otChannels(chan.body, d.rows, { worked, when });
+      otWait(wait.body, w, isToday); otChannels(chan.body, d.rows, { worked, when });
       absHost.innerHTML = ''; otAbsence(absHost, { ...d, day }, root);
     }
 
@@ -449,7 +458,7 @@ export function startGroups(d) {
       { g: 'Started on time', n: t.on_time ?? 0, m: t.on_time_by_trip
         ? `Online by ${d.expected_start}. ${fmt(t.on_time_by_trip)} of them have no online time, only a booking before it.` : `Online by ${d.expected_start}.` },
     ] : [{ g: 'Online time known', n: t.reported ?? 0, m: 'Uber has the time they came online. There is no start time to set it against.' }]),
-    ...Object.keys(MEANS).filter((b) => by[b] > 0).map((b) => ({ g: `Not judged: ${GREY[b]}`, n: by[b], m: !judged && b === 'worked_elsewhere' ? 'Took bookings on a channel that sends no online times.' : MEANS[b] })),
+    ...Object.keys(MEANS).filter((b) => by[b] > 0).map((b) => ({ g: `Not judged: ${GREY[b]}`, n: by[b], m: !judged && b === 'worked_elsewhere' ? 'Took bookings on a channel whose online times are not collected.' : MEANS[b] })),
   ];
 }
 function otGroups(host, d, { judged, could, worked, when }) {
@@ -473,13 +482,13 @@ function otGroups(host, d, { judged, could, worked, when }) {
   }
 }
 
-function otWait(host, w) {
+function otWait(host, w, isToday) {
   host.innerHTML = '';
   const B = [['0–15 min', 0, 15], ['15–30 min', 15, 30], ['30–60 min', 30, 60], ['1–2 h', 60, 120], ['2–3 h', 120, 180], ['3 h or more', 180, Infinity]];
   const bars = B.map(([label, lo, hi]) => ({ label, n: w.mins.filter((m) => m >= lo && m < hi).length }));
   if (!w.mins.length && !w.waiting && !w.before) { empty(host, 'Nobody came online on this day, so there is no wait to measure.'); return; }
   hbars(host, bars, { signed: false, color: '--mk-fill' });
-  const sum = el('p', 'cap', `Total ${fmt(w.mins.length)} · online with no booking yet ${fmt(w.waiting)}`);
+  const sum = el('p', 'cap', `Total ${fmt(w.mins.length)} · online with no booking ${isToday ? 'yet ' : ''}${fmt(w.waiting)}`);
   sum.dataset.fx = 'keep';
   host.append(sum);
   if (w.before) {
@@ -509,8 +518,8 @@ function otAbsence(host, d, root) {
       why: d.feed?.last_run_at ? `Uber was last read at ${timeStr(d.feed.last_run_at)}. Anyone online since is not here yet.`
         : 'Uber has not been read for this day yet.' },
     { label: 'Each driver\u2019s own shift start', fig: null, none: 'Not recorded', why: 'No rota is kept, so one time is used for everyone.' },
-    { label: 'Online times on the other channels', fig: t.worked_elsewhere ? countOf(t.worked_elsewhere, 'driver') : null, none: 'Not sent',
-      why: 'Bolt, Yango and the hotel channel never say when a driver comes online.' },
+    { label: 'Online times on the other channels', fig: t.worked_elsewhere ? countOf(t.worked_elsewhere, 'driver') : null, none: 'Not collected',
+      why: 'Only Uber\u2019s online times are collected here.' },
     { label: 'Why a driver started later', fig: null, none: 'Not recorded', why: 'Traffic, a handover and a late shift look the same here.' },
   ]);
   pageFoot({ colophon: [d.day ? dayStr(`${d.day}T12:00:00`) : '', d.expected_start ? `start ${d.expected_start}` : 'no start set'] }, root);

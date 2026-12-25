@@ -95,17 +95,18 @@ export async function renderForecast(root) {
    rendered "No booking has ever been collected." — a claim about the whole
    fleet, on a page describing one platform. */
 function refused(root, d) {
+  const who = [state.platform && sourceLabel(state.platform), state.fleet && sourceLabel(state.fleet)].filter(Boolean);
   const box = el('div', 'empty');
   box.innerHTML = `<b>Not enough to forecast from</b>${
-    state.platform
-      ? `${esc(sourceLabel(state.platform))}: ${plain(d.reason || 'nothing to draw a trend through.')} `
-        + 'That is about this platform, not about the fleet.'
+    who.length
+      ? `${esc(who.join(', '))}: ${plain(d.reason || 'nothing to draw a trend through.')} `
+        + 'That is about this selection, not about the whole fleet.'
       : plain(d.reason || '')}`;
   root.append(box);
-  if (state.platform) {
+  if (who.length) {
     const links = el('p', 'cap');
-    links.innerHTML = `<a class="lnk" href="${hrefFilter('forecast', { platform: '' })}">Forecast the whole fleet</a>`
-      + ` · <a class="lnk" href="${href('sources')}">why this platform has no bookings</a>`;
+    links.innerHTML = `<a class="lnk" href="${hrefFilter('forecast', { platform: '', fleet: '' })}">Forecast the whole fleet</a>`
+      + (state.platform ? ` · <a class="lnk" href="${href('sources')}">why this platform has no bookings</a>` : '');
     root.append(links);
   }
   if (d.months_used?.length) root.append(note(`Months that would have been used: ${d.months_used.map(MONTH).join(', ')}.`));
@@ -162,7 +163,6 @@ function nextMonths(root, { d, lastYear }) {
   const three = d.forecast.filter((r) => r.kind === 'forecast').length;
   const p = panel(three === 3 ? 'The next three months' : `The next ${countOf(three, 'month')}`, 'Bookings expected, by each method, with its range.', 'fc-months');
   root.append(p.panel);
-  const drop = d.break ? MONTH(d.break.to) : null;
   const care = (r) => {
     const s = lastYear.get(r.m);
     const out = [];
@@ -184,7 +184,7 @@ function nextMonths(root, { d, lastYear }) {
     { label: REPEAT, key: 'flat', num: true, render: (r) => fmt(r.flat) },
     { label: 'Read with care', key: '_care', render: (r) => esc(care(r)) || '<span class="dim">—</span>' },
   ], { compact: true, cards: true }), { shown: three || 3, total: d.forecast.length, noun: 'month', key: 'fc-months' });
-  p.body.append(el('p', 'cap', `${TREND}: a straight line through the ${countOf(d.n, 'whole month')} since the ${drop ? `${drop} drop` : 'record began'}. `
+  p.body.append(el('p', 'cap', `${TREND}: a straight line through the ${countOf(d.n, 'whole month')} since ${d.break ? cutAt(d) : 'the record began'}. `
     + `${LAST_YEAR}: last year\u2019s bookings times how this fleet has run against last year. `
     + 'If months keep behaving as they have, about 19 in 20 fall inside the range. The months past the third are the trend line carried on, not a forecast.'));
 }
@@ -238,7 +238,12 @@ function accuracy(root, { d }) {
    its range; the month in progress at its WHOLE days, the same count as the
    tile above (its row said 17,943 with today's part day in it, the tile
    17,718). */
+/* Was the month the trend starts at a sharp fall? Only then is it "the drop". */
+const fell = (d) => !!d.break && d.break.change_pct != null && d.break.change_pct <= -20;
+const cutAt = (d) => (fell(d) ? `the ${MONTH(d.break.to)} drop` : MONTH(d.break.to));
+
 function byMonth(root, { d, ip }) {
+  const drop = fell(d);
   const used = new Set(d.months_used);
   const whole = (m) => (ip && m.m === ip.m ? { ...m, trips: ip.trips_so_far, _days: ip.days_so_far } : m);
   const hist = (d.observed || []).filter((m) => !m.no_data).map(whole);
@@ -255,16 +260,25 @@ function byMonth(root, { d, ip }) {
     colorFor: (r) => ({ fitted: '--b500', excluded: '--grey', partial: '--grey', forecast: '--s3' }[r.kind] || '--b400') });
   p.body.append(el('div', 'legend', [
     ['--b500', `used in the trend (${countOf(d.n, 'month')})`],
-    ['--grey', d.break ? `not used: before the ${MONTH(d.break.to)} drop, or not a whole month` : 'not used: not a whole month'],
+    ['--grey', d.break ? `not used: before ${cutAt(d)}, or not a whole month` : 'not used: not a whole month'],
     ['--s3', 'forecast; the thin line is its range', true],
   ].map(([c, t, proj]) => `<span><i class="sw${proj ? ' sw-proj' : ''}" style="background:var(${c})"></i>${esc(t)}</span>`).join('')));
 
   if (d.break) {
     const n = el('div', 'note');
     n.dataset.fx = 'keep';
-    const shock = (d.tourism?.context || []).find((c) => c.kind === 'shock');
-    n.innerHTML = `<b>Why the trend starts in ${esc(MONTH(d.break.to))}.</b> Bookings moved ${signed(d.break.change_pct, { unit: '%' })} between `
-      + `${esc(MONTH(d.break.from))} and ${esc(MONTH(d.break.to))} and have not come back to the old level, so the `
+    /* Three facts, each said only where it holds (review, 2026-12-25). The cut
+       is where one line stops fitting (src/forecast.js regimeWindow), not
+       always a drop: a series that trebled in the autumn was cut at a 3% move
+       and told its bookings "have not come back to the old level". And the
+       closed airspace belongs to March 2026, not to whatever month the cut
+       falls in. */
+    const shock = (d.tourism?.context || []).find((c) => c.kind === 'shock' && (c.m === d.break.to || c.m === d.break.from));
+    const old = (d.observed || []).find((m) => m.m === d.break.from)?.trips;
+    const since = (d.observed || []).filter((m) => used.has(m.m)).map((m) => +m.trips);
+    const below = drop && old != null && since.length > 0 && Math.max(...since) < old;
+    n.innerHTML = `<b>Why the trend starts in ${esc(MONTH(d.break.to))}.</b> ${drop ? `Bookings moved ${signed(d.break.change_pct, { unit: '%' })} between `
+      + `${esc(MONTH(d.break.from))} and ${esc(MONTH(d.break.to))}${below ? ' and have not come back to the old level' : ''}` : 'One line does not fit the months before it and the months after it'}, so the `
       + `${countOf((d.months_excluded || []).length, 'earlier month')} ${plural((d.months_excluded || []).length, 'is', 'are')} not used.`
       + (shock ? ' Regional conflict had closed airspace and cut travel to Dubai.' : '');
     p.body.append(n);
@@ -332,7 +346,7 @@ function monthSoFar(root, { ip, sdy }) {
     sdy ? { label: 'On last year\u2019s pattern', value: fmt(sdy.projected), sub: `${MONTH(sdy.ly_m)} was ${(sdy.share_of_month_by_now * 100).toFixed(1)}% done by this day` } : null,
     sdy ? { label: `Against the same ${sdy.through_day} days of ${MONTH(sdy.ly_m)}`, value: moveStr(sdy.ratio), sub: `${fmt(sdy.trips_so_far)} against ${fmt(sdy.ly_same_days)}` } : null,
     ip.forecast != null ? { label: 'The trend method had said', value: fmt(ip.forecast),
-      sub: ip.low != null ? `range ${range(ip)}; the month is ${ip.within_interval ? 'inside' : 'outside'} it` : null } : null,
+      sub: ip.low != null ? `${ip.within_interval ? 'inside' : 'outside'} its range, ${range(ip)}` : null } : null,
   ]));
   p.body.append(el('p', 'cap', `Whole days only${ip.last_whole_day ? `, up to ${dayStr(ip.last_whole_day)}` : ''}. Today is still being collected and is not counted.`));
 }
@@ -366,7 +380,7 @@ function yearOnYear(root, { d, ip, sdy }) {
       { label: 'Active cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
       { label: 'Cars a year earlier', key: 'ly_vehicles', num: true, render: (r) => fmt(r.ly_vehicles) },
       { label: 'Change in cars', key: '_vr', num: true, sortValue: (r) => r.vehicle_ratio, render: (r) => moveStr(r.vehicle_ratio) },
-      { label: 'Bookings per active car', key: '_pv', num: true, sortValue: (r) => r.per_vehicle, render: (r) => (r.per_vehicle == null ? '—' : fmt(r.per_vehicle, 1)) },
+      { label: 'Bookings per car', key: '_pv', num: true, sortValue: (r) => r.per_vehicle, render: (r) => (r.per_vehicle == null ? '—' : fmt(r.per_vehicle, 1)) },
       { label: 'Per car a year earlier', key: '_lpv', num: true, sortValue: (r) => r.ly_per_vehicle, render: (r) => (r.ly_per_vehicle == null ? '—' : fmt(r.ly_per_vehicle, 1)) },
       { label: 'Change per car', key: '_ir', num: true, sortValue: (r) => r.intensity_ratio, render: (r) => moveStr(r.intensity_ratio) },
       { label: 'What moved it', key: '_lb', render: (r) => esc(r.split ? MOVED[r.split.led_by] || r.split.led_by : '—') },
@@ -487,7 +501,7 @@ function forecastAbsence(root, { d }) {
       why: 'Uber fares arrive weekly, so the money of recent months is incomplete.' },
     { label: 'A range for one day', fig: null, none: 'Not given', why: 'A day is a share of its month; only the month has a range.' },
     { label: 'Months not used in the trend', fig: fmt((d.months_excluded || []).length),
-      why: d.break ? `They are before the ${MONTH(d.break.to)} drop, or not whole.` : 'Every whole month is used.' },
+      why: d.break ? `They are before ${cutAt(d)}, or not whole.` : 'Every whole month is used.' },
     { label: 'After the third month', fig: past ? countOf(past, 'month') : null, none: 'Nothing',
       why: past ? 'The trend line carried on, in the first table. Not a forecast.' : 'Nothing is carried on.' },
   ]);

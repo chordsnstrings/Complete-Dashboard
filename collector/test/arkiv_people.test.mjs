@@ -707,7 +707,7 @@ if (want('online-time')) {
     check('…every sub-line whole: none is cut', Object.values(s.subs).every((x) => !/…/.test(x)) && s.subs['Not judged'] === 'each reason is counted below'
       && s.subs['Took a booking today'] === `of ${n0(t.people - t.cannot_earn)} who could work`, JSON.stringify(s.subs));
     const claim = await txtOf(page, '#view .cband .vdct-claim');
-    check('the first line answers the page\'s question', claim.startsWith(`${t.late ? `${n0(t.late)} driver${t.late === 1 ? '' : 's'}` : 'No driver'} came online after 06:00 today, ${n0(t.on_time)} started on time and ${n0(t.unjudged)} cannot be judged. The middle wait for a first booking was ${words(med)}`), claim);
+    check('the first line answers the page\'s question', claim.startsWith(`${t.late ? `${n0(t.late)} driver${t.late === 1 ? '' : 's'}` : 'No driver'} came online after 06:00 today, ${n0(t.on_time)} started on time and ${n0(t.unjudged)} cannot be judged. The median wait for a first booking was ${words(med)}`), claim);
     const G = await page.evaluate(() => { const p = document.querySelector('[data-panel="ot-groups"]'); const x = (n) => n.innerText.replace(/\s+/g, ' ').trim();
       return { rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)), foot: [...p.querySelectorAll('tfoot tr > *')].map(x), txt: x(p) }; });
     const num = (x) => Number(String(x).replace(/,/g, ''));

@@ -29,7 +29,7 @@
 import { el, esc, panel, loading, note, tableFrom, fmt, empty, foldRows,
   plural, countOf, dayStr, sourceLabel, glance, secHead, absenceBand, pageFoot, legendHtml } from './ui.js';
 import { gapBars } from './charts.js';
-import { q, href, windowLabel } from './data.js';
+import { q, href, windowLabel, state } from './data.js';
 import { OPS, OPS_DEF, areaName } from './terms.js';
 import { hourEnds } from './hourrates.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
@@ -61,7 +61,7 @@ const bandOf = (r) => (r === 0 ? 0 : 1 + BANDS.findIndex(([top]) => r < top));
 function balanceGrid(host, cells) {
   const by = new Map(cells.map((c) => [`${c.dow}|${c.h}`, c]));
   if (!cells.some((c) => c.jobs_per_online_h != null && c.online_h >= 1)) {
-    return empty(host, 'No hour in this window has both online drivers and bookings.');
+    return empty(host, 'No hour of the week has an online hour on a typical day in this window.');
   }
   const wrap = el('div', 'sup-grid');
   const head = el('div', 'sup-row sup-head');
@@ -74,8 +74,11 @@ function balanceGrid(host, cells) {
     const row = el('div', 'sup-row');
     row.innerHTML = `<i>${DOW[d]}</i>` + Array.from({ length: 24 }, (_, h) => {
       const c = by.get(`${d}|${h}`);
+      /* Two blanks, two reasons: nobody was recorded online in this hour, or
+         too little for a rate. Both said "no availability collected". */
       if (!c || c.online_h < 1) {
-        return `<span class="sup-c none" title="${DOW[d]} ${hh(h)}: no availability collected"></span>`;
+        return `<span class="sup-c none" title="${DOW[d]} ${hh(h)}: ${c && c.online_h > 0 ? `${fmt(c.online_h, 1)} of an online hour on a typical one, too little for a rate`
+          : 'no online time recorded'}"></span>`;
       }
       const r = c.jobs_per_online_h ?? 0;
       return `<span class="sup-c b${step[bandOf(r)]}"${bandOf(r) === 0 ? ' aria-label="no bookings"' : ''} data-slot="${d}/${h}" title="${DOW[d]} ${hh(h)}: ${Number(r).toFixed(2)} bookings per online hour. `
@@ -94,9 +97,12 @@ function balanceGrid(host, cells) {
   const lg = el('div', 'lgnd sup-lgnd');
   lg.innerHTML = '<span><i class="sw b0"></i>none (▾)</span>'
     + BANDS.map(([, words], i) => `<span><i class="sw b${step[i + 1]}"></i>${words}</span>`).join('')
-    + '<span><i class="sw none"></i>no availability collected</span>';
+    + '<span><i class="sw none"></i>under one online hour</span>';
   host.append(lg);
 }
+
+const NO_WAITS = (areas) => (areas.failed ? 'The waits by area did not load.'
+  : 'No area has five waits in these dates. A wait runs from a drop-off to the same driver account\u2019s next request, under six hours later.');
 
 export async function renderSupply(root) {
   root.innerHTML = '';
@@ -117,13 +123,16 @@ export async function renderSupply(root) {
   const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of the whole window.', 'supply-buys');
   const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g);
   const areaP = panel('Where drivers wait after a drop-off',
-    'From the drop-off to the next request on the same driver account, all platforms.', 'supply-areas');
+    /* The wait follows the chips like everything else; "all platforms" was
+       printed over Bolt's waits alone (review, 2026-12-25). */
+    `From the drop-off to the next request on the same driver account, ${state.platform ? `${sourceLabel(state.platform)} only` : 'all platforms'}.`, 'supply-areas');
   root.append(areaP.panel);
   [gridP.body, areaP.body].forEach(loading);
 
   const [bal, areas] = await Promise.all([
     q('/api/supply/balance'),
-    q('/api/supply/areas').catch(() => ({ areas: [] })),
+    /* A request that failed is not a fleet that waited nowhere. */
+    q('/api/supply/areas').catch(() => ({ areas: [], failed: true })),
   ]);
   answer(root, 'supply', { bal, areas });
 
@@ -211,7 +220,7 @@ export async function renderSupply(root) {
   areaP.body.innerHTML = '';
   const A = areas.areas || [];
   if (!A.length) {
-    areaP.body.append(note('Not enough completed trips with a drop-off address to measure waiting by area.'));
+    empty(areaP.body, NO_WAITS(areas));
   } else {
     /* The waits whose drop-off names no area were the table's TOP row
        ("(unrecorded)", 1,232.2 h): the largest place on the list was no place.
@@ -267,19 +276,21 @@ function supplyBlocks({ bal, areas, tilesHost, weekP, buyP }) {
   const waited = A.reduce((a, r) => a + (+r.waiting_h || 0), 0);
   const waits = A.reduce((a, r) => a + (+r.waits || 0), 0);
   const off = 'no online time was collected for this selection; the reason is above';
+  /* A tenth where a whole hour would round a figure away: 4 of 27 hours was 3.6 of 27.1. */
+  const hrs = (v) => `${fmt(v, +t.online_h < 100 ? 1 : 0)} h`;
   const ok = bal.covered && t.online_h != null;
   /* On-job over online, one decimal: the server's idle_pct is rounded to a
      whole number, and 100 less a rounded share is not the share. */
   const util = ok && +t.online_h > 0 && t.on_job_h != null ? (100 * t.on_job_h) / t.online_h : null;
   glance(tilesHost, [
-    util != null ? { label: OPS.UTILIZATION, value: `${util.toFixed(1)}%`, hero: true, sub: `${fmt(t.on_job_h)} h on a trip of ${fmt(t.online_h)} h online` }
+    util != null ? { label: OPS.UTILIZATION, value: `${util.toFixed(1)}%`, hero: true, sub: `${hrs(t.on_job_h)} on a trip of ${hrs(t.online_h)} online` }
       : { label: OPS.UTILIZATION, hero: true, na: off },
-    ok && t.idle_h != null ? { label: OPS.IDLE_TIME, value: `${fmt(t.idle_h)} h`, sub: util != null ? `${(100 - util).toFixed(1)}% of the hours online` : null }
+    ok && t.idle_h != null ? { label: OPS.IDLE_TIME, value: hrs(t.idle_h), sub: util != null ? `${(100 - util).toFixed(1)}% of the hours online` : null }
       : { label: OPS.IDLE_TIME, na: off },
     ok && t.jobs_per_online_h != null ? { label: OPS.PER_ONLINE_HOUR, value: Number(t.jobs_per_online_h).toFixed(2), sub: `${fmt(t.jobs)} Uber bookings` }
       : { label: OPS.PER_ONLINE_HOUR, na: off },
     A.length ? { label: OPS.DRIVER_WAIT, value: `${fmt(waited, 1)} h`, sub: `${countOf(waits, 'wait')} under 6 hours each` }
-      : { label: OPS.DRIVER_WAIT, na: 'not enough completed trips with a drop-off address to measure a wait' },
+      : { label: OPS.DRIVER_WAIT, na: areas.failed ? 'the waits did not load' : 'no area has five waits in these dates' },
     { label: 'Cost of idle time', na: 'no wage, fuel or charging cost per online hour is recorded' },
   ]);
   const cells = bal.cells || [];
@@ -319,12 +330,13 @@ function supplyAbsence(root, bal, areas) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Idle time off Uber', hl: true, fig: null, none: 'Not collected',
-      why: feeds.length ? `Only ${feeds.join(', ')} reports when a driver is online.`
-        : 'Only Uber reports when a driver is online.' },
+      /* Not "only Uber reports it": Bolt's state log says when a driver goes on
+         and off too (COVERAGE, getFleetStateLogs), and nothing here reads it. */
+      why: `Only ${feeds.length ? feeds.join(', ') : 'Uber'}\u2019s online times are collected here.` },
     { label: 'Why a driver was idle', fig: null, none: 'Not reported',
       why: 'No platform says whether a trip was offered and refused.' },
-    { label: 'Waits with no area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : 'None',
+    { label: 'Waits with no area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : (areas.areas || []).length ? 'None' : null, none: 'No wait to count',
       why: unnamed ? `${countOf(unnamed.waits, 'wait')}. The drop-off address names no area. Counted in the table.`
-        : 'Every wait in this window has an area.' },
+        : (areas.areas || []).length ? 'Every wait counted in this window has an area.' : NO_WAITS(areas) },
   ]);
 }

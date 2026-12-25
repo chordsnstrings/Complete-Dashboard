@@ -218,9 +218,9 @@ export const APPLIES_WHY = {
   day: 'the day it shows is in its address, and every source that saw that day is on it',
   providers: 'it is the inventory of what each provider sends',
   action: 'it is one finding and the evidence it was raised on',
-  'online-time': 'it has its own day picker, only Uber reports time online, and the call list covers '
+  'online-time': 'it has its own day picker, only Uber\u2019s online times are collected, and the call list covers '
     + 'every driver we hold data for',
-  'online-hours': 'it has its own day picker and fleet choice, and only Uber reports time online',
+  'online-hours': 'it has its own day picker and fleet choice, and only Uber\u2019s online times are collected',
   airport: 'it has its own day, airport and window, and the landings are the same whatever the fleet or channel',
   'same-person': 'a pair is a pair whenever either record drove',
   'driver-category': 'a category is a fact about a person on a date, set by HR, not a figure over a window',

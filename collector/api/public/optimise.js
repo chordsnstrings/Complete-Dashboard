@@ -43,6 +43,7 @@ import { q, href, windowLabel, state } from './data.js';
 import { OPS, areaName } from './terms.js';
 import { hourEnds, medianGain } from './hourrates.js';
 
+const NO_WAITS = 'No area and hour in this window has three waits of up to four hours';
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const D3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
@@ -150,7 +151,7 @@ export async function renderOptimise(root) {
   verdict(AKB.vHost, {
     claim: med != null
       ? `After a drop-off, a car waits more than ${med} minutes for its next request half of the time`
-      : 'No car took two bookings within four hours in this window, so there is no wait to measure',
+      : `${NO_WAITS}, so there is no wait to state`,
     sub: [top0 ? `The most hours are lost at ${areaName(top0.area)} on ${DOW[top0.dow]} at ${hh(top0.h)}: ${fmt(top0.idle_h)} hours over ${countOf(top0.handovers, 'wait')}.` : null,
       T && T.idle_pct != null ? `On ${feed}, ${fmt(T.idle_pct)}% of online hours were idle.` : null].filter(Boolean).join(' ') || null,
     recommend: gain.bookings >= 1 && jobsSeen
@@ -168,12 +169,21 @@ export async function renderOptimise(root) {
   const rec = AKB.vHost.querySelector('.vdct-rec');
   if (rec) rec.dataset.fx = 'keep';
 
+  /* WHY THERE IS NO FIGURE, the true reason of each (review, 2026-12-25). An
+     area and hour is counted from its third wait, so "no car took two bookings
+     within four hours" was said of a fleet that had 136 of them; and "no hour
+     has enough online time" was said under a Bolt chip, where no online time is
+     collected at all, and of a request that had failed. */
+  const few = 'no area and hour has three waits in this window';
+  const noRank = !bal ? 'the online time did not load'
+    : !T ? (state.platform && bal.uncovered?.reason === 'no-feed' ? `${sourceLabel(state.platform)}\u2019s online times are not collected here` : 'no online time was collected for this window')
+      : 'no hour has enough online time to rank';
   const mean = opt.handovers ? Math.round((opt.idle_h_between_jobs * 60) / opt.handovers) : null;
   glance(AKB.tilesHost, bandTiles([
     { label: OPS.MEDIAN_WAIT, hero: true, value: med != null ? `${med} min` : '\u2014', sub: `${countOf(opt.handovers || 0, 'wait')}, counted per car` },
     { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014',
       sub: mean != null ? `average ${mean} min, gaps up to 4 h` : null },
-    { label: 'Waits near a charger, at most', value: opt.idle_h_at_charging_sites != null && (opt.charging_sites || []).length
+    { label: 'Waits near a charger, at most', value: opt.handovers && opt.idle_h_at_charging_sites != null && (opt.charging_sites || []).length
       ? `${fmt(opt.idle_h_at_charging_sites)} h` : '\u2014',
       sub: opt.idle_h_charging_pct != null ? `${opt.idle_h_charging_pct}%, matched by address; may be charging` : null },
     { label: 'Best hour', value: best ? when(best) : '\u2014',
@@ -186,12 +196,10 @@ export async function renderOptimise(root) {
       sub: `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} with a known area` }
       : { label: 'Bookings with no car just freed nearby', na: 'no booking in this window has an area' },
   ], { reasons: {
-    [OPS.MEDIAN_WAIT]: 'no car took two bookings within four hours in this window',
-    [OPS.CAR_WAIT]: 'no car took two bookings within four hours in this window',
-    'Waits near a charger, at most': 'no charging site is named in this window\u2019s areas',
-    'Best hour': 'no hour has enough online time to rank',
-    'Weakest hour with drivers online': 'no hour has enough online time to rank',
-    'Bookings gained at the median rate': 'no hour sits below the fleet\u2019s own median',
+    [OPS.MEDIAN_WAIT]: few, [OPS.CAR_WAIT]: few,
+    'Waits near a charger, at most': opt.handovers ? 'no charging site is named in this window\u2019s areas' : few,
+    'Best hour': noRank, 'Weakest hour with drivers online': noRank,
+    'Bookings gained at the median rate': T && gain.median != null ? 'no hour sits below the fleet\u2019s own median' : noRank,
   } }).tiles);
   const whenLine = el('p', 'cap');
   whenLine.dataset.fx = 'keep';
@@ -229,7 +237,7 @@ function waitTable(root, opt) {
     'Each car followed from a drop-off to its next request.', 'opt-waits');
   root.append(w.panel);
   const top = (opt.waits || []).slice(0, 20);
-  if (!top.length) { empty(w.body, 'No car took two bookings within four hours in this window.'); return; }
+  if (!top.length) { empty(w.body, `${NO_WAITS}.`); return; }
   foldRows(w.body, tableFrom(top.map((r) => ({ ...r, _when: whenKey(r) })), [
     { label: 'Day and hour', key: '_when', render: (r) => esc(when(r)) },
     { label: 'Area of the drop-off', key: 'area',
@@ -265,10 +273,15 @@ function areaTable(root, opt) {
     const c = by.get(r.area) || { area: r.area, pickups: 0, arrivals: 0 };
     c.pickups += +r.pickups || 0; c.arrivals += +r.arrivals || 0; by.set(r.area, c);
   });
+  if (!by.size) { empty(p.body, 'No area and hour in this window has three bookings and drop-offs together.'); return; }
+  /* The other name is flagged only where it is on the list too: "partly the
+     same place as Dubai Int'l Airport" was printed in a window that had no
+     booking under that name. */
+  const seen = new Set([...by.keys()].map((a) => String(a).toLowerCase()));
   const rows = [...by.values()].map((r) => ({ ...r, net: r.pickups - r.arrivals }))
     .filter((r) => r.net && areaName(r.area) !== OPS.NO_AREA)
     .sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 14).sort((a, b) => b.net - a.net)
-    .map((r) => ({ ...r, short: r.net > 0 ? r.net : null, spare: r.net < 0 ? -r.net : null, twin: twins(r.area) }));
+    .map((r) => ({ ...r, short: r.net > 0 ? r.net : null, spare: r.net < 0 ? -r.net : null, twin: twins(r.area).filter((t) => seen.has(String(t).toLowerCase())) }));
   if (!rows.length) { empty(p.body, 'Every area had as many cars finish as bookings start in this window.'); return; }
   p.body.append(tableFrom(rows, [
     { label: 'Area', key: 'area' },
@@ -385,7 +398,7 @@ function hourAndSpread(root, opt) {
     free.body.append(el('p', 'cap', 'Areas and hours with fewer than three bookings and drop-offs together are left out.'));
   }
   const W = (opt.waits || []).filter((r) => r.handovers != null && r.median_wait_min != null);
-  if (!W.length) empty(wp.body, 'No car took two bookings within four hours in this window.');
+  if (!W.length) empty(wp.body, `${NO_WAITS}.`);
   else {
     scatter(wp.body, W.map((r) => ({ name: `${areaName(r.area)}, ${when(r)}`, x: +r.handovers, y: +r.median_wait_min })),
       { x: 'x', y: 'y', label: 'name', xLabel: 'waits', yLabel: 'median wait (min)' });
@@ -398,11 +411,12 @@ function optimiseAbsence(root, opt) {
   absenceBand(absHost, [
     { label: 'Why a car waited', hl: true, fig: null, none: 'Not measured',
       why: 'No feed says whether a waiting car was offered a trip or was off shift.' },
-    { label: 'Charging', fig: (opt.charging_sites || []).length && opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} h, at most` : 'None named',
+    { label: 'Charging', fig: !opt.handovers ? null : (opt.charging_sites || []).length && opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} h, at most` : 'None named', none: 'No wait to match',
       why: 'Matched on the address: a charger was nearby, nothing more.' },
     { label: 'Areas', fig: null, none: 'Names, not shapes',
       why: 'Read from the address. Two platforms can write one place two ways.' },
-    { label: 'Shorter waits', fig: left ? `${fmt(left)} not listed` : 'All listed',
-      why: `The ${fmt((opt.waits || []).length)} longest of ${fmt(opt.totals?.waits || 0)} areas and hours are listed. The totals count all.` },
+    { label: 'Shorter waits', fig: left ? `${fmt(left)} not listed` : opt.handovers ? 'All listed' : null, none: 'None counted',
+      why: opt.handovers ? `The totals count all ${fmt(opt.totals?.waits || 0)} areas and hours with three waits or more, and no others.`
+        : 'An area and hour is counted from its third wait.' },
   ]);
 }
