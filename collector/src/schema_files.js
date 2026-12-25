@@ -543,4 +543,9 @@ export const SCHEMA_FILES = [
      close with its second person and its frozen figures (docs/MASTER-PLAN.md
      Stage 9). */
   'schema_v171.sql',
+  /* Leave days earned, end of service, and the salary bank file: the law's
+     numbers dated with their source, each driver's contract facts, a month of
+     end of service in the cost book, and every file made for the bank with what
+     the bank answered (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v179.sql',
 ];

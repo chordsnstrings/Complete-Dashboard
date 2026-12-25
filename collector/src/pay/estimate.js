@@ -45,7 +45,7 @@ export async function workMonth({ q, netSplit, month, today, history = false }) 
     for (const x of onSteps) {
       const own = pat.get(x.f.person_id);
       const part = x.f.employed && rules.part_month === 'calendar_days' ? x.f.employed.days / x.f.employed.of : 1;
-      x.p = project({ bands: rules.company.bands, part, base: x.r.base, extra: x.r.tips || 0, month, day: today, person: x.f.person_id, pattern: own.n >= PATTERN_MIN_DAYS ? own : shared, weights, leave: leaveOf(x.f), doneToday: x.f.history.fares.get(today) || 0 });
+      x.p = project({ bands: rules.company.bands, part, base: x.r.base, extra: (x.r.tips || 0) + (x.r.leave || 0), month, day: today, person: x.f.person_id, pattern: own.n >= PATTERN_MIN_DAYS ? own : shared, weights, leave: leaveOf(x.f), doneToday: x.f.history.fares.get(today) || 0 });
     }
   }
   return { facts, limits, rows };
@@ -54,7 +54,7 @@ export async function workMonth({ q, netSplit, month, today, history = false }) 
 /* What a row keeps, still in fils: the pages turn it into dirhams once
    (api/pay_routes.js). */
 const keep = ({ f, r, p }, changed) => ({ category: f.category, subcategory: f.subcategory, ext_id: f.ext_id, trips: f.trips, days_worked: f.days_worked, kwh: f.kwh, over: f.over,
-  lines: r.lines, waits: r.waits, base: r.base, pct: r.pct, step: r.step, steps: r.steps || null, share: r.share, salary: r.salary, tips: r.tips, pay: r.pay, tolls: r.tolls, take_off: r.take_off, transfer: r.transfer,
+  lines: r.lines, waits: r.waits, base: r.base, pct: r.pct, step: r.step, steps: r.steps || null, share: r.share, salary: r.salary, tips: r.tips, leave: r.leave, pay: r.pay, tolls: r.tolls, take_off: r.take_off, transfer: r.transfer,
   breaches: r.breaches, next: r.next, safety: r.safety, per_trip: r.per_trip ?? null, not_paid: r.not_paid || null, fee: f.investor_fee, net: f.unmeasured.length ? null : f.net.net,
   employed: f.employed, absences: f.absences, near_step: nearStep(r), range: p, changed });
 /** How far the base is from the nearest step, when that is close enough for a

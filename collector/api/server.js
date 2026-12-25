@@ -159,6 +159,9 @@ import { payRoutes } from './pay_routes.js';
 import { payRunRoutes } from './pay_run_routes.js';
 import { salikRoutes } from './salik_routes.js';
 import { fineRoutes } from './fine_routes.js';
+import { workRoutes } from './work_routes.js';
+import { serviceRoutes } from './service_routes.js';
+import { bankFileRoutes } from './bank_file_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -7999,6 +8002,10 @@ payRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 payRunRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 salikRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 fineRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* Stage 10: contracts and leave days, end of service, the salary bank file. */
+workRoutes(app, { q, wrap, tx: pgTx(pool) });
+serviceRoutes(app, { q, wrap, tx: pgTx(pool) });
+bankFileRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

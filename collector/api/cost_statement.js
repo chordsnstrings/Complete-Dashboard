@@ -68,6 +68,7 @@ import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { overheadMonths, overheadMissing } from './overheads.js';
 import { carOwnCosts, OWN_KINDS } from './car_cost.js';
+import { serviceGaps, SERVICE } from './service_cost.js';
 import { notOursIn, onSameCar } from '../src/car_file.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -610,7 +611,7 @@ async function operatingLines(ctx) {
   for (const key of OPERATING) {
     if (key === 'office' && fleet) { out.push(line('office', { absent: 'office costs are the whole company\u2019s, so they are not split by fleet' })); continue; }
     const types = ctx.types.filter((t) => t.line === key);
-    const parts = []; const missing = []; let aside = 0; let value = 0; let rows = 0; let others = 0; let undecided = 0;
+    const parts = []; const missing = []; let aside = 0; let value = 0; let rows = 0; let others = 0; let undecided = 0; let service = null;
     for (const t of types) {
       const b = bookOf.get(t.code); const g = garageOf.get(t.code);
       const lost = t.code === 'car_depreciation';
@@ -619,6 +620,7 @@ async function operatingLines(ctx) {
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
       if (t.code === 'card_fees') { missing.push(...fees.missing); aside += fees.aside; continue; }
+      if (t.code === SERVICE) { service = await serviceGaps(ctx); missing.push(...service.missing); aside += service.aside; continue; }
       /* A LINE A PERSON WROTE DOWN IS ASKED FOR BY NAME (api/overheads.js), and
          then the type is not asked for as well: "Office rent for November is not
          in" beside "Office rent, first floor for November is not in" is one bill
@@ -670,6 +672,7 @@ async function operatingLines(ctx) {
     if (aside) say.push(`${aside} set aside with a reason`);
     const gaps = missing.filter((m) => m.kind !== 'not_closed');
     if (gaps.length) say.push(gaps.map((m) => m.text).join('; '));
+    if (service?.say) say.push(service.say);
     out.push(line(key, { value: rows || complete ? -value : null, absent: rows || complete ? null : absent, missing, aside, parts,
       others: r2(others), undecided: r2(undecided), note: `${say.join('. ')}` }));
   }
