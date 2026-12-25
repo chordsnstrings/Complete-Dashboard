@@ -503,4 +503,8 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* The cost book: types of cost, suppliers, every cost with who bears it, the
+     Salik statement and its crossings, what is set aside, and closed months
+     (docs/MASTER-PLAN.md Stage 3). */
+  'schema_v157.sql',
 ];

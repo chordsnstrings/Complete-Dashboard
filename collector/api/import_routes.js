@@ -40,6 +40,7 @@
    preview refuses them here rather than letting somebody discover it on row
    ninety. */
 import { signedInActor } from './access/actor.js';
+import { holdOpen, closedMonths, closedSentence, monthOf } from './period_lock.js';
 import { matchName } from './name_match.js';
 import { resolvePerson, personKey } from './ledger_person.js';
 import { identityLinks } from './identity_links.js';
@@ -241,6 +242,11 @@ export function importRoutes(app, { q, wrap, tx }) {
        number. */
     try {
       const wrote = await tx(async (tq) => {
+        /* A closed month takes no more entries (api/period_lock.js): one row
+           dated in one refuses the sheet, with its number, as every other bad
+           row does. */
+        await holdOpen(tq);
+        const shut = new Map((await closedMonths(tq)).map((c) => [c.month, c]));
         const ids = new Set((await tq(`SELECT id FROM driver`)).map((r) => Number(r.id)));
         const made = [];
         /* One identity map for the whole import, so a degraded read cannot be
@@ -274,6 +280,7 @@ export function importRoutes(app, { q, wrap, tx }) {
           const amount = parseAmount(r.amount);
           if (amount == null || amount <= 0) throw new Error(`row ${i + 1}: "${r.amount}" is not an amount`);
           if (!isDay(r.effective_on)) throw new Error(`row ${i + 1}: bad date`);
+          if (shut.has(monthOf(r.effective_on))) throw new Error(`row ${i + 1}: ${closedSentence(shut.get(monthOf(r.effective_on)))}`);
           if (!TYPES_ALLOWED.includes(String(r.type_code))) {
             throw new Error(`row ${i + 1}: "${r.type_code}" cannot be imported`);
           }

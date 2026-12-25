@@ -93,6 +93,11 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
           WHERE driver_id = $2 AND detached_at IS NULL`, [keep, drop]);
       /* Receipts and audit rows follow the person they were about. */
       await tq(`UPDATE driver_ledger_audit SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
+      /* …and so do the costs put against them, and the parts of a cost they
+         bear (sql/schema_v157.sql): both are foreign keys, so a cost left
+         behind would refuse the DELETE below and fail the whole merge. */
+      await tq(`UPDATE cost_entry SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
+      await tq(`UPDATE cost_share SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
 
       await tq(
         `INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, person_id, payload)

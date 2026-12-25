@@ -79,6 +79,8 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
+import { costStatement } from './cost_statement.js';
+import { closedMonthRefusal } from './period_lock.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -255,7 +257,7 @@ export function assembleWhere(parts) {
       tips: r2(U.tips), tolls: null, refunds: r2(U.refunds),
       tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null,
       tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here: see Refunds and tolls',
-      earned: r2(uberEarned),
+      earned: r2(uberEarned), unstated_days: U.unstatedDays,
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
         + (U.unstatedDays ? ` — ${cnt(U.unstatedDays, 'day')} not on it ${U.unstatedDays === 1 ? 'is' : 'are'} valued from the trips alone` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet` : '') });
@@ -945,84 +947,19 @@ export function flagsNote(from, today, staleDays) {
     : null;
 }
 
-/* COST OF REVENUE — what the dashboard holds of the direct cost of the trips
-   (REV1, docs/REVAMP-PLAN.md §4, decisions RD1–RD4).
-   Charging: PowerDrive's own sessions (charging_session), the same span and
-   the same rule as the Charging page (started in the window, energy
-   delivered), at the cost EXCLUDING VAT (RD1: input VAT is reclaimed) with the
-   VAT-inclusive figure beside it. Sessions are not split by who paid (RD2),
-   so the line is "at most" the fleet's cost. A cost of the car, so a platform
-   or fleet filter leaves it absent with that reason.
-   Driver pay: driver_ledger salary entries over the window's months (RD3);
-   absent while none is recorded. Salik paid: no feed. */
-export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null }) {
-  const out = {};
-  if (platform || fleet) {
-    out.charging = { value: null, absent_reason: platform
-      ? 'charging is a cost of the car, not of one platform, so it is not split by platform'
-      : 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' };
-  } else {
-    const [c] = await q(`SELECT count(*) FILTER (WHERE kwh > 0)::int AS sessions,
-           round(sum(cost_excl_vat) FILTER (WHERE kwh > 0), 2)::float AS excl,
-           round(sum(cost_incl_vat) FILTER (WHERE kwh > 0), 2)::float AS incl,
-           count(*) FILTER (WHERE kwh > 0 AND cost_incl_vat IS NULL)::int AS no_cost,
-           round(sum(kwh) FILTER (WHERE kwh > 0), 1)::float AS kwh
-      FROM charging_session
-     WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [from, to]);
-    const [ever] = await q(`SELECT EXISTS (SELECT 1 FROM charging_session) AS any`);
-    out.charging = !ever?.any
-      ? { value: null, absent_reason: 'no charging session has been collected from PowerDrive' }
-      /* INCLUDING VAT (the operator, 2026-12-25, decision RD1: "charging
-         costs should include VAT and VAT gets paid to the govt"). The VAT on
-         a session is money the fleet pays out — to the government, through
-         PowerDrive — and is not reclaimed, so the cost is the inclusive
-         amount, with the VAT part named beside it. */
-      : { value: r2(-(Number(c?.incl) || 0)), excl_vat: r2(-(Number(c?.excl) || 0)),
-        vat: r2(-((Number(c?.incl) || 0) - (Number(c?.excl) || 0))), sessions: Number(c?.sessions) || 0, kwh: Number(c?.kwh) || 0,
-        at_most: true, no_cost: Number(c?.no_cost) || 0,
-        note: `${Number(c?.sessions) || 0} PowerDrive sessions, including VAT (AED ${f2(Number(c?.excl) || 0)} before VAT + AED ${f2((Number(c?.incl) || 0) - (Number(c?.excl) || 0))} VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it`
-          + (Number(c?.no_cost) ? `; ${c.no_cost} session(s) carry no cost with VAT yet` : '') };
-  }
-  if (platform || fleet) {
-    out.driver_pay = { value: null, absent_reason: 'driver pay is recorded per person, not per platform or fleet, so it is not split here' };
-  } else {
-    const [s] = await q(`SELECT count(*)::int AS n, coalesce(sum(abs(amount)), 0)::float AS amount,
-           (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
-      FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
-       AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
-    /* ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by the company-system
-       audit). This line was whatever entries existed, so the first salary
-       typed for one driver would have read as the month's whole driver pay,
-       and Gross Profit would have taken it at its word. Everybody who
-       completed a booking in these dates is a person payroll has to answer
-       for: until each has an entry the sum is "at least", it says how many
-       are in, and Gross Profit stays absent. A driver on two platforms is one
-       person; an account placed on nobody counts as one it cannot tick off. */
-    const [w] = Number(s?.n) ? await q(`WITH drove AS (
-        SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
-          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-         WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
-           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
-          AND effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
-    const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
-    out.driver_pay = !Number(s?.ever)
-      ? { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll, so what the drivers were paid is not known' }
-      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Monthly payroll' }
-        : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), drivers: Number(w?.drove) || 0, recorded_for: Number(w?.in_payroll) || 0,
-          ...(short ? { at_least: true, incomplete: true } : {}),
-          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
-            + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
-  }
-  out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };
-  return out;
-}
-
 /* The statement itself, from the fleet statement's top and the costs. A
    line that cannot be measured is null with its reason; Gross Profit is
-   absent while any cost line is, and "at least" while charging is "at most". */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null }) {
+   absent while any cost line is, and "at least" while charging is "at most".
+   `cogs` is the three Cost of Revenue lines by name, `ops` the lines below
+   Gross Profit in order, both from costStatement (api/cost_statement.js). The
+   same rule holds twice: Gross Profit needs every line above it complete, and
+   Operating Profit needs Gross Profit and every line below it complete. */
+const NOT_IN = (l) => (l.state ? l.state !== 'complete' : l.value == null || l.incomplete);
+const COST_NAME = { charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays',
+  vehicle: 'car costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs' };
+const notMeasured = (missing, what) => `${missing.map((l) => COST_NAME[l.key]).join(', ')} ${missing.length === 1 && !/costs|fees/.test(COST_NAME[missing[0].key]) ? 'is' : 'are'} not ${
+  missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so ${what} is not either`;
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [] }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1043,11 +980,25 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
   /* A line that is only part of its cost is no more a basis for a profit than
      one that is absent, and is named as such. */
-  const missing = lines.filter((l) => l.value == null || l.incomplete);
+  const missing = lines.filter(NOT_IN);
+  /* A DAY UBER HAS NOT STATED is valued from its trips alone, with no tips,
+     refunds or VAT in it: a fair figure for Net Revenue, said on the line, and
+     not a finished one. Gross Profit waits for the statement. On 2026-12-25
+     November 2026 had none, so a finished month is not held up by this. */
+  const unstated = (top.by_platform || []).reduce((a, b) => a + (Number(b.unstated_days) || 0), 0);
+  const netOpen = unstated ? `${cnt(unstated, 'day')} ${unstated === 1 ? 'is' : 'are'} not on Uber’s statement yet` : null;
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
-    : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not ${missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so Gross Profit is not either` }
+    : missing.length ? { value: null, absent_reason: notMeasured(missing, 'Gross Profit') }
+      : netOpen ? { value: null, absent_reason: `${netOpen}, so Net Revenue is not final and Gross Profit is not measured` }
       : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
+  /* BELOW GROSS PROFIT (Stage 3, COMPANY-SYSTEM-PLAN 7.1). The same rule once
+     more: one line short and there is no Operating Profit. */
+  const opsMissing = ops.filter(NOT_IN);
+  const opsCost = ops.every((l) => l.value == null) ? null : r2(ops.reduce((a, l) => a + (Number(l.value) || 0), 0));
+  const op = gp.value == null ? { value: null, absent_reason: 'Gross Profit is not measured for these dates, so Operating Profit is not either' }
+    : opsMissing.length || !ops.length ? { value: null, absent_reason: ops.length ? notMeasured(opsMissing, 'Operating Profit') : 'the costs below Gross Profit were not read' }
+      : { value: r2(gp.value + opsCost), at_least: Boolean(gp.at_least) };
   return {
     from, to, platform, fleet,
     by_platform: by,
@@ -1055,14 +1006,17 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     platform_commission: top.fees ?? null,
     tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
     net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
+    net_revenue_open: net == null ? null : netOpen,
     cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
-    /* What CAN be measured below Net Revenue today: Net Revenue less the
-       charging cost. Salik paid has no feed, so Gross Profit itself waits on
-       it and on driver pay (RD3); this subtotal is named for what it is. */
+    /* What CAN be measured below Net Revenue while Salik and driver pay are
+       not in: Net Revenue less the charging cost, named for what it is. */
     after_charging: net != null && cogs.charging?.value != null
       ? { value: r2(net + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
     gross_profit: gp,
     gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / net) : null,
+    operating_costs: { lines: ops, total: opsCost, partial: opsCost != null && opsMissing.length > 0 },
+    operating_profit: op,
+    operating_margin_pct: op.value != null && net ? r2((100 * op.value) / net) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
   };
@@ -1240,12 +1194,22 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
      Gross Revenue → Platform Commission → Tips, Tolls (Salik), Refunds &
      Adjustments → Net Revenue → Cost of Revenue → Gross Profit, by platform
      and in total. The top is whereStatement's own `top` (so it IS Where the
-     money is's figure, to the fils); Cost of Revenue is read here. */
+     money is's figure, to the fils); every cost is costStatement's
+     (api/cost_statement.js). `by=month` or `by=fleet` adds the same costs for
+     each month or fleet. */
   app.get('/api/finance/income-statement', wrap(async (req, res) => {
     const p = range(req);
     const [from, to, platform, fleet] = p;
-    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet })]);
-    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet }));
+    const by = ['month', 'fleet'].includes(String(req.query.by)) ? String(req.query.by) : null;
+    const [w, costs] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by })]);
+    /* What is missing is named here by type, fleet and month. The cars and the
+       entries behind it are on What is missing, which has its own class. */
+    const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
+    const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
+    const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
+    res.json({ ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain) }),
+      whole_months: costs.whole_months, months: costs.months,
+      ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) });
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.
@@ -1291,6 +1255,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
          otherwise both pass NOT EXISTS and the second meet the primary key
          as a 500 (review of 2026-12-24). The lock is the transaction's. */
       await tq(`SELECT pg_advisory_xact_lock(hashtext('hotel_payment'))`);
+      /* A closed month takes no more entries (api/period_lock.js). */
+      const shut = await closedMonthRefusal(tq, [b.paid_on]);
+      if (shut) return { refused: [shut] };
       const rows = await tq(`SELECT t.platform, t.external_id, round(t.price::numeric, 2)::float AS price
           FROM trip_ext t
          WHERE t.platform = 'hotel' AND t.is_booking AND t.has_fare

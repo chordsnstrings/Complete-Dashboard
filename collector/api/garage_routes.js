@@ -47,6 +47,7 @@ import {
   garageVisit, garageRepeatRows, garageStanding, garageTracker, garageOut,
 } from './garage_sql.js';
 import { teslaCar } from './tesla_fleet_routes.js';
+import { closedMonthRefusal } from './period_lock.js';
 import { TESLA_NOW_SQL, gatherSuggestions, buildSuggestions, openSuggestions, readKey } from './garage_suggest.js';
 
 const ID = /^\d{1,15}$/;
@@ -471,6 +472,8 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const crash = await accidentFields(tq, b, v.kind, v);
     for (const k of Object.keys(crash)) change(k, v[k], crash[k]);
     if (has(b, 'who_pays')) change('who_pays', v.who_pays, blank(b.who_pays) ? null : code(PAYERS, b.who_pays, 'Who pays'));
+    /* Who pays decides whether its lines are the company's cost. */
+    if ('who_pays' in set) for (const l of await tq(`SELECT DISTINCT invoice_id FROM garage_line WHERE visit_id = $1 AND voided_at IS NULL`, [v.id])) await monthOpen(tq, v, l.invoice_id);
     if (has(b, 'driver_id')) change('driver_id', v.driver_id, blank(b.driver_id) ? null : await driverOf(tq, b.driver_id));
     if (has(b, 'garage_id')) {
       const was = v.garage_id == null ? null : await garageOf(tq, v.garage_id, { retiredOk: true });
@@ -539,6 +542,8 @@ export function garageRoutes(app, { q, wrap, tx }) {
   app.post('/api/garage/visit/void', write(async (tq, b, by, fleet) => {
     const v = await visitRow(tq, b.id, fleet);
     const reason = why(b.reason);
+    /* Its lines leave the month's cost with it. */
+    for (const l of await tq(`SELECT DISTINCT invoice_id FROM garage_line WHERE visit_id = $1 AND voided_at IS NULL`, [v.id])) await monthOpen(tq, v, l.invoice_id);
     await tq(`UPDATE garage_visit SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1`, [v.id, by, reason]);
     await note(tq, v.id, by, 'voided', { say: reason });
     if (v.state === 'written_off') await notWrittenOff(tq, v, by);
@@ -553,6 +558,14 @@ export function garageRoutes(app, { q, wrap, tx }) {
   }));
 
   /* ── what it cost ──────────────────────────────────────────────────── */
+  /* A garage line is a cost of the month its invoice is dated in, or of the
+     month the car went in when there is none (api/cost_statement.js). A closed
+     month takes no more of them, and gives none back. */
+  const monthOpen = async (tq, v, invoice) => {
+    const [i] = invoice ? await tq(`SELECT invoice_date::text AS on FROM garage_invoice WHERE id = $1::bigint`, [invoice]) : [];
+    const shut = await closedMonthRefusal(tq, [i?.on || v.in_day]);
+    if (shut) clash(shut);
+  };
   app.post('/api/garage/line', write(async (tq, b, by, fleet) => {
     const v = await visitRow(tq, b.visit_id, fleet);
     const type = workType(b.work_type, v.kind);
@@ -566,6 +579,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
     }
     const qty = blank(b.quantity) ? '1' : String(b.quantity).trim();
     if (!/^\d{1,6}(\.\d{1,2})?$/.test(qty) || Number(qty) <= 0) no('The quantity must be more than 0.');
+    await monthOpen(tq, v, invoice);
     const [l] = await tq(
       `INSERT INTO garage_line (visit_id, invoice_id, work_type, description, quantity, parts, labour, vat, warranty_months, warranty_km, added_by)
        VALUES ($1,$2,$3,$4,$5::numeric,$6::numeric,$7::numeric,$8::numeric,$9,$10,$11) RETURNING id`,
@@ -578,11 +592,12 @@ export function garageRoutes(app, { q, wrap, tx }) {
   }));
   /* A line or an invoice, voided. */
   const voided = (table, what, gone) => async (tq, b, by, fleet) => {
-    const [r] = await tq(`SELECT id, visit_id, voided_at${table === 'garage_line' ? ', work_type' : ''} FROM ${table} WHERE id = $1::bigint FOR UPDATE`, [rowId(b.id, `That ${what}`)]);
+    const [r] = await tq(`SELECT id, visit_id, voided_at${table === 'garage_line' ? ', work_type, invoice_id' : ''} FROM ${table} WHERE id = $1::bigint FOR UPDATE`, [rowId(b.id, `That ${what}`)]);
     if (!r) missing(`There is no such ${what}.`);
     const v = await visitRow(tq, r.visit_id, fleet);
     if (r.voided_at) clash(`That ${what} was already voided.`);
     const reason = why(b.reason);
+    await monthOpen(tq, v, table === 'garage_line' ? r.invoice_id : r.id);
     await tq(`UPDATE ${table} SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1`, [r.id, by, reason]);
     const more = gone ? await gone(tq, r) : null;
     await note(tq, v.id, by, 'voided', { field: what, was: r.work_type ? WORK_TYPE[r.work_type]?.label || r.work_type : null, say: [reason, more].filter(Boolean).join('. ') });
