@@ -13237,6 +13237,9 @@ These belong with "Traps that have cost time more than once".
   2026-12-18 every step finished. At 10:19 UTC the same day, five steps (`rollup_day`, `rollup_month`, `rollup_week`,
   `rollup_person_month`, `driver_online_hour`) hit the 120 s `statement_timeout` and recorded `error`. Prefer
   roughly 22:00–04:00 UTC, which is also clear of the PowerDrive read windows at :17–:40 past 02, 08, 14 and 20.
+  **Again on 2026-12-25**, after the deploy of 10:24 UTC and on the bigger database: `driver_online_hour` alone was
+  cancelled, and its next narrow pass took 4 s and turned the row green, so only `/api/rollups` read at the right
+  minute shows it. Its full pass has the 600 s allowance now (`refreshOnlineHours`), as `driver_day` had.
 
 ### The database was too small, and was resized (2026-12-18)
 

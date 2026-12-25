@@ -1752,8 +1752,20 @@ export async function refreshDriverDays(db = pool, { since = null } = {}) {
    produce (a span that shrank when a late event arrived) are removed by
    comparing against the instant the pass started on the database's clock.
    A reader in between sees the previous answer plus the new one for the same
-   hour — never a hole. */
+   hour — never a hole.
+
+   THE FULL PASS GETS THE LONGER STATEMENT TIMEOUT, as driver_day's and the
+   custody rebuild's do. It windows every timeline event ever kept, and it runs
+   at every boot, beside the API warming its cache. On the pool's 120 s it was
+   cancelled on 2026-12-18 and again after the deploy of 2026-12-25 10:24 UTC,
+   where a narrow pass of the same step takes 4 s. The next narrow pass turned
+   the row green again, so nothing said that the older days had not been
+   rebuilt. */
 export async function refreshOnlineHours(db = pool, { since = null } = {}) {
+  return since ? onlineHoursPass(db, since) : withStatementTimeout(db, FULL_PASS_TIMEOUT_MS, (c) => onlineHoursPass(c, null));
+}
+
+async function onlineHoursPass(db, since) {
   const [{ t0 }] = (await db.query('SELECT now() AS t0')).rows;
   const where = since
     ? "at >= (($1::date - 3)::timestamp AT TIME ZONE 'Asia/Dubai')"

@@ -9304,6 +9304,9 @@ region setting could send the token to another address, and the job's second try
   car is one card, and working cars stand under their own heading: 43 questions on the same data. The worst car's line on
   Tesla health was printed blank (over fifteen words, folded away); it is kept now. `tesla_fleet_routes` 62/0,
   `garage_suggest` 37/0, `garage_pages_ui` 80/0, `tesla_health_page` 49/0; each new check fails with its fix taken out.
+- **Found by the live check after the same deploy (fixed, not deployed yet).** The full pass of `driver_online_hour` was
+  cancelled at the pool's 120 s; it now gets the 600 s the other full passes have. `driver_day_timeout` 15/0; the new check
+  fails with the fix taken out. The older hours wait for the nightly full pass (22:40 UTC).
 
 ## GAR – The garage (2026-12-25)
 

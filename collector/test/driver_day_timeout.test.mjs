@@ -31,7 +31,7 @@
    Synthetic data only; the register ids are read from api/identity_map.js. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
-import { refreshDriverDays, queryWithoutJit } from '../src/rollup.js';
+import { refreshDriverDays, refreshOnlineHours, queryWithoutJit } from '../src/rollup.js';
 import { identityCase } from '../api/identity_map.js';
 
 let pass = 0, fail = 0;
@@ -158,6 +158,18 @@ check('a full pass also gets a longer statement timeout on that connection, rese
   JSON.stringify(log));
 const src = (await import('node:fs')).readFileSync(new URL('../src/rollup.js', import.meta.url), 'utf8');
 check('…and only the full pass asks for it: quarter-hourly passes keep the pool\'s 120 s', /p, since \? \{\} : \{ timeoutMs: FULL_PASS_TIMEOUT_MS \}\);/.test(src));
+/* The online hours' full pass was cancelled at 120 s after the deploys of
+   2026-12-18 and 2026-12-25. Watched failing with the pool's own timeout. */
+{
+  const said = []; const via = [];
+  const hoursPool = { query: async (t) => { via.push(t); return { rows: [{ t0: '2026-12-25T00:00:00Z', n: 0 }] }; },
+    connect: async () => ({ query: async (t) => { said.push(t); return { rows: [{ t0: '2026-12-25T00:00:00Z', n: 0 }] }; }, release: (bad) => said.push(`release:${bad ? 'destroy' : 'keep'}`) }) };
+  await refreshOnlineHours(hoursPool);
+  check('the full pass of the online hours runs on one connection with the longer timeout, reset before it goes back', !via.length && said[0] === 'SET statement_timeout = 600000'
+    && said.some((t) => /INSERT INTO driver_online_hour\s/.test(t)) && said.at(-2) === 'RESET statement_timeout' && said.at(-1) === 'release:keep', JSON.stringify(said.map((t) => t.trim().slice(0, 40))));
+  said.length = 0; await refreshOnlineHours(hoursPool, { since: SINCE });
+  check('…and its quarter-hourly pass keeps the pool\'s 120 s', !said.length && via.some((t) => /INSERT INTO driver_online_hour\s/.test(t)));
+}
 const plain = []; await queryWithoutJit({ query: async (t) => { plain.push(t); return { rows: [] }; } }, 'SELECT 2', []);
 check('PGlite (no pool): the statement alone', JSON.stringify(plain) === JSON.stringify(['SELECT 2']));
 
