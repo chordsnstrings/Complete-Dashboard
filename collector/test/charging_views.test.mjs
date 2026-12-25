@@ -86,15 +86,15 @@ for (const skin of ['arkiv', 'classic']) {
       /Charging wallet balance\s*AED 182\.40/.test(t) && /Charges, last 30 days\s*9/.test(t) && answer('/api/charging/driver')?.person_id === '401', t.slice(0, 300));
     const rows = await page.$$eval('[data-panel="driver-charging"] tbody tr', (r) => r.map((x) => x.textContent.replace(/\s+/g, ' ')));
     check('…its recent charges, each saying how it reached a car, or that it reached none',
-      rows.length === 3 && /its own plate/.test(rows[0]) && /no car driven within 12 hours/.test(rows[2]), JSON.stringify(rows));
-    check('…and whether the link was automatic, in words', /Linked automatically: the mobile on the PowerDrive account belongs to this person/.test(t), t.slice(-400));
+      rows.length === 5 && /its own plate/.test(rows[2]) && /no car driven within 12 hours/.test(rows[4]), JSON.stringify(rows));
+    check('…and whether the link was automatic, in words', /Linked automatically, by the mobile number on the PowerDrive account: it belongs to this person and to nobody else/.test(t), t.slice(-400));
     await ctx.close();
   }
   {
     const { ctx, page } = await open(skin, 'driver/drv-1/money');
     const t = await txt(page, '[data-panel="driver-charging"]');
     check('a fleet-wallet driver: what is left of the limit leads, their own wallet beside it',
-      /Fleet charging limit left\s*AED 912\.30/.test(t) && /own wallet AED 0\.00/.test(t) && /confirmed by a person/.test(t), t.slice(0, 300));
+      /Company charging limit left\s*AED 912\.30/.test(t) && /Own wallet\s*AED 0\.00/.test(t) && /confirmed by a person/.test(t), t.slice(0, 300));
     await ctx.close();
   }
   {
@@ -106,7 +106,7 @@ for (const skin of ['arkiv', 'classic']) {
   {
     const { ctx, page, answers } = await open(skin, 'driver/U-TARIQ/money');
     const t = await txt(page, '[data-panel="driver-charging"]');
-    check('an account not placed on a person: says so, and does not ask', /has not been placed on a person/.test(t)
+    check('an account not placed on a person: says so, and does not ask', /is not placed on a person/.test(t)
       && !answers.some((a) => a.path === '/api/charging/driver'), t);
     await ctx.close();
   }
@@ -149,26 +149,27 @@ let many;
 /* REVERSION (run 2026-11-03): the queue's fold removed -> the first check
    fails (all 25 suggestions shown, no control). */
 
-/* The overview's tile, beside the cash (the operator, 2026-11-03: "the
-   driver pages should also have charging wallet"). */
+/* The overview's line in Status (the operator, 2026-11-03: "the driver pages
+   should also have charging wallet"). A line of Status since Stage 5, named
+   for what it is: a company limit left is not a wallet's balance.
+   REVERSION: drop chargingLine from tabOverview's Status and all four fail. */
 const tileOf = (page) => page.evaluate(() => {
-  const t = [...document.querySelectorAll('#view .kpi')].find((x) => /^Charging wallet$/i.test(x.querySelector('.l')?.textContent.trim() || ''));
-  if (!t) return null;
-  const txt = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
-  return { value: txt(t.querySelector('.n')), sub: txt(t.querySelector('.s')), na: txt(t.querySelector('.t-na')),
-    href: t.getAttribute('href') || t.querySelector('a')?.getAttribute('href') || '' };
+  const r = [...document.querySelectorAll('[data-panel="driver-status"] tr')].find((x) => /^Charging (wallet balance|credit left)/i.test(x.textContent.trim()));
+  if (!r) return null;
+  const c = [...r.children].map((n) => n.textContent.replace(/\s+/g, ' ').trim());
+  return { value: c[1], sub: c[2] || '', na: c[1] === '\u2014' ? c[2] : '', href: r.querySelector('a')?.getAttribute('href') || '' };
 });
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#driver overview — ${skin}`);
   for (const [addr, test] of [
     ['drv-0', (t) => t?.value === 'AED 182.40' && /PowerDrive, read/.test(t.sub) && /#driver\/[^/]+\/money/.test(t.href)],
-    ['drv-1', (t) => t?.value === 'AED 912.30' && /fleet limit left/.test(t.sub)],
+    ['drv-1', (t) => t?.value === 'AED 912.30' && /of the company\u2019s limit/.test(t.sub)],
     ['drv-5', (t) => t && !/AED/.test(t.value) && /No PowerDrive charging wallet is linked to this driver/.test(`${t.sub} ${t.na}`)],
     ['U-TARIQ', (t) => t && !/AED/.test(t.value) && /not placed on a person/.test(`${t.sub} ${t.na}`)],
   ]) {
     const { ctx, page } = await open(skin, `driver/${addr}`);
     const t = await tileOf(page);
-    check(`${addr}: the overview carries the charging wallet beside the cash — ${addr === 'drv-0' ? 'its balance, opening the Money tab'
+    check(`${addr}: the overview carries what is left to charge with — ${addr === 'drv-0' ? 'its balance, opening the Money tab'
       : addr === 'drv-1' ? 'the fleet limit left' : addr === 'drv-5' ? 'no wallet: the reason, not AED 0' : 'not placed: says so'}`, test(t), JSON.stringify(t));
     await ctx.close();
   }

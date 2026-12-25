@@ -23,7 +23,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   alertRateFigure, splitAlerts, standingNote,
   tierLabel, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, verdict, statement, legendHtml, pageFoot, sourceToken, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
-import { readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
+import { say, readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
 import { T, OPS } from './terms.js';
 /* personAddr/personIdOf/rewriteParam: the person id as an address, and the
    in-place rewrite that leaves the reader holding the canonical one. See the
@@ -167,7 +167,7 @@ function startScatter(host, days) {
        now states its reason as a plain sentence this one read as a different
        and worse failure — the heading is the generic line the rest of the page
        has just stopped printing. The reason is the whole answer. */
-    host.append(note(!days.length
+    host.append(say(!days.length
       ? 'No booking in these dates, so there is no start time.'
       : !pts.length
         ? (worked
@@ -1009,7 +1009,8 @@ function identityCard(p) {
    Two different things, and one name covered both: a driver on the company's
    PowerDrive wallet has a LIMIT left, which is the company's money; one with a
    wallet of his own has a BALANCE. The tile said "Charging wallet" for either. */
-function chargingLine(c, prof) {
+function chargingLine(c, prof, to) {
+  const link = (v) => `<a class="lnk" href="${esc(to)}" title="the charges behind it, on the Money tab">${esc(v)}</a>`;
   const na = (why, label = 'Charging credit left') => ({ label, na: why });
   if (prof?.person_id == null) return na('this account is not placed on a person, and a PowerDrive wallet is linked to a person');
   if (!c || c._err) return na(`PowerDrive could not be read here${c?._err ? `: ${c._err.message}` : ''}`);
@@ -1021,12 +1022,12 @@ function chargingLine(c, prof) {
   const when = c.synced_at ? `PowerDrive, read ${dtStr(c.synced_at)}` : 'as PowerDrive holds it';
   if (fleet.length) {
     return left.length
-      ? { label: 'Charging credit left', value: money(left.reduce((a, w) => a + w.fleet_limit_available, 0)), note: `of the company\u2019s limit \u00b7 ${when}` }
+      ? { label: 'Charging credit left', html: link(money(left.reduce((a, w) => a + w.fleet_limit_available, 0))), note: `of the company\u2019s limit \u00b7 ${when}` }
       : na('on the company\u2019s wallet, and PowerDrive states no limit left');
   }
   if (!own.length) return na('the linked PowerDrive account carries no wallet of its own', 'Charging wallet balance');
   const bal = own.reduce((a, w) => a + w.balance, 0);
-  return { label: 'Charging wallet balance', value: money(bal), note: bal < 0 ? `below zero: owing PowerDrive for charging done \u00b7 ${when}` : when };
+  return { label: 'Charging wallet balance', html: link(money(bal)), note: bal < 0 ? `below zero: owing PowerDrive for charging done \u00b7 ${when}` : when };
 }
 
 
@@ -1100,7 +1101,7 @@ async function tabOverview(root, id, prof) {
     }
   } else {
     const n = st.trips_in_window ?? k.trips;
-    stand.body.append(note(n
+    stand.body.append(say(n
       ? `${countOf(n, 'booking')} in these dates: too few to compare. A driver is compared from ${st.peer_floor ? fmt(st.peer_floor) : 'five'} bookings up.`
       : 'No booking in these dates, so there is nothing to compare.'));
   }
@@ -1112,7 +1113,7 @@ async function tabOverview(root, id, prof) {
   now.body.append(statement([
     ...standingLines(prof),
     rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rating', na: 'no platform has sent a rating for this driver' },
-    chargingLine(pd, prof),
+    chargingLine(pd, prof, href('driver', addressOf(prof, id), 'money')),
     { label: 'Trips on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
       ? `${sourceLabel(k.rating_platform || 'uber')}\u2019s own count is ${fmt(k.platform_lifetime_trips)}, from before FleetMirror too` : 'cancelled bookings included' },
   ]));
@@ -1120,7 +1121,7 @@ async function tabOverview(root, id, prof) {
   /* Trips per day: completed and not completed, one bar. */
   vol.body.innerHTML = '';
   const rows = (daily || []).filter((d) => +d.trips > 0);
-  if (!rows.length) vol.body.append(note(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates, so there is no bar to draw.'));
+  if (!rows.length) vol.body.append(say(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates, so there is no bar to draw.'));
   else {
     const parts = rows.map((d) => ({ label: dayStr(d.day), done: d.outcome_n ? +d.completed || 0 : 0, off: +d.cancelled || 0,
       unsaid: Math.max(0, +d.trips - (d.outcome_n ? (+d.completed || 0) + (+d.cancelled || 0) : 0)) }));
@@ -1135,13 +1136,13 @@ async function tabOverview(root, id, prof) {
   startScatter(start.body, daily);
   hm.body.innerHTML = '';
   if ((hmap || []).length) heatmap(hm.body, hmap);
-  else hm.body.append(note(worked ? 'No trip of these dates carries a time, so there is no pattern to draw. This is a gap in the feeds, not a driver who did not work.' : 'No booking in these dates, so there is no pattern to draw.'));
+  else hm.body.append(say(worked ? 'No trip of these dates carries a time, so there is no pattern to draw. This is a gap in the feeds, not a driver who did not work.' : 'No booking in these dates, so there is no pattern to draw.'));
 
   /* Cars held. Sorted here: the server returns them by days held, and nothing
      on screen said so (a car last held in June sat above the one held today). */
   veh.body.innerHTML = '';
   const heldRows = [...(prof.vehicles || [])].sort((a, b) => String(b.last_day || '').localeCompare(String(a.last_day || '')));
-  if (!heldRows.length) veh.body.append(note('No booking of this driver names a car, so no car can be placed here. That is not the same as a driver who never had one.'));
+  if (!heldRows.length) veh.body.append(say('No booking of this driver names a car, so no car can be placed here. That is not the same as a driver who never had one.'));
   else {
     const all = foldRowsNote(heldRows, 8);
     veh.body.append(tableFrom(heldRows.slice(0, 8), [
@@ -1276,7 +1277,7 @@ async function tabActivity(root, id, prof) {
     overnightOnBars(sh.body, days);
   } else {
     sh.body.innerHTML = '';
-    sh.body.append(note(worked ? 'No trip of these dates carries a start time, so there is no day to draw.' : 'No booking in these dates, so there is no day to draw.'));
+    sh.body.append(say(worked ? 'No trip of these dates carries a start time, so there is no day to draw.' : 'No booking in these dates, so there is no day to draw.'));
   }
   const unbookedHost = el('div', 'unbooked-note');
   sh.panel.append(unbookedHost);
@@ -1284,7 +1285,7 @@ async function tabActivity(root, id, prof) {
 
   const withHours = (daily || []).filter((d) => d.hours_online != null);
   hrs.body.innerHTML = '';
-  if (!withHours.length) hrs.body.append(note(`No reading of the hours online: ${noOnline}.`));
+  if (!withHours.length) hrs.body.append(say(`No reading of the hours online: ${noOnline}.`));
   else {
     dualSeries(hrs.body, withHours);
     const plat = withHours.filter((d) => d.hours_online_basis === 'platform').length;
@@ -1296,7 +1297,7 @@ async function tabActivity(root, id, prof) {
   const kmDays = (daily || []).filter((d) => d.km != null);
   const workedDays = (daily || []).filter((d) => +d.trips > 0);
   if (!kmDays.length) {
-    dist.body.append(note(workedDays.length
+    dist.body.append(say(workedDays.length
       ? `No trip on any of the ${countOf(workedDays.length, 'day')} worked reports a distance. Nobody measured it: that is not zero kilometres.`
       : 'No booking in these dates, so there is no distance.'));
   } else {
@@ -1324,7 +1325,7 @@ async function tabActivity(root, id, prof) {
 function dayTable(host, daily, worked) {
   host.innerHTML = '';
   const rows = [...(daily || [])].reverse();
-  if (!rows.length) { host.append(note(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates.')); return; }
+  if (!rows.length) { host.append(say(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates.')); return; }
   const dash = (why) => `<span class="dash" title="${esc(why)}">\u2014</span>`;
   const idle = (r) => !(+r.trips > 0);
   const fareWhy = (r) => {
@@ -1364,10 +1365,10 @@ function dayTable(host, daily, worked) {
    again (driver-activity 8). */
 function drawCustody(p, custody, workedDays) {
   p.body.innerHTML = '';
-  if (custody?.withheld) { p.body.append(note(custody.withheld, 'warn')); return; }
+  if (custody?.withheld) { p.body.append(say(custody.withheld, 'warn')); return; }
   const rows = Array.isArray(custody) ? custody : (custody.rows || []);
   const total = Array.isArray(custody) ? null : custody.total;
-  if (!rows.length) { p.body.append(note('No booking of these dates places this driver in a car.')); return; }
+  if (!rows.length) { p.body.append(say('No booking of these dates places this driver in a car.')); return; }
   const cars = [...new Set(rows.map((r) => r.plate))];
   const more = total && total > rows.length;
   if (cars.length === 1 && !more) {
@@ -1920,7 +1921,7 @@ async function tabEarnings(root, id, prof) {
     }
   }
   const withRev = series.filter((d) => d.v > 0);
-  if (!withRev.length) line.body.append(note(worked ? `No booking in these dates reports a fare. ${FARES_LATER}.` : 'No booking in these dates.'));
+  if (!withRev.length) line.body.append(say(worked ? `No booking in these dates reports a fare. ${FARES_LATER}.` : 'No booking in these dates.'));
   else {
     gapBars(line.body, series, { x: 'label', y: 'v', label: T.GROSS_REVENUE, color: '--ink', valueFmt: (v) => money(v), axisFmt: (v) => fmt(v),
       gapKey: 'nofare', gapLabel: 'worked, no fare reported yet', inProgress: false, aria: 'Gross Revenue per day' });
@@ -1934,14 +1935,14 @@ async function tabEarnings(root, id, prof) {
   const unl = pays.filter((p) => /^unknown$/i.test(String(p.label || '')));
   const P = payLines({ groups: pays.filter((p) => !unl.includes(p)), unlabelled_trips: unl.reduce((a, p) => a + (+p.n || 0), 0),
     unlabelled_revenue: unl.some((p) => p.revenue != null) ? unl.reduce((a, p) => a + (+p.revenue || 0), 0) : null });
-  if (!P.rows.length) pay.body.append(note(worked ? 'No booking in these dates records how it was paid.' : 'No booking in these dates, so there is no payment to list.'));
+  if (!P.rows.length) pay.body.append(say(worked ? 'No booking in these dates records how it was paid.' : 'No booking in these dates, so there is no payment to list.'));
   else {
     pay.body.append(tableFrom(P.rows, [
       { label: 'Paid by', key: 'label', render: (r) => esc(r.label) },
       { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
       { label: 'Share', key: '_s', num: true, sortValue: (r) => r.n, render: (r) => pct((r.n / P.total.n) * 100, 1) },
       { label: T.GROSS_REVENUE, key: 'revenue', num: true, render: (r) => (r.revenue == null ? '<span class="dash" title="no fare is reported on these bookings yet">\u2014</span>' : esc(money(r.revenue))) },
-      { label: 'Where the money goes', key: 'where', nosort: true, render: (r) => `<span class="dim">${esc(r.where)}</span>` },
+      { label: 'Where the money goes', key: 'where', render: (r) => `<span class="dim">${esc(r.where)}</span>` },
     ], { compact: true, sortable: true, sortId: 'drvpaid', cards: true, cardLead: 'label',
       foot: { label: 'Total', n: fmt(P.total.n), _s: '100%', revenue: P.total.revenue == null ? '\u2014' : esc(money(P.total.revenue)), where: '' } }));
   }
@@ -1949,7 +1950,7 @@ async function tabEarnings(root, id, prof) {
   /* The platforms' own statements: drawn where there is one. */
   if (bw?._err) {
     if (/^404\b/.test(String(bw._err.message || ''))) where.panel.remove();
-    else { where.body.innerHTML = ''; where.body.append(note(`The platforms\u2019 statements could not be read: ${bw._err.message || 'no answer'}`, 'bad')); }
+    else { where.body.innerHTML = ''; where.body.append(say(`The platforms\u2019 statements could not be read: ${bw._err.message || 'no answer'}`, 'bad')); }
   } else if (!hasPlatformStatements(bw)) where.panel.remove();
   else drawPlatformStatements(where.body, bw);
 

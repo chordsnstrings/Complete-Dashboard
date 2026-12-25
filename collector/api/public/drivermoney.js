@@ -36,6 +36,11 @@ export function personRecord(p) {
    supervisor took it, or it was paid on the card machine. */
 const CASH_LIKE = /(^|[^a-z])cash([^a-z]|$)|pos-driver/i;
 
+/* A sentence that is a panel's whole content is never folded behind the note
+   mark: focus.js folds a line of more than fifteen words, and a panel whose
+   one line is folded reads as an empty panel. */
+export const say = (text, tone) => { const n = note(text, tone); n.dataset.fx = 'keep'; return n; };
+
 export async function readDriverMoney(id, prof) {
   const fail = (e) => ({ _err: e });
   const [k, mix, S] = await Promise.all([
@@ -67,7 +72,7 @@ const totals = (rows) => {
 };
 export function drawIncome(host, M, { platforms = true } = {}) {
   host.innerHTML = '';
-  if (!M.income) return host.append(note(`No income statement: ${M.figs.net.na}.`, M.state.ok === false && /could not be read/.test(M.figs.net.na) ? 'bad' : ''));
+  if (!M.income) return host.append(say(`No income statement: ${M.figs.net.na}.`, M.state.ok === false && /could not be read/.test(M.figs.net.na) ? 'bad' : ''));
   host.append(statement(M.income));
   if (!platforms) return null;
   const rows = M.rows.filter((r) => [r.riders_paid, r.fee, r.earned, r.tips, r.tolls].some((v) => Number(v))).map(fromWhere);
@@ -85,7 +90,7 @@ export const noTripsOn = (rows) => {
 };
 export function drawWhere(host, M) {
   host.innerHTML = '';
-  if (!M.where) return host.append(note(`Nothing to place: ${M.figs.net.na}.`));
+  if (!M.where) return host.append(say(`Nothing to place: ${M.figs.net.na}.`));
   host.append(statement(M.where));
   return null;
 }

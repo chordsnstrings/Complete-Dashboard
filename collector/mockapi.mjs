@@ -9298,7 +9298,7 @@ const ledgerAbsent = 'nothing has ever been recorded against this driver on the 
    a page must not start a balance at nought for it. */
 const REGISTER_LINES = [
   { kind: 'trip', on: '2026-08-25', at: '2026-08-25T09:12:00Z', platform: 'uber',
-    ref: 'trip-a', plate: 'L45227', detail: 'Al Barsha → DIFC', fare: 29.83,
+    ref: 'trip-a', plate: 'L45227', detail: 'Gate Avenue - DIFC - Dubai - United Arab Emirates', area: 'DIFC', fare: 29.83,
     cash_in: 67.13, cash_basis: 'payments_report', payment_type: 'cash',
     outcome: 'completed', amount: null, type_code: null, book: 'earning',
     ledger: false, verification: false, no_movement_reason: null,
@@ -9309,7 +9309,7 @@ const REGISTER_LINES = [
     ledger: false, verification: false, no_movement_reason: null,
     running_taken: 167, running_cash: 267.13, running_owed: 1000 },
   { kind: 'trip', on: '2026-08-26', at: '2026-08-26T10:30:00Z', platform: 'uber',
-    ref: 'trip-b', plate: 'L45227', detail: 'Marina → JLT', fare: 100.53,
+    ref: 'trip-b', plate: 'L45227', detail: 'Cluster D - Jumeirah Lake Towers - Dubai - United Arab Emirates', area: 'Jumeirah Lake Towers', fare: 100.53,
     cash_in: null, cash_basis: null, payment_type: 'braintree', outcome: 'completed',
     amount: null, type_code: null, book: 'earning', ledger: false, verification: false,
     no_movement_reason: 'the rider paid the platform, so nothing changed hands with the '
@@ -9317,7 +9317,7 @@ const REGISTER_LINES = [
       + 'a balance.',
     running_taken: 217, running_cash: 267.13, running_owed: 1000 },
   { kind: 'trip', on: '2026-08-27', at: '2026-08-27T08:00:00Z', platform: 'uber',
-    ref: 'trip-c', plate: 'L45227', detail: 'Deira → Airport', fare: null,
+    ref: 'trip-c', plate: 'L45227', detail: 'Terminal 3 - Dubai International Airport - Dubai - United Arab Emirates', area: 'Dubai International Airport', fare: null,
     cash_in: null, cash_basis: null, payment_type: 'cash', outcome: 'not_completed',
     amount: null, type_code: null, book: 'earning', ledger: false, verification: false,
     no_movement_reason: 'this booking did not complete, so no fare was charged and nothing '
