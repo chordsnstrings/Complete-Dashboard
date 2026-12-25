@@ -11,7 +11,7 @@
 
    Everything here is read again on every visit (cost_ui.js read): pay is a
    thing people act on. */
-import { el, esc, panel, note, money, tableFrom, verdict, glanceBand, loading, pageFoot, dayStr, fmt } from './ui.js';
+import { el, esc, panel, note, money, signedMoney, tableFrom, verdict, glanceBand, loading, pageFoot, dayStr, fmt } from './ui.js';
 import { href } from './data.js';
 import { read, aed, asked, mustRead, plainDays } from './cost_ui.js';
 
@@ -62,7 +62,7 @@ export const linesOf = (lines, keep = () => true) => tableFrom(lines.filter(keep
    likely to end. */
 export const lead = (host, o) => { const v = verdict(host, o); const x = v.querySelector('.vdct-sub'); if (x) x.dataset.fx = 'keep'; return v; };
 /* "+AED 99.75": a change, with its sign. */
-export const byHow = (v) => `${v > 0 ? '+' : ''}${aed(v)}`;
+export const byHow = (v) => signedMoney(v, 2);
 
 /** The page while pay by driver is not shown: why, what will be here, the rules. */
 export async function closedPage(root, { band, vHost, tilesHost }, d, { title, shows, still = null }) {

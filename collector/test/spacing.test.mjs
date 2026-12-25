@@ -88,13 +88,15 @@ const MEASURE = ([minGap, SECTION]) => {
 
 const browser = await launchChromium();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-const page = await ctx.newPage();
 
 const only = process.env.SPACING_ONLY;
 const routes = only ? ROUTES.filter((r) => r.includes(only)) : ROUTES;
 const offenders = [];
 let measured = 0;
-for (const route of routes) {
+/* Four pages at once: 176 routes one after another took 322 s on their own and
+   the runner kills a file at 300 (2026-12-25). Nearly all of it is the settle. */
+const left = [...routes];
+const sweep = async () => { const page = await ctx.newPage(); for (let route; (route = left.shift());) {
   try {
     /* Not networkidle: #live and #map poll on a timer and never go idle, so
        the sweep sat on them until it was killed. A fixed settle is enough —
@@ -107,7 +109,8 @@ for (const route of routes) {
     measured += 1;
     if (m.bad.length) offenders.push(`${route}: ${m.bad.slice(0, 3).join(' | ')}`);
   } catch { /* a route that will not load is the smoke test's job, not this one */ }
-}
+} };
+await Promise.all([sweep(), sweep(), sweep(), sweep()]);
 await browser.close();
 
 check(`every section on every page is spaced from the one above it`, offenders.length === 0,
