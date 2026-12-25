@@ -115,8 +115,8 @@ function howItAddsUp(host, S, rows) {
     { label: `Less ${T.PLATFORM_COMMISSION}`, ...(unmeasured ? { na: unmeasured.net_revenue_absent_reason } : { value: add('commission') }), note: 'with the VAT on it' },
     { label: `Plus ${T.TIPS}`, value: add('tips') },
     { label: `Plus ${T.TOLLS}`, value: add('tolls'), note: 'paid back by the riders' },
-    { kind: 'sub', label: `${T.NET_REVENUE} of the drivers`, value: money(S.placed), note: 'the total of the table below' },
-    { label: 'Not placed on any driver', value: money(np.net_revenue), note: np.parts.length ? 'made of the lines below' : 'nothing in these dates' },
+    { kind: 'sub', label: `${T.NET_REVENUE} of the drivers`, ...(S.placed == null ? { na: f.absent_reason || 'not measured in these dates' } : { value: money(S.placed) }), note: 'the total of the table below' },
+    { label: 'Not placed on any driver', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'not measured in these dates' } : { value: money(np.net_revenue) }), note: np.parts.length ? 'made of the lines below' : 'nothing in these dates' },
     ...np.parts.map((x) => ({ kind: 'of', label: `${x.platform ? `${sourceLabel(x.platform)}: ` : ''}${PART[x.line] || x.line}`, value: money(x.amount), note: x.why })),
     { kind: 'total', label: S.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, ...(f.net_revenue == null ? { na: f.absent_reason || 'not measured in these dates' } : { value: money(f.net_revenue) }), note: 'the same figure as the Income Statement' },
     ...(S.investors ? [
@@ -126,8 +126,9 @@ function howItAddsUp(host, S, rows) {
 }
 
 /** Net Revenue per booked km: the twelve lowest, with the drivers' own rate beside them. */
-function perKm(host, rows) {
+function perKm(host, rows, netWhy) {
   const list = rows.filter((r) => r.per_km != null && r.km >= 100);
+  if (netWhy) { empty(host, `${T.NET_REVENUE} is not measured for these dates: ${netWhy}.`); return; }
   if (!list.length) { empty(host, 'No driver has both revenue and 100 booked km in these dates.'); return; }
   const rate = sum(list, (r) => r.net) / sum(list, (r) => r.km);
   const low = [...list].sort((a, b) => a.per_km - b.per_km).slice(0, 12);
@@ -239,7 +240,9 @@ function footOf(list, label) {
   /* The trips of the drivers who have a Net Revenue, as in the tile above. */
   const n = sum(list, (r) => (r.net != null ? r.paid_trips : 0));
   const money$ = list.some((r) => r.net != null);
-  return { label, completed: fmt(c), completion_pct: b ? pct(c / b * 100, 1) : '', gross: money$ ? amt(r2(sum(list, (r) => r.gross))) : '', net: money$ ? amt(net) : '', per_trip: money$ && n ? amt(net / n) : '',
+  /* A driver with fares and no measured Net Revenue leaves the list without its total. */
+  const off = list.find((r) => r.gross > 0 && r.net == null);
+  return { label, completed: fmt(c), completion_pct: b ? pct(c / b * 100, 1) : '', gross: money$ || off ? amt(r2(sum(list, (r) => r.gross))) : '', net: off ? absent(off.net_why) : money$ ? amt(net) : '', per_trip: off ? absent(off.net_why) : money$ && n ? amt(net / n) : '',
     km: fmt(sum(list, (r) => r.km)), trips: fmt(sum(list, (r) => r.trips)), days: fmt(sum(list, (r) => r.days)), payout: list.some((r) => r.payout) ? amt(r2(sum(list, (r) => r.payout))) : '',
     lifetime_trips: fmt(sum(list, (r) => r.lifetime_trips)) };
 }
@@ -332,7 +335,7 @@ export async function renderDriverDirectory(root) {
   ]).tiles);
   [st, km, tbl, xp, pay].forEach((p) => { p.body.innerHTML = ''; });
   howItAddsUp(st.body, S, rows);
-  perKm(km.body, rows);
+  perKm(km.body, rows, S.fleet?.absent_reason);
 
   /* ── the table, its search and its filters ─────────────────────────── */
   if (anyCat) {

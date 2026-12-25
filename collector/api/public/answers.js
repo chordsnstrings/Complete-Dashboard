@@ -404,7 +404,7 @@ export const RULES = {
     act$.push(act('See who is below target', ctx.href('low-performers')));
     return { text,
       basis: d.money ? 'Basis: each driver’s Net Revenue from Monday to Sunday over the days they worked, the same figure as on Drivers. Ranking needs 4 days and 15 bookings.'
-        : `Basis: bookings from Monday to Sunday over the days worked, because ${d.hidden ? 'money is not shown to your role' : 'no fare is on record for this week'}. Ranking needs 4 days and 15 bookings.`,
+        : `Basis: bookings from Monday to Sunday over the days worked, because ${d.hidden ? 'money is not shown to your role' : d.why || 'no fare is on record for this week'}. Ranking needs 4 days and 15 bookings.`,
       acts: act$ };
   },
 

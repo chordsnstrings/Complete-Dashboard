@@ -212,5 +212,31 @@ console.log('\n3. the car and driver ledgers');
     && F100(d.rows.find((r) => r.key === 'p:1').money) === F100(one.net_revenue), JSON.stringify(d.rows.map((r) => [r.key, r.money])));
 }
 
+/* ── 4. one platform's commission not measured ─────────────────────────────
+   The other platforms' money was added up and called the total: "Net Revenue
+   attributed to cars AED 0.00", "AED 0.00 per trip" over 1,433 trips, and "65
+   bookings that name no driver" beside the money of 40 of them. PROVED BY
+   REVERTING, 2026-12-25: with `money` in totalsOf, `placed` in the split and
+   `why` in notPlaced put back as they were, the first three checks fail. */
+console.log('\n4. a platform whose commission is not measured');
+{
+  await trip('bolt', 'ecosine', 'B-1', 'Test Driver One', 'A11111', '2026-11-10T06:00:00Z', 60);
+  await trip('bolt', 'ecosine', '', '', 'A33333', '2026-11-10T07:00:00Z', 30);
+  await trip('uber', 'ecosine', '', '', 'A33333', '2026-11-10T08:00:00Z', 40, { fee: -10 });
+  await trip('uber', 'ecosine', 'U-2', 'Test Driver Two', 'A22222', '2026-11-10T09:00:00Z', 45.1, { fee: -11.27 });
+  const w = 'from=2026-11-10&to=2026-11-10';
+  const top = (await get(`/api/money/where?${w}`)).body.top, why = top.earned_absent_reason;
+  check('the fleet has no Net Revenue on that day, and says which platform', top.earned == null && /Bolt/.test(why || ''), JSON.stringify([top.earned, why]));
+  for (const [by, route] of [['driver', 'drivers'], ['car', 'assets']]) {
+    const s = (await get(`/api/money/split/${by}s?${w}`)).body, a = (await get(`/api/economics/${route}?${w}`)).body, t = a.totals;
+    check(`${by}s: no total and no rate stands in for it, each with that reason`, s.placed === null && s.not_placed.net_revenue === null && s.not_placed.net_revenue_absent_reason === why
+      && t.money === null && t.money_absent_reason === why && [t.aed_per_km, t.aed_per_trip, t.aed_per_day_worked ?? null, t.aed_per_earning_day ?? null, t.forgone_at_own_rate ?? null].every((v) => v === null),
+    JSON.stringify([s.placed, s.not_placed, t]));
+    check('…no line adds up the trips of the measured platforms alone', !s.not_placed.parts.some((x) => !x.platform), JSON.stringify(s.not_placed.parts));
+    check('…and what was measured is still there, by platform and on its own rows', s.by_platform.find((p) => p.platform === 'uber').net_revenue > 0 && a.rows.filter((r) => r.money > 0).length === 1
+      && a.rows.filter((r) => r.gross_revenue > 0 && r.money == null).every((r) => /Bolt/.test(r.money_absent_reason)), JSON.stringify(a.rows.map((r) => [r.money, r.money_absent_reason])));
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

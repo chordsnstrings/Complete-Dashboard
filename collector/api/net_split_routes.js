@@ -29,12 +29,14 @@ export function netSplitRoutes(app, { q, wrap, range, F, W }) {
     }
     res.json({ from: p[0], to: p[1], platform: p[2], fleet_id: p[3], by,
       fleet: { net_revenue: aedOf(s.fleet.fils), absent_reason: s.fleet.absent_reason },
-      placed: aedOf(side.rows.reduce((a, r) => a + (r.absent ? 0 : netOf(r)), 0)),
+      /* A total of the rows that could be measured is not the drivers' Net
+         Revenue; `by_platform` has what was measured. */
+      placed: s.fleet.fils == null ? null : aedOf(side.rows.reduce((a, r) => a + (r.absent ? 0 : netOf(r)), 0)),
       by_platform: placedByPlatform(s, side),
       rows: side.rows.map((r) => ({ ...splitRow(r, { by, daily }), ...(kept.has(r.key) ? { investor_net_revenue: aedOf(kept.get(r.key)) } : {}) })),
       ...(inv ? { investors: { people: inv.people, net_revenue: inv.net_revenue,
         company_net_revenue: s.fleet.fils == null || inv.net_revenue == null ? null : aedOf(s.fleet.fils - Math.round(inv.net_revenue * 100)) } } : {}),
-      not_placed: notPlaced(side) });
+      not_placed: notPlaced(side, s.fleet.absent_reason) });
   });
   app.get('/api/money/split/drivers', answer('driver'));
   app.get('/api/money/split/cars', answer('car'));

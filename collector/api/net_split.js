@@ -410,9 +410,14 @@ export function splitRow(r, { by, daily = false } = {}) {
   return out;
 }
 
-/** The "Not placed" line, AED, itemised. */
-export const notPlaced = (s) => ({ net_revenue: aedOf(s.not_placed.fils), bookings: s.not_placed.bookings, trips: s.not_placed.trips,
-  parts: s.not_placed.parts.map((x) => ({ platform: x.platform, line: x.line, amount: aedOf(x.fils), why: x.why })) });
+/** The "Not placed" line, AED, itemised. `why` is why the fleet's own figure
+    is absent. With one platform's commission not measured, the money of the
+    trips that name nobody is known for the other platforms only: it read as
+    the whole of them, "65 bookings that name no driver" beside the money of
+    40. So the line is absent with that reason, and of its parts only those
+    of a named platform stay. */
+export const notPlaced = (s, why = null) => ({ net_revenue: why ? null : aedOf(s.not_placed.fils), ...(why ? { net_revenue_absent_reason: why } : {}), bookings: s.not_placed.bookings, trips: s.not_placed.trips,
+  parts: s.not_placed.parts.filter((x) => !why || x.platform).map((x) => ({ platform: x.platform, line: x.line, amount: aedOf(x.fils), why: x.why })) });
 
 /** What is placed, by platform, AED: the rows' own lines added up. */
 export const placedByPlatform = (s, side) => [...side.placedOn.entries()].map(([platform, x]) => ({ platform,

@@ -1050,6 +1050,30 @@ if (want('performers')) {
     check(`#${r} at 390: the figure the list is ranked on is on the screen (${cell})`, at.length > 0 && at.every((x) => x > 0 && x <= 390), at.join(', '));
     await ctx.close();
   }
+  /* A PLATFORM WHOSE COMMISSION IS NOT MEASURED. The four pages on Net Revenue
+     said "A car brings in AED 0.00 on a day it earns", "AED 0.00 of 0 cars" and
+     "No car had a paid trip" beside fares, because a sum over nothing is nought.
+     No figure of Net Revenue is on them now, and the reason is, once per place.
+     Proved by putting economics.js, vehicles.js, drivers.js and topearners.js
+     back as they were: all six checks fail, on "AED 0.00" or on a reason that
+     is not the true one ("the split did not load"). */
+  {
+    const WHY = 'no Bolt order was received for any of these dates, so what Bolt kept cannot be measured';
+    const none = { net_revenue: null, net_revenue_absent_reason: WHY, bookings: 0, trips: 0, parts: [] };
+    const ledgerOf = (b) => ({ ...b, rows: b.rows.map((r) => ({ ...r, money: null, money_absent_reason: r.gross_revenue > 0 ? WHY : r.money_absent_reason, aed_per_day_worked: null, aed_per_earning_day: null, aed_per_km: null, aed_per_trip: null, aed_per_measured_hour: null, forgone_at_own_rate: null })),
+      by_platform: b.by_platform.map((p) => ({ ...p, net_revenue: null, money: null, aed_per_km: null, absent_reason: WHY })),
+      totals: { ...b.totals, money: null, money_absent_reason: WHY, fleet_net_revenue: null, fleet_net_revenue_absent_reason: WHY, not_placed: none, aed_per_day_worked: null, aed_per_earning_day: null, aed_per_km: null, aed_per_trip: null, aed_per_measured_hour: null, measured_money: null, forgone_at_own_rate: null } });
+    const splitOf = (b) => ({ ...b, fleet: { net_revenue: null, absent_reason: WHY }, placed: null, not_placed: none, by_platform: b.by_platform.map((p) => ({ ...p, net_revenue: null, absent_reason: WHY })),
+      rows: b.rows.map((r) => ({ ...r, net_revenue: null, net_revenue_absent_reason: WHY })) });
+    const fixtures = { '/api/economics/assets': (_, b) => ledgerOf(b), '/api/economics/drivers': (_, b) => ledgerOf(b), '/api/money/split/cars': (_, b) => splitOf(b), '/api/money/split/drivers': (_, b) => splitOf(b) };
+    for (const r of ['unit', 'unit/assets', 'unit/drivers', 'vehicles', 'drivers', 'top-performers']) {
+      const { ctx, page } = await open('arkiv', r, { fixtures });
+      const t = await page.evaluate(() => document.querySelector('#view').innerText);
+      const claims = t.split('\n').filter((l) => /AED 0\.00|NaN|No car (had|has|earned)|Nobody had a paid|No driver has both|no trip carries a distance|no fare is on record|the split did not load/i.test(l) && !/tracked distance|discount/i.test(l));
+      check(`#${r} with one platform not measured: the reason, never a nought and never another reason`, t.toLowerCase().includes(WHY.slice(0, 40).toLowerCase()) && claims.length === 0, claims.slice(0, 4).join(' | ') || t.slice(0, 200));
+      await ctx.close();
+    }
+  }
   for (const r of ['top-performers', 'low-performers', 'watchlist/1']) {
     const { ctx, page } = await open('arkiv', r, { width: 390 });
     check(`#${r} at 390: nothing scrolls sideways`, (await shape(page)).overflowX <= 0);

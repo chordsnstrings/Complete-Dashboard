@@ -57,7 +57,10 @@ export const basisOf = (rows) => (rows.some((r) => r.money > 0) ? MONEY : WORK);
 /** One week's rows, split into ranked and not, best first. Pure. */
 export function rankWeek(answered) {
   const rows = (answered?.rows || []).filter((r) => (r.days_worked || 0) > 0);
-  const basis = basisOf(rows);
+  /* With one platform's commission not measured only the people who never drove
+     for it have a Net Revenue, and a ranking of those is not the week's: it
+     goes by bookings then, with the server's reason beside it. */
+  const basis = answered?.totals?.money_absent_reason ? WORK : basisOf(rows);
   const ranked = rows.filter((r) => eligible(r) && basis.of(r) != null).sort((a, b) => basis.of(b) - basis.of(a) || String(a.driver_name).localeCompare(String(b.driver_name)));
   ranked.forEach((r, i) => { r._rank = i + 1; r._rate = basis.of(r); });
   const rest = rows.filter((r) => !r._rank).sort((a, b) => (b.money ?? -1) - (a.money ?? -1) || (b.bookings || 0) - (a.bookings || 0));
@@ -172,6 +175,7 @@ export async function renderTopEarners(root, param) {
   /* A role that may not see money gets the rows with it taken out. That is not
      a week with no fares on record. */
   const hidden = Object.keys(d._withheld || {}).length > 0;
+  const noNet = t.money_absent_reason || 'no fare is on record for this week';
   const top = ranked[0], last = ranked[ranked.length - 1];
   const times = top && last && ranked.length > 1 && last._rate > 0 ? top._rate / last._rate : null;
   const perDay = basis.money ? t.aed_per_day_worked : sum(rows, (r) => r.days_worked) ? sum(rows, (r) => r.bookings) / sum(rows, (r) => r.days_worked) : null;
@@ -180,7 +184,7 @@ export async function renderTopEarners(root, param) {
   /* ── the answer and the tiles, drawn again when the rest arrives ─────── */
   let prev = null, open = null;
   const draw = () => {
-    answer(root, 'top-performers', { week: name, latest, money: basis.money, hidden, top: top ? { name: top.driver_name, rate: basis.fmt(top._rate) } : null,
+    answer(root, 'top-performers', { week: name, latest, money: basis.money, hidden, why: noNet, top: top ? { name: top.driver_name, rate: basis.fmt(top._rate) } : null,
       perDay: perDay == null ? null : basis.fmt(perDay), change: prev && prev.basis === basis && prev.perDay ? (perDay - prev.perDay) / prev.perDay * 100 : null, prevWeek: prev?.name?.span || null,
       open: open?.map((x) => x.day) || null, ranked: ranked.length, rest: rest.length });
     B.tilesHost.innerHTML = '';
@@ -192,7 +196,7 @@ export async function renderTopEarners(root, param) {
       { label: `Fleet average: ${basis.name}`, ...(perDay == null ? { na: 'nobody drove in this week' } : { value: basis.fmt(perDay), sub: 'every driver, every day worked' }), ...(prev?.basis === basis ? chg(perDay, prev.perDay) : {}) },
       { label: 'Trips completed', value: fmt(sum(rows, (r) => r.completed)), sub: `by ${countOf(rows.length, 'driver')}`, ...chg(sum(rows, (r) => r.completed), prev?.trips, { neutral: true }) },
       { label: 'Hours online (Uber)', ...(hours ? { value: `${fmt(hours, 0)} h`, sub: `${fmt(t.people_with_availability)} drivers with a timeline` } : { na: 'Uber’s timeline does not reach this week' }), ...(hours ? chg(hours, prev?.hours, { neutral: true }) : {}) },
-      { label: `${T.NET_REVENUE} per hour online`, ...(t.aed_per_measured_hour ? { value: money(t.aed_per_measured_hour), sub: 'all their revenue, hours on Uber' } : { na: hours ? 'no fare is on record for this week' : 'Uber’s timeline does not reach this week' }) },
+      { label: `${T.NET_REVENUE} per hour online`, ...(t.aed_per_measured_hour ? { value: money(t.aed_per_measured_hour), sub: 'all their revenue, hours on Uber' } : { na: hours ? noNet : 'Uber’s timeline does not reach this week' }) },
       { label: 'Drivers ranked', value: `${fmt(ranked.length)} of ${fmt(rows.length)}`, sub: 'who drove in this week', ...(prev ? { delta: { value: ranked.length - prev.ranked, d: 0, of, neutral: true } } : {}) },
       { label: 'Worked all 7 days', value: `${fmt(rows.filter((r) => r.days_worked >= 7).length)} of ${fmt(rows.length)}`, sub: 'who drove in this week' },
       { label: 'Best against lowest ranked', ...(times ? { value: `${fmt(times, 1)}×`, sub: `the lowest is ${basis.fmt(last._rate)}` } : { na: ranked.length < 2 ? 'fewer than two drivers are ranked' : 'the lowest ranked driver has no revenue to divide by' }) },
@@ -259,7 +263,7 @@ export async function renderTopEarners(root, param) {
     : od.length ? `${countOf(od.length, 'day')} of this week ${plural(od.length, 'has', 'have')} not settled: ${esc(od.map((x) => dateStr(`${x.day}T12:00:00`)).join(', '))}. ${T.NET_REVENUE} can still change.`
       : 'Every day of this week has settled: all platforms delivered and the fares are priced.';
   const cells = [];
-  if (!basis.money) cells.push({ label: `${T.NET_REVENUE} in this week`, none: hidden ? 'Not shown' : 'Not on record', why: `${hidden ? 'Money is not shown to your role' : 'No fare is on record for this week'}, so the ranking is on bookings a day. The money columns are left out, not shown as zero.` });
+  if (!basis.money) cells.push({ label: `${T.NET_REVENUE} in this week`, none: hidden ? 'Not shown' : t.money_absent_reason ? 'Not measured' : 'Not on record', why: `${hidden ? 'Money is not shown to your role' : noNet[0].toUpperCase() + noNet.slice(1)}, so the ranking is on bookings a day. The money columns are left out, not shown as zero.` });
   const noTime = rows.filter((r) => !r.measured_hours_online).length;
   cells.push({ label: 'Hours online', fig: noTime ? `${fmt(noTime)} of ${fmt(rows.length)}` : null, none: 'Everyone has them',
     why: noTime ? 'have none. The hours come from Uber’s timeline, so a driver on other platforms only, or before 28 Jul 2026, has none.' : 'From Uber’s timeline of who was online. Bolt, Yango and the hotel channel send none.' });

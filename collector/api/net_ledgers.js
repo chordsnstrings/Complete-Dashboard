@@ -45,15 +45,20 @@ const moneyOf = (r, by, none) => {
   return { money: paid ? s.net_revenue : null, money_absent_reason: s.net_revenue_absent_reason || (paid ? null : none),
     gross_revenue: s.gross_revenue, platform_commission: s.platform_commission, tips: s.tips, tolls: s.tolls, trips: s.trips, no_fare_trips: s.no_fare_trips, days_earning: s.days_earning };
 };
-/** Totals every net answer carries: what is on the rows, what is on none, and the fleet. */
+/** Totals every net answer carries: what is on the rows, what is on none, and the fleet.
+    While one platform's commission is not measured there is no total: adding
+    the rows that could be measured answered "AED 0.00 attributed to cars" and
+    "AED 0.00 per trip" over 1,433 trips. The platforms that were measured are
+    in `by_platform`, each with its own figure. */
 const totalsOf = (s, side) => ({
-  money: aedOf(side.rows.reduce((a, r) => a + (r.absent ? 0 : netOf(r)), 0)),
+  money: s.fleet.fils == null ? null : aedOf(side.rows.reduce((a, r) => a + (r.absent ? 0 : netOf(r)), 0)),
+  ...(s.fleet.fils == null ? { money_absent_reason: s.fleet.absent_reason } : {}),
   gross_revenue: aedOf(side.rows.reduce((a, r) => a + r.gross, 0)),
   fleet_net_revenue: aedOf(s.fleet.fils), fleet_net_revenue_absent_reason: s.fleet.absent_reason,
   /* Completed trips with no fare on them, on a row or not: they are in the
      trip counts and no money of theirs is anywhere. */
   no_fare_trips: side.rows.reduce((a, r) => a + r.no_fare, 0) + side.not_placed.no_fare,
-  not_placed: notPlaced(side) });
+  not_placed: notPlaced(side, s.fleet.absent_reason) });
 
 /** /api/economics/assets, on Net Revenue. */
 export function assetsOnNet(answer, s) {
@@ -124,7 +129,9 @@ export function driversOnNet(answer, s) {
   const t = totalsOf(s, s.drivers);
   const days = rows.reduce((a, r) => a + (r.days_worked || 0), 0), trips = rows.reduce((a, r) => a + (r.trips || 0), 0), km = sum(rows, (r) => r.km);
   const timed = rows.filter((r) => r.measured_hours_online > 0);
-  const hours = sum(timed, (r) => r.measured_hours_online), timedMoney = sum(timed, (r) => r.money);
+  /* A driver with a fare and no measured Net Revenue leaves the hourly rate
+     without its numerator, as it does every other total. */
+  const hours = sum(timed, (r) => r.measured_hours_online), timedMoney = timed.some((r) => r.money == null && r.gross_revenue > 0) ? null : sum(timed, (r) => r.money);
   return { ...without(answer, ['coverage']), basis: 'net_revenue', rows, by_platform: placedByPlatform(s, s.drivers),
     totals: { ...without(answer.totals, [...MIXED, 'money_unstated', 'open_week_why', 'cash']), ...t, people: rows.length,
       earning: n((r) => r.band === 'earning'), drove_unpaid: n((r) => r.band === 'drove_unpaid'), idle: n((r) => r.band === 'idle'),

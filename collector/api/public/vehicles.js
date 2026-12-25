@@ -104,8 +104,12 @@ export async function renderVehicles(root) {
   const n = (k) => membersOf(k, rows).length;
   const moved = n('vehicles-moved-no-booking'), still = n('vehicles-still'), due = n('vehicles-docs-due'), silent = n('vehicles-stale');
   const took = cars.length - moved - still;
-  const paid = cars.filter((r) => r.net_revenue != null && r.net_revenue !== 0);
-  const total = S._err ? null : sum(cars, (r) => r.net_revenue);
+  /* One platform's commission not measured leaves the fleet with no Net
+     Revenue, so no total and no rate here: "AED 0.00 of 0 cars" stood over 26
+     cars with fares. The reason is the server's, the same one on every row. */
+  const netWhy = splitWhy || S.fleet?.absent_reason || null;
+  const paid = netWhy ? [] : cars.filter((r) => r.net_revenue != null && r.net_revenue !== 0);
+  const total = netWhy ? null : sum(cars, (r) => r.net_revenue);
   const km = sum(paid, (r) => r.booked_km);
   const perKmFleet = total != null && km ? sum(paid, (r) => r.net_revenue) / km : null;
 
@@ -118,8 +122,8 @@ export async function renderVehicles(root) {
     { label: 'Cars in service', value: fmt(cars.length), sub: `with a VIN${others.length ? ` · ${countOf(others.length, 'more plate')} not counted` : ''}` },
     { label: 'Never moved', value: fmt(still), sub: 'no booking and no journey', cohort: still ? 'vehicles-still' : null },
     { label: 'Moved with no booking', value: fmt(moved), sub: 'the tracker saw it drive', cohort: moved ? 'vehicles-moved-no-booking' : null },
-    { label: T.NET_REVENUE, ...(total == null ? { na: splitWhy } : { value: money(total) }), sub: `of ${countOf(paid.length, 'car')}, after commission` },
-    { label: `${T.NET_REVENUE} per booked km`, ...(perKmFleet == null ? { na: splitWhy || 'no car has both revenue and a booked distance' } : { value: money(perKmFleet) }), sub: `${fmt(km)} booked km of ${countOf(paid.length, 'car')}` },
+    { label: T.NET_REVENUE, ...(total == null ? { na: netWhy, sub: 'after commission' } : { value: money(total), sub: `of ${countOf(paid.length, 'car')}, after commission` }) },
+    { label: `${T.NET_REVENUE} per booked km`, ...(perKmFleet == null ? { na: netWhy || 'no car has both revenue and a booked distance' } : { value: money(perKmFleet), sub: `${fmt(km)} booked km of ${countOf(paid.length, 'car')}` }) },
     { label: 'Tracker silent over 24 h', value: fmt(silent), sub: `${fmt(cars.filter((r) => trackerAge(r) === 'late').length)} more late today · ${fmt(cars.filter((r) => !r.last_fix).length)} with no tracker`, cohort: silent ? 'vehicles-stale' : null },
     { label: 'Documents due', value: fmt(due), sub: `${plural(due, 'car', 'cars')} · expired or within 30 days`, cohort: due ? 'vehicles-docs-due' : null },
   ]).tiles);
@@ -127,7 +131,7 @@ export async function renderVehicles(root) {
   all.forEach((p) => { if (![ho, ovn, tier].includes(p)) p.body.innerHTML = ''; });
   statementPanel(st.body, { S, cars, others, paid, inc, ch, splitWhy });
   documentsPanel(docs.body, dueP, cars);
-  moneyCharts(dots.body, perKm.body, paid, perKmFleet);
+  moneyCharts(dots.body, perKm.body, paid, perKmFleet, netWhy);
   if (perKmFleet != null) { const c = dots.panel.querySelector('p.cap'); if (c) c.textContent = `One dot per car. The line is the fleet’s ${money(perKmFleet)} per booked km: below it, a car brings in less.`; }
 
   /* ── trips per car, and booked against tracked ─────────────────────── */
@@ -172,6 +176,7 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
   const np = S.not_placed || { parts: [] };
   const g = (f) => sum(paid, (r) => f(S.rows.find((x) => x.plate === r.plate) || {}));
   const noVin = sum(others, (r) => r.net_revenue);
+  const off = S.fleet?.absent_reason || null;
   /* A plate that is in the money and not in the directory (the directory
      lists every plate with any record, so this is nought unless a trip landed
      between the two answers). */
@@ -180,12 +185,12 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
   const c = chargingOn(ch, known, { platform: null });
   const onNone = ch?.totals?.cost != null && !c.na ? ch.totals.cost - c.spent : 0;
   host.append(statement([
-    { label: `${T.NET_REVENUE} of the cars in service`, value: money(sum(cars, (r) => r.net_revenue)),
-      note: `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission) + g((x) => x.vat_on_commission)))} with its VAT` },
-    ...(noVin ? [{ label: 'On plates with no VIN', value: money(noVin), note: 'listed in Register clean-up' }] : []),
-    ...(Math.abs(missing) >= 0.01 ? [{ label: 'On plates not on the register', value: money(missing), note: 'a trip names them and no register does' }] : []),
-    { label: 'Revenue not linked to a car', value: money(np.net_revenue), note: 'line by line on Revenue per car and driver' },
-    ...(S.fleet?.net_revenue == null ? [] : [{ kind: 'sub', label: inc?.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, value: money(S.fleet.net_revenue), note: 'the same figure as the Income Statement' }]),
+    { label: `${T.NET_REVENUE} of the cars in service`, ...(off ? { na: off } : { value: money(sum(cars, (r) => r.net_revenue)) }),
+      note: off ? '' : `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission) + g((x) => x.vat_on_commission)))} with its VAT` },
+    ...(noVin && !off ? [{ label: 'On plates with no VIN', value: money(noVin), note: 'listed in Register clean-up' }] : []),
+    ...(Math.abs(missing) >= 0.01 && !off ? [{ label: 'On plates not on the register', value: money(missing), note: 'a trip names them and no register does' }] : []),
+    { label: 'Revenue not linked to a car', ...(off ? { na: off } : { value: money(np.net_revenue) }), note: 'line by line on Revenue per car and driver' },
+    { kind: 'sub', label: inc?.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, ...(S.fleet?.net_revenue == null ? { na: off || 'not measured in these dates' } : { value: money(S.fleet.net_revenue) }), note: 'the same figure as the Income Statement' },
     { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...(c.na ? { na: c.na } : { value: money(-c.spent), note: `${chargingNote(c)}${onNone >= 0.01 ? `. ${money(onNone)} more is on no car: see Charging` : ''}` }) },
     ...otherCostLines(inc),
     { kind: 'total', label: `${T.GROSS_PROFIT} of the cars`, na: 'not shown until every cost above is recorded: with some missing it would read as profit' },
@@ -210,9 +215,9 @@ function documentsPanel(host, d, cars) {
 }
 
 /* ── what a kilometre brings in ─────────────────────────────────────────── */
-function moneyCharts(host1, host2, paid, perKmFleet) {
+function moneyCharts(host1, host2, paid, perKmFleet, netWhy) {
   const dots = paid.filter((r) => r.booked_km > 0).map((r) => ({ plate: r.plate, km: r.booked_km, money: r.net_revenue }));
-  if (!dots.length) { empty(host1, 'No car has both revenue and a booked distance in these dates.'); empty(host2, 'No car has both revenue and a booked distance in these dates.'); return; }
+  if (!dots.length) { const why = netWhy ? `${T.NET_REVENUE} is not measured for these dates: ${netWhy}.` : 'No car has both revenue and a booked distance in these dates.'; empty(host1, why); empty(host2, why); return; }
   scatter(host1, dots, { x: 'km', y: 'money', label: 'plate', xLabel: 'booked km', yLabel: `${T.NET_REVENUE} (AED)`, yFmt: (v) => money(v), xFmt: (v) => fmt(v),
     ...(perKmFleet != null ? { refLine: { slope: perKmFleet } } : {}), onClick: openCar });
   const per = dots.filter((r) => r.km >= 100).map((r) => ({ plate: r.plate, label: r.plate, n: Math.round(r.money / r.km * 100) / 100 })).sort((a, b) => a.n - b.n);
@@ -246,7 +251,7 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
       { label: 'Booked km', key: 'booked_km', num: true, render: v('booked_km', 'no trip on this car carries a distance', 0) },
       { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross_revenue', num: true, render: v('gross_revenue', (r) => r.net_why) },
-      { label: 'Per booked km (AED)', key: 'net_per_km', num: true, render: v('net_per_km', 'no revenue, or no booked distance') },
+      { label: 'Per booked km (AED)', key: 'net_per_km', num: true, render: v('net_per_km', (r) => (r.gross_revenue > 0 && r.net_revenue == null ? r.net_why : 'no revenue, or no booked distance')) },
       { label: `${T.CHARGING_COST} (AED)`, key: 'charging', num: true, absent: chWhy || 'no PowerDrive charge was put on any of these cars',
         render: (r) => (r.charging == null ? absent(chWhy || (r.charge ? 'PowerDrive has not said what these charges cost' : 'no PowerDrive charge on this car in these dates; it may charge elsewhere'))
           : `<span title="${esc(`${countOf(r.charge.charges, 'charge')}, ${fmt(r.charge.kwh, 1)} kWh`)}">${amt(r.charging)}</span>`) },
@@ -291,8 +296,10 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
     if (!list.length) { p.body.append(note(`No car in service matches “${term}”. All ${fmt(cars.length)} are searched, by plate, VIN, make, model and driver.`)); return; }
     const S1 = (f) => fmt(sum(list, f));
     const withKm = list.filter((r) => r.net_per_km != null);
-    const foot = view === 'revenue' ? { trips_done: S1((r) => r.trips_done), booked_km: S1((r) => r.booked_km), net_revenue: amt(sum(list, (r) => r.net_revenue)), gross_revenue: amt(sum(list, (r) => r.gross_revenue)),
-      net_per_km: withKm.length ? amt(term ? sum(withKm, (r) => r.net_revenue) / sum(withKm, (r) => r.booked_km) : perKmFleet) : '', charging: list.some((r) => r.charging != null) ? amt(sum(list, (r) => r.charging)) : '' }
+    /* A car with fares and no measured Net Revenue leaves the list without its total. */
+    const off = list.find((r) => r.gross_revenue > 0 && r.net_revenue == null);
+    const foot = view === 'revenue' ? { trips_done: S1((r) => r.trips_done), booked_km: S1((r) => r.booked_km), net_revenue: off ? absent(off.net_why) : amt(sum(list, (r) => r.net_revenue)), gross_revenue: amt(sum(list, (r) => r.gross_revenue)),
+      net_per_km: off ? absent(off.net_why) : withKm.length ? amt(term ? sum(withKm, (r) => r.net_revenue) / sum(withKm, (r) => r.booked_km) : perKmFleet) : '', charging: list.some((r) => r.charging != null) ? amt(sum(list, (r) => r.charging)) : '' }
       : view === 'use' ? { trips: S1((r) => r.trips), days: S1((r) => r.days), days_moved: S1((r) => r.days_moved), telematics_journeys: S1((r) => r.telematics_journeys), km: S1((r) => r.km), telematics_km: S1((r) => r.telematics_km),
         idle_h: list.some((r) => r.idle_h != null) ? fmt(sum(list, (r) => r.idle_h), 1) : '' }
         : { alerts: S1((r) => r.alerts) };
