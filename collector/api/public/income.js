@@ -1,0 +1,130 @@
+/* FINANCE › INCOME STATEMENT (REV1, docs/REVAMP-PLAN.md R1)
+   ─────────────────────────────────────────────────────────────────────
+   The operator, 2026-12-25: "Net Revenue and income statement. Let's make all
+   numbers name the same." The audit of 2026-12-24 found no page that answers
+   "did we make money?": no income statement, no Cost of Revenue, no Gross
+   Profit, and the fleet's revenue after commission under eight names.
+
+   This page reads GET /api/finance/income-statement, whose Net Revenue is
+   Where the money is's own figure (one function, whereStatement), and lays it
+   out as an accountant reads one: Gross Revenue, Platform Commission, Tips,
+   Tolls (Salik), Refunds & Adjustments, Net Revenue; then Cost of Revenue line
+   by line and Gross Profit. A line that cannot be measured reads — with its
+   true reason beside it, never AED 0.00; "at least" and "at most" are words.
+   Every label is from ./terms.js. */
+import { el, esc, panel, loading, note, kpiRow, tableFrom, money, contract, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
+import { q, windowLabel, href } from './data.js';
+import { T, DEF } from './terms.js';
+
+const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
+const aed = (v) => (v == null ? '—' : money(v, 'AED'));
+const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
+
+export async function renderIncome(root) {
+  root.innerHTML = '';
+  loading(root);
+  let d;
+  try {
+    d = await q('/api/finance/income-statement');
+  } catch (e) {
+    root.innerHTML = '';
+    root.append(note(`The ${T.INCOME_STATEMENT} could not be read: ${String(e.message || e)}`, 'bad'));
+    return;
+  }
+  root.innerHTML = '';
+  const ak = contract();
+  const lines = d.cost_of_revenue?.lines || [];
+  const line = (k) => lines.find((l) => l.key === k) || {};
+  const gp = d.gross_profit || {};
+
+  /* ── 00 the answer: what came in, what the fleet kept, what it made ── */
+  const tiles = [
+    { label: T.GROSS_REVENUE, value: aed(d.gross_revenue), who: false, key: 'inc-gross', sub: DEF[T.GROSS_REVENUE] },
+    { label: T.PLATFORM_COMMISSION, value: d.platform_commission == null ? null : aed(d.platform_commission), who: false, key: 'inc-commission',
+      na: d.platform_commission == null ? (d.net_revenue_absent_reason || 'not measured for these dates') : null, sub: DEF[T.PLATFORM_COMMISSION] },
+    d.net_revenue == null
+      ? { label: T.NET_REVENUE, value: null, na: d.net_revenue_absent_reason, hero: true, who: false, key: 'inc-net' }
+      : { label: T.NET_REVENUE, value: aed(d.net_revenue), hero: true, who: false, key: 'inc-net', sub: DEF[T.NET_REVENUE] },
+    line('charging').value == null
+      ? { label: T.CHARGING_COST, value: null, na: line('charging').absent_reason, who: false, key: 'inc-charging' }
+      : { label: T.CHARGING_COST, value: `${line('charging').at_most ? 'at most ' : ''}${aed(line('charging').value)}`, who: false, key: 'inc-charging',
+        sub: line('charging').note },
+    gp.value == null
+      ? { label: T.GROSS_PROFIT, value: null, na: gp.absent_reason, who: false, key: 'inc-gp' }
+      : { label: T.GROSS_PROFIT, value: `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, who: false, key: 'inc-gp',
+        sub: d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] },
+  ];
+  const reasons = Object.fromEntries(tiles.filter((t) => t.na).map((t) => [t.label, t.na]));
+  if (ak) {
+    const AKB = glanceBand(root, windowLabel());
+    glance(AKB.tilesHost, bandTiles(tiles, { reasons }).tiles);
+  } else {
+    root.append(kpiRow(tiles.map((t) => (t.value == null ? { ...t, value: '—', sub: t.na } : t))));
+  }
+
+  /* ── 01 the statement, one column per platform and a total ───────── */
+  const by = d.by_platform || [];
+  const cols = [{ label: 'Line', key: 'line' }, ...by.map((b) => ({ label: PLATFORM[b.platform] || b.platform, key: b.platform, num: true })),
+    { label: 'Total, AED', key: 'total', num: true }];
+  const row = (label, f, total, kind = 'line') => {
+    const o = { line: label, kind };
+    for (const b of by) { const v = f(b); o[b.platform] = v === undefined ? '' : v == null ? '—' : aed(v); }
+    o.total = total === undefined ? '' : total == null ? '—' : aed(total);
+    return o;
+  };
+  const atLeast = (b, v) => (v != null && b.tips_tolls_at_least_reason ? `at least ${aed(v)}` : undefined);
+  const stmt = [
+    row(T.GROSS_REVENUE, (b) => b.gross_revenue, d.gross_revenue),
+    row(`Less ${T.PLATFORM_COMMISSION}`, (b) => b.platform_commission, d.platform_commission),
+    row(`Plus ${T.TIPS}`, (b) => b.tips, d.tips),
+    row(`Plus ${T.TOLLS}`, (b) => b.tolls, d.tolls),
+    row(`Plus ${T.REFUNDS}`, (b) => (b.refunds == null ? undefined : b.refunds), d.refunds),
+    row(T.NET_REVENUE, (b) => b.net_revenue, d.net_revenue, 'total'),
+  ];
+  for (const r of stmt) for (const b of by) {
+    const al = (r.line === `Plus ${T.TIPS}` && atLeast(b, b.tips)) || (r.line === `Plus ${T.TOLLS}` && atLeast(b, b.tolls));
+    if (al) r[b.platform] = al;
+    if (r.line === `Plus ${T.TOLLS}` && b.tolls == null && b.tolls_absent_reason) r[b.platform] = 'in refunds';
+  }
+  const p1 = panel(`${T.INCOME_STATEMENT}: from ${T.GROSS_REVENUE} to ${T.NET_REVENUE}`,
+    `Each platform on its own terms, then the total. ${DEF[T.NET_REVENUE]}`, 'income-statement');
+  p1.body.append(tableFrom(stmt, cols.map((c) => ({ ...c, render: (r) => (c.key === 'line'
+    ? (r.kind === 'total' ? `<b>${esc(r.line)}</b>` : esc(r.line))
+    : (r.kind === 'total' ? `<b>${esc(r[c.key] ?? '')}</b>` : esc(r[c.key] ?? ''))) })), { compact: true }));
+  const why = el('ul', 'where-basis');
+  for (const b of by) {
+    const name = PLATFORM[b.platform] || b.platform;
+    if (b.absent_reason) why.append(el('li', 'dim', `${esc(name)}: ${esc(b.absent_reason)}`));
+    const tt = b.tips_tolls_absent_reason || b.tips_tolls_at_least_reason || b.tolls_absent_reason;
+    if (tt) why.append(el('li', 'dim', `${esc(name)} ${esc(T.TIPS.toLowerCase())} and tolls: ${esc(tt)}`));
+    if (b.basis) why.append(el('li', 'dim', `${esc(name)}: ${esc(b.basis)}`));
+  }
+  if (why.children.length) p1.body.append(why);
+  root.append(p1.panel);
+
+  /* ── 02 below Net Revenue: Cost of Revenue and Gross Profit ───────── */
+  const p2 = panel(`${T.COST_OF_REVENUE} and ${T.GROSS_PROFIT}`,
+    `${DEF[T.COST_OF_REVENUE]} A cost FleetMirror does not hold reads — with the reason, never AED 0.00.`, 'income-cost');
+  const crows = [
+    { line: T.NET_REVENUE, value: aed(d.net_revenue), why: d.net_revenue_absent_reason || '', kind: 'total' },
+    ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : ''}${aed(l.value)}`,
+      why: l.value == null ? l.absent_reason : (l.note || ''), kind: 'line' })),
+    ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
+      why: DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
+    { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
+      why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
+  ];
+  p2.body.append(tableFrom(crows, [
+    { label: 'Line', key: 'line', render: (r) => (r.kind === 'line' ? esc(r.line) : `<b>${esc(r.line)}</b>`) },
+    { label: 'AED', key: 'value', num: true, render: (r) => (r.kind === 'line' ? esc(r.value) : `<b>${esc(r.value)}</b>`) },
+    { label: 'What it is, or why it is not measured', key: 'why', render: (r) => `<span class="dim">${esc(r.why || '')}</span>` },
+  ], { compact: true }));
+  root.append(p2.panel);
+
+  /* ── 03 the bridge: where this Net Revenue is now ─────────────────── */
+  const p3 = panel(`Where this ${T.NET_REVENUE} is now`, 'The same figure, placed', 'income-bridge');
+  p3.body.append(el('p', 'cap', `${esc(d.bridge?.note || '')} <a href="${esc(href('where'))}">Where the money is →</a>`));
+  root.append(p3.panel);
+
+  pageFoot({ colophon: [`${windowLabel()} · Dubai time`, `${T.NET_REVENUE} ${aed(d.net_revenue)}`] }, root);
+}

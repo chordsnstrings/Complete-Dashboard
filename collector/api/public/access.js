@@ -166,7 +166,7 @@ export const VIEW_SUBJECT = Object.freeze({
   action: 'ID', advances: 'CASH', analyst: 'REV', 'analyst/rules': 'ID', cancellations: 'ID', capacity: 'BK',
   causes: 'BK', charging: 'CASH', cohort: 'ID', 'cohort/settlement-cash': 'CASH', compare: 'BK', compliance: 'ID',
   corporate: 'REV', 'corporate/approach': 'LOC', 'corporate/guests': 'PAX', corridors: 'LOC', coverage: 'SYS',
-  day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
+  day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', income: 'REV', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unexplained trips names a likely culprit. */

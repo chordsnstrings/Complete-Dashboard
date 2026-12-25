@@ -343,6 +343,35 @@ console.log('\n5. the routes, on the real tables');
   check('the collect list names the driver, what they hold and since when',
     w.collect?.people?.length === 1 && close(w.collect.people[0].with_driver, 50) && w.collect.people[0].oldest_open_day === '2026-12-08',
     JSON.stringify(w.collect));
+  /* THE INCOME STATEMENT (REV1): its Net Revenue IS Where the money is's
+     figure — one function, so to the fils — and each cost line is a value or
+     absent with the true reason.
+     REVERSION: compute the top line a second way in the route and the first
+     check fails the day the two drift; drop the salik line's reason and the
+     Gross Profit check fails. */
+  const is0 = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08')).body;
+  check('Income Statement: Net Revenue is Where the money is’s figure, to the fils', is0.net_revenue != null && close(is0.net_revenue, w.top.earned)
+    && close(is0.gross_revenue, w.top.riders_paid), JSON.stringify([is0.net_revenue, w.top.earned]));
+  check('…by platform, with the same lines', is0.by_platform.length === w.top.by_platform.length
+    && is0.by_platform.every((b, i) => close(b.net_revenue, w.top.by_platform[i].earned)), JSON.stringify(is0.by_platform).slice(0, 300));
+  const L = (x, k) => x.cost_of_revenue.lines.find((l) => l.key === k);
+  check('charging: absent while PowerDrive has sent nothing, with that reason', L(is0, 'charging').value === null && /no charging session/.test(L(is0, 'charging').absent_reason), JSON.stringify(L(is0, 'charging')));
+  check('driver pay: absent while no salary is recorded, with that reason', L(is0, 'driver_pay').value === null && /no salary has ever been recorded/.test(L(is0, 'driver_pay').absent_reason));
+  check('Salik paid: absent, not recorded in FleetMirror', L(is0, 'salik_paid').value === null && /not recorded in FleetMirror/.test(L(is0, 'salik_paid').absent_reason));
+  check('Gross Profit: absent, naming every cost that is not measured — never Net Revenue passed off as profit',
+    is0.gross_profit.value === null && /charging cost, driver pay, the Salik the fleet pays are not measured/.test(is0.gross_profit.absent_reason), JSON.stringify(is0.gross_profit));
+  await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_excl_vat, cost_incl_vat) VALUES
+             ('cs-1', 'u1', '2026-12-08T09:00:00+04', 40, 20, 21), ('cs-2', 'u1', '2026-12-08T15:00:00+04', 0, 5, 5.25)`);
+  const is1 = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=1')).body;
+  check('charging: the sessions that delivered energy, excluding VAT, as a cost, "at most" (not split by who paid)',
+    close(L(is1, 'charging').value, -20) && close(L(is1, 'charging').incl_vat, -21) && L(is1, 'charging').at_most === true
+    && /not split by who paid/.test(L(is1, 'charging').note), JSON.stringify(L(is1, 'charging')));
+  check('…and the measured subtotal: Net Revenue after charging cost, "at least"', close(is1.after_charging?.value, is1.net_revenue - 20) && is1.after_charging.at_least,
+    JSON.stringify(is1.after_charging));
+  const isF = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
+  check('a fleet filter: charging absent with the reason (sessions are placed on cars, not fleets)', L(isF, 'charging').value === null && /not yet on a fleet/.test(L(isF, 'charging').absent_reason));
+  await q(`DELETE FROM charging_session`);
+
   const ff = (await get('/api/money/where?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
   check('a fleet chip: the card is absent because it is placed on a person',
     /placed on a person/.test(ff.places?.find((p) => p.key === 'bank')?.parts?.find((x) => x.key === 'card')?.absent_reason || ''));

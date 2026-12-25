@@ -31,33 +31,36 @@ await q(`INSERT INTO driver_compliance (platform, driver_ext_id, phone) VALUES (
      defaults on the real schema; the insert above is the one the phone book
      reads (src/driver_sms.js loadPhoneBook). */
 });
+/* A fixed noon in Dubai: the receipt waits for 07:00 at night (quietUntil),
+   so a test using the real clock fails whenever it runs after 22:00 Dubai. */
+const NOON = new Date('2026-12-24T08:00:00Z');
 const entry = (id, person_id = 1, type = 'cash_deposit') => ({ id, person_id, type, magnitude: 1500, effective_on: '2026-12-24' });
 const rows = () => q(`SELECT kind, dedupe_key, person_id::int AS person_id, destination, message_text, status, hold_reason FROM sms_outbox ORDER BY id`);
 
 console.log('\n1. off unless switched on');
 {
-  const r = await queueCashReceipt({ q, cfg: {}, entry: entry(11) });
+  const r = await queueCashReceipt({ q, cfg: {}, entry: entry(11), now: NOON });
   check('no switch set: nothing queued', r.off === true && (await rows()).length === 0, JSON.stringify(r));
-  const r2 = await queueCashReceipt({ q, cfg: { sms_receipt: 'off' }, entry: entry(11) });
+  const r2 = await queueCashReceipt({ q, cfg: { sms_receipt: 'off' }, entry: entry(11), now: NOON });
   check('switched off: nothing queued', r2.off === true && (await rows()).length === 0);
 }
 
 console.log('\n2. on: one receipt per entry');
 {
-  const r = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(12) });
+  const r = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(12), now: NOON });
   const [m] = await rows();
   check('queued to the driver’s number', r.status === 'queued' && m?.kind === 'cash_receipt' && m.destination === '971501234567', JSON.stringify([r, m]));
   check('in the words the admin page quotes', m?.message_text === receiptText(1500, '2026-12-24')
     && /^FleetMirror: we received AED 1,500\.00 of cash from you on 24 Dec\. Thank you\.$/.test(m?.message_text || ''), m?.message_text);
-  const again = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(12) });
+  const again = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(12), now: NOON });
   check('the same entry twice queues one receipt', again.duplicate === true && (await rows()).length === 1);
-  const other = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(13, 1, 'cash_advance') });
+  const other = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(13, 1, 'cash_advance'), now: NOON });
   check('only a hand-in gets a receipt', other.skipped === true && (await rows()).length === 1);
 }
 
 console.log('\n2b. never for money nobody handed in, never at night');
 {
-  const noon = new Date('2026-12-24T08:00:00Z');   // 12:00 Dubai
+  const noon = NOON;   // 12:00 Dubai
   const v = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: { ...entry(21), entry_source: 'verification' }, now: noon });
   check('a verification entry (proving the form on production) gets no receipt', v.skipped === true && v.why === 'verification', JSON.stringify(v));
   const old = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: { ...entry(22), effective_on: '2026-12-01' }, now: noon });
@@ -73,7 +76,7 @@ console.log('\n2b. never for money nobody handed in, never at night');
 
 console.log('\n3. no number: held, with the reason');
 {
-  const r = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(14, 2) });
+  const r = await queueCashReceipt({ q, cfg: { sms_receipt: 'on' }, entry: entry(14, 2), now: NOON });
   const m = (await rows()).find((x) => x.dedupe_key === 'cash_receipt:14');
   check('held, not guessed', r.status === 'held' && m?.status === 'held' && m.destination === null && !!m.hold_reason, JSON.stringify(m));
 }

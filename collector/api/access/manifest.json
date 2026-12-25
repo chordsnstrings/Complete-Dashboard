@@ -6672,6 +6672,51 @@
  },
  {
   "method": "GET",
+  "path": "/api/finance/income-statement",
+  "subject": "REV",
+  "carries": [
+   "PAY",
+   "REV"
+  ],
+  "grain": "aggregate",
+  "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "gross_revenue",
+     "platform_commission",
+     "tips",
+     "tolls",
+     "refunds",
+     "net_revenue",
+     "by_platform[].gross_revenue",
+     "by_platform[].platform_commission",
+     "by_platform[].commission_parts",
+     "by_platform[].tips",
+     "by_platform[].tolls",
+     "by_platform[].refunds",
+     "by_platform[].net_revenue"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "cost_of_revenue",
+     "after_charging",
+     "gross_profit",
+     "gross_margin_pct"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/where_money_routes.js (docs/REVAMP-PLAN.md R1). The income statement: Gross Revenue, Platform Commission, Tips, Tolls, Refunds, Net Revenue (whereStatement().top, the same figure as /api/money/where), Cost of Revenue (charging, driver pay, Salik paid) and Gross Profit."
+ },
+ {
+  "method": "GET",
   "path": "/api/driver/money-statement",
   "subject": "CASH",
   "carries": [

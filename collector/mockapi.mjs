@@ -38,7 +38,7 @@ import { cabmanSeat } from './api/feed_routes.js';
    day at a time — so the mock's landings have Dubai's real hourly shape and
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
-import { assembleWhere, assembleDriver, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
+import { assembleWhere, assembleDriver, incomeStatement as wmIncome, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -4805,6 +4805,23 @@ const wmParts = (from, to, today) => {
     handins: { ever: 0, amount: 0 }, cashBasis: { bolt_price: 330 * n, fare_only: 0 } };
 };
 const WM_PEOPLE = ['Driver A', 'Driver B', 'Driver C', 'Driver D', 'Driver E', 'Driver F', 'Driver G', 'Driver H'];
+/* The Income Statement (REV1): the same top as Where the money is below,
+   the costs a fleet in this shape holds — charging measured, driver pay and
+   Salik paid absent with their reasons. */
+app.get('/api/finance/income-statement', (req, r) => {
+  const today = dubaiDay(Date.now());
+  const to = req.query.to || today;
+  const from = req.query.from || `${to.slice(0, 7)}-01`;
+  const top = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null }).top;
+  const filtered = req.query.fleet || req.query.platform;
+  r.json(wmIncome(top, {
+    charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
+      : { value: -18420.55, incl_vat: -19341.58, sessions: 612, kwh: 30120.4, at_most: true,
+        note: '612 PowerDrive sessions, excluding VAT (AED 19,341.58 with VAT); not split by who paid, so a session a driver paid from their own wallet is in it' },
+    driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' },
+    salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' },
+  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null }));
+});
 app.get('/api/money/where', (req, r) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;

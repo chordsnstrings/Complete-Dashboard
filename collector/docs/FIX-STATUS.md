@@ -9046,3 +9046,47 @@ absent with its reason. Per driver: a hotel driver absent with the reason; an Ub
 Ecosine Bolt account "none of these 5 Bolt trips is in Bolt's order feed"; an Egari Bolt driver AED 0.00 / 30.50; a
 Yango driver AED 4.00 / 35.70. Screenshot of a mixed driver's Earnings tab: Tips and Tolls (Salik) apart, Tip rate in
 the work row, and the row closes on Earned (13,375.33 − 3,176.52 + 87.09 + 62.70 = 10,348.60).
+
+## REV1 – Net Revenue computed once, the Income Statement, one money vocabulary (2026-12-25)
+
+**Asked:** the operator: "Net Revenue and income statement. Let's make all numbers name the same. Create a
+comprehensive plan to revamp the app as well with changes in UX and UI." The plan is docs/REVAMP-PLAN.md (R1–R9,
+decisions RD1–RD6); this entry is R1.
+
+**The defect.** The UI audit of 2026-12-24 (AUDIT.md) found the fleet's revenue after commission under eight names
+and five values, the headline "Net earnings" (`fleetIncome().accounted`) mixed-basis — Uber after its fee beside
+Bolt, Yango and the hotel before commission — and no page answering "did we make money?".
+
+**Built (on branch, NOT deployed):**
+- `whereStatement()` (api/where_money_routes.js): the fleet statement as one function; Where the money is and the
+  Income Statement both call it, so Net Revenue is one figure by construction (`topOnly` skips the cash places).
+- `GET /api/finance/income-statement`: Gross Revenue, Platform Commission (Uber's with its VAT parts), Tips, Tolls,
+  Refunds & Adjustments, Net Revenue, by platform and in total; Cost of Revenue — Charging cost (PowerDrive
+  sessions with energy, EXCLUDING VAT per RD1, the inclusive figure beside it; "at most", not split by who paid,
+  RD2; absent under a platform or fleet filter), Driver pay (driver_ledger salary, absent while none is recorded,
+  RD3), Salik paid (absent, no feed); Net Revenue after charging cost (the measurable subtotal, "at least"); Gross
+  Profit absent naming every cost not measured. Cacheable: the cache version now moves on a ledger write
+  (api/cache.js VERSION_SQL `d`), so a salary entry shows at once. Access: subject REV, carries PAY and REV.
+- **Finance › Income Statement** (api/public/income.js), Finance's first page: Net Revenue the hero; the statement
+  with a column per platform and a total, every absent line with its reason; Cost of Revenue and Gross Profit; the
+  bridge to Where the money is.
+- `api/public/terms.js`: the money terms and their one-line definitions. Where the money is, the driver Earnings tab
+  (glance, check line) and Money tab (statement, check line) import their labels: Gross Revenue, Platform Commission,
+  Tips, Tolls (Salik), Net Revenue — Earned, Riders paid and Platform fees are retired there.
+- Fleet activity (both skins) leads with **Net Revenue** from the Income Statement (no delta: the compare endpoint's
+  money change is on the mixed basis) and says Net Revenue in its summary; Money in and out leads with Net Revenue and
+  names its own total **Mixed-basis revenue** (its halves and its daily line add up to that and nothing else).
+  app.js writes the names out: it may not import another module on the first screen.
+
+**Not yet (R2 and later, pinned in test/terms.test.mjs):** per-driver and per-car figures still read "Net earnings"
+(driver Overview money tile, Drivers, Top/Low performers, Vehicles, Money per car and driver, the day page, the
+phone). The header strip moves in R4 with the phone's Today cell (test/today_band.test.mjs holds them together);
+the phone waits on RD6.
+
+**Proved:** where_money 142/0 (the Income Statement's Net Revenue is Where the money is's to the fils, by platform
+too; charging, driver pay, Salik paid each a value or absent with the true reason; Gross Profit absent naming every
+missing cost; a fleet filter). test/income_page.test.mjs (new) 15/0 in a browser: Finance opens on it, the statement
+order, a column per platform, the cost lines, no retired label, classic, 390 px. test/terms.test.mjs (new) 25/0, and
+putting "Earned" back on Where the money is fails it.
+
+**Not deployed.**

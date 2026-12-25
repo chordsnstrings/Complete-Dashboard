@@ -942,6 +942,101 @@ export function flagsNote(from, today, staleDays) {
     : null;
 }
 
+/* COST OF REVENUE — what the dashboard holds of the direct cost of the trips
+   (REV1, docs/REVAMP-PLAN.md §4, decisions RD1–RD4).
+   Charging: PowerDrive's own sessions (charging_session), the same span and
+   the same rule as the Charging page (started in the window, energy
+   delivered), at the cost EXCLUDING VAT (RD1: input VAT is reclaimed) with the
+   VAT-inclusive figure beside it. Sessions are not split by who paid (RD2),
+   so the line is "at most" the fleet's cost. A cost of the car, so a platform
+   or fleet filter leaves it absent with that reason.
+   Driver pay: driver_ledger salary entries over the window's months (RD3);
+   absent while none is recorded. Salik paid: no feed. */
+export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null }) {
+  const out = {};
+  if (platform || fleet) {
+    out.charging = { value: null, absent_reason: platform
+      ? 'charging is a cost of the car, not of one platform, so it is not split by platform'
+      : 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' };
+  } else {
+    const [c] = await q(`SELECT count(*) FILTER (WHERE kwh > 0)::int AS sessions,
+           round(sum(cost_excl_vat) FILTER (WHERE kwh > 0), 2)::float AS excl,
+           round(sum(cost_incl_vat) FILTER (WHERE kwh > 0), 2)::float AS incl,
+           count(*) FILTER (WHERE kwh > 0 AND cost_excl_vat IS NULL)::int AS no_cost,
+           round(sum(kwh) FILTER (WHERE kwh > 0), 1)::float AS kwh
+      FROM charging_session
+     WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [from, to]);
+    const [ever] = await q(`SELECT EXISTS (SELECT 1 FROM charging_session) AS any`);
+    out.charging = !ever?.any
+      ? { value: null, absent_reason: 'no charging session has been collected from PowerDrive' }
+      : { value: r2(-(Number(c?.excl) || 0)), incl_vat: r2(-(Number(c?.incl) || 0)), sessions: Number(c?.sessions) || 0, kwh: Number(c?.kwh) || 0,
+        at_most: true, no_cost: Number(c?.no_cost) || 0,
+        note: `${Number(c?.sessions) || 0} PowerDrive sessions, excluding VAT (AED ${f2(Number(c?.incl) || 0)} with VAT); not split by who paid, so a session a driver paid from their own wallet is in it`
+          + (Number(c?.no_cost) ? `; ${c.no_cost} session(s) carry no cost yet` : '') };
+  }
+  if (platform || fleet) {
+    out.driver_pay = { value: null, absent_reason: 'driver pay is recorded per person, not per platform or fleet, so it is not split here' };
+  } else {
+    const [s] = await q(`SELECT count(*)::int AS n, coalesce(sum(abs(amount)), 0)::float AS amount,
+           (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
+      FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+       AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
+    out.driver_pay = !Number(s?.ever)
+      ? { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' }
+      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Salary' }
+        : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Salary` };
+  }
+  out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };
+  return out;
+}
+
+/* The statement itself, from the fleet statement's top and the costs. A
+   line that cannot be measured is null with its reason; Gross Profit is
+   absent while any cost line is, and "at least" while charging is "at most". */
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null }) {
+  const by = (top.by_platform || []).map((b) => ({
+    platform: b.platform,
+    gross_revenue: b.riders_paid ?? null,
+    platform_commission: b.fee ?? null,
+    commission_parts: b.fee_parts || null,
+    tips: b.tips ?? null,
+    tolls: b.tolls ?? null,
+    refunds: b.refunds ?? null,
+    net_revenue: b.earned ?? null,
+    absent_reason: b.absent_reason || null,
+    tips_tolls_absent_reason: b.tips_tolls_absent_reason || null,
+    tips_tolls_at_least_reason: b.tips_tolls_at_least_reason || null,
+    tolls_absent_reason: b.tolls_absent_reason || null,
+    basis: b.basis || null,
+  }));
+  const sumOf = (f) => (by.length ? r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)) : 0);
+  const net = top.earned ?? null;
+  const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
+  const missing = lines.filter((l) => l.value == null);
+  const cost = missing.length === lines.length ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
+  const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
+    : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not measured, so Gross Profit is not either` }
+      : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
+  return {
+    from, to, platform, fleet,
+    by_platform: by,
+    gross_revenue: top.riders_paid ?? sumOf('gross_revenue'),
+    platform_commission: top.fees ?? null,
+    tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
+    net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
+    cost_of_revenue: { lines, total: cost, partial: missing.length > 0 && missing.length < lines.length },
+    /* What CAN be measured below Net Revenue today: Net Revenue less the
+       charging cost. Salik paid has no feed, so Gross Profit itself waits on
+       it and on driver pay (RD3); this subtotal is named for what it is. */
+    after_charging: net != null && cogs.charging?.value != null
+      ? { value: r2(net + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
+    gross_profit: gp,
+    gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / net) : null,
+    /* The bridge to Where the money is: the same Net Revenue, placed. */
+    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
+  };
+}
+
 /* Who a driver-route request is about: a person id, or an account that
    resolves to one. */
 async function personOf(q, req) {
@@ -971,8 +1066,13 @@ async function personOf(q, req) {
 
 export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
-  app.get('/api/money/where', wrap(async (req, res) => {
-    const p = range(req);
+  /* THE FLEET STATEMENT, as one function (REV1, docs/REVAMP-PLAN.md §4): Where
+     the money is and the Income Statement both call it, so the two cannot
+     disagree — the only way "Net Revenue" can be one number on every page is
+     for every page to read it from here. `topOnly` skips the cash places
+     (the card sheet, the collect list), which the income statement does not
+     show and which cost most of the time. */
+  async function whereStatement(p, { staleDays = null, topOnly = false } = {}) {
     const [from, to, platform, fleet] = p;
     const today = dubaiToday();
     const r = await readFleet(q, p, F, W, today);
@@ -981,7 +1081,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
        platform, so a filtered answer cannot take them off (the same rule
        as /api/settlement/mix). */
     let card = null;
-    if (fleet || platform) {
+    if (topOnly) {
+      card = { absent: 'not read for the income statement', by: new Map() };
+    } else if (fleet || platform) {
       card = { absent: 'card payments are placed on a person, not on a fleet or a platform, so they are not split here' };
     } else {
       const net = await cardNet(q, null, { from, to: [to, today].sort()[0], today, withDays: true })
@@ -1080,7 +1182,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       return { platform: pl, fleet: f, day: d, fares: fares.get(k) || 0,
         off: off.get(k) || 0, cash: cash.get(k) || 0 };
     }).filter((d) => d.day >= from && d.day <= to && (fleet == null || d.fleet === fleet));
-    const collect = await readCollect(q, p, card);
+    const collect = topOnly ? { people: [], unplaced_cash: 0 } : await readCollect(q, p, card);
     const tipsTolls = await readTipsTolls(q, { from, to: [to, today].sort()[0], fleet, platform });
     const out = assembleWhere({
       from, to, today, fleet, platform, uberDays, others, tipsTolls,
@@ -1094,9 +1196,25 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     });
     out.collect = { people: collect.people.filter((x) => x.with_driver > 0), unplaced_cash: collect.unplaced_cash,
       from, to, note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
-    out.flags = flagsOf(out, { today, staleDays: req.query.stale_days, handinsEver: r.handRow?.ever || 0 });
-    out.flags_note = flagsNote(from, today, req.query.stale_days);
-    res.json(out);
+    out.flags = flagsOf(out, { today, staleDays, handinsEver: r.handRow?.ever || 0 });
+    out.flags_note = flagsNote(from, today, staleDays);
+    return out;
+  }
+
+  app.get('/api/money/where', wrap(async (req, res) => {
+    res.json(await whereStatement(range(req), { staleDays: req.query.stale_days }));
+  }));
+
+  /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).
+     Gross Revenue → Platform Commission → Tips, Tolls (Salik), Refunds &
+     Adjustments → Net Revenue → Cost of Revenue → Gross Profit, by platform
+     and in total. The top is whereStatement's own `top` (so it IS Where the
+     money is's figure, to the fils); Cost of Revenue is read here. */
+  app.get('/api/finance/income-statement', wrap(async (req, res) => {
+    const p = range(req);
+    const [from, to, platform, fleet] = p;
+    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet })]);
+    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet }));
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.

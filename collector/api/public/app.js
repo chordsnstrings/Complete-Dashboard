@@ -12,7 +12,7 @@ import { $, el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, enti
   markTallTables, kpiTile, kpiTiles, fitKpis, UBER_FARE_WHY,
   contract, glance, secHead, absenceBand, pageFoot, clearPageFoot, highlight, swatch, delta, notRepeated,
   glanceBand, bandTiles,
-  SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine, inFaresWord } from './ui.js';
+  SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, TZ_LABEL } from './tz.js';
 import { todayLive, todayLede, FARES_LAG, tripValue, moneyHalves, wiredNote } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, navigate, store, setFilter,
@@ -406,7 +406,9 @@ const VIEWS = [
   { id: 'unit', label: 'Money per car and driver', ic: '◆', sec: 'Money', sub: 'What each car and driver earned per day, per km and per trip, including zero earners' },
   { id: 'revenue', label: 'Money by platform', ic: '◇', sec: 'Money', sub: 'What each platform reports about money, and which ones report nothing' },
   { id: 'corporate', label: 'Corporate & hotels', ic: '❖', sec: 'Money', sub: 'Hotel and company bookings, with the cost of each ride as well as its price' },
-  { id: 'finance', label: 'Money in and out', ic: '◈', sec: 'Finance', sub: 'Net earnings, how riders paid, and every fee, bonus and adjustment on record' },
+  /* The Income Statement, Finance's first page (REV1, docs/REVAMP-PLAN.md). */
+  { id: 'income', label: 'Income Statement', ic: '≡', sec: 'Finance', sub: 'Gross Revenue to Net Revenue, Cost of Revenue and Gross Profit, by platform' },
+  { id: 'finance', label: 'Money in and out', ic: '◈', sec: 'Finance', sub: 'Net Revenue, how riders paid, and every fee, bonus and adjustment on record' },
   /* The register the finance team asked for in as many words: "how much got
      into the account, which date, from the source exactly". Above Bank
      reconciliation because it is what reconciliation is done AGAINST. */
@@ -584,7 +586,7 @@ const VIEWS = [
 const SECTIONS = [
   { id: 'Today', ic: '◉', to: 'target' },
   { id: 'Money', ic: '◆', to: 'where' },
-  { id: 'Finance', ic: '⑆', to: 'finance' },
+  { id: 'Finance', ic: '⑆', to: 'income' },
   { id: 'Work', ic: '◱', to: 'demand' },
   { id: 'People', ic: '◧', to: 'drivers' },
   { id: 'Fleet', ic: '▤', to: 'vehicles' },
@@ -996,6 +998,7 @@ const PAGE_OF = {
   day: './day.js',
   deposits: './deposits.js',
   where: './where.js',
+  income: './income.js',
   driver: './driver.js',
   drivers: './driver.js',
   feeds: './feeds.js',
@@ -1185,7 +1188,7 @@ async function overviewClassic(root) {
   const lead = panel('Top drivers', 'Click for detail'); root.append(lead.panel);
   [kpiHost, trend.body, mix.body, prod.body, pay.body, out.body, lead.body].forEach(loading);
 
-  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp] = await Promise.all([
+  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp, inc] = await Promise.all([
     q('/api/kpis'), q('/api/trips/daily'), q('/api/mix', { by: 'platform' }), q('/api/mix'),
     q('/api/mix/detail', { by: 'payment' }), q('/api/mix', { by: 'status' }), leaderboardOrWhy(q('/api/drivers/leaderboard')),
     /* Only when a calendar period is selected. A rolling window compared
@@ -1195,11 +1198,16 @@ async function overviewClassic(root) {
        days against the 30 before". So it is fetched where it means something
        and absent where it does not. */
     state.period ? q('/api/compare/period').catch(() => null) : Promise.resolve(null),
+    /* NET REVENUE, FROM THE ONE SOURCE (REV1, docs/REVAMP-PLAN.md): the
+       Income Statement's figure, which is Where the money is's. The names
+       are api/public/terms.js's, written out because this file may not
+       import another module on the first screen (test/lazy_pages.test.mjs). */
+    q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
   ]);
 
-  kpiHost.innerHTML = overviewTiles(k).map(kpiTile).join('');
+  kpiHost.innerHTML = overviewTiles(k, inc).map(kpiTile).join('');
 
-  verdict(vHost, overviewVerdict(k, daily, byPlat, cmp));
+  verdict(vHost, overviewVerdict(k, daily, byPlat, cmp, inc));
 
   /* What the response actually IS, which on `auto` the client did not choose.
      A bucketed row carries its own grain; a daily one does not. */
@@ -1393,10 +1401,15 @@ async function overviewContract(root) {
      per day across every channel, and answers a channel filter with a 400
      that says so (api/server.js). Asked only where it can answer. */
   const wantCmp = !!state.period && !state.platform;
-  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp] = await Promise.all([
+  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp, inc] = await Promise.all([
     q('/api/kpis'), q('/api/trips/daily'), q('/api/mix', { by: 'platform' }), q('/api/mix'),
     q('/api/mix/detail', { by: 'payment' }), q('/api/mix', { by: 'status' }), leaderboardOrWhy(q('/api/drivers/leaderboard')),
     wantCmp ? q('/api/compare/period').catch(() => ({ failed: true })) : Promise.resolve(null),
+    /* NET REVENUE, FROM THE ONE SOURCE (REV1, docs/REVAMP-PLAN.md): the
+       Income Statement's figure, which is Where the money is's. The names
+       are api/public/terms.js's, written out because this file may not
+       import another module on the first screen (test/lazy_pages.test.mjs). */
+    q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
   ]);
   /* The reader may have left while the eight answers were in flight. Every
      write below targets nodes of THIS render — and the colophon at the end
@@ -1448,9 +1461,9 @@ async function overviewContract(root) {
       : { value: rate(cmp.now) - rate(cmp.before), unit: 'points', of, d: 2 };
 
   /* ── 00 · the statement, then the tiles ──────────────────────────────── */
-  verdict(vHost, overviewVerdict(k, daily, byPlat, cmp));
+  verdict(vHost, overviewVerdict(k, daily, byPlat, cmp, inc));
   answer(root, 'overview', { k, daily, byPlat, cmp });
-  const base = Object.fromEntries(overviewTiles(k).map((t) => [t.label, t]));
+  const base = Object.fromEntries(overviewTiles(k, inc).map((t) => [t.label, t]));
   const trips = { ...base.Trips, hero: true, channel: ch, hl: ch || 'ink', spark: series('trips'), delta: dl('trips') };
   /* Telematics journeys are the trackers', not a channel's: under a channel
      filter the endpoint answers 0, which is a filter, not a count. */
@@ -1463,12 +1476,15 @@ async function overviewContract(root) {
     ? { ...base.Distance, na: 'no booking in this range carries a distance', sub: null }
     : { ...base.Distance, spark: series('km'), delta: dl('km') };
   const value = k.revenue == null || !k.priced_trips
-    ? { ...base['Gross revenue'], na: 'no booking in this range carries a price', sub: null }
-    : { ...base['Gross revenue'], spark: series('revenue'), delta: dl('fares') };
-  const moneyIn = !k.accounted
-    ? { ...base['Net earnings'], na: 'no fare and no payout statement in this range', sub: null }
-    : { ...base['Net earnings'], delta: dl('money'),
-      spark: 'No daily line: most of this is weekly payout statements, which have no day-by-day figure.' };
+    ? { ...base['Gross Revenue'], na: 'no booking in this range carries a price', sub: null }
+    : { ...base['Gross Revenue'], spark: series('revenue'), delta: dl('fares') };
+  /* Net Revenue, not the mixed-basis "Net earnings" (Uber after its fee
+     beside Bolt, Yango and the hotel before theirs). No delta: the compare
+     endpoint's money change is on the mixed basis, and a delta of another
+     basis beside this figure would be a reason that is not the true one. */
+  const moneyIn = inc?.net_revenue == null
+    ? { ...base['Net Revenue'], na: base['Net Revenue'].sub, sub: null }
+    : { ...base['Net Revenue'], spark: 'No daily line here: the Income Statement is over the dates chosen.' };
   const completion = k.completed_trips == null
     ? { ...base.Completion, na: 'no channel in this range reports how its bookings ended', sub: null }
     : { ...base.Completion, spark: series('completed'), delta: completionDelta };
@@ -1487,14 +1503,14 @@ async function overviewContract(root) {
          for those days, and a caption saying every change is summed from
          driver_day would be untrue of exactly that one. */
       + (cmp.now?.open_week_delta != null || cmp.before?.open_week_delta != null
-        ? ' Net earnings’ change counts the days of the Uber week not yet filed as the tile does — '
+        ? ' The money change counts the days of the Uber week not yet filed as the statement does — '
           + 'each day’s own fares less Uber’s measured commission — rather than as driver_day’s share of a partial statement.'
         : '')
       /* …and where driver_day already holds the trips for those days
          (CAL-M1b): the change is then on driver_day's own basis, which is
          not the tile's, and the caption says which. */
       + (cmp.now?.open_week_trip_days || cmp.before?.open_week_trip_days
-        ? ' Net earnings’ change counts the days of the Uber week not yet filed as driver_day does — '
+        ? ' The money change counts the days of the Uber week not yet filed as driver_day does — '
           + 'each trip’s own fare less Uber’s fee on it — while the tile values the same days at Uber’s '
           + 'measured commission, so the two are close but not the same figure.'
         : ''),
@@ -1614,7 +1630,7 @@ async function overviewContract(root) {
     { label: 'Bookings not yet priced', fig: unpriced == null ? null : fmt(unpriced), hl: true,
       none: 'Not counted',
       why: unpriced == null ? 'The kpis answer carries no priced count for this window.'
-        : `${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings carry a price, and Gross revenue is over those alone. `
+        : `${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
           + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
           + 'without a fee has no price to carry.' },
     { label: 'Bookings carrying no distance', fig: noKm == null ? null : fmt(noKm), none: 'Not counted',
@@ -1630,12 +1646,9 @@ async function overviewContract(root) {
           v.partial ? `${fmt(v.partial)} had at least one source silent, so their bars are understated.` : '',
           'Collection gaps names which source and when.'].filter(Boolean).join(' ')
         : 'Every source filed on every day in this window.' },
-    { label: 'Net earnings, day by day', fig: null, none: 'No series',
-      why: k.accounted_statements
-        ? `${money(k.accounted_statements)} of the ${money(k.accounted)} is payout statements, which a platform `
-          + 'files a week at a time, so Net earnings has no day-by-day figure. Gross revenue is the daily money line: '
-          + 'what riders paid, booking by booking.'
-        : 'Net earnings has no day-by-day series on this page; Gross revenue, what riders paid per booking, is the daily money line.' },
+    { label: 'Net Revenue, day by day', fig: null, none: 'No series',
+      why: 'Net Revenue comes from the Income Statement over the dates chosen, which has no day-by-day series on this page; '
+        + 'Gross Revenue, what riders paid per booking, is the daily money line.' },
   ]);
 
   /* The money check (WTM3): one line from /api/money/where, after Today has
@@ -1656,8 +1669,8 @@ async function overviewContract(root) {
       const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
       const n = (d.flags || []).filter((x) => x.key !== 'no_handins').length;
       const earned = d.top?.earned == null
-        ? `earned not measured (${esc(d.top?.earned_absent_reason || 'no reason given')})`
-        : `earned <b class="num">${esc(money(d.top.earned))}</b>`;
+        ? `Net Revenue not measured (${esc(d.top?.earned_absent_reason || 'no reason given')})`
+        : `Net Revenue <b class="num">${esc(money(d.top.earned))}</b>`;
       wc.append(el('p', 'cap where-check-line', `The last 4 weeks’ money: ${earned}`
         + ` · in the bank <b class="num">${esc(f(P.bank))}</b> · with drivers <b class="num">${esc(f(P.drivers))}</b> · owed <b class="num">${esc(f(P.owed_platforms))}</b>`
         + `${n ? ` · <b>${n} to look at</b>` : ''} — <a href="#where?${esc(wq.toString())}">Where the money is →</a>`));
@@ -1677,14 +1690,14 @@ async function overviewContract(root) {
 /* #overview's seven tiles, as data: the old skin draws them with kpiTile in a
    kpiRow, the page contract (reskin STEP 3) with glance(). One list, so the two
    skins cannot disagree about a figure, a sub-line or an address. */
-function overviewTiles(k) {
+function overviewTiles(k, inc = null) {
   /* The tiles are addresses. "Money in" is the most misread number in this
      product and #revenue exists to explain it, and until now the two were
      joined by nothing at all — a reader who doubted the figure had to find the
      page in the sidebar and hope it was the right one. */
   const GO = {
-    Trips: href('demand'), Distance: href('vehicles'), 'Net earnings': href('revenue'),
-    'Gross revenue': href('revenue'),
+    Trips: href('demand'), Distance: href('vehicles'), 'Net Revenue': href('income'),
+    'Gross Revenue': href('revenue'),
     Completion: href('platforms'), Vehicles: href('vehicles'), 'Safety alerts': href('safety'),
   };
   return [
@@ -1723,7 +1736,7 @@ function overviewTiles(k) {
        585,058 of money in — the difference is the platforms' commission and the
        bookings nobody priced. The two tiles are not two opinions about one
        number, and the sub-lines say which is which. */
-    ['Gross revenue', money(k.revenue),
+    ['Gross Revenue', money(k.revenue),
       k.priced_trips
         ? `what riders paid · ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings`
           + ` carry a price (${pct(k.priced_pct, 1)})`
@@ -1736,18 +1749,14 @@ function overviewTiles(k) {
        and AED 98,329.58 went unnamed; on period=week 88% did, under "AED
        −0.01 in statement net". The derived half is named for what it is,
        and a part under half a fils is a rounding remainder, never printed. */
-    ['Net earnings', k.accounted ? money(k.accounted) : '—',
-      k.accounted
-        ? [Math.abs(Number(k.accounted_statements) || 0) >= 0.005
-          ? `${money(k.accounted_statements)} in statement net` : null,
-          Math.abs(Number(k.accounted_derived) || 0) >= 0.005
-            ? `${money(k.accounted_derived)} worked out from the open Uber week’s own fares at the `
-              + 'measured keep-rate, not yet filed' : null,
-          k.accounted_fares ? `${money(k.accounted_fares)} ${inFaresWord(k)}` : null,
-          k.accounted_payouts ? `${money(k.accounted_payouts)} in platform payouts` : null,
-        ].filter(Boolean).join(' · ')
-          + ` · ${(k.accounted_platforms || []).map(sourceLabel).join(', ') || 'no platform'}`
-        : 'no fare and no payout statement in this range'],
+    /* NET REVENUE (REV1): the Income Statement's figure — Gross Revenue less
+       every platform's commission, plus tips, tolls and refunds — in place of
+       the mixed-basis "Net earnings" (k.accounted: Uber after its fee beside
+       Bolt, Yango and the hotel before theirs), which leaves this tile. */
+    ['Net Revenue', inc?.net_revenue != null ? money(inc.net_revenue) : '—',
+      inc?.net_revenue != null ? 'Gross Revenue less Platform Commission, plus tips, tolls and refunds — the Income Statement'
+        : inc?.failed ? `the Income Statement could not be read (${String(inc.failed).slice(0, 80)})`
+          : (inc?.net_revenue_absent_reason || 'not measured for these dates')],
     /* THE COUNT LEADS, and the rate explains it. This tile was "88.7%" over
        "11.2% cancelled" — two comparisons and not one of the things being
        compared, on a screen already showing 789 bookings. The operator asked
@@ -1797,7 +1806,7 @@ function overviewTiles(k) {
    what is furthest out of line rather than by a fixed sentence: a fleet with
    a collection hole has a different headline from one with a cancellation
    spike, and a page that always says the same thing is a caption. */
-function overviewVerdict(k, daily, byPlat, cmp) {
+function overviewVerdict(k, daily, byPlat, cmp, inc = null) {
   const v = fleetVerdict({ kpis: k, daily, byPlatform: byPlat });
   const moneyIn = k.accounted || 0;
   let claim, figure, unit, recommend = null, meta = null;
@@ -1841,7 +1850,7 @@ function overviewVerdict(k, daily, byPlat, cmp) {
     : '';
   const sub = [
     `${fmt(k.trips)} bookings over ${v.days} ${plural(v.days, 'day')}, `
-    + `${moneyIn ? `${money(moneyIn)} accounted for` : 'no money accounted for in this window'}.`,
+    + `${inc?.net_revenue != null ? `${money(inc.net_revenue)} Net Revenue` : 'Net Revenue not measured for this window'}.`,
     v.partial ? `${v.partial} more ${plural(v.partial, 'day')} had at least one source silent, so those bars are understated.` : '',
     k.telematics_journeys
       ? `The trackers saw ${fmt(k.telematics_journeys)} journeys behind these bookings — the same cars, counted by a different feed.`
@@ -3236,6 +3245,7 @@ V['hr-roster'] = async (root) => (await page('hr-roster')).renderHrRoster(root);
 V['driver-category'] = async (root) => (await page('driver-category')).renderDriverCategory(root, state.param, state.sub);
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
 V.where = async (root) => (await page('where')).renderWhere(root);
+V.income = async (root) => (await page('income')).renderIncome(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
@@ -4043,17 +4053,27 @@ function financeVerdict(cash, k, settle = null) {
 }
 
 /* The eight tiles, as data, for both orders of #finance. */
-function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }) {
+function financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage, inc = null }) {
   return [
     /* The fleet's whole income leads, with the two channels it is made of
        beside it. Revenue alone led here, and revenue is sum(price) over the
        trip table — which for this fleet is the hotel and Yango channels and
        nothing else, because the Uber export has no fare column. A page titled
        Finance opened on a number covering 9% of the work. */
-    { label: 'Net earnings', value: money(k.accounted),
-      sub: k.payout_coverage_pct != null && k.payout_coverage_pct < 90
+    /* NET REVENUE leads (REV1, docs/REVAMP-PLAN.md): the Income Statement's
+       figure. The page's own total — platform payouts plus fares, Uber after
+       its fee beside Bolt, Yango and the hotel before theirs — keeps its true
+       name, Mixed-basis revenue, because its halves and its daily line add up
+       to it and to nothing else; R5 rebuilds this page around the statement. */
+    inc?.net_revenue != null
+      ? { label: 'Net Revenue', value: money(inc.net_revenue), to: href('income'),
+        sub: 'Gross Revenue less Platform Commission, plus tips, tolls and refunds — the Income Statement' }
+      : { label: 'Net Revenue', value: '—', to: href('income'),
+        sub: inc?.failed ? `the Income Statement could not be read (${String(inc.failed).slice(0, 80)})` : (inc?.net_revenue_absent_reason || 'not measured for these dates') },
+    { label: 'Mixed-basis revenue', value: money(k.accounted),
+      sub: (k.payout_coverage_pct != null && k.payout_coverage_pct < 90
         ? `fares plus platform payouts — payouts cover ${pct(k.payout_coverage_pct, 0)} of the window`
-        : 'fares plus platform payouts',
+        : 'fares plus platform payouts') + ': Uber after its fee, Bolt, Yango and the hotel before commission — not Net Revenue',
       tone: k.payout_coverage_pct != null && k.payout_coverage_pct < 60 ? 'warn' : null },
     /* The halves of Money in, not the raw reported sums. A channel that reports
        both fares and payouts contributes only the one it is counted on — the
@@ -4672,7 +4692,7 @@ async function financeClassic(root) {
      statement's net where a channel filed one, its fares where it did not,
      at Dubai-day grain. That is what this draws, with the metered share and
      the grain said underneath rather than left for a reader to assume. */
-  const rev = panel('Net earnings per day',
+  const rev = panel('Mixed-basis revenue per day',
     'Everything the fleet was paid, by the day it was earned — the platforms\u2019 own '
     + 'statements where they file one, and the metered fare where they do not'); g.append(rev.panel);
   const pay = panel('Payment mix', 'Cash vs card vs wallet — cash is money the fleet has to collect'); g.append(pay.panel);
@@ -4698,7 +4718,7 @@ async function financeClassic(root) {
   const led = panel('Ledger by category', 'Platform fees, bonuses and adjustments'); root.append(led.panel);
   [rev.body, pay.body, tier.body, comp.body, tips.body, led.body].forEach(loading);
 
-  const [k, daily, payDetail, byProd, ledger, components, tipRows, bySvc, fin] = await Promise.all([
+  const [k, daily, payDetail, byProd, ledger, components, tipRows, bySvc, fin, inc] = await Promise.all([
     q('/api/kpis'), q('/api/trips/daily'), q('/api/mix/detail', { by: 'payment' }), q('/api/mix'),
     q('/api/finance/ledger'),
     q('/api/earnings/components').catch(() => []),
@@ -4706,6 +4726,8 @@ async function financeClassic(root) {
     q('/api/mix', { by: 'service' }).catch(() => []),
     /* The day series that carries the payout half as well as the fares. */
     q('/api/finance/daily').catch(() => null),
+    /* NET REVENUE, FROM THE ONE SOURCE (REV1): the Income Statement's. */
+    q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
   ]);
 
   /* Cash is three labels on this fleet — `cash` (Uber), `cash-driver` and
@@ -4757,7 +4779,7 @@ async function financeClassic(root) {
     ? `${fmt(k.priced_trips)} of ${fmt(k.trips)} trips carry a fare (${pct(k.priced_pct, 1)})`
     : 'no priced trips in this range';
 
-  const kpis = kpiRow(financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage }));
+  const kpis = kpiRow(financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage, inc }));
   kh.replaceWith(kpis);
 
   // Say the coverage out loud once, under the tiles, so nobody reads the
@@ -4768,7 +4790,7 @@ async function financeClassic(root) {
       `carry no fare at all, because Uber's trip export omits them and telematics trips have none. ` +
       `That work is paid for, and the money arrives as weekly platform statements rather than per-trip ` +
       `fares, which is what Bank collection counts. The two are different measurements — a fare is what ` +
-      `a rider paid, a payout is a statement net of the platform's commission — so Net earnings is their sum ` +
+      `a rider paid, a payout is a statement net of the platform's commission — so Mixed-basis revenue is their sum ` +
       `and every tile below it is over fares only.`));
   }
 
@@ -4846,12 +4868,12 @@ async function financeContract(root) {
   band.append(secHead('00', 'At a glance', windowLabel()), vHost, tilesHost);
   root.append(band);
   loading(tilesHost);
-  const rev = panel('Net earnings, day by day',
+  const rev = panel('Mixed-basis revenue, day by day',
     'Everything the fleet was paid, by the day it was earned — the platforms’ own '
     + 'statements where they file one, and the metered fare where they do not', 'fin-money');
   root.append(rev.panel);
   const g1 = el('div', 'grid g2'); root.append(g1);
-  const tv = panel('Gross revenue a day', 'Gross fare on every priced booking — what riders were charged. Never added to Net earnings.', 'fin-tripvalue');
+  const tv = panel('Gross Revenue a day', 'Gross fare on every priced booking — what riders were charged, the top line of the Income Statement.', 'fin-tripvalue');
   const po = panel('Bank collection a day', 'What the platforms wired, by the day the work was done.', 'fin-payouts');
   g1.append(tv.panel, po.panel);
   const pay = panel('How the rider paid', 'Cash vs card vs wallet — cash is money the fleet has to collect', 'fin-paymix');
@@ -4873,7 +4895,7 @@ async function financeContract(root) {
   const absHost = el('div'); root.append(absHost);
   [rev.body, tv.body, po.body, pay.body, tier.body, comp.body, tips.body, ladd.body, ltook.body].forEach(loading);
 
-  const [k, payDetail, byProd, ledger, components, tipRows, bySvc, fin, settle, reg] = await Promise.all([
+  const [k, payDetail, byProd, ledger, components, tipRows, bySvc, fin, settle, reg, inc] = await Promise.all([
     q('/api/kpis'), q('/api/mix/detail', { by: 'payment' }), q('/api/mix'),
     q('/api/finance/ledger'),
     q('/api/earnings/components').catch(() => []),
@@ -4885,6 +4907,8 @@ async function financeContract(root) {
        with it; the answer's own from/to say what it covered (the route read
        only from/to until S5, and answered a named period with everything). */
     qAll('/api/ledger/entries').catch(() => null),
+    /* NET REVENUE, FROM THE ONE SOURCE (REV1): the Income Statement's. */
+    q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
   ]);
   if (!alive(gen)) return;
   const cash = (settle.classes || []).find((c) => c.settlement_class === 'cash');
@@ -4901,7 +4925,7 @@ async function financeContract(root) {
   /* ── 00 ──────────────────────────────────────────────────────────────── */
   const vd = financeVerdict(cash, k, settle);
   verdict(vHost, vd);
-  const base = Object.fromEntries(financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage })
+  const base = Object.fromEntries(financeTiles({ k, settle, cash, tipAll, tipTotal, fareTotal, coverage, inc })
     .map((t) => [t.label, t]));
   const fr = (fin && fin.rows) || [];
   const ft = fin?.totals || {};
@@ -4909,17 +4933,18 @@ async function financeContract(root) {
   const spark = (key, skip = () => false) => wholeDays(fr).map((r) => (r.nothing_recorded || skip(r) ? null : (r[key] == null ? null : +r[key])));
   const derived = (r) => !!r.money_derived;
   const { tiles: shown, dropped } = notRepeated([
-    { ...base['Net earnings'], hero: true, delta: fr.length ? finWow(fr, 'money', { skip: derived }) : null,
+    { ...base['Net Revenue'], hero: true },
+    { ...base['Mixed-basis revenue'], delta: fr.length ? finWow(fr, 'money', { skip: derived }) : null,
       spark: fr.length ? spark('money', derived) : null },
     { ...base['Bank collection'], delta: fr.length ? finWow(fr, 'payout') : null, spark: fr.length ? spark('payout') : null },
     base['On-trip revenue'],
     base['Cash trips (including POS)'],
     base['POS payments'],
     base['Cash in hand'],
-    fin ? { label: 'Gross revenue', value: money(ft.fares),
-      sub: `gross fare on ${fmt(ft.priced_trips)} priced of ${fmt(ft.bookings)} bookings — what riders were charged, never added to Net earnings`,
+    fin ? { label: 'Gross Revenue', value: money(ft.fares),
+      sub: `gross fare on ${fmt(ft.priced_trips)} priced of ${fmt(ft.bookings)} bookings — what riders were charged, the top line of the Income Statement`,
       delta: finWow(fr, 'revenue'), spark: spark('revenue') }
-      : { label: 'Gross revenue', na: 'the daily money series did not load' },
+      : { label: 'Gross Revenue', na: 'the daily money series did not load' },
     fin && +ft.money_derived_part > 0 && opens.length
       ? { label: 'The open week', value: money(ft.money_derived_part),
         sub: opens.map((o) => `${sourceLabel(o.platform)} ${dayStr(o.open_start)} – ${dayStr(o.open_end)}, `
@@ -5016,7 +5041,7 @@ async function financeContract(root) {
           + 'carry no fare at all, because Uber’s trip export omits them and telematics trips have none. '
           + 'That work is paid for, and the money arrives as weekly platform statements rather than per-trip '
           + 'fares, which is what Bank collection counts. The two are different measurements — a fare is what '
-          + 'a rider paid, a payout is a statement net of the platform’s commission — so Net earnings is their sum '
+          + 'a rider paid, a payout is a statement net of the platform’s commission — so Mixed-basis revenue is their sum '
           + 'and every tile below it is over fares only.'
         : k.priced_pct != null ? 'Nearly every trip in this range carries a fare of its own.' : 'No trip in this range carries a fare.' },
     { label: 'Money out', fig: null, none: 'No cost feed',
@@ -5029,7 +5054,7 @@ async function financeContract(root) {
         + 'channel’s own statement or fares — adding both would count it twice.'
         : 'Every payout wired in this range is counted as income.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), k.accounted != null ? `${money(k.accounted)} net earnings` : null] }, root);
+  pageFoot({ colophon: [windowLabel(), inc?.net_revenue != null ? `${money(inc.net_revenue)} Net Revenue` : null] }, root);
 }
 
 /* Safety — three pages, because "which car" and "which person" and "what kind
@@ -10561,6 +10586,10 @@ async function todayNow() {
          are not counted into this — so the sub-line names the halves instead
          of leaving a reader to wonder why one figure disagrees with the one
          next to it. Measured 5 September: AED 24,118 in, AED 6,110 of fares. */
+      /* Still the mixed-basis figure: the strip moves to Net Revenue (est.)
+         in R4 together with the phone's Today cell (docs/REVAMP-PLAN.md),
+         because test/today_band.test.mjs holds the two shells to one module
+         and the phone's move waits on decision RD6. */
       if (t.money != null) {
         fact('net earnings', money(t.money), moneyHalves(t) || null);
       }

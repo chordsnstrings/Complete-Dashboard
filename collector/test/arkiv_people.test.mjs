@@ -319,7 +319,7 @@ if (want('driver-earnings')) {
   const OLD = ['Gross revenue', 'Bank collection', 'Net earnings', 'Cash trips (including POS)', 'POS payments', 'Cash in hand'];
   /* Tips and Tolls apart (the operator, 2026-12-24); the work row's tip
      tile is the Tip rate, so no label repeats on the page. */
-  const ROW1 = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned'];
+  const ROW1 = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue'];
   const ROW2 = ['Trips', 'Average fare', 'Tip rate', 'Revenue per km'];
   const ROW3 = ['Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
   const rows = (page) => page.evaluate(() => {
@@ -354,18 +354,18 @@ if (want('driver-earnings')) {
     /* "at least" exactly when a line is not read or is read in part (here:
        today's Uber day, which has no daily statement yet). */
     const partial = S.by_platform.some((r) => r.tips === null || r.tips_tolls_at_least_reason);
-    earnedHere = s.values.Earned;
+    earnedHere = s.values['Net Revenue'];
     check('the tab asked for the money statement by the profile\u2019s person', !!S && answer('/api/driver/money-statement') && S.person_id === 401, JSON.stringify(S && S.person_id));
-    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Earned'
+    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Net Revenue'
       && JSON.stringify(s.labels) === JSON.stringify(ROW1) && (await toned(page)).length === 0
       && (await page.evaluate(() => document.querySelectorAll('#view .cband .hl').length)) === 1, JSON.stringify([s.glanceBands, s.labels, s.hero]));
     check('00: the statement\u2019s own figures — riders paid, every platform\u2019s fee, tips and tolls, Earned',
-      s.values['Riders paid'] === aedOf(sumOf('riders_paid')) && s.values['Platform fees'] === aedOf(sumOf('fee'))
+      s.values['Gross Revenue'] === aedOf(sumOf('riders_paid')) && s.values['Platform Commission'] === aedOf(sumOf('fee'))
       && s.values.Tips === `${partial ? 'at least ' : ''}${aedOf(sumOf('tips'))}` && s.values['Tolls (Salik)'] === `${partial ? 'at least ' : ''}${aedOf(sumOf('tolls'))}`
-      && s.values.Earned === aedOf(S.earned), JSON.stringify(s.values));
+      && s.values['Net Revenue'] === aedOf(S.earned), JSON.stringify(s.values));
     const num = (v) => Number(String(v).replace(/[^\d.\u2212]/g, '').replace('\u2212', '-'));
     check('…which add up: riders paid + fees + tips and tolls = Earned',
-      Math.abs(num(s.values['Riders paid']) + num(s.values['Platform fees']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values.Earned)) < 0.015, JSON.stringify(s.values));
+      Math.abs(num(s.values['Gross Revenue']) + num(s.values['Platform Commission']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values['Net Revenue'])) < 0.015, JSON.stringify(s.values));
     const R = await rows(page);
     const [, work, reach] = R.rows;
     check('the other two rows are plain rows in the same 00 band: no hero, no highlight',
@@ -381,7 +381,7 @@ if (want('driver-earnings')) {
       && reach[2].v === aedOf(P.owed_platforms.value) && /^#driver\/[^/]+\/money/.test(reach[3].href || ''), JSON.stringify(reach.map((x) => [x.l, x.v, x.href])));
     const figs = [...R.check.matchAll(/<b class="num">([^<]+)<\/b>/g)].map((m) => num(m[1]));
     const total = figs.pop();
-    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values.Earned)
+    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values['Net Revenue'])
       && Math.abs(figs.reduce((a, b) => a + b, 0) - total) < 0.015, R.check.replace(/<[^>]+>/g, ''));
     check('…and none of the old tiles is left', !s.labels.concat(R.rows.flat().map((x) => x.l)).some((l) => OLD.includes(l)));
     const mix = answer('/api/driver/mix');
@@ -400,8 +400,8 @@ if (want('driver-earnings')) {
     /* ONE EARNED, TWO TABS: the Money tab's statement prints the same figure
        (the reason the tile reads the route instead of driver_day.money). */
     const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
-    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Earned /.test(t)) || '');
-    check('Earned here is the Money tab\u2019s Earned', !!earnedHere && cap.startsWith(`Earned ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
+    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Net Revenue /.test(t)) || '');
+    check('Net Revenue here is the Money tab\u2019s Net Revenue', !!earnedHere && cap.startsWith(`Net Revenue ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
     await ctx.close();
   }
   {
@@ -420,7 +420,7 @@ if (want('driver-earnings')) {
     const R = await rows(page);
     const money = R.rows.flat().filter((x) => ROW1.includes(x.l) || (ROW3.includes(x.l) && x.l !== 'Where it is now'));
     check('not placed on a person: every money tile absent, saying so', money.length === 8 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
-      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na.Earned || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
+      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na['Net Revenue'] || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
     check('…the statement was not even asked for, and no check line is drawn', !answer('/api/driver/money-statement') && !R.check);
     await ctx.close();
   }
@@ -432,8 +432,8 @@ if (want('driver-earnings')) {
       '/api/driver/money-statement': (_q, real) => ({ ...real, by_platform: [], earned: 0 }) } });
     const s = await shape(page);
     check('no line on the statement: Earned absent with the true reason, not nought',
-      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na.Earned || '') && !/AED 0/.test(s.values.Earned || ''),
-      JSON.stringify([s.na.Earned, s.values.Earned]));
+      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na['Net Revenue'] || '') && !/AED 0/.test(s.values['Net Revenue'] || ''),
+      JSON.stringify([s.na['Net Revenue'], s.values['Net Revenue']]));
     await ctx.close();
   }
 }

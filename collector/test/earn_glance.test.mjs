@@ -61,10 +61,10 @@ console.log('\n1 · the rows add up, on the route\u2019s own arithmetic');
   const G = earnGlance(S, PROF, CTX);
   const v = (l) => num(tile(G.earned, l).value);
   check('Riders paid + Platform fees + Tips + Tolls = Earned',
-    Math.abs(v('Riders paid') + v('Platform fees') + v('Tips') + v('Tolls (Salik)') - v('Earned')) < 0.015,
+    Math.abs(v('Gross Revenue') + v('Platform Commission') + v('Tips') + v('Tolls (Salik)') - v('Net Revenue')) < 0.015,
     j(G.earned.map((t) => [t.label, t.value])));
-  check('…Earned is the statement\u2019s earned, to the fils', tile(G.earned, 'Earned').value === money(S.earned), tile(G.earned, 'Earned').value);
-  check('…and Earned is the one hero', G.earned.filter((t) => t.hero).map((t) => t.label).join() === 'Earned');
+  check('…Earned is the statement\u2019s earned, to the fils', tile(G.earned, 'Net Revenue').value === money(S.earned), tile(G.earned, 'Net Revenue').value);
+  check('…and Earned is the one hero', G.earned.filter((t) => t.hero).map((t) => t.label).join() === 'Net Revenue');
   /* REVERSION: drop any one of the four `extra` terms from the check line
      (card_on_pos, supervisor, owed_hotels, unexplained) and the sum fails. */
   const figs = [...G.check.matchAll(/<b class="num">([^<]+)<\/b>/g)].map((m) => num(m[1]));
@@ -94,13 +94,13 @@ console.log('\n2 · Earned takes every platform\u2019s fee off (D6)');
   const G = earnGlance(S, PROF, CTX);
   const bolt = S.by_platform.find((r) => r.platform === 'bolt');
   check('Bolt is in Earned after its commission', bolt.earned === bolt.riders_paid + bolt.fee && bolt.fee < 0, j(bolt));
-  check('…and Earned is not driver_day.money', tile(G.earned, 'Earned').value !== money(K.day_money));
-  check('…and its sub-line says how it differs from Net earnings on the Overview',
-    /every platform\u2019s fee/.test(tile(G.earned, 'Earned').sub) && /Net earnings on the Overview/.test(tile(G.earned, 'Earned').sub));
+  check('…and Earned is not driver_day.money', tile(G.earned, 'Net Revenue').value !== money(K.day_money));
+  check('…and its sub-line says how it differs from the money tile on the Overview tab',
+    /every platform\u2019s Platform Commission/.test(tile(G.earned, 'Net Revenue').sub) && /Overview tab leaves Bolt and Yango before their commission/.test(tile(G.earned, 'Net Revenue').sub));
 }
 
 console.log('\n3 · absent, with the true reason, never nought');
-const MONEY = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned',
+const MONEY = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue',
   'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'];
 const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l) || {}).value === '\u2014');
 {
@@ -109,32 +109,32 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   const G = earnGlance(null, { person_id: null }, CTX);
   check('no person: every money tile is absent', allAbsent(G), j([...G.earned, ...G.reached].map((t) => [t.label, t.value])));
   check('…Earned says why in full: the account is not placed on a person yet',
-    /^this account is not placed on a person yet, so it has no money statement/.test(tile(G.earned, 'Earned').sub), tile(G.earned, 'Earned').sub);
+    /^this account is not placed on a person yet, so it has no money statement/.test(tile(G.earned, 'Net Revenue').sub), tile(G.earned, 'Net Revenue').sub);
   check('…the others say so in short, never a bare dash', MONEY.every((l) => /not placed on a person yet/.test(tile([...G.earned, ...G.reached], l).sub)));
   check('…no check line, and the Money tab link stays', G.check === null && !!tile(G.reached, 'Where it is now').to);
 }
 {
   const G = earnGlance({ _err: new Error('503 Service Unavailable') }, PROF, CTX);
-  check('a failed read: absent, saying the read failed and how', allAbsent(G) && /could not be read \(503 Service Unavailable\)/.test(tile(G.earned, 'Earned').sub));
+  check('a failed read: absent, saying the read failed and how', allAbsent(G) && /could not be read \(503 Service Unavailable\)/.test(tile(G.earned, 'Net Revenue').sub));
   /* REVERSION: drop the WithheldError branch and a role's refusal reads as
      a read that failed. */
   const w = new Error('Not shown to your role.'); w.name = 'WithheldError';
   const R = earnGlance({ _err: w }, PROF, CTX);
   check('a role refused the statement: absent, saying so — not "could not be read"', allAbsent(R)
-    && tile(R.earned, 'Earned').sub === 'the money statement is not shown to your role' && !/could not be read/.test(tile(R.earned, 'Earned').sub), tile(R.earned, 'Earned').sub);
+    && tile(R.earned, 'Net Revenue').sub === 'the money statement is not shown to your role' && !/could not be read/.test(tile(R.earned, 'Net Revenue').sub), tile(R.earned, 'Net Revenue').sub);
   /* REVERSION: drop revHeld and the nulled fields sum to Riders paid AED
      0.00 and "what Uber kept is not measured". */
   const S = assembleDriver(parts());
   const shaped = { ...S, _withheld: { REV: '' }, by_platform: S.by_platform.map((r) => ({ ...r, riders_paid: null, fee: null })) };
   const H = earnGlance(shaped, PROF, CTX);
   check('revenue withheld from the role: riders paid and fees absent with THAT reason, Earned and the rest stand',
-    tile(H.earned, 'Riders paid').value === '\u2014' && /not shown to your role/.test(tile(H.earned, 'Riders paid').sub)
-    && tile(H.earned, 'Platform fees').value === '\u2014' && /not shown to your role/.test(tile(H.earned, 'Platform fees').sub)
-    && tile(H.earned, 'Earned').value === money(S.earned) && !!H.check, j(H.earned.map((t) => [t.value, t.sub.slice(0, 40)])));
+    tile(H.earned, 'Gross Revenue').value === '\u2014' && /not shown to your role/.test(tile(H.earned, 'Gross Revenue').sub)
+    && tile(H.earned, 'Platform Commission').value === '\u2014' && /not shown to your role/.test(tile(H.earned, 'Platform Commission').sub)
+    && tile(H.earned, 'Net Revenue').value === money(S.earned) && !!H.check, j(H.earned.map((t) => [t.value, t.sub.slice(0, 40)])));
 }
 {
   const G = earnGlance({ person_id: 401, absent_reason: 'no account is held by this person, so there is nothing to state' }, PROF, CTX);
-  check('the route\u2019s own reason is the reason', allAbsent(G) && tile(G.earned, 'Earned').sub === 'no account is held by this person, so there is nothing to state');
+  check('the route\u2019s own reason is the reason', allAbsent(G) && tile(G.earned, 'Net Revenue').sub === 'no account is held by this person, so there is nothing to state');
 }
 {
   /* NO LINE AT ALL. assembleDriver over nothing answers earned 0 (the sum
@@ -144,9 +144,9 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   check('(the route does answer earned 0 over nothing)', S.earned === 0 && S.by_platform.length === 0, j(S));
   const quiet = earnGlance(S, PROF, { ...CTX, k: { trips: 0, bookings: 0 }, worked: false, bookingsN: 0, labelledTrips: 0, lastWorked: '2026-03-29T16:02:28Z' });
   check('did not work: absent, the wider fact, and when they last worked', allAbsent(quiet)
-    && /^no booking of any kind in this window/.test(tile(quiet.earned, 'Earned').sub) && /last trip was/.test(tile(quiet.earned, 'Earned').sub), tile(quiet.earned, 'Earned').sub);
+    && /^no booking of any kind in this window/.test(tile(quiet.earned, 'Net Revenue').sub) && /last trip was/.test(tile(quiet.earned, 'Net Revenue').sub), tile(quiet.earned, 'Net Revenue').sub);
   const busy = earnGlance(S, PROF, { ...CTX, k: { trips: 84, bookings: 84, priced_trips: 0 }, bookingsN: 84 });
-  check('worked, nothing carries an amount: absent, saying so', allAbsent(busy) && /not one of their 84 bookings in this window carries an amount/.test(tile(busy.earned, 'Earned').sub));
+  check('worked, nothing carries an amount: absent, saying so', allAbsent(busy) && /not one of their 84 bookings in this window carries an amount/.test(tile(busy.earned, 'Net Revenue').sub));
 }
 {
   /* LINES OF NOUGHTS. A booking with no fare is a key, so the route pushes
@@ -159,7 +159,7 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   check('noughts nobody published: absent', allAbsent(G), j(G.earned.map((t) => t.value)));
   const P = earnGlance(zeros, PROF, { ...CTX, k: { trips: 0, bookings: 0, day_money: 0 }, worked: false, bookingsN: 0, labelledTrips: 0 });
   check('noughts the platforms PUBLISHED (driver_day.money 0): Earned AED 0.00, said as published',
-    tile(P.earned, 'Earned').value === 'AED 0.00' && /filed for these dates, at nought/.test(tile(P.earned, 'Riders paid').sub), j(P.earned));
+    tile(P.earned, 'Net Revenue').value === 'AED 0.00' && /filed for these dates, at nought/.test(tile(P.earned, 'Gross Revenue').sub), j(P.earned));
   check('…but cash over no booking is still not measured', tile(P.reached, 'Cash collected by the driver').value === '\u2014'
     && /no booking of any kind/.test(tile(P.reached, 'Cash collected by the driver').sub));
 }
@@ -170,9 +170,9 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   const S = assembleDriver(parts({ uberDays: DAYS.slice(0, 5).map((day) => ({ fleet: 'ecosine', day, fares: 0, fee: 0, cash: 0, tips: 6, salik: 0, payout: 172, payout_rows: 1 })),
     others: [], cashDays: [], hotel: null, card: { on_cash: 0, on_pos: 0, days: [] } }));
   const G = earnGlance(S, PROF, { ...CTX, k: { trips: 40, bookings: 40, priced_trips: 0, statement_fares: 1200, statement_fare_periods: 1 }, bookingsN: 40, labelledTrips: 40 });
-  check('no fare: riders paid, the fees, Earned and what is owed are absent', ['Riders paid', 'Platform fees', 'Earned'].every((l) => tile(G.earned, l).value === '\u2014')
+  check('no fare: riders paid, the fees, Earned and what is owed are absent', ['Gross Revenue', 'Platform Commission', 'Net Revenue'].every((l) => tile(G.earned, l).value === '\u2014')
     && tile(G.reached, 'Not paid yet by platforms').value === '\u2014', j(G.earned.map((t) => t.value)));
-  check('…riders paid names the Uber statement\u2019s own fare line', /reports AED 1,200\.00 of fares over 1 period/.test(tile(G.earned, 'Riders paid').sub), tile(G.earned, 'Riders paid').sub);
+  check('…riders paid names the Uber statement\u2019s own fare line', /reports AED 1,200\.00 of fares over 1 period/.test(tile(G.earned, 'Gross Revenue').sub), tile(G.earned, 'Gross Revenue').sub);
   check('…while the tips and the transfers, measured, stand', tile(G.earned, 'Tips').value === 'AED 30.00'
     && tile(G.reached, 'Paid to the bank by platforms').value === money(S.places.bank.parts.uber) && G.check === null);
 }
@@ -181,9 +181,9 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
   const S = assembleDriver(parts({ commission: { bolt: { measured: false }, yango: { measured: true } } }));
   const G = earnGlance(S, PROF, CTX);
   check('Bolt\u2019s commission not measured: Platform fees and Earned absent with the route\u2019s reason, no check line',
-    tile(G.earned, 'Platform fees').value === '\u2014' && /what Bolt kept is not measured/.test(tile(G.earned, 'Platform fees').sub)
-    && tile(G.earned, 'Earned').value === '\u2014' && /what Bolt kept is not measured/.test(tile(G.earned, 'Earned').sub) && G.check === null, j(G.earned));
-  check('…riders paid still stands', tile(G.earned, 'Riders paid').value === money(S.by_platform.reduce((a, r) => a + r.riders_paid, 0)));
+    tile(G.earned, 'Platform Commission').value === '\u2014' && /what Bolt kept is not measured/.test(tile(G.earned, 'Platform Commission').sub)
+    && tile(G.earned, 'Net Revenue').value === '\u2014' && /what Bolt kept is not measured/.test(tile(G.earned, 'Net Revenue').sub) && G.check === null, j(G.earned));
+  check('…riders paid still stands', tile(G.earned, 'Gross Revenue').value === money(S.by_platform.reduce((a, r) => a + r.riders_paid, 0)));
 }
 {
   /* CASH: a nought over bookings nobody labelled is not a measurement; over

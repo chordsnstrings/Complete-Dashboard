@@ -39,7 +39,7 @@ const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Duba
 /* ══ #finance ═════════════════════════════════════════════════════════════ */
 if (want('finance')) {
   console.log('\n#finance');
-  const HEADS = ['At a glance', 'Net earnings, day by day', 'Gross revenue a day', 'Bank collection a day',
+  const HEADS = ['At a glance', 'Mixed-basis revenue, day by day', 'Gross Revenue a day', 'Bank collection a day',
     'How the rider paid', 'What each priced tier earns', 'What makes up a payout', 'Tips by driver',
     'What the operator ledger added', 'What it took out', '† What this page does not know'];
   let classic = {};
@@ -53,8 +53,10 @@ if (want('finance')) {
     /* Ten since 2026-11-24: Cash trips (including POS), POS payments and Cash
        in hand in a row, on the driver page's definition (the operator: "yes,
        use the driver page's definition on Finance"). */
-    check('old skin: the old page — no 00 band, its ten tiles in one row (cash trips, POS payments, cash in hand in a row), the payment ring',
-      !r.band && Object.keys(classic).length === 10 && r.donut
+    /* Eleven since REV1 (2026-12-25): Net Revenue from the Income Statement
+       leads, the page's own mixed-basis total beside it under its true name. */
+    check('old skin: the old page — no 00 band, its eleven tiles in one row (Net Revenue first, cash trips, POS payments, cash in hand in a row), the payment ring',
+      !r.band && Object.keys(classic).length === 11 && Object.keys(classic)[0] === 'Net Revenue' && Object.keys(classic)[1] === 'Mixed-basis revenue' && r.donut
       && Object.keys(classic).indexOf('POS payments') === Object.keys(classic).indexOf('Cash trips (including POS)') + 1
       && Object.keys(classic).indexOf('Cash in hand') === Object.keys(classic).indexOf('POS payments') + 1, JSON.stringify({ ...r, tiles: Object.keys(classic) }));
     await ctx.close();
@@ -62,14 +64,17 @@ if (want('finance')) {
   {
     const { ctx, page, answer } = await open('arkiv', 'finance');
     const s = await shape(page);
-    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries');
+    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), I = answer('/api/finance/income-statement');
     check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
       + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('00 leads and the verdict is its statement (ruling 7)', s.first === 'cband' && s.vdctIn00, s.first);
     const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
     check('no tile repeats the verdict\'s figure (ruling 7)', !Object.values(s.values).includes(vfig) || !vfig, `${vfig} ${JSON.stringify(s.values)}`);
-    check('eight tiles in one band, Net earnings the hero with the kpis answer\'s accounted total',
-      s.glance === 8 && s.glanceBands === 1 && s.hero === 'Net earnings' && s.values['Net earnings'] === aed(K.accounted), JSON.stringify(s.values));
+    /* REV1: Net Revenue (the Income Statement's) is the hero; the kpis
+       answer's mixed-basis accounted total keeps its true name beside it. */
+    check('Net Revenue the hero, at the Income Statement\'s figure; the mixed-basis total named for what it is',
+      s.glanceBands === 1 && s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue)
+      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify(s.values));
     check('Bank collection, On-trip revenue and the three cash tiles carry the old page\'s figures exactly',
       ['Bank collection', 'On-trip revenue', 'Cash trips (including POS)', 'POS payments', 'Cash in hand']
         .every((l) => s.values[l] && s.values[l] === classic[l]), JSON.stringify([s.values, classic]));
@@ -92,7 +97,7 @@ if (want('finance')) {
       && /AED 21,400\.00 from 190 hotel fares on the driver’s card machine · AED 1,200\.00 of card payments \(Network International\) that paid cash trips/.test(s.subs['POS payments'] || ''),
       JSON.stringify([s.values['POS payments'], s.subs['POS payments'], s.values['Cash in hand']]));
     check('Trip value booked is the daily answer\'s fares total, and never called Money in',
-      s.values['Gross revenue'] === aed(F.totals.fares) && /never added to Net earnings/.test(s.subs['Gross revenue']), s.subs['Gross revenue']);
+      s.values['Gross Revenue'] === aed(F.totals.fares) && /the top line of the Income Statement/.test(s.subs['Gross Revenue']), s.subs['Gross Revenue']);
     const derived = F.rows.filter((r) => r.money_derived);
     if (+F.totals.money_derived_part > 0 && (F.open_statement || []).some(Boolean)) {
       check('The open week is the derived part, with the rate and the closed days it was worked out from',
@@ -112,7 +117,7 @@ if (want('finance')) {
       return before ? ((now - before) / before) * 100 : null;
     };
     const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-    const dm = await deltaOf(page, 'Net earnings');
+    const dm = await deltaOf(page, 'Mixed-basis revenue');
     const wm = wow('money', (r) => r.money_derived);
     check('Money in\'s change is over closed statement days only — the derived open week is left out',
       wm == null ? /not compared/.test(dm) : dm.includes(signed(wm)), `${dm} vs ${wm}`);
@@ -165,7 +170,7 @@ if (want('finance')) {
       check('† Payouts counted elsewhere is the kpis answer\'s uncounted figure', ab['Payouts counted elsewhere']?.fig === (elsewhere ? aed(elsewhere) : 'None'),
         JSON.stringify(ab['Payouts counted elsewhere']));
     }
-    check('the colophon names the window and the money in', s.colophon.includes(aed(K.accounted)), s.colophon);
+    check('the colophon names the window and the Net Revenue (REV1)', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), s.colophon);
     await ctx.close();
   }
   {
@@ -174,7 +179,7 @@ if (want('finance')) {
     const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': null } });
     const s = await shape(page);
     check('no daily series: Trip value booked and The open week are ABSENT with that reason',
-      /daily money series did not load/.test(s.na['Gross revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
+      /daily money series did not load/.test(s.na['Gross Revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
       JSON.stringify(s.na));
     check('…and the two day charts say so rather than drawing nothing', /did not load/.test(await txtOf(page, '[data-panel="fin-tripvalue"]'))
       && /did not load/.test(await txtOf(page, '[data-panel="fin-payouts"]')));

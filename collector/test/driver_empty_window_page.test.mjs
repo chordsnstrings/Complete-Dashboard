@@ -414,7 +414,7 @@ check('…so it never claims the fleet looked at this person’s bookings',
 /* `quiet` is an account nobody placed on a person: there is no statement,
    and the tab says so on every money tile rather than reading it as nought.
    REVERSION: drop the person_id test in statementState. */
-const quietMoney = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned',
+const quietMoney = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue',
   'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'].map((l) => tile(quiet, l));
 check('an account not placed on a person: every money tile absent, saying why',
   quietMoney.every((t) => t && t.value === '—' && /not placed on a person yet/.test(t.sub)), JSON.stringify(quietMoney.map((t) => t && [t.label, t.value])));
@@ -564,7 +564,7 @@ check('card-machine (POS) and supervisor fares are not cash in the driver\'s han
 const poCheck = poPage.caps.find((c) => /^Check:/.test(c)) || '';
 check('…the AED 1,230.00 on the card machine and the AED 355.00 a supervisor took are named in the check, which closes on Earned',
   /hotel fares paid on the driver’s card machine AED 1,230\.00/.test(poCheck) && /cash a supervisor took at the hotel AED 355\.00/.test(poCheck)
-  && /= AED 3,640\.00 earned/.test(poCheck) && (tile(poPage, 'Earned') || {}).value === 'AED 3,640.00', poCheck);
+  && /= AED 3,640\.00 Net Revenue/.test(poCheck) && (tile(poPage, 'Net Revenue') || {}).value === 'AED 3,640.00', poCheck);
 check('…and POS payments and Cash in hand are not on this tab any more', !tile(poPage, 'POS payments') && !tile(poPage, 'Cash in hand')
   && !tile(poPage, 'Cash trips (including POS)'));
 

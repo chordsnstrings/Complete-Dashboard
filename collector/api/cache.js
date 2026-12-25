@@ -72,7 +72,11 @@ export const VERSION_SQL =
   `SELECT (SELECT max(finished_at) FROM collection_run
             WHERE mode IS DISTINCT FROM 'realtime')     AS c,
           (SELECT max(finished_at) FROM rollup_state)   AS r,
-          (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) AS l`;
+          (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) AS l,
+          /* d: a salary entry moves Driver pay on the Income Statement
+             (REV1), and no collection run or rollup does — count and newest
+             id, so a reversal moves it too. */
+          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d`;
 
 /* Bounded by bytes, not by entry count.
    400 entries was the first guess and it was wrong in both directions: the

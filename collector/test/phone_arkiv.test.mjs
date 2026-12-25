@@ -604,7 +604,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
      the two from drifting. */
   const appJs = read('app.js');
   const scr = read('m/screens.js');
-  for (const s of ['bookings carry a price, and Gross revenue is over those alone. ',
+  for (const s of ['bookings carry a price, and Gross Revenue is over those alone. ',
     ', so the newest Uber bookings are priced only after it; a booking cancelled ',
     'without a fee has no price to carry.',
     'The channel filed these bookings with no distance on them. The Distance tile\'s mean is over the ',
@@ -667,10 +667,14 @@ console.log('\n4.2 · Money: 00 at a glance, the day line, how fares settle, by 
     mi?.fig === 'No series' && (KP.accounted_statements
       ? (mi.why || '').startsWith(`${moneyOf(KP.accounted_statements)} of the ${moneyOf(KP.accounted)} is payout statements`)
       : /^Net earnings has no day-by-day series/.test(mi?.why || '')), JSON.stringify(mi));
-  for (const s of ['files a week at a time, so Net earnings has no day-by-day figure. Gross revenue is the daily money line: ',
-    'what riders paid, booking by booking.']) {
-    check(`…the same words as the desktop: "${s.slice(0, 40)}…"`, read('app.js').includes(s) && read('m/screens.js').includes(s));
-  }
+  /* REV1 (docs/REVAMP-PLAN.md): the desktop's Fleet activity moved to Net
+     Revenue from the Income Statement; the phone's Money screen still shows
+     the mixed-basis figure until it moves (decision RD6), so each keeps the
+     sentence true of its own tile — and the two must not be mixed up. */
+  check('…the phone keeps the sentence true of its own tile until it moves (RD6)',
+    read('m/screens.js').includes('files a week at a time, so Net earnings has no day-by-day figure.'));
+  check('…and the desktop’s cell is Net Revenue’s, from the Income Statement',
+    read('app.js').includes("label: 'Net Revenue, day by day'") && /Net Revenue comes from the Income Statement/.test(read('app.js')));
   await p.close();
   /* The recording holds no booking without a settlement route, so the one
      cell that depends on one is asked of a copy of it that does. */

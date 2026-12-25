@@ -38,7 +38,7 @@ console.log('\nthe page under Arkiv');
     .every((l) => new RegExp(l, 'i').test(txt)), txt.slice(0, 300));
   check('earned is the hero, at the figure the API returned',
     txt.includes(d.top.earned.toLocaleString('en-US', { minimumFractionDigits: 2 })), String(d.top.earned));
-  check('the check line adds the places back up to it', /Check: .* = AED [\d,.]+ earned/.test(txt));
+  check('the check line adds the places back up to it, in the shared name (REV1)', /Check: .* = AED [\d,.]+ Net Revenue/.test(txt));
   check('With the office is AT LEAST while no driver hand-in is recorded, and says why',
     /at least AED/i.test(txt) && /no driver hand-in is recorded/i.test(txt));
   check('With drivers is AT MOST, and says why', /at most AED/i.test(txt));
