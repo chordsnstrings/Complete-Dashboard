@@ -1,0 +1,27 @@
+# Can a GitHub runner reach Tesla's sign-in? NO CREDENTIAL IS USED: the request
+# is invalid on purpose, and the only question is WHO refuses it. JSON is
+# Tesla's sign-in server (reachable); an HTML page is Tesla's edge refusing this
+# network, as it refuses DigitalOcean's (docs/COVERAGE.md, "The block").
+name: Tesla reach
+on:
+  push:
+    branches: [claude/practical-galileo-p92zg8]
+    paths: ['.github/workflows/tesla-reach.yml']
+permissions: {}
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - run: |
+          for h in fleet-auth.prd.vn.cloud.tesla.com auth.tesla.com; do
+            code=$(curl -s -m 20 -o body.txt -w '%{http_code}' -X POST "https://$h/oauth2/v3/token" \
+              -H 'content-type: application/x-www-form-urlencoded' \
+              -d 'grant_type=client_credentials&client_id=not-a-client&client_secret=not-a-secret')
+            if grep -qi '<html' body.txt; then who=EDGE_REFUSED; else who=REACHED_SIGN_IN; fi
+            echo "::notice title=$h::$who $code"
+          done
