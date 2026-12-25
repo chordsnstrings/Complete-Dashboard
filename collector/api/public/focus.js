@@ -267,7 +267,7 @@ export function focusView() {
     The footer may sit INSIDE the container (the phone's inline footer), so
     every host is looked up with the footer known — on the desktop #pageFoot
     is outside #view and nothing changes. */
-export function focusIn(view, foot, { looseHost = true } = {}) {
+export function focusIn(view, foot, { looseHost = true, pays = 0 } = {}) {
   const hosts = new Set();
   const loose = (b) => !looseHost && hostOf(b, view, foot) === view;
   for (const root of [view, foot].filter(Boolean)) {
@@ -294,6 +294,18 @@ export function focusIn(view, foot, { looseHost = true } = {}) {
     const said = [...h.querySelectorAll('[data-fx]')].some((m) => m.dataset.fx !== 'fold' && words(clean(m.textContent)) >= 4);
     const first = h.querySelector('[data-fx="fold"]');
     if (!said && first) first.dataset.fx = 'lead';
+  }
+  /* `pays` (the phone only): the words a panel's marks must hide before a 44px
+     toggle is shorter than the words. The phone's own screens had this rule
+     (m/focus-m.js PAYS) and the desktop tabs shown on the phone did not, so a
+     driver's Earnings tab grew 5664 -> 5704px for one line cut under "ⓘ more"
+     (Stage 5, 2026-12-25; test/phone_focus_motion.test.mjs section 3). */
+  if (pays) {
+    for (const h of hosts) {
+      const marks = [...h.querySelectorAll('[data-fx]:not([data-fx="keep"])')].filter((m) => hostOf(m, view, foot) === h);
+      const hidden = marks.reduce((n, m) => n + Math.max(0, words(clean(m.textContent)) - (m.dataset.fx === 'fold' ? 0 : SUB_WORDS)), 0);
+      if (hidden < pays) for (const m of marks) m.dataset.fx = 'keep';
+    }
   }
   // Re-count every host that holds a mark, not only the new ones: a panel
   // whose body re-rendered may have lost marks and must say so. The footer is

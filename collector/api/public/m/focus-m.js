@@ -207,7 +207,7 @@ export function markDeck(deck) {
   }
   for (const h of hosts) toggleFor(h, deck);
   const fb = deck.querySelector('.m-fallback');
-  if (fb) focusIn(fb, fb.querySelector('.pf-inline'), { looseHost: false });
+  if (fb) focusIn(fb, fb.querySelector('.pf-inline'), { looseHost: false, pays: PAYS });
 }
 
 let started = false;
