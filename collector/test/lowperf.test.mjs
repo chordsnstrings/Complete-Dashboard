@@ -476,6 +476,18 @@ const wk = pg.weeksHtml(v);
 check('week by week: each week says whether every platform delivered and priced it, with the two figures behind the share', /Every platform delivered and priced/.test(wk)
   && (wk.match(/Yes, all 7 days/g) || []).length === 2 && /4 days of 7 counted/.test(wk) && /AED 4,200\.00 of AED 2,800\.00/.test(wk) && /−3\.7 pts/.test(wk), wk.slice(0, 1200));
 check('…and a provisional one says why, and gives no change', /Provisional\. .*Sun 18 Oct/.test(pg.weeksHtml(open18)) && !/pts/.test(pg.weeksHtml(open18)));
+{
+  /* Seen on a made-up fleet, 2026-12-25: seven late days put seven copies of
+     one long sentence in one cell, and a group of nobody read "AED 0.00 of
+     AED 0.00". Proved by taking open_days out of api/lowperf.js. */
+  const many = structuredClone(open18);
+  many.weeks[2] = { ...many.weeks[2], open_days: ['Sat 17 Oct', 'Sun 18 Oct'], provisional: 'Only 90% of Sat 17 Oct is priced. Only 80% of Sun 18 Oct is priced.' };
+  many.yardstick.below = { ...many.yardstick.below, people: 0, weeks: many.yardstick.below.weeks.map((w) => ({ ...w, pct: null, gross: 0, target: 0 })) };
+  const h = pg.weeksHtml(many);
+  check('…several late days are named in one line, each reason on hover', />Provisional\. 2 days are not fully priced or not over: Sat 17 Oct, Sun 18 Oct</.test(h) && /title="Only 90%/.test(h), h.slice(-600));
+  check('…the answer names them', j(open18.weeks[2].open_days) === j(['Sun 18 Oct']) && open18.weeks[1].open_days.length === 0, j(open18.weeks));
+  check('…and a group of nobody has no amounts, never AED 0.00 of AED 0.00', !/AED 0\.00 of AED 0\.00/.test(h));
+}
 
 check('the list: grouped by how far below, in the server’s order', /Under half of target/.test(lh) && /Half to 80% of target/.test(lh)
   && lh.indexOf('Driver O') < lh.indexOf('Driver X') && lh.indexOf('Driver X') < lh.indexOf('Driver Y'), lh.slice(0, 400));

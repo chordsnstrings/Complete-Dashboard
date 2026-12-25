@@ -1070,6 +1070,15 @@ export function fleetIncome(rows, windowDays) {
        nothing priced. */
     dark_bookings: darkOf(darkRows, n),
     dark_pct: bookings ? Math.round((darkOf(darkRows, n) / bookings) * 1000) / 10 : null,
+    /* EVERY booking that could carry a fare, has none, and is on a platform
+       whose statement does not state it either (2026-12-25). dark_bookings
+       counts only a channel under PARTIAL_FARES_PCT, because it answers "is
+       the money a floor"; Revenue by platform printed it under the words
+       "Bookings with no fare or statement", so on production, 1-20 December,
+       it said 0 of 14,997 above a table reading "592 of 597 eligible" for the
+       hotels and "363 of 364" for Bolt: six bookings, not none. */
+    no_fare_bookings: rows.filter((r) => ['fares', 'partial_fares', 'none', 'zero_payout'].includes(r.basis))
+      .reduce((a, r) => a + Math.max(0, n(r.chargeable_bookings ?? r.bookings) - n(r.priced_bookings)), 0),
     /* The other half of the split: bookings on a channel we DO hold money for,
        where that money covers only part of the days the channel worked. Not
        dark — counted in `accounted` and in accounted_bookings — but not fully

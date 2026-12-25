@@ -212,7 +212,7 @@ export function assembleWhere(parts) {
   if (uberOn && uberDays.length && Math.abs(uberResidual) >= 0.01) {
     reasons.push({ key: 'uber_statement', amount: r2(uberResidual),
       why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record do not add up to riders paid less Uber’s fee and VAT plus tips and refunds, to this amount'
-        + (U.closingDays ? `; ${U.closingDays} day(s) without the next day’s statement are credited by their closing balance, which does not chain into the next opening` : '')
+        + (U.closingDays ? `; ${cnt(U.closingDays, 'day')} without the next day’s statement ${U.closingDays === 1 ? 'is' : 'are'} credited by the closing balance, which does not chain into the next opening` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so riders paid less the fee is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
   }
   /* Uber's own check on its wires. In the bank counts what Uber CREDITED
@@ -309,7 +309,7 @@ export function assembleWhere(parts) {
 
   const bankParts = [];
   if (uberOn && uberDays.length) bankParts.push({ key: 'uber', label: 'Uber’s transfers for these days', value: r2(U.paid),
-    note: U.unstatedPaidDays ? `${U.unstatedPaidDays} day(s) Uber did not state are valued from the trips; their week’s transfer has arrived` : undefined });
+    note: U.unstatedPaidDays ? `${cnt(U.unstatedPaidDays, 'day')} Uber did not state ${U.unstatedPaidDays === 1 ? 'is' : 'are'} valued from the trips; the week’s transfer has arrived` : undefined });
   if (want('bolt') && P.bolt.riders) {
     bankParts.push({ key: 'bolt', label: 'Bolt’s payments for these days', value: r2(P.bolt.paid),
       note: 'Bolt states no period for a payment; each is taken to pay the Mon–Sun week before it, as every Bolt payment on record fell on a Monday' });
@@ -363,7 +363,7 @@ export function assembleWhere(parts) {
   if (uberOn && uberDays.length) {
     owedParts.push({ key: 'uber', label: 'Uber, not paid out yet', value: r2(U.owed) });
     if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on Uber’s statement yet', value: r2(U.unstated),
-      note: `${U.unstatedDays - U.unstatedPaidDays} day(s) valued from the trips: fare + Uber’s fee − the cash the driver took`
+      note: `${cnt(U.unstatedDays - U.unstatedPaidDays, 'day')} valued from the trips: fare + Uber’s fee − the cash the driver took`
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so this is at most` : '') });
   }
   if (want('bolt') && P.bolt.riders) owedParts.push({ key: 'bolt', label: 'Bolt, not paid out yet', value: unmeasured('bolt') ? null : r2(P.bolt.owed),
@@ -532,7 +532,7 @@ export function assembleDriver(parts) {
        the trips, which carry neither, so the two are then "at least". */
     rows.push({ platform: 'uber', riders_paid: r2(U.riders), fee: r2(U.fee), adjustments: r2(U.tips + U.salik),
       tips: r2(U.tips), tolls: r2(U.salik), tips_tolls_absent_reason: null,
-      tips_tolls_at_least_reason: U.unstatedDays ? `${U.unstatedDays} Uber day(s) have no daily statement for this driver yet, and only the statement files tips and tolls` : null,
+      tips_tolls_at_least_reason: U.unstatedDays ? `${cnt(U.unstatedDays, 'Uber day')} ${U.unstatedDays === 1 ? 'has' : 'have'} no daily statement for this driver yet, and only the statement files tips and tolls` : null,
       earned: r2(U.riders + U.fee + U.tips + U.salik),
       bank: r2(U.paid), cash: r2(U.cash), owed: r2(U.owed + U.unstated) });
   }

@@ -641,15 +641,18 @@ export function weeksHtml(v) {
   const { open } = lastTwo(v);
   const move = (s) => (open || s.weeks[1].pct == null || s.weeks[2].pct == null ? null : Math.round((s.weeks[2].pct - s.weeks[1].pct) * 10) / 10);
   const row = (label, s) => `<tr><th scope="row" class="l">${esc(label)}</th>`
-    + s.weeks.map((w) => `<td>${esc(pc(w.pct))}${w.gross == null || w.target == null ? '' : `<span class="lp-meta">${esc(money(w.gross))} of ${esc(money(w.target))}</span>`}</td>`).join('')
+    + s.weeks.map((w) => `<td>${esc(pc(w.pct))}${w.gross == null || !w.target ? '' : `<span class="lp-meta">${esc(money(w.gross))} of ${esc(money(w.target))}</span>`}</td>`).join('')
     + `<td>${move(s) == null ? (open ? '<span class="mt-dim">Provisional</span>' : '—') : esc(pts(move(s)))}</td></tr>`;
-  const state = (w) => (w.provisional ? `Provisional. ${w.provisional}`
+  /* One late day says its reason. Several say which days, or a week that
+     nothing priced filled its cell with seven copies of one sentence. */
+  const late = (w) => (w.open_days || []);
+  const state = (w) => (w.provisional ? (late(w).length > 1 ? `Provisional. ${late(w).length} days are not fully priced or not over: ${late(w).join(', ')}` : `Provisional. ${w.provisional}`)
     : w.counted_days < 7 ? `${countOf(w.counted_days, 'day')} of 7 counted: no target was set for the others` : 'Yes, all 7 days');
   return `<div class="tablewrap"><table class="mt-t lp-weeks"><thead><tr><th scope="col" class="l">% of their own ${esc(TARGET)}</th>`
     + v.weeks.map((w) => `<th scope="col">${esc(w.label)}</th>`).join('')
     + '<th scope="col">Change, last week</th></tr></thead><tbody>'
     + row(`Below target (${fmt(y.below.people)})`, y.below) + row(`On target (${fmt(y.rest.people)})`, y.rest)
-    + `<tr class="lp-settled"><th scope="row" class="l">Every platform delivered and priced</th>${v.weeks.map((w) => `<td>${esc(state(w))}</td>`).join('')}<td></td></tr>`
+    + `<tr class="lp-settled"><th scope="row" class="l">Every platform delivered and priced</th>${v.weeks.map((w) => `<td${late(w).length > 1 ? ` title="${esc(w.provisional)}"` : ''}>${esc(state(w))}</td>`).join('')}<td></td></tr>`
     + '</tbody></table></div><p class="cap">Weeks run Monday to Sunday.</p>';
 }
 

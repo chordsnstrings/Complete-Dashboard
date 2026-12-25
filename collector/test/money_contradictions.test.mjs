@@ -177,6 +177,17 @@ check('…and the 80 it DID price are not called money-less and income at once',
   check('a booking canceled without a charge is not one with no fare: 48 missing, not 76', row.basis === 'partial_fares' && tot.dark_bookings === 48
     && /177 of 225 bookings that could carry one/.test(row.basis_note), `dark=${tot.dark_bookings} ${row.basis_note}`);
 }
+/* Production, 1-20 December: "Bookings with no fare or statement: 0" stood
+   above "592 of 597 eligible". Proved by filtering no_fare_bookings on
+   partial_fares and none alone: 0 comes back. */
+{
+  const tot = fleetIncome([
+    { platform: 'hotel', bookings: 597, chargeable_bookings: 597, priced_bookings: 592, fares: 60000, payouts: null, payout_days: 0, booking_days: 20 },
+    { platform: 'bolt', bookings: 749, chargeable_bookings: 364, priced_bookings: 363, fares: 9000, payouts: null, payout_days: 0, booking_days: 20 },
+    { platform: 'uber', bookings: 100, chargeable_bookings: 90, priced_bookings: 80, fares: 4000, statement_net: 3000, statement_days: 20, payouts: null, payout_days: 0, booking_days: 20 }], 20);
+  check('a few bookings with no fare are counted, though the platform is counted on its fares; one on a statement is not', tot.no_fare_bookings === 6 && tot.dark_bookings === 0,
+    `no fare ${tot.no_fare_bookings}, dark ${tot.dark_bookings}`);
+}
 
 /* The July window, where the same channel's report clears 80% coverage, takes
    the full basis and is neither dark nor under-covered. The split has to be a
@@ -399,8 +410,8 @@ const darkTile = revTiles.find((k) => k.key === 'rev-dark');
 check('both tiles are on the page', netTile?.label === 'Net Revenue' && !!darkTile, revTiles.map((k) => k.label).join(' | '));
 check('no tile adds two bases together: "Accounted for" is not on the page',
   !revTiles.some((k) => /accounted for/i.test(k.label)) && !(await page.evaluate(() => /accounted for/i.test(document.querySelector('#view').textContent))));
-check('the tile of bookings with no money no longer claims uber\'s 232,832 bookings',
-  darkTile.value === '0', `reads "${darkTile.value}"`);
+check('the tile of bookings with no money no longer claims uber\'s 232,832 bookings: 1,631 less 1,616 of the hotels, 15',
+  darkTile.value === '15', `reads "${darkTile.value}"`);
 /* The sentence names the report the row was COUNTED on. Written against the
    payout it left a blank where the days should be. */
 check('…and says where those bookings actually went',
@@ -454,8 +465,8 @@ check('it says of no platform that it carries no fare per booking', !/carr(y|ies
    filed as having no money. */
 console.log('\n…and a zero payout does not make its bookings money-less');
 const darkTile300 = tiles300.find((k) => k.key === 'rev-dark');
-check('the 22,180 bookings beside the zero payout are not filed as having no fare or statement',
-  darkTile300?.value === '0', `reads "${darkTile300?.value}"`);
+check('the 22,180 bookings beside the zero payout are not filed as having no fare or statement: 11 of them have none, and 16 of the hotels',
+  darkTile300?.value === '27', `reads "${darkTile300?.value}"`);
 
 /* ── 3. the idle tile names the base its money was measured over ─────────── */
 console.log('\n#unit pairs its idle days with the base the cost was measured over');

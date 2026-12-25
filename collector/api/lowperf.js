@@ -630,6 +630,7 @@ export function lowperfOf({ from, to, lo, today, min, months, dd, extras, hours,
   weekDays.forEach((ds, i) => {
     const o = ds.filter((d) => d.open);
     weekDefs[i].provisional = o.length ? o.map((d) => d.open_why || `${d.label} is not over yet.`).join(' ') : null;
+    weekDefs[i].open_days = o.map((d) => d.label);
   });
 
   const { pop, hidden } = populationOf(period, { dd, extras, hotel, fleet });

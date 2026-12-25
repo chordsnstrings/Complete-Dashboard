@@ -131,6 +131,9 @@ export function sums(rows, inc, where) {
 /* ── 00 At a glance ────────────────────────────────────────────────────── */
 function band(host, d, inc, S, live) {
   const t = d.totals || {};
+  const noFare = t.no_fare_bookings ?? t.dark_bookings;
+  /* Six of 14,997 is not "0.0%". */
+  const share1 = (n, of) => (n > 0 && n / of < 0.001 ? 'under 0.1%' : pct((n / of) * 100, 1));
   const share = S.gross && S.commission != null ? `${pct((Math.abs(S.commission) / S.gross) * 100, 1)} of ${T.GROSS_REVENUE}` : '';
   const place = (label, key, v, sub) => (v == null ? { label, value: null, na: S.placed_why || S.net_why, who: false, key }
     : { label, value: aed(v), sub, who: false, key });
@@ -158,8 +161,8 @@ function band(host, d, inc, S, live) {
        reaches only part of the dates are another (measured 2026-09-02: both
        were counted here, 232,832 of 234,499 of them, under a money figure that
        included them). Two clauses, two counts. */
-    { label: 'Bookings with no fare or statement', value: fmt(t.dark_bookings), who: false, key: 'rev-dark',
-      sub: [t.dark_pct != null ? `${pct(t.dark_pct, 1)} of ${fmt(t.bookings)} bookings` : null,
+    { label: 'Bookings with no fare or statement', value: fmt(noFare), who: false, key: 'rev-dark',
+      sub: [t.bookings ? `${share1(noFare, t.bookings)} of ${fmt(t.bookings)} bookings` : null,
         none ? `${countOf(none, 'platform')} of ${fmt(live.length)} ${plural(none, 'reports', 'report')} no money at all` : null,
         t.undercovered_bookings ? `${fmt(t.undercovered_bookings)} more are covered for part of the dates: ${under}` : null].filter(Boolean).join(' · ') },
   ];
