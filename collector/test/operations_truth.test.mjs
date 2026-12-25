@@ -19,10 +19,16 @@
      · `unsaid` always null                           -> "Yango never says by whom"
      · the one-month claim taken out                  -> "one month is not a comparison"
      · NONE_OF[kind] back to the bookings' words      -> "no tracker journey is not “no booking”"
-     · the unit map of mockapi.mjs back to '%'        -> "a trip distance is in km" */
+     · the unit map of mockapi.mjs back to '%'        -> "a trip distance is in km"
+     · hourProfile over the answer's hours alone      -> "an hour with no booking is the quietest"
+     · the marked-in-the-table line taken out         -> "a holiday marked in the table is not “no list”"
+     · andList for orList                             -> "none of three is said with or"
+     · `none` always false in analyst.js              -> "no night of checks is not nought findings"
+     · the Period column back                         -> "one period for all is said once"
+     · whiteSpace left alone                          -> "the driver report fits a 1500 px screen" */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
-import { splitLive, weekShape } from '../api/public/demand.js';
+import { splitLive, weekShape, hourProfile } from '../api/public/demand.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -38,6 +44,13 @@ const J = (x) => JSON.stringify(x);
   const w = splitLive(days, { now: new Date('2026-12-01T08:00:00Z') });
   const s = weekShape(grid, w, { hour: 12 });
   check('a weekend day is its days’ own average: 9 bookings over 4 weekend days', s.we === 9 / 4 && s.wd === 1, J([s.we, s.wd]));
+}
+
+{
+  const p = hourProfile([{ h: 9, trips: 6 }, { h: 14, trips: 3 }], { days: 3 });
+  const quiet = p.ranked.reduce((b, r) => (r.rate < b.rate ? r : b));
+  check('an hour with no booking is the quietest, and has its place on the chart', p.rows.length === 24 && quiet.rate === 0 && p.peak.h === 9 && p.share === 67, J([p.rows.length, quiet, p.share]));
+  check('…and an answer with no hour in it stays empty', hourProfile([], { days: 3 }).rows.length === 0);
 }
 
 const { app: mockApp } = await import('../mockapi.mjs');
@@ -67,6 +80,7 @@ const open = async (hash, stubs = {}, { width = 1440, act } = {}) => {
       panels: Object.fromEntries([...document.querySelectorAll('[data-panel]')].map((p) => [p.dataset.panel, t(p)])),
       rows: Object.fromEntries([...document.querySelectorAll('[data-panel]')].map((p) => [p.dataset.panel, [...p.querySelectorAll('tbody tr, tfoot tr')].map((r) => [...r.cells].map((c) => ({ t: t(c), why: c.querySelector('[title]')?.title || '' })))])),
       heads: Object.fromEntries([...document.querySelectorAll('[data-panel]')].map((p) => [p.dataset.panel, [...p.querySelectorAll('thead th')].map(t)])),
+      wide: [...document.querySelectorAll('#view .tscroll')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => [x.closest('[data-panel]')?.dataset.panel, x.scrollWidth, x.clientWidth]),
       panelOf: !!panel, over: document.documentElement.scrollWidth - window.innerWidth };
   });
   await ctx.close();
@@ -93,6 +107,25 @@ const quiet = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips:
   check('a page narrowed to Bolt speaks of Bolt, not of every channel', /^Bolt took no booking in these dates/.test(o.claim) && !/No channel took/.test(o.view), o.claim);
   check('no booking is not a failed load', /none has an outcome/.test(o.panels['plat-ends']) && !/did not load/.test(o.view), o.panels['plat-ends']);
   check('a channel we hold nothing from is not called “not collecting”', /Nothing held from Bolt, Hotel and Yango/.test(o.view) && !/not collecting/.test(o.view), o.view.slice(-600));
+}
+
+{
+  const o = await open('platforms?days=16', { '/api/mix': (q) => (q.by === 'platform' ? [{ label: 'uber', n: 12, revenue: null, priced_n: 0 }] : [{ label: 'ecosine', n: 12, revenue: null, priced_n: 0 }]) });
+  check('none of three is said with or, not and', /No booking came from \S+, \S+ or the hotel channel in these dates/.test(o.view) || /No booking came from [^.]* or [^.]* in these dates/.test(o.view), o.view.slice(0, 500));
+  const n = await open('platforms', { '/api/mix': [] });
+  check('no booking on any channel is said once', /No channel took a booking/.test(n.claim) && !/No booking came from/.test(n.view), n.claim);
+  const f = await open('platforms/funnel', {}, { width: 1500 });
+  check('one period for all is said once, over the table', /One row per driver, .+ to /.test(f.panels['funnel-drivers']) && !f.heads['funnel-drivers'].includes('Period'), J(f.heads['funnel-drivers']));
+  check('the driver report fits a 1500 px screen', f.wide.length === 0, J(f.wide));
+}
+{
+  /* Fourteen whole days with weather, and a holiday on today only. */
+  const days = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips: 20 + i, completed: 20, cancelled: 0, drivers: 5, km: 100, revenue: null, priced_trips: 0, uncollected: false }));
+  const ctx = days.map((r, i) => ({ day: r.d, temp_max: 30 + (i % 5), temp_min: 20, precipitation: 0, is_ramadan: false, is_holiday: i === 14, holiday_name: i === 14 ? 'Test Holiday' : null }));
+  const h = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx });
+  check('a holiday marked in the table is not “no list of them is collected”', /Test Holiday/i.test(h.view) && /Public holidays 0 on a whole day; one is marked in the table/.test(h.view), tile(h, 'Public holidays'));
+  const z = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx.map((c) => ({ ...c, is_holiday: false, holiday_name: null })) });
+  check('…and with none on record the tile says no list is held', /Public holidays Not held no list of them is collected/.test(z.view), tile(z, 'Public holidays'));
 }
 
 /* ── the outcomes and the rate beside them are one count ───────────────── */
@@ -166,6 +199,8 @@ const quiet = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips:
 /* ── automated findings, on the practice server ────────────────────────── */
 {
   const o = await open('analyst');
+  const v = await open('analyst', { '/api/analyst/findings': { claims: [], findings: [], counts: { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0 }, nights: 0, runs: 0, last_run: null, configured: true } });
+  check('no night of checks is not nought findings', /Findings confirmed no check has run in these dates/.test(v.view) && !/Findings rejected 0/.test(v.view), v.view.slice(0, 700));
   check('a trip distance is in km', /14\.2 km/.test(o.panels['an-mixed']) && !/14\.2%/.test(o.panels['an-mixed']), o.panels['an-mixed']);
 }
 

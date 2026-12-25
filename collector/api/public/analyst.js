@@ -175,7 +175,8 @@ export async function renderAnalyst(root) {
   ]);
   if (!alive(gen)) return;
   host.innerHTML = '';
-  const all = d.claims || [], n = countsOf(d) || {};
+  const all = d.claims || [];
+  let n = countsOf(d) || {};
   answer(root, 'analyst', { ...d, found: foundLine(d), problems: all.filter((f) => f.verdict === 'confirmed' && !f.not_comparable && sideOf(f) === 'problem').length });
   if (tab === 'rules') { howItIsChecked(host, root, d, rules, gen); return; }
   const mixed = all.filter((f) => f.not_comparable), like = all.filter((f) => !f.not_comparable);
@@ -203,13 +204,16 @@ export async function renderAnalyst(root) {
   }
   const acted = owned?.findings ? owned.findings.filter((o) => o.state !== 'open' && ok.some((f) => sameKey(o, f))) : null;
   const T = (id, label, value, sub) => ({ label, value: value == null ? null : fmt(value), hero: id === tab, sub, who: false, to: id === tab || !id ? null : href('analyst', id === 'confirmed' ? null : id) });
+  /* No night has run: nought findings would be a result nobody has. */
+  const none = !all.length && !(d.nights ?? d.runs);
+  if (none) n = {};
   const { tiles } = bandTiles([
     T('confirmed', 'Findings confirmed', n.confirmed, `${fmt(problems.length)} ${plural(problems.length, 'problem')}, over ${countOf(d.nights ?? d.runs, 'night')}`),
     T('refuted', 'Findings rejected', n.refuted, 'the data says otherwise'),
     T('immaterial', 'True but too small to matter', n.immaterial, null),
     T('unsupported', 'Could not be checked', n.unsupported, null),
     { label: 'Findings acted on', value: acted ? fmt(acted.length) : null, sub: acted ? 'taken or closed by a person' : null },
-  ], { reasons: { 'Findings acted on': who.signedIn && who.kind === 'user' ? 'who is on a finding is not shown to your role' : 'recorded for signed-in people, and shown to them' } });
+  ], { reasons: { ...(none ? Object.fromEntries(['Findings confirmed', 'Findings rejected', 'True but too small to matter', 'Could not be checked'].map((k) => [k, 'no check has run in these dates'])) : {}), 'Findings acted on': who.signedIn && who.kind === 'user' ? 'who is on a finding is not shown to your role' : 'recorded for signed-in people, and shown to them' } });
   glance(tilesHost, tiles);
 
   const open = (id) => { const x = host.querySelector(`details[data-id="${CSS.escape(String(id))}"]`); if (x) { x.open = true; x.scrollIntoView({ block: 'center', behavior: 'smooth' }); x.querySelector('summary').focus({ preventScroll: true }); } };

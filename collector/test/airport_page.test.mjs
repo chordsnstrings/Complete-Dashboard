@@ -39,7 +39,12 @@
        it is doing";
      · the `held` line taken out → "an answer this browser holds is drawn at
        once, with its time";
-     · the verdict's sub left to focus.js → "what it means is on the face". */
+     · the verdict's sub left to focus.js → "what it means is on the face".
+   And by the review of the same day:
+     · `pick[0] === 'dwc'` taken out → "a share checked at DXB is not said of
+       Al Maktoum";
+     · the reason put back in the one sentence → "the † reasons and the gap
+       lines are read whole". */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { airportShape, addDays } from '../api/airport_routes.js';
@@ -172,7 +177,7 @@ console.log('\n3 · today at a fixed clock (14:30 Dubai): live estimates, labell
   check('an hour the watch half-missed says why on hover', x.absentTitles.some((t) => /9 of 30 polls/.test(t) && /not published yet/.test(t)), J(x.absentTitles));
   const seen = x.glance.find((g) => /landings at/i.test(g)) || '';
   check('the landings tile says it is an estimate and how many hours are measured', /\(est\.\)/.test(seen) && /14 of 15 hours measured/.test(seen), seen);
-  check('the impact is not measured, and says why', /^Not measured/.test(x.lead) && /only 0 of these 28 days/.test(x.lead), x.lead);
+  check('the impact is not measured, and says why', /^Not measured/.test(x.lead) && /none of these 28 days/.test(x.lead), x.lead);
   check('nothing thrown', !o.errs.length, o.errs.join(' | '));
   await o.c.close();
 }
@@ -224,6 +229,20 @@ console.log('\n5 · whose bookings, how strong, and reasons as written');
   const both = await open(`airport/${yday}`);
   const cap2 = await both.page.evaluate(() => document.querySelector('[data-panel="ap-head"] p.cap')?.textContent || '');
   check('…and an answer for every fleet says so', /both fleets|every fleet/i.test(cap2), cap2);
+  {
+    const band = () => [...document.querySelectorAll('[data-band="absence"] *')].filter((e) => !e.children.length).map((e) => e.textContent.trim()).join(' | ');
+    const dxb = await both.page.evaluate(band);
+    const w = await open(`airport/${yday}/dwc`);
+    const dwc = await w.page.evaluate(band);
+    check('a share checked at DXB is not said of Al Maktoum', /About 1 in 4/.test(dxb) && !/About 1 in 4/.test(dwc) && /at DXB only/.test(dwc), dwc);
+    await w.c.close();
+    const n = await open('airport', { width: 390 });
+    const cut = await n.page.evaluate(() => [...document.querySelectorAll('[data-band="absence"] *, #view p.cap')].filter((e) => e.offsetParent && !e.children.length
+      && /no bar|no landing figure|15 Nov 2026|seat count|04:00 in Dubai|cannot be placed/.test(e.textContent) && (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow === 'ellipsis')).map((e) => e.textContent.slice(0, 90)));
+    const lines = await n.page.evaluate(() => [...document.querySelectorAll('#view p.cap')].filter((e) => /has no bar|has no landing figure/.test(e.textContent)).map((e) => e.textContent.trim()));
+    check('the † reasons and the gap lines are read whole', !cut.length && lines.every((l) => l.length < 80), J([cut, lines]));
+    await n.c.close();
+  }
   await both.c.close();
 
   const NOJSON = 'Unexpected token \'<\', "<!DOCTYPE "... is not valid JSON';

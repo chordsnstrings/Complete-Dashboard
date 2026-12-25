@@ -465,7 +465,7 @@ function causesAbsence(root, { months, breaks, rows }) {
     { label: 'Months with no booking held', hl: !!gone.length, fig: `${fmt(gone.length)} of ${fmt(months.length)}`,
       why: gone.length ? `${andList(gone.slice(0, 4).map((m) => MONTH(m.m)))}${gone.length > 4 ? ' and more' : ''}. Not quiet months: we hold nothing.` : months.length ? 'Every month of the record holds bookings.' : NONE },
     { label: 'Changes that are only about the data', fig: `${fmt(data.length)} of ${fmt(breaks.length)}`,
-      why: data.length ? 'A month we hold in part, or the month a channel\u2019s data starts. Left out of the first line.' : breaks.length ? 'None of the changes touches the start or end of a channel\u2019s data.' : 'No change of more than 30% is on record.' },
+      why: data.length ? 'A month held in part, or a channel\u2019s first month.' : breaks.length ? 'None of the changes touches the start or end of a channel\u2019s data.' : 'No change of more than 30% is on record.' },
     { label: 'Months that name their drivers', fig: `${fmt(named)} of ${fmt(seen.length)}`,
       why: !seen.length ? NONE : named === seen.length ? 'Every month can be split into drivers and work per driver.' : 'The others hold tracker journeys only, and those name no driver.' },
   ]);

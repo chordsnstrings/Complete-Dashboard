@@ -56,6 +56,9 @@ const CHANNELS = ['uber', 'bolt', 'hotel', 'yango'];
 const FILES_REFUSALS = new Set(['bolt']);
 const REV_PER_TRIP = 'Revenue per Trip', REV_PER_KM = 'Revenue per km';
 const DASH = '\u2014';
+/* After a "no", a list is joined with or: "no booking came from Yango, Bolt and
+   the hotel" is also true when two of the three sent some. */
+const orList = (a) => andList(a).replace(/ and (?=\S+( \S+)*$)/, ' or ');
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const dash = (why) => `<span class="ent-off" title="${esc(why)}">${DASH}</span>`;
 const count = (v, why) => (num(v) == null ? dash(why) : fmt(v));
@@ -195,7 +198,7 @@ function shareGlance({ vHost, tilesHost }, { rows, all, K, silent }) {
   if (low && all.rate != null && low.rate < all.rate) {
     says.push(`${Said(low.p)} completed ${low.rate < 50 ? 'fewer than half' : pct(low.rate, 1)} of its bookings; all channels together completed ${pct(all.rate, 1)}.`);
   }
-  if (silent.length && !(state.platform && !lead)) says.push(`No booking came from ${andList(silent.map(said))} in these dates.`);
+  if (silent.length && lead) says.push(`No booking came from ${orList(silent.map(said))} in these dates.`);
   const v = verdict(vHost, { claim, sub: says.join(' ') || null });
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   if (!lead) return;
@@ -414,7 +417,7 @@ async function carTypesTab(root) {
     /* More than five points: a car 3 points under the highest of 34 is not on
        this tile, and it said "below their model's highest" of all of them. */
     { label: `More than ${GAP_POINTS} points below their model\u2019s highest`, value: rated ? fmt(under.length) : null,
-      sub: `of ${countOf(rated, 'car')} with ${fmt(min)} Uber trips; one car sets each`, cohort: under.length ? 'tiers-behind' : null },
+      sub: `of ${countOf(rated, 'car')} with ${fmt(min)} Uber trips`, cohort: under.length ? 'tiers-behind' : null },
     { label: 'Widest spread in one model', value: wide ? `${fmt(wide.spread, 1)} points` : null, sub: wide ? wide.model : null },
     { label: 'Bookings with a car type', value: kinds.length ? fmt(named) : null, sub: Array.isArray(chans) ? `of ${countOf(chans.reduce((a, r) => a + shareOf(r), 0), 'booking')}` : null },
   ], { reasons: { [`More than ${GAP_POINTS} points below their model\u2019s highest`]: `no car has ${fmt(min)} Uber trips in these dates`,
@@ -605,7 +608,7 @@ async function offersTab(root) {
     : bolt.length ? `Drivers did not take ${countOf(sum(bolt, 'refused'), 'offer')} from ${names(bolt)}.` : 'No channel reports its offers for these dates.';
   const silent = table.filter((r) => r.offers == null && r.refused == null);
   const says = [report.length && offers > 0 && bolt.length ? `They did not take ${countOf(sum(bolt, 'refused'), 'offer')} from ${names(bolt)}, which does not say how many it made.` : null,
-    silent.length ? `No offers are filed by ${names(silent)}.` : null].filter(Boolean).join(' ');
+    silent.length ? `No offers are filed by ${orList(silent.map((r) => said(r.p)))}.` : null].filter(Boolean).join(' ');
   const v = verdict(B.vHost, { claim, sub: says || null });
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   glance(B.tilesHost, bandTiles([
@@ -636,7 +639,13 @@ async function offersTab(root) {
 
 function driverReport(root, { live, rows, total }) {
   const who = andList([...new Set(live.map((r) => sourceLabel(r.platform)))]);
-  const p = panel(`${who}\u2019s report, driver by driver`, 'One row per driver, for the longest period the channel reported', 'funnel-drivers');
+  /* The same dates on every row stood in a column four lines tall and pushed the
+     last column off a 1500 px screen (review, 2026-12-25). One period for all is
+     said once; two or more are a column that does not wrap. */
+  const span = (r) => `${dayStr(r.period_start)} to ${dayStr(r.period_end)}`;
+  const spans = [...new Set(live.map(span))];
+  const p = panel(`${who}\u2019s report, driver by driver`, spans.length === 1 ? `One row per driver, ${spans[0]}`
+    : 'One row per driver, for the longest period the channel reported', 'funnel-drivers');
   root.append(p.panel);
   /* "ACTIVE" on all eleven rows told nobody anything. One word for all is one
      line; two or more words are a column. */
@@ -646,7 +655,7 @@ function driverReport(root, { live, rows, total }) {
   p.body.append(tableFrom(live, [
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
     { label: 'Channel', key: 'platform', render: (r) => chan(r.platform) },
-    { label: 'Period', key: 'period_start', render: (r) => `${dayStr(r.period_start)} to ${dayStr(r.period_end)}` },
+    ...(spans.length === 1 ? [] : [{ label: 'Period', key: 'period_start', render: (r) => `<span style="white-space:nowrap">${esc(span(r))}</span>` }]),
     { label: 'Offers', key: 'offered', num: true, render: (r) => fmt(r.offered) },
     { label: 'Accepted', key: 'accepted', num: true, render: (r) => fmt(r.accepted) },
     { label: 'Acceptance rate', key: 'accept_pct', num: true, render: (r) => pct(r.accept_pct, 1) },
@@ -665,6 +674,9 @@ function driverReport(root, { live, rows, total }) {
   ], { sortable: true, sortId: 'funnel', defaultSort: { key: 'offered', dir: 'desc' }, cards: true, cardLead: 'driver_name',
     foot: { ...Object.fromEntries(['gross', 'commission_cost'].filter((k) => live.some((r) => num(r[k]) != null)).map((k) => [k, money(f(k))])), offered: fmt(f('offered')), accepted: fmt(f('accepted')), completed: fmt(f('completed')), cancelled_driver: fmt(f('cancelled_driver')), cancelled_client: fmt(f('cancelled_client')), hours: fmt(+f('hours').toFixed(1), 1) },
     capped: total && total > rows.length ? `all ${fmt(total)} rows` : null }));
+  /* Two-word headings on two lines: fourteen on one line were 55 px wider than
+     the screen, and the last column was off it. */
+  for (const th of p.body.querySelectorAll('thead th')) th.style.whiteSpace = 'normal';
   if (oneState) p.body.append(el('p', 'cap', esc(states[0] ? `All ${countOf(live.length, 'driver')} are ${states[0]} on ${who} today.` : `${who} publishes no standing for its drivers.`)));
   /* Hours beside no offers is not a missing measurement, it is the measurement:
      a driver logged on for 77 hours and sent nothing. */

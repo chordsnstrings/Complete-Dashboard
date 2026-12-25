@@ -130,9 +130,12 @@ export function splitLive(rows, { key: k = 'd', now = new Date() } = {}) {
    sum, so calling it the busiest hour would be asserting something this
    response cannot support. */
 export function hourProfile(hours, { days = 0, runsIntoToday = false, hour = 0 } = {}) {
-  const rows = (hours || []).map((r) => {
-    const h = +r.h;
-    const trips = +r.trips || 0;
+  /* Every hour, not only the ones that held a booking: the answer leaves an
+     empty hour out, so on one channel the chart skipped it and the "quietest"
+     hour was the quietest of the others (review of 2026-12-25). */
+  const got = new Map((hours || []).map((r) => [+r.h, +r.trips || 0]));
+  const rows = !got.size ? [] : Array.from({ length: 24 }, (_, h) => {
+    const trips = got.get(h) || 0;
     const over = days + (runsIntoToday && h < hour ? 1 : 0);
     return { h, trips, days: over, rate: over ? trips / over : null,
       running: runsIntoToday && h === hour };
@@ -391,7 +394,7 @@ function hourBlock(host, h, prof, w) {
     valueFmt: (v) => fmt(v, 1) });
   const quiet = prof.ranked.length ? prof.ranked.reduce((b, r) => (r.rate < b.rate ? r : b)) : null;
   if (prof.peak && quiet) {
-    host.append(cap(`${hh(prof.peak.h)} is the busiest, ${fmt(prof.peak.rate, 1)} bookings; ${hh(quiet.h)} is the quietest, ${quiet.rate > 0 ? fmt(quiet.rate, 1) : 'none'}.`));
+    host.append(cap(`${hh(prof.peak.h)} is the busiest, ${fmt(prof.peak.rate, 1)} bookings; ${hh(quiet.h)} is the quietest, ${quiet.rate >= 0.05 ? fmt(quiet.rate, 1) : quiet.rate > 0 ? 'under 0.1' : 'none'}.`));
   }
   const now = prof.rows.find((r) => r.running);
   if (w.days && now) host.append(cap(`${hh(now.h)} is hatched: that hour is still running today, so it is not ranked.`));
@@ -566,6 +569,8 @@ function weatherBlock(host, days, ctx, w) {
        approved mockup's "Holidays: none" was over a month that held 2 and 3
        December, the UAE's National Day. */
     hol.length ? { label: 'Public holidays', value: fmt(hol.length), sub: each(hol) }
+      /* One is marked in the table above, on today or on a day not collected. */
+      : [...byDay.values()].some((c) => c.is_holiday) ? { label: 'Public holidays', value: '0', sub: 'on a whole day; one is marked in the table' }
       : { label: 'Public holidays', value: 'Not held', sub: 'no list of them is collected' },
   ]);
   if (rho != null) {

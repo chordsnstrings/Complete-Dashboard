@@ -72,6 +72,12 @@ const AIRPORTS = [['dxb', 'OMDB', 'DXB — Dubai International'], ['dwc', 'OMDW'
 const WINDOWS = [14, 28, 60];
 const BASIS_WORD = { confirmed: 'Final', live: 'Estimated', absent: 'Not measured', future: '—' };
 const pct = (v) => (v == null ? '—' : `${fmt(v, 1)}%`);
+/* Why hours have no landings, each reason once with its hours. */
+const whyNoLandings = (gaps) => {
+  const by = new Map();
+  for (const g of gaps) { const w = g.why || 'not measured'; by.set(w, [...(by.get(w) || []), HH(g.hour)]); }
+  return [...by].map(([w, hs]) => `${hs.length > 3 ? `${hs[0]} and ${hs.length - 1} more hours` : hs.join(', ')}: ${w}.`).join(' ');
+};
 /* A day as YYYY-MM-DD, moved by whole days — noon-anchored, so the UTC date
    read back cannot cross a midnight (test/timezone.test.mjs). */
 const shiftDay = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -269,8 +275,11 @@ export async function renderAirport(root, param, sub) {
         colorFor: (r) => (r.live ? '--b300' : null), projected: (r) => r.live, aria: `Landings at ${where} in each Dubai hour of ${dayWord}` });
       if (Lg.live_hours) lCap.insertAdjacentHTML('beforebegin', legendHtml([['lg-ink', 'Final'], ['lg-hatch', 'Estimated (est.)']]));
       const gaps = (Lg.hours || []).filter((h) => h.basis === 'absent');
-      lCap.textContent = gaps.length ? `${countOf(gaps.length, 'hour')} ${gaps.length === 1 ? 'has' : 'have'} no bar because nothing measured ${gaps.length === 1 ? 'it' : 'them'}: ${gaps[0].why}.` : '';
+      /* The fact in one short line and the reason in a note under it: as one
+         sentence it was cut in the middle of the reason, at every width. */
+      lCap.textContent = gaps.length ? `${countOf(gaps.length, 'hour')} ${gaps.length === 1 ? 'has' : 'have'} no bar: nothing measured ${gaps.length === 1 ? 'it' : 'them'}.` : '';
       if (!lCap.textContent) lCap.remove();
+      else lCap.after(el('p', 'cap', esc(whyNoLandings(gaps))));
     }
     if (!rows.some((r) => r.pickups)) {
       empty(pBox, Bt.bookings ? 'No booking on this day was picked up at the airport.' : 'No booking on this day yet.');
@@ -390,23 +399,25 @@ export async function renderAirport(root, param, sub) {
       ], { compact: true, sortable: true, sortId: 'ap-hours', defaultSort: { key: 'hour', dir: 'asc' },
         foot: { hour: 'Total', n: landed == null ? '—' : `${fmt(landed)}${est}`, pickups: fmt(Bt.pickups), dropoffs: fmt(Bt.dropoffs), bookings: fmt(Bt.bookings) } }));
       const firstGap = tableRows.find((h) => h.basis === 'absent');
-      if (firstGap) hoursP.body.append(el('p', 'cap', `An hour marked “Not measured” has no landing figure: ${esc(firstGap.why)}. Hover it for that hour’s reason.`));
+      if (firstGap) hoursP.body.append(el('p', 'cap', 'An hour marked “Not measured” has no landing figure.'), el('p', 'cap', esc(whyNoLandings(tableRows.filter((h) => h.basis === 'absent')))));
     }
 
     /* ── † ── */
     const noAddr = plats.reduce((s, x) => s + (x.no_address || 0), 0);
     absHost.innerHTML = '';
     absenceBand(absHost, [
-      { label: 'Landings OpenSky did not see', fig: 'About 1 in 4', none: 'Estimated',
-        why: Lg.note || 'OpenSky’s coverage of Dubai is partial; the share it sees is an estimate.' },
+      /* Checked once, at DXB: said of Al Maktoum it was a guess. */
+      { label: 'Landings OpenSky did not see', fig: pick[0] === 'dwc' ? null : `About 1 in 4${pick[0] === 'both' ? ' at DXB' : ''}`, none: 'Not measured',
+        why: pick[0] === 'dwc' ? 'Its count was checked against traffic figures at DXB only.' : 'Checked once: on 15 Nov 2026 it saw 438 of roughly 550–600 at DXB.' },
       { label: 'Passengers on each flight', fig: null, none: 'Not sent',
-        why: 'OpenSky’s arrivals carry no aircraft type and no seat count, so landings cannot be turned into passengers.' },
+        why: 'OpenSky sends no aircraft type and no seat count.' },
       { label: 'Today’s final landings', fig: d.is_today && Lg.live_hours ? `${countOf(Lg.live_hours, 'hour')} estimated` : null, none: 'Estimated until tomorrow',
-        why: 'OpenSky’s nightly list arrives after its day ends (04:00 in Dubai). Until then a landing is an aircraft seen on final approach: its receivers do not see Dubai’s ground traffic.' },
+        why: 'OpenSky’s nightly list arrives after its day ends, at 04:00 in Dubai.' },
       { label: 'Airport trips with no address', fig: noAddr ? countOf(noAddr, 'booking') : null, none: 'None on this day',
-        why: `${noAddr ? `${countOf(noAddr, 'booking')} on this day ${noAddr === 1 ? 'carries' : 'carry'} no pickup address and cannot be placed. ` : ''}`
-          + 'No booking carries a map position, so a trip is an airport trip only when its address names the airport. “Airport Rd – Al Garhoud” is a road, not the airport, and is not counted.' },
+        why: noAddr ? `With no pickup address ${noAddr === 1 ? 'it' : 'they'} cannot be placed.` : Bt.bookings ? 'Every booking of this day names its pickup address.' : 'No booking on this day.' },
     ], { note: 'The reason for each' });
+    absHost.append(el('p', 'cap', `${esc(Lg.note || 'OpenSky’s coverage of Dubai is partial; the share it sees is an estimate.')} Until the nightly list arrives a landing is an aircraft seen on final approach: OpenSky’s receivers do not see Dubai’s ground traffic.`),
+      el('p', 'cap', 'No booking carries a map position, so a trip is an airport trip only when its address names the airport. “Airport Rd – Al Garhoud” is a road, not the airport, and is not counted.'));
     pageFoot({ colophon: [dayStr(`${day}T12:00:00`), where, `compared over ${Im.days} days`,
       d.live?.last_poll_at ? `live ${timeStr(d.live.last_poll_at)}` : 'OpenSky Network'] }, root);
   };

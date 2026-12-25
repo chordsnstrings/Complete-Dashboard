@@ -317,7 +317,7 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
   const pickupsInComplete = completeDays.reduce((s, d) => s + (dayB.get(d)?.pickups || 0), 0);
   let absentWhy = null;
   if (completeDays.length < MIN_DAYS) {
-    absentWhy = `only ${completeDays.length} of these ${days} days ${completeDays.length === 1 ? 'has' : 'have'} every hour of landings `
+    absentWhy = `${completeDays.length ? `only ${completeDays.length}` : 'none'} of these ${days} days ${completeDays.length === 1 ? 'has' : 'have'} every hour of landings `
       + `at ${label} confirmed by OpenSky's nightly list${lowDays.length ? ` (${lowDays.length} more looked incomplete)` : ''}; the relationship needs at least ${MIN_DAYS}`
       + (completeDays.length ? '' : ` (${daily.find((x) => x.landings_why && x.landings_why !== 'a day still to come')?.landings_why || 'nothing collected yet'})`);
   } else if (pickupsInComplete < MIN_PICKUPS) {
