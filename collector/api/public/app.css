@@ -3883,6 +3883,8 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 :root[data-skin="arkiv"] .pay-range .lg-s.pr-k-far{background:var(--grey-strong)}
 :root[data-skin="arkiv"] .pay-range .lg-s.pr-k-may{background:var(--accent);height:12px}
 :root[data-skin="arkiv"] .pay-range .lg-s.pr-k-mark{background:var(--ink);width:2px;height:14px}
+/* Words beside amounts that never wrap: at 820 px they were one word a line. */
+@media (min-width:761px){td .pay-why{min-width:190px;max-width:46ch}}
 .pay-tick{display:inline-flex;min-width:44px;min-height:32px;align-items:center;cursor:pointer}
 .pay-tick input{width:20px;height:20px;accent-color:var(--accent)}
 @media (max-width:760px){.pay-tick{min-height:44px;justify-content:flex-end}.pay-month{max-width:none}}

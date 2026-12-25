@@ -53,14 +53,14 @@ export async function renderDriverPay(root, param = null) {
   const q = panel('Drivers on the company plan', 'Each opens his own sum.', 'pay-company'); root.append(q.panel);
   if (!co.length) q.body.append(note('No driver is on the company plan.'));
   else q.body.append(tableFrom(co, [
-    { label: 'Driver', key: 'name', render: (x) => payLink(x, d.month) },
+    /* What to look at stands under his name: as a column it was a dash in 18 rows of 20. */
+    { label: 'Driver', key: 'name', render: (x) => `${payLink(x, d.month)}${lookWords(x)}` },
     { label: 'Trips', key: 'trips', num: true, render: (x) => fmt(x.trips) },
     { label: d.over ? 'Base' : 'Base so far', key: 'base', num: true, render: (x) => (x.base == null ? none('missing') : near(x.base)) },
     { label: 'Share', key: 'pct', num: true, render: (x) => pct(x.pct) },
     { label: d.over ? 'Pay' : 'Pay so far, est.', key: 'pay', num: true, render: (x) => (x.pay == null ? none(x.waits[0] ? 'missing' : '\u2014') : near(x.pay)) },
-    ...(d.over ? [] : [{ label: 'Next step', key: 'next', sortValue: (x) => x.next?.more ?? 9e9, render: (x) => (x.next ? `${near(x.next.more)} more reaches ${pct(x.next.pct)}<div class="dim" data-fx="keep">${x.next.trips ? `${countOf(x.next.trips, 'trip')} like his usual ones. ` : ''}Worth ${near(x.next.worth)} more</div>` : x.base == null ? none('\u2014') : esc('At the highest share')) },
-      { label: 'Month end, est.', key: 'end', num: true, sortValue: (x) => x.range?.usual.pay ?? -1, render: (x) => (x.range ? esc(span(x.range.low.pay, x.range.high.pay)) : none('nothing to go by')) }]),
-    { label: 'Look', key: 'look', sortValue: (x) => x.waits.length, render: (x) => lookWords(x) },
+    ...(d.over ? [] : [{ label: 'Next step', key: 'next', sortValue: (x) => x.next?.more ?? 9e9, render: (x) => (x.next ? `<div class="pay-why">${near(x.next.more)} more reaches ${pct(x.next.pct)}<div class="dim" data-fx="keep">${x.next.trips ? `${countOf(x.next.trips, 'trip')} like his usual ones. ` : ''}Worth ${near(x.next.worth)} more</div></div>` : x.base == null ? none('\u2014') : esc('At the highest share')) },
+      { label: 'Likely at month end', key: 'end', num: true, sortValue: (x) => x.range?.usual.pay ?? -1, render: (x) => (x.range ? esc(span(x.range.low.pay, x.range.high.pay)) : none('nothing to go by')) }]),
   ], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-pay', defaultSort: { key: 'pay', dir: 'desc' }, foot: { trips: fmt(co.reduce((a, x) => a + x.trips, 0)), pay: near(c.plans.company?.pay), ...(d.over ? {} : { end: esc(span(c.plans.company?.low, c.plans.company?.high) || '') }) } }));
 
   const ho = d.people.filter((x) => x.plan === 'hotel'); const inv = d.people.filter((x) => x.plan === 'investor');
@@ -84,8 +84,7 @@ export async function renderDriverPay(root, param = null) {
 function lookWords(x) {
   const all = [...x.waits.map((w) => w.text), ...(x.breaches || []).map((b) => b.text)];
   if (x.safety && !x.safety.safe && x.pct != null) all.push(`One more usual charge would bring his share down to ${pct(x.safety.pct_after)}`);
-  if (!all.length) return none('\u2014');
-  return `<span class="seg-why" data-fx="keep">${esc(all[0])}${all.length > 1 ? ` <span class="dim">and ${countOf(all.length - 1, 'more thing')}</span>` : ''}</span>`;
+  return all.length ? `<div class="dim pay-why" data-fx="keep">${esc(all[0])}${all.length > 1 ? ` and ${countOf(all.length - 1, 'more thing')}` : ''}</div>` : '';
 }
 
 /* ── one driver ─────────────────────────────────────────────────────────── */
