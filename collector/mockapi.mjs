@@ -3556,6 +3556,7 @@ app.get('/api/events/web', (_, r) => r.json({
   today: dayISO(0),
   tier: { status: 'ok', error: null, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(),
     rows_written: 3, window_start: dayISO(0), window_end: dayISO(-20) },
+  total: 3,
   events: [
     { code: `dp-world-tour-championship:${dayISO(-2)}`, title: 'DP World Tour Championship', category: 'sports',
       starts_on: dayISO(-2), ends_on: dayISO(-5), expected_effect: 'demand_up', confidence: 0.6,

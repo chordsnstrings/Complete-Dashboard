@@ -66,6 +66,8 @@ const EXEMPT = {
   '/api/public/v1/drivers': 'read by another site, not by this dashboard (public driver API)',
   '/api/public/v1/drivers/:id': 'read by another site, not by this dashboard (public driver API)',
   '/api/public/v1/drivers/:id/photo': 'read by another site, not by this dashboard (public driver API)',
+  '/api/tesla/keeper/key': 'answers one GitHub job and no screen (api/tesla_keeper_routes.js)',
+  '/api/tesla/keeper/token': 'answers one GitHub job and no screen (api/tesla_keeper_routes.js)',
   '/api/unauthorized/attributed/plan': 'operator tool: EXPLAIN (ANALYZE, BUFFERS) of the exact '
     + 'statement /api/unauthorized/attributed sends, built from the same attributedStatements() the '
     + 'route runs so it cannot explain a copy. It exists because the database is not reachable from '
