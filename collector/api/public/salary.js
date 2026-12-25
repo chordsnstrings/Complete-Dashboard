@@ -50,6 +50,11 @@ export async function renderSalary(root) {
   const ui = twoButtons(form.body, { save: 'Save payroll' });
   const ded = formLink('advance', 'Record a deduction');
   if (ded) form.body.append(formLine(ded));
+  /* An approved pay run writes the same line on the same account, so a second
+     salary for that month is asked about here, and a month typed here is left out
+     of the run. */
+  const run = formLink('pay-run', 'Let the app work the month out: Pay run');
+  if (run) form.body.append(formLine(run));
   /* One total a fleet is enough for Gross Profit; this page is one entry a
      driver (docs/MASTER-PLAN.md Stage 3). */
   const totals = formLink('monthly-totals', 'No names to hand? Type one total a fleet');

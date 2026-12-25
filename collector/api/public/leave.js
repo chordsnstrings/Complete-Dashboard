@@ -21,7 +21,7 @@ const around = (now) => { const [y, m] = now.split('-').map(Number); const N = [
 export async function renderLeave(root) {
   const m = askedMonth(); const at = await begin(root, `/api/pay/leave${m ? `?month=${m}` : ''}`, 'The leave list'); if (!at) return;
   const { vHost, tilesHost, d } = at;
-  if (d.shown === false) { await closedPage(root, at, d, { title: 'Leave', shows: ['Who is away, on which days, and why', 'The form to record leave or absence', 'What each line does to the month-end range of his pay'] }); return; }
+  if (d.shown === false) { await closedPage(root, at, d, { title: 'Leave', shows: ['Who is away today, who goes next, and every day away of a month', 'The form to record leave or absence', 'What each line does to the month-end range of his pay'] }); return; }
   const redraw = again(() => renderLeave(root), root); const live = d.rows.filter((r) => !r.undone_by);
   const now = live.filter((r) => r.from_day <= d.today && r.to_day >= d.today); const soon = live.filter((r) => r.from_day > d.today).sort((a, b) => a.from_day.localeCompare(b.from_day));
   lead(vHost, { claim: d.month === `${d.today.slice(0, 7)}-01` ? (d.away_today ? `${countOf(d.away_today, 'driver')} ${d.away_today === 1 ? 'is' : 'are'} away today.` : 'No driver is recorded as away today.') : live.length ? `${countOf(d.people, 'driver')} ${d.people === 1 ? 'has' : 'have'} days away in ${d.month_name}.` : `No leave is recorded for ${d.month_name}.`,

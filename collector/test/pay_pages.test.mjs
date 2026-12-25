@@ -3,7 +3,23 @@
    salik.js, fine.js, profitdriver.js, pay_ui.js; docs/MASTER-PLAN.md Stage 5),
    against mockapi.mjs, whose pay answers are the REAL routes over a made-up
    fleet (mock_pay.mjs). The sums and the money rules are proved without a
-   browser in pay_engine, pay_facts and pay_run. */
+   browser in pay_engine, pay_facts and pay_run. Here:
+     · each page answers its question in its first line, and a line that is not
+       in yet says why instead of showing nought;
+     · nothing is saved before the page said what saving does; the person who
+       prepared a rule, a run or a fine is not the one who approves it;
+     · with pay by driver not shown, no page names a driver beside his pay;
+     · nothing is wider than 390 px, in both builds, nor than 820.
+
+   PROVED BY TAKING THE CHANGE OUT (2026-12-25), each seen failing here:
+   cost_ui.js, the sentence of the check kept open     → folded behind a note
+   fine.js, the found driver added to the list         → back to "Choose"
+   payrun.js, the "Not in this run" panel              → who was left out unseen
+   driverpay.js, the reason on a line not in yet       → a bare dash
+   pay_ui.js dayOf(), read as another time zone        → tomorrow's date
+   pay_gate.js made to answer shown                    → names on ten pages
+   payrules.js, the plans as a statement of amounts    → 5 px wide at 390
+   SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';

@@ -16,7 +16,9 @@
      pay_routes.js, the Owner check out               → anybody opens it
      fine_routes.js, the other-person check out       → his own fine charged
      salik_routes.js and cost_routes.js, `paid` and `taken` out → tolls that
-       move under an approved run */
+       move under an approved run
+     salik_routes.js, the doubtful let back into `by` → a crossing on two rows
+     pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -137,6 +139,7 @@ console.log('\n4. Salik: cost = refunded + charged + left with the company, to t
   check('the three parts are the cost', s.complete && close(s.cost, 130) && add(s) === 13000 && close(s.charged, 32) && close(s.refunded, 80), s);
   check('and what is left is the sum of its reasons', Math.round(s.reasons.reduce((a, r) => a + r.amount, 0) * 100) === Math.round(s.left * 100) && close(s.reasons.find((r) => r.key === 'no_refund').amount, 8) && close(s.reasons.find((r) => r.key === 'nobody').amount, 10), s.reasons);
   check('driver by driver: One paid 112, had 80 back, and pays 32', ((r) => close(r.cost, 112) && close(r.refund, 80) && close(r.pays, 32) && r.waiting === 1)(s.by_driver.find((r) => r.person_id === 1)), s.by_driver);
+  check('no crossing is on two rows of the ladder: the rows are the statement', s.found.reduce((a, r) => a + r.crossings, 0) + s.doubtful.crossings === s.crossings && close(s.found.reduce((a, r) => a + r.amount, 0) + s.doubtful.amount, s.cost), [s.found, s.doubtful, s.crossings]);
   const x = await get(`/api/salik/doubtful?month=${M}`);
   check('two crossings wait: one with two names, one with none', x.rows.length === 2 && x.rows.find((r) => r.id === two).candidates.length === 2 && x.rows.find((r) => r.id === lone).state === 'nobody' && x.counts.ask === 1, x.rows);
   check('a driver\u2019s crossings, each with how it was found', ((c) => c.rows.length === 8 && close(c.total, 112) && c.rows.every((r) => /booking/i.test(r.how)))(await get(`/api/salik/crossings?person=1&month=${M}`)));
@@ -225,6 +228,7 @@ console.log('\n7. the month as the pages read it');
   const pr = await get(`/api/pay/profit?month=${M}`); const st = await get(`/api/finance/income-statement?from=${M}&to=${E}`);
   const tot = (k) => pr.rows.reduce((s, r) => s + (r[k] || 0), 0) + (pr.not_placed[k] || 0);
   check('profit per driver: every column and the row of nobody are the Income Statement', close(tot('net_revenue'), st.investors ? st.investors.net_revenue_and_fees : st.net_revenue) && close(tot('driver_pay'), -st.cost_of_revenue.lines.find((l) => l.key === 'driver_pay').value) && close(tot('salik_borne'), -st.cost_of_revenue.lines.find((l) => l.key === 'salik_paid').value), [pr.not_placed, pr.statement]);
+  check('a toll of a hotel job stands on the man who drove it, not on nobody', close(pr.rows.find((r) => r.person_id === 3).salik_borne, 8), [pr.rows.find((r) => r.person_id === 3), pr.not_placed]);
   check('a row with a part missing has no profit, and the reason', pr.rows.every((r) => (r.profit == null) === (r.missing.length > 0)) && pr.rows.some((r) => r.missing.length), pr.rows);
   check('an investor counts for his fixed amount only', ((i) => i.investor && i.net_revenue === null && /not typed/.test(i.missing[0]) && i.driver_pay === 0)(pr.rows.find((r) => r.person_id === 5)), pr.rows.find((r) => r.person_id === 5));
 }

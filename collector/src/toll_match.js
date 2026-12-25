@@ -64,7 +64,10 @@ export function whoHad({ at, bookings = [], held = [] }) {
   const after = done.filter((b) => b.from > at)[0];
   if (before && after && who(before) === who(after)) {
     const near = after.from - before.to <= APART_MS;
-    const span = `the booking before, which ended ${dubaiClock(before.to)}, and the one after, which began ${dubaiClock(after.from)}`;
+    /* The day is said when it is another day: "ended 13:02, began 08:11, more
+       than a day apart" over a crossing at 04:15 read as nonsense. */
+    const when = (t) => (dubaiDayOf(t) === dubaiDayOf(at) ? dubaiClock(t) : `${dubaiClock(t)} on ${new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })}`);
+    const span = `the booking before, which ended ${when(before.to)}, and the one after, which began ${when(after.from)}`;
     if (near) return one(2, STRONG, before, `The same driver had ${span}`, [before, after]);
     return one(2, 'suggested', before, `The same driver had ${span}, but they are more than a day apart`, [before, after]);
   }
