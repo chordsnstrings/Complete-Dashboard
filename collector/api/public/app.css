@@ -3555,6 +3555,10 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .depcheck { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--t6); cursor: pointer; }
 .depcheck input { width: 20px; height: 20px; }
 .depactions .btn:disabled { opacity: .42; cursor: not-allowed; }
+/* The floating chat button covers the right edge of a wide table: the hotel
+   accounts page keeps that strip free. */
+@media (min-width: 900px) { .chat-gutter { padding-right: 64px; } }
+.corp-leak .k { white-space: normal; overflow: visible; }
 .form-link { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .pay-filter, .pay-add { max-width: 340px; margin: 10px 0; }
 .tbl .depinput { min-width: 9em; }

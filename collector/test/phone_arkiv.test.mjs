@@ -925,10 +925,13 @@ console.log('\n4.9 · Sources: 00, every collector numbered and marked, and ever
      Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
-console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reasons in place of dashes');
+console.log('\n4.10 · Corporate: what hotels owe leads, a Gross Profit only where a real cost exists, reasons in place of dashes');
 {
+  /* Until 2026-12-25 the hero was "Kept on the channel": the fares less a
+     "cost" that is the same figure filed twice. It is what is still owed, as
+     of today, from the answer Hotels owed prints. */
   const key = '/api/corporate/summary?period=month&grain=auto';
-  const s = ans(key);
+  const s = ans(key); const owed = ans('/api/settlement/receivables?period=month&grain=auto').groups;
   const tiles = (pg) => pg.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.m-stat')]
     .map((t) => [t.querySelector('.l').textContent, { v: t.querySelector('.n').textContent,
       s: t.querySelector('.s')?.textContent || null, hero: t.classList.contains('hero'),
@@ -937,27 +940,27 @@ console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reas
   await p.open('corporate');
   const o = await outline(p.page);
   const t = await tiles(p);
-  check('00 heads the statement, then the tiles, then By property',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'sec:By property']), o.join(' → '));
-  const margin = Math.round(((s.revenue - s.cost) / s.revenue) * 100);
-  check(`the hero is what the channel kept: ${moneyOf(s.revenue - s.cost)}, its fares less its cost, ${margin}%`,
-    t['Kept on the channel']?.v === moneyOf(s.revenue - s.cost) && t['Kept on the channel'].hero
-      && t['Kept on the channel'].s === `${margin}% of the fares, after what the drivers were paid`, JSON.stringify(t['Kept on the channel']));
-  check(`…beside the cost the channel filed, ${moneyOf(s.cost)}`, t['Cost filed']?.v === moneyOf(s.cost), JSON.stringify(t['Cost filed']));
+  check('00 heads the statement, then the tiles, then By hotel',
+    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'sec:By hotel']), o.join(' → '));
+  const hotel = owed.find((g) => g.key === 'on_account').balance; const staff = owed.find((g) => g.key === 'salary').balance;
+  check(`the hero is what hotels and companies owe today: ${moneyOf(hotel)}`,
+    t['Owed by hotels, today']?.v === moneyOf(hotel) && t['Owed by hotels, today'].hero, JSON.stringify(t['Owed by hotels, today']));
+  check(`…with staff salaries apart, ${moneyOf(staff)}`, t['Owed from staff salaries, today']?.v === moneyOf(staff), JSON.stringify(t));
+  check('no real cost filed: Gross Profit is absent WITH the reason, and nothing says "kept" or what a driver was paid',
+    t['Gross Profit']?.na && /files the price of the ride as its cost/.test(t['Gross Profit'].v)
+      && !/Kept|driver was paid/.test(await p.page.evaluate(() => document.querySelector('.m-deck').textContent)), JSON.stringify(t['Gross Profit']));
   await p.close();
-  /* A channel that files no cost, and a window with no priced distance or
-     measured approach: every tile says why, none prints a bare dash. */
-  const noCost = { ...s, has_cost: false, cost: null, revenue_per_km: null, deadhead_km: null, deadhead_ratio_pct: null };
-  const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, noCost) });
+  /* A window with a real cost, and no priced distance or measured drive to
+     the pickup: the profit prints, and every empty tile says why. */
+  const other = { ...s, has_cost: true, cost: 60, costed_revenue: 100, costed_bookings: 1, gross_profit: 40, cost_absent_reason: null,
+    revenue_per_km: null, deadhead_km: null, deadhead_ratio_pct: null };
+  const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, other) });
   await q2.open('corporate');
   const u = await tiles(q2);
-  check('no cost filed: Kept is absent WITH the statement’s reason, and is not highlighted',
-    u['Kept on the channel']?.v === 'The channel reports a fare but no cost, so no margin can be taken from it.'
-      && u['Kept on the channel'].na && !(await q2.page.evaluate(() => !!document.querySelector('.m-stat.hero .hl'))),
-    JSON.stringify(u['Kept on the channel']));
-  check('…Per km and Unpaid approach say why they have no figure',
-    u['Per km']?.v === 'no priced booking in this window carries a distance'
-      && u['Unpaid approach']?.v === 'no booking in this window has its approach measured', JSON.stringify([u['Per km'], u['Unpaid approach']]));
+  check('a real cost filed: Gross Profit is the server’s figure', u['Gross Profit']?.v === moneyOf(40) && !u['Gross Profit'].na, JSON.stringify(u['Gross Profit']));
+  check('…Gross Revenue per km and Empty km to pickup say why they have no figure',
+    u['Gross Revenue per km']?.v === 'no booking here has a fare and a distance'
+      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Gross Revenue per km'], u['Empty km to pickup']]));
   await q2.close();
   const gone = { ...fixture, answers: { ...fixture.answers } };
   delete gone.answers[key];

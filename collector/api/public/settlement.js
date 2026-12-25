@@ -23,7 +23,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 import { heldText, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
-  landsCell, methodCols, methodFoot } from './money_parts.js';
+  landsCell, methodCols, methodFoot, ageingTable } from './money_parts.js';
 
 export const SETTLE_TABS = [
   { id: 'mix', label: 'How riders paid', ic: '◈' },
@@ -249,12 +249,7 @@ async function settleReceivables(host) {
   else {
     hbars(age.body, buckets.map((x) => ({ label: `${x.label} · ${countOf(x.trips, 'booking')}`, n: +x.amount || 0 })),
       { signed: false, color: '--mk-fill', valueFmt: (v) => money(v) });
-    age.body.append(tableFrom(groups.filter((x) => x.balance > 0), [
-      { label: 'Owed by', key: 'label', render: (x) => esc(x.label) },
-      ...buckets.map((k, i) => ({ label: k.label, key: `a${i}`, num: true, sortValue: (x) => x.ageing[i], render: (x) => esc(money(x.ageing[i])) })),
-      { label: 'Balance', key: 'balance', num: true, render: (x) => `<b>${esc(money(x.balance))}</b>` },
-    ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total', balance: esc(money(r.total)),
-      ...Object.fromEntries(buckets.map((k, i) => [`a${i}`, esc(money(k.amount))])) } }));
+    age.body.append(ageingTable(r));
   }
 
   /* ── who owes it, the two kinds apart ── */

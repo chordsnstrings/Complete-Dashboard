@@ -5,7 +5,7 @@
    GET /api/money/cash-held) and this file is its one drawing: the build line
    by line, the reasons it is "at most", and a driver's own row. A page that
    shows cash held takes both from here and does no sum of its own. */
-import { el, esc, statement, money, countOf, dateStr } from './ui.js';
+import { el, esc, statement, money, countOf, dateStr, tableFrom } from './ui.js';
 import { fmt } from './charts.js';
 import { href, personAddr } from './data.js';
 import { canOpenView } from './access.js';
@@ -90,3 +90,14 @@ export function methodCols(total) {
 export const methodFoot = (total) => ({ label: 'Total', revenue: esc(money(total.revenue)), share: total.revenue ? '100.0%' : '—',
   trips: fmt(total.trips), priced_trips: fmt(total.priced_trips),
   avg_fare: total.priced_trips ? esc(money(total.revenue / total.priced_trips, 'AED', 2)) : '—' });
+
+/** What is owed as of today, by who owes it and how old: the four ages add up to the balance. */
+export function ageingTable(r) {
+  const buckets = r.ageing?.buckets || [];
+  return tableFrom((r.groups || []).filter((x) => x.balance > 0), [
+    { label: 'Owed by', key: 'label', render: (x) => esc(x.label) },
+    ...buckets.map((k, i) => ({ label: k.label, key: `a${i}`, num: true, sortValue: (x) => x.ageing[i], render: (x) => esc(money(x.ageing[i])) })),
+    { label: 'Balance', key: 'balance', num: true, render: (x) => `<b>${esc(money(x.balance))}</b>` },
+  ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total', balance: esc(money(r.total)),
+    ...Object.fromEntries(buckets.map((k, i) => [`a${i}`, esc(money(k.amount))])) } });
+}

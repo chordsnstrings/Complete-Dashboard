@@ -4719,7 +4719,7 @@ const hotels = [
 ];
 const mixMethod = (method, settlement_class, label, meaning, lands_in, trips, priced_trips, revenue, km, platforms, foc_trips = 0) => (
   { method, settlement_class, label, meaning, lands_in, trips, priced_trips, foc_trips, revenue, km, platforms });
-const MIX_METHODS = [
+const ALL_MIX_METHODS = [
   mixMethod('card', 'card', 'Card', 'Charged to the rider’s card by the platform.', 'platform', 630, 20, 3400, 7900, ['uber']),
   mixMethod('wallet', 'wallet', 'Phone wallet or in the app', 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.', 'platform', 210, 0, null, 2600, ['bolt', 'uber']),
   mixMethod('off_platform', 'off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.', 'platform', 470, 450, 26100, 6100, ['uber']),
@@ -4734,7 +4734,10 @@ const MIX_CLASSES = [['card', 'Card', 'Charged to the rider’s card.'], ['walle
   ['off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.'], ['cash', 'Cash', 'The driver was handed money and is holding it until it is banked.'],
   ['on_account', 'Billed to a hotel or company', 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.'],
   ['salary', 'Taken from a salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.'], ['complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.']];
-app.get('/api/settlement/mix', (_, r) => r.json({
+/* ?platform=hotel answers the ways of paying a hotel booking has. */
+const HOTEL_METHODS = ['cash_driver', 'cash_supervisor', 'pos', 'on_account', 'salary', 'complimentary'];
+app.get('/api/settlement/mix', (req, r) => { const MIX_METHODS = req.query.platform === 'hotel' ? ALL_MIX_METHODS.filter((m) => HOTEL_METHODS.includes(m.method)) : ALL_MIX_METHODS;
+  r.json({
   total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'],
   pos_driver: { trips: 190, priced_trips: 190, revenue: 21400 },
   pos_card: { on_cash: 1200, from: '2026-08-01', to: '2026-11-21', absent: null },
@@ -4752,7 +4755,7 @@ app.get('/api/settlement/mix', (_, r) => r.json({
       revenue: priced ? add('revenue') : null, avg_fare: priced ? Math.round(add('revenue') / priced * 100) / 100 : null, km: add('km'), foc_trips: add('foc_trips'),
       platforms: [...new Set(ms.flatMap((m) => m.platforms))].sort(), last_at: new Date().toISOString() };
   }).sort((a, b) => b.trips - a.trips),
-}));
+}); });
 app.get('/api/settlement/cash-exposure', (_, r) => r.json({
   unvalued_by_platform: { uber: 2 },
   /* Two numbers, both true, both named: driver_count is PEOPLE (the tile) and
