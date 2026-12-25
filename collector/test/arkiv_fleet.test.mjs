@@ -1106,59 +1106,64 @@ if (want('sources')) {
   }
 }
 
-/* ══ #coverage ════════════════════════════════════════════════════════════ */
+/* ══ #coverage — "Missing days" ══════════════════════════════════════════════
+   Rewritten 2026-12-25 (side stage). Tried: missingDays() reading missing_days
+   again fails "a data set that stopped"; the extra trips summed over the weeks
+   as well fails "never added to them"; the charts drawn from one summed series
+   fails "one chart per source". */
 if (want('coverage')) {
   console.log('\n#coverage');
-  const gapTags = (page) => page.evaluate(() => [...document.querySelectorAll('#view .panel')].flatMap((p) => {
-    const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim());
-    const i = hs.indexOf('Was it asked for?');
-    return i < 0 ? [] : [...p.querySelectorAll('tbody tr')].map((tr) => ({ t: tr.children[i]?.textContent.trim(), cls: tr.children[i]?.querySelector('.pill, .tag')?.className || null }));
-  }));
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'coverage');
+    await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 7, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
     const all = answer('/api/coverage/calendar', (q) => q.from === '2000-01-01');
-    const holed = all.sources.filter((x) => x.missing_days > 0);
-    const f = await vfig(page);
-    check('00: the verdict over the whole record; its figure, the sources with a hole, not a tile (ruling 7)', s.vdctIn00 && f === n(holed.length)
-      && !('Sources with a hole' in s.values) && s.hero === 'Missing days, all history', JSON.stringify([f, Object.keys(s.values), s.hero]));
-    check('the missing days and the rows are the calendar\'s', s.values['Missing days, all history'] === n(all.sources.reduce((a, x) => a + x.missing_days, 0))
-      && s.values['Rows on record'] === n(all.sources.reduce((a, x) => a + x.total_rows, 0)), JSON.stringify(s.values));
-    check('no tile anywhere wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const heroes = await page.evaluate(() => document.querySelectorAll('#view .kpi.is-hero').length);
-    check('one hero on the page: the Uber check\'s tiles are a hero-less row', heroes === 1, String(heroes));
-    const win = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-window"]'); return p ? { svg: !!p.querySelector('svg'), cap: [...p.querySelectorAll('p.cap')].at(-1)?.textContent || '' } : null; });
-    check('the window\'s rows day by day, as one chart', !!win && win.svg && /rows over [\d,]+ day/.test(win.cap), JSON.stringify(win));
-    const sc = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Checked against Uber’s own report');
-      return p ? { dots: p.querySelectorAll('svg circle.sc-dot').length, ref: !!p.querySelector('svg .sc-ref') } : null; });
-    const ver = answer('/api/coverage/verified');
-    check('Uber says against we hold: a dot per window Uber answered, the line where they agree', sc && sc.ref && sc.dots === ver.windows.filter((w) => !w.error && w.uber_rows != null && w.our_rows != null).length, JSON.stringify(sc));
-    const g = await gapTags(page);
-    check('every gap answer an ink outline chip — "a request inside it failed" included', g.length > 0 && g.every((x) => x.cls === 'pill'), JSON.stringify(g.slice(0, 3)));
-    const ds = await bars(page, 'cov-datasets');
-    check('days with a reading, per dataset: a bar per source that wrote a day', ds.length >= all.sources.length, JSON.stringify(ds.map((b) => b.k)));
-    const H = s.heads;
-    check('order: 00 → the window → the Uber check → ours only → no earnings → datasets → … → the calendars → †', H[1] === 'Rows collected on each day of the window'
-      && H[2] === 'Checked against Uber’s own report' && H[3] === 'Rows we hold that Uber’s report does not list' && /^† /.test(H.at(-1))
-      && (await page.evaluate((src) => { const d = document.querySelector('[data-panel="cov-datasets"]'); const c = document.getElementById(`src-${src}`);
-        return !!(d && c && (d.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)); }, all.sources[0].source)), JSON.stringify(H));
     const cov = answer('/api/coverage');
-    const nm = (cov.earnings_gaps || []).reduce((a, r) => a + (+r.bookings_before || 0), 0);
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('†: bookings with no money (counted), ratings before we asked, a second count for any channel but Uber', (nm ? ab['Bookings with no money']?.fig === n(nm) : ab['Bookings with no money']?.none)
-      && !!ab['Ratings before we first asked'] && ab['A second count for any channel but Uber']?.fig === 'Uber only', JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    const ver = answer('/api/coverage/verified');
+    const lost = all.sources.reduce((x, r) => x + r.missing_to_date, 0);
+    check('00: missing trip days is the hero, over the whole record up to yesterday', s.hero === 'Missing trip days' && s.values['Missing trip days'] === n(lost), JSON.stringify([s.hero, s.values]));
+    const months = ver.windows.filter((w) => !w.error && w.kind !== 'week');
+    check('"Agreement" is two figures: the Uber trips we also hold, and the extra ones we hold', s.values['Uber trips we also hold'] === `${ver.agreement_pct}%`
+      && s.values['Extra trips we hold'] === n(months.reduce((x, r) => x + r.ours_only, 0)) && !Object.keys(s.values).some((l) => /agreement/i.test(l)), JSON.stringify(s.values));
+    const nm = (cov.earnings_gaps || []).reduce((x, r) => x + (+r.bookings_before || 0), 0);
+    check('the bookings with no statement are in the first band, with the dates', nm > 0 && s.values['Bookings with no earnings statement'] === n(nm)
+      && /to 8 Feb 2026/.test(s.subs['Bookings with no earnings statement'] || ''), JSON.stringify(s.subs));
+    check('a data set that stopped is counted: Yango earnings 11 days, CABMAN positions 8', s.values['Other missing days'] === '19' && /Yango earnings 11/.test(s.subs['Other missing days'] || ''), JSON.stringify([s.values['Other missing days'], s.subs['Other missing days']]));
+    check('no tile anywhere wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    check('one hero on the page: the Uber check\'s tiles are a hero-less row', (await page.evaluate(() => document.querySelectorAll('#view .kpi.is-hero').length)) === 1);
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line says how many days, whose, and what has no statement', new RegExp(`${n(lost)} trip days are missing from the whole record`).test(ans) && ans.includes(`${n(nm)} Uber bookings before 9 Feb 2026`), ans.slice(0, 260));
+    const win = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-window"]'); return { svg: p?.querySelectorAll('svg').length || 0, names: [...(p?.querySelectorAll('h4') || [])].map((h) => h.textContent) }; });
+    check('the chosen dates day by day: one chart per source, each under its name', win.svg === all.sources.length && new Set(win.names).size === all.sources.length, JSON.stringify(win));
+    const sets = await page.evaluate(() => [...document.querySelectorAll('[data-panel="cov-datasets"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')));
+    check('every data set has a row, trips and the rest; the one that stopped says since when', ['Uber trips', 'Hotel trips', 'CABMAN positions', 'Safety alerts', 'Yango earnings'].every((k) => sets.some((r) => r.startsWith(k)))
+      && /^Yango earnings.*21 of 32.*11 days.*11 days/.test(sets.find((r) => r.startsWith('Yango earnings')) || ''), JSON.stringify(sets.find((r) => r.startsWith('Yango earnings'))));
+    const sc = await page.evaluate(() => { const p = document.querySelector('[data-panel="cov-uber"]');
+      return p ? { dots: p.querySelectorAll('svg circle.sc-dot').length, ref: !!p.querySelector('svg .sc-ref') } : null; });
+    check('Uber says against we hold: a dot per report Uber answered, the line where they agree', sc && sc.ref && sc.dots === ver.windows.filter((w) => !w.error && w.uber_rows != null && w.our_rows != null).length, JSON.stringify(sc));
+    const mt = await page.evaluate(() => { const t = document.querySelector('[data-panel="cov-uber"] table'); return { rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent.trim())), foot: [...t.querySelectorAll('tfoot td, tfoot th')].map((c) => c.textContent.trim()) }; });
+    check('the check is one row per month, both fleets in it, and a total the weeks are never added to', mt.rows.length === new Set(months.map((w) => w.window_from)).size
+      && mt.foot.includes(n(months.reduce((x, r) => x + r.uber_rows, 0))) && mt.foot.includes(n(months.reduce((x, r) => x + r.our_rows, 0))), JSON.stringify(mt));
+    const why = await page.evaluate(() => [...document.querySelectorAll('#view .panel[id^="src-"]')].flatMap((p) => { const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()); const i = hs.indexOf('Why missing');
+      return i < 0 ? [] : [...p.querySelectorAll('tbody tr')].map((tr) => tr.children[i].textContent.trim()); }));
+    check('each gap says why it is missing, in words', why.length > 0 && why.every((w) => /^(The provider returned nothing|The request failed|Never requested)/.test(w)), JSON.stringify(why));
+    check('no date on the page is written as a database writes it', !/\b20\d\d-\d\d-\d\d\b/.test(await txtOf(page, '#view')), (await txtOf(page, '#view')).match(/.{20}\b20\d\d-\d\d-\d\d\b/)?.[0]);
+    const H = s.heads;
+    check('order: 00 → data sets → by day → Uber check → extra → no statement → … → the calendars → †', JSON.stringify(H.slice(1, 6)) === JSON.stringify(['Every data set, from its first day to yesterday',
+      'Bookings stored on each day, by source', 'Checked against Uber’s own report', 'Extra trips we hold', 'Bookings with no earnings statement']) && /^† /.test(H.at(-1)), JSON.stringify(H));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('†: bookings with no money (counted), ratings before we asked, a day that came half full', (nm ? ab['Bookings with no money']?.fig === n(nm) : ab['Bookings with no money']?.none)
+      && !!ab['Ratings before we first asked'] && ab['A day that came half full']?.fig === 'Uber only', JSON.stringify(s.abs.map((x) => [x.label, x.fig])));
     await ctx.close();
   }
   {
     /* The window's calendar unreadable (synthetic): the tile absent with its
-       reason, and the window chart says why it is not drawn. */
+       reason, and the charts say why they are not drawn. */
     const { ctx, page } = await open('arkiv', 'coverage', { fixtures: { '/api/coverage/calendar': (q, real) => (q.from === '2000-01-01' ? real : null) } });
+    await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 7, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
-    const k = Object.keys(s.na).find((l) => /^Missing days in the last/.test(l));
-    check('the window unreadable: its tile absent with the true reason', !!k && s.na[k] === 'the windowed calendar could not be read', JSON.stringify(s.na));
+    const k = Object.keys(s.na).find((l) => /^Missing trip days in the last/.test(l));
+    check('the window unreadable: its tile absent with the true reason', !!k && s.na[k] === 'the calendar for these dates could not be read', JSON.stringify(s.na));
     await ctx.close();
   }
   {

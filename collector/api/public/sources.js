@@ -17,7 +17,7 @@ import { dubaiDay } from './tz.js';
 import { api, href, currentGen, alive, MONTH_SHORT } from './data.js';
 import { answer } from './answers.js';
 import { sourceStates, retiredRuns, liveRuns, oldestData, collectionDebt, STATE_WORD, runName, runState, plainError, whyLost, WHY,
-  refusedAsTooOld, missingDays, missingTrips } from './source_health.js';
+  refusedAsTooOld, missingDays, missingTrips, heldRows, biggestGap } from './source_health.js';
 
 /* A state as a word: down in the negative colour with its "!", partly
    collected an outline chip, OK plain. Colour never says it alone. */
@@ -200,25 +200,6 @@ function runTable(runs) {
    count that stops at the newest row says nothing about the days since
    (api/coverage_gaps.js: CABMAN read "113 of 113, missing none" a fortnight
    after its last position). So every daily set is counted to yesterday. */
-const heldRows = (coverage, cal) => {
-  const c = coverage || {};
-  const byCal = Object.fromEntries((cal?.sources || []).map((s) => [s.source, s]));
-  const dc = c.dataset_calendar || {};
-  return [
-    ...(c.trips || []).map((r) => ({ what: `${sourceLabel(r.platform)} trips`, src: r.platform, n: r.n, from: r.from_ts, to: r.to_ts, cal: byCal[r.platform] })),
-    ...(c.earnings || []).map((r) => ({ what: `${sourceLabel(r.platform)} earnings`, n: r.n, from: r.from_day,
-      to: r.to_day_settled || r.to_day, day: true, accrual_days: r.accrual_days || 0, accrual_to: r.accrual_days ? r.to_day : null,
-      value: r.earnings ?? null, cal: dc[`earnings:${r.platform}`] })),
-    /* `collected_from`, when we began asking: a parked tracker's last position
-       is from April 2024, and that is not when this feed starts. Uber's rows
-       here are driver states, not positions. */
-    ...(c.telemetry || []).map((r) => ({ what: r.source === 'uber' ? 'Uber driver states' : `${sourceLabel(r.source)} positions`,
-      n: r.n, from: r.collected_from || r.from_ts, to: r.last_poll, cal: dc[`telemetry:${r.source}`] })),
-    ...(c.alerts || []).map((r) => ({ what: 'Safety alerts', n: r.n, from: r.from_ts, to: r.latest, cal: dc.alerts })),
-    ...(c.ledger || []).map((r) => ({ what: 'Yango ledger entries', n: r.n, from: r.from_ts, to: r.latest, cal: dc.ledger })),
-  ].map((r) => ({ ...r, cal: r.cal || null }));
-};
-const biggestGap = (c) => [...(c?.gaps || []), ...(c?.open_gap ? [{ ...c.open_gap, open: true }] : [])].sort((a, b) => b.days - a.days)[0] || null;
 function held(host, coverage, cal) {
   host.innerHTML = '';
   const rows = heldRows(coverage, cal);

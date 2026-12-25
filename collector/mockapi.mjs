@@ -5073,11 +5073,13 @@ app.get('/api/tiers/mix', (_, r) => r.json(
    exists for), and a window past Uber's retention that cannot be asked at all
    and must NOT read as a failure of ours. */
 app.get('/api/coverage/verified', (_, r) => {
-  const w = (fleet, from, to, uber, ours, err, kind = 'month') => ({
+  /* `extra`: trips we hold that Uber's report does not list, which the live
+     answer has in almost every month (864 over 32 on 2026-12-25). */
+  const w = (fleet, from, to, uber, ours, err, kind = 'month', extra = 0) => ({
     fleet_id: fleet, kind, window_from: from, window_to: to,
     verified_at: dayISO(1),
-    uber_rows: err ? null : uber, our_rows: err ? null : ours,
-    in_both: err ? null : ours, uber_only: err ? null : uber - ours, ours_only: 0,
+    uber_rows: err ? null : uber, our_rows: err ? null : ours + extra,
+    in_both: err ? null : ours, uber_only: err ? null : uber - ours, ours_only: err ? null : extra,
     agreement_pct: err || !uber ? null : Math.round((ours / uber) * 1000) / 10,
     outside_window: err ? null : 3, error: err || null, past_retention: !!err,
     /* Trips this fleet's report lists that we hold under the OTHER fleet's
@@ -5100,7 +5102,7 @@ app.get('/api/coverage/verified', (_, r) => {
     })(),
   });
   const windows = [
-    w('ecosine', '2026-07-01', '2026-07-31', 6703, 6703),
+    w('ecosine', '2026-07-01', '2026-07-31', 6703, 6703, null, 'month', 8),
     w('egari', '2026-07-01', '2026-07-31', 2952, 2952),
     w('ecosine', '2026-03-01', '2026-03-31', 17102, 4203),
     w('egari', '2026-03-01', '2026-03-31', 7788, 1862),

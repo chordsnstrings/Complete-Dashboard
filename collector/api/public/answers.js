@@ -704,6 +704,30 @@ export const RULES = {
       acts, none: 'Nothing to act on: every source is being read and no trip day is missing.' };
   },
 
+  /* #coverage — "Is anything missing from the record?"
+     data (coverage.js): { miss: missingTrips(), sources: the calendar's, rows:
+     heldRows(), ver: Uber's own answer, money: earnings_gaps } */
+  coverage({ miss, sources = [], rows = [], ver = null, money = [] } = {}, ctx) {
+    if (!miss || num(miss.days) == null) return absent('The day-by-day calendar did not load.');
+    const lost = num(ver?.trips_uber_has_that_we_never_stored);
+    const checked = ver && num(ver.measured_months);
+    const gap = money[0] && num(money[0].bookings_before) ? money[0] : null;
+    const text = `${miss.days ? `${C(miss.days, 'trip day')} ${plural(miss.days, 'is', 'are')} missing from the whole record (${
+      miss.by.slice(0, 3).map((x) => `${sourceLabel(x.source)} ${F(x.days)}`).join(', ')})` : 'No trip day is missing from the record'}${
+      checked ? (lost ? `, and ${C(lost, 'trip')} Uber lists ${plural(lost, 'is', 'are')} not in our data` : `, and no Uber trip is missing in ${C(checked, 'monthly report')} checked`) : ''}.${
+      gap ? ` ${C(gap.bookings_before, `${sourceLabel(gap.platform)} booking`)} before ${dateStr(gap.earnings_from)} ${plural(gap.bookings_before, 'has', 'have')} no statement behind ${plural(gap.bookings_before, 'it', 'them')}.` : ''}`;
+    const acts = [];
+    if (lost) acts.push(act(`${C(lost, 'trip')} Uber still serves: re-collect ${plural(lost, 'it', 'them')}`, ctx.href('settings')));
+    rows.filter((r) => r.cal && !r.cal.event_driven && num(r.cal.days_since_last) > 1).sort((a, b) => a.cal.days_since_last - b.cal.days_since_last).slice(0, 2)
+      .forEach((r) => acts.push(act(`${r.what}: nothing for ${C(r.cal.days_since_last, 'day')}`, ctx.href('coverage'), 'cov-datasets')));
+    const failed = sources.reduce((a, s) => a + (num(s.gaps_window_failed) || 0), 0);
+    if (failed) acts.push(act(`${C(failed, 'day')} missing because the request failed: re-collect`, ctx.href('settings')));
+    if (gap) acts.push(act(`Do not rest a figure before ${dateStr(gap.earnings_from)} on ${sourceLabel(gap.platform)}’s statements`, ctx.href('coverage'), 'cov-money'));
+    return { text,
+      basis: 'Basis: a day counts as held when it has at least one row, up to yesterday. Only Uber gives a report of its own to count ours against.',
+      acts, none: 'Nothing to act on: every daily data set has every day up to yesterday, and nothing Uber lists is missing.' };
+  },
+
   /* #settings — "Does every credential still work, and who can change them?"
      data (settings.js): { defs } from /api/settings, each with its expiry, and
      which may stay empty. Who may write is the page's own warning, from

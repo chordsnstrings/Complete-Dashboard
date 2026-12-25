@@ -350,6 +350,28 @@ export function missingTrips(calendar) {
   return { days: list.reduce((a, s) => a + s.days, 0), by: list.filter((s) => s.days).sort((a, b) => b.days - a.days), sources: list.length };
 }
 
+/* ── every data set the record holds, one row each ────────────────────────
+   For the table on Collection health and the one on Missing days: the same
+   rows, the same count of days up to yesterday. */
+export const heldRows = (coverage, cal) => {
+  const c = coverage || {};
+  const byCal = Object.fromEntries((cal?.sources || []).map((s) => [s.source, s]));
+  const dc = c.dataset_calendar || {};
+  return [
+    ...(c.trips || []).map((r) => ({ what: `${sourceLabel(r.platform)} trips`, src: r.platform, n: r.n, from: r.from_ts, to: r.to_ts, cal: byCal[r.platform] })),
+    ...(c.earnings || []).map((r) => ({ what: `${sourceLabel(r.platform)} earnings`, n: r.n, from: r.from_day,
+      to: r.to_day_settled || r.to_day, day: true, accrual_days: r.accrual_days || 0, accrual_to: r.accrual_days ? r.to_day : null,
+      value: r.earnings ?? null, cal: dc[`earnings:${r.platform}`] })),
+    /* `collected_from`, when we began asking: a parked tracker's last position
+       is from April 2024, and that is not when this feed starts. Uber's rows
+       here are driver states, not positions. */
+    ...(c.telemetry || []).map((r) => ({ what: r.source === 'uber' ? 'Uber driver states' : `${sourceLabel(r.source)} positions`,
+      n: r.n, from: r.collected_from || r.from_ts, to: r.last_poll, cal: dc[`telemetry:${r.source}`] })),
+    ...(c.alerts || []).map((r) => ({ what: 'Safety alerts', n: r.n, from: r.from_ts, to: r.latest, cal: dc.alerts })),
+    ...(c.ledger || []).map((r) => ({ what: 'Yango ledger entries', n: r.n, from: r.from_ts, to: r.latest, cal: dc.ledger })),
+  ].map((r) => ({ ...r, cal: r.cal || null }));
+};
+export const biggestGap = (c) => [...(c?.gaps || []), ...(c?.open_gap ? [{ ...c.open_gap, open: true }] : [])].sort((a, b) => b.days - a.days)[0] || null;
 /* "FMS telematics · Egari" — the fleet is half the identity of a hole. The live
    sentence printed "FMS telematics 14 Aug 2026 → 31 Aug 2026" twice in a row
    and read as a rendering bug; they are two different fleets.
