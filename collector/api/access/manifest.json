@@ -8425,7 +8425,8 @@
   ],
   "fleet": "narrow",
   "fleetRows": [
-   "rows"
+   "rows",
+   "off_list"
   ],
   "fleetKey": "fleet_id",
   "cap": null,

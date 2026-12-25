@@ -2728,6 +2728,9 @@ app.get('/api/vehicles/feeds', (_, r) => {
     accounts: { seat: ['ecosine'], fms_seat: ['ecosine', 'egari'], fms: ['ecosine', 'egari'] },
     totals: { vehicles: rows.length, fleets: { ecosine: 4, egari: 2 },
       seat: tally('seat'), fms_seat: tally('fms_seat'), fms: tally('fms') },
+    feeds: Object.fromEntries(['seat', 'fms_seat', 'fms'].map((f) => [f, { down: false, last_at: rows.map((x) => x[`${f}_at`]).filter(Boolean).sort().at(-1) }])),
+    in_service: { cars: rows.length + 1, listed: rows.length, days: 30 },
+    off_list: [{ plate: 'Q10012', fleet_id: 'ecosine', bookings: 9 }],
     rows,
   });
 });

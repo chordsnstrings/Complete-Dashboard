@@ -759,6 +759,23 @@ export function cabmanSeat({ rosterRows = [], last = [], fixes = [], bookings = 
   };
 }
 
+/* THE CARS THIS PAGE DOES NOT LIST.
+   ─────────────────────────────────────────────────────────────────────────
+   The list starts from the cars Uber marks ACTIVE: 126 on 24 December 2026,
+   on a fleet whose Vehicles page counted 139. A car that works only on Bolt,
+   on Yango or for the hotels was missing and nothing said so. A car is in
+   service here when Uber lists it as active OR it completed a booking on any
+   platform in the last 30 days; those outside Uber's list are named. $2 is
+   the one fleet of a reader whose access covers one, as in FEEDS_SQL. */
+export const IN_SERVICE_DAYS = 30;
+export const OFF_LIST_SQL = `
+  SELECT plate, min(fleet_id) AS fleet_id, count(*)::int AS bookings
+    FROM trip_norm
+   WHERE is_booking AND outcome = 'completed' AND plate IS NOT NULL
+     AND requested_at > now() - make_interval(days => $3::int) AND requested_at <= now()
+     AND ($2::text IS NULL OR fleet_id = $2) AND NOT (plate = ANY($1::text[]))
+   GROUP BY plate ORDER BY plate`;
+
 export function feedRoutes(app, { q, wrap }) {
   app.get('/api/vehicles/feeds', wrap(async (req, res) => {
     /* ONE FLEET'S CARS, for a reader whose access covers one fleet
@@ -853,6 +870,17 @@ export function feedRoutes(app, { q, wrap }) {
     for (const r of dark) noData.fleets[r.fleet_id || 'unknown'] = (noData.fleets[r.fleet_id || 'unknown'] || 0) + 1;
     const fleets = {};
     for (const r of out) fleets[r.fleet_id || 'unknown'] = (fleets[r.fleet_id || 'unknown'] || 0) + 1;
+    /* A FEED THAT IS DOWN, said once. The cars do not all go quiet on one day;
+       a feed or its login does. All 126 rows said "nothing from CABMAN for any
+       Ecosine car" while the table under them called 52 units silent, so one
+       failed connection read as 178 faults. `last_at` is the newest reading
+       any car on this list ever had from that feed. */
+    const health = Object.fromEntries(['seat', 'fms_seat', 'fms'].map((f) => {
+      const seen = out.filter((r) => r[`${f}_at`]);
+      return [f, { down: seen.length > 0 && count(f, true) === 0,
+        last_at: seen.reduce((a, r) => (!a || Date.parse(r[`${f}_at`]) > Date.parse(a) ? r[`${f}_at`] : a), null) }];
+    }));
+    const off = await q(OFF_LIST_SQL, [out.map((r) => r.plate), only, IN_SERVICE_DAYS]);
     /* The database's clock, which is the one the window was measured on. */
     const asOf = rows[0]?.as_of || (await q('SELECT now() AS as_of'))[0]?.as_of;
     res.json({
@@ -867,6 +895,9 @@ export function feedRoutes(app, { q, wrap }) {
         fms: { receiving: count('fms', true), not_receiving: count('fms', false) },
         no_data: noData,
       },
+      feeds: health,
+      in_service: { cars: out.length + off.length, listed: out.length, days: IN_SERVICE_DAYS },
+      off_list: off,
       rows: out,
     });
   }));

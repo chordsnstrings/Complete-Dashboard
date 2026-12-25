@@ -3800,3 +3800,8 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .mr-why{margin-top:14px}
 .mr-look{margin:0;padding-left:18px;line-height:1.7;font-size:var(--t6)}
 .mr-cars{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 16px;font-size:var(--t6)}
+/* The table of journeys (segments.js): the reason and the evidence under a
+   name keep a readable width instead of one word a line. */
+.seg-why{display:inline-block;min-width:16ch;max-width:26ch;white-space:normal}
+.seg-ev{display:block;min-width:24ch;white-space:normal;color:var(--grey-strong);font-size:var(--t5)}
+.seg-when{white-space:nowrap}
