@@ -25,6 +25,8 @@
      · andList for orList                             -> "none of three is said with or"
      · `none` always false in analyst.js              -> "no night of checks is not nought findings"
      · the Period column back                         -> "one period for all is said once"
+     · scope() out of the average's sentence          -> "one channel’s average is said to be that
+       channel’s"
      · whiteSpace left alone                          -> "the driver report fits a 1500 px screen" */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
@@ -125,6 +127,8 @@ const quiet = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips:
   const h = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx });
   check('a holiday marked in the table is not “no list of them is collected”', /Test Holiday/i.test(h.view) && /Public holidays 0 on a whole day; one is marked in the table/.test(h.view), tile(h, 'Public holidays'));
   const z = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx.map((c) => ({ ...c, is_holiday: false, holiday_name: null })) });
+  const y = await open('demand?days=15&platform=yango', { '/api/trips/daily': days, '/api/context': ctx });
+  check('one channel’s average is said to be that channel’s', /averaged \d+ bookings a day on Yango\./.test(y.view) && /averaged \d+ bookings a day\./.test(h.view), y.view.slice(0, 300));
   check('…and with none on record the tile says no list is held', /Public holidays Not held no list of them is collected/.test(z.view), tile(z, 'Public holidays'));
 }
 

@@ -317,7 +317,7 @@ function demandGlance({ vHost, tilesHost }, { days, w, prof, wk, clock, bookings
       : !w.days && w.liveIsToday ? `So far today the busiest hour is ${hh(peak.h)}.`
         : `Bookings peak at ${hh(peak.h)}${habit ? ` and on ${top.name}s` : ''}.`;
     const says = [];
-    if (perDay != null) says.push(`Over ${countOf(w.days, 'whole day')} the fleet averaged ${countOf(perDay, 'booking')} a day.`);
+    if (perDay != null) says.push(`Over ${countOf(w.days, 'whole day')} the fleet averaged ${countOf(perDay, 'booking')} a day${scope()}.`);
     else if (w.liveIsToday) says.push(`${countOf(soFar, 'booking')} so far today, to ${clock.hhmm} in Dubai.`);
     if (w.days && w.liveIsToday) says.push(`Today is not counted: ${fmt(soFar)} so far, to ${clock.hhmm}.`);
     if (lost) says.push(`${countOf(lost, 'day')} of these dates ${lost === 1 ? 'was' : 'were'} never collected and ${lost === 1 ? 'is' : 'are'} left out.`);
