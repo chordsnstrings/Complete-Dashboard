@@ -47,3 +47,12 @@ export async function tollsCharged(q, { from, to }) {
   const rows = await q(`SELECT person_id::text AS p, sum(amount)::text AS amount FROM driver_ledger_standing WHERE type_code = 'salik' AND effective_on BETWEEN $1::date AND $2::date GROUP BY 1`, [from, to]);
   return new Map(rows.map((r) => [Number(r.p), fils(r.amount)]));
 }
+
+/** One driver's own crossings in [from, to], each with its day, minute, car and
+    amount in fils: by the same rule as his toll cost above, so the list adds up
+    to it. No gate: his own page (api/me_routes.js) shows no places. */
+export async function crossingsOf(q, { person, from, to, noRefund = 'company' }) {
+  return (await q(`SELECT w.crossing_id::text AS id, to_char(w.crossed_day, 'YYYY-MM-DD') AS day, to_char(w.crossed_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS time, w.plate, w.amount::text AS amount FROM toll_whose w
+       WHERE w.crossed_day BETWEEN $1::date AND $2::date AND ${HIS} AND w.person_id = $4::bigint ORDER BY w.crossed_at DESC, w.crossing_id DESC`, [from, to, noRefund, person]))
+    .map((r) => ({ ...r, amount: fils(r.amount) }));
+}

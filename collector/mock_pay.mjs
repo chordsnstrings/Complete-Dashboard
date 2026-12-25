@@ -14,11 +14,14 @@
    until the process ends. PAY_BY_DRIVER=closed starts it as production is
    before signing in is required. */
 import { dubaiDay } from './api/public/tz.js';
+import { seedDriverPage, mountDriverPage } from './mock_me.mjs';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (d) => `${d.slice(0, 7)}-01`;
 
-async function build(people) {
+/* `access`: a real access layer in front, for the suites that need one
+   (test/driver_page.test.mjs). */
+export async function buildPractice(people, { access = null } = {}) {
   const [{ PGlite }, { applySchema }, { makeNetSplit }, facts, est, { matchTolls }, { pgliteTx }, { default: express }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/net_split.js'), import('./src/pay/facts.js'), import('./src/pay/estimate.js'), import('./src/toll_match.js'), import('./api/tx.js'), import('express')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
   const today = dubaiDay(); const THIS = first(today); const M = first(plus(THIS, -1)); const E = plus(THIS, -1); const from = plus(M, -62);
@@ -71,20 +74,25 @@ async function build(people) {
   const app = express(); app.use(express.json());
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_pay]', e.message.slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: e.message.slice(0, 200) }); });
   const deps = { q, wrap, tx: pgliteTx(pg), F: facts.F, W: facts.W };
+  /* The drivers' own page, before the staff's routes: its door stands in front. */
+  await seedDriverPage(q, P, { today });
+  const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
   for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
-  return app;
+  return { app, pg, q, P, today, THIS, M, ...me };
 }
 
 export function mountPayMocks(app, { people = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
   let made = null;
   const real = (req, res, next) => {
-    made = made || build(people);
-    made.then((a) => a(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
+    made = made || buildPractice(people);
+    made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
   };
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
-  app.post(/^\/api\/(pay|salik|fines)(\/|$)/, real);
+  app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
+  app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);
+  app.post(/^\/api\/(pay|salik|fines|me|driver-page|driver-questions)(\/|$)/, real);
 }

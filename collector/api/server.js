@@ -159,6 +159,12 @@ import { payRoutes } from './pay_routes.js';
 import { payRunRoutes } from './pay_run_routes.js';
 import { salikRoutes } from './salik_routes.js';
 import { fineRoutes } from './fine_routes.js';
+/* The driver's own page: his door, what he reads, and the office's side. */
+import { driverDoor } from './driver_door.js';
+import { meRoutes } from './me_routes.js';
+import { driverPageRoutes } from './driver_page_routes.js';
+import { practice as payPractice } from './pay_gate.js';
+import { sendSms } from '../src/smsala.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -345,6 +351,11 @@ app.use((req, res, next) => {
    `shellHash` is read through a getter: it is computed far below, with the
    static files, and is initialised long before anything can connect. */
 const requestBudget = makeRateLimiter({ log });
+/* A driver signed in on his own page opens /api/me/* and nothing else, this
+   address included (api/driver_door.js). It sends no text while the page is off,
+   and none at all on a server started for practice. */
+const door = driverDoor({ db: pool, tx: pgTx(pool), log, send: payPractice() ? null : sendSms });
+app.use(door.early);
 app.get('/api/health', makeHealth({
   migrating: () => !migrationsDone,
   frontend: () => shellHash,
@@ -362,6 +373,7 @@ app.use(requestBudget);
 /* WHO IS CALLING, AND MAY THEY HAVE THIS — before the cache (see the import). */
 const access = accessLayer({ db: pool, log });
 app.use(access.identify);
+app.use(door.stand);
 app.use(access.gate);
 /* After the gate, so a second send is allowed or refused like the first. */
 app.use(onceOnly());
@@ -406,7 +418,8 @@ const cache = responseCache({
    administrator"). The profile was cached by address, so the first
    administrator to open a person put that person's documents into the
    shared copy (security review, 2026-09-28). */
-const VARIES_BY_CALLER = ['/api/compliance/drivers', '/api/driver/profile', '/api/admin-mode'];
+/* /api/me/*: every answer is one driver's own. */
+const VARIES_BY_CALLER = ['/api/compliance/drivers', '/api/driver/profile', '/api/admin-mode', '/api/me/'];
 app.use('/api', (req, res, next) => (
   VARIES_BY_CALLER.some((p) => req.originalUrl.split('?')[0].startsWith(p))
     ? next()
@@ -7999,6 +8012,8 @@ payRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 payRunRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 salikRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 fineRoutes(app, { q, wrap, tx: pgTx(pool) });
+meRoutes(app, { q, wrap, tx: pgTx(pool) });
+driverPageRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
@@ -8196,6 +8211,8 @@ app.get('/.well-known/appspecific/com.tesla.3p.public-key.pem', (_req, res) => {
   return res.send(pem);
 });
 
+/* The driver's page, and every file under it: not there while it is off. */
+app.use('/me', door.page);
 app.use(express.static(join(__dir, 'public'), {
   etag: true,
   setHeaders(res, path) {

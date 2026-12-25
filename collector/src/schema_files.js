@@ -543,4 +543,8 @@ export const SCHEMA_FILES = [
      close with its second person and its frozen figures (docs/MASTER-PLAN.md
      Stage 9). */
   'schema_v171.sql',
+  /* The driver's own page: its one setting, who may use it, the languages a
+     person has confirmed, sign-in codes, driver sessions, and the questions
+     drivers ask about a line of their pay (docs/MASTER-PLAN.md Stage 6). */
+  'schema_v174.sql',
 ];

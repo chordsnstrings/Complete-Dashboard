@@ -14120,5 +14120,422 @@
   "fleetKey": "",
   "cap": "cost.record",
   "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/start",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. Which languages he can choose, whether a phone is signed in, and his own name."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/code",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "CT",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. A 6-digit code to the number the company holds. The same answer whether or not the number is known."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/sign-in",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "CT",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. The number and the code. 3 tries, 10 minutes, the newest code only."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/sign-out",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. Ends the session of this phone."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/pay",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "EARN",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. ?month=. His pay so far: the same row and the same lines as GET /api/pay/driver, with codes in place of the office's sentences."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/trips",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "EARN",
+   "PAY",
+   "VEH"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. ?month=. His completed trips. No addresses."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/charging",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. ?month=. His charges in kWh. No place."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/tolls",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "PAY",
+   "VEH"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. ?month=. His toll crossings and what they cost. No gate."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/account",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "CASH",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. His advances, deductions and corrections."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/fines",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "ACCUSE",
+   "PAY",
+   "VEH"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. Fines a named person decided he pays. A reason that names another driver is left out."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/payslips",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. His approved pay runs, and salaries recorded by hand."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/papers",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. When his papers end, from HR's latest list. No document numbers."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/questions",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. What he said is wrong, who answers and by when, and the answers. Marks the answers as read."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/questions",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. \"This is wrong\": a question about one of his own lines. It changes no figure."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-page",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_page_routes.js. Whether the drivers' own page is on, why not, who answers their questions, and which languages were confirmed and by whom. Names no driver."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-page/people",
+  "subject": "PAY",
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "people[].number"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "people[].category"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_page_routes.js. Every driver: is he on the list, can he sign in and if not why, the last two digits of the number a code goes to, and how many phones are signed in. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-page/setting",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/driver_page_routes.js. Turns the drivers' own page on or off, and names who answers. The route itself refuses anybody but a signed-in Owner, in every mode. Off signs every driver out."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-page/person",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/driver_page_routes.js. Puts drivers on the list of who may use the page, or takes them off and signs them out. Behind api/pay_gate.js. A check unless dry_run is false."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-page/language",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/driver_page_routes.js. A named person confirms the Arabic or the Urdu words, or the language is taken off. What was read is kept. Behind api/pay_gate.js. A check unless dry_run is false."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-questions",
+  "subject": "PAY",
+  "carries": [
+   "EARN",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/driver_page_routes.js. What drivers say is wrong with a line of their pay: the line and the amount as he saw it, his note, who answers and by when. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-questions/answer",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/driver_page_routes.js. Answers one question, once. Refused if the answer names another driver. It changes no figure. Behind api/pay_gate.js. A check unless dry_run is false."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-questions/pass",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/driver_page_routes.js. Gives one question to another named person, with a reason and a new day to answer by. Behind api/pay_gate.js. A check unless dry_run is false."
  }
 ]
