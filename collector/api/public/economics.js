@@ -631,7 +631,7 @@ async function driversTab(root) {
     { label: 'Drove, no fare', value: fmt(t.drove_unpaid), sub: 'completed trips, no fare on any', cohort: t.drove_unpaid ? 'unit-drove-unpaid' : null },
     { label: 'No completed trip', value: fmt(t.idle), sub: 'on the books, no trip completed', cohort: t.idle ? 'unit-earned-nothing' : null },
     { label: 'Revenue per Online Hour', ...(t.aed_per_measured_hour == null
-      ? (t.measured_hours_online > 0 && t.money_absent_reason ? { na: netWhy(t) } : { na: 'no online hours were measured for anyone in these dates', sub: 'Uber serves the last 31 days and nothing older' })
+      ? { na: 'no online hours were measured for anyone in these dates', sub: 'Uber serves the last 31 days and nothing older', ...(t.measured_hours_online > 0 ? { na: netWhy(t, 'no revenue to divide by those hours'), sub: '' } : {}) }
       : { value: money(t.aed_per_measured_hour), sub: `${fmt(t.people_with_availability || 0)} of ${countOf(t.people, 'driver')} measured, ${fmt(t.measured_hours_online)} hours` }) },
   ]);
   pageFoot({ colophon: [windowLabel(), countOf(D.rows.length, 'driver'), t.money == null ? `${T.NET_REVENUE} not measured` : `${money(t.money)} on drivers`] }, root);
