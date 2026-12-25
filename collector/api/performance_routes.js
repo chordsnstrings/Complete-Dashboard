@@ -35,7 +35,7 @@ import {
 } from './performance_sql.js';
 import { OFFER_CHANNELS } from './cancellation_sql.js';
 import { dubaiIso } from '../src/util.js';
-import { personNames } from './person_names.js';
+import { personNames, PERSON_SPINE } from './person_names.js';
 import { loadSettled, settledness, pairName } from './revenue_target.js';
 import { currentFleetScope, outsideFleetScope } from '../src/fleet_scope.js';
 
@@ -796,20 +796,22 @@ export function performanceRoutes(app, { q, wrap }) {
       return res.status(400).json({ error: 'id or person required' });
     }
     /* Resolve the requested platform id to the person key everything here
-       groups on. person_key on `trip` already carries the verified merge
-       register (sql/schema_v53.sql, generated from api/identity_map.js), so
-       both records of a merged person answer the same key — which is what
-       makes opening either account show one record rather than two halves. */
+       groups on: the person spine, then the merge register's stored key, then
+       the account (PERSON_SPINE, api/person_names.js), so every account of
+       one person answers the same key — which is what makes opening any of
+       them show one record rather than two halves. */
+    const keysOf = async (column, v) => (await q(
+      `WITH ${PERSON_SPINE}
+       SELECT DISTINCT coalesce(s.person, nullif(t.person_key, ''), t.driver_ext_id) AS pk
+         FROM trip t LEFT JOIN spine s ON s.external_id = t.driver_ext_id
+        WHERE t.${column} = $1`, [v])).map((r) => r.pk).filter(Boolean);
     let keys = [];
     if (personQ) {
-      keys = [personQ];
+      keys = [...new Set([personQ, ...await keysOf('person_key', personQ)])];
     } else if (String(id).startsWith('name:')) {
       keys = [String(id).slice(5)];
     } else {
-      const found = await q(
-        `SELECT DISTINCT coalesce(nullif(person_key, ''), driver_ext_id) AS pk
-           FROM trip WHERE driver_ext_id = $1`, [id]);
-      keys = found.map((r) => r.pk).filter(Boolean);
+      keys = await keysOf('driver_ext_id', id);
     }
     if (!keys.length) {
       return res.status(404).json({ error: 'unknown driver', id });
