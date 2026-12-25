@@ -79,6 +79,7 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
+import { recoveredReceived, recoveredToCome } from './unbooked_sql.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -1022,7 +1023,7 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
 /* The statement itself, from the fleet statement's top and the costs. A
    line that cannot be measured is null with its reason; Gross Profit is
    absent while any cost line is, and "at least" while charging is "at most". */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null }) {
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, recovered = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1047,7 +1048,9 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
     : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not ${missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so Gross Profit is not either` }
-      : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
+      /* Money received for unauthorized trips is revenue the platforms never
+         saw: beside Net Revenue, in Gross Profit, in no platform's column. */
+      : { value: r2(net + (recovered?.value || 0) + cost), at_least: lines.some((l) => l.at_most) };
   return {
     from, to, platform, fleet,
     by_platform: by,
@@ -1055,6 +1058,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     platform_commission: top.fees ?? null,
     tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
     net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
+    recovered_trips: recovered,
     cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
     /* What CAN be measured below Net Revenue today: Net Revenue less the
        charging cost. Salik paid has no feed, so Gross Profit itself waits on
@@ -1062,10 +1066,25 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     after_charging: net != null && cogs.charging?.value != null
       ? { value: r2(net + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
     gross_profit: gp,
-    gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / net) : null,
+    gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / (net + (recovered?.value || 0))) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
   };
+}
+
+/* RECOVERED TRIPS, the line under Net Revenue (docs/COMPANY-SYSTEM-PLAN.md
+   section 5A.7, MASTER-PLAN section 2). Money received for unauthorized trips,
+   in the month it arrived, with no commission — api/unbooked_sql.js is the one
+   place it is added up. It is its own line and in no platform's column, so
+   Gross Revenue and Net Revenue stay what they are on every other page. Money
+   agreed and not yet here is said in words and is in no total. */
+export async function recoveredLine(q, { from, to, platform = null, fleet = null }) {
+  if (platform) return { value: null, absent_reason: 'a recovered trip was booked on no platform, so it is in no platform’s figures' };
+  const [r, due] = await Promise.all([recoveredReceived(q, { from, to, fleet }), recoveredToCome(q, { fleet })]);
+  const held = r.held ? ` AED ${r.held.toLocaleString('en-US', { minimumFractionDigits: 2 })} more is left out: a booking was found for the same trip and nobody has chosen one yet.` : '';
+  if (r.amount == null) return { value: null, absent_reason: 'no money has been recorded for an unauthorized trip yet', to_come: due.still, to_come_trips: due.trips };
+  return { value: r.amount, trips: r.trips, held: r.held, to_come: due.still, to_come_trips: due.trips,
+    note: `${cnt(r.trips, 'trip')} paid for in these dates, with no commission.${due.still > 0 ? ` Agreed and not received yet, on any date: AED ${due.still.toLocaleString('en-US', { minimumFractionDigits: 2 })}, which is not revenue.` : ''}${held}` };
 }
 
 /* Who a driver-route request is about: a person id, or an account that
@@ -1233,7 +1252,11 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   }
 
   app.get('/api/money/where', wrap(async (req, res) => {
-    res.json(await whereStatement(range(req), { staleDays: req.query.stale_days }));
+    /* Beside the statement and in none of its sums: money for unauthorized
+       trips is its own line on the Income Statement (recoveredLine). */
+    const [from, to, platform, fleet] = range(req);
+    const [out, recovered] = await Promise.all([whereStatement(range(req), { staleDays: req.query.stale_days }), recoveredLine(q, { from, to, platform, fleet })]);
+    res.json({ ...out, recovered_trips: recovered });
   }));
 
   /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).
@@ -1244,8 +1267,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   app.get('/api/finance/income-statement', wrap(async (req, res) => {
     const p = range(req);
     const [from, to, platform, fleet] = p;
-    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet })]);
-    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet }));
+    const [w, cogs, recovered] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet }),
+      recoveredLine(q, { from, to, platform, fleet })]);
+    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet, recovered }));
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.

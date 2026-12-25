@@ -241,6 +241,15 @@ export async function renderWhere(root) {
     ], { compact: true }));
   }
   root.append(p2.panel);
+  /* Money for unauthorized trips, beside the statement and in none of its
+     sums: received is a line of its own on the Income Statement, and what is
+     agreed and not here yet is expected money, not revenue. */
+  const rec = d.recovered_trips;
+  if (rec && (rec.value || rec.to_come > 0)) {
+    root.append(el('p', 'cap where-recovered', `Unauthorized trips: ${rec.value == null ? 'no money received yet' : `${esc(aed(rec.value))} received in these dates`}`
+      + `${rec.to_come > 0 ? `, and ${esc(aed(rec.to_come))} agreed and not received yet, which is not revenue` : ''}. In none of the figures above. `
+      + `<a href="${esc(href('money-recovered'))}">Money recovered</a>`));
+  }
   if (canOpenView('settlement', 'receivables') && (P.owed_hotels?.value > 0 || (P.bank?.parts || []).some((x) => x.key === 'hotels'))) {
     root.append(hotelPaymentPanel(d, () => renderWhere(root)));
   }

@@ -141,6 +141,9 @@ import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 import { whereMoneyRoutes } from './where_money_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
+/* Unauthorized trips that become money: cases, decisions, what was received
+   (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+import { unbookedRoutes } from './unbooked_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -7680,6 +7683,7 @@ driverCategoryRoutes(app, { q, wrap });
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
 garageRoutes(app, { q, wrap, tx: pgTx(pool) });
+unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

@@ -76,7 +76,12 @@ export const VERSION_SQL =
           /* d: a salary entry moves Driver pay on the Income Statement
              (REV1), and no collection run or rollup does — count and newest
              id, so a reversal moves it too. */
-          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d`;
+          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d,
+          /* u: a decision about an unauthorized trip moves the recovered trips
+             on the Income Statement without an entry in the ledger — choosing
+             the trip or the booking lets its money count, or stops it. Every
+             decision writes one history line, and none is ever removed. */
+          (SELECT coalesce(max(id), 0)::text FROM unbooked_case_event) AS u`;
 
 /* Bounded by bytes, not by entry count.
    400 entries was the first guess and it was wrong in both directions: the
@@ -154,6 +159,9 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the unauthorized trips people decide about (api/unbooked_routes.js):
+     every page of them is read again straight after a save. */
+  '/api/unbooked/',
   /* …and PowerDrive's wallets (api/charging_routes.js, 2026-11-03), whose
      "Wallets to confirm" queue is answered by a click on the Charging page —
      the same failure, a confirmed pair redrawn as still waiting. The four
@@ -389,7 +397,10 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
     try {
       const { rows } = await pool.query(VERSION_SQL);
       const iso = (v) => (v?.toISOString ? v.toISOString() : String(v ?? '-'));
-      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}`;
+      /* d and u as well: `d` was read by the statement above and left out of
+         this line, so a salary entered on Monthly payroll did not reach a
+         cached Income Statement until the next collection run. */
+      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}|${rows[0]?.d ?? '-'}|${rows[0]?.u ?? '-'}`;
     } catch {
       /* If we cannot tell whether the data moved, assume it did. Serving a
          known-good answer would be faster and might be wrong, and no cache is

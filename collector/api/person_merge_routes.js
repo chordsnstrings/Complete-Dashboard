@@ -33,6 +33,7 @@ import { signedInActor } from './access/actor.js';
 import { mergedIds } from './identity_map.js';
 import { followPersonFold } from '../src/charging_links.js';
 import { followCategoryFold } from '../src/driver_category.js';
+import { followCaseFold } from '../src/unbooked_cases.js';
 
 const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
 
@@ -117,6 +118,9 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       /* …and the dropped person's category history, overrides and tier
          months (src/driver_category.js followCategoryFold). */
       await followCategoryFold(tq, keep, [drop]);
+      /* …and the unauthorized-trip cases that name them, with their money
+         (its rows in the driver's account moved above). */
+      await followCaseFold(tq, keep, [drop]);
       /* The dropped row goes only once nothing points at it. */
       await tq(`DELETE FROM driver WHERE id = $1`, [drop]);
       return { moved: moving.length,

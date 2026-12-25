@@ -19,6 +19,7 @@ export const T = Object.freeze({
   TOLLS: 'Tolls (Salik)',
   REFUNDS: 'Refunds & Adjustments',
   NET_REVENUE: 'Net Revenue',
+  RECOVERED_TRIPS: 'Recovered trips',
   COST_OF_REVENUE: 'Cost of Revenue',
   CHARGING_COST: 'Charging cost',
   DRIVER_PAY: 'Driver pay',
@@ -32,6 +33,8 @@ export const T = Object.freeze({
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
   AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
+  // ── unauthorized trips ────────────────────────────────────────────────
+  LOST_REVENUE: 'Estimated lost revenue',
 });
 
 export const DEF = Object.freeze({
@@ -41,17 +44,19 @@ export const DEF = Object.freeze({
   [T.TOLLS]: 'Salik and toll roads the riders paid back through the platform.',
   [T.REFUNDS]: 'Refunds, reimbursements and platform corrections credited to the fleet.',
   [T.NET_REVENUE]: 'Gross Revenue less Platform Commission, plus Tips, Tolls and Refunds: what the fleet keeps from the trips.',
+  [T.RECOVERED_TRIPS]: 'Money received for unauthorized trips, in the month it arrived. No platform took a commission.',
   [T.COST_OF_REVENUE]: 'The direct cost of running the trips that FleetMirror holds: charging, driver pay, Salik the fleet pays.',
   [T.CHARGING_COST]: 'PowerDrive charging sessions, including the VAT paid on them (it goes to the government and is not reclaimed).',
   [T.DRIVER_PAY]: 'Salary recorded on Monthly payroll for these dates.',
   [T.SALIK_PAID]: 'Salik tolls the fleet itself pays.',
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',
-  [T.GROSS_PROFIT]: 'Net Revenue less Cost of Revenue.',
-  [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue.',
+  [T.GROSS_PROFIT]: 'Net Revenue and Recovered trips, less Cost of Revenue.',
+  [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue and Recovered trips.',
   [T.CASH_DRIVERS]: 'Cash fares drivers took, less what they handed in and what was paid by card.',
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
   [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',
+  [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
 });
 
 /* Retired money labels: a page that has moved to this list must not show

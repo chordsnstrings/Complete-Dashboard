@@ -503,4 +503,8 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* Unauthorized trips that become money: cases, their history, what was
+     received, known places, the rules, and a book of its own in the driver's
+     account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  'schema_v161.sql',
 ];
