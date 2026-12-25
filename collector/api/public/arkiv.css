@@ -1682,6 +1682,7 @@
 :root[data-skin="arkiv"] .lg-s.lg-todo{background:var(--w-ink)}
 :root[data-skin="arkiv"] .lg-s.lg-ink{background:var(--ink)}
 :root[data-skin="arkiv"] .lg-s.lg-grey{background:var(--grey)}
+:root[data-skin="arkiv"] .lg-s.lg-hatch{border-color:var(--ink);background:repeating-linear-gradient(45deg,var(--ink) 0 1px,transparent 1px 4px)}
 :root[data-skin="arkiv"] .lg-s.lg-line{height:2px;background:var(--c-fms)}
 :root[data-skin="arkiv"] .fold{border-top:1px solid var(--hair);margin-top:18px;padding-top:10px}
 :root[data-skin="arkiv"] .fold>summary{cursor:pointer;font-size:var(--t6);color:var(--ink-2);width:max-content;max-width:100%}

@@ -614,6 +614,73 @@ if (want('driver-unauthorized')) {
   }
 }
 
+/* ══ #online-hours ════════════════════════════════════════════════════════
+   The side stage's page (2026-12-25). Its server half is
+   test/online_hours.test.mjs. REVERSION (run that day, with onlinehours.js of
+   baff321 back): 17 of the 19 here fail; the two that stay are the sideways
+   scroll at 390 and "no page error". */
+if (want('online-hours')) {
+  console.log('\n#online-hours');
+  const h1 = (v) => (+v).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const hh = (h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`;
+  /* One day half in the live feed: 741.1 hours of which 529.9 are confirmed,
+     the audit's own pair, whatever the clock says when this runs. */
+  const people = [['Test Driver One', 0], ['Test Driver Two', 1], [null, 2]].map(([name, i]) => ({ driver_ext_id: `acc-${i}`, name, fleet_id: 'ecosine',
+    minutes: Array.from({ length: 24 }, (_, h) => (h >= 8 + i && h < 18 ? 60 : 0)), live: Array.from({ length: 24 }, (_, h) => h >= 16 && h < 18),
+    total_min: (10 - i) * 60, first_hour: 8 + i, last_hour: 17, first_at: i === 2 ? null : `2026-12-24T0${8 + i - 4}:12:00+00:00`, last_at: '2026-12-24T13:55:00Z', online_now: i === 0, on_trip_min: 90 }));
+  const hours = Array.from({ length: 24 }, (_, h) => {
+    if (h >= 18) return { hour: h, state: 'future', drivers: null, online_h: null, live_h: 0, avg_online: null, measured_min: 0, confirmed_h: null, trips: null, on_trip_h: null };
+    const live = h >= 16, n = h < 8 ? 0 : h === 17 ? 79 : 40 + h;
+    return { hour: h, state: h === 16 ? 'recorded+live' : live ? 'live' : 'recorded', drivers: n, online_h: n * 0.9, live_h: live ? n * 0.5 : 0, avg_online: n * 0.9, measured_min: 60,
+      confirmed_h: h < 17 ? n * 0.4 : null, trips: h < 17 ? 9 : null, on_trip_h: h < 17 ? n * 0.1 : null };
+  });
+  const day = (_q, real) => ({ ...real, hours, drivers: people, absent_why: null, confirmed_to: '2026-12-24T12:18:00Z', timeline_to: '2026-12-24T12:18:00Z',
+    totals: { drivers: 84, online_h: 741.1, confirmed_h: 529.9, provisional_h: 211.2, trips: 153, on_trip_h: 180.2, utilization_pct: 34, peak_hour: 17, peak_drivers: 79 } });
+  const { ctx, page, answer } = await open('arkiv', 'online-hours', { fixtures: { '/api/online/hours': day } });
+  await page.waitForFunction(() => document.querySelector('.oh-range tbody tr'), null, { timeout: 15000 }).catch(() => {});
+  const s = await shape(page);
+  const R = answer('/api/online/hours/range');
+  const claim = await txtOf(page, '#view .cband .vdct-claim');
+  check('the first line answers: how many came online, the peak and when, the hours so far',
+    /84 Uber accounts came online\. The peak was 79 at 17:00–18:00, with 741\.1 hours online so far/.test(claim), claim);
+  check('one figure with its split: 529.9 confirmed + 211.2 provisional', s.values['Online Hours'] === '741.1 h'
+    && s.subs['Online Hours'] === '529.9 confirmed + 211.2 provisional', JSON.stringify(s.subs));
+  check('a peak that rests on the live feed says it is provisional', s.values['Peak hour'] === '17:00–18:00' && /79 accounts online, provisional/.test(s.subs['Peak hour']), s.subs['Peak hour']);
+  check('the hero counts accounts and says so', s.hero === 'Uber accounts online' && /two accounts counts twice/.test(s.subs[s.hero]), JSON.stringify([s.hero, s.subs[s.hero]]));
+  check('Utilization is over the confirmed hours', s.values.Utilization === '34%' && s.subs.Utilization.startsWith('180.2 of 529.9 confirmed hours'), s.subs.Utilization);
+  const ch = await txtOf(page, '[data-panel="oh-chart"]');
+  check('the chart says what solid and hatched mean, and what its axis is', /solid: confirmed by Uber/.test(ch) && /hatched: provisional, from the live feed/.test(ch) && /Up the side: accounts online/.test(ch), ch.slice(0, 200));
+  const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="oh-hours"] table'); const x = (n) => n.innerText.replace(/\s+/g, ' ').trim();
+    return { heads: [...t.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)), foot: [...t.querySelectorAll('tfoot tr > *')].map(x) }; });
+  check('each hour: one column of hours, the trips and the time on them, and its source in a reader\'s words', JSON.stringify(T.heads)
+    === JSON.stringify(['Hour', 'Uber accounts online', 'Online Hours (h)', 'Trips completed', 'Hours on a trip (h)', 'Utilization', 'Source']), JSON.stringify(T.heads));
+  check('…Confirmed, Mixed, Provisional', T.rows[8][6] === 'Confirmed' && T.rows[16][6] === 'Mixed' && T.rows[17][6] === 'Provisional', JSON.stringify([T.rows[8], T.rows[16], T.rows[17]]));
+  check('…a provisional hour has no trips and no Utilization, not a zero', T.rows[17].slice(3, 6).every((x) => x === '—'), JSON.stringify(T.rows[17]));
+  check('…and the last row is the day', T.foot[2] === '741.1' && T.foot[3] === '153' && T.foot[5] === '34%', JSON.stringify(T.foot));
+  const P = await page.evaluate(() => [...document.querySelectorAll('.oh-grid tbody tr')].map((r) => [...r.cells].slice(0, 5).map((c) => c.innerText.trim())));
+  check('every account: first and last online to the minute, time on a trip, "online now" for the ones who are',
+    JSON.stringify(P[0]) === JSON.stringify(['Test Driver One', '10.0', '1.5', '08:12', 'online now']) && P[1][3] === '09:12' && P[1][4] === '17:55', JSON.stringify(P));
+  check('…and the hour alone where the minute is not held', P[2][0] === 'unnamed account' && P[2][3] === '10:00', JSON.stringify(P[2]));
+  const keys = await page.evaluate(() => [...document.querySelectorAll('#view .hm-key')].map((k) => k.textContent.replace(/\s+/g, ' ').trim()));
+  const max = Math.max(...R.days.flatMap((x) => x.drivers || [0]));
+  check('both grids say what a shade is worth', keys.length === 2 && /^0 ?60 min ?online in the hour$/.test(keys[0]) && new RegExp(`^0 ?${max} ?accounts online in the hour$`).test(keys[1]), JSON.stringify(keys));
+  const D = await page.evaluate(() => ({ heads: [...document.querySelectorAll('.oh-range thead th')].slice(0, 3).map((x) => x.innerText.trim()),
+    first: [...document.querySelector('.oh-range tbody tr').cells].slice(0, 3).map((x) => x.innerText.trim()),
+    foot: [...document.querySelectorAll('.oh-range tfoot tr')].map((r) => [...r.cells].slice(0, 3).map((x) => x.innerText.replace(/\s+/g, ' ').trim())) }));
+  const whole = R.days.filter((x) => x.drivers && x.complete), week = whole.slice(-7), mean = (f) => h1(week.reduce((a, x) => a + f(x), 0) / week.length);
+  check('the days: units in the headings, and an unfinished day says how far it is confirmed', JSON.stringify(D.heads) === JSON.stringify(['Day', 'Peak drivers online', 'Online Hours (h)'])
+    && /confirmed to \d\d:\d\d$/.test(D.first[2]), JSON.stringify(D));
+  check('…and an average week', JSON.stringify(D.foot[0]) === JSON.stringify(['Average, last 7 whole days', mean((x) => x.peak), mean((x) => x.total_h)]), JSON.stringify(D.foot));
+  const txt = await txtOf(page, '#view');
+  check('no "timeline", no "driver-hours", no "live feed" as a source', !/driver-hours|timeline \+ live|Timeline reached|Online at once/i.test(txt), (txt.match(/.{20}(driver-hours|Timeline reached|Online at once).{20}/i) || [])[0]);
+  const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+  check('† confirmed up to when, and the platforms that never say', !!ab['Confirmed up to']?.fig && !!ab['Online on the other platforms']?.none, JSON.stringify(s.abs));
+  await ctx.close();
+  const ph = await open('arkiv', 'online-hours', { width: 390, fixtures: { '/api/online/hours': day } });
+  check('#online-hours at 390: nothing scrolls sideways', (await shape(ph.page)).overflowX <= 0);
+  await ph.ctx.close();
+}
+
 /* ══ #online-time ═════════════════════════════════════════════════════════ */
 if (want('online-time')) {
   console.log('\n#online-time');

@@ -24,7 +24,7 @@
    response says so in `basis`. */
 import { winDays } from './window.js';
 import { dubaiIso } from '../src/util.js';
-import { LIVE_HOURS_SQL } from './online_hours_sql.js';
+import { LIVE_HOURS_SQL, FIRST_LAST_SQL, ON_TRIP_SQL } from './online_hours_sql.js';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dubaiToday = () => dubaiIso();
@@ -107,13 +107,21 @@ export function onlineHoursRoutes(app, { q, wrap }) {
     const live = liveTo > liveFrom
       ? await q(LIVE_HOURS_SQL, [new Date(liveFrom).toISOString(), new Date(liveTo).toISOString(), fleet])
       : [];
+    /* The exact first and last minute, and what the time was used for, both
+       from the confirmed hours only. */
+    const confirmedTo = recTo != null && recTo > d0 ? new Date(Math.min(d1, now, recTo)).toISOString() : null;
+    const [spans, used] = confirmedTo ? await Promise.all([
+      q(FIRST_LAST_SQL, [new Date(d0).toISOString(), new Date(d1).toISOString(), fleet]),
+      q(ON_TRIP_SQL, [day, fleet, confirmedTo]),
+    ]) : [[], []];
 
     const nameOf = new Map(names.map((n) => [n.driver_ext_id, n.name]));
     const people = new Map();
     const person = (id, fleetId) => {
       if (!people.has(id)) {
         people.set(id, { driver_ext_id: id, name: nameOf.get(id) || null, fleet_id: fleetId || null,
-          minutes: Array(24).fill(0), live_minutes: Array(24).fill(0), open_minutes: Array(24).fill(0) });
+          minutes: Array(24).fill(0), live_minutes: Array(24).fill(0), open_minutes: Array(24).fill(0),
+          first_at: null, last_at: null, live_last: null });
       }
       return people.get(id);
     };
@@ -125,7 +133,26 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       p.minutes[r.hour] += r.online_min;
       p.open_minutes[r.hour] += r.open_min;
     }
-    for (const r of live) person(r.driver_ext_id, r.fleet_id).live_minutes[r.hour] += r.online_min;
+    const ms = (v) => (v == null ? null : new Date(v).getTime());
+    const reach = (p, a, b) => {
+      if (a != null && (p.first_at == null || a < p.first_at)) p.first_at = a;
+      if (b != null && (p.last_at == null || b > p.last_at)) p.last_at = b;
+    };
+    /* Only for an account the hours already hold: the spans are a second read
+       of the same record and must not add a person to it. */
+    for (const s of builtForDay ? spans : []) if (people.has(s.driver_ext_id)) reach(people.get(s.driver_ext_id), ms(s.first_at), ms(s.last_at));
+    for (const r of live) {
+      const p = person(r.driver_ext_id, r.fleet_id);
+      p.live_minutes[r.hour] += r.online_min;
+      reach(p, ms(r.first_at), ms(r.last_at));
+      p.live_last = Math.max(p.live_last ?? 0, ms(r.last_at) ?? 0);
+    }
+    const tripBy = new Map();
+    const hourUse = Array.from({ length: 24 }, () => ({ trip_min: 0, trips: 0 }));
+    for (const u of used) {
+      hourUse[u.hour].trip_min += u.trip_min; hourUse[u.hour].trips += u.trips;
+      tripBy.set(u.driver_ext_id, (tripBy.get(u.driver_ext_id) || 0) + u.trip_min);
+    }
 
     /* Each hour: which source it rests on, and how much of it is measured.
        The timeline's minutes end where its last run ended (toMs) and the live
@@ -135,7 +162,7 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       const he = hs + 3600e3;
       if (hs >= now) {
         return { hour: h, state: 'future', drivers: null, drivers_live_only: 0, online_h: null, live_h: 0,
-          avg_online: null, measured_min: 0 };
+          avg_online: null, measured_min: 0, confirmed_h: null, trips: null, on_trip_h: null };
       }
       const elapsed = (Math.min(he, now) - hs) / 60000;
       const recMin = recTo == null ? 0 : Math.max(0, Math.min(he, now, recTo) - hs) / 60000;
@@ -161,6 +188,11 @@ export function onlineHoursRoutes(app, { q, wrap }) {
         online_h: none ? null : r1((mins + liveMins) / 60), live_h: r1(liveMins / 60),
         avg_online: covered > 0 ? r1((mins + liveMins) / covered) : null,
         measured_min: Math.round(covered),
+        /* The part of it Uber's timeline has confirmed, and what that part was
+           used for. Null, not 0, where nothing is confirmed. */
+        confirmed_h: recMin > 0 ? r1(mins / 60) : null,
+        trips: recMin > 0 ? hourUse[h].trips : null,
+        on_trip_h: recMin > 0 ? r1(hourUse[h].trip_min / 60) : null,
       };
     });
 
@@ -169,6 +201,11 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       return { driver_ext_id: p.driver_ext_id, name: p.name, fleet_id: p.fleet_id,
         minutes: per, live: p.live_minutes.map((m) => m > 0),
         total_min: Math.round(per.reduce((a, b) => a + b, 0)),
+        first_at: p.first_at == null ? null : new Date(p.first_at).toISOString(),
+        last_at: p.last_at == null ? null : new Date(p.last_at).toISOString(),
+        /* Online at the live feed's last look, not five minutes ago. */
+        online_now: p.live_last != null && liveTo >= now - 1000 && p.live_last >= liveTo - 5 * 60000,
+        on_trip_min: confirmedTo ? Math.round(tripBy.get(p.driver_ext_id) || 0) : null,
         first_hour: per.findIndex((m) => m > 0), last_hour: 23 - [...per].reverse().findIndex((m) => m > 0) };
     }).sort((a, b) => b.total_min - a.total_min || String(a.name).localeCompare(String(b.name)));
 
@@ -176,10 +213,21 @@ export function onlineHoursRoutes(app, { q, wrap }) {
     const measured = hours.some((x) => x.measured_min > 0);
     const anyone = list.some((p) => p.total_min > 0);
     const liveRead = liveTo > liveFrom;
+    /* THE DAY'S HOURS, AND THEIR SPLIT. The page printed 741.1 for a day its
+       own list of days called 529.9: this route adds the live feed's hours to
+       the timeline's and the other reads the timeline alone, and neither said
+       so. Both parts are sent, summed from the minutes themselves (the total
+       was a sum of each driver's whole minutes, up to half an hour adrift over
+       a hundred drivers), so the parts add up to the total and the confirmed
+       part is the other route's figure for the day. */
+    const sum = (k) => [...people.values()].reduce((a, p) => a + p[k].reduce((x, m) => x + m, 0), 0) / 60;
+    const confirmedH = r1(sum('minutes')), onlineH = r1(sum('minutes') + sum('live_minutes'));
+    const tripH = r1(hourUse.reduce((a, u) => a + u.trip_min, 0) / 60);
     res.json({
       day, fleet, platform: 'uber',
       timeline_to: toMs ? new Date(toMs).toISOString() : null,
       recorded_to: recTo ? new Date(recTo).toISOString() : null,
+      confirmed_to: confirmedTo,
       built_at: built?.at || null, built_from: built?.from || null,
       live_from: liveRead ? new Date(liveFrom).toISOString() : null,
       live_to: liveRead ? new Date(liveTo).toISOString() : null,
@@ -187,10 +235,16 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       /* Nothing measured is no figure, never a zero. */
       totals: measured ? {
         drivers: list.filter((p) => p.total_min > 0).length,
-        online_h: r1(list.reduce((a, p) => a + p.total_min, 0) / 60),
+        online_h: onlineH,
+        confirmed_h: confirmedTo ? confirmedH : null,
+        provisional_h: r1(onlineH - confirmedH),
+        trips: confirmedTo ? hourUse.reduce((a, u) => a + u.trips, 0) : null,
+        on_trip_h: confirmedTo ? tripH : null,
+        utilization_pct: confirmedTo && confirmedH > 0 ? Math.round((tripH / confirmedH) * 100) : null,
         peak_hour: hours.reduce((b, x) => (x.drivers != null && (b == null || x.drivers > b.drivers) ? x : b), null)?.hour ?? null,
         peak_drivers: Math.max(0, ...hours.map((x) => x.drivers || 0)),
-      } : { drivers: null, online_h: null, peak_hour: null, peak_drivers: null },
+      } : { drivers: null, online_h: null, confirmed_h: null, provisional_h: null, trips: null, on_trip_h: null,
+        utilization_pct: null, peak_hour: null, peak_drivers: null },
       absent_why: before
         ? 'Uber’s timeline is held from 28 July 2026; the days before it were never collected and Uber no longer answers for them'
         : anyone ? null
@@ -215,7 +269,7 @@ export function onlineHoursRoutes(app, { q, wrap }) {
     const fleet = ['ecosine', 'egari'].includes(req.query.fleet) ? req.query.fleet : null;
     const [cells, toMs, built] = await Promise.all([
       q(`SELECT day, hour, count(DISTINCT driver_ext_id)::int AS drivers,
-                round(sum(online_min)::numeric / 60, 1)::float8 AS online_h
+                round(sum(online_min)::numeric / 60, 1)::float8 AS online_h, sum(online_min)::float8 AS mins
            FROM driver_online_hour
           WHERE day BETWEEN $1::date AND $2::date AND platform = 'uber'
             AND ($3::text IS NULL OR fleet_id = $3)
@@ -230,9 +284,9 @@ export function onlineHoursRoutes(app, { q, wrap }) {
     const byDay = new Map();
     for (const c of cells) {
       const k = iso(c.day);
-      if (!byDay.has(k)) byDay.set(k, { day: k, drivers: Array(24).fill(0), online_h: Array(24).fill(0) });
+      if (!byDay.has(k)) byDay.set(k, { day: k, drivers: Array(24).fill(0), online_h: Array(24).fill(0), mins: 0 });
       const d = byDay.get(k);
-      d.drivers[c.hour] = c.drivers; d.online_h[c.hour] = c.online_h;
+      d.drivers[c.hour] = c.drivers; d.online_h[c.hour] = c.online_h; d.mins += c.mins;
     }
     /* Every day in the window gets a row, so a day nothing was recorded on is
        a visible gap with its reason rather than a row that is not there. */
@@ -242,7 +296,9 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       const row = byDay.get(k);
       const builtDay = Boolean(built && built.from && k >= built.from);
       const complete = builtDay && recTo != null && dayStartMs(k) + 864e5 <= recTo;
-      days.push(row ? { ...row, total_h: r1(row.online_h.reduce((a, b) => a + b, 0)),
+      /* From the minutes, as the day's own answer is: 24 rounded hours added
+         up were up to 1.2 h away from it. */
+      days.push(row ? { day: k, drivers: row.drivers, online_h: row.online_h, total_h: r1(row.mins / 60),
         peak: Math.max(...row.drivers), complete }
         : { day: k, drivers: null, online_h: null, total_h: null, peak: null, complete,
           absent_why: k < TIMELINE_FROM ? 'before Uber’s timeline was first collected (28 Jul 2026)'

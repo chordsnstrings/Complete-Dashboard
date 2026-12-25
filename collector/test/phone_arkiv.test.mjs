@@ -1176,7 +1176,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   });
   check('the day\u2019s hours: a card under the call list, the hours drawn', card && card.spark, JSON.stringify(card));
   check(`…the busiest hour as /api/online/hours answers it (${String(oh.totals.peak_hour).padStart(2, '0')}:00)`,
-    card?.rows['Busiest hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Busiest hour']));
+    card?.rows['Peak hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Peak hour']));
   check('…and the way to every driver\u2019s hours on that day', card?.rows['Every hour, every driver']?.href === '#online-hours/2026-09-24',
     JSON.stringify(card?.rows['Every hour, every driver']));
   await ph.close();

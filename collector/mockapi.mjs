@@ -1963,6 +1963,7 @@ app.get('/api/status/driver', (req, r) => {
    the hours after the timeline's last run (3 h ago) are the live feed's, and
    the hours not yet reached are future. A day before 28 Jul 2026 is absent
    with its reason. */
+const sumMin = (people, live) => people.reduce((a, p) => a + p.minutes.reduce((x, m, h) => x + (p.live[h] === live ? m : 0), 0), 0);
 const OH_SHAPE = [3, 2, 2, 1, 1, 2, 4, 7, 9, 10, 11, 11, 10, 10, 11, 12, 12, 11, 10, 9, 8, 7, 5, 4];
 app.get('/api/online/hours', (req, r) => {
   const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
@@ -1979,19 +1980,26 @@ app.get('/api/online/hours', (req, r) => {
     });
     const live = minutes.map((m, h) => m > 0 && d0 + h * 3600e3 >= toMs);
     const on = minutes.map((m, h) => (m > 0 ? h : -1)).filter((h) => h >= 0);
+    const at = (h, m) => new Date(d0 + h * 3600e3 + m * 60000).toISOString();
+    const conf = minutes.reduce((a, m, h) => a + (live[h] ? 0 : m), 0);
     return { driver_ext_id: `drv-${i}`, name, fleet_id: i % 3 ? 'ecosine' : 'egari', minutes, live,
+      first_at: on.length ? at(on[0], 7 + i) : null, last_at: on.length ? at(on[on.length - 1], 41 + i) : null,
+      online_now: false, on_trip_min: Math.round(conf * (0.2 + (i % 4) * 0.08)),
       total_min: minutes.reduce((a, b) => a + b, 0), first_hour: on.length ? on[0] : -1, last_hour: on.length ? on[on.length - 1] : -1 };
   }).filter((p) => !req.query.fleet || p.fleet_id === req.query.fleet);
   const hours = OH_SHAPE.map((_, h) => {
     const hs = d0 + h * 3600e3;
-    if (hs >= now) return { hour: h, state: 'future', drivers: null, drivers_live_only: 0, online_h: null, live_h: 0, avg_online: null, measured_min: 0 };
+    if (hs >= now) return { hour: h, state: 'future', drivers: null, drivers_live_only: 0, online_h: null, live_h: 0, avg_online: null, measured_min: 0, confirmed_h: null, trips: null, on_trip_h: null };
     const mins = people.reduce((a, p) => a + p.minutes[h], 0);
     const liveMins = people.reduce((a, p) => a + (p.live[h] ? p.minutes[h] : 0), 0);
     const drv = people.filter((p) => p.minutes[h] > 0).length;
     const isLive = hs + 3600e3 > toMs;
     return { hour: h, state: isLive ? (hs < toMs ? 'recorded+live' : 'live') : 'recorded', drivers: drv,
       drivers_live_only: isLive && hs >= toMs ? drv : 0, online_h: Math.round(mins / 6) / 10, live_h: Math.round(liveMins / 6) / 10,
-      avg_online: Math.round(mins / 6) / 10, measured_min: 60 };
+      avg_online: Math.round(mins / 6) / 10, measured_min: 60,
+      confirmed_h: hs < toMs ? Math.round((mins - liveMins) / 6) / 10 : null,
+      trips: hs < toMs ? Math.round((mins - liveMins) / 95) : null,
+      on_trip_h: hs < toMs ? Math.round((mins - liveMins) * 0.31 / 6) / 10 : null };
   });
   const past = hours.filter((h) => h.drivers != null);
   const peak = past.reduce((b, x) => (b == null || x.drivers > b.drivers ? x : b), null);
@@ -2003,8 +2011,11 @@ app.get('/api/online/hours', (req, r) => {
     recorded_to: new Date(toMs).toISOString(), built_at: new Date(toMs + 5 * 60000).toISOString(), built_from: '1900-01-01',
     live_from: day === today ? new Date(toMs).toISOString() : null, live_to: day === today ? new Date(now).toISOString() : null,
     hours, drivers: people.sort((a, b) => b.total_min - a.total_min),
+    confirmed_to: before ? null : new Date(Math.min(toMs, d0 + 864e5)).toISOString(),
     totals: { drivers: people.filter((p) => p.total_min > 0).length,
       online_h: Math.round(people.reduce((a, p) => a + p.total_min, 0) / 6) / 10,
+      confirmed_h: Math.round(sumMin(people, false) / 6) / 10, provisional_h: Math.round(sumMin(people, true) / 6) / 10,
+      trips: past.reduce((a, h) => a + (h.trips || 0), 0), on_trip_h: Math.round(sumMin(people, false) * 0.31 / 6) / 10, utilization_pct: people.length ? 31 : null,
       peak_hour: peak && peak.drivers ? peak.hour : null, peak_drivers: peak ? peak.drivers : 0 },
     absent_why: before ? 'Uber\u2019s timeline is held from 28 July 2026; the days before it were never collected and Uber no longer answers for them' : null,
     basis: 'Online means ONLINE or on a trip on Uber, from Uber\u2019s own timeline of each account.',

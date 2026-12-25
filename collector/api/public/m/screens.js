@@ -2778,7 +2778,7 @@ async function onlineTime(deck, ctx) {
     }
     if (!ctx.alive()) return;
     const past = (h.hours || []).filter((x) => x.state !== 'future');
-    const c = card('Online hours', `Uber drivers online in each hour of ${dayStr(`${day}T12:00:00`)}`);
+    const c = card('Online hours', `Uber accounts online in each hour of ${dayStr(`${day}T12:00:00`)}`);
     hoursHost.append(c.card);
     if (!past.some((x) => x.drivers)) {
       c.body.append(el('p', 'm-cap', esc(h.absent_why ? `Nobody to show: ${h.absent_why}.` : 'No Uber account was online on this day.')));
@@ -2788,15 +2788,19 @@ async function onlineTime(deck, ctx) {
        `|| 0` drew it as an hour with nobody online. */
     c.body.append(spark(past.filter((x) => x.drivers != null).map((x) => x.drivers), { h: 44 }));
     const t = h.totals || {};
-    const liveHours = past.filter((x) => x.live_h > 0).length;
+    /* The same words and the same split as the desktop page: the hours Uber has
+       confirmed and the ones only the live feed has. */
+    const h1 = (v) => Number(v).toFixed(1);
     rows(c.body, [
-      { title: 'Busiest hour', value: t.peak_drivers ? `${String(t.peak_hour).padStart(2, '0')}:00` : '\u2014',
-        sub: t.peak_drivers ? `${fmt(t.peak_drivers)} online in it` : 'nobody online' },
-      { title: 'Drivers online', value: fmt(t.drivers), sub: 'at any point in the day' },
-      { title: 'Driver-hours', value: t.online_h == null ? '\u2014' : Number(t.online_h).toFixed(1), sub: liveHours
-        ? `the last ${liveHours === 1 ? 'hour is' : `${liveHours} hours are`} from the live feed, until the timeline arrives`
-        : 'from Uber\u2019s timeline' },
-      { title: 'Every hour, every driver', sub: 'on the desktop page', value: '\u203a', to: `#online-hours/${day}` },
+      { title: 'Peak hour', value: t.peak_drivers ? `${String(t.peak_hour).padStart(2, '0')}:00` : '\u2014',
+        sub: t.peak_drivers ? `${fmt(t.peak_drivers)} accounts online` : 'nobody online' },
+      { title: 'Uber accounts online', value: fmt(t.drivers), sub: 'a person with two accounts counts twice' },
+      { title: 'Online Hours', value: t.online_h == null ? '\u2014' : `${h1(t.online_h)} h`, sub: t.provisional_h > 0
+        ? `${h1(t.confirmed_h ?? 0)} confirmed + ${h1(t.provisional_h)} provisional`
+        : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
+      { title: 'Utilization', value: t.utilization_pct == null ? '\u2014' : `${t.utilization_pct}%`, sub: t.utilization_pct == null
+        ? 'no hour of this day is confirmed yet' : 'of the confirmed hours were on a trip' },
+      { title: 'Every hour, every driver', sub: 'on the full page', value: '\u203a', to: `#online-hours/${day}` },
     ]);
   };
 
