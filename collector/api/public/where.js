@@ -24,7 +24,7 @@
    NO FORM IS ON THIS PAGE. A hand-in is recorded on Cash hand-in and a hotel
    payment on Hotel payment, each one click from the row it belongs to. */
 import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, bandTiles,
-  absenceBand, pageFoot, countOf, plural, statement, verdict, dateStr } from './ui.js';
+  absenceBand, pageFoot, countOf, plural, statement, verdict, dateStr, nameCase } from './ui.js';
 import { q, windowLabel, href, personAddr, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
@@ -167,7 +167,7 @@ export async function renderWhere(root) {
     const noCard = people.every((r) => r.paid_by_card == null);
     p3.body.append(tableFrom(people.slice(0, SHOWN), [
       { label: 'Driver', key: 'name', render: (r) => (canDriver && r.person_id
-        ? `<a href="${esc(href('driver', personAddr(r.person_id), 'money'))}">${esc(r.name || 'Driver')}</a>` : esc(r.name || 'Driver'))
+        ? `<a href="${esc(href('driver', personAddr(r.person_id), 'money'))}">${esc(nameCase(r.name) || 'Driver')}</a>` : esc(nameCase(r.name) || 'Driver'))
         + `<div class="dim">${esc([fleetName(r.fleet_id), (r.platforms || []).map(platformName).join(', ')].filter(Boolean).join(' · '))}</div>` },
       { label: `${T.CASH_FARES} since ${dateStr(d.from)}`, key: 'collected', num: true, render: (r) => esc(money(r.collected)) },
       ...(anyAdv ? [{ label: 'Advanced', key: 'advanced', num: true, render: (r) => esc(money(r.advanced || 0)) }] : []),

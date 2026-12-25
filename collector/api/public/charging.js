@@ -47,7 +47,7 @@
    it, or by the nearest booking, and the table says which. A wallet is a named
    driver's money, shown only where the link is certain or a person confirmed it. */
 import { el, esc, panel, note, loading, tableFrom, kpiRow, entity, glance, glanceBand, verdict, statement, money, dayStr, dateStr,
-  absenceBand, pageFoot, dtStr, foldRows, countOf } from './ui.js';
+  absenceBand, pageFoot, dtStr, foldRows, countOf, nameCase } from './ui.js';
 import { fmt } from './charts.js';
 import { qAll, windowLabel, href, personAddr, currentGen } from './data.js';
 import { dayMonth, dubaiDay } from './tz.js';
@@ -171,7 +171,7 @@ function drawWallets(host, w) {
      read linked 180 drivers, and the whole list was 15,000px of page — on a
      phone, 87,000. Every row is still built and sortable (ui.js foldRows). */
   foldRows(host, tableFrom(w.rows, [
-    { label: 'Driver', key: 'name', render: (r) => entity('driver', r.person_id != null ? personAddr(r.person_id) : null, r.name || `person ${r.person_id}`) },
+    { label: 'Driver', key: 'name', render: (r) => entity('driver', r.person_id != null ? personAddr(r.person_id) : null, nameCase(r.name) || `person ${r.person_id}`) },
     { label: 'Balance', key: 'balance', num: true, render: (r) => (r.balance == null
       ? '<span class="ent-off" title="the PowerDrive account carries no personal wallet">—</span>'
       : `<span class="${r.balance < 0 ? 'bad' : ''}">${esc(aed(r.balance))}</span>${r.balance < 0 ? ' <span class="dim">owed</span>' : ''}`) },
@@ -346,7 +346,7 @@ function drawCarDays(host, d) {
       render: (r) => (r.trips ? esc(fmt(r.trips)) : `<span class="ent-off" title="${esc(noBookingWhy(r))}">none that day</span>`) },
     { label: 'Charged by',
       render: (r) => (hid('ID') ? esc(NOT_YOURS) : (r.driver_refs || []).length
-        ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), x.name)).join(', ') : esc('no linked driver')) },
+        ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), nameCase(x.name))).join(', ') : esc('no linked driver')) },
     { label: 'Site', render: (r) => esc(listOr(r.sites, hid('LOC'), '(site not named)')) },
     { label: 'Linked by', render: (r) => linkedBy(r.basis) },
   ], { sortable: true, sortId: 'pdcd', defaultSort: { key: 'day', dir: 'desc' }, cards: true, cardLead: 'plate' }),

@@ -246,6 +246,10 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
   const t = titleFor('payouts');
   check('…and it is named for the reader, not for the router',
     t.title === 'Settlements received' && !/bigger screen/.test(t.sub), JSON.stringify(t));
+  /* Taken out, and watched fail (2026-12-25): the three lines of titleFor()
+     put "finance", "reconcile" and "provenance" back in the header. */
+  const named = ['finance', 'where', 'reconcile', 'receipts', 'provenance', 'charging'].map((v) => [v, titleFor(v).title]);
+  check('and no statement page is headed by its address word', named.every(([v, x]) => x !== v && x.toLowerCase() !== v || v === 'charging'), JSON.stringify(named));
 
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
   const p = await ctx.newPage();

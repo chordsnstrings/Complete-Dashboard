@@ -17,6 +17,7 @@
      · the 'Rounding' row in where.js: check "the causes add up to the total
        to the fils" fails on the fixture that leaves 0.01;
      · `people.slice(0, SHOWN)` → `people`: "ten rows" fails;
+     · nameCase() taken off the driver cell: "a name filed in capitals" fails;
      · the Bank statement line in finlines.js cashLines: "says it reads no
        bank statement" fails. */
 import { chromium } from 'playwright';
@@ -110,7 +111,7 @@ console.log('\nmany drivers, a fils left over, and a place not measured');
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.route('**/api/money/where*', async (route) => {
     const r = await route.fetch(); const d = await r.json();
-    d.collect.people = Array.from({ length: 34 }, (_, i) => ({ ...d.collect.people[0], person_id: String(9101 + i), name: `Test Driver ${i + 1}` }));
+    d.collect.people = Array.from({ length: 34 }, (_, i) => ({ ...d.collect.people[0], person_id: String(9101 + i), name: ['TEST DRIVER ONE', 'test o’driver two', 'Test McDriver Three'][i] || `Test Driver ${i + 1}` }));
     const ux = d.places.find((p) => p.key === 'unexplained'); ux.value = Math.round((ux.value + 0.01) * 100) / 100;
     const hot = d.places.find((p) => p.key === 'owed_hotels'); hot.value = null; hot.parts = []; hot.absent_reason = 'the hotel feed was not read for these dates';
     await route.fulfill({ response: r, json: d });
@@ -121,6 +122,8 @@ console.log('\nmany drivers, a fils left over, and a place not measured');
   const words = await page.$eval('[data-panel="where-collect"]', (e) => e.innerText);
   check('ten rows of thirty-four, all of them in the total, and a link to the rest', rows === 10 && /All 34 drivers/.test(words)
     && !!(await page.$('[data-panel="where-collect"] a[href^="#settlement/cash"]')), `${rows} ${words.slice(-200)}`);
+  check('a name filed in capitals or small letters is shown in title case; a mixed one is left as filed',
+    ['Test Driver One', 'Test O’Driver Two', 'Test McDriver Three'].every((n) => words.includes(n)), words.slice(0, 300));
   const t = await page.evaluate(() => { const x = document.querySelector('[data-panel="where-unexplained"] table');
     return { r: [...x.querySelectorAll('tbody tr')].map((r) => r.children[1].textContent), f: x.querySelector('tfoot tr:last-child').children[1].textContent, all: x.innerText }; });
   check('a fils the causes leave is a Rounding line, so they still add up', /Rounding/.test(t.all) && Math.abs(t.r.reduce((a, v) => a + num(v), 0) - num(t.f)) < 0.001, JSON.stringify(t));

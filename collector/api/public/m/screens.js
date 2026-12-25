@@ -152,6 +152,11 @@ export function titleFor(view, param) {
        page with two charts and four tables; named here so the phone's
        fallback header is not the router's word. */
     airport: ['Airport', 'Built for a bigger screen'],
+    /* Three statement pages whose header still read the router's word
+       ("finance", "provenance"; 2026-12-25). */
+    finance: ['Income and cash', 'What came in, and what it cost'],
+    reconcile: ['Payout check', 'Built for a bigger screen'],
+    provenance: ['Audit trail', 'Built for a bigger screen'],
   }[view];
   return { title: t ? t[0] : (view || 'Fleet'), sub: t ? t[1] : 'Built for a bigger screen' };
 }

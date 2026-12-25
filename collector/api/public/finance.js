@@ -27,7 +27,7 @@
    sent to every reader of every page. It loads when it is opened now. */
 import { gapBars, fmt, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, money, pct, countOf, plural, glance, glanceBand, bandTiles,
-  absenceBand, pageFoot, verdict, statement, legendHtml, sourceLabel, dayStr, dateStr, tierLabel, foldRows, UBER_FARE_WHY } from './ui.js';
+  absenceBand, pageFoot, verdict, statement, legendHtml, sourceLabel, dayStr, dateStr, tierLabel, foldRows, nameCase, UBER_FARE_WHY } from './ui.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
 import { dubaiDay } from './tz.js';
@@ -218,7 +218,7 @@ function tipsPanel(p, tipRows, inc) {
   const shown = ranked.reduce((a, r) => a + (Number(r.tips) || 0), 0);
   const tot = all?.tips != null ? Number(all.tips) : list.reduce((a, r) => a + (Number(r.tips) || 0), 0);
   p.body.append(tableFrom(ranked, [
-    { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name || r.driver_ext_id) },
+    { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, nameCase(r.driver_name) || r.driver_ext_id) },
     { label: T.TIPS, key: 'tips', num: true, render: (r) => money(r.tips, 'AED', 2) },
     { label: 'Fares after commission', key: 'fare', num: true, render: (r) => (r.fare == null ? '—' : money(r.fare)) },
     { label: 'Tips, % of fares', key: 'tip_pct', num: true, render: (r) => (r.tip_pct == null ? '—'
