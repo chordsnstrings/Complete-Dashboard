@@ -4514,7 +4514,7 @@ app.get('/api/revenue', (_, r) => {
        divides them by each other: `accounted` is the CHOSEN figure per channel
        (hotel's fares 61,400 + yango's payout 3,210 + bolt's partial fares
        5,100), accounted_bookings is the bookings on those three channels, and
-       dark_bookings is uber's 6,142 plus bolt's 618 — the two channels whose
+       dark_bookings is uber's 4,422 and the 324 of bolt's 445 that could carry a fare — the two channels whose
        money is absent rather than under-covered. accounted_fares,
        accounted_payouts, accounted_platforms, statement_platforms and the
        undercovered_* pair were all missing here while the real route returns
@@ -4534,10 +4534,10 @@ app.get('/api/revenue', (_, r) => {
     uncounted_payouts: null, uncounted_payout_platforms: [], uncounted_payout_bases: [],
       accounted_bookings: 2099, accounted_platforms: ['bolt', 'hotel', 'yango'],
       statement_platforms: ['hotel', 'uber', 'yango'],
-      dark_bookings: 6760, dark_pct: 82,
+      dark_bookings: 4746, dark_pct: 57.6, no_fare_bookings: 4746,
       undercovered_bookings: 214, undercovered_pct: 2.6,
       undercovered_payouts: 3210, undercovered_platforms: ['yango'] },
-    caveat: 'uber, bolt account for 6760 of 8241 bookings in this window and report little or no money. '
+    caveat: 'uber, bolt account for 4746 of 8241 bookings in this window and report little or no money. '
       + 'Every fleet-wide revenue figure in this product is over what did land, so all of them understate '
       + 'what the fleet took.',
     measured_platforms: ['hotel'],
