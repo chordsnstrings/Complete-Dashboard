@@ -130,5 +130,19 @@ check('a second component records alongside the first, not over it',
   JSON.stringify(both.map((r) => r.component)) === '["api","collector"]',
   JSON.stringify(both));
 
+/* Which keys nothing is lost without (2026-12-25). Settings said "8 keys not
+   set" on a page where none was needed. Each has to be a key the page really
+   offers, with the reason a person reads; a key whose absence stops a source
+   must not be in the list. REVERSION (run that day): UBER_CLIENT_ID added to
+   MAY_BE_EMPTY -> the last check fails. */
+{
+  const { SETTING_DEFS, MAY_BE_EMPTY } = await import('../src/settings.js');
+  const keys = new Set(SETTING_DEFS.map((d) => d.key));
+  const gone = Object.keys(MAY_BE_EMPTY).filter((k) => !keys.has(k));
+  check('every key said to be optional is one the page offers, with its reason', !gone.length && Object.values(MAY_BE_EMPTY).every((w) => w.length > 15), gone.join());
+  const needed = ['UBER_CLIENT_ID', 'UBER_CLIENT_SECRET', 'BOLT_CLIENT_ID', 'YANGO_API_KEY', 'FMS_PASSWORD', 'CABMAN_PASSWORD', 'HOTEL_COOKIE'].filter((k) => keys.has(k));
+  check('…and none a source stops without', needed.length >= 3 && needed.every((k) => !MAY_BE_EMPTY[k]), needed.filter((k) => MAY_BE_EMPTY[k]).join() || `only ${needed.length} known keys`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -48,8 +48,8 @@
    is said today; none was dropped. One fact was added: a day of trips or money
    is told apart from a day of anything else, because of 2,774 days owed on
    production 0 were either. Tried by putting `isTripsOrMoney` to always-true
-   (the 317-day check fails) and by taking the "every request refused" line out
-   of runState (the Uber row reads Partly collected, and that check fails). */
+   (the two checks on days of trips or money fail) and by taking the "every request refused" line out
+   of runState (the run reads Partly collected, and that check fails). */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
 

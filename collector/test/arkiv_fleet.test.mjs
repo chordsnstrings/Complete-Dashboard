@@ -1109,8 +1109,8 @@ if (want('sources')) {
 /* ══ #coverage — "Missing days" ══════════════════════════════════════════════
    Rewritten 2026-12-25 (side stage). Tried: missingDays() reading missing_days
    again fails "a data set that stopped"; the extra trips summed over the weeks
-   as well fails "never added to them"; the charts drawn from one summed series
-   fails "one chart per source". */
+   as well fails the check on the two figures ("Agreement"); one chart drawn
+   instead of one per source fails "one chart per source". */
 if (want('coverage')) {
   console.log('\n#coverage');
   {
@@ -1174,10 +1174,9 @@ if (want('coverage')) {
 }
 
 /* ══ #providers and one field's page ══════════════════════════════════════
-   Rewritten 2026-12-25 (side stage). Tried: fieldHome() answering 'record' for
-   every field fails "Yango's ledger"; outcomeOf() reading only the status code
-   fails "a refusal inside a 200" and "never reached"; personalField() always
-   false fails "no name, plate or id". */
+   Rewritten 2026-12-25 (side stage). Tried: personalField() always false fails
+   "no name, plate or id". Where a field is held and what an answer was are the
+   server's: test/provider_fields.test.mjs takes those rules out one by one. */
 if (want('providers')) {
   console.log('\n#providers');
   {
@@ -1282,7 +1281,7 @@ if (want('settings')) {
       && c.pills.every((x) => (/^Expired/.test(x.t) ? /\bbad\b/.test(x.c) : x.c === 'pill' && ['Saved here', 'Server setting', 'Built-in default', 'Held by the collector', 'Not set'].includes(x.t))), JSON.stringify(c.pills));
     /* The defect: 55 of 102 rows were an unnamed box, because the reading layer
        folded the name with the hint. Tried by putting the name back in the
-       hint's own <div>: the row with the long hint loses its name. */
+       hint's own <div> as plain text, without its <label>: this fails. */
     const named = await page.evaluate(() => [...document.querySelectorAll('[data-panel="credentials"] .setrow')].map((r) => {
       const l = r.querySelector('label'); const b = l?.getBoundingClientRect();
       return { t: l?.textContent.trim() || '', seen: !!b && b.width > 0 && b.height > 0 && !l.closest('[data-fx="fold"]'), box: !!(l && document.getElementById(l.htmlFor)) };

@@ -5134,8 +5134,10 @@ app.get('/api/coverage/verified', (_, r) => {
     w('ecosine', '2025-08-01', '2025-08-31', 0, 0, 'generate: invalid date range'),
     /* A week window, which sits INSIDE the July month rows above. It must be
        listed and must never be added to the totals — the fixture exists to
-       make a regression on that visible rather than plausible. */
-    w('ecosine', '2026-07-06', '2026-07-12', 1544, 1544, null, 'week'),
+       make a regression on that visible rather than plausible. Three of the
+       month's eight extra trips fall in it, as they would: with none, adding
+       the weeks to the extra trips changed no figure and no check saw it. */
+    w('ecosine', '2026-07-06', '2026-07-12', 1544, 1544, null, 'week', 3),
   ];
   const ok = windows.filter((x) => !x.error);
   const months = ok.filter((x) => x.kind !== 'week');
