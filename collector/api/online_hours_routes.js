@@ -185,11 +185,13 @@ export function onlineHoursRoutes(app, { q, wrap }) {
       /* An hour nothing measured has no figure: 'not_built' where the
          timeline has reached it but the store has not been built from that
          run, 'not_collected' where the timeline has not reached it. */
-      const state = whole(recMin) ? 'recorded'
-        : whole(covered) ? (recMin > 0 ? 'recorded+live' : 'live')
-          : recMin > 0 || liveCov > 0 ? 'partial'
-            : toMs != null && toMs > hs ? 'not_built' : 'not_collected';
       const none = covered <= 0;
+      /* Nothing measured is asked first: in the first half minute of an hour
+         "within half a minute of whole" is true of 0, and the row read
+         "Confirmed" beside five dashes. */
+      const state = none ? (toMs != null && toMs > hs ? 'not_built' : 'not_collected')
+        : whole(recMin) ? 'recorded'
+          : whole(covered) ? (recMin > 0 ? 'recorded+live' : 'live') : 'partial';
       return {
         hour: h, state, drivers: none ? null : drivers, drivers_live_only: liveOnly,
         online_h: none ? null : r1((mins + liveMins) / 60), live_h: r1(liveMins / 60),

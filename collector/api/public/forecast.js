@@ -375,7 +375,7 @@ function yearOnYear(root, { d, ip, sdy }) {
         + (r.partial ? ' <span class="tag dim">part month</span>' : '')
         + (r.comparable === 'partly' ? ` <span class="tag" title="${esc(differ(r))}">platforms differ</span>` : '') },
       { label: 'Bookings', key: 'trips', num: true, render: (r) => fmt(r.trips) },
-      { label: 'Bookings a year earlier', key: 'ly_trips', num: true, render: (r) => fmt(r.ly_trips) },
+      { label: 'A year earlier', key: 'ly_trips', num: true, render: (r) => fmt(r.ly_trips) },
       { label: 'Change in bookings', key: '_ch', num: true, sortValue: (r) => r.ratio, render: (r) => moveStr(r.ratio) },
       { label: 'Active cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
       { label: 'Cars a year earlier', key: 'ly_vehicles', num: true, render: (r) => fmt(r.ly_vehicles) },
@@ -395,6 +395,7 @@ function yearOnYear(root, { d, ip, sdy }) {
   const rest = no.filter((r) => !early.includes(r));
   if (no.length) {
     const rb = el('div', 'note');
+    rb.dataset.fx = 'keep';
     rb.innerHTML = `<b>${countOf(no.length, 'month')} cannot be compared with the year before, and ${plural(no.length, 'is', 'are')} not shown as growth.</b>`
       + (early.length ? ` For ${fmt(early.length)} of them (${MONTH(early[0].m)} to ${MONTH(early[early.length - 1].m)}) nothing was collected a year earlier.` : '');
     p.body.append(rb);

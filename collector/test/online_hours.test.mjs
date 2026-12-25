@@ -171,6 +171,15 @@ console.log('\n/api/online/hours — today: the timeline to its last run, the li
      (review, 2026-12-25). REVERSION: `liveTo = Math.min(d1, now)`. */
   check('…and what came after its last answer is not measured: the live hours end at the last poll',
     Math.abs(Date.parse(s.live_to) - (now - 40 * 60e3)) < 2000, JSON.stringify([s.live_to, iso(now - 40 * 60e3)]));
+  {
+    const top = Math.floor(now / 3600e3) * 3600e3, clock = Date.now;
+    await q(`UPDATE driver_status_now SET observed_at = $1::timestamptz`, [iso(top - 30 * 60e3)]);
+    Date.now = () => top + 10e3;
+    const h0 = (await get(`/api/online/hours?day=${today}&_=top`)).body.hours[new Date(top + 4 * 3600e3).getUTCHours()];
+    Date.now = clock;
+    await q(`UPDATE driver_status_now SET observed_at = $1::timestamptz`, [iso(now - 40 * 60e3)]);
+    check('ten seconds into an hour nothing has measured, it is not "Confirmed"', h0.drivers === null && h0.state === 'not_collected', JSON.stringify(h0));
+  }
   check('an account with no confirmed minute has no time on a trip yet, never 0',
     d && d.on_trip_min === null, JSON.stringify(d?.on_trip_min));
   /* The timeline's run moves past the live minutes. Until the store is

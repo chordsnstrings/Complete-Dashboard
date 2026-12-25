@@ -49,7 +49,7 @@ console.log('\n0 · history.js, in Node');
   check('one measured point is not a line: it says so, with the rest\'s reason',
     sparkOf(S([null, 7, null])) === 'No daily line. Only one day in this span is measured, and a line needs two — the rest: not collected.',
     sparkOf(S([null, 7, null])));
-  check('none measured: the most common reason, as a sentence', sparkOf(S([null, null, null])) === 'No daily line. Not collected.',
+  check('none measured: the most common reason, and how many days it is of', sparkOf(S([null, null, null])) === 'No daily line. 2 days: not collected.',
     sparkOf(S([null, null, null])));
   check('a failed request says the line did not load and the figure is unaffected',
     /did not load for this tile just now — the figure above is unaffected/.test(sparkOf(null, { failed: true })));

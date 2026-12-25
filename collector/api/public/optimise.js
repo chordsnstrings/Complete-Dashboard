@@ -199,12 +199,12 @@ export async function renderOptimise(root) {
     [OPS.MEDIAN_WAIT]: few, [OPS.CAR_WAIT]: few,
     'Waits near a charger, at most': opt.handovers ? 'no charging site is named in this window\u2019s areas' : few,
     'Best hour': noRank, 'Weakest hour with drivers online': noRank,
-    'Bookings gained at the median rate': T && gain.median != null ? 'no hour sits below the fleet\u2019s own median' : noRank,
+    'Bookings gained at the median rate': T && gain.median != null ? 'no hour sits below the fleet\u2019s own median' : T ? 'no hour has more than five online hours each time' : noRank,
   } }).tiles);
   const whenLine = el('p', 'cap');
   whenLine.dataset.fx = 'keep';
   whenLine.innerHTML = `<a class="lnk" href="${href('supply')}">Online time</a> shows every hour of the week, and the wait per driver account. `
-    + 'That wait counts gaps under 6 hours and drop-offs with no area, so it is the larger figure.';
+    + 'That wait counts gaps under 6 hours and drop-offs with no area, so the two figures differ.';
   AKB.band.append(whenLine);
 
   waitTable(root, opt);
@@ -297,7 +297,7 @@ function areaTable(root, opt) {
 
 /* ── 03 · suggested moves ────────────────────────────────────────────────── */
 function movesTable(root, opt) {
-  const p = panel('Suggested moves', 'Same weekday, same hour: from the area with cars to spare to the area short of them.', 'opt-moves');
+  const p = panel('Suggested moves', 'Same weekday and hour, from an area with cars to spare to one short.', 'opt-moves');
   root.append(p.panel);
   const twins = twinsOf(opt.charging_aliases);
   const moves = suggestMoves(opt.slots || [], twins);
@@ -312,7 +312,10 @@ function movesTable(root, opt) {
       { label: 'Cars short', key: 'short', num: true, render: (r) => one(r.short) },
       { label: 'Cars to move', key: 'cars', num: true, render: (r) => fmt(r.cars) },
     ], { compact: true, sortable: true, sortId: 'optmoves' }));
-    p.body.append(el('p', 'cap', 'Cars are per occurrence: one Thursday, not the whole window. The distance between two areas is not known here, so check it before sending a car.'));
+    /* Kept whole: the page's one warning on its one instruction to send cars. */
+    const care = el('p', 'cap', 'Cars are for one such day, not the whole window. How far apart the two areas are is not known here: check before sending a car.');
+    care.dataset.fx = 'keep';
+    p.body.append(care);
   }
   /* Two rows of the waiting table that are advice rather than a move: the
      longest median near a charger, and the longest away from one. */
@@ -389,7 +392,7 @@ export function dropoffHours(slots) {
 function hourAndSpread(root, opt) {
   const g = el('div', 'grid g2'); root.append(g);
   const free = panel('Drop-offs by weekday and hour', 'When cars come free. The stronger the shade, the more drop-offs.', 'opt-free');
-  const wp = panel('How often cars wait, and how long', 'One dot per area and hour. High and to the right is the most time lost.', 'opt-scatter');
+  const wp = panel('How often cars wait, and how long', 'One dot per area and hour. High and right is the most time lost.', 'opt-scatter');
   g.append(free.panel, wp.panel);
   const cells = dropoffHours(opt.slots);
   if (!cells.length) empty(free.body, 'No drop-off in this window has an area and an hour.');
@@ -416,7 +419,7 @@ function optimiseAbsence(root, opt) {
     { label: 'Areas', fig: null, none: 'Names, not shapes',
       why: 'Read from the address. Two platforms can write one place two ways.' },
     { label: 'Shorter waits', fig: left ? `${fmt(left)} not listed` : opt.handovers ? 'All listed' : null, none: 'None counted',
-      why: opt.handovers ? `The totals count all ${fmt(opt.totals?.waits || 0)} areas and hours with three waits or more, and no others.`
+      why: opt.handovers ? `The totals count all ${fmt(opt.totals?.waits || 0)}. An area and hour needs three waits.`
         : 'An area and hour is counted from its third wait.' },
   ]);
 }

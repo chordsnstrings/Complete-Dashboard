@@ -47,10 +47,10 @@ export async function renderCorridors(root) {
      answer it reads arrives. */
   const AKB = glanceBand(root, windowLabel());
   loading(AKB.vHost);
-  const pTop = panel('Top routes', 'Bookings from one area to another. Press a heading to sort by money, length or time.', 'corr-table');
+  const pTop = panel('Top routes', 'Bookings from one area to another. Press a heading to sort by it.', 'corr-table');
   root.append(pTop.panel); loading(pTop.body);
   const g = el('div', 'grid g2'); root.append(g);
-  const pStart = panel('Where bookings start', 'Pickup area, every platform together.', 'corr-start');
+  const pStart = panel('Where bookings start', `Pickup area, ${state.platform ? `${sourceLabel(state.platform)} only` : 'every platform together'}.`, 'corr-start');
   const pWave = panel('Morning and evening pickups, by area', 'Pickups an hour in each part of the day.', 'corr-wave');
   g.append(pStart.panel, pWave.panel); loading(pStart.body); loading(pWave.body);
   const g2 = el('div', 'grid g2'); root.append(g2);
@@ -192,7 +192,7 @@ function routesTable(host, c, repeat) {
      here, from the platforms of the very rows with no fare. */
   if (blank) {
     const uber = c.corridors.filter((r) => !r.priced && (r.platforms || []).includes('uber')).length;
-    say(esc(`${countOf(blank, 'route')} ${plural(blank, 'has', 'have')} no fare yet.${uber ? ` Uber took bookings on ${uber === blank ? (blank === 1 ? 'it' : 'all of them') : fmt(uber)}, and its fares arrive a week at a time.` : ''}`));
+    say(esc(`${countOf(blank, 'route')} ${plural(blank, 'has', 'have')} no fare yet.${uber ? ` ${uber === blank ? 'All' : fmt(uber)} had Uber bookings, whose fares arrive weekly.` : ''}`));
   }
   if (!anyMin) say('There is no time column: no booking in these dates records both a request and an end time.');
   else if (derived) {
@@ -247,7 +247,8 @@ function waveTable(host, areas, wv) {
     const w = r.lean > 0 ? 'evening' : 'morning';
     return Number.isFinite(k) ? `${w}, ${k.toFixed(1)} times` : `${w} only`;
   };
-  const per = (v) => v.toFixed(2);
+  /* "0.01 against 0.01, 1.7 times" on a small channel: a third figure there. */
+  const per = (v) => v.toFixed(rows.every((r) => r.m < 0.1 && r.e < 0.1) ? 3 : 2);
   const T = tableFrom(rows, [
     { label: 'Pickup area', key: 'area' },
     { label: 'Busier part of the day', key: 'lean', render: (r) => esc(word(r)) },

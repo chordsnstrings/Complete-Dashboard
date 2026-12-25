@@ -360,7 +360,7 @@ async function lateSeries(q, { from, to, today, fleet, platform, startRaw }) {
       p.why = readTo
         ? `Uber’s record had been read only to ${ddmmm(readDay)} when this was last counted, so this day may still be filling in`
         : 'Uber’s record had not been read when this was last counted, so this day is not in it';
-    } else if (!r.accounts_seen) p.why = 'Uber gave no online time for anybody on this day, so nobody can be judged';
+    } else if (!r.accounts_seen) p.why = 'Uber gave no online time for anybody, so nobody can be judged';
     else { p.v = r.late; p.reported = r.reported; }
     return p;
   });

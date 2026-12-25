@@ -138,7 +138,7 @@ console.log('\nno comparison with last month, anywhere');
 const head = await page.$$eval('[data-panel="fc-yoy"] table thead th',
   (th) => th.map((e) => e.textContent.trim()));
 check('every month is compared with the same month a year earlier',
-  head.includes('Month') && head.includes('Bookings a year earlier') && head.includes('Change in bookings'),
+  head.includes('Month') && head.includes('A year earlier') && head.includes('Change in bookings'),
   JSON.stringify(head));
 check('active vehicles then and now are both on screen',
   head.includes('Active cars') && head.includes('Cars a year earlier') && head.includes('Change in cars'), JSON.stringify(head));

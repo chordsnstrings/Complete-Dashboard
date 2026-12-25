@@ -290,13 +290,15 @@ export async function renderOnlineTime(root) {
       /* `worked`, not `drove`: the latter counts Uber bookings alone. And "took
          a booking", not "drove": a booking that was cancelled is counted. */
       { label: `Took a booking ${when}`, value: fmt(worked), sub: `of ${fmt(could)} who could work` },
-      med == null ? { label: 'Median wait to first booking', na: 'nobody who came online on this day has a booking after it yet' }
+      med == null ? { label: 'Median wait to first booking', na: !t.reported ? 'no online time is held for this day' : `nobody who came online on this day has a booking after it${isToday ? ' yet' : ''}` }
         : { label: 'Median wait to first booking', value: spanWords(med), sub: `${countOf(w.mins.length, 'driver')} with a booking after coming online` },
     ];
     {
       AKB.vHost.innerHTML = '';
       const waited = med == null ? '' : `. The median wait for a first booking was ${spanWords(med)}`;
-      verdict(AKB.vHost, { claim: !judged ? `Nobody is judged ${when}: there is no start time to judge against`
+      /* "No driver came online after 06:00" over an empty list is praise for
+         nobody. */
+      verdict(AKB.vHost, { claim: !(d.rows || []).length ? 'No driver with an Uber account is on record for this day' : !judged ? `Nobody is judged ${when}: there is no start time to judge against`
         : `${t.late ? countOf(t.late, 'driver') : 'No driver'} came online after ${d.expected_start} ${when}, ${fmt(t.on_time ?? 0)} started on time `
           + `and ${fmt(t.unjudged ?? 0)} cannot be judged${waited}` });
       /* Awaited with the day's own answer, the way #performer awaits its

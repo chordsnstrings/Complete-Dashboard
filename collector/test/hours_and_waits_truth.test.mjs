@@ -24,7 +24,11 @@
      · the shock named whatever the month             -> "the closed airspace belongs to March"
      · refused() naming the platform alone            -> "one fleet’s refusal is about that fleet"
      · the phone's two utilization reasons            -> "phone: confirmed, and nobody online"
-     · the phone's one reason for no gain             -> "phone: no online time is not “no hour below”" */
+     · the phone's one reason for no gain             -> "phone: no online time is not “no hour below”"
+     · the claim over an empty list                   -> "an empty list is not “no driver came online after 06:00”"
+     · the phone's claim over one                     -> "phone: an empty list praises nobody"
+     · the five names in titleFor                     -> "phone: each page carries its menu name"
+     · sideways()                                     -> "a grid that runs past the edge says so" */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
 
@@ -44,14 +48,14 @@ const mock = async (p) => { S = {}; return (await fetch(base + p)).json(); };
 const down = (req, r) => r.status(500).json({ error: 'no answer' });
 const browser = await launchChromium();
 const errors = [];
-const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
+const open = async (hash, stubs = {}, { phone = false, act, width } = {}) => {
   S = stubs;
-  const ctx = await browser.newContext({ viewport: { width: phone ? 390 : 1500, height: 1000 }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: width || (phone ? 390 : 1500), height: 1000 }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${hash}: ${String(e.message).slice(0, 160)}`));
   await page.goto(`${base}/?ui=${phone ? 'phone' : 'desktop'}#${hash}`, { waitUntil: 'load' });
   await page.waitForFunction((ph) => { const v = document.querySelector(ph ? 'body' : '#view');
-    return v?.querySelector(ph ? '.m-card, .m-stat, .lede, .m-rows, .m-empty' : '.kpis, .glance, .empty') && !/Loading/.test(v.textContent); }, phone, { timeout: 30000 });
+    return v?.querySelector(ph ? '.m-card, .m-stat, .lede, .m-rows, .m-empty, .empty' : '.kpis, .glance, .empty') && !/Loading/.test(v.textContent); }, phone, { timeout: 30000 });
   await page.waitForTimeout(700);
   if (act) await act(page);
   const out = await page.evaluate((ph) => {
@@ -59,6 +63,7 @@ const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
     return { view: t(document.querySelector(ph ? 'body' : '#view')), claim: t(document.querySelector('.vdct')),
       panels: Object.fromEntries([...document.querySelectorAll('[data-panel]')].map((p) => [p.dataset.panel, t(p)])),
       rows: Object.fromEntries([...document.querySelectorAll('[data-panel]')].map((p) => [p.dataset.panel, [...p.querySelectorAll('tbody tr')].map(t)])),
+      cue: [...document.querySelectorAll('.tcue')].filter((x) => !x.hidden).map(t).join(' '), head: document.title,
       titles: [...document.querySelectorAll('.sup-c')].map((c) => c.title), over: document.documentElement.scrollWidth - window.innerWidth };
   }, phone);
   await ctx.close();
@@ -96,6 +101,8 @@ const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
   const late = await open('optimise', { '/api/optimise': opt, '/api/supply/balance': down });
   check('online time that failed to load is said to have failed', /Best hour (— )?the online time did not load/.test(late.view), late.view.slice(0, 700));
   const slot = (area) => ({ area, dow: 4, h: 15, occurrences: 5, pickups: 20, arrivals: 12, gap: 8, per_occurrence: 4, avg_fare: 40, priced_pickups: 18 });
+  const few = await open('optimise', { '/api/supply/balance': { ...bal, cells: bal.cells.map((c) => ({ ...c, online_h: Math.min(c.online_h, 4) })) } });
+  check('an hour is ranked and none is large enough for the median: said apart', !/no hour has enough online time to rank/.test(few.view) && /Bookings gained at the median rate (— )?no hour has more than five online hours each time/.test(few.view), few.view.slice(0, 1100));
   const one = await open('optimise', { '/api/optimise': { ...opt, slots: [slot('Al Garhoud'), slot('Test Quarter')] } });
   const two = await open('optimise', { '/api/optimise': { ...opt, slots: [slot('Al Garhoud'), slot('Dubai Int\'l Airport')] } });
   const PART = /partly the same place/;
@@ -107,7 +114,9 @@ const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
   const c = await mock('/api/geo/corridors');
   const rows = c.corridors.slice(0, 6).map((r, i) => ({ ...r, priced: i < 3 ? 0 : (r.priced || 4), platforms: i === 0 ? ['uber'] : i < 3 ? ['bolt'] : (r.platforms || ['bolt']) }));
   const o = await open('corridors', { '/api/geo/corridors': { ...c, corridors: rows } });
-  check('routes with no fare: Uber’s are counted, not guessed at', /3 routes have no fare yet\. Uber took bookings on 1,/.test(o.view) && !/mostly Uber/.test(o.view), (o.view.match(/no fare yet.{120}/) || [''])[0]);
+  check('routes with no fare: Uber’s are counted, not guessed at', /3 routes have no fare yet\. 1 had Uber bookings/.test(o.view) && !/mostly Uber/.test(o.view), (o.view.match(/no fare yet.{120}/) || [''])[0]);
+  const b = await open('corridors?platform=bolt');
+  check('Bolt’s pickups are not “every platform together”', /Pickup area, Bolt only\./.test(b.view) && /every platform together/.test(o.view), (b.view.match(/Pickup area, .{40}/) || [''])[0]);
   check('only Bolt sends the length of a ride', /Only Bolt sends it/.test(o.view) && !/No platform sends/i.test(o.view), (o.view.match(/Length of the ride.{120}/) || [''])[0]);
 }
 
@@ -127,6 +136,18 @@ const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
   const day = new Date(Date.now() + 4 * 36e5 - 3 * 864e5).toISOString().slice(0, 10);
   const past = await open('online-time', {}, { act: async (page) => { await page.fill('#view input[type=date]', day); await page.waitForTimeout(1200); } });
   check('a past day has no “yet”', /with no booking \d/.test(past.view) && /with no booking yet \d/.test(o.view), (past.view.match(/.{40}with no booking yet.{20}/) || [''])[0]);
+  const none = { day, expected_start: '06:00', start_why: null, rows: [], totals: { people: 0, reported: 0, already_online: 0, awaiting_feed: 0, not_asked: 0, cannot_earn: 0, absent: 0, worked_elsewhere: 0,
+    drove: 0, worked: 0, late: 0, on_time: 0, on_time_by_trip: 0, unjudged: 0, unjudged_by_basis: {} }, feed: { last_run_at: null, note: '' } };
+  const e = await open('online-time', { '/api/online-time': none });
+  check('an empty list is not “no driver came online after 06:00”', /^No driver with an Uber account is on record/.test(e.claim) && !/nobody who came online on this day/.test(e.view), e.claim);
+  const pe = await open('online-time', { '/api/online-time': none }, { phone: true });
+  check('phone: an empty list praises nobody', /No driver with an Uber account on this day/.test(pe.view) && !/Nobody came online after|was online by/.test(pe.view), pe.view.slice(0, 900));
+  const NAMES = { supply: 'Online time', forecast: 'Forecast', capacity: 'Driver cover', corridors: 'Routes', 'online-hours': 'Online hours', optimise: 'Where cars wait', 'online-time': 'Late starts' };
+  const wrong = [];
+  for (const [v, name] of Object.entries(NAMES)) { const p = await open(v, {}, { phone: true }); if (!p.head.startsWith(name)) wrong.push([v, p.head]); }
+  check('phone: each page carries its menu name', wrong.length === 0, J(wrong));
+  const narrow = await open('online-hours', {}, { width: 390 }), wide = await open('online-hours');
+  check('a grid that runs past the edge says so, and one that fits does not', /Scroll sideways for the hours of the day/.test(narrow.cue) && !/Scroll sideways/.test(wide.cue), J([narrow.cue, wide.cue]));
   check('the tile and the claim call it the median', !/middle wait/i.test(o.view + past.view), past.claim);
 }
 
@@ -159,7 +180,7 @@ const open = async (hash, stubs = {}, { phone = false, act } = {}) => {
 {
   const opt = await mock('/api/optimise');
   const p = await open('optimise', { '/api/optimise': opt, '/api/supply/balance': { cells: [], totals: null, covered: false, uncovered: { reason: 'no-feed' } } }, { phone: true });
-  check('phone: no online time is not “no hour below the median rate”', /no hour has enough online time/.test(p.view) && !/no hour is below the median rate/.test(p.view), p.view.slice(0, 700));
+  check('phone: no online time is not “no hour below the median rate”', /no online time was collected/.test(p.view) && !/no hour is below the median rate/.test(p.view), p.view.slice(0, 700));
 }
 
 check('no page threw', errors.length === 0, errors.join(' | '));

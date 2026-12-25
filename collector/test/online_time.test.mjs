@@ -439,7 +439,7 @@ check('the desktop holds the tiles back rather than rendering 0 late',
   '`fmt(t.late ?? 0)` printed a bold 0 under "Late" on a morning whose start '
   + 'time could not be read — absent rendered as a measurement of zero');
 check('and the phone lede does not claim nobody is late',
-  /claim: !judged \? 'Nobody can be judged yet'/.test(phone));
+  /claim: [^:]*: !judged \? 'Nobody can be judged yet'/.test(phone));
 check('…nor does its empty call list, which had two opposite causes and one sentence',
   /judged \? `Everyone measured on \$\{dayStr\(`\$\{d\.day\}T12:00:00`\)\} was online by \$\{d\.expected_start\}\.`/.test(phone)
   && !/^\s*\? `Everyone measured on/m.test(phone),

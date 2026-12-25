@@ -49,6 +49,18 @@ const shadeKey = (from, to, words) => `<p class="legend hm-key" data-fx="keep"><
   SEQ.map((c) => `<i class="hm-step" style="background:var(${c})"></i>`).join('')}<span class="hm-end">${esc(to)}</span></span><span>${esc(words)}</span></p>`;
 const hourHeads = () => Array.from({ length: 24 }, (_, h) => `<th class="num" style="padding:2px 1px;font-size:10px">${String(h).padStart(2, '0')}</th>`).join('');
 
+/* Both grids run past the edge at phone width, and nothing on the screen said
+   so. Every other table names the columns it cuts (ui.js scrollCue); naming
+   twenty-four hours would be longer than the table. */
+function sideways(host, wrap) {
+  const cue = el('p', 'cap tcue', 'Scroll sideways for the hours of the day.');
+  cue.hidden = true;
+  host.append(cue);
+  const sync = () => { cue.hidden = wrap.scrollWidth <= wrap.clientWidth + 2; };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(sync).observe(wrap);
+  requestAnimationFrame(sync);
+}
+
 export async function renderOnlineHours(root, param) {
   root.innerHTML = '';
   let day = /^\d{4}-\d{2}-\d{2}$/.test(String(param || '')) ? param : dubaiDay();
@@ -208,6 +220,7 @@ export async function renderOnlineHours(root, param) {
         <td class="num">${p.online_now ? 'online now' : at(p.last_at, p.last_hour)}</td>
         ${p.minutes.map((m, h) => `<td title="${esc(`${HH(h)} \u00b7 ${fmt(m, 0)} min${p.live[h] ? ' \u00b7 provisional' : ''}`)}" style="padding:0;min-width:16px;background:${step(m, 60)};${p.live[h] ? 'background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--surface) 3px 4px)' : ''}"></td>`).join('')}</tr>`).join('')}</tbody>`;
     wrap.append(tbl);
+    sideways(peopleP.body, wrap);
     foldRows(peopleP.body, wrap, { shown: 25, total: people.length, noun: 'driver', key: 'oh-people' });
     peopleP.body.append(el('p', 'cap', `${countOf(people.length, 'Uber account')}.${d.hours.some((h) => h.live_h > 0) ? ' Hatched cells are provisional.' : ''}`));
   };
@@ -276,6 +289,7 @@ export async function renderOnlineHours(root, param) {
       <tfoot>${avgRow(week, `Average, last ${countOf(week.length, 'whole day')}`)}${whole.length > week.length ? avgRow(whole, `Average, all ${fmt(whole.length)} whole days`) : ''}</tfoot>`;
     wrap.append(tbl);
     rangeHost.append(wrap);
+    sideways(rangeHost, wrap);
     rangeHost.append(el('p', 'cap', 'Confirmed hours only: today\u2019s provisional hours are not in this table.'));
     rangeHost.append(el('p', 'cap', 'Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.'));
     rangeHost.append(el('p', 'cap', whole.length

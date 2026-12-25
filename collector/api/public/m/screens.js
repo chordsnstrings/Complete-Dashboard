@@ -115,7 +115,13 @@ export function titleFor(view, param) {
     corporate: ['Hotels and companies', 'The hotel channel'],
     credentials: ['Credentials', 'Tested before they are stored'],
     analyst: ['Automated findings', 'Claims the data was asked to settle'],
-    optimise: ['Where cars wait', 'Where the next trip is'],
+    optimise: ['Where cars wait', 'And which cars to move'],
+    /* The menu's names for the five that open the message about wide screens. */
+    supply: ['Online time', 'Built for a bigger screen'],
+    forecast: ['Forecast', 'Built for a bigger screen'],
+    capacity: ['Driver cover', 'Built for a bigger screen'],
+    corridors: ['Routes', 'Built for a bigger screen'],
+    'online-hours': ['Online hours', 'Built for a bigger screen'],
     insights: ['Findings', 'Built for a bigger screen'],
     /* The one finding page, which the action list links straight into and
        which had no entry here at all — so a phone opening a finding got a
@@ -2818,7 +2824,7 @@ async function onlineTime(deck, ctx) {
        line read. */
     const judged = d.expected_start != null;
     const statement = lede(body, {
-      claim: !judged ? 'Nobody can be judged yet'
+      claim: !d.rows.length ? 'No driver with an Uber account on this day' : !judged ? 'Nobody can be judged yet'
         : (t.late
           ? `${t.late} ${t.late === 1 ? 'driver' : 'drivers'} came online after ${d.expected_start}`
           : `Nobody came online after ${d.expected_start}`),
@@ -2830,7 +2836,7 @@ async function onlineTime(deck, ctx) {
         : `${fmt(t.on_time || 0)} started on time`
           + (t.unjudged ? ` · ${fmt(t.unjudged)} not judged` : '')
           + ` · ${fmt(t.people || 0)} drivers with an Uber account`,
-      tone: !judged ? null : (t.late ? 'bad' : 'good'),
+      tone: !judged || !d.rows.length ? null : (t.late ? 'bad' : 'good'),
     });
     callListGlance(body, statement, d, judged);
     /* The same groups as the full page's table, one line each: every driver
@@ -2865,7 +2871,8 @@ async function onlineTime(deck, ctx) {
       empty(body, only === 'late' ? (judged ? 'Nobody to call' : 'Nobody to call yet')
         : 'Nothing here',
         only !== 'late' ? 'No driver is in this state on this day.'
-          : (judged ? `Everyone measured on ${dayStr(`${d.day}T12:00:00`)} was online by ${d.expected_start}.`
+          : (!d.rows.length ? 'No driver with an Uber account is on record for this day.'
+            : judged ? `Everyone measured on ${dayStr(`${d.day}T12:00:00`)} was online by ${d.expected_start}.`
             /* The lede two inches above already carries start_why in full.
                Repeating it here is the same sentence twice on a 402px screen. */
             : 'Set a start time above, as HH:MM, to see who came online after it.'));
@@ -3010,7 +3017,7 @@ async function optimise(deck, ctx) {
     { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014', sub: 'gaps up to 4 hours' },
     { label: 'Bookings gained', value: gain.bookings >= 1 ? `+${fmt(Math.round(gain.bookings))}` : '\u2014',
       sub: gain.bookings >= 1 ? 'if weaker hours reached the median rate'
-        : gain.median != null ? 'no hour is below the median rate' : !bal ? 'the online time did not load' : 'no hour has enough online time' },
+        : gain.median != null ? 'no hour is below the median rate' : !bal ? 'the online time did not load' : !T ? 'no online time was collected' : 'no hour has more than five online hours each time' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
 
@@ -3046,8 +3053,8 @@ async function optimise(deck, ctx) {
     body.innerHTML = '';
     const waits = opt.waits || [];
     if (!waits.length) {
-      empty(body, 'No car took two bookings here',
-        'A wait needs a drop-off and the same car\u2019s next request within four hours.');
+      empty(body, 'No wait to list',
+        'An area and hour is listed from its third wait: a drop-off, then the same car\u2019s next request within four hours.');
       return;
     }
     const top = waits.slice(0, 15);

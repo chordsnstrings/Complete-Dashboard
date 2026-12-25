@@ -204,8 +204,8 @@ function hoursTable(root, d, cells, short, spare, mon) {
     { label: 'Bookings per driver', key: 'bookings_per_driver', num: true, render: (r) => (r.bookings_per_driver == null ? '—' : fmt(r.bookings_per_driver, 1)) },
     { label: 'Most drivers seen', key: 'most_drivers_seen', num: true, render: (r) => (r.most_drivers_seen == null ? '—' : fmt(r.most_drivers_seen)) },
     { label: `Times in ${mon}`, key: 'occurrences_next', num: true, render: (r) => (r.occurrences_next == null ? '—' : fmt(r.occurrences_next)) },
-    { label: 'Bookings in the month', key: 'expected_month', num: true, render: (r) => fmt(r.expected_month) },
-    { label: 'Share of the month', key: 'share_pct', num: true, render: (r) => (r.share_pct == null ? '—' : `${r.share_pct}%`) },
+    { label: 'Bookings a month', key: 'expected_month', num: true, render: (r) => fmt(r.expected_month) },
+    { label: 'Share of month', key: 'share_pct', num: true, render: (r) => (r.share_pct == null ? '—' : `${r.share_pct}%`) },
   ], { compact: true, sortable: true, sortId: 'cells' }), { shown: 10, total: rows.length, noun: 'hour', key: 'cap-cells' });
   /* The panel for spare cover was empty at every planning figure above the
      recent rate; one line says so, or names the hours. */

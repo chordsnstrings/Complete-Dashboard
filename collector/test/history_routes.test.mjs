@@ -164,7 +164,7 @@ for (const start of ['06:00', '07:00', '05:45']) {
   check('8 Oct: an OFFLINE at 04:00 starts nothing, so Ali\'s 08:30 is his first online → Ali and Badr late → 2',
     pts[D[3]].v === 2, JSON.stringify(pts[D[3]]));
   check('a day no account came online is a gap with that reason, not a morning nobody was late',
-    pts[QUIET].v === null && /Uber gave no online time for anybody on this day/.test(pts[QUIET].why), JSON.stringify(pts[QUIET]));
+    pts[QUIET].v === null && /Uber gave no online time for anybody/.test(pts[QUIET].why), JSON.stringify(pts[QUIET]));
   check('it names the expected start it judged against', h.body.series.late.expected_start === '06:00');
 
   const t = await H(`page=online-time&from=${addDays(TODAY, -2)}&to=${TODAY}&start=06:00`);
