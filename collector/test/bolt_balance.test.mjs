@@ -23,7 +23,7 @@ check('the default is well inside the measured limit — 90 days is refused, 9 a
 console.log('\nthe summary: five scalars and nothing else');
 {
   const s = balanceSummary({ currency: 'AED', current_balance: 1234.5, next_payout_date: '2026-09-28',
-    next_payout_date_text: 'Mon, Sep 28', title: 'Balance', bank_account_number: 'AE000331234567890123456' });
+    next_payout_date_text: 'Mon, Sep 28', title: 'Balance', bank_account_number: 'AE070331234567890123456' });
   check('it carries the balance and the next payout date', s.current_balance === 1234.5
     && s.next_payout_date === '2026-09-28' && s.next_payout_date_text === 'Mon, Sep 28', JSON.stringify(s));
   check('it carries nothing it was not asked for — the account number does not ride along',
@@ -59,9 +59,9 @@ console.log('\nthe promise: no driver and no account number, whatever Bolt sends
   const stats = { dropped_keys: 0, redacted_values: 0 };
   const v = balanceValues({
     expenses_items: [
-      { title: 'Payout to bank', amount: -100, iban: 'AE000331234567890123456', account_holder: 'Ecosine LLC' },
+      { title: 'Payout to bank', amount: -100, iban: 'AE070331234567890123456', account_holder: 'Ecosine LLC' },
       { title: 'Adjustment', driver_name: 'Somebody Real', driver_id: 123, amount: -5 },
-      { title: 'Payout', amount: -1, note: 'sent to AE00 0331 2345 6789 0123 456' },
+      { title: 'Payout', amount: -1, note: 'sent to AE07 0331 2345 6789 0123 456' },
       { title: 'Contact', amount: 0, contact: 'finance@example.com' },
       { title: 'Phone', amount: 0, contact: '+971 50 123 4567' },
     ],
