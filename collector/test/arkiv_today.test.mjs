@@ -170,6 +170,32 @@ const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDig
   check('the full driver table opens on a click', all === p.drivers.length, `${all} ${p.drivers.length}`);
   await ctx.close();
 }
+/* THE STRIP'S NET REVENUE STANDS ON THE GROSS BESIDE IT. Taken from today's
+   own Income Statement it covered the priced trips only, beside a Gross that
+   values every trip, and was absent until a Bolt order settled (production,
+   2026-12-25 11:20 Dubai: Gross 5,640.33, Net absent). REVERSION: print
+   today's own statement again and the first check fails. */
+{
+  const stmt = (q) => ({ from: q.from, to: q.to, gross_revenue: q.from === q.to ? 100 : 200000,
+    net_revenue: q.from === q.to ? null : 158000, net_revenue_absent_reason: q.from === q.to ? 'no Bolt order yet' : null });
+  const strip = async (fixtures) => {
+    const { ctx, page } = await open('arkiv', 'compare', { fixtures });
+    await page.waitForSelector('#todayNow .tn-f', { timeout: 15000 });
+    const r = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#todayNow .tn-f')].map((f) => [
+      f.querySelector('.lb-l').textContent.trim(), { v: f.querySelector('b').textContent.trim(), t: f.title }])));
+    await ctx.close(); return r;
+  };
+  const n = (x) => Number(String(x).replace(/[^\d.]/g, ''));
+  const seen = [];
+  const a = await strip({ '/api/finance/income-statement': (q) => { seen.push([q.from, q.to]); return stmt(q); } });
+  const g = Object.entries(a).find(([k]) => /^Gross Revenue/.test(k))?.[1];
+  check('the strip\'s Net Revenue is the Gross beside it times the share kept', !!g && Math.abs(n(a['Net Revenue (est.)']?.v) - n(g.v) * 0.79) < 0.011, JSON.stringify(a));
+  check('…and says the share, the days it was measured on and what is in it', /^79% of Gross Revenue: what the fleet kept from .+ to .+, after each platform’s commission and with tips and tolls$/.test(a['Net Revenue (est.)']?.t || ''), a['Net Revenue (est.)']?.t);
+  check('…over 14 days that end the day before yesterday', seen.some(([f, t]) => (Date.parse(t) - Date.parse(f)) / 864e5 === 13
+    && Math.round((Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date())) - Date.parse(t)) / 864e5) === 2), JSON.stringify(seen));
+  const b = await strip({ '/api/finance/income-statement': (q) => ({ ...stmt(q), net_revenue: null, net_revenue_absent_reason: 'Bolt orders are missing' }) });
+  check('no share to measure: a dash with the reason, never a figure', b['Net Revenue (est.)']?.v === '—' && /Bolt orders are missing/.test(b['Net Revenue (est.)']?.t), JSON.stringify(b['Net Revenue (est.)']));
+}
 /* A waiting time is null below two bookings: one side measured and the other
    not is not a change of the measured side's size. */
 {
@@ -282,6 +308,29 @@ const anRead = (page) => page.evaluate(() => {
   check('…a metric carried by one platform names it with its swatch, not coloured text', JSON.stringify(sw) === '[2,1]', JSON.stringify(sw));
   await ctx.close();
 }
+/* TWO CACHED ANSWERS OF TWO AGES. The tile and the statement under it are two
+   routes, each cached on its own clock: a minute after a collection production
+   printed Gross Revenue AED 480.37 apart on one screen. The table of platforms
+   had it too (17,819 bookings under a tile of 17,830), so the whole set is
+   asked again. REVERSION: drop the second asking from overview.js and the
+   first check fails. */
+{
+  let asked = 0;
+  const fresh = 123456.78;
+  const { ctx, page } = await open('arkiv', 'overview', { fixtures: {
+    '/api/kpis': (q, real) => ({ ...real, trips: 1000, revenue: String(fresh) }),
+    '/api/mix': (q, real) => (q.by === 'platform' ? [{ label: 'uber', n: q.t ? 900 : 889, revenue: null, priced_n: 0 }, { label: 'hotel', n: 100, revenue: 9073, priced_n: 100 }] : real),
+    '/api/finance/income-statement': (q, real) => { if (q.t) asked += 1; return { ...real, gross_revenue: q.t ? fresh : fresh - 480.37 }; } } });
+  const r = await page.evaluate(() => ({
+    tile: document.querySelector('#view [data-kpi] .n') && [...document.querySelectorAll('#view .kpi')].find((k) => k.querySelector('.l')?.textContent.trim() === 'Gross Revenue')?.querySelector('.n')?.textContent.trim(),
+    row: [...document.querySelectorAll('[data-panel="ov-revenue"] tr')].find((t) => /^Gross Revenue/.test(t.textContent.trim()))?.querySelector('td.num')?.textContent.trim(),
+    all: document.querySelector('[data-panel="ov-channel"] tfoot tr')?.textContent.replace(/\s+/g, ' ').trim() }));
+  check('the table of platforms totals the tile above it', /1,000/.test(r.all || ''), r.all);
+  check('the Gross Revenue tile and the statement under it are one figure, asked again when they were not', r.tile === 'AED 123,456.78' && r.row === r.tile, JSON.stringify(r));
+  check('…once, not in a loop', asked === 1, String(asked));
+  await ctx.close();
+}
+
 /* The Classic screen was removed (2026-12-25): the old skin's page is no
    longer reachable (index.html stamps Arkiv on every load), so its check
    went with it. */

@@ -22,7 +22,7 @@ import { hbars, gapBars, donut, empty, fmt, isToday, drawnAs } from './charts.js
 import { channelKey } from './tokens.js';
 import { el, esc, panel, loading, tableFrom, entity, money, sourceLabel, sourceToken, tierLabel, plural, countOf, verdict,
   glance, secHead, absenceBand, pageFoot, swatch, statement, legendHtml, UBER_FARE_WHY } from './ui.js';
-import { state, q, href, hrefFilter, currentGen, alive, windowLabel, dayLabel } from './data.js';
+import { state, q, api, params, href, hrefFilter, currentGen, alive, windowLabel, dayLabel } from './data.js';
 import { fleetVerdict } from './verdicts.js';
 import { unlessWithheld, canOpenView } from './access.js';
 import { answer } from './answers.js';
@@ -154,16 +154,36 @@ export async function renderOverview(root) {
      /api/compare/period sums driver_day, one row per person per day across
      every platform, and answers a filter with a 400 that says so. */
   const wantCmp = !!state.period && !state.platform;
-  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp, inc] = await Promise.all([
-    q('/api/kpis'), q('/api/trips/daily'), q('/api/mix', { by: 'platform' }), q('/api/mix'),
-    q('/api/mix/detail', { by: 'payment' }), q('/api/mix', { by: 'status' }),
-    unlessWithheld(q('/api/drivers/leaderboard'), (e) => ({ withheldWhy: e.message })),
-    wantCmp ? q('/api/compare/period').catch(() => ({ failed: true })) : Promise.resolve(null),
-    q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
+  /* `stamp` asks past every cache (today.js todayLive says why it is needed);
+     without one these are the page's ordinary cached reads. */
+  const read = (path, extra = {}, stamp = null) => (stamp == null ? q(path, extra)
+    : api(`${path}?${params({ ...extra, t: stamp })}`, { cache: 'no-store' }));
+  const ask = (t = null) => Promise.all([
+    read('/api/kpis', {}, t), read('/api/trips/daily', {}, t), read('/api/mix', { by: 'platform' }, t), read('/api/mix', {}, t),
+    read('/api/mix/detail', { by: 'payment' }, t), read('/api/mix', { by: 'status' }, t),
+    unlessWithheld(read('/api/drivers/leaderboard', {}, t), (e) => ({ withheldWhy: e.message })),
+    wantCmp ? read('/api/compare/period', {}, t).catch(() => ({ failed: true })) : Promise.resolve(null),
+    read('/api/finance/income-statement', {}, t).catch((e) => ({ failed: String(e.message || e) })),
   ]);
+  let got = await ask();
   /* The reader may have left while the answers were in flight; the footer
      belongs to the next page by then. */
   if (!alive(gen)) return;
+  /* ANSWERS OF DIFFERENT AGES. Nine routes, each cached on its own clock, so
+     for a minute after a collection the tile read AED 1,042,603.46 over a
+     statement of AED 1,042,123.09, and 17,830 bookings over a table totalling
+     17,819 (production, 2026-12-25 11:21); asked again they agreed. Where two
+     that must agree do not, the whole set is asked afresh, once, so every
+     figure on the page is of one moment. */
+  const apart = ([K, , plat, , , , , , I]) => (num(K.trips) != null && Array.isArray(plat)
+      && plat.reduce((a, r) => a + (num(r.n) || 0), 0) !== num(K.trips))
+    || (!I.failed && num(K.revenue) != null && num(I.gross_revenue) != null
+      && Math.abs(num(K.revenue) - num(I.gross_revenue)) > 0.005);
+  if (apart(got)) {
+    got = await ask(Math.floor(Date.now() / 60000)).catch(() => got);
+    if (!alive(gen)) return;
+  }
+  const [k, daily, byPlat, byProd, payDetail, byStatus, drivers, cmp, inc] = got;
 
   per = GRAIN_WORD[daily[0]?.grain] || per;
   const last = daily[daily.length - 1];

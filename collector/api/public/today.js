@@ -257,6 +257,30 @@ export const tripValue = (t, fmt, label = (x) => x) => {
   };
 };
 
+/* TODAY'S NET REVENUE, ON THE SAME FOOTING AS TODAY'S GROSS.
+   ─────────────────────────────────────────────────────────
+   The strip first took the Income Statement's own figure for today. That one
+   covers only what is priced so far, beside a Gross Revenue that values every
+   trip, so the two could not be subtracted; and until the day's first Bolt
+   order settles there is none at all (production, 2026-12-25 11:20 Dubai:
+   Gross 5,640.33 priced, Net absent). So it is the Gross beside it times the
+   share the fleet kept of its Gross Revenue over the 14 settled days behind:
+   Net Revenue over Gross Revenue, both from the Income Statement, after each
+   platform's commission and with tips and tolls. Measured the same morning the
+   share was 78.3% to 79.7% on each of the last seven days and 79.4% over the
+   fourteen. Yesterday is left out: its statements are still arriving. */
+export async function keptShare(day, { quiet = false } = {}) {
+  const back = (n) => dubaiDay(new Date(Date.parse(`${day}T12:00:00Z`) - n * 864e5));
+  const from = back(15); const to = back(2);
+  const j = await api(`/api/finance/income-statement?from=${from}&to=${to}`, { quiet }).catch(() => null);
+  if (!j) return null;
+  const g = num(j.gross_revenue); const n = num(j.net_revenue);
+  if (n == null || !(g > 0)) return { share: null, from, to, why: j.net_revenue_absent_reason || 'no Gross Revenue in the 14 days before to measure it from' };
+  return { share: n / g, from, to };
+}
+export const netEstimate = (gross, kept) => (gross == null || !kept || kept.share == null ? null
+  : Math.round(gross * kept.share * 100) / 100);
+
 /* The halves of Money in, and only the halves that are IN it. See the model
    above: naming what a platform wired beside a total that excludes it is the
    defect this replaces.

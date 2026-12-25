@@ -976,6 +976,16 @@
 :root[data-skin="arkiv"] .pick input[type=date]:focus,:root[data-skin="arkiv"] .depinput:focus-visible{
   outline:2px solid var(--ink);outline-offset:1px;border-color:var(--ink);box-shadow:none}
 
+/* EVERY FIELD, ONE LOOK (2026-12-25). Seven pages set class="inp" on a field
+   and nothing styled it, and five more had no class at all, so a date box or a
+   list drew in the browser's own grey (rgb(239,239,239), border 118) beside
+   buttons in the house's. Written at no specificity (:where) on purpose: it
+   beats only the browser, so a field a page has already styled keeps that. */
+:where(:root[data-skin="arkiv"]) :where(#view) :where(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]),select,textarea){
+  background:var(--paper);border:1px solid var(--grey-2);border-radius:0;color:var(--ink);font:inherit;font-size:var(--t4);box-shadow:none}
+:where(:root[data-skin="arkiv"]) :where(#view) :where(input,select,textarea):focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+:root[data-skin="arkiv"] :where(.inp,.toolbar select,.lp-range input){padding:5px 8px;min-height:32px;box-sizing:border-box}
+
 /* ── 13 · the rest, restyled in place ───────────────────────────────────────
    Links: ink-2 with a grey-2 underline that firms to ink. */
 :root[data-skin="arkiv"] .lnk{color:var(--ink-2);border-bottom-color:var(--grey-2)}
@@ -1568,7 +1578,7 @@
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="absent"]:not(.fx-open *),
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="clamp"]:not(.fx-open *){
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
-:root[data-skin="arkiv"][data-focus="on"] [data-fx="flag"]::before{content:"";display:inline-block;width:7px;height:7px;
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="flag"]::before{content:"";content:"" / "warning: ";display:inline-block;width:7px;height:7px;
   border-radius:50%;background:var(--sem-neg);margin-right:8px;vertical-align:1px}
 :root[data-skin="arkiv"][data-focus="off"] .fx-more{display:none}
 /* A folded caption took its spacing with it: the block after it keeps the

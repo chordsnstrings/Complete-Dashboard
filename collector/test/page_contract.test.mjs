@@ -276,7 +276,7 @@ console.log('\n4b · a render the reader has left cannot write into the shell’
     d.detached === null && !/stale/.test(d.footer), JSON.stringify(d));
   const ovJs = read('overview.js');
   check('the overview asks whether the reader is still there before it draws',
-    /const gen = currentGen\(\);/.test(ovJs) && /\]\);\s*(?:\/\*[\s\S]*?\*\/\s*)?if \(!alive\(gen\)\) return;/.test(ovJs));
+    /const gen = currentGen\(\);/.test(ovJs) && /got = await ask\(\);\s*(?:\/\*[\s\S]*?\*\/\s*)?if \(!alive\(gen\)\) return;/.test(ovJs));
   await ctx.close();
 }
 

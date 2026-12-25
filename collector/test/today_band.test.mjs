@@ -119,11 +119,11 @@ check('code revalidates before use, so the module graph cannot run mixed version
   'js/css must not carry stale-while-revalidate');
 
 /* The strip's money is Gross and Net Revenue since 2026-12-25 (MASTER-PLAN
-   stage 1): Net is the Income Statement's figure for today, marked (est.)
-   while Uber's fares arrive. The phone's Today keeps the platform payouts
+   stage 1): Net is the Gross beside it times the share the Income Statement says the
+   fleet kept over 14 settled days (keptShare; proved in arkiv_today). The phone's Today keeps the platform payouts
    figure, under its own name, until its own stage (RD6). */
 check('the strip prints Net Revenue from the Income Statement, marked as an estimate',
-  /income-statement\?from=\$\{t\.day\}&to=\$\{t\.day\}/.test(app) && /fact\('Net Revenue \(est\.\)'/.test(app) && !/net earnings/.test(app.slice(app.indexOf('async function todayNow('), app.indexOf('async function freshness('))));
+  /finance\/income-statement/.test(mod) && /netEstimate\(tv\.amount, kept\)/.test(app) && /fact\('Net Revenue \(est\.\)'/.test(app) && !/net earnings/.test(app.slice(app.indexOf('async function todayNow('), app.indexOf('async function freshness('))));
 check('…and the phone its payouts figure, from the shared module', /label: 'Net earnings'/.test(phone));
 /* The builder no longer takes the caller's fmt (2026-09-23): the halves are
    money, printed to the fils through ui.js fils(), and fmt() drops decimals. */

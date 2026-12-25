@@ -97,7 +97,9 @@ const routes = (ONLY || ROUTES).map(sub);
 const PROBE = () => {
   const out = { errors: [], warns: [], stats: {} };
   const push = (sev, code, detail) => out[sev === 'e' ? 'errors' : 'warns'].push({ code, detail });
-  const root = document.querySelector('#view') || document.body;
+  /* The phone draws in #m and leaves #view standing empty beside it. */
+  const phone = document.querySelector('#m');
+  const root = (phone && phone.children.length ? phone : document.querySelector('#view')) || document.body;
   const txt = (n) => (n.textContent || '').trim();
 
   /* 0. The view that threw and CAUGHT ITSELF.
@@ -480,10 +482,13 @@ const PROBE = () => {
   /* Did the page SAY something, even if it drew nothing? An empty state, a
      note, or the shell's own failure box all count: the reader is told where
      they are. */
-  out.stats.explained = Boolean(root.querySelector('.empty, .note, .failbox, .err'))
+  /* The phone's own marks (m-card, m-rows, m-stat, m-empty) as well: the pass
+     of 2026-12-25 called 132 of 133 phone pages blank, every one of them
+     drawing its cards, because only the desktop's class names were known. */
+  out.stats.explained = Boolean(root.querySelector('.empty, .note, .failbox, .err, .m-empty, .m-err'))
     && txt(root).length > 20;
   out.stats.title = txt(document.querySelector('#viewTitle'));
-  out.stats.kpis = root.querySelectorAll('.kpi').length;
+  out.stats.kpis = root.querySelectorAll('.kpi, .m-stat, .m-stats > *, .m-card, .m-row').length;
   out.stats.tables = root.querySelectorAll('table').length;
   out.stats.charts = root.querySelectorAll('svg').length;
   return out;

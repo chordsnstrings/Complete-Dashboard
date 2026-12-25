@@ -13,7 +13,7 @@ import { $, el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, enti
   glanceBand, bandTiles,
   SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine , FEED_BRINGS } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, dayMonth, monthYear } from './tz.js';
-import { todayLive, FARES_LAG, tripValue, wiredNote } from './today.js';
+import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, hrefFilter,
   applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
@@ -8642,7 +8642,7 @@ async function todayNow() {
        today's bookings gets no strip (it hides below), and that refusal is not
        written into the page's own "not shown to your role" line. */
     const t = await todayLive({ quiet: true });
-    const inc = t.started ? await api(`/api/finance/income-statement?from=${t.day}&to=${t.day}`, { quiet: true }).catch(() => null) : null;
+    const kept = t.started ? await keptShare(t.day, { quiet: true }) : null;
     const f = [];
     const fact = (label, value, why, cls = '') => { if (value != null) f.push(`<span class="tn-f${cls}"${why ? ` title="${esc(why)}"` : ''}><b>${esc(String(value))}</b> <span class="lb-l">${esc(label)}</span></span>`); };
     if (t.started) {
@@ -8651,8 +8651,12 @@ async function todayNow() {
          ./today.js, so this line and the phone cannot word it differently. */
       const tv = tripValue(t, fmt, sourceLabel);
       if (tv.amount != null) fact(tv.estimated ? 'Gross Revenue (est.)' : 'Gross Revenue', money(tv.amount), tv.sub);
-      if (inc) fact('Net Revenue (est.)', inc.net_revenue == null ? '\u2014' : money(inc.net_revenue),
-        inc.net_revenue == null ? inc.net_revenue_absent_reason : 'Gross Revenue less each platform\u2019s commission, plus tips and tolls, on what is priced so far today');
+      /* On the Gross beside it, never on the priced part alone (today.js
+         keptShare says why). Nobody who may not see the statement sees it. */
+      const net = netEstimate(tv.amount, kept);
+      if (kept) fact('Net Revenue (est.)', net == null ? '\u2014' : money(net), net == null
+        ? (tv.amount == null ? tv.sub : `Not estimated: ${kept.why}`)
+        : `${pct(100 * kept.share)} of Gross Revenue: what the fleet kept from ${dayStr(kept.from)} to ${dayStr(kept.to)}, after each platform\u2019s commission and with tips and tolls`);
       if (t.drivers != null) fact(plural(t.drivers, 'active driver', 'active drivers'), fmt(t.drivers), `in ${fmt(t.vehicles)} cars`);
     } else f.push('<span class="tn-quiet">no booking has landed yet on any channel</span>');
     /* Whole fleet, every channel: /api/day takes a day and nothing else, so
