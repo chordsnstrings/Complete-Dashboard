@@ -9,10 +9,12 @@
        for no window: the endpoint answers the whole record, and the month
        table is that record (test/payout_scope: a thirty-day window once showed
        6 transfers of 217).
-     · "Has reached the bank", "Transferred to the bank". No bank account is
+     · "Has reached the bank", "Transferred to the bank". No bank account was
        read. Every row is a platform's own payout record, so it is called a
-       settlement the platform reports, and the † band says the bank statement
-       is not read.
+       settlement the platform reports. Since Stage 9 a person can load the
+       bank's statement and match its lines (#bank-match): the column "The bank"
+       then says "has it" for a matched line and for nothing else, and until a
+       first statement is loaded the † band says that none is.
      · One number, one name. "Our figure" and "Earned in the month" were both
        the sum of Uber's payout report by driver, which Payout check calls
        Payout per Uber report. It has that name here too (REPORT_COL). So the
@@ -57,7 +59,7 @@ import { qChan, currentGen, alive, href } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 import { monthYear, dubaiDay } from './tz.js';
-import { T, DEF } from './terms.js';
+import { T } from './terms.js';
 
 /* A settlement is money ARRIVING, so it is shown positive whatever sign the
    platform files it under. */
@@ -191,7 +193,7 @@ export async function renderPayouts(root, param = null) {
     latest: ok ? latestChecked(rows) : null, wide: wideOf(all), uncheckable: ok ? all.filter((r) => !checkable(r)).length : null, missing: ok ? missingDays(rec) : null } });
 
   glanceOf(root, { d, rec, ok, all, rows, span, dates, month });
-  registerPanel(root, { rec, ok, rows, all, span, dates, month });
+  registerPanel(root, { d, rec, ok, rows, all, span, dates, month });
   exceptionsPanel(root, { ok, all });
   chartPanel(root, { ok, all });
   if (ok) monthsPanel(root, rec);
@@ -236,12 +238,20 @@ const fleetCol = { label: 'Fleet', key: 'fleet_id', render: (r) => esc(sourceLab
 const platformCol = { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) };
 const arrivedCol = { label: 'Paid on', key: 'paid_on', render: (r) => `<b>${esc(dateStr(r.paid_on))}</b><span class="dim"> · ${esc((weekdayOf(r.paid_on) || '').slice(0, 3))}</span>` };
 const periodCol = { label: 'Period settled', key: 'period_start', render: (r) => (r.period_start && r.period_end ? periodRange(r.period_start, r.period_end) : '<span class="dim">—</span>') };
+/* THE BANK HAS IT only when a person matched a line of a loaded statement to
+   this settlement (api/bank_book.js bankHas). Where a loaded statement reaches
+   past the day and no line is matched, it says that and not "not found": the
+   line can be there and wait on Bank match for a person to confirm it. */
+const bankCell = (r) => (!r.bank ? '<span class="dim">—</span>' : r.bank.has
+  ? `${pill('has it', 'good', `The bank shows it on ${dateStr(r.bank.on)}`)} <span class="dim">${esc(dateStr(r.bank.on))}${Math.abs(r.bank.difference || 0) >= 0.005 ? `, ${esc(signedMoney(r.bank.difference))}` : ''}</span>`
+  : r.bank.looked ? pill('not matched yet', 'warn', 'A bank statement for these days is loaded. Nobody has matched a line of it to this settlement yet: see Bank match') : absent('—', 'no bank statement is loaded for these days'));
+const bankCol = { label: 'The bank', key: 'bank', render: bankCell };
 const varianceCell = (r) => (checkable(r)
   ? `<b class="dl">${esc(signedMoney(r.delta))}</b>${r.delta_pct == null ? '' : `<span class="dim"> (${esc(signedPct(r.delta_pct))})</span>`}${Math.abs(r.delta_pct || 0) >= WIDE_PCT ? ` ${pill('check', 'warn', 'Far outside the other weeks')}` : ''}`
   : `<span class="ent-off" style="white-space:normal">Not checkable: ${esc(whyNot(r))}</span>`);
 
 /* ── 01 the settlements of the period ───────────────────────────────── */
-function registerPanel(root, { rec, ok, rows, all, span, dates, month }) {
+function registerPanel(root, { d, rec, ok, rows, all, span, dates, month }) {
   const p = panel(month ? `Settlements paid in ${span.label}` : 'Settlements paid in the last 30 days',
     'One row for each payout a platform reports. The variance is the settlement less Uber’s payout report, driver by driver, for the days it pays for.', 'payout-reconcile');
   root.append(p.panel);
@@ -263,9 +273,10 @@ function registerPanel(root, { rec, ok, rows, all, span, dates, month }) {
     periodCol,
     { label: REPORT_COL, key: 'calculated', num: true, render: (r) => (r.calculated == null ? '<span class="dim">—</span>' : M2(r.calculated)) },
     { label: 'Variance', key: 'delta', num: true, render: (r) => (ok ? varianceCell(r) : '<span class="ent-off">not loaded</span>') },
+    ...(d.bank_statements ? [bankCol] : []),
   ], { sortable: true, sortId: 'payout-reconcile', cards: true, cardLead: 'paid_on',
     foot: { paid_on: `Total, ${esc(countOf(rows.length, 'settlement'))}`, wire: M2(rows.reduce((a, r) => a + r.wire, 0)),
-      delta: c.n ? `${esc(signedMoney(c.delta))} <span class="dim">over the ${fmt(c.n)} checkable</span>` : '<span class="dim">none checkable</span>' } });
+      delta: c.n ? `${esc(signedMoney(c.delta))} <span class="dim">over the ${fmt(c.n)} checkable</span>` : '<span class="dim">none checkable</span>', ...(d.bank_statements ? { bank: `${fmt(rows.filter((r) => r.bank?.has).length)} of ${fmt(rows.length)}` } : {}) } });
   foldRows(p.body, table, { shown: 20, total: rows.length, noun: 'settlement', key: 'payout-reconcile' });
   if (ok && c.n < rows.length) p.body.append(note('“Not checkable” is not a variance of zero: nothing was compared. A variance either way needs the same check.'));
   else p.body.append(note('A variance either way needs the same check.'));
@@ -461,7 +472,9 @@ function absencePanel(root, { d, rec, ok, all }) {
   const silent = (d.coverage || []).filter((x) => !x.publishes_payouts);
   const host = el('div'); root.append(host);
   absenceBand(host, [
-    { label: T.BANK_STATEMENT, none: 'Not read', why: DEF[T.BANK_STATEMENT] },
+    d.bank_statements ? { label: 'Settlements the bank has', fig: `${fmt(all.filter((r) => r.bank?.has).length)} of ${fmt(all.length)}`, html: true,
+      why: `Only a settlement with a matched bank line counts. For ${fmt(all.filter((r) => r.bank && !r.bank.has && !r.bank.looked).length)} of them no bank statement is loaded. <a href="${href('bank-match')}">Open Bank match</a>` }
+      : { label: T.BANK_STATEMENT, none: 'Not read', html: true, why: `No bank statement is loaded, so every settlement here is what a platform or the card company reports. <a href="${href('bank-match')}">Load one on Bank match</a>` },
     { label: 'Settlements that cannot be checked', fig: ok ? `${fmt(c.rows - c.n)} of ${fmt(c.rows)}` : null, none: 'Not loaded',
       why: ok ? ([...why.entries()].map(([k, n]) => `${fmt(n)}: ${k}`).join('; ') || 'Every settlement names its week and Uber’s payout report is held for it.') + (why.size ? '.' : '') : 'The comparison did not load.' },
     { label: 'Uber statement days not collected', fig: missing == null ? null : fmt(missing), none: ok ? 'Uber is filtered out' : 'Not loaded', html: true,
@@ -471,6 +484,6 @@ function absencePanel(root, { d, rec, ok, all }) {
       : ok ? { label: 'Days checked against Uber’s transaction report', none: 'None', why: 'Uber’s transaction report has not been read for these payouts, so only the likely payout dates were asked for.' } : null,
     silent.length ? { label: `${joinAnd(silent.map((x) => sourceLabel(x.platform)))} payouts`, none: 'Not published', why: `${joinAnd(silent.map((x) => sourceLabel(x.platform)))} ${plural(silent.length, 'publishes', 'publish')} no payout to the company, so ${silent.length === 1 ? 'its' : 'their'} money is not checked on this page.` } : null,
   ]);
-  pageFoot({ basis: 'The settlement is Uber’s or Bolt’s own payout record. The payout report is Uber’s list of the same money, driver by driver. So this checks one Uber document against another; it does not check either against the bank.',
+  pageFoot({ basis: 'The settlement is Uber’s or Bolt’s own payout record. The payout report is Uber’s list of the same money, driver by driver. So this checks one Uber document against another; the variance does not check either against the bank.',
     colophon: ['The whole record', `${fmt(all.length)} settlements`] }, root);
 }

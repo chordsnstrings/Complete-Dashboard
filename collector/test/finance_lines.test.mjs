@@ -53,7 +53,7 @@ const w = assembleWhere({ from: '2026-12-07', to: '2026-12-08', today: '2026-12-
   const minus = cashLines({ places: [{ key: 'bank', label: 'Settled', value: 100 }, { key: 'unexplained', label: 'Not explained', value: -7 }], check: { cash_advanced: 3 }, top: { earned: 90 } });
   check('5b. a place below nothing, and what is taken off, keep their minus', close(minus.filter((l) => l.kind !== 'total').reduce((a, l) => a + (num(l.value) || 0), 0), 90), JSON.stringify(minus.map((l) => l.value)));
   check('6. a part not measured prints its reason and no figure', lines.filter((l) => l.na).every((l) => l.value == null && l.na.length > 10));
-  check('7. it says no bank statement is read', lines.some((l) => l.label === 'Bank statement' && /not read by FleetMirror/.test(l.na)));
+  check('7. it says no bank statement is read', lines.some((l) => l.label === 'Bank statement' && /not read on this page/.test(l.na)));
   check('8. AT MOST and AT LEAST are on the figure', bounded({ value: 5, at_most: true }) === 'at most AED 5.00' && bounded({ value: 5, at_least: true }) === 'at least AED 5.00');
 }
 

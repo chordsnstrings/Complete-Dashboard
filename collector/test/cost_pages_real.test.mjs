@@ -18,6 +18,7 @@ import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
+import { closeMonth } from './close_month.mjs';
 import { dubaiDay } from '../api/public/tz.js';
 import { monthOf, monthEnd, monthName } from '../api/period_lock.js';
 
@@ -101,8 +102,11 @@ console.log('the month');
   await press(P('cost-waiting'), 'Approve'); await press(R, 'Haseeb'); await press(R, 'Approve'); check('Approve it leads to the page that approves', (await q(`SELECT 1 FROM cost_entry WHERE category = 'office_rent' AND approved_by = 'haseeb'`)).length === 1, `${to} ${await words()}`);
   await go(`missing?month=${M}`);
   for (let i = 0; i < 10 && await page.locator(M1).getByRole('button', { name: 'Set aside', exact: true }).count(); i += 1) { await press(M1, 'Set aside'); await page.fill(`${R} ${box('why')}`, 'Made up for a test'); await press(R, 'Hossam'); await press(R, 'Set it aside'); }
-  check('nothing is missing: it can be closed', /Nothing is missing\. It can be closed\./.test(await words(P('missing-close'))), await words(M1));
-  await press(P('missing-close'), `Close ${monthName(M)}`); await press(P('missing-close'), 'Hossam'); await press(P('missing-close'), 'Yes, close it');
+  check('nothing is missing, and it leads to Month close', /Nothing is missing here\. Two people close the month, on Month close/.test(await words(P('missing-close'))), await words(M1));
+  /* Month close wants two people and a reason for every check that is not a
+     cost (company_pages_real.test.mjs walks its page): here it is only closed. */
+  const post = (path, body, by) => fetch(`http://127.0.0.1:${real.port}/api/costs/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by, ...body }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const shut = await closeMonth(post, (path) => fetch(`http://127.0.0.1:${real.port}${path}`).then((r) => r.json()), M, { asker: 'haseeb', closer: 'hossam' }); check('and it closes', shut.status === 200, JSON.stringify(shut.body)); await go(`missing?month=${M}`); check('the page says who closed it', /Hossam closed it on/.test(await words(P('missing-close'))), await words(P('missing-close')));
   check('closed in the database, by that name', (await q(`SELECT by_whom FROM period_lock_event WHERE action = 'closed'`))[0]?.by_whom === 'hossam');
   await go(inc); const o = await words(P('income-operating')); const op = 1500 - 1.05 * days - 500 - 105 - 200 - 2100;
   check('Operating Profit is there, with only the company\u2019s part of the fine', o.includes(`Less Car costs −AED 200.00`) && o.includes(`Operating Profit at least ${op < 0 ? '−' : ''}AED ${money(Math.abs(op))}`), o);

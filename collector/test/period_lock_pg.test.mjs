@@ -22,6 +22,7 @@ import { pgTx } from '../api/tx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
 const URL_ = process.env.RLS_PG || process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
+import { readyToClose } from './close_month.mjs';
 const DB = 'fleet_period_lock_pg';
 const admin = new pgm.Client({ connectionString: URL_, connectionTimeoutMillis: 3000 });
 try { await admin.connect(); } catch (e) {
@@ -40,13 +41,16 @@ try {
 
   let hold = 0; const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const run = pgTx(pool);
   const app = express(); app.use(express.json());
-  costRoutes(app, { q, tx: (fn, o) => { const ms = hold; hold = 0; return run(async (tq) => { const r = await fn(tq); if (ms) await sleep(ms); return r; }, o); },
+  const W = (alias = '') => { const c = alias ? `${alias}.` : ''; return `${c}local_day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR ${c}platform=$3) AND ($4::text IS NULL OR ${c}fleet_id=$4)`; };
+  costRoutes(app, { q, F: W(), W, tx: (fn, o) => { const ms = hold; hold = 0; return run(async (tq) => { const r = await fn(tq); if (ms) await sleep(ms); return r; }, o); },
     wrap: (f) => (req, res) => Promise.resolve(f(req, res)).catch((e) => res.status(500).json({ error: 'internal', detail: String(e.message || e) })) });
   const srv = app.listen(0); await new Promise((r) => srv.once('listening', r));
-  const post = async (path, b) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/costs/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', dry_run: false, ...b }) }); return { status: r.status, body: await r.json() }; };
+  const get = async (path) => (await fetch(`http://127.0.0.1:${srv.address().port}${path}`)).json();
+  const post = async (path, b, by = 'ahsan') => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/costs/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by, dry_run: false, ...b }) }); return { status: r.status, body: await r.json() }; };
 
   /* Nothing drove, so only the company's own monthly costs are expected. */
   for (const c of ['office_rent', 'office_staff', 'office_telecom', 'charging']) await post('set-aside', { category: c, month: M, why: 'made up' });
+  await readyToClose(post, get, M);
   const before = await post('month/close', { month: M, dry_run: true });
   check('the month is ready to close', before.status === 200, before);
 
@@ -58,7 +62,7 @@ try {
   const late = await post('entry', { ...bill, net: '11' });
   check('the next entry is refused', late.status === 409 && /is closed/.test(late.body.detail), late);
 
-  await post('month/reopen', { month: M, why: 'made up' });
+  await post('month/reopen', { month: M, why: 'made up' }); await readyToClose(post, get, M);
   hold = 700; const closing = post('month/close', { month: M });
   await sleep(250); const entry = await post('entry', { ...bill, net: '12' }); const c2 = await closing;
   check('an entry that comes while the month is closing waits, and is refused', c2.status === 200 && entry.status === 409 && /is closed/.test(entry.body.detail) && (await q('SELECT 1 FROM cost_entry')).length === 1, [c2.status, entry]);

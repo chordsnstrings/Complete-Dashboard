@@ -94,7 +94,15 @@ console.log('\nToday and Money');
 {
   await phone.show('today'); await desk.show('target');
   same('Today, Gross Revenue (est.) = #target', await tile(phone, 'Gross Revenue (est.)'), await tile(desk, 'Gross Revenue today (est.)'));
-  same('Today, against target pace = #target', await tile(phone, 'Below target pace by') || await tile(phone, 'Above target pace by'), await tile(desk, 'Against target pace'));
+  /* The pace rises with the clock (a day's target over its minutes), and the two
+     shells are read one after the other: on a busy machine a second or two lay
+     between them and the same sum read AED 1.04 apart. A minute of the day's
+     target is some AED 40; a wrong figure is not that close. */
+  {
+    const p = await tile(phone, 'Below target pace by') || await tile(phone, 'Above target pace by');
+    const d = await tile(desk, 'Against target pace');
+    check(`Today, against target pace = #target: ${p}`, num(p) != null && num(d) != null && Math.abs(Math.abs(num(p)) - Math.abs(num(d))) <= 40, `the desktop says ${d}`);
+  }
   const net = await tile(phone, 'Net Revenue');
   const gross = await tile(phone, 'Gross Revenue');
   const dayText = await text(phone);

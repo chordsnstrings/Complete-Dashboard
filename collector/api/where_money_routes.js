@@ -82,9 +82,11 @@ import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
 import { makeNetSplit } from './net_split.js';
 import { investorBlock } from './investor.js';
+import { closedMonthOf } from './month_close.js';
 import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { EBITDA_WHY } from './public/terms.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { recoveredReceived, recoveredToCome } from './unbooked_sql.js';
 
@@ -941,7 +943,7 @@ const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l
 /** `investors` is api/investor.js investorBlock: null while nobody is marked
     Investor, and then this answer is, key for key, what it was before
     investors existed. */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null }) {
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null, whole = true }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -989,6 +991,10 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const opsMissing = ops.filter(NOT_IN);
   const opsCost = ops.every((l) => l.value == null) ? null : r2(ops.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const op = gp.value == null ? { value: null, absent_reason: 'Gross Profit is not measured for these dates, so Operating Profit is not either' }
+    /* A PROFIT IS FOR WHOLE MONTHS (Stage 9). A month is closed, or it is not:
+       ten days of a closed month passed every line above and printed a profit
+       on a third of a rent. */
+    : !whole ? { value: null, absent_reason: 'Operating Profit is measured for whole months only, and these dates are not whole months' }
     : opsMissing.length || !ops.length ? { value: null, absent_reason: ops.length ? notMeasured(opsMissing, 'Operating Profit') : 'the costs below Gross Profit were not read' }
       : { value: r2(gp.value + opsCost), at_least: Boolean(gp.at_least) };
   return {
@@ -1012,6 +1018,10 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     operating_costs: { lines: ops, total: opsCost, partial: opsCost != null && opsMissing.length > 0 },
     operating_profit: op,
     operating_margin_pct: op.value != null && income ? r2((100 * op.value) / income) : null,
+    /* The figure a bank or a buyer asks for, and the one this product cannot
+       make: a car's lease is a cost above and its loan is not in the books at
+       all, and nothing here says what the cars lost in value. */
+    ebitda: { value: null, absent_reason: EBITDA_WHY },
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.'
       /* The places hold everybody's money, an investor's too, so while somebody
@@ -1211,7 +1221,30 @@ export function makeWhereStatement({ q, F, W }) {
   return whereStatement;
 }
 
+/* THE INCOME STATEMENT AS ONE FUNCTION. The page, the month close and the
+   accountant's file all ask this, so a month cannot be closed on one figure
+   and shown on another. */
+export function makeIncomeStatement({ q, F, W }) {
+  const whereStatement = makeWhereStatement({ q, F, W });
+  const netSplit = makeNetSplit({ q, F, W, whereStatement });
+  return async ({ from, to, platform = null, fleet = null, by = null }) => {
+    const p = [from, to, platform, fleet];
+    const investors = await investorBlock(q, netSplit, p);
+    const [w, costs, recovered] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by }),
+      recoveredLine(q, { from, to, platform, fleet })]);
+    /* What is missing is named here by type, fleet and month. The cars and the
+       entries behind it are on What is missing, which has its own class. */
+    const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
+    const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
+    const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
+    return { ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered, whole: costs.whole_months }),
+      by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
+      ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) };
+  };
+}
+
 export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
+  const incomeFor = makeIncomeStatement({ q, F, W });
   const whereStatement = makeWhereStatement({ q, F, W });
   const netSplit = makeNetSplit({ q, F, W, whereStatement });
   /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
@@ -1303,20 +1336,13 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
      (api/cost_statement.js). `by=month` or `by=fleet` adds the same costs for
      each month or fleet. */
   app.get('/api/finance/income-statement', wrap(async (req, res) => {
-    const p = range(req);
-    const [from, to, platform, fleet] = p;
+    const [from, to, platform, fleet] = range(req);
     const by = ['month', 'fleet'].includes(String(req.query.by)) ? String(req.query.by) : null;
-    const investors = await investorBlock(q, netSplit, p);
-    const [w, costs, recovered] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by }),
-      recoveredLine(q, { from, to, platform, fleet })]);
-    /* What is missing is named here by type, fleet and month. The cars and the
-       entries behind it are on What is missing, which has its own class. */
-    const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
-    const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
-    const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
-    res.json({ ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered }),
-      by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
-      ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) });
+    const out = await incomeFor({ from, to, platform, fleet, by });
+    /* One whole closed month says what it was on the day it closed, and what has
+       moved since (api/month_close.js). */
+    const closed = platform || fleet ? null : await closedMonthOf(q, from, to, out);
+    res.json(closed ? { ...out, closed_month: closed } : out);
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.

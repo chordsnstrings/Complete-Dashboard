@@ -565,6 +565,9 @@ const PAGE_OF = {
   salary: './salary.js',
   'monthly-totals': './monthlytotals.js',
   'salik-statement': './salikstatement.js',
+  suppliers: './suppliers.js',
+  'bank-match': './bankmatch.js',
+  'month-close': './monthclose.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -803,6 +806,10 @@ V['monthly-totals'] = async (root) => (await page('monthly-totals')).renderMonth
 V['salik-statement'] = async (root) => (await page('salik-statement')).renderSalikStatement(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);
+/* Company money (docs/MASTER-PLAN.md Stage 9). */
+V.suppliers = async (root) => (await page('suppliers')).renderSuppliers(root, state.param);
+V['bank-match'] = async (root) => (await page('bank-match')).renderBankMatch(root, state.param);
+V['month-close'] = async (root) => (await page('month-close')).renderMonthClose(root, state.param);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
 V['import-sheet'] = async (root) => (await page('import-sheet')).renderImport(root);
 V.policy = async (root) => (await page('policy')).renderPolicy(root);

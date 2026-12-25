@@ -213,7 +213,7 @@ export async function renderProvenance(root) {
     ...(silent.length ? [{ label: 'Platforms that sent no amount', fig: null, none: andList(silent.map(sourceLabel)), why: 'It is on the Income Statement for these dates, and none of its feeds sent an amount.' }] : []),
     ...(inc?.net_revenue_absent_reason ? [{ label: T.NET_REVENUE, fig: null, none: 'Not measured', why: inc.net_revenue_absent_reason }] : []),
     ...(whole.length ? [{ label: 'Whose money it is', fig: null, none: `Not named in ${countOf(whole.length, 'feed')}`, why: `${andList(whole.map((f) => feedName(f.source)))} ${plural(whole.length, 'is', 'are')} about the fleet, not about named drivers.` }] : []),
-    { label: T.BANK_STATEMENT, fig: null, none: 'Not read', why: 'FleetMirror reads what the platforms send. No feed here is the bank’s.' },
+    { label: T.BANK_STATEMENT, fig: null, none: 'Not read', why: 'FleetMirror reads what the platforms send. No feed here is the bank’s: a person loads its statement on Bank match.' },
   ]);
   pageFoot({ colophon: [windowLabel(), countOf(feeds.length, 'data feed')] }, root);
 }

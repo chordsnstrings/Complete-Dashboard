@@ -33,12 +33,16 @@ function costForm(host, d, { start, done }) {
   const to = input(f, 'Last day it is for', { type: 'date', key: 'service_to', hint: 'A cost for many days is spread over them.' });
   if (start.month) { from.value = start.month; to.value = start.last || ''; }
 
+  /* A bill has a day it must be paid by. Left empty, the supplier's usual days
+     answer, or Suppliers says that there is no due date (supplier_book.js). */
+  const due = input(f, 'Pay it by', { type: 'date', key: 'due_on', hint: 'As printed on the bill. Leave it empty if it shows none.' });
   const supplier = select(f, 'Supplier', [{ code: '', label: 'No supplier' }, ...d.suppliers.map((s) => ({ code: s.id, label: s.name })), { code: 'new', label: 'Add a new supplier' }], { key: 'supplier' });
   const fresh = el('div', 'g-acc'); f.append(fresh);
   const sName = input(fresh, 'Name of the new supplier', { key: 'supplier-name' });
   const sKind = select(fresh, 'What it is', [{ code: '', label: 'Choose' }, ...d.supplier_kinds], { key: 'supplier-kind' });
   const sTrn = input(fresh, 'TRN, 15 digits', { mode: 'numeric', key: 'supplier-trn', hint: 'Leave it empty if the bill shows none.' });
-  const showNew = () => { fresh.hidden = supplier.value !== 'new'; }; supplier.addEventListener('change', showNew); showNew();
+  if (start.supplier && d.suppliers.some((s) => String(s.id) === String(start.supplier))) supplier.value = start.supplier;
+  const showNew = () => { fresh.hidden = supplier.value !== 'new'; due.closest('.depfield').hidden = !supplier.value; }; supplier.addEventListener('change', showNew); showNew();
 
   const net = input(f, 'Amount before VAT (AED)', { mode: 'decimal', key: 'net' });
   const vat = input(f, 'VAT as printed on the bill (AED)', { mode: 'decimal', key: 'vat', hint: 'Type 0 if the bill shows none. It is never worked out for you.' });
@@ -97,7 +101,7 @@ function costForm(host, d, { start, done }) {
     const shares = bears.value === 'split' ? Object.entries(parts).filter(([k, i]) => i.value.trim() && !i.closest('.depfield').hidden).map(([bearer, i]) => ({ bearer, amount: i.value.trim(), ...(bearer === 'driver' ? { person_id: who.value, reason: whyHim.value.trim() } : {}) })) : [];
     return { ...more, category: type.value, bill_date: billed.value, service_from: from.value || null, service_to: to.value || null, net: net.value.trim(), vat: t.has_vat ? vat.value.trim() : '0', belongs_to: to_, plate: plate.value.trim(), fleet_id: fleet.value, person_id: person.value,
       supplier_id: supplier.value && supplier.value !== 'new' ? supplier.value : null, supplier: supplier.value === 'new' ? { name: sName.value.trim(), kind: sKind.value, trn: sTrn.value.trim() } : null,
-      invoice_number: invoice.value.trim(), description: what.value.trim(), shares, ...p };
+      invoice_number: invoice.value.trim(), description: what.value.trim(), due_on: supplier.value ? due.value || null : null, overhead_id: start.overhead || null, shares, ...p };
   };
   checkLine(f, { check: 'See what it will do', save: (o) => (o.needs_second ? 'Save and send for approval' : 'Save the cost'),
     missing: () => { const t = byCode.get(type.value);
@@ -128,7 +132,7 @@ function sharesHtml(e) {
   if (!other.length) return '';
   return `<div class="dim" data-fx="keep">${other.map((s) => esc(`${s.bearer === 'driver' ? s.name || 'the driver' : BEARER[s.bearer]}: ${aed(Math.abs(s.amount))}${s.bearer !== 'driver' ? '' : s.decision === 'charge' ? `, charged by ${whoName(s.decided_by)}` : s.decision === 'company' ? `, the company pays (${whoName(s.decided_by)})` : ', not decided'}`)).join('<br>')}</div>`;
 }
-function openUnder(table, b, draw) {
+export function openUnder(table, b, draw) {
   const tr = b.closest('tr'); const again = tr.nextElementSibling?.classList.contains('g-formrow') && tr.nextElementSibling.dataset.do === b.dataset.do;
   table.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (again) return;
   const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
@@ -168,7 +172,7 @@ export function costTable(rows, redraw) {
 }
 /* Approving needs a name and nothing else. */
 export const approveForm = (host, { title, body, done, cancel }) => nameForm(host, { title, save: 'Approve', done, cancel, send: (x) => sendCost('/api/costs/approve', { ...body, ...x, answer: 'approve' }) });
-function nameForm(host, { title, save, send, done, cancel }) {
+export function nameForm(host, { title, save, send, done, cancel }) {
   const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(title))); whoField(f);
   const says = el('div', 'depverdict'); says.setAttribute('role', 'status'); const row = el('div', 'depactions');
   const b = el('button', 'btn primary', esc(save)); b.type = 'button'; const c = el('button', 'btn', 'Cancel'); c.type = 'button'; c.onclick = cancel; row.append(b, c); f.append(says, row);
@@ -204,7 +208,8 @@ export async function renderRecordCost(root) {
     const p = panel('The cost', 'Nothing is saved until you have seen what it will do.', 'record-cost'); root.append(p.panel);
     p.body.append(mustRead(`Repairs, servicing, tyres and an insurance excess go on the <a class="lnk" href="${href('garage')}">garage visit</a>. Driver pay and Salik go on <a class="lnk" href="${href('monthly-totals')}">Payroll and Salik totals</a>.`));
     const m1 = A.get('month') && A.get('type') ? month : null;
-    costForm(p.body, d, { start: { type: A.get('type'), fleet: A.get('f'), plate: A.get('plate'), month: m1, last: m1 ? lastDay(month) : null }, done: redraw });
+    costForm(p.body, d, { start: { type: A.get('type'), fleet: A.get('f'), plate: A.get('plate'), month: m1, last: m1 ? lastDay(month) : null, supplier: A.get('supplier'), overhead: A.get('line') }, done: redraw });
+    if (A.get('line') && A.get('name')) p.body.prepend(note(`This is the bill for “${A.get('name')}”, ${monthName(month)}. Saving it answers that line.`));
   } else root.append(note('You can read the costs. Recording one needs another permission.'));
   const w = panel('Waiting for a second person', 'Counted in nothing until somebody else approves it.', 'cost-waiting'); root.append(w.panel);
   if (waits.length) w.body.append(costTable(waits, redraw)); else w.body.append(note('Nothing waits.', 'ok'));

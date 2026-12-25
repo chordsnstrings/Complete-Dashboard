@@ -66,6 +66,7 @@ import { garageCarsSql, garageDay } from './garage_sql.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
+import { overheadMonths, overheadMissing } from './overheads.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -164,9 +165,11 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
     q(INVESTOR_CHANGES, [b]),
   ]);
   const investors = investorDays(categories);
+  /* What a person said to expect every month (api/overheads.js). */
+  const overheads = platform || fleet ? [] : await overheadMonths(q, months);
   const setAside = (category, month, f = null, plate = null) => aside.find((x) => x.category === category && x.month === month
     && (x.fleet_id == null || x.fleet_id === f) && (x.plate == null || x.plate === plate)) || null;
-  return { q, from: a, to: b, platform, fleet, today, slices, types, setAside, aside, waiting, nameOf,
+  return { q, from: a, to: b, platform, fleet, today, slices, types, setAside, aside, waiting, nameOf, overheads,
     closed: new Set(closed.map((c) => c.month)),
     investorsAll: (x, y) => investors.everyDay(x, y), anyInvestor: investors.any(a, b < today ? b : today),
     fleetsIn: (month) => worked.filter((w) => w.month === month && (!fleet || w.fleet === fleet)).map((w) => w.fleet) };
@@ -188,7 +191,7 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
     note, ...rest };
 }
 const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
-  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
+  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: w.gross < 0 ? `the undoing of ${w.label.toLowerCase()}, AED ${f2(-w.gross)}, asked for by ${sayWho(w.entered_by)}, waits for a second person` : `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
 
 /* ── charging ──────────────────────────────────────────────────────────── */
 async function chargingLine(ctx) {
@@ -547,7 +550,7 @@ const LINE_WORDS = { vehicle: 'car cost', employment: 'driver employment cost', 
 
 async function operatingLines(ctx) {
   const { q, from, to, platform, fleet } = ctx;
-  if (platform) return OPERATING.map((k) => line(k, { absent: `a ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
+  if (platform) return OPERATING.map((k) => line(k, { absent: `${/^[aeiou]/.test(LINE_WORDS[k]) ? 'an' : 'a'} ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
   const [book, garage, fees] = [await q(bookSql, [from, to, fleet]), await q(garageSql, [from, to, fleet]), await cardFees(ctx)];
   const bookOf = new Map(book.map((b) => [b.category, b])); const garageOf = new Map(garage.map((g) => [g.category, g]));
   const out = [];
@@ -562,12 +565,23 @@ async function operatingLines(ctx) {
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
       if (t.code === 'card_fees') { missing.push(...fees.missing); aside += fees.aside; continue; }
+      /* A LINE A PERSON WROTE DOWN IS ASKED FOR BY NAME (api/overheads.js), and
+         then the type is not asked for as well: "Office rent for November is not
+         in" beside "Office rent, first floor for November is not in" is one bill
+         counted as two gaps. A month with no such line asks as it always did. */
+      const lines = ctx.overheads.filter((x) => x.overhead.category === t.code);
+      for (const x of lines) {
+        if (x.state === 'set_aside') { aside += 1; continue; }
+        if (x.state !== 'missing' || ctx.closed.has(x.month)) continue;
+        if (ctx.setAside(t.code, x.month)) { aside += 1; continue; }
+        missing.push({ kind: 'overhead', category: t.code, month: x.month, overhead_id: x.overhead.id, name: x.overhead.label, supplier: x.overhead.supplier, supplier_id: x.overhead.supplier_id, text: overheadMissing(x) });
+      }
       if (t.expected_for === 'company' && !fleet) {
         const have = await q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)
             WHERE EXISTS (SELECT 1 FROM cost_entry e WHERE e.category = $4 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.service_from <= m.b AND e.service_to >= m.a)`,
         [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), t.code]);
         for (const s of ctx.slices) {
-          if (have.some((h) => h.month === s.month)) continue;
+          if (have.some((h) => h.month === s.month) || lines.some((x) => x.month === s.month)) continue;
           if (ctx.setAside(t.code, s.month)) { aside += 1; continue; }
           if (ctx.closed.has(s.month)) continue;
           if (ctx.waiting.some((x) => x.category === t.code && x.a <= s.to && x.b >= s.from)) continue;
@@ -611,7 +625,8 @@ export async function costStatement(q, { from, to, by = null, platform = null, f
   const out = { from: ctx.from, to: ctx.to, platform, fleet, months: ctx.slices.map((s) => ({ month: s.month, whole: s.whole, closed: ctx.closed.has(s.month) })),
     whole_months: ctx.slices.length > 0 && ctx.slices.every((s) => s.whole),
     cost_of_revenue: cor, operating_costs: ops,
-    set_aside: ctx.aside.map((a) => ({ id: Number(a.id), category: a.category, month: a.month, fleet_id: a.fleet_id, plate: a.plate, why: a.why, by: a.set_by, on: a.set_on })) };
+    set_aside: ctx.aside.map((a) => ({ id: Number(a.id), category: a.category, month: a.month, fleet_id: a.fleet_id, plate: a.plate, why: a.why, by: a.set_by, on: a.set_on }))
+      .concat(ctx.overheads.filter((x) => x.state === 'set_aside').map((x) => ({ id: `o${x.skip.id}`, category: x.overhead.category, label: x.overhead.label, month: x.month, fleet_id: null, plate: null, why: x.skip.why, by: x.skip.set_by, on: x.skip.set_on }))) };
   if (by === 'month') {
     out.by_month = [];
     for (const s of ctx.slices) {

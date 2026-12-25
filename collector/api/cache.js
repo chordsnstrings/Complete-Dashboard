@@ -334,8 +334,16 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
   (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
-  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p`;
-const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL]]);
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
+  (SELECT count(*)::text || '/' || count(ends_on)::text || '/' || coalesce(max(ends_on)::text, '-') FROM overhead) AS o,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_bill) AS ob,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os`;
+/* SETTLEMENTS RECEIVED says "the bank has it" for a matched bank line
+   (api/bank_book.js). Whoever matches a line looks there next. */
+export const BANK_SALT_SQL = `SELECT
+  (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM bank_statement GROUP BY 1) x) AS s,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM bank_match) AS m`;
+const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {

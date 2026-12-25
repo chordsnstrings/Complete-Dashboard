@@ -35,6 +35,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
+import { closeMonth } from './close_month.mjs';
 import { COST_SALT_SQL } from '../api/cache.js';
 
 let pass = 0, fail = 0;
@@ -175,7 +176,7 @@ console.log('\n4. closing a month, and a closed month');
   check('4a. two days of charging nobody has read: it cannot be closed, and the page says the app reads them', d.can_close === false && c.status === 409 && /not read yet\. The app reads them by itself/.test(d.close_why), [d.close_why, c]);
   await w.save('set-aside', { category: 'charging', month: M, why: 'made up' }); let s = await w.statement();
   check('4b. setting charging aside does not hide the days still to come, and no Gross Profit comes from 28 days of 30', cor(s, 'charging').state !== 'complete' && s.gross_profit.value === null, [cor(s, 'charging'), s.gross_profit]);
-  await w.read(today); await w.charge(plus(E, -1), E); const shut = await w.save('month/close', { month: M }); s = await w.statement(); const kept = s.operating_profit.value;
+  await w.read(today); await w.charge(plus(E, -1), E); const shut = await closeMonth(w.post, w.get, M); s = await w.statement(); const kept = s.operating_profit.value;
   check('the month closes and has its Operating Profit', shut.status === 200 && kept != null, [shut, s.operating_profit]);
   await w.save('reverse', { id: ids[0], why: 'cancelled' }); s = await w.statement();
   check('4c. a policy undone after the closing does not take the closed month’s Operating Profit away', close(s.operating_profit.value, kept), [kept, s.operating_profit, op(s, 'vehicle').state_text]);

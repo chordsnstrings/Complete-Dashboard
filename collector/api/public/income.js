@@ -161,15 +161,34 @@ export async function renderIncome(root) {
 
   /* ── below Gross Profit: what the company spends to run (Stage 3) ──── */
   const ops = d.operating_costs?.lines || []; const op = d.operating_profit || {};
+  /* What a dirham of Net Revenue goes on. Only where both are measured. */
+  const share = (v) => (v == null || !(d.net_revenue > 0) ? '' : `${(Math.abs(v) / d.net_revenue * 100).toFixed(1)}% of ${T.NET_REVENUE}`);
+  const moved = (cm, k) => { const c = cm.changes.find((x) => x.key === k); return !c ? 'the same today' : c.now == null ? 'not measured today' : `today ${aed(c.now)}`; };
   if (ops.length) {
     const p4 = panel(`${T.OPERATING_COSTS} and ${T.OPERATING_PROFIT}`, `${DEF[T.OPERATING_COSTS]} ${T.OPERATING_PROFIT} is shown once every line is in and the month is closed.`, 'income-operating');
     p4.body.append(costTable([
       { line: T.GROSS_PROFIT, value: gp.value == null ? '\u2014' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, why: gp.value == null ? 'not measured: the reason is above' : '', kind: 'total' },
-      ...ops.map((l) => ({ line: `Less ${OPS[l.key] || l.key}`, value: figure(l), why: standing(l), kind: 'line' })),
+      ...ops.map((l) => ({ line: `Less ${OPS[l.key] || l.key}`, value: figure(l), why: [l.incomplete ? '' : share(l.value), standing(l)].filter(Boolean).join('. '), kind: 'line' })),
       { line: T.OPERATING_PROFIT, value: op.value == null ? '\u2014' : `${op.at_least ? 'at least ' : ''}${aed(op.value)}`,
         why: op.value == null ? op.absent_reason : (d.operating_margin_pct != null ? `${T.OPERATING_MARGIN} ${d.operating_margin_pct}%` : ''), kind: 'total' },
+      ...(d.ebitda ? [{ line: T.EBITDA, value: d.ebitda.value == null ? '\u2014' : aed(d.ebitda.value), why: d.ebitda.absent_reason || '', kind: 'line' }] : []),
     ]));
-    root.append(p4.panel);
+    const say = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; p4.body.append(p); };
+    say('Not in it, on purpose: loan interest, corporate tax and what the cars lose in value; and what drivers, insurers and hotels still owe, which is money to come and not a cost.');
+    /* THE MONTH AS IT WAS CLOSED (Stage 9). Every figure on this page is
+       today's: a platform can correct a day after the month is closed, and
+       two Net Revenues for one month would be two answers to one question.
+       What was kept at the close is said here, with what has moved, and the
+       whole of it is on Month close. */
+    const cm = d.closed_month; const one = months.length === 1 && d.whole_months && !d.fleet && !d.platform;
+    if (cm) { const p5 = panel(`${cm.name} is closed`, cm.kept ? 'The figures on this page are today\u2019s. These were kept on the day it closed.' : null, 'income-closed'); const was = (v) => (v == null ? '\u2014' : aed(v));
+      if (!cm.kept) p5.body.append(el('p', 'cap', 'No figures were kept when it closed, so what has moved since cannot be said.'));
+      else { p5.body.append(statement([{ label: T.NET_REVENUE, value: was(cm.net_revenue), note: moved(cm, 'net_revenue') }, { label: T.GROSS_PROFIT, value: was(cm.gross_profit), note: moved(cm, 'gross_profit') }, { label: T.OPERATING_PROFIT, value: was(cm.operating_profit), note: moved(cm, 'operating_profit'), kind: 'total' }]));
+        const p = el('p', 'cap', `${cm.changes.length ? `${cm.changes.length} ${cm.changes.length === 1 ? 'line has' : 'lines have'} moved since` : 'Nothing has moved since'}. <a href="${esc(href('month-close', cm.month.slice(0, 7)))}">Who closed it, and every line that moved \u2192</a>`); p.dataset.fx = 'keep'; p5.body.append(p); }
+      root.append(p4.panel, p5.panel); }
+    else if (one) say(`This month is not closed. <a href="${esc(href('month-close', months[0].month.slice(0, 7)))}">What is left before it can be closed \u2192</a>`);
+    if (one) say(`<a href="/api/export/accountant.xlsx?month=${esc(months[0].month)}" download>The accountant\u2019s file for this month (Excel)</a>: this statement, every cost with its VAT and what each supplier is owed. No driver is named in it.`);
+    if (!p4.panel.parentNode) root.append(p4.panel);
   }
 
   /* ── 03 the bridge: where this Net Revenue is now ─────────────────── */

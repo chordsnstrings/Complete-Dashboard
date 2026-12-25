@@ -3789,6 +3789,25 @@
  },
  {
   "method": "GET",
+  "path": "/api/export/accountant.xlsx",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "REV",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/accountant_file.js + api/month_close.js. Body is an .xlsx file. The monthly file for the accountant: the Income Statement, every cost with its VAT, garage work, supplier balances, what is missing. No driver's name is in it, and no text typed about a cost."
+ },
+ {
+  "method": "GET",
   "path": "/api/export/trips.csv",
   "subject": "BK",
   "carries": [
@@ -11664,7 +11683,361 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "period.close",
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Closes a month: nothing dated in it can be added, in the cost book, on a driver's account, as a hotel payment or on a garage visit. Refused while something is missing."
+  "notes": "api/month_close.js (docs/COMPANY-SYSTEM-PLAN.md 6). Closes a month: nothing dated in it can be added, in the cost book, on a driver's account, as a hotel payment or on a garage visit. Refused while something is missing, and for the person who asked for it. Keeps the figures as they stood."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/suppliers",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/supplier_book.js (docs/MASTER-PLAN.md Stage 9). Every open bill (a cost with a supplier, a garage invoice), what is late, the payments, each supplier's balance. Company-wide: one supplier bills both fleets."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/supplier",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/supplier_book.js. One supplier's account: bills and payments in order with a running balance."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/payment",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/supplier_book.js. A payment to a supplier against his bills. Refused above what is left of a bill; waits for a second person above the limit. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/payment/approve",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/supplier_book.js. The second person's answer to a payment. Refused for the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/payment/undo",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/supplier_book.js. Takes a payment out with a reason; it stays on the list. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bill/due",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/supplier_book.js. The day a bill must be paid, as a new dated row. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/supplier/terms",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/supplier_book.js. How many days a supplier usually gives, as a new dated row. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/supplier/statement",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/supplier_book.js. The balance on the supplier's own statement, kept beside ours. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/overheads",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/overheads.js. The lines expected every month (rent, licences, software, office staff as one total) and whether each is in for a month."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/overhead",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/overheads.js. Adds a line that is expected every month. It is no cost by itself. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/overhead/end",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/overheads.js. The last month a line is expected, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/overhead/bill",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/overheads.js. Ties a recorded cost to the line it answers, or unties it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/bank",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/bank_book.js. The bank statements loaded, their lines, what each is matched to, and what the platforms say they paid beside what the bank shows. Bank text is printed as the bank wrote it."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/bank/line",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/bank_book.js. What one unmatched line could be: the rows on our side near it in amount and day."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bank/account",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finance.import",
+  "notes": "api/bank_book.js. Adds or closes a bank account. The number is not kept: a one-way print and the last four characters are. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bank/statement",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finance.import",
+  "notes": "api/bank_book.js. Loads a bank statement (CSV, XLSX, MT940, camt.053). Refused unless opening plus lines is closing, when it was loaded before, or when it overlaps another. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bank/statement/withdraw",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finance.import",
+  "notes": "api/bank_book.js. Takes a statement out with a reason; its matches are undone with it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bank/match",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finance.verify",
+  "notes": "api/bank_book.js. Says what bank lines are. One line one match, one row on our side one line. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/bank/unmatch",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finance.verify",
+  "notes": "api/bank_book.js. Undoes a match with a reason; the old match stays. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/month",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/month_close.js. The checklist of a month, who asked to close it, what it stood at when it closed and what has changed since."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/month/ask",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/month_close.js. The first person's word that the month is ready, or its withdrawal. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/month/leave",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/month_close.js. Leaves one check open by name, with a reason, or takes that back. Never a check a cost is missing from. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  },
  {
   "method": "POST",

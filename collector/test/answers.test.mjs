@@ -215,7 +215,10 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     r.acts.length === 3 && /^2 settlements .*the furthest 84.8% on 16 Feb 2026/.test(r.acts[0].text) && r.acts[0].to === 'payout-diff'
     && /^295 settlements cannot be checked/.test(r.acts[1].text) && /^394 Uber statement days not collected/.test(r.acts[2].text), J(r.acts));
   check('…and the platform that publishes none, when there is room', /Yango publishes no payout to the company: its money/.test(run('payouts', { d, v: { ...v, wide: [], missing: 0 } }).acts[1]?.text || ''));
-  check('…and nothing claims the bank was read', !/reached the bank|bank transfer/i.test(J(r)) && /bank statement is not read/.test(r.basis), r.basis);
+  /* Since Stage 9 a person can load a bank statement (Bank match). The sentence
+     follows what is loaded; until then the bank is claimed for nothing. */
+  check('…and nothing claims the bank was read', !/reached the bank|bank transfer/i.test(J(r)) && /No bank statement has been loaded/.test(r.basis), r.basis);
+  check('…and with a statement loaded it says that only matched lines count', /for matched lines only/.test(run('payouts', { d: { ...d, bank_statements: 1 }, v }).basis));
   check('…a failed comparison is said, never a checked payout invented',
     /did not load, so none is checked/.test(run('payouts', { d, v: { ...v, ok: false, latest: null, uncheckable: null, wide: [] } }).text));
   check('#payouts: no register → absent', run('payouts', {}).absent === 'The settlements did not load.');

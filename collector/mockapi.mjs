@@ -8,6 +8,7 @@ import { onceOnly } from './api/once_only.js';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountSplitMocks } from './mock_split.mjs';
+import { mountCompanyMocks } from './mock_company.mjs';
 import { mountCostMocks } from './mock_costs.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
@@ -4970,30 +4971,32 @@ const costBook = mountCostMocks(app);
 /* Unauthorized trips as cases and money (mock_unbooked.mjs); the Income
    Statement and Where the money is read its received money, as on production. */
 const unbooked = mountUnbookedMocks(app);
-app.get('/api/finance/income-statement', (req, r) => {
+const companyMoney = mountCompanyMocks(app, costBook.book, { incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
+function incomeNow(query) {
   const today = dubaiDay(Date.now());
-  const to = req.query.to || today;
-  const from = req.query.from || `${to.slice(0, 7)}-01`;
-  const parts = wmParts(from, to, today); const only = req.query.platform || null;
-  const top = assembleWhere({ ...parts, fleet: req.query.fleet || null, platform: only }).top;
+  const to = query.to || today;
+  const from = query.from || `${to.slice(0, 7)}-01`;
+  const parts = wmParts(from, to, today); const only = query.platform || null;
+  const top = assembleWhere({ ...parts, fleet: query.fleet || null, platform: only }).top;
   /* The days, by the server's own arithmetic (api/net_days.js). */
   const by_day = netByDay({ uberDays: only && only !== 'uber' ? [] : parts.uberDays, others: parts.others.filter((x) => !only || x.platform === only) });
-  const filtered = req.query.fleet || req.query.platform;
+  const filtered = query.fleet || query.platform;
   /* Stage 3: whole months, the cost book's own lines; other dates, the shape a
      window that is not whole months has. */
   const lastDay = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
   const month = `${to.slice(0, 7)}-01`; const whole = from === month && to === lastDay(month) && to < today;
   const book = costBook.lines(month);
   const windowed = { by_day, whole_months: whole, months: [{ month, whole, closed: false }] };
-  if (whole && !filtered) return r.json({ ...wmIncome(top, Object.fromEntries(book.cor.map((l) => [l.key, l])), { from, to, platform: null, fleet: null, ops: book.ops }), ...windowed });
-  return r.json({ ...wmIncome(top, {
+  if (whole && !filtered) return { ...wmIncome(top, Object.fromEntries(book.cor.map((l) => [l.key, l])), { from, to, platform: null, fleet: null, ops: book.ops }), ...windowed };
+  return { ...wmIncome(top, {
     charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
       : { value: -19341.58, excl_vat: -18420.55, vat: -921.03, sessions: 612, kwh: 30120.4, at_most: true,
         note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
     driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll and no monthly total is in, so what the drivers were paid is not known' },
     salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror for these dates: no statement and no monthly total is in' },
-  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, ops: book.ops, recovered: unbooked.recovered(from, to, { platform: req.query.platform || null }) }), ...windowed });
-});
+  }, { from, to, platform: query.platform || null, fleet: query.fleet || null, ops: book.ops, recovered: unbooked.recovered(from, to, { platform: query.platform || null }) }), ...windowed };
+}
+app.get('/api/finance/income-statement', (req, r) => { const d = incomeNow(req.query); const shut = d.whole_months && !req.query.fleet && !req.query.platform ? companyMoney.closedMonth(d.months[0].month) : null; r.json(shut ? { ...d, closed_month: shut } : d); });
 app.get('/api/money/where', (req, r) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
@@ -7304,7 +7307,9 @@ const MOCK_SETTLEMENTS = [
     source: 'REPORT_TYPE_PAYMENTS_ORGANIZATION (one-day window)', payout_ext_id: 'egari:2026-08-31' },
 ].map((p) => ({ currency: 'AED', method: 'bank', listed_by_provider: true, basis: 'register', collected_at: `${p.paid_on}T09:30:00.000Z`, ...p }));
 app.get('/api/finance/payouts', (_, r) => {
-  const payouts = MOCK_SETTLEMENTS;
+  /* One statement is loaded, up to 10 September: the bank has three of the
+     settlements, one with a fee taken off, and has not shown the others. */
+  const payouts = MOCK_SETTLEMENTS.map((p, i) => ({ ...p, bank: p.paid_on > '2026-09-10' ? null : i % 3 === 0 ? { has: false, looked: '2026-09-10' } : { has: true, on: p.paid_on, amount: i % 3 === 1 ? p.amount : Math.round((p.amount - 25) * 100) / 100, account: 'Main account', difference: i % 3 === 1 ? 0 : -25 } }));
   const pairs = [...new Set(payouts.map((p) => `${p.platform}|${p.fleet_id}`))].sort();
   const totals = pairs.map((k) => {
     const mine = payouts.filter((p) => `${p.platform}|${p.fleet_id}` === k); const on = mine.map((p) => p.paid_on).sort();
@@ -7334,7 +7339,7 @@ app.get('/api/finance/payouts', (_, r) => {
        holds the branch the live page does not take. */
     scope: 'window',
     filters: { platform: null, fleet: null },
-    payouts, totals, days,
+    payouts, totals, days, bank_statements: 1,
     coverage: [
       { platform: 'uber', publishes_payouts: true,
         how: 'Uber’s organisation payment statement, asked one day at a time. The transfer '

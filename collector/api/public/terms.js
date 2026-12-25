@@ -55,6 +55,7 @@ export const T = Object.freeze({
   CASH_FARES: 'Cash fares',
   UNRECONCILED: 'Unreconciled Difference',
   BANK_STATEMENT: 'Bank statement',
+  EBITDA: 'EBITDA',
   // ── what a platform reported against what we recorded ─────────────────
   EXPECTED_PAYOUT: 'Expected payout',
   PAYOUT_REPORT: 'Payout per Uber report',
@@ -103,7 +104,8 @@ export const DEF = Object.freeze({
   [T.CARD_SETTLEMENTS]: 'Card payments taken on the drivers’ card machines, as Network International’s daily report lists them.',
   [T.CASH_FARES]: 'Fares riders paid the driver in cash, as each platform files them.',
   [T.UNRECONCILED]: 'Net Revenue less everything the places on this page account for. Every cause we can name has its own line.',
-  [T.BANK_STATEMENT]: 'Not read by FleetMirror. Every settlement here is what a platform or the card company reports, not what the bank shows.',
+  [T.BANK_STATEMENT]: 'The bank’s own list of what came in and what went out. A person loads it on Bank match and says what each line is.',
+  [T.EBITDA]: 'Profit before loan interest, tax and what the cars lose in value. None of the three is recorded here, so Operating Profit is already before them and EBITDA is not a second figure.',
   [T.EXPECTED_PAYOUT]: 'Uber’s net earnings plus tips and Salik refunds, less the cash its drivers took: what the payout should be.',
   [T.PAYOUT_REPORT]: 'What Uber’s daily report, driver by driver, says it paid out: after its commission and the cash the drivers kept.',
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
@@ -112,10 +114,20 @@ export const DEF = Object.freeze({
   [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
 });
 
-/* THE ONE SENTENCE ABOUT THE BANK. FleetMirror has no bank feed, so no page
-   may say a payment "reached the bank" or "was checked against the bank". Every
-   page that shows a settlement prints this beside it. */
-export const NO_BANK_FEED = 'not read by FleetMirror: every settlement here is what a platform or the card company reports, not what the bank shows';
+/* WHY THERE IS NO EBITDA FIGURE. The first sentence said that it needs loan
+   interest, tax and the wear of the cars. It is the other way round: EBITDA is
+   the profit BEFORE those three, and none of them is taken off here, so
+   Operating Profit is that figure already (Stage 9 review, 2026-12-25). One
+   sentence for the Income Statement and the accountant's file. */
+export const EBITDA_WHY = 'not a second figure: it is the profit before loan interest, tax and what the cars lose in value. None of the three is recorded here, so Operating Profit is already before them';
+
+/* THE ONE SENTENCE ABOUT THE BANK. FleetMirror has no bank feed. Since Stage 9
+   a person can load a bank statement and match its lines (Bank match), so "not
+   read by FleetMirror" stopped being true; but no figure on these pages is made
+   of it. A page may say that the bank has a payment only for a matched line, and
+   only Settlements received and Bank match do. Every other page that shows a
+   settlement prints this beside it. */
+export const NO_BANK_FEED = 'not read on this page: every settlement here is what a platform or the card company reports. Bank match says which of them the bank shows';
 
 /* Retired money labels: a page that has moved to this list must not show
    them (test/terms.test.mjs). Kept here so the list and the rule live

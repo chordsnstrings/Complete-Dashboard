@@ -57,7 +57,7 @@ console.log('\nthe page');
   check('the cash position holds each place at its figure', d.places.every((p) => line(p.label)[1]?.endsWith(aed(p.value))), JSON.stringify(stmt.map((r) => r.c.slice(0, 2))));
   check('…and they add up to its last line, Net Revenue', Math.abs(d.places.reduce((a, p) => a + (+p.value || 0), 0) - num(line('Net Revenue')[1])) < 0.05
     && line('Net Revenue')[1] === aed(d.top.earned), line('Net Revenue').join('|'));
-  check('it says it reads no bank statement, and claims none', /not read by FleetMirror/.test(line('Bank statement')[2] || '')
+  check('it says it reads no bank statement, and claims none', /not read on this page/.test(line('Bank statement')[2] || '')
     && !/in the bank|reached the bank|paid into the bank/i.test(txt), line('Bank statement').join('|'));
   check('the first line answers the question: settled, cash, still owed', /is settled, about AED [\d,.]+ is cash, and AED [\d,.]+ is still owed/.test(txt), txt.slice(0, 200));
 

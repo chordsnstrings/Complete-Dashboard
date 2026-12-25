@@ -610,7 +610,7 @@ export const RULES = {
         + `${silent.length === 1 ? 'its' : 'their'} money is not checked on this page`, ctx.href('payouts'), 'payout-coverage'));
     }
     return { text,
-      basis: `Basis: the payouts each platform’s own records list ${words} (${scopeWords(ctx)}), each set against Uber’s payout report for the days it pays for. The bank statement is not read.`,
+      basis: `Basis: the payouts each platform’s own records list ${words} (${scopeWords(ctx)}), each set against Uber’s payout report for the days it pays for. ${d?.bank_statements ? 'What the bank shows is a column of its own, for matched lines only' : 'No bank statement has been loaded'}.`,
       acts, none: noneOf([ok && v.record && v.uncheckable === 0 ? 'every settlement is checked' : null,
         ok && v.record && v.uncheckable < v.record && !worst ? 'none is 5% or more from Uber’s payout report' : null,
         (d.coverage || []).length && !silent.length ? 'every platform publishes its payouts' : null]) };
