@@ -431,10 +431,31 @@ export function assembleWhere(parts) {
     at_most_reasons: [], note: null, lands: [], reasons: [] };
   const places = [bank, office, drivers, owedPlatforms, owedHotels, unexplained]
     .map((pl) => ({ ...PLACE_KEYS, ...Object.fromEntries(Object.entries(pl).filter(([, v]) => v !== undefined)) }));
+  /* WHAT BECAME OF EACH PLATFORM'S NET REVENUE (Revenue by platform,
+     2026-12-25). The places above are the fleet's; that page said, for the
+     same dates, that Bolt reports no payment and no commission, because it
+     read another table. This is the same arithmetic cut the other way, so
+     for every platform:
+       settled + cash with drivers + still owed + other = its Net Revenue.
+     `settled` is null with its reason where nobody files the payment; what
+     that leaves out is in `owed`, as it is in the places. */
+  const PLACED = {
+    uber: () => ({ settled: r2(U.paid), cash: r2(U.cash), owed: r2(U.owed + U.unstated) }),
+    bolt: () => ({ settled: r2(P.bolt.paid), cash: r2(P.bolt.cash), owed: r2(P.bolt.owed) }),
+    yango: () => ({ settled: null, settled_absent_reason: 'Yango sends no record of paying the fleet', cash: r2(P.yango.cash), owed: r2(P.yango.owed) }),
+    hotel: () => ({ settled: hotelPaid || null, settled_absent_reason: hotelPaid ? null : 'no hotel payment is recorded for these bookings', cash: r2(P.hotel.cash), owed: hotelOwed }),
+  };
+  const platformPlaces = byPlatform.map((b) => {
+    const x = { settled_absent_reason: null, ...PLACED[b.platform]() };
+    if (b.earned == null) Object.assign(x, { settled: null, settled_absent_reason: b.absent_reason, owed: null });
+    return { platform: b.platform, ...x, owed_absent_reason: b.earned == null ? b.absent_reason : null,
+      other: b.earned == null ? null : r2(b.earned - (x.settled || 0) - x.cash - x.owed) };
+  });
   return {
     from, to, fleet, platform, today,
     top,
     places,
+    platform_places: platformPlaces,
     check: { earned: top.earned, cash_advanced: top.cash_advanced, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,

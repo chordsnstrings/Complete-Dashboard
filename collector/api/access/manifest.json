@@ -6083,6 +6083,7 @@
     "paths": [
      "platforms[].bookings",
      "platforms[].booking_days",
+     "platforms[].completed_trips",
      "platforms[].priced_bookings",
      "platforms[].chargeable_bookings",
      "platforms[].uncharged_bookings",

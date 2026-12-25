@@ -107,11 +107,12 @@ check('the rides that were cancelled and charged nothing get their own count',
 /* And what the note may claim once a marketplace reaches this branch. Bolt
    got here the moment coverage was measured properly, taking AED 647,558 of
    365-day fares with it — under a sentence saying nothing takes a commission
-   out of the money, about a channel whose commission this fleet has no surface
-   for. What the product knows is which KIND of channel it is. */
+   out of the money. The note then said the commission "is not published to us",
+   while Where the money is measured it for the same dates (2026-12-25): it
+   says where the commission is now. PROVED BY REVERTING the sentence. */
 check('a marketplace on a fares basis is not told it keeps the whole fare',
   /GROSS the rider was charged/.test(bolt.basis_note)
-  && /not published to us/.test(bolt.basis_note), bolt.basis_note);
+  && /the commission is measured on Where the money is/.test(bolt.basis_note) && !/not published/.test(bolt.basis_note), bolt.basis_note);
 check('…while the channel that invoices and keeps it still says so',
   /nothing takes a commission/.test(hotel.basis_note), hotel.basis_note);
 check('and the note counts over the chargeable bookings, not every offer',

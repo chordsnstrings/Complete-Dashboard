@@ -17,9 +17,9 @@ import { barChart, gapBars, areaChart, donut, hbars, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   dayStr, dateStr, dtStr, timeStr, money, pct, fmt, tripTime,
   custodyAsOf, sourceLabel, plural, countOf, asList, UBER_FARE, UBER_FARE_WHY,
-  noneChosen, verdict, foldRows,
+  noneChosen, foldRows,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
-  segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, sourceToken, swatch,
+  segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
   inFaresWord } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { dubaiDay, dayMonth } from './tz.js';
@@ -1406,4 +1406,19 @@ async function targetLine(host, plate) {
       + `${tt.pct != null ? ` (${esc(fmt(tt.pct, 1))}%)` : ''}, ${ok ? 'on target' : 'under target'}; at or over it on ${esc(countOf(tt.over, 'day'))}`);
   } else parts.push(esc('no settled day in the last 7 asked anything of it yet'));
   host.innerHTML = `${parts.join(' · ')} · <a class="lnk" href="${href('target')}">Target page</a>`;
+}
+
+/* A second row of tiles in a 00 band, with no hero of its own: glance()
+   always crowns one, and a page carries one hero, so the row is built from
+   the same tiles without it. It sits BESIDE the tile grid, not in it — a
+   child of the grid would be one more cell (docs/COVERAGE.md). */
+function bandSecondRow(AKB, tiles, cls, caption) {
+  const host = el('div', cls);
+  if (caption) host.append(el('p', 'cap', caption));
+  const row = el('div', 'kpis glance');
+  row.innerHTML = kpiTiles(tiles.map((t) => ({ ...t, glance: true, hero: false })));
+  row.style.setProperty('--kpi-n', String(kpiCols(row.children.length)));
+  host.append(row);
+  AKB.tilesHost.after(host);
+  return host;
 }

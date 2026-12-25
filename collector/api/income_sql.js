@@ -34,9 +34,15 @@
 
    Uber's is measured at exactly 25% on every priced trip. Yango's is filed as
    price_platform_commission, around 23%, and is subtracted at collection.
-   Bolt's is real and this fleet has no surface that reports it — which is
-   precisely why the sentence must not claim otherwise. The hotel channel
-   bills the property and keeps the invoice. */
+   Bolt's is measured from its own orders (Egari's; Ecosine's are valued at
+   the share those show), and Yango's from its ledger: src/driver_tiers.js
+   COMMISSION_CTES, which api/where_money_routes.js and api/net_split.js read.
+   This file does not take either off, so a figure chosen here on fares is
+   still before that commission, and its note says where the commission is.
+   (Until 2026-12-25 this comment and the note both said Bolt's had no surface
+   that reports it and "is not published to us", for the same dates on which
+   Where the money is printed it.) The hotel channel bills the property and
+   keeps the invoice. */
 import { peopleCountStored } from './custody_sql.js';
 
 /* A PAYOUT ROW THAT CARRIES MONEY, and a payout DAY that is one.
@@ -835,8 +841,8 @@ export function chooseBasis(r, windowDays) {
       + `carry one, and this channel reports no payout covering the window — `
       + (uberFeeNote(r)
         ?? (COMMISSION_CHANNELS.has(r.platform)
-          ? 'so this is the GROSS the rider was charged, and the commission this channel takes '
-            + 'out of it before the fleet is paid is not published to us'
+          ? 'so this is the GROSS the rider was charged, before the platform’s commission; the '
+            + 'commission is measured on Where the money is and the Income Statement'
           : 'and nothing takes a commission out of this money between the booking and the bank'));
   } else if (r.payouts != null) {
     /* The payout is real and covers a fraction of the window. Reporting it as
