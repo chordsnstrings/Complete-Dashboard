@@ -397,6 +397,10 @@ const VIEWS = [
   { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Live vehicle positions, refreshed by CABMAN every 5 minutes' },
   { id: 'map', label: 'Map and replay', ic: '◍', sec: 'Fleet', twin: 'live', sub: 'Where every vehicle is now, and where it went on any given day' },
   { id: 'vehicles', label: 'Cars', ic: '▤', sec: 'Fleet', sub: 'How much each car is used, and how much money it brings in' },
+  /* The garage (docs/GARAGE-PLAN.md) and Tesla's own record of our cars. */
+  { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back' },
+  { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice' },
+  { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them' },
   { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Driver licences and vehicle papers, and when each one expires' },
   { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults' },
   /* Asked for as "a tab on fleet with the vehicles numbers active on uber but
@@ -519,7 +523,7 @@ const SUB_PAGES = {
    VIEWS id — so the next view added cannot repeat it. */
 const DRILL_SECTION = {
   driver: 'Drivers', performer: 'Drivers', cohort: 'Drivers', watchlist: 'Drivers',
-  vehicle: 'Fleet', segment: 'Unauthorized trips',
+  vehicle: 'Fleet', 'garage-visit': 'Fleet', segment: 'Unauthorized trips',
   property: 'Finance',
   day: 'Operations', slot: 'Operations', trip: 'Operations',
   action: 'Today',
@@ -905,6 +909,9 @@ const V = {};
    300 (the review of 2026-10-27). */
 const PAGE_OF = {
   'driver-category': './drivercategory.js',
+  'car-health': './carhealth.js',
+  'garage-visit': './garagevisit.js',
+  'off-road': './offroad.js',
   'hr-roster': './hrroster.js',
   'import-sheet': './importsheet.js',
   'low-performers': './lowperf.js',
@@ -934,6 +941,7 @@ const PAGE_OF = {
   drivers: './driver.js',
   feeds: './feeds.js',
   forecast: './forecast.js',
+  garage: './garage.js',
   identity: './identity.js',
   messages: './messages.js',
   opening: './opening.js',
@@ -2248,6 +2256,11 @@ V.capacity = async (root) => (await page('capacity')).renderCapacity(root);
 V.trips = async (root) => (await page('trips')).renderTrips(root);
 V.receipts = async (root) => (await page('receipts')).renderReceipts(root);
 V.feeds = async (root) => (await page('feeds')).renderFeeds(root);
+V['off-road'] = async (root) => (await page('off-road')).renderOffRoad(root);
+V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
+/* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
+V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
 V.payouts = async (root) => (await page('payouts')).renderPayouts(root);
 V.identity = async (root) => (await page('identity')).renderIdentity(root);

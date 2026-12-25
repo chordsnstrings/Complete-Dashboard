@@ -498,4 +498,9 @@ export const SCHEMA_FILES = [
      record "extra charging" needs from 1 January 2027 (COMPANY-SYSTEM-PLAN
      section 5.3). */
   'schema_v148.sql',
+  /* Tesla's own record of our cars: the free reads only (src/sources/tesla.js). */
+  'schema_v149.sql',
+  /* The garage: visits, lines, invoices, who is responsible for each car, and
+     what each car did each day (docs/GARAGE-PLAN.md). */
+  'schema_v150.sql',
 ];
