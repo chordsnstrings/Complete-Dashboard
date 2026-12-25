@@ -380,8 +380,13 @@ const corpRead = (page) => page.evaluate(() => {
   check('booked ahead: two NAMED bars — the booked-ahead slice is not folded into "Other"',
     r.ahead.length === 2 && !r.ahead.some((x) => /other/i.test(x)), JSON.stringify(r.ahead));
   check('by hotel: a named hotel opens its page', r.who.length > 0 && r.who.every(([, c]) => c), JSON.stringify(r.who));
-  check('the † band: which hotel, fares, repeat business, approvals, hours', s.abs.length === 5 && s.abs[0].label === 'Which hotel'
-    && s.abs.every((a) => a.why), JSON.stringify(s.abs));
+  /* The review of 2026-12-25: "What this page does not know" printed "4 named",
+     "48.1%", "0.0%" and "6.4 h", which it knew. They stand beside their own
+     tables now. REVERSION RUN: the old five-cell band put back, 2 fail. */
+  check('the † band lists only what is not known', s.abs.length === 1 && s.abs[0].label === 'Fares not on record' && s.abs[0].why, JSON.stringify(s.abs));
+  const said = await page.evaluate(() => document.querySelector('#view').innerText);
+  check('the four figures it does know are printed beside their tables', /\d+ hotels named/.test(said) && /[\d.]+% of bookings came from a guest who booked more than once/.test(said)
+    && /Approvals: \d+ of \d+ bookings/.test(said) && /and took [\d.]+ driver hours/.test(said), said.slice(0, 200));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }

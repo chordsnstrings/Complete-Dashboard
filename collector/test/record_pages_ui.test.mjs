@@ -58,6 +58,26 @@ console.log('\nreports hold no form, Record pages hold one');
   }
 }
 
+console.log('\nwhy a driver has no exposure');
+{
+  /* Two drivers cannot be compared and for two reasons. Advances and Advance
+     limit both said "no Net Revenue in the last 90 days" / "no finished trip"
+     for everybody (review of 2026-12-25). REVERSION RUN: that sentence put
+     back on either page, 1 fails for each. */
+  const yango = 'Yango has not sent its commission for these dates';
+  await page.route('**/api/ledger/advance-book', async (route) => {
+    const d = await (await route.fetch()).json();
+    d.rows = d.rows.map((r, i) => (i === 0 ? { ...r, exposure_pct: null, exposure_absent_reason: yango, status: 'unknown' } : r));
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(d) });
+  });
+  for (const view of ['advances', 'policy']) {
+    await open(view, '#view .panel table');
+    const said = await text('#view');
+    check(`#${view} gives each driver’s own reason`, said.includes(`1 driver: ${yango}.`) && said.includes('1 driver: no completed trip in these dates.'), said.slice(-900));
+  }
+  await page.unroute('**/api/ledger/advance-book');
+}
+
 console.log('\nOpening cash balances');
 {
   await open('opening', '.opencell');

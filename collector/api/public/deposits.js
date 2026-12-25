@@ -135,11 +135,11 @@ export async function renderDeposits(root) {
     };
     fold.addEventListener('toggle', show);
     if (fold.open) show();
-    const counted = people.filter((p) => p.owes?.cash != null).length;
+    const counted = held.counted || 0;   // the same answer Cash held by drivers prints
     const abs = el('div'); tail.append(abs);
     absenceBand(abs, [
       { label: 'Cash held before the first day', hl: true, fig: null, none: 'Not known',
-        why: `${counted ? `${countOf(counted, 'driver')} ${plural(counted, 'has', 'have')} an opening count` : 'No driver has an opening count'}. Enter the rest on Opening cash balances.` },
+        why: `${counted ? `${countOf(counted, 'driver')} ${plural(counted, 'has', 'have')} an opening count. Enter the rest` : 'No driver has an opening count yet. Enter one'} on Opening cash balances.` },
       { label: 'Cash on no driver’s name', fig: held.failed ? null : money(held.unplaced_cash || 0), none: 'Not known',
         why: held.unplaced_cash ? 'Taken on platform accounts no driver is linked to. It is in the total.' : 'All of it is on a named driver.' },
     ]);

@@ -1285,10 +1285,10 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     /* Not even tomorrow: the receivables are as of today, so a payment dated
        tomorrow took the debt off today's balance and was on no list of money
        received (review of 2026-12-25). */
-    if (isDay(b.paid_on) && b.paid_on > dubaiToday()) refused.push('paid_on is in the future: record the payment on the day the money arrives');
-    if (isDay(b.covers_to) && b.covers_to > dubaiToday()) refused.push('covers_to is in the future: a ride that has not happened is not owed yet');
+    if (isDay(b.paid_on) && b.paid_on > dubaiToday()) refused.push('The day it was paid is in the future. Record the payment on the day the money arrives.');
+    if (isDay(b.covers_to) && b.covers_to > dubaiToday()) refused.push('The last ride date is in the future. A ride that has not happened is not owed yet.');
     if (day.test(String(b.covers_from || '')) && day.test(String(b.covers_to || '')) && b.covers_to < b.covers_from) {
-      refused.push('covers_to is before covers_from');
+      refused.push('The last ride date is before the first one.');
     }
     const amount = b.amount == null || b.amount === '' ? null : Number(b.amount);
     if (amount != null && !(Number.isFinite(amount) && amount > 0)) refused.push('amount must be a positive number, or left out to take the bookings’ own total');
@@ -1310,11 +1310,11 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
            AND lower(coalesce(t.payment_type, '')) = ANY($3::text[])
            AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb WHERE hb.platform = t.platform AND hb.external_id = t.external_id)`,
       [b.covers_from, b.covers_to, types]);
-      if (!rows.length) return { refused: ['no unpaid booking of that kind falls in those dates, so there is nothing for this payment to settle'] };
+      if (!rows.length) return { refused: ['No unpaid booking of that kind falls in those dates, so there is nothing for this payment to settle.'] };
       const total = r2(rows.reduce((a, x) => a + (Number(x.price) || 0), 0));
       if (amount != null && Math.abs(amount - total) >= 0.01) {
-        return { refused: [`the ${rows.length} unpaid booking(s) in those dates come to AED ${f2(total)} and the payment says AED ${f2(amount)}: `
-          + 'narrow the dates to the invoice’s, or leave the amount out to take the bookings’ own total'], total, bookings: rows.length };
+        return { refused: [`The unpaid bookings in those dates (${rows.length}) come to AED ${f2(total)}, and the payment says AED ${f2(amount)}. `
+          + 'Narrow the dates to the invoice’s, or leave the amount empty to take the bookings’ own total.'], total, bookings: rows.length };
       }
       const [pay] = await tq(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, reference, note, entered_by, entered_ip)
            VALUES ($1, $2::date, $3::date, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id`,

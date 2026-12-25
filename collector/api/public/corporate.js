@@ -676,7 +676,7 @@ async function corpOverview(host) {
     if (!rows.length) { empty(what.body, 'No booking here records a type.'); return; }
     hbars(what.body, rows.map((r) => ({ label: tidy(r.label), n: r.n })),
       { signed: false, color: '--c-hotel', shareOf: (x) => (s.bookings ? `${(x.n / s.bookings * 100).toFixed(1)}%` : null) });
-    if (s.outside_dubai) what.body.append(el('p', 'cap', `${countOf(s.outside_dubai, 'ride')} ended outside Dubai, so the driver came back empty.`));
+    if (s.outside_dubai) what.body.append(el('p', 'cap', `${countOf(s.outside_dubai, 'ride')} ended outside Dubai.`));
   }).catch((e) => { what.body.innerHTML = ''; what.body.append(note(`Could not load: ${e.message}`)); });
 
   if (!lk) empty(leaks.body, 'The checks did not load.');
@@ -699,10 +699,18 @@ async function corpOverview(host) {
       wrap.append(row);
     });
     leaks.body.append(wrap);
-    if (lk.summary.foc_fare) leaks.body.append(el('p', 'cap', `The free rides would have been charged ${money(lk.summary.foc_fare)}.`));
+    if (lk.summary.foc_fare) leaks.body.append(el('p', 'cap', `The free rides would have been charged ${money(lk.summary.foc_fare)}${lk.summary.foc_hours ? ` and took ${fmt(lk.summary.foc_hours, 1)} driver hours` : ''}.`));
+    else if (lk.summary.foc_hours) leaks.body.append(el('p', 'cap', `The free rides took ${fmt(lk.summary.foc_hours, 1)} driver hours.`));
+    if (s.authorized_pct != null) {
+      const ap = el('p', 'cap', `Approvals: ${fmt(s.authorized_trips)} of ${fmt(s.approval_required_bookings)} bookings that need one have it (${pct(s.authorized_pct, 1)})`
+      + (s.authorization_pending_trips ? `, ${fmt(s.authorization_pending_trips)} were asked for and never answered.` : '.'));
+      ap.dataset.fx = 'keep';   // a measured figure is not folded behind a note
+      leaks.body.append(ap);
+    }
   }
 
   /* ── when, and who ── */
+  const repeat = guests && !guests.id_is_per_booking ? guests.bookings_from_repeat_pct ?? null : null;
   const g2 = grid(); host.append(g2);
   add(g2, 'Empty km to pickup, by time of day', 'Kilometres to reach each pickup, on average. Nobody pays for them.', async (body) => {
     const rows = await q('/api/corporate/approach', { by: 'daypart' });
@@ -720,6 +728,7 @@ async function corpOverview(host) {
       { label: 'Booked in advance', n: +s.scheduled_trips || 0 },
       { label: 'On demand', n: (+s.bookings || 0) - (+s.scheduled_trips || 0) },
     ], { signed: false, color: '--c-hotel', shareOf: (x) => (s.bookings ? `${(x.n / s.bookings * 100).toFixed(1)}%` : null) });
+    if (repeat != null) body.append(el('p', 'cap', `${pct(repeat, 1)} of bookings came from a guest who booked more than once.`));
   });
   const who = panel('Gross Revenue by hotel', null, 'corp-hotels'); g2.append(who.panel);
   const named = (props || []).filter((r) => r.partner_id != null);
@@ -727,6 +736,7 @@ async function corpOverview(host) {
   else {
     hbars(who.body, named.slice(0, 10).map((r) => ({ label: r.name, n: +r.revenue || 0, id: r.partner_id })), {
       color: '--c-hotel', signed: false, valueFmt: (v) => money(v), clickable: (d) => d.id != null, onClick: (d) => { location.hash = href('property', d.id); } });
+    who.body.append(el('p', 'cap', `${countOf(named.length, 'hotel')} named. Click one to open its page.`));
     if (s.top_property) who.body.append(el('p', 'cap', esc(`${s.top_property} booked ${pct(s.top_property_share_pct, 0)} of the rides.`)));
   }
 
@@ -738,22 +748,21 @@ async function corpOverview(host) {
   /* ── † ── */
   const absHost = el('div'); host.append(absHost);
   const fh = lk?.summary?.foc_hours;
-  absenceBand(absHost, [
-    { label: 'Which hotel', hl: unnamed, fig: props == null ? null : unnamed ? 'None named' : `${fmt(named.length)} named`, none: 'Not known',
-      why: unnamed ? 'The hotel system stopped sending the hotel’s name in July 2026.' : 'A booking with a hotel id opens that hotel’s page.' },
-    { label: 'Fares not on record', fig: fmt(s.unpriced_trips), why: `${countOf(s.unpriced_trips, 'booking')} ${plural(s.unpriced_trips, 'has', 'have')} no fare at all. ${fmt(s.zero_fare_trips)} more have a fare of AED 0.00.` },
-    { label: 'Repeat business', fig: guests && !guests.id_is_per_booking && guests.bookings_from_repeat_pct != null
-      ? pct(guests.bookings_from_repeat_pct, 1) : null, none: 'Not measurable',
-    why: !guests ? 'The passenger records did not load.'
-      : guests.id_is_per_booking ? 'Each booking gets a new passenger id, so one guest twice looks like two.'
-        : 'Of bookings came from a guest who booked more than once.' },
-    { label: 'Approvals', fig: s.authorized_pct == null ? null : pct(s.authorized_pct, 1), none: 'Not applicable',
-      why: s.authorized_pct == null ? (s.authorized_absent_reason || 'No hotel here needs an approval.')
-        : `${fmt(s.authorized_trips)} of ${fmt(s.approval_required_bookings)} bookings that need an approval have one.`
-          + (s.authorization_pending_trips ? ` ${fmt(s.authorization_pending_trips)} were asked for and never answered.` : '') },
-    { label: 'Hours on free rides', fig: fh ? `${fmt(fh, 1)} h` : null, none: 'Not filed',
-      why: fh ? 'Driver hours on complimentary rides.' : 'The hotel system files no duration for a free ride.' },
-  ]);
+  /* Only what is NOT known. Four measured figures stood under "What this page
+     does not know" (review of 2026-12-25): the hotels named, the guests who
+     came back, the approvals and the hours on free rides now stand beside the
+     table each belongs to, and come here only when they cannot be said. */
+  const gaps = [
+    unnamed ? { label: 'Which hotel', hl: true, fig: null, none: 'None named', why: 'The hotel system stopped sending the hotel’s name in July 2026.' }
+      : props == null ? { label: 'Which hotel', fig: null, none: 'Not known', why: 'The list of hotels did not load.' } : null,
+    s.unpriced_trips || s.zero_fare_trips ? { label: 'Fares not on record', fig: fmt(s.unpriced_trips),
+      why: `${countOf(s.unpriced_trips, 'booking')} ${plural(s.unpriced_trips, 'has', 'have')} no fare at all. ${fmt(s.zero_fare_trips)} more ${plural(s.zero_fare_trips, 'has', 'have')} a fare of AED 0.00.` } : null,
+    repeat == null ? { label: 'Repeat business', fig: null, none: 'Not measurable', why: !guests ? 'The passenger records did not load.'
+      : guests.id_is_per_booking ? 'Each booking gets a new passenger id, so one guest twice looks like two.' : 'No booking here carries a passenger id.' } : null,
+    s.authorized_pct == null ? { label: 'Approvals', fig: null, none: 'Not applicable', why: s.authorized_absent_reason || 'No hotel here needs an approval.' } : null,
+    s.foc_trips && !fh ? { label: 'Hours on free rides', fig: null, none: 'Not filed', why: lk ? 'The hotel system files no duration for a free ride.' : 'The checks did not load.' } : null,
+  ].filter(Boolean);
+  if (gaps.length) absenceBand(absHost, gaps);
   pageFoot({ colophon: [windowLabel(), countOf(s.bookings, 'hotel booking'), figure ? `${figure} Gross Revenue` : null] }, host);
 }
 

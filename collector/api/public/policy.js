@@ -18,7 +18,7 @@ import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
 import { driverLink, formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
-import { PROPOSED } from './advances.js';
+import { PROPOSED, whyNot } from './advances.js';
 import { dubaiDay } from './tz.js';
 
 const pctOf = (v) => `${Number(v)}%`;
@@ -77,8 +77,8 @@ export async function renderPolicy(root) {
     const count = book.rows.filter((r) => r.cash_start?.basis === 'count').length;
     ready.body.append(tableFrom([
       { what: 'A limit is saved', have: cur ? `yes, ${pctOf(cur.pct)}` : 'no', next: cur ? '' : 'Use the form above.' },
-      { what: 'Net Revenue in the last 90 days', have: `${fmt(s.measured)} of ${countOf(n, 'driver')}`, next: s.measured < n ? 'The rest had no finished trip in those days.' : '' },
-      { what: 'An opening cash count', have: `${fmt(count)} of ${countOf(n, 'driver')}`, next: count < n ? formLink('opening', 'Enter opening cash balances') : '' },
+      { what: 'Net Revenue in the last 90 days', have: `${fmt(s.measured)} of ${countOf(n, 'driver')}`, next: s.measured < n ? `Not known for ${whyNot(book.rows)}` : '' },
+      { what: 'An opening cash count. Without one, Cash held starts 30 days ago', have: `${fmt(count)} of ${countOf(n, 'driver')}`, next: count < n ? formLink('opening', 'Enter opening cash balances') : '' },
       { what: 'Advances and deductions recorded', have: `${fmt(s.recorded)} of ${countOf(n, 'driver')}`, next: s.recorded < n ? formLink('advance', 'Record an advance or deduction') : '' },
     ], [
       { label: 'Needed', key: 'what' }, { label: 'In place', key: 'have' },

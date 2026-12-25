@@ -31,8 +31,9 @@ const STATUS = {
 
 /* Why a driver has no exposure is the server's answer for him, and there is
    more than one: no trip at all is not a Yango statement that sent no fee. This
-   page gave the first reason for everybody (review of 2026-12-25). */
-const whyNot = (rows) => {
+   page and Advance limit gave the first reason for everybody (review of
+   2026-12-25). */
+export const whyNot = (rows) => {
   const by = new Map();
   for (const r of rows) if (r.exposure_pct == null) by.set(r.exposure_absent_reason, (by.get(r.exposure_absent_reason) || 0) + 1);
   return [...by].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${countOf(n, 'driver')}: ${w || 'the reason was not sent'}.`).join(' ');
