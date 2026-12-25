@@ -6118,6 +6118,12 @@
   "grain": "list",
   "fields": [
    {
+    "class": "ID",
+    "paths": [
+     "people[].driver_ext_ids"
+    ]
+   },
+   {
     "class": "EARN",
     "paths": [
      "people[].revenue",
@@ -6159,7 +6165,7 @@
   ],
   "fleetKey": "fleets_worked",
   "cap": null,
-  "notes": "api/roster_routes.js:48-447, body :408-446. people[]: person, name, fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
+  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
  },
  {
   "method": "GET",

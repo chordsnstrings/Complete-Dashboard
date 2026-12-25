@@ -793,24 +793,28 @@ export const RULES = {
      data: /api/roster — totals, and people (for who holds a car while
      stopped); the acts open the cohort lists the page's tiles open. */
   roster(d, ctx) {
-    if (!d || !d.totals) return absent('The roster did not load.');
+    if (!d || !d.totals) return absent('The list of drivers did not load.');
     const t = d.totals;
     const people = num(t.people);
-    if (!people) return absent('Nobody is on any platform’s roster for this selection.');
+    if (!people) return absent('Nobody is on any platform’s list of drivers for this selection.');
     const working = num(t.working) || 0, idle = num(t.idle_this_window) || 0, never = num(t.never_started) || 0;
-    const blocked = num(t.blocked) || 0;
-    const text = `${C(people, 'person', 'people')} on the books: ${F(working)} drove ${winPhrase(ctx.win)}, `
-      + `${F(idle)} could earn and did not, ${F(never)} never have`
-      + (blocked ? `; ${F(blocked)} cannot work on any platform they hold.` : '.');
+    const blocked = num(t.blocked) || 0, waiting = num(t.in_pipeline) || 0;
+    const unread = (num(t.unclassified) || 0) + (num(t.activity_unknown) || 0);
     const holding = membersOf('roster-blocked-holding', d).length;
+    const parts = [`${F(idle)} ${plural(idle, 'is', 'are')} idle`, `${F(never)} never started`,
+      waiting ? `${F(waiting)} ${plural(waiting, 'is', 'are')} onboarding or refused` : null,
+      blocked ? `${F(blocked)} ${plural(blocked, 'is', 'are')} blocked on every platform${holding ? ` (${F(holding)} still ${holding === 1 ? 'holds' : 'hold'} a car)` : ''}` : null,
+      unread ? `${F(unread)} cannot be told` : null].filter(Boolean);
+    const text = `${C(people, 'driver')} on the books. ${F(working)} drove ${winPhrase(ctx.win)}, `
+      + `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}.`;
     const acts = [];
-    if (holding) acts.push(act(`${C(holding, 'person', 'people')} stopped everywhere still ${holding === 1 ? 'holds' : 'hold'} a car — take it back`, ctx.href('cohort', 'roster-blocked-holding')));
-    if (blocked) acts.push(act(`${C(blocked, 'person', 'people')} refused by every platform they hold — see which refused`, ctx.href('cohort', 'roster-blocked')));
-    if (idle) acts.push(act(`${C(idle, 'person', 'people')} could earn and did not — a licence and a slot standing still`, ctx.href('cohort', 'roster-idle')));
-    if (never) acts.push(act(`${C(never, 'recruit')} never drove — a pipeline that stalled`, ctx.href('cohort', 'roster-never-started')));
+    if (holding) acts.push(act(`${C(holding, 'blocked driver')} still ${holding === 1 ? 'holds a car: take it back' : 'hold a car: take the cars back'}`, ctx.href('cohort', 'roster-blocked-holding')));
+    if (blocked) acts.push(act(`${C(blocked, 'driver')} blocked on every platform: see who refused them`, ctx.href('cohort', 'roster-blocked')));
+    if (idle) acts.push(act(`${C(idle, 'driver')} allowed to work took no booking: ask why`, ctx.href('cohort', 'roster-idle')));
+    if (never) acts.push(act(`${C(never, 'driver')} never took a booking: see who`, ctx.href('cohort', 'roster-never-started')));
     return { text,
-      basis: `Basis: every person on each platform’s roster (${scopeWords(ctx)}), with the standing each platform reports, over the window.`,
-      acts, none: 'Nothing to act on: everyone on the books drove, and nobody is stopped.' };
+      basis: `Basis: every person a platform lists as a driver (${scopeWords(ctx)}), with the status each platform gives.`,
+      acts, none: 'Nothing to act on: everyone on the books drove, and nobody is blocked.' };
   },
 
   /* #retention — "Did the count fall because people left or because nobody joined?"

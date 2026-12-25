@@ -220,8 +220,8 @@ await put({ platform: 'bolt', id: 'b4', name: 'Bolt Only Active', state: 'active
   check('the response names which platforms have trip history at all',
     Array.isArray(d2.platforms_with_trips) && d2.platforms_with_trips.includes('uber')
     && !d2.platforms_with_trips.includes('bolt'), JSON.stringify(d2.platforms_with_trips));
-  check('the caveat says output on the other platforms is unobserved, not zero',
-    /unobserved rather than as zero/.test(d2.caveat), d2.caveat);
+  check('the caveat says bookings on the other platforms are not collected, not zero',
+    /reads "bookings not collected", not zero/.test(d2.caveat), d2.caveat);
   check('a driver on a platform we DO collect is still judged normally',
     b['Idle Person'].category === 'idle_this_window');
 }
@@ -236,8 +236,8 @@ check('the reason the provider gave is carried through',
 check('a state nobody could classify makes no claim about earning',
   by['Mystery Person'].can_earn_anywhere === null || by['Mystery Person'].can_earn_anywhere === false,
   String(by['Mystery Person']?.can_earn_anywhere));
-check('the response says the fold is by name so it can be checked',
-  /folded into one person by name/.test(d.caveat));
+check('the response says accounts with one name are one person, so it can be checked',
+  /accounts with the same name are counted as one person/.test(d.caveat), d.caveat);
 
 const st = await get('/api/roster/states');
 check('the provider’s own word is reported alongside the normalised one',

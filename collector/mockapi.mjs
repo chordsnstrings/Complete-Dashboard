@@ -5402,13 +5402,16 @@ app.get('/api/probe/results', (_, r) => {
 });
 
 
-app.get('/api/roster', (_, r) => {
+app.get('/api/roster', (req, r) => {
   const cats = ROSTER_CATS;
   const people = drivers.map((name, i) => {
     const category = cats[i % cats.length];
     const blocked = category === 'blocked';
     const pipeline = category === 'in_pipeline' || category === 'never_started';
-    return { person: name.toLowerCase(), name, driver_ext_id: `drv-${i}`, accounts: 1 + (i % 3),
+    return { person: name.toLowerCase(), name, driver_ext_id: `drv-${i}`,
+      /* One line per person since 2026-12-25 (api/roster_people.js): the ids
+         of every account behind it, and how many records were joined. */
+      person_id: i + 1, records: i % 5 === 0 ? 2 : 1, driver_ext_ids: [`drv-${i}`], accounts: 1 + (i % 3),
       platforms: i % 3 === 0 ? ['uber', 'bolt'] : i % 3 === 1 ? ['uber'] : ['uber', 'yango', 'bolt'],
       states: blocked ? ['suspended'] : pipeline ? ['waitlist'] : ['active'],
       can_earn_anywhere: !blocked && !pipeline, blocked_everywhere: blocked,
@@ -5463,8 +5466,14 @@ app.get('/api/roster', (_, r) => {
     totals: { people: people.length, working: c('working'), idle_this_window: c('idle_this_window'),
       never_started: c('never_started'), in_pipeline: c('in_pipeline'), blocked: c('blocked'),
       holding_vehicle_while_blocked: people.filter((x) => x.holding_vehicle_while_blocked).length,
-      multi_platform: people.filter((x) => x.platforms.length > 1).length },
-    caveat: 'Platform accounts are folded into one person by name, because no provider shares an id with another.' });
+      multi_platform: people.filter((x) => x.platforms.length > 1).length,
+      unclassified: c('unclassified'), activity_unknown: c('activity_unknown'),
+      records: people.reduce((a, x) => a + x.records, 0), off_roster: req.query.platform || req.query.fleet ? null : 2,
+      no_booking_ever: people.filter((x) => x.lifetime_trips === 0).length },
+    people_basis: null,
+    caveat: 'Platform accounts with the same name are counted as one person, and so are records '
+      + 'somebody confirmed on the Same person page. Bookings are collected from Bolt, Hotel, Uber, Yango. '
+      + 'A driver on any other platform reads "bookings not collected", not zero.' });
 });
 app.get('/api/roster/states', (_, r) => r.json({
   by_state: [

@@ -336,11 +336,14 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const roster = { totals: { people: 280, working: 115, idle_this_window: 60, never_started: 76, blocked: 24 },
     people: [{ category: 'blocked', holding_vehicle_while_blocked: true }, { category: 'idle_this_window' }] };
   const r = run('roster', roster);
-  check('#roster: on the books, drove, could earn and did not, never have, stopped everywhere',
-    r.text === '280 people on the books: 115 drove this month, 60 could earn and did not, 76 never have; 24 cannot work on any platform they hold.', r.text);
+  check('#roster: on the books, drove, idle, never started, blocked and how many of those hold a car',
+    r.text === '280 drivers on the books. 115 drove this month, 60 are idle, 76 never started and 24 are blocked on every platform (1 still holds a car).', r.text);
+  check('#roster: the people waiting to start and the ones nobody can place are counted, so the parts add up',
+    run('roster', { totals: { people: 10, working: 4, idle_this_window: 1, never_started: 2, in_pipeline: 1, blocked: 0, unclassified: 1, activity_unknown: 1 }, people: [] }).text
+      === '10 drivers on the books. 4 drove this month, 1 is idle, 2 never started, 1 is onboarding or refused and 2 cannot be told.');
   check('…acts open the cohort lists the tiles open, the car held while stopped first',
     J(r.acts.map((a) => a.href)) === J(['#cohort/roster-blocked-holding', '#cohort/roster-blocked', '#cohort/roster-idle']), J(r.acts));
-  check('#roster: not loaded → absent', run('roster', {}).absent === 'The roster did not load.');
+  check('#roster: not loaded → absent', run('roster', {}).absent === 'The list of drivers did not load.');
   check('#roster: nobody → absent, not "0 people"', /Nobody is on any platform/.test(run('roster', { totals: { people: 0 } }).absent || ''));
 
   const ret = { ok: true, last_complete_month: '2026-10', flow: [{ active: 120, joined: 9, returning: 2, left: 14, net: -3 }],
@@ -592,7 +595,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
+const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);

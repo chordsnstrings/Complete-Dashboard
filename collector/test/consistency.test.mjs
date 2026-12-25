@@ -24,7 +24,7 @@ import { applySchema } from './schema.mjs';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { mountAll } from './mount.mjs';
-import { refreshPayouts } from '../src/rollup.js';
+import { refreshPayouts, refreshLifetime } from '../src/rollup.js';
 
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
@@ -580,6 +580,20 @@ const get = async (p) => {
     (Array.isArray(ddir) ? ddir : ddir.rows).filter((r) => (r.trips || 0) > 0)
       .every((r) => !!r.person_key),
     'a person who drove came back with no person_key to fold on');
+
+  /* Headcount and status against the Drivers page (2026-12-25). They read 341
+     and 323 on production for one window: 36 of the 341 were a second record
+     of somebody already counted, and 18 people drove once and are on no
+     platform's list now. The first is folded, the second is counted, and the
+     two pages meet exactly. */
+  await refreshLifetime(db);
+  const ros = await get(`/api/roster?${WIN}`);
+  const dirRows = Array.isArray(ddir) ? ddir : ddir.rows;
+  check('the headcount page plus the people on no platform list is the Drivers page',
+    ros.totals.off_roster != null && ros.totals.people + ros.totals.off_roster === dirRows.length,
+    `${ros.totals.people} + ${ros.totals.off_roster} vs ${dirRows.length}`);
+  check('and both count the same people as having driven',
+    ros.people.filter((r) => r.trips > 0).length === drove, `${ros.people.filter((r) => r.trips > 0).length} vs ${drove}`);
 
   /* The tracker-only movement is not lost — it is reported beside the booking
      count rather than inside it, which is the whole of the fix. */

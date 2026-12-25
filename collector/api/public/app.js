@@ -370,7 +370,7 @@ const VIEWS = [
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Trips, quality and platform activity for every driver' },
-  { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books on each platform, and who is earning nothing' },
+  { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked' },
   { id: 'retention', label: 'Joiners and leavers', ic: '⇅', sec: 'Drivers', sub: 'Whether the driver count fell because people left or because nobody joined' },
   { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The best drivers of the last complete week, and what they did differently' },
   { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Everyone below their target over a period, day by day, and whether they are getting better' },

@@ -853,78 +853,95 @@ if (want('roster')) {
   }, title);
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+     went with it.
+     The side stage of the same day rewrote this page (api/public/roster.js):
+     one line per person, one name per status, the headcount as an addition,
+     the last bookings adding up to it. PROVED by taking out: the "Never" row
+     of lastBookingRows() — "every driver is in one row" fails; the headcount
+     panel — two checks fail; STATUS.idle_this_window put back to "No trip this
+     window" — "one name per status" fails. */
+  const table = (page, key) => page.evaluate((k) => {
+    const p = document.querySelector(`[data-panel="${k}"]`); if (!p) return null;
+    const cells = (sel) => [...p.querySelectorAll(sel)].map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+    return { title: p.querySelector('h3')?.textContent || '', head: (cells('thead tr')[0] || []).map((h) => h.replace(/[↑↓]/g, '').trim()), body: cells('tbody tr'), foot: cells('tfoot tr'),
+      text: p.textContent.replace(/\s+/g, ' '), links: [...p.querySelectorAll('a')].map((x) => x.getAttribute('href')),
+      dup: p.querySelectorAll('[data-dup]').length, pills: [...p.querySelectorAll('td .pill')].map((x) => x.textContent.trim()), toned: p.querySelectorAll('td .pill.warn, td .pill.err, td .pill.bad, td .pill.ok').length };
+  }, key);
+  const n = (v) => (+v || 0).toLocaleString('en-US');
+  /* Words the audit found on this page and no reader knows. */
+  const JARGON = /\bfold(ed)?\b|standing|spans providers|depreciat|licence and a slot|provider|\/api\/|this window|\bchannel/i;
   {
     const { ctx, page, answer } = await open('arkiv', 'roster');
     const s = await shape(page);
     const d = answer('/api/roster');
     const t = d.totals || {};
     const P = d.people || [];
-    const n = (v) => (+v || 0).toLocaleString('en-US');
-    const notEarning = (t.idle_this_window || 0) + (t.never_started || 0);
-    const pct = t.people ? Math.round((notEarning / t.people) * 100) : 0;
-    const figLabel = t.blocked ? 'Stopped everywhere' : pct >= 40 ? null : 'Drove in this window';
-    check('00: the verdict in the band; ruling 7 folds the tile the verdict IS, by name, and keeps every other',
-      s.vdctIn00 && (!figLabel || !(figLabel in s.values)) && s.values['People on the books'] === n(t.people)
-      && s.values['Able to earn, earning nothing'] === n(t.idle_this_window) && s.values['Recruited, never driven'] === n(t.never_started)
-      && (figLabel === 'Drove in this window' || s.values['Drove in this window'] === n(t.working)), JSON.stringify([figLabel, s.values]));
-    check('every cohort link kept on the tiles that had one', (!t.idle_this_window || /roster-idle/.test(s.hrefs['Able to earn, earning nothing'] || ''))
-      && (!t.never_started || /roster-never-started/.test(s.hrefs['Recruited, never driven'] || '')), JSON.stringify(s.hrefs));
+    check('00: the verdict in the band, every tile kept beside it and named as the audit names it', s.vdctIn00
+      && s.values['Drivers on the books'] === n(t.people) && s.values['Drove in these dates'] === n(t.working)
+      && s.values['Idle: allowed to work, no booking'] === n(t.idle_this_window) && s.values['Never driven'] === n(t.never_started)
+      && s.values['Onboarding or refused'] === n(t.in_pipeline) && s.values['Blocked on every platform'] === n(t.blocked), JSON.stringify(s.values));
+    check('every cohort link kept on the tiles that had one', (!t.idle_this_window || /roster-idle/.test(s.hrefs['Idle: allowed to work, no booking'] || ''))
+      && (!t.never_started || /roster-never-started/.test(s.hrefs['Never driven'] || '')) && (!t.holding_vehicle_while_blocked || /roster-blocked-holding/.test(s.hrefs['Blocked but holding a car'] || '')), JSON.stringify(s.hrefs));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const st = await panelBy(page, 'What everyone is doing');
-    check('the standings: one 100% bar, no ring, every segment but the fold still opening its people', s.rings === 0 && st.segs.length > 0
+    const hc = await table(page, 'roster-headcount');
+    check('the headcount is an addition: records, less second records, plus those on no list, is the Drivers page',
+      hc && hc.body.length === 5 && hc.body[0][1] === n(t.records) && hc.body[1][1] === `−${n(t.records - t.people)}` && hc.body[2][1] === n(t.people)
+      && hc.body[3][1] === n(t.off_roster) && hc.body[4][1] === n(t.people + t.off_roster), JSON.stringify(hc?.body));
+    check('…and the possible duplicates are counted there with a link to review them', /Possible duplicate records, to review|shares its name/.test(hc?.text || '')
+      && (!/to review/.test(hc.text) || hc.links.some((h) => /same-person/.test(h))), hc?.text);
+    const st = await panelBy(page, 'Status of every driver');
+    check('the statuses: one bar, no ring, every part opening its drivers', s.rings === 0 && st.segs.length > 0
       && st.segs.filter((x) => !/--grey/.test(x.fill)).every((x) => x.click), JSON.stringify(st.segs));
-    const cap = st.caps.find((x) => /Every segment opens the people behind it/.test(x)) || '';
-    const parts = cap.replace(/\. Every segment.*$/, '').split(' · ').map((x) => +(x.match(/([\d,]+)$/)?.[1] || 'NaN').toString().replace(/,/g, ''));
-    check('…with the count of each standing beneath it, summing to everyone on the books', parts.length === new Set(P.map((x) => x.category)).size
-      && parts.reduce((a, x) => a + x, 0) === P.length, JSON.stringify([cap, parts]));
-    const rec = await panelBy(page, 'When each person last took a booking');
+    const cats = [...new Set(P.map((x) => x.category))];
+    const NAMES = { working: 'Working', idle_this_window: 'Idle', never_started: 'Never driven', in_pipeline: 'Onboarding or refused', blocked: 'Blocked' };
+    check('…with its count written beside each name: one name per status', cats.every((c) => st.text.includes(`${NAMES[c]} ${n(P.filter((x) => x.category === c).length)}`)), st.text);
+    const rec = await table(page, 'roster-recency');
     const B = [[0, 1], [1, 7], [7, 30], [30, 90], [90, 180], [180, Infinity]];
     const dated = P.filter((r) => r.days_since_last_trip != null && r.last_ever);
-    const bins = B.map(([lo, hi]) => String(dated.filter((r) => r.days_since_last_trip >= lo && r.days_since_last_trip < hi).length));
-    check('recency (new): six bins off people[].days_since_last_trip; never-driven counted in words, never drawn as a gap',
-      rec && JSON.stringify(rec.bars.map((b) => b[1])) === JSON.stringify(bins)
-      && (!P.some((r) => r.lifetime_trips === 0) || /never took one/.test(rec.caps.join(' '))), JSON.stringify([rec?.bars, bins]));
-    const plat = await panelBy(page, 'How many platforms each person works');
-    check('platforms per person in the job token', plat.bars.length > 0 && plat.bars.every((b) => /--mk-fill/.test(b[2])), JSON.stringify(plat.bars));
-    const tbl = await page.evaluate(() => {
-      const p = document.querySelector('[data-panel="roster-table"]');
-      const td = p?.querySelector('tbody td:first-child');
-      return { toned: p ? p.querySelectorAll('td .pill.warn, td .pill.err, td .pill.bad, td .pill.ok').length : -1,
-        chips: p ? p.querySelectorAll('td .pill').length : 0, minW: td ? parseFloat(getComputedStyle(td).minWidth) : 0,
-        cols: p ? p.querySelectorAll('thead th').length : 0 };
-    });
-    check('the table kept, its standings ink chips, the Driver column given a floor', tbl.chips > 0 && tbl.toned === 0 && tbl.minW > 100 && tbl.cols >= 10, JSON.stringify(tbl));
+    const bins = B.map(([lo, hi]) => n(dated.filter((r) => r.days_since_last_trip >= lo && r.days_since_last_trip < hi).length));
+    check('days since last booking: six steps of days, off people[].days_since_last_trip', rec && JSON.stringify(rec.body.slice(0, 6).map((r) => r[1])) === JSON.stringify(bins), JSON.stringify([rec?.body, bins]));
+    check('…and every driver is in one row: the rows add up to the headcount', rec.body.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === P.length && rec.foot[0][1] === n(P.length)
+      && /^Never/.test(rec.body[6][0]), JSON.stringify(rec.body));
+    const plat = await table(page, 'roster-platforms');
+    check('platforms each driver has an account on, adding up to the headcount', plat.body.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === P.length, JSON.stringify(plat.body));
+    const tbl = await table(page, 'roster-table');
+    check('the table: the audit\'s column names, no old one', ['Driver', 'Status', 'Platform status', 'Accounts held', 'Bookings', 'Trips completed', 'Gross Revenue', 'Settled by platform', 'Last booking', 'Bolt driver score (0–100)', 'Last seen on a platform roster', 'Platform’s reason'].every((h) => tbl.head.includes(h))
+      && !tbl.head.some((h) => /Standing|Reported as|Roster seen|Fares|Paid|Possibly/.test(h)), JSON.stringify(tbl.head));
+    check('…its statuses plain chips, and a total row that adds the column', tbl.pills.length > 0 && tbl.toned === 0
+      && tbl.foot[0][tbl.head.indexOf('Bookings')] === n(P.reduce((a, r) => a + (r.trips || 0), 0)) && tbl.foot[0][0] === `Total, ${n(P.length)} drivers`, JSON.stringify(tbl.foot));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const noReason = P.filter((r) => !r.reason).length;
-    check('†: the reasonless rows counted, the company-account flag absent with its true reason, the caveat moved',
-      (noReason ? ab['A reason for the standing']?.fig === `${noReason} of ${P.length}` : ab['A reason for the standing']?.none)
-      && /nothing on \/api\/roster marks one/.test(ab['Rows that are not people']?.why || '') && ab['What the roster cannot say']?.why === d.caveat,
-      JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    check('not measured: the drivers with no reason counted, company accounts and Net Revenue said to be missing with the reason',
+      ab['Platform’s reason for a status']?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one') && /No platform marks one/.test(ab['Company accounts']?.why || '')
+      && /before each platform’s commission/.test(ab['Net Revenue per driver']?.why || '') && ab['Who is one person']?.why === d.caveat, JSON.stringify(s.abs));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no word on the page that only this codebase knows', !JARGON.test(words), (words.match(JARGON) || [])[0]);
     check('the colophon names the window and the roster', new RegExp(`${n(t.people)} on the books`).test(s.colophon), s.colophon);
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'roster/pipeline');
     const P = (answer('/api/roster').people || []).filter((x) => ['in_pipeline', 'never_started', 'unclassified', 'activity_unknown'].includes(x.category));
-    const pp = await panelBy(page, 'Which of the four it is');
+    const pp = await panelBy(page, 'Why they are not working');
     const s = await shape(page);
-    check('pipeline: the four states as one 100% bar, and the table', pp && pp.segs.length > 0 && s.heads.some((h) => /^Not yet earning — /.test(h)), JSON.stringify([pp?.segs, s.heads]));
+    check('pipeline: the statuses as one bar, and the table', pp && pp.segs.length > 0 && s.heads.some((h) => h === `Never driven and onboarding: ${P.length} driver${P.length === 1 ? '' : 's'}`), JSON.stringify([pp?.segs, s.heads]));
+    const tbl = await table(page, 'roster-table');
+    check('pipeline: a column nobody here has a value for is not drawn', P.some((r) => r.payout != null) || !tbl.head.includes('Settled by platform'), JSON.stringify(tbl.head));
     const noReason = P.filter((r) => !r.reason).length;
-    check('pipeline †: the rows with no reason counted', s.abs.find((a) => a.label === 'A reason for the standing')?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every one has one'), JSON.stringify(s.abs));
+    check('pipeline: the drivers with no reason counted', s.abs.find((a) => a.label === 'Platform’s reason for a status')?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one'), JSON.stringify(s.abs));
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'roster/idle');
     const P = (answer('/api/roster').people || []).filter((x) => x.category === 'idle_this_window' && x.days_since_last_trip != null)
       .sort((a, b) => b.days_since_last_trip - a.days_since_last_trip).slice(0, 12);
-    const dp = await panelBy(page, 'Dormant longest');
+    const dp = await panelBy(page, 'Idle for longest');
     const s = await shape(page);
-    check('idle: dormant longest, the oldest last booking first, ink bars', dp && JSON.stringify(dp.bars.map((b) => b[1])) === JSON.stringify(P.map((r) => `${r.days_since_last_trip} days`))
+    check('idle: idle for longest, the oldest last booking first, ink bars', dp && JSON.stringify(dp.bars.map((b) => b[1])) === JSON.stringify(P.map((r) => `${r.days_since_last_trip} days`))
       && dp.bars.every((b) => /--mk-fill/.test(b[2])), JSON.stringify([dp?.bars, P.map((r) => r.days_since_last_trip)]));
     const loose = await page.evaluate(() => [...document.querySelectorAll('#view > * .note, #view .stack > .note')].map((x) => x.textContent));
-    check('idle: the widen-the-range note moved into †, not also printed loose', /Widen the range above/.test(s.abs.find((a) => a.label === 'Why they took nothing')?.why || '')
-      && !loose.some((x) => /Widen the range above/.test(x)), JSON.stringify(loose));
+    check('idle: "widen the dates" said once, in the band', /Widen the dates before you act/.test(s.abs.find((a) => a.label === 'Why they took no booking')?.why || '')
+      && !loose.some((x) => /Widen the dates/.test(x)), JSON.stringify(loose));
     await ctx.close();
   }
   {
@@ -932,12 +949,13 @@ if (want('roster')) {
     const P = (answer('/api/roster').people || []).filter((x) => x.category === 'blocked');
     const holding = P.filter((x) => x.holding_vehicle_while_blocked);
     const r = await page.evaluate(() => {
-      const cell = [...document.querySelectorAll('#view .absb-cell')].find((c) => /Holding a car while stopped/.test(c.textContent));
-      return { cell: !!cell, links: cell ? cell.querySelectorAll('a[href*="vehicle"]').length : 0, fig: cell?.querySelector('.absb-fig')?.textContent.trim(),
-        loose: [...document.querySelectorAll('#view .note')].some((n) => /still (has|have) a vehicle attached/.test(n.textContent)) };
+      const cell = [...document.querySelectorAll('#view .absb-cell')].find((c) => /Blocked but holding a car/.test(c.textContent));
+      return { cell: !!cell, links: cell ? cell.querySelectorAll('a[href*="vehicle"]').length : 0, fig: cell?.querySelector('.absb-fig')?.textContent.trim(), why: cell?.textContent || '',
+        loose: [...document.querySelectorAll('#view .note')].some((x) => /still (has|have) a car/.test(x.textContent)) };
     });
-    check('blocked: the holding-a-car note in †, its plates still linked, not also loose', !holding.length
+    check('blocked: who holds a car, the plates linked, said once', !holding.length
       || (r.cell && r.links > 0 && r.fig === `${holding.length} of ${P.length}` && !r.loose), JSON.stringify(r));
+    check('blocked: no cost is claimed that is not recorded', !holding.length || (/are not recorded in FleetMirror/.test(r.why) && !/depreciat/.test(r.why)), r.why);
     await ctx.close();
   }
   {
@@ -946,12 +964,13 @@ if (want('roster')) {
     const s = await shape(page);
     const plats = [...new Set((d.by_state || []).map((r) => r.platform))];
     const mult = await page.evaluate(() => [...document.querySelectorAll('[data-panel="roster-multiples"] .grid > div')].map((b) => ({
-      name: b.querySelector('p.cap')?.textContent.trim(), fills: [...new Set([...b.querySelectorAll('.fill')].map((f) => f.getAttribute('style').match(/var\((--[\w-]+)\)/)?.[1]))],
+      name: b.querySelector('h4')?.textContent.trim(), fills: [...new Set([...b.querySelectorAll('.fill')].map((f) => f.getAttribute('style').match(/var\((--[\w-]+)\)/)?.[1]))],
       labels: [...b.querySelectorAll('.hb .k')].map((k) => k.textContent.trim()) })));
-    check('states: one small multiple per channel on /api/roster/states, each in its own channel colour, "with a car" on every bar',
-      mult.length === plats.length && mult.every((m) => m.fills.length === 1 && m.labels.every((l) => /with a car$/.test(l))), JSON.stringify(mult));
-    check('states: tiles in the band, untoned; the raw-word table kept', s.glance >= 4 && (await toned(page)).length === 0
-      && s.heads.some((h) => /^What each provider says/.test(h)), JSON.stringify(s.heads));
+    check('states: one small chart per platform on /api/roster/states, each in its own color and under its name, "with a car" on every bar',
+      mult.length === plats.length && mult.every((m) => m.name && m.fills.length === 1 && m.labels.every((l) => /with a car$/.test(l))), JSON.stringify(mult));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('states: tiles in the band, untoned; the table of platform words kept, in plain words', s.glance >= 4 && (await toned(page)).length === 0
+      && s.heads.some((h) => /^What each platform says/.test(h)) && !JARGON.test(words), JSON.stringify([s.heads, (words.match(JARGON) || [])[0]]));
     await ctx.close();
   }
   for (const r of ['roster', 'roster/states']) {
