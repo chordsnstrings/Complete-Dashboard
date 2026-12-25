@@ -866,71 +866,77 @@ if (want('cancellations')) {
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
+  /* Rebuilt 2026-12-25 (side stage, audit issues 1–10). Revert proofs: the
+     hero back to the count → "the driver cancellation rate leads" fails; the
+     denominators back to the listed drivers → the same check and the group
+     table fail (the mock holds two drivers who cancelled nothing); Yango's
+     part back in the bar → "only what drivers did" fails; Phone back in the
+     list → the table check fails. */
   {
     const { ctx, page, answer } = await open('arkiv', 'cancellations');
     const s = await shape(page);
     const d = answer('/api/cancellations');
-    const t = d.totals || {};
+    const t = d.totals || {}, A = d.all || {};
     const R = d.rows || [];
     const n = (v) => (+v || 0).toLocaleString('en-US');
-    check('00: five tiles off the totals, Dropped a job the hero', s.glance === 5 && s.hero === 'Dropped a job'
-      && s.values.Cancellations === n(t.cancelled) && s.values['Dropped a job'] === n(t.dropped)
-      && s.values['Offers not taken'] === n(t.declined) && s.values['By the rider'] === n(t.by_rider)
-      && s.values['Nobody said who'] === n(t.unattributed), JSON.stringify([s.hero, s.values, t]));
-    const bk = R.reduce((a, r) => a + (+r.bookings || 0), 0);
-    const pc = ((+t.cancelled / bk) * 100).toFixed(1);
-    check('the plan\'s sub-lines: the share of the bookings these drivers took, and who called none off',
-      s.subs.Cancellations === `${pc}% of the ${n(bk)} bookings these ${R.length} driver${R.length === 1 ? '' : 's'} took`
-      && /called none off themselves|every driver here called at least one off/.test(s.subs['Dropped a job']), JSON.stringify(s.subs));
+    const p1 = (v) => `${Number(v).toFixed(1)}%`;
+    const T = { rate: 'Driver cancellation rate', all: 'Cancelled bookings', rider: 'Rider cancelled', drop: 'Driver cancelled after accepting', off: 'Offers declined or missed (Bolt only)', un: 'Party not reported (Yango)' };
+    check('00: the driver cancellation rate leads, over every driver\'s accepted bookings; then the five counts',
+      s.glance === 6 && s.hero === T.rate && s.values[T.rate] === p1(A.rate_pct) && s.values[T.all] === n(t.cancelled)
+      && s.values[T.rider] === n(t.by_rider) && s.values[T.drop] === n(t.dropped)
+      && s.values[T.off] === n(t.declined) && s.values[T.un] === n(t.unattributed), JSON.stringify([s.hero, s.values, A]));
+    check('the sub-lines: the rate split Bolt and others, and the share of ALL the bookings in the window',
+      s.subs[T.rate] === `Bolt drivers ${p1(d.on_offer_channel.rate_pct)} · others ${p1(d.off_offer_channel.rate_pct)}`
+      && s.subs[T.all] === `${p1(A.cancel_pct)} of ${n(A.with_outcome)} bookings`, JSON.stringify(s.subs));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const H = s.heads;
-    check('order: 00 → who called it off | what a driver cancellation was → the table → by rank → by group → †',
-      H[0] === 'At a glance' && H[1] === 'Who called it off' && H[2] === 'What a driver cancellation was'
-      && H[3] === 'Cancellations by driver' && H[4] === 'Cancellations per driver, by rank'
-      && H[5] === 'Dropped after accepting, by who works Bolt' && /^† /.test(H[6]), JSON.stringify(H));
-    const who = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-who"] .hb')].map((h) => ({
-      k: h.querySelector('.k').textContent.trim(), v: h.querySelector('.v').textContent.trim(),
-      c: h.querySelector('.fill').getAttribute('style') })));
-    const up = [...new Set(R.flatMap((r) => r.unattributed_platforms || []))];
-    const nb = who.find((w) => /^Nobody said who/.test(w.k));
-    check('who called it off: four bars off the totals; the rider ink, the driver grey, nobody-said-who in its one channel\'s colour',
-      who.length === 4 && who[0].v === n(t.by_rider) && who[1].v === n(t.dropped) && who[2].v === n(t.declined)
-      && nb?.v === n(t.unattributed) && /--ink\)/.test(who[0].c) && /--grey\)/.test(who[1].c)
-      && (up.length === 1 ? nb.c.includes(`--c-${up[0]})`) : /--ink\)/.test(nb.c)), JSON.stringify([who, up]));
-    const comp = await page.evaluate(() => ({ fills: [...document.querySelectorAll('[data-panel="canc-what"] svg rect[data-fade]')].map((r) => r.getAttribute('fill')),
-      cap: [...document.querySelectorAll('[data-panel="canc-what"] p.cap')].pop()?.textContent || '' }));
+    check('order: 00 → who cancelled | what the drivers did → the drivers → the rate by driver → Bolt and others → not measured',
+      JSON.stringify(H.slice(0, 7)) === JSON.stringify(['At a glance', 'Who cancelled', 'What the drivers did', 'Drivers with a cancelled booking',
+        'Driver cancellation rate by driver', 'Driver cancellation rate: Bolt and non-Bolt drivers', 'Not measured']), JSON.stringify(H));
+    const ans = await txtOf(page, '#pageAnswer .ans-line');
+    check('the first line answers it: how many were cancelled, by riders, by drivers',
+      ans.startsWith(`${n(t.cancelled)} of ${n(A.with_outcome)} bookings (${p1(A.cancel_pct)}) were cancelled`) && ans.includes(`Drivers cancelled ${n(t.dropped)} after accepting, ${p1(A.rate_pct)}`), ans);
+    const tableOf = (key) => page.evaluate((k) => {
+      const x = document.querySelector(`[data-panel="${k}"] table`);
+      const cells = (tr) => [...tr.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+      return x ? { head: cells(x.tHead.rows[0]).map((h) => h.replace(/[↑↓]/g, '').trim()), body: [...x.tBodies[0].rows].map(cells), foot: x.tFoot ? [...x.tFoot.rows].map(cells) : [] } : null;
+    }, key);
+    const who = await tableOf('canc-who');
+    check('who cancelled: four lines that add up to the total under them',
+      who.body.length === 4 && who.body.reduce((a, r) => a + Number(r[1].replace(/,/g, '')), 0) === Number(t.cancelled)
+      && who.foot[0].join('|') === `Total cancelled|${n(t.cancelled)}|100%`, JSON.stringify(who));
+    const comp = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-what"] .legend span')].map((x) => x.textContent));
     const sum = (k) => R.reduce((a, r) => a + (+r[k] || 0), 0);
-    check('what a driver cancellation was: one bar cut by the channel whose status word it is, the counts beneath',
-      comp.fills.includes('var(--c-bolt)') && comp.cap.includes(`Bolt offers declined or unanswered ${n(t.declined)}`)
-      && (sum('driver_cancelled_uber') ? comp.cap.includes(`Uber jobs cancelled after accepting ${n(sum('driver_cancelled_uber'))}`) : true),
-      JSON.stringify(comp));
-    const tbl = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Cancellations by driver');
-      const th = p ? [...p.querySelectorAll('thead th')].length : 0;
-      const col = p ? [...p.querySelectorAll('thead th')].findIndex((x) => /Dropped a job/.test(x.textContent)) : -1;
-      return { th, tel: p ? p.querySelectorAll('a[href^="tel:"]').length : 0, pills: p ? p.querySelectorAll('td .pill.err, td .pill.warn').length : -1,
-        first: p && col >= 0 ? p.querySelector(`tbody tr td:nth-child(${col + 1})`)?.textContent.trim() : null };
-    });
-    const maxDrop = Math.max(0, ...R.map((r) => +r.dropped || 0));
-    check('the table: ten columns, tel: links, dropped descending, and the counts ink — no red or amber fill',
-      tbl.th === 10 && tbl.tel > 0 && tbl.pills === 0 && tbl.first === (maxDrop ? n(maxDrop) : '—'), JSON.stringify([tbl, maxDrop]));
-    const rank = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-rank"] p.cap')].pop()?.textContent || '');
-    const cs = R.map((r) => +r.cancelled || 0).sort((a, b) => b - a);
-    check('by rank: the most and the median named', rank.includes(`the most cancelled ${n(cs[0])}`), rank);
-    const grp = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-group"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.trim()]));
-    const g = (on) => { const x = R.filter((r) => !!r.on_offer_channel === on); const acc = x.reduce((a, r) => a + (+r.accepted || 0), 0);
-      return acc ? `${((x.reduce((a, r) => a + (+r.dropped || 0), 0) / acc) * 100).toFixed(1)}%` : null; };
-    check('by group: dropped over accepted, the one basis both groups share', (g(true) == null || grp.some(([k, v]) => /^Work Bolt/.test(k) && v === g(true)))
-      && (g(false) == null || grp.some(([k, v]) => /^Do not/.test(k) && v === g(false))), JSON.stringify([grp, g(true), g(false)]));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const noRating = R.filter((r) => r.rating == null).length;
-    check('†: the API\'s unattributed sentence, the offers note, and the unrated drivers counted — the notes moved, text unchanged',
-      s.abs.length === 3 && (!d.unattributed_why || ab['Who cancelled, on some channels']?.why === d.unattributed_why)
-      && (!t.declined || /are shown apart from dropped jobs rather than added to them/.test(ab['Offers on the other channels']?.why || ''))
-      && (noRating ? ab['A rating']?.fig === `${noRating} of ${R.length}` : ab['A rating']?.none), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const loose = await page.evaluate(() => [...document.querySelectorAll('#view .panel .note')].map((x) => x.textContent.slice(0, 60)));
-    check('the notes are not also printed under the table', !loose.some((x) => /are offers a driver declined/.test(x)), JSON.stringify(loose));
-    check('the colophon names the window and the count', new RegExp(`${n(t.cancelled)} cancellations`).test(s.colophon), s.colophon);
+    check('what the drivers did: only what drivers did, each part named with its count',
+      comp.some((x) => x.startsWith(`Offers declined or missed on Bolt: ${n(t.declined)}`)) && comp.some((x) => x.startsWith(`Cancelled after accepting, Uber: ${n(sum('driver_cancelled_uber'))}`))
+      && !comp.some((x) => /Yango|not reported|Nobody/i.test(x)), JSON.stringify(comp));
+    const list = await tableOf('canc-drivers');
+    const col = (h) => list.head.indexOf(h);
+    check('the drivers: the rate beside the count, no rating and no phone in the list, the fewest own cancellations last',
+      ['Driver', 'Bookings', T.drop, T.rate, T.off, T.rider, 'All cancellations, rider included', 'Main car'].every((h) => col(h) >= 0)
+      && col('Phone') < 0 && col('Rating') < 0 && list.body[0][col(T.drop)] === n(Math.max(...R.map((r) => r.dropped))), JSON.stringify([list.head, list.body[0]]));
+    const noBolt = R.find((r) => !r.on_offer_channel), two = R.find((r) => (r.plates || []).length === 2);
+    const rowOf = (r) => list.body.find((b) => b[0] === r.driver_name);
+    check('a driver with no Bolt booking reads "n/a: no Bolt", never 0; two cars read "the main one (+1)"',
+      rowOf(noBolt)[col(T.off)] === 'n/a: no Bolt' && rowOf(two)[col('Main car')] === `${two.main_plate} (+1)`, JSON.stringify([rowOf(noBolt), rowOf(two)]));
+    check('two total rows: the drivers listed, then every driver with a booking',
+      list.foot.length === 2 && list.foot[0][0] === `These ${R.length} drivers` && list.foot[1][0] === `All ${A.drivers} drivers with a booking`
+      && list.foot[1][col('Bookings')] === n(A.bookings) && list.foot[1][col(T.rate)] === p1(A.rate_pct), JSON.stringify(list.foot));
+    await page.click('[data-panel="canc-drivers"] .btnrow button:nth-child(2)');
+    const call = await tableOf('canc-drivers');
+    const tel = await page.evaluate(() => document.querySelectorAll('[data-panel="canc-drivers"] a[href^="tel:"]').length);
+    check('the phone list is its own view, with tel: links', call.head.includes('Phone') && !call.head.includes(T.rider) && tel > 0, JSON.stringify([call.head, tel]));
+    const bars = await page.evaluate(() => ({ k: [...document.querySelectorAll('[data-panel="canc-rate"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()]),
+      key: [...document.querySelectorAll('[data-panel="canc-rate"] .lg-i')].map((x) => x.textContent), marks: document.querySelectorAll('[data-panel="canc-rate"] .fleetmark').length }));
+    const want2 = R.filter((r) => r.dropped >= 2).sort((a, b) => b.dropped / b.accepted - a.dropped / a.accepted);
+    check('the rate by driver: named, highest rate first, with the fleet\'s line labelled',
+      bars.k.length === want2.length && bars.k[0][0] === want2[0].driver_name && bars.k[0][1] === `${p1((want2[0].dropped / want2[0].accepted) * 100)} ${want2[0].dropped} of ${want2[0].accepted}`
+      && bars.marks === want2.length && bars.key.includes(`The whole fleet: ${p1(A.rate_pct)}`), JSON.stringify(bars));
+    const grp = await tableOf('canc-group');
+    check('Bolt and others: each over its own accepted bookings, the fleet under them',
+      grp.body[0].slice(-1)[0] === p1(d.on_offer_channel.rate_pct) && grp.body[1].slice(-1)[0] === p1(d.off_offer_channel.rate_pct) && grp.foot[0].slice(-1)[0] === p1(A.rate_pct), JSON.stringify(grp));
+    check('not measured: one sentence each', s.abs.length === 2 && s.abs.every((a) => (a.why.match(/\./g) || []).length === 1), JSON.stringify(s.abs));
+    check('the colophon names the window and the count', new RegExp(`${n(t.cancelled)} cancelled bookings`).test(s.colophon), s.colophon);
     await ctx.close();
   }
   {
@@ -951,78 +957,95 @@ if (want('roster')) {
   }, title);
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+     went with it.
+     The side stage of the same day rewrote this page (api/public/roster.js):
+     one line per person, one name per status, the headcount as an addition,
+     the last bookings adding up to it. PROVED by taking out: the "Never" row
+     of lastBookingRows() — "every driver is in one row" fails; the headcount
+     panel — two checks fail; STATUS.idle_this_window put back to "No trip this
+     window" — "one name per status" fails. */
+  const table = (page, key) => page.evaluate((k) => {
+    const p = document.querySelector(`[data-panel="${k}"]`); if (!p) return null;
+    const cells = (sel) => [...p.querySelectorAll(sel)].map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+    return { title: p.querySelector('h3')?.textContent || '', head: (cells('thead tr')[0] || []).map((h) => h.replace(/[↑↓]/g, '').trim()), body: cells('tbody tr'), foot: cells('tfoot tr'),
+      text: p.textContent.replace(/\s+/g, ' '), links: [...p.querySelectorAll('a')].map((x) => x.getAttribute('href')),
+      dup: p.querySelectorAll('[data-dup]').length, pills: [...p.querySelectorAll('td .pill')].map((x) => x.textContent.trim()), toned: p.querySelectorAll('td .pill.warn, td .pill.err, td .pill.bad, td .pill.ok').length };
+  }, key);
+  const n = (v) => (+v || 0).toLocaleString('en-US');
+  /* Words the audit found on this page and no reader knows. */
+  const JARGON = /\bfold(ed)?\b|standing|spans providers|depreciat|licence and a slot|provider|\/api\/|this window|\bchannel/i;
   {
     const { ctx, page, answer } = await open('arkiv', 'roster');
     const s = await shape(page);
     const d = answer('/api/roster');
     const t = d.totals || {};
     const P = d.people || [];
-    const n = (v) => (+v || 0).toLocaleString('en-US');
-    const notEarning = (t.idle_this_window || 0) + (t.never_started || 0);
-    const pct = t.people ? Math.round((notEarning / t.people) * 100) : 0;
-    const figLabel = t.blocked ? 'Stopped everywhere' : pct >= 40 ? null : 'Drove in this window';
-    check('00: the verdict in the band; ruling 7 folds the tile the verdict IS, by name, and keeps every other',
-      s.vdctIn00 && (!figLabel || !(figLabel in s.values)) && s.values['People on the books'] === n(t.people)
-      && s.values['Able to earn, earning nothing'] === n(t.idle_this_window) && s.values['Recruited, never driven'] === n(t.never_started)
-      && (figLabel === 'Drove in this window' || s.values['Drove in this window'] === n(t.working)), JSON.stringify([figLabel, s.values]));
-    check('every cohort link kept on the tiles that had one', (!t.idle_this_window || /roster-idle/.test(s.hrefs['Able to earn, earning nothing'] || ''))
-      && (!t.never_started || /roster-never-started/.test(s.hrefs['Recruited, never driven'] || '')), JSON.stringify(s.hrefs));
+    check('00: the verdict in the band, every tile kept beside it and named as the audit names it', s.vdctIn00
+      && s.values['Drivers on the books'] === n(t.people) && s.values['Drove in these dates'] === n(t.working)
+      && s.values['Idle: allowed to work, no booking'] === n(t.idle_this_window) && s.values['Never driven'] === n(t.never_started)
+      && s.values['Onboarding or refused'] === n(t.in_pipeline) && s.values['Blocked on every platform'] === n(t.blocked), JSON.stringify(s.values));
+    check('every cohort link kept on the tiles that had one', (!t.idle_this_window || /roster-idle/.test(s.hrefs['Idle: allowed to work, no booking'] || ''))
+      && (!t.never_started || /roster-never-started/.test(s.hrefs['Never driven'] || '')) && (!t.holding_vehicle_while_blocked || /roster-blocked-holding/.test(s.hrefs['Blocked but holding a car'] || '')), JSON.stringify(s.hrefs));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const st = await panelBy(page, 'What everyone is doing');
-    check('the standings: one 100% bar, no ring, every segment but the fold still opening its people', s.rings === 0 && st.segs.length > 0
+    const hc = await table(page, 'roster-headcount');
+    check('the headcount is an addition: records, less second records, plus those on no list, is the Drivers page',
+      hc && hc.body.length === 5 && hc.body[0][1] === n(t.records) && hc.body[1][1] === `−${n(t.records - t.people)}` && hc.body[2][1] === n(t.people)
+      && hc.body[3][1] === n(t.off_roster) && hc.body[4][1] === n(t.people + t.off_roster), JSON.stringify(hc?.body));
+    check('…and the possible duplicates are counted there with a link to review them', /Possible duplicate records, to review|shares a name with somebody who has/.test(hc?.text || '')
+      && (!/to review/.test(hc.text) || hc.links.some((h) => /same-person/.test(h))), hc?.text);
+    const st = await panelBy(page, 'Status of every driver');
+    check('the statuses: one bar, no ring, every part opening its drivers', s.rings === 0 && st.segs.length > 0
       && st.segs.filter((x) => !/--grey/.test(x.fill)).every((x) => x.click), JSON.stringify(st.segs));
-    const cap = st.caps.find((x) => /Every segment opens the people behind it/.test(x)) || '';
-    const parts = cap.replace(/\. Every segment.*$/, '').split(' · ').map((x) => +(x.match(/([\d,]+)$/)?.[1] || 'NaN').toString().replace(/,/g, ''));
-    check('…with the count of each standing beneath it, summing to everyone on the books', parts.length === new Set(P.map((x) => x.category)).size
-      && parts.reduce((a, x) => a + x, 0) === P.length, JSON.stringify([cap, parts]));
-    const rec = await panelBy(page, 'When each person last took a booking');
+    const cats = [...new Set(P.map((x) => x.category))];
+    const NAMES = { working: 'Working', idle_this_window: 'Idle', never_started: 'Never driven', in_pipeline: 'Onboarding or refused', blocked: 'Blocked' };
+    check('…with its count written beside each name: one name per status', cats.every((c) => st.text.includes(`${NAMES[c]} ${n(P.filter((x) => x.category === c).length)}`)), st.text);
+    const rec = await table(page, 'roster-recency');
     const B = [[0, 1], [1, 7], [7, 30], [30, 90], [90, 180], [180, Infinity]];
     const dated = P.filter((r) => r.days_since_last_trip != null && r.last_ever);
-    const bins = B.map(([lo, hi]) => String(dated.filter((r) => r.days_since_last_trip >= lo && r.days_since_last_trip < hi).length));
-    check('recency (new): six bins off people[].days_since_last_trip; never-driven counted in words, never drawn as a gap',
-      rec && JSON.stringify(rec.bars.map((b) => b[1])) === JSON.stringify(bins)
-      && (!P.some((r) => r.lifetime_trips === 0) || /never took one/.test(rec.caps.join(' '))), JSON.stringify([rec?.bars, bins]));
-    const plat = await panelBy(page, 'How many platforms each person works');
-    check('platforms per person in the job token', plat.bars.length > 0 && plat.bars.every((b) => /--mk-fill/.test(b[2])), JSON.stringify(plat.bars));
-    const tbl = await page.evaluate(() => {
-      const p = document.querySelector('[data-panel="roster-table"]');
-      const td = p?.querySelector('tbody td:first-child');
-      return { toned: p ? p.querySelectorAll('td .pill.warn, td .pill.err, td .pill.bad, td .pill.ok').length : -1,
-        chips: p ? p.querySelectorAll('td .pill').length : 0, minW: td ? parseFloat(getComputedStyle(td).minWidth) : 0,
-        cols: p ? p.querySelectorAll('thead th').length : 0 };
-    });
-    check('the table kept, its standings ink chips, the Driver column given a floor', tbl.chips > 0 && tbl.toned === 0 && tbl.minW > 100 && tbl.cols >= 10, JSON.stringify(tbl));
+    const bins = B.map(([lo, hi]) => n(dated.filter((r) => r.days_since_last_trip >= lo && r.days_since_last_trip < hi).length));
+    check('days since last booking: six steps of days, off people[].days_since_last_trip', rec && JSON.stringify(rec.body.slice(0, 6).map((r) => r[1])) === JSON.stringify(bins), JSON.stringify([rec?.body, bins]));
+    check('…and every driver is in one row: the rows add up to the headcount', rec.body.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === P.length && rec.foot[0][1] === n(P.length)
+      && /^Never/.test(rec.body[6][0]), JSON.stringify(rec.body));
+    const plat = await table(page, 'roster-platforms');
+    check('platforms each driver has an account on, adding up to the headcount', plat.body.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === P.length, JSON.stringify(plat.body));
+    const tbl = await table(page, 'roster-table');
+    check('the table: the audit\'s column names, no old one', ['Driver', 'Status', 'Platform status', 'Accounts held', 'Bookings', 'Trips completed', 'Gross Revenue', 'Settled by platform', 'Last booking', 'Bolt driver score (0–100)', 'Last seen on a platform roster', 'Platform’s reason'].every((h) => tbl.head.includes(h))
+      && !tbl.head.some((h) => /Standing|Reported as|Roster seen|Fares|Paid|Possibly/.test(h)), JSON.stringify(tbl.head));
+    check('…its statuses plain chips, and a total row that adds the column', tbl.pills.length > 0 && tbl.toned === 0
+      && tbl.foot[0][tbl.head.indexOf('Bookings')] === n(P.reduce((a, r) => a + (r.trips || 0), 0)) && tbl.foot[0][0] === `Total, ${n(P.length)} drivers`, JSON.stringify(tbl.foot));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const noReason = P.filter((r) => !r.reason).length;
-    check('†: the reasonless rows counted, the company-account flag absent with its true reason, the caveat moved',
-      (noReason ? ab['A reason for the standing']?.fig === `${noReason} of ${P.length}` : ab['A reason for the standing']?.none)
-      && /nothing on \/api\/roster marks one/.test(ab['Rows that are not people']?.why || '') && ab['What the roster cannot say']?.why === d.caveat,
-      JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    check('not measured: the drivers with no reason counted, company accounts and Net Revenue said to be missing with the reason',
+      ab['Platform’s reason for a status']?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one') && /No platform marks one/.test(ab['Company accounts']?.why || '')
+      && /before commission/.test(ab['Net Revenue per driver']?.why || '') && /same name, or confirmed on Possible duplicates/.test(ab['Who is one person']?.why || ''), JSON.stringify(s.abs));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no word on the page that only this codebase knows', !JARGON.test(words), (words.match(JARGON) || [])[0]);
     check('the colophon names the window and the roster', new RegExp(`${n(t.people)} on the books`).test(s.colophon), s.colophon);
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'roster/pipeline');
     const P = (answer('/api/roster').people || []).filter((x) => ['in_pipeline', 'never_started', 'unclassified', 'activity_unknown'].includes(x.category));
-    const pp = await panelBy(page, 'Which of the four it is');
+    const pp = await panelBy(page, 'Why they are not working');
     const s = await shape(page);
-    check('pipeline: the four states as one 100% bar, and the table', pp && pp.segs.length > 0 && s.heads.some((h) => /^Not yet earning — /.test(h)), JSON.stringify([pp?.segs, s.heads]));
+    check('pipeline: the statuses as one bar, and the table', pp && pp.segs.length > 0 && s.heads.some((h) => h === `Never driven and onboarding: ${P.length} driver${P.length === 1 ? '' : 's'}`), JSON.stringify([pp?.segs, s.heads]));
+    const tbl = await table(page, 'roster-table');
+    check('pipeline: a column nobody here has a value for is not drawn', P.some((r) => r.payout != null) || !tbl.head.includes('Settled by platform'), JSON.stringify(tbl.head));
     const noReason = P.filter((r) => !r.reason).length;
-    check('pipeline †: the rows with no reason counted', s.abs.find((a) => a.label === 'A reason for the standing')?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every one has one'), JSON.stringify(s.abs));
+    check('pipeline: the drivers with no reason counted', s.abs.find((a) => a.label === 'Platform’s reason for a status')?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one'), JSON.stringify(s.abs));
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'roster/idle');
     const P = (answer('/api/roster').people || []).filter((x) => x.category === 'idle_this_window' && x.days_since_last_trip != null)
       .sort((a, b) => b.days_since_last_trip - a.days_since_last_trip).slice(0, 12);
-    const dp = await panelBy(page, 'Dormant longest');
+    const dp = await panelBy(page, 'Idle for longest');
     const s = await shape(page);
-    check('idle: dormant longest, the oldest last booking first, ink bars', dp && JSON.stringify(dp.bars.map((b) => b[1])) === JSON.stringify(P.map((r) => `${r.days_since_last_trip} days`))
+    check('idle: idle for longest, the oldest last booking first, ink bars', dp && JSON.stringify(dp.bars.map((b) => b[1])) === JSON.stringify(P.map((r) => `${r.days_since_last_trip} days`))
       && dp.bars.every((b) => /--mk-fill/.test(b[2])), JSON.stringify([dp?.bars, P.map((r) => r.days_since_last_trip)]));
     const loose = await page.evaluate(() => [...document.querySelectorAll('#view > * .note, #view .stack > .note')].map((x) => x.textContent));
-    check('idle: the widen-the-range note moved into †, not also printed loose', /Widen the range above/.test(s.abs.find((a) => a.label === 'Why they took nothing')?.why || '')
-      && !loose.some((x) => /Widen the range above/.test(x)), JSON.stringify(loose));
+    check('idle: "widen the dates" said once, in the band', /Widen the dates first/.test(s.abs.find((a) => a.label === 'Why they took no booking')?.why || '')
+      && !loose.some((x) => /Widen the dates/.test(x)), JSON.stringify(loose));
     await ctx.close();
   }
   {
@@ -1030,12 +1053,13 @@ if (want('roster')) {
     const P = (answer('/api/roster').people || []).filter((x) => x.category === 'blocked');
     const holding = P.filter((x) => x.holding_vehicle_while_blocked);
     const r = await page.evaluate(() => {
-      const cell = [...document.querySelectorAll('#view .absb-cell')].find((c) => /Holding a car while stopped/.test(c.textContent));
-      return { cell: !!cell, links: cell ? cell.querySelectorAll('a[href*="vehicle"]').length : 0, fig: cell?.querySelector('.absb-fig')?.textContent.trim(),
-        loose: [...document.querySelectorAll('#view .note')].some((n) => /still (has|have) a vehicle attached/.test(n.textContent)) };
+      const cell = [...document.querySelectorAll('#view .absb-cell')].find((c) => /Blocked but holding a car/.test(c.textContent));
+      return { cell: !!cell, links: cell ? cell.querySelectorAll('a[href*="vehicle"]').length : 0, fig: cell?.querySelector('.absb-fig')?.textContent.trim(), why: cell?.textContent || '',
+        loose: [...document.querySelectorAll('#view .note')].some((x) => /still (has|have) a car/.test(x.textContent)) };
     });
-    check('blocked: the holding-a-car note in †, its plates still linked, not also loose', !holding.length
+    check('blocked: who holds a car, the plates linked, said once', !holding.length
       || (r.cell && r.links > 0 && r.fig === `${holding.length} of ${P.length}` && !r.loose), JSON.stringify(r));
+    check('blocked: no cost is claimed that is not recorded', !holding.length || (/at what cost, is not recorded/.test(r.why) && !/depreciat/.test(r.why)), r.why);
     await ctx.close();
   }
   {
@@ -1044,12 +1068,13 @@ if (want('roster')) {
     const s = await shape(page);
     const plats = [...new Set((d.by_state || []).map((r) => r.platform))];
     const mult = await page.evaluate(() => [...document.querySelectorAll('[data-panel="roster-multiples"] .grid > div')].map((b) => ({
-      name: b.querySelector('p.cap')?.textContent.trim(), fills: [...new Set([...b.querySelectorAll('.fill')].map((f) => f.getAttribute('style').match(/var\((--[\w-]+)\)/)?.[1]))],
+      name: b.querySelector('h4')?.textContent.trim(), fills: [...new Set([...b.querySelectorAll('.fill')].map((f) => f.getAttribute('style').match(/var\((--[\w-]+)\)/)?.[1]))],
       labels: [...b.querySelectorAll('.hb .k')].map((k) => k.textContent.trim()) })));
-    check('states: one small multiple per channel on /api/roster/states, each in its own channel colour, "with a car" on every bar',
-      mult.length === plats.length && mult.every((m) => m.fills.length === 1 && m.labels.every((l) => /with a car$/.test(l))), JSON.stringify(mult));
-    check('states: tiles in the band, untoned; the raw-word table kept', s.glance >= 4 && (await toned(page)).length === 0
-      && s.heads.some((h) => /^What each provider says/.test(h)), JSON.stringify(s.heads));
+    check('states: one small chart per platform on /api/roster/states, each in its own color and under its name, "with a car" on every bar',
+      mult.length === plats.length && mult.every((m) => m.name && m.fills.length === 1 && m.labels.every((l) => /with a car$/.test(l))), JSON.stringify(mult));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('states: tiles in the band, untoned; the table of platform words kept, in plain words', s.glance >= 4 && (await toned(page)).length === 0
+      && s.heads.some((h) => /^What each platform says/.test(h)) && !JARGON.test(words), JSON.stringify([s.heads, (words.match(JARGON) || [])[0]]));
     await ctx.close();
   }
   for (const r of ['roster', 'roster/states']) {
@@ -1254,53 +1279,72 @@ if (want('performance')) {
 /* ══ #retention ═══════════════════════════════════════════════════════════ */
 if (want('retention')) {
   console.log('\n#retention');
-  const MON = (iso) => new Date(`${iso}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const MON = (iso) => new Date(`${iso}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .replace('Sept ', 'Sep ');   // en-GB spells one month with four letters; the page never does
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
+  /* Rewritten by the side stage of the same day (api/public/retention.js): one
+     addition, three words. PROVED by taking out: the bridge's leavers line —
+     "adds up" fails; the opening month's exclusion from the chart — "starts
+     after the opening month" fails; defaultSort back to oldest first —
+     "newest month first" fails. */
   {
     const { ctx, page, answer } = await open('arkiv', 'retention');
     const s = await shape(page);
     const d = answer('/api/retention');
     const F = d.flow || [];
-    const last = F[F.length - 1] || {};
-    const prev = F[F.length - 2] || null;
+    const last = F.at(-1) || {}, prev = F.at(-2);
     const n = (v) => (+v || 0).toLocaleString('en-US');
-    const vt = await txtOf(page, '#view .cband .vdct');
-    check('00: the verdict in the band, its month written as a month, never the raw ISO', s.vdctIn00 && !/\b\d{4}-\d{2}\b/.test(vt), vt.slice(0, 160));
-    const earnL = `Earning in ${MON(d.last_complete_month)}`;
-    check('the tiles: Earning the hero, off flow[]; stopped and started off the lists', s.hero === earnL && s.values[earnL] === n(last.active)
-      && s.values['Stopped that month'] === n(d.stopped_last_month.length) && s.values['Started that month'] === n(d.started_last_month.length), JSON.stringify([s.hero, s.values]));
-    const peak = F.reduce((a, f) => ((+f.active || 0) > (+a.active || 0) ? f : a), F[0]);
-    check('Earning names its peak (new)', peak.m === last.m ? /peak of the record/.test(s.subs[earnL]) : s.subs[earnL] === `against the peak of ${n(peak.active)} in ${MON(peak.m)}`, s.subs[earnL]);
-    const dl = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt'))
-      .map((k) => [k.querySelector('.l')?.textContent.trim(), [k.querySelector('.dlt-v')?.textContent.trim(), k.querySelector('.dlt').className]])));
     const sg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${n(Math.abs(v))}`;
-    const dStop = prev ? d.stopped_last_month.length - (+prev.left || 0) : null;
-    check('deltas against the month before (new): Earning by the net, Stopped with more read as worse', (last.net == null || dl[earnL]?.[0] === sg(+last.net))
-      && (dStop == null || (dl['Stopped that month']?.[0] === sg(dStop) && (dStop <= 0 || /negative/.test(dl['Stopped that month'][1])))), JSON.stringify([dl, dStop]));
+    const M = MON(d.last_complete_month), P = MON(prev.m);
+    const tbl = (key) => page.evaluate((k) => { const p = document.querySelector(`[data-panel="${k}"]`); if (!p) return null;
+      const rows = (q) => [...p.querySelectorAll(q)].map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+      return { title: p.querySelector('h3')?.textContent, head: rows('thead tr').map((h) => h.map((x) => x.replace(/[↑↓]/g, '').trim())), body: rows('tbody tr'), foot: rows('tfoot tr'),
+        dlt: p.querySelectorAll('td .dlt').length, dup: p.querySelectorAll('[data-dup]').length, text: p.textContent.replace(/\s+/g, ' '), links: [...p.querySelectorAll('a')].map((x) => x.getAttribute('href')) }; }, key);
+    const vt = await txtOf(page, '#view .cband .vdct');
+    check('00: how many came in and left, its month written as a month, never 2026-11', s.vdctIn00 && vt.includes(`${n(last.joined + last.returning)} driver`) && !/\b\d{4}-\d{2}\b/.test(vt), vt.slice(0, 200));
+    const band = await txtOf(page, '#view .cband');
+    check('the header names the months counted and the one that is not', band.includes(`Months ${MON(F[0].m)} – ${M} · ${MON(d.current_month_excluded)} in progress, not counted`), band.slice(0, 160));
+    const L = `Active drivers (${M})`;
+    const real = d.cohorts.filter((c) => !c.is_left_censored);
+    const rec = real.reduce((x, c) => x + c.size, 0), kept = real.reduce((x, c) => x + c.still_active, 0);
+    check('the tiles: active, new, returning and leavers, off flow[]', s.hero === L && s.values[L] === n(last.active) && s.values['New drivers'] === n(last.joined)
+      && s.values['Returning drivers'] === n(last.returning) && s.values.Leavers === n(last.left), JSON.stringify(s.values));
+    check('…the leaver rate over the month before, and retention since a named month', s.values['Monthly leaver rate'] === `${((last.left / prev.active) * 100).toFixed(1)}%`
+      && s.values[`New-driver retention since ${MON(real[0].cohort)}`] === `${Math.round((kept / rec) * 100)}%`, JSON.stringify(s.values));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    check('order: 00 → headcount → joining and leaving → cohorts → stopped / started → †', s.heads[1] === 'Drivers earning, month by month'
-      && s.heads[2] === 'Drivers joining and leaving each month' && /^How long each month/.test(s.heads[3]) && /^Stopped in /.test(s.heads[4]) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
-    const flow = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Drivers joining and leaving each month');
-      return { dashed: p ? p.querySelectorAll('svg path[stroke-dasharray]').length : -1, fills: p ? [...new Set([...p.querySelectorAll('svg rect[data-rise]')].map((r) => r.getAttribute('fill')))] : [],
-        pills: p ? p.querySelectorAll('td .pill').length : -1, dlt: p ? p.querySelectorAll('td .dlt').length : 0, fold: !!p?.querySelector('.fold, [data-fold], details') }; });
-    check('the flow: no headcount line on a second scale, achromatic fills, New/Stopped signed words — never pills', flow.dashed === 0
-      && flow.fills.every((f) => /--ink|--grey/.test(f)) && flow.pills === 0 && flow.dlt > 0, JSON.stringify(flow));
-    const hc = await page.evaluate(() => [...document.querySelectorAll('[data-panel="ret-headcount"] p.cap')].pop()?.textContent || '');
-    const lo = F.reduce((a, f) => ((+f.active || 0) < (+a.active || 0) ? f : a), F[0]);
-    check('the headcount its own chart, the peak and the low named', hc === `The peak was ${n(peak.active)} in ${MON(peak.m)}; the low ${n(lo.active)} in ${MON(lo.m)}.`, hc);
-    const grid = await page.evaluate(() => [...document.querySelectorAll('#view td.num[style]')].map((t) => t.getAttribute('style')).filter((x) => /color-mix/.test(x)));
-    check('the cohort grid in the achromatic ramp, its exact % kept', grid.length > 0 && grid.every((g) => /--ink/.test(g) && !/--b400/.test(g)), JSON.stringify(grid.slice(0, 2)));
+    const br = await tbl('ret-bridge');
+    const v = br.body.map((x) => +x[1].replace(/[(),]/g, ''));
+    check('the bridge adds up: active before + new + returning − leavers = active now', br.body.length === 5 && v[0] === prev.active && v[4] === last.active && v[0] + v[1] + v[2] - v[3] === v[4], JSON.stringify(br.body));
+    const gone = await tbl('ret-leavers'), fresh = await tbl('ret-new');
+    check('leavers and new drivers: the lists hold as many as the bridge says, with totals', gone.title === `Leavers, ${M}` && fresh.title === `New drivers, ${M}`
+      && gone.body.length === last.left && fresh.body.length === last.joined && gone.foot[0][1] === n(d.stopped_last_month.reduce((x, r) => x + r.lifetime_bookings, 0)), JSON.stringify([gone.body.length, gone.foot, fresh.body.length]));
+    check('…the platforms are named, not explained away', gone.head[0].includes('Platforms') && gone.body.every((r) => /Uber|Bolt|Yango|Hotel/.test(r.at(-1))) && !/rollup|has not run/.test(gone.text), JSON.stringify(gone.body[0]));
+    const dups = d.stopped_last_month.filter((r) => r.possible_duplicate_of).length;
+    check('…a possible second record is marked under the name, counted, and linked to Same person', gone.dup === dups && (!dups || (gone.text.includes(`${dups} of these`) && gone.links.includes('#same-person') || gone.links.some((h) => /same-person/.test(h)))), JSON.stringify([gone.dup, dups, gone.links]));
+    const flow = await page.evaluate(() => { const p = document.querySelector('[data-panel="ret-flow"]');
+      return { fills: Object.fromEntries([...p.querySelectorAll('svg rect[data-move]')].map((x) => [x.dataset.move, x.getAttribute('fill')])),
+        legend: [...p.querySelectorAll('.legend span')].map((x) => x.textContent.trim()),
+        x: [...p.querySelectorAll('svg text[text-anchor="middle"]')].filter((t) => /\d{4}$/.test(t.textContent)).map((t) => { const b = t.getBoundingClientRect(); return [t.textContent, b.left, b.right]; }) }; });
+    check('the chart: three colors, each named with where it sits', new Set(Object.values(flow.fills)).size === 3 && JSON.stringify(flow.legend) === JSON.stringify(['New (above the line)', 'Returning (above the line)', 'Leavers (below the line)']), JSON.stringify(flow));
+    check('…starts after the opening month, ends on the last one, and no two month labels touch', !flow.x.some((l) => l[0] === MON(F[0].m)) && flow.x.at(-1)[0] === M
+      && flow.x.every((l, i) => !i || l[1] >= flow.x[i - 1][2]), JSON.stringify(flow.x));
+    const mt = await tbl('ret-flow');
+    check('the monthly table: newest month first, plain counts with no better or worse', mt.body[0][0] === M && mt.body.at(-1)[0] === `${MON(F[0].m)} opening headcount` && mt.dlt === 0
+      && mt.body[0].slice(1).join() === [n(last.active), n(last.joined), n(last.returning), n(last.left), `${((last.left / prev.active) * 100).toFixed(1)}%`, sg(last.net)].join(), JSON.stringify(mt.body[0]));
+    check('…the opening month is not hiring: no New, and out of the total', mt.body.at(-1)[2] === '—' && mt.foot[0][2] === n(F.slice(1).reduce((x, f) => x + f.joined, 0)), JSON.stringify([mt.body.at(-1), mt.foot]));
+    const co = await tbl('ret-cohorts');
+    check('the intake grid: months after first booking, 1 on, and how many are still active', co.head[0].includes('Months after first booking') && co.head[0].includes(`Still active in ${M}`) && co.head[1][0] === '1'
+      && co.body[1][2].startsWith(n(d.cohorts[1].still_active)), JSON.stringify([co.head, co.body[1]]));
+    const grid = await page.evaluate(() => [...document.querySelectorAll('#view td.num[style]')].map((x) => x.getAttribute('style')).filter((x) => /color-mix/.test(x)));
+    check('…its shading in ink, its exact % kept', grid.length > 0 && grid.every((g) => /--ink/.test(g)), JSON.stringify(grid.slice(0, 2)));
+    check('how it is counted is said once, under the grid', co.text.includes(`How this is counted: ${d.caveat.slice(0, 60)}`));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const ids = d.stopped_last_month.map((r) => r.driver_ext_id).filter(Boolean);
-    const dup = ids.length - new Set(ids).size;
-    check('†: why anybody left (true reason, not the definition of active), leavers listed twice counted, the excluded month, tenure',
-      /No feed this product reads files a reason/.test(ab['Why anybody left']?.why || '') && !/counts as active/.test(ab['Why anybody left']?.why || '')
-      && (dup ? ab['Leavers listed twice'].fig === `${dup} of ${ids.length}` : ab['Leavers listed twice']?.none)
-      && (!d.current_month_excluded || ab['The month in progress']?.fig === MON(d.current_month_excluded)), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const caveat = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((x) => /^How long each month/.test(x.querySelector('h3')?.textContent || ''))?.textContent || '');
-    check('the definition of active stays under the cohort grid', caveat.includes(d.caveat.slice(0, 60)));
+    check('not known: why anybody left, the month in progress, the tenure that is not finished', /No platform says why/.test(ab['Reason for leaving']?.why || '')
+      && ab['The month in progress']?.fig === MON(d.current_month_excluded) && ab['Tenure of drivers still active']?.fig === `${d.tenure.median_months_so_far_stayers}+ months`, JSON.stringify(s.abs));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no word on the page that only this codebase knows', !/rollup|\bchannel|genuinely|driver-months|\bearning\b|\bstopped\b|\barrived\b/i.test(words), (words.match(/rollup|\bchannel|genuinely|driver-months|\bearning\b|\bstopped\b|\barrived\b/i) || [])[0]);
     await ctx.close();
   }
   {
@@ -1385,24 +1429,57 @@ if (want('hr-roster')) {
     const v = answer('/api/hr-roster');
     const t = v.totals || {};
     const n = (x) => (+x || 0).toLocaleString('en-US');
-    check('00: the four figures in the band, anything expiring the hero, off the totals', s.glance === 4 && s.hero === 'Anything expiring in 90 days'
-      && s.values['On HR’s list'] === n(t.on_list) && s.values['Anything expiring in 90 days'] === n(t.anything_expiring)
-      && s.values['Matched to a platform account'] === n(t.matched.platform_id + t.matched.phone) && s.values['Off the HR list'] === n(t.off_list), JSON.stringify(s.values));
+    /* Rewritten by the side stage (2026-12-25). "Anything expiring in 90 days"
+       counted 60 people whose document had already lapsed: two tiles now, and
+       the parts add back up to the old figure. */
+    const on = v.people.filter((p) => p.on_list);
+    const any = (f) => on.filter((p) => Object.values(p.documents).some(f)).length;
+    const X = (d) => d.status === 'expired', D = (d) => /^d\d/.test(d.status);
+    const both = on.filter((p) => Object.values(p.documents).some(X) && Object.values(p.documents).some(D)).length;
+    const E = 'People with an expired document', U = 'People with a document due within 90 days';
+    check('00: expired and due are two counts of people, the expired one the hero, and add up to the old one', s.hero === E && s.values[E] === n(any(X)) && s.values[U] === n(any(D))
+      && any(X) + any(D) - both === t.anything_expiring, JSON.stringify(s.values));
+    check('…who is on the export, who is linked and who is not', Object.entries(s.values).some(([k, x]) => /^Drivers on HR’s export \(/.test(k) && x === n(t.on_list))
+      && s.values['Linked to a platform account'] === n(t.matched.platform_id + t.matched.phone) && s.values['Not linked to any platform account'] === n(t.matched.none)
+      && s.values['Removed by a later export'] === n(t.off_list), JSON.stringify(s.values));
+    const asOf = await txtOf(page, '#view [data-hr="as-of"]');
+    check('the age of HR’s dates is the first thing under the answer', /^HR data as of \d+ \w+ \d{4}, 1 day old\.$/.test(asOf), asOf);
+    const ex = await page.evaluate(() => { const p = document.querySelector('[data-panel="hr-expiry"]'); return { foot: [...p.querySelectorAll('tfoot td')].map((x) => x.textContent.trim()), text: p.textContent, cmp: p.querySelector('[data-hr="compliance"]')?.textContent, to: p.querySelector('[data-hr="compliance"] a')?.getAttribute('href') }; });
+    check('the documents table is totalled, says who has no date, and why Compliance counts more', ex.foot[0] === 'All documents' && ex.foot.at(-1) === n(t.on_list * 5)
+      && ex.text.includes(`no visa date for ${t.expiring.visa.missing} people`) && /adds platform dates for drivers without an HR date/.test(ex.cmp) && /#compliance/.test(ex.to), JSON.stringify(ex));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const cells = await page.evaluate(() => ({ tags: document.querySelectorAll('[data-hr="roster-table"] td .tag.ok, [data-hr="roster-table"] td .tag.warn, [data-hr="roster-table"] td .tag.err').length,
       neg: [...document.querySelectorAll('[data-hr="roster-table"] td span[style*="--sem-neg"]')].map((x) => x.textContent) }));
     const anyExp = (v.people || []).some((p) => Object.values(p.documents || {}).some((d) => d.status === 'expired'));
     check('the roster\'s statuses are words — expired in the negative colour, no coloured tags', cells.tags === 0
-      && (!anyExp || (cells.neg.length > 0 && cells.neg.every((x) => x === 'expired'))), JSON.stringify(cells));
-    check('the table, its filters, the import form and the history kept', s.heads.includes('The roster') && s.heads.includes('Bring in an HR export')
+      && (!anyExp || (cells.neg.length > 0 && cells.neg.every((x) => /expired/i.test(x)))), JSON.stringify(cells));
+    check('the table, its filters, the import form and the history kept', s.heads.includes('Drivers, soonest expiry first') && s.heads.includes('Upload a new HR export')
       && s.heads.includes('Upload history') && !!(await page.$('#view .filters select')), JSON.stringify(s.heads));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const DOCK = Object.keys(t.expiring || {});
     const missing = DOCK.reduce((a, k) => a + (+(t.expiring[k] || {}).missing || 0), 0);
     check('†: numbers held and never shown; the dateless documents counted; the unmatched people counted',
       ab['Document numbers']?.none && (missing ? ab['A date HR did not file']?.fig === `${n(missing)} documents` : ab['A date HR did not file']?.none)
-      && (t.matched.none ? ab['People HR lists and no platform holds']?.fig === `${t.matched.none} ${t.matched.none === 1 ? 'person' : 'people'}` : true),
+      && (t.matched.none ? ab['Drivers not linked to any platform account']?.fig === `${t.matched.none} ${t.matched.none === 1 ? 'person' : 'people'}` : true),
       JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    await ctx.close();
+  }
+  {
+    /* An old export: 40 days, one permit that lapsed before it and one after.
+       Only the first contradicts HR's good label. */
+    const day = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+    const old = (q, real) => ({ ...real, uploads: real.uploads.slice(0, 1), latest: { ...real.latest, export_date: day(-40) }, totals: { ...real.totals, off_list: 0 },
+      people: real.people.filter((p) => p.on_list).map((p, i) => (i > 1 ? p : { ...p, hr_compliance_status: 'compliant', soonest: { document: 'rta_permit', days_left: i ? -10 : -60, status: 'expired' },
+        documents: { ...p.documents, licence: { ...p.documents.licence, expires: day(900), days_left: 900, status: 'ok' }, passport: { ...p.documents.passport, expires: day(900), days_left: 900, status: 'ok', expires_from_export: null },
+          rta_permit: { ...p.documents.rta_permit, expires: day(i ? -10 : -60), days_left: i ? -10 : -60, status: 'expired' } } })) });
+    const { ctx, page } = await open('arkiv', 'hr-roster', { fixtures: { '/api/hr-roster': old } });
+    const s = await shape(page);
+    const o = await page.evaluate(() => ({ warn: !!document.querySelector('[data-hr="as-of"].warn'), asOf: document.querySelector('[data-hr="as-of"]')?.textContent, ans: document.querySelector('#view').parentElement.textContent,
+      contra: document.querySelectorAll('[data-hr="roster-table"] [data-contra]').length, table: document.querySelector('[data-hr="roster-table"]').textContent, bar: [...document.querySelectorAll('[data-panel="hr-roster"] .filters button')].map((b) => b.dataset.filter) }));
+    check('an export over 30 days old warns, and asks for a new one first', o.warn && /40 days old\. Upload the latest export/.test(o.asOf) && /HR’s export is 40 days old: upload the latest one first/.test(o.ans), JSON.stringify(o.asOf));
+    check('a document that lapsed after the export is not a contradiction, and says so', o.contra === 1 && /in date that day, expired since/.test(o.table) && /after the export/.test(o.table), JSON.stringify([o.contra]));
+    check('one export has nothing to be compared with: "removed" is absent with that reason, and its button and column are gone',
+      s.na['Removed by a later export'] === 'Only one export uploaded' && !o.bar.includes('removed') && !/In latest export/.test(o.table), JSON.stringify([s.na, o.bar]));
     await ctx.close();
   }
   {

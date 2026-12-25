@@ -789,51 +789,88 @@ export const RULES = {
 
   /* ── Beyond the main pages ─────────────────────────────────────────────── */
 
+  /* #cancellations — "Who is cancelling: the riders or our drivers?"
+     data: { d: /api/cancellations } — or { err } where the call failed */
+  cancellations({ d, err } = {}, ctx) {
+    if (err) return absent(failed('The cancellation list', err));
+    if (!d?.totals) return absent('The cancellation list did not load.');
+    const t = d.totals, A = d.all || {};
+    if (!num(t.cancelled)) {
+      return num(A.bookings) ? { text: `No booking was cancelled ${winPhrase(ctx.win)}, out of ${F(A.bookings)}.`,
+        basis: `Basis: ${scopeWords(ctx)}.`, acts: [], none: 'Nothing to act on: nobody cancelled.' }
+        : absent('No booking is on record for these dates.');
+    }
+    const lead = num(A.cancel_pct) != null
+      ? `${F(t.cancelled)} of ${C(A.with_outcome, 'booking')} (${P(A.cancel_pct, 1)}) ${num(t.cancelled) === 1 ? 'was' : 'were'} cancelled ${winPhrase(ctx.win)}.`
+      : `${C(t.cancelled, 'booking')} ${num(t.cancelled) === 1 ? 'was' : 'were'} cancelled ${winPhrase(ctx.win)}.`;
+    /* With only Yango chosen nobody is named for any of them: "drivers
+       cancelled 0, 0.0% of the bookings they accepted" was untrue. */
+    const unsaid = num(t.unattributed) === num(t.cancelled);
+    const from = [...new Set((d.rows || []).flatMap((r) => r.unattributed_platforms || []))].map(sourceLabel);
+    const riders = !num(t.by_rider) ? 'No rider cancelled one.' : num(t.cancelled) === 1 ? 'The rider cancelled it.' : `Riders cancelled ${num(t.by_rider) === num(t.cancelled) ? 'all' : P((num(t.by_rider) / num(t.cancelled)) * 100, 0)} of them.`;
+    const text = unsaid ? `${lead} ${from.length ? andList(from) : 'The platform'} ${from.length > 1 ? 'do' : 'does'} not say who cancelled.`
+      : `${lead} ${riders} `
+      + (num(t.dropped) ? `Drivers cancelled ${F(t.dropped)} after accepting${num(A.rate_pct) != null ? `, ${P(A.rate_pct, 1)} of the bookings they accepted` : ''}.`
+        : `No driver cancelled after accepting${num(t.unattributed) ? ' on the platforms that say who' : ''}.`);
+    const five = (d.rows || []).filter((r) => num(r.dropped) >= 5).length;
+    const acts = [];
+    if (five) acts.push(act(`${C(five, 'driver')} each cancelled 5 or more bookings after accepting: call them`, ctx.href('cancellations'), 'canc-drivers'));
+    return { text, basis: `Basis: every booking on ${scopeWords(ctx)}. A Bolt offer the driver never took is not an accepted booking.`,
+      acts, none: unsaid ? 'Nothing to act on here: who cancelled is not known.' : 'Nothing to act on: no driver cancelled 5 or more bookings after accepting.' };
+  },
+
   /* #roster — "Who on the books is not earning, and why?"
      data: /api/roster — totals, and people (for who holds a car while
      stopped); the acts open the cohort lists the page's tiles open. */
   roster(d, ctx) {
-    if (!d || !d.totals) return absent('The roster did not load.');
+    if (!d || !d.totals) return absent('The list of drivers did not load.');
     const t = d.totals;
     const people = num(t.people);
-    if (!people) return absent('Nobody is on any platform’s roster for this selection.');
+    if (!people) return absent('Nobody is on any platform’s list of drivers for this selection.');
     const working = num(t.working) || 0, idle = num(t.idle_this_window) || 0, never = num(t.never_started) || 0;
-    const blocked = num(t.blocked) || 0;
-    const text = `${C(people, 'person', 'people')} on the books: ${F(working)} drove ${winPhrase(ctx.win)}, `
-      + `${F(idle)} could earn and did not, ${F(never)} never have`
-      + (blocked ? `; ${F(blocked)} cannot work on any platform they hold.` : '.');
+    const blocked = num(t.blocked) || 0, waiting = num(t.in_pipeline) || 0;
+    const unread = (num(t.unclassified) || 0) + (num(t.activity_unknown) || 0);
     const holding = membersOf('roster-blocked-holding', d).length;
+    const parts = [`${F(idle)} ${plural(idle, 'is', 'are')} idle`, `${F(never)} never started`,
+      waiting ? `${F(waiting)} ${plural(waiting, 'is', 'are')} onboarding or refused` : null,
+      blocked ? `${F(blocked)} ${plural(blocked, 'is', 'are')} blocked on every platform${holding ? ` (${F(holding)} still ${holding === 1 ? 'holds' : 'hold'} a car)` : ''}` : null,
+      unread ? `the status of ${F(unread)} is not known` : null].filter(Boolean);
+    const text = `${C(people, 'driver')} on the books. ${F(working)} drove ${winPhrase(ctx.win)}, `
+      + `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}.`;
     const acts = [];
-    if (holding) acts.push(act(`${C(holding, 'person', 'people')} stopped everywhere still ${holding === 1 ? 'holds' : 'hold'} a car — take it back`, ctx.href('cohort', 'roster-blocked-holding')));
-    if (blocked) acts.push(act(`${C(blocked, 'person', 'people')} refused by every platform they hold — see which refused`, ctx.href('cohort', 'roster-blocked')));
-    if (idle) acts.push(act(`${C(idle, 'person', 'people')} could earn and did not — a licence and a slot standing still`, ctx.href('cohort', 'roster-idle')));
-    if (never) acts.push(act(`${C(never, 'recruit')} never drove — a pipeline that stalled`, ctx.href('cohort', 'roster-never-started')));
+    if (holding) acts.push(act(`${C(holding, 'blocked driver')} still ${holding === 1 ? 'holds a car: take it back' : 'hold a car: take the cars back'}`, ctx.href('cohort', 'roster-blocked-holding')));
+    if (blocked) acts.push(act(`${C(blocked, 'driver')} blocked on every platform: see who refused them`, ctx.href('cohort', 'roster-blocked')));
+    if (idle) acts.push(act(`${C(idle, 'driver')} allowed to work took no booking: ask why`, ctx.href('cohort', 'roster-idle')));
+    if (never) acts.push(act(`${C(never, 'driver')} never took a booking: see who`, ctx.href('cohort', 'roster-never-started')));
     return { text,
-      basis: `Basis: every person on each platform’s roster (${scopeWords(ctx)}), with the standing each platform reports, over the window.`,
-      acts, none: 'Nothing to act on: everyone on the books drove, and nobody is stopped.' };
+      basis: `Basis: every person a platform lists as a driver (${scopeWords(ctx)}), with the status each platform gives.`,
+      acts, none: 'Nothing to act on: everyone on the books drove, and nobody is blocked.' };
   },
 
   /* #retention — "Did the count fall because people left or because nobody joined?"
      data: /api/retention */
   retention(d, ctx) {
-    if (!d) return absent('The retention record did not load.');
-    if (!d.ok) return absent(d.reason || 'Not enough history to follow a cohort.');
+    if (!d) return absent('The record of who joined and who left did not load.');
+    if (!d.ok) return absent(d.reason || 'Not enough history to follow who joins and who leaves.');
     const f = (d.flow || [])[(d.flow || []).length - 1];
     if (!f || num(f.active) == null) return absent('No complete month is on record yet.');
     const month = d.last_complete_month ? periodLabel(d.last_complete_month) : 'the last complete month';
-    const joined = (num(f.joined) || 0) + (num(f.returning) || 0);
-    const left = num(f.left) || 0;
+    const fresh = num(f.joined) || 0, back = num(f.returning) || 0, left = num(f.left) || 0;
     const net = num(f.net);
-    const text = `In ${month}, ${F(joined)} ${plural(joined, 'driver')} arrived and ${F(left)} stopped: ${F(f.active)} earning`
-      + (net == null ? '.' : net === 0 ? ', level with the month before.' : `, ${net > 0 ? '+' : '−'}${F(abs(net))} on the month before.`);
+    /* One set of words: new, returning, left (retention.js MOVE). */
+    const text = `In ${month} the fleet had ${C(f.active, 'active driver')}`
+      + (net == null ? '.' : `, ${net === 0 ? 'the same as' : `${F(abs(net))} ${net > 0 ? 'more' : 'fewer'} than`} the month before: `
+        + `${F(fresh + back)} came in (${F(fresh)} new, ${F(back)} returning) and ${F(left)} left.`);
     const stopped = (d.stopped_last_month || []).length;
     const started = (d.started_last_month || []).length;
+    const look = [...(d.stopped_last_month || []), ...(d.started_last_month || [])].filter((r) => r.possible_duplicate_of).length;
     const acts = [];
-    if (stopped) acts.push(act(`${C(stopped, 'driver')} worked the month before and stopped — ask why`, ctx.href('cohort', 'retention-stopped')));
-    if (started) acts.push(act(`${C(started, 'driver')} took a first booking — keep them`, ctx.href('cohort', 'retention-started')));
+    if (stopped) acts.push(act(`${C(stopped, 'driver')} left in ${month}: call them and ask why`, ctx.href('cohort', 'retention-stopped')));
+    if (started) acts.push(act(`${C(started, 'new driver')} in ${month}: see how they are doing`, ctx.href('cohort', 'retention-started')));
+    if (look) acts.push(act(`${C(look, 'record')} may be a driver already counted: check`, ctx.href('same-person')));
     return { text,
-      basis: 'Basis: the month each driver first and last took a booking on any channel; the month in progress is left out.',
-      acts, none: 'Nothing to act on: nobody stopped and nobody started in the last complete month.' };
+      basis: 'Basis: drivers with at least one booking in the month, on any platform. The month in progress is not counted.',
+      acts, none: 'Nothing to act on: nobody left and nobody joined in the last complete month.' };
   },
 
   /* #revenue — "Which channels report money, and which do not?"
@@ -914,6 +951,54 @@ export const RULES = {
         ? 'Basis: one row per person, each with every account’s documents; a default date a source writes for an empty field is not an expiry.'
         : 'Basis: licence records, not people — the person spine could not place these accounts; vehicle papers by plate.',
       acts, none: unread ? null : 'Nothing to act on: nothing has lapsed, and every record carries a licence date.' };
+  },
+
+  /* #hr-roster — v is /api/hr-roster with the page's own `counts` and `age`
+     (hrroster.js hrCounts, exportAge), so the line and the tiles are one count. */
+  'hr-roster'(v, ctx) {
+    if (!v) return absent('HR’s export did not load.');
+    if (!v.latest) return absent('No HR export has been uploaded yet, so no document can be counted.');
+    const c = v.counts || {};
+    const ex = v.totals?.expiring || {};
+    const kinds = [['rta_permit', 'RTA driver permit'], ['visa', 'visa'], ['passport', 'passport'], ['emirates_id', 'Emirates ID'], ['licence', 'licence']]
+      .map(([k, w]) => [num(ex[k]?.expired) || 0, w]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).map(([n, w]) => C(n, w));
+    const list = andList(kinds);
+    const said = c.expired ? `${F(c.expired)} of ${C(c.people, 'driver')} ${c.expired === 1 ? 'holds' : 'hold'} an expired document: ${list}`
+      : `none of ${C(c.people, 'driver')} holds an expired document`;
+    const stale = num(v.age) > num(v.stale_after);
+    const acts = [];
+    if (stale) acts.push(act(`HR’s export is ${C(v.age, 'day')} old: upload the latest one first`, ctx.href('hr-roster'), 'Upload a new HR export'));
+    if (c.expired) acts.push(act(`${C(c.expired, 'driver')} with an expired document: check for a renewal, soonest first`, ctx.href('hr-roster', 'expired'), 'Drivers, soonest expiry first'));
+    if (num(v.totals?.matched?.none)) acts.push(act(`${C(v.totals.matched.none, 'driver')} on HR’s export ${v.totals.matched.none === 1 ? 'matches' : 'match'} no platform account: ask HR for their platform id or phone`, ctx.href('hr-roster', 'unlinked')));
+    return { text: `By the dates on HR’s export of ${dateStr(v.latest.export_date)}, ${said}.`
+        + (c.docs_expired_since ? ` ${F(c.docs_expired_since)} of the ${C(c.docs_expired, 'document')} expired after that export, so a renewal would not show here.` : ''),
+      basis: 'Basis: the expiry dates HR filed, counted against today in Dubai.',
+      acts, none: 'Nothing to act on: the export is recent, nothing has expired, and every driver is linked.' };
+  },
+
+  /* #messages — v is /api/sms/log?group=driver for the chosen days, with the
+     page's own `stopped` (the cash runs that texted nobody). Every number is
+     the server's count over those days, the same ones the tiles print. */
+  messages(v, ctx) {
+    if (!v?.counts) return absent('The SMS log did not load.');
+    const c = v.counts, r = v.range || {};
+    const when = r.from && r.to ? `From ${dateStr(`${r.from}T12:00:00`)} to ${dateStr(`${r.to}T12:00:00`)}`
+      : r.from ? `Since ${dateStr(`${r.from}T12:00:00`)}` : r.to ? `Up to ${dateStr(`${r.to}T12:00:00`)}` : 'Since the first text';
+    const decided = num(c.sent) + num(c.held) + num(c.queued) + num(c.failed) + num(c.interrupted || 0);
+    const top = [...(v.held_by || [])].sort((a, b) => num(b.n) - num(a.n))[0];
+    /* The reason's first sentence only: the whole of it is in the table. */
+    const first = String(top?.why || '').split(/\.\s/)[0].replace(/\.\s*$/, '');
+    const why = c.held && first ? ` The most common reason (${F(top.n)}): ${first.charAt(0).toLowerCase()}${first.slice(1)}.` : '';
+    const acts = [];
+    const shared = (v.held_by || []).filter((h) => h.hold_reason === 'number_shared').reduce((a, h) => a + num(h.n), 0);
+    if (c.failed) acts.push(act(`${C(c.failed, 'text')} rejected by the SMS provider: read why, and check the number`, ctx.href('messages'), 'Messages, newest first'));
+    if (shared) acts.push(act(`${C(shared, 'text')} held back because the number is on two people’s records: correct the number`, ctx.href('messages'), 'Why texts were held back'));
+    const late = (v.stopped || []).filter((s) => !s.waiting);
+    if (late.length) acts.push(act(`${C(late.length, 'day')} with no cash reminder sent: ask for that day’s cash by hand`, ctx.href('messages'), 'Daily cash hand-in run'));
+    if (!decided) return { text: `${when}, no text to a driver was sent or held back.`, acts, none: 'Nothing to act on in these days.' };
+    return { text: `${when}, ${C(c.sent, 'text')} went to drivers${c.sent ? `; ${c.delivered ? F(c.delivered) : 'none'} ${c.delivered > 1 ? 'are' : 'is'} confirmed delivered` : ''}.${c.queued ? ` ${F(c.queued)} ${c.queued === 1 ? 'is' : 'are'} queued.` : ''} ${c.failed ? F(c.failed) : 'None'} failed and ${c.held ? F(c.held) : 'none'} ${c.held === 1 || !c.held ? 'was' : 'were'} held back.${why}`,
+      basis: 'Basis: every text the product decided on in these days, Dubai time. Staff codes are not counted.',
+      acts, none: 'Nothing to act on: no text failed and no number is shared by two people.' };
   },
 };
 

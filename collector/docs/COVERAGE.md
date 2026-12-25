@@ -12031,12 +12031,12 @@ rollup pass: `driver_first_online` (each Uber account's first ONLINE event per D
 * **A running total from a part-built table is wrong at every point, not just the early ones.**
   The ceiling and carrier lines are drawn only once `history_rollup_build.built_from` is
   1900-01-01 — after the first full pass (boot, or 22:40).
-* **`/api/cancellations` ignores `platform` and `fleet`.** The #cancellations page shows the
-  channel chips and sends them, and the route reads the window alone (`api/cancellation_routes.js:16`),
-  so the page's figures do not move with the chips. The page's sparkline therefore asks
-  `/api/history` for the same scope as its tile (the window, no chips) so the two agree; the
-  endpoint itself honours both chips for any caller that sends them. Not fixed here — it is the
-  route's defect, and a fix changes every figure on the page.
+* **`/api/cancellations` ignored `platform` and `fleet` until 2026-12-25.** The page showed the
+  chips and sent them, and the route read the window alone. It now narrows by both, and the page's
+  sparkline asks `/api/history` with the same chips, so the line and its figure cover the same
+  bookings. The same answer carries `all`, the counts over every driver with a booking: a rate
+  divided by the listed drivers' bookings alone (only drivers with a cancellation are listed) read
+  11.5% where the fleet's was 11.1%.
 * **A glance tile whose value is a bare dash keeps nothing but its label and reason.**
   `bandTiles()` (`api/public/ui.js`) rebuilds such a tile as `{label, na}` (plus key and hero), so a
   `spark`, a `delta` or a `sub` attached to it is dropped without a word. That is what keeps a line
@@ -13291,6 +13291,26 @@ These belong with "Traps that have cost time more than once".
   quarter hour): 11 extra bookings and AED 413.75 for yesterday, so the change read −18.8% where it was −13.3%. #compare
   asks again with `cut` = the minute of the last run. Any new caller must do the same.
 - **A share of a whole number is not whole.** Judge it on the figure the page prints, or it says "under by 0".
+
+### Traps learned 2026-12-25 — people pages (side stage)
+
+These belong with "Traps that have cost time more than once".
+
+- **Two ways of counting people give two headcounts.** `person_key` (the register in `api/identity_map.js`) counts a
+  record HR linked, or one merged on the person list, as a second person. The person list (`driver` +
+  `driver_platform_id`, what the Drivers page shows) does not. Production, 25 December 2026: 341 records on
+  `/api/roster` were 305 people; the last 30 days had 126 drivers by `/api/kpis` and 121 by the Drivers page; of
+  November's eight "new drivers" three were one man and three more had 900 to 4,500 bookings behind them. Headcount and
+  Joiners now fold by the person list (`api/roster_people.js`, `byPerson` in `api/retention_routes.js`).
+  **`/api/kpis` still counts by `person_key`**, so its driver count is higher than the Drivers page's.
+- **HR's own label is as old as its export.** "Compliant" in HR's file means on the day it was exported. On 25 December
+  2026 the newest export was 93 days old: 71 of its 86 expired documents had expired after it. Compare the label with a
+  document date only as of the export day (4 real contradictions, not 15).
+- **`hbars()` and `donut()` empty the element they are given.** Anything put there before them is gone without a word.
+  Give each chart its own element.
+- **A driver's daily cash text and "Cash held by Drivers" are two figures.** The text asks for ONE day's cash, less that
+  day's card payments; the money pages show everything still held. Link from the first to the second, never print one
+  under the other's name.
 
 ## Hotel bookings: the hotel itself is no longer in the feed (measured 2026-12-25)
 

@@ -115,11 +115,11 @@ export const HOLD_WHY = Object.freeze({
   card_sheet_not_ready: 'The card payments sheet still did not include the day by 20:00 Dubai, so no reminder was sent: an amount with that day’s card payments left in would ask drivers for cash they no longer hold.',
   under_threshold: 'After the card payments that paid the day’s cash fares, AED 99 or less was left in cash, so no reminder was sent (only over AED 99 is asked for).',
   /* The goal texts, src/target_sms.js. */
-  dry_run: 'Dry run: decided and written here, not sent. Switch the goal texts to On in Access → Settings to send them.',
+  dry_run: 'Dry run: decided and written here, not sent. Set “today’s trip goal” to On in Access → Settings to send them.',
   channel_not_fresh: 'An app this driver used in the last 8 days has not collected in the last 90 minutes, so today’s trip count may be short.',
   run_cap: 'This run had already sent its 300 messages, the brake on a wrong reading texting the whole fleet.',
   no_target_curve: 'The Target page has no trips target for today, so nobody can be judged behind it.',
-  data_stale: 'The last collection was over 45 minutes old at :30, so this slot’s goal texts were not sent.',
+  data_stale: 'The last collection was over 45 minutes old at :30, so this run’s trip-target nudges were not sent.',
 });
 
 /* ── who a mobile belongs to ─────────────────────────────────────────────── */

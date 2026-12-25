@@ -3,11 +3,14 @@
    Against the mock (mockapi.mjs), whose HR fixture dates are offsets from
    today so every status the page draws is present on every run. Checked:
 
-     the roster      one row per person, each document with its expiry, a
-                     status and "number on file" — never a number; HR's
-                     status labelled as HR's; "off the HR list since"; the
-                     matched accounts linking to the existing driver page;
-                     the fleet filter and "anything expiring" actually filter
+     the roster      one row per person, each document in words ("Expired 5
+                     days ago"), never a number; HR's label under its own
+                     heading; who a later export removed; the matched accounts
+                     linking to the existing driver page; every filter keeping
+                     as many people as its tile counts. PROVED by taking out:
+                     hrCounts() counting everybody ever listed, the sort put
+                     back on the licence, "after the export" and the NO_FILTER
+                     entry — each fails its own check
      the import      a synthetic workbook chosen, previewed, committed, and the
                      upload history grows; a wrong workbook is refused with its
                      reason and cannot be committed; a filename with no date
@@ -63,34 +66,51 @@ if (!rendered) {
   check('the headline counts the people on the latest export', /\b6\b/.test(onList), onList.replace(/\n/g, ' | '));
   const off = await text('[data-kpi="hr-off-list"]');
   check('…and the people a newer export dropped, separately', /\b1\b/.test(off), off.replace(/\n/g, ' | '));
+  await page.click('[data-panel="hr-roster"] .filters button[data-filter="removed"]');
   const roster = await text('[data-panel="hr-roster"]');
-  for (const s of ['expired', '≤30 days', '≤45 days', '≤90 days', 'ok', 'missing']) {
-    check(`a document can read "${s}"`, roster.toLowerCase().includes(s.toLowerCase()));
+  /* The words of the side stage (2026-12-25): "180d ago expired" and "48d ≤90
+     days" had to be decoded. The old symbols are refused by name. */
+  for (const s of ['Expired 5 days ago', 'Due in 20 days', 'Due in 35 days', 'Due in 70 days', 'Valid to ', 'No date from HR']) {
+    check(`a document can read "${s.trim()}"`, roster.includes(s));
   }
-  check('each document says whether a number is on file', /number on file/.test(roster));
-  check('…and the visa says its number is not kept', /number not kept/.test(roster));
+  check('…and no symbol or shorthand is left', !/≤|\d+d\b|\bok\b|\bmissing\b/.test(roster), (roster.match(/.{12}(≤|\d+d\b|\bok\b|\bmissing\b)/) || [])[0]);
+  check('how many numbers HR filed is one column, not a line under every date', /4 of 4/.test(roster) && /3 of 4/.test(roster) && !/number on file|number not kept/.test(roster));
   check('no document NUMBER is on the page', !/PZ9Q|DL55\d|RT77|784-\d{4}-\d{7}-\d/.test(roster));
-  check('HR’s status is labelled as HR’s', /HR: Compliant/i.test(roster) && /HR: Pending/i.test(roster));
-  check('someone dropped by a newer export reads "off the HR list since"', /off the HR list since/i.test(roster));
-  check('a date carried from an earlier export says so', /from the .* export/.test(roster));
-  check('an HR id that cannot be matched says so', /id not held/i.test(roster));
+  check('HR’s label sits under its own heading, with the day it was true', /HR’s own label \(\d+ \w+ \d{4}\)/.test(roster) && /Compliant/.test(roster) && /Pending/.test(roster));
+  check('…and a good label over a date that had already passed says so', /but its own date for the licence had already passed/.test(roster));
+  check('someone dropped by a newer export says which export', /No, removed by the export of/.test(roster));
+  check('a date carried from an earlier export says so', /from the .* export, blank in the latest/.test(roster));
+  check('an HR id that cannot be matched says what was not found, and why, on the page', /Bolt id from HR not found in Bolt data/.test(roster) && /YAY: not collected by FleetMirror/.test(roster)
+    && /Bolt refuses Ecosine the driver list/.test(await words('[data-panel="hr-roster"]')));
   const links = await page.$$eval('[data-panel="hr-roster"] a[href^="#driver/"]', (as) => as.map((a) => a.getAttribute('href')));
   check('matched accounts open the existing driver page, by person', links.some((h) => h.startsWith('#driver/p401')), links.slice(0, 6).join(' '));
   const rows = async () => page.$$eval('[data-hr="roster-table"] tbody tr', (trs) => trs.length);
   const all = await rows();
-  check('every person is a row', all === 7, String(all));
+  check('every person is a row once the removed are shown', all === 7, String(all));
+  await page.click('[data-panel="hr-roster"] .filters button[data-filter="removed"]');
+  const mine = await rows();
+  check('…and without them, as many rows as the tile counts', mine === 6 && !/In latest export/.test(await text('[data-hr="roster-table"]')), String(mine));
+  const first = await page.$eval('[data-hr="roster-table"] tbody tr', (tr) => tr.children[2].innerText);
+  check('the first row is the soonest expiry of any document, named', /^Passport expired 30 days ago/.test(first), first);
   await page.selectOption('[data-panel="hr-roster"] .filters select', 'egari');
   const eg = await rows();
   const egText = await text('[data-hr="roster-table"]');
-  check('the fleet filter narrows to one fleet', eg === 3 && !/Ecosine/.test(egText), `${eg} rows`);
+  check('the fleet filter narrows to one fleet', eg === 2 && !/Ecosine/.test(egText), `${eg} rows`);
   await page.selectOption('[data-panel="hr-roster"] .filters select', '');
-  await page.click('[data-panel="hr-roster"] .filters button[data-filter="expiring"]');
-  const ex = await rows();
-  check('"anything expiring" keeps only people with a document expired or due', ex === 4, String(ex));
+  const by = async (k) => { await page.click(`[data-panel="hr-roster"] .filters button[data-filter="${k}"]`); return rows(); };
+  const n = async (k) => Number((await text(`[data-kpi="${k}"] .n`)).trim());
+  check('each filter keeps as many people as its tile counts', await by('expired') === await n('hr-expired') && await by('due') === await n('hr-due') && await by('unlinked') === await n('hr-unlinked'),
+    JSON.stringify([await n('hr-expired'), await n('hr-due'), await n('hr-unlinked'), await rows()]));
   const hist = await page.$$eval('[data-panel="hr-uploads"] tbody tr', (trs) => trs.length);
   check('the upload history lists each export', hist === 2, String(hist));
+  check('…under plain headings, the file’s fingerprint only on hover', !/sha/i.test(await text('[data-panel="hr-uploads"]')) && !!(await page.$('[data-panel="hr-uploads"] td [title*="SHA-256"]')));
   check('the expiry table counts the people on the list per document',
-    /Documents by how soon they expire/.test(await words('[data-panel="hr-expiry"]')));
+    /Documents by expiry status/.test(await words('[data-panel="hr-expiry"]')));
+  check('the shell offers no window or channel here: nothing on this page reads one', await page.evaluate(() => ![...document.querySelectorAll('#filters select, #filters .chip')].some((x) => x.offsetParent)));
+  /* A tile's link opens the page already narrowed. */
+  await page.goto(`${base}/#hr-roster/unlinked`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => document.querySelectorAll('[data-hr="roster-table"] tbody tr').length === 1, null, { timeout: 10000 }).catch(() => {});
+  check('#hr-roster/unlinked opens on the people no account is linked to', await rows() === 1, String(await rows()));
 }
 
 console.log('\nthe import: preview, then commit on purpose');

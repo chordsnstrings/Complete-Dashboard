@@ -569,9 +569,9 @@ const HR_PEOPLE = [
   hrPerson({ fleet_id: 'ecosine', employee_id: 'D105', name: 'Testperson Unmatched', match_basis: 'none',
     unmatched_ids: [
       { platform: 'bolt', ext_id: 'b0b0b0b0-0000-4000-8000-000000000105', column: 'bolt_id',
-        reason: 'no Ecosine Bolt account is held under Bolt’s user UUID — Bolt’s fleet roster, the one source that files it, is refused for this fleet — so this id cannot be matched until it is' },
+        reason: 'Bolt refuses Ecosine the driver list that carries it' },
       { platform: 'yay', ext_id: 'd0d0000000000000000000105', column: 'yay_id',
-        reason: 'nothing in this product collects YAY, so a YAY id cannot be matched to anything' }],
+        reason: 'FleetMirror does not collect YAY' }],
     documents: hrDocs([300, 300, 300, null, 80]) }),
   hrPerson({ fleet_id: 'egari', employee_id: 'EG202', name: drivers[5],
     accounts: [{ platform: 'uber', ext_id: 'drv-5', via: 'uber_id', fleet_id: 'egari', name: drivers[5], person_id: 406 }],
@@ -579,7 +579,7 @@ const HR_PEOPLE = [
   hrPerson({ fleet_id: 'egari', employee_id: 'EG199', name: drivers[6], on_list: false,
     off_list_since: HR_UPLOADS[0].export_date, last_export_date: HR_UPLOADS[1].export_date,
     accounts: [{ platform: 'uber', ext_id: 'drv-6', via: 'uber_id', fleet_id: 'egari', name: drivers[6], person_id: 407 }],
-    person_id: 407, person_ids: [407], documents: hrDocs([100, 100, 100, 100, 100]) }),
+    person_id: 407, person_ids: [407], documents: hrDocs([-12, 100, 100, 100, 100]) }),
 ];
 const HR_LIVE = new Set(['expired', 'd30', 'd45', 'd90']);
 const hrView = () => {
@@ -2655,27 +2655,46 @@ const SMS_WHY = {
   number_shared: 'This number is also on another person’s record, so it may not be theirs.',
   channel_not_collected: 'Every channel this driver took cash on yesterday failed to collect, so there is no certain amount to ask for. Cash on a channel that did collect is always sent.',
   driver_not_certain: 'The evidence does not name exactly one driver on fresh information.',
+  card_sheet_not_ready: 'The card payments sheet still did not include the day by 20:00 Dubai, so no reminder was sent: an amount with that day’s card payments left in would ask drivers for cash they no longer hold.',
+  dry_run: 'Dry run: decided and written here, not sent. Set “today’s trip goal” to On in Access → Settings to send them.',
 };
-app.get('/api/sms/log', (_, r) => {
+app.get('/api/sms/log', (req, r) => {
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const row = (id, o) => ({ id, kind: 'cash_deposit', status: 'sent', hold_reason: null, person_id: id, person_name: `Test Driver ${id}`,
     user_id: null, user_email: null, fleet_id: 'ecosine', destination: `97150000000${id}`, sender: 'ECOSINE',
     message_text: 'Please deposit AED 110.50 of Uber cash you received yesterday. Talk to your supervisor on WhatsApp.',
     not_before: null, provider_status: 'Delivered', cost: 0.095, error: null, plate: null, trip_start: null, trip_end: null,
     business_day: '2026-08-04', detail: { amount: 110.5, source: 'uber' }, created_at: at(id), sent_at: at(id), why: null, ...o });
+  const day = (back) => new Date(Date.now() + 4 * 3600e3 - back * 864e5).toISOString().slice(0, 10);
+  const staff = req.query.group === 'staff';
+  const all = staff ? [
+    row(5, { kind: 'reset_code', person_id: null, person_name: null, user_id: 1, user_email: 'owner@example.test', message_text: null,
+      detail: null, business_day: null }),
+  ] : [
+    row(2, { business_day: day(1) }),
+    row(3, { status: 'held', hold_reason: 'number_shared', why: SMS_WHY.number_shared, provider_status: null, cost: null, sent_at: null, business_day: day(1) }),
+    row(4, { kind: 'trip_register', status: 'queued', message_text: 'Please Register your trip from Al Garhoud to Deira - 12 km with your supervisor - ADMIN.',
+      plate: 'A12345', trip_start: at(6), trip_end: at(5.4), not_before: at(-4), provider_status: null, cost: null, sent_at: null,
+      detail: { source: 'fms_trip', tier: 'bracketed', km: 12, phone_source: 'uber' } }),
+    row(6, { kind: 'cash_receipt', message_text: 'We received AED 200.00 in cash from you. Thank you.', detail: { amount: 200, source: 'uber' }, provider_status: null, business_day: null }),
+  ];
+  const rows = all.filter((x) => !req.query.kind || x.kind === req.query.kind);
+  const n = (f) => all.filter(f).length;
+  const back = Number(req.query.days) || null;
+  const run = (id, d, o) => ({ id, kind: 'cash_run', status: 'sent', hold_reason: null, fleet_id: null, business_day: day(d), created_at: at((d - 1) * 24 + 1), why: null, ...o });
   r.json({
-    rows: [
-      row(1, { kind: 'cash_run', person_id: null, person_name: null, destination: null, message_text: null, status: 'sent',
-        detail: { finished: true, people: 3, sent: 1, held: 2, holds: { number_shared: 1, channel_not_collected: 1 }, unplaced_trips: 0, unplaced_aed: 0 } }),
-      row(2, {}),
-      row(3, { status: 'held', hold_reason: 'number_shared', why: SMS_WHY.number_shared, provider_status: null, cost: null, sent_at: null }),
-      row(4, { kind: 'trip_register', status: 'queued', message_text: 'Please Register your trip from Al Garhoud to Deira - 12 km with your supervisor - ADMIN.',
-        plate: 'A12345', trip_start: at(6), trip_end: at(5.4), not_before: at(-4), provider_status: null, cost: null, sent_at: null,
-        detail: { source: 'fms_trip', tier: 'bracketed', km: 12, phone_source: 'uber' } }),
-      row(5, { kind: 'reset_code', person_id: null, person_name: null, user_id: 1, user_email: 'owner@example.test', message_text: null,
-        detail: null, business_day: null }),
+    rows, total: rows.length,
+    range: back ? { from: day(back - 1), to: day(0), days: back } : { from: req.query.from || null, to: req.query.to || null, days: null },
+    counts: { sent: n((x) => x.status === 'sent'), delivered: n((x) => x.provider_status === 'Delivered'), no_report: n((x) => x.status === 'sent' && !x.provider_status),
+      held: n((x) => x.status === 'held'), queued: n((x) => x.status === 'queued'), failed: 0, interrupted: 0, cost: all.reduce((s, x) => s + (x.cost || 0), 0) },
+    by_kind: [...new Set(all.map((x) => x.kind))].map((k) => ({ kind: k, n: n((x) => x.kind === k) })),
+    held_by: staff ? [] : [{ kind: 'cash_deposit', hold_reason: 'number_shared', n: 1, why: SMS_WHY.number_shared }],
+    runs: staff ? [] : [
+      run(12, 0, { kind: 'target_run', created_at: at(2), detail: { finished: true, slot: 13, mode: 'dry', goal: 12, active: 40, behind: 9, sent: 0, held: 9, skipped: { on_pace: 20 }, holds: { dry_run: 9 } } }),
+      run(1, 1, { detail: { finished: true, people: 3, sent: 1, held: 2, partial: 1, holds: { number_shared: 1, channel_not_collected: 1 }, unplaced_trips: 2, unplaced_aed: 61.5 } }),
+      run(11, 2, { status: 'held', hold_reason: 'card_sheet_not_ready', why: SMS_WHY.card_sheet_not_ready, detail: { finished: true, card_sheet_to: day(4) } }),
     ],
-    last7days: { sent: 2, held: 1, queued: 1, failed: 0, cost: 0.19 },
+    left_out: null,
     switches: { sms_cash: 'on', sms_trip: 'on' },
     hold_why: SMS_WHY,
   });
@@ -3806,14 +3825,14 @@ app.get('/api/cancellations', (req, r) => {
      or not the split works. */
   const rows = [
     { person_key: 'p1', driver_name: 'Raja Aliyan Khalil', driver_ext_ids: ['d-1'],
-      driver_ext_id: 'd-1', plates: ['L36397', 'L40561'],
+      driver_ext_id: 'd-1', plates: ['L36397', 'L40561'], main_plate: 'L40561', with_outcome: 212,
       platforms: ['uber', 'yango'], bookings: 212, completed: 168, accepted: 212,
       cancelled: 44, by_driver: 9, dropped: 9, declined: 0, by_rider: 29, unattributed: 6,
       unattributed_platforms: ['yango'], on_offer_channel: false,
       driver_after_accept: 2, driver_declined_offer: 0, driver_cancelled_uber: 7,
       rating: 4.99, rating_platform: 'uber', phone: '971501234567' },
     { person_key: 'p2', driver_name: 'Ahmed Hassan', driver_ext_ids: ['d-2'],
-      driver_ext_id: 'd-2', plates: ['L40759'],
+      driver_ext_id: 'd-2', plates: ['L40759'], main_plate: 'L40759', with_outcome: 190,
       platforms: ['uber', 'bolt'], bookings: 190, completed: 171, accepted: 189,
       cancelled: 19, by_driver: 2, dropped: 1, declined: 1, by_rider: 17, unattributed: 0,
       unattributed_platforms: [], on_offer_channel: true,
@@ -3824,7 +3843,7 @@ app.get('/api/cancellations', (req, r) => {
        by_driver is the largest on the page while his dropped count is the
        smallest — the ranking this split exists to stop. */
     { person_key: 'p3', driver_name: 'Muhammad Sameer', driver_ext_ids: ['d-3'],
-      driver_ext_id: 'd-3', plates: [],
+      driver_ext_id: 'd-3', plates: [], main_plate: null, with_outcome: 61,
       platforms: ['bolt'], bookings: 61, completed: 54, accepted: 33,
       cancelled: 35, by_driver: 34, dropped: 6, declined: 28, by_rider: 1, unattributed: 0,
       unattributed_platforms: [], on_offer_channel: true,
@@ -3833,19 +3852,31 @@ app.get('/api/cancellations', (req, r) => {
   ];
   const sum = (k) => rows.reduce((a, x) => a + (x[k] || 0), 0);
   const unattr = sum('unattributed');
+  /* The whole fleet, drivers with no cancellation included: the real route's
+     all / on_offer_channel / off_offer_channel. Two drivers here cancelled
+     nothing (one on Bolt, one not), so a rate divided by `rows` alone differs
+     from the true one and a page that did so is caught. */
+  const group = (list, quiet) => {
+    const s = (k) => list.reduce((a, x) => a + (x[k] || 0), 0);
+    const g = { drivers: list.length + 1, bookings: s('bookings') + quiet, with_outcome: s('with_outcome') + quiet,
+      completed: s('completed') + quiet, accepted: s('accepted') + quiet, cancelled: s('cancelled'), dropped: s('dropped') };
+    return { ...g, rate_pct: Math.round((g.dropped / g.accepted) * 1000) / 10, cancel_pct: Math.round((g.cancelled / g.with_outcome) * 1000) / 10 };
+  };
+  const onB = group(rows.filter((x) => x.on_offer_channel), 78), offB = group(rows.filter((x) => !x.on_offer_channel), 119);
+  const all = {};
+  for (const k of ['drivers', 'bookings', 'with_outcome', 'completed', 'accepted', 'cancelled', 'dropped']) all[k] = onB[k] + offB[k];
+  all.rate_pct = Math.round((all.dropped / all.accepted) * 1000) / 10;
+  all.cancel_pct = Math.round((all.cancelled / all.with_outcome) * 1000) / 10;
   r.json({
-    from: dayISO(30), to: dayISO(0), rows,
+    from: dayISO(30), to: dayISO(0), platform: req.query.platform || null, fleet: req.query.fleet || null, rows,
+    all, on_offer_channel: onB, off_offer_channel: offB,
     totals: { drivers: rows.length, cancelled: sum('cancelled'), by_driver: sum('by_driver'),
       dropped: sum('dropped'), declined: sum('declined'),
       by_rider: sum('by_rider'), unattributed: unattr },
     offer_channel_drivers: rows.filter((r) => r.on_offer_channel).length,
     offer_channels: ['bolt'],
     unattributed_why: unattr
-      ? `${unattr} cancellations in this window came from Yango, which files the bare word `
-        + '"cancelled" and never says who did it. They are counted and kept separate rather '
-        + 'than being shared out — putting them on the rider would flatter every driver who '
-        + 'works that channel, and putting them on the driver would accuse people on the '
-        + 'strength of a word that does not say so.'
+      ? 'Yango does not say who cancelled, so these are counted and kept apart.'
       : null,
   });
 });
@@ -5463,13 +5494,16 @@ app.get('/api/probe/results', (_, r) => {
 });
 
 
-app.get('/api/roster', (_, r) => {
+app.get('/api/roster', (req, r) => {
   const cats = ROSTER_CATS;
   const people = drivers.map((name, i) => {
     const category = cats[i % cats.length];
     const blocked = category === 'blocked';
     const pipeline = category === 'in_pipeline' || category === 'never_started';
-    return { person: name.toLowerCase(), name, driver_ext_id: `drv-${i}`, accounts: 1 + (i % 3),
+    return { person: name.toLowerCase(), name, driver_ext_id: `drv-${i}`,
+      /* One line per person since 2026-12-25 (api/roster_people.js): the ids
+         of every account behind it, and how many records were joined. */
+      person_id: i + 1, records: i % 5 === 0 ? 2 : 1, driver_ext_ids: [`drv-${i}`], accounts: 1 + (i % 3),
       platforms: i % 3 === 0 ? ['uber', 'bolt'] : i % 3 === 1 ? ['uber'] : ['uber', 'yango', 'bolt'],
       states: blocked ? ['suspended'] : pipeline ? ['waitlist'] : ['active'],
       can_earn_anywhere: !blocked && !pipeline, blocked_everywhere: blocked,
@@ -5524,8 +5558,14 @@ app.get('/api/roster', (_, r) => {
     totals: { people: people.length, working: c('working'), idle_this_window: c('idle_this_window'),
       never_started: c('never_started'), in_pipeline: c('in_pipeline'), blocked: c('blocked'),
       holding_vehicle_while_blocked: people.filter((x) => x.holding_vehicle_while_blocked).length,
-      multi_platform: people.filter((x) => x.platforms.length > 1).length },
-    caveat: 'Platform accounts are folded into one person by name, because no provider shares an id with another.' });
+      multi_platform: people.filter((x) => x.platforms.length > 1).length,
+      unclassified: c('unclassified'), activity_unknown: c('activity_unknown'),
+      records: people.reduce((a, x) => a + x.records, 0), off_roster: req.query.platform || req.query.fleet ? null : 2,
+      no_booking_ever: people.filter((x) => x.lifetime_trips === 0).length },
+    people_basis: null,
+    caveat: 'Platform accounts with the same name are counted as one person, and so are records '
+      + 'somebody confirmed on the Same person page. Bookings are collected from Bolt, Hotel, Uber, Yango. '
+      + 'A driver on any other platform reads "bookings not collected", not zero.' });
 });
 app.get('/api/roster/states', (_, r) => r.json({
   by_state: [
@@ -8712,7 +8752,7 @@ app.get('/api/retention', (_, r) => {
   const months = MONTH_KEYS.slice(0, 12);   // the month in progress is excluded
   const sizes = { '2025-08': 80, '2025-09': 26, '2025-10': 14, '2025-11': 9,
     '2025-12': 5, '2026-01': 6, '2026-02': 4, '2026-03': 3, '2026-04': 2,
-    '2026-05': 2, '2026-06': 1, '2026-07': 7 };
+    '2026-05': 2, '2026-06': 1, '2026-07': 2 };
   const cohorts = months.map((m, ci) => {
     const size = sizes[m] || 1;
     const horizon = months.length - ci;
@@ -8729,8 +8769,11 @@ app.get('/api/retention', (_, r) => {
     const active = TREND[i]?.drivers ?? 0;
     const joined = sizes[m] || 0;
     const prev = i ? (TREND[i - 1]?.drivers ?? 0) : 0;
-    const returning = i && active > prev ? Math.max(0, active - prev - joined) : (i ? 2 : 0);
-    const left = i ? Math.max(0, prev + joined + returning - active) : 0;
+    /* The last month's leavers and new drivers are the two lists below (5 and
+       2): the page prints both beside the flow and they must be one count. */
+    const isLast = i === months.length - 1;
+    const left = isLast ? 5 : i ? Math.max(0, prev + joined + 2 - active) : 0;
+    const returning = i ? active - prev - joined + left : 0;
     return { m, active, joined, returning, left, net: i ? active - prev : null };
   });
   r.json({
@@ -8738,16 +8781,18 @@ app.get('/api/retention', (_, r) => {
     cohorts, flow, last_complete_month: months[months.length - 1],
     stopped_last_month: drivers.slice(0, 5).map((name, i) => ({
       name, driver_ext_id: `drv-${i}`, months_active: 9 - i,
+      platforms: i % 2 ? ['uber'] : ['bolt', 'uber'],
+      possible_duplicate_of: i === 4 ? { name: `${name} Example`, driver_ext_id: 'drv-7' } : null,
       first_month: '2025-09', last_month: '2026-06', lifetime_bookings: 640 - i * 130 })),
     started_last_month: drivers.slice(5, 7).map((name, i) => ({
-      name, driver_ext_id: `drv-${5 + i}`, bookings: 41 - i * 12 })),
+      name, driver_ext_id: `drv-${5 + i}`, bookings: 41 - i * 12, platforms: ['uber'], possible_duplicate_of: null })),
     tenure: { median_months_leavers: 3, median_months_so_far_stayers: 7, leavers: 121, stayers: 86,
-      note: 'Tenure for people still working is a lower bound — they have not finished. Averaging the two '
-        + 'together counts an unfinished span as a finished one, so they are reported apart.' },
+      note: 'For drivers still working this is a lower bound: they have not finished. The two are kept apart '
+        + 'because one average of both would count an unfinished run as a finished one.' },
     people_total: 207,
-    caveat: 'A driver counts as active in a month when they took at least one booking in it. Platform '
-      + '"active" status is deliberately not used: a platform can keep somebody nominally active for a year '
-      + 'after their last trip, and on this fleet it does.',
+    records_total: 214, people_basis: null,
+    caveat: 'A driver is active in a month when they took at least one booking in it. A platform’s own '
+      + '"active" is not used: it can stay on for a year after the last trip.',
   });
 });
 

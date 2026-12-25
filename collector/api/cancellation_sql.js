@@ -56,9 +56,9 @@ const BARE = "regexp_replace(lower(coalesce(n.status, '')), '^optional_ride_', '
        Uber driver_cancelled                1,159
 
    Three quarters of every driver-attributed cancellation in this product was a
-   Bolt offer nobody picked up. The top of the list was Zain Ali Ghulam
-   Hassnain on 440 — 433 of them offers he did not take and 7 jobs he dropped —
-   ranked above every Uber driver who abandoned a real dispatch.
+   Bolt offer nobody picked up. The top of the list was one driver on 440 —
+   433 of them offers he did not take and 7 jobs he dropped — ranked above every
+   Uber driver who abandoned a real dispatch.
 
    It reaches the RATE too, because Bolt's offer rows are bookings: the median
    cancellation rate is 64% for the 53 people who only work Bolt and 15% for
@@ -180,6 +180,16 @@ export function cancellationsSql({ where = 'TRUE' } = {}) {
              (array_agg(DISTINCT n.plate)
                 FILTER (WHERE ${CANCEL_CASE} IS NOT NULL AND n.plate IS NOT NULL
                           AND n.plate <> ''))                       AS plates,
+             /* The car MOST of their cancelled bookings were in — "Main car
+                (+1)" on the page. plates[] is DISTINCT, so it is in
+                alphabetical order and its first entry says nothing about
+                which car matters. */
+             mode() WITHIN GROUP (ORDER BY n.plate)
+                FILTER (WHERE ${CANCEL_CASE} IS NOT NULL AND n.plate IS NOT NULL
+                          AND n.plate <> '')                        AS main_plate,
+             /* The bookings with an outcome on record: what /api/kpis divides
+                its cancellation rate by, so the two pages print one rate. */
+             count(*) FILTER (WHERE n.outcome IS NOT NULL)::int     AS with_outcome,
              (array_agg(DISTINCT n.platform))                       AS platforms,
              count(*) FILTER (WHERE n.is_booking)::int              AS bookings,
              count(*) FILTER (WHERE n.outcome = 'completed')::int   AS completed,
@@ -238,7 +248,8 @@ export function cancellationsSql({ where = 'TRUE' } = {}) {
            second time that has bitten in this session.) */
         SELECT dps.rating, dps.platform AS rating_platform
           FROM driver_platform_state dps
-         WHERE dps.driver_ext_id = ANY(b.driver_ext_ids) AND dps.rating IS NOT NULL
+         WHERE b.cancelled > 0
+           AND dps.driver_ext_id = ANY(b.driver_ext_ids) AND dps.rating IS NOT NULL
          ORDER BY (dps.platform = 'uber') DESC, dps.rating DESC
          LIMIT 1) r ON TRUE
       /* PHONE IS ON driver_compliance, not driver_platform_state — the latter
@@ -250,10 +261,17 @@ export function cancellationsSql({ where = 'TRUE' } = {}) {
       LEFT JOIN LATERAL (
         SELECT dc.phone
           FROM driver_compliance dc
-         WHERE dc.driver_ext_id = ANY(b.driver_ext_ids)
+         WHERE b.cancelled > 0
+           AND dc.driver_ext_id = ANY(b.driver_ext_ids)
            AND dc.phone IS NOT NULL AND dc.phone <> ''
          LIMIT 1) p ON TRUE
-     WHERE b.cancelled > 0
+     /* EVERY driver with a booking comes back, not only the ones with a
+        cancellation. This statement ended in WHERE b.cancelled > 0, so the
+        page could only divide by the bookings of drivers who had cancelled
+        something: it printed 11.5% of 22,107 where the fleet's rate was 11.1%
+        of 22,906, and Fleet activity printed the second. The route sums the
+        whole fleet off this one read and then lists only the drivers with a
+        cancellation; the phone and the rating are looked up for those alone. */
      /* Ordered by the jobs somebody was left waiting for, not by the sum that
         used to head this list. The sum ranked by which app a person works --
         see the measurement at the top of this file. The cancellation count

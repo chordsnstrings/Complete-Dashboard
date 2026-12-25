@@ -434,7 +434,8 @@
    {
     "class": "VEH",
     "paths": [
-     "rows[].plates"
+     "rows[].plates",
+     "rows[].main_plate"
     ]
    },
    {
@@ -442,7 +443,20 @@
     "paths": [
      "rows[].bookings",
      "rows[].completed",
-     "rows[].accepted"
+     "rows[].with_outcome",
+     "rows[].accepted",
+     "all.bookings",
+     "all.completed",
+     "all.with_outcome",
+     "all.accepted",
+     "on_offer_channel.bookings",
+     "on_offer_channel.completed",
+     "on_offer_channel.with_outcome",
+     "on_offer_channel.accepted",
+     "off_offer_channel.bookings",
+     "off_offer_channel.completed",
+     "off_offer_channel.with_outcome",
+     "off_offer_channel.accepted"
     ]
    },
    {
@@ -460,7 +474,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "Handler api/cancellation_routes.js:15-95; row shape from api/cancellation_sql.js:157-264. Each row is one person's cancellation record: person_key, driver_name, driver_ext_id, driver_ext_ids[], plates[] (cars cancellations happened in), platforms[], bookings, completed, cancelled, by_driver, dropped, declined, accepted, on_offer_channel, by_rider, unattributed, unattributed_platforms[], driver_aft NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was."
+  "notes": "Handler api/cancellation_routes.js:15-95; row shape from api/cancellation_sql.js:157-264. Each row is one person's cancellation record: person_key, driver_name, driver_ext_id, driver_ext_ids[], plates[] (cars cancellations happened in), platforms[], bookings, completed, cancelled, by_driver, dropped, declined, accepted, on_offer_channel, by_rider, unattributed, unattributed_platforms[], driver_aft NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was. Since 2026-12-25 the ?platform= and ?fleet= chips narrow it too, and all{}, on_offer_channel{} and off_offer_channel{} carry the same counts over every driver with a booking, not only the ones with a cancellation (drivers, bookings, with_outcome, completed, accepted, cancelled, dropped, rate_pct, cancel_pct)."
  },
  {
   "method": "GET",
@@ -6055,7 +6069,9 @@
      "stopped_last_month[].name",
      "stopped_last_month[].driver_ext_id",
      "started_last_month[].name",
-     "started_last_month[].driver_ext_id"
+     "started_last_month[].driver_ext_id",
+     "stopped_last_month[].possible_duplicate_of",
+     "started_last_month[].possible_duplicate_of"
     ]
    }
   ],
@@ -6138,6 +6154,12 @@
   "grain": "list",
   "fields": [
    {
+    "class": "ID",
+    "paths": [
+     "people[].driver_ext_ids"
+    ]
+   },
+   {
     "class": "EARN",
     "paths": [
      "people[].revenue",
@@ -6179,7 +6201,7 @@
   ],
   "fleetKey": "fleets_worked",
   "cap": null,
-  "notes": "api/roster_routes.js:48-447, body :408-446. people[]: person, name, fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
+  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
  },
  {
   "method": "GET",
@@ -6931,7 +6953,8 @@
     "class": "ACCUSE",
     "paths": [
      "rows[].message_text",
-     "rows[].detail"
+     "rows[].detail",
+     "runs[].detail"
     ]
    }
   ],

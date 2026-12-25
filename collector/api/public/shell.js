@@ -241,6 +241,8 @@ export const APPLIES_WHY = {
   analyst: 'each nightly check covers the whole fleet and every channel, over its own last 30 days',
   trip: 'it is one booking, addressed by the provider’s own id',
   feeds: 'it is every car Uber lists as active now, judged on the last day — and under it every car on CABMAN\u2019s list, over the last 7 days',
+  'hr-roster': 'it is HR’s latest export, counted against today, and it has its own fleet choice',
+  messages: 'it lists texts by the day they were decided, and it has its own choice of days',
   /* The first page (./targetpage.js): the month's target is set for the
      calendar month and both fleets together, and the hours are today's. */
   target: 'it is this month and today against the target set for both fleets on every channel',

@@ -142,54 +142,49 @@ export const COHORTS = {
   'roster-idle': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Able to earn, earning nothing',
-    question: 'Who may legally drive on some platform and took no booking in this window?',
-    why: 'Capacity the fleet already carries. A licence and a slot standing still.',
+    label: 'Idle: allowed to work, no booking',
+    question: 'Who is allowed to work on a platform and took no booking in these dates?',
+    why: 'They can work today and did not. A driver on leave and a driver who quietly stopped look the same here.',
     test: (r) => r.category === 'idle_this_window',
   },
   'roster-never-started': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Recruited, never driven',
-    question: 'Who has a roster record and has never taken a booking on any channel, ever?',
-    why: 'Recruitment that never converted. The window does not matter for these — they '
-      + 'have no trip in any window.',
+    label: 'Never driven',
+    question: 'Who is on a platform’s list of drivers and has never taken a booking on any platform?',
+    why: 'They were taken on and never started. The dates above do not change this list.',
     test: (r) => r.category === 'never_started',
   },
   'roster-pipeline': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Still waiting to start',
-    question: 'Who is onboarding or waitlisted?',
-    why: 'Nobody here can earn yet. How long each has been waiting is the number that '
-      + 'decides whether onboarding is working.',
+    label: 'Onboarding or refused',
+    question: 'Who is waiting to start, or was refused or made inactive by every platform they hold?',
+    why: 'Nobody here is allowed to work today.',
     test: (r) => r.category === 'in_pipeline',
   },
   'roster-blocked': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Stopped everywhere',
-    question: 'Who is not permitted to work on any platform they hold?',
-    why: 'A leaver the fleet may not have recorded as one — and some of them are still '
-      + 'holding a car.',
+    label: 'Blocked on every platform',
+    question: 'Who is refused work by every platform they hold an account on?',
+    why: 'A driver who may have left without the fleet recording it. Some still hold a car.',
     test: (r) => r.category === 'blocked',
   },
   'roster-blocked-holding': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Holding a car while stopped',
-    question: 'Who cannot drive on any platform and still has a vehicle attached to them?',
-    why: 'The car earns nothing and still depreciates, insures and parks. This is the '
-      + 'shortest list on the product with the clearest action behind it.',
+    label: 'Blocked but holding a car',
+    question: 'Who is blocked on every platform and still has a car?',
+    why: 'The car cannot work with this driver. What an idle car costs is not recorded in FleetMirror.',
     test: (r) => !!r.holding_vehicle_while_blocked,
   },
   'roster-unclassified': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Standing not reported',
-    question: 'Whose standing did no provider describe in a word we recognise?',
-    why: 'A gap in what we know, not a fact about the person. Filing them anywhere else '
-      + 'would assert something no provider said.',
+    label: 'Status not reported',
+    question: 'Whose status did no platform give in a word we know?',
+    why: 'This is a gap in what we know, not a fact about the driver.',
     test: (r) => r.category === 'unclassified',
   },
 
@@ -202,20 +197,18 @@ export const COHORTS = {
      same rows. */
   'retention-stopped': {
     kind: 'driver', source: '/api/retention', pick: 'stopped_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Stopped last month',
-    question: 'Who worked the month before last and took no booking last month?',
-    why: 'A leaver the fleet may not have recorded as one. Some are still holding a car, '
-      + 'and some have a licence the fleet is still renewing.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'Leavers, last complete month',
+    question: 'Who drove the month before and took no booking in the last complete month?',
+    why: 'Call them and ask why. No platform records the reason.',
     test: () => true,
   },
   'retention-started': {
     kind: 'driver', source: '/api/retention', pick: 'started_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Started last month',
-    question: 'Who took their first booking anywhere last month?',
-    why: 'The recruits whose first month decides whether they stay. What each of them was '
-      + 'given to drive, and how much of their time was idle, is what predicts it.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'New drivers, last complete month',
+    question: 'Who took a first booking ever, on any platform, in the last complete month?',
+    why: 'New drivers, so somebody can check how their first weeks went.',
     test: () => true,
   },
 

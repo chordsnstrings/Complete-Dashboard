@@ -94,7 +94,7 @@ const PAGES = [
   { hash: `performer/drv-0/${lastMon}`, tiles: [['Money', 'money']], hero: 'Money', primary: '/api/economics/drivers' },
   { hash: 'deposits', tiles: [['Ceiling on cash outstanding', 'cash_ceiling'], ['Drivers carrying a ceiling', 'cash_carriers']],
     hero: 'Ceiling on cash outstanding', primary: '/api/ledger/entries' },
-  { hash: 'cancellations', tiles: [['Cancellations', 'cancelled']], hero: 'Dropped a job', primary: '/api/cancellations' },
+  { hash: 'cancellations', tiles: [['Cancelled bookings', 'cancelled']], hero: 'Driver cancellation rate', primary: '/api/cancellations' },
 ];
 const perDraw = (answers, primary) => {
   const h = answers.filter((a) => a.path === '/api/history').length;
@@ -182,11 +182,11 @@ if (want('absences')) {
 }
 if (want('absences')) {
   const { ctx, page } = await open('arkiv', 'cancellations', { fixtures: { '/api/history': {} } });
-  const L = await lineOf(page, 'Cancellations');
+  const L = await lineOf(page, 'Cancelled bookings');
   check('an answer without the series: "did not load", and the figure above is unaffected — never a silent blank',
     !L?.has && /did not load for this tile just now — the figure above is unaffected/.test(L?.na || ''), JSON.stringify(L));
   const v = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance > .kpi')]
-    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Cancellations')?.querySelector('.t-v')?.textContent.trim());
+    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Cancelled bookings')?.querySelector('.t-v')?.textContent.trim());
   check('…and the figure is there', /\d/.test(v || ''), v);
   await ctx.close();
 }

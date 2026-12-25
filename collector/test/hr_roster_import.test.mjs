@@ -300,9 +300,9 @@ console.log('\nmatched by platform id, then phone — never by name');
   const p7 = who('ecosine', 'T007');
   const yay = p7.unmatched_ids.find((u) => u.platform === 'yay');
   const bolt = p7.unmatched_ids.find((u) => u.platform === 'bolt');
-  check('an unmatched YAY id says nothing collects YAY', yay && /nothing in this product collects YAY/.test(yay.reason),
+  check('an unmatched YAY id says nothing collects YAY', yay && /FleetMirror does not collect YAY/.test(yay.reason),
     JSON.stringify(p7.unmatched_ids));
-  check('an unmatched Ecosine Bolt UUID says why, measured', bolt && /refused for this fleet/.test(bolt.reason),
+  check('an unmatched Ecosine Bolt UUID says why, measured', bolt && /Bolt refuses Ecosine the driver list/.test(bolt.reason),
     bolt?.reason);
 }
 

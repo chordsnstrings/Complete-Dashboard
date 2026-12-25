@@ -654,14 +654,13 @@ async function unheldReasons(q) {
   } catch { bolt = []; }
   const boltUuids = new Map(bolt.map((b) => [b.fleet_id, b.uuids]));
   return (u, fleet) => {
-    if (u.platform === 'yay') return 'nothing in this product collects YAY, so a YAY id cannot be matched to anything';
-    if (u.platform === 'careem') return 'nothing in this product collects Careem';
+    if (u.platform === 'yay') return 'FleetMirror does not collect YAY';
+    if (u.platform === 'careem') return 'FleetMirror does not collect Careem';
     if (u.platform === 'bolt' && !(boltUuids.get(fleet) > 0)) {
-      return `no ${FLEET[fleet] || fleet} Bolt account is held under Bolt's user UUID — Bolt's `
-        + 'fleet roster, the one source that files it, is refused for this fleet — so this id '
-        + 'cannot be matched until it is';
+      /* Only Bolt's list of drivers carries this id. */
+      return `Bolt refuses ${FLEET[fleet] || fleet} the driver list that carries it`;
     }
-    return `no ${PLATFORM[u.platform] || u.platform} account with this id is held in anything collected`;
+    return `no ${PLATFORM[u.platform] || u.platform} account FleetMirror collects has it`;
   };
 }
 
