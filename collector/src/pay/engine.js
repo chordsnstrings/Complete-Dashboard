@@ -218,6 +218,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     line('tolls', 'Less tolls not refunded', -charged, over ? 'final' : 'estimate', `Cost ${f2(out.tolls.cost)}, refunded ${f2(out.tolls.refund)}${out.tolls.carry_in ? `, kept over from last month ${f2(out.tolls.carry_in)}` : ''}${out.tolls.carry_out ? `. ${aed(out.tolls.carry_out)} is kept for next month` : ''}`);
     if (over && out.tolls.waiting) wait('doubtful_tolls', `${cnt(out.tolls.waiting, 'crossing')} may be his and nobody has said yet`, 'Finance, on Salik');
   }
+  if (f.typed_tolls != null && plan !== 'hotel') wait('typed_tolls', `A Salik deduction of ${aed(f.typed_tolls)} was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it. Correct that line on his account, or let the company bear his crossings on Salik`, 'Finance');
   const owed = (f.deductions || []).filter((d) => d.left > 0);
   const adv = f.advance && f.advance.left > 0 && f.advance.a_month != null ? Math.min(f.advance.left, f.advance.a_month) : 0;
   const asked = takeOff({ tolls: charged, advance: adv, deductions: owed });

@@ -221,10 +221,9 @@ CREATE TABLE IF NOT EXISTS pay_run_person (
   decided_by      text,
   decided_at      timestamptz,
   decided_why     text,
-  -- the lines on his account, written when the run is approved
+  -- his one salary line, written when the run is approved. The other lines of
+  -- the same payslip carry the same source_ref, pay_run:<run>:<this row>
   salary_entry_id bigint REFERENCES driver_ledger(id),
-  toll_entry_id   bigint REFERENCES driver_ledger(id),
-  advance_entry_id bigint REFERENCES driver_ledger(id),
   -- what reached him
   paid_entry_id   bigint REFERENCES driver_ledger(id),
   paid_amount     numeric(12,2),
@@ -245,6 +244,17 @@ CREATE TABLE IF NOT EXISTS pay_run_take (
   UNIQUE (run_person_id, ledger_entry_id)
 );
 CREATE INDEX IF NOT EXISTS pay_run_take_entry_idx ON pay_run_take (ledger_entry_id);
+
+-- Two kinds of line only a pay run writes (`active = false` keeps them out of
+-- every form). What comes off a driver's pay leaves the deductions he owes and
+-- stays with the company, so both sides of it are written: without them a fine
+-- already taken from his pay would go on being owed on Advances & deductions.
+INSERT INTO ledger_type (code, book, label, direction, needs_proof, active, sort, note) VALUES
+  ('deduction_taken', 'deduction', 'Taken from his pay', -1, false, false, 420,
+   'Tolls, fines or damage that came off his pay in an approved pay run, so he no longer owes them. Written only by the pay run.'),
+  ('kept_from_pay',   'pay',       'Kept back from his pay', 1, false, false, 421,
+   'The part of his pay the company kept for tolls, deductions and advances in an approved pay run. Written only by the pay run.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, needs_proof = EXCLUDED.needs_proof, active = EXCLUDED.active, sort = EXCLUDED.sort, note = EXCLUDED.note;
 
 -- ── who had the car at a crossing ─────────────────────────────────────────
 -- The app's own answer, by the steps of COMPANY-SYSTEM-PLAN 4.3, worked out
@@ -361,7 +371,7 @@ BEGIN
     WHEN 'pay_person_term' THEN ARRAY['approved_by', 'approved_at', 'refused_by', 'refused_at', 'refused_why']
     WHEN 'person_absence' THEN ARRAY['undone_by', 'undone_at', 'undone_why']
     WHEN 'pay_run' THEN ARRAY['approved_by', 'approved_at', 'dropped_by', 'dropped_at', 'dropped_why']
-    WHEN 'pay_run_person' THEN ARRAY['salary_entry_id', 'toll_entry_id', 'advance_entry_id', 'paid_entry_id', 'paid_amount', 'paid_on', 'paid_ref', 'paid_by', 'difference_why']
+    WHEN 'pay_run_person' THEN ARRAY['salary_entry_id', 'paid_entry_id', 'paid_amount', 'paid_on', 'paid_ref', 'paid_by', 'difference_why']
     WHEN 'fine_notice' THEN ARRAY['decision', 'decided_by', 'decided_at', 'decision_why', 'cost_entry_id', 'withdrawn_by', 'withdrawn_at', 'withdrawn_why']
     ELSE ARRAY[]::text[] END;
   a := to_jsonb(OLD) - may; b := to_jsonb(NEW) - may;

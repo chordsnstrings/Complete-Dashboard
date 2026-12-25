@@ -106,7 +106,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`WITH link AS (${LINK_SQL}) SELECT count(*)::int AS n, coalesce(sum(s.kwh), 0)::float AS kwh, coalesce(sum(s.cost_incl_vat), 0)::text AS cost, count(DISTINCT s.yc_user_id)::int AS wallets
          FROM charging_session s WHERE s.kwh > 0 AND ${inDubai('s.started_at')} BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM link l WHERE l.yc_user_id = s.yc_user_id)`, span),
     q(`WITH link AS (${LINK_SQL}) SELECT person_id::text AS person_id, array_agg(yc_user_id) AS wallets FROM link GROUP BY 1`),
-    q(`SELECT l.id::text AS id, l.person_id::text AS person_id, l.type_code, l.book, l.amount::text AS amount, ${D('l.effective_on')} AS day, l.note, t.label
+    q(`SELECT l.id::text AS id, l.person_id::text AS person_id, l.type_code, l.book, l.amount::text AS amount, l.source_ref, ${D('l.effective_on')} AS day, l.note, t.label
          FROM driver_ledger_standing l LEFT JOIN ledger_type t ON t.code = l.type_code WHERE l.book IN ('deduction', 'advance') AND l.effective_on <= $1::date ORDER BY l.effective_on, l.id`, [end]),
     q(`SELECT k.ledger_entry_id::text AS id, sum(k.amount)::text AS amount FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id
          JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id GROUP BY 1`),
@@ -172,14 +172,17 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const rate = rules?.charging_per_kwh || 0;
     const chargeDays = s.length; const usual = chargeDays ? Math.round((s.reduce((a, r) => a + r.kwh, 0) / chargeDays) * rate * 100) : 0;
     /* Deductions: what a named person charged him, less what was waived and what
-       an earlier run already took. The waiver comes off the oldest first. */
+       an earlier run already took. The waiver comes off the oldest first.
+       What a run took is in pay_run_take, line by line; `deduction_taken` is
+       the same money as one line on his account, so it is not read here. */
     const led = ledBy.get(id) || [];
-    let waived = led.filter((l) => l.book === 'deduction' && Number(l.amount) < 0).reduce((a, l) => a - toFils(l.amount), 0);
+    let waived = led.filter((l) => l.type_code === 'deduction_waived').reduce((a, l) => a - toFils(l.amount), 0);
     const deductions = led.filter((l) => l.book === 'deduction' && Number(l.amount) > 0).map((l) => {
       let left = toFils(l.amount) - (takenOf.get(l.id) || 0);
       const w = Math.min(left, waived); left -= w; waived -= w;
       return { id: Number(l.id), type: l.type_code, label: l.label || l.type_code, left, on: l.day, note: l.note };
     }).filter((d) => d.left > 0);
+    const typed = led.find((l) => l.type_code === 'salik' && l.day >= month && !String(l.source_ref || '').startsWith('pay_run:'));
     const advance = led.filter((l) => l.book === 'advance').reduce((a, l) => a + toFils(l.amount), 0);
     /* Tolls. Known when a statement covers the whole month for every fleet he
        drove for: half a statement would charge him half his tolls. */
@@ -201,7 +204,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
       kwh, charges: now.reduce((a, r) => a + r.n, 0), charging_cost: now.reduce((a, r) => a + toFils(r.cost), 0), charging_known: wallets.length > 0, should_charge: (x?.days.size || 0) >= CHARGE_EXPECTED_DAYS,
       usual_charge: usual,
       wallet: wallets.length ? { fleet_wallet: endW.length > 0 && endW.every((w) => w.using_fleet_wallet), start: startW.length === wallets.length ? startW.reduce((a, w) => a + toFils(w.first), 0) : null, end: endW.length === wallets.length ? endW.reduce((a, w) => a + toFils(w.last), 0) : null } : null,
-      tolls: toll, deductions, advance: { left: Math.max(0, advance), a_month: termOf.get(`${id}|advance_a_month`) ?? null }, salary: termOf.get(`${id}|basic_salary`) ?? null,
+      tolls: toll, typed_tolls: typed ? toFils(typed.amount) : null, deductions, advance: { left: Math.max(0, advance), a_month: termOf.get(`${id}|advance_a_month`) ?? null }, salary: termOf.get(`${id}|basic_salary`) ?? null,
       investor_fee: plan === 'investor' ? ((v) => (v == null ? null : toFils(v)))(feesDue({ people: [id], on: investors.on }, fees.filter((f) => f.person_id === id), month, end).value) : null,
       employed: from > month || until < end ? { from, to: until, days: Math.max(0, daysOf(from, until)), of: daysOf(month, end) } : null,
       absences: abs,
@@ -210,7 +213,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   people.sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.person_id - b.person_id);
   const un = split.drivers.not_placed;
   return { month, to, end, today, over, version, rules, people, fleetDays,
-    company: { net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
+    company: { /* toll refunds on accounts of no known driver */ refunds_unplaced: split.atoms.reduce((a, x) => a + x.tolls, 0) - people.reduce((a, p) => a + p.net.tolls, 0), net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
       unplaced: { net: split.fleet.fils == null ? null : split.fleet.fils - people.reduce((a, p) => a + p.net.net, 0), parts: un?.parts?.length || 0 },
       charging_unmatched: { sessions: unlinked[0].n, kwh: unlinked[0].kwh, cost: toFils(unlinked[0].cost), wallets: unlinked[0].wallets },
       salik_missing: [...cover.partly.values()], salik_in: [...cover.better.keys()].map((k) => k.slice(11)) } };
