@@ -13383,3 +13383,21 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - Until then the figure shown is Tesla's and is called Tesla's. `range_check` on `/api/tesla/fleet` is the middle error
   when each stretch is predicted from the car's others. It is null until 10 can be tested. **Nothing may call the
   prediction accurate before that number exists.**
+
+## Traps found by the review of Stage 2 (2026-12-25)
+
+These belong with "Traps that have cost time more than once".
+
+- **`person_key` alone is not one person.** It is the merge register's stored key; the person spine
+  (`driver_platform_id`) joins accounts the register never will. Fold in this order: the spine, `person_key`, the
+  account. In SQL use `PERSON_SPINE` (`api/person_names.js`), in JavaScript `personKeyer` (`api/net_split.js`). Week on
+  week folded on `person_key` and counted 108 drivers for 14 to 20 December 2026 where Drivers counted 106; the hours
+  between drivers called one man's two accounts a change of driver. Counts of drivers per car (`api/custody_sql.js`
+  `personKey`, `/api/vehicles/directory` `drivers`) still fold on `person_key`.
+- **`platform_commission` already holds the VAT on it**, on every answer that has both. `vat_on_commission` says how much
+  of it is VAT and is never added to it. Cars did, and its commission came out above the whole fleet's.
+- **A sum over the measured platforms is not a total.** When no Bolt order (or no Yango fee) has arrived for the dates,
+  the fleet has no Net Revenue, and neither has any total, rate or ranking made from it: null with
+  `fleet.absent_reason`. The test for it is one Bolt trip on a day with no `bolt_fi_order`.
+- **A correlated subquery over a CTE is run once a row.** `/api/economics/drivers` took 24.9 s on a year of made-up trips
+  (324,870 trips, 1,429 accounts) because its platform list was one; grouped once and joined it takes 4.7 s.
