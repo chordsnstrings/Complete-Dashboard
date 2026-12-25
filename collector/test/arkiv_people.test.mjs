@@ -1039,6 +1039,17 @@ if (want('performers')) {
     check('#low: a landscape print rule while the page is open', r.print);
     await ctx.close();
   }
+  /* The figure each list is ranked on is on the screen at 390 px, not cut off
+     at its edge. Proved by taking the narrow rules for .lp-t out of app.css
+     (the share of target ends at 446 px), and by putting Per
+     day back behind Days in economics.js (482 and 410). */
+  for (const [r, cell] of [['low-performers', '.lp-t tbody tr[data-pk] td b'], ['unit', '[data-key="aed_per_earning_day"]'], ['unit', '[data-key="aed_per_day_worked"]']]) {
+    const { ctx, page } = await open('arkiv', r, { width: 390 });
+    await page.waitForSelector(cell, { timeout: 15000 }).catch(() => {});
+    const at = await page.evaluate((c) => [...document.querySelectorAll(c)].map((e) => Math.round(e.getBoundingClientRect().right)), cell);
+    check(`#${r} at 390: the figure the list is ranked on is on the screen (${cell})`, at.length > 0 && at.every((x) => x > 0 && x <= 390), at.join(', '));
+    await ctx.close();
+  }
   for (const r of ['top-performers', 'low-performers', 'watchlist/1']) {
     const { ctx, page } = await open('arkiv', r, { width: 390 });
     check(`#${r} at 390: nothing scrolls sideways`, (await shape(page)).overflowX <= 0);

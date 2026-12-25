@@ -226,12 +226,15 @@ function drawYields(chan, A) {
 
 /* ── best and worst, over a floor of days ───────────────────────────────── */
 function rankCars({ best, worst, pbest, pworst }, A) {
+  /* The figure a list is ranked on stands beside the name. It was the fourth
+     or fifth column, so at 390 px every one of the four lists showed a cut-off
+     "50" of it and its order could not be read. */
   const cols = [
     { label: 'Car', key: 'plate', render: carCell },
     { label: 'Driver', key: 'current_driver', render: (r) => (r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)) },
+    { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: (r) => amt(r.aed_per_earning_day) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => amt(r.money) },
     { label: 'Days', key: 'days_earning', num: true, render: (r) => fmt(r.days_earning) },
-    { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: (r) => amt(r.aed_per_earning_day) },
     { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: (r) => (r.aed_per_km == null ? absent('no trip on this car carries a distance') : amt(r.aed_per_km)) },
   ];
   const days = A.window_days || 30;
@@ -260,9 +263,9 @@ function rankPeople({ pbest, pworst }, D, { gate, days, nDays }) {
      sideways. Trips a day and revenue per trip are on Every driver. */
   const cols = [
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
+    { label: 'Per day (AED)', key: 'aed_per_day_worked', num: true, render: (r) => amt(r.aed_per_day_worked) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => amt(r.money) },
     { label: 'Days', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
-    { label: 'Per day (AED)', key: 'aed_per_day_worked', num: true, render: (r) => amt(r.aed_per_day_worked) },
     { label: 'Online hours', key: 'measured_hours_online', num: true, render: (r) => (r.measured_hours_online == null ? absent('no online hours measured for this driver in these dates') : fmt(r.measured_hours_online)) },
     { label: 'Per online hour (AED)', key: 'aed_per_measured_hour', num: true,
       absent: (+dt.people_with_availability || 0) > 0
