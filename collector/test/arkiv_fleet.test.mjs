@@ -68,6 +68,11 @@ if (want('vehicles')) {
     const all = st.map((t) => /^Net Revenue ?AED ([\d,]+\.\d\d)/.exec(t)?.[1]).find(Boolean);
     check('the statement: the cars, the plates with no VIN and what is on no car add up to the fleet’s Net Revenue, to the fils',
       parts.every((v) => v != null) && f2(parts.reduce((a, v) => a + v, 0)) === f2(S.fleet.net_revenue) && all === f2(S.fleet.net_revenue).toLocaleString('en-US', { minimumFractionDigits: 2 }), JSON.stringify([parts, all, S.fleet.net_revenue]));
+    /* The line's own note: Gross Revenue less commission plus tips and tolls is
+       the line. Proved by adding vat_on_commission to the commission again. */
+    const said = [...(st.filter((x) => /^Net Revenue of the cars in service/.test(x)).sort((x, y) => x.length - y.length)[0] || '').matchAll(/AED ([\d,]+\.\d\d)/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    check('…the first line says its parts, and they add up to it to the fils', said.length === 4 && f2(said[1] - said[2] + said[3]) === said[0]
+      && tot(net, 'vat_on_commission') !== 0, JSON.stringify([said, tot(net, 'vat_on_commission')]));
     check('…a cost with no record is a dash with its reason, and Gross Profit is not shown while one is missing',
       st.some((t) => /^Less driver pay ?—.{10,}/.test(t)) && st.some((t) => /^Gross Profit of the cars ?—.*not shown until every cost/.test(t)), JSON.stringify(st.slice(-6)));
     const table = () => page.evaluate(() => { const t = document.querySelector('[data-panel="veh-list"] table');

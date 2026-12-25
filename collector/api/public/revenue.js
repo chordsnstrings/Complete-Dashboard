@@ -311,7 +311,7 @@ function uberPanels(host, d, inc, where, u, f) {
       ...(u.parts ? [{ kind: 'of', label: 'Uber’s service fee', value: aed(u.parts.service_fee) }, { kind: 'of', label: 'VAT on commission', value: aed(u.parts.vat_on_fee) }] : []),
       { label: `Plus ${T.TIPS}`, value: aed(u.tips) },
       { label: `Plus ${T.REFUNDS}`, value: aed(u.refunds), note: u.tolls_why ? 'Salik and toll refunds are inside it; Uber’s daily statement does not separate them' : '' },
-      { kind: 'sub', label: T.NET_REVENUE, value: aed(u.net) },
+      { kind: 'sub', label: inc?.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, value: aed(u.net) },
       ...(w ? [
         { label: `Less ${T.CASH_COLLECTED.toLowerCase()}`, value: aed(-w.cash) },
         { label: 'Less not paid out yet', value: aed(-w.owed), note: 'Uber pays each Monday for the week before' },

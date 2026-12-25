@@ -184,9 +184,13 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
   const missing = sum((S.rows || []).filter((r) => !known.has(r.plate)), (r) => r.net_revenue);
   const c = chargingOn(ch, known, { platform: null });
   const onNone = ch?.totals?.cost != null && !c.na ? ch.totals.cost - c.spent : 0;
+  /* platform_commission already holds the VAT on it (splitRow). The note added
+     vat_on_commission to it again, so on a made-up month the cars' commission
+     read AED 17,557.44 beside a fleet's of 17,537.10; and it named neither tips
+     nor tolls, so nobody could add the line up to its own figure. */
   host.append(statement([
     { label: `${T.NET_REVENUE} of the cars in service`, ...(off ? { na: off } : { value: money(sum(cars, (r) => r.net_revenue)) }),
-      note: off ? '' : `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission) + g((x) => x.vat_on_commission)))} with its VAT` },
+      note: off ? '' : `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission)))} with its VAT, plus ${money(g((x) => (x.tips || 0) + (x.tolls || 0)))} of tips and tolls` },
     ...(noVin && !off ? [{ label: 'On plates with no VIN', value: money(noVin), note: 'listed in Register clean-up' }] : []),
     ...(Math.abs(missing) >= 0.01 && !off ? [{ label: 'On plates not on the register', value: money(missing), note: 'a trip names them and no register does' }] : []),
     { label: 'Revenue not linked to a car', ...(off ? { na: off } : { value: money(np.net_revenue) }), note: 'line by line on Revenue per car and driver' },

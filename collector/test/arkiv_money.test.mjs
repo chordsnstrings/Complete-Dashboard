@@ -370,6 +370,10 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
   const net = incOf(answer).net_revenue;
   check('with an investor: the tile is the company\'s figure, the table every driver\'s, each named', s.values['Net Revenue'] === aed(net)
     && s.subs['Net Revenue'].includes(`Net Revenue, all drivers ${aed(net + 1000)}`) && near(cellNum(r.main.foot['Net Revenue, all drivers']), net + 1000), JSON.stringify([s.values['Net Revenue'], s.subs['Net Revenue'], r.main.foot]));
+  /* Uber's own statement is about every driver too. Proved by naming it plain
+     Net Revenue again. */
+  const u = await txtOf(page, '[data-panel="rev-six"]');
+  check('…and Uber\'s step-by-step names the figure the same way', u.includes('Net Revenue, all drivers'), u.slice(0, 300));
   await ctx.close();
 }
 {
