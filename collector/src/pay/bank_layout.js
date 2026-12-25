@@ -86,7 +86,8 @@ export function writeFile({ people, company, month, made_on, made_at, expect }) 
   const refused = []; const lines = []; let total = 0;
   const seen = new Map();
   for (const p of people) {
-    const l = writeLine('person', p); const wrong = [...(p.wrong || []), ...(l.wrong || [])];
+    /* What the caller found wrong with his numbers is said in its own words, once. */
+    const l = writeLine('person', p); const wrong = [...(p.wrong || []), ...(l.wrong || []).filter((w) => !(p.wrong?.length && /^(Worker number|Bank code|Account)/.test(w)))];
     if (p.to <= p.from) wrong.push('He is paid for a single day, and the bank wants a last day after the first');
     if (p.worker_no && seen.has(p.worker_no)) wrong.push(`His worker number is also ${seen.get(p.worker_no)}\u2019s`); else if (p.worker_no) seen.set(p.worker_no, p.name);
     if (wrong.length) refused.push({ key: p.key, name: p.name, wrong: [...new Set(wrong)] }); else { lines.push(l.text); total += p.fixed + p.variable; }

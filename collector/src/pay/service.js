@@ -33,7 +33,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
 /** What each missing thing is called, and whose job it is. */
 export const NEEDS = Object.freeze({
   joined: 'the day he joined', basic_wage: 'his basic wage', leave_left: 'the leave he had left before it was recorded here',
-  worker_no: 'his worker number', bank_account: 'his bank account',
+  last_day: 'his last working day with the company', worker_no: 'his worker number', bank_account: 'his bank account',
 });
 
 /** His leave and absence lines as single days: { kind: Set of days }, so a day

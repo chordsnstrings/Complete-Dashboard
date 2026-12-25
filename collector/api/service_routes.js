@@ -37,7 +37,6 @@ import { serviceOn, leaveOn, leavePaid, monthOfService } from '../src/pay/servic
 import { toFils, toAed as A } from '../src/pay/engine.js';
 
 const drivers = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
-const SUM = `sum(paid + taken_off)::text`;
 
 /** What his last day comes to: { missing } or { service, leave, total } in fils. */
 export function lastPay(p, rules) {
@@ -61,16 +60,23 @@ export function serviceRoutes(app, { q, wrap, tx }) {
   /* ── one month, a driver at a time ─────────────────────────────────── */
   const workOutMonth = async (rq, month) => {
     const end = monthEnd(month); const before = addDays(month, -1); const months = await standingMonths(rq); const last = months.find((m) => m.month === prevMonth(month)) || null;
-    const was = new Map(last ? (await rq(`SELECT person_id::text AS p, closing::text AS closing FROM service_month_person WHERE month_id = $1`, [last.id])).map((r) => [Number(r.p), toFils(r.closing)]) : []);
-    const paid = new Map((await rq(`SELECT person_id::text AS p, to_char(paid_on, 'YYYY-MM-DD') AS on, ${SUM} AS amount FROM service_payment WHERE ${COUNTS} AND paid_on <= $1::date GROUP BY 1, 2`, [end])).map((r) => [Number(r.p), { on: r.on, fils: toFils(r.amount) }]));
+    const was = new Map(last ? (await rq(`SELECT person_id::text AS p, sum(closing)::text AS closing FROM service_month_person WHERE month_id = $1 GROUP BY 1`, [last.id])).map((r) => [Number(r.p), toFils(r.closing)]) : []);
+    const paid = new Map(); for (const r of await rq(`SELECT person_id::int AS p, to_char(paid_on, 'YYYY-MM-DD') AS on, to_char(last_day, 'YYYY-MM-DD') AS last, (paid + taken_off)::text AS amount FROM service_payment WHERE ${COUNTS} AND paid_on <= $1::date`, [end])) paid.set(r.p, [...(paid.get(r.p) || []), { on: r.on, last: r.last, fils: toFils(r.amount) }]);
     const w = await readWork(rq, { on: end, also: [...was.keys(), ...paid.keys()] }); const lines = []; const without = [];
     const owed = (p, on) => serviceOn({ joined: p.joined, absences: p.absences, on: p.left && p.left < on ? p.left : on, before: p.before, basic: p.basic?.fils ?? null, rules: w.rules });
     for (const p of w.people) {
-      const now = owed(p, end); const gone = paid.get(p.person_id) || null;
-      if (now.missing.length && !was.has(p.person_id)) { if (!gone) without.push({ person_id: p.person_id, name: p.name, missing: now.missing }); continue; }
-      const known = was.has(p.person_id); const settled = gone && gone.on >= month ? gone.fils : 0;
-      const line = { person_id: p.person_id, name: p.name, days: now.days ?? 0, basic: now.basic ?? 0, closing: gone || now.missing.length ? 0 : now.amount, opening: known ? was.get(p.person_id) : 0,
-        found: known || (gone && gone.on < month) ? 0 : (owed(p, before).amount || 0), settled };
+      const known = was.has(p.person_id); const opening = known ? was.get(p.person_id) : 0; const now = owed(p, end); const mine = paid.get(p.person_id) || [];
+      /* Paid for THIS end: a man who left, was paid and came back builds up
+         again from the day he came back. */
+      const settledFor = mine.find((x) => x.last === p.left) || null; const settled = mine.filter((x) => x.on >= month).reduce((a, x) => a + x.fils, 0);
+      /* He was counted last month and cannot be now: a paper of his was not
+         carried over to his new plan, or he is not paid by us any more. What had
+         built up is still owed, so it is carried as it was and he is named. */
+      const lacks = p.category !== 'company' && !p.left ? ['last_day'] : now.missing;
+      if (lacks.length && !settledFor) { if (p.category === 'company' || known) without.push({ person_id: p.person_id, name: p.name, missing: lacks }); if (!known && !settled) continue; }
+      const carried = lacks.length > 0 && !settledFor;
+      const line = { person_id: p.person_id, name: p.name, days: now.days ?? 0, basic: now.basic ?? 0, closing: settledFor ? 0 : carried ? opening : now.amount, opening, settled,
+        found: known || carried || (settledFor && settledFor.on < month) ? 0 : (owed(p, before).amount || 0) };
       if (line.closing || line.opening || line.found || line.settled) lines.push(line);
     }
     return { month, end, last, lines, without, total: monthOfService(lines), started: months[0]?.month || null, months };
@@ -93,12 +99,12 @@ export function serviceRoutes(app, { q, wrap, tx }) {
   /* ── what the page reads ───────────────────────────────────────────── */
   app.get('/api/pay/service', gated(async () => {
     const now = today(); const nameOf = await fleetNames(q); const w = await readWork(q, { on: now }); const r = w.rules;
-    const payments = await paymentRows(); const done = new Map(payments.filter((p) => ['agreed', 'waiting'].includes(p.state)).map((p) => [p.person_id, p]));
+    const payments = await paymentRows(); const done = payments.filter((p) => ['agreed', 'waiting'].includes(p.state));
     const people = []; const leavers = [];
     for (const p of w.people) {
       const base = { person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, joined: p.joined, basic_wage: p.basic ? A(p.basic.fils) : null, basic_from: p.basic?.from || null, opening_unpaid: p.before };
       if (p.left) {
-        const x = lastPay(p, r); const pay = done.get(p.person_id); const mine = pay && pay.last_day === p.left ? pay : null;
+        const x = lastPay(p, r); const mine = done.find((x) => x.person_id === p.person_id && x.last_day === p.left) || null;
         leavers.push({ ...base, last_day: p.left, pay_by: addDays(p.left, r.pay_within_days), late: !mine && addDays(p.left, r.pay_within_days) < now, missing: x.missing, missing_words: x.missing.length ? needWords(x.missing) : null, days: x.service?.days ?? null, under: x.service?.under ?? null, service_amount: x.service ? A(x.service.amount) : null, leave_days: x.leave_days ?? null, leave_amount: x.leave == null ? null : A(x.leave), total: x.total == null ? null : A(x.total), payment: mine ? { id: mine.id, state: mine.state } : null });
         continue;
       }

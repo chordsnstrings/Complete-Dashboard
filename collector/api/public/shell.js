@@ -247,6 +247,8 @@ export const APPLIES_WHY = {
   'pay-run': 'a run is one finished month, chosen on the page, for both fleets together',
   'pay-rules': 'a rule is in force from its own month, for every fleet and platform',
   leave: 'the month is chosen on the page, and leave belongs to a driver, not to a platform',
+  contracts: 'a contract is a driver\u2019s own, as it stands today',
+  'end-of-service': 'it is counted from the day each driver joined, for both fleets together',
   salik: 'the month is chosen on the page, because a Salik statement and a pay run are whole months',
   fine: 'it lists every fine, and a fine belongs to a car and a driver, not to a platform',
   'profit-driver': 'pay is a whole month, so the month is chosen on the page, over every platform',

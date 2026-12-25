@@ -17,6 +17,7 @@ import { T } from './terms.js';
 import { whoField, input, digits, today } from './garage_ui.js';
 import { aed, whoName, cap1, sendCost, checkLine, reasonForm, mayApprove, mayRecordCost, mayCharge, mustRead, asked, plainDays } from './cost_ui.js';
 import { openUnder } from './recordcost.js';
+import { bankPanel } from './bankfile.js';
 import { again, askedMonth, begin, closedPage, dayOf, lead, monthPick, near, none, payLink, pct } from './pay_ui.js';
 
 const STATE = { ready: 'Ready', waiting: 'Waits', stopped: 'Stopped by a limit', 'left out': 'Left out of this run', approved: 'Approved, not paid yet', paid: 'Paid', undone: 'Undone' };
@@ -48,6 +49,8 @@ export async function renderPayRun(root) {
   const s = panel('Where the run is', null, 'run-steps'); root.append(s.panel); s.body.append(steps(d, run, stop.length));
   if (run.state === 'waiting') approve(s.body, d, run, by('ready').length, redraw);
   if (run.state === 'approved') payAll(s.body, run, redraw);
+  /* Read on its own: it is closed longer than the run is (api/pay_gate.js). */
+  const bank = el('div'); root.append(bank); if (run.approved_by && run.state !== 'put aside') bankPanel(bank, run, redraw);
 
   if (wait.length || stop.length) {
     const p = panel('Waiting or stopped', 'They hold nobody else up. A driver left here comes in the next run of the month.', 'run-waiting'); root.append(p.panel);
@@ -69,7 +72,7 @@ export async function renderPayRun(root) {
       { label: 'Pay worked out then', key: 'pay', num: true, render: (x) => (x.pay == null ? none('missing') : near(x.pay)) }], { cards: true, cardLead: 'name' }));
   }
   const f = panel('From pay to the bank', `${countOf(t.drivers, 'driver')} in the total.`, 'run-total'); root.append(f.panel);
-  f.body.append(statement([{ label: 'Company plan, their shares', value: aed(t.company), note: countOf(t.company_drivers, 'driver') }, { label: 'Hotel plan, basic salaries', value: aed(t.hotel), note: countOf(t.hotel_drivers, 'driver') }, { label: 'Tips, paid out whole', value: aed(t.tips), note: 'The drivers\u2019 own' }, { label: T.DRIVER_PAY, value: aed(t.pay), kind: 'total', note: `The ${T.DRIVER_PAY} line of the Income Statement, once approved` },
+  f.body.append(statement([{ label: 'Company plan, their shares', value: aed(t.company), note: countOf(t.company_drivers, 'driver') }, { label: 'Hotel plan, basic salaries', value: aed(t.hotel), note: countOf(t.hotel_drivers, 'driver') }, { label: 'Tips, paid out whole', value: aed(t.tips), note: 'The drivers\u2019 own' }, t.leave ? { label: 'Leave, by the rules', value: aed(t.leave), note: 'Paid days added for drivers on a share, days without pay taken off a salary' } : null, { label: T.DRIVER_PAY, value: aed(t.pay), kind: 'total', note: `The ${T.DRIVER_PAY} line of the Income Statement, once approved` },
     { label: 'Less tolls not refunded', value: aed(-t.tolls), note: 'Cost less refund, a driver at a time. It lowers the Salik the company bears' }, { label: 'Less advances paid back', value: aed(-t.advance), note: 'As each driver agreed' }, { label: 'Less fines, damage and other deductions', value: aed(-t.deductions), note: 'Only what a named person decided he pays' }, { label: 'To transfer', value: aed(t.transfer), kind: 'total' }]));
   const shares = [...new Set(inRun.filter((x) => x.pct != null).map((x) => x.pct))].sort((a, b) => a - b).map((k) => { const g = inRun.filter((x) => x.pct === k); return { k, n: g.length, base: g.reduce((a, x) => a + x.base, 0), share: g.reduce((a, x) => a + x.share, 0) }; });
   if (shares.length) { const p = panel('Company plan, by share', null, 'run-shares'); root.append(p.panel);

@@ -17,7 +17,8 @@
      work_routes.js, the check-digit test out         → a wrong account is kept
      pay_gate.js, bankGate made to call payGate       → accounts open with pay
      service_cost.js, the first-month test out        → every month asked for it
-     engine.js, the leave_pay wait out                → a guess at a day's pay */
+     engine.js, the leave_pay wait out                → a guess at a day's pay
+     pay_run_routes.js, `nothing` left in the run     → nobody can be approved */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -199,6 +200,11 @@ console.log('\n6. a month of end of service');
   const [first0] = (await get('/api/pay/service')).months.slice(-1); check('a month others stand on cannot be undone under them', first0.month === M0 && (await save('/api/pay/service/undo', { month_id: first0.id, why: 'mistake' })).status === 409);
   const un = await save('/api/pay/service/undo', { month_id: r1.body.id, why: 'one more paper came' }); check('the last one can be, by a second line below zero', un.status === 200 && (await get('/api/pay/service')).months.length === 1 && (await q(`SELECT sum(gross)::float AS s FROM cost_entry WHERE category = 'end_of_service' AND service_from = $1`, [M]))[0].s === 0, un.body);
   check('all months together cost what built up in them and what was paid beyond it', (await save('/api/pay/service/month', { month: M })).status === 200);
+  /* He goes over to a plan of his own in the month: what had built up is still
+     owed, so it is carried as it was and he is named, and nothing more builds. */
+  const top = (await get('/api/pay/service')).months[0]; await save('/api/pay/service/undo', { month_id: top.id, why: 'his plan changed' });
+  await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) VALUES (1, 'investor', NULL, $1, 't')`, [plus(M, 14)]);
+  const moved = await post('/api/pay/service/month', { month: M }); check('moved to another plan: carried as it was, and his last day is asked for', close(moved.body.closing, at(E0) / 100) && moved.body.lacks.some((x) => x.person_id === 1 && /last working day/.test(x.words)), moved.body);
   let threw = ''; await q(`UPDATE service_month SET cost = 1`).catch((x) => { threw = x.message; }); check('a recorded month is never edited in the database either', /never edited|never/.test(threw), threw);
 }
 
@@ -209,6 +215,13 @@ console.log('\n7. the rules themselves');
   const p = await save('/api/pay/work-rules/propose', { code: 'service_after_days', value: '31', effective_from: '2021-01-01', source: 'A made-up amendment' }); check('a new number waits for a second person', p.status === 200 && (await get('/api/pay/work-rules')).rules.find((r) => r.code === 'service_after_days').value === 30, p.body);
   await save('/api/pay/work-rules/answer', { id: p.body.id, answer: 'approve' }, 'haseeb'); const n = await get('/api/pay/work-rules');
   check('then it is in force and the adviser is asked again', n.rules.find((r) => r.code === 'service_after_days').value === 31 && n.confirmed.whole === false, n.confirmed);
+}
+
+console.log('\n8. a pay run with somebody who had no pay');
+{
+  const [v] = await q(`SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1`); if (M < '2026-12-01') await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ('2026-01-01', $1, 'made up for the test', 'one', 'two', now())`, [JSON.stringify(v.rules)]);
+  const r = await save('/api/pay/run/prepare', { month: M }); check('he is counted in the sentence and is in no line', r.status === 200 && r.body.no_pay >= 1 && /had no pay in/.test(r.body.sentence) && !(await q('SELECT name FROM pay_run_person')).some((p) => p.name === 'Test Driver Three'), r.body);
+  const a = await save('/api/pay/run/approve', { id: r.body.id }, 'haseeb'); check('and the others are approved: one driver without pay used to stop them all', a.status === 200 && a.body.drivers === 1 && a.body.pay === 3800, a.body);
 }
 console.log(`\n${fail ? '✗' : '✓'} leave_service: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
