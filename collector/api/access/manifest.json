@@ -12180,5 +12180,725 @@
   "fleetKey": "",
   "cap": "finding.own",
   "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). The seat sensor of a stopped car has been checked: it opens cases again."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/rules",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. The pay rules, every version, which is in force, the limits of the law, how often the month-end range was right, and whether pay by driver is shown. Names no driver and gives no driver's pay."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/rules/propose",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_routes.js. A new version of the pay rules from a month, with what last month would have cost on it. A check unless dry_run is false. Counts once a second person approves it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/rules/answer",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/pay_routes.js. A second person approves or turns down a proposed version. Never the one who prepared it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/switch",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/pay_routes.js. Shows pay by driver before signing in is required, or stops showing it. The route itself refuses anybody but a signed-in Owner, in every mode."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/drivers",
+  "subject": "PAY",
+  "carries": [
+   "COST",
+   "EARN",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "people[].category",
+     "people[].subcategory"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "people[].net_revenue",
+     "people[].trips",
+     "people[].days_worked",
+     "company.net_revenue"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. ?month=YYYY-MM. Every driver's pay so far as the collector last worked it out (src/pay/estimate.js), the likely range at month end, and what is recorded as paid. The whole company: a driver can work for both fleets in one month. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/driver",
+  "subject": "PAY",
+  "carries": [
+   "COST",
+   "EARN",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "name",
+     "ext_id"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "result.absences",
+     "result.employed",
+     "terms"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "result.net_revenue",
+     "result.trips",
+     "result.days_worked"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. ?person= or ?id= (a platform account) and ?month=. One driver's month: every line of his pay with its state and reason, the range, what changed since the day before, his leave in the month and the terms agreed with him. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/terms",
+  "subject": "PAY",
+  "carries": [
+   "CASH",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "terms[].person_id",
+     "terms[].name",
+     "people[].person_id",
+     "people[].name"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "people[].advance_left"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "people[].hotel"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. Hotel salaries and what comes off a month for an advance: who agreed, from which month, and who approved it. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/term",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_routes.js. A hotel driver's basic salary, or what comes off a month for an advance, from a month. A check unless dry_run is false. Counts once a second person approves it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/term/answer",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/pay_routes.js. A second person approves or turns down such a term. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/leave",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. ?month=. Leave and absence: who, which days, what kind, and who recorded it. One of the facts a month's pay is estimated from, so it is behind the same gate. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/pay_routes.js. Records leave or absence between two days, or undoes a line with a reason. Nothing is deleted. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/profit",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "EARN",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "rows[].net_revenue",
+     "rows[].recovered",
+     "rows[].trips"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "rows[].driver_pay"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_routes.js. ?month=. Net Revenue, charging, driver pay and Salik by driver, what is placed on nobody, and the Income Statement's own totals. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/run",
+  "subject": "PAY",
+  "carries": [
+   "CASH",
+   "EARN",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "runs[].people[].person_id",
+     "runs[].people[].name",
+     "runs[].people[].ext_id"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "runs[].people[].base"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "runs[].people[].advance"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_run_routes.js. ?month=. The month's pay runs, person by person: ready, waiting with the reason and whose job it is, stopped by a limit, approved, paid and compared. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/prepare",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_run_routes.js. Works a finished month out and keeps it. A check unless dry_run is false. Writes on no account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/decide",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "driver.charge",
+  "notes": "api/pay_run_routes.js. A driver a limit stopped: a named person says how much comes off, or leaves him out. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/approve",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/pay_run_routes.js. A second person approves the run: the salary line and what came off it are written on each driver account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/drop",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_run_routes.js. Puts a run nobody approved aside, with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/paid",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_run_routes.js. Records what reached the drivers and the bank's reference, with a reason when it is not what the run said. Moves no money. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/run/undo",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/pay_run_routes.js. Undoes one approved line as a whole, by correcting entries. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/salik",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "EARN",
+   "ID",
+   "PAY"
+  ],
+  "grain": "aggregate",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "by_driver[].person_id",
+     "by_driver[].name",
+     "by_driver[].ext_id"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "by_driver[].pays",
+     "by_driver[].kept_over",
+     "by_driver[].kept_before"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/salik_routes.js. ?month=. What Salik cost, what the platforms refunded, what drivers are charged and what is left with the company. Driver by driver (by_driver) only where pay by driver is shown (api/pay_gate.js); otherwise null with the reason."
+ },
+ {
+  "method": "GET",
+  "path": "/api/salik/crossings",
+  "subject": "LOC",
+  "carries": [
+   "COST",
+   "ID",
+   "LOC",
+   "PAY",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "name",
+     "rows[].person_id"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "total",
+     "rows[].amount"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/salik_routes.js. ?person= and ?month=. One driver's crossings: when, which gate, which car, and why each is his. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "GET",
+  "path": "/api/salik/doubtful",
+  "subject": "LOC",
+  "carries": [
+   "COST",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].candidates"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "rows[].amount",
+     "counts"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/salik_routes.js. ?month= and ?decided=1. The crossings no driver is surely named for, with the drivers who could have had the car, for a person to settle. ?fleet= narrows. Like /api/costs/who-had, it names who had a car and no pay."
+ },
+ {
+  "method": "POST",
+  "path": "/api/salik/decide",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "driver.charge",
+  "notes": "api/salik_routes.js. A named person says whose the crossings are: a driver's or the company's. Charges nobody: the charge is a line of the pay run. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/fines",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
+    ]
+   },
+   {
+    "class": "ACCUSE",
+    "paths": [
+     "rows[].reason",
+     "rows[].how",
+     "rows[].person_why"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= narrows."
+ },
+ {
+  "method": "GET",
+  "path": "/api/fines/who",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "name",
+     "candidates"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "plate"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/fine_routes.js. ?plate=, ?day= and ?time=. Who had one car at one minute, by the signed handovers and the bookings. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/fine_routes.js. Records a traffic fine as it came. A check unless dry_run is false. It is no cost and no charge until somebody decides. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/decide",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "driver.charge",
+  "notes": "api/fine_routes.js. A named person decides who pays: one cost, and one line on the driver's account when he pays. A driver's part is never decided by the person who recorded the fine. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/withdraw",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  }
 ]

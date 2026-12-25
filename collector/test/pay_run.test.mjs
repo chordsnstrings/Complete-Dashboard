@@ -1,7 +1,22 @@
 /* PAY, FROM THE RULES TO THE DRIVER'S ACCOUNT, through the real routes.
    ─────────────────────────────────────────────────────────────────────────
    api/pay_routes.js, pay_run_routes.js, salik_routes.js, fine_routes.js,
-   pay_gate.js. On real Postgres rules (PGlite), made-up people only. */
+   pay_gate.js. On real Postgres rules (PGlite), made-up people only.
+
+   REVERSIONS (each run 2026-12-25, failed as named, then put back):
+     facts.js, `- takenOf` out of the deductions      → a fine taken twice
+     pay_run_routes.js, the second-person check out   → his own run approved
+     pay_run_routes.js, the stopped check out         → past the law's limit
+     pay_run_routes.js, the `moved` check out         → a run nobody saw
+     pay_run_routes.js, `!have.has` out               → a man paid twice
+     pay_run_routes.js, the kept_from_pay line out    → he is owed what was kept
+     cost_statement.js, lessCharged() out             → tolls counted twice
+     cost_statement.js, openFines() out               → an undecided fine unseen
+     pay_gate.js made to answer shown                 → names while it is closed
+     pay_routes.js, the Owner check out               → anybody opens it
+     fine_routes.js, the other-person check out       → his own fine charged
+     salik_routes.js and cost_routes.js, `paid` and `taken` out → tolls that
+       move under an approved run */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
