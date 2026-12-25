@@ -9090,3 +9090,42 @@ order, a column per platform, the cost lines, no retired label, classic, 390 px.
 putting "Earned" back on Where the money is fails it.
 
 **Not deployed.**
+
+## CLS – The Classic screen removed (2026-12-25)
+
+**Asked:** the operator, 2026-12-25: "Remove classic screen".
+
+**Built (on branch, NOT deployed), step 1 — Classic unreachable:**
+- `api/public/index.html` stamps `data-skin="arkiv"` for every reader before the first paint and removes the stored
+  `fleet.skin` / `fleet.skin.phone`; `?skin=` is no longer read.
+- The account page's Look panel is gone (`api/public/account.js`), and with it `setLook` and `inChosenLook`
+  (`api/public/access.js`) and the reload app.js made into an account's chosen look.
+- `POST /api/auth/prefs` (api/access/routes.js) drops a stored look and keeps none.
+- Deleted: test/arkiv_classic_frozen.test.mjs, test/phone_classic.test.mjs and their recordings
+  (test/fixtures/arkiv_classic_frozen.json, phone_classic_dom.json.gz); CI's allowed failures lose
+  arkiv_classic_frozen. The phone harness defaults to Arkiv. Tests that compared a page with its Classic rendering
+  compare with the API answer.
+- test/access_pages.test.mjs part 13: Arkiv with Classic stored AND asked for in the address; the stored choice
+  forgotten; no switch on the account page; a request to keep Classic keeps nothing.
+
+- 40 browser suites moved off Classic (three parallel agents, disjoint files): "old skin" checks deleted; checks that
+  had become Arkiv-against-Arkiv self-comparisons (the "Classic" page was Arkiv) re-anchored on the API answer the
+  page was sent (arkiv_finance, arkiv_money, phone_arkiv's Latest booking and hand-in); arkiv_skin rewritten to the
+  new pre-paint script (11 rewritten checks fail on the old code); charging_page, compliance_person and policy_ui
+  read Arkiv's 00 band (they had crashed reading Classic-only panels).
+- **A figure Classic alone still printed, put back:** Compliance folds "Drivers who cannot legally work" into its
+  verdict on Arkiv and dropped the tile's sub-line, so "N expired licence records" was printed nowhere once Classic
+  went. app.js keeps a folded tile's sub-line under the band (as revenue.js does); test/compliance_person proves it
+  (fails with the caption disabled).
+- R1 follow-ups the sweep found: page_numbers, driver_fares, earnings_breakdown_ui and six page_contract checks
+  still asked for "Net earnings" / "Riders paid" / "Earned" or five deltas; moved to Net Revenue.
+- **Left as found, failing before R1 too:** page_contract's #overview section order and "no bare 0" (the charging
+  section added 2026-12-14), arkiv_fils #deposits "allowing AED 5 a day for tips" (a whole-dirham amount),
+  access_pages' 6 role checks (needs Postgres; allowed in CI).
+- **For the operator:** #feeds drew "receiving" green only on Classic (the operator's ask); Arkiv draws it as a plain
+  chip and only the bad verdicts in the negative colour. With Classic gone, nothing is green there.
+
+**Step 2, not started:** the dead Classic branches in the modules (docs/REVAMP-PLAN.md RC).
+
+**Not deployed.**
+

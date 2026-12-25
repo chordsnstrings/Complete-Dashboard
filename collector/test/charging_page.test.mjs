@@ -61,23 +61,35 @@ console.log('\nwhat it shows');
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`${base}/?skin=classic#charging`, { waitUntil: 'networkidle' });
+/* The Classic screen was removed (2026-12-25, the operator: "Remove classic
+   screen"). This file asserted the CLASSIC desktop page — it opened
+   ?skin=classic, which index.html no longer reads — so its headline checks
+   read a tile panel (data-panel="charging") that only Classic drew, and the
+   file crashed on the first $eval. It now reads the one page there is: the
+   headline is the 00 band (api/public/charging.js chargingContract), the gap
+   panel is the † band (chargingGap) with the same words, and everything
+   else — the people, the register, the form, PowerDrive — is the same panel
+   it always was. test/arkiv_ledger.test.mjs pins the band's shape. */
+await page.goto(`${base}/#charging`, { waitUntil: 'networkidle' });
 await page.waitForSelector('[data-panel="charging-people"] table', { timeout: 20000 });
 const body = await page.evaluate(() => document.body.innerText);
 
 /* ── the figures ───────────────────────────────────────────────────────── */
-const headline = await page.$eval('[data-panel="charging"]', (e) => e.innerText);
-check('what has been advanced is the headline', /ADVANCED IN/i.test(headline), headline.slice(0, 160));
+/* The hero of the 00 band. The mock's register answers over the whole
+   record (from/to null), so the label names that span rather than the
+   control bar's window — chargingContract's spanOf(reg). textContent, not
+   innerText, for the band: under Arkiv a long caption is FOLDED under the
+   panel's "ⓘ notes" (api/public/focus.js — marked, hidden by arkiv.css, never
+   removed), and the dates caption is one of them. */
+const headline = await page.$eval('#view .cband', (e) => e.textContent);
+const hero = await page.$eval('#view .cband .kpis.glance .is-hero', (e) => e.innerText);
+check('what has been advanced is the headline', /ADVANCED OVER/i.test(hero), hero.slice(0, 160));
 check('and it is AED 420 — the two charging entries, not the whole advance book',
-  /420\.00/.test(headline), headline.slice(0, 200));
+  /420\.00/.test(hero), hero.slice(0, 200));
 check('the tile says the figure was typed and checked against no meter',
-  /checked against no meter/i.test(headline), headline.slice(0, 300));
+  /checked against no meter/i.test(hero), hero.slice(0, 300));
 check('and the page says which dates it is over, rather than leaving it implied',
-  /Both figures above and both tables below are over/.test(body));
+  /Everything on this page is over|answered over the whole record/.test(headline), headline.slice(-300));
 
 /* ── who ───────────────────────────────────────────────────────────────── */
 const who = await page.$$eval('[data-panel="charging-people"] tbody tr',
@@ -156,7 +168,10 @@ console.log('\nPowerDrive');
   const cars = await page.$$eval('[data-panel="charging-cars"] tbody tr', (trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ')));
   check('charging by car: a row a car, most charges first, each saying how its charges reached it',
     cars.length === 3 && /11/.test(cars[0]) && /2 its own plate · 8 the only car driven within 12 hours · 1 the nearest booking/.test(cars[0]), JSON.stringify(cars));
-  const carTxt = await page.$eval('[data-panel="charging-cars"]', (e) => e.innerText.replace(/\s+/g, ' '));
+  /* textContent: the no-car caption is long prose, which focus.js folds
+     under the panel's "ⓘ notes" in Arkiv — still in the panel, one click
+     away, and that is the claim (counted, never dropped). */
+  const carTxt = await page.$eval('[data-panel="charging-cars"]', (e) => e.textContent.replace(/\s+/g, ' '));
   check('…and the charges on no car are counted with why, never dropped',
     /3 charges are on no car: 2 by a linked driver who drove no car within 12 hours of it, 1 by a PowerDrive customer/.test(carTxt), carTxt.slice(-400));
   /* A decision is the reader's, sent as exactly the pair on screen. */
@@ -188,7 +203,7 @@ console.log('\nPowerDrive');
   const p2 = await ctx2.newPage();
   const unread = { why: 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).', customers: 0 };
   await p2.route('**/api/charging/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
-  await p2.goto(`${base}/?skin=classic#charging`, { waitUntil: 'load' });
+  await p2.goto(`${base}/#charging`, { waitUntil: 'load' });
   await p2.waitForSelector('[data-panel="charging-people"] table', { timeout: 20000 });
   await p2.waitForFunction(() => /has not been read yet/.test(document.querySelector('[data-panel="charging-wallets"]')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
   const b2 = (await p2.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
@@ -239,14 +254,18 @@ console.log('\na window with no charging row');
       totals: { rows: 0, verification_rows: 0, advance: null, cash: null },
       by_person: [], shown: 0, listed_why: null, entries: [], absent_reason: null }),
   }));
-  await pg.goto(`${base}/?skin=classic#charging`, { waitUntil: 'networkidle' });
-  await pg.waitForSelector('[data-panel="charging"] .kpi', { timeout: 20000 });
-  const tile = await pg.$eval('[data-panel="charging"] .kpi', (e) => e.innerText);
-  check('the headline is a dash, not "AED 0.00"',
-    !/AED\s*0\.00/.test(tile) && /^\s*—\s*$/m.test(tile), JSON.stringify(tile));
-  check('and the sub-line says it is no record rather than a measured nought',
-    /nothing has been recorded for charging in these dates/.test(tile)
-    && /not a measured nought/.test(tile), JSON.stringify(tile));
+  await pg.goto(`${base}/#charging`, { waitUntil: 'networkidle' });
+  await pg.waitForSelector('#view .cband .kpis.glance .is-hero', { timeout: 20000 });
+  /* Classic drew a dash with the reason in its sub-line; the 00 band prints
+     the REASON where the number was (.t-na, plan §3 "Page contract"). The
+     claim is the same one: no "AED 0.00", and the words say no record. */
+  const tile = await pg.$eval('#view .cband .kpis.glance .is-hero', (e) => e.innerText);
+  const na = await pg.$eval('#view .cband .kpis.glance .is-hero', (e) => e.querySelector('.t-na')?.textContent || '');
+  check('the headline is ABSENT with its reason, not "AED 0.00"',
+    !/AED\s*0\.00/.test(tile) && na.length > 0, JSON.stringify(tile));
+  check('and the reason says it is no record rather than a measured nought',
+    /no charging advance (has ever been|is) recorded/.test(na)
+    && /not a measured nought/.test(na), JSON.stringify(na));
   await c3.close();
 }
 
@@ -256,7 +275,7 @@ console.log('\non a phone');
   const p2 = await browser.newContext({ ...devices['iPhone 13'] });
   const pg = await p2.newPage();
   const e2 = []; pg.on('pageerror', (e) => e2.push(String(e).slice(0, 200)));
-  await pg.goto(`${base}/?skin=classic#charging`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await pg.goto(`${base}/#charging`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForTimeout(6000);
   const doc = await pg.evaluate(() => document.documentElement.scrollWidth);
   const vw = await pg.evaluate(() => window.innerWidth);

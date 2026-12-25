@@ -19,13 +19,20 @@
       null is a GAP, not a zero.
    4. THE STALE-RENDER GUARD. render() used to hand every page the one #view;
       a render the reader had left wrote into the page they moved to.
-   5. glance / highlight / secHead / absenceBand / pageFoot in a browser, in
-      both skins, and on the phone build (m/screens.js fallback() renders the
-      desktop driver and vehicle tabs inside #m, where the shell footer is
-      hidden).
+   5. glance / highlight / secHead / absenceBand / pageFoot in a browser,
+      and on the phone build (m/screens.js fallback() renders the desktop
+      driver and vehicle tabs inside #m, where the shell footer is hidden).
    6. tableFrom `pairs`.
-   7. #overview, the pilot: the contract under the skin, today's page under
-      the old one.
+   7. #overview, the pilot: the contract under the skin.
+
+   The Classic screen was removed on 2026-12-25 (the operator: "Remove
+   classic screen"). Sections 5 and 7 also held the old skin — its footer
+   taking no space with the provenance line left in #view, and #overview's
+   six panels, kpiRow of seven and ring donuts — by opening ?skin=classic.
+   index.html no longer reads ?skin, so those checks asserted a page no
+   reader can reach, and they are gone. The two browser checks that only
+   needed a page to run in (the spark oracle, the stale-render guard) open
+   Arkiv, which is what they were drawing on anyway.
 
    Synthetic data only: the browser half renders against mockapi.mjs. */
 import { readFileSync } from 'node:fs';
@@ -165,7 +172,7 @@ const settle = async (page) => {
 
 /* ── 3b · spark in the page: the old function is the oracle ─────────────── */
 {
-  const { ctx, page } = await open('classic');
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(async () => {
     const { spark } = await import('/charts.js');
     /* The pre-STEP-3 m/ui.js spark, frozen, verbatim. */
@@ -215,7 +222,7 @@ console.log('\n4 · a render the reader has left cannot write into the page they
 {
   let release;
   const gate = new Promise((r) => { release = r; });
-  const { ctx, page } = await open('classic', { hash: 'supply', hold: { url: '**/api/supply/balance**', gate } });
+  const { ctx, page } = await open('arkiv', { hash: 'supply', hold: { url: '**/api/supply/balance**', gate } });
   await page.waitForSelector('#view .panel');
   const supplyTitle = await page.evaluate(() => document.querySelector('#viewTitle').textContent);
   const before = await page.evaluate(() => { window.__oldView = document.querySelector('#view'); return true; });
@@ -277,7 +284,7 @@ console.log('\n4b · a render the reader has left cannot write into the shell’
     d.detached === null && !/stale/.test(d.footer), JSON.stringify(d));
   check('overviewContract asks whether the reader is still there before it draws',
     /async function overviewContract\(root\) \{\s*const gen = currentGen\(\);/.test(appJs)
-      && /q\('\/api\/compare\/period'\)[\s\S]{0,120}\]\);\s*\/\*(?:(?!\*\/)[\s\S]){0,800}\*\/\s*if \(!alive\(gen\)\) return;/.test(appJs));
+      && /q\('\/api\/compare\/period'\)[\s\S]{0,800}\]\);\s*\/\*(?:(?!\*\/)[\s\S]){0,800}\*\/\s*if \(!alive\(gen\)\) return;/.test(appJs));
   await ctx.close();
 }
 
@@ -428,16 +435,9 @@ const hex = (rgb) => '#' + (rgb.match(/\d+/g) || []).slice(0, 3).map((n) => Numb
     f.after.basis === '' && f.after.colophon === '' && f.after.principle === f.P, JSON.stringify(f.after));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', { hash: 'overview' });
-  await settle(page);
-  await page.waitForTimeout(2500);
-  const r = await page.evaluate(() => ({ display: getComputedStyle(document.querySelector('#pageFoot')).display,
-    srcInView: !!document.querySelector('#view .srcline'), srcInFoot: !!document.querySelector('#pageFoot .srcline') }));
-  check('the old skin: the footer takes no space, and the provenance line stays at the foot of #view',
-    r.display === 'none' && r.srcInView && !r.srcInFoot, JSON.stringify(r));
-  await ctx.close();
-}
+/* "the old skin: the footer takes no space, and the provenance line stays
+   at the foot of #view" — deleted: the Classic screen was removed
+   (2026-12-25), and ?skin=classic draws the footer held just above. */
 check('index.html: the footer is after #view, inside #app, with the principle line verbatim',
   /<section id="view"><\/section>\s*<!--[\s\S]*?-->\s*<footer id="pageFoot" class="pagefoot">\s*<div class="pf-text"><div class="pf-basis"><\/div><p class="pf-principle">A figure that cannot be measured is shown absent, with the reason — never as zero\.<\/p><\/div>/.test(html)
     && html.indexOf('id="pageFoot"') > html.indexOf('<div id="app">') && html.indexOf('id="pageFoot"') < html.indexOf('<div id="m">'));
@@ -661,12 +661,15 @@ const OVR = () => {
       'Which channel the work came through', 'How every booking ended', 'What the fleet drove', 'How fares settle',
       'Top drivers', '† What this page does not know']), JSON.stringify(r.heads));
   check('00 leads the page, and the verdict is its statement (ruling 7)', r.first === 'cband' && r.vdctIn00, r.first);
-  check('all seven tiles, Trips the hero — Money in, Vehicles and Safety alerts kept (rule 1)',
-    r.glance === 7 && r.hero === 'Trips' && ['Net earnings', 'Vehicles', 'Safety alerts'].every((l) => r.labels.includes(l)),
+  /* REV1 (2026-12-25): the money tile is Net Revenue, from the Income
+     Statement; it carries no delta and no sparkline, because the comparison
+     and the daily line are on the mixed basis Net Revenue replaced. */
+  check('all seven tiles, Trips the hero — Net Revenue, Vehicles and Safety alerts kept (rule 1)',
+    r.glance === 7 && r.hero === 'Trips' && ['Net Revenue', 'Vehicles', 'Safety alerts'].every((l) => r.labels.includes(l)),
     JSON.stringify(r.labels));
-  check('five deltas on a calendar period, each a real delta', r.deltas.length === 5
+  check('four deltas on a calendar period (none on Net Revenue), each a real delta', r.deltas.length === 4
     && r.deltas.every((c) => /dlt-(positive|negative|neutral)/.test(c)), JSON.stringify(r.deltas));
-  check('four sparklines, and Money in says why it has none', r.sparks === 4 && /weekly/.test(r.noSpark), `${r.sparks} ${r.noSpark}`);
+  check('four sparklines, and Net Revenue says why it has none', r.sparks === 4 && /the Income Statement is over the dates chosen/.test(r.noSpark), `${r.sparks} ${r.noSpark}`);
   check('no tile prints a bare — or a 0', r.zero.length === 0, JSON.stringify(r.zero));
   check('three highlights: the hero, the busiest day, the absence band\'s sized figure', r.hl === 3, String(r.hl));
   check('the † band has its four cells', r.abs === 4, String(r.abs));
@@ -682,7 +685,7 @@ const OVR = () => {
   const r = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance .dlt')]
     .map((d) => `${d.className}|${d.textContent}`));
   check('on a rolling window every delta is ABSENT with the page\'s reason, never an arrow',
-    r.length === 5 && r.every((x) => /dlt-na\|not compared: this page sets a calendar period/.test(x)), JSON.stringify(r));
+    r.length === 4 && r.every((x) => /dlt-na\|not compared: this page sets a calendar period/.test(x)), JSON.stringify(r));
   await ctx.close();
 }
 {
@@ -697,24 +700,16 @@ const OVR = () => {
     tripsSub: document.querySelector('#view .kpis.glance .is-hero .s')?.textContent || '',
   }));
   check('with a channel chosen the deltas say the comparison spans channels (compare/period answers 400)',
-    r.d.length === 5 && r.d.every((x) => /driver-day spans every channel/.test(x)), JSON.stringify(r.d));
+    r.d.length === 4 && r.d.every((x) => /driver-day spans every channel/.test(x)), JSON.stringify(r.d));
   check('…and the page does not ask for a comparison it knows will be refused', asked.length === 0, asked.join(' '));
   check('…the trackers\' journeys are not drawn and the hero says why rather than "0 telematics journeys"',
     !r.step && /not a channel's/.test(r.tripsSub) && !/\b0 telematics/.test(r.tripsSub), r.tripsSub);
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', { hash: 'overview?period=month' });
-  await settle(page); await page.waitForTimeout(1500);
-  const r = await page.evaluate(OVR);
-  check('the old skin keeps today\'s page: its six panels in their order',
-    JSON.stringify(r.heads) === JSON.stringify(['Trips per day', 'Platform share', 'Product mix', 'How fares settle',
-      'Trip outcome', 'Top drivers']), JSON.stringify(r.heads));
-  check('…the verdict first, then a kpiRow of seven — no glance, no † band, no highlight',
-    r.first === '' && r.glance === 0 && r.kpis === 7 && r.abs === 0 && r.hl === 0, JSON.stringify(r));
-  check('…and its donuts are still rings', r.donutRing === 2, String(r.donutRing));
-  await ctx.close();
-}
+/* "the old skin keeps today's page: its six panels in their order", "…a
+   kpiRow of seven — no glance, no † band" and "…its donuts are still rings"
+   — deleted: the Classic screen was removed (2026-12-25), and
+   ?skin=classic draws the contract held above. */
 check('no page error in any of it', errors.length === 0, errors.join(' | '));
 
 await browser.close();

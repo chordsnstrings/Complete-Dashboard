@@ -4,9 +4,9 @@
    under the skin (00 leads, one hero, the † band, the colophon), its figures
    against the answer the page itself received (captured off the wire, so the
    test asserts on the same bytes the page drew from rather than on a second
-   request that could differ), and its absences with their reasons. The old
-   skin is held byte for byte by test/arkiv_classic_frozen.test.mjs; the
-   per-page files only confirm it still builds the old page.
+   request that could differ), and its absences with their reasons. The
+   Classic screen was removed on 2026-12-25: index.html stamps Arkiv for
+   everyone, so open('classic', …) draws Arkiv too and no file asks for it.
 
    Not a *.test.mjs, so run-all does not run it on its own. Synthetic data
    only: every page renders against mockapi.mjs. */

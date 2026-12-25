@@ -21,7 +21,8 @@
          toggle is a 44px target; opening every toggle shows every word the
          pass-off screen shows; nothing that says a figure is absent, or why,
          is ever folded away; the desktop's own pass runs on the fallback's
-         desktop tab. The old skin's phone is never marked. A section whose
+         desktop tab. (The old skin's phone was held never marked until the
+         Classic screen was removed, 2026-12-25.) A section whose
          body is redrawn with nothing left to fold loses its toggle (Today's
          minute refresh; the review of 2026-11-12).
      4 · NO LAYOUT SHIFT: no prose block is ever painted before it is marked
@@ -319,13 +320,9 @@ if (run(3)) {
   check('a tile line that is mostly figures stays whole (Online time: "1 already on · 1 not in yet · …")',
     dense.length > 0 && dense.every((d) => d.fx === 'keep'), JSON.stringify(dense));
   await p.close();
-
-  const old = await phonePage(browser, { skin: 'classic', fixture });
-  await old.open('today');
-  const o = await old.page.evaluate(() => ({ marks: document.querySelectorAll('#m [data-fx]').length,
-    toggles: document.querySelectorAll('#m .fx-more').length }));
-  check('the old skin’s phone is never marked: no mark, no toggle', o.marks === 0 && o.toggles === 0, JSON.stringify(o));
-  await old.close();
+  /* "The old skin's phone is never marked" was removed with the Classic
+     screen (2026-12-25): every phone draws Arkiv, so there is no unmarked
+     phone left to hold. */
 }
 if (run(3)) {
   /* A SECTION THAT LOSES ITS LAST MARK LOSES ITS TOGGLE. Today's hour cards

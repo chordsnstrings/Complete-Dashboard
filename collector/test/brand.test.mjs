@@ -137,14 +137,17 @@ console.log('\n3 · the artwork, read pixel by pixel');
   await ctx.close();
 }
 
-console.log('\n4 · the mark each theme state paints, in both skins');
+/* The Classic screen was removed (2026-12-25): this section ran in both
+   skins, the old rail's .brand .logo beside the Arkiv masthead's. No browser
+   can reach the old rail any more, so only the masthead is held. */
+console.log('\n4 · the mark each theme state paints');
 for (const [label, scheme, theme, want] of [['OS light', 'light', null, 'mark.png'], ['OS dark', 'dark', null, 'mark-dark.png'],
   ['OS light, chose dark', 'light', 'dark', 'mark-dark.png'], ['OS dark, chose light', 'dark', 'light', 'mark.png']]) {
-  for (const [skin, sel] of [['classic', '.brand .logo'], ['arkiv', '.mast-word .logo']]) {
+  for (const [skin, sel] of [['arkiv', '.mast-word .logo']]) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, serviceWorkers: 'block' });
     if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch (e) {} }, theme);
     const page = await ctx.newPage();
-    await page.goto(`${base}/?ui=desktop&skin=${skin}#settings`, { waitUntil: 'load' });
+    await page.goto(`${base}/?ui=desktop#settings`, { waitUntil: 'load' });
     await page.waitForSelector(sel, { timeout: 20000 }).catch(() => {});
     const r = await page.evaluate((s) => {
       const e = document.querySelector(s);

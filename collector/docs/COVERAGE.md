@@ -1137,6 +1137,19 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **"Pre-existing" means failing on the commit BEFORE the change, not before the last one** (2026-12-25, CLS). The
+  Classic removal's baseline was the R1 commit, so three suites that failed there (page_numbers, driver_fares,
+  earnings_breakdown_ui, still asking for "Net earnings" / "Riders paid") were called pre-existing — they were R1's.
+  page_contract failed 8 on that baseline and 2 on the commit before R1. Take the baseline from before every
+  unshipped change on the branch.
+* **On Arkiv a tile that folds into the 00 verdict loses its sub-line unless the page keeps it** (2026-12-25, CLS).
+  revenue.js keeps it as `p.cap.rev-dropped`; Compliance did not, and while Classic existed its tile row still
+  printed the expired-record count, so nobody saw it go. Any `notRepeated` / fold must keep `.sub` under the band.
+* **The first screen may not import another module, so app.js writes term names out** (2026-12-25, REV1).
+  test/lazy_pages.test.mjs caps the first screen's modules; api/public/terms.js is imported by the lazy pages only, and
+  test/terms.test.mjs holds app.js's literals to the same names.
+* **api/access/manifest.json must be edited as text.** Re-serialising it with any JSON library reformats all ~10,000
+  lines (1-space indent, key order); insert the entry by hand.
 * **Tips and tolls per driver live in three different places, and nowhere for the hotel** (2026-12-24, TIPS). Uber:
   `driver_statement_day.tips` / `.salik` (daily statements; the fleet statement hides tolls in refunds_expenses).
   Bolt: `bolt_fi_order.raw->'order_price'->>'tip'` / `'toll_fee'`, outside the portal price, Egari only (Ecosine's

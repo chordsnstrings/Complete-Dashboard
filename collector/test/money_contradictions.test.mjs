@@ -335,13 +335,13 @@ const browser = await launchChromium();
    is written once, final. */
 const page = await browser.newPage({ viewport: { width: 1600, height: 1400 }, reducedMotion: 'reduce' });
 const open = async (hash, ready) => {
-  /* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-     tiles, pills), written when Classic was the desktop default. Arkiv became
-     the default on 2026-09-28 and draws these pages in its own layout; Classic
-     is still a look anyone can choose, so what this file proves still ships. */
-  await page.goto(`${base}/?ui=desktop&skin=classic`, { waitUntil: 'domcontentloaded' });
+  /* The Classic screen was removed (2026-12-25): this used to open
+     ?skin=classic. Every browser draws Arkiv now, whose tiles carry the same
+     labels, handles and sub-lines this file reads — except where ruling 7
+     folds a tile into 00's verdict (see the 300-day block below). */
+  await page.goto(`${base}/?ui=desktop`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* private mode */ } });
-  await page.goto(`${base}/?ui=desktop&skin=classic${hash}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/?ui=desktop${hash}`, { waitUntil: 'domcontentloaded' });
   for (let i = 0; i < 40; i++) {
     if (await page.evaluate(ready)) break;
     await page.waitForTimeout(500);
@@ -452,7 +452,8 @@ check('…and the two denominators, which are not the same days',
    a caption that states a number the row does not support fails here. */
 console.log('\n…and the payout caption describes the same rows the table does');
 await open('#revenue?days=300',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Accounted for/.test(l.textContent)));
+  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Accounted for/.test(l.textContent))
+    || !!document.querySelector('#view .rev-dropped'));
 const tiles300 = await tiles();
 const caps300 = await page.evaluate(() => [...document.querySelectorAll('p.cap')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
 const flip = caps300.find((c) => /accounted for by what the platform reports/.test(c)) || '';
@@ -512,7 +513,20 @@ const income300 = fleetIncome(platformRows300(), 300);
 /* To the fils, as the page prints it since the money ruling of 2026-09-23 —
    this was Math.round() to the dirham. */
 const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const accTile300 = tiles300.find((k) => k.label === 'Accounted for');
+/* RULING 7 ON THE ARKIV PAGE. Over these 300 days no channel is dark or
+   fare-less, so 00's verdict IS the accounted total, and the "Accounted for"
+   tile that would print it a second time is folded into the verdict; its
+   sub-line is kept in words under the band, as ".rev-dropped" — "Accounted
+   for — <the sub-line>" (api/public/revenue.js). On the Classic page this
+   file used to open, the tile was drawn. So the figure is read off the
+   verdict and the sub-line off that caption when the tile is not drawn; what
+   the three checks below assert about them is unchanged. */
+const folded300 = await page.evaluate(() => ({
+  fig: document.querySelector('#view .cband .vdct-fig b')?.textContent.trim() || null,
+  cap: document.querySelector('#view .rev-dropped')?.textContent.replace(/\s+/g, ' ').trim() || '' }));
+const accTile300 = tiles300.find((k) => k.label === 'Accounted for')
+  || (folded300.cap.startsWith('Accounted for — ')
+    ? { label: 'Accounted for', value: folded300.fig, sub: folded300.cap.slice('Accounted for — '.length) } : null);
 const boltRow = rows300.find((r) => r.platform === 'bolt');
 check('the accounted figure is the one fleetIncome computes, without those fares',
   accTile300?.value === aed(income300.accounted),

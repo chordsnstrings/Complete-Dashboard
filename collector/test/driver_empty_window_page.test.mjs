@@ -333,11 +333,14 @@ const port = server.address().port;
 
 const browser = await launchChromium();
 const page = await browser.newPage();
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`http://127.0.0.1:${port}/index.html?skin=classic`, { waitUntil: 'domcontentloaded' });
+/* The Classic screen was removed (2026-12-25). This file used to open
+   ?skin=classic, where a tile with no figure printed "—" in the value slot
+   and its reason in the sub-line. Every browser now draws Arkiv, whose tile
+   prints the REASON in the value slot (.n.t-na, plan §3 "Page contract":
+   never a bare "—", never 0) and has no sub-line. So an absent tile is
+   asserted as `na`, and its reason is read through why() below, which is
+   the same sentence the old sub-line carried. */
+await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'domcontentloaded' });
 
 /* Render one driver's one tab through the SHIPPED renderDriver, and read back
    what a person would actually see. */
@@ -354,6 +357,7 @@ const render = (id, tab) => page.evaluate(async ([who, t]) => {
     caps: [...host.querySelectorAll('p.cap')].map((n) => n.textContent.replace(/\s+/g, ' ').trim()),
     tiles: [...host.querySelectorAll('.kpi')].map((k) => ({
       label: txt(k.querySelector('.l')), value: txt(k.querySelector('.n')), sub: txt(k.querySelector('.s')),
+      na: !!k.querySelector('.n.t-na'),
     })),
     hbarValues: [...host.querySelectorAll('.hbars .hb .v')].map((v) => v.textContent.trim()),
     /* The statement table, found by a heading it has always had rather than by
@@ -376,6 +380,8 @@ const render = (id, tab) => page.evaluate(async ([who, t]) => {
 }, [id, tab]);
 
 const tile = (r, label) => r.tiles.find((t) => t.label === label);
+/* The reason an ABSENT tile gives: Arkiv prints it where the figure would be. */
+const why = (t) => (t ? (t.na ? t.value : t.sub) : null);
 /* "AED 0" but not "AED 0.00" and not "AED 0,00" — a bare nought in a money
    slot is the defect; a published 0.00 quoted in a sentence is not. The
    lookahead has to allow a SENTENCE-ENDING full stop ("…net to AED 0.") while
@@ -404,20 +410,20 @@ const bare = await render('bare', 'earnings');
    a statement). The value becomes "AED 0.00" and this assertion fails. */
 const qc = tile(bare, 'Cash collected by the driver');
 check('cash collected on an empty window draws no figure at all',
-  qc && qc.value === '—', JSON.stringify(qc));
+  qc && qc.na && !/AED/.test(qc.value), JSON.stringify(qc));
 /* REVERSION: make the not-worked reason 'no cash trip in this window'. The
    sentence still reads true-but-narrow and this assertion fails. */
 check('…and the reason names the WIDER fact, not the narrow one',
-  qc && /no booking of any kind in this window/.test(qc.sub), qc && qc.sub);
+  qc && /no booking of any kind in this window/.test(why(qc)), why(qc));
 check('…so it never claims the fleet looked at this person’s bookings',
-  qc && !/^no cash (booking|trip) in this window$/.test(qc.sub), qc && qc.sub);
+  qc && !/^no cash (booking|trip) in this window$/.test(why(qc)), why(qc));
 /* `quiet` is an account nobody placed on a person: there is no statement,
    and the tab says so on every money tile rather than reading it as nought.
    REVERSION: drop the person_id test in statementState. */
 const quietMoney = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue',
   'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'].map((l) => tile(quiet, l));
 check('an account not placed on a person: every money tile absent, saying why',
-  quietMoney.every((t) => t && t.value === '—' && /not placed on a person yet/.test(t.sub)), JSON.stringify(quietMoney.map((t) => t && [t.label, t.value])));
+  quietMoney.every((t) => t && t.na && /not placed on a person yet/.test(why(t))), JSON.stringify(quietMoney.map((t) => t && [t.label, t.value, t.na])));
 
 /* The whole tab, on the fixture where genuinely nothing was measured. This is
    the assertion the brief asks for in as many words: no money figure anywhere
@@ -584,9 +590,9 @@ console.log('\na population is not coverage: nobody recorded how any of it was p
 const up = await render('unknownpay', 'earnings');
 const ut = tile(up, 'Cash collected by the driver');
 check('a window whose every booking is unlabelled draws no cash figure at all',
-  ut && ut.value === '\u2014', JSON.stringify(ut));
+  ut && ut.na && !/AED/.test(ut.value), JSON.stringify(ut));
 check('…and says nobody recorded how it was paid, not that none of it was cash',
-  ut && /records how it was paid/.test(ut.sub) && !/was paid in cash/.test(ut.sub), ut && ut.sub);
+  ut && /records how it was paid/.test(why(ut)) && !/was paid in cash/.test(why(ut)), why(ut));
 /* The panel under the tiles has to tell the same story the tile does, or the
    reader has two accounts of one fact. Asserted on `quiet`, whose payment list
    is EMPTY — unknownpay has a real 'unknown' row and draws a real ring, which
@@ -655,9 +661,9 @@ console.log('\na count over a population that does not exist is not a count');
 const qual2 = await render('quiet', 'quality');
 const he = tile(qual2, 'Harsh events');
 check('harsh events over a window with no custody day draws no count',
-  he && he.value === '\u2014', JSON.stringify(he));
+  he && he.na && !/\d/.test(he.value), JSON.stringify(he));
 check('…with a reason that says it is unmeasured, not clean',
-  he && /no custody record places this driver in a car/.test(he.sub), he && he.sub);
+  he && /no custody record places this driver in a car/.test(why(he)), why(he));
 /* THE GUARD AGAINST OVER-CORRECTING: a driver whose cars ARE on the feed and
    who triggered nothing still gets the digit. telematics_journeys 3 on the
    unknownpay fixture. */

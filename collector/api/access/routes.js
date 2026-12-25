@@ -556,7 +556,10 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     const look = req.body?.look;
     const prefs = { ...(fm.user.prefs || {}) };
-    if (look === 'arkiv' || look === 'classic') prefs.look = look;
+    /* The look is no longer a choice (Classic removed, 2026-12-25): a stored
+       one is dropped, and a request to set one changes nothing. */
+    void look;
+    delete prefs.look;
     await svc.updateUser(db, fm.user.id, { prefs });
     layer.cache.clear();
     return res.json({ ok: true, prefs });

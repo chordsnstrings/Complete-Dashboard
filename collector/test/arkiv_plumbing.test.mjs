@@ -8,20 +8,29 @@
       platform pill that knows its channel carries that channel's swatch and
       data-ch, and a name that is not one of the six (a fleet, a fuel) gets no
       swatch (SPEC L1). Drawn in the browser on #driver (header and account
-      pills), on the phone through the desktop driver page, and absent in
-      Classic.
+      pills) and on the phone through the desktop driver page.
    2. tableFrom's rowMark: under the contract each marked row carries data-ch
       and its first cell a 3px rule in the channel's identity (a card's edge
       at 390px); an unexplained journey and a feed that is no channel carry
-      none; Classic carries no attribute. #trips, #driver/<id>/trips,
+      none. #trips, #driver/<id>/trips,
       #corporate/properties, #day, #drivers' performance records.
    3. index.html: the theme-color metas are Arkiv's paper (tokens.js), the
       browser bar follows a CHOSEN theme from the first paint, follows the
-      theme button, and is Classic's linen under Classic; the preloads are the
+      theme button; the preloads are the
       faces Arkiv draws first (Karla, Plex Mono 400), every one used.
    4. The page contract on #messages, #approvals, #access, #fleet-names and
       the sign-in page: 00 first (after a tab bar), one hero, no bare dash, a
-      † band with its reasons, the colophon — and the old page in Classic.
+      † band with its reasons, the colophon.
+
+   The Classic screen was removed on 2026-12-25 (the operator: "Remove
+   classic screen"). This file also opened each page under ?skin=classic and
+   held the old DOM there — no data-ch on #trips, the old platform pills on
+   #driver, Classic's linen in the browser bar, the old tile rows on
+   #messages, #approvals and #access, no 00 on #fleet-names. index.html no
+   longer reads ?skin, so those addresses draw Arkiv and the seven checks
+   asserted a page no reader can reach; they are deleted where they stood.
+   The node half of section 1 still holds chanChip's no-contract branch,
+   which is what a call outside a page (no stylesheet, no --pg-shell) draws.
 
    REVERSIONS that prove it (each was made, run, and seen to fail the named
    check, 2026-11-12):
@@ -188,12 +197,7 @@ await (async () => {
     check('…and the row is not tinted (L5.6)', r.bg === 'rgba(0, 0, 0, 0)' || r.bg === 'transparent', r.bg);
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'trips');
-    const n = await page.evaluate(() => document.querySelectorAll('#view tr[data-ch]').length);
-    check('#trips in Classic: no row carries data-ch (the old DOM)', n === 0, String(n));
-    await ctx.close();
-  }
+  /* "#trips in Classic: no row carries data-ch" — deleted: The Classic screen was removed (2026-12-25). */
   {
     /* None of the tables the plan marks is a card table today, so the card
        rule is proved on a table tableFrom builds in the page itself — the
@@ -248,7 +252,7 @@ await (async () => {
   }
 
   /* ── 1b · channel chips, drawn ── */
-  console.log('\n1b · channel chips in the browser: desktop, phone, Classic');
+  console.log('\n1b · channel chips in the browser: desktop, phone');
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0');
     const r = await page.evaluate(() => [...document.querySelectorAll('#view .idsub .pill.chan, #view .pill.chan')].map((p) => ({
@@ -261,13 +265,7 @@ await (async () => {
     check('…and the word stays ink, never the channel colour (L5.6)', r.every((x) => x.color === ink2), `${JSON.stringify(r.map((x) => x.color))} vs ${ink2}`);
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0');
-    const r = await page.evaluate(() => ({ chan: document.querySelectorAll('#view .pill.chan').length,
-      plat: document.querySelectorAll('#view .idsub .pill.plat').length, sw: document.querySelectorAll('#view .idsub .pill .sw').length }));
-    check('#driver in Classic: the old platform pills, no chip, no swatch', r.chan === 0 && r.plat > 0 && r.sw === 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "#driver in Classic: the old platform pills" — deleted: The Classic screen was removed (2026-12-25). */
   {
     /* A driver's TAB on the phone is the desktop module, drawn inside #m by
        m/screens.js fallback() — the phone's own driver screen has no pill. */
@@ -314,11 +312,8 @@ await (async () => {
     check('a chosen dark theme on a light OS: the bar is dark from the first paint', (await metas(page)).every((c) => c.toUpperCase() === '#1E1F22'), (await metas(page)).join(' '));
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'overview');
-    check('Classic, light: the bar is Classic’s own paper, from the resolved --paper', (await metas(page)).every((c) => c.toLowerCase() === '#f4f2ed'), (await metas(page)).join(' '));
-    await ctx.close();
-  }
+  /* "Classic, light: the bar is Classic’s own paper (#f4f2ed)" — deleted:
+     The Classic screen was removed (2026-12-25); the bar is Arkiv's paper for every reader, held above. */
 
   /* ── 4 · the page contract on the five pages ── */
   console.log('\n4 · the page contract on #messages, #approvals, #access, #fleet-names and sign-in');
@@ -389,13 +384,7 @@ await (async () => {
       s.abs.some((c) => c.label === 'Whether the real run will do this') && /A dry run/i.test(s.colophon), JSON.stringify({ abs: s.abs, col: s.colophon }));
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'messages', { fixtures: SIGNED });
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband, #view .absband'),
-      tiles: document.querySelectorAll('#view .kpis .kpi').length }));
-    check('#messages in Classic: the old tile row, no 00, no †', !r.band && r.tiles === 5, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "#messages in Classic: the old tile row" — deleted: The Classic screen was removed (2026-12-25). */
   {
     const { ctx, page } = await open('arkiv', 'approvals', { fixtures: SIGNED });
     const s = await contractChecks('#approvals', page, { hero: 'Waiting for a second person', tiles: 4,
@@ -422,12 +411,8 @@ await (async () => {
     check('#approvals at 390: the decided list scrolls in its own box, the page does not', r.table && r.x <= 0, JSON.stringify(r));
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'approvals', { fixtures: SIGNED });
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), h3: [...document.querySelectorAll('#view .ap-page > h3')].map((h) => h.textContent) }));
-    check('#approvals in Classic: the old headings with their counts', !r.band && r.h3.join('|') === 'Waiting (1)|Decided in the last 30 days (2)', JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "#approvals in Classic: the old headings with their counts" — deleted:
+     The Classic screen was removed (2026-12-25). */
   {
     const { ctx, page } = await open('arkiv', 'access', { fixtures: SIGNED });
     const s = await contractChecks('#access', page, { hero: 'People with an account', tiles: 6,
@@ -439,12 +424,8 @@ await (async () => {
     check('#access: the people table is still there', await page.locator('[data-panel="acx-people"]').count() === 1);
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'access', { fixtures: SIGNED });
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), tiles: document.querySelectorAll('#view .kpis .kpi').length }));
-    check('#access in Classic: the People tab’s tile row as it was', !r.band && r.tiles === 5, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "#access in Classic: the People tab’s tile row as it was" — deleted:
+     The Classic screen was removed (2026-12-25). */
   {
     const { ctx, page } = await open('arkiv', 'fleet-names', { fixtures: SIGNED });
     const s = await contractChecks('#fleet-names', page, { hero: 'Fleets', tiles: 6,
@@ -468,11 +449,7 @@ await (async () => {
       r.band && /Fleet names/i.test(r.foot) && r.over <= 0, JSON.stringify(r));
     await ctx.close();
   }
-  {
-    const { ctx, page } = await open('classic', 'fleet-names', { fixtures: SIGNED });
-    check('#fleet-names in Classic: no 00, no †', await page.evaluate(() => !document.querySelector('#view .cband, #view .absband')));
-    await ctx.close();
-  }
+  /* "#fleet-names in Classic: no 00, no †" — deleted: The Classic screen was removed (2026-12-25). */
   const PRINCIPLE = 'A figure that cannot be measured is shown absent, with the reason — never as zero.';
   for (const [w, scheme] of [[1280, 'light'], [390, 'dark']]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, serviceWorkers: 'block', colorScheme: scheme, timezoneId: 'Asia/Dubai' });

@@ -6,6 +6,15 @@
    verdict colours WITH its word, that a red cell prints the route's reason,
    and that plates, drivers and phone numbers are links a person can use.
 
+   The Classic screen was removed (2026-12-25), so this file reads the Arkiv
+   page — the only one a browser can reach now. It used to open ?skin=classic,
+   where a feed state was a toned chip (.pill.ok on --good, .pill.bad on
+   --critical). Under the page contract a feed state is an outline chip and
+   "not receiving" says so in the negative token (--sem-neg) as text — never
+   a fill, never colour alone (api/public/feeds.js feedCell, cabChip; the
+   Arkiv side is also held in test/arkiv_fleet.test.mjs #feeds). The colour
+   checks below assert that, and nothing else about them changed.
+
    The mock's rows are synthetic (Q-prefixed plates, test names, +999
    numbers). reducedMotion because the headline tiles count up over 620 ms
    and a tile read mid-animation carries a number that was never in the data
@@ -24,11 +33,7 @@ const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, 
 const page = await ctx.newPage();
 const errs = [];
 page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`${base}/?skin=classic#feeds`, { waitUntil: 'networkidle' });
+await page.goto(`${base}/#feeds`, { waitUntil: 'networkidle' });
 await page.waitForSelector('[data-panel="feeds"] table', { timeout: 20000 });
 
 console.log('\nwhere it lives');
@@ -61,7 +66,7 @@ check('FMS seat sensor: 3 receiving, 3 not', (await tile('fms-seat-yes')) === '3
   `${await tile('fms-seat-yes')} / ${await tile('fms-seat-no')}`);
 check('FMS data: 2 receiving, 4 not', (await tile('fms-yes')) === '2' && (await tile('fms-no')) === '4',
   `${await tile('fms-yes')} / ${await tile('fms-no')}`);
-check('receiving no data at all, whether CABMAN or FMS: 2 — in the old skin too', (await tile('none-no')) === '2', String(await tile('none-no')));
+check('receiving no data at all, whether CABMAN or FMS: 2', (await tile('none-no')) === '2', String(await tile('none-no')));
 const noneSub = await page.$eval('[data-kpi="none-no"] .s', (e) => e.textContent).catch(() => '');
 check('…with the fleets and how many never sent anything', /1 never sent anything/.test(noneSub), noneSub);
 const seatNoSub = await page.$eval('[data-kpi="seat-no"] .s', (e) => e.textContent).catch(() => '');
@@ -69,8 +74,11 @@ check('the CABMAN count says how many of its reds are the missing CABMAN account
   /2 of them on Egari, which has no CABMAN account/.test(seatNoSub), seatNoSub);
 
 console.log('\nthe table');
+/* A chip is "neg" when it wears the negative token — the one colour a feed
+   state may carry on the Arkiv page. */
 const rows = await page.$$eval('[data-panel="feeds"] tbody tr', (trs) => trs.map((tr) => {
   const td = [...tr.querySelectorAll('td')];
+  const neg = (c) => /--sem-neg/.test(c?.querySelector('.pill')?.getAttribute('style') || '');
   return {
     text: td.map((c) => c.innerText.replace(/\s+/g, ' ').trim()),
     /* The plate alone: since 2026-10-06 the cell also says "no data at all"
@@ -81,6 +89,7 @@ const rows = await page.$$eval('[data-panel="feeds"] tbody tr', (trs) => trs.map
     seat: td[2]?.querySelector('.pill')?.className || '',
     fmsSeat: td[3]?.querySelector('.pill')?.className || '',
     fms: td[4]?.querySelector('.pill')?.className || '',
+    neg: [neg(td[2]), neg(td[3]), neg(td[4])],
     drivers: [...(td[5]?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href')),
     tel: [...(td[6]?.querySelectorAll('a[href^="tel:"]') || [])].map((a) => a.getAttribute('href')),
   };
@@ -98,8 +107,8 @@ check('every seat-sensor and FMS cell names its provider',
     && /from FMS \(InfoTrack\), live/.test(r.text[4])), JSON.stringify(rows.map((r) => r.text.slice(2, 5))));
 {
   const r = by('Q10001');
-  check('receiving is green AND says "receiving"',
-    /\bok\b/.test(r?.seat) && /\bok\b/.test(r?.fmsSeat) && /\bok\b/.test(r?.fms)
+  check('receiving is an outline chip, in no negative colour, AND says "receiving"',
+    [r?.seat, r?.fmsSeat, r?.fms].every((c) => c === 'pill') && r.neg.every((x) => !x)
     && /^receiving/i.test(r.text[2]) && /^receiving/i.test(r.text[3]) && /^receiving/i.test(r.text[4]),
     JSON.stringify(r));
   check('…with when it was last received',
@@ -112,8 +121,8 @@ check('every seat-sensor and FMS cell names its provider',
 }
 {
   const r = by('Q10003');
-  check('not receiving is red AND says "not receiving"',
-    /\bbad\b/.test(r?.seat) && /\bbad\b/.test(r?.fmsSeat) && /\bbad\b/.test(r?.fms)
+  check('not receiving is in the negative colour AND says "not receiving"',
+    r?.neg.every(Boolean)
     && /not receiving/i.test(r.text[2]) && /not receiving/i.test(r.text[3]) && /not receiving/i.test(r.text[4]),
     JSON.stringify(r));
   check('…and why, where the time cannot say it', /no CABMAN seat-sensor reading on record for this car/.test(r?.text[2])
@@ -124,10 +133,10 @@ check('every seat-sensor and FMS cell names its provider',
 {
   const r = by('Q20001');
   check('an Egari car is red on CABMAN with the true reason: CABMAN, not the seat sensor',
-    /\bbad\b/.test(r?.seat) && /no CABMAN account for Egari/.test(r?.text[2])
+    r?.neg[0] && /no CABMAN account for Egari/.test(r?.text[2])
     && !/no seat-sensor account/.test(r?.text[2]), r?.text[2]);
-  check('…while its FMS seat sensor, which Egari does have, is green on its own readings',
-    /\bok\b/.test(r?.fmsSeat) && /^receiving/i.test(r?.text[3]), r?.text[3]);
+  check('…while its FMS seat sensor, which Egari does have, is receiving on its own readings, in no negative colour',
+    !r?.neg[1] && /^receiving/i.test(r?.text[3]), r?.text[3]);
   check('…and nothing in that cell reads as a fault in the car', !/device|broken|fault/i.test(r?.text[2] || ''));
   check('two assigned drivers are both named and both openable', r?.drivers?.length === 2, JSON.stringify(r?.drivers));
   check('…each phone told apart by its owner\u2019s name, and the missing one said to be missing',
@@ -149,23 +158,29 @@ check('a car no feed reaches says so under its plate: "no data ever" if it never
   && rows.filter((r) => r.mark).length === 2, rows.map((r) => `${r.plate}:${r.mark}`).join(','));
 
 console.log('\nthe colours are the product’s verdict colours');
+/* Resolved through a probe, so the comparison is between the colours a reader
+   sees and not between two spellings of one token. */
 const colours = await page.evaluate(() => {
   const root = getComputedStyle(document.documentElement);
   const probe = document.createElement('span');
   document.body.append(probe);
   const resolve = (v) => { probe.style.color = v; return getComputedStyle(probe).color; };
-  const ok = document.querySelector('[data-panel="feeds"] .pill.ok');
-  const bad = document.querySelector('[data-panel="feeds"] .pill.bad');
+  const chips = [...document.querySelectorAll('[data-panel="feeds"] tbody .pill')];
+  const ok = chips.find((c) => c.textContent.trim() === 'receiving');
+  const bad = chips.find((c) => c.textContent.trim() === 'not receiving');
   return {
-    ok: ok && getComputedStyle(ok).color, good: resolve(root.getPropertyValue('--good').trim()),
-    bad: bad && getComputedStyle(bad).color, critical: resolve(root.getPropertyValue('--critical').trim()),
+    ok: ok && getComputedStyle(ok).color, bad: bad && getComputedStyle(bad).color,
+    neg: resolve(root.getPropertyValue('--sem-neg').trim()),
   };
 });
-check('green is --good', colours.ok === colours.good, JSON.stringify(colours));
-check('red is --critical', colours.bad === colours.critical, JSON.stringify(colours));
+check('"not receiving" is --sem-neg', !!colours.bad && colours.bad === colours.neg, JSON.stringify(colours));
+check('"receiving" is not', !!colours.ok && colours.ok !== colours.neg, JSON.stringify(colours));
 
 console.log('\nthe rules, one line each');
-const body = await page.evaluate(() => document.getElementById('view').innerText);
+/* textContent, not innerText: on the Arkiv page the rules line is folded
+   (data-fx="fold") behind the page's note toggle, and folded is not absent —
+   innerText skips what is not displayed. */
+const body = await page.evaluate(() => document.getElementById('view').textContent);
 for (const [k, re] of [
   ['active on Uber', /Active on Uber: Uber’s own vehicle list marks the car ACTIVE/],
   ['the CABMAN seat-sensor source', /Seat sensor — CABMAN: CABMAN DT's seat sensor, sampled every 5 minutes\. It holds an account for Ecosine only\./],
@@ -195,7 +210,7 @@ const cab = await page.evaluate(() => {
     heads: [...(pn?.querySelectorAll('thead th') || [])].map((t) => t.textContent.trim()),
     rows: [...(pn?.querySelectorAll('tbody tr') || [])].map((tr) => ({
       plate: tr.querySelector('td')?.textContent.trim().slice(0, 6),
-      chips: [...tr.querySelectorAll('.pill')].map((x) => [x.textContent.trim(), x.className]),
+      chips: [...tr.querySelectorAll('.pill')].map((x) => [x.textContent.trim(), x.getAttribute('style') || '']),
       text: tr.innerText,
     })),
     text: pn?.innerText || '',
@@ -209,11 +224,14 @@ check('six columns: the car, its unit, its movement, its seat, the seat against 
 check('a row per car on CABMAN’s list, in the route’s order: the cars to look at first',
   JSON.stringify(cab.rows.map((x) => x.plate)) === JSON.stringify(want.rows.map((x) => x.plate)), JSON.stringify(cab.rows.map((x) => x.plate)));
 const chipOf = (plate) => (cab.rows.find((x) => x.plate === plate)?.chips || []).map((c) => c[0]);
+/* The CABMAN verdicts follow the same contract: a bad verdict is an outline
+   chip in --sem-neg, a good one carries no colour at all. */
 check('every verdict carries its word, and the bad ones the verdict red: unit silent, not moving with the car, reads nobody, misses passengers',
   chipOf('Q10006').includes('unit silent') && chipOf('Q20001').includes('not moving with the car')
   && chipOf('Q10002').includes('pad reads nobody') && chipOf('Q10003').includes('pad misses passengers')
   && chipOf('Q10001').includes('pad working')
-  && cab.rows.find((x) => x.plate === 'Q10002').chips.some(([w, c]) => w === 'pad reads nobody' && /\bbad\b/.test(c)),
+  && cab.rows.find((x) => x.plate === 'Q10002').chips.some(([w, c]) => w === 'pad reads nobody' && /--sem-neg/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'pad working' && !/--sem-neg/.test(c)),
   JSON.stringify(cab.rows.map((x) => [x.plate, x.chips])));
 const rowOf = (plate) => cab.rows.find((x) => x.plate === plate)?.text || '';
 check('a working pad: the seat occupied during 40 of 40 bookings, with the kilometres it drove and the share with a passenger',

@@ -13,7 +13,7 @@
         (lead sentence, the caveat, four lags, the days), the origins and the
         platforms; the † band naming coverage, passengers, today's estimates
         and the address rule; no script error, no "Could not load".
-     2. The same at 390 and in dark, and in the classic skin: no horizontal
+     2. The same at 390 and in dark: no horizontal
         overflow, nothing thrown, every panel drawn.
      3. A fixed clock: today's live hours wear "live estimate", an hour the
         watch half-missed says why on hover, the hero says "so far".
@@ -119,9 +119,10 @@ console.log('\n1 · yesterday at 1280, Arkiv light');
   await o.c.close();
 }
 
-console.log('\n2 · 390, dark, and the classic skin');
+/* The two Classic renders went with the Classic screen (2026-12-25). */
+console.log('\n2 · 390 and dark');
 for (const [label, opts] of [['390 light', { width: 390 }], ['390 dark', { width: 390, theme: 'dark' }],
-  ['1280 dark', { theme: 'dark' }], ['classic 1280', { skin: 'classic' }], ['classic 390', { skin: 'classic', width: 390 }]]) {
+  ['1280 dark', { theme: 'dark' }]]) {
   const o = await open(`airport/${yday}`, opts);
   const x = await o.page.evaluate(READ);
   check(`${label}: drawn (charts, hours, impact), no horizontal overflow, nothing thrown`,

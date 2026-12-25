@@ -19,8 +19,9 @@
       reload (fleet.focus).
    4. A re-render (the refresh button) neither duplicates a toggle nor loses
       the marks.
-   5. The Classic skin is never touched: no mark, no toggle, no button
-      (it is held byte-frozen by arkiv_classic_frozen).
+   5. (Retired 2026-12-25 with the Classic screen: "the Classic skin is never
+      touched" has no skin left to load, since index.html stamps Arkiv on
+      every page and no longer reads ?skin=.)
 
    Proven against the change itself: with the startFocus() call taken out of
    app.js, §1 fails on every page (no folds, no button) — see FIX-STATUS FOCUS. */
@@ -47,12 +48,12 @@ const srv = mock.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
-const open = async (route, { skin = 'arkiv', focus = null } = {}) => {
+const open = async (route, { focus = null } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', timezoneId: 'Asia/Dubai' });
   if (focus) await ctx.addInitScript((m) => { try { localStorage.setItem('fleet.focus', m); } catch { /* */ } }, focus);
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#${route}`, { waitUntil: 'load' });
+  await page.goto(`${base}/?ui=desktop#${route}`, { waitUntil: 'load' });
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(700);           // the observer's 120 ms debounce, and late panels
   return { ctx, page, errs };
@@ -161,14 +162,8 @@ console.log('\n4 · a re-render');
   await p.ctx.close();
 }
 
-console.log('\n5 · the Classic skin');
-{
-  const p = await open('payouts', { skin: 'classic' });
-  const c = await p.page.evaluate(() => ({ marks: document.querySelectorAll('[data-fx]').length,
-    toggles: document.querySelectorAll('.fx-more').length, btn: !!document.getElementById('focusBtn') }));
-  check('no mark, no toggle and no button under the Classic skin', c.marks === 0 && c.toggles === 0 && !c.btn, JSON.stringify(c));
-  await p.ctx.close();
-}
+/* §5, "the Classic skin is never touched", was removed with the Classic
+   screen (2026-12-25): no browser can reach that skin now. */
 
 console.log('\n6 · a row is not a paragraph');
 /* Found on production 2026-11-11 from the operator's screenshot of a

@@ -21,7 +21,8 @@
       round end mark; the caption on the tile.
    2. 390: the line still drawn, nothing sideways.
    3. Dark: the line is a visible colour on the page.
-   4. Classic: no request, no line — the old page is untouched.
+   4. (Classic: no request, no line — removed with the Classic screen,
+      2026-12-25; no browser can reach the old page.)
    5. The absences: an absent series prints its reason where the line would
       be; an answer without the series says the line did not load; with no
       start time #online-time's Late tile keeps its own reason and no line.
@@ -165,13 +166,6 @@ for (const P of PAGES) {
     const lum = (c) => { const m = String(c).match(/[\d.]+/g) || []; return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
     check('dark: the line is a light ink on the dark page, not the page\'s own colour',
       L?.has && L.stroke !== bg && lum(L.stroke) - lum(bg) > 0.5, JSON.stringify([L?.stroke, bg]));
-    await ctx.close();
-  }
-  {
-    const { ctx, page, answers } = await open('classic', P.hash, { width: 1280 });
-    const lines = await page.evaluate(() => document.querySelectorAll('#view .tspark').length);
-    check('classic: no request to /api/history and no line — the old page is untouched',
-      answers.filter((a) => a.path === '/api/history').length === 0 && lines === 0, JSON.stringify([lines]));
     await ctx.close();
   }
 }

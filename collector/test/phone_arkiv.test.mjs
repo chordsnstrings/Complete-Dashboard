@@ -3,9 +3,11 @@
    The operator's ruling of 2026-09-24: "Phone will have a redesigned pwa
    app" — with the standing instruction that every figure, every screen's
    purpose and every operational flow the phone has today survives
-   (docs/UI-REDESIGN-PLAN.md, "Phone PWA — redesign"). The old skin's half is
-   test/phone_classic.test.mjs, which holds the old screens byte-identical.
-   This file holds the new ones, section by section as each lands:
+   (docs/UI-REDESIGN-PLAN.md, "Phone PWA — redesign"). The old skin's half
+   was test/phone_classic.test.mjs, which held the old screens byte-identical;
+   it was deleted when the Classic screen was removed (2026-12-25), and with
+   it every check here that opened the old phone to compare against. This
+   file holds the new screens, section by section as each landed:
 
      0. WHICH PHONE IS A TOKEN — --pg-phone, 0 in app.css and 1 in
         m/arkiv-m.css — and no module reads the skin attribute.
@@ -20,14 +22,12 @@
         band; tiles with the hero, the highlight, ink figures, the reason in
         the value slot; the dot (ruling 1) on tiles, statements and rows;
         44px controls with an ink fill for the chosen one; ink share bars.
-     9. EVERY SCREEN — every word the old screen printed from the same
-        answers is on the new one; nothing sideways at 390 or 360; every
-        control at least 44px; no miss, no error.
+     9. EVERY SCREEN — nothing sideways at 390 or 360; every control at
+        least 44px; no section head drawn through; no miss, no error.
 
    Static checks run on the source; the browser checks use the hermetic
    harness (test/phone_harness.mjs): the recorded API answers and a frozen
-   clock, so a figure on screen can be compared with the answer it came from
-   and with what the old screen printed from the same answer. */
+   clock, so a figure on screen can be compared with the answer it came from. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PUB, launch, phonePage, loadFixture } from './phone_harness.mjs';
@@ -177,16 +177,9 @@ console.log('\n1 · the sheet, in a browser');
     && (await asked(desk)).length === 0, d.links.join(' '));
   check('…and reads --pg-phone as 0', d.token === '0', d.token);
   await desk.close();
-
-  const old = await phonePage(browser, { skin: 'classic', fixture });
-  await old.open('today');
-  await old.page.waitForLoadState('load');
-  const o = await probe(old);
-  check('a phone on the old skin never requests it', !o.links.includes('/m/arkiv-m.css')
-    && (await asked(old)).length === 0, o.links.join(' '));
-  check('…reads --pg-phone as 0', o.token === '0', o.token);
-  check('…and phoneContract() says so', !(await old.page.evaluate(() => import('/m/ui.js').then((m) => m.phoneContract()))));
-  await old.close();
+  /* The Classic screen was removed (2026-12-25): "a phone on the old skin
+     never requests it" went with it — index.html stamps data-skin="arkiv" on
+     every phone, so there is no such phone left to ask. */
 }
 
 console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the footer');
@@ -508,12 +501,13 @@ const KP = ans('/api/kpis?period=month&grain=auto');
 
 console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what it does not know');
 {
-  const { UBER_FARE_WHY } = await import('../api/public/ui.js');
-  const c = await phonePage(browser, { skin: 'classic', fixture });
-  await c.open('today');
-  const oldLatest = await c.page.evaluate(() => [...document.querySelectorAll('.m-deck .m-cap')]
-    .map((p) => p.textContent).find((t) => /^Latest booking /.test(t)) || null);
-  await c.close();
+  const { UBER_FARE_WHY, timeStr } = await import('../api/public/ui.js');
+  /* The Classic screen was removed (2026-12-25). Latest booking used to be
+     held against the minute the old phone's caption printed from the same
+     answer; it is held against the answer itself now — /api/day's
+     headline.last_at, through the product's own clock formatter. */
+  const dayKey = Object.keys(fixture.answers).find((k) => k.startsWith('/api/day?'));
+  const lastAt = dayKey ? ans(dayKey)?.headline?.last_at : null;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('today');
   const t = await p.page.evaluate(() => {
@@ -578,8 +572,8 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
   check('the livebar is unnumbered (an ink dot, not 01)', t.liveIdx === '""', t.liveIdx);
   check('…and says it does not follow the window or the channel in the bar above it',
     /both fleets, every channel — not the window or the channel in the bar above$/.test(t.liveCap || ''), t.liveCap);
-  check('Latest booking is one of its figures, the same minute the old caption printed',
-    t.latest && oldLatest === `Latest booking ${t.latest}.`, `${t.latest} / ${oldLatest}`);
+  check('Latest booking is one of its figures, the minute /api/day answered',
+    !!lastAt && t.latest === timeStr(lastAt), `${t.latest} / ${lastAt}`);
   check('…and Trip value carries the strip’s own emphasis, a 3px rule', t.tripDeco === '3px', t.tripDeco);
   check('00 · At a glance, over the window the control bar names', /^00 At a glance This month$/i.test(t.head || ''), t.head);
   check(`the hero is the window’s bookings, ${f0(KP.trips)} as /api/kpis answered, highlighted`,
@@ -716,11 +710,8 @@ console.log('\n4.3 · People: the list under its own section head, and an empty 
   check('an empty window says to widen it from the bar above — the redesign has no ⋮ menu',
     why === 'Nobody drove in this windowWiden the window from the bar above.', why);
   await e.close();
-  const c = await phonePage(browser, { skin: 'classic', fixture: withAnswer('/api/drivers/leaderboard?period=month&grain=auto', { rows: [] }) });
-  await c.open('people');
-  check('…while the old phone still points at its ⋮', await c.page.evaluate(() => document.querySelector('.m-empty')?.textContent)
-    === 'Nobody drove in this windowWiden the window from the ⋮ menu.');
-  await c.close();
+  /* "…while the old phone still points at its ⋮" was removed with the
+     Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
 console.log('\n4.4 · Fleet: the list under its own head, the live state on every row');
@@ -935,11 +926,8 @@ console.log('\n4.9 · Sources: 00, every collector numbered and marked, and ever
       && m.some((x) => x.ch === null),
     m.map((x) => `${x.t}:${x.ch}`).join(' '));
   await p.close();
-  const c = await phonePage(browser, { skin: 'classic', fixture: withAnswer(key, withErr) });
-  await c.open('sources');
-  check('…while the old phone keeps its seventy characters', await c.page.evaluate((l) => [...document.querySelectorAll('.m-row .k span')]
-    .some((s) => s.textContent === l.slice(0, 70)), long));
-  await c.close();
+  /* "…while the old phone keeps its seventy characters" was removed with the
+     Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
 console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reasons in place of dashes');
@@ -1251,7 +1239,7 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
 
 console.log('\n4.17 · Cash handed in: the same five steps, square fields, and every state line saying how much it matters');
 {
-  /* THE ONE SCREEN THAT WRITES, driven end to end on both skins with the two
+  /* THE ONE SCREEN THAT WRITES, driven end to end with the two
      POSTs answered here (never a server): the receipt, then the entry — its
      dry run on "Check it" and its commit on "Record the deposit". Synthetic
      words throughout; the person searched for is the recording's first, by
@@ -1330,7 +1318,15 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     await p.close();
     return out;
   };
-  const old = await run('classic');
+  /* The Classic screen was removed (2026-12-25). This block used to drive the
+     old phone too and hold the new one's POSTs and state lines equal to its;
+     with no way left to reach the old screen, the POSTs are held against what
+     was typed and what the two routes answered, and the state lines against
+     the old screen's words as its last run printed them (base of 2026-12-25,
+     the same six lines this check compared). Its "the old phone carries no
+     tone anywhere" check went with it. */
+  const OLD_STATES = ['Say who is recording this.', 'digits, and at most two decimals', 'Enter the amount handed in.',
+    'AED 1,250.00', 'Nothing is recorded yet.', 'Recorded.'];
   const a = await run('arkiv');
   const dark = await run('arkiv', { theme: 'dark' });
   const bad = await run('arkiv', { refuse: true });
@@ -1341,11 +1337,20 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
   check('the same five steps in the order of the handover, then Collect today, each a ruled section numbered from the deck’s counter',
     a.heads.map((h) => h.t).join('|') === 'Recorded by|From|Amount handed in|Photograph of the receipt|Note|Collect today'
       && a.heads.every((h) => /counter\(arkiv-sec/.test(h.idx)), JSON.stringify(a.heads));
-  check('…the same entry reaches the server from both skins: the receipt, the dry run, the commit, byte for byte',
-    a.posts.length === 3 && JSON.stringify(a.posts) === JSON.stringify(old.posts)
-      && a.posts[1][1].dry_run === true && a.posts[2][1].dry_run === false, JSON.stringify([old.posts.length, a.posts.length]));
-  check('…and every state line in the old screen’s words', JSON.stringify(a.states.map((s) => s.t)) === JSON.stringify(old.states.map((s) => s.t))
-    && old.states[5].t === 'Recorded.', JSON.stringify(a.states.map((s) => s.t)));
+  {
+    const person = ans('/api/ledger/people').people.find((x) => x.name);
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date(fixture.at));
+    const body = (i) => { const { dry_run: _, ...b } = a.posts[i]?.[1] || {}; return b; };
+    const e = body(1);
+    check('…the entry that reaches the server is the one typed: the receipt, the dry run, the commit, the same body both times',
+      a.posts.length === 3 && a.posts[0][0] === 'receipt' && !!e.entered_by && a.posts[0][1] === `?by=${encodeURIComponent(e.entered_by)}`
+        && a.posts[1][1].dry_run === true && a.posts[2][1].dry_run === false && JSON.stringify(body(2)) === JSON.stringify(e)
+        && e.person_id === person.person_id && e.person_name === person.name && e.type_code === 'cash_deposit'
+        && e.amount === 1250 && e.settles_via === 'cash' && e.effective_on === day && e.note === 'Counted at the car'
+        && e.receipt_sha === 'f'.repeat(64), JSON.stringify([a.posts.length, a.posts[0], Object.keys(e)]));
+  }
+  check('…and every state line in the old screen’s words', JSON.stringify(a.states.map((s) => s.t)) === JSON.stringify(OLD_STATES),
+    JSON.stringify(a.states.map((s) => s.t)));
   const small = [];
   for (const [label, r] of [['light', a], ['dark', dark]]) {
     const f = r.form;
@@ -1375,12 +1380,10 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     JSON.stringify(bad.states[5]));
   check('…the words stay ink, never red, whatever the tone', [...a.states, bad.states[5]].filter((s) => s.tone).every((s) => s.ink),
     JSON.stringify(a.states.map((s) => s.ink)));
-  check('the old phone carries no tone anywhere (its one red, unchanged)', old.anyTone === 0 && old.form.tones === 0,
-    `${old.anyTone} ${old.form.tones}`);
   check('the search takes the caret’s ring as a box, not a ring drawn inside it', a.ring.input === 'none' && a.ring.box === 'solid 2px',
     JSON.stringify(a.ring));
-  check('every API call was answered, and nothing threw', [old, a, dark, bad].every((r) => !r.misses.length && !r.errors.length),
-    JSON.stringify([old, a, dark, bad].map((r) => [r.misses, r.errors])));
+  check('every API call was answered, and nothing threw', [a, dark, bad].every((r) => !r.misses.length && !r.errors.length),
+    JSON.stringify([a, dark, bad].map((r) => [r.misses, r.errors])));
 }
 
 console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the hero, a reason in every empty tile, a failed read that says so');
@@ -1450,12 +1453,9 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   check('…and every one of them is marked absent, so nothing can highlight it',
     ['Fares', 'Distance', 'Completed', 'Per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
   await a.close();
-  const ac = await phonePage(browser, { skin: 'classic', fixture: absentFx });
-  await ac.open('driver/drv-0');
-  check('(the old phone still prints "— km" and a warning on an absent Completed — unchanged until the flip)',
-    await ac.page.evaluate(() => /— km/.test(document.querySelector('.m-deck').textContent)
-      && [...document.querySelectorAll('.m-stat.warn .l')].some((l) => l.textContent === 'Completed')));
-  await ac.close();
+  /* "(the old phone still prints "— km" …)", and below it the old phone's
+     failed-read sentence and its harsh-driving bar (4.19), were checks on the
+     Classic screen, removed 2026-12-25; no browser can reach it now. */
 
   /* Three reads refused. */
   const lostFx = { ...fixture, answers: { ...fixture.answers } };
@@ -1479,11 +1479,6 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   check('…every refused read was one of the three', [...l.misses].every((x) => [DK, DS, DQ].includes(x)) && !l.errors.length,
     [...l.misses].join(' '));
   await l.close();
-  const lc = await phonePage(browser, { skin: 'classic', fixture: lostFx });
-  await lc.open('driver/drv-0');
-  check('(the old phone still reads a failed figures read as "no platform statement … covers this window" — named in FIX-STATUS)',
-    await lc.page.evaluate(() => /no platform statement and no priced booking covers this window/.test(document.querySelector('.m-deck').textContent)));
-  await lc.close();
 }
 
 console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare average that names its bookings, tracker faults named, failed reads that say so');
@@ -1526,11 +1521,6 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
       && m.bars.includes(`${f0(ev.deviceN)} of these ${f0(ev.total)} events are the tracker reporting its own power loss`),
     m.bars.slice(0, 200));
   await p.close();
-  const pc = await phonePage(browser, { skin: 'classic', fixture });
-  await pc.open('vehicle/L45235');
-  check('(the old phone still draws it as one more harsh-driving bar — unchanged until the flip)',
-    await pc.page.evaluate(() => !/tracker fault/.test(document.querySelector('.m-deck').textContent)));
-  await pc.close();
 
   const k2 = { ...k, revenue: null, avg_fare: null, priced_trips: 0, km: null, avg_km: null };
   const absentFx = { ...fixture, answers: { ...fixture.answers, [VK]: { status: 200, type: 'application/json', body: JSON.stringify(k2) } } };
@@ -1656,48 +1646,25 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
 
 console.log('\n9 · every screen: nothing dropped, nothing sideways, nothing too small to hit');
 {
-  const { wordsOf, SCREENS, DESKTOP_TABS } = await import('./phone_harness.mjs');
-  /* The house rule for the redesign, as a check: every string the old screen
-     printed from these answers is printed by the new one. A figure, a reason,
-     a caption, a row. The em dash is the one thing the redesign may drop: a
-     tile with no figure prints its reason in the value slot instead of a dash
-     over the reason (m/ui.js stat()), and the reason is checked like any other
-     word. */
-  const DROPPABLE = new Set(['—']);
+  const { SCREENS, DESKTOP_TABS } = await import('./phone_harness.mjs');
+  /* "Every word the old screens printed is on the new ones" — the house rule
+     for the redesign, checked by collecting the Classic phone's words from
+     these answers and finding each on the Arkiv screen — was removed with the
+     Classic screen (2026-12-25). It was a comparison between two skins and
+     nothing else: there is no answer-side equivalent for "every word", and
+     no old screen left to read them off. The Arkiv-side checks stay. */
   /* Screens whose own markup still sets a control's size inline, which the
      sheet cannot outrank without !important — each converts in its own
      commit and comes off this list there. */
   const SMALL_UNTIL_CONVERTED = new Set([]);
-  const old = {};
-  {
-    const c = await phonePage(browser, { skin: 'classic', fixture });
-    for (const s of SCREENS) {
-      await c.open(s.route);
-      if (s.tap) { await c.page.click(s.tap); await c.settle(); }
-      old[s.as || s.route] = await wordsOf(c.page);
-    }
-    await c.close();
-  }
   for (const width of [390, 360]) {
     const a = await phonePage(browser, { skin: 'arkiv', fixture, width, height: width === 360 ? 780 : 844 });
-    const dropped = [], sideways = [], small = [], overlaps = [];
+    const sideways = [], small = [], overlaps = [];
     for (const s of SCREENS) {
       await a.open(s.route);
       const tap = s.tapArkiv || s.tap;
       if (tap) { await a.page.click(tap); await a.settle(); }
       const name = s.as || s.route;
-      const text = (await a.page.evaluate(() => document.querySelector('#m .m-deck')?.textContent || ''))
-        .replace(/\s+/g, ' ');
-      if (width === 390) {
-        /* Compared with the spaces taken out and a closing full stop dropped:
-           a sentence that became a figure and its label ("Latest booking
-           04:59." → LATEST BOOKING / 04:59, the desktop livebar's own cell)
-           has kept every word and every digit, in order. */
-        const squash = (s) => s.replace(/\s+/g, '').replace(/\.$/, '');
-        const flat = squash(text);
-        const lost = old[name].filter((w) => !DROPPABLE.has(w) && !flat.includes(squash(w)));
-        if (lost.length) dropped.push(`${name}: ${lost.slice(0, 3).map((w) => JSON.stringify(w.slice(0, 60))).join(', ')}`);
-      }
       const mm = await a.page.evaluate(() => ({
         /* A head whose next block starts above the head's own bottom edge has
            that block drawn through its words — measured once on the call
@@ -1722,10 +1689,6 @@ console.log('\n9 · every screen: nothing dropped, nothing sideways, nothing too
       await a.open(route);
       const over = await a.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 0) sideways.push(`${route} +${over}px`);
-    }
-    if (width === 390) {
-      check(`every word the old screens printed is on the new ones (${SCREENS.length} screens)`, !dropped.length,
-        dropped.join(' | '));
     }
     check(`nothing pushes the page sideways at ${width}px (the desktop tabs in the fallback included)`,
       !sideways.length, sideways.join(' | '));

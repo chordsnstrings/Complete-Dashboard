@@ -38,14 +38,19 @@ const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, 
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
 const text = (sel) => page.$eval(sel, (e) => e.innerText).catch(() => '');
+/* A panel's words as written: Arkiv sets a panel heading in capitals with
+   CSS, which innerText reports, so a check on a heading's wording reads
+   textContent. */
+const words = (sel) => page.$eval(sel, (e) => e.textContent).catch(() => '');
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 console.log('\nthe roster');
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`${base}/?skin=classic#hr-roster`, { waitUntil: 'networkidle' });
+/* The Classic screen was removed (2026-12-25): this file used to open every
+   page with ?skin=classic. It reads the Arkiv page now — the only one a
+   browser can reach — whose panels, tiles and handles (data-panel, data-kpi)
+   are the ones these checks always read; the four checks on a panel
+   heading's wording read it through words() above. */
+await page.goto(`${base}/#hr-roster`, { waitUntil: 'networkidle' });
 const rendered = await page.waitForSelector('[data-panel="hr-roster"] table', { timeout: 20000 })
   .then(() => true).catch(() => false);
 check('#hr-roster renders its roster table', rendered);
@@ -85,7 +90,7 @@ if (!rendered) {
   const hist = await page.$$eval('[data-panel="hr-uploads"] tbody tr', (trs) => trs.length);
   check('the upload history lists each export', hist === 2, String(hist));
   check('the expiry table counts the people on the list per document',
-    /Documents by how soon they expire/.test(await text('[data-panel="hr-expiry"]')));
+    /Documents by how soon they expire/.test(await words('[data-panel="hr-expiry"]')));
 }
 
 console.log('\nthe import: preview, then commit on purpose');
@@ -100,9 +105,10 @@ console.log('\nthe import: preview, then commit on purpose');
   check('the preview says how many rows it read', /Rows read\s*\n?\s*2\b/i.test(pv), pv.slice(0, 200).replace(/\n/g, ' | '));
   check('…the fleet split', /Ecosine 1 · Egari 1/.test(pv));
   check('…how they matched, and that nothing matches by name', /never matched by name/.test(pv));
-  check('…the document expiry, per document', /Document expiry on this file/.test(pv));
+  const pvWords = await words('[data-panel="hr-preview"]');
+  check('…the document expiry, per document', /Document expiry on this file/.test(pvWords));
   check('…the proposals, which are not merges', /none is a merge/.test(pv));
-  check('…and the contradictions', /Where HR contradicts a link already held/.test(pv));
+  check('…and the contradictions', /Where HR contradicts a link already held/.test(pvWords));
   check('commit is offered once the preview is clean', !(await page.$eval('[data-panel="hr-import"] .btn.primary', (b) => b.disabled)));
   await page.click('[data-panel="hr-import"] .btn.primary');
   check('committing without saying who is refused on the page', /Say who is uploading/.test(await text('[data-panel="hr-preview"]')));
@@ -132,7 +138,7 @@ console.log('\nthe import: preview, then commit on purpose');
 
 console.log('\n#compliance shows HR’s documents, HR’s date first');
 {
-  await page.goto(`${base}/?skin=classic#compliance`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#compliance`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="compliance-people"] table', { timeout: 20000 });
   const t = await text('[data-panel="compliance-people"]');
   check('an HR documents column', /HR documents/i.test(t));
@@ -141,25 +147,29 @@ console.log('\n#compliance shows HR’s documents, HR’s date first');
   check('HR’s date is marked where it leads', /HR’s date/.test(t));
   check('…and the platform’s different date is kept beside it', /Hotel says/i.test(t));
   check('a person on HR’s list with no account is not called an unplaced account', /on HR’s list only/.test(t));
-  const body = await page.evaluate(() => document.body.innerText);
+  /* textContent: on the Arkiv page this sentence is a plain note, which the
+     focus pass folds under ⓘ once the page settles — innerText then reads
+     it or not depending on whether the fold has run yet (seen both ways on
+     2026-12-25). Folded is not absent. */
+  const body = await page.evaluate(() => document.getElementById('view').textContent);
   check('the page says HR’s date is the one counted', /that date is the one this page counts/.test(body));
 }
 
 console.log('\n#same-person carries HR’s proposals and contradictions');
 {
-  await page.goto(`${base}/?skin=classic#same-person`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#same-person`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.sp-hr', { timeout: 20000 });
   const card = await text('.sp-hr');
   check('an HR proposal is marked as HR’s, with the employee', /HR roster/i.test(card) && /employee\s+D101/i.test(card), card.slice(0, 200));
   check('…says a Yes merges nothing', /it merges nothing/.test(card));
   check('…and carries the contradiction', /HR’s roster contradicts this/.test(card));
   check('the contradictions are listed for the whole queue too', /Where HR’s roster contradicts a link already held/
-    .test(await text('[data-panel="sp-hr-contra"]')));
+    .test(await words('[data-panel="sp-hr-contra"]')));
 }
 
 console.log('\n#driver shows the Emirates ID, the licence number and HR’s licence expiry');
 {
-  await page.goto(`${base}/?skin=classic#driver/drv-0`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#driver/drv-0`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.idcard', { timeout: 20000 });
   const eid = await text('.idcard [data-hr="emirates_id"]');
   const lic = await text('.idcard [data-hr="licence_no"]');

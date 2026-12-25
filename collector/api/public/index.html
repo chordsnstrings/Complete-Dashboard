@@ -68,37 +68,15 @@
     : matchMedia('(max-width: 760px)').matches && matchMedia('(pointer: coarse)').matches;
   var r = document.documentElement;
   r.dataset.ui = phone ? 'phone' : 'desktop';
-  /* The skin, stamped here for the same reason as the full page: a reader
-     who chose the new one must not watch the old one paint first. ?skin=arkiv
-     or ?skin=classic is remembered, ?skin=auto forgets it. The URL's own
-     word wins even where storage is refused, so a private window can still
-     be shown it. The stylesheet is written in by the second script below,
-     after app.css.
-
-     THE DEFAULT IS ARKIV, ON BOTH BUILDS. The operator, 2026-09-24: "make
-     the redesign default for phone"; then 2026-09-28: "let's do arkiv as the
-     default, and let users switch to classic" — the desktop flip that
-     docs/UI-REDESIGN-PLAN.md §3 STEP 5 was waiting for. A reader who stored
-     "classic" keeps it; the switch is on the account page and the account
-     menu, and a signed-in person's choice follows them to any browser
-     (api/public/access.js setLook).
-
-     And each build REMEMBERS its own choice: fleet.skin.phone for the phone,
-     fleet.skin for the desktop, as before. One shared key would have kept the
-     old phone for exactly the readers most likely to be looking for the new
-     one: anyone who compared the two with ?skin=classic on their phone during
-     the preview has "classic" stored, and a default only applies where
-     nothing is stored. ?skin=classic on the phone is still honoured and
-     remembered, for the phone alone. */
-  var skinKey = phone ? 'fleet.skin.phone' : 'fleet.skin';
-  var sk = new URLSearchParams(location.search).get('skin');
-  try {
-    if (sk === 'arkiv' || sk === 'classic') localStorage.setItem(skinKey, sk);
-    else if (sk === 'auto') localStorage.removeItem(skinKey);
-    if (sk !== 'arkiv' && sk !== 'classic') sk = localStorage.getItem(skinKey);
-  } catch (e) { /* private mode: the choice just does not stick */ }
-  if (sk !== 'arkiv' && sk !== 'classic') sk = 'arkiv';
-  if (sk === 'arkiv') r.dataset.skin = 'arkiv';
+  /* THE SKIN IS ARKIV, FOR EVERYONE (the operator, 2026-12-25: "Remove
+     classic screen"). Arkiv had been the default on both builds since
+     2026-09-28, with a switch to Classic on the account page; the switch is
+     gone, ?skin= is no longer read, and a choice of Classic that a browser
+     stored is forgotten here. Stamped before the first paint, as before, so
+     the stylesheet below is written in after app.css. The Classic branches
+     still in the modules are dead code, taken out in docs/REVAMP-PLAN.md R9. */
+  try { localStorage.removeItem('fleet.skin'); localStorage.removeItem('fleet.skin.phone'); } catch (e) { /* storage refused */ }
+  r.dataset.skin = 'arkiv';
   /* The theme, before the stylesheet, for BOTH builds — the key the desktop
      button writes, so a reader who set light on their laptop gets light on the
      phone too. This used to run for the phone only: the desktop build waited
@@ -125,7 +103,7 @@
   } catch (e) { /* default to the OS preference */ }
   /* FOCUS (focus.js): stamped before the first paint, so a reader who turned
      the folding off never watches a page fold and then unfold. */
-  if (r.dataset.skin === 'arkiv') {   // the Classic skin is held byte-frozen
+  if (r.dataset.skin === 'arkiv') {
     try { r.dataset.focus = localStorage.getItem('fleet.focus') === 'off' ? 'off' : 'on'; }
     catch (e) { r.dataset.focus = 'on'; }
   }

@@ -367,23 +367,41 @@ console.log('\nthe page renders people, and says that is what it is counting');
     viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
-  /* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-     tiles, pills), written when Classic was the desktop default. Arkiv became
-     the default on 2026-09-28 and draws these pages in its own layout; Classic
-     is still a look anyone can choose, so what this file proves still ships. */
-  await page.goto(`${base}/?skin=classic#compliance`, { waitUntil: 'networkidle' });
+  /* The Classic screen was removed (2026-12-25). This file used to open
+     ?skin=classic and read the headline off the "Drivers who cannot legally
+     work" tile (data-kpi="compliance-expired-people"). Arkiv folds that tile
+     into 00's verdict whenever the verdict IS that figure (ruling 7, by name)
+     — and in this fixture it is: no vehicle document has expired, so the
+     verdict's figure is the expired PEOPLE and the tile is not drawn. The
+     headline checks therefore read the verdict, which is where Arkiv says
+     the same thing. */
+  await page.goto(`${base}/#compliance`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="compliance-people"] table', { timeout: 20000 });
   check('the view renders without a page error', errs.length === 0, errs.join(' | '));
 
-  const tile = await page.$eval('[data-kpi="compliance-expired-people"]', (e) => e.innerText);
+  /* textContent, not innerText: the recommendation is folded behind the
+     band's "note" toggle, and folded is not absent. */
+  const vd = await page.$eval('#view .cband .vdct', (e) => ({
+    fig: e.querySelector('.vdct-fig b')?.textContent.trim() || '',
+    claim: e.querySelector('.vdct-claim')?.textContent || '',
+    all: e.textContent }));
   /* The fixture carries 3 expired licence RECORDS over 2 people, deliberately
-     unequal, so a tile that had gone back to counting rows would read 3. */
+     unequal, so a verdict that had gone back to counting rows would read 3. */
   check('the headline figure is the number of PEOPLE, not of records',
-    /\b2\b/.test(tile) && !/\b3\b/.test(tile.split('\n')[1] || ''), tile.replace(/\n/g, ' | '));
-  check('…and the tile says in words that it is counting people',
-    /people/i.test(tile) && /cannot legally work/i.test(tile), tile.replace(/\n/g, ' | '));
-  check('…with the record count beside it, so the two can never be read as one number',
-    /3 expired licence records/i.test(tile), tile.replace(/\n/g, ' | '));
+    vd.fig === '2' && /^2 drivers\b/.test(vd.claim) && !/\b3\b/.test(vd.claim), JSON.stringify(vd).slice(0, 300));
+  check('…and the verdict says in words that it is counting people who cannot legally work',
+    /people/i.test(vd.all) && /cannot legally work/i.test(vd.all), vd.all.slice(0, 400));
+  /* The Classic tile printed "people — 3 expired licence records" beside the
+     2. On Arkiv that tile folds into the verdict (ruling 7), and until
+     2026-12-25 its sub-line went with it: with Classic removed the expired-
+     RECORD count was printed nowhere. The folded tile's sub-line is now kept
+     under the band (app.js, as revenue.js keeps its own). REVERSION: drop the
+     `folded` caption in app.js and the first check below fails. */
+  const kept = await page.$eval('.cband', (e) => [...e.querySelectorAll('p.rev-dropped')].map((p) => p.textContent).join(' | '));
+  check('the folded people tile keeps its sub-line under the band: 3 expired licence records behind the 2 people',
+    /Drivers who cannot legally work — people — 3 expired licence records/.test(kept), kept);
+  check('…with the records behind the people counted beside them, so the two can never be read as one number',
+    /counts [\d,]+ people, not [\d,]+ platform records/.test(vd.all), vd.all.slice(0, 400));
 
   const panelText = await page.$eval('[data-panel="compliance-people"]', (e) => e.innerText);
   check('the table says it is one row per person, with the records listed inside',

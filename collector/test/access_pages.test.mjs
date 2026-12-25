@@ -20,12 +20,13 @@
      Screens    a wall display made (its link shown once) → switched off
      Audit      rows listed; the hash chain checked and intact
      Settings   sign-in required → and back to optional, each confirmed
-     Account    sessions listed; preview as Dispatcher → ended; the look
-                switched to Classic → back to Arkiv
+     Account    sessions listed; preview as Dispatcher → ended; no look
+                switch, and Arkiv whatever Classic is stored or asked for
 
-   Then every address of both pages at 390px and 1440px, in Arkiv and in
-   Classic (and dark, and the phone build at 390): the page must not scroll
-   sideways and must print no console error of its own.
+   Then every address of both pages at 390px and 1440px, in Arkiv (and dark,
+   and the phone build at 390): the page must not scroll sideways and must
+   print no console error of its own. (Classic was swept too until the
+   Classic screen was removed, 2026-12-25.)
 
    CONSOLE ERRORS. Chromium logs "Failed to load resource" for every 4xx a
    page's fetch receives, including the SHELL's (app.js's strip, freshness,
@@ -47,8 +48,6 @@
        "Dispatcher is given".
      accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
        whatever was chosen → "sign-in is now required".
-     account.js lookPanel: remove location.reload() → part 13 fails, waiting
-       for the reload the switch owes before "the look is Classic".
    Each was reverted and run on 2026-09-28; each failed as named. */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -511,8 +510,12 @@ await section('11', async () => {
   noErrorsSoFar('Settings');
 });
 
-/* ── every address, both looks, both widths ───────────────────────────── */
-console.log('\n12 · every address: no sideways scroll, no console error, in Arkiv and Classic, at 390px and 1440px');
+/* ── every address, both widths ───────────────────────────────────────── */
+/* The Classic screen was removed (2026-12-25): index.html stamps Arkiv on
+   every load and no longer reads ?skin=, so the Classic half of this sweep
+   would only sweep Arkiv a second time and then report that it "drew
+   arkiv". The sweep keeps its look check, against Arkiv. */
+console.log('\n12 · every address: no sideways scroll, no console error, in Arkiv, at 390px and 1440px');
 const ADDRS = ['account', 'access', `access/person/${cashId}`, 'access/teams', 'access/roles', 'access/requests',
   'access/approvals', 'access/reviews', 'access/screens', 'access/audit', 'access/settings'];
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -565,11 +568,9 @@ const sweep = async ({ skin, width, ui = 'desktop', scheme = 'light', addrs = AD
   check(`${tag}: the document scrolls sideways no further than a control page does (#policy, ${control}px)`, wide.length === 0, wide.join(' · '));
   noErrorsSoFar(tag);
 };
-for (const skin of ['arkiv', 'classic']) {
-  for (const width of [390, 1440]) await sweep({ skin, width });
-}
-for (const skin of ['arkiv', 'classic']) await sweep({ skin, width: 390, scheme: 'dark', addrs: ['account', 'access', 'access/roles', 'access/settings'] });
-for (const skin of ['arkiv', 'classic']) await sweep({ skin, width: 390, ui: 'phone', addrs: ['account', 'access', 'access/roles'] });
+for (const width of [390, 1440]) await sweep({ skin: 'arkiv', width });
+await sweep({ skin: 'arkiv', width: 390, scheme: 'dark', addrs: ['account', 'access', 'access/roles', 'access/settings'] });
+await sweep({ skin: 'arkiv', width: 390, ui: 'phone', addrs: ['account', 'access', 'access/roles'] });
 
 console.log('\n13 · Your account: sessions, preview as Dispatcher, the look');
 await section('13', async () => {
@@ -597,22 +598,20 @@ await section('13', async () => {
      strip) are the shell's; this page's are still counted. */
   noErrorsSoFar('Account and preview');
 
-  /* The look, with no ?skin= in the address: the choice must stick by itself. */
+  /* The look is not a choice any more (Classic removed, 2026-12-25): the
+     account page offers no switch, the page is Arkiv with a stored Classic
+     choice, with ?skin=classic in the address, and with a Classic look on
+     the account, and a request to keep one changes nothing. */
   const skinNow = () => page.evaluate(() => (getComputedStyle(document.documentElement).getPropertyValue('--pg-contract').trim() === '1' ? 'arkiv' : 'classic'));
-  await page.goto(`${BASE}/?ui=desktop#account`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-panel="acct-look"]');
+  await page.evaluate(() => { try { localStorage.setItem('fleet.skin', 'classic'); } catch { /* refused */ } });
+  await page.goto(`${BASE}/?ui=desktop&skin=classic#account`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-panel="acct-sessions"]');
   await settle();
-  check('the look starts as Arkiv', await skinNow() === 'arkiv');
-  await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="look-classic"]').click()]);
-  await page.waitForSelector('[data-panel="acct-look"]');
-  await settle();
-  check('the look is Classic after switching', await skinNow() === 'classic');
-  const p1 = await own.call('GET', '/api/auth/me');
-  check('…and kept on the account', p1.j?.user?.prefs?.look === 'classic', JSON.stringify(p1.j?.user?.prefs));
-  await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="look-arkiv"]').click()]);
-  await page.waitForSelector('[data-panel="acct-look"]');
-  await settle();
-  check('…and Arkiv again after switching back', await skinNow() === 'arkiv');
+  check('Arkiv, with Classic stored and asked for in the address', await skinNow() === 'arkiv');
+  check('…the stored choice is forgotten', await page.evaluate(() => localStorage.getItem('fleet.skin')) === null);
+  check('…and the account page offers no look switch', await page.locator('[data-panel="acct-look"], [data-acx^="look-"]').count() === 0);
+  const p1 = await own.call('POST', '/api/auth/prefs', { look: 'classic' });
+  check('…a request to keep Classic on the account keeps nothing', p1.status === 200 && p1.j?.prefs?.look === undefined, JSON.stringify(p1.j));
   noErrorsSoFar('The look');
 
   /* The mobile a reset code goes to (2026-09-28). This server has no SMS

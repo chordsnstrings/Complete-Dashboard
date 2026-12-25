@@ -135,6 +135,15 @@ figures that depend on it.
 Driver page tabs in statement order (Summary, Income statement, Cash position, then operations); a Car P&L; the phone
 with the same vocabulary, Money grouped, the cash desk task first, and no dead ends ("Built for a bigger screen").
 
+### RC — The Classic screen removed (the operator, 2026-12-25: "Remove classic screen")
+**Step 1, built:** nobody can reach Classic. index.html stamps Arkiv for everyone and forgets a stored Classic choice;
+`?skin=` is no longer read; the account page's Look panel and the pre-paint reload into an account's look are gone;
+`POST /api/auth/prefs` keeps no look. The two suites that held Classic byte for byte (arkiv_classic_frozen,
+phone_classic) and their recordings are deleted; tests that compared a page against its Classic rendering now compare
+against the API answer. **Step 2, next:** take the dead Classic branches out of the modules (about 206 `contract()` /
+`phoneContract()` / `shellContract()` sites in 79 files, the `else` side of each), then fold app.css and arkiv.css into
+one sheet in R7. Until step 2 a module run with no stylesheet (node unit tests) still takes the Classic branch.
+
 ### R9 — Hygiene that keeps it true
 A display-name map so no code reaches the reader; masked contact and ID data for signed-out readers; one consistency
 test per pair of pages that show the same figure; the label lint over the whole product; AUDIT.md re-run of the

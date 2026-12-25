@@ -56,7 +56,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, inChosenLook,
+  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard,
   unlessWithheld, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetLabel, fleetList, fleetNames, allFleetsLabel } from './access.js';
 import { COHORTS, membersOf } from './cohorts.js';
 import { peopleCards, peopleResolved, namesLine } from './people.js';
@@ -1411,7 +1411,7 @@ async function overviewContract(root) {
        import another module on the first screen (test/lazy_pages.test.mjs). */
     q('/api/finance/income-statement').catch((e) => ({ failed: String(e.message || e) })),
   ]);
-  /* The reader may have left while the eight answers were in flight. Every
+  /* The reader may have left while the nine answers were in flight. Every
      write below targets nodes of THIS render — and the colophon at the end
      targets the shell's #pageFoot, which the next page owns — so nothing is
      drawn for a render that is no longer current (the reskin review's
@@ -7556,6 +7556,18 @@ V.compliance = async (root) => {
       if (next) next.hero = true;
     }
     glance(AKB.tilesHost, bandTiles(list).tiles);
+    /* A TILE THAT FOLDS INTO THE VERDICT KEEPS WHAT IT SAID (as revenue.js
+       does, ruling 7). The people tile's sub-line is the only place the
+       EXPIRED RECORD count is printed — "people — 3 expired licence records"
+       — and the verdict carries the people figure alone. While Classic
+       existed its row of tiles still printed it; with Classic removed
+       (2026-12-25) a folded tile left the record count nowhere on the page. */
+    const folded = COMP_TILES.find(([l, n]) => l === complFigLabel && n === complFig);
+    if (folded?.[2]) {
+      const c = el('p', 'cap rev-dropped');
+      c.innerHTML = `<b>${esc(folded[0])}</b> — ${esc(folded[2])}`;
+      AKB.band.append(c);
+    }
     complianceExpired(root, ppl, byPerson);
     complianceChannels(root, ppl, placeholder, drvPage);
     complianceDates(root, ppl);
@@ -11035,7 +11047,6 @@ installFetchGuard();
 const whoReady = loadWho().then(() => {
   if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return false; }
   if (who.restricted) { toSignIn('setup'); return false; }
-  if (!inChosenLook()) { location.reload(); return false; }
   /* The fleet control lists the fleets the server names (fleet.name, from what
      the platforms call each fleet), not the two index.html was written with. */
   const fsel = $('#fFleet');

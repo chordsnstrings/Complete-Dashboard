@@ -52,8 +52,7 @@ check('a file that imports playwright through a helper is left out, and the help
 check('a file that only SPAWNS a Chromium-driving bin/ script is left out, and the script named',
   browser.get('numbers_audit_identity.test.mjs') === 'spawns bin/numbers-audit.mjs, which drives Chromium', browser.get('numbers_audit_identity.test.mjs'));
 check('audit_tools_detect is left out for the mock server', /mock server/.test(browser.get('audit_tools_detect.test.mjs') || ''));
-check('access_pages and arkiv_classic_frozen (known failures) are browser files too',
-  browser.has('access_pages.test.mjs') && browser.has('arkiv_classic_frozen.test.mjs'));
+check('access_pages (a known failure) is a browser file too', browser.has('access_pages.test.mjs'));
 check('API and unit suites are kept',
   ['route_smoke', 'truncation', 'ops_health_budget', 'deploy_scripts', 'run_all_flags', 'access_manifest', 'assets']
     .every((f) => !browser.has(`${f}.test.mjs`)), [...browser.keys()].filter((f) => /route_smoke|truncation|ops_health|deploy_scripts|run_all|access_manifest|^assets/.test(f)).join(','));
@@ -167,8 +166,9 @@ console.log('\n.github/workflows/ci.yml says what it runs');
   }
   check('every file under src, api and bin is parsed', runs.some((r) => /^find src api bin .*'\*\.mjs'.*node --check$/.test(r)));
   const test = runs.find((r) => r.startsWith('node test/run-all.mjs'));
-  check('the tests skip the browser, allow exactly the three known failures, and shard by the matrix',
-    test === 'node test/run-all.mjs --skip-browser --allow-fail=access_pages,arkiv_classic_frozen,truncation --shard=${{ matrix.shard }}/4 --jobs=2', test);
+  /* Two since 2026-12-25: arkiv_classic_frozen went with the Classic screen. */
+  check('the tests skip the browser, allow exactly the two known failures, and shard by the matrix',
+    test === 'node test/run-all.mjs --skip-browser --allow-fail=access_pages,truncation --shard=${{ matrix.shard }}/4 --jobs=2', test);
   check('…four shards, each a whole slice of the suite',
     JSON.stringify(ci.jobs.test.strategy.matrix.shard) === JSON.stringify([1, 2, 3, 4]) && ci.jobs.test.strategy['fail-fast'] === false);
   check('…and the runner accepts that command line', !parseRunArgs(test.replace('${{ matrix.shard }}', '1').split(' ').slice(2)).error);

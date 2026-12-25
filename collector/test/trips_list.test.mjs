@@ -190,17 +190,23 @@ const browser = await launchChromium();
 const page = await browser.newPage({ viewport: { width: 1500, height: 1400 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(String(e.message)));
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`${url}/?ui=desktop&skin=classic#trips?days=7`, { waitUntil: 'domcontentloaded' });
+/* The Classic screen was removed (2026-12-25). This file used to open
+   ?skin=classic and read the search's and the page's counts off three tiles
+   (Trips in this window · On this page · Carrying a fare). Arkiv keeps the
+   WINDOW's figures in 00 (the hero is Carrying a fare) and says what the
+   search and the page hold in one line beside the table, .trips-count:
+   "In this window: N — … · on this page rows 1–100 · P carrying a fare"
+   (api/public/trips.js draw). The checks below read that line; each still
+   asserts the same fact against the same route answer. */
+await page.goto(`${url}/?ui=desktop#trips?days=7`, { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('#view table tbody tr', { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
 const fmtNum = (v) => Number(v).toLocaleString('en-US');
 const read = () => page.evaluate(() => ({
   tiles: [...document.querySelectorAll('#view .kpi')].map((k) => k.innerText.replace(/\n/g, ' | ')),
+  hero: document.querySelector('#view .cband .kpi.is-hero')?.innerText.replace(/\n/g, ' | ') || '',
+  count: document.querySelector('#view .trips-count')?.textContent || '',
   rows: document.querySelectorAll('#view table tbody tr').length,
   channels: [...new Set([...document.querySelectorAll('#view table tbody tr')]
     .map((r) => (r.children[1]?.innerText || '').split('·')[0].trim()))],
@@ -210,16 +216,17 @@ const v = await read();
 check('the page rendered without throwing', errs.length === 0, errs.join(' | '));
 check('the route has more than one page to give', api.truncated === true && api.total > 100, `total ${api.total}`);
 check('the page drew a row per trip on the page', v.rows === api.shown, `${v.rows} vs ${api.shown}`);
-check('the tile shows the WINDOW total, not the page',
-  v.tiles[0].includes(String(api.total)) && !v.tiles[0].includes(`| ${api.shown} |`),
-  `${v.tiles[0]} — api total ${api.total}`);
-check('the second tile is the page, and says which rows',
-  v.tiles[1].includes(String(api.shown)) && /rows 1/.test(v.tiles[1]), v.tiles[1]);
+check('the count shows the WINDOW total, not the page',
+  v.count.startsWith(`In this window: ${fmtNum(api.total)} — `), `${v.count} — api total ${api.total}`);
+check('the same line says what the page holds, and which rows',
+  v.count.includes(`on this page rows 1–${fmtNum(api.shown)}`), v.count);
 check('the channel is on the row, not only in a chip above', v.channels.length > 1, v.channels.join(','));
 check('a fare shows where the channel publishes one', /AED\s*150/.test(v.text));
 check('and a dash where it does not', (v.text.match(/—/g) || []).length > 5);
-check('the page agrees with the route about how many carry a fare',
-  v.tiles[2].includes(String(api.priced)), `${v.tiles[2]} — api priced ${api.priced}`);
+check('the page agrees with the route about how many carry a fare — in the line and in 00\'s hero',
+  v.count.includes(` · ${fmtNum(api.priced)} carrying a fare`)
+  && /^carrying a fare$/i.test(v.hero.split(' | ')[0]) && v.hero.split(' | ')[1] === fmtNum(api.priced),
+  `${v.count} / ${v.hero} — api priced ${api.priced}`);
 check('the CSV of the same rows is offered', /Download every trip/i.test(v.text));
 
 /* Search, driven through the real box. */
@@ -233,8 +240,8 @@ check('the search term matches part of the window, not none of it and not all',
   searched.total > 0 && searched.total < api.total, `${searched.total} of ${api.total}`);
 check('typing in the box filters the table', s.rows === searched.shown && s.rows < v.rows,
   `${s.rows} vs ${searched.shown}`);
-check('and the count follows the search', s.tiles[0].includes(String(searched.total)), s.tiles[0]);
-check('and says it is a search, not the window', /Matching this search/i.test(s.tiles[0]), s.tiles[0]);
+check('and the count follows the search', s.count.includes(`: ${fmtNum(searched.total)} — `), s.count);
+check('and says it is a search, not the window', /^Matching this search: /.test(s.count), s.count);
 
 await page.fill('#view input[type=search]', '');
 await page.waitForTimeout(900);
@@ -248,9 +255,9 @@ const o = await read();
 const firstAfter = await page.evaluate(() => document.querySelector('#view table tbody tr')?.innerText || '');
 check('Older moves to different rows', firstAfter !== first && firstAfter.length > 0, firstAfter.slice(0, 40));
 check('the second page is what the route says it is', o.rows === api2.shown, `${o.rows} vs ${api2.shown}`);
-check('and says which rows they are', /rows 101/.test(o.tiles[1] || ''), o.tiles[1]);
+check('and says which rows they are', /on this page rows 101–/.test(o.count), o.count);
 check('and the total is still the window, not what is left',
-  o.tiles[0].includes(String(api.total)), o.tiles[0]);
+  o.count.startsWith(`In this window: ${fmtNum(api.total)} — `), o.count);
 await page.evaluate(() => [...document.querySelectorAll('#view button')]
   .find((b) => b.textContent.trim() === 'Newer')?.click());
 await page.waitForTimeout(1200);
@@ -263,10 +270,10 @@ await page.selectOption('#view select', { label: 'Telematics journeys' }).catch(
 await page.waitForTimeout(1000);
 const t = await read();
 const apiT = (await get('/api/trips/list?days=7&kind=telematics&limit=100')).body;
-check('the kind selector changes the population', t.tiles[0].includes(String(apiT.total)),
-  `${t.tiles[0]} — api ${apiT.total}`);
+check('the kind selector changes the population', t.count.startsWith(`In this window: ${fmtNum(apiT.total)} — `),
+  `${t.count} — api ${apiT.total}`);
 check('and the page names it, so a journey is never read as a booking',
-  /journeys/i.test(t.tiles[0]) && /Telematics/i.test(t.text), t.tiles[0]);
+  /telematics journeys, which are not bookings/.test(t.count) && /Telematics/i.test(t.text), t.count);
 
 /* ── and on the phone, which is where the question gets asked ─────────── */
 /* "What happened on that job" is asked standing next to the car. The desktop's
