@@ -31,6 +31,7 @@ export const VIEWS = [
   { id: 'income', label: 'Income Statement', ic: '≡', sec: 'Finance', grp: 'Statements', sub: 'Gross Revenue to Net Revenue, Cost of Revenue and Gross Profit, by platform', at: ['income.js', 'renderIncome'] },
   { id: 'revenue', label: 'Revenue by platform', ic: '◇', sec: 'Finance', grp: 'Statements', sub: 'What each platform reports about money, and which ones report nothing', at: ['revenue.js', 'renderRevenue'] },
   { id: 'unit', label: 'Revenue per car and driver', ic: '◆', sec: 'Finance', grp: 'Statements', sub: 'What each car and driver earned per day, per km and per trip, including zero earners', at: ['economics.js', 'renderEconomics'] },
+  { id: 'profit-car', label: 'Profit per car', ic: '◪', sec: 'Finance', grp: 'Statements', sub: 'What each car brought in, what it cost, and what was left before office costs', at: ['profitcar.js', 'renderProfitCar'] },
   { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'What charging costs, by wallet, by car and by day, from PowerDrive', at: ['charging.js', 'renderCharging'] },
   { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now', at: ['finance.js', 'renderFinance'] },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled', at: ['where.js', 'renderWhere'] },
@@ -91,6 +92,9 @@ export const VIEWS = [
   { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One salary per driver per month, as the payroll decided it', at: ['salary.js', 'renderSalary'] },
   { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for', at: ['monthlytotals.js', 'renderMonthlyTotals'] },
   { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total', at: ['salikstatement.js', 'renderSalikStatement'] },
+  /* How a car is held, its price, its contracts, papers, plates and the day it
+     left (docs/MASTER-PLAN.md Stage 7), one car or one spreadsheet of all. */
+  { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet', at: ['recordcar.js', 'renderRecordCar'] },
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
   { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
@@ -133,7 +137,8 @@ export const VIEWS = [
   { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice', at: ['garage.js', 'renderGarage'] },
   { id: 'accidents', label: 'Accidents', ic: '⚠', sec: 'Fleet', sub: 'What happened, who pays, and whether the insurer has paid', at: ['accidents.js', 'renderAccidents'] },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them', at: ['carhealth.js', 'renderCarHealth'] },
-  { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Driver licences and vehicle papers, and when each one expires', at: ['papersdue.js', 'renderPapersDue'] },
+  { id: 'handover', label: 'Handover', ic: '⇋', sec: 'Fleet', sub: 'Who gave which car to whom, when, its km and its marks, signed by both', at: ['handover.js', 'renderHandover'] },
+  { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Which drivers and cars cannot legally work today, and which papers run out next', at: ['papersdue.js', 'renderPapersDue'] },
   { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults', at: ['safety.js', 'renderSafety'] },
   /* Asked for as "a tab on fleet with the vehicles numbers active on uber but
      not receiving any seat sensor or FMS data and which one's receiving". One

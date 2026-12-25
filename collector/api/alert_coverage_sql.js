@@ -336,10 +336,14 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
    total. A car counts as watched when, on the days the feed covered, the feed
    sent a driving alert from it or a journey by it.
 
+   The events are counted per car and kind first, so the pattern is asked of a
+   few hundred rows and not of every event of the window (1.15 million a year;
+   test/reads_at_size.test.mjs).
+
    `days` is the placeholder of the covered-day array. */
-export const WATCHED_PLATES_SQL = (days) => `(SELECT w.plate FROM alert w
-      WHERE w.plate IS NOT NULL AND ${DRIVING_EVENT_SQL('w.alert_type')}
-        AND (w.occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[])
+export const WATCHED_PLATES_SQL = (days) => `(SELECT w.plate FROM (SELECT plate, alert_type, count(*) AS n FROM alert
+        WHERE plate IS NOT NULL AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[])
+        GROUP BY 1, 2) w WHERE ${DRIVING_EVENT_SQL('w.alert_type')}
     UNION SELECT j.plate FROM trip j
       WHERE j.platform = 'fms' AND j.plate IS NOT NULL
         AND (j.requested_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[]))`;

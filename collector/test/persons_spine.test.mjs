@@ -133,9 +133,16 @@ const [dup] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE exte
 await q(`INSERT INTO accident (fleet_id, plate, happened_at, person_id, fault, recorded_by) VALUES ('ecosine','T10001',now(),$1,'undecided','ahsan')`, [dup.id]);
 await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, driver_id, fault, opened_by) VALUES ('T10001','accident','body','repair',now(),$1,'undecided','ahsan')`, [dup.id]);
 clearIdentityLinkCache();
+/* A handover of a car to the record that is about to go follows it.
+   REVERSION (run 2026-12-25): followCarFold out of refreshPersons → the row
+   that should go stays, and this check and the count below fail. */
+const [goes] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE external_id = 'Y-1' AND detached_at IS NULL`);
+await q(`INSERT INTO car (id, vin) VALUES (1, 'MADEUPVIN1')`);
+await q(`INSERT INTO car_handover (car_id, plate, at, to_person, unsigned_why, entered_by) VALUES (1,'T10001','2026-09-10 10:00+04',$1,'test','ahsan')`, [goes.id]);
 const t4 = await refreshPersons(db);
 check('his accident and his accident visit follow him',
   (await q(`SELECT (SELECT person_id FROM accident)::int AS a, (SELECT driver_id FROM garage_visit)::int AS v`)).every((r) => r.a === Number(imran.id) && r.v === Number(imran.id)));
+check('a handover to the folded record names the person who stays', String((await q(`SELECT to_person FROM car_handover`))[0].to_person) === String(imran.id));
 check('a link confirmed later folds that account onto the existing person',
   (await acctsOf(imran.id)).includes('Y-1'), JSON.stringify(await acctsOf(imran.id)));
 check('and the duplicate person row goes, so the count is right',

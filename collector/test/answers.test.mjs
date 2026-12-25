@@ -600,13 +600,19 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     /no text to a driver was sent or held back/.test(run('messages', { ...sms, counts: { sent: 0, delivered: 0, held: 0, queued: 0, failed: 0 }, held_by: [], stopped: [] }).text)
       && /did not load/.test(run('messages', null).absent || ''));
 
-  const c = run('compliance', { vExpired: 3, vWeek: 1, dExpired: 144, dWeek: 2, byPerson: true, dNoDate: 0, pConflict: 2 });
-  check('#compliance: people with an expired licence, vehicle papers expired, what lapses this week',
-    c.text === '144 drivers hold an expired licence and 3 vehicle documents have expired; 3 more documents expire within a week.', c.text);
-  check('…acts to the tables, sorted soonest first', c.acts[0].to === 'Driver licences' && c.acts[1].to === 'Vehicle documents' && /2 drivers have records that disagree/.test(c.acts[2].text), J(c.acts));
-  check('…when the spine could not place the accounts, the words say RECORDS, not drivers',
-    /^5 licence records have expired/.test(run('compliance', { vExpired: 0, dExpired: 5, byPerson: false }).text || ''));
-  check('#compliance: not loaded → absent', run('compliance', {}).absent === 'The compliance record did not load.');
+  /* REWRITTEN 2026-12-25 with the page (Papers due, papersdue.js). The line
+     added cars' papers and drivers' licences by document; it now says who and
+     what cannot legally work, and who of them worked this week.
+     REVERSION (run): with `drove` read from dExpired the first check fails. */
+  const c = run('compliance', { carsStopped: 3, carsWorked: 2, carsSoon: 1, drove: 5, dExpired: 57, dSoon: 4, byPerson: true, dNoDate: 0, pConflict: 2 });
+  check('#compliance: which cars cannot work and which of them did, and who drove this week on an expired licence',
+    c.text === '3 cars cannot legally work today, and 2 of them worked this week; 5 drivers drove this week with an expired licence. 1 car and 4 drivers have a paper that runs out soon.', c.text);
+  check('…acts to the lists: stand the drivers down first, then the cars, then the records that disagree', /^Stand down 5 drivers who drove this week/.test(c.acts[0].text) && c.acts[1].to === 'Cars past their date' && /2 drivers have records that disagree/.test(c.acts[2].text), J(c.acts));
+  check('…nobody who is expired drove: said as such, never as a lapsed licence at the wheel',
+    /57 drivers have an expired licence and none drove this week/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 57, byPerson: true }).text || ''));
+  check('…when the records could not be joined to drivers, the words say licence RECORDS, not drivers',
+    /5 licence records drove this week|5 licence records have an expired licence/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 5, byPerson: false }).text || ''));
+  check('#compliance: not loaded → absent', run('compliance', {}).absent === 'The papers did not load.');
 }
 
 console.log('\n1b · the independent review (2026-11-12): nothing withheld, failed or unsent is said as a zero or as checked');
@@ -685,18 +691,17 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
 
   /* #compliance: the page catches each call into an empty answer; a failed
      call is not a record with nothing in it. */
-  const both = run('compliance', { vExpired: 0, vWeek: 0, dExpired: 0, dWeek: 0, byPerson: false, dNoDate: 0, pConflict: 0,
-    vErr: new Error('HTTP 500'), dErr: new Error('HTTP 502') });
-  check('#compliance, both calls failed → absent with the reason — never "No licence or vehicle document has lapsed"',
-    both.absent === 'Neither the vehicle documents nor the driver licences could be read: HTTP 502.', J(both));
-  const half = run('compliance', { vExpired: 2, vWeek: 0, dExpired: 0, dWeek: 0, byPerson: true, dNoDate: 0, pConflict: 0, dErr: new Error('timeout') });
-  check('…the driver half failed: the vehicle half is said, the driver half named unread, nothing claimed about it',
-    half.text === '2 vehicle documents have expired; the driver licences could not be read (timeout), so no driver is counted here.' && half.none == null, J(half));
-  check('…the vehicle half failed and no licence lapsed: says so of licences only',
-    /^No driver licence has lapsed; the vehicle documents could not be read \(HTTP 500\), so no car is counted here\.$/.test(
-      run('compliance', { vExpired: 0, dExpired: 0, byPerson: true, vErr: new Error('HTTP 500') }).text || ''));
-  check('…one record "carries", one document "expires"', /^1 record carries no licence date/.test(run('compliance', { vExpired: 0, dExpired: 0, dNoDate: 1 }).acts[0]?.text || '')
-    && /; 1 more document expires within a week\.$/.test(run('compliance', { vExpired: 1, vWeek: 1, dExpired: 0 }).text || ''));
+  const both = run('compliance', { carsStopped: 0, dExpired: 0, drove: 0, byPerson: false, vErr: new Error('HTTP 500'), dErr: new Error('HTTP 502') });
+  check('#compliance, both calls failed → absent with the reason, never "every car can legally work"',
+    both.absent === 'Neither the cars\u2019 papers nor the driver licences could be read: HTTP 502.', J(both));
+  const half = run('compliance', { carsStopped: 2, carsWorked: 0, drove: 0, dExpired: 0, byPerson: true, dErr: new Error('timeout') });
+  check('…the driver half failed: the cars are said, the driver half named unread, nothing claimed about it',
+    half.text === '2 cars cannot legally work today. The driver licences could not be read (timeout), so no driver is counted here.' && half.none == null, J(half));
+  check('…the cars\' half failed and no licence is expired: says so of licences only',
+    /^No driver licence has expired\. The cars\u2019 papers could not be read \(HTTP 500\), so no car is counted here\.$/.test(
+      run('compliance', { carsStopped: 0, drove: 0, dExpired: 0, byPerson: true, vErr: new Error('HTTP 500') }).text || ''));
+  check('…one record "carries", one car "has"', /^1 record carries no licence date/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 0, dNoDate: 1 }).acts[0]?.text || '')
+    && /1 car has a paper that runs out soon\.$/.test(run('compliance', { carsStopped: 1, carsSoon: 1, drove: 0, dExpired: 0 }).text || ''));
 
   /* #revenue for the wall screen: bookings as totals only → null here. */
   const rw = run('revenue', { totals: { bookings: null }, sums: { net: 5000 }, income: { by_platform: [{ platform: 'uber', net_revenue: 5000 }] }, where: {},
@@ -787,10 +792,9 @@ const driverJs = src('drivers.js');
 check('drivers.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
   /let pairs = null;/.test(driverJs) && /pendingPairs: pairs,/.test(driverJs)
     && /c\.pending == null \|\| !Number\.isFinite\(Number\(c\.pending\)\)\) return;\s*pairs = Number\(c\.pending\); say\(\);/.test(driverJs));
-check('papersdue.js keeps each call’s failure and hands it to the rule (vErr, dErr)',
-  /api\('\/api\/compliance\/vehicles'\)\.catch\(\(e\) => \(\{ rows: \[\], totals: \{\}, _err: e \}\)\)/.test(src('papersdue.js'))
-    && /api\('\/api\/compliance\/drivers'\)\.catch\(\(e\) => \(\{ drivers: \[\], totals: \{\}, _err: e \}\)\)/.test(src('papersdue.js'))
-    && /vErr: vehPage\._err \|\| null, dErr: drvPage\._err \|\| null/.test(src('papersdue.js')));
+const papersJs = src('papersdue.js');
+check('Papers due keeps each call’s failure and hands it to the rule (vErr, dErr)',
+  /_err: e/.test(papersJs) && /vErr: due\._err \|\| null, dErr: drv\._err \|\| null/.test(papersJs));
 const ark = src('arkiv.css');
 check('arkiv.css styles the box under the skin only', /:root\[data-skin="arkiv"\] #pageAnswer\{/.test(ark) && !/^#pageAnswer|^\.ans-/m.test(ark));
 
@@ -927,13 +931,13 @@ for (const r of ['drivers', 'payouts', 'low-performers']) {
      fallback, and the answer must not read it as "nothing has lapsed". */
   const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', timezoneId: 'Asia/Dubai' });
   const page = await c.newPage();
-  await page.route(/\/api\/compliance\/(vehicles|drivers)/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+  await page.route(/\/api\/(compliance\/drivers|cars\/papers)/, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
   await page.goto(`${base}/?ui=desktop&skin=arkiv#compliance`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('pageAnswer'), null, { timeout: 15000 }).catch(() => {});
   const x = await page.evaluate(() => ({ line: document.querySelector('#pageAnswer .ans-line')?.textContent || '',
     absent: !!document.querySelector('#pageAnswer [data-absent]'), none: document.querySelector('#pageAnswer .ans-act-n')?.textContent || null }));
-  check('#compliance in Chromium, both calls failing: "Not answered" with the reason — never "No licence or vehicle document has lapsed"',
-    x.absent && /Neither the vehicle documents nor the driver licences could be read/.test(x.line) && !/has lapsed/.test(x.line) && !x.none, J(x));
+  check('#compliance in Chromium, both calls failing: "Not answered" with the reason, never "every car can legally work"',
+    x.absent && /Neither the cars\u2019 papers nor the driver licences could be read/.test(x.line) && !/can legally work/.test(x.line) && !x.none, J(x));
   await c.close();
 }
 {

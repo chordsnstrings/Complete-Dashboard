@@ -185,7 +185,7 @@ export function monthClose(app, kit) {
     const s = await standing(tq, month); const why = refusal(s, month); if (why) { if (!s.m.finished) no(why); clash(why, { missing: s.open.length }); }
     if (!s.ask) clash(`Nobody has asked for ${monthName(month)} to be closed. One person asks, and another closes it.`, { ask_first: true });
     if (s.ask.asked_by === by) clash('You asked for this month to be closed. A second person must close it.');
-    const [e] = await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside) VALUES ($1::date, 'closed', $2, $3, $4) RETURNING id`, [month, by, text(b.why, 'The note') || s.ask.note, s.m.st.set_aside.length + s.left.length]);
+    const [e] = await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside, at) VALUES ($1::date, 'closed', $2, $3, $4, clock_timestamp()) RETURNING id`, [month, by, text(b.why, 'The note') || s.ask.note, s.m.st.set_aside.length + s.left.length]);
     await tq(`UPDATE period_close_ask SET ended_as = 'closed', ended_by = $2, ended_at = now() WHERE id = $1`, [s.ask.id, by]);
     /* Read once more with the month closed: only now is every cost line
        complete, and only now is there an Operating Profit to keep. */

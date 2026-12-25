@@ -104,18 +104,19 @@ check('and every drill-down points at a section that exists',
    held page by page: what is in each section and in what order. A page added
    by a later stage is added here in the same commit. Stage 3 (2026-12-25)
    put every form under Record (Hotel payment and Advance limit joined it) and
-   left the reports in Finance (Advances). REVERSION: move any page
+   left the reports in Finance (Advances). Stage 7 (2026-12-25) added Car file,
+   Handover and Profit per car. REVERSION: move any page
    to another section, or rename one, and this names it. */
 console.log('\nthe approved menu');
 const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
-  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Income and cash',
+  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Profit per car', 'Charging', 'Income and cash',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Cost or supplier bill', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
-  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
+  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
   Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],

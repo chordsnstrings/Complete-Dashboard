@@ -29,7 +29,7 @@ const quoted = (src, label) => {
 };
 
 console.log('\nthe files that have moved to the shared names');
-for (const f of ['income.js', 'where.js', 'finance.js', 'finlines.js', 'earnglance.js', 'driverledger.js']) {
+for (const f of ['income.js', 'where.js', 'finance.js', 'finlines.js', 'earnglance.js', 'driverledger.js', 'vehicle.js', 'vehfile.js', 'profitcar.js']) {
   const src = code(f);
   const hits = RETIRED.filter((l) => quoted(src, l));
   check(`${f}: no retired money label`, hits.length === 0, JSON.stringify(hits));
@@ -69,7 +69,7 @@ console.log('\nthe list itself');
    (move it to the list above) or an unlisted file gains it. */
 console.log('\nnot yet moved (R2), pinned');
 {
-  const NOT_YET = ['actualearnings.js', 'day.js', 'moneytiles.js', 'vehicle.js'];
+  const NOT_YET = ['actualearnings.js', 'day.js', 'moneytiles.js'];
   const all = ['actualearnings.js', 'day.js', 'economics.js', 'moneytiles.js', 'performers.js', 'topearners.js', 'drivers.js', 'm/screens.js', 'driver.js', 'vehicle.js', 'ui.js', 'pagemeta.js', 'earnwhere.js'];
   for (const f of all) {
     const has = /['"`]Net earnings/.test(code(f));

@@ -325,7 +325,7 @@ async function renderLog(root, kind, staff) {
 /* ── what the next run would do ──────────────────────────────────────────── */
 const PREVIEWS = [['cash', 'Cash hand-in reminder'], ['trip', 'Unbooked trips'], ['target', 'Trip-target nudge']];
 const wouldCell = (x) => (x.hold ? heldCell(x) : x.waits_until_7 ? `${pill('Queued', 'warn')}<div>until 07:00</div>` : pill('Would be sent', 'ok'));
-const EVIDENCE = { ambiguous: 'more than one driver fits', bracketed: 'the bookings either side name a driver, not certain',
+const EVIDENCE = { ambiguous: 'more than one driver fits', handover: 'the car was handed to one driver', bracketed: 'the bookings either side name a driver, not certain',
   last_trip: 'only the last driver of the car is known, not certain', sole_custodian: 'one driver held the car, not certain' };
 
 async function renderNext(root) {

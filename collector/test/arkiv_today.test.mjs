@@ -193,7 +193,11 @@ console.log('\n#playbook');
   check('the number of actions is said at the top and not again in the footer', !/action/.test(foot) && /Based on the last/.test(foot), foot);
   const docs = await cells(page, 'pb-docs');
   check('the cars whose papers lapse are open on the page: which car, which paper, which date', docs.length > 0
-    && docs.every((r) => r[0] && /\w/.test(r[1]) && /^\d{1,2} \w{3} \d{4}$/.test(r[2])), JSON.stringify(docs));
+    && docs.every((r) => r[0] && /\w/.test(r[1]) && /^(\d{1,2} \w{3} \d{4}|expired, no date given)$/.test(r[2])), JSON.stringify(docs));
+  /* Uber files an expired registration as EXPIRED with no date (16 of 139 cars
+     on production, 2026-12-25). The list asked for a date within the week, so
+     the cars already past it were the ones it left out. They come first. */
+  const undated = docs.map((r) => /no date given/.test(r[2])); check('the cars already past the date come first, dated or not', undated[0] && undated.lastIndexOf(true) < undated.indexOf(false), JSON.stringify(docs));
   await ctx.close();
 }
 {

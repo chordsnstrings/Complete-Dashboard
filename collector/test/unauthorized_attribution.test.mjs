@@ -2493,7 +2493,7 @@ console.log('\n37. the response says what its own aggregate spans, and what its 
      operator's rule. The membership is data now, and the obligation is stated. */
   check('the list declares which rungs it holds, as data rather than as prose',
     Array.isArray(d.body.attributed.tiers)
-    && d.body.attributed.tiers.join() === 'bracketed,last_trip,sole_custodian',
+    && d.body.attributed.tiers.join() === 'handover,bracketed,last_trip,sole_custodian',
     JSON.stringify(d.body.attributed.tiers));
   check('…and says outright that these rows are not things this person did',
     /NO booking, placed beside this person by an inference/

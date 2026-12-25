@@ -228,3 +228,5 @@ export function readCrossings(rows, map) {
   }
   return { lines, read_total: r2(lines.reduce((a, l) => a + l.amount, 0)), left_out: left, from: days[0], to: days[days.length - 1] };
 }
+/* The list of all cars (src/car_sheet.js) reads its cells the same way. */
+export { cellText, orderOf };

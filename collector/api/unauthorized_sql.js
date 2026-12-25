@@ -386,7 +386,7 @@ const GAP_SAY = (g) => `CASE
       ELSE                    trim(to_char(${g} / 1440.0, 'FM999990.0')) || ' days'
     END`;
 
-export const TIERS = ['bracketed', 'last_trip', 'sole_custodian', 'ambiguous', 'unknown'];
+export const TIERS = ['handover', 'bracketed', 'last_trip', 'sole_custodian', 'ambiguous', 'unknown'];
 
 /* The vocabulary, beside the ladder rather than inlined at each call site —
    the same discipline api/public/segments.js VERDICT_MEANS applies to the
@@ -394,6 +394,10 @@ export const TIERS = ['bracketed', 'last_trip', 'sole_custodian', 'ambiguous', '
    absent status. Three different absences must read as three different
    sentences, or a page tells a reader something that is not the true reason. */
 export const TIER_MEANS = {
+  handover: 'A recorded handover. The car was given to this person at a written minute before '
+    + 'the journey began, and nobody recorded it going to anybody else before the journey '
+    + 'ended. It says who had the car, which no booking can say, so it stands above every '
+    + 'rule below it. It is still not a record of who was driving.',
   bracketed: 'Named by time. The same person’s Uber trip on this car ended shortly '
     + 'before this journey began and their next began shortly after it ended, with no '
     + 'other driver’s booking on the car in between. The strongest claim this product '
@@ -417,6 +421,66 @@ export const TIER_MEANS = {
     + 'so there is no candidate to offer. The car’s usual driver is NOT shown here: '
     + 'naming them would be invention.',
 };
+
+/* ── the handover, above the ladder ────────────────────────────────────────
+   docs/MASTER-PLAN.md Stage 7; sql/schema_v168.sql. Everything below this
+   comment infers who had a car from bookings. A handover somebody wrote down
+   says it, so where one speaks it is the answer, and WHERE NONE DOES NOTHING
+   CHANGES: the probe finds no row and every column is the ladder's own
+   (test/car_handover.test.mjs compares the two, column by column).
+
+   WHEN A HANDOVER SPEAKS about a journey:
+     · it is the last one on the car before the journey starts (whatever plate
+       the car carried then is the plate it was written on);
+     · no other handover falls inside the journey: a car given away half way
+       through had two people, and the ladder below is asked instead;
+     · its word has not ended. It ends when somebody else completes a booking
+       on the car on a later Dubai day: the car changed hands and nobody wrote
+       it down. On the day of the handover itself the written minute stands and
+       the booking is named beside it, because a booking under a borrowed
+       account is exactly what a handover is written to settle;
+     · the tracker's clock can place the journey after it. On a car whose clock
+       is known to be N minutes behind, a handover within N minutes of the
+       journey settles nothing.
+   Given back to the office, the car has nobody to name, and that is said: the
+   last driver on Uber gave it back, so the ladder must not name him. */
+const HAND_KEYS = `(SELECT array_agg(DISTINCT ${personKeyStored('v')}) FROM vehicle_driver_day v JOIN driver_platform_id p ON p.external_id = v.driver_ext_id AND p.platform = v.platform AND p.detached_at IS NULL WHERE p.driver_id = h.to_person)`;
+const handoverJoin = (o) => `
+LEFT JOIN LATERAL (
+  SELECT h.id, h.at, h.to_person, d.full_name AS name, f.full_name AS from_name, h.from_person,
+         (h.to_signed IS NOT NULL OR h.to_person IS NULL) AND (h.from_signed IS NOT NULL OR h.from_person IS NULL) AS signed,
+         h.entered_by, (h.entered_at AT TIME ZONE 'Asia/Dubai')::date AS entered_on,
+         coalesce((SELECT p.external_id FROM driver_platform_id p WHERE p.driver_id = h.to_person AND p.detached_at IS NULL ORDER BY (p.platform = 'uber') DESC, p.platform, p.external_id LIMIT 1), 'p' || h.to_person) AS ext,
+         coalesce(${HAND_KEYS}, ARRAY['p' || h.to_person]) AS keys
+    FROM car_handover h LEFT JOIN driver d ON d.id = h.to_person LEFT JOIN driver f ON f.id = h.from_person
+   WHERE h.id = (SELECT l.id FROM car_handover l WHERE l.plate = ${o}.plate AND l.undone_at IS NULL AND l.at <= ${o}.started_at ORDER BY l.at DESC, l.id DESC LIMIT 1)
+     AND NOT EXISTS (SELECT 1 FROM car_handover n WHERE n.plate = ${o}.plate AND n.undone_at IS NULL AND n.at > ${o}.started_at AND n.at < ${SEG_END(o)})
+     AND (book.clock_skew_min IS NULL OR h.at < ${o}.started_at - make_interval(mins => abs(book.clock_skew_min)))
+     AND NOT EXISTS (
+       SELECT 1 FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
+        WHERE t.plate = ${o}.plate AND t.requested_at > h.at AND t.requested_at < ${o}.started_at AND ${COMPLETED('t')} AND t.platform <> 'fms'
+          AND coalesce(btrim(t.driver_ext_id), btrim(t.driver_name), '') <> '' AND p.driver_id IS DISTINCT FROM h.to_person
+          AND (h.to_person IS NULL OR (t.requested_at AT TIME ZONE 'Asia/Dubai')::date > (h.at AT TIME ZONE 'Asia/Dubai')::date))
+) hand ON true`;
+/* What a handover answers with, column by column; the rest is the ladder's. */
+const HAND_COLS = [
+  ['tier', `'handover'`],
+  ['candidates', `CASE WHEN hand.to_person IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('name', coalesce(hand.name, 'driver ' || hand.to_person), 'id', hand.ext, 'key', hand.keys[1], 'person_id', hand.to_person)) END`],
+  ['candidate_keys', `CASE WHEN hand.to_person IS NULL THEN ARRAY[]::text[] ELSE hand.keys END`],
+  ['candidate_count', `CASE WHEN hand.to_person IS NULL THEN 0 ELSE 1 END`],
+  ['responsible', `CASE WHEN hand.to_person IS NULL THEN 'Nobody — the car was back at the office.' ELSE coalesce(hand.name, 'driver ' || hand.to_person) END`],
+  ['before_min', 'NULL::int'], ['after_min', 'NULL::int'], ['last_trip_gap_min', 'NULL::int'], ['last_uber_driver', 'NULL::jsonb'],
+  ['evidence', `format('%s on %s at %s, %s, and no other handover is recorded before this journey ended.%s%s',
+        CASE WHEN hand.to_person IS NULL THEN format('%s gave the car back to the office', coalesce(hand.from_name, 'The driver'))
+             ELSE format('The car was handed to %s%s', coalesce(hand.name, 'driver ' || hand.to_person), CASE WHEN hand.from_person IS NULL THEN ' by the office' ELSE ' by ' || coalesce(hand.from_name, 'another driver') END) END,
+        to_char(hand.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD'), to_char(hand.at AT TIME ZONE 'Asia/Dubai', 'HH24:MI'),
+        CASE WHEN hand.signed THEN 'signed by everybody' ELSE 'not signed by everybody' END,
+        CASE WHEN hand.entered_on > (hand.at AT TIME ZONE 'Asia/Dubai')::date THEN format(' It was written down later, on %s by %s.', hand.entered_on, hand.entered_by) ELSE '' END,
+        CASE WHEN book.candidate_count = 0 THEN ' The bookings name nobody.'
+             WHEN book.candidate_keys && hand.keys AND book.candidate_count = 1 THEN ' The bookings name the same person.'
+             ELSE format(' Without the handover the bookings would name %s.', (SELECT string_agg(c ->> 'name', ', ') FROM jsonb_array_elements(book.candidates) c)) END)`],
+];
+const BOOK_COLS = ['custodian_count', 'unnamed_custodian_count', 'clock_skew_min', 'clock_skew_basis'];
 
 /* ── the ladder, as one lateral join ──────────────────────────────────────
    A LATERAL rather than a set of correlated scalar subqueries, because the
@@ -1896,6 +1960,11 @@ LEFT JOIN LATERAL (
         ${o}.plate, ${DAYS}, ${UNNAMED_CLAUSE}, ${WHY_NO_LAST}) END
     END AS evidence
   FROM named
+) book ON true
+${handoverJoin(o)}
+LEFT JOIN LATERAL (
+  SELECT ${HAND_COLS.map(([c, sql]) => `CASE WHEN hand.id IS NOT NULL THEN ${sql} ELSE book.${c} END AS ${c}`).join(', ')},
+         ${BOOK_COLS.map((c) => `book.${c}`).join(', ')}
 ) att ON true`;
 };
 

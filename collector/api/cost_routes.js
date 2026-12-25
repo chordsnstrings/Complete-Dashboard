@@ -50,7 +50,7 @@ import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
-class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
+export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
 const no = (m, x) => { throw new Refusal(400, m, x); };
 const missing = (m, x) => { throw new Refusal(404, m, x); };
 const clash = (m, x) => { throw new Refusal(409, m, x); };
@@ -336,7 +336,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── one cost ──────────────────────────────────────────────────────── */
-  app.post('/api/costs/entry', write(async (tq, b, by, { dry, fleet, ip }) => {
+  /* Named, because the list of all cars records its premiums and fees through
+     it too (api/car_routes.js): one way into the cost book, one set of rules. */
+  const recordCost = async (tq, b, by, { dry, fleet, ip }) => {
     await oneAtATime(tq);
     const type = await typeOf(tq, b.category);
     if (type.source === 'feed') no(`${type.label} is collected by the app (${type.source_note}), so it is not typed here. Typed as well, it would count twice.`);
@@ -399,6 +401,14 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        It shows: the VAT is then not 5% of that box. A bill can hold lines
        without VAT, so it is said and not refused. */
     if (vat > 0 && Math.abs(vat - net * 0.05) > 0.05) checks.push({ ok: false, text: `The VAT is ${(100 * vat / net).toFixed(1)}% of ${aed(net)}, and VAT is 5%. Check that ${aed(net)} is the amount before VAT.` });
+    /* A LOAN'S INSTALMENT IS NOT A LEASE. The value a car of ours loses is
+       already its cost (api/car_cost.js), so a payment typed as a lease on top
+       of it counts the same car twice. */
+    if (type.code === 'car_lease' && who.plate) {
+      const [h] = await tq(`SELECT h.held_as FROM car_holding h JOIN car_plate p ON p.car_id = h.car_id AND p.undone_at IS NULL AND p.plate = $1
+          WHERE h.undone_at IS NULL AND h.from_day <= $2::date ORDER BY h.from_day DESC, h.id DESC LIMIT 1`, [who.plate, from]);
+      if (h && ['owned', 'financed'].includes(h.held_as)) checks.push({ ok: false, text: `The car file says ${who.plate} is ${h.held_as === 'owned' ? 'owned' : 'bought with a loan'}, so its cost is the value it loses. An instalment typed here as well would count twice.` });
+    }
     const need = await second(tq, type, gross, billed);
     checks.push({ ok: !need.needs, text: need.why });
     const pic = await proof(tq, type, b, dry);
@@ -430,7 +440,8 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         + (dueOn ? ` It is due on ${dueOn}.` : '') + (answers ? ` It answers ${answers.label}.` : '')
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
-  }));
+  };
+  app.post('/api/costs/entry', write(recordCost));
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -537,7 +548,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   };
   Object.assign(costTools, { typeOf, oneAtATime, second, proof, bookDays, insert, chargeDriver });
 
-  app.post('/api/costs/approve', write(async (tq, b, by, { fleet, ip }) => {
+  const answerCost = async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
     const yes = b.answer === 'approve';
     if (!yes && b.answer !== 'refuse') no('Say whether you approve it or not.');
@@ -565,7 +576,8 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
     return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
-  }));
+  };
+  app.post('/api/costs/approve', write(answerCost));
 
   /* ── undoing a cost: a second entry, below zero ────────────────────── */
   const undo = async (tq, e, why, by, ip, { force = null } = {}) => {
@@ -797,7 +809,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -809,7 +821,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       if (m.kind === 'not_closed') continue;
       const t = types.get(m.category);
       const second1 = m.kind === 'second_person';
-      items.push({ profit, line: l.key, kind: m.kind, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
+      items.push({ profit, line: l.key, kind: m.kind, why: m.why ?? null, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
         plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
         by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
@@ -944,4 +956,14 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit);
+  return { recordCost, answerCost, actor, read, run, write, proof, second, supplierOf, oneAtATime };
 }
+
+/** The rules every write of the cost book keeps, for the car file, which is
+    typed by the same people with the same checks (api/car_routes.js): one name,
+    a check by default, one transaction, refusals in sentences, a picture or the
+    reason there is none, the second person above the limit. The routes are
+    declared on an app that keeps none of them; what comes back are the very
+    functions the cost book's own routes run. */
+export const costHands = ({ q, wrap, tx }) => costRoutes({ get() {}, post() {} }, { q, wrap, tx });
+export { no, missing, clash, text, reason, isDay, day, money, id, blank, aed, addDays, r2 };

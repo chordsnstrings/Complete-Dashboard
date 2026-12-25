@@ -150,6 +150,7 @@ import { netSplitRoutes } from './net_split_routes.js';
 import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
+import { carRoutes } from './car_routes.js';
 import { costRoutes } from './cost_routes.js';
 import { accidentRoutes } from './accident_routes.js';
 import { safetyRoutes } from './safety_routes.js';
@@ -6687,7 +6688,13 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     const lastEver = g.raws.map((r) => r.last_ever).filter(Boolean)
       .sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
     const trips = g.raws.reduce((n, r) => n + (Number(r.lifetime_trips) || 0), 0);
-    const sinceLast = g.raws.map((r) => Number(r.days_since_last_trip))
+    /* Number(null) is 0. A person matched to his bookings by name carries no
+       days at all, so the page said "0d ago" and "drove this week" beside
+       somebody whose last booking was a year old (13 people, UI audit
+       2026-12-20, compliance 1). No answer is null, never "today". Proved by
+       taking the null test out: test/papers_due.test.mjs, "no days is not
+       today", fails with 0. */
+    const sinceLast = g.raws.map((r) => (r.days_since_last_trip == null ? NaN : Number(r.days_since_last_trip)))
       .filter((n) => Number.isFinite(n)).sort((a, b) => a - b)[0] ?? null;
     const out = {
       person_id: g.person_id,
@@ -7979,6 +7986,9 @@ accidentRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The fleet's driving alerts, week by week (api/safety_routes.js). */
 safetyRoutes(app, { q, wrap });
 garageHistoryRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* The car file, papers, handovers and each car's own statement
+   (api/car_routes.js). */
+carRoutes(app, { q, wrap, F, W, range, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

@@ -148,7 +148,13 @@ const walk = async (ids, { width, scheme }) => {
       await page.waitForFunction(() => !document.querySelector('.m-deck .m-skel, .m-deck .skel'), null, { timeout: 15000 }).catch(() => errs.push('still loading'));
       /* A page sliding into place is not a page wider than the screen. */
       await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity), null, { timeout: 5000 }).catch(() => {});
-      got[id] = { ...(await measure(page, width)), errs };
+      /* A chart drawn before its box had a width takes the real one in the next
+         frame (charts.js whenLaidOut). On a busy machine the measure could land
+         between the two: a second look, half a second later, is the page a
+         reader sees. A figure that is still small then is small. */
+      let m = await measure(page, width);
+      if (m.small.length || m.wide.length) { await page.waitForTimeout(500); m = await measure(page, width); }
+      got[id] = { ...m, errs };
     }
     await page.close();
   }));

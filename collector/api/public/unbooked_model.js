@@ -75,6 +75,7 @@ export const PLACE_LABEL = label(PLACE_KINDS);
 
 /* How the driver came to be named, in the words the pages use everywhere. */
 export const NAMED_BY = Object.freeze({
+  handover: 'The car was handed to him, and to nobody else before it',
   bracketed: 'His booked trips are just before and just after it on this car',
   last_trip: 'He had the last Uber trip on this car before it',
   sole_custodian: 'He was the only driver on this car that day',

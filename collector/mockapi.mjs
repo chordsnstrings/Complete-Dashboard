@@ -12,6 +12,7 @@ import { mountCompanyMocks } from './mock_company.mjs';
 import { mountCostMocks } from './mock_costs.mjs';
 import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
+import { mountCarMocks } from './mock_cars.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
@@ -3055,10 +3056,11 @@ app.get('/api/vehicle/profile', (req, r) => {
       { platform: 'uber', doc_type: 'Vehicle Registration Form', status: 'ACTIVE',
         expires_at: new Date(Date.now() + (i === 1 ? -12 : 5 + i * 14) * 864e5).toISOString(),
         days_left: i === 1 ? -12 : 5 + i * 14 },
-      { platform: 'uber', doc_type: 'Insurance', status: 'ACTIVE',
-        expires_at: new Date(Date.now() + 220 * 864e5).toISOString(), days_left: 220 },
-      { platform: 'uber', doc_type: 'Vehicle Inspection', status: 'ACTIVE',
-        expires_at: new Date(Date.now() + 96 * 864e5).toISOString(), days_left: 96 },
+      /* The registration is the only car document any platform sends (measured
+         on production, 2026-12-25: 140 documents, every one of them a
+         Vehicle Registration Form, from Uber). An insurance and an
+         inspection stood here, and the car's Papers tab then said "nobody
+         sends the insurance" above one sent by Uber. */
     ],
     current_driver: { driver_name: drivers[i], driver_ext_id: `drv-${i}`, as_of: dayISO(0) },
   });
@@ -8804,15 +8806,16 @@ app.get('/api/playbook', (req, r) => {
     aed_modelled: rate && a.ceiling && /bookings/.test(a.ceiling_unit || '')
       ? Math.round(a.ceiling * rate) : null });
   const actions = [
+    /* The cars Papers due names, so this list and that page agree here too
+       (api/papers.js papersToRenew; 2026-12-25). */
     mk({ id: 'renew_documents', group: 'Protect', horizon: 'today',
-      due: 'Within 7 days', title: 'Renew documents on 8 cars',
-      why: '8 cars can no longer work legally once their documents lapse this week. 19 more have a document expiring within 45 days.',
-      basis: 'vehicle_document rows with an expiry date inside 45 days, counted in the database rather than '
-        + 'from a capped list, because this tile makes a claim about whether a car may legally drive.',
+      due: 'Today', title: 'Renew documents on 6 cars',
+      why: '2 cars cannot legally work today: a paper is past its date. 4 cars can no longer work legally once their documents lapse this week.',
+      basis: 'Every car paper that is past its date or runs out inside the warning, as the Papers due page reads them.',
       direction: 'protect',
-      size: 8, size_unit: 'cars', ceiling: 8 * median, ceiling_unit: 'bookings/month at stake',
+      size: 6, size_unit: 'cars', ceiling: 6 * median, ceiling_unit: 'bookings/month at stake',
       aed_measured: null, certainty: 'measured', effort: 'low', link: '#compliance',
-      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, doc_type: 'Vehicle Registration Form', expires_at: `2026-08-${25 + (i % 5)}`, days_left: 3 + i })) }),
+      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, doc_type: 'Registration', expires_at: i < 2 ? null : new Date(Date.now() + (i + 1) * 864e5).toISOString().slice(0, 10), days_left: i < 2 ? null : i + 1, expired: i < 2, held_by: null })) }),
     mk({ id: 'collect_receivables', group: 'Collect', horizon: 'this week',
       title: 'Collect Accounts Receivable from 44 accounts',
       why: '458 bookings in this window settle on account or against salary rather than at the kerb. The '
@@ -10421,6 +10424,8 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
 const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
+/* The car file (mock_cars.mjs): on the same plates as every page above. */
+mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */
 mountTeslaMocks(app, { plates: [plates[0], plates[2]] });
 app.get(/^\/api\//, (_, r) => r.json([]));

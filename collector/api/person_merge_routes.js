@@ -35,6 +35,7 @@ import { followPersonFold } from '../src/charging_links.js';
 import { followCategoryFold } from '../src/driver_category.js';
 import { followCaseFold } from '../src/unbooked_cases.js';
 import { followAccidentFold } from '../src/accident_links.js';
+import { followCarFold } from '../src/car_file.js';
 
 const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
 
@@ -130,6 +131,7 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       /* …and the accidents, the parts of them asked for, and the accident
          visits to a garage. */
       await followAccidentFold(tq, keep, [drop]);
+      await followCarFold(tq, keep, [drop]);
       /* The dropped row goes only once nothing points at it. */
       await tq(`DELETE FROM driver WHERE id = $1`, [drop]);
       return { moved: moving.length,

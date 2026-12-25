@@ -393,6 +393,12 @@ function setHeader(detail) {
       : 'What happened, the claim, and who bears the cost';
     crumb.innerHTML = `<a href="${href('accidents')}">${esc(viewLabel('accidents'))}</a><span>/</span><b>${esc(name)}</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'handover' && state.param) {
+    const name = detail?.title || (state.param === 'new' ? 'Record a handover' : 'One handover');
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.param === 'new' ? 'Filled in beside the car, with both drivers there' : 'Who gave the car to whom, in what state, and what it changes';
+    crumb.innerHTML = `<a href="${href('handover')}">${esc(viewLabel('handover'))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'notfound') {
     /* Named here for the same reason #performer and #trip are, and for a
        sharper one: the fall-through below takes VIEWS[0], so an address that
@@ -506,6 +512,10 @@ const V = {};
    an already-queued timer, and a frame was painted in between 18 times in
    300 (the review of 2026-10-27). */
 const PAGE_OF = {
+  compliance: './papersdue.js',
+  handover: './handover.js',
+  'profit-car': './profitcar.js',
+  'record-car': './recordcar.js',
   'driver-category': './drivercategory.js',
   'car-health': './carhealth.js',
   'garage-visit': './garagevisit.js',
@@ -537,7 +547,6 @@ const PAGE_OF = {
   charging: './charging.js',
   cohort: './cohort.js',
   compare: './compare.js',
-  compliance: './papersdue.js',
   corporate: './corporate.js',
   corridors: './corridors.js',
   coverage: './coverage.js',
@@ -778,6 +787,11 @@ V.trips = async (root) => (await page('trips')).renderTrips(root);
 V.receipts = async (root) => (await page('receipts')).renderReceipts(root);
 V.feeds = async (root) => (await page('feeds')).renderFeeds(root);
 V['off-road'] = async (root) => (await page('off-road')).renderOffRoad(root);
+V.compliance = async (root) => (await page('compliance')).renderPapersDue(root);
+/* #handover, #handover/new and #handover/<number>. */
+V.handover = async (root) => (await page('handover')).renderHandover(root, state.param);
+V['profit-car'] = async (root) => (await page('profit-car')).renderProfitCar(root);
+V['record-car'] = async (root) => (await page('record-car')).renderRecordCar(root, state.param);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
@@ -916,9 +930,6 @@ V.unauthorized = async (root) => (await page('unauthorized')).renderUnauthorized
 V.live = async (root) => (await page('live')).renderRightNow(root);
 
 V.insights = async (root) => (await page('insights')).renderInsights(root);
-
-/* Licences and vehicle papers, soonest first (papersdue.js). */
-V.compliance = async (root) => (await page('compliance')).renderPapersDue(root);
 
 /* Collection health, ./sources.js; what each run says, ./source_health.js. */
 V.sources = async (root) => (await page('sources')).renderSources(root);

@@ -29,6 +29,8 @@ import { monthlyReportRun } from './monthly_report.js';
 import { getConfig as accessConfig } from '../api/access/service.js';
 import { dataRetentionPass } from './data_retention.js';
 import { carDayStateTick } from './car_day_state.js';
+import { carFileTick } from './car_file.js';
+import { pgTx } from '../api/tx.js';
 
 /* The driver messages by SMS (src/driver_sms.js). Each run is safe to
    repeat — every decision is a row keyed on what it is about — so a restart
@@ -574,6 +576,13 @@ async function main() {
       .catch((e) => log.error('scheduler', 'car day state', { err: String(e) }));
     setTimeout(carDays, 17 * 60_000);
     cron.schedule('55 22 * * *', carDays);
+    /* A car is its VIN, whatever plate it carries (src/car_file.js): new cars
+       and changed plates, brought up to date once an hour and two minutes
+       after the worker starts. A few hundred small rows. */
+    const carFile = () => carFileTick(pgTx(pool), log)
+      .catch((e) => log.error('scheduler', 'car file', { err: String(e) }));
+    setTimeout(carFile, 2 * 60_000);
+    cron.schedule('37 * * * *', carFile);
     /* Honour on-demand runs queued from the Settings page.
        One job at a time, claimed atomically. The previous version read a
        single source_state key, so two requests arriving close together meant

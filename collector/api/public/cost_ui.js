@@ -60,8 +60,8 @@ export async function sendFile(path, bytes, about) {
 /* ── the picture of the bill ───────────────────────────────────────────────
    Made smaller here and kept in the store cash hand-ins use. Pictures only:
    that store takes no PDF. When there is none, one sentence says why. */
-export function proofField(form, { need = true, hint = null } = {}) {
-  const pick = input(form, need ? 'Picture of the bill' : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. This store does not take a PDF.' });
+export function proofField(form, { need = true, hint = null, label = 'Picture of the bill' } = {}) {
+  const pick = input(form, need ? label : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. This store does not take a PDF.' });
   pick.accept = 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });

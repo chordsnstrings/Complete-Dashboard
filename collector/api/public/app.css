@@ -3577,6 +3577,7 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .tbl .depinput { min-width: 9em; }
 .tbl .opencell, .tbl .salcell { text-align: right; font-variant-numeric: tabular-nums; }
 .depactions .btn { min-height: 44px; padding: 0 18px; }
+.depactions a.btn { display: inline-flex; align-items: center; justify-content: center; }
 
 @media (max-width: 560px) {
   /* The form fills the column and the actions become full-width, because a
@@ -3891,3 +3892,11 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .lv-now{margin:0;font-size:var(--t7);flex:1 1 220px;min-height:1.5em}
 .lv-st[data-s="silent"],.lv-st[data-s="none"],.lv-st[data-s="stale"]{color:var(--grey-strong)}
 .lv-st[data-s="trip"]{font-weight:600}
+/* A handover (handover.js): pictures side by side, a box to sign in, and one
+   framed group for each mark so its four questions read as one mark. */
+.ho-pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.ho-pics figure{margin:0}
+.ho-pics figcaption{margin-top:4px;font-size:var(--t5);color:var(--grey-strong)}
+.ho-pic{display:block;width:100%;max-width:260px;height:130px;object-fit:cover;border:1px solid var(--rule);background:#fff}
+.ho-sign{display:block;width:100%;max-width:420px;height:126px;border:1px solid var(--grey-strong);background:#fff;touch-action:none;cursor:crosshair}
+.ho-mark{border-left:2px solid var(--rule);padding:4px 0 10px 14px;margin-bottom:12px}

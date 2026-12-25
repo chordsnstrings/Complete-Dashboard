@@ -585,6 +585,8 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'monthly-totals', 'salik-statement', 'record-cost', 'missing',
   /* Company money: a balance of today, and a month chosen on the page. */
   'suppliers', 'bank-match', 'month-close',
+  /* The car file is each car as it stands today, and the rules by their date. */
+  'record-car',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A

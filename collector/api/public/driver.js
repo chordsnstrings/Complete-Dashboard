@@ -354,7 +354,7 @@ async function unbookedOnBars(barsHost, host, id, prof) {
   const said = !rides.length
     ? `No journey that no channel booked names this person, or lists them among those who held the car, in this window. ${esc(coverageWords(res.coverage))}`
     : esc(`Journeys no channel booked, on the cars this person held: ${countOf(named.length, 'ride')} where they are named beside it`
-      + (named.length ? ` (${[['bracketed', 'by time'], ['last_trip', 'by the last trip on the car'], ['sole_custodian', 'by day-custody alone']]
+      + (named.length ? ` (${[['handover', 'by a handover'], ['bracketed', 'by time'], ['last_trip', 'by the last trip on the car'], ['sole_custodian', 'by day-custody alone']]
         .filter(([t]) => byTier(t)).map(([t, w2]) => `${byTier(t)} ${w2}`).join(', ')})` : '')
       + (mixed ? `, ${mixed === 1 ? 'one of them' : `${mixed} of them`} named by one sensor reading and one of several by the other` : '')
       + ` — and ${countOf(cand.length, 'ride')} where they are one of several who held the car. These are inferences from the booking record, never a record of who drove. `

@@ -379,7 +379,10 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
        a tool matching a payload field to a column on the WORDS of the
        heading then attributed one endpoint's figure to another's column.
        The key is the fact; the label is the writing. */
-    const dk = c.key ? ` data-key="${esc(c.key)}"` : '';
+    const dk = (c.key ? ` data-key="${esc(c.key)}"` : '')
+      /* A column whose rule needs a sentence carries it in the header's hover;
+         the page that uses it also prints the sentence, for a touch screen. */
+      + (c.hint ? ` title="${esc(c.hint)}"` : '');
     return sortable && c.key
       ? `<th class="${cls}"${dk} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
         + `${esc(c.label)}${mark}</button></th>`
@@ -869,6 +872,7 @@ export const custody = (r, { title = null, hrefFor = null } = {}) => {
 /* How an unexplained journey's driver was named (api/unauthorized_routes.js
    attribution tiers). Used by ./segments.js and the phone's Today. */
 export const TIER_LABEL = {
+  handover: 'The car was handed to him',
   bracketed: 'Proven by trip times',
   last_trip: 'Last driver on the car (fleet rule)',
   sole_custodian: 'Only driver of the car that day',
@@ -879,9 +883,9 @@ export const TIER_LABEL = {
    2026-12-24): a name from the driver's own trip times, a name from the
    operator's rule and a name from who had the car that day were drawn with
    the same weight. */
-export const TIER_STRENGTH = { bracketed: 'Proven', last_trip: 'Rule', sole_custodian: 'Inferred' };
+export const TIER_STRENGTH = { handover: 'Recorded', bracketed: 'Proven', last_trip: 'Rule', sole_custodian: 'Inferred' };
 /* Room for four words in a table cell, and the cell has a name beside it. */
-export const TIER_SHORT = { bracketed: 'by trip times', last_trip: 'last on the car',
+export const TIER_SHORT = { handover: 'by a handover', bracketed: 'by trip times', last_trip: 'last on the car',
   sole_custodian: 'only driver that day', ambiguous: 'one of several', unknown: 'nobody' };
 
 export const custodyText = (r, { max = 1 } = {}) => {
