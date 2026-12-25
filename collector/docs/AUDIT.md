@@ -3606,6 +3606,11 @@ Read-only, on production before Stage 1 and on the new front end over production
 **Left on #compare:** the line under the title and At a glance both give the bookings of the two days. One should go
 when the page is next touched.
 
+**The phone, all 133 routes at 390 px, light and dark, on the mock:** no blank page, nothing wider than the screen, no
+clipped text. Left: a colour with no arrow on the car page's target line, "unauthorized" pills told by colour, and two
+sparse columns (#driver Territory "Nights", #vehicle Safety "Clip"). The errors it lists are pictures this machine
+cannot fetch.
+
 **On production, for the stage that rebuilds the page:**
 
 | Page | Finding |

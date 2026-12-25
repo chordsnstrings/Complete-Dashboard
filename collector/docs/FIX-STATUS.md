@@ -9234,7 +9234,11 @@ the menu, "the new money is perfect."
 **Proof.** Suites for each part: arkiv_today 75/0, where_money 145/0, page_contract 86/0, arkiv_skin 117/0, tokens 150/0,
 target_hours 69/0, target_month 60/0, phone_arkiv 254/0. Taking a fix out makes its check fail: the field look, the
 warning word, two ages on one page, wallet days (three ways), licence findings (three ways), the advance-limit override,
-the date style, the UTC today, the daily average, the rank bar's ink. The full suite: see the end of this entry.
+the date style, the UTC today, the daily average, the rank bar's ink. The full suite on `a1b8b62`,
+browser included: 486 files, 18,797 assertions, two files failing, both fixed since (`6bfb603`) and green: arkiv_finance
+read the header strip's own statement in place of the page's, and #deposits printed "AED 5" among amounts with fils.
+access_pages needs a Postgres this machine lacks, and truncation fails in months of 30 days; both failed before this work.
+CI is green on `6bfb603`.
 
 **schema_v148** keeps each PowerDrive wallet's balance by the day. It has to be live before 1 January 2027: PowerDrive
 gives only the balance now, so a day not kept cannot be read back.
