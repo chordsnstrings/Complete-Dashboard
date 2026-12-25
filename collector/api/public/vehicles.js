@@ -54,6 +54,7 @@ export async function renderVehicles(root) {
   const perKm = panel(`${T.NET_REVENUE} per booked km: the twelve lowest cars`, 'Cars with 100 booked km or more.', 'veh-perkm');
   pair(dots, perKm);
   const tbl = panel('Every car in service', 'Click a column to rank by it. Click a row to open the car.', 'veh-list');
+  tbl.panel.classList.add('wide-list');
   root.append(tbl.panel);
   const ho = panel('Idle time between drivers', 'How long a car stood still between one driver’s last drop-off and the next driver’s first pickup.', 'veh-handover');
   root.append(ho.panel);
@@ -244,16 +245,19 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
   p.panel.insertBefore(bar, p.body);
   const car = { label: 'Car', key: 'plate', render: (r) => `${entity('vehicle', r.plate, r.plate)}<br><span class="dim">${esc(names(r))}</span>` };
   const driver = { label: 'Last driver', key: 'current_driver', sortValue: (r) => (r.current_driver || '').toLowerCase() || null,
-    render: (r) => custodyAsOf(r.current_driver ? { name: r.current_driver, id: r.current_driver_id, day: r.current_driver_as_of || r.driver_as_of } : null) };
+    render: (r) => `<span class="wl-name">${custodyAsOf(r.current_driver ? { name: r.current_driver, id: r.current_driver_id, day: r.current_driver_as_of || r.driver_as_of } : null)}</span>` };
   const last = { label: 'Last booking', key: 'last_trip', sortValue: (r) => { const t = r.last_trip || r.last_trip_ever; return t ? Date.parse(t) : null; },
     render: (r) => (r.last_trip || r.last_trip_ever ? dateStr(r.last_trip || r.last_trip_ever) : absent('no booking on this car in the whole record')) };
   const v = (key, why, d = null) => (r) => (r[key] == null ? absent(typeof why === 'function' ? why(r) : why) : d == null ? amt(r[key]) : fmt(r[key], d));
   const chWhy = !ch ? 'the charging record did not load' : ch.why || null;
   const COLS = {
-    revenue: [car, driver,
+    /* The figure the list is ranked on stands beside the car: fifth, it was off
+       the screen at 390 px and the order could not be read. */
+    revenue: [car,
+      { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
+      driver,
       { label: 'Trips', key: 'trips_done', num: true, render: (r) => fmt(r.trips_done) },
       { label: 'Booked km', key: 'booked_km', num: true, render: v('booked_km', 'no trip on this car carries a distance', 0) },
-      { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross_revenue', num: true, render: v('gross_revenue', (r) => r.net_why) },
       { label: 'Per booked km (AED)', key: 'net_per_km', num: true, render: v('net_per_km', (r) => (r.gross_revenue > 0 && r.net_revenue == null ? r.net_why : 'no revenue, or no booked distance')) },
       { label: `${T.CHARGING_COST} (AED)`, key: 'charging', num: true, absent: chWhy || 'no PowerDrive charge was put on any of these cars',
