@@ -261,5 +261,9 @@ console.log('\n8. fines');
   check('the company pays: a cost of the car in its own month', h.status === 200 && close(veh(end).value, (veh(before).value || 0) - 1500), [h, veh(end).value]);
   const l = await get('/api/fines'); check('the list says who pays each', l.rows.length === 2 && l.totals.open === 0 && close(l.totals.driver, 600) && close(l.totals.company, 1500), l.totals);
 }
+{
+  const c = await save('/api/pay/switch', { shown: false, why: 'Paid for now' }, 'x', 'owner@example.test'); const [n] = await q(`SELECT count(*)::int AS n FROM driver_ledger_standing WHERE type_code = 'salary'`);
+  check('closing the switch says that salary lines already written can still be read', n.n > 0 && c.body.sentence.includes(`${n.n} salary line`) && /still be read there/.test(c.body.sentence), c);
+}
 console.log(`\n${fail ? '✗' : '✓'} pay_run: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

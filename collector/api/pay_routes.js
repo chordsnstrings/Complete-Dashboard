@@ -157,7 +157,11 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const why = reason(b.why);
     await tq(`INSERT INTO pay_switch (shown, why, set_by) VALUES ($1, $2, $3)`, [b.shown, why, by]);
     await audit(tq, { by, ip, action: 'pay_switch', why, payload: { shown: b.shown } });
-    return { shown: b.shown, sentence: b.shown ? 'Pay by driver is shown to everybody who can open this app, with or without signing in, until you turn it off or signing in is required.' : 'Pay by driver is no longer shown. It opens by itself when signing in is required.' };
+    /* What a run wrote is on the drivers' own accounts, and those pages are not
+       behind this switch: closing it does not take a salary line back. Four
+       addresses still answered one after the switch was off (2026-12-26). */
+    const [on] = b.shown ? [{ n: 0 }] : await tq(`SELECT count(*)::int AS n FROM driver_ledger_standing WHERE type_code = 'salary'`);
+    return { shown: b.shown, sentence: b.shown ? 'Pay by driver is shown to everybody who can open this app, with or without signing in, until you turn it off or signing in is required.' : `Pay by driver is no longer shown. It opens by itself when signing in is required.${on.n ? ` ${on.n} salary ${on.n === 1 ? 'line' : 'lines'} already on driver accounts can still be read there and on Monthly payroll.` : ''}` };
   }));
 
   /* ── a month so far, driver by driver ──────────────────────────────── */
