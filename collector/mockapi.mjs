@@ -1055,6 +1055,13 @@ const dailyFor = (id) => {
   if (!dailyMade.has(seed)) dailyMade.set(seed, makeDaily(seed));
   return dailyMade.get(seed);
 };
+/* The days of the dates asked for, as the real routes answer. Dates that hold
+   none of the practice days (a test asking for a month long gone) get them all,
+   because this server has no other past. */
+const dailyIn = (req) => {
+  const all = dailyFor(req.query.id), f = req.query.from || '', t = req.query.to || '9999', d = all.filter((x) => x.day >= f && x.day <= t);
+  return d.length ? d : all;
+};
 const makeDaily = (seed) => {
   const out = [];
   for (let b = DAYS; b >= 0; b--) {
@@ -1541,13 +1548,14 @@ app.get('/api/driver/profile', (req, r) => {
 });
 
 app.get('/api/driver/kpis', (req, r) => {
-  const i = idIndex(req.query.id), d = dailyFor(req.query.id);
+  const i = idIndex(req.query.id), d = dailyIn(req);
   const trips = d.reduce((a, x) => a + x.trips, 0);
+  const T = tripsOf(req), gross = grossOf(req), priced = T.filter((t) => t.has_fare).length;
   r.json({
     trips, days_worked: d.length, km: Math.round(d.reduce((a, x) => a + x.km, 0)),
     // avg() skips NULLs on the real endpoint, so avg_km has its own denominator.
     avg_km: 11.4,
-    revenue: Math.round(d.reduce((a, x) => a + x.revenue, 0)), avg_fare: 34.2,
+    revenue: gross, avg_fare: priced ? +(gross / priced).toFixed(2) : null,
     completion_pct: +(100 * d.reduce((a, x) => a + x.completed, 0) / trips).toFixed(1),
     cancel_pct: +(100 * d.reduce((a, x) => a + x.cancelled, 0) / trips).toFixed(1), avg_minutes: 17.4,
     /* The numerators beside the rates, and the denominators the money and
@@ -1555,7 +1563,7 @@ app.get('/api/driver/kpis', (req, r) => {
        a figure the reader has to take on trust. */
     outcome_n: trips, completed: d.reduce((a, x) => a + x.completed, 0),
     not_completed: d.reduce((a, x) => a + x.cancelled, 0),
-    bookings: trips, priced_trips: Math.round(trips * 0.4),
+    bookings: trips, priced_trips: priced,
     trips_with_distance: trips,
     // The distance of the PRICED trips, which is the only denominator revenue
     // per km can honestly have.
@@ -1730,7 +1738,7 @@ app.get('/api/driver/kpis', (req, r) => {
   });
 });
 
-app.get('/api/driver/daily', (req, r) => r.json(dailyFor(req.query.id)));
+app.get('/api/driver/daily', (req, r) => r.json(dailyIn(req)));
 
 /* The day as it was actually spent. The fixture makes all three states
    reachable: normal jobs with gaps between them, one booking with no dropoff
@@ -1806,7 +1814,7 @@ app.get('/api/driver/standing', (req, r) => {
      other row is deliberately not, so a browser test cannot pass by only ever
      rendering one branch. */
   const N = 56;
-  const d = dailyFor(req.query.id), sum = (f) => d.reduce((a, x) => a + f(x), 0);
+  const d = dailyIn(req), sum = (f) => d.reduce((a, x) => a + f(x), 0);
   const n = sum((x) => x.trips);
   const mk = (key, label, value, percentile, median, tied = 1) =>
     ({ key, label, value, percentile, median, tied, population: N });
@@ -2276,7 +2284,7 @@ app.get('/api/driver/territory', (req, r) => {
      other tabs count (Stage 5, 2026-12-25: this answered 317 pickups beside
      an Overview of 279 bookings). Eight areas by weight, the first taking
      what rounding leaves. */
-  const D = dailyFor(req.query.id);
+  const D = dailyIn(req);
   const N = D.reduce((a, d) => a + d.trips, 0), C = D.reduce((a, d) => a + d.completed, 0);
   const share = (total, i) => Math.floor(total * [0, 0.17, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06][i]);
   const parted = (total) => { const xs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => share(total, i)); xs[0] = total - xs.reduce((a, b) => a + b, 0); return xs; };
@@ -2348,7 +2356,7 @@ app.get('/api/driver/movement', (req, r) => {
   /* The driver's own worked days (they were ten fixed days of November beside
      tabs that end today), and a tracker that went quiet three working days
      ago: those days were worked and driven, and nobody measured them. */
-  const D = dailyFor(req.query.id);
+  const D = dailyIn(req);
   const days = D.map((d, i) => {
     const day = d.day;
     if (i >= D.length - 3) {
@@ -2399,7 +2407,7 @@ app.get('/api/driver/movement/track', (req, r) => {
   const P = [['Dubai International Airport', 25.2532, 55.3657], ['Al Garhoud', 25.2410, 55.3480], ['Deira', 25.2660, 55.3200],
     ['Business Bay', 25.1850, 55.2710], ['Downtown Dubai', 25.1960, 55.2760], ['Dubai Marina', 25.0780, 55.1390]];
   const days = []; const stops = []; const drives = []; const routes = [];
-  const worked = dailyFor(req.query.id).map((d) => d.day);
+  const worked = dailyIn(req).map((d) => d.day);
   const read = worked.slice(0, -3).slice(-7), quiet = worked.slice(-3); // the tracker went quiet three working days ago
   for (let i = 0; i < 7; i += 1) {
     const day = read[i];
@@ -2442,21 +2450,18 @@ app.get('/api/driver/movement/track', (req, r) => {
     basis: 'The path is the tracker’s own fixes inside the hours the car was the driver’s, one tracker per car.' });
 });
 
-app.get('/api/driver/mix', (req, r) => r.json({
-  distance: [{ label: '0–3 km', ord: 1, n: 44, revenue: 900, avg_fare: 20.4 },
-    { label: '3–7 km', ord: 2, n: 96, revenue: 2600, avg_fare: 27.1 },
-    { label: '7–15 km', ord: 3, n: 78, revenue: 3100, avg_fare: 39.7 },
-    { label: '15–30 km', ord: 4, n: 36, revenue: 2400, avg_fare: 66.6 },
-    { label: '30–60 km', ord: 5, n: 12, revenue: 1500, avg_fare: 125.0 },
-    { label: '60 km+', ord: 6, n: 2, revenue: 420, avg_fare: 210.0 }],
-  product: [{ label: 'UberX', n: 198, revenue: 6100 }, { label: 'Comfort', n: 52, revenue: 2900 },
-    { label: 'Uber Black', n: 18, revenue: 1900 }],
-  payment: [{ label: 'card', n: 214, revenue: 8200 }, { label: 'cash', n: 44, revenue: 1600 },
-    { label: 'uber_wallet', n: 10, revenue: 380 }],
-  status: [{ label: 'completed', n: 258, revenue: 9800 }, { label: 'rider_cancelled', n: 7, revenue: 0 },
-    { label: 'driver_cancelled', n: 3, revenue: 0 }],
-  platform: [{ label: 'uber', n: 250, revenue: 9200 }, { label: 'yango', n: 18, revenue: 700 }],
-}));
+/* The same bookings again, counted by what they have in common, so the counts
+   here add up to the driver's bookings and the fares to his Gross Revenue. */
+app.get('/api/driver/mix', (req, r) => {
+  const all = tripsOf(req);
+  const by = (f) => { const m = new Map();
+    for (const t of all) { const k = f(t), g = m.get(k) || { label: k, n: 0, revenue: 0, priced: 0 }; g.n++; if (t.price != null) { g.revenue += t.price; g.priced++; } m.set(k, g); }
+    return [...m.values()].map((g) => ({ label: g.label, n: g.n, revenue: +g.revenue.toFixed(2), avg_fare: g.priced ? +(g.revenue / g.priced).toFixed(1) : null })).sort((x, y) => y.n - x.n); };
+  const BANDS = [[3, '0–3 km'], [7, '3–7 km'], [15, '7–15 km'], [30, '15–30 km'], [60, '30–60 km'], [Infinity, '60 km+']];
+  const ord = (label) => BANDS.findIndex((x) => x[1] === label) + 1;
+  r.json({ distance: by((t) => BANDS.find((x) => t.distance_km < x[0])[1]).map((g) => ({ ...g, ord: ord(g.label) })).sort((x, y) => x.ord - y.ord),
+    product: by((t) => t.product), payment: by((t) => t.payment_type), status: by((t) => t.status), platform: by((t) => t.platform) });
+});
 
 app.get('/api/driver/earnings', (req, r) => {
   const i = idIndex(req.query.id);
@@ -2494,13 +2499,13 @@ app.get('/api/driver/earnings', (req, r) => {
 app.get('/api/driver/quality', (req, r) => {
   const i = idIndex(req.query.id);
   /* The reasons add up to the cancellations the other tabs count. */
-  const lost = dailyFor(req.query.id).reduce((a, d) => a + d.cancelled, 0), rider = Math.ceil(lost * 0.7);
+  const lost = dailyIn(req).reduce((a, d) => a + d.cancelled, 0), rider = Math.ceil(lost * 0.7);
   r.json({
     // Which platform said it: the four channels do not share a status
     // vocabulary, so a bare status with no platform beside it is ambiguous.
     cancels: [{ platform: 'uber', status: 'rider_cancelled', n: rider, pct: +(100 * rider / lost).toFixed(1) },
       { platform: 'bolt', status: 'client_did_not_show', n: lost - rider, pct: +(100 * (lost - rider) / lost).toFixed(1) }].filter((c) => c.n),
-    cancel_daily: dailyFor(req.query.id).map((d) => ({ day: d.day, cancelled: d.cancelled, trips: d.trips })),
+    cancel_daily: dailyIn(req).map((d) => ({ day: d.day, cancelled: d.cancelled, trips: d.trips })),
     /* One of them is the tracker complaining about its own wiring, marked as
        such by the server so the tile above does not count it as this person's
        driving. */
@@ -2527,44 +2532,49 @@ app.get('/api/driver/quality', (req, r) => {
   });
 });
 
-/* Paged, like the real one. 640 trips behind a 500-row page, so the "load the
-   next N" control and the "500 of 640 loaded" caption are both reachable from
-   the fixture — a mock that always returns everything cannot exercise the one
-   branch this endpoint exists to have. */
+/* THE SAME WORK, BOOKING BY BOOKING. The list used to be 640 rides of its own,
+   beside a page that said 286: the practice driver's bookings are now the days
+   of dailyIn() taken apart, and their fares add up to the Gross Revenue of the
+   statement, so every tab of this driver tells one story here as it does on the
+   real routes. One ride in seven waits for Uber's fare, one day in eleven has a
+   day figure that a finer report replaced, one in seven no day figure at all:
+   the three things the Gross Revenue cell can say. Paged like the real one. */
+const tripsMade = new Map();
+const tripsOf = (req) => {
+  const seed = idIndex(req.query.id), d = dailyIn(req), key = [seed, d.length, d[0]?.day, d.at(-1)?.day, req.query.from, req.query.to].join('|');
+  if (tripsMade.has(key)) return tripsMade.get(key);
+  const FROM_TO = [['Dubai Marina', 'Marina Walk - Dubai Marina - Dubai - United Arab Emirates'], ['Downtown Dubai', 'Sheikh Mohammed bin Rashid Blvd - Downtown Dubai - Dubai - United Arab Emirates'],
+    ['Deira', 'Al Rigga Rd - Deira - Dubai - United Arab Emirates'], ['Dubai International Airport', 'Terminal 3 - Dubai International Airport - Dubai - United Arab Emirates'],
+    ['Business Bay', 'Bay Square - Business Bay - Dubai - United Arab Emirates'], ['Al Barsha', 'Sheikh Zayed Rd - Al Barsha - Dubai - United Arab Emirates']];
+  const all = []; let n = 0;
+  for (const x of d) {
+    for (let i = 0; i < x.trips; i++, n++) {
+      const lost = i < x.cancelled, at = Date.parse(`${x.day}T02:30:00Z`) + i * 48 * 60e3 + (n % 7) * 60e3;
+      const platform = n % 9 === 0 ? 'yango' : 'uber', waiting = !lost && platform === 'uber' && n % 7 === 3;
+      const [f, t] = [FROM_TO[n % 6], FROM_TO[(n * 5 + 3) % 6]];
+      all.push({ platform, external_id: `t-${seed}-${n}`, requested_at: new Date(at).toISOString(), ended_at: lost ? null : new Date(at + (14 + (n % 23)) * 60e3).toISOString(),
+        plate: plates[(seed + (n % 40 === 0 ? 1 : 0)) % plates.length], pickup_addr: f[1], dropoff_addr: t[1], pickup_area: f[0], dropoff_area: t[0],
+        distance_km: +(x.km / x.trips).toFixed(1), duration_s: null,
+        /* `status` is each platform's own word; `outcome` is the one meaning. */
+        status: lost ? 'rider_cancelled' : 'completed', outcome: lost ? 'not_completed' : 'completed', is_booking: true, has_fare: !lost && !waiting,
+        product: ['Electric', 'Comfort', 'Black'][n % 3], payment_type: ['braintree', 'cash', 'apple_pay', 'cash', 'braintree'][n % 5], price: null, currency: 'AED', local_day: x.day,
+        w: 1 + (n % 5) / 4 });
+    }
+  }
+  const gross = grossOf(req), sold = all.filter((t) => t.has_fare), W = sold.reduce((a, t) => a + t.w, 0); let left = gross;
+  sold.forEach((t, i) => { t.price = i === sold.length - 1 ? +left.toFixed(2) : +((gross * t.w) / W).toFixed(2); left -= t.price; });
+  all.forEach((t) => { delete t.w; });
+  all.reverse();
+  tripsMade.set(key, all);
+  return all;
+};
 app.get('/api/driver/trips', (req, r) => {
-  const seed = idIndex(req.query.id);
-  const TOTAL = 640;
+  const all = tripsOf(req), TOTAL = all.length;
   const limit = Math.min(+req.query.limit || 200, 1000);
   const offset = Math.max(0, +req.query.offset || 0);
-  const all = Array.from({ length: TOTAL }, (_, n) => ({
-    platform: n % 9 === 0 ? 'yango' : 'uber', external_id: `t-${seed}-${n}`,
-    requested_at: new Date(Date.now() - n * 27e5).toISOString(),
-    ended_at: new Date(Date.now() - n * 27e5 + 12e5).toISOString(),
-    plate: plates[seed % plates.length],
-    pickup_addr: ['Dubai Marina - Marina Walk', 'Downtown Dubai - Burj Park', 'Deira - Al Rigga'][n % 3],
-    dropoff_addr: ['Business Bay - Bay Square', 'DXB Terminal 3', 'Al Barsha - MoE'][n % 3],
-    distance_km: +rnd(2, 34).toFixed(1), duration_s: Math.round(rnd(400, 2600)),
-    status: n % 17 === 0 ? 'rider_cancelled' : 'completed',
-    /* The normalised columns the table actually reads. `status` is each
-       provider's own word — Bolt says 'finished' for a success — and a row
-       carrying only that forces the render layer to re-derive the meaning. */
-    outcome: n % 17 === 0 ? 'not_completed' : 'completed',
-    is_booking: true, has_fare: n % 5 !== 1,
-    product: ['UberX', 'Comfort', 'Uber Black'][n % 3], payment_type: n % 5 === 0 ? 'cash' : 'card',
-    price: n % 5 === 1 ? null : +rnd(18, 140).toFixed(2), currency: 'AED',
-    /* Formed in SQL on the real route (to_char), so it is a string here too —
-       a Date would let the client's join key differ between mock and live. */
-    local_day: dubaiDayOf(new Date(Date.now() - n * 27e5)),
-  }));
   const rows = all.slice(offset, offset + limit);
-  /* The money a day's unpriced trips are part of, as api/driver_routes.js
-     returns it: one entry per (platform, day) in the WINDOW, not in the page.
-     Over `all` and not `rows` for that reason — the real route computes it
-     from the same predicate as the count, so a second page of trips brings no
-     new days, and a client that assumed otherwise would pass here and fail on
-     production. Deliberately not every day carries money: one in eleven has a
-     grain_reason instead and one in seven has nothing at all, which are the
-     other two branches the Fare cell renders. */
+  /* One entry per (platform, day) of the WINDOW, not of the page, as the real
+     route has it. */
   const seen = new Map();
   for (const t of all) {
     const k = `${t.platform}|${t.local_day}`;
@@ -2579,14 +2589,14 @@ app.get('/api/driver/trips', (req, r) => {
         + 'so counting both would state the same money twice.' }
     : i % 7 === 6
       ? d                                     // a day nothing reported at all
-      : { ...d, earnings: +(d.trips * rnd(38, 96)).toFixed(2), cash_earnings: +rnd(0, 60).toFixed(2) }));
+      : { ...d, earnings: +(d.trips * (38 + (i % 9) * 6.4)).toFixed(2), cash_earnings: 0 }));
   r.json({ rows, total: TOTAL, shown: rows.length, offset, limit, days,
     truncated: offset + rows.length < TOTAL });
 });
 
 app.get('/api/driver/custody', (req, r) => {
   // 60 of 256 rows reached the Activity tab with nothing saying so.
-  const rows = dailyFor(req.query.id).slice().reverse().map((d) => ({
+  const rows = dailyIn(req).slice().reverse().map((d) => ({
     day: d.day, plate: d.plates, platform: 'uber', trips: d.trips, km: d.km, revenue: d.revenue,
     first_trip_at: d.first_trip_at, last_trip_at: d.last_trip_at, is_primary: true,
   }));
@@ -5050,7 +5060,7 @@ app.get('/api/money/where', (req, r) => {
   out.recovered_trips = unbooked.recovered(from, to, { platform: req.query.platform || null });
   r.json(out);
 });
-app.get('/api/driver/money-statement', (req, r) => {
+const statementOf = (req) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
   const from = req.query.from || `${to.slice(0, 7)}-01`;
@@ -5074,8 +5084,12 @@ app.get('/api/driver/money-statement', (req, r) => {
        fleet's own split, as the real route passes it (S5): the statement's
        commission is the fee and its VAT, itemised in fee_parts. */
     split: { uber: { vat: -7 * days.length } } });
-  r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
-});
+  return out;
+};
+/* What the riders of these dates paid: the statement's own Gross Revenue, so
+   the count of fares and the statement cannot name two sums. */
+const grossOf = (req) => +statementOf(req).by_platform.reduce((a, p) => a + (Number(p.riders_paid) || 0), 0).toFixed(2);
+app.get('/api/driver/money-statement', (req, r) => r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...statementOf(req) }));
 /* /api/settlement/receivables and /api/money/cash-held are in mock_cash_books.mjs. */
 app.get('/api/corporate/summary', (_, r) => r.json({
   bookings: 1253, priced: 1240, revenue: 138400, cost: null, has_cost: false, costed_revenue: null, costed_bookings: 0, gross_profit: null,

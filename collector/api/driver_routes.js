@@ -4179,7 +4179,13 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const limit = Math.min(+req.query.limit || 200, 1000);
     const offset = Math.max(0, +req.query.offset || 0);
     const [rows, [t], days] = await Promise.all([
-      q(`SELECT platform, external_id, requested_at, ended_at, plate, pickup_addr, dropoff_addr,
+      /* The AREA of each end beside its address (the UI audit, driver-trips 2):
+         an address of 80 characters made every row three lines tall. It is the
+         placed area every area page groups by (api/trip_place_sql.js), joined
+         after the page is cut, so the join runs over the rows sent and not over
+         the window. */
+      q(`WITH page AS (
+         SELECT platform, external_id, requested_at, ended_at, plate, pickup_addr, dropoff_addr,
                 distance_km, duration_s, status, product, payment_type, price, currency,
                 -- The Dubai calendar day this trip belongs to, as a string.
                 -- A bare DATE reaches node-postgres as a JS Date, and slicing
@@ -4193,7 +4199,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                 -- about which strings mean success.
                 outcome, is_booking, has_fare
          FROM trip_norm WHERE ${TW}
-         ORDER BY requested_at DESC LIMIT ${limit} OFFSET ${offset}`, p),
+         ORDER BY requested_at DESC, external_id LIMIT ${limit} OFFSET ${offset})
+         SELECT page.*, ${placedArea('pickup', 'page')} AS pickup_area, ${placedArea('dropoff', 'page')} AS dropoff_area
+           FROM page ${placeJoin('page')}
+          ORDER BY page.requested_at DESC, page.external_id`, p),
       q(`SELECT count(*)::int n FROM trip_norm WHERE ${TW}`, p),
       /* What a trip with no fare of its own is nevertheless part of.
          ─────────────────────────────────────────────────────────────────

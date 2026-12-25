@@ -584,21 +584,45 @@ if (want('driver-money')) {
 /* ══ #driver/trips ════════════════════════════════════════════════════════ */
 if (want('driver-trips')) {
   console.log('\n#driver/trips');
-  const pills = (page) => page.evaluate(() => {
-    const t = [...document.querySelectorAll('#view table')].find((x) => /Status/.test(x.querySelector('thead')?.textContent || ''));
-    const i = t ? [...t.querySelectorAll('thead th')].findIndex((th) => /^Status/.test(th.textContent.trim())) : -1;
-    return t && i >= 0 ? [...t.querySelectorAll('tbody tr')].map((tr) => tr.children[i]?.querySelector('.pill')?.className || '').filter(Boolean) : [];
-  });
+  const read = (page) => page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = document.querySelector('[data-panel="driver-trips"]');
+    return { heads: [...p.querySelectorAll('thead th')].map((h) => x(h).replace(/\W+$/, '').replace(/ \(min$/, ' (min)')), foot: [...p.querySelectorAll('tfoot tr:first-child > *')].map(x),
+      rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('[title]')?.title || ''])), count: x(p.querySelector('.toolbar .cap')),
+      un: x(document.querySelector('[data-panel="driver-trips-unauth"]')), to: document.querySelector('[data-panel="driver-trips-unauth"] a.lnk')?.getAttribute('href') || '' }; });
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+     went with it.
+
+     REBUILT IN STAGE 5 (the UI audit, driver-trips 1 to 6). REVERSIONS, each
+     run and seen to fail: print r.payment_type raw ("no code is on the
+     screen"); print r.pickup_addr ("an area, with its whole address on
+     hover"); foot from the rows drawn instead of the driver's totals ("the
+     total row is the whole of the dates"). */
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/trips');
-    const p = await pills(page);
-    const s = await shape(page);
-    check('an outcome is not better or worse: every booking\'s status an ink pill (a journey nobody booked keeps its flag)',
-      p.length > 0 && p.every((c) => !/\b(ok|warn)\b/.test(c)), JSON.stringify(p.slice(0, 6)));
-    check('the table, its paging and its journeys kept; the colophon counts the bookings', /Trip records/.test(s.heads.join('|')) && /booking/.test(s.colophon), s.colophon);
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/trips');
+    const s = await shape(page), T = await read(page), K = answer('/api/driver/kpis'), R = answer('/api/driver/trips');
+    const cell = (r, h) => r[T.heads.indexOf(h)];
+    check('the columns, in plain words: what is paid by, what is revenue, and what the minutes run from',
+      JSON.stringify(T.heads) === JSON.stringify(['Requested', 'Platform', 'Car', 'From', 'To', 'Km', 'Request to drop-off (min)', 'Service', 'Paid by', 'Outcome', 'Gross Revenue']), JSON.stringify(T.heads));
+    check('no code is on the screen: every outcome and payment is a word, and the code is on hover',
+      T.rows.length > 50 && !T.rows.some((r) => r.some(([t]) => /_|braintree|\bcompleted\b|\bUberX\b/.test(t))) && T.rows.some((r) => cell(r, 'Paid by')[0] === 'Card in the app' && /braintree/.test(cell(r, 'Paid by')[1])),
+      JSON.stringify(T.rows[0]));
+    check('an area, with its whole address on hover', T.rows.every((r) => !/ - /.test(cell(r, 'From')[0]) && / - Dubai - /.test(cell(r, 'From')[1])), JSON.stringify(cell(T.rows[0], 'From')));
+    check('the total row is the whole of the dates, not the rows drawn', R.total > T.rows.length && T.foot[0] === 'All these dates' && T.foot.includes(`${R.total} bookings`)
+      && T.foot.includes(`${K.completed} completed`) && T.foot.at(-1) === aedOf(K.revenue), JSON.stringify([R.total, T.rows.length, T.foot]));
+    check('…and is the same as the tiles above it', s.values['Trips Completed'] === String(K.completed) && s.values['Gross Revenue'] === aedOf(K.revenue), JSON.stringify(s.values));
+    check('a ride waiting for Uber\'s fare says which day\'s money it is part of, and is never given a share',
+      T.rows.some((r) => /^part of AED [\d,.]+ paid that day$/.test(cell(r, 'Gross Revenue')[0]) && /not split between the trips/.test(cell(r, 'Gross Revenue')[1])));
+    const u = answer('/api/driver/unauthorized');
+    check('a ride nobody booked is not a row here: one line, with the count and the way to its own tab', T.rows.length === R.rows.length && T.un.includes(`${u.attributed.total} rides with a passenger and no booking`)
+      && /\/unauthorized/.test(T.to), T.un);
+    check('the colophon counts the bookings', /272 booking|\d+ booking/.test(s.colophon), s.colophon);
+    /* A search over a part of the bookings would answer "none" falsely, so the
+       rest is read first. REVERSION: drop the `while` in drivertrips.js. */
+    const old = R.total - 1;
+    await page.fill('[data-panel="driver-trips"] input[type="search"]', `t-0-0`);
+    await page.waitForFunction(() => /found/.test(document.querySelector('[data-panel="driver-trips"] .toolbar .cap').textContent), null, { timeout: 15000 });
+    const F = await read(page);
+    check('a search reads every booking of the dates, the ones not loaded yet too', F.rows.length === 1 && F.count === '1 booking found' && F.foot[0] === 'This search', JSON.stringify([old, F.count, F.foot]));
     await ctx.close();
   }
   {
