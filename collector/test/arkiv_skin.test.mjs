@@ -78,7 +78,9 @@ const selectors = [];
     for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
   }
 }
-const unscoped = selectors.filter((s) => !s.startsWith(PREFIX));
+/* :where(:root[…]) is the same scope at no weight, for a rule that may beat
+   only the browser's own look (the fields, 2026-12-25). */
+const unscoped = selectors.filter((s) => !s.startsWith(PREFIX) && !s.startsWith(`:where(${PREFIX}) `));
 check(`every selector is scoped to ${PREFIX} (${selectors.length} of them)`,
   selectors.length > 150 && unscoped.length === 0, unscoped.slice(0, 6).join(' | '));
 check('no @import — the mockups’ b.css and viz.css are not pulled in', !/@import/i.test(ark));
@@ -747,6 +749,39 @@ console.log('\n6 · no sideways scroll at 390px');
   });
   check('#unit: the car map drew, and nothing sticks out of its panel',
     spill.map && spill.out.length === 0, JSON.stringify(spill));
+  await ctx.close();
+}
+
+/* ── every field has the house look, and a warning dot keeps its word ─────
+   render-audit on production, 2026-12-25: class "inp" had no rule at all and
+   five more fields had no class, so a date box or a list drew in the browser's
+   own grey (border 118,118,118) beside buttons in the house's; and the focus
+   marker replaced .note.warn's "warning: " with an empty dot, which says
+   nothing to a screen reader. REVERSION: drop the :where() rule, or the
+   '/ "warning: "' from [data-fx="flag"], and these fail. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const seen = await Promise.all(['drivers', 'trips', 'low-performers', 'online-hours', 'online-time', 'playbook', 'ledger', 'cash'].map(async (r) => {
+    const page = await ctx.newPage();
+    await page.goto(`${base}/?ui=desktop#${r}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('#view .panel').length > 0 && !document.querySelector('#view .skel'), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const got = await page.evaluate(() => {
+      const fields = [...document.querySelectorAll('#view input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), #view select, #view textarea')].filter((e) => e.offsetWidth);
+      const flags = [...document.querySelectorAll('#view [data-fx="flag"]')];
+      return { n: fields.length, flags: flags.length,
+        raw: fields.filter((e) => { const c = getComputedStyle(e); return /118, 118, 118/.test(c.borderTopColor) || /239, 239, 239/.test(c.backgroundColor) || /inset|outset/.test(c.borderTopStyle); }).map((e) => `${e.tagName}.${e.className}#${e.id}`),
+        mute: flags.filter((e) => !/warning: /.test(getComputedStyle(e, '::before').content)).map((e) => e.textContent.slice(0, 40)) };
+    });
+    await page.close();
+    return { r, ...got };
+  }));
+  const raw = seen.filter((x) => x.raw.length);
+  check('no field on eight pages draws in the browser’s own grey',
+    raw.length === 0 && seen.reduce((n, x) => n + x.n, 0) > 8, JSON.stringify(raw.length ? raw : seen).slice(0, 400));
+  const mute = seen.filter((x) => x.mute.length);
+  check('a warning folded to a dot still says “warning”',
+    mute.length === 0 && seen.some((x) => x.flags), JSON.stringify(mute.length ? mute : seen.map((x) => [x.r, x.flags])).slice(0, 400));
   await ctx.close();
 }
 

@@ -158,8 +158,10 @@ console.log('\nboth shells ask the same helper, so they cannot drift');
   check('the phone no longer hand-rolls the sentence',
     !/lowest in the fleet/.test(phone) || /standingNote/.test(phone));
   check('…it calls the shared helper', /standingNote\(m\)/.test(phone));
-  check('the desktop bar declines its colour on a tie',
-    /const tone = sn\.tied \? '--s1'/.test(desk),
+  /* Ink for a rank, grey for a tie, and no colour that means good or bad
+     (driver.js, 2026-12-25: the tone was dropped with the Classic screen). */
+  check('the desktop bar is ink, and grey on a tie',
+    /const fill = sn\.tied \? '--grey' : '--ink';/.test(desk),
     'a tied value was painted --critical, the colour of the worst thing on the page');
   check('…and says why on hover',
     /hold this same value, so the/.test(desk));

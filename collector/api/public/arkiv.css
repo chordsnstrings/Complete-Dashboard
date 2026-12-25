@@ -981,10 +981,16 @@
    list drew in the browser's own grey (rgb(239,239,239), border 118) beside
    buttons in the house's. Written at no specificity (:where) on purpose: it
    beats only the browser, so a field a page has already styled keeps that. */
-:where(:root[data-skin="arkiv"]) :where(#view) :where(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]),select,textarea){
+:where(:root[data-skin="arkiv"]) :where(#view) :where(input):where(:not([type=checkbox])):where(:not([type=radio])):where(:not([type=file])):where(:not([type=range])):where(:not([type=color])),
+:where(:root[data-skin="arkiv"]) :where(#view) :where(select),
+:where(:root[data-skin="arkiv"]) :where(#view) :where(textarea){
   background:var(--paper);border:1px solid var(--grey-2);border-radius:0;color:var(--ink);font:inherit;font-size:var(--t4);box-shadow:none}
-:where(:root[data-skin="arkiv"]) :where(#view) :where(input,select,textarea):focus-visible{outline:2px solid var(--ink);outline-offset:1px}
-:root[data-skin="arkiv"] :where(.inp,.toolbar select,.lp-range input){padding:5px 8px;min-height:32px;box-sizing:border-box}
+:where(:root[data-skin="arkiv"]) :where(#view) :where(input:focus-visible),
+:where(:root[data-skin="arkiv"]) :where(#view) :where(select:focus-visible),
+:where(:root[data-skin="arkiv"]) :where(#view) :where(textarea:focus-visible){outline:2px solid var(--ink);outline-offset:1px}
+:root[data-skin="arkiv"] :where(.inp),
+:root[data-skin="arkiv"] :where(.toolbar select),
+:root[data-skin="arkiv"] :where(.lp-range input){padding:5px 8px;min-height:32px;box-sizing:border-box}
 
 /* ── 13 · the rest, restyled in place ───────────────────────────────────────
    Links: ink-2 with a grey-2 underline that firms to ink. */
