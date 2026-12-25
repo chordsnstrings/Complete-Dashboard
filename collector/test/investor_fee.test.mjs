@@ -93,6 +93,9 @@ check('the split still adds up to the fleet, and names the company’s part', F(
 const w = (await get(`/api/money/where?${NOV}`)).body;
 check('Where the money is keeps every place and names the company’s part', F(w.top.earned) === F(old.net_revenue) && F(w.top.investors.company_net_revenue) === F(now.net_revenue)
   && F(w.check.unexplained) === F(JSON.parse(before[1]).check.unexplained));
+/* The Income Statement's last line said the places there hold THIS Net Revenue;
+   they hold every driver's. Proved by taking the sentence out again. */
+check('the Income Statement says which of the two the places there add up to, and only while somebody is an investor', /add up to Net Revenue, all drivers/.test(now.bridge.note) && !/investor/i.test(old.bridge.note), now.bridge.note);
 
 console.log('\n3. the monthly fee');
 check('no fee entered: the line is absent with that reason, not nought', now.investors.fees.value === null && /no monthly fee has been entered/.test(now.investors.fees.absent_reason));

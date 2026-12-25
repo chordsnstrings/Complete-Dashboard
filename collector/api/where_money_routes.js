@@ -1102,7 +1102,10 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     gross_profit: gp,
     gross_margin_pct: gp.value != null && income ? r2((100 * gp.value) / income) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
-    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
+    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.'
+      /* The places hold everybody's money, an investor's too, so while somebody
+         is one they add up to the line above this figure, not to this figure. */
+      + (investors ? ' The places there hold investor drivers’ money as well, so they add up to Net Revenue, all drivers.' : '') },
   };
 }
 
