@@ -66,6 +66,8 @@ const WHY = {
     + 'his account. Half of it is nobody\'s pay, so it is not split by fleet.' + ASK,
   salik: 'What a driver owes for tolls is his crossings in every car he drove, less what the platforms '
     + 'refunded him, in both fleets together. It is not split by fleet.' + ASK,
+  driverspage: 'A driver has one page of his own for all his work, in both fleets, and what he says is wrong is '
+    + 'about his one pay. So who may sign in, and the drivers\' questions, are not split by fleet.' + ASK,
   hotels: 'A hotel payment settles bookings by their dates across the hotel channel — the bookings name no '
     + 'hotel and no fleet the payment could be cut by (the feed leaves the property blank), so recording '
     + 'one is not split by fleet.' + ASK,
@@ -175,6 +177,8 @@ const BY_ROUTE = {
     'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
     'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
     'POST /api/pay/run/undo'],
+  driverspage: ['GET /api/driver-page/people', 'POST /api/driver-page/person', 'GET /api/driver-questions',
+    'POST /api/driver-questions/answer', 'POST /api/driver-questions/pass'],
   salik: ['GET /api/salik', 'GET /api/salik/crossings'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
