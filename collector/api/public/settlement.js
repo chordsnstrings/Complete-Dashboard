@@ -304,7 +304,8 @@ async function settleReceivables(host) {
       capped: got.payments > got.list.length ? `all ${fmt(got.payments)} payments` : null }));
   }
   const add = formLink('hotel-payment', 'Record a hotel payment');
-  if (add) pay.body.append(formLine(add));
+  const inv = formLink('hotel-invoices', 'Which of it is on an invoice, and who has not paid');
+  if (add || inv) pay.body.append(formLine(add, inv));
 
   const none = r.nothing_owed || [];
   const zero = none.reduce((a, d) => a + d.priced_trips, 0);

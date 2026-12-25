@@ -111,9 +111,9 @@ console.log('\nthe approved menu');
 const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Profit per car', 'Profit per driver', 'Income and cash',
-    'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Advances',
+    'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
   Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],

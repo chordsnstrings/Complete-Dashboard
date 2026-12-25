@@ -9,6 +9,7 @@ import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountSplitMocks } from './mock_split.mjs';
 import { mountCompanyMocks } from './mock_company.mjs';
+import { mountHotelInvoiceMocks } from './mock_hotel_invoices.mjs';
 import { mountCostMocks } from './mock_costs.mjs';
 import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
@@ -4999,6 +5000,7 @@ const costBook = mountCostMocks(app);
 /* Unauthorized trips as cases and money (mock_unbooked.mjs); the Income
    Statement and Where the money is read its received money, as on production. */
 const unbooked = mountUnbookedMocks(app);
+const hotelBook = mountHotelInvoiceMocks(app, costBook.book);
 const companyMoney = mountCompanyMocks(app, costBook.book, { incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
 function incomeNow(query) {
   const today = dubaiDay(Date.now());

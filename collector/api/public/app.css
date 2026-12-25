@@ -3923,3 +3923,18 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .pay-tick{display:inline-flex;min-width:44px;min-height:32px;align-items:center;cursor:pointer}
 .pay-tick input{width:20px;height:20px;accent-color:var(--accent)}
 @media (max-width:760px){.pay-tick{min-height:44px;justify-content:flex-end}.pay-month{max-width:none}}
+/* ── hotel invoices (hotelinvoices.js, makeinvoice.js) ──────────────────────
+   On paper only the document is printed: the page's name, the steps and the
+   history are the app's, and the hotel has no use for them. */
+.hi-head{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0 0 16px}
+.hi-head dl{margin:0;font-size:var(--t5);line-height:1.5}
+.hi-pair{padding:4px 0}
+.hi-pair dt{color:var(--grey-strong);font-size:var(--t4)}
+.hi-pair dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+.hi-tick{display:inline-flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}
+.hi-tick input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+@media (max-width:760px){.hi-head{grid-template-columns:minmax(0,1fr);gap:6px}.hi-tick{min-height:44px}}
+@media print{
+  .hi-noprint,body:has([data-panel="invoice-document"]) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
+  .hi-head{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

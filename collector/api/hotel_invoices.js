@@ -95,29 +95,35 @@ export function changeOf(l) {
   return Math.abs(l.price_now - l.gross) >= 0.005 ? { now: r2(l.price_now), why: `its price is now ${aed(l.price_now)}` } : null;
 }
 
+/** One invoice as it stood on a day, from its row and its lines. */
+export function standOf(i, mine, day) {
+  const credited = i.credited_on != null && i.credited_on <= day; const numbered = i.number != null && i.invoice_day <= day;
+  const paid = mine.filter((l) => l.payment_id != null); const settled = !numbered ? 0 : total(paid, (l) => l.gross);
+  const gross = i.number != null ? i.gross : total(mine, (l) => l.gross);
+  const left = credited || !numbered ? 0 : r2(gross - settled); const credit = credited ? i.credit_gross : 0;
+  const state = i.dropped_by ? 'dropped' : !numbered ? 'draft' : credited ? (settled > 0 ? 'part_credited' : 'cancelled') : left <= 0 ? 'paid' : settled > 0 ? 'part_paid' : i.sent_on && i.sent_on <= day ? 'sent' : 'to_send';
+  const open = ['to_send', 'sent', 'part_paid'].includes(state);
+  const changed = credited || !numbered ? [] : mine.map((l) => ({ l, c: changeOf(l) })).filter((x) => x.c).map(({ l, c }) => ({ ride: l.external_id, day: l.day, was: l.gross, now: c.now, why: c.why, paid: l.payment_id != null }));
+  return { ...i, no: invoiceNo(i.fleet_id, i.number), credit_no: creditNo(i.fleet_id, i.credit_number), credited, numbered, state, state_label: STATE[state], open, lines: mine, bookings: i.bookings ?? mine.length, gross, settled, left, credit,
+    days: numbered ? gap(i.invoice_day, day) : null, late_days: open && i.due_on && i.due_on < day ? gap(i.due_on, day) : 0, changed,
+    payments: [...new Map(paid.map((l) => [l.payment_id, { id: l.payment_id, paid_on: l.paid_on, reference: l.paid_ref }])).values()].map((p) => ({ ...p, bookings: paid.filter((l) => l.payment_id === p.id).length, amount: total(paid.filter((l) => l.payment_id === p.id), (l) => l.gross) })) };
+}
 /** Every invoice as it stood on a day, with its lines. */
 export async function invoicesOn(q, day, { id = null } = {}) {
   const rows = await q(`${INVOICES} WHERE ($1::bigint IS NULL OR i.id = $1) ORDER BY i.id DESC`, [id]);
   const lines = await q(`${LINES} WHERE ($2::bigint IS NULL OR l.invoice_id = $2) ORDER BY l.ride_at, l.id`, [day, id]);
   const by = new Map(); for (const l of lines) by.set(l.invoice_id, [...(by.get(l.invoice_id) || []), l]);
-  return rows.filter((i) => id != null || i.drafted_on <= day || (i.invoice_day && i.invoice_day <= day)).map((i) => {
-    const mine = by.get(i.id) || []; const credited = i.credited_on != null && i.credited_on <= day; const numbered = i.number != null && i.invoice_day <= day;
-    const paid = mine.filter((l) => l.payment_id != null); const settled = !numbered ? 0 : total(paid, (l) => l.gross);
-    const gross = i.number != null ? i.gross : total(mine, (l) => l.gross);
-    const left = credited || !numbered ? 0 : r2(gross - settled); const credit = credited ? i.credit_gross : 0;
-    const state = i.dropped_by ? 'dropped' : !numbered ? 'draft' : credited ? (settled > 0 ? 'part_credited' : 'cancelled') : left <= 0 ? 'paid' : settled > 0 ? 'part_paid' : i.sent_on && i.sent_on <= day ? 'sent' : 'to_send';
-    const open = ['to_send', 'sent', 'part_paid'].includes(state);
-    const changed = credited || !numbered ? [] : mine.map((l) => ({ l, c: changeOf(l) })).filter((x) => x.c).map(({ l, c }) => ({ ride: l.external_id, day: l.day, was: l.gross, now: c.now, why: c.why, paid: l.payment_id != null }));
-    return { ...i, no: invoiceNo(i.fleet_id, i.number), credit_no: creditNo(i.fleet_id, i.credit_number), credited, numbered, state, state_label: STATE[state], open, lines: mine, bookings: i.bookings ?? mine.length, gross, settled, left, credit,
-      days: numbered ? gap(i.invoice_day, day) : null, late_days: open && i.due_on && i.due_on < day ? gap(i.due_on, day) : 0, changed,
-      payments: [...new Map(paid.map((l) => [l.payment_id, { id: l.payment_id, paid_on: l.paid_on, reference: l.paid_ref }])).values()].map((p) => ({ ...p, bookings: paid.filter((l) => l.payment_id === p.id).length, amount: total(paid.filter((l) => l.payment_id === p.id), (l) => l.gross) })) };
-  });
+  return rows.filter((i) => id != null || i.drafted_on <= day || (i.invoice_day && i.invoice_day <= day)).map((i) => standOf(i, by.get(i.id) || [], day));
 }
 
 /** The whole book on a day: the one balance, where each of its rides stands,
     every invoice, and who has not paid. */
 export async function hotelBook(q, day) {
   const [owed, rides, invoices, nameOf] = await Promise.all([receivables(q, { today: day }), q(`${OWED} ORDER BY requested_at`, [day]), invoicesOn(q, day), fleetNames(q)]);
+  return assembleBook({ owed, rides, invoices, nameOf }, day);
+}
+/** The same from its parts. The mock server hands it made-up ones. */
+export function assembleBook({ owed, rides, invoices, nameOf }, day) {
   const of = (k) => owed.groups.find((g) => g.key === k)?.balance ?? 0;
   /* Which invoice each ride is on that day. A draft holds its rides only while
      its lines are live; a numbered invoice until its credit note. */

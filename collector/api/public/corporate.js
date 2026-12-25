@@ -653,7 +653,7 @@ async function corpOverview(host) {
   if (!recv) ar.body.append(note('What is owed could not be read.', 'bad'));
   else if (!recv.total) empty(ar.body, recv.total_absent_reason || 'Nothing is owed.');
   else ar.body.append(ageingTable(recv));
-  ar.body.append(formLine(formLink('settlement', 'Who owes it, and the payments recorded', 'receivables'), formLink('hotel-payment', 'Record a hotel payment')));
+  ar.body.append(formLine(formLink('settlement', 'Who owes it, and the payments recorded', 'receivables'), formLink('hotel-invoices', 'Hotel invoices, and who has not paid'), formLink('hotel-payment', 'Record a hotel payment')));
   if (!s.bookings) return;
 
   /* ── how guests paid, and where each kind goes ── */
