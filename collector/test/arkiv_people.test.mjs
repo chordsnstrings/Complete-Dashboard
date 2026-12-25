@@ -997,8 +997,18 @@ if (want('performers')) {
      target, read against the answer the page received. */
   {
     const { ctx, page, answer } = await open('arkiv', 'low-performers');
-    await page.waitForFunction(() => document.querySelector('#view .lp-grid'), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector('#view [data-grid]'), null, { timeout: 15000 }).catch(() => {});
     const d = answer('/api/lowperf');
+    /* Closed until asked for (2026-12-25): 109 drivers by 23 days was most of
+       the page's height. A print opens it by itself and closes it after. */
+    const gridOf = () => page.evaluate(() => document.querySelectorAll('#view .lp-grid').length);
+    const closed = await gridOf();
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    const printing = await gridOf();
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    check('#low: the day grid is closed until asked for; a print opens it and closes it again', closed === 0 && printing === 1 && await gridOf() === 0, JSON.stringify([closed, printing]));
+    await page.click('#view [data-grid="1"]');
+    await page.waitForFunction(() => document.querySelector('#view .lp-grid'), null, { timeout: 5000 }).catch(() => {});
     const r = await page.evaluate(() => {
       const box = document.querySelector('#view .lp-page');
       const cells = [...(box?.querySelectorAll('.tg-cell') || [])].map((c) => [c.querySelector('.tg-l')?.textContent.trim(), c.querySelector('.tg-v')?.textContent.trim()]);
@@ -1017,8 +1027,8 @@ if (want('performers')) {
     });
     const rows = d?.rows || [];
     check('#low: the page sits in its own stack, never a class left on #view for the next page to inherit', r.boxed, JSON.stringify(r.boxed));
-    check('#low: 00 is Below target, its first cell N of the population the server measured',
-      r.head === 'Below target' && r.cells[0]?.[1] === `${rows.length} of ${d.totals.population}`, JSON.stringify([r.head, r.cells[0]]));
+    check('#low: 00 names its basis; its first cell is N of the population the server measured',
+      r.head === 'Gross Revenue against Gross Revenue target' && r.cells[0]?.[1] === `${rows.length} of ${d.totals.population}`, JSON.stringify([r.head, r.cells[0]]));
     check('#low: four cells', r.cells.length === 4, JSON.stringify(r.cells.map((c) => c[0])));
     check('#low: every person below target listed once, grouped by how far below', r.rows === rows.length
       && r.bands.length === new Set(rows.map((x) => x.band)).size, JSON.stringify([r.rows, rows.length, r.bands]));

@@ -373,7 +373,7 @@ const VIEWS = [
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books on each platform, and who is earning nothing' },
   { id: 'retention', label: 'Joiners and leavers', ic: '⇅', sec: 'Drivers', sub: 'Whether the driver count fell because people left or because nobody joined' },
   { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The last complete week, and what the best did differently' },
-  { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Everyone below their target over a period, day by day, and whether they are getting better' },
+  { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Gross Revenue against each driver’s own Gross Revenue target, and who is improving' },
   /* Beneath the two ranking pages because it is the question they cannot
      answer. They rank a week; this one measures each driver against their OWN
      record, so a steadily excellent driver never appears on it and one in the
@@ -704,7 +704,7 @@ function setHeader(detail) {
        only known once the list is read. */
     $('#viewTitle').textContent = detail?.name || 'Watch lists';
     $('#viewSub').textContent = state.param
-      ? 'The people saved below target on a day, followed from then on — each against everyone else'
+      ? 'The people saved below target on a day, followed from then on, beside everyone else'
       : 'Lists saved from Below target, each followed from the day it was saved';
     crumb.innerHTML = `<a href="${href('low-performers')}">${esc(viewLabel('low-performers'))}</a><span>/</span>`
       + `<b>${esc(state.param ? (detail?.name || '') : 'Watch lists')}</b>`;

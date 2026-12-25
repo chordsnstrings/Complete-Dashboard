@@ -575,7 +575,7 @@ export const RULES = {
   /* #low-performers — "Who is below target, by how much, and why?"
      data: { v: the list endpoint's answer (lowperf.js listUrl), hotelWord: the
      page's own words for its hotel setting (lowperf.js HOTEL_WORD) } */
-  'low-performers'({ v, hotelWord = null } = {}, ctx) {
+  'low-performers'({ v, hotelWord = null, span: said = null } = {}, ctx) {
     if (!v || v._err) return absent(failed('The list', v?._err));
     if (v.why) return absent(v.why);
     const rows = v.rows || [];
@@ -586,19 +586,22 @@ export const RULES = {
     const earned = scoped ? sum('gross') : num(t.below_gross);
     const days = C(v.counted_days, 'day');
     const n = rows.length;
-    const span = v.from === v.to ? dayLabel(v.from) : `${dayLabel(v.from)} – ${dayLabel(v.to)}`;
-    const basis = `Basis: each active driver’s gross against their own daily target, ${span}, `
+    const span = `over ${said || `${dayLabel(v.from)} – ${dayLabel(v.to)}`}`;
+    const hid = [[num(t.hidden_hotel_only), 'hotel-only'], [num(t.hidden_mostly_hotel), 'mostly-hotel']].filter(([x]) => x)
+      .map(([x, w]) => `${F(x)} ${w} ${x === 1 ? 'driver' : 'drivers'}`).join(' and ');
+    const basis = `Basis: each driver’s Gross Revenue, before commission, against their own Gross Revenue target, ${days} counted, `
       + `${v.fleet ? sourceLabel(v.fleet) : 'both fleets'}${hotelWord ? `; ${hotelWord.toLowerCase()}` : ''}.`;
-    if (!n) return { text: `Nobody is below target over the ${days} counted.`, basis, acts: [], none: 'Nothing to act on: nobody is below target.' };
+    if (!n) return { text: `Nobody is below their Gross Revenue target ${span}${hid ? ` (${hid} not counted)` : ''}.`, basis, acts: [], none: 'Nothing to act on: nobody is below target.' };
+    const short = asked == null || earned == null ? null : Math.max(0, asked - earned);
     const text = `${scoped || num(t.population) == null ? C(n, 'driver') : `${F(n)} of ${C(t.population, 'driver')}`} `
-      + `${n === 1 ? 'is' : 'are'} below target over the ${days} counted`
-      + (asked ? `, earning ${P((100 * earned) / asked, 1)} of what they were asked.` : '.');
+      + `${n === 1 ? 'is' : 'are'} below ${n === 1 ? 'the' : 'their'} Gross Revenue target ${span}${hid ? ` (${hid} not counted)` : ''}.`
+      + (asked && short != null ? ` ${n === 1 ? 'That is' : 'Together they are'} ${money(short)} short, at ${P((100 * earned) / asked, 1)} of target.` : '');
     const acts = [];
     const lt50 = rows.filter((r) => r.band === 'lt50').length;
     const slipping = rows.filter((r) => r.trend?.verdict === 'slipping').length;
     const noCause = num(t.no_cause) || 0;
     if (lt50) acts.push(act(`${C(lt50, 'driver')} ${lt50 === 1 ? 'is' : 'are'} under half of their target — start with them`, ctx.href('low-performers'), 'lp-list'));
-    if (slipping) acts.push(act(`${C(slipping, 'driver')} slipped last week against the week before`, ctx.href('low-performers'), 'lp-weeks'));
+    if (slipping) acts.push(act(`${C(slipping, 'driver')} fell 10 points or more last week`, ctx.href('low-performers'), 'lp-weeks'));
     if (noCause) acts.push(act(`${C(noCause, 'driver')} below target ${noCause === 1 ? 'carries' : 'carry'} no measured cause — ask them why`, ctx.href('low-performers'), 'lp-why'));
     return { text, basis, acts, none: 'Nothing to act on: nobody is under half, nobody slipped, and every gap has a measured cause.' };
   },

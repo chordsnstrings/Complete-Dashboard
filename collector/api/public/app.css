@@ -3081,7 +3081,7 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-range input{font:inherit;padding:2px 4px}
 .lp-acts{margin-left:auto}
 .lp-t td,.lp-t th{vertical-align:top}
-.lp-t .lp-meta{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
+.lp-t .lp-meta,.lp-weeks .lp-meta{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
 .lp-t .lp-read{white-space:normal;min-width:22ch;max-width:46ch;color:var(--grey-strong)}
 /* Narrow: the written line goes (its trend is in the cell beside it, its days
    off in the days column), or every row stands a phone-screen tall. */
@@ -3108,12 +3108,14 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-grid .lp-nc{background-image:repeating-linear-gradient(135deg,transparent 0 4px,var(--rule) 4px 5px)}
 .lp-grid .lp-saved{border-left:2px solid var(--ink)}
 .lp-weeks td,.lp-weeks th{white-space:normal}
+.lp-page .lp-head .stmt{margin:0 0 18px}
+.lp-morebar{margin:0 0 8px}
 .lp-lists{margin:0 0 10px;padding-left:18px}
 .lp-lists li{margin:3px 0}
 .lp-save{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .lp-save input{font:inherit;padding:3px 6px;min-width:28ch}
 .lp-save .mt-xmsg{flex-basis:auto;text-align:left}
-[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
+[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,[data-panel="lp-weeks"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
 /* The grid's row ends, reference rows and cell switch; a figure in a cell
    is a link to that driver's day, so it keeps the cell's colour. */
 .lp-metric{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}

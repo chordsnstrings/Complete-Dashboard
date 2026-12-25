@@ -229,13 +229,13 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 /* ── #low-performers ── */
 {
   const v = { from: '2026-10-01', to: '2026-10-21', counted_days: 21, hotel: 'hide',
-    totals: { population: 106, below_target: 100000, below_gross: 70200, no_cause: 9 },
+    totals: { population: 106, below_target: 100000, below_gross: 70200, no_cause: 9, hidden_hotel_only: 17 },
     rows: [{ band: 'lt50', trend: { verdict: 'slipping' } }, { band: 'lt80', trend: { verdict: 'steady' } }] };
-  const r = run('low-performers', { v, hotelWord: 'Hotel-only drivers left out' });
-  check('#low-performers: how many are below, over how many days, earning what share',
-    r.text === '2 of 106 drivers are below target over the 21 days counted, earning 70.2% of what they were asked.', r.text);
+  const r = run('low-performers', { v, hotelWord: 'Hotel-only drivers not counted', span: '1–21 Oct 2026' });
+  check('#low-performers: how many are below, who is not counted, how much short and at what share',
+    r.text === '2 of 106 drivers are below their Gross Revenue target over 1–21 Oct 2026 (17 hotel-only drivers not counted). Together they are AED 29,800.00 short, at 70.2% of target.', r.text);
   check('…the basis names the span, the fleets and the hotel setting the page is on',
-    r.basis === 'Basis: each active driver’s gross against their own daily target, 1 Oct 2026 – 21 Oct 2026, both fleets; hotel-only drivers left out.', r.basis);
+    r.basis === 'Basis: each driver’s Gross Revenue, before commission, against their own Gross Revenue target, 21 days counted, both fleets; hotel-only drivers not counted.', r.basis);
   check('…acts: under half, slipped, no measured cause — each to its panel',
     J(r.acts.map((a) => a.to)) === J(['lp-list', 'lp-weeks', 'lp-why']), J(r.acts));
   check('#low-performers: failed → absent', run('low-performers', { v: { _err: new Error('HTTP 504') } }).absent === 'The list could not be read: HTTP 504.');
