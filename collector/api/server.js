@@ -4148,7 +4148,7 @@ app.get('/api/coverage', wrap(async (req, res) => {
       ORDER BY 1`, P);
   geoP.catch(() => {});   // handled where awaited; this only stops an early rejection being 'unhandled'
   const [trips, telemetry, alerts, ledger, earnings, telDays, alertDays, ledgerDays,
-    earnDays, priced] = await Promise.all([
+    earnDays, priced, cards] = await Promise.all([
     rolled ? q(
       `SELECT c.platform, c.n, c.from_ts,
               (SELECT max(t.requested_at) FROM trip t
@@ -4320,6 +4320,12 @@ app.get('/api/coverage', wrap(async (req, res) => {
                   AND ($2::text IS NULL OR t.fleet_id = $2)) AS to_ts
          FROM unnest(ARRAY['bolt', 'hotel']) AS p(platform)
         WHERE $1::text IS NULL OR p.platform = $1`, P),
+    /* The newest card payment on record. Every run reads the sheet whole and
+       writes every row (9,046 on 2026-12-25), so the time of the last run that
+       wrote is always just now and says nothing about the payments. A card
+       machine belongs to no channel. */
+    q(`SELECT to_char(max(txn_day), 'YYYY-MM-DD') AS to_day FROM card_payment
+        WHERE $1::text IS NULL AND ($2::text IS NULL OR fleet_id = $2)`, P),
   ]);
   /* Per platform: where the trip feed starts, where the money starts, and how
      much work sits before it. A page can then say "6,231 bookings we hold no
@@ -4441,6 +4447,7 @@ app.get('/api/coverage', wrap(async (req, res) => {
   const geo = await geoP;
   res.json({ trips, telemetry, alerts, ledger, earnings, earnings_gaps: gaps,
     priced,
+    cards: cards[0] || null,
     dataset_calendar,
     /* When the counts were read: the roll-up's own read instant, or null when
        they were counted live just now. The latest timestamps are always live. */

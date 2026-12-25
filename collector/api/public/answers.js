@@ -701,7 +701,7 @@ export const RULES = {
     if (!down.length && part.length) acts.push(act(`${C(part.length, 'source')} partly collected: open the row for the reason`, ctx.href('sources'), 'src-runs'));
     return { text,
       basis: 'Basis: each source’s last runs and its newest stored row. Down means nothing new arrives; partly collected means some requests were refused.',
-      acts, none: 'Nothing to act on: every source is being read and no trip day is missing.' };
+      acts, none: `Nothing to act on: every source is being read${miss ? ' and no trip day is missing' : ''}.` };
   },
 
   /* #coverage — "Is anything missing from the record?"
@@ -725,7 +725,10 @@ export const RULES = {
     if (gap) acts.push(act(`Do not rest a figure before ${dateStr(gap.earnings_from)} on ${sourceLabel(gap.platform)}’s statements`, ctx.href('coverage'), 'cov-money'));
     return { text,
       basis: 'Basis: a day counts as held when it has at least one row, up to yesterday. Only Uber gives a report of its own to count ours against.',
-      acts, none: 'Nothing to act on: every daily data set has every day up to yesterday, and nothing Uber lists is missing.' };
+      /* Only what was read is claimed: with days missing that no request
+         failed on, or Uber's check unread, the whole sentence was untrue. */
+      acts, none: `Nothing to act on: ${miss.days ? 'no missing day is a request that failed'
+        : rows.length ? 'every daily data set has every day up to yesterday' : 'no trip day is missing'}${checked ? ', and nothing Uber lists is missing' : ''}.` };
   },
 
   /* #settings — "Does every credential still work, and who can change them?"
@@ -734,11 +737,15 @@ export const RULES = {
      /api/admin-mode; this rule does not repeat it. */
   settings({ defs } = {}, ctx) {
     if (!Array.isArray(defs) || !defs.length) return absent('The list of credentials did not load.');
-    const dead = defs.filter((d) => d.expiry?.expired);
-    const soon = defs.filter((d) => d.expiry && !d.expiry.expired && num(d.expiry.days_left) != null && d.expiry.days_left <= 7);
+    /* Work for a person only. A key that may stay empty needs no renewal when
+       it lapses, and one a job renews every four hours is always "about to
+       expire": both stood in Act on every day (the review of 2026-12-25). */
+    const old = defs.filter((d) => d.expiry?.expired && d.optional).length;
+    const dead = defs.filter((d) => d.expiry?.expired && !d.optional);
+    const soon = defs.filter((d) => d.expiry && !d.expiry.expired && !d.optional && !d.renews && num(d.expiry.days_left) != null && d.expiry.days_left <= 7);
     const missing = defs.filter((d) => !d.configured && !(d.seen_by || []).length && !d.optional);
     const name = (d) => `${d.group.replace(/ \(.*\)$/, '')}: ${d.label}`;
-    const text = `${dead.length ? `${C(dead.length, 'credential')} ${plural(dead.length, 'has', 'have')} expired` : 'No credential has expired'}${
+    const text = `${dead.length ? `${C(dead.length, 'credential')} ${plural(dead.length, 'has', 'have')} expired` : old ? 'No credential in use has expired' : 'No credential has expired'}${
       soon.length ? `${dead.length ? ' and' : ', but'} ${F(soon.length)} ${dead.length ? 'more ' : ''}${plural(soon.length, 'expires', 'expire')} within a week` : ''}. ${
       missing.length ? `${C(missing.length, 'required credential')} ${plural(missing.length, 'is', 'are')} missing.` : 'None that is needed is missing.'}`;
     const acts = [];
@@ -746,8 +753,9 @@ export const RULES = {
     if (soon.length) acts.push(act(`Renew before it lapses: ${andList(soon.slice(0, 2).map(name))}${soon.length > 2 ? ` and ${F(soon.length - 2)} more` : ''}`, ctx.href('settings'), 'set-act'));
     if (missing.length) acts.push(act(`Find ${andList(missing.slice(0, 2).map(name))}`, ctx.href('settings'), 'credentials'));
     return { text,
-      basis: 'Basis: the date a token carries inside itself. A cookie or an API key carries none, so it is not counted here.',
-      acts, none: 'Nothing to act on: every credential that carries a date has more than a week left, and none that is needed is missing.' };
+      basis: 'Basis: the date a credential carries inside itself. One that carries none, as most API keys do, is not counted here.',
+      acts, none: `Nothing to act on: every credential in use that carries a date has more than a week left${
+        defs.some((d) => d.expiry && d.renews) ? ' or renews itself' : ''}, and none that is needed is missing.` };
   },
 
   /* #identity — "Which records are joined into one driver, and do those joins
@@ -769,7 +777,8 @@ export const RULES = {
     if (rec.automatic_unseen) acts.push(act(`${C(rec.automatic_unseen, 'automatic merge')} nobody has looked at`, ctx.href('identity'), 'id-links'));
     return { text,
       basis: 'Basis: a pair is one driver in the totals when both its records carry the same driver key, which every money and trip total groups by.',
-      acts, none: 'Nothing to act on: every merge counts in every total, and HR’s list disagrees with none.' };
+      acts, none: `Nothing to act on: ${ok == null ? 'no merge waits for a person' : 'every merge counts in every total'}${
+        hr == null ? '. HR’s list was not there to check them against.' : ', and HR’s list disagrees with none.'}` };
   },
 
   /* #same-person — "Which pairs, and which charging accounts, still need a
@@ -789,7 +798,7 @@ export const RULES = {
     if (own) acts.push(act(`Say which driver owns each of the ${C(own, 'charging account')}`, ctx.href('same-person'), 'sp-charging-review'));
     return { text,
       basis: 'Basis: records with the same phone or email are joined without asking and are not here.',
-      acts, none: 'Nothing to act on: every pair has been answered and every charging account has an owner.' };
+      acts, none: `Nothing to act on: every pair has been answered${charging ? ', and no charging account has a suggested driver to confirm' : ''}.` };
   },
 
   /* #providers — "What do the providers send that never reaches a page, and
@@ -800,11 +809,11 @@ export const RULES = {
       return absent('No provider has been checked yet: the daily check runs in the collector, where the logins are, or from Settings.');
     }
     const by = (o) => asked.filter((s) => s.outcome === o);
-    const ok = by('data').length + by('empty').length;
+    const ok = by('data').length, blank = by('empty').length;
     const no = by('refused'), gone = by('unreachable');
     const off = money.filter((m) => m.state === 'record' || m.state === 'no');
     const names = (l) => andList(l.map((m) => `${sourceLabel(m.provider)}’s ${m.field.charAt(0).toLowerCase()}${m.field.slice(1)}`));
-    const text = `${F(ok)} of ${C(asked.length, 'endpoint')} responded with data on the last check${last ? ` (${dtStr(last)})` : ''}. ${
+    const text = `${F(ok)} of ${C(asked.length, 'endpoint')} responded with data on the last check${last ? ` (${dtStr(last)})` : ''}${blank ? `, and ${F(blank)} answered with nothing` : ''}. ${
       !money.length ? '' : off.length ? `Of the money they send, only ${names(off)} ${off.length === 1 && !/ and /.test(off[0].field) ? 'is' : 'are'} on no page.` : 'Every amount they send is used.'}`.trim();
     const acts = [];
     const provs = (l) => [...new Set(l.map((s) => s.provider))];
@@ -817,7 +826,7 @@ export const RULES = {
     if (unset.length) acts.push(act(`Set a login for ${andList(unset.map((x) => sourceLabel(x.provider)))}`, ctx.href('settings')));
     return { text,
       basis: 'Basis: one read-only call to each endpoint the collectors use, once a day. A refused endpoint tells nothing about what the provider offers.',
-      acts, none: 'Nothing to act on: every endpoint responded and every amount sent is used.' };
+      acts, none: `Nothing to act on: ${by('not_asked').length ? 'no endpoint asked refused' : 'every endpoint responded'}${money.length ? ' and every amount sent is used' : ''}.` };
   },
 
   /* #analyst — "What did the model claim, and what survived the check?"

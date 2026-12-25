@@ -142,6 +142,19 @@ check('a second component records alongside the first, not over it',
   check('every key said to be optional is one the page offers, with its reason', !gone.length && Object.values(MAY_BE_EMPTY).every((w) => w.length > 15), gone.join());
   const needed = ['UBER_CLIENT_ID', 'UBER_CLIENT_SECRET', 'BOLT_CLIENT_ID', 'YANGO_API_KEY', 'FMS_PASSWORD', 'CABMAN_PASSWORD', 'HOTEL_COOKIE'].filter((k) => keys.has(k));
   check('…and none a source stops without', needed.length >= 3 && needed.every((k) => !MAY_BE_EMPTY[k]), needed.filter((k) => MAY_BE_EMPTY[k]).join() || `only ${needed.length} known keys`);
+  /* Which ones a job renews (the review of 2026-12-25): Tesla's token lasts
+     eight hours, so Settings asked for a new one every day. REVERSION (run that
+     day): `renews` dropped from the list the page is sent -> fails. */
+  const { RENEWS_ITSELF, describeSettings } = await import('../src/settings.js');
+  /* The function reads through the module's own pool, which has no server here;
+     it is pointed at this file's database, as everything above is. */
+  const { pool } = await import('../src/db.js');
+  pool.query = (...x) => db.query(...x);
+  const sent = await describeSettings();
+  check('a key a job renews is sent with how, and no other key is', Object.keys(RENEWS_ITSELF).every((k) => keys.has(k))
+    && sent.every((s) => (s.renews || null) === (RENEWS_ITSELF[s.key] || null)) && sent.some((s) => s.renews), JSON.stringify(sent.filter((s) => s.renews).map((s) => s.key)));
+  const wordy = SETTING_DEFS.filter((d) => /JWT|the Sources page/.test(d.hint || '')).map((d) => d.key);
+  check('no hint names a page that does not exist', !wordy.length, wordy.join());
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

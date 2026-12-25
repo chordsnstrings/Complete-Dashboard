@@ -1162,7 +1162,7 @@ if (want('coverage')) {
     const { ctx, page } = await open('arkiv', 'coverage', { fixtures: { '/api/coverage/calendar': (q, real) => (q.from === '2000-01-01' ? real : null) } });
     await page.waitForFunction(() => document.querySelectorAll('#view .cband .kpi').length >= 7, null, { timeout: 8000 }).catch(() => {});
     const s = await shape(page);
-    const k = Object.keys(s.na).find((l) => /^Missing trip days in the last/.test(l));
+    const k = Object.keys(s.na).find((l) => /^Missing trip days in these dates/.test(l));
     check('the window unreadable: its tile absent with the true reason', !!k && s.na[k] === 'the calendar for these dates could not be read', JSON.stringify(s.na));
     await ctx.close();
   }
@@ -1292,7 +1292,7 @@ if (want('settings')) {
     const runs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="set-runs"] tbody tr')].map((r) => [r.children[0]?.textContent.trim(), r.children[1]?.textContent.trim()]));
     check('run history: the run and its number are two columns, the run in words', runs.length > 0 && runs.every(([a1, b1]) => /^[A-Z][a-z]/.test(a1) && /^\d+$/.test(b1)), JSON.stringify(runs));
     const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
-    check('†: whether a set credential is accepted, when a cookie expires', !!ab['Whether a set credential is accepted'] && !!ab['When a cookie or an API key expires'], JSON.stringify(s.abs.map((x) => x.label)));
+    check('†: whether a set credential is accepted, when one with no date expires', !!ab['Whether a set credential is accepted'] && !!ab['When the other credentials expire'], JSON.stringify(s.abs.map((x) => x.label)));
     await ctx.close();
   }
   {

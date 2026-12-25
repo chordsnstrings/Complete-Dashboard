@@ -26,7 +26,7 @@ import { el, esc, panel, loading, tableFrom, foldRows, note, entity, dateStr, dt
   sourceLabel, countOf, plural, pill, pct, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, kpiTiles, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
-import { q, api, state, href, currentGen, alive, qChan, MONTH_SHORT } from './data.js';
+import { q, api, href, currentGen, alive, qChan, MONTH_SHORT, windowLabel } from './data.js';
 import { answer } from './answers.js';
 import { missingTrips, missingDays, heldRows, biggestGap } from './source_health.js';
 
@@ -51,7 +51,7 @@ export async function renderCoverage(root) {
     q('/api/coverage/calendar').catch(() => null),
     /* qChan, not q: this reads every window ever audited and takes only a
        fleet, so a date range is meaningless to it (test/window_honesty). */
-    qChan('/api/coverage/verified').catch(() => null),
+    qChan('/api/coverage/verified').catch(() => ({ failed: true })),
   ]);
   if (!alive(gen)) return;
   root.innerHTML = '';
@@ -67,14 +67,17 @@ export async function renderCoverage(root) {
   windowBySource(root, win, c);
   uberCheck(root, ver);
   extraTrips(root, ver);
-  const cov = await q('/api/coverage').catch(() => ({}));
+  /* Null when it could not be read. An empty object here said "0 bookings
+     with no statement: every booking is inside the statements' dates" of an
+     answer nobody had (the review of 2026-12-25). */
+  const cov = await q('/api/coverage').catch(() => null);
   /* The await on this page that never asked whether the reader was still here
      (docs/UI-REDESIGN-PLAN.md §3): without it the anchor scroll below reads
      location.hash, which by then is the NEXT page's. */
   if (!alive(gen)) return;
   const rows = heldRows(cov, c);
   band(AKB, { c, win, ver, cov, miss, rows });
-  answer(root, 'coverage', { miss, sources: c.sources, rows, ver, money: cov.earnings_gaps || [] });
+  answer(root, 'coverage', { miss, sources: c.sources, rows, ver, money: cov?.earnings_gaps || [] });
   datasets(sets.body, rows, cov);
   noStatement(root, cov);
   quietTogether(root, c);
@@ -90,6 +93,8 @@ const otherMissing = (rows) => rows.filter((r) => !r.src && missingDays(r.cal) >
 
 /* Whole months only, as the server's own totals are: a checked week sits
    inside a checked month, and adding both would count its trips twice. */
+const unread = (ver) => (ver?.failed ? 'the check against Uber could not be read just now' : 'no whole month has been checked with Uber yet');
+const NOT_READ = 'the count of each data set could not be read just now';
 const wholeMonths = (ver) => ((ver && ver.windows) || []).filter((w) => !w.error && w.kind !== 'week');
 const sumOf = (rows, k) => rows.reduce((a, r) => a + (+r[k] || 0), 0);
 
@@ -97,7 +102,7 @@ function band(AKB, { c, win, ver, cov, miss, rows }) {
   AKB.tilesHost.innerHTML = '';
   const months = wholeMonths(ver);
   const extra = sumOf(months, 'ours_only');
-  const none = (cov.earnings_gaps || []);
+  const none = (cov?.earnings_gaps || []);
   const noMoney = sumOf(none, 'bookings_before');
   const other = otherMissing(rows);
   const winDays = win ? win.sources.reduce((a, s) => a + missingDays(s), 0) : null;
@@ -107,15 +112,18 @@ function band(AKB, { c, win, ver, cov, miss, rows }) {
       sub: miss.by.length ? `${names(miss.by.map((x) => `${sourceLabel(x.source)} ${fmt(x.days)}`), 3)}; all history` : 'every source has every day' },
     ver && ver.agreement_pct != null
       ? { label: 'Uber trips we also hold', value: pct(ver.agreement_pct, 1), sub: `of ${fmt(ver.uber_rows)} in ${countOf(ver.measured_months, 'monthly report')}` }
-      : { label: 'Uber trips we also hold', na: 'no whole month has been checked with Uber yet' },
+      : { label: 'Uber trips we also hold', na: unread(ver) },
     months.length ? { label: 'Extra trips we hold', value: fmt(extra), sub: `${pct((100 * extra) / Math.max(1, sumOf(months, 'our_rows')), 1)} of ours, not on Uber’s report` }
-      : { label: 'Extra trips we hold', na: 'no whole month has been checked with Uber yet' },
-    { label: 'Bookings with no earnings statement', value: fmt(noMoney),
+      : { label: 'Extra trips we hold', na: unread(ver) },
+    !cov ? { label: 'Bookings with no earnings statement', na: NOT_READ } : { label: 'Bookings with no earnings statement', value: fmt(noMoney),
       sub: none.length ? `${sourceLabel(none[0].platform)}, ${dateStr(none[0].trips_from)} to ${dateStr(before(none[0].earnings_from))}` : 'every booking is inside the statements’ dates' },
-    { label: 'Other missing days', value: fmt(other.reduce((a, r) => a + r.days, 0)),
+    !cov ? { label: 'Other missing days', na: NOT_READ } : { label: 'Other missing days', value: fmt(other.reduce((a, r) => a + r.days, 0)),
       sub: other.length ? names(other.map((r) => `${r.what} ${fmt(r.days)}`)) : 'positions, alerts and earnings are complete' },
-    winDays == null ? { label: `Missing trip days in the last ${fmt(state.days)} days`, na: 'the calendar for these dates could not be read' }
-      : { label: `Missing trip days in the last ${fmt(state.days)} days`, value: fmt(winDays), sub: winDays ? 'the dates chosen above' : 'every source has every day' },
+    /* The dates by their own name. Both this tile and the charts said "the
+       last 30 days" over This month, the page's own default: on 25 December
+       the charts ran over 25 days (the review of 2026-12-25). */
+    winDays == null ? { label: 'Missing trip days in these dates', na: 'the calendar for these dates could not be read' }
+      : { label: 'Missing trip days in these dates', value: fmt(winDays), sub: windowLabel() },
     { label: 'Bookings and journeys stored', value: fmt(sumOf(c.sources, 'total_rows')), sub: `${countOf(c.sources.length, 'source')}; the tracker’s are journeys` },
   ]).tiles);
 }
@@ -155,7 +163,7 @@ function datasets(host, rows, cov) {
   /* Counted from the day roll-up since 2026-11-25 (src/coverage_rollup.js):
      the last 14 days are rebuilt every quarter hour, the days before only by
      the nightly pass, and each is said. */
-  if (cov.counts_as_of) {
+  if (cov?.counts_as_of) {
     host.append(el('p', 'cap', `Counted ${dtStr(cov.counts_as_of)}${cov.older_counted_at ? `; days older than 14 at ${dtStr(cov.older_counted_at)}` : ''}.`));
   }
 }
@@ -164,7 +172,7 @@ function datasets(host, rows, cov) {
    All sources were added into one bar a day, where a source of four trips a day
    can die unseen under one of six hundred. */
 function windowBySource(root, win, c) {
-  const p = panel('Bookings stored on each day, by source', `The last ${fmt(state.days)} days. An outline is a day with nothing.`, 'cov-window');
+  const p = panel('Bookings stored on each day, by source', `${windowLabel()}. An outline is a day with nothing.`, 'cov-window');
   root.append(p.panel);
   if (!win || !win.sources) { p.body.append(note('The calendar for these dates could not be read, so the days cannot be drawn.')); return; }
   const held = new Map(win.sources.map((s) => [s.source, s]));
@@ -208,7 +216,8 @@ function uberCheck(root, ver) {
   root.append(vp);
   const rows = (ver && ver.windows) || [];
   if (!rows.length) {
-    body.append(note('Nothing has been checked with Uber yet: the nightly check has not run.'));
+    body.append(note(ver?.failed ? 'The check against Uber could not be read just now. Load the page again.'
+      : 'Nothing has been checked with Uber yet: the nightly check has not run.'));
     return;
   }
   const missN = +ver.trips_uber_has_that_we_never_stored || 0;
@@ -314,13 +323,13 @@ function extraTrips(root, ver) {
   const p = panel('Extra trips we hold', 'In our data, and not on Uber’s report for that month', 'cov-ours');
   root.append(p.panel);
   const ok = wholeMonths(ver).filter((r) => r.ours_only != null);
-  if (!ok.length) { p.body.append(note('No whole month has been checked with Uber yet, so nothing can be said either way.')); return; }
+  if (!ok.length) { p.body.append(note(ver?.failed ? 'The check against Uber could not be read just now.' : 'No whole month has been checked with Uber yet, so nothing can be said either way.')); return; }
   const extra = ok.filter((r) => +r.ours_only > 0).sort((x, y) => y.ours_only - x.ours_only);
   if (!extra.length) { p.body.append(note(`In all ${countOf(ok.length, 'monthly report')}, every trip we hold is on Uber’s list.`)); return; }
   const b = el('div'); p.body.append(b);
   hbars(b, extra.slice(0, 12).map((r) => ({ label: `${monthOf(r)} · ${sourceLabel(r.fleet_id)}`, n: +r.ours_only })), { signed: false, color: '--mk-fill' });
   p.body.append(el('p', 'cap', `${fmt(sumOf(extra, 'ours_only'))} trips in ${fmt(extra.length)} of ${countOf(ok.length, 'monthly report')}${extra.length > 12 ? '; the twelve largest are drawn' : ''}.`));
-  p.body.append(el('p', 'cap', 'Uber drops some trips from a report after the fact; why each one went is not said.'));
+  p.body.append(el('p', 'cap', 'Uber drops some trips from a report later, and does not say why.'));
 }
 
 /* ── the gap nobody can close ──────────────────────────────────────────────
@@ -328,7 +337,7 @@ function extraTrips(root, ver) {
    year or more, so part of the record has bookings, distance and drivers with
    no money attached and none that can ever be fetched. */
 function noStatement(root, cov) {
-  const gaps = cov.earnings_gaps || [];
+  const gaps = cov?.earnings_gaps || [];
   if (!gaps.length) return;
   const { panel: mp, body } = panel('Bookings with no earnings statement', 'The work is on record; the provider no longer serves the money', 'cov-money');
   body.append(tableFrom(gaps, [
@@ -435,18 +444,19 @@ function arrive() {
 }
 
 function absence(root, c, cov, ver) {
-  const gaps = cov.earnings_gaps || [];
+  const gaps = cov?.earnings_gaps || [];
   const noMoney = sumOf(gaps, 'bookings_before');
   const rating = ver?.horizons?.rating?.from_day;
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'Bookings with no money', hl: noMoney > 0, fig: noMoney ? fmt(noMoney) : null, none: 'None',
-      why: noMoney ? `${andList(gaps.map((g) => sourceLabel(g.platform)))} no longer ${gaps.length === 1 ? 'serves' : 'serve'} statements for those dates, so the money can never be fetched.`
+    { label: 'Bookings with no money', hl: noMoney > 0, fig: noMoney ? fmt(noMoney) : null, none: cov ? 'None' : 'Not read',
+      why: !cov ? 'The count of each data set could not be read just now.' : noMoney ? `${andList(gaps.map((g) => sourceLabel(g.platform)))} no longer ${gaps.length === 1 ? 'serves' : 'serve'} those statements: that money can never be fetched.`
         : 'Every booking on record falls inside the dates its provider still serves money for.' },
     { label: 'Ratings before we first asked', fig: null, none: 'Never held',
-      why: rating ? `Uber keeps no history of a rating. Ours starts on ${dateStr(rating)}.` : 'Uber keeps no history of a rating, and none has been read yet.' },
+      why: rating ? `Uber keeps no history of a rating. Ours starts on ${dateStr(rating)}.`
+        : ver?.failed ? 'Uber keeps no history of a rating. Our first day could not be read.' : 'Uber keeps no history of a rating, and none has been read yet.' },
     { label: 'A day that came half full', fig: null, none: 'Uber only',
-      why: 'Only Uber serves a report to count ours against. For every other source a day with a tenth of its trips looks complete.' },
+      why: 'Only Uber sends a report to check against; elsewhere, half a day looks complete.' },
   ]);
   pageFoot({ colophon: ['the whole record', countOf(c.sources.length, 'source')] }, root);
 }

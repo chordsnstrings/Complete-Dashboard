@@ -81,7 +81,16 @@ console.log('\nwhat the routes send');
   for (const [when, rows, status] of runs) {
     await q(`INSERT INTO collection_run (source, fleet_id, mode, started_at, finished_at, status, rows_written) VALUES ('cabman', 'ecosine', 'realtime', $1, $1, $2, $3)`, [when, status, rows]);
   }
+  /* A card payment three days ago, in a sheet read again this minute. */
+  await q(`INSERT INTO card_import (id, rows_read, rows_kept, status) VALUES (1, 2, 2, 'ok')`);
+  for (const [n, b, fleet] of [[1, 9, 'egari'], [2, 3, 'ecosine']]) {
+    await q(`INSERT INTO card_payment (import_id, row_no, txn_day, fleet_id, terminal_id, amount) VALUES (1, $1, $2::date, $3, 'T-1', 10)`, [n, dubai(b), fleet]);
+  }
   const cov = await get('/api/coverage');
+  /* REVERSION (run 2026-12-25): the card query dropped from the route -> the
+     next check fails. */
+  check('/api/coverage: the day of the newest card payment, by fleet, and none for a channel', cov.cards?.to_day === dubai(3)
+    && (await get('/api/coverage?fleet=egari')).cards?.to_day === dubai(9) && (await get('/api/coverage?platform=uber')).cards?.to_day == null, J(cov.cards));
   const dc = cov.dataset_calendar || {};
   check('/api/coverage: a feed that stopped is missing every whole day since', dc['telemetry:cabman']?.missing_to_date === 5 && dc['telemetry:cabman']?.open_gap?.to === dubai(1), J(dc['telemetry:cabman']));
   check('/api/coverage: a statement with no amount on it is not a day of earnings', dc['earnings:yango']?.last_day === dubai(19) && dc['earnings:yango']?.days_with_data === 2, J(dc['earnings:yango']));

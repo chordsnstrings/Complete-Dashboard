@@ -32,11 +32,17 @@ const fleetOf = (s) => (s.fleet ? sourceLabel(s.fleet) : '');
 const nameOf = (s) => `${s.endpoint_name || s.endpoint}${s.fleet ? `, ${fleetOf(s)}` : ''}`;
 const withCode = (s) => `<span title="${esc(`${s.provider} ${s.surface}`)}">${esc(nameOf(s))}</span>`;
 const sum = (rows, k) => rows.reduce((a, r) => a + (+r[k] || 0), 0);
-const answered = (s) => s.outcome === 'data' || s.outcome === 'empty';
+/* Answered with a record, and answered at all. An endpoint that answers with
+   nothing in it is not "responding with data", and is not refusing either. */
+const sentData = (s) => s.outcome === 'data';
+const answered = (s) => sentData(s) || s.outcome === 'empty';
 const STATE = {
   stored: { word: 'Stored', why: 'held in a column of ours, or read from the original record by a page' },
   record: { word: 'Original record only', why: 'kept inside the original record; no page reads it' },
-  no: { word: 'Not stored', why: 'nothing of it is kept' },
+  /* "Fields not stored", the tile, counts this one and the one above. The two
+     words stood on one page for two counts: 114 on the tile, 7 in the table
+     under the same name (the review of 2026-12-25). */
+  no: { word: 'Not kept', why: 'nothing of it is kept, not even in the original record' },
 };
 
 export async function renderProviders(root) {
@@ -71,16 +77,17 @@ export async function renderProviders(root) {
 }
 
 function band(AKB, { asked, money, last }) {
-  const ok = asked.filter(answered);
+  const ok = asked.filter(sentData);
+  const blank = asked.filter((s) => s.outcome === 'empty');
   const no = asked.filter((s) => s.outcome === 'refused');
   const gone = asked.filter((s) => s.outcome === 'unreachable');
   const idle = asked.filter((s) => s.outcome === 'not_asked');
   const inRecord = sum(asked, 'record_n'), dropped = sum(asked, 'dropped_n');
   const off = money.filter((m) => m.state === 'record' || m.state === 'no');
   glance(AKB.tilesHost, bandTiles([
-    { label: 'Responding with data', hero: true, value: `${fmt(ok.length)} of ${fmt(asked.length)}`, sub: `endpoints, over ${countOf(new Set(asked.map((s) => s.provider)).size, 'provider')}` },
+    { label: 'Responding with data', hero: true, value: `${fmt(ok.length)} of ${fmt(asked.length)}`, sub: `endpoints, over ${countOf(new Set(asked.map((s) => s.provider)).size, 'provider')}${blank.length ? `; ${fmt(blank.length)} sent nothing` : ''}` },
     { label: 'Refused or not reachable', value: fmt(no.length + gone.length),
-      sub: no.length + gone.length ? `${fmt(no.length)} refused, ${fmt(gone.length)} not reachable` : 'every endpoint answered' },
+      sub: no.length + gone.length ? `${fmt(no.length)} refused, ${fmt(gone.length)} not reachable` : idle.length ? 'every endpoint asked has answered' : 'every endpoint answered' },
     ...(idle.length ? [{ label: 'Not asked', value: fmt(idle.length), sub: idle.slice(0, 2).map((s) => `${sourceLabel(s.provider)} ${nameOf(s)}`).join('; ') }] : []),
     { label: 'Fields sent', value: fmt(sum(asked, 'sent_n')), sub: `${fmt(sum(asked, 'stored_n'))} of them stored` },
     { label: 'Fields not stored', value: fmt(inRecord + dropped), sub: `${fmt(inRecord)} are in the original record` },
@@ -98,16 +105,19 @@ function moneyTable(root, money) {
   root.append(p.panel);
   if (!money.length) { p.body.append(note('No money field is listed for any provider.')); return; }
   const where = (m) => (m.state === 'stored' ? esc(m.where || '')
-    : m.state === 'record' ? 'on no page yet' : m.state === 'no' ? 'nothing is kept' : `the endpoint did not answer${m.said ? `: ${esc(m.said.charAt(0).toLowerCase() + m.said.slice(1))}` : ''}`);
+    : m.state === 'record' ? 'on no page yet' : m.state === 'no' ? 'nothing is kept' : `what it sends is not known${m.said ? `: ${esc(m.said.charAt(0).toLowerCase() + m.said.slice(1))}` : ''}`);
   p.body.append(tableFrom(money, [
     { label: 'Provider', key: 'provider', render: (m) => `${mark(m.provider)}${esc(sourceLabel(m.provider))}` },
     { label: 'Field', key: 'field', render: (m) => `<span class="wrap" title="${esc(m.keys.join(', ') || m.endpoint)}">${esc(m.field)}</span>` },
     { label: 'Line of the accounts', key: 'line', render: (m) => `<span class="wrap">${esc(m.line)}</span>` },
-    { label: 'Stored', key: 'state', render: (m) => pill(m.state === 'stored' ? 'Stored' : m.state === 'record' ? 'Original record only' : m.state === 'no' ? 'Not stored' : 'Unknown', null, STATE[m.state]?.why) },
+    { label: 'Stored', key: 'state', render: (m) => pill(m.state === 'stored' ? 'Stored' : m.state === 'record' ? 'Original record only' : m.state === 'no' ? STATE.no.word : 'Unknown', null, STATE[m.state]?.why) },
     { label: 'Where', key: 'where', render: (m) => `<span class="wrap">${where(m)}${m.fleets_with.length && m.fleets_without.length ? `; ${esc(andList(m.fleets_with.map(sourceLabel)))} only` : ''}</span>` },
   ], { cards: true }));
   const one = money.find((m) => m.fleets_with.length && m.fleets_without.length);
-  if (one) p.body.append(el('p', 'cap', `${sourceLabel(one.provider)} refuses ${andList(one.fleets_without.map(sourceLabel))}: its amounts come from the portal instead.`));
+  /* Bolt's own portal is the second way in (src/sources/bolt.js); no other
+     provider has one, so the sentence is Bolt's alone. */
+  if (one) p.body.append(el('p', 'cap', `${sourceLabel(one.provider)} did not send ${andList(one.fleets_without.map(sourceLabel))}’s money fields here${
+    one.provider === 'bolt' ? ': those amounts come from its portal' : ''}.`));
 }
 
 /* ── the endpoints, by provider ────────────────────────────────────────────── */
@@ -116,7 +126,7 @@ function byProvider(root, ends, unset, old, checks) {
   root.append(p.panel);
   const rows = [...new Set(ends.map((s) => s.provider))].map((prov) => {
     const l = ends.filter((s) => s.provider === prov);
-    return { prov, n: l.length, ok: l.filter(answered).length, refused: l.filter((s) => s.outcome === 'refused').length,
+    return { prov, n: l.length, ok: l.filter(sentData).length, refused: l.filter((s) => s.outcome === 'refused').length,
       gone: l.filter((s) => s.outcome === 'unreachable').length, sent: sum(l, 'sent_n'), stored: sum(l, 'stored_n'), record: sum(l, 'record_n'), dropped: sum(l, 'dropped_n') };
   }).sort((a, b) => b.record + b.dropped - a.record - a.dropped);
   const tot = (k) => fmt(sum(rows, k));
@@ -126,10 +136,10 @@ function byProvider(root, ends, unset, old, checks) {
     { label: 'Responding with data', key: 'ok', num: true, render: (r) => fmt(r.ok) },
     { label: 'Refused', key: 'refused', num: true, render: (r) => fmt(r.refused) },
     { label: 'Not reachable', key: 'gone', num: true, render: (r) => fmt(r.gone) },
-    { label: 'Fields sent', key: 'sent', num: true, render: (r) => (r.ok ? fmt(r.sent) : '<span class="ent-off" title="no endpoint answered, so what it sends is unknown">unknown</span>') },
+    { label: 'Fields sent', key: 'sent', num: true, render: (r) => (r.ok ? fmt(r.sent) : '<span class="ent-off" title="no endpoint sent a record, so what it sends is unknown">unknown</span>') },
     { label: 'Stored', key: 'stored', num: true, render: (r) => (r.ok ? fmt(r.stored) : '—') },
     { label: 'Original record only', key: 'record', num: true, render: (r) => (r.ok ? fmt(r.record) : '—') },
-    { label: 'Not stored', key: 'dropped', num: true, render: (r) => (r.ok ? fmt(r.dropped) : '—') },
+    { label: 'Not kept', key: 'dropped', num: true, render: (r) => (r.ok ? fmt(r.dropped) : '—') },
   ], { sortable: true, sortId: 'provends', cards: true, foot: { label: countOf(rows.length, 'provider'), n: tot('n'), ok: tot('ok'), refused: tot('refused'), gone: tot('gone'),
     sent: tot('sent'), stored: tot('stored'), record: tot('record'), dropped: tot('dropped') } }));
   p.body.addEventListener('click', (e) => { const b = e.target.closest?.('button[data-prov]'); if (b) open(b.dataset.prov); });
@@ -142,7 +152,7 @@ function byProvider(root, ends, unset, old, checks) {
 function refused(root, ends) {
   const l = ends.filter((s) => !answered(s));
   if (!l.length) return;
-  const p = panel('Refused or not reachable', 'What these would send is unknown, which is not the same as none', 'prov-refused');
+  const p = panel(l.some((s) => s.outcome === 'not_asked') ? 'Refused, not reachable or not asked' : 'Refused or not reachable', 'What these would send is unknown, which is not the same as none', 'prov-refused');
   root.append(p.panel);
   p.body.append(tableFrom(l, [
     { label: 'Provider', key: 'provider', render: (s) => `${mark(s.provider)}${esc(sourceLabel(s.provider))}` },
@@ -232,13 +242,13 @@ function questions(root, checks) {
 }
 
 function absence(root, ends, unset, last) {
-  const l = ends.filter((s) => !answered(s));
+  const l = ends.filter((s) => s.outcome === 'refused' || s.outcome === 'unreachable');
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'What a refused endpoint would send', hl: l.length > 0, fig: l.length ? countOf(l.length, 'endpoint') : null, none: 'None refused',
-      why: l.length ? 'Its fields are unknown, not none.' : 'Every endpoint asked has answered.' },
+      why: l.length ? 'Its fields are unknown, not none.' : 'No endpoint refused or was out of reach.' },
     { label: 'Fields past the records read', fig: null, none: 'Not seen',
-      why: 'The check reads the first 300 records of each answer. A field that appears only later is not here.' },
+      why: 'The check reads 300 records of each answer. A later field is not here.' },
     { label: 'Providers not asked', fig: unset.length ? countOf(unset.length, 'provider') : null, none: 'None',
       why: unset.length ? 'No login is set for them, so nothing here says what they offer.' : 'Every provider has a login and was asked.' },
   ]);

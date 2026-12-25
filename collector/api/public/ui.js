@@ -1080,6 +1080,7 @@ export const SOURCE_LABEL = {
   /* Flights landing at DXB and DWC from the OpenSky Network
      (src/sources/flights.js, 2026-11-16): its arrivals and live runs. */
   opensky: 'OpenSky flights',
+  tesla: 'Tesla',
   /* The rest of the collectors: #compare and Data feeds printed their keys. */
   uber_profile: 'Uber driver profiles', uber_timeline: 'Uber online hours', network_cards: 'Card machines (sheet)',
   ni_reports: 'Card machines (bank reports)', ledger: 'Imported ledger', events: 'City events', external: 'Weather and calendar',

@@ -120,7 +120,10 @@ function moneyReach(host, { status, coverage, states }) {
   const cards = run('network_cards'); const mail = run('ni_reports');
   if (cards.length || mail.length) {
     const m = newest(mail, 'last_wrote_at');
-    add({ what: 'Card machines', trips: null, from: 'The sheet and the bank’s emails', to: newest(cards, 'last_wrote_at'),
+    /* The last PAYMENT, not the last read: every run reads the sheet whole,
+       so "money up to" said just now even over a sheet nobody had added a day
+       to (the review of 2026-12-25). */
+    add({ what: 'Card machines', trips: null, from: 'The sheet and the bank’s emails', to: c.cards?.to_day || null, day: true,
       means: !mail.length ? 'No bank email has been read' : m ? `Last bank email read ${dtStr(m)}` : 'No bank email has brought a payment yet' });
   }
   if (!rows.length) { host.append(note('No channel has a booking or an amount on record yet.')); return; }
@@ -231,8 +234,7 @@ function held(host, coverage, cal) {
   ], { sortable: true, sortId: 'covrows', cards: true,
     foot: { label: 'All records', n: fmt(rows.reduce((a, r) => a + (+r.n || 0), 0)) } }));
   if (priced.length && priced.length < rows.length) {
-    host.append(el('p', 'cap', `Value is empty on ${fmt(rows.length - priced.length)} of these ${countOf(rows.length, 'row')}: `
-      + `only ${andList(priced.map((r) => esc(r.what)))} ${priced.length === 1 ? 'carries' : 'carry'} a money value at all.`));
+    host.append(el('p', 'cap', `Only ${andList(priced.map((r) => esc(r.what)))} ${priced.length === 1 ? 'carries' : 'carry'} an amount.`));
   }
   const holed = rows.filter((r) => missingDays(r.cal));
   if (holed.length) {
@@ -254,6 +256,8 @@ function charts(after, states, coverage) {
   const a1 = el('div'); a.body.append(a1);
   if (ages.length) {
     hbars(a1, ages, { signed: false, colorFor: () => '--mk-fill', valueFmt: (v) => (v < 48 ? `${fmt(v, 1)} h` : countOf(Math.floor(v / 24), 'day')) });
+    /* hbars prints a zero as a bare count: "0" stood under "0.7 h". */
+    [...a1.querySelectorAll('.hb')].forEach((row, i) => { const v = row.querySelector('.v'); if (v && ages[i]?.n === 0) v.textContent = 'just now'; });
     /* On one axis an import from August flattened every live feed to nothing. */
     const byHand = states.filter((s) => s.lastData && s.state === 'hand');
     if (byHand.length) a.body.append(el('p', 'cap', `Not drawn, because it is imported by hand: ${esc(andList(byHand.map((s) => `${s.label}, last ${dateStr(s.lastData)}`)))}.`));
@@ -317,7 +321,9 @@ function refused(root, status, debt) {
   w.append(el('h4', 'sub', 'By the month the range starts in'));
   const months = [...new Set(holes.map((h) => String(h.from).slice(0, 7)))].sort();
   const at = provs.map(([src]) => months.map((m) => holes.filter((h) => h.source === src && String(h.from).slice(0, 7) === m).length));
-  const top = Math.max(1, ...at.flat());
+  /* A whole multiple of four, because the axis has four steps: over a largest
+     count of one it read 0, 0, 1, 1. */
+  const top = 4 * Math.ceil(Math.max(1, ...at.flat()) / 4);
   const gg = el('div', 'grid g3'); w.append(gg);
   provs.forEach(([src, n], i) => {
     const box = el('div'); gg.append(box);
@@ -475,12 +481,12 @@ function absence(root, status, debt) {
   const h = el('div'); root.append(h);
   absenceBand(h, [
     { label: 'What a provider holds and never sent', fig: null, none: 'Not reported',
-      why: 'No provider says how many rows it holds, so a day that arrived half full looks complete here. Only Uber can be checked: Missing days does it.' },
+      why: 'No provider says how many rows it holds; only Uber can be checked.' },
     { label: 'Days no provider will serve again', hl: !!debt.unservableDays, fig: debt.unservableDays ? countOf(debt.unservableDays, 'day') : null, none: 'None',
       why: debt.unservableDays ? `Refused as too old, ${dayStr(debt.unservableFrom)} to ${dayStr(debt.unservableTo)}. Some were collected before they expired.`
         : 'No refused range is too old for its provider.' },
     { label: 'Why a provider refused', fig: null, none: 'Its own words',
-      why: 'The reasons are read from the provider’s sentence. No provider sends a code that could be counted.' },
+      why: 'Each reason is read from the provider’s own sentence; none sends a code to count.' },
   ]);
   pageFoot({ colophon: ['collector runs and the whole record', countOf(liveRuns(status).length, 'run')] }, root);
 }

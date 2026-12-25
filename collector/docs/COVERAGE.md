@@ -13421,6 +13421,17 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **A run that finishes is not data that arrives.** Judge a source by its newest
   row as well as by its runs, and count a daily feed's missing days up to
   yesterday, not up to its last row: CABMAN read "113 of 113" for a fortnight.
+- **A source that writes its whole sheet again on every run has "written"
+  just now, always.** The card sheet does (9,046 rows a run). Its age is its
+  newest PAYMENT day (`/api/coverage` `cards.to_day`), never
+  `last_wrote_at` of `network_cards`.
+- **Tesla's access token is always about to expire.** It lasts eight hours and a
+  GitHub job saves a new one every four, so it is not a person's work until it
+  has lapsed (`src/settings.js RENEWS_ITSELF`). `BOLT_REFRESH_TOKEN` lapsed long
+  ago and is not needed: each fleet has its own (`MAY_BE_EMPTY`).
+- **A page test that reloads to see a failed read sees the saved answer
+  instead.** `swr.js` keeps the last answers; clear `localStorage` and
+  `sessionStorage` before the reload (`test/records_edges.test.mjs`).
 - **`focus.js` folds any `p`, `li` or `.sub` over fifteen words.** Text a person
   must read to answer a question goes in short sentences, table cells, or a
   container on its keep list (`.sp-pair`, `.sp-said`, `.err`, `[role="alert"]`).

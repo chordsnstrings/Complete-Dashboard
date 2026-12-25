@@ -94,6 +94,9 @@ console.log('\nthe sum');
 console.log('\nin the reader’s words');
 const CODE = /person_key|\.js\b|\.mjs\b|\.sql\b|schema|rollup|same_name|similar_name|spine|#same-person|canonical|alias/i;
 check('the notes under the merges name no file and no column', Object.values(MERGE_NOTES).every((t) => !CODE.test(t)), J(MERGE_NOTES));
+/* A reason over fifteen words is cut to its first line on the page (focus.js).
+   REVERSION (run 2026-12-25): the older notes put back -> fails. */
+check('…and each fits in fifteen words, so all of it is read', [MERGE_NOTES.reach_note, MERGE_NOTES.applies_note].every((t) => t.split(/\s+/).length <= 15), J(MERGE_NOTES));
 {
   /* The shape the real list found: Y is HR's first employee's, joined to the
      second's A; the first's own B and A are a pair ruled two people. */

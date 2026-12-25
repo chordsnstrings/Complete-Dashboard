@@ -2180,14 +2180,11 @@ app.get('/api/same-person', (_req, r) => {
   reconcile: mockReckoning(),
   hr_roster: { upload_id: HR_UPLOADS[0].id, export_date: HR_UPLOADS[0].export_date,
     withdrawn: 0, already_one_person: 0 },
-  hr_note: `Pairs marked HR come from HR's list of ${saidDay(HR_UPLOADS[0].export_date)}. `
-    + 'An answer on one merges nothing.',
+  hr_note: `Pairs marked HR are from HR's list of ${saidDay(HR_UPLOADS[0].export_date)}. `
+    + 'Answering merges nothing.',
   conclusive_bases: ['shared_phone', 'shared_email'],
-  why: 'Two records with the same phone number or email address are joined without asking. These '
-    + 'pairs share only a name. One driver filed twice looks like that, and so do two relatives. '
-    + 'Nothing is joined until somebody answers.',
-  refuted_note: 'Two records that had trips at the same time in two different cars are two '
-    + 'people. Such a pair is never put to anybody here.',
+  why: 'Records with the same phone or email are joined without asking.',
+  refuted_note: 'Records with trips at the same time in two cars are never offered.',
   });
 });
 
@@ -8068,6 +8065,8 @@ app.get('/api/coverage', (_, r) => r.json({
   /* The newest booking that carries a price, on the two channels whose money
      is the price on the booking itself. */
   priced: [{ platform: 'hotel', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() }],
+  /* The newest card payment, whatever hour the sheet was last read. */
+  cards: { to_day: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10) },
   /* from_ts on all three: the endpoint used to select only a last timestamp,
      so seven of eleven rows on the coverage table had no start date. */
   telemetry: [{ source: 'cabman', n: 412880, from_ts: '2025-08-19T00:00:00Z',

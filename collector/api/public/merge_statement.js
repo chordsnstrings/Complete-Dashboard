@@ -40,8 +40,9 @@ export function mergeStatement(rec) {
 
 /** Which platforms a pair sits across, in words: two accounts on ONE platform
     is a different thing from one driver on two, and "Bolt – Bolt 37" did not
-    say which it was. */
-export function pairAcross(a, b) {
-  if (a === b) return `Two ${sourceLabel(a)} accounts, one driver`;
+    say which it was. `merged` false for a list that also holds pairs somebody
+    ruled two drivers: "one driver" is not true of those. */
+export function pairAcross(a, b, merged = true) {
+  if (a === b) return `Two ${sourceLabel(a)} accounts${merged ? ', one driver' : ''}`;
   return [sourceLabel(a), sourceLabel(b)].sort().join(' and ');
 }

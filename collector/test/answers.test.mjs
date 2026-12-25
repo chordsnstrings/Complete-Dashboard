@@ -294,6 +294,8 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#sources: no run on record → absent; the status not read → absent, differently', run('sources', { states: [] }).absent === 'No source has been read yet: no run is on record.'
     && run('sources', {}).absent === 'The collectors’ status did not load.');
   const clean = run('sources', { states: [st('Uber', 'ok')], miss: { days: 0 }, debt: { coreDays: 0 } });
+  const half = run('sources', { states: [st('Uber', 'ok')], miss: null, debt: { coreDays: 0 } });
+  check('…the calendar not read: no word about missing days', !/trip day/.test(half.none), J(half));
   check('…all well: says so, and nothing to act on', clean.text === 'No source is down. No trip day is missing.' && clean.acts.length === 0 && /every source is being read/.test(clean.none), J(clean));
 }
 
@@ -309,6 +311,8 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: renew, renew before it lapses, find', r.acts.length === 3 && /^Renew Uber: Session/.test(r.acts[0].text) && r.acts[0].to === 'set-act' && r.acts[2].to === 'credentials', J(r.acts));
   const ok = run('settings', { defs: [d('Token', { expiry: { days_left: 40 } }), d('Second key', { configured: false, optional: true })] });
   check('…all well', ok.text === 'No credential has expired. None that is needed is missing.' && !ok.acts.length, J(ok));
+  const two = run('settings', { defs: [d('Old key', { expiry: { expired: true }, optional: 'each fleet has its own' }), d('Token', { expiry: { days_left: 0.2 }, renews: 'by a job' })] });
+  check('…a spare key that lapsed and a token a job renews are nobody’s work', two.text === 'No credential in use has expired. None that is needed is missing.' && !two.acts.length && /or renews itself/.test(two.none), J(two));
   check('#settings: the list not read → absent', /did not load/.test(run('settings', {}).absent || ''));
 }
 
@@ -325,6 +329,8 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: the data set that stopped, and the money figure not to rest on', r.acts.length === 2 && r.acts[0].to === 'cov-datasets' && /CABMAN positions: nothing for 13 days/.test(r.acts[0].text) && r.acts[1].to === 'cov-money', J(r.acts));
   const lost = run('coverage', { miss: { days: 0, by: [] }, ver: { ...ver, trips_uber_has_that_we_never_stored: 4 } });
   check('…a trip Uber lists and we do not hold comes first', /^No trip day is missing from the record, and 4 trips Uber lists are not in our data\.$/.test(lost.text) && /^4 trips Uber still serves/.test(lost.acts[0].text), J(lost));
+  const unread = run('coverage', { miss: { days: 3, by: [{ source: 'yango', days: 3 }] }, ver: null, rows: [] });
+  check('…nothing to act on: Uber’s check and the data sets, not read, are not said to be whole', !/Uber lists|every daily data set/.test(unread.none) && /no missing day is a request that failed/.test(unread.none), J(unread));
   check('#coverage: the calendar not read → absent', /did not load/.test(run('coverage', {}).absent || ''));
 }
 
@@ -337,9 +343,14 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const money = [{ provider: 'bolt', field: 'Cancellation fee', state: 'no' }, { provider: 'bolt', field: 'Tip', state: 'page' }];
   const r = run('providers', { asked, money, unset: [{ provider: 'tesla' }], last: '2026-12-25T01:10:00Z' });
   check('#providers: what responded with data, and the money on no page',
-    /^2 of 5 endpoints responded with data on the last check \(25 Dec( 2026)?,? 05:10\)\. Of the money they send, only Bolt’s cancellation fee is on no page\.$/.test(r.text), r.text);
+    /^1 of 5 endpoints responded with data on the last check \(25 Dec( 2026)?,? 05:10\), and 1 answered with nothing\. Of the money they send, only Bolt’s cancellation fee is on no page\.$/.test(r.text), r.text);
   check('…acts: the one that cannot be reached, the login to widen, the other refusal', r.acts.length === 3 && /^CABMAN cannot be reached/.test(r.acts[0].text)
     && /^Ask Bolt to add Ecosine to our login/.test(r.acts[1].text) && r.acts[2].to === 'prov-refused', J(r.acts));
+  /* What the page says when there is nothing to act on claims only what was
+     read (the review of 2026-12-25). REVERSION (run that day): each old
+     sentence put back -> its check fails. */
+  const quiet = run('providers', { asked: [s('uber', 'data'), s('tesla', 'not_asked')], money: [], unset: [], last: '2026-12-25T01:10:00Z' });
+  check('…nothing to act on: an endpoint nobody asked did not respond', /no endpoint asked refused/.test(quiet.none) && !/every/.test(quiet.none), quiet.none);
   check('#providers: never checked → absent with why', /No provider has been checked yet/.test(run('providers', { asked: [] }).absent || ''));
 }
 
@@ -356,6 +367,8 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     && /#same-person/.test(r.acts[1].href) && /disagrees with 1 merge: settle it$/.test(r.acts[1].text) && /^93 automatic merges/.test(r.acts[2].text), J(r.acts));
   const all = run('identity', { rec: { merged: 2, in_totals: 2, driver_pages_only: 0, automatic_unseen: 0 }, links: 2 });
   check('…all in the totals: said, and nothing to act on', /every one counts as one driver/.test(all.text) && !all.acts.length, J(all));
+  const nohr = run('identity', { rec: { merged: 2, in_totals: 2, driver_pages_only: 0, automatic_unseen: 0 }, hr: null, links: 2 });
+  check('…with no list from HR, not said to agree', /HR’s list was not there/.test(nohr.none) && /disagrees with none/.test(run('identity', { rec, hr: 0, links: 543 }).none), nohr.none);
   check('#identity: not read → absent', /did not load/.test(run('identity', {}).absent || ''));
   const p = run('same-person', { pending: 0, hr: 1, charging: { accounts: 43 } });
   check('#same-person: an empty queue still says what is open',
@@ -363,6 +376,8 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: HR’s merge, then the accounts', p.acts.length === 2 && p.acts[0].to === 'sp-hr-contra' && p.acts[1].to === 'sp-charging-review', J(p.acts));
   const q3 = run('same-person', { pending: 3, hr: 0, charging: null });
   check('…pairs waiting; a charging queue not read is not counted as none', q3.text === '3 pairs of records wait for an answer.' && q3.acts.length === 1, J(q3));
+  const idle = (charging) => run('same-person', { pending: 0, hr: 0, charging }).none;
+  check('…and nothing is said of a charging queue not read', !/charging/.test(idle(null)) && /no charging account has a suggested driver/.test(idle({ accounts: 0 })), idle(null));
   check('#same-person: not read → absent', /did not load/.test(run('same-person', {}).absent || ''));
 }
 

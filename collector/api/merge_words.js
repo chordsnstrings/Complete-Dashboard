@@ -142,15 +142,14 @@ export const MERGE_NOTES = Object.freeze({
     + 'records of one platform: both point to a shared handset, not to one person.',
   precedence_note: 'A person\u2019s answer wins over the rule both ways. A pair somebody refused '
     + 'is never joined again, and a pair somebody confirmed is kept.',
-  reach_note: 'Only a record with a phone number can join by itself. Bolt files no phone numbers, '
-    + 'so a Bolt record joins only on a name that a person confirms.',
+  /* FIFTEEN WORDS AT MOST in the two below, and in the two of
+     sameperson_routes.js: each is the reason under a figure on its page, and
+     the reading layer (focus.js) cuts a longer reason to its first line, so
+     the half that said why was behind a button (the review of 2026-12-25). */
+  reach_note: 'Only records with a phone number join by themselves. Bolt files none.',
   /* Said without file names since 2026-12-25: the page printed "person_key",
      "api/identity_map.js" and "sql/schema_v53.sql" to its reader. What an
      admin does about it is in docs/COVERAGE.md and CLAUDE.md: the pair goes
      into the register, bin/gen-schema-v53.mjs rebuilds the stored key. */
-  applies_note: 'A merge joins the driver pages and the Drivers list at once. Money and trip '
-    + 'totals group drivers by a key that is stored with every trip, and a merge changes that '
-    + 'key only after an admin adds the pair to the merge register. Until then the totals '
-    + 'count the two records as two drivers. Undoing a pair that is already in the register '
-    + 'also needs an admin.',
+  applies_note: 'The totals count a pair as one driver only after an admin adds the pair.',
 });

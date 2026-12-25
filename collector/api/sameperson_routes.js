@@ -232,8 +232,8 @@ export function samePersonRoutes(app, { q, wrap }) {
       hr_note: hrError
         ? `HR's list could not be read just now (${hrError}). The pairs here are only the ones found by name.`
         : hrq?.latest
-          ? `Pairs marked HR come from HR's list of ${saidDay(hrq.latest.export_date)}. `
-            + 'An answer on one merges nothing.'
+          ? `Pairs marked HR are from HR's list of ${saidDay(hrq.latest.export_date)}. `
+            + 'Answering merges nothing.'
           : 'No HR list has been uploaded, so HR proposes nothing yet.',
       conclusive_bases: CONCLUSIVE,
       /* The same sum Driver records prints (api/merge_words.js). */
@@ -241,11 +241,8 @@ export function samePersonRoutes(app, { q, wrap }) {
         ? { same: hrq.decided.filter((p) => p.verdict === 'same').length } : null }),
       /* How the two halves differ, in the words the page prints, so the
          reviewer knows what they are being asked and what they are not. */
-      why: 'Two records with the same phone number or email address are joined without asking. These '
-        + 'pairs share only a name. One driver filed twice looks like that, and so do two relatives. '
-        + 'Nothing is joined until somebody answers.',
-      refuted_note: 'Two records that had trips at the same time in two different cars are two '
-        + 'people. Such a pair is never put to anybody here.',
+      why: 'Records with the same phone or email are joined without asking.',
+      refuted_note: 'Records with trips at the same time in two cars are never offered.',
     });
   }));
 

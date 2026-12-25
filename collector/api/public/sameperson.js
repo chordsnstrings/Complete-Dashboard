@@ -287,7 +287,9 @@ export async function renderSamePerson(root) {
     /* Past the browser's own copy after an answer: that copy is the list from
        before it. */
     try { d = await (fresh ? api('/api/same-person', {}) : api('/api/same-person')); } catch (e) {
-      top.innerHTML = ''; queue.body.innerHTML = ''; done.body.innerHTML = '';
+      /* No heading over nothing: the pairs did not load, so the panels that
+         would list them go, and the charging accounts, which did, stay. */
+      top.innerHTML = ''; [band.band, queue.panel, done.panel].forEach((x) => x.remove());
       answer(root, 'same-person', {});
       top.append(note(`The pairs could not be read: ${String(e && e.message ? e.message : e)}`, 'err'));
       return;
@@ -314,19 +316,21 @@ function glanceTiles(root, band, d, review) {
   const merges = d.hr_roster ? (d.hr_contradictions || []).filter((x) => x.link).length : null;
   const n = (v) => d.decided.filter((p) => p.verdict === v).length;
   const c = reviewCounts(review);
-  const anon = d.decided.filter((p) => !p.decided_by).length;
+  /* Of the pairs the tile counts, not of every answer: "1 answer names no
+     reviewer" stood under Confirmed same driver when it was a different one. */
+  const anon = d.decided.filter((p) => p.verdict === 'same' && !p.decided_by).length;
   answer(root, 'same-person', { pending: d.pending.length, hr: merges, charging: c });
   band.tilesHost.innerHTML = '';
   glance(band.tilesHost, bandTiles([
     { key: 'sp-hr', label: 'Merges HR disagrees with', hero: !!merges,
       ...(merges == null ? { value: null, na: /could not be read/.test(d.hr_note || '') ? 'HR’s list could not be read just now' : 'no HR list has been uploaded' } : { value: fmt(merges) }),
-      sub: merges ? 'review first' : 'HR’s list agrees with every merge' },
+      sub: merges == null ? null : merges ? 'review first' : 'HR’s list agrees with every merge' },
     { key: 'sp-pending', label: 'Pairs to review', value: fmt(d.pending.length), hero: !merges, sub: d.pending.length ? 'only a person can settle them' : 'nothing waiting' },
     { key: 'sp-charging', label: 'Charging accounts to match', ...(c ? { value: fmt(c.accounts) }
       : { value: null, na: review == null ? 'still being read' : review._err ? 'the PowerDrive queue could not be read' : 'PowerDrive has not been read yet' }),
       sub: c ? `${countOf(c.suggestions, 'suggestion')}; ${fmt(c.unplaced)} more match no driver` : null },
-    { key: 'sp-same', label: 'Confirmed same driver', value: fmt(n('same')), sub: anon ? `${countOf(anon, 'answer')} ${plural(anon, 'names', 'name')} no reviewer` : 'each with its reviewer' },
-    { key: 'sp-diff', label: 'Confirmed different drivers', value: fmt(n('different')), sub: 'never proposed again' },
+    { key: 'sp-same', label: 'Confirmed same driver', value: fmt(n('same')), sub: anon ? `${countOf(anon, 'answer')} ${plural(anon, 'names', 'name')} no reviewer` : n('same') ? 'each with its reviewer' : 'none yet' },
+    { key: 'sp-diff', label: 'Confirmed different drivers', value: fmt(n('different')), sub: n('different') ? 'never proposed again' : 'none yet' },
   ]).tiles);
 }
 
@@ -400,7 +404,7 @@ function samePersonTail(root, d) {
     const p = panel('Which platforms the answered pairs join', 'Answered pairs by the platforms of their two records', 'sp-pairs');
     root.append(p.panel);
     const by = new Map();
-    d.decided.forEach((x) => { const k = pairAcross(x.canonical?.platform, x.alias?.platform); by.set(k, (by.get(k) || 0) + 1); });
+    d.decided.forEach((x) => { const k = pairAcross(x.canonical?.platform, x.alias?.platform, false); by.set(k, (by.get(k) || 0) + 1); });
     const box = el('div'); p.body.append(box);
     hbars(box, [...by.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })), { signed: false, color: '--mk-fill' });
   }
@@ -409,10 +413,10 @@ function samePersonTail(root, d) {
   absenceBand(host, [
     { label: 'Who gave each answer', hl: anon > 0, fig: anon ? `${fmt(anon)} of ${fmt(d.decided.length)}` : null,
       none: d.decided.length ? 'Every one named' : 'None given',
-      why: anon ? `${plural(anon, 'This answer names', 'These answers name')} no reviewer: given before sign-in existed, or by somebody not signed in. An answer given while signed in carries the name.`
+      why: anon ? `${plural(anon, 'It was', 'They were')} given by somebody not signed in, so no name was recorded.`
         : d.decided.length ? 'Every answer names who gave it.' : 'No pair has been answered yet.' },
-    { label: 'What never appears here', fig: null, none: 'See the note', why: d.why || '' },
-    { label: 'A pair ruled out by its trips', fig: null, none: 'See the note', why: d.refuted_note || '' },
+    { label: 'What never appears here', fig: null, none: 'Certain matches', why: d.why || '' },
+    { label: 'A pair ruled out by its trips', fig: null, none: 'Never asked', why: d.refuted_note || '' },
   ]);
   pageFoot({ colophon: ['the review queue', `${fmt(d.pending.length)} waiting`] }, root);
 }

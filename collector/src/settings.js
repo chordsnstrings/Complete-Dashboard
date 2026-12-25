@@ -225,6 +225,11 @@ export const SETTING_DEFAULTS = {
 };
 
 // The full catalogue the Settings page renders. `secret:true` values are never returned in clear.
+/* What to do with a Bolt portal token, in a manager's words. It was eighty
+   words about JWTs and sent the reader to "the Sources page", which is called
+   Collection health and does not count it down: this page does. */
+const BOLT_TOKEN_HINT = 'Lasts 7 days and does not renew itself: copy a new one from the Bolt owner portal. '
+  + 'Signing that owner in again ends the old one, so paste it, then leave the portal alone. Do one fleet at a time.';
 export const SETTING_DEFS = [
   { key: 'FMS_ECOSINE_USER', group: 'FMS / InfoTrack', label: 'Ecosine username', secret: false },
   { key: 'FMS_ECOSINE_PASS', group: 'FMS / InfoTrack', label: 'Ecosine password', secret: true },
@@ -283,7 +288,8 @@ export const SETTING_DEFS = [
 
   { key: 'BOLT_CLIENT_ID', group: 'Bolt', label: 'OAuth client id', secret: false },
   { key: 'BOLT_CLIENT_SECRET', group: 'Bolt', label: 'OAuth client secret', secret: true },
-  { key: 'BOLT_REFRESH_TOKEN', group: 'Bolt', label: 'Fleet-portal refresh token', secret: true, hint: '~7 day lifetime — refresh to unlock Bolt trips & earnings' },
+  { key: 'BOLT_REFRESH_TOKEN', group: 'Bolt', label: 'Fleet-portal refresh token', secret: true,
+    hint: 'The older shared token. Each fleet has one of its own below, so this one may stay empty.' },
   // Per fleet, because a token is issued to one fleet owner and the two fleets
   // have two. This comment used to say "single-use: the portal rotates it on
   // every exchange", contradicting the two hints three lines below it. The
@@ -302,8 +308,8 @@ export const SETTING_DEFS = [
      The difference is a week of collection. A hint saying the collector
      maintains it tells an operator there is nothing to diarise, and the first
      they would learn otherwise is Bolt going quiet. */
-  { key: 'BOLT_REFRESH_TOKEN_ECOSINE', group: 'Bolt', label: 'Portal refresh token — Ecosine', secret: true, hint: 'Hard 7-day life and it does NOT rotate — re-capture from the Bolt portal when it expires. The JWT carries its own exp; the Sources page counts it down. It can also die EARLY: the portal keeps one live token per fleet owner, so signing that owner in again kills whatever is pasted here. Capture from the session signed in now, paste it, then leave the portal alone — and finish one fleet before starting the other.' },
-  { key: 'BOLT_REFRESH_TOKEN_EGARI', group: 'Bolt', label: 'Portal refresh token — Egari', secret: true, hint: 'Hard 7-day life and it does NOT rotate — re-capture from the Bolt portal when it expires. The JWT carries its own exp; the Sources page counts it down. It can also die EARLY: the portal keeps one live token per fleet owner, so signing that owner in again kills whatever is pasted here. Capture from the session signed in now, paste it, then leave the portal alone — and finish one fleet before starting the other.' },
+  { key: 'BOLT_REFRESH_TOKEN_ECOSINE', group: 'Bolt', label: 'Portal refresh token — Ecosine', secret: true, hint: BOLT_TOKEN_HINT },
+  { key: 'BOLT_REFRESH_TOKEN_EGARI', group: 'Bolt', label: 'Portal refresh token — Egari', secret: true, hint: BOLT_TOKEN_HINT },
 
   { key: 'HOTEL_TOKEN', group: 'Hotel (ecosine.ae)', label: 'Operations manager bearer token', secret: true },
   { key: 'HOTEL_DOMAIN', group: 'Hotel (ecosine.ae)', label: 'x-domain header', secret: false },
@@ -632,6 +638,17 @@ export const MAY_BE_EMPTY = {
   AGENT_API_KEY: 'the daily report’s key is used',
 };
 
+/* WHICH ONES RENEW THEMSELVES, and how.
+   ─────────────────────────────────────────────────────────────────────────
+   Tesla's access token lasts eight hours and a GitHub job saves a new one
+   every four, so it is always "about to expire": Settings put it first among
+   the credentials somebody has to renew, every day, over the ones somebody
+   does (the review of 2026-12-25). Only a lapse of one of these is work: it
+   means the job has stopped. */
+export const RENEWS_ITSELF = {
+  TESLA_ACCESS_TOKEN: 'a GitHub job saves a new one every 4 hours',
+};
+
 export const ENV_ONLY_KEYS = new Set(SETTING_DEFS
   .filter((d) => DESTINATION_KEY.test(d.key) || /^https?:\/\//i.test(String(SETTING_DEFAULTS[d.key] ?? '')))
   .map((d) => d.key));
@@ -842,6 +859,7 @@ export async function describeSettings() {
       key: d.key, group: d.group, label: d.label, hint: d.hint || null, secret: !!d.secret,
       env_only: envOnly, env_only_reason: envOnlyReason(d.key),
       optional: MAY_BE_EMPTY[d.key] || null,
+      renews: RENEWS_ITSELF[d.key] || null,
       source: fromDb ? 'settings' : process.env[d.key] ? 'environment'
         : dflt != null ? 'default' : held ? 'elsewhere' : 'unset',
       /* What the code would fall back to, so a reader can tell an operator's

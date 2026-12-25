@@ -432,7 +432,7 @@ export async function renderSettings(root, { render, authBanner }) {
   const gen = currentGen();
   const AKB = glanceBand(root, null);
   const act = panel('Needs a person', 'Expired, or about to', 'set-act');
-  const leftP = panel('Days left on each credential that expires', 'No bar: already expired', 'set-left');
+  const leftP = panel('Days left on each credential that expires', 'No bar: already expired, or under a day left', 'set-left');
   root.append(act.panel, leftP.panel);
   loading(AKB.tilesHost); loading(act.body); loading(leftP.body);
   pastePanel(root, authBanner);
@@ -461,9 +461,11 @@ export async function renderSettings(root, { render, authBanner }) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Whether a set credential is accepted', fig: null, none: 'Not known here',
-      why: 'Set is not accepted: only the collector’s next run proves it. Collection health shows what came back.' },
-    { label: 'When a cookie or an API key expires', fig: null, none: 'Not readable',
-      why: 'Only a token carries its own date. A cookie says nothing until the provider refuses it.' },
+      why: 'Only the collector’s next run proves it; Collection health shows what came back.' },
+    /* Not "a cookie": Uber's web session is a cookie and does carry its date,
+       and stood in the list above this sentence. */
+    { label: 'When the other credentials expire', fig: null, none: 'Not readable',
+      why: 'Most cookies and API keys carry no date; only a refusal shows it.' },
   ]);
   pageFoot({ colophon: ['credentials and runs started by hand', countOf(defs.length, 'key')] }, root);
 }
@@ -504,18 +506,25 @@ function adminPanel(root, AKB, gen) {
   };
 }
 
-const lapsing = (defs) => defs.filter((d) => d.expiry && !d.expiry.expired && d.expiry.days_left != null)
+/* What a PERSON has to renew. Left out, and named under the chart instead: a
+   key that may stay empty (src/settings.js MAY_BE_EMPTY), which nobody needs
+   to replace when it lapses, and one a job renews (RENEWS_ITSELF) until the
+   day it does lapse. Act on said "Renew Bolt: Fleet-portal refresh token"
+   while the table said "Nothing" of the same key. */
+const dead = (defs) => defs.filter((d) => d.expiry?.expired && !d.optional);
+const lapsing = (defs) => defs.filter((d) => d.expiry && !d.expiry.expired && !d.optional && !d.renews && d.expiry.days_left != null)
   .sort((a, b) => a.expiry.days_left - b.expiry.days_left);
 function band(AKB, defs) {
   AKB.tilesHost.innerHTML = '';
-  const expired = defs.filter((d) => d.expiry?.expired);
+  const expired = dead(defs);
+  const spare = defs.filter((d) => d.expiry?.expired && d.optional).length;
   const live = lapsing(defs);
   const unset = defs.filter((d) => !isSet(d));
   const needed = unset.filter((d) => !d.optional);
   const env = defs.filter((d) => d.source === 'environment' || d.source === 'elsewhere');
   glance(AKB.tilesHost, bandTiles([
     { label: 'Expired credentials', value: fmt(expired.length), hero: true,
-      sub: expired.length ? andList([...new Set(expired.map((d) => provider(d)))]) : 'none has passed its date' },
+      sub: expired.length ? andList([...new Set(expired.map((d) => provider(d)))]) : spare ? `${fmt(spare)} ${plural(spare, 'has', 'have')} lapsed and ${plural(spare, 'is', 'are')} not needed` : 'none has passed its date' },
     live.length
       ? { label: 'Expires soonest', value: leftWords(live[0].expiry.days_left), sub: `${provider(live[0])}: ${live[0].label}` }
       : { label: 'Expires soonest', na: 'no credential in force carries a date' },
@@ -531,14 +540,14 @@ function band(AKB, defs) {
 /* One line per credential somebody has to renew, with where to get the new
    one: its hint, which is otherwise folded inside the form. */
 function needsPerson(p, defs) {
-  const rows = [...defs.filter((d) => d.expiry?.expired), ...lapsing(defs).filter((d) => d.expiry.days_left <= 7)];
+  const rows = [...dead(defs), ...lapsing(defs).filter((d) => d.expiry.days_left <= 7)];
   p.body.innerHTML = '';
   if (!rows.length) { p.panel.remove(); return; }
   p.body.append(tableFrom(rows, [
     { label: 'Provider', key: 'group', render: (d) => esc(provider(d)) },
     { label: 'Credential', key: 'label', render: (d) => `<a class="lnk" href="#" data-k="${esc(d.key)}">${esc(d.label)}</a>` },
     { label: 'State', key: '_s', render: (d) => (expiryChip(d) || '—') },
-    { label: 'What to do', key: 'hint', render: (d) => `<span class="wrap">${esc(d.optional ? `Nothing: ${d.optional}` : d.hint || 'Paste a new one below')}</span>` },
+    { label: 'What to do', key: 'hint', render: (d) => `<span class="wrap">${esc(d.hint || 'Paste a new one below')}</span>` },
   ], { cards: true }));
   p.body.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[data-k]'); if (!a) return;
@@ -560,9 +569,13 @@ function daysLeft(host, defs) {
      rather than teaching the shared chart a special case. */
   [...b.querySelectorAll('.hb')].forEach((row, i) => {
     const v = row.querySelector('.v');
-    if (rows[i]?.e.expired && v) v.textContent = expiredWords(rows[i].e);
+    if (rows[i]?.n === 0 && v) v.textContent = rows[i].e.expired ? expiredWords(rows[i].e) : leftWords(0);
   });
   host.append(el('p', 'cap', `${countOf(withExp.length, 'credential')} ${plural(withExp.length, 'carries', 'carry')} a date; the rest have none to read.`));
+  const name = (d) => `${provider(d)}: ${d.label}`;
+  const said = (l, words) => { if (l.length) host.append(el('p', 'cap', `<span title="${esc(l.map((d) => d.optional || d.renews).join('; '))}">${words}: ${esc(andList(l.map(name)))}.</span>`)); };
+  said(withExp.filter((d) => d.expiry.expired && d.optional), 'Lapsed and not needed');
+  said(withExp.filter((d) => !d.expiry.expired && d.renews), 'Renewed by a job, not by hand');
 }
 
 /* ── the form ──────────────────────────────────────────────────────────────

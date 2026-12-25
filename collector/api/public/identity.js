@@ -31,7 +31,7 @@
    clean". */
 import { el, esc, panel, loading, tableFrom, note, countOf, plural, entity, dateStr, chanChip, fmt,
   glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, pill } from './ui.js';
-import { empty, hbars } from './charts.js';
+import { hbars } from './charts.js';
 import { q, href } from './data.js';
 import { answer } from './answers.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
@@ -66,8 +66,7 @@ export async function renderIdentity(root) {
   root.innerHTML = '';
   if (!d) {
     answer(root, 'identity', {});
-    empty(root, 'The merged records could not be read',
-      'They are written each time the driver lists are collected. Collection health says when that last ran.');
+    root.append(note('The merged records could not be read just now, so nothing is shown. Load the page again.', 'err'));
     return;
   }
   const links = d.links || [];
@@ -77,8 +76,11 @@ export async function renderIdentity(root) {
   tiles(root, d, rec, cov);
 
   if (!links.length) {
-    const p = panel('No two records are joined', 'Either no driver has two records, or the driver lists have not been read yet');
-    empty(p.body, 'Nothing to show', d.reach_note || '');
+    /* Two guesses joined by "or" stood here, over a tile counting 434 accounts
+       already read. Which of the two it is, the answer says. */
+    const read = +cov.accounts > 0;
+    const p = panel('No two records are joined', read ? `${plural(+cov.accounts, 'One account was', `${fmt(+cov.accounts)} accounts were`)} read, and none matches another` : 'No platform account has been read yet');
+    p.body.append(el('p', 'cap', 'Records join on a shared phone number, or on a name a person confirms.'));
     root.append(p.panel);
   } else {
     const st = mergeStatement(rec);
@@ -193,10 +195,10 @@ function absences(root, d, links) {
   absenceBand(host, [
     { label: 'Who confirmed a pair', hl: anon > 0, fig: anon ? `${fmt(anon)} of ${fmt(done.length)}` : null,
       none: done.length ? 'Every one named' : 'None confirmed',
-      why: anon ? `${plural(anon, 'This confirmation has', 'These confirmations have')} a date and no name: made before sign-in existed, or by somebody not signed in. A confirmation made while signed in carries the name.`
+      why: anon ? `${plural(anon, 'It was', 'They were')} made by somebody not signed in, so no name was recorded.`
         : done.length ? 'Every confirmation names who made it.' : 'Nobody has confirmed a pair yet.' },
-    { label: 'What the automatic match can see', fig: null, none: 'See the note', why: d.reach_note || 'It sees only accounts that carry a phone number.' },
-    { label: 'Where a merge counts', fig: null, none: 'See the note', why: d.applies_note || 'A merge joins the driver pages at once, and the totals after an admin applies it.' },
+    { label: 'What the automatic match can see', fig: null, none: 'Phone numbers', why: d.reach_note || 'It sees only accounts that carry a phone number.' },
+    { label: 'Where a merge counts', fig: null, none: 'Driver pages first', why: d.applies_note || 'A merge joins the driver pages at once, and the totals after an admin applies it.' },
   ]);
   pageFoot({ colophon: ['merged records', `${fmt(links.length)} pairs`] }, root);
 }
