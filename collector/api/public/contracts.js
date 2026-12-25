@@ -91,7 +91,7 @@ function onFile(root, d) {
     { label: 'Basic wage', key: 'basic_wage', num: true, render: (r) => (r.basic_wage == null ? none('missing') : `${esc(aed(r.basic_wage))}${r.basic_from === 'pay_rules' ? '<div class="dim" data-fx="keep">his salary on Pay rules</div>' : ''}`) },
     { label: 'Leave he had left', key: 'leave_left', render: (r) => (r.leave_left ? `${esc(countOf(r.leave_left.days, 'day'))}<div class="dim" data-fx="keep">${esc(dayStr(r.leave_left.day))}</div>` : r.needs_leave_left ? none('missing') : r.joined ? none('not needed') : none('missing')) },
     ...(d.bank_shown ? [{ label: 'Worker number', key: 'worker_no', render: (r) => ends(r.worker_no) }, { label: 'Bank account', key: 'bank_account', render: (r) => (r.bank_account ? `${ends(r.bank_account.last4)}<div class="dim" data-fx="keep">bank code ${esc(r.bank_account.route_code)}</div>` : none('missing')) }] : []),
-    { label: 'Still to type', key: 'missing', sortValue: (r) => r.missing.length, render: (r) => (r.missing.length ? `<span data-fx="keep">${esc(r.missing_words)}</span><div><a class="lnk" href="${href('contracts', null, null, { person: r.person_id })}">Type it</a></div>` : 'nothing') },
+    { label: 'Still to type', key: 'missing', sortValue: (r) => r.missing.length, render: (r) => (r.missing.length ? `<span data-fx="keep">${esc(r.missing_words)}</span><div class="g-acts"><a class="btn g-act" href="${href('contracts', null, null, { person: r.person_id })}">Type it</a></div>` : 'nothing') },
   ], { cards: true, cardLead: 'name', sortable: true, sortId: 'contracts' }));
 }
 function history(root, d) {
