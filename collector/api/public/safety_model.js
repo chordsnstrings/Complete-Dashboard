@@ -42,13 +42,17 @@ export function safetyOf({ byType = [], byVeh = {}, byDrv = {}, fleet = {}, limi
   const median = !s.length ? null : s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
   const top = driving[0] || null; const km = N(fleet.alert_km);
   return { floor, coachAt, kinds, driving, faults, drivingN, faultN, people, rated, median,
-    unrated: people.length - rated.length, coach: rated.filter((r) => r.rate > coachAt), worst: rated[0] || null,
+    /* Two reasons, counted apart: too few km, and a tracker that sent nothing
+       but its own faults. "2 more have under 200 km" was said of a driver with
+       450 of them. */
+    unrated: people.length - rated.length, short: people.filter((r) => r.km < floor).length, faultOnly: people.filter((r) => r.km >= floor && r.rate == null).length, coach: rated.filter((r) => r.rate > coachAt), worst: rated[0] || null,
     nobody, nobodyN: N(nobody?.driving_alerts) ?? N(byDrv.totals?.unattributed) ?? 0,
     drivers: N(byDrv.totals?.drivers) ?? people.length, cars: N(byVeh.totals?.vehicles) ?? vRows.length, vRows,
     top, topShare: top && drivingN ? (top.n / drivingN) * 100 : null,
     /* One type that is most of everything points at the box's own threshold
-       before it points at the driving. */
-    caution: top && drivingN && top.n / drivingN > 0.5 ? top.type : null,
+       before it points at the driving. Not of a handful: one alert on one day is
+       100% of everything and says nothing about a threshold. */
+    caution: top && drivingN >= 20 && top.n / drivingN > 0.5 ? top.type : null,
     /* The two phrases the line above the page needs, so that line's file does
        not load this one on every page's first screen. */
     topMakes: top ? typeMakes(top.type) : null, topSaid: top ? typeSaid(top.type) : null,
