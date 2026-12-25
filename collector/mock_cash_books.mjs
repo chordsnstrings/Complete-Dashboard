@@ -149,6 +149,14 @@ export function mountCashBookMocks(app, { people, limit }) {
     if (!id) return r.json(d);
     const rows = d.rows.filter((x) => x.person_id === id)
       .map((x) => ({ ...x, cash_build: { opening: null, collected: x.cash_held, advanced: 0, paid_by_card: 0, handed_in: 0, from_before: 0 } }));
+    /* The driver whose money statement mockapi.mjs answers (p401): the same
+       cash, so his two panels say one thing. */
+    if (id === 401 && !rows.length) {
+      const net = 30100; const row = { person_id: 401, name: 'Ahmed Tarig Mohamed', entries: 0, advances: null, deductions: null, repayments: null, written_off: null, net_owed: null,
+        cash_held: 3265, fares_held: 2765, holding_since: add(d.as_of, -24), days_held: 24, cash_start: { on: add(d.as_of, -29), basis: 'window' }, last_hand_in: null,
+        net_revenue: net, net_revenue_absent_reason: null, earning_days: 26, cash_build: { opening: null, collected: 3540, advanced: 500, paid_by_card: 625, handed_in: 150, from_before: 0 } };
+      rows.push({ ...row, exposure_pct: exposureOf(row).pct, exposure_absent_reason: null, status: limit ? 'within' : 'no_limit' });
+    }
     return r.json({ ...d, rows, cash: { ...d.cash, value: rows[0]?.cash_held || 0, holders: rows[0]?.cash_held ? 1 : 0, listed: sum(rows, 'cash_held') } });
   });
   app.get('/api/ledger/payroll', (req, r) => r.json(mockPayroll(people, req.query.month)));

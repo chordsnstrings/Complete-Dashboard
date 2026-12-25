@@ -77,7 +77,7 @@ import { HAS_FARE_SQL, UBER_FEE_SQL } from './income_sql.js';
 import { ALL_PAYOUTS } from './payout_routes.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
-import { readCashHeld, cashHeldAnswer, cashHeld, unplacedCard, STANDING } from './cash_held.js';
+import { readCashHeld, cashHeldAnswer, cashHeld, unplacedCard, STANDING, DMY } from './cash_held.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
@@ -353,7 +353,7 @@ export function assembleWhere(parts) {
       { key: 'card', label: 'less paid by card', value: onCash == null ? null : r2(-onCash), absent_reason: onCash == null ? (card?.absent || 'the card payments could not be read') : null },
       { key: 'handins', label: 'less handed in', value: handinsKnown ? r2(-handed) : null, absent_reason: handinsKnown ? null : office.parts[0].absent_reason },
       ...(Math.abs(carried) >= 0.05 ? [{ key: 'carried', label: 'from before these dates', value: carried,
-        note: 'opening counts taken before these dates and what followed them, and hand-ins that covered cash taken before them' }] : [])],
+        note: 'cash he was counted with or took before these dates and has not handed in, less hand-ins that paid for cash from before them' }] : [])],
     at_most_reasons: [] };
   if (!handinsKnown) drivers.at_most_reasons.push(handins.absent || 'no hand-in is recorded, so cash already handed in is still counted here');
   if (onCash == null) drivers.at_most_reasons.push(card?.absent || 'the card payments could not be read');
@@ -639,7 +639,7 @@ export function assembleDriver(parts) {
         card_absent_reason: cardOk ? null : (card?.absent || 'the card payments could not be read') },
       office: { value: officeVal, at_least: !handinsKnown && supervisor > 0, handed_in: handinsKnown ? r2(handed) : null,
         supervisor: supervisor || 0,
-        absent_reason: handinsKnown ? null : `no hand-in ${handins.later ? `is recorded for this driver up to ${handins.later}` : 'has ever been recorded for this driver'}, so any cash they handed in is still counted under With the driver` },
+        absent_reason: handinsKnown ? null : `no hand-in ${handins.later ? `is recorded for this driver up to ${DMY(handins.later)}` : 'has ever been recorded for this driver'}, so any cash they handed in is still counted under With the driver` },
       driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null,
         advanced_absent_reason: advancesKnown ? null : 'no cash advance has ever been recorded for this driver', oldest_open_day: oldest,
         carried: Math.abs(carried) >= 0.05 ? carried : null, start_on: held?.start_on || from, start_basis: held?.start_basis || 'window', opening: held?.opening ?? null,
@@ -877,14 +877,14 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
   return raw;
 }
 const staleDays3 = (v) => Math.max(1, Math.min(60, Number(v) || 3));
-/* What the flags cannot see: cash older than N days, and a payment whose
-   Monday + 2 has passed, both need days that old INSIDE the window. Over
-   "yesterday" neither can ever be found (review of 2026-12-24), so the window
-   says so rather than reading as "nothing late". */
-export function flagsNote(from, today, staleDays) {
-  const n = staleDays3(staleDays);
-  return from >= addDays(today, -Math.max(n, 3) - 1)
-    ? `Cash held longer than ${n} days and late platform payments are found only in days inside the window, and this one starts on ${from}: choose the last 4 weeks to check them.`
+/* What the flags cannot see: a payment whose Monday + 2 has passed needs days
+   that old INSIDE the window. Over "yesterday" none can ever be found (review
+   of 2026-12-24), so the window says so rather than reading as "nothing late".
+   Cash held too long needs no such note since 2026-12-25: cash held is counted
+   over at least 30 days whatever dates are chosen (api/cash_held.js). */
+export function flagsNote(from, today) {
+  return from >= addDays(today, -4)
+    ? `Late platform payments are found only on days inside these dates, and these start on ${DMY(from)}. Choose the last 4 weeks to check them.`
     : null;
 }
 
@@ -1163,19 +1163,21 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
         absent: !(r.handRow?.ever > 0) ? null
           : fleet || platform ? 'a hand-in is recorded against a person, not a fleet or a platform, so it is not split here'
             /* recorded since, so "ever" would be wrong and AED 0.00 would say the office was handed nothing */
-            : held && !held.handins_by ? `no hand-in is recorded up to ${held.to}, so any cash a driver handed in by then is still counted under With drivers` : null },
+            : held && !held.handins_by ? `no hand-in is recorded up to ${DMY(held.to)}, so any cash a driver handed in by then is still counted under With drivers` : null },
       advances: { ever: r.handRow?.adv_ever || 0, amount: held?.in_dates.advanced || 0,
         absent: (fleet || platform) && (r.handRow?.adv_ever || 0) > 0 ? 'a cash advance is recorded against a person, not a fleet or a platform, so it is not split here' : null },
       wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null,
     });
     out.collect = { people: (held?.people || []).filter((x) => x.with_driver > 0), unplaced_cash: held?.unplaced_cash || 0,
       from, to, note: held?.counted
-        ? `each driver from his own opening count where there is one (${cnt(held.counted, 'driver')}), otherwise cash collected on ${from} to ${to} only`
-        : `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
+        ? `each driver from his own opening count where there is one (${cnt(held.counted, 'driver')}), otherwise cash collected on ${DMY(held.from)} to ${DMY(to)} only`
+        : `cash collected on ${DMY(held?.from || from)} to ${DMY(to)} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
     /* The same answer every page draws, with its build and its start date. */
-    out.cash_held = held ? cashHeldAnswer(held, { card, unmatched: card.unmatched ?? null, staleDays: staleDays3(staleDays) }) : null;
+    /* Its card part is the held days' own, which a short window reads again. */
+    const heldUnplaced = !held?.card || held.card.absent ? null : held.card === card ? card.unmatched ?? null : await unplacedCard(q, held.card);
+    out.cash_held = held ? cashHeldAnswer(held, { card: held.card, unmatched: heldUnplaced, staleDays: staleDays3(staleDays) }) : null;
     out.flags = flagsOf(out, { today, staleDays, handinsEver: r.handRow?.ever || 0 });
-    out.flags_note = flagsNote(from, today, staleDays);
+    out.flags_note = flagsNote(from, today);
     return out;
   }
 
@@ -1215,7 +1217,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
                    AND d.day BETWEEN $1::date AND $2::date
                    AND ($3::text IS NULL OR d.platform = $3) AND ($4::text IS NULL OR d.fleet_id = $4))
         SELECT person_id::text AS person_id, round(sum(cash)::numeric, 2)::float AS cash FROM hit
-         WHERE person_id IS NOT NULL GROUP BY 1`, [from, to, platform, fleet, ids]) : [];
+         WHERE person_id IS NOT NULL GROUP BY 1`, [held.from, to, platform, fleet, ids]) : [];
     const stBy = new Map(st.map((x) => [x.person_id, x.cash]));
     /* The cars and the last cash trip behind each driver's cash, how many of
        the trips have no amount yet and on which platform, and the Uber week
@@ -1226,10 +1228,10 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
                         FROM trip_cash c JOIN driver_platform_id dp ON dp.platform = c.platform AND dp.external_id = c.driver_ext_id AND dp.detached_at IS NULL
                        WHERE c.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND c.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
                          AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)
-                       GROUP BY 1`, [from, to, platform, fleet]) : [],
+                       GROUP BY 1`, [held.from, to, platform, fleet]) : [],
       q(`SELECT platform, count(*)::int AS trips, count(*) FILTER (WHERE cash_amount IS NULL)::int AS no_amount FROM trip_cash
           WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-            AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4) GROUP BY 1 ORDER BY 1`, [from, to, platform, fleet]),
+            AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4) GROUP BY 1 ORDER BY 1`, [held.from, to, platform, fleet]),
       q(runningWeekSql(), [from, to, platform, fleet]),
     ]);
     const seenBy = new Map(seen.map((x) => [x.person_id, x]));

@@ -80,7 +80,7 @@ export async function renderOpening(root) {
         + (p.same ? ` <span class="dim">same name as ${p.same} other ${plural(p.same, 'record', 'records')}</span>` : '') },
       { label: 'Last count', key: 'count', render: (p) => (counted(p)
         ? `${esc(money(p.owes.cash_basis.opening))} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
-      { label: 'Cash held, last 30 days', key: 'held', num: true, render: (p) => esc(money(p.held)) },
+      { label: 'Cash held now', key: 'held', num: true, render: (p) => esc(money(p.held)) },
       { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (p) => (p.limit == null ? '<span class="dim">no cash fare</span>'
         : `${esc(money(p.limit))}${p.owes.cash_taken_card == null && p.owes.cash_taken_card_absent_reason
           ? `<br><span class="dim" title="${esc(p.owes.cash_taken_card_absent_reason)}">card payments not known</span>` : ''}`) },
@@ -135,7 +135,7 @@ export async function renderOpening(root) {
   const abs = el('div'); tail.append(abs);
   absenceBand(abs, [
     { label: 'Drivers not counted', hl: true, fig: `${fmt(left)} of ${fmt(people.length)}`,
-      why: left ? 'No platform reports cash handed back. Count it once and enter it here.' : 'Every driver has an opening count.' },
+      why: left ? 'No platform reports cash handed back. Count it once and enter it here.' : people.length ? 'Every driver has an opening count.' : 'No driver is on record yet.' },
     ...(people.some((p) => p.same) ? [{ label: 'Records with the same name', fig: fmt(people.filter((p) => p.same).length),
       why: 'They may be one person. Settle them on Possible duplicates before counting.' }] : []),
   ]);
@@ -153,7 +153,7 @@ function drawTop(host, people, held) {
     sub: done === people.length ? 'Each driver’s cash held runs from his count.' : 'Count the cash with each driver and enter it here.' });
   pageTiles(b, [
     { label: 'Drivers to count', value: fmt(people.length - done), hero: true, sub: `${countOf(cash, 'driver')} with cash fares on record` },
-    held ? { label: `${T.CASH_DRIVERS}, last 30 days`, value: heldText(held), sub: countOf(held.holders, 'driver') } : { label: `${T.CASH_DRIVERS}, last 30 days`, na: 'the cash read did not load' },
+    held ? { label: T.CASH_DRIVERS, value: heldText(held), sub: `${countOf(held.holders, 'driver')}, last 30 days or since a count` } : { label: T.CASH_DRIVERS, na: 'the cash read did not load' },
     c.n ? { label: 'Upper limit of cash held (all dates)', value: money(c.sum), sub: `${countOf(c.n, 'uncounted driver')}, hand-ins not taken off` }
       : { label: 'Upper limit of cash held (all dates)', na: 'no uncounted driver has a cash fare on record' },
     all.from ? { label: 'Cash fares on record since', value: dateStr(all.from), sub: countOf(daysSince(all.from), 'day') } : { label: 'Cash fares on record since', na: 'no cash fare is on record' },

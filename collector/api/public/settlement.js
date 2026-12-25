@@ -23,12 +23,12 @@ import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 import { heldText, heldFrom, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
-  landsCell, methodCols, methodFoot, ageingTable } from './money_parts.js';
+  landsCell, methodCols, methodFoot, ageingTable, onlyWords } from './money_parts.js';
 
 export const SETTLE_TABS = [
   { id: 'mix', label: 'How riders paid', ic: '◈' },
   { id: 'cash', label: 'Cash held by drivers', ic: '◧' },
-  { id: 'receivables', label: 'Hotels & payroll owed', ic: '❑' },
+  { id: 'receivables', label: 'Hotels owed', ic: '❑' },
 ];
 
 export async function renderSettlement(root, tab = 'mix') {
@@ -75,9 +75,12 @@ async function settleMix(host) {
   const figure = toCollect == null ? null : money(toCollect);
   verdict(b, {
     claim: toCollect == null ? `Riders were charged ${money(total.revenue)}`
-      : `${held.at_most ? 'At most ' : ''}${figure} is still to be collected`,
+      : `${held.at_most ? 'At most ' : ''}${figure} is still to be collected${onlyWords()}`,
     figure: figure || money(total.revenue), unit: toCollect == null ? 'fares' : 'not collected yet',
-    meta: `of ${money(total.revenue)} in fares`,
+    /* Its two parts. It read "of <fares> in fares" until the review of
+       2026-12-25: the cash is counted from each driver's opening count, so
+       AED 1,005.00 "of AED 515.00 in fares" was drawn for a true database. */
+    meta: toCollect == null ? countOf(total.trips, 'booking') : `${money(held.value)} in cash, ${money(win.still_owed)} billed`,
     sub: toCollect == null ? 'What is still to be collected did not load.'
       : 'Cash the drivers hold, and rides in these dates that a hotel, a company or a salary still owes.',
   });
@@ -135,9 +138,11 @@ async function settleCash(host) {
   };
   const running = (c.running_week || []).filter((w) => w && w.from);
 
-  const b = band(host, windowLabel());
+  /* The days the figure is counted over, which are at least 30 whatever dates
+     are chosen: "This month" on the 2nd is not what drivers hold on the 2nd. */
+  const b = band(host, `${dateStr(c.from)} to ${dateStr(c.to)}`);
   verdict(b, {
-    claim: c.value > 0 ? `Drivers hold ${heldText(c)} in cash` : 'No driver holds cash from these dates',
+    claim: c.value > 0 ? `Drivers hold ${heldText(c)} in cash${onlyWords() && ` from rides${onlyWords()}`}` : `No driver holds cash from these dates${onlyWords()}`,
     figure: money(c.value), unit: c.at_most ? 'at most' : 'held by drivers',
     tone: c.stale?.drivers ? 'warn' : null, meta: countOf(c.holders, 'driver'),
     sub: c.stale?.drivers ? `${countOf(c.stale.drivers, 'driver')} ${plural(c.stale.drivers, 'has', 'have')} held ${money(c.stale.amount)} for more than ${stale} days.`
@@ -149,7 +154,7 @@ async function settleCash(host) {
     lineTile('handins', 'Handed in', 'given to the office'),
     c.oldest ? { label: 'Oldest cash not handed in', value: dateStr(c.oldest.on), sub: `${daysText(c.oldest.days)} ago` } : null,
     { label: `Held over ${stale} days`, value: money(c.stale?.amount || 0), sub: countOf(c.stale?.drivers || 0, 'driver') },
-    { label: 'Taken by a supervisor', value: money(c.with_supervisors?.amount || 0), sub: 'with the office, not in this figure' },
+    { label: 'Taken by a supervisor', value: money(c.with_supervisors?.amount || 0), sub: `${windowLabel()}. With the office, not in this figure` },
   ], money(c.value));
 
   const bp = panel('How the figure is made', heldFrom(c), 'cash-build');
@@ -159,7 +164,7 @@ async function settleCash(host) {
   if (add) bp.body.append(formLine(add));
 
   const people = c.people || [];
-  if (!people.length) { empty(host, 'No driver took cash in these dates.'); } else {
+  if (!people.length) { empty(host, `No driver took cash${onlyWords()} in these dates.`); } else {
     const some = (k) => people.some((r) => Number(r[k]) > 0);
     const tp = panel(`Who holds it: ${countOf(c.holders, 'driver')}`, 'The driver who has held cash longest is first.', 'cash-holders');
     host.append(tp.panel);
@@ -201,14 +206,14 @@ async function settleCash(host) {
     { label: 'Cash trips with no amount', hl: noAmt > 0, fig: fmt(noAmt),
       why: noAmt ? `${why}. Their cash is not in the figure.` : 'Every cash trip in these dates has an amount.' },
     { label: 'Cash held before the first day', fig: null, none: 'Not known',
-      why: c.counted ? `${countOf(c.counted, 'driver')} ${plural(c.counted, 'has', 'have')} an opening count. Nobody has counted the others.`
+      why: c.note ? 'An opening count is recorded against a driver, not a fleet or a platform, so none is used here.' : c.counted ? `${countOf(c.counted, 'driver')} ${plural(c.counted, 'has', 'have')} an opening count. Nobody has counted the others.`
         : 'No driver has an opening count yet. Enter one under Record, Opening cash balances.' },
     { label: 'Cash on no driver’s name', fig: money(c.unplaced_cash || 0),
       why: c.unplaced_cash ? 'Taken on platform accounts no driver is linked to. It is in the total.' : 'All of the cash is on a named driver.' },
     running.length ? { label: 'Platform’s own figure, this week', fig: null, none: 'Not filed yet',
       why: `${running.map((w) => `${sourceLabel(w.platform)} ${dateStr(w.from)} to ${dateStr(w.to)}`).join(', ')}: ${running[0].why}` } : null,
   ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(c.trips?.total || 0)} cash trips`, `${heldText(c)} held`] }, host);
+  pageFoot({ colophon: [`${dateStr(c.from)} to ${dateStr(c.to)}`, `${fmt(c.trips?.total || 0)} cash trips`, `${heldText(c)} held`] }, host);
 }
 
 /* ── what hotels, companies and staff owe ─────────────────────────────── */
@@ -224,10 +229,12 @@ async function settleReceivables(host) {
   const b = band(host, `As of ${dateStr(r.as_of)}`);
   verdict(b, {
     claim: r.total == null ? 'What is owed is not known' : r.total > 0
-      ? `Hotels, companies and staff owe ${money(r.total)}` : 'Nobody owes the fleet for a ride',
+      ? `Hotels, companies and staff owe ${money(r.total)}${onlyWords() && ` for rides${onlyWords()}`}`
+      : onlyWords() ? `Nobody owes for a ride${onlyWords()}` : 'Nobody owes the fleet for a ride',
     figure: r.total == null ? '—' : money(r.total), unit: 'owed today',
     tone: r.ageing?.buckets?.[3]?.amount > 0 ? 'warn' : null, meta: countOf(r.total_trips, 'booking'),
-    sub: r.total == null ? r.total_absent_reason : got.payments ? `${money(got.total)} has been recorded as paid.` : 'No payment has been recorded yet, so every billed ride still counts as owed.',
+    sub: r.total == null ? r.total_absent_reason : got.payments ? `${money(got.total)} has been recorded as paid.` : onlyWords() ? `No payment has been recorded for rides${onlyWords()}.`
+      : 'No payment has been recorded yet, so every billed ride still counts as owed.',
   });
   const owed = (x, label) => (x ? { label, value: money(x.balance), sub: countOf(x.bookings, 'booking') } : null);
   tiles(b, [

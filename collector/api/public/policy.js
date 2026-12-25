@@ -16,9 +16,9 @@
 import { el, esc, panel, note, loading, tableFrom, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
-import { driverLink, formLine, formLink } from './money_parts.js';
+import { driverLink, formLine, formLink, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
-import { PROPOSED, whyNot } from './advances.js';
+import { PROPOSED } from './advances.js';
 import { dubaiDay } from './tz.js';
 
 const pctOf = (v) => `${Number(v)}%`;

@@ -18,8 +18,16 @@
    A driver somebody has COUNTED (ledger type cash_opening) starts at that
    count: the counted amount, and everything after the end of that day,
    however long before the window it was. A driver nobody has counted starts
-   at the first day of the window, and the answer says so: what they held
-   before it is not known, so it is not in the figure.
+   30 days before the last day, or at the window's first day when that is
+   earlier, and the answer says from when: what they held before it is not
+   known, so it is not in the figure.
+
+   Until the review of 2026-12-25 he started at the window's first day, always.
+   Cash held is a position on a DAY, so on one evening it read "at most AED
+   0.00" for Today, a few hundred on the first days of a month ("This month",
+   the dates every page opens on) and the thirty days' figure on Cash hand-in:
+   three figures for one evening, and "at most" untrue of the first two. Every
+   window of up to 30 days that ends on one day now gives one figure.
 
    ── WHY "AT MOST" ──────────────────────────────────────────────────────
    Until hand-ins are recorded, cash already given to the office is still in
@@ -67,7 +75,7 @@ export const STANDING = (a) => `${a}.entry_source <> 'verification' AND ${a}.rev
    ledger rows [{person_id, name, day, type_code, amount}], `counts` a Map
    person_id → {on, amount}, `cardDays` a Map person_id → Map(day → on_cash)
    or null when card cannot be taken off. */
-export function holdings({ from, to, asOf = to, people, entries, counts, cardDays, filtered = false }) {
+export function holdings({ from, to, datesFrom = from, asOf = to, people, entries, counts, cardDays, filtered = false }) {
   const empty = (e) => ({ name: e.name, fleet_id: null, platforms: new Set(), days: [] });
   const all = new Map(people);
   if (!filtered) {
@@ -91,7 +99,7 @@ export function holdings({ from, to, asOf = to, people, entries, counts, cardDay
     const at = (day) => { if (!by.has(day)) by.set(day, { day, cash: 0, trips: 0, given: 0, back: 0, card: 0, hand: 0 }); return by.get(day); };
     for (const d of x.days) if (inScope(d.day)) { const r = at(d.day); r.cash += Number(d.cash) || 0; r.trips += Number(d.trips) || 0; }
     for (const [day, v] of card || []) if (inScope(day)) at(day).card += Number(v) || 0;
-    let lastHand = null; let handedIn = 0; const inDates = (day) => day >= from && day <= to;
+    let lastHand = null; let handedIn = 0; const inDates = (day) => day >= datesFrom && day <= to;
     for (const e of byPerson.get(id) || []) {
       const v = Number(e.amount) || 0;
       if (e.type_code === 'cash_deposit') {
@@ -159,13 +167,23 @@ const TAKEN = (lo, hi, extra) => `
      GROUP BY dp.driver_id, 5`;
 
 /* readCashHeld(q, { from, to, platform, fleet, card, person }) — card is a
-   cardNet answer read withDays over [from, to], or { absent } with the reason;
+   cardNet answer read withDays from heldFromDay() to `to`, or { absent } with
+   the reason. Read over fewer days than that it is read again here (`cardFrom`
+   is the first day the caller's covers): a one-day window ending after the card
+   sheet's last day has no card answer at all, and the same evening asked of
+   thirty days has;
    person narrows it to one driver, for the pages about one (the same rule, so
    his own page and the fleet's list cannot hold two figures for him).
    Two counts of one driver on one day: the one entered last is the count. They
    were added together, so correcting AED 300 to 250 made him hold 550. */
-export async function readCashHeld(q, { from, to, platform = null, fleet = null, card = null, person = null }) {
+export const HELD_DAYS = 30;
+export const heldFromDay = (from, to) => [from, daysBack(to, HELD_DAYS - 1)].sort()[0];
+export async function readCashHeld(q, { from: datesFrom, to, platform = null, fleet = null, card: given = null, cardFrom = datesFrom, person = null }) {
   const filtered = Boolean(platform || fleet);
+  const from = heldFromDay(datesFrom, to);
+  const card = filtered || !given || cardFrom <= from ? given
+    : await cardNet(q, person ? [Number(person)] : null, { from, to, withDays: true })
+      .catch((e) => ({ absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})`, by: new Map() }));
   const [rows, entries, [ever]] = await Promise.all([
     q(TAKEN('$1', '$2', 'AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4) AND ($5::bigint IS NULL OR dp.driver_id = $5)'), [from, to, platform, fleet, person]),
     q(`SELECT l.person_id::text AS person_id, max(coalesce(d.full_name, l.person_name)) AS name, l.type_code,
@@ -216,10 +234,10 @@ export async function readCashHeld(q, { from, to, platform = null, fleet = null,
     }
   }
   const today = dubaiToday();
-  const list = holdings({ from, to, asOf: to < today ? to : today, people, entries, counts, cardDays, filtered });
+  const list = holdings({ from, to, datesFrom, asOf: to < today ? to : today, people, entries, counts, cardDays, filtered });
   const counted = list.filter((x) => x.start_basis === 'count');
   return {
-    from, to, filtered, people: list, unplaced_cash: r2(unplaced), unvalued_trips: unvalued,
+    from, to, filtered, card, people: list, unplaced_cash: r2(unplaced), unvalued_trips: unvalued,
     counted: counted.length, earliest_count: counted.map((x) => x.start_on).sort()[0] || null,
     /* recorded up to the last day, and recorded at all: "never" is said only
        when it is never */
@@ -237,17 +255,19 @@ export async function readCashHeld(q, { from, to, platform = null, fleet = null,
 
 /* The answer a page draws: the build line by line, each line a value or
    absent with its true reason, and the figure they add up to. */
+/* 2026-12-01 → 1 Dec 2026: these sentences are printed as they stand. */
+export const DMY = (iso) => `${Number(String(iso).slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(String(iso).slice(5, 7)) - 1]} ${String(iso).slice(0, 4)}`;
 export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } = {}) {
   const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const b = held.build;
-  const by = (known, ever, what) => (known ? null : ever ? `no ${what} is recorded up to ${held.to}` : `no ${what} has ever been recorded`);
+  const by = (known, ever, what) => (known ? null : ever ? `no ${what} is recorded up to ${DMY(held.to)}` : `no ${what} has ever been recorded`);
   const noHandIn = by(held.handins_by ?? held.handins_ever, held.handins_ever, 'hand-in');
   const noHand = held.filtered ? held.filtered_reason : noHandIn && `${noHandIn}, so cash already given to the office is still in this figure`;
   const noAdv = held.filtered ? held.filtered_reason : by(held.advances_by ?? held.advances_ever, held.advances_ever, 'cash advance');
   const cardWhy = b.paid_by_card != null ? null : held.filtered ? held.filtered_reason : (card?.absent || 'the card payments could not be read');
   const lines = [
     held.counted ? { key: 'opening', label: 'Opening counts', value: b.opening, absent_reason: null,
-      note: `${held.counted} driver${held.counted === 1 ? '' : 's'} counted, the first on ${held.earliest_count}` } : null,
+      note: `${held.counted} driver${held.counted === 1 ? '' : 's'} counted, the first on ${DMY(held.earliest_count)}` } : null,
     { key: 'collected', label: 'Cash fares collected', value: b.collected, absent_reason: null },
     { key: 'advanced', label: 'Cash advances', value: noAdv ? null : b.advanced, absent_reason: noAdv },
     { key: 'card', label: 'Card-machine payments', value: b.paid_by_card == null ? null : r2(-b.paid_by_card), absent_reason: cardWhy },
@@ -266,8 +286,8 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
     value: held.value, at_most: atMost.length > 0, at_most_reasons: atMost, lines,
     from: held.from, to: held.to, counted: held.counted, holders: holders.length,
     start_note: held.counted
-      ? `Counted from each driver's opening count where there is one (${held.counted}), otherwise from ${held.from}`
-      : `Counted from ${held.from}: no driver has an opening count yet, so cash held before that day is not in it`,
+      ? `Counted from each driver's opening count where there is one (${held.counted}), otherwise from ${DMY(held.from)}`
+      : `Counted from ${DMY(held.from)}: no driver has an opening count yet, so cash held before that day is not in it`,
     oldest: oldest ? { on: oldest.oldest_open_day, days: oldest.days_held, person_id: oldest.person_id, name: oldest.name } : null,
     stale: { days: staleDays, drivers: stale.length, amount: sum(stale, (x) => x.with_driver) },
     unplaced_cash: held.unplaced_cash, unvalued_trips: held.unvalued_trips,
@@ -275,8 +295,9 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
 }
 
 /* The whole read for a caller that has no statement in hand. */
-export async function cashHeld(q, { from, to, platform = null, fleet = null, staleDays = 3, today = dubaiToday(), person = null }) {
+export async function cashHeld(q, { from: datesFrom, to, platform = null, fleet = null, staleDays = 3, today = dubaiToday(), person = null }) {
   const end = to < today ? to : today;
+  const from = heldFromDay(datesFrom, end);
   let card; let unmatched = null;
   if (platform || fleet) card = { absent: FILTERED, by: new Map() };
   else {
@@ -284,7 +305,7 @@ export async function cashHeld(q, { from, to, platform = null, fleet = null, sta
       .catch((e) => ({ absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})`, by: new Map() }));
     if (!card.absent) unmatched = person ? r2(card.by.get(String(person))?.unexplained) : await unplacedCard(q, card);
   }
-  const held = await readCashHeld(q, { from, to: end, platform, fleet, card, person });
+  const held = await readCashHeld(q, { from: datesFrom, to: end, platform, fleet, card, cardFrom: from, person });
   return { held, card, answer: cashHeldAnswer(held, { card, unmatched, staleDays }) };
 }
 

@@ -86,6 +86,9 @@ export function titleFor(view, param) {
        than "Built for a bigger screen" (audit, target #15). */
     target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
+    revenue: ['Money', WINDOW_NOTE()],
+    unit: ['Money', WINDOW_NOTE()],
+    settlement: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
     'online-time': ['Online time', 'When each driver came online'],
     /* Rendered by the desktop module through SCREENS.fallback, like every

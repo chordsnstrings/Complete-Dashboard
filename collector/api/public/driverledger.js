@@ -34,7 +34,7 @@
    that never has one because it records a decision or a period figure.
    Retention is twelve months and the entry is permanent, so collapsing those
    makes an expired photograph read as an entry nobody ever documented. */
-import { el, esc, panel, note, loading, tableFrom, countOf, glance, bandTiles, pageFoot, dtStr, fmt, chanChip } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, countOf, glance, bandTiles, pageFoot, dtStr, dateStr, fmt, chanChip } from './ui.js';
 import { api, qAll, windowLabel } from './data.js';
 import { aed } from './deposit_core.js';
 import { cardMachineDriver } from './card_panel.js';
@@ -139,7 +139,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
         : (pl.driver?.at_most ? pl.driver.at_most_reasons[0] : 'nothing held') },
     { label: 'Owed by platforms', value: aed(pl.owed_platforms?.value) || '—', who: false,
       sub: pl.owed_platforms?.value == null ? (pl.owed_platforms?.absent_reason || 'not measured for these dates') : owedNext ? `${aed(owedNext.amount)} lands ${dmy(owedNext.on)}${owedNext.overdue ? ' · overdue' : ''}` : 'nothing waiting' },
-    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'charged to a room or a salary, and not yet recorded as paid' },
+    { label: 'Owed by hotels', value: aed(pl.owed_hotels?.value) || aed(0), who: false, sub: 'rides in these dates charged to a room or a salary, and not yet recorded as paid' },
     { label: 'Unexplained', value: aed(pl.unexplained?.value) || '—', who: false,
       sub: pl.unexplained?.value == null ? (pl.unexplained?.absent_reason || 'not measured for these dates') : (pl.unexplained?.reasons || []).length ? `${countOf(pl.unexplained.reasons.length, 'reason')} below` : 'everything is placed' },
   ];
@@ -216,7 +216,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
     ], { compact: true }));
     daysP.body.append(el('p', 'cap', pl.driver?.start_basis === 'count'
       ? `With the driver starts at ${esc(aed(pl.driver.opening))}, counted on ${esc(dmy(pl.driver.start_on))}${pl.driver.start_on >= d.from ? '. Before that day it is not known' : ''}.`
-      : `Counted from ${esc(dmy(d.from))}: cash from before these dates is not in it, because no starting count of what this driver held is recorded.`));
+      : `Counted from ${esc(dmy(pl.driver?.start_on || d.from))}: cash from before that day is not in it, because no starting count of what this driver held is recorded.`));
   }
 
   if (handP) {
@@ -415,10 +415,55 @@ export async function renderDriverLedger(root, id, prof) {
     return;
   }
 
+  /* ── where they stand ─────────────────────────────────────────────────── */
+  /* THE SAME ROW Advances & deductions PRINTS FOR HIM (api/driver_accounts.js).
+     These tiles were worked out from /api/ledger/exposure, which divides by
+     everything he ever earned and has no figure before an opening count, so one
+     driver read 25% on that page and "not measurable" here, and his cash held
+     left out an advance the other page counts (review of 2026-12-25). */
+  function stand(book) {
+    const a = book?.rows?.[0];
+    if (!a) head.body.append(note('What this driver owes and holds could not be read just now. This says nothing about what he owes.', 'bad'));
+    else {
+      const lim = book.limit; const c = book.cash; const why = {};
+      const sub = a.net_owed == null ? 'No advance or deduction is recorded for him. That is not the same as owing nothing.'
+        : [`advances ${aed(a.advances)}`, `deductions ${aed(a.deductions)}`, a.repayments ? `less ${aed(a.repayments)} repaid` : null, a.written_off ? `less ${aed(a.written_off)} written off` : null].filter(Boolean).join(', ');
+      if (a.net_owed == null) why['Net owed'] = sub;
+      if (a.net_revenue == null) why['Net Revenue, 90 days'] = a.net_revenue_absent_reason;
+      if (a.exposure_pct == null) why.Exposure = a.exposure_absent_reason;
+      const counted = a.cash_start?.basis === 'count';
+      head.body.append(moneyTiles([
+        { label: 'Net owed', value: aed(a.net_owed) || '—', who: false, sub },
+        { label: 'Cash held', value: `${c?.at_most ? 'at most ' : ''}${aed(a.cash_held) || aed(0)}`, who: false,
+          sub: counted ? `since he was counted on ${dateStr(a.cash_start.on)}` : 'from the last 30 days: he has no opening count' },
+        { label: 'Net Revenue, 90 days', value: aed(a.net_revenue) || '—', who: false, sub: a.net_revenue == null ? a.net_revenue_absent_reason : 'before tips, tolls and refunds' },
+        { label: 'Exposure', value: a.exposure_pct == null ? '—' : `${a.exposure_pct}%`, who: false,
+          sub: a.exposure_pct == null ? a.exposure_absent_reason : !lim ? 'no advance limit is set'
+            : a.status === 'over' ? `over the ${lim.pct}% limit` : `within the ${lim.pct}% limit` },
+      ], why));
+      const b = a.cash_build;
+      if (b && (a.cash_held || b.collected || b.opening)) {
+        head.body.append(el('p', 'cap', `Cash held is ${b.opening != null ? `<b class="num">${esc(aed(b.opening))}</b> counted on ${esc(dateStr(a.cash_start.on))}, plus ` : ''}`
+          + `<b class="num">${esc(aed(b.collected))}</b> of cash fares${b.advanced ? `, plus <b class="num">${esc(aed(b.advanced))}</b> advanced in cash` : ''}`
+          + `${b.paid_by_card ? `, less <b class="num">${esc(aed(b.paid_by_card))}</b> paid by card` : ''}${b.handed_in ? `, less <b class="num">${esc(aed(b.handed_in))}</b> handed in` : ''}`
+          + `${b.from_before ? `. <b class="num">${esc(aed(b.from_before))}</b> of that is above the cash on record, so it was cash he already had` : ''}.`));
+      }
+      for (const r of c?.at_most_reasons || []) head.body.append(el('p', 'cap dim', `At most, because ${esc(r)}.`));
+      const how = el('p', 'cap', 'Exposure = (Net owed + Cash held) ÷ Net Revenue. A cash advance is counted once. '
+        + `${lim ? `The limit is ${esc(String(lim.pct))}%, since ${esc(dateStr(lim.effective_from))}.` : 'No advance limit is set, so nobody is over one.'}`);
+      how.dataset.fx = 'keep'; /* the way a figure is worked out stands beside it, not behind a note */
+      head.body.append(how);
+    }
+  }
+
   /* NOTHING RECORDED IS NOT A BALANCE OF ZERO. */
   if (ex.absent_reason || reg.absent_reason) {
-    head.body.append(note(ex.absent_reason || reg.absent_reason, 'warn'));
-    head.body.append(el('p', 'cap', 'That is not a balance of zero, and the difference matters: '
+    /* He still holds cash and has Net Revenue, and the advance book says both:
+       this panel said only "nothing recorded" under a tile reading AED 3,265
+       with the driver (review of 2026-12-25). */
+    if (book0?.rows?.[0]) stand(book0);
+    else head.body.append(note(ex.absent_reason || reg.absent_reason, 'warn'));
+    head.body.append(el('p', 'cap', 'Nothing recorded is not a balance of zero, and the difference matters: '
       + 'a driver with nothing recorded has had no advance this system knows of, which is not '
       + 'the same as one whose advances have all been repaid. Recording anything against them '
       + '— on Advance or deduction, Cash hand-in, Monthly payroll or Opening cash balances — opens their record.'));
@@ -444,45 +489,7 @@ export async function renderDriverLedger(root, id, prof) {
     return;
   }
 
-  /* ── where they stand ─────────────────────────────────────────────────── */
-  /* THE SAME ROW Advances & deductions PRINTS FOR HIM (api/driver_accounts.js).
-     These tiles were worked out from /api/ledger/exposure, which divides by
-     everything he ever earned and has no figure before an opening count, so one
-     driver read 25% on that page and "not measurable" here, and his cash held
-     left out an advance the other page counts (review of 2026-12-25). */
-  const book = book0 || await bookOf(ex.person_id ?? p.person_id);
-  const a = book?.rows?.[0];
-  if (!a) head.body.append(note('What this driver owes and holds could not be read just now. This says nothing about what he owes.', 'bad'));
-  else {
-    const lim = book.limit; const c = book.cash; const why = {};
-    const sub = a.net_owed == null ? 'No advance or deduction is recorded for him. That is not the same as owing nothing.'
-      : [`advances ${aed(a.advances)}`, `deductions ${aed(a.deductions)}`, a.repayments ? `less ${aed(a.repayments)} repaid` : null, a.written_off ? `less ${aed(a.written_off)} written off` : null].filter(Boolean).join(', ');
-    if (a.net_owed == null) why['Net owed'] = sub;
-    if (a.net_revenue == null) why['Net Revenue, 90 days'] = a.net_revenue_absent_reason;
-    if (a.exposure_pct == null) why.Exposure = a.exposure_absent_reason;
-    const counted = a.cash_start?.basis === 'count';
-    head.body.append(moneyTiles([
-      { label: 'Net owed', value: aed(a.net_owed) || '—', who: false, sub },
-      { label: 'Cash held', value: `${c?.at_most ? 'at most ' : ''}${aed(a.cash_held) || aed(0)}`, who: false,
-        sub: counted ? `since he was counted on ${dmy(a.cash_start.on)}` : 'from the last 30 days: he has no opening count' },
-      { label: 'Net Revenue, 90 days', value: aed(a.net_revenue) || '—', who: false, sub: a.net_revenue == null ? a.net_revenue_absent_reason : 'before tips, tolls and refunds' },
-      { label: 'Exposure', value: a.exposure_pct == null ? '—' : `${a.exposure_pct}%`, who: false,
-        sub: a.exposure_pct == null ? a.exposure_absent_reason : !lim ? 'no advance limit is set'
-          : a.status === 'over' ? `over the ${lim.pct}% limit` : `within the ${lim.pct}% limit` },
-    ], why));
-    const b = a.cash_build;
-    if (b && (a.cash_held || b.collected || b.opening)) {
-      head.body.append(el('p', 'cap', `Cash held is ${b.opening != null ? `<b class="num">${esc(aed(b.opening))}</b> counted on ${esc(dmy(a.cash_start.on))}, plus ` : ''}`
-        + `<b class="num">${esc(aed(b.collected))}</b> of cash fares${b.advanced ? `, plus <b class="num">${esc(aed(b.advanced))}</b> advanced in cash` : ''}`
-        + `${b.paid_by_card ? `, less <b class="num">${esc(aed(b.paid_by_card))}</b> paid by card` : ''}${b.handed_in ? `, less <b class="num">${esc(aed(b.handed_in))}</b> handed in` : ''}`
-        + `${b.from_before ? `. <b class="num">${esc(aed(b.from_before))}</b> of that is above the cash on record, so it was cash he already had` : ''}.`));
-    }
-    for (const r of c?.at_most_reasons || []) head.body.append(el('p', 'cap dim', `At most, because ${esc(r)}.`));
-    const how = el('p', 'cap', 'Exposure = (Net owed + Cash held) ÷ Net Revenue. A cash advance is counted once. '
-      + `${lim ? `The limit is ${esc(String(lim.pct))}%, since ${esc(dmy(lim.effective_from))}.` : 'No advance limit is set, so nobody is over one.'}`);
-    how.dataset.fx = 'keep'; /* the way a figure is worked out stands beside it, not behind a note */
-    head.body.append(how);
-  }
+  stand(book0 || await bookOf(ex.person_id ?? p.person_id));
   /* Two things about his cash fares that change what the figure means. */
   const cb = p.owes?.cash_basis;
   if (cb?.is_a_floor) head.body.append(note(cb.floor_reason, 'warn'));
@@ -573,9 +580,9 @@ export async function renderDriverLedger(root, id, prof) {
          rendered absent with the reason rather than started from an assumed
          nought. */
       const openBits = [];
-      if (o.cash != null) openBits.push(`Cash in hand ${aed(o.cash)} as of ${esc(o.cash_on)}`);
+      if (o.cash != null) openBits.push(`Cash in hand ${aed(o.cash)} as of ${esc(dateStr(o.cash_on))}`);
       else openBits.push('Cash in hand — never counted, so only what they TOOK is shown');
-      if (o.owed != null) openBits.push(`Owed ${aed(o.owed)} as of ${esc(o.owed_on)}`);
+      if (o.owed != null) openBits.push(`Owed ${aed(o.owed)} as of ${esc(dateStr(o.owed_on))}`);
       else openBits.push('Owed — nothing carried in');
       regPanel.body.append(el('p', 'cap', `Opening: ${openBits.join(' · ')}.`));
       if (o.cash_absent_reason) {

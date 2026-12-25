@@ -21,7 +21,7 @@
 import { donut, hbars, areaChart, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, entity,
   dayStr, dateStr, money, pct, tripTime, countOf, plural, noneChosen, verdict, glance, secHead, absenceBand, pageFoot, notRepeated, andList } from './ui.js';
-import { landsCell, methodCols, methodFoot, ageingTable, formLink, formLine } from './money_parts.js';
+import { landsCell, methodCols, methodFoot, ageingTable, formLink, formLine, onlyWords } from './money_parts.js';
 import { q, qAll, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { PROPERTY_TABS } from './pagemeta.js';
@@ -626,9 +626,9 @@ async function corpOverview(host) {
   const owed = of('on_account'); const staff = of('salary');
   const figure = s.revenue == null ? null : money(s.revenue);
   verdict(vHost, {
-    claim: figure ? `Hotel and company rides earned ${figure}` : s.bookings ? 'No booking here has a fare yet' : 'No hotel or company booking in these dates',
+    claim: figure ? `Hotel and company rides earned ${figure}` : s.bookings ? 'No booking here has a fare yet' : `No hotel or company booking${onlyWords()} in these dates`,
     figure: figure || fmt(s.bookings), unit: figure ? 'Gross Revenue' : 'bookings', meta: countOf(s.bookings, 'booking'),
-    sub: recv?.total != null ? `${money(recv.total)} is still owed as of today.` : 'What is still owed could not be read.',
+    sub: recv?.total != null ? `${money(recv.total)} is still owed${onlyWords() && ` for rides${onlyWords()}`} as of today.` : 'What is still owed could not be read.',
   });
   const owedTile = (label, x) => (x ? { label, value: money(x.balance), who: false, to: href('settlement', 'receivables'),
     sub: x.oldest_on ? `oldest ride ${dateStr(x.oldest_on)}` : 'nothing outstanding' }
@@ -644,7 +644,8 @@ async function corpOverview(host) {
       : { value: `${fmt(s.deadhead_km)} km`, sub: `measured on ${pct(s.deadhead_measured_pct, 0)} of bookings` }) },
     { label: 'Complimentary rides', value: fmt(s.foc_trips), sub: lk?.summary?.foc_fare ? `${money(lk.summary.foc_fare)} not charged` : 'given free on purpose' },
   ], figure).tiles);
-  if (!s.bookings) { host.append(note('No hotel or company booking in these dates. If that looks wrong, check Collection health.')); }
+  if (!s.bookings) { host.append(note(onlyWords() ? `Only bookings${onlyWords()} are counted. Remove the filter to see the rest.`
+    : 'No hotel or company booking in these dates. If that looks wrong, check Collection health.')); }
 
   /* ── what is owed, as of today ── */
   const ar = panel('What hotels, companies and staff owe', 'As of today, whatever dates are chosen. By the date of the ride.', 'corp-owed');

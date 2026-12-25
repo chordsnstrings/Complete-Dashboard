@@ -23,7 +23,7 @@ import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
 import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
 import { catText, catKey, CAT_KEY_LABEL } from './category.js';
-import { driverLink, formLine, formLink } from './money_parts.js';
+import { driverLink, formLine, formLink, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 import { dubaiDay } from './tz.js';
 
@@ -116,6 +116,10 @@ export async function renderSalary(root) {
   function drawRows(holder, ym) {
     const kept = new Map([...cells.entries()].map(([i, b]) => [i, b.value]));
     holder.innerHTML = ''; cells = new Map();
+    /* A month with nobody in it (before the first trip, or an empty database)
+       has no table, so there was no total cell to write into and the page
+       ended in "Could not load this view" (review of 2026-12-25). */
+    if (!people.length) { holder.append(note(`No driver had a trip or a salary in ${monthName(ym)}. Add one by name below.`)); return; }
     holder.append(tableFrom(people, [
       { label: 'Driver', key: 'name', render: (p) => driverLink(p.person_id, p.name)
         + (p.same_name ? ` <span class="dim">same name as ${p.same_name} other ${plural(p.same_name, 'record', 'records')}</span>` : '') },
@@ -180,8 +184,8 @@ export async function renderSalary(root) {
     const left = people.length - d.summary.recorded;
     const abs = el('div'); tail.append(abs);
     absenceBand(abs, [
-      { label: 'Drivers with no salary yet', hl: true, fig: fmt(left), why: left ? `Listed above with an empty box for ${monthName(ym)}.` : 'Every driver listed is paid for this month.' },
-      { label: 'Drivers with no Net Revenue', fig: fmt(none + nought), why: none + nought ? `${fmt(none)} had no trip in this month.${nought ? ` ${fmt(nought)} came to exactly AED 0.00.` : ''}` : 'Every driver listed has Net Revenue in this month.' },
+      { label: 'Drivers with no salary yet', hl: true, fig: fmt(left), why: left ? `Listed above with an empty box for ${monthName(ym)}.` : people.length ? 'Every driver listed is paid for this month.' : 'No driver is listed for this month.' },
+      { label: 'Drivers with no Net Revenue', fig: fmt(none + nought), why: none + nought ? `${whyNot(people, 'net_revenue', 'net_revenue_absent_reason')}${nought ? ` ${countOf(nought, 'driver')} came to exactly AED 0.00.` : ''}` : people.length ? 'Every driver listed has Net Revenue in this month.' : 'No driver is listed for this month.' },
       { label: 'What a salary should be', fig: null, none: 'Not worked out', why: 'This page stores what the payroll decided. It calculates no pay.' },
     ]);
     pageFoot({ colophon: [monthName(ym), countOf(people.length, 'driver'), d.summary.total == null ? 'no salary recorded' : `${money(d.summary.total)} gross pay`] }, tail);

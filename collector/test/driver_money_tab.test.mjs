@@ -313,6 +313,22 @@ console.log('\nan empty statement is not measured, never AED 0.00 (WTM1b finding
   await ctx.close();
 }
 
+console.log('\na driver on a person, with nothing recorded, who still holds cash');
+{
+  /* Where their money is said AED 3,265 with the driver and Where they stand
+     said only "nothing has ever been recorded" (review of 2026-12-25).
+     REVERSION RUN: `if (book0?.rows?.[0]) stand(book0); else` taken out, 1 fails. */
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="driver-money"] .kpi, [data-panel="driver-money"] .note', { timeout: 20000 });
+  const [w, s] = await page.evaluate(() => ['driver-money-where', 'driver-money'].map((k) => document.querySelector(`[data-panel="${k}"]`).innerText));
+  const held = /With the driver\s+(AED [\d,.]+)/i.exec(w)?.[1];
+  check('Where they stand prints the same cash as Where their money is, and that nothing is recorded as owed',
+    Boolean(held) && new RegExp(`Cash held\\s+(at most )?${held}`, 'i').test(s) && /No advance or deduction is recorded for him/.test(s), `${held} | ${s.slice(0, 400)}`);
+  await ctx.close();
+}
+
 console.log('\na driver who has no record — which is most of them');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });

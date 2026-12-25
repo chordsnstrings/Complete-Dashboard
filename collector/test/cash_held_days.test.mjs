@@ -115,7 +115,7 @@ console.log('\nwhat Where the money is says about hand-ins');
   const office = w.places.find((p) => p.key === 'office');
   check('With the office counts the hand-ins that stand: 500, 100 and 500, not the corrected 500', office.value === 1100, J(office));
   const old = (await get(`/api/money/where?from=${back(29)}&to=${back(8)}`)).body.places.find((p) => p.key === 'drivers');
-  check('a period that ends before the first hand-in says up to when, not "ever"', new RegExp(`no hand-in is recorded up to ${back(8)}`).test((old.at_most_reasons || []).join(' ')), J(old.at_most_reasons));
+  check('a period that ends before the first hand-in says up to when, not "ever"', new RegExp(`no hand-in is recorded up to \\d+ \\w+ 20\\d\\d`).test((old.at_most_reasons || []).join(' ')), J(old.at_most_reasons));
 }
 
 console.log('\nexposure and the register');

@@ -5,11 +5,17 @@
    GET /api/money/cash-held) and this file is its one drawing: the build line
    by line, the reasons it is "at most", and a driver's own row. A page that
    shows cash held takes both from here and does no sum of its own. */
-import { el, esc, statement, money, countOf, dateStr, tableFrom } from './ui.js';
+import { el, esc, statement, money, countOf, dateStr, tableFrom, sourceLabel } from './ui.js';
 import { fmt } from './charts.js';
-import { href, personAddr } from './data.js';
+import { href, personAddr, state } from './data.js';
 import { canOpenView } from './access.js';
 import { T } from './terms.js';
+
+/** " on Bolt", " in Egari", " on Bolt in Egari", or nothing with no filter.
+    A balance read with a filter on is that part's balance. Filtered to Bolt
+    the hotels page said "Nobody owes the fleet for a ride" while the hotels
+    owed AED 360.00 (review of 2026-12-25), so each headline says its part. */
+export const onlyWords = () => `${state.platform ? ` on ${sourceLabel(state.platform)}` : ''}${state.fleet ? ` in ${sourceLabel(state.fleet)}` : ''}`;
 
 /** "at most AED 168,984.94", or the plain figure when nothing is missing. */
 export const heldText = (a) => `${a.at_most ? 'at most ' : ''}${money(a.value)}`;
@@ -30,7 +36,6 @@ export const heldFrom = (a) => (a.counted
 /* Why the figure is a ceiling, one short line each. */
 export function heldReasons(a) {
   const box = el('div', 'held-why');
-  if (a.start_note) box.append(el('p', 'cap', `${esc(a.start_note)}.`));
   (a.at_most_reasons || []).forEach((w) => box.append(el('p', 'cap', `At most, because ${esc(w)}.`)));
   if (a.unplaced_cash) box.append(el('p', 'cap', `${esc(money(a.unplaced_cash))} of it was taken on accounts no driver is named for.`));
   if (a.note) box.append(el('p', 'cap', `${esc(a.note)}.`));
@@ -101,3 +106,14 @@ export function ageingTable(r) {
   ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total', balance: esc(money(r.total)),
     ...Object.fromEntries(buckets.map((k, i) => [`a${i}`, esc(money(k.amount))])) } });
 }
+
+/* Why a driver has no figure is the server's answer for him, and there is more
+   than one: no trip at all is not a platform that sent no commission. Advances
+   and Advance limit gave the first reason for everybody, and Monthly payroll
+   said "had no trip in this month" beside a last trip of yesterday (review of
+   2026-12-25). `key` names the figure: <key> is null and <why> is the reason. */
+export const whyNot = (rows, key = 'exposure_pct', why = 'exposure_absent_reason') => {
+  const by = new Map();
+  for (const r of rows) if (r[key] == null) by.set(r[why], (by.get(r[why]) || 0) + 1);
+  return [...by].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${countOf(n, 'driver')}: ${w || 'the reason was not sent'}.`).join(' ');
+};

@@ -16,7 +16,7 @@ import { el, esc, panel, note, loading, tableFrom, verdict, absenceBand, pageFoo
 import { fmt } from './charts.js';
 import { api, href, currentGen, alive } from './data.js';
 import { catText } from './category.js';
-import { heldText, driverLink, formLine, formLink, sinceCell } from './money_parts.js';
+import { heldText, driverLink, formLine, formLink, sinceCell, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, entriesTable } from './record_parts.js';
 import { T } from './terms.js';
 
@@ -27,16 +27,6 @@ const STATUS = {
   over: '<span class="tag bad">Over the limit</span>',
   within: 'Within the limit',
   no_limit: '<span class="dim">No limit set</span>',
-};
-
-/* Why a driver has no exposure is the server's answer for him, and there is
-   more than one: no trip at all is not a Yango statement that sent no fee. This
-   page and Advance limit gave the first reason for everybody (review of
-   2026-12-25). */
-export const whyNot = (rows) => {
-  const by = new Map();
-  for (const r of rows) if (r.exposure_pct == null) by.set(r.exposure_absent_reason, (by.get(r.exposure_absent_reason) || 0) + 1);
-  return [...by].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${countOf(n, 'driver')}: ${w || 'the reason was not sent'}.`).join(' ');
 };
 
 export async function renderAdvances(root) {
@@ -63,7 +53,7 @@ export async function renderAdvances(root) {
       sub: 'What drivers owe is not known until the first one is recorded.' });
   pageTiles(b, [
     { label: 'Drivers with an advance', value: fmt(s.recorded), hero: true, sub: some ? countOf(s.entries, 'entry', 'entries') : 'nothing recorded yet' },
-    { label: T.CASH_DRIVERS, value: heldText(d.cash), to: href('settlement', 'cash'), who: false, sub: `${countOf(d.cash.holders, 'driver')}, last 30 days` },
+    { label: T.CASH_DRIVERS, value: heldText(d.cash), to: href('settlement', 'cash'), who: false, sub: `${countOf(d.cash.holders, 'driver')}, last 30 days or since a count` },
     d.limit ? { label: 'Advance limit', value: `${d.limit.pct}%`, to: href('policy'), who: false, sub: `since ${dateStr(d.limit.effective_from)}, set by ${d.limit.set_by}` }
       : { label: 'Advance limit', value: 'Not set', to: href('policy'), who: false, sub: PROPOSED },
     d.limit ? { label: 'Drivers over the limit', value: fmt(s.over), sub: `of ${fmt(s.measured)} that can be checked` }
@@ -79,7 +69,8 @@ export async function renderAdvances(root) {
   const owed = (label, key, get = (r) => r[key]) => ({ label, key, num: true, sortValue: (r) => get(r) ?? -1,
     render: (r) => (get(r) == null ? '<span class="dim">none</span>' : esc(money(get(r)))) });
   if (!some) main.body.append(el('p', 'cap', 'No advance, deduction or repayment is recorded, so those columns are left out.'));
-  main.body.append(tableFrom(rows, [
+  if (!rows.length) main.body.append(note('No driver is on record yet, so there is nobody to list.'));
+  else main.body.append(tableFrom(rows, [
     { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money')
       + (r.same_name ? ` <span class="dim">same name as ${r.same_name} other ${plural(r.same_name, 'record', 'records')}</span>` : '') },
     { label: 'Category', key: 'subcategory', render: (r) => esc(catText(r)) },
@@ -99,7 +90,7 @@ export async function renderAdvances(root) {
       written_off: esc(money(s.written_off)), net_owed: esc(money(s.net_owed)), cash_held: esc(money(d.cash.listed)),
       net_revenue: esc(money(sum(rows, 'net_revenue'))) } }));
   const out = rows.filter((r) => r.exposure_pct == null).length;
-  main.body.append(el('p', 'cap', `${esc(d.not_listed ? `${countOf(d.not_listed, 'driver')} with no entry, no cash and no trip in 90 days ${plural(d.not_listed, 'is', 'are')} left out.` : 'Every driver on record is listed.')}`));
+  main.body.append(el('p', 'cap', `${esc(d.not_listed ? `${countOf(d.not_listed, 'driver')} with no entry, no cash and no trip in 90 days ${plural(d.not_listed, 'is', 'are')} left out.` : rows.length ? 'Every driver on record is listed.' : '')}`));
   const add = formLink('advance', 'Record an advance, deduction or repayment');
   if (add) main.body.append(formLine(add));
 
@@ -117,7 +108,7 @@ export async function renderAdvances(root) {
   absenceBand(abs, [
     some ? { label: 'Drivers with nothing recorded', hl: true, fig: fmt(rows.length - s.recorded), why: 'Nobody has recorded an advance for them. That is not the same as owing nothing.' }
       : { label: 'What drivers owe', hl: true, fig: null, none: 'Not recorded', why: `${s.net_owed_absent_reason}.` },
-    { label: 'Exposure not known', fig: fmt(out), why: out ? whyNot(rows) : 'Every driver listed can be checked.' },
+    { label: 'Exposure not known', fig: fmt(out), why: out ? whyNot(rows) : rows.length ? 'Every driver listed can be checked.' : 'No driver is listed.' },
     d.limit ? null : { label: 'Advance limit', fig: null, none: 'Not set', why: 'Management described 35%. Save it on Advance limit to use it.' },
   ].filter(Boolean));
   pageFoot({ colophon: [`As of ${dateStr(d.as_of)}`, countOf(rows.length, 'driver'), some ? `${figure} net owed` : 'nothing recorded'] }, root);
