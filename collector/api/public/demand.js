@@ -570,7 +570,7 @@ function weatherBlock(host, days, ctx, w) {
        December, the UAE's National Day. */
     hol.length ? { label: 'Public holidays', value: fmt(hol.length), sub: each(hol) }
       /* One is marked in the table above, on today or on a day not collected. */
-      : [...byDay.values()].some((c) => c.is_holiday) ? { label: 'Public holidays', value: '0', sub: 'on a whole day; one is marked in the table' }
+      : [...byDay.values()].some((c) => c.is_holiday) ? { label: 'Public holidays', value: '0', sub: 'one marked above, not a whole day' }
       : { label: 'Public holidays', value: 'Not held', sub: 'no list of them is collected' },
   ]);
   if (rho != null) {

@@ -125,7 +125,7 @@ const quiet = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips:
   const days = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips: 20 + i, completed: 20, cancelled: 0, drivers: 5, km: 100, revenue: null, priced_trips: 0, uncollected: false }));
   const ctx = days.map((r, i) => ({ day: r.d, temp_max: 30 + (i % 5), temp_min: 20, precipitation: 0, is_ramadan: false, is_holiday: i === 14, holiday_name: i === 14 ? 'Test Holiday' : null }));
   const h = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx });
-  check('a holiday marked in the table is not “no list of them is collected”', /Test Holiday/i.test(h.view) && /Public holidays 0 on a whole day; one is marked in the table/.test(h.view), tile(h, 'Public holidays'));
+  check('a holiday marked in the table is not “no list of them is collected”', /Test Holiday/i.test(h.view) && /Public holidays 0 one marked above, not a whole day/.test(h.view), tile(h, 'Public holidays'));
   const z = await open('demand?days=15', { '/api/trips/daily': days, '/api/context': ctx.map((c) => ({ ...c, is_holiday: false, holiday_name: null })) });
   const y = await open('demand?days=15&platform=yango', { '/api/trips/daily': days, '/api/context': ctx });
   check('one channel’s average is said to be that channel’s', /averaged \d+ bookings a day on Yango\./.test(y.view) && /averaged \d+ bookings a day\./.test(h.view), y.view.slice(0, 300));
