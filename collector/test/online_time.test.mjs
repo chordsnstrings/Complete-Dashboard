@@ -227,7 +227,7 @@ check('the phone number is on the row, so somebody can be called',
 check('the car they held that day, labelled as held',
   rep.plate === 'L100' && rep.plate_basis === 'held that day', JSON.stringify([rep.plate, rep.plate_basis]));
 check('a roster-attached car is labelled as NOT a car we saw them drive',
-  /not a car we saw them drive today/.test(cold.plate_basis || ''), cold.plate_basis);
+  /not a car anybody saw them in on this day/.test(cold.plate_basis || ''), cold.plate_basis);
 check('where the car was when they came online, named and timed',
   rep.where?.area === 'Deira' && rep.where.within_min <= 30 && rep.where.votes === 412,
   JSON.stringify(rep.where));
@@ -303,8 +303,8 @@ check('…without saying the same clause twice, which a shared tail did',
 check('…and it is never late, whatever the start time',
   susp?.late === null && susp?.online_at === null,
   `${susp?.late} / ${susp?.online_at}`);
-check('the Drove denominator excludes them, so the fleet does not read a third idler',
-  /of \$\{fmt\(t\.people - \(t\.cannot_earn \|\| 0\)\)\} allowed to take work/
+check('the denominator of "took a booking" excludes them, so the fleet does not read a third idler',
+  /const could = t\.people - \(t\.cannot_earn \|\| 0\);[\s\S]*sub: `of \$\{fmt\(could\)\} who could work`/
     .test(await (await import('node:fs')).promises.readFile(
       new URL('../api/public/onlinetime.js', import.meta.url), 'utf8')));
 
@@ -343,14 +343,14 @@ const warm = row('Hina Sethi');
 check('a trip inside the real 48 hours means the day WAS fetched',
   warm?.online_basis === 'absent', warm?.online_basis);
 check('…and that row is the only one allowed to say Uber was asked and had nothing',
-  /asked about this driver and returned no online event/.test(warm?.online_why || ''),
+  /asked about this driver and has no online time/.test(warm?.online_why || ''),
   warm?.online_why);
 const early = row('Tariq Javed');
 check('a trip 52 hours out is NOT proof the day was fetched, even on a Dubai date inside day-2',
   early?.online_basis === 'not_asked', early?.online_basis);
 check('…so it says we hold no evidence rather than asserting a no-show',
   /never asked/.test(early?.online_why || '')
-  && !/returned no online event/.test(early?.online_why || ''), early?.online_why);
+  && !/has no online time/.test(early?.online_why || ''), early?.online_why);
 
 console.log('\nthe timeline query is answerable from an index');
 {
@@ -441,7 +441,7 @@ check('the desktop holds the tiles back rather than rendering 0 late',
 check('and the phone lede does not claim nobody is late',
   /claim: !judged \? 'Nobody can be judged yet'/.test(phone));
 check('…nor does its empty call list, which had two opposite causes and one sentence',
-  /judged \? `Everyone measured on \$\{d\.day\} was online by \$\{d\.expected_start\}\.`/.test(phone)
+  /judged \? `Everyone measured on \$\{dayStr\(`\$\{d\.day\}T12:00:00`\)\} was online by \$\{d\.expected_start\}\.`/.test(phone)
   && !/^\s*\? `Everyone measured on/m.test(phone),
   'it read "Everyone measured on 2026-09-09 was online by null" when the start '
   + 'time could not be read — a no-lateness claim over a day nothing was judged on');
@@ -450,7 +450,7 @@ check('both surface the endpoint\'s own sentence rather than inventing one',
   && /\(d\.start_why \|\| 'No start time is set\.'\)/.test(phone));
 
 check('and the grey breakdown adds up to the figure it sits under, in both states',
-  /everyone, for want of a start time/.test(desk),
+  /everyone, for want of a start time/.test(desk) && /by = judged \? t\.unjudged_by_basis/.test(desk),
   'the sub named three grey states under a figure of eight, because with no '
   + 'start time every person is unjudged and not only the grey ones');
 
@@ -458,7 +458,7 @@ console.log('\nthe two shells cannot drift apart on the words');
 check('the grey states are exported from one place',
   /export const GREY = \{/.test(desk));
 check('…and the phone imports them rather than retyping them',
-  /import \{ GREY \} from '\.\.\/onlinetime\.js';/.test(phone));
+  /import \{ GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups \} from '\.\.\/onlinetime\.js';/.test(phone));
 
 console.log('\nno reason is printed over a row it is not about');
 check('the phone prints one line per DISTINCT state, keyed on the state itself',

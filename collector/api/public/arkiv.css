@@ -1354,6 +1354,7 @@
   color:var(--ink-2);white-space:normal;letter-spacing:0}
 :root[data-skin="arkiv"] .kpi .t-d{margin-top:7px}
 :root[data-skin="arkiv"] .kpi .t-s{margin-top:8px;height:30px}
+:root[data-skin="arkiv"] .kpi .t-s-cap{margin-top:2px;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .kpi .t-s-na{height:auto;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .tspark path{stroke-width:2}
 @media(max-width:820px){

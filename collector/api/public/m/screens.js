@@ -41,7 +41,7 @@ import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../targetpage.js';
 /* The three words the desktop page uses for the three states it refuses to
    colour. Imported rather than retyped — see the comment on GREY there. */
-import { GREY } from '../onlinetime.js';
+import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
@@ -89,7 +89,7 @@ export function titleFor(view, param) {
     target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
-    'online-time': ['Online time', 'When each driver came online'],
+    'online-time': ['Late starts', 'Who came online after the start time'],
     /* Rendered by the desktop module through SCREENS.fallback, like every
        other People page without a phone screen of its own — but NAMED here,
        because a header reading "performance" is the router's word for the page
@@ -2692,54 +2692,35 @@ async function credentials(deck, ctx) {
    the day nobody has been asked about yet. The desktop page prints all of it
    (onlinetime.js renderOnlineTime); the design puts it in the 00 band; the
    operator's rule is that the new UI adds what it has more of. So it is
-   added — in the desktop page's own words, repeated here because they are
-   built inside renderOnlineTime and cannot be imported (and
-   test/phone_arkiv.test.mjs fails if the two drift apart).
+   added, in the desktop page's words: the sentences themselves are
+   onlinetime.js's (notCheckedLine, feedLine, GREY), so the two builds cannot
+   drift apart.
 
-   Late is the STATEMENT's figure and is not repeated as a tile (ruling 7).
-   With no readable start time nothing is judged, and the tiles say so
-   rather than printing a zero. The call list below keeps its order, its
-   rows and its tel: links: this is added above it, nothing is moved out. */
+   How many came online after the start is the STATEMENT's figure and is not
+   repeated as a tile (ruling 7). With no readable start time nothing is
+   judged, and the tiles say so rather than printing a zero. The call list
+   below keeps its order, its rows and its tel: links. */
 function callListGlance(body, statement, d, judged) {
   const t = d.totals || {};
   body.insertBefore(secHead('00', 'At a glance',
-    `${d.day} · ${judged ? `against ${d.expected_start}` : 'no start time'}`), statement);
+    `${dayStr(`${d.day}T12:00:00`)} · ${judged ? `start ${d.expected_start}` : 'no start time'}`), statement);
+  const when = d.day === dubaiDay() ? 'today' : 'on this day';
+  const worked = t.worked ?? t.drove;
   stats(body, [
-    { label: 'On time', value: judged ? fmt(t.on_time ?? 0) : '—',
+    { label: 'Started on time', value: judged ? fmt(t.on_time ?? 0) : '\u2014',
       na: judged ? null : 'no start time to judge against',
-      tone: judged && t.on_time ? 'good' : null,
       sub: judged
-        ? `online by ${d.expected_start}`
-          + (t.on_time_by_trip ? ` · ${fmt(t.on_time_by_trip)} of them proved by a trip, not a timeline` : '')
+        ? t.on_time_by_trip ? `${fmt(t.on_time_by_trip)} of them known from a booking` : `online by ${d.expected_start}`
         : null },
-    { label: 'Cannot be judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
+    { label: 'Not judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
       sub: judged
-        ? Object.entries(t.unjudged_by_basis || {}).filter(([, v]) => v > 0)
-          .map(([b, v]) => `${fmt(v)} ${GREY[b] || b}`).join(' · ')
-          + (t.unjudged_but_worked
-            ? ` — ${fmt(t.unjudged_but_worked)} of these did drive, just not before ${d.expected_start}` : '')
-        : `everyone, for want of a start time · ${fmt(t.already_online + t.awaiting_feed
-          + t.not_asked + t.cannot_earn + t.absent + (t.worked_elsewhere || 0))} would be grey anyway` },
-    { label: 'Drove', value: fmt(t.worked ?? t.drove),
-      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} allowed to take work on Uber`
-        + ((t.worked ?? t.drove) > t.drove
-          ? ` · ${fmt((t.worked ?? t.drove) - t.drove)} of them on another channel only` : '') },
+        ? 'each reason is counted below' : 'everyone, for want of a start time' },
+    { label: `Took a booking ${when}`, value: fmt(worked),
+      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} who could work` },
   ]);
-  if (t.not_asked) {
-    body.append(el('div', 'm-stale', esc(
-      `${fmt(t.not_asked)} of these ${fmt(t.people - (t.cannot_earn || 0))} people who could `
-      + 'have worked have not been asked about for this day, so they are unmeasured rather '
-      + 'than late. The timeline tick covers the whole roster every three hours over a '
-      + 'two-day window, so a recent day fills in by itself'
-      + (d.feed?.roster_swept_at
-        ? `. A whole-roster pass last covered this day at ${timeStr(d.feed.roster_swept_at)}`
-          + ' — those run per fleet, and these people are on one it did not reach.'
-        : ' — none has reached this day yet.'))));
-  }
-  if (d.feed?.note) {
-    body.append(el('p', 'm-cap', esc(d.feed.note
-      + (d.feed.last_run_at ? ` The timeline last ran at ${timeStr(d.feed.last_run_at)}.` : ''))));
-  }
+  const unread = notCheckedLine(d);
+  if (unread) body.append(el('div', 'm-stale', esc(unread)));
+  if (d.feed?.note) body.append(el('p', 'm-cap', esc(feedLine(d))));
 }
 
 async function onlineTime(deck, ctx) {
@@ -2818,8 +2799,8 @@ async function onlineTime(deck, ctx) {
   head.append(ctrl);
 
   const FILTERS = [
-    { id: 'late', label: 'To chase' },
-    { id: 'grey', label: 'Cannot judge' },
+    { id: 'late', label: 'Call list' },
+    { id: 'grey', label: 'Not judged' },
     { id: 'all', label: 'Everyone' },
   ];
   seg(head, FILTERS, only, (id) => { only = id; paint(); });
@@ -2839,19 +2820,31 @@ async function onlineTime(deck, ctx) {
     const statement = lede(body, {
       claim: !judged ? 'Nobody can be judged yet'
         : (t.late
-          ? `${t.late} ${t.late === 1 ? 'driver has' : 'drivers have'} not started on time`
-          : 'Nobody is late'),
+          ? `${t.late} ${t.late === 1 ? 'driver' : 'drivers'} came online after ${d.expected_start}`
+          : `Nobody came online after ${d.expected_start}`),
       /* The grey count rides in the lede and not only in the list, because a
-         reader who filters to "To chase" and sees three rows must not conclude
+         reader who filters to "Call list" and sees three rows must not conclude
          that three is the whole problem when four more were never measured. */
       sub: !judged
         ? (d.start_why || 'No start time is set.')
-        : `Against ${d.expected_start}. ${fmt(t.on_time || 0)} on time`
-          + (t.unjudged ? ` · ${fmt(t.unjudged)} cannot be judged` : '')
-          + ` · ${fmt(t.people || 0)} people`,
+        : `${fmt(t.on_time || 0)} started on time`
+          + (t.unjudged ? ` · ${fmt(t.unjudged)} not judged` : '')
+          + ` · ${fmt(t.people || 0)} drivers with an Uber account`,
       tone: !judged ? null : (t.late ? 'bad' : 'good'),
     });
     callListGlance(body, statement, d, judged);
+    /* The same groups as the full page's table, one line each: every driver
+       with an Uber account once, so the tiles' three sets of people meet. */
+    const groupsCard = () => {
+      const { card: gc, body: gb } = card('Every driver, counted once', `${fmt(t.people)} with an Uber account`);
+      rows(gb, startGroups(d).map((g) => row({ title: g.g, sub: g.m, value: fmt(g.n) })));
+      body.append(gc);
+      const notes = [
+        (t.worked ?? t.drove) > t.drove ? `${fmt((t.worked ?? t.drove) - t.drove)} took bookings on another channel only.` : '',
+        judged && t.unjudged_but_worked ? `${fmt(t.unjudged_but_worked)} not judged did take a booking, but after ${d.expected_start}. That does not make them late.` : '',
+      ].filter(Boolean).join(' ');
+      if (notes) gb.append(el('p', 'm-cap', esc(notes)));
+    };
 
     /* Worst first. The endpoint returns the roster in its own order and the
        desktop table re-sorts on the client; the phone has no column headers to
@@ -2869,24 +2862,30 @@ async function onlineTime(deck, ctx) {
          "Everyone measured on 2026-09-09 was online by null" — a claim that
          nobody was late, on a day nothing had been judged, with the missing
          time printed as the word null. */
-      empty(body, only === 'late' ? (judged ? 'Nobody to chase' : 'Nothing to chase yet')
+      empty(body, only === 'late' ? (judged ? 'Nobody to call' : 'Nobody to call yet')
         : 'Nothing here',
         only !== 'late' ? 'No driver is in this state on this day.'
-          : (judged ? `Everyone measured on ${d.day} was online by ${d.expected_start}.`
+          : (judged ? `Everyone measured on ${dayStr(`${d.day}T12:00:00`)} was online by ${d.expected_start}.`
             /* The lede two inches above already carries start_why in full.
                Repeating it here is the same sentence twice on a 402px screen. */
-            : 'Set a start time above, as HH:MM, to see who is behind it.'));
+            : 'Set a start time above, as HH:MM, to see who came online after it.'));
+      groupsCard();
       return;
     }
 
     const { card: c, body: cb } = card(
-      only === 'late' ? 'Call these people' : (only === 'grey' ? 'Not measured' : 'Everyone'),
-      'Tap a row to call. A grey time is a reason, not a verdict.');
+      only === 'late' ? 'Call list' : (only === 'grey' ? 'Not judged' : 'Everyone'),
+      'Tap a row to call. Where there is no time, the reason is shown.');
     body.append(c);
     rows(cb, shown.map((r) => {
       const grey = r.late == null;
       const where = r.where?.area || null;
-      const car = r.plate ? `${r.plate}${r.plate_basis && /\?|unknown/i.test(r.plate_basis) ? ' ?' : ''}` : null;
+      /* The test here looked for "?" or "unknown" in a sentence that contains
+         neither, so a car nobody saw the driver in was printed as theirs. */
+      const car = r.plate ? `${r.plate}${probableCar(r) ? ' (probable)' : ''}` : null;
+      /* The first booking on ANY channel, as the full page shows: this read
+         Uber's own first trip, blank for everybody who worked elsewhere. */
+      const first = r.worked_first_local || r.first_trip_local;
       return row({
         title: r.name || r.driver_ext_id || '?',
         name: r.name || '?',
@@ -2894,12 +2893,11 @@ async function onlineTime(deck, ctx) {
         /* Car, place and first trip — the three things the caller is asked
            next. The reason sentence comes last and only when there is one,
            so a normal row stays one line. */
-        sub: [car, where, r.first_trip_local ? `first trip ${r.first_trip_local}` : null]
+        sub: [car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
           .filter(Boolean).join(' · ') || 'nothing else known about this day',
-        value: grey ? (GREY[r.online_basis] || 'no event') : r.online_local,
-        tone: grey ? null : (r.late ? 'bad' : 'good'),
-        note: grey ? null
-          : (r.minutes_late > 0 ? `+${fmt(r.minutes_late)}m` : 'on time'),
+        value: onlineWords(r),
+        tone: grey ? null : (r.late ? 'bad' : null),
+        note: grey ? null : (r.late ? `${startWords(r)} after ${d.expected_start}` : startWords(r)),
         to: r.phone ? `tel:${dialable(r.phone)}` : null,
       });
     }));
@@ -2933,6 +2931,7 @@ async function onlineTime(deck, ctx) {
         `${noPhone} of these ${shown.length} ${noPhone === 1 ? 'has' : 'have'} no phone number `
         + 'on file and cannot be called from here.'));
     }
+    groupsCard();
   };
 
   const load = async () => {

@@ -3886,7 +3886,7 @@ app.get('/api/history', (req, r) => {
         return p;
       }
       if (i === 3) {
-        p.why = m === 'late' ? 'no Uber account has an online event on this day — the timeline did not reach it, so nobody can be judged late or on time'
+        p.why = m === 'late' ? 'Uber gave no online time for anybody on this day, so nobody can be judged'
           : m === 'money' ? 'bookings this week, and no statement or priced fare covers them yet'
             : 'no booking channel reported anything on this day';
         /* The count rides beside the sentence, as the route sends it. */
@@ -7512,29 +7512,28 @@ app.get('/api/online-time', (req, r) => {
           ? 'The driver was already online when the day began — the shift started before midnight, '
             + 'so this day has no start time of its own.'
           : basis === 'awaiting_feed'
-            ? 'This driver took a trip, and no online event has arrived for the day yet. Trips land '
-              + 'every half hour and the timeline every three hours, so the two run on different '
-              + 'clocks. It fills in on the next pass; it is not evidence about the driver.'
+            ? 'This driver took a booking, and Uber\u2019s record of when they came online has not '
+              + 'arrived yet. Bookings arrive every half hour and that record every three hours, so '
+              + 'the two run on different clocks. It fills in by itself; it is not evidence about the driver.'
             : basis === 'cannot_earn'
               ? 'Uber turned this application down. This account is not coming online, now or '
                 + 'later, and it should not be on a call list at all.'
               : basis === 'absent'
-                ? 'Uber was asked about every driver on the roster for this day — the '
-                  + 'whole-roster sweep of 2026-08-27 covered it — and returned no online '
-                  + 'event for this person. They did not come online.'
+                ? 'Uber was asked about every driver on the books for this day (the full check of '
+                  + '27 Aug covered it) and has no online time for this driver. They did not come online.'
                 : basis === 'worked_elsewhere'
-                ? 'No Uber online event for this day, and none is expected: this driver worked '
-                  + 'Hotel, which reports finished trips and never publishes when somebody came '
-                  + `online. The first of their ${trips} trips was at ${hhmm(workedMin)}, so they `
+                ? 'Uber has no online time for this driver on this day, and none is expected: they worked '
+                  + 'Hotel, and that channel never says when somebody comes '
+                  + `online. The first of their ${trips} bookings was at ${hhmm(workedMin)}, so they `
                   + 'were online at or before then — a trip cannot be given to a driver who is not.'
                   + (raw === 'worked_late'
                     ? ' That is after the start you set, which does not make them late: a driver '
                       + 'online from first thing who is offered nothing until midday has the same '
-                      + 'first trip as one who started at midday. It is not judged either way.'
+                      + 'first booking as one who started at midday. They are not judged either way.'
                     : '')
-                : 'Uber was never asked about this driver. The timeline is only requested for people who '
-              + 'took a trip in the previous two days, and this person took none — so we hold no '
-              + 'evidence either way, and none is coming until somebody runs the roster sweep.',
+                : 'Uber was never asked about this driver for this day, so there is no evidence either way. '
+              + 'Every driver is checked every three hours for the last two days and once a week for the '
+              + 'last thirty, so a recent day fills in by itself.',
       first_trip_at: trips ? `${day}T${hhmm((min ?? 330) + 40)}:00+04:00` : null,
       first_trip_local: trips ? hhmm((min ?? 330) + 40) : null,
       trips,
@@ -7548,7 +7547,7 @@ app.get('/api/online-time', (req, r) => {
           : (workedMin != null && workedMin <= startMin ? 'first_trip' : null),
       plate: plates[i % plates.length],
       plate_basis: basis === 'not_asked'
-        ? 'attached on the Uber roster — not a car we saw them drive today' : 'held that day',
+        ? 'the car Uber lists for this driver — not a car anybody saw them in on this day' : 'held that day',
       phone: i % 11 === 7 ? null : `+9715${String(1000000 + i * 7919).slice(0, 7)}`,
       portals: i % 3 === 0 ? ['uber'] : i % 3 === 1 ? ['hotel', 'uber'] : ['bolt', 'uber', 'yango'],
       where: basis === 'reported' && i % 9 !== 8
@@ -7594,9 +7593,9 @@ app.get('/api/online-time', (req, r) => {
          anything. A fixture whose shape differs from the endpoint's is a
          fixture that green-lights a rendering bug. */
       last_run_at: new Date(Date.now() - 95 * 6e4).toISOString(),
-      note: 'Uber\u2019s timeline runs every three hours and asks about every driver on the '
-        + 'roster, not only those who took a trip. A day no pass has reached yet renders as not '
-        + 'asked rather than as absent.',
+      note: 'Uber\u2019s record of who came online is read every three hours, for every driver on the '
+        + 'books and not only those who took a booking. A driver it has not reached for this day '
+        + 'reads \u201cnot checked yet\u201d.',
       roster_swept_at: new Date(Date.now() - 5 * 36e5).toISOString(),
     },
   });

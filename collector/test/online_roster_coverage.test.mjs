@@ -70,7 +70,7 @@ const row = (n) => body.rows.find((r) => r.name === n);
   check('a day a whole-roster sweep covered is not reported as never asked about',
     r?.online_basis === 'absent', r?.online_basis);
   check('and the sentence says which ask found nothing, naming the sweep and its date',
-    /whole-roster sweep of 2026-08-27/.test(r.online_why)
+    /full check of 27 Aug( 2026)? covered it/.test(r.online_why)
       && /did not come online/.test(r.online_why), r.online_why);
 }
 
@@ -142,7 +142,7 @@ check('the response says when a whole-roster pass last covered the day',
   String(body.feed?.roster_swept_at || '').startsWith('2026-08-27'),
   String(body.feed?.roster_swept_at));
 check('and the feed note describes the schedule the collector actually runs',
-  /every driver on the roster/.test(body.feed?.note || '')
+  /every driver on the books/.test(body.feed?.note || '')
     && !/only asked about drivers who took a trip/.test(body.feed?.note || ''),
   body.feed?.note);
 
@@ -160,8 +160,8 @@ check('and the feed note describes the schedule the collector actually runs',
   check('and an asked-and-nothing driver has no trips and no online time to contradict it',
     /\['not_asked', 'cannot_earn', 'absent'\].includes\(basis\) \? null/.test(mock)
       && /\['not_asked', 'absent'\].includes\(basis\) \? 0/.test(mock));
-  check('its absent sentence names the sweep, matching the one the endpoint builds',
-    /whole-roster sweep of 2026-08-27 covered it/.test(mock));
+  check('its absent sentence names the check, matching the one the endpoint builds',
+    /the full check of '\n\s*\+ '27 Aug covered it\)/.test(mock));
 }
 
 server.close();

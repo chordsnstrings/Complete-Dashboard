@@ -57,6 +57,7 @@
 
 import { placeAt } from './place_sql.js';
 import { channelWords } from '../src/channels.js';
+import { dayMonth } from './public/tz.js';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const hhmm = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
@@ -494,11 +495,13 @@ export function onlineRoutes(app, { q, wrap }) {
           + 'midnight, so this day has no start time of its own.';
       } else if (trips > 0) {
         basis = 'awaiting_feed';
-        why = 'This driver took a trip, and no online event has arrived for the day yet. Trips '
-          + 'land every half hour and the timeline every three hours, so the two run on '
-          + 'different clocks'
-          + (feedAt ? ` — the timeline last ran at ${new Date(feedAt).toISOString().slice(11, 16)} UTC. ` : '. ')
-          + 'It fills in on the next pass; it is not evidence about the driver.';
+        /* The time is Dubai's. It was printed in UTC under a table whose every
+           other clock is Dubai's, four hours behind them. */
+        why = 'This driver took a booking, and Uber\u2019s record of when they came online has not '
+          + 'arrived yet. Bookings arrive every half hour and that record every three hours, so '
+          + 'the two run on different clocks'
+          + (feedAt ? `. It was last read at ${hhmm(minsInto(feedAt))}. ` : '. ')
+          + 'It fills in by itself; it is not evidence about the driver.';
       } else if ((w?.work_trips || 0) > 0) {
         /* THEY WERE DRIVING, on a channel that does not publish a timeline.
            ───────────────────────────────────────────────────────────────────
@@ -515,9 +518,9 @@ export function onlineRoutes(app, { q, wrap }) {
            specific and more useful thing to say than this. */
         const chans = channelWords(w.work_platforms);
         basis = 'worked_elsewhere';
-        why = `No Uber online event for this day, and none is expected: this driver worked `
-          + `${chans}, which report finished trips and never publish when somebody came `
-          + `online. The first of ${w.work_trips === 1 ? 'their trips' : `their ${w.work_trips} trips`} `
+        why = `Uber has no online time for this driver on this day, and none is expected: they worked `
+          + `${chans}, and ${w.work_platforms?.length > 1 ? 'those channels never say' : 'that channel never says'} when somebody comes `
+          + `online. ${w.work_trips === 1 ? 'Their one booking' : `The first of their ${w.work_trips} bookings`} `
           + `was at ${hhmm(workedMin)}, so they were online at or before then — a trip cannot `
           + 'be given to a driver who is not.'
           /* And when that proof lands AFTER the start time it is not proof of
@@ -530,7 +533,7 @@ export function onlineRoutes(app, { q, wrap }) {
           + (start != null && workedMin > start
             ? ` That is after ${hhmm(start)}, which does not make them late: a driver `
               + 'online from first thing who is offered nothing until midday has the same '
-              + 'first trip as one who started at midday. It is not judged either way.'
+              + 'first booking as one who started at midday. They are not judged either way.'
             : '');
       } else if (pp.can_earn === false) {
         /* A FIFTH state, and it was found on production rather than designed:
@@ -558,11 +561,10 @@ export function onlineRoutes(app, { q, wrap }) {
            will ever look" and starts meaning "no pass has reached this day
            yet" — which is a different thing to tell an operator, because one
            of them is worth waiting for. */
-        why = 'Uber was never asked about this driver for this day, so we hold no evidence '
-          + 'either way. The timeline tick covers the whole roster over a two-day window every '
-          + 'three hours and a thirty-day sweep runs weekly, so a recent day fills in by itself; '
-          + 'a day that stays like this is older than any pass has reached, or a pass that '
-          + 'could not sign in to Uber.';
+        why = 'Uber was never asked about this driver for this day, so there is no evidence '
+          + 'either way. Every driver is checked every three hours for the last two days and once '
+          + 'a week for the last thirty, so a recent day fills in by itself. A day that stays '
+          + 'like this is older than any check has reached, or the check could not sign in to Uber.';
       } else {
         basis = 'absent';
         /* WHICH ask found nothing, because the two are different strengths of
@@ -571,7 +573,7 @@ export function onlineRoutes(app, { q, wrap }) {
            books for a whole span at once; the incremental tick asked because
            this person had a recent trip. */
         why = sweptAt
-          ? 'Uber was asked about every driver on the roster '
+          ? 'Uber was asked about every driver on the books '
             + (sweptWhole
               ? 'for this day'
               /* The cut-off, said out loud. "Asked and nothing" over half a day
@@ -579,10 +581,9 @@ export function onlineRoutes(app, { q, wrap }) {
                  deciding whether to ring somebody is entitled to know which
                  they are holding. */
               : `for this day up to ${hhmm(coveredMin)}`)
-            + ` — the whole-roster sweep of ${new Date(sweptAt).toISOString().slice(0, 10)} `
-            + 'covered it — and returned no online event for this person. They did not come '
-            + `online${sweptWhole ? '' : ` before ${hhmm(coveredMin)}`}.`
-          : 'Uber was asked about this driver and returned no online event for this day.';
+            + ` (the full check of ${dayMonth(sweptAt)} covered it) and has no online time for this `
+            + `driver. They did not come online${sweptWhole ? '' : ` before ${hhmm(coveredMin)}`}.`
+          : 'Uber was asked about this driver and has no online time for this day.';
       }
 
       const onlineMin = basis === 'reported' ? minsInto(firstAt) : null;
@@ -617,7 +618,7 @@ export function onlineRoutes(app, { q, wrap }) {
         plate: custodyBy.get(key)?.plate || d?.trip_plate || pp.state_plate || null,
         plate_basis: (custodyBy.get(key)?.plate || d?.trip_plate)
           ? 'held that day'
-          : (pp.state_plate ? 'attached on the Uber roster — not a car we saw them drive today' : null),
+          : (pp.state_plate ? 'the car Uber lists for this driver — not a car anybody saw them in on this day' : null),
         /* driver_compliance is keyed on the account, not the roster, so a
            person with no driver_platform_state row can still have a number on
            file — and on this page a number is the whole point. all_ids first,
@@ -814,9 +815,9 @@ export function onlineRoutes(app, { q, wrap }) {
            — and the tick now asks about the whole roster. A caption describing
            a schedule the collector no longer runs is the same class of defect
            as a figure describing a window the query no longer uses. */
-        note: 'Uber’s timeline runs every three hours and asks about every driver on the '
-          + 'roster, not only those who took a trip. A day no pass has reached yet renders as '
-          + 'not asked rather than as absent.',
+        note: 'Uber’s record of who came online is read every three hours, for every driver on the '
+          + 'books and not only those who took a booking. A driver it has not reached for this day '
+          + 'reads “not checked yet”.',
         /* When a whole-roster pass last covered THIS day, which is what lets
            the rows above say "asked and nothing" rather than "never asked". */
         roster_swept_at: (swept || []).map((r) => r.swept_at).filter(Boolean).sort().pop() || null,

@@ -726,7 +726,10 @@ export function kpiTile(k) {
             string of markup a caller already built with it.
      spark  an array of numbers (null = a GAP, SPEC §5) drawn by charts.js
             spark(); or a STRING, the reason there is no series — "Money in
-            gets none, and its tile says why" (plan §4, #overview). */
+            gets none, and its tile says why" (plan §4, #overview).
+     sparkCap  a few words under the line: what it counts and over which days.
+            The full note was only in the tooltip, so the line itself was a
+            squiggle to anybody not hovering (audit, #online-time). */
 function glanceExtras(k) {
   const d = k.delta == null ? ''
     : `<div class="t-d">${typeof k.delta === 'string' ? k.delta : delta(k.delta.value, k.delta)}</div>`;
@@ -739,7 +742,7 @@ function glanceExtras(k) {
        with no words and a pointer met one with no explanation. */
     const cap = k.sparkTitle ? ` title="${esc(k.sparkTitle)}" role="img" aria-label="${esc(k.sparkTitle)}"` : '';
     sp = `<div class="t-s"${cap}>${spark(k.spark, { h: 30, fill: false, cls: 'tspark', dot: 'cap',
-      tone: ch ? `var(--c-${ch})` : 'var(--ink)' }).outerHTML}</div>`;
+      tone: ch ? `var(--c-${ch})` : 'var(--ink)' }).outerHTML}</div>${k.sparkCap ? `<div class="t-s-cap">${esc(k.sparkCap)}</div>` : ''}`;
   } else if (typeof k.spark === 'string' && k.spark) {
     sp = `<div class="t-s t-s-na">${esc(k.spark)}</div>`;
   }

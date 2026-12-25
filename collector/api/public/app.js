@@ -384,7 +384,7 @@ const VIEWS = [
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'Who each driver is to the company — Company (New, Commissioned, Fixed Salary), Investor or Cancelled — set by HR or Operations, every change kept with its date and who made it' },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.' },
-  { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'When each driver came online today, against the time they are expected to start' },
+  { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online after the start time you set. A booking on another channel before that time counts as on time.' },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off' },
   /* Because the fold is now partly a RULE, and a rule that joins two humans
      has to be readable by the person who knows them. Under People rather than
