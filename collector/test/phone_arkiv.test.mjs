@@ -76,7 +76,9 @@ console.log('\n1 · the sheet: scoped, hex-free, on the scale, and loaded for th
   for (const m of body.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
     for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
   }
-  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX));
+  /* `:where(PREFIX) …` is the same scope at no weight (the one rule for every
+     field's look, ab08757). */
+  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX) && !s.startsWith(`:where(${PREFIX}) `));
   check(`every selector is scoped to ${PREFIX} (${selectors.length})`, selectors.length > 0 && unscoped.length === 0,
     unscoped.slice(0, 6).join(' | '));
   check('no @import', !/@import/i.test(mk));
@@ -724,8 +726,10 @@ console.log('\n4.4 · Fleet: the list under its own head, the live state on ever
   // The worked list only — the cars that took no booking have their own section below.
   const subs = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck .m-row .k span')]
     .filter((s) => !s.closest('.fleet-idle')).map((s) => s.textContent));
-  check('every row still says where the car is now (moving, stopped, stale fix, not reporting)',
-    subs.length > 0 && subs.every((s) => /^(moving \d+ km\/h|stopped|stale fix|not reporting)/.test(s)), subs.slice(0, 4).join(' | '));
+  /* The words of Fleet right now (live_model.js) since 2026-12-25: a passenger
+     on board outranks the speed, and a silent tracker is not a stale position. */
+  check('every row still says where the car is now, in Fleet right now’s own words',
+    subs.length > 0 && subs.every((s) => /^(passenger on board|moving \d+ km\/h|standing|last seen .+ ago|no tracker|in no feed)/.test(s)), subs.filter((s) => !/^(passenger|moving|standing)/.test(s)).slice(0, 4).join(' | '));
 
   /* FIXLIST V9: the cars that took NO booking, which this tab never listed —
      from /api/vehicles/directory, the cars only (a VIN), longest idle first. */

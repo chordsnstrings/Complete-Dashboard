@@ -95,6 +95,10 @@ const NOT_A_TRUNCATION = new Set([
      RULES): a frozen list in the source, fourteen today, beside some other
      query's LIMIT 14. Guarded below: the route must return every rule. */
   '/api/unbooked/setup.rules',
+  /* The last twelve weeks of the driving-alert rate: a span the caller names
+     (?weeks=), beside some other query's LIMIT 12. Guarded below: it returns
+     the number of weeks asked for (2026-12-25). */
+  '/api/alerts/weekly.weeks',
 ]);
 
 const silent = [];
@@ -152,6 +156,8 @@ for (const route of declaredRoutes()) {
   const at = src.indexOf("app.get('/api/trips/hourly'"), route = src.slice(at, src.indexOf("\napp.get('", at + 10));
   const { body } = await get(`/api/trips/hourly?${WIN}`);
   check('the hours of the day are a span and not a page: no LIMIT, and never more than 24', at > 0 && !/\bLIMIT\b/.test(route) && body.length <= 24, `${body.length}`);
+  const nine = (await get('/api/alerts/weekly?weeks=9')).body, twenty = (await get('/api/alerts/weekly?weeks=20')).body;
+  check('the weeks of the driving-alert rate are the number asked for, not a page of them', nine.weeks?.length === 9 && twenty.weeks?.length === 20, `${nine.weeks?.length}, ${twenty.weeks?.length}`);
   const { RULES } = await import('../api/public/unbooked_model.js');
   const { body: setup } = await get('/api/unbooked/setup');
   check('the rules of the unauthorized-trip cases are all returned, not a page of them',

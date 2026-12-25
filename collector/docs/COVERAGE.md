@@ -13507,3 +13507,29 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
   the suggestions. Each now leaves out `import_id IS NOT NULL`; the cost queries keep it, because an old invoice is a cost.
 - **A list joined to the car list loses the cars that left it.** Garage › Costs was `JOIN`ed and the Income Statement
   `LEFT JOIN`ed, so an invoice of a car no longer listed was in one total and not in the other.
+
+### Where the cars are, and the driving alerts — measured on production 2026-12-25 (Stage 7, GET only)
+
+- **`/api/live` is a list of what each feed said last, not a list of positions.** 136 rows: FMS 75, Uber 40, CABMAN 21.
+  Uber's rows never carry a position (0 of 40): the feed gives a driver's status. The page called them "no satellite
+  lock"; one tracker had none, and it wrote 0,0. The answer took the NEWEST row of each car, so an Uber status written
+  a minute after a tracker's report also hid that car's place. Each row now carries `position`, `tracker` and
+  `platform_status`, each with its own age, and `api/public/live_model.js` alone counts them.
+- **A feed that is down looks like many silent cars.** All 21 CABMAN cars were silent, and nobody had read the feed for
+  20,789 minutes (14 days). `checked_min` (when WE last read it) tells our side from theirs: over an hour, look at the
+  connection and not at the cars.
+- **A tracker sends speeds no car reaches** (about 300 km/h, for one report). Above 200 km/h is left out of the top speed
+  and counted beside it (`max_plausible_kmh`). Distance is the straight lines between reports, so it is "at least", and
+  a gap of over 20 minutes is said and is nobody's trip.
+- **Uber's status is indexed by plate now** (`telemetry_uber_status_idx`, schema v170): the newest per car read every row
+  of the feed before.
+- **The alert feed watches only some cars, and a fleet rate over every car is too low.** In 30 days, 138,922 driving
+  alerts came from 74 cars that drove 227,053 booked km on the covered days; 36 more drove 63,080 km that the feed
+  never saw. Over all of them the rate read 47.9 per 100 km, over the watched ones 61.2. The rates of a driver and of a
+  car use booked km too (6,335 = 6,335 for one driver and the only car he drove), so all three now share one base.
+- **Sharp turns are 70% of the driving alerts** (97,941 of 138,922; harsh braking 38,545, harsh acceleration 1,769, over
+  speed 667). One kind that large says the box's limit is low before it says the drivers are bad: ask FMS for it.
+  "Main power lost" (4,856) is the box losing power and is no driving alert.
+- **Traps.** `api/server.js /api/alerts/by-driver` answers people with no km (`per_100km` null) beside rated ones: a rate
+  under 200 km is a dash with its reason, never a worst driver. A chart whose bars are weeks must say
+  `bucketNoun: 'weeks'`, or its caption calls them days.
