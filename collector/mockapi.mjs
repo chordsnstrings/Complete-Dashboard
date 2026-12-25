@@ -6,6 +6,7 @@ import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBod
 import express from 'express';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
+import { mountCostMocks } from './mock_costs.mjs';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -4808,6 +4809,9 @@ const wmParts = (from, to, today) => {
     handins: { ever: 0, amount: 0 }, cashBasis: { bolt_price: 330 * n, fare_only: 0 } };
 };
 const WM_PEOPLE = ['Driver A', 'Driver B', 'Driver C', 'Driver D', 'Driver E', 'Driver F', 'Driver G', 'Driver H'];
+/* The cost book (mock_costs.mjs), here because the Income Statement below reads
+   the same made-up rows for a whole month. */
+const costBook = mountCostMocks(app);
 /* The Income Statement (REV1): the same top as Where the money is below,
    the costs a fleet in this shape holds — charging measured, driver pay and
    Salik paid absent with their reasons. */
@@ -4817,13 +4821,20 @@ app.get('/api/finance/income-statement', (req, r) => {
   const from = req.query.from || `${to.slice(0, 7)}-01`;
   const top = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null }).top;
   const filtered = req.query.fleet || req.query.platform;
-  r.json(wmIncome(top, {
+  /* Stage 3: whole months, the cost book's own lines; other dates, the shape a
+     window that is not whole months has. */
+  const lastDay = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
+  const month = `${to.slice(0, 7)}-01`; const whole = from === month && to === lastDay(month) && to < today;
+  const book = costBook.lines(month);
+  const windowed = { whole_months: whole, months: [{ month, whole, closed: false }] };
+  if (whole && !filtered) return r.json({ ...wmIncome(top, Object.fromEntries(book.cor.map((l) => [l.key, l])), { from, to, platform: null, fleet: null, ops: book.ops }), ...windowed });
+  return r.json({ ...wmIncome(top, {
     charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
       : { value: -19341.58, excl_vat: -18420.55, vat: -921.03, sessions: 612, kwh: 30120.4, at_most: true,
         note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
     driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' },
     salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' },
-  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null }));
+  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, ops: book.ops }), ...windowed });
 });
 app.get('/api/money/where', (req, r) => {
   const today = dubaiDay(Date.now());

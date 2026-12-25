@@ -364,10 +364,14 @@ const VIEWS = [
   { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record a driver handing cash back, and see who is carrying the most — the leg that turns cash in hand from a guess into a balance' },
   { id: 'advances', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'What each driver owes against what they generate, the line they are kept within, and the form that records a new advance, a repayment or a deduction' },
   { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One entry per driver per month, all in — what payroll decided, recorded here rather than derived' },
+  { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for' },
+  { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total' },
+  { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof' },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'What each driver was holding on the day it was counted — the one figure this ledger cannot derive, and the one that turns an exposure from not-measurable into a number' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
+  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, whose job it is, and closing the month' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Trips, quality and platform activity for every driver' },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books on each platform, and who is earning nothing' },
@@ -969,6 +973,10 @@ const PAGE_OF = {
   revenue: './revenue.js',
   roster: './roster.js',
   salary: './salary.js',
+  'monthly-totals': './monthlytotals.js',
+  'salik-statement': './salikstatement.js',
+  'record-cost': './recordcost.js',
+  missing: './missing.js',
   segment: './segments.js',
   segments: './segments.js',
   settlement: './settlement.js',
@@ -2293,6 +2301,10 @@ V.where = async (root) => (await page('where')).renderWhere(root);
 V.income = async (root) => (await page('income')).renderIncome(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
+V['monthly-totals'] = async (root) => (await page('monthly-totals')).renderMonthlyTotals(root);
+V['salik-statement'] = async (root) => (await page('salik-statement')).renderSalikStatement(root);
+V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
+V.missing = async (root) => (await page('missing')).renderMissing(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
 V['import-sheet'] = async (root) => (await page('import-sheet')).renderImport(root);
 V.policy = async (root) => (await page('policy')).renderPolicy(root);

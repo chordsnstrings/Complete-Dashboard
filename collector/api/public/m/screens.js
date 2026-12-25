@@ -55,7 +55,7 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'salary', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'missing', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
@@ -142,6 +142,10 @@ export function titleFor(view, param) {
     advances: ['Advance or deduction', 'What each driver owes'],
     salary: ['Monthly payroll', 'One entry per driver per month'],
     opening: ['Opening cash balances', 'What each driver was holding when counted'],
+    'monthly-totals': ['Payroll and Salik totals', 'The two figures Gross Profit waits for'],
+    'salik-statement': ['Salik statement', 'Load it as a file'],
+    'record-cost': ['Cost or supplier bill', 'What we spent, with its proof'],
+    missing: ['What is missing', 'And closing the month'],
     'import-sheet': ['Import a sheet', 'History from a spreadsheet'],
     policy: ['Advance limit', 'The percentage obligations are kept within'],
     /* Flights landing and the fleet's airport trips (2026-11-16): a desktop
@@ -3263,6 +3267,11 @@ const ownPage = (load) => async (deck, ctx) => {
 const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
 const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
 const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);
+/* The cost book's forms (docs/MASTER-PLAN.md Stage 3), the same way. */
+const recordCost = ownPage(async () => (await import('../recordcost.js')).renderRecordCost);
+const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
+const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
+const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
 const teslaHealth = ownPage(async () => (await import('../carhealth.js')).renderCarHealth);
 
 export const SCREENS = {
@@ -3278,6 +3287,7 @@ export const SCREENS = {
   'garage-visit': garageVisit,
   garage: garagePage,
   'car-health': teslaHealth,
+  'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
   /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
      (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
      renders the real module. Decided in render() rather than here, because a

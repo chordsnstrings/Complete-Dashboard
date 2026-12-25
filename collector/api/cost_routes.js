@@ -74,7 +74,7 @@ const money = (v, what, { zero = false } = {}) => {
 const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 const BEARERS = Object.freeze({ company: 'Company', driver: 'Driver', insurer: 'Insurer', customer: 'Customer', warranty: 'Warranty' });
-const SUPPLIER_KINDS = Object.freeze([['garage', 'Garage'], ['insurer', 'Insurance company'], ['government', 'Government'], ['landlord', 'Landlord'],
+export const SUPPLIER_KINDS = Object.freeze([['garage', 'Garage'], ['insurer', 'Insurance company'], ['government', 'Government'], ['landlord', 'Landlord'],
   ['telecom', 'Telephone or internet'], ['software', 'Software'], ['lease', 'Car lease or rental'], ['bank', 'Bank'], ['other', 'Other']]);
 const UNIQUE = {
   supplier_name_uq: 'There is already a supplier with that name. Choose it from the list.',
@@ -691,7 +691,7 @@ export function costRoutes(app, { q, wrap, tx }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: 'charging', card_fees: null };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -706,7 +706,7 @@ export function costRoutes(app, { q, wrap, tx }) {
       items.push({ profit, line: l.key, kind: m.kind, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
         plates: m.plates || null, entry_id: m.entry_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
-        by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'cost-book' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
+        by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
         may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers'].includes(m.kind) });
     }
     /* A statement waiting for a second person is what stands behind "Salik is
@@ -765,7 +765,9 @@ export function costRoutes(app, { q, wrap, tx }) {
   }));
 
   /* ── closing and reopening a month ─────────────────────────────────── */
-  app.post('/api/costs/month/close', write(async (tq, b, by) => {
+  const everyFleet = (fleet) => { if (fleet) no('A month is closed or reopened for both fleets together. Choose every fleet.'); };
+  app.post('/api/costs/month/close', write(async (tq, b, by, { fleet }) => {
+    everyFleet(fleet);
     await holdToClose(tq);
     const month = aMonth(b.month);
     const already = (await closedMonths(tq)).find((c) => c.month === month);
@@ -777,7 +779,8 @@ export function costRoutes(app, { q, wrap, tx }) {
     await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside) VALUES ($1::date, 'closed', $2, $3, $4)`, [month, by, text(b.why, 'The note'), m.st.set_aside.length]);
     return { month, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason.` };
   }));
-  app.post('/api/costs/month/reopen', write(async (tq, b, by) => {
+  app.post('/api/costs/month/reopen', write(async (tq, b, by, { fleet }) => {
+    everyFleet(fleet);
     await holdToClose(tq);
     const month = aMonth(b.month);
     if (!(await closedMonths(tq)).some((c) => c.month === month)) clash(`${monthName(month)} is not closed.`);

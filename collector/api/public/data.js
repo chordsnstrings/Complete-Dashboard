@@ -560,6 +560,8 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'salary',
   /* #opening states a POSITION as of a date on the page itself. */
   'opening',
+  /* The cost forms and What is missing choose their own month on the page. */
+  'monthly-totals', 'salik-statement', 'record-cost', 'missing',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A

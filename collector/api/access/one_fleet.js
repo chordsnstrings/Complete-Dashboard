@@ -124,6 +124,10 @@ const WHY = {
   lowperf: 'The low-performer workbook is built from every driver in both fleets: with one fleet chosen it '
     + 'still counts the other fleet\'s drivers it leaves out, and a file cannot be trimmed after it is '
     + 'built. A one-fleet workbook is not built yet.' + ASK,
+  /* api/cost_routes.js: a month closes for the company, and the figures the
+     cost book works by are one set. */
+  month: 'A month is closed or reopened for the whole company, both fleets together, and the approval limit is one figure '
+    + 'for both. Somebody whose access covers every fleet does this.' + ASK,
   day: 'This page reads one Dubai day of both fleets\' records together; filtering every part of it '
     + 'by fleet is not built for this page yet.' + ASK,
   compare: 'This compares the drivers or cars you choose across their whole records in both fleets; '
@@ -188,6 +192,7 @@ const BY_ROUTE = {
   category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override'],
   watch: ['POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
+  month: ['POST /api/costs/month/close', 'POST /api/costs/month/reopen', 'POST /api/costs/setting'],
   day: ['GET /api/day', 'GET /api/slot', 'GET /api/online-time'],
   trip: ['GET /api/trip'],
   segment: ['GET /api/segment'],

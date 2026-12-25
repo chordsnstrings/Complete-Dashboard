@@ -32,7 +32,7 @@
    row ninety that the supervisor was never picked. */
 import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
-import { api } from './data.js';
+import { api, href } from './data.js';
 import { ledgerBand, formBars, amountBands, firstReason } from './ledger_ak.js';
 import { submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
   personRef } from './deposit_core.js';
@@ -55,6 +55,9 @@ export async function renderSalary(root) {
   root.append(AK.band); loading(AK.tiles);
   const head = panel('Pay the month', 'One entry per driver, all in. Recorded, never '
     + 'calculated — this system holds what payroll decided and does not derive it.', 'salary');
+  /* One total a fleet is enough for Gross Profit; this page is one entry a
+     driver (docs/MASTER-PLAN.md Stage 3). */
+  head.panel.querySelector('.cap')?.insertAdjacentHTML('beforeend', ` No names to hand? <a class="lnk" href="${esc(href('monthly-totals'))}">Type one total a fleet instead</a>.`);
   root.append(head.panel);
   loading(head.body);
 

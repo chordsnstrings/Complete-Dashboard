@@ -108,7 +108,7 @@ const MENU = {
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Money in and out',
     'Where the money is', 'How riders pay', 'Hotels and companies', 'Advance limit',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Opening cash balances', 'Import a sheet'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Cost or supplier bill', 'Opening cash balances', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
   Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],

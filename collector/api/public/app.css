@@ -3781,3 +3781,13 @@ a.btn{text-decoration:none;display:inline-block}
   .tcards tr.g-formrow>td{display:block;padding:0}
   .tcards .g-acts{justify-content:flex-end}
 }
+
+/* THE COST FORMS (cost_ui.js): what the check said, above the save button. */
+.c-check:empty{display:none}
+.c-check{display:flex;flex-direction:column;gap:8px;max-width:620px}
+.c-head{margin:10px 0 0;font-size:var(--t6);font-weight:600}
+.c-checks{margin:0;padding:0;list-style:none;font-size:var(--t5);line-height:1.5}
+.c-checks li{padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.c-checks li.ok{color:var(--grey-strong)}
+.c-wide{max-width:100%;overflow-x:auto}
+.g-grid>.c-check,.g-grid>.depactions,.g-grid>.g-acc,.g-grid>.c-head{grid-column:1/-1}

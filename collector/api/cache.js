@@ -118,7 +118,7 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    see, the people they manage). Cached by URL they would be served to the next
    person to ask — measured in development on 2026-09-28: a cash-desk session
    was handed the Owner's whole Access overview as an x-cache: hit. */
-export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+export const NEVER = ['/api/costs/', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
@@ -302,7 +302,24 @@ export const TARGET_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || coalesce(max(set_at)::text, '-') FROM class_target) AS k,
   (SELECT count(*)::text || '/' || coalesce(max(created_at)::text, '-') FROM target_weights) AS w,
   (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '-') FROM access_config) AS c`;
-const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL]]);
+/* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
+   person who saves the month's pay looks at the statement next; an answer kept
+   from before the save would still say it is missing. Everything a person can
+   change under it is in the key: costs and who approved or turned them down,
+   a driver's part decided, a statement loaded or taken out, a gap set aside, a
+   month closed, a garage line. The collected figures move with the version, as
+   everywhere. */
+export const COST_SALT_SQL = `SELECT
+  (SELECT count(*)::text || '/' || count(approved_by)::text || '/' || count(refused_by)::text FROM cost_entry) AS e,
+  (SELECT count(decided_by)::text FROM cost_share) AS s,
+  (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM statement_import GROUP BY 1) x) AS i,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM expected_exception) AS x,
+  (SELECT count(*)::text FROM period_lock_event) AS l,
+  (SELECT count(*)::text FROM cost_setting) AS t,
+  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p`;
+const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {
@@ -431,7 +448,7 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
       let salt;
       try {
         const { rows } = await pool.query(SALTED.get(path));
-        salt = createHash('sha1').update(`${dayOf()}|${rows[0]?.t}|${rows[0]?.k}|${rows[0]?.w}|${rows[0]?.c}`).digest('hex').slice(0, 16);
+        salt = createHash('sha1').update(`${dayOf()}|${Object.values(rows[0] || {}).join('|')}`).digest('hex').slice(0, 16);
       } catch { stats.skip++; return next(); }
       key = `${key}#t=${salt}`;
     }

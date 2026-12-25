@@ -13,12 +13,19 @@
    true reason beside it, never AED 0.00; "at least" and "at most" are words.
    Every label is from ./terms.js. */
 import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
-import { q, windowLabel, href } from './data.js';
+import { q, windowLabel, href, hrefFilter } from './data.js';
 import { T, DEF } from './terms.js';
+import { dubaiDay } from './tz.js';
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const aed = (v) => (v == null ? '—' : money(v, 'AED'));
 const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
+const OPS = { vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS };
+/* A cost line's figure, and beside it whether that is all of it: a line that is
+   part of its cost says so before it says what it holds (Stage 3,
+   api/cost_statement.js). */
+const figure = (l) => (l.value == null ? '\u2014' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`);
+const standing = (l) => (l.value == null ? l.absent_reason : [l.state && l.state !== 'complete' ? `${l.state_text[0].toUpperCase()}${l.state_text.slice(1)}.` : '', l.note || ''].filter(Boolean).join(' '));
 
 export async function renderIncome(root) {
   root.innerHTML = '';
@@ -102,19 +109,42 @@ export async function renderIncome(root) {
     `${DEF[T.COST_OF_REVENUE]} A cost FleetMirror does not hold reads — with the reason, never AED 0.00.`, 'income-cost');
   const crows = [
     { line: T.NET_REVENUE, value: aed(d.net_revenue), why: d.net_revenue_absent_reason || '', kind: 'total' },
-    ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`,
-      why: l.value == null ? l.absent_reason : (l.note || ''), kind: 'line' })),
+    ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: figure(l), why: standing(l), kind: 'line' })),
     ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
       why: DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
     { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
       why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
   ];
-  p2.body.append(tableFrom(crows, [
+  const costTable = (rows) => tableFrom(rows, [
     { label: 'Line', key: 'line', render: (r) => (r.kind === 'line' ? esc(r.line) : `<b>${esc(r.line)}</b>`) },
     { label: 'AED', key: 'value', num: true, render: (r) => (r.kind === 'line' ? esc(r.value) : `<b>${esc(r.value)}</b>`) },
     { label: 'What it is, or why it is not measured', key: 'why', render: (r) => `<span class="dim">${esc(r.why || '')}</span>` },
-  ], { compact: true }));
+  ], { compact: true });
+  p2.body.append(costTable(crows));
+  /* Where to go when a line is short. A month's total answers a whole month
+     and nothing else, so a window that is not whole months says it. */
+  const keep = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; p2.body.append(p); };
+  const months = d.months || []; const short = [...lines, ...(d.operating_costs?.lines || [])].some((l) => (l.missing || []).length);
+  if (months.length && !d.whole_months) {
+    const m = months.find((x) => !x.whole)?.month; const [y, k] = m.split('-').map(Number);
+    const last = new Date(Date.UTC(y, k, 0, 12)).toISOString().slice(0, 10);
+    keep(`These dates are not whole months, and a total typed for a month is used for whole months only.${last <= d.to || last < dubaiDay() ? ` <a href="${esc(hrefFilter('income', { period: null, from: m, to: last }))}">Show the whole month</a>` : ''}`);
+  }
+  if (short) keep(`<a href="${esc(href('missing', null, null, { month: months.at(-1)?.month }))}">What is missing, and whose job it is \u2192</a>`);
   root.append(p2.panel);
+
+  /* ── below Gross Profit: what the company spends to run (Stage 3) ──── */
+  const ops = d.operating_costs?.lines || []; const op = d.operating_profit || {};
+  if (ops.length) {
+    const p4 = panel(`${T.OPERATING_COSTS} and ${T.OPERATING_PROFIT}`, `${DEF[T.OPERATING_COSTS]} ${T.OPERATING_PROFIT} is shown once every line is in and the month is closed.`, 'income-operating');
+    p4.body.append(costTable([
+      { line: T.GROSS_PROFIT, value: gp.value == null ? '\u2014' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, why: gp.value == null ? 'not measured: the reason is above' : '', kind: 'total' },
+      ...ops.map((l) => ({ line: `Less ${OPS[l.key] || l.key}`, value: figure(l), why: standing(l), kind: 'line' })),
+      { line: T.OPERATING_PROFIT, value: op.value == null ? '\u2014' : `${op.at_least ? 'at least ' : ''}${aed(op.value)}`,
+        why: op.value == null ? op.absent_reason : (d.operating_margin_pct != null ? `${T.OPERATING_MARGIN} ${d.operating_margin_pct}%` : ''), kind: 'total' },
+    ]));
+    root.append(p4.panel);
+  }
 
   /* ── 03 the bridge: where this Net Revenue is now ─────────────────── */
   const p3 = panel(`Where this ${T.NET_REVENUE} is now`, 'The same figure, placed', 'income-bridge');

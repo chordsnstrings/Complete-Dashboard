@@ -6679,6 +6679,7 @@
   "path": "/api/finance/income-statement",
   "subject": "REV",
   "carries": [
+   "COST",
    "PAY",
    "REV"
   ],
@@ -6708,7 +6709,19 @@
      "cost_of_revenue",
      "after_charging",
      "gross_profit",
-     "gross_margin_pct"
+     "gross_margin_pct",
+     "by_month[].cost_of_revenue",
+     "by_fleet[].cost_of_revenue"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "operating_costs",
+     "operating_profit",
+     "operating_margin_pct",
+     "by_month[].operating_costs",
+     "by_fleet[].operating_costs"
     ]
    }
   ],
@@ -6717,7 +6730,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/where_money_routes.js (docs/REVAMP-PLAN.md R1). The income statement: Gross Revenue, Platform Commission, Tips, Tolls, Refunds, Net Revenue (whereStatement().top, the same figure as /api/money/where), Cost of Revenue (charging, driver pay, Salik paid) and Gross Profit."
+  "notes": "api/where_money_routes.js (docs/REVAMP-PLAN.md R1). The income statement: Gross Revenue, Platform Commission, Tips, Tolls, Refunds, Net Revenue (whereStatement().top, the same figure as /api/money/where), Cost of Revenue (charging, driver pay, Salik paid), Gross Profit, the company's other costs and Operating Profit (costStatement in api/cost_statement.js). ?by=month or ?by=fleet adds the same costs for each."
  },
  {
   "method": "GET",
@@ -10891,6 +10904,320 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). One car: where it stands, its visits, its cost and its days off the road."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/form",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "VEH",
+    "paths": [
+     "cars"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). What the cost forms draw themselves with: types, suppliers, cars, fleets, closed months, the settings in force and the columns of a Salik statement."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/who-had",
+  "subject": "COST",
+  "carries": [
+   "BK",
+   "COST",
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "BK",
+    "paths": [
+     "drivers[].bookings",
+     "drivers[].first",
+     "drivers[].last"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "drivers[].name",
+     "drivers[].person_id",
+     "suggestion"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The drivers who completed bookings on one car on one day, to suggest who had it when a cost is recorded. ?fleet= refuses a car of another fleet. The bookings are read for every fleet, because a car can be booked under the other fleet's account."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/entries",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "entries[].person_id",
+     "entries[].person_name",
+     "entries[].shares[].person_id",
+     "entries[].shares[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The cost book on these days: every entry with its parts, its state, who entered and who approved it, and the Salik statements loaded."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/missing",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "ID",
+   "PAY",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "to_decide[].name",
+     "to_decide[].person_id"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "lines"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). One month: what is expected and not in, whose job and by when, what was set aside and why, the drivers' parts nobody has decided, and whether the month is or can be closed."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/entry",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Records one cost or supplier bill. A check unless dry_run is false. Counts in nothing until a second person approves it when it is above the limit. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/monthly",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Records one total a fleet a month for driver pay and for Salik. No names. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/salik",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Reads a Salik statement (the file is the raw body; ?about= is JSON: the columns, the fleet, the account, the days, the printed total). A check unless dry_run is false. Refused when its lines do not add up to its own total or the same file came before. Names no driver. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/salik/withdraw",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Takes a Salik statement out of use, with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/reverse",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Undoes a cost with a second entry below zero, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/supplier/retire",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Takes a supplier off the list. Its bills stay. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/set-aside",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Says with a reason that something expected in a month does not apply, or takes that back. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/approve",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The second person approves or turns down a cost or a Salik statement. Never the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/decide",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "driver.charge",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). A named person decides that a driver pays his part of a cost, or that the company does. Charging writes one line on his account (driver_ledger). Never the person who entered the cost. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/month/close",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "period.close",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Closes a month: nothing dated in it can be added, in the cost book, on a driver's account, as a hotel payment or on a garage visit. Refused while something is missing."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/month/reopen",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "period.reopen",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Reopens a closed month, with a reason that is kept."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/setting",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Changes the approval limit, the years a proof is kept or the number of Salik accounts, from a day, with a reason. The old value is kept."
  },
  {
   "method": "GET",
