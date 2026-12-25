@@ -27,11 +27,23 @@
    paid by card is still in here as cash. Both push one way, so the figure is
    a ceiling and says which of the two is the reason.
 
-   ── A HAND-IN BIGGER THAN THE WINDOW'S CASH ────────────────────────────
+   ── DAY BY DAY, AND NEVER BELOW NOUGHT ─────────────────────────────────
    A driver nobody has counted who hands in AED 900 against AED 600 taken in
    these dates is not holding minus 300: he handed in cash from before them.
    His own figure stops at nought and the 300 is carried in `before_window`,
    so the fleet's total is never pulled down by it.
+
+   The days are walked in order, because a hand-in can only be cash he already
+   had. Added up in one sum, AED 500 handed in on the 1st (last month's cash)
+   paid for the AED 200 he took on the 3rd, and a driver with 200 in his pocket
+   read as holding nothing, under a figure that says "at most" (review of
+   2026-12-25, proved in test/cash_held_days.test.mjs).
+
+   ── A REPAYMENT ────────────────────────────────────────────────────────
+   Every advance is paid back with the one ledger type, and only a CASH
+   advance is in this figure. So a repayment takes back cash advances still
+   out and no more: a salary advance of 500, given and repaid, used to lower
+   the fares a driver holds by 500.
 
    ── ONE FLEET OR ONE PLATFORM ──────────────────────────────────────────
    A hand-in, an advance, a count and a card payment are each recorded
@@ -76,43 +88,58 @@ export function holdings({ from, to, asOf = to, people, entries, counts, cardDay
     const inScope = (day) => day <= to && (count ? day > count.on : day >= from);
     const card = cardDays?.get(id);
     const by = new Map();
-    const at = (day) => { if (!by.has(day)) by.set(day, { day, cash: 0, trips: 0, adv: 0, card: 0 }); return by.get(day); };
+    const at = (day) => { if (!by.has(day)) by.set(day, { day, cash: 0, trips: 0, given: 0, back: 0, card: 0, hand: 0 }); return by.get(day); };
     for (const d of x.days) if (inScope(d.day)) { const r = at(d.day); r.cash += Number(d.cash) || 0; r.trips += Number(d.trips) || 0; }
     for (const [day, v] of card || []) if (inScope(day)) at(day).card += Number(v) || 0;
-    let handed = 0; let lastHand = null;
+    let lastHand = null; let handedIn = 0; const inDates = (day) => day >= from && day <= to;
     for (const e of byPerson.get(id) || []) {
+      const v = Number(e.amount) || 0;
       if (e.type_code === 'cash_deposit') {
         /* stored negative: it lowers what the driver owes */
         if (!lastHand || e.day > lastHand.on) lastHand = { on: e.day, amount: 0 };
-        if (e.day === lastHand.on) lastHand.amount += -Number(e.amount);
-        if (inScope(e.day)) handed += -Number(e.amount);
-      } else if (inScope(e.day)) at(e.day).adv += Number(e.amount) || 0;
+        if (e.day === lastHand.on) lastHand.amount += -v;
+        if (inDates(e.day)) handedIn += -v;
+        if (inScope(e.day)) at(e.day).hand += -v;
+      } else if (inScope(e.day)) { if (v > 0) at(e.day).given += v; else at(e.day).back += -v; }
     }
+    const opening = count ? r2(count.amount) : null;
+    /* What he holds, the oldest first: hand-ins name no day, so the first
+       cash they can have paid is the first taken. The count is the oldest. */
+    const queue = count && count.amount > 0 ? [{ day: count.on, left: Number(count.amount) }] : [];
+    let advOut = 0; let short = 0;
     const days = [...by.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
+    for (const d of days) {
+      advOut += d.given;
+      const back = Math.min(d.back, advOut); advOut -= back;
+      d.adv = d.given - back;
+      const net = d.cash + d.adv - d.card;
+      let pay = d.hand + Math.max(0, -net);
+      if (net > 0.005) queue.push({ day: d.day, left: net });
+      while (pay > 0.005 && queue.length) {
+        const take = Math.min(pay, queue[0].left); pay -= take; queue[0].left -= take;
+        if (queue[0].left <= 0.005) queue.shift();
+      }
+      if (pay > 0.005) short += pay;
+      d.with_driver = sum(queue, (y) => y.left);
+    }
     const collected = sum(days, (d) => d.cash);
     const advanced = sum(days, (d) => d.adv);
     const byCard = cardDays ? sum(days, (d) => d.card) : null;
-    const opening = count ? r2(count.amount) : null;
-    const net = r2((opening || 0) + collected + advanced - (byCard || 0) - handed);
-    /* The oldest cash not covered: hand-ins name no day, so the first they
-       can have paid is the first taken. The count itself is the oldest. */
-    let left = handed; let oldest = null;
-    const queue = [...(count && count.amount > 0 ? [{ day: count.on, net: Number(count.amount) }] : []),
-      ...days.map((d) => ({ day: d.day, net: d.cash + d.adv - d.card }))];
-    for (const d of queue) {
-      if (d.net <= 0.005) continue;
-      if (left >= d.net - 0.005) { left -= d.net; continue; }
-      oldest = d.day; break;
-    }
-    const held = Math.max(0, net);
+    const held = sum(queue, (y) => y.left);
+    const oldest = queue[0]?.day || null;
     out.push({ person_id: id, name: x.name, fleet_id: x.fleet_id, platforms: [...x.platforms].sort(),
       start_on: count ? count.on : from, start_basis: count ? 'count' : 'window', opening,
-      collected, advanced, paid_by_card: byCard, handed_in: r2(handed), with_driver: held,
-      before_window: count ? 0 : r2(Math.max(0, -net)), over_handed: count ? r2(Math.max(0, -net)) : 0,
+      collected, advanced, paid_by_card: byCard, handed_in: sum(days, (d) => d.hand), with_driver: held,
+      before_window: count ? 0 : r2(short), over_handed: count ? r2(short) : 0,
       oldest_open_day: held > 0.005 ? oldest : null,
       days_held: held > 0.005 && oldest ? Math.max(0, Math.round((Date.parse(asOf) - Date.parse(oldest)) / 864e5)) : null,
       last_hand_in: lastHand ? { on: lastHand.on, amount: r2(lastHand.amount) } : null,
-      cash_trips: days.reduce((a, d) => a + d.trips, 0) });
+      cash_trips: days.reduce((a, d) => a + d.trips, 0),
+      /* the part that is not a cash advance: an advance is in Net owed too,
+         and the exposure ratio counts it once (api/driver_accounts.js) */
+      fares_held: r2(Math.max(0, held - Math.max(0, advanced))),
+      in_dates: { handed_in: r2(handedIn), advanced: sum(days.filter((d) => inDates(d.day)), (d) => d.adv) },
+      by_day: days.map((d) => ({ day: d.day, trips: d.trips, collected: r2(d.cash), advanced: r2(d.adv), paid_by_card: r2(d.card), handed_in: r2(d.hand), with_driver: d.with_driver })) });
   }
   out.sort((a, b) => ((a.oldest_open_day || '9') < (b.oldest_open_day || '9') ? -1
     : (a.oldest_open_day || '9') > (b.oldest_open_day || '9') ? 1 : b.with_driver - a.with_driver));
@@ -131,17 +158,24 @@ const TAKEN = (lo, hi, extra) => `
        AND c.requested_at <  ((${hi}::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') ${extra}
      GROUP BY dp.driver_id, 5`;
 
-/* readCashHeld(q, { from, to, platform, fleet, card }) — card is a cardNet
-   answer read withDays over [from, to], or { absent } with the reason. */
-export async function readCashHeld(q, { from, to, platform = null, fleet = null, card = null }) {
+/* readCashHeld(q, { from, to, platform, fleet, card, person }) — card is a
+   cardNet answer read withDays over [from, to], or { absent } with the reason;
+   person narrows it to one driver, for the pages about one (the same rule, so
+   his own page and the fleet's list cannot hold two figures for him).
+   Two counts of one driver on one day: the one entered last is the count. They
+   were added together, so correcting AED 300 to 250 made him hold 550. */
+export async function readCashHeld(q, { from, to, platform = null, fleet = null, card = null, person = null }) {
   const filtered = Boolean(platform || fleet);
-  const [rows, entries] = await Promise.all([
-    q(TAKEN('$1', '$2', 'AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)'), [from, to, platform, fleet]),
+  const [rows, entries, [ever]] = await Promise.all([
+    q(TAKEN('$1', '$2', 'AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4) AND ($5::bigint IS NULL OR dp.driver_id = $5)'), [from, to, platform, fleet, person]),
     q(`SELECT l.person_id::text AS person_id, max(coalesce(d.full_name, l.person_name)) AS name, l.type_code,
-              to_char(l.effective_on, 'YYYY-MM-DD') AS day, sum(l.amount)::float AS amount
+              to_char(l.effective_on, 'YYYY-MM-DD') AS day,
+              (CASE WHEN l.type_code = 'cash_opening' THEN (array_agg(l.amount ORDER BY l.id DESC))[1] ELSE sum(l.amount) END)::float AS amount
          FROM driver_ledger l LEFT JOIN driver d ON d.id = l.person_id
         WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment', 'cash_opening') AND ${STANDING('l')}
-          AND l.effective_on <= $1::date GROUP BY 1, 3, 4`, [to]),
+          AND l.effective_on <= $1::date AND ($2::bigint IS NULL OR l.person_id = $2) GROUP BY 1, 3, 4`, [to, person]),
+    q(`SELECT bool_or(l.type_code = 'cash_deposit') AS handins, bool_or(l.type_code = 'cash_advance') AS advances FROM driver_ledger l
+        WHERE l.type_code IN ('cash_deposit', 'cash_advance') AND ${STANDING('l')} AND ($1::bigint IS NULL OR l.person_id = $1)`, [person]),
   ]);
   const counts = new Map();
   for (const e of entries) {
@@ -187,8 +221,11 @@ export async function readCashHeld(q, { from, to, platform = null, fleet = null,
   return {
     from, to, filtered, people: list, unplaced_cash: r2(unplaced), unvalued_trips: unvalued,
     counted: counted.length, earliest_count: counted.map((x) => x.start_on).sort()[0] || null,
-    handins_ever: entries.some((e) => e.type_code === 'cash_deposit'),
-    advances_ever: entries.some((e) => e.type_code === 'cash_advance'),
+    /* recorded up to the last day, and recorded at all: "never" is said only
+       when it is never */
+    handins_by: entries.some((e) => e.type_code === 'cash_deposit'), handins_ever: Boolean(ever?.handins),
+    advances_by: entries.some((e) => e.type_code === 'cash_advance'), advances_ever: Boolean(ever?.advances),
+    in_dates: { handed_in: sum(list, (x) => x.in_dates.handed_in), advanced: sum(list, (x) => x.in_dates.advanced) },
     value: r2(sum(list, (x) => x.with_driver) + unplaced),
     build: { opening: counted.length ? sum(counted, (x) => x.opening) : null,
       collected: r2(sum(list, (x) => x.collected) + unplaced), advanced: sum(list, (x) => x.advanced),
@@ -203,9 +240,10 @@ export async function readCashHeld(q, { from, to, platform = null, fleet = null,
 export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } = {}) {
   const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const b = held.build;
-  const noHand = held.filtered ? held.filtered_reason : held.handins_ever ? null
-    : 'no hand-in has ever been recorded, so cash already given to the office is still in this figure';
-  const noAdv = held.filtered ? held.filtered_reason : held.advances_ever ? null : 'no cash advance has ever been recorded';
+  const by = (known, ever, what) => (known ? null : ever ? `no ${what} is recorded up to ${held.to}` : `no ${what} has ever been recorded`);
+  const noHandIn = by(held.handins_by ?? held.handins_ever, held.handins_ever, 'hand-in');
+  const noHand = held.filtered ? held.filtered_reason : noHandIn && `${noHandIn}, so cash already given to the office is still in this figure`;
+  const noAdv = held.filtered ? held.filtered_reason : by(held.advances_by ?? held.advances_ever, held.advances_ever, 'cash advance');
   const cardWhy = b.paid_by_card != null ? null : held.filtered ? held.filtered_reason : (card?.absent || 'the card payments could not be read');
   const lines = [
     held.counted ? { key: 'opening', label: 'Opening counts', value: b.opening, absent_reason: null,
@@ -214,7 +252,8 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
     { key: 'advanced', label: 'Cash advances', value: noAdv ? null : b.advanced, absent_reason: noAdv },
     { key: 'card', label: 'Card-machine payments', value: b.paid_by_card == null ? null : r2(-b.paid_by_card), absent_reason: cardWhy },
     { key: 'handins', label: 'Hand-ins', value: noHand ? null : r2(-b.handed_in), absent_reason: noHand },
-    b.before_window ? { key: 'before', label: 'Handed in from cash taken before these dates', value: b.before_window, absent_reason: null } : null,
+    /* cash he had from before the first day here, or, for a counted driver, more than his count */
+    b.before_window ? { key: 'before', label: 'Hand-ins and card payments above the cash on record', value: b.before_window, absent_reason: null } : null,
   ].filter(Boolean);
   const atMost = [noHand, cardWhy, !cardWhy && unmatched > 0
     ? `AED ${f2(unmatched)} of card payments are not placed on a driver yet, and some may have paid this cash` : null]
@@ -236,16 +275,16 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
 }
 
 /* The whole read for a caller that has no statement in hand. */
-export async function cashHeld(q, { from, to, platform = null, fleet = null, staleDays = 3, today = dubaiToday() }) {
+export async function cashHeld(q, { from, to, platform = null, fleet = null, staleDays = 3, today = dubaiToday(), person = null }) {
   const end = to < today ? to : today;
   let card; let unmatched = null;
   if (platform || fleet) card = { absent: FILTERED, by: new Map() };
   else {
-    card = await cardNet(q, null, { from, to: end, today, withDays: true })
+    card = await cardNet(q, person ? [person] : null, { from, to: end, today, withDays: true })
       .catch((e) => ({ absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})`, by: new Map() }));
-    if (!card.absent) unmatched = await unplacedCard(q, card);
+    if (!card.absent) unmatched = person ? r2(card.by.get(String(person))?.unexplained) : await unplacedCard(q, card);
   }
-  const held = await readCashHeld(q, { from, to: end, platform, fleet, card });
+  const held = await readCashHeld(q, { from, to: end, platform, fleet, card, person });
   return { held, card, answer: cashHeldAnswer(held, { card, unmatched, staleDays }) };
 }
 

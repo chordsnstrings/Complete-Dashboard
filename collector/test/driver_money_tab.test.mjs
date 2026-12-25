@@ -223,22 +223,21 @@ console.log('\na driver who has a record');
      What stays here is the positions row, which never carried a flow. */
   check('the positions row carries no lifetime cash figure',
     !tiles.some((t) => /Cash taken/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('and still names what is STILL HELD, which is a position',
-    tiles.some((t) => /Still held/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('while still held is sourced from the stated opening',
-    /stated opening position/.test(tiles.find((t) => /Still held/i.test(t)) || ''), tiles.find((t) => /Still held/i.test(t)));
+  check('and still names the CASH HELD, which is a position',
+    tiles.some((t) => /Cash held/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
+  check('and says from when it is counted',
+    /since he was counted on|from the last 30 days: he has no opening count/.test(tiles.find((t) => /Cash held/i.test(t)) || ''), tiles.find((t) => /Cash held/i.test(t)));
   check('the retired window panel is gone, so two flows of one window cannot disagree on one tab',
     !(await page.$('[data-panel="driver-money-window"]')));
 
   const stand = await page.$eval('[data-panel="driver-money"]', (e) => e.innerText);
-  check('what they owe is the headline', /OWED IN TOTAL/i.test(stand), stand.slice(0, 200));
-  check('with the advance balance beside it', /ADVANCES OUTSTANDING/i.test(stand));
-  check('and where they sit against the line', /AGAINST THE LINE/i.test(stand));
-  check('and the balance tile says it is a position rather than a total over those dates',
-    /as it stands now, not over the window/.test(stand), stand.slice(0, 400));
-  check('the cash term is shown as its PARTS, not as a total to be trusted',
-    /counted on 2026-01-01, plus/.test(stand) && /less .* handed in over/.test(stand),
-    stand.slice(0, 600));
+  /* The review of 2026-12-25: these tiles are his row of the advance book, so
+     the two pages cannot give one driver two exposures or two cash figures. */
+  check('what they owe is the headline', /^[^\n]*\n+NET OWED/i.test(stand), stand.slice(0, 200));
+  check('with the advances and the deductions in it named beside it', /advances AED [\d,.]+, deductions AED/i.test(stand), stand.slice(0, 300));
+  check('and where they stand against the limit, with the way it is worked out', /EXPOSURE/i.test(stand) && /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(stand));
+  check('and Net Revenue says which days it covers', /NET REVENUE, 90 DAYS/i.test(stand), stand.slice(0, 400));
+  check('the cash is shown as its PARTS, not as a total to be trusted', /Cash held is .*of cash fares/.test(stand), stand.slice(0, 900));
 
   /* ONE PERSON'S ENTRIES, NOT THE FLEET'S. */
   const names = await page.$$eval('[data-panel="driver-money-register"] tbody tr',

@@ -50,7 +50,7 @@ export function placeTile(p) {
   else if (p.key === 'office') sub = p.at_least ? 'cash a supervisor took at the hotel; no driver hand-in is recorded yet' : 'cash handed in, as recorded';
   else if (p.key === 'drivers') sub = p.at_most ? p.at_most_reasons[0] : 'cash collected and advanced, less card and hand-ins';
   else if (p.key === 'owed_platforms') sub = (p.lands || []).length ? `next lands ${dm(p.lands[0].on)} · ${p.lands.length} payment${p.lands.length === 1 ? '' : 's'} due` : 'nothing waiting';
-  else if (p.key === 'owed_hotels') sub = 'charged to a room or a salary, and not yet recorded as paid';
+  else if (p.key === 'owed_hotels') sub = 'rides in these dates charged to a room or a salary, and not yet recorded as paid';
   else if (p.key === 'unexplained') sub = p.reasons.length ? `${countOf(p.reasons.length, 'reason')} itemised below` : 'everything is placed';
   return { label: p.label, value: `${prefix}${money(p.value)}`, sub, who: false, key: `where-${p.key}` };
 }

@@ -1,4 +1,5 @@
 /* GET /api/ledger/advance-book        — net owed, cash held, exposure, one row a driver
+                                         (?person_id= for one of them)
    GET /api/ledger/payroll?month=      — one month's recorded pay, one row a driver
    GET /api/ledger/import/history      — every spreadsheet import, newest first
    ─────────────────────────────────────────────────────────────────────
@@ -11,7 +12,9 @@ import { dubaiToday } from '../src/card_notes.js';
 export function driverAccountRoutes(app, { q, wrap }) {
   app.get('/api/ledger/advance-book', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json(await advanceBook(q));
+    const person = req.query.person_id == null || req.query.person_id === '' ? null : Number(req.query.person_id);
+    if (person != null && !(Number.isSafeInteger(person) && person > 0)) return res.status(400).json({ error: 'person_id must be a person’s number' });
+    res.json(await advanceBook(q, { person }));
   }));
 
   app.get('/api/ledger/payroll', wrap(async (req, res) => {

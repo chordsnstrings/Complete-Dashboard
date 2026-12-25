@@ -154,7 +154,8 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
       + `<b class="num">${esc(aed(pl.office.value || 0))}</b> + with the driver <b class="num">${esc(aed(pl.driver.value))}</b> + owed `
       + `<b class="num">${esc(aed(pl.owed_platforms.value || 0))}</b> + hotels <b class="num">${esc(aed(pl.owed_hotels.value || 0))}</b>`
       + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> ${T.NET_REVENUE}`
-      + (d.cash_advanced ? ` + <b class="num">${esc(aed(d.cash_advanced))}</b> cash advanced.` : '.')));
+      + (d.cash_advanced ? ` + <b class="num">${esc(aed(d.cash_advanced))}</b> cash advanced` : '')
+      + (pl.driver?.carried ? ` + <b class="num">${esc(aed(pl.driver.carried))}</b> of cash from before these dates.` : '.')));
   }
   if (pl.bank?.uber_share_note) whereP.body.append(el('p', 'cap', esc(pl.bank.uber_share_note) + '.'));
 
@@ -185,6 +186,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
     line('… plus cash advanced to them', () => undefined, pl.driver?.advanced),
     line('… paid by card on the card machine', () => undefined, pl.bank?.parts?.card_on_cash),
     line('… handed in at the office', () => undefined, pl.office?.handed_in),
+    ...(pl.driver?.carried ? [line('… from before these dates', () => undefined, pl.driver.carried)] : []),
     line('… still with the driver', () => undefined, pl.driver?.value),
     line('Card-at-the-car fares paid on the machine', () => undefined, pl.bank?.parts?.card_on_pos),
     line('Owed by the platform, not paid yet', (r) => (r.platform === 'hotel' ? undefined : r.owed), pl.owed_platforms?.value),
@@ -210,9 +212,11 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
       ...(days.some((r) => r.advanced) ? [{ label: 'Advanced', key: 'advanced', num: true, render: (r) => esc(aed(r.advanced) || aed(0)) }] : []),
       { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(aed(r.paid_by_card) || aed(0))) },
       { label: 'Handed in', key: 'handed_in', num: true, render: (r) => (r.handed_in == null ? '<span class="dim">none recorded</span>' : esc(aed(r.handed_in) || aed(0))) },
-      { label: 'With the driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(aed(r.with_driver) || aed(0))}</b>` },
+      { label: 'With the driver', key: 'with_driver', num: true, render: (r) => (r.with_driver == null ? '<span class="dim">not known</span>' : `<b>${esc(aed(r.with_driver) || aed(0))}</b>`) },
     ], { compact: true }));
-    daysP.body.append(el('p', 'cap', `Counted from ${esc(dmy(d.from))}: cash from before these dates is not in it, because no starting count of what this driver held is recorded.`));
+    daysP.body.append(el('p', 'cap', pl.driver?.start_basis === 'count'
+      ? `With the driver starts at ${esc(aed(pl.driver.opening))}, counted on ${esc(dmy(pl.driver.start_on))}${pl.driver.start_on >= d.from ? '. Before that day it is not known' : ''}.`
+      : `Counted from ${esc(dmy(d.from))}: cash from before these dates is not in it, because no starting count of what this driver held is recorded.`));
   }
 
   if (handP) {
@@ -390,10 +394,12 @@ export async function renderDriverLedger(root, id, prof) {
      that looks similar to a bank statement which has specific transaction
      history". It is windowed like the entries read, because "what moved in
      September" is exactly the question the toolbar above asks. */
-  const [ex, reg, st] = await Promise.all([
+  const bookOf = (pid) => (pid == null ? null : api(`/api/ledger/advance-book?person_id=${encodeURIComponent(pid)}`).catch(() => null));
+  const [ex, reg, st, book0] = await Promise.all([
     api(`/api/ledger/exposure?${qs}`).catch(() => null),
     qAll('/api/ledger/entries', Object.fromEntries(new URLSearchParams(qs))).catch(() => null),
     qAll('/api/driver/register', Object.fromEntries(new URLSearchParams(qs))).catch(() => null),
+    bookOf(prof?.person_id),
   ]);
 
   head.body.innerHTML = '';
@@ -439,58 +445,48 @@ export async function renderDriverLedger(root, id, prof) {
   }
 
   /* ── where they stand ─────────────────────────────────────────────────── */
-  head.body.append(moneyTiles([
-    { label: 'Owed in total', value: aed(p.owes?.total) || '—',
-      sub: p.owes?.total == null ? (p.owes?.total_absent_reason || 'not measurable')
-        : 'advances and deductions, plus the cash they are holding — as it stands now, '
-          + 'not over the window' },
-    { label: 'Advances outstanding', value: aed(p.owes?.advance) || '—',
-      sub: 'what has been advanced, less what has come back' },
-    /* CASH TAKEN USED TO SIT HERE, and it was the one tile in this row that
-       was not a position — it was a lifetime running total, which is neither.
-       It has moved to the windowed panel below, where its dates are named.
-       What stays here is what is STILL IN the hand, which genuinely is a
-       position: "one is what went into the hand, the other is what is still
-       in it", and only the second of those answers to "where they stand". */
-    { label: 'Still held', value: p.owes?.cash == null ? '—' : aed(p.owes.cash),
-      sub: p.owes?.cash == null ? p.owes?.cash_absent_reason
-        : (p.owes?.cash_basis?.is_a_floor && p.owes.cash_basis.is_at_most ? 'may err either way — see below'
-          : p.owes?.cash_basis?.is_at_most ? 'at most this — see below'
-            : p.owes?.cash_basis?.is_a_floor ? 'at least this — see below' : 'counted from a stated '
-          + 'opening position') },
-    { label: 'Deductions', value: aed(p.owes?.deduction) || '—',
-      sub: 'tolls, fines, damage' },
-    { label: 'Against the line', value: p.exposure_pct == null ? '—' : `${p.exposure_pct}%`,
-      sub: p.exposure_pct == null ? (p.exposure_absent_reason || 'not measurable')
-        : (p.verdict || '') },
-  /* The sub-lines of these two are what the figure MEANS, not why it is
-     missing; the true reason is the server's books_absent_reason. */
-  ], { 'Advances outstanding': p.owes?.books_absent_reason, Deductions: p.owes?.books_absent_reason }));
-
-  /* THE CASH TERM, SHOWN AS ITS PARTS. It is the one figure on this page that
-     is derived rather than recorded, and the derivation is where it can be
-     wrong — so a reader gets the terms rather than being asked to trust the
-     total. */
+  /* THE SAME ROW Advances & deductions PRINTS FOR HIM (api/driver_accounts.js).
+     These tiles were worked out from /api/ledger/exposure, which divides by
+     everything he ever earned and has no figure before an opening count, so one
+     driver read 25% on that page and "not measurable" here, and his cash held
+     left out an advance the other page counts (review of 2026-12-25). */
+  const book = book0 || await bookOf(ex.person_id ?? p.person_id);
+  const a = book?.rows?.[0];
+  if (!a) head.body.append(note('What this driver owes and holds could not be read just now. This says nothing about what he owes.', 'bad'));
+  else {
+    const lim = book.limit; const c = book.cash; const why = {};
+    const sub = a.net_owed == null ? 'No advance or deduction is recorded for him. That is not the same as owing nothing.'
+      : [`advances ${aed(a.advances)}`, `deductions ${aed(a.deductions)}`, a.repayments ? `less ${aed(a.repayments)} repaid` : null, a.written_off ? `less ${aed(a.written_off)} written off` : null].filter(Boolean).join(', ');
+    if (a.net_owed == null) why['Net owed'] = sub;
+    if (a.net_revenue == null) why['Net Revenue, 90 days'] = a.net_revenue_absent_reason;
+    if (a.exposure_pct == null) why.Exposure = a.exposure_absent_reason;
+    const counted = a.cash_start?.basis === 'count';
+    head.body.append(moneyTiles([
+      { label: 'Net owed', value: aed(a.net_owed) || '—', who: false, sub },
+      { label: 'Cash held', value: `${c?.at_most ? 'at most ' : ''}${aed(a.cash_held) || aed(0)}`, who: false,
+        sub: counted ? `since he was counted on ${dmy(a.cash_start.on)}` : 'from the last 30 days: he has no opening count' },
+      { label: 'Net Revenue, 90 days', value: aed(a.net_revenue) || '—', who: false, sub: a.net_revenue == null ? a.net_revenue_absent_reason : 'before tips, tolls and refunds' },
+      { label: 'Exposure', value: a.exposure_pct == null ? '—' : `${a.exposure_pct}%`, who: false,
+        sub: a.exposure_pct == null ? a.exposure_absent_reason : !lim ? 'no advance limit is set'
+          : a.status === 'over' ? `over the ${lim.pct}% limit` : `within the ${lim.pct}% limit` },
+    ], why));
+    const b = a.cash_build;
+    if (b && (a.cash_held || b.collected || b.opening)) {
+      head.body.append(el('p', 'cap', `Cash held is ${b.opening != null ? `<b class="num">${esc(aed(b.opening))}</b> counted on ${esc(dmy(a.cash_start.on))}, plus ` : ''}`
+        + `<b class="num">${esc(aed(b.collected))}</b> of cash fares${b.advanced ? `, plus <b class="num">${esc(aed(b.advanced))}</b> advanced in cash` : ''}`
+        + `${b.paid_by_card ? `, less <b class="num">${esc(aed(b.paid_by_card))}</b> paid by card` : ''}${b.handed_in ? `, less <b class="num">${esc(aed(b.handed_in))}</b> handed in` : ''}`
+        + `${b.from_before ? `. <b class="num">${esc(aed(b.from_before))}</b> of that is above the cash on record, so it was cash he already had` : ''}.`));
+    }
+    for (const r of c?.at_most_reasons || []) head.body.append(el('p', 'cap dim', `At most, because ${esc(r)}.`));
+    const how = el('p', 'cap', 'Exposure = (Net owed + Cash held) ÷ Net Revenue. A cash advance is counted once. '
+      + `${lim ? `The limit is ${esc(String(lim.pct))}%, since ${esc(dmy(lim.effective_from))}.` : 'No advance limit is set, so nobody is over one.'}`);
+    how.dataset.fx = 'keep'; /* the way a figure is worked out stands beside it, not behind a note */
+    head.body.append(how);
+  }
+  /* Two things about his cash fares that change what the figure means. */
   const cb = p.owes?.cash_basis;
-  if (cb) {
-    head.body.append(el('p', 'cap', `Cash in hand is ${esc(aed(cb.opening))} counted on `
-      + `${esc(cb.opening_on)}, plus ${esc(aed(cb.collected_since))} of fares on `
-      + `${esc(String(cb.collected_trips))} cash-marked trips since, less `
-      + `${esc(aed(cb.handed_in_since))} handed in over ${esc(String(cb.handed_in_entries))} `
-      + 'deposits.'));
-    if (cb.is_a_floor) head.body.append(note(cb.floor_reason, 'warn'));
-    if (cb.is_at_most) head.body.append(note(cb.at_most_reason, 'warn'));
-  } else if (p.owes?.cash_absent_reason) {
-    head.body.append(note(p.owes.cash_absent_reason, 'warn'));
-  }
-
-  if (ex.policy) {
-    head.body.append(el('p', 'cap', `The line is ${esc(String(ex.policy.pct))}% of what a driver `
-      + `generates, in force since ${esc(ex.policy.effective_from)}. Over it an override is `
-      + 'needed and nothing is blocked — there is no approval step for an override yet.'));
-  } else if (ex.policy_absent_reason) {
-    head.body.append(note(ex.policy_absent_reason, 'warn'));
-  }
+  if (cb?.is_a_floor) head.body.append(note(cb.floor_reason, 'warn'));
+  if (cb?.is_at_most) head.body.append(note(cb.at_most_reason, 'warn'));
 
   renderWindow();
 
@@ -623,7 +619,7 @@ export async function renderDriverLedger(root, id, prof) {
         { label: 'Cash taken', key: 'running_taken', num: true,
           render: (l) => (l.running_taken == null ? '<span class="dim">—</span>'
             : esc(aed(l.running_taken))) },
-        { label: 'Still held', key: 'running_cash', num: true,
+        { label: 'Held, end of day', key: 'running_cash', num: true,
           render: (l) => (l.running_cash == null
             ? `<span class="dash" title="${esc(o.cash_absent_reason || '')}">—</span>`
             : esc(aed(l.running_cash))) },

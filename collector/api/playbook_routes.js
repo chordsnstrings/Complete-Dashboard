@@ -69,6 +69,13 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
        deliberately so: this fleet's only measured rate comes from the hotel
        channel, which is corporate limousine work, and applying it to UberX
        would invent about half a business. */
+    /* A booking a recorded hotel payment settled is not to be collected again.
+       The amount on this card is Where the money is's and already left it out,
+       while the accounts, the bookings and the oldest day did not: with every
+       account paid the page still said "nobody has paid for them yet" (review
+       of 2026-12-25). */
+    const UNPAID = `NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb
+             WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)`;
     const rate = Number(req.query.aed_per_trip) > 0 ? Number(req.query.aed_per_trip) : null;
 
     const [
@@ -193,7 +200,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                 count(DISTINCT CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
                      ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)::int counterparties,
                 max((now()::date - local_day))::int AS oldest_days
-         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable ${PF()}`, p),
+         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}`, p),
 
       // Cash a driver is personally holding at the end of a shift.
       q(`SELECT count(*)::int trips,
@@ -295,7 +302,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                 count(*) FILTER (WHERE price IS NOT NULL)::int priced,
                 round(sum(price)::numeric, 2) AS amount,
                 max((now()::date - local_day))::int AS oldest_days
-         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable ${PF()}
+         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}
          GROUP BY 1 ORDER BY sum(price) DESC NULLS LAST LIMIT 12`, p),
 
       q(`SELECT coalesce(driver_name, '(unnamed)') AS driver, max(driver_ext_id) AS driver_ext_id,
@@ -463,8 +470,9 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
         id: 'collect_receivables', group: 'Collect', horizon: 'this week',
         title: `Collect Accounts Receivable from ${recv.counterparties} ${s(recv.counterparties, 'account')}`,
         why: `${n(recv.trips)} ${s(recv.trips, 'booking')} in this window ${s(recv.trips, 'was', 'were')} charged to a `
-          + 'hotel room, a company account or a salary, so nobody has paid for '
-          + `${s(recv.trips, 'it', 'them')} yet. The oldest is ${recv.oldest_days} days old.`,
+          + 'hotel room, a company account or a salary, and no payment is recorded for '
+          + `${s(recv.trips, 'it', 'them')} yet. The oldest of ${s(recv.trips, 'it', 'them')} is ${recv.oldest_days} days old. `
+          + 'What is owed from before these dates is on Hotels owed.',
         basis: 'The fares of the bookings charged to an account: room charges, company accounts and salary '
           + 'postings. Measured, because the channel these come from reports every fare.',
         size: recv.counterparties, size_unit: s(recv.counterparties, 'account'),

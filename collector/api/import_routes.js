@@ -290,15 +290,19 @@ export function importRoutes(app, { q, wrap, tx }) {
           /* THE SAME SHEET TWICE. Nothing stopped a sheet being imported a second
              time until 2026-12-25, and every balance on it would have doubled.
              A row identical to a standing entry (person, kind, amount, day)
-             refuses the import unless a person says it is a second one. */
+             refuses the import unless a person says it is a second one. A
+             salary is one a month whatever the amount or the day, on the same
+             sheet too: the rule of POST /api/ledger/entry, which a sheet went
+             round until the review of 2026-12-25. */
           const [same] = b.allow_duplicate === true ? [] : await tq(
             `SELECT l.entered_by, to_char(l.entered_at, 'YYYY-MM-DD') AS at FROM driver_ledger l
-              WHERE l.person_id = $1 AND l.type_code = $2 AND abs(l.amount) = $3 AND l.effective_on = $4::date
-                AND l.import_batch IS DISTINCT FROM $5 AND ${STANDING('l')} ORDER BY l.id DESC LIMIT 1`,
+              WHERE l.person_id = $1 AND l.type_code = $2 AND ${STANDING('l')}
+                AND ((abs(l.amount) = $3 AND l.effective_on = $4::date AND l.import_batch IS DISTINCT FROM $5)
+                     OR (l.type_code = 'salary' AND date_trunc('month', l.effective_on) = date_trunc('month', $4::date))) ORDER BY l.id DESC LIMIT 1`,
             [pid, String(r.type_code), amount, r.effective_on, String(b.batch)]);
           if (same) {
             duplicate = true;
-            throw new Error(`row ${i + 1}: the books already hold this amount, kind and day for this driver, `
+            throw new Error(`row ${i + 1}: the books already hold ${String(r.type_code) === 'salary' ? 'a salary for that month' : 'this amount, kind and day'} for this driver, `
               + `entered by ${same.entered_by} on ${same.at}.`);
           }
           const [name] = await tq(`SELECT full_name FROM driver WHERE id = $1`, [pid]);

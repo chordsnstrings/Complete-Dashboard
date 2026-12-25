@@ -50,6 +50,7 @@
    The register returns its lines and reports both balances as null with the
    reason, rather than starting from an assumed nought. */
 import { personParam } from './driver_routes.js';
+import { cashHeld } from './cash_held.js';
 import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js';
 
 const LIMIT_MAX = 1000;
@@ -191,14 +192,31 @@ export function registerRoutes(app, { q, wrap, winDays }) {
     /* THE OPENING. Two of them, stated separately, because a person may have
        had their cash counted and not their debt, or the other way round. */
     const [opening] = await q(
-      `SELECT max(effective_on) FILTER (WHERE type_code = 'cash_opening')    AS cash_on,
-              sum(amount)       FILTER (WHERE type_code = 'cash_opening')    AS cash_amount,
+      `SELECT to_char(max(effective_on) FILTER (WHERE type_code = 'cash_opening'), 'YYYY-MM-DD') AS cash_on,
               max(effective_on) FILTER (WHERE type_code = 'opening_balance') AS owed_on,
               sum(amount)       FILTER (WHERE type_code = 'opening_balance') AS owed_amount
          FROM driver_ledger
         WHERE person_id = $1 AND entry_source <> 'verification'`, [pid]);
 
-    const cashOpen = opening?.cash_on != null;
+    /* WHAT HE STILL HELD COMES FROM api/cash_held.js, the same days the
+       driver's own money page and the collect list are built from. This route
+       had its own sum: every cash trip ever, plus every opening count. A count
+       IS the cash he held that day, whatever he took before it, so a driver who
+       took AED 105 and was then counted at 200 read 305 here and 200 on the
+       tile above it; a second count was added to the first; and card payments
+       were never taken off (review of 2026-12-25). */
+    const his = pid ? (await cashHeld(q, { from, to, person: pid })).held.people[0] : null;
+    const counted = his?.start_basis === 'count' ? his : null;
+    /* a DATE is a Date at local midnight: its local parts are the day (api/server.js isoDay) */
+    const dayText = (v) => (v instanceof Date
+      ? [v.getFullYear(), v.getMonth() + 1, v.getDate()].map((n) => String(n).padStart(2, '0')).join('-') : String(v).slice(0, 10));
+    const heldOn = (day) => {
+      if (!counted || day < counted.start_on) return null;
+      let v = counted.opening;
+      for (const d of counted.by_day) { if (d.day > day) break; v = d.with_driver; }
+      return v;
+    };
+    const cashOpen = counted != null;
     const owedOpen = opening?.owed_on != null;
 
     /* WHAT THE BALANCES STOOD AT THE DAY BEFORE THIS WINDOW.
@@ -222,7 +240,6 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        )
        SELECT coalesce((SELECT amt FROM led WHERE book = 'advance'), 0)
             + coalesce((SELECT amt FROM led WHERE book = 'deduction'), 0) AS owed_before,
-              coalesce((SELECT amt FROM led WHERE book = 'cash'), 0)      AS cash_led_before,
               (SELECT amt FROM cash_in)                                   AS cash_trips_before`,
       [pid, from, ids]);
 
@@ -412,13 +429,10 @@ export function registerRoutes(app, { q, wrap, winDays }) {
          running_taken  what has gone INTO their hand, cumulative. Needs
                         nothing but the trips. Always a real number. It is also
                         the ceiling on what they could still be holding.
-         running_cash   what they are STILL holding = opening + taken since
-                        that opening - hand-ins recorded since. Absent with a
-                        reason until an opening exists, which is honest,
-                        because without it the figure would silently mean the
-                        first thing while being labelled the second. */
+         running_cash   what they were STILL holding at the end of the line's
+                        day (heldOn above). Absent with a reason until a count
+                        exists, and before the day of that count. */
     let taken = Number(carry.cash_trips_before);
-    let cash = Number(carry.cash_trips_before) + Number(carry.cash_led_before);
     let owed = Number(carry.owed_before);
     const shaped = lines.map((r) => {
       const isLedger = r.kind === 'ledger';
@@ -428,9 +442,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       if (!verification) {
         if (r.kind === 'trip' && r.cash_amount != null) {
           taken += Number(r.cash_amount);
-          cash += Number(r.cash_amount);
         }
-        if (isLedger && r.book === 'cash') cash += Number(r.amount);
         if (isLedger && (r.book === 'advance' || r.book === 'deduction')) owed += Number(r.amount);
       }
       return {
@@ -491,7 +503,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
            typed anything — it is the sum of what the trips say was handed
            over. */
         running_taken: round2(taken),
-        running_cash: cashOpen ? round2(cash) : null,
+        running_cash: heldOn(dayText(r.on_day)),
         running_owed: owedOpen ? round2(owed) : null,
       };
     });
@@ -556,9 +568,10 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       person_id: w.person_id, name: w.name, accounts: w.accounts,
       person_absent_reason: w.person_absent_reason || null,
       opening: {
-        cash: cashOpen ? round2(opening.cash_amount) : null,
-        cash_on: opening?.cash_on || null,
+        cash: cashOpen ? counted.opening : null,
+        cash_on: cashOpen ? counted.start_on : null,
         cash_absent_reason: cashOpen ? null
+          : opening?.cash_on ? `his cash was first counted on ${opening.cash_on}, after these dates`
           : 'no opening cash position has been stated for this person, so the cash column is a '
             + 'running change and not a balance. It is not zero: it is a figure nobody has '
             + 'counted. The accounts team states it and the date it is as of, and everything '
@@ -576,7 +589,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       },
       carried_in: {
         taken: round2(Number(carry.cash_trips_before)),
-        cash: cashOpen ? round2(Number(carry.cash_trips_before) + Number(carry.cash_led_before)) : null,
+        cash: heldOn(new Date(Date.parse(from) - 864e5).toISOString().slice(0, 10)),
         owed: owedOpen ? round2(Number(carry.owed_before)) : null,
         why: 'what each balance stood at the day before this window opened. A window is a view '
           + 'onto a continuing account; summing only its own lines would restart both balances '

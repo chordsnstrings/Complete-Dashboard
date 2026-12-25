@@ -29,6 +29,15 @@ const STATUS = {
   no_limit: '<span class="dim">No limit set</span>',
 };
 
+/* Why a driver has no exposure is the server's answer for him, and there is
+   more than one: no trip at all is not a Yango statement that sent no fee. This
+   page gave the first reason for everybody (review of 2026-12-25). */
+const whyNot = (rows) => {
+  const by = new Map();
+  for (const r of rows) if (r.exposure_pct == null) by.set(r.exposure_absent_reason, (by.get(r.exposure_absent_reason) || 0) + 1);
+  return [...by].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${countOf(n, 'driver')}: ${w || 'the reason was not sent'}.`).join(' ');
+};
+
 export async function renderAdvances(root) {
   root.innerHTML = '';
   const gen = currentGen();
@@ -107,7 +116,7 @@ export async function renderAdvances(root) {
   absenceBand(abs, [
     some ? { label: 'Drivers with nothing recorded', hl: true, fig: fmt(rows.length - s.recorded), why: 'Nobody has recorded an advance for them. That is not the same as owing nothing.' }
       : { label: 'What drivers owe', hl: true, fig: null, none: 'Not recorded', why: `${s.net_owed_absent_reason}.` },
-    { label: 'Exposure not known', fig: fmt(out), why: out ? 'They had no Net Revenue in the last 90 days to compare with.' : 'Every driver listed can be checked.' },
+    { label: 'Exposure not known', fig: fmt(out), why: out ? whyNot(rows) : 'Every driver listed can be checked.' },
     d.limit ? null : { label: 'Advance limit', fig: null, none: 'Not set', why: 'Management described 35%. Save it on Advance limit to use it.' },
   ].filter(Boolean));
   pageFoot({ colophon: [`As of ${dateStr(d.as_of)}`, countOf(rows.length, 'driver'), some ? `${figure} net owed` : 'nothing recorded'] }, root);

@@ -142,7 +142,15 @@ export function mountCashBookMocks(app, { people, limit }) {
       with_supervisors: { amount: 840, trips: 6 }, people: rows });
   });
   app.get('/api/settlement/receivables', (req, r) => r.json(mockReceivables(req.query)));
-  app.get('/api/ledger/advance-book', (_, r) => r.json(mockAdvanceBook(people, limit)));
+  /* ?person_id= is one driver's row, whatever is recorded, with the build of
+     his own cash and his own reasons (api/driver_accounts.js). */
+  app.get('/api/ledger/advance-book', (req, r) => {
+    const d = mockAdvanceBook(people, limit); const id = Number(req.query.person_id) || null;
+    if (!id) return r.json(d);
+    const rows = d.rows.filter((x) => x.person_id === id)
+      .map((x) => ({ ...x, cash_build: { opening: null, collected: x.cash_held, advanced: 0, paid_by_card: 0, handed_in: 0, from_before: 0 } }));
+    return r.json({ ...d, rows, cash: { ...d.cash, value: rows[0]?.cash_held || 0, holders: rows[0]?.cash_held ? 1 : 0, listed: sum(rows, 'cash_held') } });
+  });
   app.get('/api/ledger/payroll', (req, r) => r.json(mockPayroll(people, req.query.month)));
   app.get('/api/ledger/import/history', (_, r) => {
     const today = dubaiDay(Date.now());

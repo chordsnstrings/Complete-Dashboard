@@ -499,14 +499,13 @@ if (want('driver-money')) {
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/U-TARIQ/money');
     const s = await shape(page);
-    const ex = answer('/api/ledger/exposure');
-    const p = (ex.people || [])[0];
+    const p = (answer('/api/ledger/advance-book').rows || [])[0];
     /* driver-money-window was the retired Over panel (2026-12-24, WTM2a):
        its flows are the money statement's now, checked on drv-0 below. */
     const inPanels = await page.evaluate(() => ['driver-money'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
     check('restyle only: each tile row stays in the panel it sits in, drawn as glance tiles', inPanels.every(Boolean), JSON.stringify(inPanels));
-    check('the positions are the ledger\'s own figures', s.values['Owed in total'] === aedOf(p.owes.total)
-      && s.values['Advances outstanding'] === aedOf(p.owes.advance), JSON.stringify(s.values));
+    check('the positions are his row of the advance book, the one Advances & deductions prints', s.values['Net owed'] === aedOf(p.net_owed)
+      && s.values['Cash held'].endsWith(aedOf(p.cash_held)) && s.values.Exposure === `${p.exposure_pct}%`, JSON.stringify(s.values));
     check('no tile toned, none a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     await ctx.close();
   }
@@ -523,17 +522,13 @@ if (want('driver-money')) {
     await ctx.close();
   }
   {
-    /* Books nobody has written in: the advance and deduction tiles are
-       ABSENT with the server's books_absent_reason — their sub-lines say what
-       the figure means, which is not why it is missing. And a tile row in a
-       panel has no hero and no highlight. */
-    const why = 'nothing has ever been recorded against this person on the advance or deduction books';
-    const noBooks = (q, real) => ({ ...real, people: (real.people || []).map((x) => ({ ...x,
-      owes: { ...x.owes, advance: null, deduction: null, books_recorded: false, books_absent_reason: why } })) });
-    const { ctx, page } = await open('arkiv', 'driver/U-TARIQ/money', { fixtures: { '/api/ledger/exposure': noBooks } });
+    /* Books nobody has written in: Net owed is ABSENT and says that nothing
+       is recorded, never AED 0.00. And a tile row in a panel has no hero and
+       no highlight. */
+    const noBooks = (q, real) => ({ ...real, rows: (real.rows || []).map((x) => ({ ...x, entries: 0, advances: null, deductions: null, repayments: null, written_off: null, net_owed: null })) });
+    const { ctx, page } = await open('arkiv', 'driver/U-TARIQ/money', { fixtures: { '/api/ledger/advance-book': noBooks } });
     const s = await shape(page);
-    check('advances and deductions ABSENT with the books\' true reason, not their definitions', s.na['Advances outstanding'] === why
-      && s.na.Deductions === why, JSON.stringify(s.na));
+    check('what he owes is ABSENT with the true reason when nothing is recorded', /No advance or deduction is recorded for him/.test(s.na['Net owed'] || ''), JSON.stringify(s.na));
     const heroes = await page.evaluate(() => document.querySelectorAll('#view [data-panel^="driver-money"] .is-hero, #view [data-panel^="driver-money"] .hl').length);
     check('a tile row inside a panel has no hero and no highlight', heroes === 0, String(heroes));
     await ctx.close();

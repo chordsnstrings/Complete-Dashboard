@@ -899,22 +899,30 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* A DUPLICATE IS WARNED ABOUT, NOT REFUSED. Two supervisors logging one
            handover is the commonest real error, and refusing outright would
            also refuse the genuine case of a driver taking the same amount twice
-           in a day. A SALARY is one a month whatever the amount, so any standing
-           salary on that date is the duplicate (two people typing two figures
-           for one month passed until 2026-12-25). An entry that was corrected
-           no longer stands, so it blocks nothing. */
+           in a day. A SALARY is one a month whatever the amount and whatever
+           the day in it: any standing salary of that calendar month is the
+           duplicate (two people typing two figures for one month passed until
+           2026-12-25, and one dated the 28th beside one dated the 30th still
+           did until the review of that day). An entry that was corrected no
+           longer stands, so it blocks nothing.
+           ONE SAVE AT A TIME PER DRIVER, or two people pressing Save together
+           each read the books before the other's entry is in them. The lock is
+           the transaction's and ends with it. */
+        await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [personId]);
         const [dupe] = await tq(
-          `SELECT l.id, l.entered_by, abs(l.amount)::float AS amount, to_char(l.entered_at, 'YYYY-MM-DD HH24:MI') AS at
+          `SELECT l.id, l.entered_by, abs(l.amount)::float AS amount, to_char(l.entered_at, 'YYYY-MM-DD HH24:MI') AS at,
+                  to_char(l.effective_on, 'YYYY-MM-DD') AS on_day
              FROM driver_ledger l
-            WHERE l.person_id = $1 AND l.type_code = $2 AND (abs(l.amount) = $3 OR l.type_code = 'salary')
-              AND l.effective_on = $4::date AND ${STANDING('l')}
+            WHERE l.person_id = $1 AND l.type_code = $2 AND ${STANDING('l')}
+              AND ((abs(l.amount) = $3 AND l.effective_on = $4::date)
+                   OR (l.type_code = 'salary' AND date_trunc('month', l.effective_on) = date_trunc('month', $4::date)))
             ORDER BY l.id DESC LIMIT 1`, [personId, type.code, amount, day]);
         if (dupe && b.allow_duplicate !== true) {
-          return { refused: [`${personName} already has a ${type.label} of ${dupe.amount} on ${day}, `
+          return { refused: [`${personName} already has a ${type.label} of ${dupe.amount} on ${dupe.on_day}, `
             + `entered by ${dupe.entered_by} at ${dupe.at} (entry ${dupe.id}). If this is a `
             + 'second, genuine one, send allow_duplicate: true. Two people logging one handover '
             + 'is the commonest way this ledger goes wrong.'],
-          duplicate: { id: Number(dupe.id), entered_by: dupe.entered_by, at: dupe.at.slice(0, 10), amount: dupe.amount, on: day } };
+          duplicate: { id: Number(dupe.id), entered_by: dupe.entered_by, at: dupe.at.slice(0, 10), amount: dupe.amount, on: dupe.on_day } };
         }
 
         const signed = amount === 0 ? 0 : amount * type.direction;
@@ -1525,10 +1533,10 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
        driver held more here than on Cash held by drivers. Nobody counted: no
        second read. */
     const asOf = to || dubaiToday();
-    const cardOf = new Map();
+    const heldOf = new Map();
     if (rows.some((r) => r.opening_on != null)) {
-      const { held } = await cashHeld(q, { from: daysBack(asOf, 29), to: asOf });
-      for (const x of held.people) if (x.start_basis === 'count') cardOf.set(Number(x.person_id), x.paid_by_card);
+      const { held } = await cashHeld(q, { from: daysBack(asOf, 29), to: asOf, person: onePerson });
+      for (const x of held.people) if (x.start_basis === 'count') heldOf.set(Number(x.person_id), x);
     }
     const people = rows.map((r) => {
       /* THE ARITHMETIC still needs a number, and the RESPONSE still needs the
@@ -1562,8 +1570,14 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
       const opening = cashKnown ? Number(r.opening_amount) : null;
       const collected = r.collected_value == null ? 0 : Number(r.collected_value);
       const handed = r.handed_amount == null ? 0 : Number(r.handed_amount);
-      const byCard = cashKnown ? (cardOf.get(Number(r.person_id)) || 0) : 0;
-      const cash = cashKnown ? round2(opening + collected + handed - byCard) : null;
+      const his = heldOf.get(Number(r.person_id));
+      const byCard = cashKnown ? (his?.paid_by_card || 0) : 0;
+      /* A hand-in cannot pay for cash taken after it. Counted at 300, 500
+         handed in, then 100 collected: the plain sum says he holds −100 and
+         he holds 100 (api/cash_held.js walks the days and says by how much a
+         hand-in was more than he held). */
+      const overHanded = cashKnown ? (his?.over_handed || 0) : 0;
+      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard + overHanded)) : null;
       const cashReason = cashKnown ? null
         : 'no opening cash count has been entered for this driver, so what he held before the '
           + 'fares on record began is not known. It is not zero. Once a count and its date are '

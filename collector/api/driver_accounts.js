@@ -91,8 +91,11 @@ export function exposureOf({ net_owed, fares_held, net_revenue, net_revenue_abse
 }
 export const overLimit = (rows, pct) => rows.filter((r) => r.exposure_pct != null && r.exposure_pct > pct);
 
-/* THE ADVANCE BOOK, as of `today`. */
-export async function advanceBook(q, { today = dubaiToday() } = {}) {
+/* THE ADVANCE BOOK, as of `today`. With `person`, his row alone, listed
+   whatever is recorded: the driver page reads it, so his exposure there is the
+   figure Advances & deductions shows for him (until 2026-12-25 the driver page
+   divided by everything he had ever earned, and the two disagreed). */
+export async function advanceBook(q, { today = dubaiToday(), person = null } = {}) {
   const from = daysBack(today, EXPOSURE_DAYS - 1);
   const cashFrom = daysBack(today, CASH_DAYS - 1);
   const [people, books, net, cash, limit] = await Promise.all([
@@ -106,25 +109,27 @@ export async function advanceBook(q, { today = dubaiToday() } = {}) {
          FROM driver_ledger l WHERE l.book IN ('advance', 'deduction') AND ${STANDING('l')} AND l.effective_on <= $1::date
         GROUP BY 1`, [today]),
     netRevenueByPerson(q, { from, to: today }),
-    cashHeld(q, { from: cashFrom, to: today, today }),
+    cashHeld(q, { from: cashFrom, to: today, today, person }),
     limitInForce(q, today),
   ]);
   const bookBy = new Map(books.map((b) => [Number(b.person_id), b]));
   const cashBy = new Map(cash.held.people.map((c) => [Number(c.person_id), c]));
   const all = people.map((p) => {
     const b = bookBy.get(p.person_id); const c = cashBy.get(p.person_id); const n = net.get(String(p.person_id));
-    const fares = c ? r2(Math.max(0, (c.opening || 0) + c.collected - (c.paid_by_card || 0) - c.handed_in)) : 0;
+    const fares = c ? c.fares_held : 0;
     const row = { ...p, entries: b?.entries || 0, last_entry_on: b?.last_on || null,
       advances: b ? r2(b.advances) : null, deductions: b ? r2(b.deductions) : null, repayments: b ? r2(b.repayments) : null,
       written_off: b ? r2(b.written_off) : null, net_owed: b ? r2(b.net_owed) : null,
       cash_held: c ? c.with_driver : 0, fares_held: fares, holding_since: c?.oldest_open_day || null, days_held: c?.days_held ?? null,
       cash_start: c ? { on: c.start_on, basis: c.start_basis } : null, last_hand_in: c?.last_hand_in || null,
       net_revenue: n ? n.net : null, net_revenue_absent_reason: n ? n.absent_reason : 'no completed trip in these dates', earning_days: n?.days || 0 };
+    if (person) row.cash_build = c ? { opening: c.opening, collected: c.collected, advanced: c.advanced, paid_by_card: c.paid_by_card, handed_in: c.handed_in, from_before: r2(c.before_window + c.over_handed) } : null;
     const x = exposureOf(row);
     return { ...row, exposure_pct: x.pct, exposure_absent_reason: x.absent_reason,
       status: !limit ? 'no_limit' : x.pct == null ? 'not_measured' : x.pct > limit.pct ? 'over' : 'within' };
   });
-  const rows = all.filter((r) => r.entries || r.cash_held > 0 || (r.last_trip && r.last_trip >= from));
+  const rows = person ? all.filter((r) => r.person_id === person)
+    : all.filter((r) => r.entries || r.cash_held > 0 || (r.last_trip && r.last_trip >= from));
   const recorded = rows.filter((r) => r.entries);
   rows.sort((a, b) => (b.net_owed || 0) - (a.net_owed || 0) || b.cash_held - a.cash_held || String(a.name).localeCompare(String(b.name)));
   const over = limit ? overLimit(rows, limit.pct) : [];
