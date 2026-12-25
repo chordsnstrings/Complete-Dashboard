@@ -266,11 +266,12 @@ function capacityAbsence(root, d, cells) {
   const thin = cells.filter((c) => c.thin).length;
   absenceBand(host, [
     { label: 'Scheduled drivers (rota)', hl: true, fig: null, none: 'Not in any feed',
-      why: 'No platform files who is scheduled for an hour. Every gap is against who turned up.' },
+      why: 'No platform sends a schedule. Every gap is against who turned up.' },
     { label: 'What a driver could do', fig: null, none: 'Not measured', why: 'Bookings per driver is what they have been doing, not a limit.' },
-    { label: 'Hours with too little history', fig: fmt(thin), why: thin ? `Worked fewer than four times in ${fmt(d.window_days)} days: listed, and not counted as short.` : `Every hour was worked at least four times in ${fmt(d.window_days)} days.` },
+    { label: 'Hours with too little history', fig: fmt(thin), why: thin ? `Worked fewer than four times in ${fmt(d.window_days)} days: not counted as short.` : `Every hour was worked at least four times in ${fmt(d.window_days)} days.` },
   ]);
   const links = el('p', 'cap');
+  links.dataset.fx = 'keep';   // links, not an explanation: never cut to one line
   links.innerHTML = `See also: <a class="lnk" href="${href('forecast')}">Forecast</a>, where the planning figure comes from · `
     + `<a class="lnk" href="${href('supply')}">Online time</a>, hours with drivers and no trips · `
     + `<a class="lnk" href="${href('retention')}">Joiners and leavers</a> · <a class="lnk" href="${href('playbook')}">What to do about it</a>`;

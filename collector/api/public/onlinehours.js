@@ -205,8 +205,7 @@ export async function renderOnlineHours(root, param) {
         <td class="num">${p.on_trip_min == null ? '\u2014' : H1(p.on_trip_min / 60)}</td>
         <td class="num">${at(p.first_at, p.first_hour)}</td>
         <td class="num">${p.online_now ? 'online now' : at(p.last_at, p.last_hour)}</td>
-        ${p.minutes.map((m, h) => `<td title="${esc(`${HH(h)} \u00b7 ${fmt(m, 0)} min${p.live[h] ? ' \u00b7 provisional' : ''}`)}" style="padding:0;min-width:16px;background:${step(m, 60)};${p.live[h] ? 'background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--surface) 3px 4px)' : ''}"></td>`).join('')}
-</tr>`).join('')}</tbody>`;
+        ${p.minutes.map((m, h) => `<td title="${esc(`${HH(h)} \u00b7 ${fmt(m, 0)} min${p.live[h] ? ' \u00b7 provisional' : ''}`)}" style="padding:0;min-width:16px;background:${step(m, 60)};${p.live[h] ? 'background-image:repeating-linear-gradient(45deg,transparent 0 3px,var(--surface) 3px 4px)' : ''}"></td>`).join('')}</tr>`).join('')}</tbody>`;
     wrap.append(tbl);
     foldRows(peopleP.body, wrap, { shown: 25, total: people.length, noun: 'driver', key: 'oh-people' });
     peopleP.body.append(el('p', 'cap', `${countOf(people.length, 'Uber account')}.${d.hours.some((h) => h.live_h > 0) ? ' Hatched cells are provisional.' : ''}`));
@@ -222,6 +221,11 @@ export async function renderOnlineHours(root, param) {
         why: anyLive ? 'Later hours are provisional, from the live feed.' : 'Uber\u2019s record is read every three hours.' },
       { label: 'Days before 28 Jul 2026', fig: null, none: 'Never collected', why: 'Uber keeps only 31 days, so they cannot be filled.' },
       { label: 'Online on the other platforms', fig: null, none: 'Not sent', why: 'Bolt, Yango and the hotel channel send trips only.' },
+      /* The audit asked for this rate or its absence. One calculation per idea:
+         money over measured hours is worked out on #unit (economics.js), so
+         this page names that one and does not divide a second way. */
+      { label: 'Revenue per Online Hour', fig: null, none: 'Not on this page', html: true,
+        why: `It is on <a class="lnk" href="${href('unit')}">Revenue per car and driver</a>, over the dates chosen there.` },
     ]);
     footHost.innerHTML = '';
     pageFoot({ colophon: [dayStr(`${day}T12:00:00`), fleet || 'both fleets', 'Uber'] }, footHost);
@@ -266,8 +270,7 @@ export async function renderOnlineHours(root, param) {
         <td class="num">${x.peak == null ? '\u2014' : fmt(x.peak)}</td>
         <td class="num">${H1(x.total_h)}${x.drivers && !x.complete ? ` <span class="dim">${esc(upTo(x))}</span>` : ''}</td>
         ${x.drivers ? x.drivers.map((n, h) => `<td title="${esc(`${dayStr(`${x.day}T12:00:00`)} ${HH(h)} \u00b7 ${n} online`)}" style="padding:0;min-width:16px;background:${step(n, max)}"></td>`).join('')
-          : `<td colspan="24" class="ent-off" style="text-align:center">${esc(x.absent_why || 'nothing recorded')}</td>`}
-</tr>`).join('')}
+          : `<td colspan="24" class="ent-off" style="text-align:center">${esc(x.absent_why || 'nothing recorded')}</td>`}</tr>`).join('')}
       </tbody>
       <tfoot>${avgRow(week, `Average, last ${countOf(week.length, 'whole day')}`)}${whole.length > week.length ? avgRow(whole, `Average, all ${fmt(whole.length)} whole days`) : ''}</tfoot>`;
     wrap.append(tbl);

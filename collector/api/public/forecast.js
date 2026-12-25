@@ -489,9 +489,10 @@ function forecastAbsence(root, { d }) {
     { label: 'Months not used in the trend', fig: fmt((d.months_excluded || []).length),
       why: d.break ? `They are before the ${MONTH(d.break.to)} drop, or not whole.` : 'Every whole month is used.' },
     { label: 'After the third month', fig: past ? countOf(past, 'month') : null, none: 'Nothing',
-      why: past ? 'The trend line carried on, in the first table. It is not a forecast, and no total is made of it.' : 'Nothing is carried on.' },
+      why: past ? 'The trend line carried on, in the first table. Not a forecast.' : 'Nothing is carried on.' },
   ]);
   const links = el('p', 'cap');
+  links.dataset.fx = 'keep';   // links, not an explanation: never cut to one line
   links.innerHTML = `See also: <a class="lnk" href="${href('capacity')}">Driver cover</a>, on the same planning figure · `
     + `<a class="lnk" href="${href('causes')}">Why bookings changed</a> · <a class="lnk" href="${href('playbook')}">What to do about it</a> · <a class="lnk" href="${href('demand')}">When bookings come in</a>`;
   root.append(links);

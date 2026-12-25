@@ -397,12 +397,12 @@ function optimiseAbsence(root, opt) {
   const left = Math.max(0, (opt.totals?.waits || 0) - (opt.waits || []).length);
   absenceBand(absHost, [
     { label: 'Why a car waited', hl: true, fig: null, none: 'Not measured',
-      why: 'No feed says whether a waiting car was offered a trip and refused it, was never offered one, or was off shift.' },
+      why: 'No feed says whether a waiting car was offered a trip or was off shift.' },
     { label: 'Charging', fig: (opt.charging_sites || []).length && opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} h, at most` : 'None named',
-      why: 'Matched on the address, not on a plug: it says a charger was nearby, never that the car was on it.' },
+      why: 'Matched on the address: a charger was nearby, nothing more.' },
     { label: 'Areas', fig: null, none: 'Names, not shapes',
-      why: 'An area is a name read from an address, and two platforms can write one place two ways.' },
+      why: 'Read from the address. Two platforms can write one place two ways.' },
     { label: 'Shorter waits', fig: left ? `${fmt(left)} not listed` : 'All listed',
-      why: `The ${fmt((opt.waits || []).length)} areas and hours with the most hours waited are sent to this page, of ${fmt(opt.totals?.waits || 0)}; the totals above count them all.` },
+      why: `The ${fmt((opt.waits || []).length)} longest of ${fmt(opt.totals?.waits || 0)} areas and hours are listed. The totals count all.` },
   ]);
 }

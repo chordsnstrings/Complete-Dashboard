@@ -201,7 +201,9 @@ if (want('supply')) {
     const B = answer('/api/supply/balance'), A = answer('/api/supply/areas');
     const t = B.totals;
     /* The side stage's page (2026-12-25), from the audit's mockup. REVERSION
-       (run that day, with supply.js of baff321 back): all of these fail. */
+       (run that day, with supply.js of baff321 back): seven of these fail and
+       the run stops at the areas table, which that page does not name; the two
+       hour-of-day charts hold on both pages. */
     check('#supply: 00, bookings per online hour, the two hour-of-day charts, the areas, how it is measured, †',
       JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings per online hour, by weekday and hour',
         'Online hours and hours on a trip, by hour of day', 'Bookings per 100 online hours, by hour of day', 'Where drivers wait after a drop-off',
@@ -507,8 +509,8 @@ if (want('optimise')) {
     const s = await shape(page);
     const O = answer('/api/optimise');
     /* The side stage's page (2026-12-25), from the audit's mockup. REVERSION
-       (run that day, with optimise.js of baff321 back): all but the scatter's
-       dots and the tones fail. */
+       (run that day, with optimise.js of baff321 back): 14 fail; the table of
+       spare cars, the scatter's dots and the tones hold on both pages. */
     const N = (v, d = 0) => (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
     check('00, the longest waits, free cars against bookings, the moves, the two tables they come from, the hours, †',
       JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Longest waits, by area and hour', 'Free cars against bookings, by area', 'Suggested moves',

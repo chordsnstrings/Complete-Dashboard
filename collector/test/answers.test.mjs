@@ -246,8 +246,9 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 {
   /* Rewritten with the page (side stage, 2026-12-25): the line leads on the
      share ON A TRIP and says whose online time it is; an act says what to do
-     and what it is worth. REVERSION (run that day, the rule of baff321 back):
-     the first three checks fail. */
+     and what it is worth. REVERSION (run that day, answers.js of baff321 back):
+     the first three checks fail, the basis check, and the one that every act
+     finds its panel on the page. */
   const bal = { covered: true, totals: { online_h: 20000, on_job_h: 5000, idle_h: 15000, idle_pct: 75, jobs_per_online_h: 0.81 },
     cells: [{ dow: 2, h: 3, online_h: 10, jobs_per_online_h: 0.14, occurrences: 2 }, { dow: 4, h: 15, online_h: 50, jobs_per_online_h: 1.2, occurrences: 4 },
       { dow: 3, h: 4, online_h: 2, jobs_per_online_h: 0.01, occurrences: 4 }] };

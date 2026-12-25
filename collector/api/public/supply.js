@@ -78,7 +78,7 @@ function balanceGrid(host, cells) {
         return `<span class="sup-c none" title="${DOW[d]} ${hh(h)}: no availability collected"></span>`;
       }
       const r = c.jobs_per_online_h ?? 0;
-      return `<span class="sup-c b${step[bandOf(r)]}" data-slot="${d}/${h}" title="${DOW[d]} ${hh(h)}: ${Number(r).toFixed(2)} bookings per online hour. `
+      return `<span class="sup-c b${step[bandOf(r)]}"${bandOf(r) === 0 ? ' aria-label="no bookings"' : ''} data-slot="${d}/${h}" title="${DOW[d]} ${hh(h)}: ${Number(r).toFixed(2)} bookings per online hour. `
         + `On a typical one, ${fmt(c.online_h, 1)} hours online, ${fmt(c.jobs, 1)} bookings, ${fmt(c.idle_h, 1)} hours idle `
         + `(over ${c.occurrences} ${plural(c.occurrences, 'week')})"></span>`;
     }).join('');
@@ -111,7 +111,7 @@ export async function renderSupply(root) {
   const tilesHost = el('div');
   band.append(tilesHost);
   const gridP = panel('Bookings per online hour, by weekday and hour',
-    'Darker means an hour online brought more bookings.', 'supply-grid');
+    'The stronger the shade, the more bookings an online hour brought.', 'supply-grid');
   root.append(gridP.panel);
   const weekP = panel('Online hours and hours on a trip, by hour of day', 'The space above the line is idle time.', 'supply-week');
   const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of the whole window.', 'supply-buys');
@@ -319,12 +319,12 @@ function supplyAbsence(root, bal, areas) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Idle time off Uber', hl: true, fig: null, none: 'Not collected',
-      why: feeds.length ? `Only ${feeds.join(', ')} reports when a driver is online, so idle time on any other platform cannot be measured.`
-        : 'Only Uber reports when a driver is online, so idle time on Bolt, Yango and the hotels cannot be measured.' },
+      why: feeds.length ? `Only ${feeds.join(', ')} reports when a driver is online.`
+        : 'Only Uber reports when a driver is online.' },
     { label: 'Why a driver was idle', fig: null, none: 'Not reported',
-      why: 'No platform says whether a trip was offered and refused or never offered, so an idle hour has no cause attached.' },
+      why: 'No platform says whether a trip was offered and refused.' },
     { label: 'Waits with no area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : 'None',
-      why: unnamed ? `${countOf(unnamed.waits, 'wait')} followed a drop-off whose address names no area. They are counted, under the named areas in the table.`
+      why: unnamed ? `${countOf(unnamed.waits, 'wait')}. The drop-off address names no area. Counted in the table.`
         : 'Every wait in this window has an area.' },
   ]);
 }

@@ -1059,7 +1059,8 @@ console.log('\n4.13 · Where cars wait: 00, the median wait the hero, the Where/
   check('00 heads the statement, then the tiles, then the Where/When switch and its sections',
     JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'div']), o.join(' → '));
   /* The desktop page's names and its lead (side stage, 2026-12-25).
-     REVERSION: the screen of baff321 -> "Idle hours" leads, and both fail. */
+     REVERSION (run that day, with m/screens.js of baff321 back): "Idle hours"
+     leads, and this check, the next and the one under When fail. */
   check(`the hero is the median wait, ${opt.median_wait_overall} min as /api/optimise answered, two columns under it`,
     m.hero === `Median wait between trips|${opt.median_wait_overall} min` && !m.three, JSON.stringify(m));
   check('Where comes first: the longest waits', m.cards.join(' | ') === 'Longest waits, by area and hour', m.cards.join(' | '));
