@@ -86,6 +86,10 @@ const NOT_A_TRUNCATION = new Set([
      truncation would be silently tolerated by the entry that was added when
      it was not one. */
   '/api/forecast.calendar.months',
+  /* The rules of the unauthorized-trip cases (api/public/unbooked_model.js
+     RULES): a frozen list in the source, fourteen today, beside some other
+     query's LIMIT 14. Guarded below: the route must return every rule. */
+  '/api/unbooked/setup.rules',
 ]);
 
 const silent = [];
@@ -136,6 +140,13 @@ for (const route of declaredRoutes()) {
   const n = (body?.calendar?.months || []).length;
   check('and the route returns every month the source declares, not a page of them',
     n === CALENDAR.size, `route returned ${n} of ${CALENDAR.size}`);
+}
+
+{
+  const { RULES } = await import('../api/public/unbooked_model.js');
+  const { body } = await get('/api/unbooked/setup');
+  check('the rules of the unauthorized-trip cases are all returned, not a page of them',
+    Object.isFrozen(RULES) && (body?.rules || []).length === RULES.length, `${body?.rules?.length} of ${RULES.length}`);
 }
 
 check('no list comes back at its cap without saying how many there really are',
