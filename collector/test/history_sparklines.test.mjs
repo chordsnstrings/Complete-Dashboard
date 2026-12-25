@@ -49,7 +49,7 @@ console.log('\n0 · history.js, in Node');
   check('one measured point is not a line: it says so, with the rest\'s reason',
     sparkOf(S([null, 7, null])) === 'No daily line. Only one day in this span is measured, and a line needs two — the rest: not collected.',
     sparkOf(S([null, 7, null])));
-  check('none measured: the most common reason, as a sentence', sparkOf(S([null, null, null])) === 'No daily line. Not collected.',
+  check('none measured: the most common reason, and how many days it is of', sparkOf(S([null, null, null])) === 'No daily line. 2 days: not collected.',
     sparkOf(S([null, null, null])));
   check('a failed request says the line did not load and the figure is unaffected',
     /did not load for this tile just now — the figure above is unaffected/.test(sparkOf(null, { failed: true })));
@@ -90,7 +90,7 @@ console.log('\n0 · history.js, in Node');
 await start();
 const lastMon = mondayOf(shiftDay(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date()), -7));
 const PAGES = [
-  { hash: 'online-time', tiles: [['Late', 'late']], hero: 'Late', primary: '/api/online-time' },
+  { hash: 'online-time', tiles: [['Came online after 06:00', 'late']], hero: 'Came online after 06:00', primary: '/api/online-time' },
   { hash: `performer/drv-0/${lastMon}`, tiles: [['Money', 'money']], hero: 'Money', primary: '/api/economics/drivers' },
   { hash: 'deposits', tiles: [['Ceiling on cash outstanding', 'cash_ceiling'], ['Drivers carrying a ceiling', 'cash_carriers']],
     hero: 'Ceiling on cash outstanding', primary: '/api/ledger/entries' },
@@ -207,10 +207,10 @@ if (want('absences')) {
      must still be drawn — the line is decoration — and Late must say its
      line did not load, rather than the page sitting on its skeleton. */
   const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/history.js': { not: 'a module' } } });
-  const L = await lineOf(page, 'Late');
+  const L = await lineOf(page, 'Came online after 06:00');
   const v = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance > .kpi')]
-    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Late')?.querySelector('.t-v')?.textContent.trim());
-  check('history.js failing to load: the tiles still draw, and Late says its line did not load',
+    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Came online after 06:00')?.querySelector('.t-v')?.textContent.trim());
+  check('history.js failing to load: the tiles still draw, and the hero says its line did not load',
     /\d/.test(v || '') && !L?.has && /did not load for this tile just now/.test(L?.na || ''), JSON.stringify([v, L]));
   await ctx.close();
 }
@@ -223,10 +223,10 @@ if (want('absences')) {
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#nav a', { state: 'attached' });
   await page.waitForTimeout(2500);
-  const L = await lineOf(page, 'Late');
+  const L = await lineOf(page, 'Came online after the start time');
   const na = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance > .kpi')]
-    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Late')?.querySelector('.t-v')?.textContent.trim());
-  check('a start the page cannot read: Late keeps its own reason, and carries no line under it',
+    .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Came online after the start time')?.querySelector('.t-v')?.textContent.trim());
+  check('a start the page cannot read: the hero keeps its own reason, and carries no line under it',
     !L?.has && !L?.na && /not a time this page can read/.test(na || ''), JSON.stringify([na, L]));
   const last = answers.filter((a) => a.path === '/api/history').pop();
   check('…and the history was asked with that start, and answered absent in the same words',

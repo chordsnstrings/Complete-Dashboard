@@ -150,8 +150,8 @@ export const CONTEXT = [
     detail: 'Regional conflict from late February 2026 closed airspace and cut travel across the '
       + 'Gulf. Dubai hotel occupancy fell to about 36% in March 2026 against over 71% in March '
       + '2025, and Dubai airport handled 18.6 million passengers in Q1 2026 against 23.4 million '
-      + 'a year earlier. This fleet’s bookings fell 77% in the same month. The break this '
-      + 'page refuses to fit across is a city-wide event, not a fleet one.' },
+      + 'a year earlier. This fleet’s bookings fell 77% in the same month. The drop '
+      + 'was the city’s, not this fleet’s alone.' },
   { m: '2026-08', kind: 'recovery',
     short: 'Dubai had 869,000 overnight visitors in August 2026, the most since February.',
     headline: 'The recovery is the city’s, too',
@@ -192,7 +192,10 @@ export const CALENDAR_SOURCE = {
   generated: '2026-09-22',
   checked: 'The Islamic dates were checked against UAE press reporting of the expected 2027 dates '
     + '(Ramadan from 8 February, Eid al-Fitr 9-10 March, Eid al-Adha 16-17 May, each subject to '
-    + 'the moon sighting). An earlier run on a different model returned dates a year stale.',
+    + 'the moon sighting).',
+  /* Why the check above is not boilerplate. Off the screen since 2026-12-25:
+     it is about how the list was made, not about any month in it. */
+  earlier_run: 'An earlier run on a different model returned dates a year stale.',
   warning: 'Named by a language model, not measured. No figure on this page is adjusted by it.',
 };
 

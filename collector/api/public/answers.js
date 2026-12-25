@@ -601,7 +601,7 @@ export const RULES = {
         (p.collectors || []).length && short && !short.length ? 'every source these figures come from finished a run in the last day' : null]) };
   },
 
-  /* #supply — "When are drivers online with nobody in the car?"
+  /* #supply — "How much of the time drivers are online on Uber carries a trip?"
      data: { bal: /api/supply/balance, areas: /api/supply/areas } */
   supply({ bal, areas } = {}, ctx) {
     if (!bal) return absent('The supply balance did not load.');
@@ -618,20 +618,40 @@ export const RULES = {
       return absent('The availability feed gave no idle split for this window, so no idle share can be stated.');
     }
     const narrower = bal.measured && bal.measured.narrower_than_window;
-    const text = `${cap1(winPhrase(ctx.win))}, ${F(idle)} of ${F(online)} online driver-hours carried nobody (${F(ip)}%)`
-      + (rate != null ? `; an online hour sold ${F(rate, 2)} jobs` : '')
-      + (narrower ? `, over the ${C(bal.measured.days, 'day')} availability covers.` : '.');
+    const job = num(t.on_job_h);
+    /* The share the page leads on is the one ON A TRIP (Utilization), and the
+       sentence says whose online time it is: only Uber reports it (the audit
+       of 2026-12-24, #supply rows 3 and 7). */
+    const text = `${cap1(winPhrase(ctx.win))}, drivers online on Uber were on a trip for `
+      + `${job != null && online > 0 ? `${((100 * job) / online).toFixed(1)}%` : `${F(100 - ip)}%`} of their online hours. `
+      + `${F(idle)} of ${F(online)} hours were idle`
+      + (narrower ? `, over the ${C(bal.measured.days, 'day')} Uber reports.` : '.');
     const acts = [];
-    const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const real = (bal.cells || []).filter((c) => num(c.online_h) >= 3 && num(c.jobs_per_online_h) != null);
-    const worst = [...real].sort((x, y) => x.jobs_per_online_h - y.jobs_per_online_h)[0];
+    const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const at = (c) => `${DOW[c.dow]} ${String(c.h).padStart(2, '0')}:00`;
+    const real = (bal.cells || []).filter((c) => num(c.online_h) >= 3 && num(c.jobs_per_online_h) != null)
+      .sort((x, y) => x.jobs_per_online_h - y.jobs_per_online_h);
+    const worst = real[0], best = real[real.length - 1];
     const short = worst && rate ? Math.round((rate - worst.jobs_per_online_h) * worst.online_h * (num(worst.occurrences) || 1)) : null;
+    /* An act says what to do and how much it is worth. "Mon 03:00 sells 0.13
+       jobs an online hour" said neither, and 19 bookings in 30 days is small:
+       the sentence says so with the number. */
     if (worst && short > 0) {
-      acts.push(act(`${DOW[worst.dow]} ${String(worst.h).padStart(2, '0')}:00 sells ${F(worst.jobs_per_online_h, 2)} jobs an online hour `
-        + `against ${F(rate, 2)} — at the average, about ${F(short)} more ${plural(short, 'job')} this window`, ctx.href('supply'), 'Which hours sell the drivers you are paying for'));
+      const to = best && best !== worst && best.jobs_per_online_h > rate ? best : null;
+      acts.push(act(`${to ? `Move drivers from ${at(worst)} (${worst.jobs_per_online_h.toFixed(2)} bookings per online hour) to ${at(to)} (${to.jobs_per_online_h.toFixed(2)})`
+        : `Have fewer drivers online on ${at(worst)}: ${worst.jobs_per_online_h.toFixed(2)} bookings per online hour`}. `
+        + `At the average of ${rate.toFixed(2)}, that one hour is worth about ${F(short)} more ${plural(short, 'booking')} in this window`,
+      ctx.href('supply'), 'supply-grid'));
     }
-    const A = areas?.areas || [];
-    if (A.length) acts.push(act(`Waiting between jobs, area by area: ${C(A.length, 'area')} measured — see where drivers wait longest`, ctx.href('supply'), 'Where the waiting happens'));
+    /* Of the five named areas with the most waiting, the one where a wait is
+       longest: that is where to ask whether it is a queue or a charger. */
+    const A = (areas?.areas || []).filter((r) => !/unrecorded/i.test(String(r.area)) && num(r.waiting_h) != null && num(r.median_wait_min) != null)
+      .sort((x, y) => y.waiting_h - x.waiting_h).slice(0, 5).sort((x, y) => y.median_wait_min - x.median_wait_min);
+    if (A.length) {
+      acts.push(act(`Check the waits in ${A[0].area}: half are longer than ${F(A[0].median_wait_min)} minutes (${C(num(A[0].waits), 'wait')}). Queueing for work, or charging?`,
+        ctx.href('supply'), 'supply-areas'));
+    }
+    acts.push(act('See which cars wait where, and the moves that follow from it', ctx.href('optimise')));
     /* The job half is the availability feed's own channels (CAL-T3), and the
        route names them in job_platforms. This line said "against the jobs
        they completed … (every channel, both fleets)" — every channel's jobs,
@@ -641,12 +661,12 @@ export const RULES = {
     const jp = (bal.job_platforms || []).map(sourceLabel);
     return { text,
       basis: jp.length
-        ? `Basis: drivers’ online hours from the availability feed, against the time on a job and the bookings on `
-          + `${jp.join(' and ')} — the ${jp.length === 1 ? 'channel' : 'channels'} that feed carries — in the window `
+        ? `Basis: the hours drivers were online, against the time on a trip and the bookings on `
+          + `${jp.join(' and ')} — the ${jp.length === 1 ? 'platform' : 'platforms'} that report${jp.length === 1 ? 's' : ''} online time — in the window `
           + `(${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}).`
-        : `Basis: drivers’ online and on-job hours from the availability feed, against the jobs they completed, `
+        : `Basis: the hours drivers were online, against their time on a trip and their bookings, `
           + `in the window (${scopeWords(ctx)}).`,
-      acts, none: 'Nothing to act on: no hour with real supply behind it sells below the average.' };
+      acts, none: 'Nothing to act on: no hour with drivers online brings fewer bookings than the average.' };
   },
 
   /* #live — "Where is every car, and which ones have gone quiet?"

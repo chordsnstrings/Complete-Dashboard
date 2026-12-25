@@ -148,8 +148,8 @@ export function yearOnYear(months, { byPlatform = null, newChannelShare = NEW_CH
         ...row,
         ratio: null,
         comparable: 'no',
-        reason: `${lyKey} is a month the record starts or stops inside, so it holds fewer days `
-          + 'than it looks like it does and is short by construction.',
+        reason: `${lyKey} is not a whole month in the record: collecting started or stopped inside it, `
+          + 'so its count is too low to compare with.',
       });
       continue;
     }
@@ -203,8 +203,8 @@ export function yearOnYear(months, { byPlatform = null, newChannelShare = NEW_CH
       rows.push({
         ...row,
         comparable: 'no',
-        reason: `These are not two readings of the same business: ${which}. `
-          + 'A percentage change across that is a fact about when collection started, not about the fleet.',
+        reason: `The two months are not the same platforms: ${which}. `
+          + 'A change between them would show when collecting began, not how the fleet did.',
       });
       continue;
     }
@@ -214,9 +214,9 @@ export function yearOnYear(months, { byPlatform = null, newChannelShare = NEW_CH
       new_share: newShare || 0,
       lost_share: lostShare || 0,
       reason: worst > 0
-        ? `${[...gained, ...lost].map((c) => c.platform).join(', ')} runs in one of these months and not `
-          + `the other, which is ${pct(worst)}% of the larger side. The ratio below is taken over the `
-          + `channels both months carry (${sh.platforms.join(', ')}); the rest is reported separately.`
+        ? `${[...gained, ...lost].map((c) => c.platform).join(', ')} ran in only one of these two months, `
+          + `${pct(worst)}% of the larger one. The change over the platforms both months have `
+          + `(${sh.platforms.join(', ')}) is given beside the change of the totals.`
         : null,
     });
   }
@@ -267,9 +267,9 @@ export function seasonalForecast(months, {
       ok: false,
       reason: window.length === 0
         ? 'No month in this record can be compared with the same month a year earlier. Either the record '
-          + 'is under a year old, or every year-ago month carried a different set of channels.'
-        : `Only ${window.length} month(s) can be compared with the same month a year earlier. Three is the `
-          + 'minimum, because a ratio taken from two months has no scatter to put a range around it.',
+          + 'is under a year old, or every month a year earlier was on different platforms.'
+        : `Only ${window.length} ${window.length === 1 ? 'month' : 'months'} can be compared with the same month a year earlier. Three is the `
+          + 'minimum: two say nothing about how far off a third can be.',
       months_used: window.map((p) => p.m),
       months_rejected: pairs.filter((p) => p.comparable === 'no')
         .map((p) => ({ m: p.m, ly_m: p.ly_m, reason: p.reason })),
@@ -317,8 +317,8 @@ export function seasonalForecast(months, {
       out.push({ ...row, point: null, low: null, high: null,
         reason: !base || base.no_data
           ? `Nothing was collected for ${lastYear(m)}, so this month has no year-ago month to be compared with.`
-          : `${lastYear(m)} is a partial month — the record starts or stops inside it — so it is short by `
-            + 'construction and would understate this month by however many days it is missing.' });
+          : `${lastYear(m)} is a partial month in the record: collecting started or stopped inside it, `
+            + 'so it would make this month too low by the days it is missing.' });
       continue;
     }
     const baseMix = mixOf(byPlatform, base.m);
@@ -528,8 +528,8 @@ export function tourismFit(months, visitors, { byPlatform = null, mixTolerance =
       const theirShare = latest.trips ? sum(theirs.map((c) => c.trips)) / latest.trips : 0;
       if (Math.max(ownShare, theirShare) >= mixTolerance) {
         excluded.push({ m: m.m,
-          reason: `This month carried ${[...mix.keys()].sort().join(', ')} where the fleet now runs `
-            + `${[...latestMix.keys()].sort().join(', ')}; the channels that differ are `
+          reason: `This month carried ${[...mix.keys()].sort().join(', ')}; the fleet now runs `
+            + `${[...latestMix.keys()].sort().join(', ')}. The platforms that differ are `
             + `${pct(Math.max(ownShare, theirShare))}% of the larger month.` });
         continue;
       }
@@ -543,9 +543,8 @@ export function tourismFit(months, visitors, { byPlatform = null, mixTolerance =
   }
   if (used.length < 3) {
     return { ok: false, n: used.length, months: used.map((u) => u.m), excluded,
-      reason: `Only ${used.length} month(s) have both a published Dubai visitor figure and a booking `
-        + 'count taken over the same set of channels the fleet runs now. Three is the minimum a fit '
-        + 'can report a scatter from.' };
+      reason: `Only ${used.length} ${used.length === 1 ? 'month has' : 'months have'} both a published Dubai visitor figure and a booking `
+        + 'count over the platforms the fleet runs now. Three is the minimum for a comparison.' };
   }
   const shape = (yf, unit) => {
     const f = fit(used.map((u) => ({ x: u.visitors / 1000, y: yf(u) })));

@@ -1354,6 +1354,7 @@
   color:var(--ink-2);white-space:normal;letter-spacing:0}
 :root[data-skin="arkiv"] .kpi .t-d{margin-top:7px}
 :root[data-skin="arkiv"] .kpi .t-s{margin-top:8px;height:30px}
+:root[data-skin="arkiv"] .kpi .t-s-cap{margin-top:2px;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .kpi .t-s-na{height:auto;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .tspark path{stroke-width:2}
 @media(max-width:820px){
@@ -1679,6 +1680,7 @@
 :root[data-skin="arkiv"] .lg-s.lg-todo{background:var(--w-ink)}
 :root[data-skin="arkiv"] .lg-s.lg-ink{background:var(--ink)}
 :root[data-skin="arkiv"] .lg-s.lg-grey{background:var(--grey)}
+:root[data-skin="arkiv"] .lg-s.lg-hatch{border-color:var(--ink);background:repeating-linear-gradient(45deg,var(--ink) 0 1px,transparent 1px 4px)}
 :root[data-skin="arkiv"] .lg-s.lg-line{height:2px;background:var(--c-fms)}
 :root[data-skin="arkiv"] .fold{border-top:1px solid var(--hair);margin-top:18px;padding-top:10px}
 :root[data-skin="arkiv"] .fold>summary{cursor:pointer;font-size:var(--t6);color:var(--ink-2);width:max-content;max-width:100%}

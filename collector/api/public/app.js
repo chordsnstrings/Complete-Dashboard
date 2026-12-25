@@ -382,8 +382,8 @@ const VIEWS = [
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'Who each driver is to the company — Company (New, Commissioned, Fixed Salary), Investor or Cancelled — set by HR or Operations, every change kept with its date and who made it' },
-  { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'How many Uber drivers were online in each hour of any day kept, and who — the hours are stored, so the days Uber has forgotten are still here' },
-  { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'When each driver came online on Uber — or, where Uber has no timeline for them, when they were first given a job on another channel — against the time you expect them to start' },
+  { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.' },
+  { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.' },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off' },
   /* Because the fold is now partly a RULE, and a rule that joins two humans
      has to be readable by the person who knows them. Under People rather than
@@ -431,16 +431,16 @@ const VIEWS = [
   /* The other half of the market, and the only page in the product that
      measures supply. It sits beside Demand because it is the same axes with
      the other series on them. */
-  { id: 'supply', label: 'Online time', ic: '◑', sec: 'Operations', sub: 'When and where cars are online with nobody in them' },
-  { id: 'optimise', label: 'Where cars wait', ic: '◎', sec: 'Operations', sub: 'Which online hours sell, and where drivers wait for the next job' },
-  { id: 'corridors', label: 'Routes', ic: '⇄', sec: 'Operations', sub: 'Which pickup areas feed which drop-off areas' },
+  { id: 'supply', label: 'Online time', ic: '◑', sec: 'Operations', sub: 'When and where drivers on Uber are online without a trip' },
+  { id: 'optimise', label: 'Where cars wait', ic: '◎', sec: 'Operations', sub: 'Where cars wait for their next booking, and which cars to move' },
+  { id: 'corridors', label: 'Routes', ic: '⇄', sec: 'Operations', sub: 'Which pickup areas feed which drop-off areas, and what each route earns' },
   /* The operator, 2026-11-16: "add flight details and flights actually
      landing, and how that impacts the airport trips" — landings at DXB and
      DWC from the OpenSky Network beside the fleet's airport pickups, hour by
      hour, and the relationship over a window (./airport.js, /api/airport). */
   { id: 'airport', label: 'Airport', ic: '✈', sec: 'Operations', sub: 'Flights landing at DXB and DWC hour by hour, the fleet’s airport pickups, and how the two move together' },
-  { id: 'forecast', label: 'Forecast', ic: '◠', sec: 'Operations', sub: 'Expected trips for next month, day by day, and how uncertain each day is' },
-  { id: 'capacity', label: 'Driver cover', ic: '◫', sec: 'Operations', sub: 'Which hours next month need more drivers than the rota covers today' },
+  { id: 'forecast', label: 'Forecast', ic: '◠', sec: 'Operations', sub: 'Expected bookings for the next three months, and how sure that is' },
+  { id: 'capacity', label: 'Driver cover', ic: '◫', sec: 'Operations', sub: 'Which hours of the week need more drivers next month than work them now' },
   { id: 'causes', label: 'Why bookings changed', ic: '◔', sec: 'Operations', sub: 'Sharp changes from month to month, split into more or fewer drivers and more or less work for each' },
   { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Patterns a model finds in the bookings each night, and which of them the data confirms' },
   /* ── Records and set-up ──────────────────────────────────────────────── */

@@ -218,9 +218,9 @@ export const APPLIES_WHY = {
   day: 'the day it shows is in its address, and every source that saw that day is on it',
   providers: 'it is the inventory of what each provider sends',
   action: 'it is one finding and the evidence it was raised on',
-  'online-time': 'it has its own day picker, only Uber reports time online, and the call list covers '
+  'online-time': 'it has its own day picker, only Uber\u2019s online times are collected, and the call list covers '
     + 'every driver we hold data for',
-  'online-hours': 'it has its own day picker and fleet choice, and only Uber reports time online',
+  'online-hours': 'it has its own day picker and fleet choice, and only Uber\u2019s online times are collected',
   airport: 'it has its own day, airport and window, and the landings are the same whatever the fleet or channel',
   'same-person': 'a pair is a pair whenever either record drove',
   'driver-category': 'a category is a fact about a person on a date, set by HR, not a figure over a window',
@@ -234,8 +234,8 @@ export const APPLIES_WHY = {
   opening: 'the position is stated as of a date chosen on the page',
   'import-sheet': 'it is a file and a review queue',
   policy: 'each figure is in force from its own date, not over a window',
-  forecast: 'it fits whole months since the last regime change',
-  capacity: 'it fits a rota to demand from every channel, over its own trailing window, and names it',
+  forecast: 'it uses whole months since the last sharp change',
+  capacity: 'it shares next month\u2019s forecast over the hours of its own last 84 days, on every platform',
   map: 'it has its own car-and-day picker',
   segment: 'it is one occupancy segment, addressed by plate and time',
   analyst: 'each nightly check covers the whole fleet and every channel, over its own last 30 days',

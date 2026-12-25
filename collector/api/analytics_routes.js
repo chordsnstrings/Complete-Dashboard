@@ -1928,6 +1928,19 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                 count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int AS priced,
                 count(*) FILTER (WHERE is_complimentary)::int AS complimentary,
                 round(avg(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::numeric, 2) AS avg_fare,
+                /* WHAT A ROUTE EARNS (side stage, 2026-12-25). The page ranks
+                   routes and could only rank them by how often they were
+                   driven, so "which route earns the most" had no answer on
+                   the page that lists the routes. gross is the sum avg_fare is
+                   the mean of, over the same bookings; the rate is the
+                   definition /api/kpis prints (place_sql.js RATE_SQL) — fare
+                   over kilometres, both sums over the bookings that carry
+                   BOTH, because a fare with no distance under it inflates the
+                   rate and a distance with no fare deflates it. */
+                sum(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary) AS gross,
+                sum(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance) AS rate_fare,
+                sum(distance_km) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance) AS rate_km,
+                count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance)::int AS rate_n,
                 /* How many rows carried a duration at all. avg_min is NULL on
                    every corridor in every window because duration_s is never
                    written by any collector, though sql/schema.sql:64 declares
@@ -1999,11 +2012,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               min_reported_n, priced,
               complimentary, avg_fare, platforms, NULL::int AS morning, NULL::int AS evening,
               NULL::int AS corridors_3plus, NULL::int AS corridors_all, NULL::int AS origins_all,
-              NULL::int AS pickups_all, NULL::int AS pickups_named
+              NULL::int AS pickups_all, NULL::int AS pickups_named,
+              round(gross::numeric, 2) AS gross, round((rate_fare / nullif(rate_km, 0))::numeric, 2) AS revenue_per_km,
+              rate_n, NULL::int AS same_area, NULL::numeric AS same_area_km
          FROM corridor
        UNION ALL
        SELECT 'origin', seq, area, NULL, trips, avg_km, NULL, NULL, NULL, NULL,
               NULL, NULL, NULL, morning, evening,
+              NULL, NULL, NULL, NULL, NULL,
               NULL, NULL, NULL, NULL, NULL
          FROM origin
        UNION ALL
@@ -2024,7 +2040,16 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                  SIXTY, not of the window. These count every corridor in the
                  base CTE, which is the whole window. */
               sum(from_trips)::int,
-              sum(from_trips) FILTER (WHERE from_area <> '(unrecorded)')::int
+              sum(from_trips) FILTER (WHERE from_area <> '(unrecorded)')::int,
+              /* The line the length-against-fare chart is read against, and
+                 the bookings that start and end in one area — both over every
+                 route in the window. The page added the second up over the 119
+                 rows it was sent and gave it as a share of those rows, a third
+                 base beside two others. */
+              NULL, round((sum(rate_fare) / nullif(sum(rate_km), 0))::numeric, 2), sum(rate_n)::int,
+              coalesce(sum(from_trips) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)'), 0)::int,
+              round((sum(from_km) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)')
+                / nullif(sum(from_km_n) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)'), 0))::numeric, 1)
          FROM base
        ORDER BY 1, 2`, p);
 
@@ -2037,12 +2062,16 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          parseable area. One denominator for every share on the page. */
       pickups_all: totalRow?.pickups_all ?? 0,
       pickups_named: totalRow?.pickups_named ?? 0,
+      same_area: totalRow?.same_area ?? 0,
+      same_area_km: totalRow?.same_area_km ?? null,
+      revenue_per_km: totalRow?.revenue_per_km ?? null,
     };
     const corridors = rows.filter((r) => r.kind === 'corridor').map((r) => ({
       from_area: r.from_area, to_area: r.to_area, trips: r.trips, avg_km: r.avg_km,
       avg_min: r.avg_min, min_n: r.min_n, min_reported_n: r.min_reported_n,
       priced: r.priced, complimentary: r.complimentary,
-      avg_fare: r.avg_fare, platforms: r.platforms,
+      avg_fare: r.avg_fare, gross: r.gross, revenue_per_km: r.revenue_per_km, rate_n: r.rate_n,
+      platforms: r.platforms,
     }));
     const origins = rows.filter((r) => r.kind === 'origin').map((r) => ({
       area: r.from_area, trips: r.trips, morning: r.morning, evening: r.evening, avg_km: r.avg_km,

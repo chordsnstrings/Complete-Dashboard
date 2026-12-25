@@ -1407,7 +1407,11 @@ export function heatmap(host, rows, opts = {}) {
    on .sc-dot and .sc-ref; the old skin draws exactly what it drew. */
 export function scatter(host, data, opts = {}) {
   const { x, y, label, xLabel, yLabel, onClick,
-    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null } = opts;
+    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null,
+    /* tag(d) → a number or a letter printed on a disc beside that dot, or
+       nothing. For the few a reader must be able to name without hovering; the
+       caller picks them and prints the key. */
+    tag = null } = opts;
   host.innerHTML = '';
   if (!data.length) return empty(host);
   const form = markForm();
@@ -1454,6 +1458,7 @@ export function scatter(host, data, opts = {}) {
       x2: over > 1 ? pl + iw / over : pl + iw, y2: pt + ih - ih * Math.min(1, over),
       stroke: 'var(--grey)', 'stroke-width': 1, 'stroke-dasharray': '4 3', class: 'sc-ref' }));
   }
+  const tags = [];
   data.forEach((d) => {
     if (!Number.isFinite(+d[x]) || !Number.isFinite(+d[y])) return;
     const cx = pl + iw * (+d[x]) / xTop, cy = pt + ih - ih * (+d[y]) / yTop;
@@ -1461,6 +1466,32 @@ export function scatter(host, data, opts = {}) {
       class: 'sc-dot' });
     interactive(c, `${esc(d[label])} — ${xLabel}: <b>${xFmt(d[x])}</b>, ${yLabel}: <b>${yFmt(d[y])}</b>`, onClick && (() => onClick(d)));
     svg.append(c);
+    if (tag && tag(d)) tags.push({ cx, cy, words: String(tag(d)) });
+  });
+  /* Each tag is a numbered disc joined to its dot by a hairline, put at the
+     nearest place clear of the dots and of the other discs: beside a dot in a
+     crowd, a bare digit was lost among its neighbours. */
+  const spots = data.filter((d) => Number.isFinite(+d[x]) && Number.isFinite(+d[y]))
+    .map((d) => ({ cx: pl + iw * (+d[x]) / xTop, cy: pt + ih - ih * (+d[y]) / yTop }));
+  const put = [];
+  const clear = (px, py, list, r) => list.every((p) => Math.hypot(p.cx - px, p.cy - py) >= r);
+  tags.forEach(({ cx, cy, words }) => {
+    let best = null;
+    for (const far of [18, 28, 40, 54, 70]) {
+      for (const deg of [-90, -60, -120, -30, -150, 0, 180, 30, 60, 90, 120, 150]) {
+        const px = cx + far * Math.cos(deg * Math.PI / 180), py = cy + far * Math.sin(deg * Math.PI / 180);
+        if (px < pl + 10 || px > W - pr - 10 || py < pt + 10 || py > pt + ih - 10) continue;
+        if (!clear(px, py, put, 19) || !clear(px, py, spots, 13)) continue;
+        best = { cx: px, cy: py }; break;
+      }
+      if (best) break;
+    }
+    if (!best) return;
+    put.push(best);
+    const n = txt(best.cx, best.cy + 3.5, words, 'axis sc-tag', 'middle');
+    n.style.fill = 'var(--surface)';
+    svg.append(mk('line', { x1: cx, y1: cy, x2: best.cx, y2: best.cy, stroke: 'var(--grey)', 'stroke-width': 1 }),
+      mk('circle', { cx: best.cx, cy: best.cy, r: 8, fill: 'var(--ink)', class: 'sc-tag-disc' }), n);
   });
   svg.append(txt(pl + iw / 2, H - 8, xLabel, 'axis', 'middle'));
   if (yLabel) {

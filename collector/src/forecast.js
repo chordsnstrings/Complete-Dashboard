@@ -168,10 +168,9 @@ export function forecastMonths(months, { horizon = 12, metric = 'trips' } = {}) 
       ok: false,
       reason: whole === 0
         ? 'No complete month of data to forecast from. A month the record starts or ends inside is '
-          + 'short by construction, and fitting one as though it were whole understates every month after it.'
-        : `Only ${usable.length} complete month(s) describe the current regime. Three is the minimum `
-          + 'this will fit a line through, because two points always fit one perfectly and say nothing '
-          + 'about the scatter around it.',
+          + 'missing days, and using it as a whole month would make every later month too low.'
+        : `Only ${usable.length} complete ${usable.length === 1 ? 'month has' : 'months have'} passed since the last sharp change. Three is the minimum `
+          + 'for a trend: two points always sit on one line and say nothing about how far off it can be.',
       break: win.cut, months_used: usable.map((m) => m.m),
       months_excluded: win.excluded.map((m) => m.m),
     };

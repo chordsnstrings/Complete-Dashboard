@@ -71,12 +71,15 @@ export function sparkOf(series, { failed = false, refused = null, withheld = nul
   const v = (series.points || []).map((p) => (p.v == null || !Number.isFinite(Number(p.v)) ? null : Number(p.v)));
   const measured = v.filter((x) => x != null).length;
   if (measured >= 2) return v;
-  const why = gapReasons(series)[0]?.why;
+  const { why, count } = gapReasons(series)[0] || {};
   const noun = NOUN[series.grain] || 'point';
   if (measured === 1) {
     return `${lead} Only one ${noun} in this span is measured, and a line needs two${why ? ` — the rest: ${why}` : ''}.`;
   }
-  return `${lead} ${sentence(why || `no ${noun} in this span is measured`)}`;
+  /* A reason is written of one day, so it is said of so many days: "Uber gave no
+     online time for anybody on this day" stood under today's own count of
+     drivers who had come online (review, 2026-12-25). */
+  return `${lead} ${why ? sentence(`${count} ${count === 1 ? noun : `${noun}s`}: ${why}`) : sentence(`no ${noun} in this span is measured`)}`;
 }
 
 /** The line's own caption, for the tile's tooltip and its screen-reader label:

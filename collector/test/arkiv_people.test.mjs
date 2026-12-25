@@ -614,6 +614,73 @@ if (want('driver-unauthorized')) {
   }
 }
 
+/* ══ #online-hours ════════════════════════════════════════════════════════
+   The side stage's page (2026-12-25). Its server half is
+   test/online_hours.test.mjs. REVERSION (run that day, with onlinehours.js of
+   baff321 back): 17 of the 19 here fail; the two that stay are the sideways
+   scroll at 390 and "no page error". */
+if (want('online-hours')) {
+  console.log('\n#online-hours');
+  const h1 = (v) => (+v).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const hh = (h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`;
+  /* One day half in the live feed: 741.1 hours of which 529.9 are confirmed,
+     the audit's own pair, whatever the clock says when this runs. */
+  const people = [['Test Driver One', 0], ['Test Driver Two', 1], [null, 2]].map(([name, i]) => ({ driver_ext_id: `acc-${i}`, name, fleet_id: 'ecosine',
+    minutes: Array.from({ length: 24 }, (_, h) => (h >= 8 + i && h < 18 ? 60 : 0)), live: Array.from({ length: 24 }, (_, h) => h >= 16 && h < 18),
+    total_min: (10 - i) * 60, first_hour: 8 + i, last_hour: 17, first_at: i === 2 ? null : `2026-12-24T0${8 + i - 4}:12:00+00:00`, last_at: '2026-12-24T13:55:00Z', online_now: i === 0, on_trip_min: 90 }));
+  const hours = Array.from({ length: 24 }, (_, h) => {
+    if (h >= 18) return { hour: h, state: 'future', drivers: null, online_h: null, live_h: 0, avg_online: null, measured_min: 0, confirmed_h: null, trips: null, on_trip_h: null };
+    const live = h >= 16, n = h < 8 ? 0 : h === 17 ? 79 : 40 + h;
+    return { hour: h, state: h === 16 ? 'recorded+live' : live ? 'live' : 'recorded', drivers: n, online_h: n * 0.9, live_h: live ? n * 0.5 : 0, avg_online: n * 0.9, measured_min: 60,
+      confirmed_h: h < 17 ? n * 0.4 : null, trips: h < 17 ? 9 : null, on_trip_h: h < 17 ? n * 0.1 : null };
+  });
+  const day = (_q, real) => ({ ...real, hours, drivers: people, absent_why: null, confirmed_to: '2026-12-24T12:18:00Z', timeline_to: '2026-12-24T12:18:00Z',
+    totals: { drivers: 84, online_h: 741.1, confirmed_h: 529.9, provisional_h: 211.2, trips: 153, on_trip_h: 180.2, utilization_pct: 34, peak_hour: 17, peak_drivers: 79 } });
+  const { ctx, page, answer } = await open('arkiv', 'online-hours', { fixtures: { '/api/online/hours': day } });
+  await page.waitForFunction(() => document.querySelector('.oh-range tbody tr'), null, { timeout: 15000 }).catch(() => {});
+  const s = await shape(page);
+  const R = answer('/api/online/hours/range');
+  const claim = await txtOf(page, '#view .cband .vdct-claim');
+  check('the first line answers: how many came online, the peak and when, the hours so far',
+    /84 Uber accounts came online\. The peak was 79 at 17:00–18:00, with 741\.1 hours online so far/.test(claim), claim);
+  check('one figure with its split: 529.9 confirmed + 211.2 provisional', s.values['Online Hours'] === '741.1 h'
+    && s.subs['Online Hours'] === '529.9 confirmed + 211.2 provisional', JSON.stringify(s.subs));
+  check('a peak that rests on the live feed says it is provisional', s.values['Peak hour'] === '17:00–18:00' && /79 accounts online, provisional/.test(s.subs['Peak hour']), s.subs['Peak hour']);
+  check('the hero counts accounts and says so', s.hero === 'Uber accounts online' && /two accounts counts twice/.test(s.subs[s.hero]), JSON.stringify([s.hero, s.subs[s.hero]]));
+  check('Utilization is over the confirmed hours', s.values.Utilization === '34%' && s.subs.Utilization.startsWith('180.2 of 529.9 confirmed hours'), s.subs.Utilization);
+  const ch = await txtOf(page, '[data-panel="oh-chart"]');
+  check('the chart says what solid and hatched mean, and what its axis is', /solid: confirmed by Uber/.test(ch) && /hatched: provisional, from the live feed/.test(ch) && /Up the side: accounts online/.test(ch), ch.slice(0, 200));
+  const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="oh-hours"] table'); const x = (n) => n.innerText.replace(/\s+/g, ' ').trim();
+    return { heads: [...t.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)), foot: [...t.querySelectorAll('tfoot tr > *')].map(x) }; });
+  check('each hour: one column of hours, the trips and the time on them, and its source in a reader\'s words', JSON.stringify(T.heads)
+    === JSON.stringify(['Hour', 'Uber accounts online', 'Online Hours (h)', 'Trips completed', 'Hours on a trip (h)', 'Utilization', 'Source']), JSON.stringify(T.heads));
+  check('…Confirmed, Mixed, Provisional', T.rows[8][6] === 'Confirmed' && T.rows[16][6] === 'Mixed' && T.rows[17][6] === 'Provisional', JSON.stringify([T.rows[8], T.rows[16], T.rows[17]]));
+  check('…a provisional hour has no trips and no Utilization, not a zero', T.rows[17].slice(3, 6).every((x) => x === '—'), JSON.stringify(T.rows[17]));
+  check('…and the last row is the day', T.foot[2] === '741.1' && T.foot[3] === '153' && T.foot[5] === '34%', JSON.stringify(T.foot));
+  const P = await page.evaluate(() => [...document.querySelectorAll('.oh-grid tbody tr')].map((r) => [...r.cells].slice(0, 5).map((c) => c.innerText.trim())));
+  check('every account: first and last online to the minute, time on a trip, "online now" for the ones who are',
+    JSON.stringify(P[0]) === JSON.stringify(['Test Driver One', '10.0', '1.5', '08:12', 'online now']) && P[1][3] === '09:12' && P[1][4] === '17:55', JSON.stringify(P));
+  check('…and the hour alone where the minute is not held', P[2][0] === 'unnamed account' && P[2][3] === '10:00', JSON.stringify(P[2]));
+  const keys = await page.evaluate(() => [...document.querySelectorAll('#view .hm-key')].map((k) => k.textContent.replace(/\s+/g, ' ').trim()));
+  const max = Math.max(...R.days.flatMap((x) => x.drivers || [0]));
+  check('both grids say what a shade is worth', keys.length === 2 && /^0 ?60 min ?online in the hour$/.test(keys[0]) && new RegExp(`^0 ?${max} ?accounts online in the hour$`).test(keys[1]), JSON.stringify(keys));
+  const D = await page.evaluate(() => ({ heads: [...document.querySelectorAll('.oh-range thead th')].slice(0, 3).map((x) => x.innerText.trim()),
+    first: [...document.querySelector('.oh-range tbody tr').cells].slice(0, 3).map((x) => x.innerText.trim()),
+    foot: [...document.querySelectorAll('.oh-range tfoot tr')].map((r) => [...r.cells].slice(0, 3).map((x) => x.innerText.replace(/\s+/g, ' ').trim())) }));
+  const whole = R.days.filter((x) => x.drivers && x.complete), week = whole.slice(-7), mean = (f) => h1(week.reduce((a, x) => a + f(x), 0) / week.length);
+  check('the days: units in the headings, and an unfinished day says how far it is confirmed', JSON.stringify(D.heads) === JSON.stringify(['Day', 'Peak drivers online', 'Online Hours (h)'])
+    && /confirmed to \d\d:\d\d$/.test(D.first[2]), JSON.stringify(D));
+  check('…and an average week', JSON.stringify(D.foot[0]) === JSON.stringify(['Average, last 7 whole days', mean((x) => x.peak), mean((x) => x.total_h)]), JSON.stringify(D.foot));
+  const txt = await txtOf(page, '#view');
+  check('no "timeline", no "driver-hours", no "live feed" as a source', !/driver-hours|timeline \+ live|Timeline reached|Online at once/i.test(txt), (txt.match(/.{20}(driver-hours|Timeline reached|Online at once).{20}/i) || [])[0]);
+  const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+  check('† confirmed up to when, and the platforms that never say', !!ab['Confirmed up to']?.fig && !!ab['Online on the other platforms']?.none, JSON.stringify(s.abs));
+  await ctx.close();
+  const ph = await open('arkiv', 'online-hours', { width: 390, fixtures: { '/api/online/hours': day } });
+  check('#online-hours at 390: nothing scrolls sideways', (await shape(ph.page)).overflowX <= 0);
+  await ph.ctx.close();
+}
+
 /* ══ #online-time ═════════════════════════════════════════════════════════ */
 if (want('online-time')) {
   console.log('\n#online-time');
@@ -625,35 +692,72 @@ if (want('online-time')) {
     const s = await shape(page);
     const d = answer('/api/online-time');
     const t = d.totals;
-    check('00: late the hero, the four verdict tiles with their counts, the wait to a first job beside them',
-      s.hero === 'Late' && s.values.Late === (+t.late).toLocaleString('en-US') && s.values['On time'] === (+t.on_time).toLocaleString('en-US')
-      && s.labels.join('|') === 'Late|On time|Cannot be judged|Drove|Wait to a first job', JSON.stringify(s.values));
+    const n0 = (v) => (+v).toLocaleString('en-US');
+    const mins = d.rows.filter((r) => r.online_local && r.worked_first_local).map((r) => {
+      const [a, b] = [r.online_local, r.worked_first_local].map((x) => +x.slice(0, 2) * 60 + +x.slice(3)); return b - a; }).filter((x) => x >= 0).sort((a, b) => a - b);
+    const med = mins.length % 2 ? mins[(mins.length - 1) / 2] : (mins[mins.length / 2 - 1] + mins[mins.length / 2]) / 2;
+    const words = (m) => { const x = Math.round(m); return x >= 60 ? `${Math.floor(x / 60)} h${x % 60 ? ` ${x % 60} min` : ''}` : `${x} min`; };
+    /* The side stage, 2026-12-25. REVERSION (run that day, with onlinetime.js
+       of baff321 back): the first three checks fail and the block stops at the
+       fourth, whose table is not on the old page. */
+    check('00: who came online after the start is the hero; the other four beside it, nothing called late',
+      s.hero === 'Came online after 06:00' && s.values[s.hero] === n0(t.late) && s.values['Started on time'] === n0(t.on_time)
+      && s.values['Not judged'] === n0(t.unjudged) && s.values['Took a booking today'] === n0(t.worked) && s.values['Median wait to first booking'] === words(med)
+      && s.labels.length === 5, JSON.stringify(s.values));
+    check('…every sub-line whole: none is cut', Object.values(s.subs).every((x) => !/…/.test(x)) && s.subs['Not judged'] === 'each reason is counted below'
+      && s.subs['Took a booking today'] === `of ${n0(t.people - t.cannot_earn)} who could work`, JSON.stringify(s.subs));
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line answers the page\'s question', claim.startsWith(`${t.late ? `${n0(t.late)} driver${t.late === 1 ? '' : 's'}` : 'No driver'} came online after 06:00 today, ${n0(t.on_time)} started on time and ${n0(t.unjudged)} cannot be judged. The median wait for a first booking was ${words(med)}`), claim);
+    const G = await page.evaluate(() => { const p = document.querySelector('[data-panel="ot-groups"]'); const x = (n) => n.innerText.replace(/\s+/g, ' ').trim();
+      return { rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)), foot: [...p.querySelectorAll('tfoot tr > *')].map(x), txt: x(p) }; });
+    const num = (x) => Number(String(x).replace(/,/g, ''));
+    check('one table holds every driver once, and adds up to the drivers with an Uber account',
+      G.rows.reduce((a, r) => a + num(r[1]), 0) === t.people && num(G.foot[1]) === t.people, JSON.stringify(G));
+    check('…each reason for not judging is its own line', Object.entries(t.unjudged_by_basis).filter(([, v]) => v > 0).length === G.rows.filter((r) => /^Not judged: /.test(r[0])).length
+      && G.rows.some((r) => r[0] === 'Not judged: not allowed to work' && num(r[1]) === t.cannot_earn), JSON.stringify(G.rows));
+    check('…and the headcount says how the tiles\' three sets of people meet',
+      G.txt.includes(`${n0(t.people)} with an Uber account → ${n0(t.people - t.cannot_earn)} who could work → ${n0(t.worked)} took a booking today`), G.txt.slice(-300));
     const order = await page.evaluate(() => { const b = document.querySelector('#view .cband'); const p = [...document.querySelectorAll('#view .panel')][0];
       return { bandFirst: !!(b && p && (b.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)), pickers: !!p?.querySelector('input[type=date]') && !!p?.querySelector('input[type=time]') }; });
     check('the band leads; the day and start pickers stay in the page panel (the review\'s correction)', order.bandFirst && order.pickers, JSON.stringify(order));
-    const cells = await page.evaluate(() => { const t = [...document.querySelectorAll('#view table')].find((x) => /Online/.test(x.querySelector('thead')?.textContent || ''));
-      return t ? { pink: t.querySelectorAll('tbody .tag.bad').length, gaps: [...t.querySelectorAll('tbody .dlt')].map((x) => x.textContent.replace(/\s+/g, ' ')) } : null; });
-    const late = (d.rows || []).filter((r) => r.late && r.online_local).length;
-    check('a late start is a worded gap with glyph and sign, never a pink pill', cells && cells.pink === 0
-      && cells.gaps.length === late && cells.gaps.every((g) => /late/.test(g)), JSON.stringify(cells));
+    const cells = await page.evaluate(() => { const t = document.querySelector('[data-panel="ot-list"] table');
+      return { pink: t.querySelectorAll('tbody .tag.bad').length, arrows: t.querySelectorAll('tbody .dlt').length, gaps: [...t.querySelectorAll('tbody .ot-after')].map((x) => x.textContent.trim()),
+        heads: [...t.querySelectorAll('thead th')].map((x) => x.innerText.replace(/\s*[↑↓]$/, '').trim()), txt: t.innerText }; });
+    const after = (d.rows || []).filter((r) => r.late).sort((a, b) => b.online_minute - a.online_minute).map((r) => words(r.minutes_late));
+    check('how long after the start, in hours and in words: no arrow, no "late", no "worse"', cells.pink === 0 && cells.arrows === 0
+      && JSON.stringify(cells.gaps) === JSON.stringify(after) && !/late|worse/i.test(cells.txt), JSON.stringify([cells.gaps, after]));
+    check('the columns in a reader\'s words', JSON.stringify(cells.heads) === JSON.stringify(['Driver', 'Came online', 'After 06:00', 'First booking', 'Phone', 'Car', 'Area when they came online', 'Platform accounts']), JSON.stringify(cells.heads));
+    check('a car nobody saw the driver in says (probable), and the note under the table says what that is',
+      d.rows.some((r) => /not a car/.test(r.plate_basis || '')) && /\(probable\)/.test(cells.txt) && !/ \?(\s|$)/m.test(cells.txt), cells.txt.slice(0, 300));
+    const live = answer('/api/status/fleet').totals;
+    const liveTxt = await txtOf(page, '#view .lstat');
+    check('the live line reads as a sentence, with the share on a trip', liveTxt.includes(`Online now ${live.working} · on a trip ${live.ontrip} (${Math.round((live.ontrip / live.working) * 100)}%) · waiting ${live.online} · offline ${live.offline}`), liveTxt);
+    check('the line under the hero says what it counts', /^came online after 06:00, last 14 days$/.test(await txtOf(page, '#view .is-hero .t-s-cap')));
     const ch = await page.evaluate(() => [...document.querySelectorAll('#view table tbody td .pchip .sw')].map((x) => x.className.match(/ch-(\w+)/)?.[1]));
-    check('portals as swatch chips', ch.length > 0, String(ch.length));
+    check('platform accounts as swatch chips', ch.length > 0, String(ch.length));
     const waitTxt = await txtOf(page, '[data-panel="ot-wait"]');
-    check('§ online to a first job, from the same rows; nobody with no booking yet drawn as a wait', /came online and then took a booking/.test(waitTxt), waitTxt.slice(-200));
+    const waiting = d.rows.filter((r) => r.online_local && !r.worked_first_local).length;
+    check('§ the wait: its total, and the ones online with no booking yet beside it', waitTxt.includes(`Total ${mins.length} · online with no booking yet ${waiting}`), waitTxt.slice(-200));
+    const C = await page.evaluate(() => { const p = document.querySelector('[data-panel="ot-chan"]'); return { heads: [...p.querySelectorAll('thead th')].map((x) => x.innerText.trim()), foot: [...p.querySelectorAll('tfoot tr > *')].map((x) => x.innerText.trim()) }; });
+    check('§ by channel: the two counts named, and the last line is the tile\'s own figure',
+      JSON.stringify(C) === JSON.stringify({ heads: ['Channel', 'Drivers with an account', 'Took a booking today'], foot: ['Any channel, each driver once', String(d.rows.filter((r) => r.portals.length).length), n0(t.worked)] }), JSON.stringify(C));
     check('† four cells and the colophon naming the day and the start', s.abs.length === 4 && /start \d\d:\d\d/.test(s.colophon), JSON.stringify([s.abs.map((a) => a.label), s.colophon]));
     await ctx.close();
   }
   {
-    /* Two late starters (synthetic): each Online cell is its time and a
-       worded gap — "▲ +84 min late" — and no row carries the pink pill. */
+    /* Two starters after the time (synthetic), one of them the audit's own
+       751 minutes, on a past day: hours in words, and the day named. */
     let n = 0;
-    const lateF = (q, real) => ({ ...real, rows: (real.rows || []).map((r) => (r.online_local && n < 2
-      ? (n += 1, { ...r, late: true, minutes_late: n === 1 ? 84 : 12 }) : r)) });
+    const lateF = (q, real) => ({ ...real, rows: (real.rows || []).map((r) => (n < 2
+      ? (n += 1, { ...r, online_local: n === 1 ? '18:31' : '06:12', online_minute: n === 1 ? 1111 : 372, online_basis: 'reported', late: true, minutes_late: n === 1 ? 751 : 12 }) : r)) });
     const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/api/online-time': lateF } });
-    const cells = await page.evaluate(() => { const t = [...document.querySelectorAll('#view table')].find((x) => /Online/.test(x.querySelector('thead')?.textContent || ''));
-      return t ? { pink: t.querySelectorAll('tbody .tag.bad').length, gaps: [...t.querySelectorAll('tbody .dlt')].map((x) => x.textContent.replace(/\s+/g, '')) } : null; });
-    check('late starters: the gap in words with glyph and sign (+84 min late), no pink pill', cells && cells.pink === 0
-      && cells.gaps.length >= 1 && cells.gaps.every((g) => /late/.test(g)) && cells.gaps.some((g) => /▲\+84min.*late/.test(g)), JSON.stringify(cells));
+    const gaps = await page.evaluate(() => [...document.querySelectorAll('[data-panel="ot-list"] .ot-after')].map((x) => x.textContent));
+    check('751 minutes reads "12 h 31 min"', gaps.includes('12 h 31 min') && gaps.includes('12 min'), JSON.stringify(gaps));
+    n = 9;
+    await page.evaluate(() => { const i = document.querySelector('#view input[type=date]'); i.value = '2026-12-20'; i.dispatchEvent(new Event('change')); });
+    await page.waitForFunction(() => /20 Dec/.test(document.querySelector('.cband .vdct-claim')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    const past = await txtOf(page, '#view');
+    check('a past day is named, never "today", and has no live line', /took a booking on 20 Dec/i.test(past) && !/booking today|after 06:00 today/i.test(past) && !/Online now/.test(past), past.slice(0, 500));
     await ctx.close();
   }
   {
@@ -663,8 +767,8 @@ if (want('online-time')) {
     const noStart = (q, real) => ({ ...real, expected_start: null, start_why: 'no expected start could be read from the request' });
     const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/api/online-time': noStart } });
     const s = await shape(page);
-    check('no start time: Late and On time ABSENT with the endpoint\'s own reason', s.na.Late === 'no expected start could be read from the request'
-      && s.na['On time'] === 'no expected start could be read from the request', JSON.stringify(s.na));
+    check('no start time: both verdict tiles ABSENT with the endpoint\'s own reason', s.na['Came online after the start time'] === 'no expected start could be read from the request'
+      && s.na['Started on time'] === 'no expected start could be read from the request', JSON.stringify(s.na));
     await ctx.close();
   }
   {

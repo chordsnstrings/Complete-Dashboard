@@ -1968,6 +1968,7 @@ app.get('/api/status/driver', (req, r) => {
    the hours after the timeline's last run (3 h ago) are the live feed's, and
    the hours not yet reached are future. A day before 28 Jul 2026 is absent
    with its reason. */
+const sumMin = (people, live) => people.reduce((a, p) => a + p.minutes.reduce((x, m, h) => x + (p.live[h] === live ? m : 0), 0), 0);
 const OH_SHAPE = [3, 2, 2, 1, 1, 2, 4, 7, 9, 10, 11, 11, 10, 10, 11, 12, 12, 11, 10, 9, 8, 7, 5, 4];
 app.get('/api/online/hours', (req, r) => {
   const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
@@ -1984,19 +1985,26 @@ app.get('/api/online/hours', (req, r) => {
     });
     const live = minutes.map((m, h) => m > 0 && d0 + h * 3600e3 >= toMs);
     const on = minutes.map((m, h) => (m > 0 ? h : -1)).filter((h) => h >= 0);
+    const at = (h, m) => new Date(d0 + h * 3600e3 + m * 60000).toISOString();
+    const conf = minutes.reduce((a, m, h) => a + (live[h] ? 0 : m), 0);
     return { driver_ext_id: `drv-${i}`, name, fleet_id: i % 3 ? 'ecosine' : 'egari', minutes, live,
+      first_at: on.length ? at(on[0], 7 + i) : null, last_at: on.length ? at(on[on.length - 1], 41 + i) : null,
+      online_now: false, on_trip_min: Math.round(conf * (0.2 + (i % 4) * 0.08)),
       total_min: minutes.reduce((a, b) => a + b, 0), first_hour: on.length ? on[0] : -1, last_hour: on.length ? on[on.length - 1] : -1 };
   }).filter((p) => !req.query.fleet || p.fleet_id === req.query.fleet);
   const hours = OH_SHAPE.map((_, h) => {
     const hs = d0 + h * 3600e3;
-    if (hs >= now) return { hour: h, state: 'future', drivers: null, drivers_live_only: 0, online_h: null, live_h: 0, avg_online: null, measured_min: 0 };
+    if (hs >= now) return { hour: h, state: 'future', drivers: null, drivers_live_only: 0, online_h: null, live_h: 0, avg_online: null, measured_min: 0, confirmed_h: null, trips: null, on_trip_h: null };
     const mins = people.reduce((a, p) => a + p.minutes[h], 0);
     const liveMins = people.reduce((a, p) => a + (p.live[h] ? p.minutes[h] : 0), 0);
     const drv = people.filter((p) => p.minutes[h] > 0).length;
     const isLive = hs + 3600e3 > toMs;
     return { hour: h, state: isLive ? (hs < toMs ? 'recorded+live' : 'live') : 'recorded', drivers: drv,
       drivers_live_only: isLive && hs >= toMs ? drv : 0, online_h: Math.round(mins / 6) / 10, live_h: Math.round(liveMins / 6) / 10,
-      avg_online: Math.round(mins / 6) / 10, measured_min: 60 };
+      avg_online: Math.round(mins / 6) / 10, measured_min: 60,
+      confirmed_h: hs < toMs ? Math.round((mins - liveMins) / 6) / 10 : null,
+      trips: hs < toMs ? Math.round((mins - liveMins) / 95) : null,
+      on_trip_h: hs < toMs ? Math.round((mins - liveMins) * 0.31 / 6) / 10 : null };
   });
   const past = hours.filter((h) => h.drivers != null);
   const peak = past.reduce((b, x) => (b == null || x.drivers > b.drivers ? x : b), null);
@@ -2008,8 +2016,11 @@ app.get('/api/online/hours', (req, r) => {
     recorded_to: new Date(toMs).toISOString(), built_at: new Date(toMs + 5 * 60000).toISOString(), built_from: '1900-01-01',
     live_from: day === today ? new Date(toMs).toISOString() : null, live_to: day === today ? new Date(now).toISOString() : null,
     hours, drivers: people.sort((a, b) => b.total_min - a.total_min),
+    confirmed_to: before ? null : new Date(Math.min(toMs, d0 + 864e5)).toISOString(),
     totals: { drivers: people.filter((p) => p.total_min > 0).length,
       online_h: Math.round(people.reduce((a, p) => a + p.total_min, 0) / 6) / 10,
+      confirmed_h: Math.round(sumMin(people, false) / 6) / 10, provisional_h: Math.round(sumMin(people, true) / 6) / 10,
+      trips: past.reduce((a, h) => a + (h.trips || 0), 0), on_trip_h: Math.round(sumMin(people, false) * 0.31 / 6) / 10, utilization_pct: people.length ? 31 : null,
       peak_hour: peak && peak.drivers ? peak.hour : null, peak_drivers: peak ? peak.drivers : 0 },
     absent_why: before ? 'Uber\u2019s timeline is held from 28 July 2026; the days before it were never collected and Uber no longer answers for them' : null,
     basis: 'Online means ONLINE or on a trip on Uber, from Uber\u2019s own timeline of each account.',
@@ -3893,7 +3904,7 @@ app.get('/api/history', (req, r) => {
         return p;
       }
       if (i === 3) {
-        p.why = m === 'late' ? 'no Uber account has an online event on this day — the timeline did not reach it, so nobody can be judged late or on time'
+        p.why = m === 'late' ? 'Uber gave no online time for anybody on this day, so nobody can be judged'
           : m === 'money' ? 'bookings this week, and no statement or priced fare covers them yet'
             : 'no booking channel reported anything on this day';
         /* The count rides beside the sentence, as the route sends it. */
@@ -4054,7 +4065,8 @@ app.get('/api/optimise', (req, r) => {
   }
   waits.sort((a, b) => b.idle_h - a.idle_h);
   const placed = slots.reduce((a, s) => a + s.pickups, 0);
-  const gap = moves.reduce((a, s) => a + Math.max(0, s.gap), 0);
+  /* Over every area and hour, as the route counts it (not the 40 listed). */
+  const gap = slots.reduce((a, s) => a + Math.max(0, s.gap), 0);
   r.json({
     window: [req.query.from || '2026-07-30', req.query.to || '2026-08-29'],
     areas_seen: AREAS.length, slots_seen: slots.length,
@@ -5206,8 +5218,9 @@ app.get('/api/geo/corridors', (_, r) => {
      the WHOLE window, so pickups_named (3,180 over 63 areas) is larger than
      the 2,670 in the ten origin rows below. */
   totals: { corridors_3plus: 47, corridors_all: 210, origins_all: 63,
-    pickups_all: 3780, pickups_named: 3180 },
-  shown: 60, truncated: true, origins_shown: 40, origins_truncated: true,
+    pickups_all: 3780, pickups_named: 3180,
+    same_area: 412, same_area_km: '6.4', revenue_per_km: '7.10' },
+  shown: 40, truncated: true, origins_shown: 40, origins_truncated: true,
     /* The tiles and the origins panel are a roll-up of the same aggregate the
        corridor list needs, so they can be asked for on their own — cold at 365
        days the live endpoint measured 8.45s and the page 7.9-14.4s of one
@@ -5246,8 +5259,16 @@ app.get('/api/geo/corridors', (_, r) => {
         avg_km: 8 + j * 4, avg_min: 18 + j * 7,
         min_n: Math.max(1, Math.round(trips * ((i + j) % 4 === 0 ? 0.2 : 0.8))), min_reported_n: 0,
         priced: (i + j) % 3 ? 0 : 20, complimentary: (i + j) % 5 === 0 ? 1 : 0,
-        avg_fare: (i + j) % 3 ? null : 96 + j * 12, platforms: ['uber', 'fms'] };
-    })).filter((c) => c.from_area !== c.to_area),
+        avg_fare: (i + j) % 3 ? null : 96 + j * 12,
+        /* The fare sum avg_fare is the mean of, and the rate over the same
+           bookings (every priced one here carries its distance). */
+        gross: (i + j) % 3 ? null : String((20 * (96 + j * 12)).toFixed(2)),
+        revenue_per_km: (i + j) % 3 ? null : String(((96 + j * 12) / (8 + j * 4)).toFixed(2)),
+        rate_n: (i + j) % 3 ? 0 : 20, platforms: ['uber', 'hotel'] };
+    /* Routes that start and end in one area are real and among the busiest on
+       the live fleet; the fixture filtered them out, so the panel about them
+       drew its empty state on every run. */
+    })),
     /* The unnamed bucket is a real origin row on the live endpoint and the
        largest one — 2,112 of 13,536 pickups on production — and the page has a
        tile and a caption that exist only to state it. Without it here the
@@ -7555,29 +7576,28 @@ app.get('/api/online-time', (req, r) => {
           ? 'The driver was already online when the day began — the shift started before midnight, '
             + 'so this day has no start time of its own.'
           : basis === 'awaiting_feed'
-            ? 'This driver took a trip, and no online event has arrived for the day yet. Trips land '
-              + 'every half hour and the timeline every three hours, so the two run on different '
-              + 'clocks. It fills in on the next pass; it is not evidence about the driver.'
+            ? 'This driver took a booking, and Uber\u2019s record of when they came online has not '
+              + 'arrived yet. Bookings arrive every half hour and that record every three hours, so '
+              + 'the two run on different clocks. It fills in by itself; it is not evidence about the driver.'
             : basis === 'cannot_earn'
               ? 'Uber turned this application down. This account is not coming online, now or '
                 + 'later, and it should not be on a call list at all.'
               : basis === 'absent'
-                ? 'Uber was asked about every driver on the roster for this day — the '
-                  + 'whole-roster sweep of 2026-08-27 covered it — and returned no online '
-                  + 'event for this person. They did not come online.'
+                ? 'Uber was asked about every driver on the books for this day (the full check of '
+                  + '27 Aug covered it) and has no online time for this driver. They did not come online.'
                 : basis === 'worked_elsewhere'
-                ? 'No Uber online event for this day, and none is expected: this driver worked '
-                  + 'Hotel, which reports finished trips and never publishes when somebody came '
-                  + `online. The first of their ${trips} trips was at ${hhmm(workedMin)}, so they `
+                ? 'Uber has no online time for this driver on this day, and none is expected: they worked '
+                  + 'Hotel, and that channel never says when somebody comes '
+                  + `online. The first of their ${trips} bookings was at ${hhmm(workedMin)}, so they `
                   + 'were online at or before then — a trip cannot be given to a driver who is not.'
                   + (raw === 'worked_late'
                     ? ' That is after the start you set, which does not make them late: a driver '
                       + 'online from first thing who is offered nothing until midday has the same '
-                      + 'first trip as one who started at midday. It is not judged either way.'
+                      + 'first booking as one who started at midday. They are not judged either way.'
                     : '')
-                : 'Uber was never asked about this driver. The timeline is only requested for people who '
-              + 'took a trip in the previous two days, and this person took none — so we hold no '
-              + 'evidence either way, and none is coming until somebody runs the roster sweep.',
+                : 'Uber was never asked about this driver for this day, so there is no evidence either way. '
+              + 'Every driver is checked every three hours for the last two days and once a week for the '
+              + 'last thirty, so a recent day fills in by itself.',
       first_trip_at: trips ? `${day}T${hhmm((min ?? 330) + 40)}:00+04:00` : null,
       first_trip_local: trips ? hhmm((min ?? 330) + 40) : null,
       trips,
@@ -7591,7 +7611,7 @@ app.get('/api/online-time', (req, r) => {
           : (workedMin != null && workedMin <= startMin ? 'first_trip' : null),
       plate: plates[i % plates.length],
       plate_basis: basis === 'not_asked'
-        ? 'attached on the Uber roster — not a car we saw them drive today' : 'held that day',
+        ? 'the car Uber lists for this driver — not a car anybody saw them in on this day' : 'held that day',
       phone: i % 11 === 7 ? null : `+9715${String(1000000 + i * 7919).slice(0, 7)}`,
       portals: i % 3 === 0 ? ['uber'] : i % 3 === 1 ? ['hotel', 'uber'] : ['bolt', 'uber', 'yango'],
       where: basis === 'reported' && i % 9 !== 8
@@ -7637,9 +7657,9 @@ app.get('/api/online-time', (req, r) => {
          anything. A fixture whose shape differs from the endpoint's is a
          fixture that green-lights a rendering bug. */
       last_run_at: new Date(Date.now() - 95 * 6e4).toISOString(),
-      note: 'Uber\u2019s timeline runs every three hours and asks about every driver on the '
-        + 'roster, not only those who took a trip. A day no pass has reached yet renders as not '
-        + 'asked rather than as absent.',
+      note: 'Uber\u2019s record of who came online is read every three hours, for every driver on the '
+        + 'books and not only those who took a booking. A driver it has not reached for this day '
+        + 'reads \u201cnot checked yet\u201d.',
       roster_swept_at: new Date(Date.now() - 5 * 36e5).toISOString(),
     },
   });
@@ -8386,12 +8406,12 @@ app.get('/api/forecast', (req, r) => {
         reason: 'No booking was collected for 2024-09; the record begins after it.' },
       { m: '2026-01', ly_m: '2025-01', partial: false, trips: 21890, ly_trips: 3120,
         vehicles: 77, ly_vehicles: 41, comparable: 'no', ratio: 7.016,
-        reason: 'These are not two readings of the same business: uber carried 86.1% of this month '
-          + 'and carried nothing in 2025-01. A percentage change across that is a fact about when '
-          + 'collection started, not about the fleet.' },
+        reason: 'The two months are not the same platforms: uber carried 86.1% of this month '
+          + 'and carried nothing in 2025-01. A change between them would show when collecting began, '
+          + 'not how the fleet did.' },
       { m: '2026-02', ly_m: '2025-02', partial: false, trips: 19511, ly_trips: 2960,
         vehicles: 76, ly_vehicles: 40, comparable: 'no', ratio: 6.592,
-        reason: 'These are not two readings of the same business: uber carried 85.4% of this month '
+        reason: 'The two months are not the same platforms: uber carried 85.4% of this month '
           + 'and carried nothing in 2025-02.' },
       { m: '2026-05', ly_m: '2025-05', partial: false, trips: 10042, ly_trips: 12980,
         vehicles: 61, ly_vehicles: 74, drivers: 57, ly_drivers: 70,
@@ -8412,9 +8432,8 @@ app.get('/api/forecast', (req, r) => {
         per_vehicle: 182.9, ly_per_vehicle: 173.5,
         comparable: 'partly', like_platforms: ['bolt', 'uber'], like_ratio: 0.9903,
         new_channels: [{ platform: 'hotel', trips: 653 }],
-        reason: 'hotel runs in one of these months and not the other, which is 4.8% of the larger '
-          + 'side. The ratio below is taken over the channels both months carry (bolt, uber); the '
-          + 'rest is reported separately.',
+        reason: 'hotel ran in only one of these two months, 4.8% of the larger one. The change over the '
+          + 'platforms both months have (bolt, uber) is given beside the change of the totals.',
         split: { vehicle_pct: -1.3, intensity_pct: 5.5, total_pct: 4.1,
           led_by: 'work per vehicle' } },
       { m: '2026-08', ly_m: '2025-08', partial: true, trips: 11278, ly_trips: 10740,
@@ -8436,9 +8455,9 @@ app.get('/api/forecast', (req, r) => {
       k: 3, ratio: 0.9370, ratio_sd: 0.1454, ratio_low: 0.2148, ratio_high: 1.6592,
       t_multiplier: 4.30, vehicle_ratio: 0.8800, intensity_ratio: 1.0855, intensity_sd: 0.1625,
       months_rejected: [
-        { m: '2026-01', ly_m: '2025-01', reason: 'These are not two readings of the same business: '
+        { m: '2026-01', ly_m: '2025-01', reason: 'The two months are not the same platforms: '
           + 'uber carried 86.1% of this month and carried nothing in 2025-01.' },
-        { m: '2026-02', ly_m: '2025-02', reason: 'These are not two readings of the same business: '
+        { m: '2026-02', ly_m: '2025-02', reason: 'The two months are not the same platforms: '
           + 'uber carried 85.4% of this month and carried nothing in 2025-02.' },
       ],
       forecast: [
@@ -8539,7 +8558,8 @@ app.get('/api/forecast', (req, r) => {
     calendar: {
       model: 'GLM 5.2 (glm-5-2-260617) on BytePlus ModelArk', generated: '2026-09-22',
       checked: 'The Islamic dates were checked against UAE press reporting of the expected 2027 '
-        + 'dates. An earlier run on a different model returned dates a year stale.',
+        + 'dates.',
+      earlier_run: 'An earlier run on a different model returned dates a year stale.',
       warning: 'Named by a language model, not measured. No figure on this page is adjusted by it.',
       months: [
         { m: '2026-09', direction: 'up', events: ['GITEX Global (expected ~12-16 Oct 2026)'],
@@ -8764,6 +8784,9 @@ app.get('/api/capacity', (_, r) => {
     ok: true, target_month: '2026-09', target_bookings: 9200, target_low: 6800, target_high: 11600,
     forecast_kind: 'forecast', window_days: 84,
     observed_bookings: cells.reduce((a, c) => a + c.observed_bookings, 0),
+    /* An average week of the window: api/capacity_routes.js `week`. */
+    week: (() => { const h = cells.reduce((a, c) => a + c.drivers_per_occurrence * c.occurrences_observed, 0) / 12;
+      return { drivers: 40, driver_hours: +h.toFixed(1), hours_per_driver: +(h / 40).toFixed(1) }; })(),
     cells, shortfall: short.slice(0, 20), surplus: spare.slice(0, 20),
     totals: { drivers_needed_peak: Math.max(...cells.map((c) => c.drivers_needed)).toFixed(1),
       /* Smallest drivers-needed ÷ drivers-present over the grid. drivers_needed
@@ -8775,9 +8798,8 @@ app.get('/api/capacity', (_, r) => {
       min_need_ratio: +Math.min(...cells.filter((c) => c.drivers_per_occurrence > 0)
         .map((c) => c.drivers_needed / c.drivers_per_occurrence)).toFixed(3),
       cells_short: short.length, cells_spare: spare.length, cells_thin: cells.filter((c) => c.thin).length },
-    caveat: 'A driver’s throughput in an hour is a MEASUREMENT of what happened under whatever demand there '
-      + 'was, not a capacity. A quiet hour makes its drivers look unproductive and a frantic one makes them '
-      + 'look heroic, so "drivers needed" is the division and nothing more.',
+    caveat: 'Drivers needed is the bookings expected in an hour divided by what that hour\u2019s own drivers have been doing. '
+      + 'It is not a limit on what a driver can do: a quiet hour makes its drivers look slow, and a busy one makes them look fast.',
   });
 });
 

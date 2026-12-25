@@ -314,10 +314,18 @@ if (run(3)) {
   check('To the bank’s statement keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
     /Our own figure for the week it settles/.test(wire) && /AED 217\.57/.test(wire), wire.slice(0, 140));
   await p.open('online-time');
-  const dense = await p.page.evaluate(() => [...document.querySelectorAll('.m-stat .s')]
+  /* The screen's own dense line went to a list of its own on 2026-12-25 (side
+     stage), and no other phone tile carries one, so the rule is held on a
+     line put into a real tile and the page's own pass run over it again. */
+  const dense = await p.page.evaluate(async () => {
+    const s0 = document.querySelector('.m-stat .s');
+    s0.removeAttribute('data-fx'); s0.textContent = '1 already on · 1 not in yet · 1 not asked · 1 cannot earn · 1 no event';
+    const F = await import('/m/focus-m.js');
+    F.markDeck(document.querySelector('.m-deck'));
+    return [...document.querySelectorAll('.m-stat .s')]
     .filter((s) => (s.textContent.match(/\d[\d,]*(?:\.\d+)?/g) || []).length >= 5)
-    .map((s) => ({ fx: s.dataset.fx, text: s.textContent.slice(0, 40) })));
-  check('a tile line that is mostly figures stays whole (Online time: "1 already on · 1 not in yet · …")',
+    .map((s) => ({ fx: s.dataset.fx, text: s.textContent.slice(0, 40) })); });
+  check('a tile line that is mostly figures stays whole ("1 already on · 1 not in yet · …")',
     dense.length > 0 && dense.every((d) => d.fx === 'keep'), JSON.stringify(dense));
   await p.close();
   /* "The old skin's phone is never marked" was removed with the Classic

@@ -41,13 +41,14 @@ import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../targetpage.js';
 /* The three words the desktop page uses for the three states it refuses to
    colour. Imported rather than retyped — see the comment on GREY there. */
-import { GREY } from '../onlinetime.js';
+import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
-import { T } from '../terms.js';
+import { T, OPS, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
+import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
 
 export const TABS = [
   { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'target', 'overview', 'demand'] },
@@ -90,7 +91,7 @@ export function titleFor(view, param) {
     target: ['Today', `now, then ${WINDOW_NOTE()}`],
     money: ['Money', WINDOW_NOTE()],
     people: ['People', WINDOW_NOTE()],
-    'online-time': ['Online time', 'When each driver came online'],
+    'online-time': ['Late starts', 'Who came online after the start time'],
     /* Rendered by the desktop module through SCREENS.fallback, like every
        other People page without a phone screen of its own — but NAMED here,
        because a header reading "performance" is the router's word for the page
@@ -116,7 +117,13 @@ export function titleFor(view, param) {
     corporate: ['Hotels and companies', 'The hotel channel'],
     credentials: ['Credentials', 'Tested before they are stored'],
     analyst: ['Automated findings', 'Patterns the data confirms'],
-    optimise: ['Where cars wait', 'Where the next trip is'],
+    optimise: ['Where cars wait', 'And which cars to move'],
+    /* The menu's names for the five that open the message about wide screens. */
+    supply: ['Online time', 'Built for a bigger screen'],
+    forecast: ['Forecast', 'Built for a bigger screen'],
+    capacity: ['Driver cover', 'Built for a bigger screen'],
+    corridors: ['Routes', 'Built for a bigger screen'],
+    'online-hours': ['Online hours', 'Built for a bigger screen'],
     insights: ['Findings', 'Built for a bigger screen'],
     /* The one finding page, which the action list links straight into and
        which had no entry here at all — so a phone opening a finding got a
@@ -1510,7 +1517,7 @@ async function tripsScreen(deck, ctx) {
 async function more(deck) {
   deck.append(el('p', 'm-sec', 'Analyse'));
   rows(deck, [
-    row({ title: 'Where cars wait', sub: 'where the next trip is', value: '›', to: href('optimise') }),
+    row({ title: 'Where cars wait', sub: 'and which cars to move', value: '›', to: href('optimise') }),
     row({ title: 'Hotels and companies', sub: 'the hotel channel', value: '›', to: href('corporate') }),
     /* Under Analyse and not under "On the desktop", which is where a view with
        no phone screen goes. It has one now. */
@@ -2691,54 +2698,35 @@ async function credentials(deck, ctx) {
    the day nobody has been asked about yet. The desktop page prints all of it
    (onlinetime.js renderOnlineTime); the design puts it in the 00 band; the
    operator's rule is that the new UI adds what it has more of. So it is
-   added — in the desktop page's own words, repeated here because they are
-   built inside renderOnlineTime and cannot be imported (and
-   test/phone_arkiv.test.mjs fails if the two drift apart).
+   added, in the desktop page's words: the sentences themselves are
+   onlinetime.js's (notCheckedLine, feedLine, GREY), so the two builds cannot
+   drift apart.
 
-   Late is the STATEMENT's figure and is not repeated as a tile (ruling 7).
-   With no readable start time nothing is judged, and the tiles say so
-   rather than printing a zero. The call list below keeps its order, its
-   rows and its tel: links: this is added above it, nothing is moved out. */
+   How many came online after the start is the STATEMENT's figure and is not
+   repeated as a tile (ruling 7). With no readable start time nothing is
+   judged, and the tiles say so rather than printing a zero. The call list
+   below keeps its order, its rows and its tel: links. */
 function callListGlance(body, statement, d, judged) {
   const t = d.totals || {};
   body.insertBefore(secHead('00', 'At a glance',
-    `${d.day} · ${judged ? `against ${d.expected_start}` : 'no start time'}`), statement);
+    `${dayStr(`${d.day}T12:00:00`)} · ${judged ? `start ${d.expected_start}` : 'no start time'}`), statement);
+  const when = d.day === dubaiDay() ? 'today' : 'on this day';
+  const worked = t.worked ?? t.drove;
   stats(body, [
-    { label: 'On time', value: judged ? fmt(t.on_time ?? 0) : '—',
+    { label: 'Started on time', value: judged ? fmt(t.on_time ?? 0) : '\u2014',
       na: judged ? null : 'no start time to judge against',
-      tone: judged && t.on_time ? 'good' : null,
       sub: judged
-        ? `online by ${d.expected_start}`
-          + (t.on_time_by_trip ? ` · ${fmt(t.on_time_by_trip)} of them proved by a trip, not a timeline` : '')
+        ? t.on_time_by_trip ? `${fmt(t.on_time_by_trip)} of them known from a booking` : `online by ${d.expected_start}`
         : null },
-    { label: 'Cannot be judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
+    { label: 'Not judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
       sub: judged
-        ? Object.entries(t.unjudged_by_basis || {}).filter(([, v]) => v > 0)
-          .map(([b, v]) => `${fmt(v)} ${GREY[b] || b}`).join(' · ')
-          + (t.unjudged_but_worked
-            ? ` — ${fmt(t.unjudged_but_worked)} of these did drive, just not before ${d.expected_start}` : '')
-        : `everyone, for want of a start time · ${fmt(t.already_online + t.awaiting_feed
-          + t.not_asked + t.cannot_earn + t.absent + (t.worked_elsewhere || 0))} would be grey anyway` },
-    { label: 'Drove', value: fmt(t.worked ?? t.drove),
-      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} allowed to take work on Uber`
-        + ((t.worked ?? t.drove) > t.drove
-          ? ` · ${fmt((t.worked ?? t.drove) - t.drove)} of them on another channel only` : '') },
+        ? 'each reason is counted below' : 'everyone, for want of a start time' },
+    { label: `Took a booking ${when}`, value: fmt(worked),
+      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} who could work` },
   ]);
-  if (t.not_asked) {
-    body.append(el('div', 'm-stale', esc(
-      `${fmt(t.not_asked)} of these ${fmt(t.people - (t.cannot_earn || 0))} people who could `
-      + 'have worked have not been asked about for this day, so they are unmeasured rather '
-      + 'than late. The timeline tick covers the whole roster every three hours over a '
-      + 'two-day window, so a recent day fills in by itself'
-      + (d.feed?.roster_swept_at
-        ? `. A whole-roster pass last covered this day at ${timeStr(d.feed.roster_swept_at)}`
-          + ' — those run per fleet, and these people are on one it did not reach.'
-        : ' — none has reached this day yet.'))));
-  }
-  if (d.feed?.note) {
-    body.append(el('p', 'm-cap', esc(d.feed.note
-      + (d.feed.last_run_at ? ` The timeline last ran at ${timeStr(d.feed.last_run_at)}.` : ''))));
-  }
+  const unread = notCheckedLine(d);
+  if (unread) body.append(el('div', 'm-stale', esc(unread)));
+  if (d.feed?.note) body.append(el('p', 'm-cap', esc(feedLine(d))));
 }
 
 async function onlineTime(deck, ctx) {
@@ -2777,7 +2765,7 @@ async function onlineTime(deck, ctx) {
     }
     if (!ctx.alive()) return;
     const past = (h.hours || []).filter((x) => x.state !== 'future');
-    const c = card('Online hours', `Uber drivers online in each hour of ${dayStr(`${day}T12:00:00`)}`);
+    const c = card('Online hours', `Uber accounts online in each hour of ${dayStr(`${day}T12:00:00`)}`);
     hoursHost.append(c.card);
     if (!past.some((x) => x.drivers)) {
       c.body.append(el('p', 'm-cap', esc(h.absent_why ? `Nobody to show: ${h.absent_why}.` : 'No Uber account was online on this day.')));
@@ -2787,15 +2775,19 @@ async function onlineTime(deck, ctx) {
        `|| 0` drew it as an hour with nobody online. */
     c.body.append(spark(past.filter((x) => x.drivers != null).map((x) => x.drivers), { h: 44 }));
     const t = h.totals || {};
-    const liveHours = past.filter((x) => x.live_h > 0).length;
+    /* The same words and the same split as the desktop page: the hours Uber has
+       confirmed and the ones only the live feed has. */
+    const h1 = (v) => Number(v).toFixed(1);
     rows(c.body, [
-      { title: 'Busiest hour', value: t.peak_drivers ? `${String(t.peak_hour).padStart(2, '0')}:00` : '\u2014',
-        sub: t.peak_drivers ? `${fmt(t.peak_drivers)} online in it` : 'nobody online' },
-      { title: 'Drivers online', value: fmt(t.drivers), sub: 'at any point in the day' },
-      { title: 'Driver-hours', value: t.online_h == null ? '\u2014' : Number(t.online_h).toFixed(1), sub: liveHours
-        ? `the last ${liveHours === 1 ? 'hour is' : `${liveHours} hours are`} from the live feed, until the timeline arrives`
-        : 'from Uber\u2019s timeline' },
-      { title: 'Every hour, every driver', sub: 'on the desktop page', value: '\u203a', to: `#online-hours/${day}` },
+      { title: 'Peak hour', value: t.peak_drivers ? `${String(t.peak_hour).padStart(2, '0')}:00` : '\u2014',
+        sub: t.peak_drivers ? `${fmt(t.peak_drivers)} accounts online` : 'nobody online' },
+      { title: 'Uber accounts online', value: fmt(t.drivers), sub: 'a person with two accounts counts twice' },
+      { title: 'Online Hours', value: t.online_h == null ? '\u2014' : `${h1(t.online_h)} h`, sub: t.provisional_h > 0
+        ? `${h1(t.confirmed_h ?? 0)} confirmed + ${h1(t.provisional_h)} provisional`
+        : t.confirmed_h == null ? 'none of it is confirmed yet' : t.provisional_h === 0 ? 'all confirmed by Uber' : 'added up over every account' },
+      { title: 'Utilization', value: t.utilization_pct == null ? '\u2014' : `${t.utilization_pct}%`, sub: t.utilization_pct == null
+        ? (t.confirmed_h == null ? 'no hour of this day is confirmed yet' : 'nobody was online in the confirmed hours') : 'of the confirmed hours were on a trip' },
+      { title: 'Every hour, every driver', sub: 'on the full page', value: '\u203a', to: `#online-hours/${day}` },
     ]);
   };
 
@@ -2813,8 +2805,8 @@ async function onlineTime(deck, ctx) {
   head.append(ctrl);
 
   const FILTERS = [
-    { id: 'late', label: 'To chase' },
-    { id: 'grey', label: 'Cannot judge' },
+    { id: 'late', label: 'Call list' },
+    { id: 'grey', label: 'Not judged' },
     { id: 'all', label: 'Everyone' },
   ];
   seg(head, FILTERS, only, (id) => { only = id; paint(); });
@@ -2832,21 +2824,33 @@ async function onlineTime(deck, ctx) {
        line read. */
     const judged = d.expected_start != null;
     const statement = lede(body, {
-      claim: !judged ? 'Nobody can be judged yet'
+      claim: !d.rows.length ? 'No driver with an Uber account on this day' : !judged ? 'Nobody can be judged yet'
         : (t.late
-          ? `${t.late} ${t.late === 1 ? 'driver has' : 'drivers have'} not started on time`
-          : 'Nobody is late'),
+          ? `${t.late} ${t.late === 1 ? 'driver' : 'drivers'} came online after ${d.expected_start}`
+          : `Nobody came online after ${d.expected_start}`),
       /* The grey count rides in the lede and not only in the list, because a
-         reader who filters to "To chase" and sees three rows must not conclude
+         reader who filters to "Call list" and sees three rows must not conclude
          that three is the whole problem when four more were never measured. */
       sub: !judged
         ? (d.start_why || 'No start time is set.')
-        : `Against ${d.expected_start}. ${fmt(t.on_time || 0)} on time`
-          + (t.unjudged ? ` · ${fmt(t.unjudged)} cannot be judged` : '')
-          + ` · ${fmt(t.people || 0)} people`,
-      tone: !judged ? null : (t.late ? 'bad' : 'good'),
+        : `${fmt(t.on_time || 0)} started on time`
+          + (t.unjudged ? ` · ${fmt(t.unjudged)} not judged` : '')
+          + ` · ${fmt(t.people || 0)} drivers with an Uber account`,
+      tone: !judged || !d.rows.length ? null : (t.late ? 'bad' : 'good'),
     });
     callListGlance(body, statement, d, judged);
+    /* The same groups as the full page's table, one line each: every driver
+       with an Uber account once, so the tiles' three sets of people meet. */
+    const groupsCard = () => {
+      const { card: gc, body: gb } = card('Every driver, counted once', `${fmt(t.people)} with an Uber account`);
+      rows(gb, startGroups(d).map((g) => row({ title: g.g, sub: g.m, value: fmt(g.n) })));
+      body.append(gc);
+      const notes = [
+        (t.worked ?? t.drove) > t.drove ? `${fmt((t.worked ?? t.drove) - t.drove)} took bookings on another channel only.` : '',
+        judged && t.unjudged_but_worked ? `${fmt(t.unjudged_but_worked)} not judged did take a booking, but after ${d.expected_start}. That does not make them late.` : '',
+      ].filter(Boolean).join(' ');
+      if (notes) gb.append(el('p', 'm-cap', esc(notes)));
+    };
 
     /* Worst first. The endpoint returns the roster in its own order and the
        desktop table re-sorts on the client; the phone has no column headers to
@@ -2864,24 +2868,31 @@ async function onlineTime(deck, ctx) {
          "Everyone measured on 2026-09-09 was online by null" — a claim that
          nobody was late, on a day nothing had been judged, with the missing
          time printed as the word null. */
-      empty(body, only === 'late' ? (judged ? 'Nobody to chase' : 'Nothing to chase yet')
+      empty(body, only === 'late' ? (judged ? 'Nobody to call' : 'Nobody to call yet')
         : 'Nothing here',
         only !== 'late' ? 'No driver is in this state on this day.'
-          : (judged ? `Everyone measured on ${d.day} was online by ${d.expected_start}.`
+          : (!d.rows.length ? 'No driver with an Uber account is on record for this day.'
+            : judged ? `Everyone measured on ${dayStr(`${d.day}T12:00:00`)} was online by ${d.expected_start}.`
             /* The lede two inches above already carries start_why in full.
                Repeating it here is the same sentence twice on a 402px screen. */
-            : 'Set a start time above, as HH:MM, to see who is behind it.'));
+            : 'Set a start time above, as HH:MM, to see who came online after it.'));
+      groupsCard();
       return;
     }
 
     const { card: c, body: cb } = card(
-      only === 'late' ? 'Call these people' : (only === 'grey' ? 'Not measured' : 'Everyone'),
-      'Tap a row to call. A grey time is a reason, not a verdict.');
+      only === 'late' ? 'Call list' : (only === 'grey' ? 'Not judged' : 'Everyone'),
+      'Tap a row to call. Where there is no time, the reason is shown.');
     body.append(c);
     rows(cb, shown.map((r) => {
       const grey = r.late == null;
       const where = r.where?.area || null;
-      const car = r.plate ? `${r.plate}${r.plate_basis && /\?|unknown/i.test(r.plate_basis) ? ' ?' : ''}` : null;
+      /* The test here looked for "?" or "unknown" in a sentence that contains
+         neither, so a car nobody saw the driver in was printed as theirs. */
+      const car = r.plate ? `${r.plate}${probableCar(r) ? ' (probable)' : ''}` : null;
+      /* The first booking on ANY channel, as the full page shows: this read
+         Uber's own first trip, blank for everybody who worked elsewhere. */
+      const first = r.worked_first_local || r.first_trip_local;
       return row({
         title: r.name || r.driver_ext_id || '?',
         name: r.name || '?',
@@ -2889,12 +2900,11 @@ async function onlineTime(deck, ctx) {
         /* Car, place and first trip — the three things the caller is asked
            next. The reason sentence comes last and only when there is one,
            so a normal row stays one line. */
-        sub: [car, where, r.first_trip_local ? `first trip ${r.first_trip_local}` : null]
+        sub: [car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
           .filter(Boolean).join(' · ') || 'nothing else known about this day',
-        value: grey ? (GREY[r.online_basis] || 'no event') : r.online_local,
-        tone: grey ? null : (r.late ? 'bad' : 'good'),
-        note: grey ? null
-          : (r.minutes_late > 0 ? `+${fmt(r.minutes_late)}m` : 'on time'),
+        value: onlineWords(r),
+        tone: grey ? null : (r.late ? 'bad' : null),
+        note: grey ? null : (r.late ? `${startWords(r)} after ${d.expected_start}` : startWords(r)),
         to: r.phone ? `tel:${dialable(r.phone)}` : null,
       });
     }));
@@ -2928,6 +2938,7 @@ async function onlineTime(deck, ctx) {
         `${noPhone} of these ${shown.length} ${noPhone === 1 ? 'has' : 'have'} no phone number `
         + 'on file and cannot be called from here.'));
     }
+    groupsCard();
   };
 
   const load = async () => {
@@ -2968,12 +2979,12 @@ async function onlineTime(deck, ctx) {
    real desktop module, which exports its renderer and is styled by app.css;
    the rest are pages built around a wide table, and the honest answer for
    those is the desktop build, one tap away and returning to this address. */
-/* ── Optimise ───────────────────────────────────────────────── */
-/* The desktop leads with a 168-cell heatmap. A phone cannot read one, and the
-   person holding the phone is usually deciding one thing: where to be in the
-   next hour. So the same two measurements arrive as two ranked lists — the
-   hours worth being out for, and the place-hours where cars sit — with the
-   week's own numbers, not a shrunken grid. */
+/* ── Where cars wait (#optimise) ────────────────────────────── */
+/* The desktop page's own order, for a phone: the median wait first, then
+   WHERE cars stand and WHEN it is worth being online, as two ranked lists.
+   Its names are the desktop's (terms.js), its best and weakest hours come off
+   the one rule (hourrates.js), and "a month" is gone from the gain: it was
+   printed under whatever window was chosen (side stage, 2026-12-25). */
 async function optimise(deck, ctx) {
   skeleton(deck, 4);
   const [opt, bal] = await Promise.all([
@@ -2984,132 +2995,88 @@ async function optimise(deck, ctx) {
   deck.innerHTML = '';
   if (opt?.error) { failed(deck, new Error(opt.error)); return; }
 
-  /* A balance cell is PER OCCURRENCE of its weekday, not the window's total —
-     see the desktop page for why. Rates and rankings use the cell; every
-     absolute hour count comes from the route's totals. */
-  const cells = (bal?.cells || []).filter((c) => n(c.online_h) > 5);
-  const occ = (c) => n(c.occurrences) || 1;
-  const T = bal?.totals || null;
-  const onlineH = T ? n(T.online_h) : cells.reduce((a, c) => a + (n(c.online_h) || 0) * occ(c), 0);
-  const jobH = T ? n(T.on_job_h) : cells.reduce((a, c) => a + (n(c.on_job_h) || 0) * occ(c), 0);
-  const idlePct = T && T.idle_pct != null ? Math.round(n(T.idle_pct))
-    : (onlineH ? Math.round(((onlineH - jobH) / onlineH) * 100) : null);
-  const rated = [...cells].sort((a, b) => n(b.jobs_per_online_h) - n(a.jobs_per_online_h));
-  const sorted = rated.map((c) => n(c.jobs_per_online_h)).sort((a, b) => a - b);
-  const med = sorted.length
-    ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2]
-      : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2)
-    : null;
-  const upside = med == null ? 0
-    : cells.filter((c) => n(c.jobs_per_online_h) < med)
-      .reduce((a, c) => a + (med - n(c.jobs_per_online_h)) * n(c.online_h) * occ(c), 0);
+  const T = bal?.covered ? bal.totals : null;
+  const gain = medianGain(bal?.cells);
+  const rated = (bal?.cells || []).filter((c) => n(c.online_h) >= RANK_FLOOR_H && n(c.jobs_per_online_h) != null)
+    .sort((a, b) => n(b.jobs_per_online_h) - n(a.jobs_per_online_h));
+  const med = opt.median_wait_overall;
 
   const statement = lede(deck, {
-    claim: idlePct != null ? `${idlePct}% of paid hours are idle`
-      : 'Availability is not being collected yet',
-    sub: idlePct != null
-      ? `${fmt(Math.round(jobH))} of ${fmt(Math.round(onlineH))} online hours went on a job. `
-        + `Median ${opt.median_wait_overall ?? '\u2014'} min between one job and the next.`
-      : 'Idle time cannot be separated from time off until the availability collector writes.',
-    tone: idlePct >= 70 ? 'warn' : null,
+    claim: med != null ? `After a drop-off, a car waits more than ${med} minutes half of the time`
+      : 'No area and hour has three waits of up to four hours, so there is no wait to state',
+    sub: T && T.idle_pct != null
+      ? `On Uber, ${fmt(n(T.idle_pct))}% of online hours were idle: ${fmt(n(T.on_job_h))} of ${fmt(n(T.online_h))} hours went on a trip.`
+      : 'No online time was collected for this window, so idle time cannot be told from time off.',
   });
 
-  /* THE REDESIGN: 00 heads the statement, and the three tiles become two
-     columns with Idle hours the hero across the row \u2014 three to a row at
-     390px gave each figure 110px, and "+1,234" at a display size does not fit
-     that. Same tiles, same words. */
+  /* THE REDESIGN: 00 heads the statement, and the tiles are two columns with
+     the lead figure across the row — three to a row at 390px gave each figure
+     110px, and "+1,234" at a display size does not fit that. */
   stats(deck, [
-    { label: 'Idle hours', value: `${fmt(opt.idle_h_between_jobs)} h`,
-      sub: `over ${fmt(opt.handovers)} handovers`, tone: 'warn' },
-    { label: 'Median wait',
-      value: opt.median_wait_overall != null ? `${opt.median_wait_overall} min` : '\u2014',
-      sub: 'drop-off to next pick-up' },
-    { label: 'Extra trips', value: upside ? `+${fmt(Math.round(upside))}` : '\u2014',
-      sub: 'a month, at the fleet median', tone: upside ? 'good' : null },
+    { label: OPS.MEDIAN_WAIT, value: med != null ? `${med} min` : '\u2014', sub: `${fmt(opt.handovers)} waits, per car` },
+    { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014', sub: 'gaps up to 4 hours' },
+    { label: 'Bookings gained', value: gain.bookings >= 1 ? `+${fmt(Math.round(gain.bookings))}` : '\u2014',
+      sub: gain.bookings >= 1 ? 'if weaker hours reached the median rate'
+        : gain.median != null ? 'no hour is below the median rate' : !bal ? 'the online time did not load' : !T ? 'no online time was collected' : 'no hour has more than five online hours each time' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
 
   const body = el('div');
   const bar = el('div');
   deck.append(bar, body);
+  const at = (r) => `${D3M[r.dow]} ${String(r.h).padStart(2, '0')}:00`;
 
   const hours = () => {
     body.innerHTML = '';
     if (!rated.length) {
-      empty(body, 'No hour carries enough online time to rank',
-        'Availability has to be collected before an hour can be judged.');
+      empty(body, 'No hour has enough online time to rank',
+        'Online time has to be collected before an hour can be judged.');
       return;
     }
-    const c = card('Worth being out for',
-      'Jobs won per hour online — a rate, so a thin Tuesday with two drivers can out-rank '
-      + 'a busy Friday with twenty.');
+    const line = (r) => ({
+      title: at(r),
+      sub: `${fmt(Math.round(n(r.online_h)))} hours online · ${fmt(n(r.jobs))} ${n(r.jobs) === 1 ? 'booking' : 'bookings'}`,
+      value: n(r.jobs_per_online_h).toFixed(2),
+      note: 'per online hour',
+    });
+    const c = card('Best hours to be online',
+      'Bookings per online hour on Uber: a rate, so a quiet hour with two drivers can beat a busy one with twenty.');
     body.append(c.card);
-    rows(c.body, rated.slice(0, 12).map((r) => ({
-      title: `${D3M[r.dow]} ${String(r.h).padStart(2, '0')}:00`,
-      sub: `${fmt(Math.round(n(r.online_h)))} online h · ${fmt(n(r.jobs))} `
-        + `${n(r.jobs) === 1 ? 'job' : 'jobs'}`,
-      value: n(r.jobs_per_online_h).toFixed(2),
-      note: 'per online h',
-      tone: med != null && n(r.jobs_per_online_h) >= med ? 'good' : null,
-    })));
-    if (med != null) {
-      c.body.append(el('p', 'm-cap',
-        `Fleet median ${med.toFixed(2)}. Every hour above it is the fleet proving to itself `
-        + 'what the hours below it could do.'));
-    }
-    const worst = [...rated].reverse().slice(0, 6);
-    const w = card('Hours that do not pay for themselves',
-      'Same rate, the other end. These are the hours to move drivers OFF, not to staff harder.');
+    rows(c.body, rated.slice(0, 12).map(line));
+    if (gain.median != null) c.body.append(el('p', 'm-cap', `Half of the hours of the week are below ${gain.median.toFixed(2)}.`));
+    const w = card('Weakest hours with drivers online', 'The other end of the same list: hours to move drivers out of.');
     body.append(w.card);
-    rows(w.body, worst.map((r) => ({
-      title: `${D3M[r.dow]} ${String(r.h).padStart(2, '0')}:00`,
-      sub: `${fmt(Math.round(n(r.online_h)))} online h · ${fmt(n(r.jobs))} `
-        + `${n(r.jobs) === 1 ? 'job' : 'jobs'}`,
-      value: n(r.jobs_per_online_h).toFixed(2),
-      note: 'per online h',
-      tone: 'bad',
-    })));
+    rows(w.body, [...rated].reverse().slice(0, 6).map(line));
   };
 
   const places = () => {
     body.innerHTML = '';
     const waits = opt.waits || [];
     if (!waits.length) {
-      empty(body, 'No vehicle completed two bookings here',
-        'A wait needs a drop-off and the same plate picking up again.');
+      empty(body, 'No wait to list',
+        'An area and hour is listed from its third wait: a drop-off, then the same car\u2019s next request within four hours.');
       return;
     }
     const top = waits.slice(0, 15);
-    const c = card('Where the cars are standing',
-      'Each vehicle followed from one drop-off to its next pick-up. This counts a CAR, not an '
-      + 'address, so two providers writing one place two ways cannot distort it.');
+    const c = card('Longest waits, by area and hour', 'Each car followed from a drop-off to its next request.');
     body.append(c.card);
     rows(c.body, top.map((r) => ({
-      title: (r.area || 'Unnamed area')
-        + (r.charging_site
-          ? (r.charging_site === r.area ? ' \u00b7 charger' : ` \u00b7 charger at ${r.charging_site}`)
-          : ''),
-      sub: `${D3M[r.dow]} ${String(r.h).padStart(2, '0')}:00 · ${fmt(n(r.handovers))} `
-        + `${n(r.handovers) === 1 ? 'handover' : 'handovers'}`,
+      title: areaName(r.area) + (r.charging_site ? ' \u00b7 near a charger' : ''),
+      sub: `${at(r)} · ${fmt(n(r.handovers))} ${n(r.handovers) === 1 ? 'wait' : 'waits'}`,
       value: `${fmt(Math.round(n(r.idle_h)))} h`,
-      note: `${fmt(n(r.median_wait_min))} min median`,
-      tone: 'warn',
+      note: `median ${fmt(n(r.median_wait_min))} min`,
     })));
     const idle = top.reduce((a, r) => a + (n(r.idle_h) || 0), 0);
     c.body.append(el('p', 'm-cap',
-      `These ${top.length} place-hours hold ${fmt(Math.round(idle))} of the fleet's `
-      + `${fmt(opt.idle_h_between_jobs)} idle hours — `
-      + `${Math.round((idle / Math.max(1, n(opt.idle_h_between_jobs))) * 100)}% of all the waiting, `
-      + `in ${top.length} cells of a 168-cell week`
-      + (opt.totals?.waits > top.length
-        ? `, out of ${fmt(opt.totals.waits)} that had a measurable wait.` : '.')));
+      `These ${top.length} hold ${fmt(Math.round(idle))} of the ${fmt(opt.idle_h_between_jobs)} hours waited `
+      + `(${Math.round((idle / Math.max(1, n(opt.idle_h_between_jobs))) * 100)}%)`
+      + (opt.totals?.waits > top.length ? `, of ${fmt(opt.totals.waits)} areas and hours with a wait.` : '.')));
     if ((opt.charging_sites || []).length) {
       c.body.append(el('p', 'm-cap',
-        `${opt.charging_sites.join(' and ')} hold charging stations. `
-        + `${opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} idle hours ` : 'Some idle time '}`
+        `Near a charger: ${opt.idle_h_at_charging_sites != null ? `at most ${fmt(opt.idle_h_at_charging_sites)} hours ` : 'some of the hours '}`
         + `${opt.idle_h_charging_pct != null ? `(${opt.idle_h_charging_pct}%) ` : ''}`
-        + 'sit in an area with one, so that time mixes waiting with refuelling. '
-        + 'It matches the address, not a plug — treat it as an upper bound.'
+        + `followed a drop-off in an area with one (${opt.charging_sites.join(' and ')}). It is matched on the address, `
+        + 'so some of that time is charging and not waiting.'
         + ((opt.charging_aliases || []).length
           ? ` ${opt.charging_aliases.map((a) => `${a.site} is written `
             + `${a.written.map((x) => `\u201c${x}\u201d`).join(' and ')}`).join('; ')}.`
@@ -3117,17 +3084,17 @@ async function optimise(deck, ctx) {
     }
     if (opt.empty_arrival_pct != null) {
       c.body.append(el('p', 'm-cap',
-        `Separately, ${opt.empty_arrival_pct}% of placeable bookings began in an area where no car `
-        + 'had finished a trip in the hour before.'));
+        `${opt.empty_arrival_pct}% of bookings with a known area (${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)}) were more than the cars `
+        + 'that had finished a trip there in the hour before.'));
     }
   };
 
-  let tab = 'hours';
-  seg(bar, [{ id: 'hours', label: 'When' }, { id: 'places', label: 'Where' }], tab, (id) => {
+  let tab = 'places';
+  seg(bar, [{ id: 'places', label: 'Where' }, { id: 'hours', label: 'When' }], tab, (id) => {
     tab = id;
     (id === 'hours' ? hours : places)();
   });
-  hours();
+  places();
 }
 
 async function fallback(deck, ctx) {

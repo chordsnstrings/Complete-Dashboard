@@ -1045,7 +1045,7 @@ console.log('\n4.12 · Credentials: the paste in the redesign’s forms, reasons
   await s.close();
 }
 
-console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch and its ranked hours');
+console.log('\n4.13 · Where cars wait: 00, the median wait the hero, the Where/When switch and its two lists');
 {
   const opt = ans('/api/optimise?period=month&grain=auto');
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
@@ -1056,12 +1056,18 @@ console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch 
     three: !!document.querySelector('.m-stats.three'),
     cards: [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent),
   }));
-  check('00 heads the statement, then the tiles, then the When/Where switch and its sections',
+  check('00 heads the statement, then the tiles, then the Where/When switch and its sections',
     JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'div']), o.join(' → '));
-  check(`the hero is Idle hours, ${f0(opt.idle_h_between_jobs)} h as /api/optimise answered, two columns under it`,
-    m.hero === `Idle hours|${f0(opt.idle_h_between_jobs)} h` && !m.three, JSON.stringify(m));
-  check('When: the hours worth being out for, and the ones that do not pay',
-    m.cards.join(' | ') === 'Worth being out for | Hours that do not pay for themselves', m.cards.join(' | '));
+  /* The desktop page's names and its lead (side stage, 2026-12-25).
+     REVERSION (run that day, with m/screens.js of baff321 back): "Idle hours"
+     leads, and this check, the next and the one under When fail. */
+  check(`the hero is the median wait, ${opt.median_wait_overall} min as /api/optimise answered, two columns under it`,
+    m.hero === `Median wait between trips|${opt.median_wait_overall} min` && !m.three, JSON.stringify(m));
+  check('Where comes first: the longest waits', m.cards.join(' | ') === 'Longest waits, by area and hour', m.cards.join(' | '));
+  await p.page.evaluate(() => [...document.querySelectorAll('.m-deck button')].find((b) => b.textContent.trim() === 'When').click());
+  await p.settle();
+  const two = await p.page.evaluate(() => [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent).join(' | '));
+  check('When: the best hours to be online, and the weakest', two === 'Best hours to be online | Weakest hours with drivers online', two);
   await p.close();
 }
 
@@ -1123,25 +1129,44 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const inBody = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type > *')].map((k) => k.className.split(' ')[0]));
   check('…in the call list’s own body: 00, the statement, the tiles, before the list',
     JSON.stringify(inBody.slice(0, 3)) === JSON.stringify(['sechd', 'm-lede', 'm-stats']), inBody.join(' → '));
-  check('Late is the statement’s figure and is not repeated as a tile (ruling 7)', !('Late' in tl), Object.keys(tl).join(', '));
-  check(`On time: ${t.on_time}, and ${t.on_time_by_trip} of them proved by a trip — /api/online-time’s own totals`,
-    tl['On time']?.v === f0(t.on_time) && (tl['On time']?.s || '').includes(`${f0(t.on_time_by_trip)} of them proved by a trip, not a timeline`),
-    JSON.stringify(tl['On time']));
-  const basis = Object.entries(t.unjudged_by_basis).filter(([, v]) => v > 0).map(([b, v]) => `${f0(v)} ${GREY?.[b] || b}`).join(' · ');
-  check('Cannot be judged: the grey states it is made of, and how many of them drove anyway',
-    tl['Cannot be judged']?.v === f0(t.unjudged) && (tl['Cannot be judged']?.s || '').startsWith(basis)
-      && (tl['Cannot be judged']?.s || '').includes(`${f0(t.unjudged_but_worked)} of these did drive`), JSON.stringify(tl['Cannot be judged']));
-  check(`Drove: ${t.worked ?? t.drove} of the ${t.people - (t.cannot_earn || 0)} allowed to take work`,
-    tl.Drove?.v === f0(t.worked ?? t.drove) && (tl.Drove?.s || '').startsWith(`of ${f0(t.people - (t.cannot_earn || 0))} allowed to take work on Uber`),
-    JSON.stringify(tl.Drove));
+  check('who came online after the start is the statement’s figure and is not repeated as a tile (ruling 7)',
+    !Object.keys(tl).some((k) => /after/i.test(k)), Object.keys(tl).join(', '));
+  /* Not "late" (side stage, 2026-12-25): one start time is applied to every
+     driver, and no driver's own shift is recorded. */
+  const lede = await p.page.evaluate(() => document.querySelector('.m-lede').textContent);
+  check('the statement says what is known, and never "late"', new RegExp(t.late ? `(^|\\D)${t.late} drivers? came online after 06:00` : 'Nobody came online after 06:00').test(lede) && !/late|chase/i.test(lede), lede);
+  check(`Started on time: ${t.on_time}, and ${t.on_time_by_trip} of them known from a booking — /api/online-time’s own totals`,
+    tl['Started on time']?.v === f0(t.on_time) && (!t.on_time_by_trip || (tl['Started on time']?.s || '').includes(`${f0(t.on_time_by_trip)} of them known from a booking`)),
+    JSON.stringify(tl['Started on time']));
+  const groups = await p.page.evaluate(() => { const c = [...document.querySelectorAll('.m-card')].find((x) => /Every driver, counted once/.test(x.querySelector('h2')?.textContent || ''));
+    return c ? { rows: [...c.querySelectorAll('.m-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()), txt: c.textContent } : null; });
+  check('Not judged: the figure, and each reason a line of its own under "Every driver, counted once"',
+    tl['Not judged']?.v === f0(t.unjudged) && Object.entries(t.unjudged_by_basis).filter(([, v]) => v > 0)
+      .every(([b, v]) => groups?.rows.some((r) => r.startsWith(`Not judged: ${GREY[b]}`) && r.endsWith(f0(v)))), JSON.stringify([tl['Not judged'], groups]));
+  check('…with how many of them took a booking anyway', !t.unjudged_but_worked || groups.txt.includes(`${f0(t.unjudged_but_worked)} not judged did take a booking`), groups?.txt.slice(-200));
+  const tb = tl['Took a booking today'] || tl['Took a booking on this day'];
+  check(`Took a booking: ${t.worked ?? t.drove} of the ${t.people - (t.cannot_earn || 0)} who could work`,
+    tb?.v === f0(t.worked ?? t.drove) && (tb?.s || '').startsWith(`of ${f0(t.people - (t.cannot_earn || 0))} who could work`), JSON.stringify(tl));
   const said = await p.page.evaluate(() => document.querySelector('.m-deck').textContent);
-  check('the day nobody has been asked about is said, in the desktop’s words',
-    !t.not_asked || said.includes(`${f0(t.not_asked)} of these ${f0(t.people - (t.cannot_earn || 0))} people who could have worked have not been asked about for this day`));
-  check('…and the feed’s own clock', said.includes(`The timeline last ran at ${timeStr(d.feed.last_run_at)}.`));
-  for (const s of [' of them proved by a trip, not a timeline', ' of these did drive, just not before ',
-    ' allowed to take work on Uber', ' of them on another channel only', 'have worked have not been asked about for this day, so they are unmeasured rather ',
-    ' — those run per fleet, and these people are on one it did not reach.', ' The timeline last ran at ']) {
-    check(`the words are the desktop page’s: "${s.trim().slice(0, 44)}…"`, read('onlinetime.js').includes(s) && read('m/screens.js').includes(s));
+  const OT = await import('../api/public/onlinetime.js');
+  check('the drivers no check has reached are said, in the full page’s own sentence', !t.not_asked || said.includes(OT.notCheckedLine(d)), OT.notCheckedLine(d));
+  check('…and when Uber was last read', said.includes(`It was last read at ${timeStr(d.feed.last_run_at)}.`));
+  /* One minute in hours and in words, on both builds. */
+  check('751 minutes reads 12 h 31 min', OT.spanWords(751) === '12 h 31 min' && OT.spanWords(60) === '1 h' && OT.spanWords(59.6) === '1 h' && OT.spanWords(12) === '12 min',
+    [751, 60, 59.6, 12].map(OT.spanWords).join(' | '));
+  {
+    /* The fixture's day has nobody after 06:00, so two rows are given a time:
+       18:31, the audit's own case, and 06:12. */
+    const rs = d.rows.map((r, i) => (i > 1 ? r : { ...r, name: `Test Driver ${i ? 'Two' : 'One'}`, late: true, judged_by: 'online', online_basis: 'reported',
+      online_local: i ? '06:12' : '18:31', online_minute: i ? 372 : 1111, minutes_late: i ? 12 : 751, plate_basis: i ? 'held that day' : 'the car Uber lists for this driver — not a car anybody saw them in on this day' }));
+    const l = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, rows: rs, totals: { ...t, late: 2 } }) });
+    await l.open('online-time');
+    const list = await l.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type .m-row')].slice(0, 2).map((r) => r.textContent.replace(/\s+/g, ' ')));
+    const head = await l.page.evaluate(() => document.querySelector('.m-lede').textContent);
+    check('the call list says how long after, in hours and in words, the longest first', /Test Driver One.*18:31.*12 h 31 min after 06:00/.test(list[0]) && /Test Driver Two.*06:12.*12 min after 06:00/.test(list[1])
+      && /2 drivers came online after 06:00/.test(head) && !/late\b|\+751/i.test(list.join(' ')), JSON.stringify([head, list]));
+    check('a car nobody saw the driver in says (probable); one they held does not', /\(probable\)/.test(list[0]) && !/\(probable\)/.test(list[1]), JSON.stringify(list));
+    await l.close();
   }
   await p.page.click('.m-seg button[data-id="all"]');
   await p.settle();
@@ -1155,8 +1180,8 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, expected_start: null, start_why: 'The start time could not be read.' }) });
   await q2.open('online-time');
   const u = await tileOf(q2);
-  check('with no start time, On time is absent WITH the reason, never a zero',
-    u['On time']?.v === 'no start time to judge against', JSON.stringify(u['On time']));
+  check('with no start time, Started on time is absent WITH the reason, never a zero',
+    u['Started on time']?.v === 'no start time to judge against', JSON.stringify(u['Started on time']));
   await q2.close();
 
   /* UBER ONLINE BY THE HOUR (2026-10-14), under the call list for the same day. */
@@ -1171,7 +1196,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   });
   check('the day\u2019s hours: a card under the call list, the hours drawn', card && card.spark, JSON.stringify(card));
   check(`…the busiest hour as /api/online/hours answers it (${String(oh.totals.peak_hour).padStart(2, '0')}:00)`,
-    card?.rows['Busiest hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Busiest hour']));
+    card?.rows['Peak hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Peak hour']));
   check('…and the way to every driver\u2019s hours on that day', card?.rows['Every hour, every driver']?.href === '#online-hours/2026-09-24',
     JSON.stringify(card?.rows['Every hour, every driver']));
   await ph.close();

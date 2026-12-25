@@ -2166,22 +2166,6 @@ a.card-link .cap{margin:8px 0 0;color:var(--accent-ink)}
   box-shadow:inset 0 0 0 1px var(--critical);opacity:1;
 }
 
-/* ── diverging wave bars ─────────────────────────────────────────────────
-   A share that sits between 35% and 53% everywhere is unreadable as a plain
-   bar, because the bar scales to the largest value and a five-point spread
-   fills the panel. Against a fixed centre line the same numbers read as what
-   they are. */
-.wave{display:flex;flex-direction:column;gap:6px}
-.wv{display:grid;grid-template-columns:minmax(90px,150px) 1fr 92px;align-items:center;gap:10px}
-.wv .k{font-size:var(--t5);color:var(--grey-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wv-track{position:relative;height:14px;background:var(--surface-2);border-radius:3px;overflow:hidden}
-.wv-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--rule-strong)}
-.wv i{position:absolute;top:2px;bottom:2px;border-radius:2px}
-.wv i.am{background:var(--s1)}
-.wv i.pm{background:var(--s2)}
-.wv .v{font-size:var(--t4);text-align:right;color:var(--grey-strong)}
-.wv .v .sep{color:var(--grey)}
-
 /* ── analyst findings ────────────────────────────────────────────────────
    A claim, then immediately the four numbers that decided it. The numbers are
    not a detail behind a disclosure — they are the reason the claim is on the

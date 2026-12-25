@@ -267,22 +267,21 @@ await page2.goto(`${base}/?ui=desktop`, { waitUntil: 'domcontentloaded' });
 await page2.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* private mode */ } });
 await page2.goto(`${base}/?ui=desktop#corridors?from=2026-09-01&to=2026-09-02`, { waitUntil: 'domcontentloaded' });
 for (let i = 0; i < 120; i++) {
-  if (await page2.evaluate(() => /Morning wave or evening wave/.test(document.body.innerText)
-    && !!document.querySelector('.wv'))) { await page2.waitForTimeout(300); break; }
+  if (await page2.evaluate(() => !!document.querySelector('[data-panel="corr-wave"] tbody tr'))) { await page2.waitForTimeout(300); break; }
   await page2.waitForTimeout(250);
 }
 const corr = await page2.evaluate(() => document.body.innerText.replace(/\s+/g, ' '));
 
 console.log('\nthe wave says how many days it is over');
-check('the page names the day the endpoint held out of both halves',
-  /2026-09-02 is today and is in NEITHER half/.test(corr),
-  flat((corr.match(/05:00[^.]*\. ?[^.]*\./) || [''])[0]).slice(0, 200));
-check('…with the hours the server actually filtered on, through :59',
-  /05:00\u201309:59 against 16:00\u201321:59/.test(corr),
-  flat((corr.match(/\d\d:00[^,]{0,60}against[^,]{0,60}/) || [''])[0]));
-check('…and how many days the ratio covers, of how many the window holds',
-  /over 1 day of the 2 in this window/.test(corr),
-  flat((corr.match(/over \d+ days? of the \d+ in this window[^.]*/) || [''])[0]));
+check('the page names the day the endpoint held out of both parts',
+  /2 Sep is today, so it is in neither part: its evening ends at 22:00/.test(corr),
+  flat((corr.match(/.{20}is in neither part.{60}/) || [''])[0]));
+check('…with the hours the server actually filtered on, through :59, on the columns themselves',
+  /Morning, 05:00\u201309:59/.test(corr) && /Evening, 16:00\u201321:59/.test(corr),
+  flat((corr.match(/Morning, .{40}/) || [''])[0]));
+check('…and how many days the comparison covers, of how many the window holds',
+  /Pickups an hour, over 1 day of the 2 in these dates/.test(corr),
+  flat((corr.match(/Pickups an hour, over.{40}/) || [''])[0]));
 await ctx2.close();
 
 await ctx.close();

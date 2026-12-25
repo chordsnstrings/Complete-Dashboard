@@ -90,6 +90,34 @@ console.log('\n/api/online/hours — a past day, from the store');
     a && a.name === 'Test Driver Alpha' && a.minutes[8] === 50 && a.total_min === 140 && a.first_hour === 8 && a.last_hour === 10, JSON.stringify(a));
   check('the totals: 2 drivers, 3.6 driver-hours, the peak at 9 with 2', r.totals.drivers === 2 && r.totals.online_h === 3.6
     && r.totals.peak_hour === 9 && r.totals.peak_drivers === 2, JSON.stringify(r.totals));
+  /* ── the side stage, 2026-12-25 ─────────────────────────────────────────
+     First and last to the minute, the split of the day's hours, and what the
+     hours were used for. REVERSION (run that day, with
+     api/online_hours_routes.js and online_hours_sql.js of baff321 back): the
+     seven here fail, and three more in today's block below. */
+  const hm = (t) => !t ? 'none' : new Date(new Date(t).getTime() + 4 * 3600e3).toISOString().slice(11, 16);
+  check('first and last online to the minute, from the same spans: A 08:10–10:30, B 09:50–11:05',
+    r.drivers.map((d) => `${hm(d.first_at)}–${hm(d.last_at)}`).join(' ') === '08:10–10:30 09:50–11:05', JSON.stringify(r.drivers.map((d) => [d.first_at, d.last_at])));
+  check('a day the timeline has finished is all confirmed', r.totals.confirmed_h === 3.6 && r.totals.provisional_h === 0, JSON.stringify(r.totals));
+  /* A drove 08:20→08:50 (completed) and 09:50→10:20 (cancelled on the way);
+     B 10:40→11:10, five minutes of it after he went offline. */
+  await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, ended_at, status)
+           VALUES ('uber','t1','ecosine','T1','acc-a','Test Driver Alpha',$1,$2,'completed'),
+                  ('uber','t2','ecosine','T1','acc-a','Test Driver Alpha',$3,$4,'rider_cancelled'),
+                  ('uber','t3','egari','T2','acc-b','Test Driver Bravo',$5,$6,'completed'),
+                  ('bolt','t4','egari','T2','acc-b','Test Driver Bravo',$5,$6,'completed')`,
+  [T('08:20'), T('08:50'), T('09:50'), T('10:20'), T('10:40'), T('11:10')]);
+  const w = (await get(`/api/online/hours?day=${D}&_=2`)).body;
+  check('hours on a trip run from the request to the drop-off, Uber’s bookings only, cut at the hour',
+    w.totals.on_trip_h === 1.5 && w.hours[8].on_trip_h === 0.5 && w.hours[10].on_trip_h === 0.7 && w.hours[11].on_trip_h === 0.2, JSON.stringify([w.totals, w.hours[10]]));
+  check('trips are the completed ones, in the hour they were asked for', w.totals.trips === 2 && w.hours[8].trips === 1 && w.hours[9].trips === 0, JSON.stringify(w.hours[9]));
+  check('each account’s own time on a trip', w.drivers.find((d) => d.driver_ext_id === 'acc-a').on_trip_min === 60, JSON.stringify(w.drivers.map((d) => d.on_trip_min)));
+  const sup = (await get(`/api/supply/balance?from=${D}&to=${D}&platform=uber`)).body;
+  check('…and the day’s hours on a trip are the figure Online time prints for the same day',
+    sup.totals && sup.totals.on_job_h === w.totals.on_trip_h && sup.totals.online_h === w.totals.online_h && sup.totals.idle_pct === 100 - w.totals.utilization_pct,
+    JSON.stringify([sup.totals, w.totals]));
+  check('Utilization is one over the other', w.totals.utilization_pct === Math.round((1.5 / 3.6) * 100), String(w.totals.utilization_pct));
+  await q(`DELETE FROM trip`);
   check('no live minutes on a past day', r.live_from === null && r.drivers.every((d) => d.live.every((x) => !x)));
   const eg = (await get(`/api/online/hours?day=${D}&fleet=egari`)).body;
   check('the fleet chip narrows to that fleet’s accounts', eg.drivers.length === 1 && eg.drivers[0].driver_ext_id === 'acc-b'
@@ -118,6 +146,12 @@ console.log('\n/api/online/hours — today: the timeline to its last run, the li
     c && Math.abs(total - 60) < 1 && c.live.some(Boolean), JSON.stringify(c?.minutes));
   check('…and the response says from when the live feed was read — the timeline’s last run',
     r.live_from && Math.abs(Date.parse(r.live_from) - Date.parse(runAt)) < 1000, JSON.stringify([r.live_from, runAt]));
+  /* 741.1 on this page and 529.9 in its own list of days were one day read two
+     ways. The day's answer says how much of it is confirmed. */
+  check('the day’s hours are split: C’s hour is provisional, and the two parts add up',
+    r.totals.provisional_h === 1 && r.totals.confirmed_h != null && Math.abs(r.totals.confirmed_h + r.totals.provisional_h - r.totals.online_h) < 0.05, JSON.stringify(r.totals));
+  check('C’s first and last online come from the live feed, to the minute, and he is not online now',
+    c && Math.abs(Date.parse(c.first_at) - (now - 90 * 60e3)) < 61e3 && Math.abs(Date.parse(c.last_at) - (now - 30 * 60e3)) < 61e3 && c.online_now === false, JSON.stringify([c?.first_at, c?.last_at, c?.online_now]));
   const lh = r.hours.filter((h) => h.live_h > 0);
   check('the hours it fills say they rest on the live feed', lh.length > 0 && lh.every((h) => /live/.test(h.state) && h.drivers_live_only >= 1),
     JSON.stringify(lh.map((h) => [h.hour, h.state])));
@@ -132,6 +166,22 @@ console.log('\n/api/online/hours — today: the timeline to its last run, the li
   const dt = d ? d.minutes.reduce((x, y) => x + y, 0) : 0;
   check('a live feed that stopped is not read as everyone still online: D counts to the last poll (10 min), not to now (50)',
     d && Math.abs(dt - 10) < 1, JSON.stringify(d?.minutes));
+  /* Nor is a later hour measured: with the minutes cut at the last poll and the
+     hours taken up to now, every hour since read "0 online, provisional"
+     (review, 2026-12-25). REVERSION: `liveTo = Math.min(d1, now)`. */
+  check('…and what came after its last answer is not measured: the live hours end at the last poll',
+    Math.abs(Date.parse(s.live_to) - (now - 40 * 60e3)) < 2000, JSON.stringify([s.live_to, iso(now - 40 * 60e3)]));
+  {
+    const top = Math.floor(now / 3600e3) * 3600e3, clock = Date.now;
+    await q(`UPDATE driver_status_now SET observed_at = $1::timestamptz`, [iso(top - 30 * 60e3)]);
+    Date.now = () => top + 10e3;
+    const h0 = (await get(`/api/online/hours?day=${today}&_=top`)).body.hours[new Date(top + 4 * 3600e3).getUTCHours()];
+    Date.now = clock;
+    await q(`UPDATE driver_status_now SET observed_at = $1::timestamptz`, [iso(now - 40 * 60e3)]);
+    check('ten seconds into an hour nothing has measured, it is not "Confirmed"', h0.drivers === null && h0.state === 'not_collected', JSON.stringify(h0));
+  }
+  check('an account with no confirmed minute has no time on a trip yet, never 0',
+    d && d.on_trip_min === null, JSON.stringify(d?.on_trip_min));
   /* The timeline's run moves past the live minutes. Until the store is
      rebuilt from that run it holds nothing for them, so they are still the
      live feed's — calling them "recorded" read them from an empty store as
@@ -159,6 +209,8 @@ console.log('\n/api/online/hours/range — day × hour, from the store');
   const d0 = r.days.find((d) => d.day === '2026-09-30');
   check('a recorded day: drivers by hour, its total and its peak', d1 && d1.drivers[9] === 2 && d1.drivers[11] === 1
     && d1.total_h === 3.6 && d1.peak === 2 && d1.complete === true, JSON.stringify(d1));
+  const own = (await get(`/api/online/hours?day=${D}&_=3`)).body;
+  check('…and the day’s own answer calls that figure its confirmed hours', own.totals.confirmed_h === d1.total_h, JSON.stringify([own.totals.confirmed_h, d1.total_h]));
   check('a day with nobody online is a row with its reason, not a missing row',
     d0 && d0.drivers === null && /no Uber account was recorded online/.test(d0.absent_why || ''), JSON.stringify(d0));
   check('the per-hour average is over the recorded days only', r.days_averaged === 1 && r.avg_drivers_by_hour[9] === 2, JSON.stringify([r.days_averaged, r.avg_drivers_by_hour[9]]));

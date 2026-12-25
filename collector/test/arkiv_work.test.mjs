@@ -228,24 +228,49 @@ if (want('supply')) {
     const s = await shape(page);
     const B = answer('/api/supply/balance'), A = answer('/api/supply/areas');
     const t = B.totals;
-    check('#supply: 00, the rate grid, a typical week, what an hour buys, the area table, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Which hours sell the drivers you are paying for', 'A typical week, hour by hour',
-        'What an online hour actually buys', 'Where the waiting happens', '† What this page does not know']), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('the verdict is 00\'s statement; its figure, jobs per online hour, is not a tile (ruling 7)',
-      s.vdctIn00 && !Object.values(s.values).includes(vfig) && !s.labels.some((l) => /jobs per online hour/i.test(l)), `${vfig} ${JSON.stringify(s.values)}`);
-    check('idle hours lead, then online hours with the part on a job — the balance answer\'s totals',
-      s.hero === 'Idle hours' && s.values['Idle hours'] === `${(+t.idle_h).toLocaleString('en-US')} h`
-      && s.values['Online hours'] === `${(+t.online_h).toLocaleString('en-US')} h` && s.subs['Online hours'].includes(`${(+t.on_job_h).toLocaleString('en-US')} h`), JSON.stringify(s.values));
+    /* The side stage's page (2026-12-25), from the audit's mockup. REVERSION
+       (run that day, with supply.js of baff321 back): seven of these fail and
+       the run stops at the areas table, which that page does not name; the two
+       hour-of-day charts hold on both pages. */
+    check('#supply: 00, bookings per online hour, the two hour-of-day charts, the areas, how it is measured, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings per online hour, by weekday and hour',
+        'Online hours and hours on a trip, by hour of day', 'Bookings per 100 online hours, by hour of day', 'Where drivers wait after a drop-off',
+        'How this is measured', '† What this page does not know']), JSON.stringify(s.heads));
+    const line = await page.evaluate(() => document.querySelector('#pageAnswer .ans-line')?.textContent || '');
+    const util = (100 * t.on_job_h) / t.online_h;
+    check('the answer line is the one headline: it names Uber and leads on the share of online time on a trip, and no statement repeats it under 00',
+      /drivers online on Uber were on a trip for/.test(line) && line.includes(`${util.toFixed(1)}%`) && !s.vdctIn00, line);
+    check('Utilization leads, then Idle Time and Bookings per Online Hour — the balance answer\'s totals',
+      s.hero === 'Utilization' && s.values.Utilization === `${util.toFixed(1)}%` && s.values['Idle Time'] === `${(+t.idle_h).toLocaleString('en-US')} h`
+      && s.values['Bookings per Online Hour'] === (+t.jobs_per_online_h).toFixed(2) && s.subs.Utilization.includes(`${(+t.online_h).toLocaleString('en-US')} h online`), JSON.stringify([s.values, s.subs]));
+    check('the cost of idle time is ABSENT with the true reason', /no wage, fuel or charging cost/.test(s.na['Cost of idle time'] || ''), JSON.stringify(s.na));
+    const h1 = (v) => `${(+v).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
     const waited = A.areas.reduce((a, r) => a + (+r.waiting_h || 0), 0);
-    check('waiting between jobs sums the area answer', s.values['Waiting between jobs'] === `${waited.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`, s.values['Waiting between jobs']);
+    check('the driver wait has its own name (the car\'s wait is another figure) and sums the area answer', s.values['Driver wait between trips'] === h1(waited)
+      && /Where cars wait/.test(await page.evaluate(() => [...document.querySelectorAll('#view a')].map((a) => a.textContent).join('|'))), s.values['Driver wait between trips']);
     const wk = await fills(page, '[data-panel="supply-week"]'), buy = await fills(page, '[data-panel="supply-buys"]');
     check('02 and 03 are drawn hour by hour from the same per-occurrence cells', wk.length > 0 && wk.length <= 24 && buy.length > 0 && buy.length <= 24, `${wk.length} ${buy.length}`);
+    const lg = await txtOf(page, '.sup-lgnd');
+    check('the grid\'s bands are round figures, the same in every window', /under 0\.5.*0\.5 to 0\.75.*0\.75 to 1.*1 or more/.test(lg), lg);
+    const wrong = await page.evaluate((cells) => {
+      const want = (r) => (r === 0 ? 'b0' : r < 0.5 ? 'b1' : r < 0.75 ? 'b2' : r < 1 ? 'b3' : 'b5');
+      return cells.filter((c) => c.online_h >= 1 && !document.querySelector(`.sup-c[data-slot="${c.dow}/${c.h}"]`)?.classList.contains(want(c.jobs_per_online_h || 0))).length;
+    }, B.cells);
+    check('…and every cell wears the band its rate falls in', wrong === 0, String(wrong));
     const un = A.areas.find((r) => /unrecorded/i.test(r.area));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† the unnamed area\'s waiting stays in the table and is named in the band', un ? ab['Waits in an unnamed area']?.fig === `${(+un.waiting_h).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h` : true,
-      JSON.stringify(ab['Waits in an unnamed area']));
-    check('the area table keeps its sort and its fold', /Show the other/.test(await txtOf(page, '#view')) || A.areas.length <= 12);
+    const tab = await page.evaluate(() => { const t0 = document.querySelector('[data-panel="supply-areas"] table');
+      return { body: [...t0.tBodies[0].rows].map((r) => r.cells[0].textContent.trim()), foot: [...t0.tFoot.rows].map((r) => [...r.cells].map((c) => c.textContent.trim())) }; });
+    check('the unnamed area is not a place: it stands under the named ones, above the total, which counts it', un
+      ? !tab.body.some((x) => /unrecorded|not recorded/i.test(x)) && tab.foot[0][0] === 'Area not recorded' && tab.foot[0][4] === h1(un.waiting_h)
+        && /^All \d+ areas? and the unnamed$/.test(tab.foot[1][0]) && tab.foot[1][4] === h1(waited) : tab.foot.length === 1, JSON.stringify(tab));
+    check('† …and is named in the band', un ? ab['Waits with no area']?.fig === h1(un.waiting_h) : true, JSON.stringify(ab['Waits with no area']));
+    const txt = await txtOf(page, '#view');
+    check('none of the retired words is on the page', !/sell the drivers|you are paying for|per occurrence|\(unrecorded\)|dispatched|jobs? per online hour|Optimise/i.test(txt),
+      (txt.match(/.{20}(sell the drivers|you are paying for|per occurrence|\(unrecorded\)|dispatched|jobs? per online hour|Optimise).{20}/i) || [])[0]);
+    await page.evaluate(() => document.querySelector('.sup-c[data-slot="2/19"]').click());
+    await page.waitForTimeout(300);
+    check('a cell opens its hour', /^#slot\/2\/19/.test(await page.evaluate(() => location.hash)));
     await ctx.close();
   }
   {
@@ -255,8 +280,9 @@ if (want('supply')) {
       totals: { online_h: null, on_job_h: null, idle_h: null, jobs: null, idle_pct: null, jobs_per_online_h: null }, cells: [] });
     const { ctx, page } = await open('arkiv', 'supply', { fixtures: { '/api/supply/balance': off } });
     const s = await shape(page);
-    check('no availability collected: idle and online hours are ABSENT, never nought', /no availability was collected/.test(s.na['Idle hours'] || '')
-      && /no availability was collected/.test(s.na['Online hours'] || '') && !s.bare.length, JSON.stringify(s.na));
+    check('no online time collected: Utilization, Idle Time and the rate are ABSENT, never nought, and the reason stands above them',
+      ['Utilization', 'Idle Time', 'Bookings per Online Hour'].every((k) => /no online time was collected/.test(s.na[k] || '')) && !s.bare.length
+      && /The availability feed carries Uber and nothing else/.test(await txtOf(page, '#view .cband .note')), JSON.stringify(s.na));
     await ctx.close();
   }
   {
@@ -337,29 +363,50 @@ if (want('corridors')) {
     const { ctx, page, answer } = await open('arkiv', 'corridors');
     const s = await shape(page);
     const C = answer('/api/geo/corridors'), t = C.totals;
-    check('the plan\'s order: 00, busiest routes, where work starts, km against fare, morning/evening, same area, the table, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'The busiest routes between two areas', 'Where jobs start',
-        'How far a route runs, and what it earns', 'Morning areas and evening areas', 'Work that never leaves the area', 'Common routes',
-        '† What this page does not know']), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('the verdict is 00\'s statement and no tile repeats its figure', s.vdctIn00 && !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
+    /* The side stage's page (2026-12-25). REVERSION (run that day, with
+       corridors.js of baff321 back): the first four fail and the run stops at
+       the table, which that page keeps in a panel with no name. */
+    check('the page\'s order: 00, the routes, where bookings start, morning/evening, length against fare, same area, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Top routes', 'Where bookings start', 'Morning and evening pickups, by area',
+        'Route length against Revenue per Trip', 'Starts and ends in the same area', '† What this page does not know']), JSON.stringify(s.heads));
+    const N = (v) => (+v).toLocaleString('en-US');
     const named = C.corridors.filter((r) => r.from_area !== '(unrecorded)' && r.to_area !== '(unrecorded)');
-    const same = named.filter((r) => r.from_area === r.to_area);
-    const sent = C.corridors.reduce((a, r) => a + (+r.trips || 0), 0);
-    check('Never leaves the area counts the same-area routes the server sent', s.values['Never leaves the area'] === same.reduce((a, r) => a + r.trips, 0).toLocaleString('en-US')
-      && s.subs['Never leaves the area'].includes(`routes the server sent`) && sent > 0, `${s.values['Never leaves the area']} ${s.subs['Never leaves the area']}`);
-    const r01 = await bars(page, '[data-panel="corr-routes"]');
-    const between = named.filter((r) => r.from_area !== r.to_area).sort((a, b) => b.trips - a.trips).slice(0, 12);
-    check('01: the busiest routes between two different named areas, top twelve', JSON.stringify(r01.map(([k]) => k))
-      === JSON.stringify(between.map((r) => `${r.from_area} → ${r.to_area}`)), JSON.stringify([r01.slice(0, 3), between.slice(0, 3).map((r) => r.from_area)]));
-    const unnamed = await page.evaluate(() => [...document.querySelectorAll('#view .hbars .hb .k')].filter((k) => /unrecorded/.test(k.textContent)).length);
-    check('"(unrecorded)" is never drawn as a place (AUDIT #47)', unnamed === 0, String(unnamed));
-    const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="corr-scatter"] svg circle').length);
+    const areas = C.origins.filter((o) => o.area !== '(unrecorded)');
+    const between = named.filter((r) => r.from_area !== r.to_area).sort((a, b) => b.trips - a.trips)[0];
+    const P = (n) => `${((n / t.pickups_named) * 100).toFixed(1)}%`;
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line names the busiest pickup area and the busiest route between two', s.vdctIn00
+      && claim.startsWith(`${areas[0].area} is the busiest pickup area, with ${N(areas[0].trips)} pickups (${P(areas[0].trips)})`)
+      && claim.includes(`${between.from_area} → ${between.to_area} is the busiest route between two areas, with ${N(between.trips)} bookings`), claim);
+    check('one base: the hero is the pickups with a known area, and every share is of it', s.hero === 'Pickups with a known area' && s.values[s.hero] === N(t.pickups_named)
+      && s.values['Top 5 pickup areas'] === P(areas.slice(0, 5).reduce((a, o) => a + o.trips, 0)), JSON.stringify(s.values));
+    check('Start and end in one area is the server\'s count over the window, with its share and its distance', s.values['Start and end in one area'] === N(t.same_area)
+      && s.subs['Start and end in one area'].startsWith(P(t.same_area)) && /km on average/.test(s.subs['Start and end in one area']), JSON.stringify(s.subs));
+    const table = () => page.evaluate(() => { const T = document.querySelector('[data-panel="corr-table"] table'); const x = (n) => (n.innerText || '').replace(/\s+/g, ' ').trim();
+      return { heads: [...T.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...T.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)) }; });
+    let T0 = await table();
+    check('the routes carry their Gross Revenue, Revenue per Trip and Revenue per km', JSON.stringify(T0.heads) === JSON.stringify(['From', 'To', 'Bookings', 'Average km',
+      'Gross Revenue', 'Revenue per Trip', 'Revenue per km', 'With a fare', 'Request to drop-off (includes waiting)', 'Platforms']), JSON.stringify(T0.heads));
+    const g0 = C.corridors.filter((r) => r.gross != null).sort((a, b) => b.gross - a.gross)[0];
+    await page.evaluate(() => { const h = [...document.querySelectorAll('[data-panel="corr-table"] thead th')].find((x) => /Gross Revenue/.test(x.textContent)); (h.querySelector('button') || h).click(); });
+    await page.waitForTimeout(150);
+    T0 = await table();
+    check('…and sort by it, largest first', T0.rows[0][4].startsWith(`AED ${(+g0.gross).toLocaleString('en-US', { minimumFractionDigits: 2 })}`), JSON.stringify(T0.rows[0]));
+    const wave = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-wave"] tbody tr')].map((r) => [...r.cells].map((c) => c.innerText.trim())));
+    const a0 = areas[0], rate = (n, pair) => n / (pair[1] - pair[0] + 1) / C.wave.days;
+    check('morning and evening are pickups an hour, so a longer evening does not win by its length', wave[0][0] === a0.area
+      && wave[0][2] === rate(a0.morning, C.wave.morning).toFixed(2) && wave[0][3] === rate(a0.evening, C.wave.evening).toFixed(2), JSON.stringify([wave[0], a0, C.wave]));
+    const unnamed = await page.evaluate(() => [...document.querySelectorAll('#view .hbars .hb .k')].filter((k) => /unrecorded|not recorded/i.test(k.textContent)).length);
+    check('an unnamed area is never drawn as a place (AUDIT #47)', unnamed === 0, String(unnamed));
+    const dots = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-dot').length,
+      tags: [...document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-tag')].map((x) => x.textContent), ref: document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-ref').length }));
     const priced = named.filter((r) => +r.priced > 0 && r.avg_km != null && r.avg_fare != null).length;
-    check('03: one dot per named route with a priced trip', priced ? dots === priced : dots === 0, `${dots} vs ${priced}`);
+    check('one dot per named route with a fare, five of them numbered, and the line is the average Revenue per km', dots.dots === priced && dots.ref === 1
+      && JSON.stringify(dots.tags) === '["1","2","3","4","5"]' && (await txtOf(page, '[data-panel="corr-scatter"]')).includes(`AED ${(+t.revenue_per_km).toFixed(2)} per km`), JSON.stringify(dots));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† routes not drawn is the pairs in the window less the routes sent', ab['Routes not drawn']?.fig === String(Math.max(0, (t.corridors_all ?? C.corridors.length) - C.corridors.length)),
-      JSON.stringify(ab['Routes not drawn']));
+    check('† the pickups with no area recorded', ab['Pickups with no area recorded']?.fig === N(t.pickups_all - t.pickups_named), JSON.stringify(s.abs));
+    const txt = await txtOf(page, '#view');
+    check('no "corridor", no "the server sent", no "(unrecorded)", no "Priced"', !/corridor|the server|unrecorded|\bpriced\b/i.test(txt), (txt.match(/.{20}(corridor|the server|unrecorded|\bpriced\b).{20}/i) || [])[0]);
     check('no tile wears a tone', (await toned(page)).length === 0);
     await ctx.close();
   }
@@ -368,10 +415,11 @@ if (want('corridors')) {
     const unnamed = (_q, real) => ({ ...real, corridors: [{ from_area: '(unrecorded)', to_area: 'Al Garhoud', trips: 99999, avg_km: '5', priced: 10, avg_fare: '40', platforms: ['uber'] },
       { from_area: 'Al Garhoud', to_area: '(unrecorded)', trips: 88888, avg_km: '5', priced: 10, avg_fare: '40', platforms: ['uber'] }, ...real.corridors] });
     const { ctx, page } = await open('arkiv', 'corridors', { fixtures: { '/api/geo/corridors': unnamed } });
-    const r01 = await bars(page, '[data-panel="corr-routes"]');
-    const dots = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-scatter"] svg circle')].length);
-    check('a route with an unnamed end is in no chart — not the busiest bar, not a dot (AUDIT #47)',
-      !r01.some(([k]) => /unrecorded/.test(k)) && !(await txtOf(page, '[data-panel="corr-scatter"]')).includes('unrecorded'), JSON.stringify([r01.slice(0, 2), dots]));
+    const said = await txtOf(page, '#view .cband');
+    const cells = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-table"] tbody tr')].slice(0, 2).map((r) => [r.cells[0].innerText.trim(), r.cells[1].innerText.trim()]));
+    check('a route with an unnamed end is not the busiest route and not a dot (AUDIT #47)',
+      !/not recorded|99,999|88,888/i.test(said) && !/not recorded/i.test(await txtOf(page, '[data-panel="corr-scatter"]')), said.slice(0, 200));
+    check('…and in the table it says "Area not recorded"', JSON.stringify(cells) === JSON.stringify([['Area not recorded', 'Al Garhoud'], ['Al Garhoud', 'Area not recorded']]), JSON.stringify(cells));
     await ctx.close();
   }
   {
@@ -473,22 +521,39 @@ if (want('forecast')) {
     const { ctx, page, answer } = await open('arkiv', 'forecast');
     const s = await shape(page);
     const F = answer('/api/forecast');
-    const next = F.forecast[0];
+    /* The side stage's page (2026-12-25): ONE planning figure, the trend
+       method's, on this page, in its day-by-day plan and on Driver cover.
+       REVERSION (run that day, with forecast.js of baff321 back): nine of the
+       thirteen checks fail. */
+    const N = (v) => (+v).toLocaleString('en-US');
+    const next = F.forecast[0], ip = F.in_progress;
     const sNext = F.seasonal?.ok ? F.seasonal.forecast.find((r) => r.m === next.m && r.point != null) : null;
-    const pts = [next.point, sNext?.point].filter((x) => x != null);
-    const lo = Math.min(...pts), hi = Math.max(...pts);
-    const want = lo !== hi ? `${lo.toLocaleString('en-US')} – ${hi.toLocaleString('en-US')}` : `${next.low.toLocaleString('en-US')} – ${next.high.toLocaleString('en-US')}`;
-    check('the hero is a RANGE for next month — both methods low to high, or the one method\'s interval — not a point',
-      /^The range for /.test(s.hero) && s.values[s.hero] === want && !s.labels.some((l) => /^Bookings in /.test(l)), `${s.values[s.hero]} vs ${want}`);
-    check('the plan\'s order: the range chart, the month so far, by month, both methods, the backtest, year-ago, visitors, day by day, the calendar',
-      s.heads[1] === 'The year ahead, and how wide the guess gets' && /so far, against what was forecast$/.test(s.heads[2])
-      && /^Bookings by month/.test(s.heads[3]) && /^What is in the calendar/.test(s.heads[s.heads.length - 2]), JSON.stringify(s.heads));
-    const year = await fills(page, '[data-panel="fc-year"]');
-    const nFc = F.forecast.filter((r) => r.point != null).length;
-    check('01: every forecast month hatched — each one is a projection', year.filter((b) => hatched(b.f)).length >= nFc, `${year.filter((b) => hatched(b.f)).length} of ${year.length}, ${nFc} forecast`);
-    check('months fitted is the fit\'s n over the observed months', s.values['Months fitted'] === `${F.n} of ${F.observed.filter((m) => !m.no_data).length}`, s.values['Months fitted']);
+    const MON = (m) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+    check('the hero is the planning figure: the trend method\'s, with its own range', s.hero === `${MON(next.m)}, trend method`
+      && s.values[s.hero] === N(next.point) && s.subs[s.hero] === `range ${N(next.low)} to ${N(next.high)}`, JSON.stringify([s.hero, s.values[s.hero], s.subs[s.hero]]));
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('…the first line names the same figure and its range', claim.includes(N(next.point)) && claim.includes(N(next.low)) && claim.includes(N(next.high)), claim);
+    check('…the other method stands beside it as a cross-check, with ITS range (or absent, never a merged range)', sNext
+      ? s.values[`${MON(next.m)}, same month last year`] === N(sNext.point) && s.subs[`${MON(next.m)}, same month last year`] === `range ${N(sNext.low)} to ${N(sNext.high)}`
+      : !!s.na[`${MON(next.m)}, same month last year`], JSON.stringify([s.values, s.na]));
+    if (ip) check('the month so far is the count of whole days, and what it is on track for is said under it', s.values[`${MON(ip.m)} so far`] === N(ip.trips_so_far)
+      && s.subs[`${MON(ip.m)} so far`].includes(`on track for ${N(ip.projected)}`), JSON.stringify([s.values, s.subs]));
+    const days = await page.evaluate(() => { const f = document.querySelector('[data-panel="fc-days"] tfoot tr'); return f ? [...f.cells].map((c) => c.textContent.trim()) : null; });
+    check('the day-by-day plan adds up to the planning figure (each day is rounded)', !F.daily?.length || (days && Math.abs(+days[3].replace(/,/g, '') - next.point) <= F.daily.length / 2 + 1), JSON.stringify([days, next.point]));
+    const cover = await page.evaluate(() => fetch('/api/forecast?horizon=3').then((r) => r.json()).catch(() => null));
+    check('…and the first month of a three-month forecast (what Driver cover asks for) is the same one', !cover?.ok || cover.forecast[0].point === next.point);
+    check('the order: 00, the next months, how accurate, by month, day by day, the month so far, a year earlier, visitors, the calendar, †',
+      /^The next /.test(s.heads[1]) && (F.model_scores ? s.heads[2] === 'How accurate each method has been' : true)
+      && s.heads.includes('Bookings by month, observed and forecast') && s.heads[s.heads.length - 1] === '† What this page does not know', JSON.stringify(s.heads));
+    const year = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fc-year"] svg > rect[data-rise], [data-panel="fc-year"] svg > path[data-rise]')].map((b) => b.getAttribute('fill') || ''));
+    const three = F.forecast.filter((r) => r.kind === 'forecast').length;
+    check('the chart draws the forecast months only, hatched — not the months the line is merely carried on to', year.filter((f) => /^url\(#/.test(f)).length === three, JSON.stringify([year.length, three]));
+    const txt = await txtOf(page, '#view');
+    check('no month reads as a date ("Jan 27"), and no statistics notation is on the page', !/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 2\d\b(?!\d)/.test(txt)
+      && !/r²|regressor|least squares|prediction interval|degrees of freedom|regime|post-break|out-of-sample|extrapolat|GLM|ModelArk/i.test(txt),
+    (txt.match(/.{20}(r²|regressor|least squares|prediction interval|regime|post-break|out-of-sample|extrapolat|GLM|\b[A-Z][a-z][a-z] 2\d\b(?!\d)).{20}/i) || [])[0]);
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    check('† money is not forecast, in the endpoint\'s own words', s.abs.some((a) => a.label === 'Money' && a.none), JSON.stringify(s.abs.map((a) => a.label)));
+    check('† Gross Revenue is not forecast, in one line with the true reason', s.abs.some((a) => a.label === 'Gross Revenue' && a.none), JSON.stringify(s.abs.map((a) => a.label)));
     await ctx.close();
   }
   {
@@ -508,33 +573,59 @@ if (want('optimise')) {
     const { ctx, page, answer } = await open('arkiv', 'optimise');
     const s = await shape(page);
     const O = answer('/api/optimise');
-    check('the plan\'s order: 00, the rate heatmap, the waiting table, pile-up, drop-offs, the no-car table, the surplus, the scatter, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Best hours to be online', 'Where the waiting happens', 'Where cars pile up, and run out',
-        'When a car comes free', 'Jobs that started where no car was waiting', 'Where cars arrive and no job starts', 'Is the waiting where the work is',
+    /* The side stage's page (2026-12-25), from the audit's mockup. REVERSION
+       (run that day, with optimise.js of baff321 back): 14 fail; the table of
+       spare cars, the scatter's dots and the tones hold on both pages. */
+    const N = (v, d = 0) => (+v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    check('00, the longest waits, free cars against bookings, the moves, the two tables they come from, the hours, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Longest waits, by area and hour', 'Free cars against bookings, by area', 'Suggested moves',
+        'Bookings with no car just freed nearby', 'Free cars with no booking', 'Drop-offs by weekday and hour', 'How often cars wait, and how long',
         '† What this page does not know']), JSON.stringify(s.heads));
-    check('idle between jobs leads; the median wait is the verdict\'s figure and not a tile (ruling 7)', s.hero === 'Idle, between jobs'
-      && s.values['Idle, between jobs'] === `${(+O.idle_h_between_jobs).toLocaleString('en-US')} h` && !('Median wait' in s.values), JSON.stringify(s.values));
-    check('bookings where no car waited is the answer\'s share, called a floor', s.values['Bookings where no car waited'] === `${O.empty_arrival_pct}%` && /a floor/.test(s.subs['Bookings where no car waited']),
-      JSON.stringify([s.values['Bookings where no car waited'], s.subs['Bookings where no car waited']]));
-    const surRows = await page.evaluate(() => document.querySelectorAll('[data-panel="opt-surplus"] tbody tr').length);
-    check('the surplus the endpoint sent and nothing drew is a table now, one row each', surRows === (O.surplus || []).length, `${surRows} vs ${(O.surplus || []).length}`);
-    const pile = await bars(page, '[data-panel="opt-pile"]');
-    check('pile-up and run-out: at most fourteen areas, "(unrecorded)" never a place', pile.length <= 14 && pile.length > 0 && !pile.some(([k]) => /unrecorded/.test(k)), JSON.stringify(pile.slice(0, 3)));
+    check('the median wait leads and is labelled as one; the hours beside it say they are the car\'s', s.hero === 'Median wait between trips'
+      && s.values['Median wait between trips'] === `${O.median_wait_overall} min` && s.values['Car wait between trips'] === `${N(O.idle_h_between_jobs)} h`, JSON.stringify(s.values));
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line is the median wait, and says nothing of hours "paid for" (no feed prices an online hour)',
+      claim.includes(`${O.median_wait_overall} minutes`) && !/pays? for/.test(await txtOf(page, '#view')), claim);
+    check('bookings with no car just freed is the answer\'s share, over the bookings with a known area', s.values['Bookings with no car just freed nearby'] === `${O.empty_arrival_pct}%`
+      && s.subs['Bookings with no car just freed nearby'] === `${N(O.empty_arrivals)} of ${N(O.placed_bookings)} with a known area`,
+      JSON.stringify([s.values['Bookings with no car just freed nearby'], s.subs['Bookings with no car just freed nearby']]));
+    const real = answer('/api/supply/balance').cells.filter((c) => c.online_h >= 3 && c.jobs_per_online_h != null).sort((a, b) => a.jobs_per_online_h - b.jobs_per_online_h);
+    const D3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const at = (r) => `${D3[r.dow]} ${String(r.h).padStart(2, '0')}:00`;
+    check('the best and the weakest hour are the ones Online time names (one floor, hourrates.js)',
+      s.values['Best hour'] === at(real[real.length - 1]) && s.values['Weakest hour with drivers online'] === at(real[0]), JSON.stringify([s.values, at(real[0])]));
+    check('the heat map is on Online time and not drawn here a second time; the page links to it',
+      !!(await page.$('#view .cband a[href^="#supply"]')) && !s.heads.some((h) => /online hour|be online/i.test(h)));
+    const rowsOf = (key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())), key);
+    const surRows = (await rowsOf('opt-surplus')).length;
+    check('the surplus the endpoint sent is a table, one row each', surRows === (O.surplus || []).length, `${surRows} vs ${(O.surplus || []).length}`);
+    const pile = await rowsOf('opt-pile');
+    const net = {}; O.slots.forEach((r) => { net[r.area] = (net[r.area] || 0) + r.pickups - r.arrivals; });
+    check('free cars against bookings: two labelled columns, one filled per row, and the reading in words', pile.length > 0 && pile.length <= 14
+      && pile.every((r) => (net[r[0]] > 0 ? r[3] === N(net[r[0]]) && r[4] === '' && /^short of cars/.test(r[5]) : r[3] === '' && r[4] === N(-net[r[0]]) && /^cars to spare/.test(r[5]))), JSON.stringify(pile.slice(0, 3)));
+    check('…and the airport and Al Garhoud are marked, in their own rows, as partly one place',
+      /partly the same place as Dubai Int'l Airport/.test(pile.find((r) => r[0] === 'Al Garhoud')?.[5] || '') && /partly the same place as Al Garhoud/.test(pile.find((r) => r[0] === "Dubai Int'l Airport")?.[5] || ''), JSON.stringify(pile));
+    const mv = await rowsOf('opt-moves');
+    const slot = (area, w) => O.slots.find((r) => r.area === area && at(r) === w);
+    check('every suggested move is one hour\'s shortage and the same hour\'s spare cars, and never between two names of one place', mv.length > 0 && mv.length <= 6 && mv.every((r) => {
+      const from = slot(r[1], r[0]), to = slot(r[3], r[0]);
+      return from?.gap < 0 && to?.gap > 0 && +r[5] >= 1 && +r[5] <= Math.min(-from.gap / from.occurrences, to.gap / to.occurrences)
+        && !(['Al Garhoud', "Dubai Int'l Airport"].includes(r[1]) && ['Al Garhoud', "Dubai Int'l Airport"].includes(r[3])); }), JSON.stringify(mv));
+    const heads = await page.evaluate(() => [...document.querySelectorAll('[data-panel="opt-short"] thead th')].map((t) => t.textContent.trim()));
+    check('Revenue per Trip has its own column, and how many bookings carry a fare is beside it', heads.includes('Revenue per Trip') && heads.includes('With a fare'), JSON.stringify(heads));
+    const tags = await page.evaluate(() => [...document.querySelectorAll('[data-panel="opt-waits"] .tag')].map((t) => t.textContent));
+    check('the charger badge says what it means', tags.length > 0 && tags.every((t) => t === 'near a charger'), JSON.stringify(tags));
     const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="opt-scatter"] svg circle').length);
-    check('the scatter has a dot per worst place-hour sent', dots === (O.waits || []).filter((r) => r.handovers != null && r.median_wait_min != null).length, String(dots));
-    const warn = await page.evaluate(() => [...document.querySelectorAll('#view .note.warn')].some((n) => /charging stations/.test(n.textContent)));
-    check('the charger note is a caption now — a basis, not a defect', !warn);
-    /* CAL-T3 review (2026-12-17): the upside's denominator is the feed's own
-       channel's bookings, and the sentence says which. REVERSION: the
-       job_platforms clause removed from optimise.js -> "…on the N this view
-       covers", no channel, and this fails. (Read off the old skin until the
-       Classic screen was removed, 2026-12-25; the sentence is the same
-       module's, so it is read here.) */
-    const upTxt = await page.evaluate(() => document.querySelector('#view').textContent);
-    check('the upside names whose bookings it is counted on', /on the [\d,]+ Uber bookings this view covers/.test(upTxt),
-      (upTxt.match(/on the [^)]{0,40}this view covers/) || ['(no upside sentence)'])[0]);
+    check('the scatter has a dot per area and hour sent', dots === (O.waits || []).filter((r) => r.handovers != null && r.median_wait_min != null).length, String(dots));
+    /* CAL-T3 review (2026-12-17): the gain's denominator is the feed's own
+       channel's bookings, and the sentence says which. */
+    const upTxt = await txtOf(page, '#view');
+    check('the gain names whose bookings it is counted on', /on the [\d,]+ Uber bookings counted against online time/.test(upTxt),
+      (upTxt.match(/on the [^)]{0,60}online time/) || ['(no sentence)'])[0]);
+    check('no internal words are left', !/handover|place-hour|placeable|real supply|gap to itself|endpoint|not sent|a floor\b/i.test(upTxt),
+      (upTxt.match(/.{20}(handover|place-hour|placeable|real supply|gap to itself|endpoint|not sent|a floor\b).{20}/i) || [])[0]);
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† slots not sent are the waits the endpoint held back', ab['Slots not sent']?.fig === String(Math.max(0, (O.totals?.waits || 0) - (O.waits || []).length)), JSON.stringify(ab['Slots not sent']));
+    check('† the shorter waits are counted as not listed', ab['Shorter waits']?.fig === `${N(Math.max(0, (O.totals?.waits || 0) - (O.waits || []).length))} not listed`, JSON.stringify(ab['Shorter waits']));
     check('no tile wears a tone', (await toned(page)).length === 0);
     await ctx.close();
   }
@@ -555,40 +646,44 @@ if (want('capacity')) {
     const { ctx, page, answer } = await open('arkiv', 'capacity');
     const s = await shape(page);
     const C = answer('/api/capacity');
-    check('00, the heatmap first, then the hours and the weekdays, the tables, †', s.heads[1] === 'Every hour of the week'
-      && s.heads.includes('Drivers the hour has run, and the drivers still to find') && s.heads[s.heads.length - 1] === '† What this page does not know', JSON.stringify(s.heads));
-    const claim = await txtOf(page, '#view .cband .vdct');
-    check('the verdict (its wording, which capacity_headline asserts) is 00\'s statement', s.vdctIn00 && /\d+ hours? of the week (is|are) short of people|covered for the forecast/.test(claim), claim.slice(0, 120));
-    check('hours short is the hero, said out of 168', s.hero === 'Hours needing more people' && s.values['Hours needing more people'] === (+C.totals.cells_short).toLocaleString('en-US')
-      && /of 168/.test(s.subs['Hours needing more people']), JSON.stringify([s.values['Hours needing more people'], s.subs['Hours needing more people']]));
-    check('the rota is ABSENT with the true reason', /no roster is in any feed/.test(s.na['The rota'] || ''), JSON.stringify(s.na));
+    /* The side stage's page (2026-12-25). REVERSION (run that day, with
+       capacity.js of baff321 back): seven of these fail, and the switch at the
+       end is not on that page at all. */
+    const N = (v) => (+v).toLocaleString('en-US');
+    const isShort = (c) => c.driver_gap != null && c.driver_gap >= 0.5 && !c.thin;
+    const shortC = C.cells.filter(isShort), gaps = shortC.reduce((a, c) => a + +c.driver_gap, 0);
+    check('00, one table of the hours, the week, by hour and by weekday, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Hours to add drivers',
+      'Drivers needed, every hour of the week', 'Drivers working now and drivers needed, by hour of day', 'Driver-hours to add, by weekday', '† What this page does not know']), JSON.stringify(s.heads));
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line names the month in full, the figure it rests on, and how many of the 168 hours are short', s.vdctIn00
+      && claim.includes(`${N(C.target_bookings)} bookings, ${N(shortC.length)} of the 168 hours`) && /[A-Z][a-z]{2} 20\d\d brings/.test(claim), claim);
+    check('the hero is the driver-hours to add, in people too, with the hours each stated', s.hero === 'Extra driver-hours needed a week' && s.values[s.hero] === `${N(Math.ceil(gaps))} h`
+      && s.subs[s.hero] === `about ${N(Math.ceil(gaps / C.week.hours_per_driver))} more drivers at ${(+C.week.hours_per_driver).toLocaleString('en-US')} h each`, JSON.stringify([s.values[s.hero], s.subs[s.hero]]));
+    check('the hours short are said out of 168', s.values['Hours short of drivers'] === `${N(shortC.length)} of 168`, JSON.stringify(s.values));
+    const seen = await page.evaluate(() => { const v = (x) => { const e = document.querySelector(x); return e ? getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0 : false; };
+      return { why: v('.cap-why'), rec: v('.vdct-rec'), sw: document.querySelectorAll('.cband [data-plan]').length }; });
+    check('why the week reads short, what to do, and the three figures of the forecast are on the first screen, not behind a note', seen.rec && seen.sw === 3
+      && (seen.why || Math.abs(C.target_bookings / ((C.observed_bookings / C.window_days) * 30) - 1) < 0.05), JSON.stringify(seen));
+    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+    check('† the rota is ABSENT with the true reason, and the hours with too little history are counted there', ab['Scheduled drivers (rota)']?.none
+      && ab['Hours with too little history']?.fig === N(C.cells.filter((c) => c.thin).length), JSON.stringify(s.abs));
     const wk = await fills(page, '[data-panel="cap-week"]');
     check('the weekday columns are all hatched — every one a projection', wk.length === 7 && wk.every((b) => hatched(b.f)), JSON.stringify(wk.map((b) => b.f.slice(0, 6))));
-    /* The columns are the verdict's driver-hours, split by weekday: the same
-       short hours (driver_gap ≥ 0.5, not thin), so their heights are in the
-       proportion those sums are, and together they are the verdict's figure. */
-    const short = (c) => c.driver_gap != null && c.driver_gap >= 0.5 && !c.thin;
-    const byD = [0, 1, 2, 3, 4, 5, 6].map((d) => C.cells.filter((c) => +c.dow === d && short(c)).reduce((a, c) => a + +c.driver_gap, 0));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
+    /* The columns are the first tile's driver-hours, split by weekday. */
+    const byD = [0, 1, 2, 3, 4, 5, 6].map((d) => shortC.filter((c) => +c.dow === d).reduce((a, c) => a + +c.driver_gap, 0));
     const top = Math.max(...byD), hTop = Math.max(...wk.map((b) => b.h));
-    check('…one column per weekday, each the verdict\'s short hours on that day, adding to its figure',
-      wk.length === 7 && String(Math.ceil(byD.reduce((a, b) => a + b, 0))) === vfig.replace(/,/g, '')
-      && wk.every((b, i) => Math.abs(b.h / hTop - byD[i] / top) < 0.05), JSON.stringify({ vfig, byD: byD.map((x) => +x.toFixed(1)), h: wk.map((b) => Math.round(b.h)) }));
+    check('…one column per weekday, in the proportion of the short hours on that day', wk.length === 7
+      && wk.every((b, i) => Math.abs(b.h / hTop - byD[i] / top) < 0.05), JSON.stringify({ byD: byD.map((x) => +x.toFixed(1)), h: wk.map((b) => Math.round(b.h)) }));
+    const txt = await txtOf(page, '#view');
+    check('no month reads as a date, and none of the retired words is left', !/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 2\d\b(?!\d)/.test(txt) && !/each time it comes round|Rota gaps|Each doing|occurrence|people to spare|at the rate their own/i.test(txt),
+      (txt.match(/.{20}(each time it comes round|Rota gaps|Each doing|occurrence|people to spare).{20}/i) || [])[0]);
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    await ctx.close();
-  }
-  {
-    /* Hours short by less than half a driver are not "short" (isShort), so
-       the weekday columns leave them out, as the verdict does. */
-    const small = (_q, real) => ({ ...real, cells: real.cells.map((c) => (c.driver_gap != null && c.driver_gap < 0.5 ? { ...c, driver_gap: 0.3, thin: false } : c)) });
-    const { ctx, page, answer } = await open('arkiv', 'capacity', { fixtures: { '/api/capacity': small } });
-    const C = answer('/api/capacity');
-    const wk = await fills(page, '[data-panel="cap-week"]');
-    const short = (c) => c.driver_gap != null && c.driver_gap >= 0.5 && !c.thin;
-    const byD = [0, 1, 2, 3, 4, 5, 6].map((d) => C.cells.filter((c) => +c.dow === d && short(c)).reduce((a, c) => a + +c.driver_gap, 0));
-    const top = Math.max(...byD), hTop = Math.max(...wk.map((b) => b.h));
-    check('hours short by under half a driver stay out of the weekday columns, as they stay out of the verdict',
-      wk.every((b, i) => Math.abs(b.h / hTop - byD[i] / top) < 0.05), JSON.stringify({ byD: byD.map((x) => +x.toFixed(1)), h: wk.map((b) => Math.round(b.h)) }));
+    /* The low end is the same answer scaled: nothing is asked again. */
+    const asked = []; page.on('request', (q) => { if (/\/api\/capacity/.test(q.url())) asked.push(q.url()); });
+    await page.click('[data-plan="low"]');
+    const lowShort = C.cells.filter((c) => !c.thin && c.drivers_needed != null && +(+(c.drivers_needed * C.target_low / C.target_bookings).toFixed(1) - c.drivers_per_occurrence).toFixed(1) >= 0.5).length;
+    const lowTile = await page.evaluate(() => [...document.querySelectorAll('.cband .kpi')].map((k) => k.textContent.replace(/\s+/g, ' ')).find((x) => /Hours short of drivers/.test(x)) || '');
+    check('at the low end the hours are counted again on the low figure, and nothing is fetched', lowTile.includes(`${N(lowShort)} of 168`) && !asked.length, JSON.stringify([lowTile, lowShort, asked]));
     await ctx.close();
   }
   {
