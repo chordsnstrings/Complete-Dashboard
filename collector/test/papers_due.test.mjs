@@ -13,7 +13,9 @@
      papers.js papersToRenew, `&& !p.exception` out → the set-aside car is
        still on the Action list;
      papers.js, `&& !(c.end && c.end.on < today)` out → a sold car is asked for
-       its registration. */
+       its registration;
+     papers.js, the sort by end date turned round → "last year's card typed in
+       does not stop a car whose card is good". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -68,6 +70,12 @@ console.log('a named exception');
   check('a driver\u2019s licence can be set aside too, by person', l.status === 200 && e.length === 1 && String(e[0].person_id) === '2', [l, e]);
   await q(`UPDATE paper_exception SET undone_at = now(), undone_by = 'ahsan', undone_why = 'test' WHERE subject = 'car'`);
   check('taken back, the car is on the list again', (await get('/api/cars/papers')).counts.cannot_work === 2);
+}
+console.log('two dates for one paper');
+{
+  const type = (to) => save('cars/paper', { plate: 'T10002', kind: 'registration', valid_to: to, no_proof_why: 'made up for a test' }); const reg = async () => (await get('/api/cars/papers')).cars.find((c) => c.plate === 'T10002').papers.registration;
+  const old = await type(plus(today, -300)); const a = await reg(); check('last year\u2019s card typed in does not stop a car whose card is good', old.status === 200 && a.state === 'soon' && a.days_left === 20 && a.source === 'uber', [old.status, a]);
+  await type(plus(today, 400)); const b = await reg(); check('the renewed card decides, and says where it came from', b.state === 'ok' && b.source === 'typed' && b.days_left === 400, b);
 }
 console.log('a car that left us');
 {

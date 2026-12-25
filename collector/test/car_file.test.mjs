@@ -2,8 +2,19 @@
    ─────────────────────────────────────────────────────────────────────────
    docs/MASTER-PLAN.md Stage 7; api/car_routes.js, api/car_statement.js,
    api/car_cost.js, api/papers.js, src/car_file.js; sql/schema_v167.sql.
-   Made-up people, plates and suppliers only. REVERSIONS are listed at the end
-   of this comment as they were run. */
+   Made-up people, plates and suppliers only.
+
+   REVERSIONS, each run 2026-12-25 and seen failing as named, then put back:
+     car_cost.js lossOf, the `waiting` line out → "a price that waits is used in
+       no figure";
+     car_cost.js, `held.asOf(s.at)` made `held` → "a price typed after the
+       closing changes nothing in that month";
+     car_file.js notOursIn, the car_end clause out → "the month after it left
+       asks for no insurance or registration for it";
+     car_file.js carOn, an ended plate no longer finding its car → "one car, one
+       statement, over both plates";
+     cost_statement.js garageByPlateSql, `WHERE g.co` out → "the garage's invoice
+       is on the car once, and what the insurer paid is not". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -214,6 +225,8 @@ console.log('\n8. the car leaves us');
   const p = await profit(); const c = carOf(p, 'T10004'); const lost = L(c, 'depreciation').value; const life = days(Y0, plus(Y0, 1460));
   check('it loses value only until that day', close(Math.round(lost), Math.round(-(90000 * 0.6 * 10 / life))), lost);
   const papers = await get('/api/cars/papers'); check('and is asked for no paper', !papers.cars.some((x) => x.plate === 'T10004'));
+  const NOW = first(today); const asked = async (mo) => [...(await get(`/api/costs/missing?month=${mo}`)).operating, ...(await get(`/api/costs/missing?month=${mo}`)).gross].filter((i) => ['car_registration', 'car_insurance'].includes(i.category)).flatMap((i) => i.plates || []);
+  check('the month after it left asks for no insurance or registration for it, and still asks for the others\u2019', !(await asked(NOW)).includes('T10004') && (await asked(NOW)).includes('T10002'), await asked(NOW));
   check('nothing more can be typed on it', (await save('cars/paper', { plate: 'T10004', kind: 'insurance', valid_to: plus(today, 9), no_proof_why: 'test' })).status === 409);
   const [e] = await q(`SELECT id FROM car_end`); check('until that is taken back', (await save('cars/undo', { what: 'end', id: e.id, why: 'typed on the wrong car' })).status === 200 && (await profit()).cars.find((x) => x.plate === 'T10004').end === null);
 }
@@ -244,6 +257,34 @@ console.log('\n10. the file, its history and its downloads');
   const u = await save('cars/undo', { what: 'holding', id: f.now.id, why: 'typed on the wrong car' }); const g = await get('/api/cars/file?plate=T20001');
   check('a row taken back is out of every figure and stays in the history', u.status === 200 && g.now === null && g.history.some((h) => h.kind === 'undone'), g.history.slice(0, 3));
   const e = await profit(M, E, '&fleet=egari'); check('one fleet shows its own cars, and still adds up', e.cars.every((c) => c.fleet_id === 'egari') && adds(e), e.columns);
+}
+
+console.log('\n11. the garage and the card machine, each on its car once');
+{
+  const [g] = await q(`INSERT INTO garage (name, kind, created_by) VALUES ('Test Garage LLC', 'other', 'ahsan') RETURNING id`);
+  const [v] = await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, back_at, opened_by) VALUES ('T10002','maintenance','mechanical','closed',$1,$1,'ahsan') RETURNING id`, [at(plus(M, 4))]);
+  const [i] = await q(`INSERT INTO garage_invoice (visit_id, garage_id, number, invoice_date, added_by) VALUES ($1,$2,'G-1',$3,'ahsan') RETURNING id`, [v.id, g.id, plus(M, 5)]);
+  await q(`INSERT INTO garage_line (visit_id, invoice_id, work_type, parts, labour, vat, added_by) VALUES ($1,$2,'mechanical',300,100,20,'ahsan')`, [v.id, i.id]);
+  const [paidByInsurer] = await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, back_at, opened_by, who_pays, fault) VALUES ('T10002','accident','mechanical','closed',$1,$1,'ahsan','insurer','not_at_fault') RETURNING id`, [at(plus(M, 6))]);
+  await q(`INSERT INTO garage_line (visit_id, work_type, parts, labour, vat, added_by) VALUES ($1,'mechanical',9000,0,0,'ahsan')`, [paidByInsurer.id]);
+  /* The same bill typed as a cost by a second pair of hands: the cost book
+     refuses the kinds the garage records, so it cannot be on the car twice. */
+  const twice = await save('costs/entry', { category: 'car_repair', bill_date: plus(M, 5), service_from: plus(M, 5), service_to: plus(M, 5), net: '400', vat: '20', belongs_to: 'car', plate: 'T10002', supplier: { name: 'Test Garage LLC' }, invoice_number: 'G-1', description: 'Repair', shares: [], no_proof_why: 'test' });
+  check('the cost book refuses a bill the garage records', twice.status === 400 && /garage/i.test(twice.body.detail), twice);
+  const p = await profit(); const c = carOf(p, 'T10002');
+  check('the garage\u2019s invoice is on the car once, and what the insurer paid is not', close(L(c, 'garage').value, -420), L(c, 'garage'));
+  check('and on no other car', p.cars.filter((x) => x.plate !== 'T10002').every((x) => !L(x, 'garage').value), p.cars.map((x) => L(x, 'garage').value));
+  check('the garage column adds up to the company\u2019s', adds(p) && close(col(p, 'garage').cars, -420), col(p, 'garage'));
+
+  /* A card payment by a driver with trips in the car, one by nobody we can name. */
+  const EID = `784${'0'.repeat(12)}`; await q(`INSERT INTO card_id_link (emirates_id, person_id, decided_by) VALUES ($1, 2, 'ahsan')`, [EID]);
+  const [im] = await q(`INSERT INTO card_import (status, rows_read, rows_kept) VALUES ('ok', 1, 1) RETURNING id`); const d = plus(M, 1);
+  await q(`INSERT INTO card_payment (import_id, row_no, txn_day, terminal_id, amount, bank_ref, emirates_id) VALUES ($1, 1, $2, 'TERM1', 100, 'R1', $3)`, [im.id, d, EID]);
+  const [rep] = await q(`INSERT INTO ni_report (merchant_no, fleet_id, day_from, day_to, txns, gross, status) VALUES ('MADEUP', 'egari', $1, $2, 2, 300, 'ok') RETURNING id`, [M, E]);
+  for (const [ref, amount, fee] of [['R1', 100, 2], ['R2', 200, 4]]) await q(`INSERT INTO ni_card_txn (merchant_no, bank_ref, report_id, report_day, txn_day, terminal_id, txn_type, amount, msf, vat) VALUES ('MADEUP',$1,$2,$3,$3,'TERM1','sale',$4,$5,0)`, [ref, rep.id, d, amount, fee]);
+  const p2 = await profit(); const f = col(p2, 'card_fees');
+  check('the bank\u2019s fee is on the car its driver drove that day', close(L(carOf(p2, 'T10002'), 'card_fees').value, -2), [L(carOf(p2, 'T10002'), 'card_fees'), f]);
+  check('a payment nobody is named on is on no car, with why, and the three add up', close(f.not_placed, -4) && close(f.company, -6) && /no driver on them/.test(JSON.stringify(f.why)) && adds(p2), f);
 }
 
 m.close?.();
