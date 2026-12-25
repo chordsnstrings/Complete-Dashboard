@@ -249,7 +249,9 @@ if (run(3)) {
   }
   check(`the pass folds on most screens (${folds} folds on ${foldedScreens} of ${ALL.length}; ${toggles} toggles)`,
     folds > 40 && foldedScreens >= 20, `${folds} / ${foldedScreens}`);
-  check(`…and the screens are shorter for it (${hOff} → ${hOn} px of deck over all screens)`, hOn < hOff * 0.95, `${hOn} vs ${hOff}`);
+  /* Three in a hundred, five until 2026-12-26: a page folds only where folding
+     saves a line now, and the driver's pages carry little left to fold. */
+  check(`…and the screens are shorter for it (${hOff} → ${hOn} px of deck over all screens)`, hOn < hOff * 0.97, `${hOn} vs ${hOff}`);
   check('no screen is taller with the pass on than off — a fold pays for its 44px toggle', !bad.taller.length, bad.taller.join(' | '));
   check('only the phone’s prose is ever marked (outside the fallback’s desktop tab)', !bad.stray.length, bad.stray.join(' | '));
   check('never a row, a list, a tile’s figure or label, a button or a link', !bad.inRow.length, bad.inRow.join(' | '));

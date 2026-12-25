@@ -460,7 +460,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
                  they applied rather than one being quietly imposed on both. */
               (now() - tel.last_fix > interval '11 minutes') stale,
                 doc.soonest_expiry,
-                (doc.soonest_expiry::date - now()::date) doc_days_left,
+                ((doc.soonest_expiry AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) doc_days_left,
                 coalesce(al.alerts,0) alerts,
                 /* Carried out, not merely computed: a row that reaches
                    alertRate() with device undefined rates a hardware-only
@@ -1202,7 +1202,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
       /* driver_ext_id rides along so the standing folds onto the PERSON the
          way the money does (CAL-K3), rather than onto a spelling of a name. */
       q(`SELECT driver_ext_id, full_name, state, licence_expires,
-                (licence_expires - now()::date) licence_days_left,
+                (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) licence_days_left,
                 NULL::text platform_state, NULL::boolean can_earn
          FROM driver_compliance WHERE coalesce(btrim(full_name), '') <> ''
          UNION ALL

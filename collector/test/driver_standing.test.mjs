@@ -166,7 +166,7 @@ console.log('\nboth shells ask the same helper, so they cannot drift');
   check('…and says why on hover',
     /hold this same value, so the/.test(desk));
   check('…and prints "tied" where the ordinal would be a lie',
-    /sn\.tied \? '<small>tied<\/small>'/.test(desk),
+    /sn\.tied \? 'tied' : /.test(desk),
     '"0th" at a glance is the claim the tooltip then has to take back');
   /* The relabel to "Bookings" made unitFor append "(bookings)" to a row that
      had just said the word, and at 1440px the longer of the two clipped to
@@ -176,8 +176,8 @@ console.log('\nboth shells ask the same helper, so they cannot drift');
      defect it was written about. */
   const deskBare = desk.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   check('the hover sentence cannot collect a double full stop',
-    /\]\.filter\(Boolean\)\.join\(' '\);/.test(deskBare)
-      && !/'\. Lower is better here/.test(deskBare),
+    /cancel more often\.`/.test(deskBare) && /are below this\.`/.test(deskBare)
+      && !/Lower is better here/.test(deskBare),
     '"Bottom 8%.. Lower is better here" was on the cancellation row');
   check('a unit the label already said is not printed again',
     /u && l\.includes\(String\(u\)\.toLowerCase\(\)\) \? '' : u/.test(desk),
@@ -186,7 +186,7 @@ console.log('\nboth shells ask the same helper, so they cannot drift');
     !/5 or more trips in this window/.test(desk),
     'a number the response cannot reach is a number that goes stale silently');
   check('…the floor is stated once, from the endpoint',
-    /st\.peer_floor \? `\$\{fmt\(st\.peer_floor\)\} or more` : 'five or more'/.test(desk));
+    /st\.peer_floor/.test(desk) && !/\b5 or more bookings/.test(deskBare));
   check('the unranked sentence uses the count the floor was tested against',
     /st\.trips_in_window \?\? k\.trips/.test(desk),
     'it printed kpis.trips beside a floor applied at a different grain');

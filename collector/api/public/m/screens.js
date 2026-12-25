@@ -19,8 +19,9 @@ import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search,
    band, so a phone section and a desktop panel are one form, and the reason
    the desktop gives for an unpriced booking is the sentence the phone gives. */
 import { secHead, absenceBand, UBER_FARE_WHY, swatch, statement } from '../ui.js';
-/* The driver money tiles left ../ui.js for the desktop first screen's sake (FIX-STATUS LAZY10). */
-import { faresTile } from '../moneytiles.js';
+/* A driver's money, from the one reader his own page uses. */
+import { readDriverMoney } from '../drivermoney.js';
+import { moneyTile } from '../earnglance.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
@@ -1574,9 +1575,8 @@ async function payouts(deck, ctx) {
    lines under them that said the same thing twice; and the one figure a person
    standing at the car needs, the cash he holds, was not there.
 
-   The money is the desktop driver page's own: /api/driver/money-statement laid
-   out by earnglance.js (the Earnings tab) and its `places.driver` (the Money
-   tab), so the two shells cannot give one person two figures. */
+   The money is the desktop driver page's own, from its one reader
+   (drivermoney.js), so the two shells cannot give one person two figures. */
 /** The tabs of a page, as rows: the desktop's own list, so a tab added there
  *  is on the phone without a line here. Each opens the desktop tab in the
  *  phone's frame. */
@@ -1614,7 +1614,7 @@ async function driver(deck, ctx) {
   const lost = new Set();
   const read = (what, p) => p.catch((e) => { lost.add(what); return { _err: e }; });
   const none = Promise.resolve(null);
-  const [kpis, daily, standing, quality, S, glanceOf, page] = await Promise.all([
+  const [kpis, daily, standing, quality, D, page] = await Promise.all([
     id ? read('kpis', qAll('/api/driver/kpis', { id })) : none,
     id ? qAll('/api/driver/daily', { id }).catch(() => []) : none,
     id ? read('standing', qAll('/api/driver/standing', { id })) : none,
@@ -1622,12 +1622,14 @@ async function driver(deck, ctx) {
        reads no id and once printed the top six rows of the whole fleet as one
        man's own (measured on production 2026-09-04). */
     id ? read('quality', qAll('/api/driver/quality', { id })) : none,
-    profile.person_id != null ? qAll('/api/driver/money-statement', { person: profile.person_id }).catch((e) => ({ _err: e })) : none,
-    import('../earnglance.js'), import('../pagemeta.js'),
+    /* THE SAME MONEY AS HIS PAGE ON THE COMPUTER: what riders paid, Net Revenue
+       and the cash he holds, from the one reader every tab uses
+       (drivermoney.js). A read that failed says so in each tile. */
+    id ? readDriverMoney(id, profile).catch(() => null) : none,
+    import('../pagemeta.js'),
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  const why = (t) => (t && t.value === '\u2014' && t.sub ? { ...t, na: t.sub } : t);
   const k = kpis && !kpis._err ? kpis : {};
   /* The compliance row is where a person's face, phone and email live (see
      sql/schema_v57.sql). The first row that carries a picture wins. */
@@ -1637,17 +1639,15 @@ async function driver(deck, ctx) {
   const bookings = n(k.trips) || 0, days = n(k.days_worked) || 0;
   ctx.setTitle(name, windowLabel());
   /* ── what they earned, and the cash they hold ── */
-  const G = glanceOf.earnGlance(S, profile, { k, worked: bookings > 0 || days > 0, bookingsN: bookings, lastWorked: profile.lifetime?.last_trip || null });
-  const tile = (key) => G.earned.find((t) => t.key === key) || {};
-  const gross = tile('earn-riders'), net = tile('earn-earned');
-  const has = (t) => t.value && t.value !== '\u2014';
-  const cash = S && !S._err ? S.places?.driver : null;
-  const cashOf = cash?.value == null ? null : `${cash.at_most ? 'at most ' : ''}${money(cash.value)}`;
+  const lostMoney = (label, key) => ({ label, key, na: 'the money statement could not be read just now' });
+  const figs = D?.M.figs || { gross: lostMoney(T.GROSS_REVENUE, 'gross'), net: lostMoney(T.NET_REVENUE, 'net'), cash: lostMoney(T.CASH_DRIVER, 'cash') };
+  const { gross, net, cash: cashFig } = figs;
+  const cash = D?.S && !D.S._err ? D.S.places?.driver : null;
   deck.append(secHead('00', 'At a glance', windowLabel()));
   lede(deck, {
     claim: name, name, photo: c.picture_url || null,
     sub: [lost.has('kpis') ? 'The figures could not be fetched' : countOf(n(k.completed) ?? bookings, 'trip'),
-      has(gross) ? `${gross.value} ${T.GROSS_REVENUE}` : null, n(cash?.value) > 0 ? `${cashOf} cash to collect` : null].filter(Boolean).join(', ') + '.',
+      gross.na ? null : `${gross.text} ${T.GROSS_REVENUE}`, n(cash?.value) > 0 && !cashFig.na ? `${cashFig.text} cash to collect` : null].filter(Boolean).join(', ') + '.',
   });
   /* The driver category, READ-ONLY (FIX-STATUS DCT): set on the Driver
      category page, never here. Fetched after the lede and never holding the
@@ -1682,14 +1682,10 @@ async function driver(deck, ctx) {
   } else if (lost.has('kpis')) {
     failed(deck, new Error('This driver\u2019s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
-    { label: T.GROSS_REVENUE, key: 'd-gross', hero: true, value: gross.value, long: true,
-      na: has(gross) ? null : gross.sub,
-      sub: has(gross) ? (n(k.priced_trips) != null && n(k.priced_trips) < bookings ? `on ${fmt(k.priced_trips)} of ${countOf(bookings, 'booking')}` : 'what riders were charged') : null },
-    { label: T.NET_REVENUE, key: 'd-net', value: net.value, na: has(net) ? null : net.sub, sub: has(net) ? 'after commission, with tips' : null, long: true },
-    { label: 'Cash held by driver', key: 'd-cash', value: cashOf || '\u2014', long: true,
-      na: cashOf ? null : !S ? G.state.short : S._err ? (S._err.name === 'WithheldError' ? 'not shown to your role' : 'the money statement could not be read') : cash?.absent_reason || G.state.short || 'not measured for these dates',
-      sub: !cashOf ? null : cash.oldest_open_day ? `oldest from ${dayStr(`${cash.oldest_open_day}T12:00:00`)}` : 'nothing held',
-      tone: n(cash?.value) > 0 ? 'warn' : null },
+    moneyTile(gross, { hero: true, long: true, sub: gross.na ? null : n(k.priced_trips) != null && n(k.priced_trips) < bookings ? `on ${fmt(k.priced_trips)} of ${countOf(bookings, 'booking')}` : 'what riders were charged' }),
+    moneyTile(net, { long: true, sub: net.na ? null : 'after commission, with tips' }),
+    moneyTile(cashFig, { long: true, tone: n(cash?.value) > 0 ? 'warn' : null,
+      sub: cashFig.na ? null : cash?.oldest_open_day ? `oldest from ${dayStr(`${cash.oldest_open_day}T12:00:00`)}` : 'nothing held' }),
     { label: 'Trips Completed', key: 'd-trips', value: k.completed == null ? '\u2014' : fmt(k.completed),
       na: k.completed == null ? 'no booking here records how it ended' : null,
       sub: `of ${countOf(bookings, 'booking')}${days ? `, ${countOfDays(days)} worked` : ''}` },
@@ -1704,9 +1700,6 @@ async function driver(deck, ctx) {
     k.km == null
       ? { label: 'Distance', key: 'd-km', value: '\u2014', na: avgKmSub(k), long: true }
       : { label: 'Distance', key: 'd-km', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
-    /* An account no person owns has no money statement; the fares on its own
-       bookings are still a fact, and they stay. */
-    G.state.ok ? null : why(faresTile(k)),
   ], false, { hero: true });
 
   /* TODAY IS NOT A DAY YET, and this chart once drew it as one: a driver eight

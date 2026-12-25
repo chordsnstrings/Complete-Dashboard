@@ -78,6 +78,9 @@ const apiFiles = readdirSync('api').filter((f) => f.endsWith('.js'))
    right plan and an index would cost more than it saves. Named by file AND
    column, so `at` on a big table in any other file still fails here. */
 const SMALL = {
+  'cohort_routes.js': ['expires_at'],           // vehicle_document, one row a paper
+  'server.js': ['expires_at'],                  // vehicle_document
+  'vehicle_routes.js': ['expires_at'],          // vehicle_document, one car
   'accountant_file.js': ['in_at'],              // garage_visit
   'cost_routes.js': ['at'],                     // car_handover, one car
   'cost_statement.js': ['at'],                  // fine_notice
@@ -109,7 +112,7 @@ const known = new Set(DUBAI_DAY.map(([, c]) => c));
    window function over driver_timeline_event — values inside a CTE, not
    columns of anything. The base-table filter in that query is a plain range on
    `at`, which sql/schema_v37.sql indexes. */
-const DERIVED = new Set(['local_day', 'day', 'span_start', 'span_end']);
+const DERIVED = new Set(['local_day', 'day', 'span_start', 'span_end', 'soonest_expiry']);
 const unlisted = [...used].filter((c) => !known.has(c) && !DERIVED.has(c));
 check('no column is filtered this way without being on the list',
   unlisted.length === 0, `${unlisted.join(', ')} — add it above with its table, or its filter scans`);

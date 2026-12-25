@@ -173,7 +173,7 @@ if (want('receipts')) {
   }
   {
     /* A statement whose week runs past today: its days to come are hatched. */
-    const ahead = (_q, real) => { const t = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), f = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+    const ahead = (_q, real) => { const at = Date.parse(`${dubaiToday()}T12:00:00Z`); const t = new Date(at + 3 * 864e5).toISOString().slice(0, 10), f = new Date(at - 3 * 864e5).toISOString().slice(0, 10);
       return { ...real, window: { from: f, to: dubaiToday() }, rows: [{ ...real.rows[0], period_start: f, period_end: t, days: 7, is_daily: false, superseded: false }] }; };
     const { ctx, page } = await open('arkiv', 'receipts', { fixtures: { '/api/finance/receipts': ahead } });
     const fills = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-days"] svg [data-side="a"]')].map((m) => m.getAttribute('fill') || ''));

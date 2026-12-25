@@ -207,7 +207,7 @@ function drawNight(out, body) {
     has('unknown') && 'Not known: the tracker was silent for most of the night, or the car moved while it was.',
     has('moving') && 'On the move: it drove, or stood in more than one place, for most of the night.',
     has('no_tracker') && 'No tracker: none has ever reported this car.',
-    has('parked') && 'Unnamed ground: parked where the fleet has never driven near, so the place has no name.',
+    has('parked') && 'Unnamed area: parked where the fleet has never driven near, so the place has no name.',
   ].filter(Boolean);
   if (legend.length) out.append(keep(el('p', 'cap ovn-legend', esc(legend.join(' ')))));
   if (off.length) {
@@ -262,14 +262,25 @@ async function readCarNights(plates, nights) {
    person drove LAST that day, `plates` how many cars they drove. Each row
    already holds its `.sh-n` line (driver.js draws it, so every row is the
    same height from the first paint); this fills it in. */
+/* A word a row, the sentence on hover (the UI audit, driver-activity 4: the
+   same forty words under every row of the ribbon). "inferred" stays in the
+   visible word: that is the one part of it a reader must never miss. */
+const NIGHT_SHORT = { moving: 'Moving', unknown: 'Not known', silent: 'No tracker reading', no_tracker: 'No tracker' };
+export function nightShort(r, { car = false } = {}) {
+  const c = car ? `${r.plate}: ` : '';
+  if (r.status === 'parked') {
+    return `${c}Parked, ${r.area || 'unnamed area'}${r.basis === 'inferred' ? ' (inferred)' : r.basis === 'fixes and inferred' ? ' (partly inferred)' : ''}`;
+  }
+  return c + (NIGHT_SHORT[r.status] || 'Not known');
+}
 export async function activityNights(barsHost, days) {
   const last = lastNight();
   const lineOf = (day) => barsHost.querySelector(`.shift[data-day="${day}"] .sh-n`);
-  const set = (day, text, off = true) => {
+  const set = (day, text, full, off = true) => {
     const ln = lineOf(day);
     if (!ln) return;
     ln.textContent = text;
-    ln.title = text;
+    ln.title = full;
     ln.classList.toggle('ent-off', off);
     ln.classList.remove('dim');
     ln.dataset.state = 'done';
@@ -277,16 +288,20 @@ export async function activityNights(barsHost, days) {
   const ask = days.filter((d) => d.plate && d.day <= last);
   const { map, refused, failed } = await readCarNights(ask.map((d) => d.plate), ask.map((d) => d.day));
   for (const d of days) {
-    if (!d.plate) { set(d.day, 'Overnight: no booking that day names a car, so there is no car to follow overnight.'); continue; }
-    if (d.day > last) { set(d.day, 'Overnight: the night after this day has not begun yet.'); continue; }
+    if (!d.plate) { set(d.day, 'No car', 'No booking that day names a car, so there is no car to follow overnight.'); continue; }
+    if (d.day > last) { set(d.day, 'Not begun', 'The night after this day has not begun yet.'); continue; }
     const hit = map.get(`${normPlate(d.plate)}|${d.day}`);
     if (!hit) {
-      set(d.day, refused ? `Overnight: ${refused}` : `Overnight: could not be read${failed ? ` — ${failed}` : ''}.`);
+      set(d.day, refused ? 'Not shown' : 'Not read', refused || `The night could not be read${failed ? `: ${failed}` : ''}.`);
       continue;
     }
     const w = nightLine(hit.r, { car: d.plates > 1, running: hit.running });
-    set(d.day, w.text, w.off);
+    set(d.day, nightShort(hit.r, { car: d.plates > 1 }) + (hit.running ? ', so far' : ''), w.text, w.off);
   }
+  /* The words above are short and their reason is on hover; a phone has no
+     hover, so a night nobody may see or could not be read says why once. */
+  const why = refused ? `Overnight: ${refused}` : failed ? `Overnight: some nights could not be read (${failed}). That does not mean the car was not parked.` : null;
+  if (why && !barsHost.querySelector('.ovn-why')) barsHost.append(el('p', 'cap ovn-why', esc(why)));
 }
 
 /* ── 3. the driver's day ─────────────────────────────────────────────────

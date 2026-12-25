@@ -47,10 +47,12 @@
    account. personKeyer below is that rule, moved out of
    api/economics_routes.js so both read one copy.
 
-   AGAINST ONE DRIVER'S STATEMENT (/api/driver/money-statement). That one does
-   not take VAT off Uber's fee, because Uber files VAT per fleet. Here his
-   share is taken off, or the drivers could not add up to the fleet. So for one
-   driver: net_revenue − vat_on_commission = the statement's Earned.
+   AGAINST ONE DRIVER'S STATEMENT (/api/driver/money-statement). The two are the
+   same figure to the fils. Until 2026-12-25 the statement took no VAT off
+   Uber's fee, because Uber files that VAT per fleet, so a driver had one Net
+   Revenue on the Drivers page and a larger one on his own Earnings and Money
+   tabs, apart by his share of it. The statement now reads his share, and the
+   fils each line was rounded to, from here (makePersonLines below).
 
    HOW TO READ IT. makeNetSplit({ q, F, W }) gives netSplit(p), p = range(req).
    split.drivers and split.cars are { rows, not_placed, by }. The API serves them
@@ -412,6 +414,37 @@ export function makeNetSplit({ q, F, W, whereStatement = makeWhereStatement({ q,
     const run = readSplit(q, p, (top || whereStatement(p, { topOnly: true, reads })).then((w) => w.top));
     open.set(k, run);
     run.finally(() => open.delete(k)).catch(() => {});
+    return run;
+  };
+}
+
+/* ONE PERSON'S LINES, PER PLATFORM, OUT OF THE SAME SPLIT: person_id (text) →
+   { uber: {gross, fee, vat, tips, tolls, net}, … } in AED. The whole fleet is
+   split to answer for one driver, because his part of the VAT is a share of
+   what every driver carried that day; so the answer is kept two minutes a
+   window and opening ten drivers costs one read. Kept folded, never the split
+   itself: a year of it is tens of thousands of cells. */
+const LINES_KEPT_MS = 120e3;
+export function makePersonLines(netSplit, keep = LINES_KEPT_MS) {
+  const kept = new Map();
+  return function personLines({ from, to }) {
+    const k = `${from}|${to}`;
+    for (const [old, v] of kept) if (Date.now() - v.at >= keep) kept.delete(old);
+    if (kept.has(k)) return kept.get(k).run;
+    const run = netSplit([from, to, null, null]).then((s) => {
+      const out = new Map();
+      for (const a of s.atoms) {
+        const key = a.acct ? s.keyOf(a.acct, a.person_key) : null;
+        if (!key || !key.startsWith('p:')) continue;
+        const mine = out.get(key.slice(2)) || out.set(key.slice(2), new Map()).get(key.slice(2));
+        const x = mine.get(a.platform) || mine.set(a.platform, blank()).get(a.platform);
+        for (const l of LINES) x[l] += a[l];
+      }
+      return new Map([...out].map(([id, mine]) => [id, Object.fromEntries([...mine].map(([p, x]) => [p,
+        { ...Object.fromEntries(['gross', 'fee', 'vat', 'tips', 'tolls'].map((l) => [l, aedOf(x[l])])), net: s.unmeasured.has(p) ? null : aedOf(netOf(x)) }]))]));
+    });
+    kept.set(k, { at: Date.now(), run });
+    run.catch(() => kept.delete(k));
     return run;
   };
 }

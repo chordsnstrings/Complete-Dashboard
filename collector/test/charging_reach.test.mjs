@@ -147,14 +147,14 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   check('not "built for a bigger screen": the screen reads yesterday and today from the route', !/Built for a bigger screen/i.test(text)
     && a && a.days.length === 2, text.slice(0, 300));
   check('…yesterday first: how many cars charged, and each charged car a row that opens the car',
-    new RegExp(`${cars.length} cars? charged at PowerDrive`).test(text)
+    new RegExp(`Cars charged ?${cars.length}(?!\\d)`).test(text)
     && (await page.$$eval('.m-row[href^="#vehicle/"]', (x) => x.length)) >= cars.length, text.slice(0, 400));
   check('…the cars that worked with no PowerDrive charge, and why one may be missing', /Worked, no PowerDrive charge/.test(text)
-    && /charged elsewhere, or by a driver whose wallet is not linked/.test(text), text.slice(0, 600));
+    && /may have charged elsewhere, or a driver used a wallet that is not linked to him/.test(text), text.slice(0, 600));
   await page.click('.m-seg button[data-id="today"]');
   await page.waitForTimeout(400);
   const t2 = await page.evaluate(() => document.body.textContent.replace(/\s+/g, ' '));
-  check('…and today so far, one tap away', /Today so far — PowerDrive is read every three hours/.test(t2), t2.slice(0, 300));
+  check('…and today so far, one tap away', /Charging cost today so far|Nothing read yet today/.test(t2), t2.slice(0, 300));
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   check('…at 390px the screen does not slide sideways', w <= 391, String(w));
   const bar = await page.evaluate(() => document.querySelector('.ak-ctl-win')?.textContent || '');
@@ -167,7 +167,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const { ctx, text } = await phone('charging', 'arkiv', (real) => ({ ...real,
     off_car: real.off_car.map((o, i) => (i === 0 ? { ...o, charges: 15, no_link: 6, no_trip: 1, not_yet: 8 } : o)) }));
   check('phone: the charges on no car give every reason with its count, so they add up',
-    /On no car\s*15\s*6 by unlinked customers, 1 by a driver with no trip, 8 not yet worked out/.test(text), text.slice(0, 700));
+    /Charges not matched to a car\s*15\s*6: the wallet belongs to none of our drivers, 1: the driver was in no car within 12 hours, 8: /.test(text), text.slice(0, 700));
   await ctx.close();
 }
 /* REVERSION (run 2026-12-14): the reasons without not_yet -> both "add

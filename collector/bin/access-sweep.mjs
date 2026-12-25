@@ -110,7 +110,7 @@ const EXTRA = ['account', 'access', 'access/teams', 'access/roles', 'access/requ
   'analyst/rules', 'insights/severity/critical', 'safety/vehicles', 'safety/events'];
 const COHORTS = ['unit-drove-unpaid', 'unit-idle-documented', 'vehicles-still', 'roster-idle', 'retention-stopped',
   'safety-drivers', 'settlement-cash'];
-const DRIVER_TABS = ['', 'activity', 'territory', 'earnings', 'quality', 'record', 'money', 'trips', 'unauthorized'];
+const DRIVER_TABS = ['', 'activity', 'territory', 'earnings', 'quality', 'record', 'money', 'pay', 'trips', 'unauthorized'];
 const VEHICLE_TABS = ['', 'drivers', 'movement', 'earnings', 'safety', 'compliance', 'trips'];
 const PHONE = ['today', 'money', 'people', 'fleet', 'live', 'safety', 'unauthorized', 'sources', 'trips', 'more',
   'payouts', 'corporate', 'analyst', 'optimise', 'credentials', 'deposits', 'online-time', 'account'];

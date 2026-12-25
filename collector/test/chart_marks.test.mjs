@@ -38,7 +38,7 @@
    branches go when the modules lose theirs (docs/REVAMP-PLAN.md R9).
 
    Synthetic data only. The browser half renders against mockapi.mjs. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 
@@ -445,16 +445,18 @@ const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).
    and --s2, which the skin now paints differently from the bars: the key
    must name the job tokens the bars are drawn with. */
 {
-  const keys = ['app.js', 'papersdue.js', 'finance.js', 'reconcile.js', 'driver.js', 'revenue.js', 'optimise.js'].flatMap((f) =>
+  const keys = readdirSync(new URL('../api/public/', import.meta.url)).filter((f) => f.endsWith('.js')).flatMap((f) =>
     [...read(f).matchAll(/legend: \[\['(--[a-z0-9-]+)', '[^']*'\], \['(--[a-z0-9-]+)'/g)].map((m) => `${f} ${m[1]} ${m[2]}`));
-  /* At least the three left of the five STEP 2 found (#finance's two sets of
+  /* Every page is read, so a new caller is held to the rule without being
+     listed here. One is left: the driver page's two sets came out with its
+     eight rebuilt tabs (2026-12-25). Before that, three of the five STEP 2 found (#finance's two sets of
      bars became statements with a total, #reconcile's came out of app.js, and
      #safety's driving-and-faults bars became two tables, all 2026-12-25) — a floor, so the check is known to be
      looking at something. Not an exact count: the page phase adds callers
      (#platforms' completion bars were the sixth), and each new one is held to
      the same rule rather than turning this red for existing. */
   check(`every hbars key over default bars names --mk-fill and --mk-neg (${keys.length})`,
-    keys.length >= 3 && keys.every((k) => / --mk-fill --mk-neg$/.test(k)), keys.join(' · '));
+    keys.length >= 1 && keys.every((k) => / --mk-fill --mk-neg$/.test(k)), keys.join(' · '));
 }
 
 /* ── 5 · donut: colour by name, distinct slots, and the `as` option ─────── */

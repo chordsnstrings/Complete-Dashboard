@@ -29,6 +29,10 @@ export const DRIVER_TABS = [
      before it say they earned. It sits ahead of Trips for the same reason
      Record does: the raw rows evidence the readings, they are not one. */
   { id: 'money', label: 'Money', ic: '⊛' },
+  /* What the driver himself earns of it: the pay engine's sum for one month,
+     line by line, behind the same switch as Finance, Driver pay
+     (api/pay_gate.js). After Money, because the base starts from Net Revenue. */
+  { id: 'pay', label: 'Pay', ic: '◐' },
   { id: 'trips', label: 'Trips', ic: '▤' },
   /* LAST, and after Trips deliberately. Every tab before this one is built
      from records that NAME this person — a booking carries a driver id and the

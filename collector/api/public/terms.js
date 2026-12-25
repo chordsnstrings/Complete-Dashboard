@@ -46,6 +46,7 @@ export const T = Object.freeze({
   INCOME_STATEMENT: 'Income Statement',
   // ── where the money is ────────────────────────────────────────────────
   CASH_DRIVERS: 'Cash held by Drivers',
+  CASH_DRIVER: 'Cash held by driver',
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
   AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
@@ -101,6 +102,7 @@ export const DEF = Object.freeze({
   [T.OPERATING_PROFIT]: 'Gross Profit less Operating Costs. Shown once every line is in and the month is closed.',
   [T.OPERATING_MARGIN]: 'Operating Profit as a share of Net Revenue and Recovered trips.',
   [T.CASH_DRIVERS]: 'Cash fares drivers took, less what they handed in and what was paid by card.',
+  [T.CASH_DRIVER]: 'Cash fares and cash advances of one driver, less what he paid by card and handed in. At most, until a hand-in is recorded.',
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
   [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',
@@ -162,6 +164,7 @@ export const OPS = Object.freeze({
   CAR_WAIT: 'Car wait between trips',
   MEDIAN_WAIT: 'Median wait between trips',
   NO_AREA: 'Area not recorded',
+  UNNAMED_AREA: 'Unnamed area',
 });
 export const OPS_DEF = Object.freeze({
   [OPS.UTILIZATION]: 'Hours on a trip as a share of the hours drivers were online on Uber. A trip runs from the request to the drop-off.',
@@ -170,6 +173,7 @@ export const OPS_DEF = Object.freeze({
   [OPS.PER_ONLINE_HOUR]: 'Uber bookings, cancelled ones included, divided by the hours drivers were online on Uber.',
   [OPS.DRIVER_WAIT]: 'From a drop-off to the next request on the same driver account, all platforms. Gaps of 6 hours or more are left out: the shift had ended.',
   [OPS.CAR_WAIT]: 'From a drop-off to the same car\u2019s next request, all platforms. Gaps over 4 hours are left out: the shift had ended.',
+  [OPS.UNNAMED_AREA]: 'The tracker placed the car, and no trip address has ever named that ground.',
   [OPS.MEDIAN_WAIT]: 'Half of the waits were shorter than this and half were longer.',
 });
 /* The server marks a drop-off whose address names no area "(unrecorded)". */

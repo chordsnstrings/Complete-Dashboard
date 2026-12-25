@@ -101,7 +101,7 @@ export function cohortRoutes(app, { q, wrap }) {
           WHERE driver_ext_id = ANY($1)
           ORDER BY observed_at DESC NULLS LAST`, [ids]),
       q(`SELECT driver_ext_id AS id, platform, licence_expires, state, rating,
-                (licence_expires - now()::date) AS licence_days_left, updated_at
+                (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS licence_days_left, updated_at
            FROM driver_compliance
           WHERE driver_ext_id = ANY($1)
           ORDER BY licence_expires ASC NULLS LAST`, [ids]),
@@ -221,7 +221,7 @@ export function cohortRoutes(app, { q, wrap }) {
          current and whose registration lapsed next week is one row on the
          directory and two very different jobs. */
       q(`SELECT plate, platform, doc_type, status, expires_at,
-                (expires_at::date - now()::date) AS days_left
+                ((expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) AS days_left
            FROM vehicle_document
           WHERE plate = ANY($1)
           ORDER BY expires_at ASC NULLS LAST`, [plates]),

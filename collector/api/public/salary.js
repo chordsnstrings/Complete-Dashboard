@@ -88,7 +88,7 @@ export async function renderSalary(root) {
       { label: monthName(d.last_month), ...(s.last_total == null ? { na: 'no salary is recorded for that month' }
         : { value: money(s.last_total), sub: countOf(s.last_recorded, 'driver') }) },
       { label: 'Net Revenue, same month', ...(s.net_revenue == null ? { na: 'no driver here has Net Revenue in this month' }
-        : { value: money(s.net_revenue), sub: d.month_over ? 'before tips, tolls and refunds' : `to ${dateStr(d.to)}, before tips and tolls` }) },
+        : { value: money(s.net_revenue), sub: d.month_over ? 'the whole month' : `to ${dateStr(d.to)}` }) },
       { label: 'Salary share of Net Revenue', ...(s.salary_pct == null ? { na: 'it needs a salary and Net Revenue for the same driver' }
         : { value: `${fmt(s.salary_pct, 1)}%`, sub: `over ${countOf(s.salary_pct_over, 'driver')} with both` }) },
       { label: 'Salaries on record', ...(s.ever ? { value: fmt(s.ever), sub: `since ${monthName(s.first_month)}` } : { na: 'no salary has ever been recorded' }) },

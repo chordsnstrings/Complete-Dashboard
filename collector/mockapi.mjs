@@ -1014,7 +1014,9 @@ app.get('/api/compliance/drivers', (_, r) => r.json({
    Shapes mirror api/driver_routes.js exactly so the pages can be reviewed
    without a database behind them. */
 const DAYS = 30;
-const dayISO = (back) => new Date(Date.now() - back * 864e5).toISOString().slice(0, 10);
+/* Dubai's day, like every page that reads it: in UTC the practice data ran a
+   day behind the pages from midnight to 04:00 (seen 2026-12-26 at 00:05). */
+const dayISO = (back) => new Date(Date.now() + 4 * 3600e3 - back * 864e5).toISOString().slice(0, 10);
 /* The Dubai calendar day of an instant. trip_norm.local_day is
    (requested_at AT TIME ZONE 'Asia/Dubai')::date and the real route sends it
    through to_char, so the mock has to agree on both the zone and the shape:
@@ -1074,14 +1076,30 @@ const NOT_PLACED = 'The person register has not placed this account on anybody y
   + 'address. Everything below is this account and whatever the name fold already '
   + 'joins to it, which is what this page has always shown.';
 
+/* One answer per driver for the life of the server: kpis, the days and the
+   standing are read by eight tabs, and a fresh throw of the dice per request
+   showed 258 trips on one tab and 254 on the next. */
+const dailyMade = new Map();
 const dailyFor = (id) => {
   const seed = idIndex(id);
+  if (!dailyMade.has(seed)) dailyMade.set(seed, makeDaily(seed));
+  return dailyMade.get(seed);
+};
+/* The days of the dates asked for, as the real routes answer. Dates that hold
+   none of the practice days (a test asking for a month long gone) get them all,
+   because this server has no other past. */
+const dailyIn = (req) => {
+  const all = dailyFor(req.query.id), f = req.query.from || '', t = req.query.to || '9999', d = all.filter((x) => x.day >= f && x.day <= t);
+  return d.length ? d : all;
+};
+const makeDaily = (seed) => {
   const out = [];
   for (let b = DAYS; b >= 0; b--) {
     if ((b + seed) % 7 === 0) continue;                 // a rest day
     const trips = 6 + Math.round(rnd(0, 9));
     const first = 6.5 + (seed % 3) + rnd(-0.6, 0.9);
     const km = trips * rnd(7, 16);
+    const online = +rnd(8, 12).toFixed(2), onTrip = +rnd(4, 8).toFixed(2), span = +rnd(8, 12).toFixed(2);
     out.push({
       day: dayISO(b), trips, completed: trips - (b % 5 === 0 ? 1 : 0),
       cancelled: b % 5 === 0 ? 1 : 0,
@@ -1091,17 +1109,17 @@ const dailyFor = (id) => {
       km: +km.toFixed(1), revenue: +(km * rnd(2.1, 3.4)).toFixed(2),
       first_trip_at: `${dayISO(b)}T0${Math.floor(first)}:00:00Z`,
       last_trip_at: `${dayISO(b)}T18:00:00Z`,
-      first_hour: +first.toFixed(2), last_hour: +(first + rnd(8, 12)).toFixed(2),
-      span_h: +rnd(8, 12).toFixed(2), plates: plates[seed % plates.length],
-      platforms: 'uber', hours_online: +rnd(8, 12).toFixed(2),
+      first_hour: +first.toFixed(2), last_hour: +(first + span).toFixed(2), span_h: span,
+      last_end_hour: +(first + span + 0.4).toFixed(2), first_to_last_h: +(span + 0.4).toFixed(2), plates: plates[seed % plates.length],
+      platforms: 'uber', hours_online: online,
       /* The basis, because the endpoint reports one per day: the platform's own
          daily figure where a channel files one, and the availability feed's
          ONLINE spans where it does not. On this fleet it is availability for
          every day, so the fixture makes that the common case and keeps one
          platform day so a page cannot assume a single basis. */
       hours_online_basis: b % 11 === 0 ? 'platform' : 'availability',
-      hours_on_job: +rnd(4, 8).toFixed(2),
-      hours_idle_online: +rnd(1, 4).toFixed(2),
+      hours_on_job: onTrip,
+      hours_idle_online: +(online - onTrip).toFixed(2),
       platform_earnings: b % 11 === 0 ? +rnd(250, 620).toFixed(2) : null,
       /* What the day was worth from whichever feed measured it, and what that
          feed was. Fares are null on an Uber day — the export carries no fare
@@ -1494,8 +1512,9 @@ app.get('/api/driver/profile', (req, r) => {
     identity_held: null,
     identity_withheld_reason: null,
     platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
-    span: { first_trip: dayISO(DAYS), last_trip: new Date().toISOString(), trips: 420 - i * 37,
-      days_worked: 26 - i, vehicles: 2, fleet_id: i % 3 ? 'ecosine' : 'egari' },
+    window: { from: dayISO(DAYS), to: dayISO(0) },
+    span: { first_trip: dayISO(DAYS), last_trip: new Date().toISOString(), trips: dailyFor(ext).reduce((a, x) => a + x.trips, 0),
+      days_worked: dailyFor(ext).length, vehicles: 2, fleet_id: i % 3 ? 'ecosine' : 'egari' },
     compliance: [{ platform: 'hotel', driver_ext_id: ext, full_name: drivers[i],
       phone: '+9715012345' + i, emirates_id: '784-1990-000000' + i, licence_no: 'AE18025' + i,
       /* From the Uber supplier portal. There is no postal address on that
@@ -1559,20 +1578,22 @@ app.get('/api/driver/profile', (req, r) => {
 });
 
 app.get('/api/driver/kpis', (req, r) => {
-  const i = idIndex(req.query.id), d = dailyFor(req.query.id);
+  const i = idIndex(req.query.id), d = dailyIn(req);
   const trips = d.reduce((a, x) => a + x.trips, 0);
+  const T = tripsOf(req), gross = grossOf(req), priced = T.filter((t) => t.has_fare).length;
   r.json({
     trips, days_worked: d.length, km: Math.round(d.reduce((a, x) => a + x.km, 0)),
     // avg() skips NULLs on the real endpoint, so avg_km has its own denominator.
     avg_km: 11.4,
-    revenue: Math.round(d.reduce((a, x) => a + x.revenue, 0)), avg_fare: 34.2,
-    completion_pct: 96.4 - i * 0.4, cancel_pct: 3.1 + i * 0.3, avg_minutes: 17.4,
+    revenue: gross, avg_fare: priced ? +(gross / priced).toFixed(2) : null,
+    completion_pct: +(100 * d.reduce((a, x) => a + x.completed, 0) / trips).toFixed(1),
+    cancel_pct: +(100 * d.reduce((a, x) => a + x.cancelled, 0) / trips).toFixed(1), avg_minutes: 17.4,
     /* The numerators beside the rates, and the denominators the money and
        distance figures are actually over. A rate with only its base under it is
        a figure the reader has to take on trust. */
-    outcome_n: trips, completed: Math.round(trips * (96.4 - i * 0.4) / 100),
-    not_completed: trips - Math.round(trips * (96.4 - i * 0.4) / 100),
-    bookings: trips, priced_trips: Math.round(trips * 0.4),
+    outcome_n: trips, completed: d.reduce((a, x) => a + x.completed, 0),
+    not_completed: d.reduce((a, x) => a + x.cancelled, 0),
+    bookings: trips, priced_trips: priced,
     trips_with_distance: trips,
     // The distance of the PRICED trips, which is the only denominator revenue
     // per km can honestly have.
@@ -1742,11 +1763,12 @@ app.get('/api/driver/kpis', (req, r) => {
     dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
     undercovered_bookings: 0, undercovered_pct: 0,
     undercovered_payouts: null, undercovered_platforms: [],
-    trips_per_day: +(trips / d.length).toFixed(1), utilisation_pct: 58.2 - i * 2.4,
+    trips_per_day: +(trips / d.length).toFixed(1),
+    utilisation_pct: +(100 * d.reduce((a, x) => a + x.hours_on_job, 0) / d.reduce((a, x) => a + x.hours_online, 0)).toFixed(1),
   });
 });
 
-app.get('/api/driver/daily', (req, r) => r.json(dailyFor(req.query.id)));
+app.get('/api/driver/daily', (req, r) => r.json(dailyIn(req)));
 
 /* The day as it was actually spent. The fixture makes all three states
    reachable: normal jobs with gaps between them, one booking with no dropoff
@@ -1822,18 +1844,20 @@ app.get('/api/driver/standing', (req, r) => {
      other row is deliberately not, so a browser test cannot pass by only ever
      rendering one branch. */
   const N = 56;
+  const d = dailyIn(req), sum = (f) => d.reduce((a, x) => a + f(x), 0);
+  const n = sum((x) => x.trips);
   const mk = (key, label, value, percentile, median, tied = 1) =>
     ({ key, label, value, percentile, median, tied, population: N });
-  r.json({ n_peers: N, peer_floor: 5, trips_in_window: 268 - i * 20, metrics: [
-    mk('trips', 'Bookings', 268 - i * 20, Math.max(4, 96 - i * 12), 141),
-    mk('trips_per_day', 'Bookings a working day', 10.3 - i * .6, Math.max(6, 88 - i * 11), 7.2),
-    mk('km', 'Distance driven', 3410 - i * 240, Math.max(5, 84 - i * 10), 1980),
+  r.json({ n_peers: N, peer_floor: 5, trips_in_window: n, metrics: [
+    mk('trips', 'Bookings', n, Math.max(4, 96 - i * 12), 141),
+    mk('trips_per_day', 'Bookings a working day', +(n / d.length).toFixed(1), Math.max(6, 88 - i * 11), 7.2),
+    mk('km', 'Distance driven', Math.round(sum((x) => x.km)), Math.max(5, 84 - i * 10), 1980),
     mk('avg_km', 'Average trip length', 11.4, 46, 12.1),
-    mk('days', 'Days worked', 26 - i, Math.max(8, 92 - i * 9), 19, i % 2 ? 46 : 1),
-    mk('completion', 'Completion rate', 96.4 - i * .4, Math.max(10, 78 - i * 8), 94.1),
-    mk('cancel', 'Cancellation rate', 3.1 + i * .3, Math.max(12, 72 - i * 9), 5.4),
-    mk('revenue', 'Revenue booked', 9120 - i * 700, Math.max(6, 90 - i * 11), 5400),
-  ] });
+    mk('days', 'Days worked', d.length, Math.max(8, 92 - i * 9), 19, i % 2 ? 46 : 1),
+    mk('completion', 'Completion rate', +(100 * sum((x) => x.completed) / n).toFixed(1), Math.max(10, 78 - i * 8), 94.1),
+    mk('cancel', 'Cancellation rate', +(100 * sum((x) => x.cancelled) / n).toFixed(1), Math.max(12, 72 - i * 9), 5.4),
+    mk('revenue', 'Gross Revenue', Math.round(sum((x) => x.revenue)), Math.max(6, 90 - i * 11), 5400),
+  ], unmeasured: [] });
 });
 
 /* ── one driver against their own record ─────────────────────────────────
@@ -1971,9 +1995,8 @@ app.get('/api/status/driver', (req, r) => {
   if (!status) {
     return r.json({ day, driver_ext_id: req.query.id, uber_ids: [], status: null,
       status_word: null, status_at: null, observed_at: null, observed_age_min: null, stale: true,
-      absent: 'Uber has not reported a status for this driver. Only Uber publishes one to this '
-        + 'fleet, so a driver who works the hotel channel, Bolt or Yango has none by '
-        + 'construction — it is not a driver who is offline.',
+      absent: 'Uber has sent no status for this driver. Only Uber sends one, so this does not mean '
+        + 'the driver is offline.',
       stale_why: null,
       today: { online_since: null, online_since_local: null, online_minutes: 0,
         on_trip_minutes: 0, waiting_minutes: 0, spans: [],
@@ -2286,36 +2309,45 @@ app.post('/api/same-person/decide', (req, r) => {
 
 app.get('/api/driver/territory', (req, r) => {
   const seed = idIndex(req.query.id);
+  /* Over the driver's own bookings, so the pickups here are the bookings the
+     other tabs count (Stage 5, 2026-12-25: this answered 317 pickups beside
+     an Overview of 279 bookings). Eight areas by weight, the first taking
+     what rounding leaves. */
+  const D = dailyIn(req);
+  const N = D.reduce((a, d) => a + d.trips, 0), C = D.reduce((a, d) => a + d.completed, 0);
+  const share = (total, i) => Math.floor(total * [0, 0.17, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06][i]);
+  const parted = (total) => { const xs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => share(total, i)); xs[0] = total - xs.reduce((a, b) => a + b, 0); return xs; };
+  const pick = parted(N - 5), drop = parted(C - 3);
   const spots = [['Dubai Marina - Marina Walk', 25.077, 55.140], ['Downtown Dubai - Burj Park', 25.195, 55.274],
     ['Dubai International Airport - Terminal 3', 25.248, 55.353], ['Business Bay - Bay Square', 25.185, 55.271],
     ['Deira - Al Rigga', 25.266, 55.320], ['Jumeirah - Beach Road', 25.213, 55.245],
     ['Al Barsha - Mall of the Emirates', 25.118, 55.200], ['JLT - Cluster D', 25.070, 55.142]];
   r.json({
-    pickups: spots.map(([addr, lat, lng], i) => ({ lat, lng, n: Math.round((60 - i * 6) * (1 + (seed % 3) * .2)),
+    pickups: spots.map(([addr, lat, lng], i) => ({ lat, lng, n: Math.max(1, Math.round(pick[i] * 0.31)),
       addr, avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2) })),
     dropoffs: spots.slice().reverse().map(([addr, lat, lng], i) => ({ lat: lat + .01, lng: lng + .012, n: 40 - i * 4, addr })),
     /* PLC (2026-11-16): each area says how its pickups were placed, and what
        the ladder could not place is a row named by its reason — never
        "(unparsed)". `placement` is the caption's totals over every pickup. */
-    areas: [...spots.map(([addr], i) => ({ area: addr.split(' - ')[0], n: Math.round(60 - i * 6),
+    areas: [...spots.map(([addr], i) => ({ area: addr.split(' - ')[0], n: pick[i],
       avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2),
-      by_basis: i === 0 ? { address: 49, address_name: 7, tracker: 4 }
-        : i === 3 ? { address: 38, tracker: 4 } : { address: Math.round(60 - i * 6) } })),
+      by_basis: i === 0 ? { address: pick[0] - 11, address_name: 7, tracker: 4 }
+        : i === 3 ? { address: pick[3] - 4, tracker: 4 } : { address: pick[i] } })),
     { area: null, reason: 'no_address+no_fix', unplaced: true, n: 5, avg_km: 9.4, avg_fare: 31.5,
       label: 'Not placed — no address, and no tracker fix within 5 minutes' }],
-    placement: { total: 317, placed: 312, tracker_window_min: 5,
-      by_basis: [{ basis: 'address', label: 'from the address', n: 297 },
+    placement: { total: N, placed: N - 5, tracker_window_min: 5,
+      by_basis: [{ basis: 'address', label: 'from the address', n: N - 20 },
         { basis: 'address_name', label: 'named from the address text', n: 7 },
         { basis: 'tracker', label: "placed by the car's tracker at the request time", n: 8 }],
       unplaced: [{ reason: 'no_address+no_fix', label: 'no address, and no tracker fix within 5 minutes', n: 5 }] },
     /* Drop-offs the same way, over completed bookings (PLC, 2026-11-16). */
-    dropoff_areas: [...spots.slice().reverse().map(([addr], i) => ({ area: addr.split(' - ')[0], n: Math.round(52 - i * 5),
+    dropoff_areas: [...spots.slice().reverse().map(([addr], i) => ({ area: addr.split(' - ')[0], n: drop[i],
       avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2),
-      by_basis: i === 1 ? { address: 40, tracker: 7 } : { address: Math.round(52 - i * 5) } })),
+      by_basis: i === 1 ? { address: drop[1] - 7, tracker: 7 } : { address: drop[i] } })),
     { area: null, reason: 'no_address+no_fix', unplaced: true, n: 3, avg_km: 11.2, avg_fare: 36,
       label: 'Not placed — no address, and no tracker fix within 5 minutes' }],
-    dropoff_placement: { total: 264, placed: 261, tracker_window_min: 5,
-      by_basis: [{ basis: 'address', label: 'from the address', n: 254 },
+    dropoff_placement: { total: C, placed: C - 3, tracker_window_min: 5,
+      by_basis: [{ basis: 'address', label: 'from the address', n: C - 10 },
         { basis: 'tracker', label: "placed by the car's tracker at the drop-off time", n: 7 }],
       unplaced: [{ reason: 'no_address+no_fix', label: 'no address, and no tracker fix within 5 minutes', n: 3 }] },
     /* Waiting spots from the movement rollup (2026-11-24): minutes in the
@@ -2327,8 +2359,7 @@ app.get('/api/driver/territory', (req, r) => {
     /* One cluster on a map beside a table of 139 pickups across 25 areas is not
        a contradiction — most channels report no coordinate — but the page could
        not say so, and its "no positioned trips" note fired only at zero. */
-    coverage: { bookings: 420 - seed * 37, positioned: Math.round((420 - seed * 37) * 0.31),
-      addressed: Math.round((420 - seed * 37) * 0.62), positioned_pct: 31,
+    coverage: { bookings: N, positioned: Math.round(N * 0.31), addressed: Math.round(N * 0.62), positioned_pct: 31,
       unpositioned_platforms: ['uber'] },
   });
 });
@@ -2351,33 +2382,43 @@ app.get('/api/driver/movement', (req, r) => {
         km: +(12 + k * 2.5).toFixed(1), km_with_passenger: +(6 + k).toFixed(1), fixes: 40 + k * 8, days: 4 + (k % 3) });
     }
   });
-  const days = Array.from({ length: 10 }, (_, i) => {
-    const day = new Date(Date.UTC(2026, 10, 12 + i)).toISOString().slice(0, 10);
+  /* The driver's own worked days (they were ten fixed days of November beside
+     tabs that end today), and a tracker that went quiet three working days
+     ago: those days were worked and driven, and nobody measured them. */
+  const D = dailyIn(req);
+  const days = D.map((d, i) => {
+    const day = d.day;
+    if (i >= D.length - 3) {
+      return { day, plates: ['L46174'], sources: [], online_min: 540, ontrip_min: 240, seen_min: 0, unseen_online_min: 540, stopped_min: 0,
+        parked_quiet_min: 0, moving_empty_min: 0, moving_seat_unknown_min: 0, with_passenger_min: 0, wait_min: 0, parked_offline_min: 0, km: 0,
+        km_with_passenger: 0, fixes: 0, pickups: d.trips, pickups_placed: Math.max(0, d.trips - 1), dropoffs: d.completed, dropoffs_placed: d.completed,
+        absent: 'the tracker reported no position in their hours', partial: i === D.length - 1, failed: false };
+    }
     return { day, plates: ['L46174'], sources: ['cabman'], online_min: 540 + i * 10, ontrip_min: 240, seen_min: 500 + i * 8,
       unseen_online_min: 40 + (i % 3) * 10, stopped_min: 260, parked_quiet_min: i % 2 ? 66 : 0, moving_empty_min: 120,
       moving_seat_unknown_min: 10, with_passenger_min: 210, wait_min: 150 + seed * 3, parked_offline_min: 40,
-      km: 210 + i * 4, km_with_passenger: 120 + i * 2, fixes: 1400, pickups: 14, pickups_placed: 12, dropoffs: 14, dropoffs_placed: 13,
-      absent: null, partial: i === 9, failed: false };
+      km: +(d.km * 1.6).toFixed(1), km_with_passenger: d.km, fixes: 1400, pickups: d.trips, pickups_placed: Math.max(0, d.trips - 1), dropoffs: d.completed, dropoffs_placed: d.completed,
+      absent: null, partial: false, failed: false };
   });
   const sum = (k) => days.reduce((a, d) => a + d[k], 0);
   const points = [];
   places.slice(0, 6).forEach(([, lat, lng], i) => {
     for (let k = 0; k < 8 - i; k += 1) {
       points.push({ kind: 'pickup', platform: 'uber', lat: +(lat + k * 0.002).toFixed(5), lng: +(lng - k * 0.002).toFixed(5),
-        basis: k % 4 ? 'uber_stage' : 'seat', gap_s: k % 4 ? 20 + k * 10 : null, at: `2026-11-1${k % 9}T0${k % 9}:15:00Z`, day: days[k % 10].day });
+        basis: k % 4 ? 'uber_stage' : 'seat', gap_s: k % 4 ? 20 + k * 10 : null, at: `${days[k % days.length].day}T0${k % 9}:15:00Z`, day: days[k % days.length].day });
       points.push({ kind: 'dropoff', platform: k % 3 ? 'uber' : 'hotel', lat: +(lat + 0.01 + k * 0.002).toFixed(5), lng: +(lng + 0.012).toFixed(5),
-        basis: k % 3 ? 'uber_stage' : 'booking', gap_s: k % 3 ? 35 : null, at: null, day: days[k % 10].day });
+        basis: k % 3 ? 'uber_stage' : 'booking', gap_s: k % 3 ? 35 : null, at: null, day: days[k % days.length].day });
     }
   });
   r.json({
-    coverage: { from: req.query.from || '2026-11-12', to: req.query.to || '2026-11-21', floor: '2026-08-21', built_from: '2026-09-01',
-      built_to: '2026-11-21', built_at: '2026-11-21T10:47:00Z', days_in_window: 10, days_before_floor: 0, days_not_built: 0, days_after_today: 0, absent: null },
+    coverage: { from: req.query.from || dayISO(DAYS), to: req.query.to || dayISO(0), floor: '2026-08-21', built_from: '2026-09-01',
+      built_to: dayISO(0), built_at: new Date().toISOString(), days_in_window: DAYS + 1, days_before_floor: 0, days_not_built: 0, days_after_today: 0, absent: null },
     totals: Object.fromEntries(['online_min', 'ontrip_min', 'seen_min', 'unseen_online_min', 'stopped_min', 'parked_quiet_min',
       'moving_empty_min', 'moving_seat_unknown_min', 'with_passenger_min', 'wait_min', 'parked_offline_min', 'fixes', 'pickups',
       'pickups_placed', 'dropoffs', 'dropoffs_placed'].map((k) => [k, sum(k)])
-      .concat([['km', Math.round(sum('km') * 10) / 10], ['km_with_passenger', Math.round(sum('km_with_passenger') * 10) / 10], ['days', 10], ['days_moving', 10], ['days_failed', 0]])),
-    points_summary: { pickups: 140, pickups_placed: 120, pickups_by: { uber_stage: 90, seat: 30 },
-      dropoffs: 140, dropoffs_placed: 130, dropoffs_by: { uber_stage: 87, booking: 43 } },
+      .concat([['km', Math.round(sum('km') * 10) / 10], ['km_with_passenger', Math.round(sum('km_with_passenger') * 10) / 10], ['days', days.length], ['days_moving', days.filter((d) => d.fixes).length], ['days_failed', 0]])),
+    points_summary: { pickups: sum('pickups'), pickups_placed: sum('pickups_placed'), pickups_by: { uber_stage: 90, seat: 30 },
+      dropoffs: sum('dropoffs'), dropoffs_placed: sum('dropoffs_placed'), dropoffs_by: { uber_stage: 87, booking: 43 } },
     cells,
     areas: places.map(([area], i) => ({ area, stopped_min: 900 - i * 120, wait_min: 700 - i * 100, stopped_ontrip_min: 40, parked_offline_min: 160 - i * 20,
       moving_empty_min: 200, moving_seat_unknown_min: 20,
@@ -2395,8 +2436,10 @@ app.get('/api/driver/movement/track', (req, r) => {
   const P = [['Dubai International Airport', 25.2532, 55.3657], ['Al Garhoud', 25.2410, 55.3480], ['Deira', 25.2660, 55.3200],
     ['Business Bay', 25.1850, 55.2710], ['Downtown Dubai', 25.1960, 55.2760], ['Dubai Marina', 25.0780, 55.1390]];
   const days = []; const stops = []; const drives = []; const routes = [];
+  const worked = dailyIn(req).map((d) => d.day);
+  const read = worked.slice(0, -3).slice(-7), quiet = worked.slice(-3); // the tracker went quiet three working days ago
   for (let i = 0; i < 7; i += 1) {
-    const day = new Date(Date.UTC(2026, 10, 15 + i)).toISOString().slice(0, 10);
+    const day = read[i];
     let m = 420 + i * 5; let seq = 0; let kmDay = 0; let stopped = 0;
     const order = [0, 1, 3, 4, 2, 0].map((k) => P[(k + i) % P.length]);
     order.forEach(([area, lat, lng], k) => {
@@ -2420,31 +2463,34 @@ app.get('/api/driver/movement/track', (req, r) => {
       }
     });
     days.push({ day, stops: order.length, drives: order.length - 1, silences: i === 3 ? 1 : 0, km: +kmDay.toFixed(1), stopped_min: stopped,
-      first_min: 420 + i * 5, last_min: m, plates: ['L46174'] });
+      first_min: 420 + i * 5, last_min: m, plates: ['L46174'], pieces: order.length - 1 });
   }
+  quiet.forEach((day) => days.push({ day, stops: 0, drives: 0, silences: 0, km: 0, stopped_min: 0, first_min: null, last_min: null, plates: ['L46174'], pieces: 0,
+    absent: 'the tracker reported no position in their hours' }));
   const parking = P.map(([area, lat, lng], k) => ({ lat, lng, area, visits: 7 - k, days: 7 - k, first_day: days[0].day, last_day: days[6].day,
     minutes: 420 - k * 50, wait_min: 300 - k * 40, ontrip_min: 20, offline_min: 100 - k * 10, nights: k === 5 ? 3 : 0,
     usual_from_min: 420 + k * 60, usual_to_min: 470 + k * 60, inferred_visits: k === 0 ? 3 : 0 }));
+  /* A second spot in one area, 400 metres from the first: the table is by
+     area, and an area with two spots is one row. */
+  parking.push({ ...parking[1], lat: 25.2446, lng: 55.3505, visits: 2, days: 2, minutes: 95, wait_min: 40, ontrip_min: 5, offline_min: 50, nights: 0,
+    usual_from_min: 780, usual_to_min: 825, inferred_visits: 0 });
   r.json({ from: req.query.from || days[0].day, to: req.query.to || days[6].day, absent: null, days, stops, drives, parking, routes,
     fixes_read: 980, fixes_capped: false,
     basis: 'The path is the tracker’s own fixes inside the hours the car was the driver’s, one tracker per car.' });
 });
 
-app.get('/api/driver/mix', (req, r) => r.json({
-  distance: [{ label: '0–3 km', ord: 1, n: 44, revenue: 900, avg_fare: 20.4 },
-    { label: '3–7 km', ord: 2, n: 96, revenue: 2600, avg_fare: 27.1 },
-    { label: '7–15 km', ord: 3, n: 78, revenue: 3100, avg_fare: 39.7 },
-    { label: '15–30 km', ord: 4, n: 36, revenue: 2400, avg_fare: 66.6 },
-    { label: '30–60 km', ord: 5, n: 12, revenue: 1500, avg_fare: 125.0 },
-    { label: '60 km+', ord: 6, n: 2, revenue: 420, avg_fare: 210.0 }],
-  product: [{ label: 'UberX', n: 198, revenue: 6100 }, { label: 'Comfort', n: 52, revenue: 2900 },
-    { label: 'Uber Black', n: 18, revenue: 1900 }],
-  payment: [{ label: 'card', n: 214, revenue: 8200 }, { label: 'cash', n: 44, revenue: 1600 },
-    { label: 'uber_wallet', n: 10, revenue: 380 }],
-  status: [{ label: 'completed', n: 258, revenue: 9800 }, { label: 'rider_cancelled', n: 7, revenue: 0 },
-    { label: 'driver_cancelled', n: 3, revenue: 0 }],
-  platform: [{ label: 'uber', n: 250, revenue: 9200 }, { label: 'yango', n: 18, revenue: 700 }],
-}));
+/* The same bookings again, counted by what they have in common, so the counts
+   here add up to the driver's bookings and the fares to his Gross Revenue. */
+app.get('/api/driver/mix', (req, r) => {
+  const all = tripsOf(req);
+  const by = (f) => { const m = new Map();
+    for (const t of all) { const k = f(t), g = m.get(k) || { label: k, n: 0, revenue: 0, priced: 0 }; g.n++; if (t.price != null) { g.revenue += t.price; g.priced++; } m.set(k, g); }
+    return [...m.values()].map((g) => ({ label: g.label, n: g.n, revenue: +g.revenue.toFixed(2), avg_fare: g.priced ? +(g.revenue / g.priced).toFixed(1) : null })).sort((x, y) => y.n - x.n); };
+  const BANDS = [[3, '0–3 km'], [7, '3–7 km'], [15, '7–15 km'], [30, '15–30 km'], [60, '30–60 km'], [Infinity, '60 km+']];
+  const ord = (label) => BANDS.findIndex((x) => x[1] === label) + 1;
+  r.json({ distance: by((t) => BANDS.find((x) => t.distance_km < x[0])[1]).map((g) => ({ ...g, ord: ord(g.label) })).sort((x, y) => x.ord - y.ord),
+    product: by((t) => t.product), payment: by((t) => t.payment_type), status: by((t) => t.status), platform: by((t) => t.platform) });
+});
 
 app.get('/api/driver/earnings', (req, r) => {
   const i = idIndex(req.query.id);
@@ -2481,12 +2527,14 @@ app.get('/api/driver/earnings', (req, r) => {
 
 app.get('/api/driver/quality', (req, r) => {
   const i = idIndex(req.query.id);
+  /* The reasons add up to the cancellations the other tabs count. */
+  const lost = dailyIn(req).reduce((a, d) => a + d.cancelled, 0), rider = Math.ceil(lost * 0.7);
   r.json({
     // Which platform said it: the four channels do not share a status
     // vocabulary, so a bare status with no platform beside it is ambiguous.
-    cancels: [{ platform: 'uber', status: 'rider_cancelled', n: 7, pct: 70 },
-      { platform: 'bolt', status: 'client_did_not_show', n: 3, pct: 30 }],
-    cancel_daily: dailyFor(req.query.id).map((d) => ({ day: d.day, cancelled: d.cancelled, trips: d.trips })),
+    cancels: [{ platform: 'uber', status: 'rider_cancelled', n: rider, pct: +(100 * rider / lost).toFixed(1) },
+      { platform: 'bolt', status: 'client_did_not_show', n: lost - rider, pct: +(100 * (lost - rider) / lost).toFixed(1) }].filter((c) => c.n),
+    cancel_daily: dailyIn(req).map((d) => ({ day: d.day, cancelled: d.cancelled, trips: d.trips })),
     /* One of them is the tracker complaining about its own wiring, marked as
        such by the server so the tile above does not count it as this person's
        driving. */
@@ -2513,44 +2561,49 @@ app.get('/api/driver/quality', (req, r) => {
   });
 });
 
-/* Paged, like the real one. 640 trips behind a 500-row page, so the "load the
-   next N" control and the "500 of 640 loaded" caption are both reachable from
-   the fixture — a mock that always returns everything cannot exercise the one
-   branch this endpoint exists to have. */
+/* THE SAME WORK, BOOKING BY BOOKING. The list used to be 640 rides of its own,
+   beside a page that said 286: the practice driver's bookings are now the days
+   of dailyIn() taken apart, and their fares add up to the Gross Revenue of the
+   statement, so every tab of this driver tells one story here as it does on the
+   real routes. One ride in seven waits for Uber's fare, one day in eleven has a
+   day figure that a finer report replaced, one in seven no day figure at all:
+   the three things the Gross Revenue cell can say. Paged like the real one. */
+const tripsMade = new Map();
+const tripsOf = (req) => {
+  const seed = idIndex(req.query.id), d = dailyIn(req), key = [seed, d.length, d[0]?.day, d.at(-1)?.day, req.query.from, req.query.to].join('|');
+  if (tripsMade.has(key)) return tripsMade.get(key);
+  const FROM_TO = [['Dubai Marina', 'Marina Walk - Dubai Marina - Dubai - United Arab Emirates'], ['Downtown Dubai', 'Sheikh Mohammed bin Rashid Blvd - Downtown Dubai - Dubai - United Arab Emirates'],
+    ['Deira', 'Al Rigga Rd - Deira - Dubai - United Arab Emirates'], ['Dubai International Airport', 'Terminal 3 - Dubai International Airport - Dubai - United Arab Emirates'],
+    ['Business Bay', 'Bay Square - Business Bay - Dubai - United Arab Emirates'], ['Al Barsha', 'Sheikh Zayed Rd - Al Barsha - Dubai - United Arab Emirates']];
+  const all = []; let n = 0;
+  for (const x of d) {
+    for (let i = 0; i < x.trips; i++, n++) {
+      const lost = i < x.cancelled, at = Date.parse(`${x.day}T02:30:00Z`) + i * 48 * 60e3 + (n % 7) * 60e3;
+      const platform = n % 9 === 0 ? 'yango' : 'uber', waiting = !lost && platform === 'uber' && n % 7 === 3;
+      const [f, t] = [FROM_TO[n % 6], FROM_TO[(n * 5 + 3) % 6]];
+      all.push({ platform, external_id: `t-${seed}-${n}`, requested_at: new Date(at).toISOString(), ended_at: lost ? null : new Date(at + (14 + (n % 23)) * 60e3).toISOString(),
+        plate: plates[(seed + (n % 40 === 0 ? 1 : 0)) % plates.length], pickup_addr: f[1], dropoff_addr: t[1], pickup_area: f[0], dropoff_area: t[0],
+        distance_km: +(x.km / x.trips).toFixed(1), duration_s: null,
+        /* `status` is each platform's own word; `outcome` is the one meaning. */
+        status: lost ? 'rider_cancelled' : 'completed', outcome: lost ? 'not_completed' : 'completed', is_booking: true, has_fare: !lost && !waiting,
+        product: ['Electric', 'Comfort', 'Black'][n % 3], payment_type: ['braintree', 'cash', 'apple_pay', 'cash', 'braintree'][n % 5], price: null, currency: 'AED', local_day: x.day,
+        w: 1 + (n % 5) / 4 });
+    }
+  }
+  const gross = grossOf(req), sold = all.filter((t) => t.has_fare), W = sold.reduce((a, t) => a + t.w, 0); let left = gross;
+  sold.forEach((t, i) => { t.price = i === sold.length - 1 ? +left.toFixed(2) : +((gross * t.w) / W).toFixed(2); left -= t.price; });
+  all.forEach((t) => { delete t.w; });
+  all.reverse();
+  tripsMade.set(key, all);
+  return all;
+};
 app.get('/api/driver/trips', (req, r) => {
-  const seed = idIndex(req.query.id);
-  const TOTAL = 640;
+  const all = tripsOf(req), TOTAL = all.length;
   const limit = Math.min(+req.query.limit || 200, 1000);
   const offset = Math.max(0, +req.query.offset || 0);
-  const all = Array.from({ length: TOTAL }, (_, n) => ({
-    platform: n % 9 === 0 ? 'yango' : 'uber', external_id: `t-${seed}-${n}`,
-    requested_at: new Date(Date.now() - n * 27e5).toISOString(),
-    ended_at: new Date(Date.now() - n * 27e5 + 12e5).toISOString(),
-    plate: plates[seed % plates.length],
-    pickup_addr: ['Dubai Marina - Marina Walk', 'Downtown Dubai - Burj Park', 'Deira - Al Rigga'][n % 3],
-    dropoff_addr: ['Business Bay - Bay Square', 'DXB Terminal 3', 'Al Barsha - MoE'][n % 3],
-    distance_km: +rnd(2, 34).toFixed(1), duration_s: Math.round(rnd(400, 2600)),
-    status: n % 17 === 0 ? 'rider_cancelled' : 'completed',
-    /* The normalised columns the table actually reads. `status` is each
-       provider's own word — Bolt says 'finished' for a success — and a row
-       carrying only that forces the render layer to re-derive the meaning. */
-    outcome: n % 17 === 0 ? 'not_completed' : 'completed',
-    is_booking: true, has_fare: n % 5 !== 1,
-    product: ['UberX', 'Comfort', 'Uber Black'][n % 3], payment_type: n % 5 === 0 ? 'cash' : 'card',
-    price: n % 5 === 1 ? null : +rnd(18, 140).toFixed(2), currency: 'AED',
-    /* Formed in SQL on the real route (to_char), so it is a string here too —
-       a Date would let the client's join key differ between mock and live. */
-    local_day: dubaiDayOf(new Date(Date.now() - n * 27e5)),
-  }));
   const rows = all.slice(offset, offset + limit);
-  /* The money a day's unpriced trips are part of, as api/driver_routes.js
-     returns it: one entry per (platform, day) in the WINDOW, not in the page.
-     Over `all` and not `rows` for that reason — the real route computes it
-     from the same predicate as the count, so a second page of trips brings no
-     new days, and a client that assumed otherwise would pass here and fail on
-     production. Deliberately not every day carries money: one in eleven has a
-     grain_reason instead and one in seven has nothing at all, which are the
-     other two branches the Fare cell renders. */
+  /* One entry per (platform, day) of the WINDOW, not of the page, as the real
+     route has it. */
   const seen = new Map();
   for (const t of all) {
     const k = `${t.platform}|${t.local_day}`;
@@ -2565,14 +2618,14 @@ app.get('/api/driver/trips', (req, r) => {
         + 'so counting both would state the same money twice.' }
     : i % 7 === 6
       ? d                                     // a day nothing reported at all
-      : { ...d, earnings: +(d.trips * rnd(38, 96)).toFixed(2), cash_earnings: +rnd(0, 60).toFixed(2) }));
+      : { ...d, earnings: +(d.trips * (38 + (i % 9) * 6.4)).toFixed(2), cash_earnings: 0 }));
   r.json({ rows, total: TOTAL, shown: rows.length, offset, limit, days,
     truncated: offset + rows.length < TOTAL });
 });
 
 app.get('/api/driver/custody', (req, r) => {
   // 60 of 256 rows reached the Activity tab with nothing saying so.
-  const rows = dailyFor(req.query.id).slice().reverse().map((d) => ({
+  const rows = dailyIn(req).slice().reverse().map((d) => ({
     day: d.day, plate: d.plates, platform: 'uber', trips: d.trips, km: d.km, revenue: d.revenue,
     first_trip_at: d.first_trip_at, last_trip_at: d.last_trip_at, is_primary: true,
   }));
@@ -5041,7 +5094,7 @@ app.get('/api/money/where', (req, r) => {
   out.recovered_trips = unbooked.recovered(from, to, { platform: req.query.platform || null });
   r.json(out);
 });
-app.get('/api/driver/money-statement', (req, r) => {
+const statementOf = (req) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
   const from = req.query.from || `${to.slice(0, 7)}-01`;
@@ -5060,9 +5113,17 @@ app.get('/api/driver/money-statement', (req, r) => {
     cashDays: days.map((day, i) => ({ day, trips: 3, cash: 120 + (i % 3 === 0 ? 60 : 0) })),
     /* Bolt's tips and tolls off its orders, every trip in the feed. */
     tipsTolls: { rows: days.filter((_, i) => i % 3 === 0).map((day) => ({ platform: 'bolt', fleet: 'egari', day, tips: 2, tolls: 4 })),
-      bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } } });
-  r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
-});
+      bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } },
+    /* His share of the VAT on Uber's fee (5% of the 140 a day), from the
+       fleet's own split, as the real route passes it (S5): the statement's
+       commission is the fee and its VAT, itemised in fee_parts. */
+    split: { uber: { vat: -7 * days.length } } });
+  return out;
+};
+/* What the riders of these dates paid: the statement's own Gross Revenue, so
+   the count of fares and the statement cannot name two sums. */
+const grossOf = (req) => +statementOf(req).by_platform.reduce((a, p) => a + (Number(p.riders_paid) || 0), 0).toFixed(2);
+app.get('/api/driver/money-statement', (req, r) => r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...statementOf(req) }));
 /* /api/settlement/receivables and /api/money/cash-held are in mock_cash_books.mjs. */
 app.get('/api/corporate/summary', (_, r) => r.json({
   bookings: 1253, priced: 1240, revenue: 138400, cost: null, has_cost: false, costed_revenue: null, costed_bookings: 0, gross_profit: null,
@@ -8153,9 +8214,9 @@ app.get('/api/driver/unauthorized', (req, r) => {
       + 'segment, so a ride two providers saw is two rows, each naming its provider.',
     dedupe_rule: MOCK_DEDUPE_RULE,
     coverage: { ...AT_COVERAGE, plates_held: 3, plates_with_sensor: 2,
-      scope: 'the 3 car(s) this person held in this window',
+      scope: 'the 3 cars this person held in these dates',
       note: 'Seat-occupancy evidence covers 3 of the 30 days in this window (2026-08-03 to '
-        + '2026-08-05), across the 3 car(s) this person held: CABMAN DT 3 days, FMS live seat '
+        + '2026-08-05), across the 3 cars this person held: CABMAN DT 3 days, FMS live seat '
         + 'count 0 days, FMS trip seat count 2 days. The other 27 days are not quiet days — they '
         + 'are days no provider watched: CABMAN DT’s pad and FMS’s live seat count are polls with '
         + 'no history behind them, and FMS journeys are judged only over windows the reconciler '
@@ -8309,7 +8370,7 @@ app.get('/api/coverage', (_, r) => r.json({
      is the price on the booking itself. */
   priced: [{ platform: 'hotel', to_ts: new Date(Date.now() - 3 * 3600e3).toISOString() }],
   /* The newest card payment, whatever hour the sheet was last read. */
-  cards: { to_day: new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10) },
+  cards: { to_day: dayISO(2) },
   /* from_ts on all three: the endpoint used to select only a last timestamp,
      so seven of eleven rows on the coverage table had no start date. */
   telemetry: [{ source: 'cabman', n: 412880, from_ts: '2025-08-19T00:00:00Z',
@@ -9332,7 +9393,7 @@ const ledgerAbsent = 'nothing has ever been recorded against this driver on the 
    a page must not start a balance at nought for it. */
 const REGISTER_LINES = [
   { kind: 'trip', on: '2026-08-25', at: '2026-08-25T09:12:00Z', platform: 'uber',
-    ref: 'trip-a', plate: 'L45227', detail: 'Al Barsha → DIFC', fare: 29.83,
+    ref: 'trip-a', plate: 'L45227', detail: 'Gate Avenue - DIFC - Dubai - United Arab Emirates', area: 'DIFC', fare: 29.83,
     cash_in: 67.13, cash_basis: 'payments_report', payment_type: 'cash',
     outcome: 'completed', amount: null, type_code: null, book: 'earning',
     ledger: false, verification: false, no_movement_reason: null,
@@ -9343,7 +9404,7 @@ const REGISTER_LINES = [
     ledger: false, verification: false, no_movement_reason: null,
     running_taken: 167, running_cash: 267.13, running_owed: 1000 },
   { kind: 'trip', on: '2026-08-26', at: '2026-08-26T10:30:00Z', platform: 'uber',
-    ref: 'trip-b', plate: 'L45227', detail: 'Marina → JLT', fare: 100.53,
+    ref: 'trip-b', plate: 'L45227', detail: 'Cluster D - Jumeirah Lake Towers - Dubai - United Arab Emirates', area: 'Jumeirah Lake Towers', fare: 100.53,
     cash_in: null, cash_basis: null, payment_type: 'braintree', outcome: 'completed',
     amount: null, type_code: null, book: 'earning', ledger: false, verification: false,
     no_movement_reason: 'the rider paid the platform, so nothing changed hands with the '
@@ -9351,7 +9412,7 @@ const REGISTER_LINES = [
       + 'a balance.',
     running_taken: 217, running_cash: 267.13, running_owed: 1000 },
   { kind: 'trip', on: '2026-08-27', at: '2026-08-27T08:00:00Z', platform: 'uber',
-    ref: 'trip-c', plate: 'L45227', detail: 'Deira → Airport', fare: null,
+    ref: 'trip-c', plate: 'L45227', detail: 'Terminal 3 - Dubai International Airport - Dubai - United Arab Emirates', area: 'Dubai International Airport', fare: null,
     cash_in: null, cash_basis: null, payment_type: 'cash', outcome: 'not_completed',
     amount: null, type_code: null, book: 'earning', ledger: false, verification: false,
     no_movement_reason: 'this booking did not complete, so no fare was charged and nothing '
@@ -9751,7 +9812,10 @@ const LEDGER_PEOPLE_ANSWER = {
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
-mountPayMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+/* The eight drivers whose pages open here are in it too, so the Pay tab of
+   #driver/p401 has a sum: one on the hotel plan, one with no plan, one
+   investor, the rest on the company plan. */
+mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 
@@ -10228,7 +10292,7 @@ app.get('/api/airport', (req, r) => {
 app.get('/api/driver/money-breakdown', (_req, r) => r.json({
   from: dayISO(29), to: dayISO(0), person_id: 401,
   uber: { weeks: [
-    { week_start: dayISO(35), week_end: dayISO(29), whole: false, days_in: 1, gross: 479.56, fees: 119.89, net: 359.66, cash: 60.13, tips: 1.14, salik: 0.6, paid: null, paid_days: 0, owed_after_cash: 299.53, residual: null, why: 'only 1 of this week\u2019s 7 days is in the window: the statement\u2019s share of it is here, its payout rows are dated in the window that holds the rest of the week' },
+    { week_start: dayISO(35), week_end: dayISO(29), whole: false, days_in: 1, gross: 479.56, fees: 119.89, net: 359.66, cash: 60.13, tips: 1.14, salik: 0.6, paid: null, paid_days: 0, owed_after_cash: 299.53, residual: null, why: 'only 1 of this week\u2019s 7 days is in these dates: the statement\u2019s share of it is here, its payout rows are dated outside these dates, with the rest of the week' },
     { week_start: dayISO(28), week_end: dayISO(22), whole: true, days_in: 7, gross: 3026.94, fees: 756.84, net: 2270.17, cash: 435.54, tips: null, salik: 4.2, paid: 1845.08, paid_days: 6, owed_after_cash: 1834.63, residual: 10.45, why: 'the payout carries tips (0), Salik (4.2) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
     { week_start: dayISO(21), week_end: dayISO(15), whole: true, days_in: 7, gross: 2885.47, fees: 721.42, net: 2164.05, cash: 184.8, tips: 6.02, salik: 6.3, paid: 2005.57, paid_days: 7, owed_after_cash: 1979.25, residual: 26.32, why: 'the payout carries tips (6.02), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
     { week_start: dayISO(14), week_end: dayISO(8), whole: true, days_in: 7, gross: 2225.86, fees: 556.5, net: 1669.36, cash: 223.93, tips: 55.37, salik: 8.4, paid: 1520.05, paid_days: 6, owed_after_cash: 1445.43, residual: 74.62, why: 'the payout carries tips (55.37), Salik (8.4) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },

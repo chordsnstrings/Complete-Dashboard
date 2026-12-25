@@ -140,12 +140,14 @@ console.log('\nDrivers and Cars');
 
 console.log('\nOne driver, by the desktop\u2019s own address');
 {
-  await phone.show('driver/p401'); await desk.show('driver/p401/money');
+  await phone.show('driver/p401'); await desk.show('driver/p401');
   const body = await text(phone);
   check('the person\u2019s address opens his card', !/Nothing in the record matches/.test(body) && /Gross Revenue/i.test(body), body.slice(0, 160));
-  same('his Gross Revenue = his Money tab', await tile(phone, 'Gross Revenue'), await cell(desk, 'driver-money-statement', 'Gross Revenue', 'Total'));
-  same('his Net Revenue', await tile(phone, 'Net Revenue'), await cell(desk, 'driver-money-statement', 'Net Revenue', 'Total'));
-  same('the cash he holds', await tile(phone, 'Cash held by driver'), await tile(desk, 'With the driver'));
+  same('his Gross Revenue = his Money tab', await tile(phone, 'Gross Revenue'), await tile(desk, 'Gross Revenue'));
+  same('the cash he holds', await tile(phone, 'Cash held by driver'), await tile(desk, 'Cash held by driver'));
+  /* His Net Revenue is the page's answer on Overview, and a tile on Money. */
+  await desk.show('driver/p401/money');
+  same('his Net Revenue', await tile(phone, 'Net Revenue'), await tile(desk, 'Net Revenue'));
 }
 
 console.log('\nCash to collect');

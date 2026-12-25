@@ -183,7 +183,7 @@ console.log('\non a phone');
   const doc = await pg.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   const txt = await pg.evaluate(() => document.body.innerText);
   check('it does not slide sideways on a phone', doc[0] <= doc[1] + 1, String(doc));
-  check('the phone draws its own Charging screen, not the fallback', !/Built for a bigger screen/.test(txt) && /charged at PowerDrive|No charge and no booking|Nothing read yet today/.test(txt), txt.slice(0, 300));
+  check('the phone draws its own Charging screen, not the fallback', !/Built for a bigger screen/.test(txt) && /Charging cost yesterday|No charge and no booking|Nothing read yet today/.test(txt), txt.slice(0, 300));
   check('under the product\'s name for the page, not the router\'s word for it', /Charging/.test(txt) && !/^\s*charging\s*$/m.test(txt));
   check('with nothing thrown', !errs.length, JSON.stringify(errs));
   await ctx.close();

@@ -61,7 +61,7 @@ export async function renderAdvances(root) {
     { label: 'Drivers that can be checked', value: `${fmt(s.measured)} of ${fmt(rows.length)}`, sub: 'they have Net Revenue in the 90 days' },
   ], figure);
 
-  const main = panel('What each driver owes', `Net Revenue is from ${dateStr(d.period.from)} to ${dateStr(d.period.to)}, before tips, tolls and refunds.`, 'advances');
+  const main = panel('What each driver owes', `Net Revenue is from ${dateStr(d.period.from)} to ${dateStr(d.period.to)}.`, 'advances');
   root.append(main.panel);
   main.body.append(el('p', 'cap exposure-how', 'Exposure = (Net owed + Cash held) ÷ Net Revenue. A cash advance is counted once.'));
   /* Four columns of dashes say nothing before the first entry: they appear

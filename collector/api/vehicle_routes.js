@@ -412,7 +412,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
               -- quiet by the tracker's own rhythm: 30 min FMS, 120 CABMAN (V6)
               coalesce(tel.quiet, false) stale,
               round(extract(epoch FROM now() - tel.last_fix) / 60)::int fix_age_min,
-              doc.soonest_expiry, (doc.soonest_expiry::date - now()::date) doc_days_left,
+              doc.soonest_expiry, ((doc.soonest_expiry AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) doc_days_left,
               coalesce(doc.doc_expired_undated, false) doc_expired_undated,
               coalesce(al.alerts,0) alerts,
               /* Carried out of the CTE, not just computed in it. Without this
@@ -998,7 +998,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       `SELECT max(requested_at) AS last_booking_ever FROM trip WHERE plate = $1 AND platform <> 'fms'`, [plate]);
     const documents = await q(
       `SELECT platform, doc_type, status, expires_at,
-              (expires_at::date - now()::date) days_left
+              ((expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) days_left
        FROM vehicle_document WHERE plate = $1 ORDER BY expires_at ASC NULLS LAST`, [plate]);
     const [current] = await q(
       `SELECT driver_name, driver_ext_id, as_of FROM vehicle_current_driver WHERE plate = $1`, [plate]);

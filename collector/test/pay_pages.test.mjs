@@ -63,7 +63,8 @@ console.log('Driver pay');
   check('every line of the sum is there, and a line not in yet says why', /Net Revenue AED/.test(sum) && /Less charging/.test(sum) && /Base AED/.test(sum) && /Less tolls not refunded — Not in yet\. The Salik statement/.test(sum), sum);
   check('where the base can end: the picture says it in words too', /So far AED .* Likely to end between AED/.test(await page.locator(`${P('pay-range')} svg`).getAttribute('aria-label')));
   check('the next step: what is missing, how many trips, what it is worth', /To reach \d+% AED/.test(await words(page, P('pay-next'))) && /trips? like his usual ones/.test(await words(page, P('pay-next'))) && /What reaching it is worth AED/.test(await words(page, P('pay-next'))), await words(page, P('pay-next')));
-  check('and what changed since the last sum', /then, AED .* now/.test(await words(page, P('pay-changed'))), await words(page, P('pay-changed')));
+  /* In the first hours of a Dubai day nothing has happened yet, and it says so. */
+  check('and what changed since the last sum', (new Date(Date.now() + 4 * 3600e3).getUTCHours() < 6 ? /then, AED .* now|Nothing changed\./ : /then, AED .* now/).test(await words(page, P('pay-changed'))), await words(page, P('pay-changed')));
   await close();
 }
 
@@ -169,6 +170,25 @@ console.log('leave: recorded, and undone, never edited');
   await close();
 }
 
+/* The Pay tab of the driver's page is the page of one driver, inside his page
+   (test/driver_tabs_agree.test.mjs holds the two to one set of figures over the
+   real routes). REVERSIONS: hand the tab's own renderer a second sum and "the
+   same pay" fails; give a driver with no plan the investor's tile again and
+   "owes nothing" fails; print the pay under a closed switch and the last check
+   of the closed section fails. */
+console.log('the Pay tab of the driver\u2019s page');
+{
+  const paid = (await api('/api/pay/drivers')).people.find((x) => x.plan === 'company' && x.person_id > 400); const { page, close } = await open(`driver/p${paid.person_id}/pay`); await settle(page);
+  const t = await words(page);
+  check('the first line answers what he would get, for the month it names', new RegExp(`would get about ${aed(paid.pay).replace('.', '\\.')}`).test(t) || t.includes(aed(paid.pay)), `${aed(paid.pay)} | ${t.slice(500, 1500)}`);
+  check('it says the month is a whole one, whatever dates are chosen', /Pay is worked out for a whole month/.test(t));
+  check('the tab is one of the driver\u2019s own', await page.locator('.tabs a.on[href*="/pay"]').count() === 1);
+  await shot(page, 'driver-tab-pay');
+  const none = (await api('/api/pay/drivers')).people.find((x) => x.plan === 'none').person_id; await page.goto(`${base}/#driver/p${none}/pay`); await settle(page); const u = await words(page);
+  check('a driver with no plan: Driver pay is absent with the reason, and he owes nothing', /Driver pay no category is set, so no pay plan applies/.test(u) && !/owes a month/i.test(u), u.slice(600, 1600));
+  await shot(page, 'driver-tab-pay-no-plan'); await close();
+}
+
 console.log('the switch closed: the rules, the reason, and nobody\u2019s name');
 {
   const names = (await api('/api/pay/drivers')).people.map((x) => x.name); process.env.PAY_BY_DRIVER = 'closed';
@@ -179,6 +199,8 @@ console.log('the switch closed: the rules, the reason, and nobody\u2019s name');
     if (h === 'driver-pay') { check('it says what opens it, and shows the steps of the plan', /Owner turns it on/.test(t) && /20%/.test(t) && /35%/.test(t), t.slice(0, 600)); await shot(page, 'closed-driver-pay'); }
     if (h === 'salik') { check('the company\u2019s own Salik totals stay', /AED [\d,]+\.\d\d/.test(await words(page, P('salik-sum')))); await shot(page, 'closed-salik'); }
   }
+  const tab = await at('driver/p401/pay'); check('the Pay tab under a closed switch: the reason and the way to the rules, and no amount of his', /Pay by driver is built and not shown yet/.test(tab) && /Pay rules, open to everybody/.test(tab)
+    && !/AED [\d,]+/.test(tab.slice(tab.indexOf('Pay by driver is built'))), tab.slice(tab.indexOf('Pay by driver is built'), 900));
   const t = await at('salik/doubtful'); check('crossings to decide stay, as they say who may have driven and nothing about pay', await page.locator(P('salik-decide')).count() === 1 && !/base|share|Driver pay/.test(t), t.slice(0, 300));
   await close(); process.env.PAY_BY_DRIVER = 'practice';
 }

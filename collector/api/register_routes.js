@@ -50,6 +50,7 @@
    The register returns its lines and reports both balances as null with the
    reason, rather than starting from an assumed nought. */
 import { personParam } from './driver_routes.js';
+import { canonAreaSql } from '../src/area_alias.js';
 import { cashHeld } from './cash_held.js';
 import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js';
 
@@ -362,6 +363,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
               t.requested_at AS at,
               t.platform, t.external_id AS ref, t.plate,
               coalesce(t.dropoff_addr, t.pickup_addr) AS detail,
+              ${canonAreaSql('place_area(coalesce(t.dropoff_addr, t.pickup_addr))')} AS area,
               t.payment_type, t.outcome,
               t.price AS fare, t.cash_amount, t.cash_basis,
               NULL::numeric AS amount, NULL::text AS type_code, NULL::text AS book,
@@ -379,7 +381,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        SELECT 'fee' AS kind, 1 AS rank,
               (t.requested_at AT TIME ZONE 'Asia/Dubai')::date, t.requested_at,
               t.platform, t.external_id, t.plate,
-              'commission on the fare above' AS detail,
+              'commission on the fare above' AS detail, NULL::text,
               NULL, NULL,
               NULL::numeric, NULL::numeric, NULL::text,
               abs(t.service_fee), 'service_fee', 'fee',
@@ -390,7 +392,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        SELECT 'ledger' AS kind, 2 AS rank,
               e.effective_on, e.effective_on::timestamptz,
               e.acct_platform, e.id::text, NULL,
-              coalesce(ty.label, e.type_code) AS detail,
+              coalesce(ty.label, e.type_code) AS detail, NULL::text,
               e.settles_via, NULL,
               NULL::numeric, NULL::numeric, NULL::text,
               e.amount, e.type_code, e.book,
@@ -459,6 +461,9 @@ export function registerRoutes(app, { q, wrap, winDays }) {
         ref: r.ref,
         plate: r.plate,
         detail: r.detail,
+        /* The area the address is in, for a page: a full address a row is a
+           column nobody can read down (the UI audit, driver-money 7). */
+        area: r.area ?? null,
         /* THE TRIP'S TWO FACTS, side by side and never added together. */
         fare: round2(r.fare),
         cash_in: r.kind === 'trip' ? round2(r.cash_amount) : null,

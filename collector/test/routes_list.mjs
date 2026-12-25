@@ -38,7 +38,7 @@ export const ROUTES = [
   'compare', 'compare/2026-08-25', 'compare/2026-08-25/2026-08-24',
   'compare/2026-08-25/2026-08-24?cut=full', 'compare/not-a-date',
   'driver/drv-0', 'driver/drv-0/activity', 'driver/drv-0/territory',
-  'driver/drv-0/earnings', 'driver/drv-0/quality', 'driver/drv-0/trips',
+  'driver/drv-0/earnings', 'driver/drv-0/quality', 'driver/drv-0/trips', 'driver/drv-0/pay',
   /* The Record tab at both grains, and on the driver the fixture gives no
      fares at all — the branch where the value column has to go absent with a
      reason rather than to zero is the one worth auditing every render. */

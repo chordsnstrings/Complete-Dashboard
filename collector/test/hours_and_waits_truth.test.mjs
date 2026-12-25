@@ -55,7 +55,7 @@ const open = async (hash, stubs = {}, { phone = false, act, width } = {}) => {
   page.on('pageerror', (e) => errors.push(`${hash}: ${String(e.message).slice(0, 160)}`));
   await page.goto(`${base}/?ui=${phone ? 'phone' : 'desktop'}#${hash}`, { waitUntil: 'load' });
   await page.waitForFunction((ph) => { const v = document.querySelector(ph ? 'body' : '#view');
-    return v?.querySelector(ph ? '.m-card, .m-stat, .lede, .m-rows, .m-empty, .empty' : '.kpis, .glance, .empty') && !/Loading/.test(v.textContent); }, phone, { timeout: 30000 });
+    return v?.querySelector(ph ? '.m-card, .m-stat, .lede, .m-rows, .m-empty, .empty, .m-page .kpis, .m-page .glance, .m-page .panel' : '.kpis, .glance, .empty') && !/Loading/.test(v.textContent); }, phone, { timeout: 30000 });
   await page.waitForTimeout(700);
   if (act) await act(page);
   const out = await page.evaluate((ph) => {

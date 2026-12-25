@@ -18,6 +18,12 @@ import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { refreshDriverDays, refreshOnlineHours } from '../src/rollup.js';
 
+/* The scenarios of today are "ninety minutes ago" and the like, which do not
+   fit a Dubai day less than three hours old: run between 20:00 and 23:00 UTC
+   the nine of them failed on every tree (2026-12-25). In those hours the whole
+   test runs on a clock six hours on. PGlite reads the same Date.now, so its
+   now() moves with it. */
+if (new Date(Date.now() + 4 * 3600e3).getUTCHours() < 3) { const real = Date.now; Date.now = () => real() + 6 * 3600e3; }
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
 let pass = 0, fail = 0;

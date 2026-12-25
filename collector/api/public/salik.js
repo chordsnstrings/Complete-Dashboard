@@ -45,14 +45,14 @@ export async function renderSalik(root, param = null) {
       { cards: true, cardLead: 'label', foot: { crossings: fmt(rows.reduce((a, x) => a + x.crossings, 0)), amount: aed(rows.reduce((a, x) => a + x.amount, 0)) } }));
     f.body.append(mustRead(`On jobs whose platform states no refund (hotels), the tolls stay with ${d.no_refund_rule === 'company' ? 'the company' : 'the driver'}. That is <a class="lnk" href="${href('pay-rules')}">a pay rule</a>.`, 'depnote'));
   }
-  const p = panel('By driver', by ? 'His crossings, less what the platforms refunded him.' : null, 'salik-drivers'); root.append(p.panel);
+  const p = panel('By driver', by ? 'Tolls of his crossings, less what the platforms refunded him' : null, 'salik-drivers'); root.append(p.panel);
   if (!by) p.body.append(mustRead(esc(d.by_driver_why), 'depnote'), mustRead(esc(d.opens_when), 'depnote'));
   else if (!d.complete) p.body.append(note('Shown once the statement covers the whole month.'));
   else p.body.append(tableFrom(by, [
     { label: 'Driver', key: 'name', render: (x) => `${entity('driver', x.ext_id, x.name)}${x.plan === 'company' ? '' : `<div class="dim" data-fx="keep">${esc(x.plan_label)}: not charged</div>`}` },
     { label: 'Crossings', key: 'crossings', num: true, render: (x) => `<a class="lnk" href="${esc(href('salik', String(x.person_id), null, { month: d.month }))}">${fmt(x.crossings)}</a>${x.waiting ? `<div class="dim" data-fx="keep">${fmt(x.waiting)} more may be his</div>` : ''}` },
     { label: 'Tolls', key: 'cost', num: true, render: (x) => aed(x.cost) }, { label: 'Refunded', key: 'refund', num: true, render: (x) => `${aed(x.refund)}${x.kept_before ? `<div class="dim" data-fx="keep">and ${esc(aed(x.kept_before))} kept from before</div>` : ''}` },
-    { label: 'He owes', key: 'pays', num: true, render: (x) => (x.pays ? aed(x.pays) : none(x.plan === 'company' ? 'nothing' : 'not charged')) }, { label: 'Kept for him', key: 'kept_over', num: true, render: (x) => (x.kept_over ? aed(x.kept_over) : none('none')) }],
+    { label: 'He owes', key: 'pays', num: true, render: (x) => (x.pays ? aed(x.pays) : none(x.plan === 'company' ? 'nothing' : 'not charged')) }, { label: 'Refund kept for next month', key: 'kept_over', num: true, render: (x) => (x.kept_over ? aed(x.kept_over) : none('none')) }],
   { cards: true, cardLead: 'name', sortable: true, sortId: 'salik', defaultSort: { key: 'pays', dir: 'desc' }, foot: { crossings: fmt(by.reduce((a, x) => a + x.crossings, 0)), cost: aed(by.reduce((a, x) => a + x.cost, 0)), refund: aed(by.reduce((a, x) => a + x.refund, 0)), pays: aed(by.reduce((a, x) => a + x.pays, 0)), kept_over: aed(by.reduce((a, x) => a + x.kept_over, 0)) } }));
   const st = panel('Statements loaded', null, 'salik-files'); root.append(st.panel);
   if (d.statements.length) st.body.append(tableFrom(d.statements, [{ label: 'File', key: 'file_name', render: (x) => esc(x.file_name) }, { label: 'Fleet', key: 'fleet_name', render: (x) => esc(x.fleet_name) }, { label: 'Days it covers', key: 'from', render: (x) => esc(spanWords(x.from, x.to)) }, { label: 'Total printed on it', key: 'total', num: true, render: (x) => aed(x.total) }, { label: 'Where it stands', key: 'status', render: (x) => esc(x.status === 'ok' ? 'Counts' : 'Waits for a second person') }], { cards: true, cardLead: 'file_name' }));
@@ -66,7 +66,17 @@ async function renderOne(root, param) {
   const m = askedMonth(); const g = await begin(root, `/api/salik/crossings?person=${encodeURIComponent(String(param).replace(/^p/, ''))}${m ? `&month=${m}` : ''}`, 'His crossings'); if (!g) return;
   const { vHost, tilesHost, d } = g;
   if (d.shown === false) { await closedPage(root, g, d, { title: 'Salik of one driver', shows: ['Each crossing that is his, with the car, the gate and how we know'] }); return; }
-  lead(vHost, { claim: d.rows.length ? `${d.name} crossed ${countOf(d.rows.length, 'toll gate')} in ${d.month_name}, ${aed(d.total)}.` : `No crossing in ${d.month_name} is ${d.name}\u2019s.`, sub: 'Before what the platforms refunded him.' }); tilesHost.remove();
+  /* What it comes to for him: his own row of the month's split, the one the
+     Salik page prints. "Before what the platforms refunded him" was all this
+     page said, and the refund and the debt were on another page. */
+  let row = null, split = null;
+  try { split = await read(`/api/salik?month=${d.month}`); row = split.complete ? (split.by_driver || []).find((x) => Number(x.person_id) === Number(d.person_id)) || null : null; } catch (e) { if (e?.name === 'WithheldError') throw e; }
+  if (!root.isConnected) return;
+  const owes = !row ? null : row.plan !== 'company' ? `He is on the ${row.plan_label.replace(/^[A-Z]/, (c) => c.toLowerCase())}, so nothing is charged to him.` : row.pays ? `The platforms refunded ${aed(row.refund)}, so he owes ${aed(row.pays)}.`
+    : `The platforms refunded ${aed(row.refund)}, so he owes nothing.${row.kept_over ? ` ${aed(row.kept_over)} is kept for his next month.` : ''}`;
+  lead(vHost, { claim: d.rows.length ? `${d.name} crossed ${countOf(d.rows.length, 'toll gate')} in ${d.month_name}: ${aed(d.total)}.` : `No crossing in ${d.month_name} is ${d.name}\u2019s.`,
+    sub: owes || (split && !split.complete ? 'What he owes is not worked out: the statement of the whole month is not in.' : null) }); tilesHost.remove();
+  monthPick(root, { ...d, months: split?.months }, 'salik', String(d.person_id));
   const p = panel('Each crossing', null, 'salik-crossings'); root.append(p.panel);
   if (!d.rows.length) p.body.append(note('None. Either the statement is not loaded, or he had no car at a toll gate.'));
   else p.body.append(tableFrom(d.rows, [{ label: 'When', key: 'at', render: (x) => at2(x.at) }, { label: 'Gate', key: 'gate', render: (x) => esc(x.gate || '\u2014') }, { label: 'Car', key: 'plate', render: (x) => entity('vehicle', x.plate, x.plate) }, { label: 'Toll', key: 'amount', num: true, render: (x) => aed(x.amount) },

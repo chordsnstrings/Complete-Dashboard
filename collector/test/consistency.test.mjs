@@ -72,7 +72,7 @@ await trip({ platform: 'uber', plate: 'L300', drv: 'u3', name: 'Cara Chen',
 await q(`INSERT INTO telemetry_snapshot (plate, fleet_id, source, captured_at, polled_at, lat, lng, speed)
          VALUES ('L900','ecosine','cabman', now() - interval '1 hour', now(), 25.1, 55.2, 0)`);
 await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, doc_type, plate, fleet_id, status, expires_at)
-         VALUES ('uber','v9','registration','L900','ecosine','ACTIVE', now()::date + 5)`);
+         VALUES ('uber','v9','registration','L900','ecosine','ACTIVE', (now() AT TIME ZONE 'Asia/Dubai')::date + 5)`);
 await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year)
          VALUES ('uber','v1','L100','ecosine','Tesla','Model Y',2024),
                 ('uber','v2','L200','ecosine','BYD','Han EV',2025)`);

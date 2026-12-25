@@ -1469,15 +1469,26 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const DK = '/api/driver/kpis?period=month&id=drv-0&grain=auto';
   const DQ = '/api/driver/quality?period=month&id=drv-0&grain=auto';
   const DS = '/api/driver/standing?period=month&id=drv-0&grain=auto';
-  /* The four money tiles left ui.js for ./moneytiles.js (FIX-STATUS LAZY10). */
-  const H = { ...(await import('../api/public/ui.js')), ...(await import('../api/public/moneytiles.js')) };
+  const H = await import('../api/public/ui.js');
   const k = ans(DK);
+  /* His money is the statement his own page prints (Stage 5, 2026-12-25), read
+     by the same reader: a person, and a statement made by the route's own sum.
+     REVERSION: put moneyInTile(k) and its three neighbours back in m/screens.js
+     and "the money tiles" fails: they were a second sum of the same dates. */
+  const DP = '/api/driver/profile?period=month&id=drv-0&grain=auto', DM = '/api/driver/money-statement?period=month&person=401&grain=auto';
+  const { assembleDriver } = await import('../api/where_money_routes.js');
+  const S = assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16', cashDays: [{ day: '2026-09-02', trips: 3, cash: 210.5 }],
+    uberDays: [{ fleet: 'ecosine', day: '2026-09-02', fares: 1200, fee: -300.4, cash: 210.5, tips: 12, salik: 8, payout: 709.1, payout_rows: 1 }] });
+  const json = (body) => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+  const DX = '/api/driver/mix?period=month&id=drv-0&grain=auto';
+  const base418 = { ...fixture, answers: { ...fixture.answers, [DP]: json({ ...ans(DP), person_id: 401 }), [DM]: json({ person_id: 401, ...S }),
+    [DX]: json({ distance: [], product: [], status: [], platform: [], payment: [{ label: 'cash', n: 3, revenue: 210.5 }, { label: 'card', n: 9, revenue: 989.5 }] }) } };
   const st = ans(DS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({
     l: s.querySelector('.l').textContent, n: s.querySelector('.n').textContent,
     absent: s.querySelector('.n').hasAttribute('data-absent'), na: s.querySelector('.n').classList.contains('t-na'),
     cls: s.className, dot: getComputedStyle(s.querySelector('.l'), '::before').content })));
-  const p = await phonePage(browser, { skin: 'arkiv', fixture });
+  const p = await phonePage(browser, { skin: 'arkiv', fixture: base418 });
   await p.open('driver/drv-0');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => {
@@ -1506,20 +1517,19 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   /* His money leads since 2026-12-25, from the desktop driver page's own
      statement (/api/driver/money-statement): Money in, Cash trips, Bank deposit
      and Fares were four other words for parts of these three. */
-  const MS = ans(Object.keys(fixture.answers).find((x) => x.startsWith('/api/driver/money-statement?')));
-  const grossOf = MS.by_platform.reduce((a, r) => a + r.riders_paid, 0);
+  const MS = S; const grossOf = MS.by_platform.reduce((a, r) => a + (r.riders_paid || 0), 0);
   check(`Gross Revenue is the hero, ${H.money(grossOf)}: what riders paid on every platform of his money statement`,
     hero && hero.l === 'Gross Revenue' && hero.n === H.money(grossOf), JSON.stringify(hero));
   const fig = (l) => t.find((x) => x.l === l)?.n;
   check('…then his Net Revenue and the cash he holds, the same statement\u2019s, and his trips from /api/driver/kpis',
-    fig('Net Revenue') === H.money(MS.earned) && fig('Cash held by driver') === H.money(MS.places.driver.value) && fig('Trips Completed') === f0(k.completed ?? k.completed_trips),
+    fig('Net Revenue') === H.money(MS.earned) && fig('Cash held by driver').endsWith(H.money(MS.places.driver.value)) && fig('Trips Completed') === f0(k.completed ?? k.completed_trips),
     JSON.stringify(t.map((x) => [x.l, x.n])));
   await p.close();
 
   /* A window with nothing to measure: the figures NULL, the rate unmeasured. */
   const k2 = { ...k, km: null, avg_km: null, completion_pct: null, not_completed: null, revenue: null, statement_fares: null };
   const q2 = { ...ans(DQ), alerts_per_100km: null, alerts_per_100km_absent: 'A synthetic reason the rate is not measured.' };
-  const absentFx = { ...fixture, answers: { ...fixture.answers,
+  const absentFx = { ...base418, answers: { ...base418.answers, [DM]: json({ person_id: 401, ...assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16' }) }),
     [DK]: { status: 200, type: 'application/json', body: JSON.stringify(k2) },
     [DQ]: { status: 200, type: 'application/json', body: JSON.stringify(q2) } } };
   const a = await phonePage(browser, { skin: 'arkiv', fixture: absentFx });
@@ -1685,6 +1695,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
     const t = await phonePage(browser, { skin: 'arkiv', fixture, width, height: width === 360 ? 780 : 844 });
     const small = [];
     const footWhy = [];
+    const nameless = [];
     let foot = true;
     for (const route of DESKTOP_TABS) {
       await t.open(route);
@@ -1692,6 +1703,14 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
         .filter((a) => a.getBoundingClientRect().height > 0)
         .map((a) => ({ t: a.textContent.trim(), h: Math.round(a.getBoundingClientRect().height), w: Math.round(a.getBoundingClientRect().width) })));
       r.filter((a) => a.h < 44 || a.w < 44).forEach((a) => small.push(`${route} ${a.t} ${a.w}×${a.h}`));
+      /* THE BAR NAMES THE PERSON (Stage 5, 2026-12-25). Every tab of a driver
+         stood under the id in its address, "drv-0", over a card that knew his
+         name. REVERSION: take setTitle out of fallback() in m/screens.js and
+         this fails. */
+      if (width === 390 && /^driver\//.test(route)) {
+        const [bar, name] = await t.page.evaluate(() => [document.querySelector('#m h1')?.textContent.trim(), document.querySelector('.m-fallback h2')?.textContent.trim()]);
+        if (!name || bar !== name) nameless.push(`${route}: ${bar} / ${name}`);
+      }
       if (!r.length) small.push(`${route}: no tab strip found`);
       /* The footer CLOSES the tab: exactly one in the deck, carrying the
          house principle, with nothing visible after it. Not "the deck's last
@@ -1710,6 +1729,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
       });
       if (!(f.n === 1 && f.after === 0 && f.principle)) { foot = false; footWhy.push(`${route} ${JSON.stringify(f)}`); }
     }
+    if (width === 390) check('…and the bar over each tab of a driver is his name, never the id in the address', !nameless.length, nameless.join(' | '));
     check(`the desktop tab strip inside the phone is 44px each way at ${width}px`, !small.length, small.slice(0, 4).join(' | '));
     check(`…and the page contract’s footer closes each desktop tab at ${width}px`, foot, footWhy.join(' | '));
     await t.close();

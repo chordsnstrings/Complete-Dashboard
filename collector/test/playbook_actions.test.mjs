@@ -102,7 +102,7 @@ await q(`INSERT INTO driver_platform_state (platform, driver_ext_id, fleet_id, f
          VALUES ('uber','d-stop','ecosine','Stopped One','ECO-BLOCKED','suspended'),
                 ('bolt','d-stop-b','ecosine','Stopped One','ECO-BLOCKED','suspended')`);
 await q(`INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, licence_expires)
-         VALUES ('uber','d-lic','ecosine','Licence Soon',now()::date + 12)`);
+         VALUES ('uber','d-lic','ecosine','Licence Soon',(now() AT TIME ZONE 'Asia/Dubai')::date + 12)`);
 
 const { server, get } = await mountAll(db, { serverRoutes: false });
 const W = 'from=2026-08-01&to=2026-08-31';

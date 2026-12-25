@@ -22,7 +22,7 @@ await q(`INSERT INTO fleet (id,name) VALUES ('ecosine','Ecosine') ON CONFLICT DO
 
 const lic = (platform, id, days) => q(
   `INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, licence_expires)
-   VALUES ($1,$2,'ecosine',$2,${typeof days === 'number' ? `now()::date + ${days}` : `'${days}'::date`})`, [platform, id]);
+   VALUES ($1,$2,'ecosine',$2,${typeof days === 'number' ? `(now() AT TIME ZONE 'Asia/Dubai')::date + ${days}` : `'${days}'::date`})`, [platform, id]);
 /* 95 on the default, 148 real (110 long expired, 1 expiring next week, 37 valid): the production mix. */
 for (let i = 0; i < 95; i++) await lic('hotel', `H${i}`, '2026-01-01');
 for (let i = 0; i < 110; i++) await lic('yango', `Y${i}`, -(400 + i));

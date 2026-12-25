@@ -233,7 +233,10 @@ check('no bounds are framed with degree padding',
 check('the fit is re-applied when the panel resizes', /_fitAgain/.test(mapJs));
 /* 2026-11-24: the map has four layers (waiting, driving, placed pickups and
    drop-offs, booked addresses), so "no points" is no point on any of them. */
-check('the territory map renders even with no points', /if \(!Object\.values\(pts\)\.some\(\(x\) => x\.length\)\) \{\s*mapP\.body\.append/.test(driverJs));
+/* The Territory tab is a file of its own since Stage 5 (driverplaces.js). */
+const placesJs = readFileSync('api/public/driverplaces.js', 'utf8');
+check('the territory map renders even with no points', /if \(!Object\.values\(pts\)\.some\(\(x\) => x\.length\)\) \{/.test(placesJs)
+  && placesJs.indexOf('await makeMap(') > 0 && !/\.pad\(/.test(strip(placesJs)));
 check('no vehicle map frames bounds with degree padding', !/\.pad\(/.test(strip(vehicleJs)));
 
 /* ── chart markup must match the stylesheet ───────────────────────────────

@@ -73,7 +73,7 @@ const payout = (o) => q(
    VALUES ($1,$2,$3,$4::date,$5,'AED',$6::date,$7::date,'bank','test')`,
   [o.platform, o.fleet, o.id, o.day, o.amount, o.from || null, o.to || null]);
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10); // Dubai's day, as the route counts
 const daysAgo = (n) => new Date(Date.parse(`${TODAY}T12:00:00Z`) - n * 864e5)
   .toISOString().slice(0, 10);
 

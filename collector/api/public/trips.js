@@ -49,7 +49,7 @@ const keep = (node) => { node.dataset.fx = 'keep'; return node; };
 /* An address is long and the useful half is the community, which is also the
    half every other page in this product groups by. The full text stays in the
    title so nothing is lost. */
-const area = (addr) => {
+export const area = (addr) => {
   const s = String(addr || '');
   const part = s.split(' - ')[1];
   return (part || s).trim() || DASH;
@@ -209,7 +209,7 @@ export async function renderTrips(root) {
    Why a fare is missing is on the row it is missing from: "awaiting Uber" is
    something to wait for, "no charge" is an answer. */
 const DAYS = 864e5;
-function fareCell(r) {
+export function fareCell(r) {
   if (r.has_fare) {
     return r.price == null ? dim('not shown', HIDDEN)
       : `${money(r.price)}${r.outcome === 'not_completed' && +r.price > 0 ? ` ${dim('fee', r.fare_derived ? 'A cancellation fee, taken from the driver statement' : 'A cancellation fee')}` : ''}`;

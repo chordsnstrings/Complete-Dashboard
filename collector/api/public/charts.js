@@ -558,6 +558,46 @@ export function barChart(host, data, opts = {}) {
   host.append(svg);
 }
 
+/* PARTS OF A DAY ON ONE BAR, with the day's total as its height.
+   ─────────────────────────────────────────────────────────────────────────
+   "Completed and cancelled, day by day" was the caption of a chart of one bar
+   a day (the UI audit, driver-overview 12): the two were never drawn. `parts`
+   go bottom to top, each { key, name, color, hatch }. A hatched part is told
+   apart without colour, and the caller prints the legend (ui.js legendHtml). */
+export function stackBars(host, data, { x, parts, valueFmt = (v) => fmt(v), onClick, aria = null } = {}) {
+  host.innerHTML = '';
+  if (!data.length) return empty(host);
+  const form = markForm();
+  whenLaidOut(host, form, () => stackBars(host, data, { x, parts, valueFmt, onClick, aria }));
+  const { W, H } = chartBox(host);
+  const total = (d) => parts.reduce((a, p) => a + (+d[p.key] || 0), 0);
+  const raw = Math.max(...data.map(total)) || 1;
+  const pl = axisGutter(yTicks({ hi: raw }).map((v) => fmt(v)));
+  const pr = 14, pt = 18, pb = 34, iw = W - pl - pr, ih = H - pt - pb, step = iw / data.length;
+  const bw = barWidth(step, data.length <= 12 ? 0.28 : data.length <= 40 ? 0.18 : 0.10, form);
+  const svg = name(mk('svg', { viewBox: `0 0 ${W} ${H}` }), aria);
+  const { max } = yAxis(svg, { hi: raw, pl, pr, pt, ih, W, fmt });
+  const xAt = new Set(xTickIndices(data.length, tickTarget(data.map((d) => shortLabel(d[x])), iw, form)));
+  const hatchOf = hatches(svg, form);
+  data.forEach((d, i) => {
+    const bx = pl + step * i + (step - bw) / 2;
+    let y = pt + ih;
+    const tip = `${esc(d[x])} \u2014 <b>${valueFmt(total(d))}</b><br>${parts.map((p) => `${esc(p.name)}: ${valueFmt(+d[p.key] || 0)}`).join('<br>')}`;
+    for (const p of parts) {
+      const v = +d[p.key] || 0;
+      if (!v) continue;
+      const h = Math.max(1, ih * v / max);
+      y -= h;
+      const r = mk('rect', { x: bx, y, width: bw, height: h, 'data-rise': '', 'data-part': p.key,
+        ...(p.hatch ? { fill: hatchOf(p.color), stroke: `var(${p.color})`, 'stroke-width': 1 } : { fill: `var(${p.color})` }) });
+      interactive(r, tip, onClick && (() => onClick(d)));
+      svg.append(r);
+    }
+    if (xAt.has(i)) svg.append(txt(bx + bw / 2, H - 10, shortLabel(d[x]), 'axis', 'middle'));
+  });
+  host.append(svg);
+}
+
 /* ── a bar chart that can say "we did not look" ──────────────────────────
    A bar chart plots by array index, so a series that omits uncollected days
    draws a 124-day hole as two touching bars, and a series that returns 0 for
@@ -1359,8 +1399,8 @@ export function heatmap(host, rows, opts = {}) {
     const leg = document.createElement('div'); leg.className = 'legend';
     leg.innerHTML = `<span><i class="sw" style="background:var(--surface-2);border:1px solid var(--rule)"></i>none</span>`
       + `<span class="dim">0</span>${buckets}`
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${valueFmt(max)}), so the colours are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${valueFmt(max)}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   } else if (legend) {
     /* One strip, the steps abutting, labelled at its two ends; the outline
@@ -1382,8 +1422,8 @@ export function heatmap(host, rows, opts = {}) {
       + `<span class="hm-end">${esc(valueFmt(max))}</span></span>`
       + (zeros ? `<span><i class="sw hm-zero"></i>none, measured</span>` : '')
       + (unseen && outline ? `<span><i class="sw hm-none"></i>${esc(gapLabel || 'nothing recorded')}</span>` : '')
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${esc(valueFmt(max))}), so the shades are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${esc(valueFmt(max))}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   }
 }

@@ -78,17 +78,17 @@ const ACCOUNTS = [
      human it is one person who cannot legally work. The Emirates ID is the
      same on both, so it must NOT be reported as a disagreement. */
   ['hotel', 'h-khalid', 'ecosine', 'MUHAMMAD KHALIFA AFZAL KHALID', '+971500000001',
-    '784-1980-1111111-1', 'DL-77-A', "now()::date - 20", 'offline'],
+    '784-1980-1111111-1', 'DL-77-A', "(now() AT TIME ZONE 'Asia/Dubai')::date - 20", 'offline'],
   ['uber', 'u-khalid', 'ecosine', 'Muhammad Khalid', '+971500000001',
-    '784-1980-1111111-1', 'DL-77-B', "now()::date - 5", 'active'],
+    '784-1980-1111111-1', 'DL-77-B', "(now() AT TIME ZONE 'Asia/Dubai')::date - 5", 'active'],
   /* PERSON 2 — two records that AGREE about the licence and its expiry, so
      nothing may be flagged. One of them carries an Emirates ID and the other
      does not: a document only one record holds is not a disagreement, and a
      comparison that treated a blank as a value would accuse this person. */
   ['uber', 'u-imran', 'ecosine', 'Imran Shah', '+971500000002',
-    null, 'DL-88', "now()::date + 10", 'active'],
+    null, 'DL-88', "(now() AT TIME ZONE 'Asia/Dubai')::date + 10", 'active'],
   ['bolt', 'b-imran', 'egari', 'Imran Shah Akbar', '+971500000002',
-    '784-1985-2222222-2', 'DL-88', "now()::date + 10", 'active'],
+    '784-1985-2222222-2', 'DL-88', "(now() AT TIME ZONE 'Asia/Dubai')::date + 10", 'active'],
   /* PERSONS 3–7 — one record each, all carrying the source's default date and
      the source's default licence number. Not expired: never filled in. */
   ...Array.from({ length: 5 }, (_, i) => ['hotel', `h-ph${i + 1}`, 'ecosine',
@@ -108,7 +108,7 @@ const ACCOUNTS = [
      date, so it cannot be excused as noise: it must appear, and it must say
      that nobody has attached it to a person. */
   ['uber', 'u-orphan', 'ecosine', 'Unplaced Account', '+971500000030',
-    null, 'DL-99', "now()::date + 200", 'active'],
+    null, 'DL-99', "(now() AT TIME ZONE 'Asia/Dubai')::date + 200", 'active'],
 ];
 for (const [platform, id, fleet, name, phone, eid, lic, expires, state] of ACCOUNTS) {
   await q(`INSERT INTO driver_compliance

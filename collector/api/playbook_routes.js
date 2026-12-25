@@ -200,7 +200,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                    deduction is owed by the person it comes out of. */
                 count(DISTINCT CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
                      ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)::int counterparties,
-                max((now()::date - local_day))::int AS oldest_days
+                max(((now() AT TIME ZONE 'Asia/Dubai')::date - local_day))::int AS oldest_days
          FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}`, p),
 
       // Cash a driver is personally holding at the end of a shift.
@@ -276,7 +276,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       q(`SELECT count(*)::int expiring
          FROM driver_compliance
          WHERE licence_expires IS NOT NULL
-           AND licence_expires BETWEEN now()::date AND now()::date + 45
+           AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
            AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)`,
         [p[2], p[3]]),
 
@@ -298,7 +298,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                 count(*)::int trips,
                 count(*) FILTER (WHERE price IS NOT NULL)::int priced,
                 round(sum(price)::numeric, 2) AS amount,
-                max((now()::date - local_day))::int AS oldest_days
+                max(((now() AT TIME ZONE 'Asia/Dubai')::date - local_day))::int AS oldest_days
          FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}
          GROUP BY 1 ORDER BY sum(price) DESC NULLS LAST LIMIT 12`, p),
 
@@ -332,10 +332,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
          same predicate as the count above. */
       q(`SELECT coalesce(full_name, driver_ext_id) AS driver, driver_ext_id,
                 to_char(licence_expires,'YYYY-MM-DD') AS expires_at,
-                (licence_expires::date - now()::date)::int AS days_left
+                (licence_expires::date - (now() AT TIME ZONE 'Asia/Dubai')::date)::int AS days_left
          FROM driver_compliance
          WHERE licence_expires IS NOT NULL
-           AND licence_expires BETWEEN now()::date AND now()::date + 45
+           AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
            AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)
          ORDER BY licence_expires, driver LIMIT 12`, [p[2], p[3]]),
 
@@ -468,7 +468,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
         title: `Collect Accounts Receivable from ${recv.counterparties} ${s(recv.counterparties, 'account')}`,
         why: `${n(recv.trips)} ${s(recv.trips, 'booking')} in this window ${s(recv.trips, 'was', 'were')} charged to a `
           + 'hotel room, a company account or a salary, and no payment is recorded for '
-          + `${s(recv.trips, 'it', 'them')} yet. The oldest of ${s(recv.trips, 'it', 'them')} is ${recv.oldest_days} days old. `
+          + `${s(recv.trips, 'it', 'them')} yet. The oldest of ${s(recv.trips, 'it', 'them')} is ${n(recv.oldest_days)} ${s(recv.oldest_days, 'day')} old. `
           + 'What is owed from before these dates is on Hotels owed.',
         basis: 'The fares of the bookings charged to an account: room charges, company accounts and salary '
           + 'postings. Measured, because the channel these come from reports every fare.',

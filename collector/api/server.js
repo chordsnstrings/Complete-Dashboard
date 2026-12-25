@@ -6026,7 +6026,7 @@ app.get('/api/compliance/vehicles', wrap(async (req, res) => {
   const DUE = `(d.expires_at IS NOT NULL OR upper(d.status) = 'EXPIRED')`;
   const rows = await q(
     `SELECT d.plate, d.doc_type, d.status, d.expires_at,
-            (d.expires_at::date - now()::date) AS days_left,
+            ((d.expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) AS days_left,
             (d.expires_at IS NULL AND upper(d.status) = 'EXPIRED') AS expired_undated,
             p.make, p.model, p.year, p.vin, p.image_url,
             -- Whoever holds the car NOW, which is the right person for a
@@ -6041,12 +6041,12 @@ app.get('/api/compliance/vehicles', wrap(async (req, res) => {
      ORDER BY (d.expires_at IS NULL) DESC, d.expires_at ASC LIMIT 300`, [vFleet]);
   const [t] = await q(
     `SELECT count(*)::int total,
-            count(*) FILTER (WHERE d.expires_at::date < now()::date OR d.expires_at IS NULL)::int expired,
+            count(*) FILTER (WHERE (d.expires_at AT TIME ZONE 'Asia/Dubai')::date < (now() AT TIME ZONE 'Asia/Dubai')::date OR d.expires_at IS NULL)::int expired,
             count(*) FILTER (WHERE d.expires_at IS NULL)::int expired_undated,
-            count(*) FILTER (WHERE expires_at::date >= now()::date
-                               AND expires_at::date <= now()::date + 7)::int within_7,
-            count(*) FILTER (WHERE expires_at::date > now()::date + 7
-                               AND expires_at::date <= now()::date + 45)::int within_45,
+            count(*) FILTER (WHERE (expires_at AT TIME ZONE 'Asia/Dubai')::date >= (now() AT TIME ZONE 'Asia/Dubai')::date
+                               AND (expires_at AT TIME ZONE 'Asia/Dubai')::date <= (now() AT TIME ZONE 'Asia/Dubai')::date + 7)::int within_7,
+            count(*) FILTER (WHERE (expires_at AT TIME ZONE 'Asia/Dubai')::date > (now() AT TIME ZONE 'Asia/Dubai')::date + 7
+                               AND (expires_at AT TIME ZONE 'Asia/Dubai')::date <= (now() AT TIME ZONE 'Asia/Dubai')::date + 45)::int within_45,
             count(DISTINCT plate)::int vehicles,
             count(DISTINCT doc_type)::int doc_types
      FROM vehicle_document d
@@ -6268,7 +6268,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
                imply a missing document. */
             emirates_id,
             c.fleet_id,
-            (licence_expires - now()::date) AS days_left, state, suspension_reason, rating,
+            (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS days_left, state, suspension_reason, rating,
             /* IS THIS PERSON STILL DRIVING?
                ─────────────────────────────────────────────────────────────
                The single most consequential sentence this product prints is
@@ -6291,7 +6291,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
             coalesce(li.last_ever, lf.last_ever) AS last_ever,
             coalesce(li.lifetime, lf.lifetime)   AS lifetime_trips,
             (li.driver_ext_id IS NULL AND lf.nk IS NOT NULL) AS activity_by_name,
-            (now()::date - (coalesce(li.last_ever, lf.last_ever)
+            ((now() AT TIME ZONE 'Asia/Dubai')::date - (coalesce(li.last_ever, lf.last_ever)
                               AT TIME ZONE 'Asia/Dubai')::date) AS days_since_last_trip,
             ($1::text IS NOT NULL
              AND to_char(licence_expires,'YYYY-MM-DD') = $1) AS licence_placeholder,
@@ -6342,11 +6342,11 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
             count(*) FILTER (WHERE licence_expires IS NOT NULL)::int with_date,
             count(*) FILTER (WHERE licence_expires IS NOT NULL
                                AND ($1::text IS NULL OR to_char(licence_expires,'YYYY-MM-DD') <> $1)
-                               AND licence_expires < now()::date)::int expired,
+                               AND licence_expires < (now() AT TIME ZONE 'Asia/Dubai')::date)::int expired,
             count(*) FILTER (WHERE licence_expires IS NOT NULL
                                AND ($1::text IS NULL OR to_char(licence_expires,'YYYY-MM-DD') <> $1)
-                               AND licence_expires >= now()::date
-                               AND licence_expires <= now()::date + 45)::int within_45,
+                               AND licence_expires >= (now() AT TIME ZONE 'Asia/Dubai')::date
+                               AND licence_expires <= (now() AT TIME ZONE 'Asia/Dubai')::date + 45)::int within_45,
             count(*) FILTER (WHERE licence_expires IS NOT NULL
                                AND $1::text IS NOT NULL
                                AND to_char(licence_expires,'YYYY-MM-DD') = $1)::int placeholder,

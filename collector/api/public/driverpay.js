@@ -10,9 +10,10 @@
    IT IS NOT A PAYSLIP. Nothing here is owed or promised until a pay run is
    approved; the page says so where the figure stands.
 
-   ONE DRIVER is `#driver-pay/<person>`. His own page (#driver/...) belongs to
-   other questions and links here. */
-import { esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, fmt } from './ui.js';
+   ONE DRIVER is `#driver-pay/<person>`, and the Pay tab of his own page
+   (`#driver/p<person>/pay`): one address of the server, one function, two ways
+   in, so the two cannot name two sums. */
+import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, fmt } from './ui.js';
 import { href } from './data.js';
 import { T } from './terms.js';
 import { aed, whoName, cap1, mustRead, spanWords } from './cost_ui.js';
@@ -52,7 +53,7 @@ export async function renderDriverPay(root, param = null) {
   const co = d.people.filter((x) => x.plan === 'company');
   const q = panel('Drivers on the company plan', 'Each opens his own sum.', 'pay-company'); root.append(q.panel);
   if (!co.length) q.body.append(note('No driver is on the company plan.'));
-  else q.body.append(tableFrom(co, [
+  else q.body.append(mustRead('Base: Net Revenue of his trips, less tips, toll refunds and charging. Share: the part of the whole base he is paid.'), tableFrom(co, [
     /* What to look at stands under his name: as a column it was a dash in 18 rows of 20. */
     { label: 'Driver', key: 'name', render: (x) => `${payLink(x, d.month)}${lookWords(x)}` },
     { label: 'Trips', key: 'trips', num: true, render: (x) => fmt(x.trips) },
@@ -84,24 +85,43 @@ export async function renderDriverPay(root, param = null) {
 function lookWords(x) {
   const all = [...x.waits.map((w) => w.text), ...(x.breaches || []).map((b) => b.text)];
   if (x.safety && !x.safety.safe && x.pct != null) all.push(`One more usual charge would bring his share down to ${pct(x.safety.pct_after)}`);
-  return all.length ? `<div class="dim pay-why" data-fx="keep">${esc(all[0])}${all.length > 1 ? ` and ${countOf(all.length - 1, 'more thing')}` : ''}</div>` : '';
+  return all.length ? `<div class="dim pay-why" data-fx="keep">${esc(all[0])}${all.length > 1 ? `. ${cap1(countOf(all.length - 1, 'more thing'))} on his own sum` : ''}</div>` : '';
 }
 
 /* ── one driver ─────────────────────────────────────────────────────────── */
-async function renderOne(root, param) {
+/* The Pay tab of a driver's page. The dates above do not reach it: pay is
+   worked out for a whole month, and the month is chosen in the tab. */
+export async function renderDriverPayTab(root, id, prof) {
+  if (prof?.person_id == null) { root.append(mustRead('No pay can be worked out: this account is not placed on a person yet. Pay belongs to a person, whatever accounts he drives on.', 'depnote')); return; }
+  /* Its own box: a pay page starts by clearing its host, and this column
+     already holds the line about dates with no work in them. */
+  const box = el('div', 'stack'); root.append(box);
+  await renderOne(box, String(prof.person_id), { tab: `p${prof.person_id}` });
+}
+async function renderOne(root, param, { tab = null } = {}) {
   const m = askedMonth(); const key = /^p?\d{1,9}$/.test(param) ? `person=${param.replace(/^p/, '')}` : `id=${encodeURIComponent(param)}`;
   const at = await begin(root, `/api/pay/driver?${key}${m ? `&month=${m}` : ''}`, 'His pay'); if (!at) return;
   const { vHost, tilesHost, d } = at;
-  if (d.shown === false) { await closedPage(root, at, d, { title: 'Pay of one driver', shows: SHOWS.slice(1, 4) }); return; }
-  const title = { title: d.name };
+  if (d.shown === false) {
+    /* On the tab, one line with the reason and where the rules are: the whole
+       "What is waiting" page once a driver would be 200 copies of it. */
+    if (tab) { tilesHost.remove(); lead(vHost, { claim: 'Pay by driver is built and not shown yet.', sub: d.why }); root.append(mustRead(`${esc(d.opens_when || '')} <a class="lnk" href="${href('pay-rules')}">Pay rules, open to everybody</a>`, 'depnote')); return; }
+    await closedPage(root, at, d, { title: 'Pay of one driver', shows: SHOWS.slice(1, 4) }); return;
+  }
+  const title = tab ? undefined : { title: d.name };
+  const months = () => (tab ? monthPick(root, d, 'driver', tab, 'pay') : monthPick(root, d, 'driver-pay', String(d.person_id)));
+  if (tab) vHost.after(mustRead(`Pay is worked out for a whole month: ${esc(d.month_name)} here, whatever dates are chosen above.`, 'cap'));
   const r = d.result; const n = lastWord(d.month_name);
-  if (!r) { lead(vHost, { claim: `No pay is worked out for ${d.name} in ${d.month_name}.`, sub: d.absent_reason }); tilesHost.remove(); monthPick(root, d, 'driver-pay', String(d.person_id)); return title; }
+  if (!r) { lead(vHost, { claim: `No pay is worked out for ${d.name} in ${d.month_name}.`, sub: d.absent_reason }); tilesHost.remove(); months(); return title; }
   const g = r.range; const nx = r.next;
-  lead(vHost, r.not_paid ? { claim: `${d.name} is an investor, so the company pays him nothing.`, sub: 'He keeps his fares and owes a fixed amount a month.' } : r.pay == null ? { claim: `His pay for ${d.month_name} is missing.`, sub: r.waits.map((w) => w.text).join('. ') || null }
+  lead(vHost, r.not_paid ? { claim: `${d.name} is an investor, so the company pays him nothing.`, sub: 'He keeps his fares and owes a fixed amount a month.' } : r.pay == null ? { claim: `His pay for ${d.month_name} is missing.`, sub: r.waits.map((w) => `${w.text.replace(/[.]$/, '')}.`).join(' ') || null }
     : { claim: d.over ? `${d.name} earned ${near(r.pay)} in ${d.month_name}.` : `If ${n} ended today, ${d.name} would get ${near(r.pay)}.`,
       sub: d.over ? (d.recorded == null ? 'Not paid yet: no pay run holds it.' : `Recorded as paid: ${aed(d.recorded)}.`) : [g ? `By month end it is likely to be ${span(g.low.pay, g.high.pay)}.` : null, nx?.trips ? `${countOf(nx.trips, 'more trip', 'more trips')} ${nx.trips === 1 ? 'reaches' : 'reach'} ${pct(nx.pct)}, worth ${near(nx.worth)} more.` : null].filter(Boolean).join(' ') || null });
+  /* A driver with no category has no plan, so he has no salary and owes no
+     monthly amount either: he used to be shown an investor's tile, "What he
+     owes a month: not typed yet". */
   glance(tilesHost, d.plan !== 'company' ? [
-    { key: 'd1-pay', label: d.plan === 'hotel' ? 'Basic salary' : 'What he owes a month', value: (d.plan === 'hotel' ? r.salary : r.fee) == null ? null : near(d.plan === 'hotel' ? r.salary : r.fee), na: (d.plan === 'hotel' ? r.salary : r.fee) == null ? 'not typed yet' : null, sub: d.plan_label },
+    d.plan === 'none' ? { key: 'd1-pay', label: T.DRIVER_PAY, value: null, na: /marked Cancelled/.test(r.waits.map((w) => w.text).join()) ? 'he is marked Cancelled, so no pay plan applies' : 'no category is set, so no pay plan applies' } : { key: 'd1-pay', label: d.plan === 'hotel' ? 'Basic salary' : 'What he owes a month', value: (d.plan === 'hotel' ? r.salary : r.fee) == null ? null : near(d.plan === 'hotel' ? r.salary : r.fee), na: (d.plan === 'hotel' ? r.salary : r.fee) == null ? 'not typed yet' : null, sub: d.plan_label },
     { key: 'd1-net', label: `${T.NET_REVENUE} he brought in`, value: near(r.net_revenue), sub: countOf(r.trips, 'trip') },
   ] : [
     { key: 'd1-base', label: d.over ? 'His base' : 'His base so far', value: r.base == null ? null : near(r.base), na: r.base == null ? r.waits[0]?.text || 'missing' : null, sub: `${countOf(r.trips, 'trip')} on ${countOf(r.days_worked, 'day')}` },
@@ -110,30 +130,34 @@ async function renderOne(root, param) {
       : { key: 'd1-end', label: 'Likely at month end, est.', value: g ? near(g.usual.pay) : null, na: g ? null : 'too few days to go by', sub: g ? span(g.low.pay, g.high.pay) : null },
     d.over ? null : { key: 'd1-next', label: 'To the next step', value: nx ? near(nx.more) : null, na: nx ? null : r.pct == null ? 'missing' : 'he is at the highest share', sub: nx ? `then ${pct(nx.pct)} of all of it` : null },
   ]);
-  monthPick(root, d, 'driver-pay', String(d.person_id));
+  months();
   const s = panel(d.over ? `How ${d.month_name} adds up` : `How ${n} adds up so far`, asOf(d), 'pay-sum'); root.append(s.panel);
   s.body.append(statement(r.lines.map((l) => ({ label: l.label, value: l.state === 'missing' ? null : aed(l.amount), na: l.state === 'missing' ? `Not in yet. ${l.note || ''}`.trim() : null, kind: l.state === 'sum' ? 'total' : 'line', note: [STATE[l.state], l.note].filter(Boolean).join('. ') }))));
-  for (const x of r.waits) s.body.append(note(`${cap1(x.text)}. ${x.whose}.`, 'warn'));
-  for (const x of r.breaches || []) s.body.append(note(cap1(x.text), 'warn'));
+  /* Kept whole: a warning cut to "He worked 21 days and no charging is matched
+     to him, so…" says that something is wrong and hides what. */
+  const warn = (text) => { const w = note(text, 'warn'); w.dataset.fx = 'keep'; s.body.append(w); };
+  for (const x of r.waits) warn(`${cap1(x.text)}. ${x.whose}.`);
+  for (const x of r.breaches || []) warn(cap1(x.text));
   if (d.recorded != null && r.pay != null) s.body.append(mustRead(`Recorded as paid: ${esc(aed(d.recorded))}${d.difference ? `, ${esc(aed(Math.abs(d.difference)))} ${d.difference > 0 ? 'more' : 'less'} than this sum` : ', the same as this sum'}. ${d.recorded_by_run ? `Written by a pay run${d.run ? `, approved by ${esc(whoName(d.run.approved_by))}` : ''}.` : 'Typed on Monthly payroll.'}`, 'depnote'));
   if (d.plan === 'company' && r.base != null && !d.over) {
-    if (g && d.steps) { const p = panel('Where his base can end', `${countOf(g.work_days, 'working day')} likely in the ${countOf(g.days_left, 'day')} left. A usual day of ${g.shared ? 'the other drivers, because he has too few days of his own,' : 'his'} adds ${near(g.per_day)}.`, 'pay-range'); root.append(p.panel);
+    if (g && d.steps) { const p = panel('Where his base can end', `${countOf(g.work_days, 'working day')} likely in the ${countOf(g.days_left, 'day')} left`, 'pay-range'); root.append(p.panel);
+      p.body.append(mustRead(`A usual day of ${g.shared ? 'the other drivers, because he has too few days of his own,' : 'his'} adds ${near(g.per_day)}.`));
       p.body.append(rangeBar({ low: g.low.base, usual: g.usual.base, high: g.high.base, base: r.base }, d.steps));
-      p.body.append(tableFrom([{ l: 'Low', w: 'beaten 9 times in 10', ...g.low }, { l: 'Usual', w: 'the middle', ...g.usual }, { l: 'High', w: 'reached 1 time in 10', ...g.high }], [{ label: 'Month end', key: 'l', render: (x) => `${esc(x.l)}<div class="dim" data-fx="keep">${esc(x.w)}</div>` }, { label: 'Base', key: 'base', num: true, render: (x) => near(x.base) }, { label: 'Share', key: 'pct', num: true, render: (x) => pct(x.pct) }, { label: 'Pay, est.', key: 'pay', num: true, render: (x) => near(x.pay) }], { cards: true, cardLead: 'l' }));
+      p.body.append(tableFrom([{ l: 'Low', w: 'he ends higher 9 times in 10', ...g.low }, { l: 'Usual', w: 'higher as often as lower', ...g.usual }, { l: 'High', w: 'he ends higher 1 time in 10', ...g.high }], [{ label: 'Month end', key: 'l', render: (x) => `${esc(x.l)}<div class="dim" data-fx="keep">${esc(x.w)}</div>` }, { label: 'Base', key: 'base', num: true, render: (x) => near(x.base) }, { label: 'Share', key: 'pct', num: true, render: (x) => pct(x.pct) }, { label: 'Pay, est.', key: 'pay', num: true, render: (x) => near(x.pay) }], { cards: true, cardLead: 'l' }));
       p.body.append(mustRead(`Drawn from his last eight weeks, day of the week by day of the week. ${g.chance.length ? g.chance.map((c) => `He reaches ${pct(c.pct)} about ${c.of_ten === 10 ? 'every time' : `${c.of_ten} ${c.of_ten === 1 ? 'time' : 'times'} in 10`}`).join('; ') + '. ' : ''}<a class="lnk" href="${href('pay-rules')}">How often the range was right</a>`, 'depnote')); }
     const p = panel('The next step', null, 'pay-next'); root.append(p.panel);
     p.body.append(statement([nx ? { label: `To reach ${pct(nx.pct)}`, value: near(nx.more), note: [`His base must pass ${near(nx.at)}`, nx.trips ? `that is ${countOf(nx.trips, 'trip')} like his usual ones, at ${near(r.per_trip)} each after charging` : null].filter(Boolean).join(': ') } : { label: 'Higher step', value: 'none', note: 'He is at the highest share' },
       nx ? { label: 'What reaching it is worth', value: near(nx.worth), note: 'His pay there, less his pay now' } : null,
       r.safety ? { label: 'Above the step he is on', value: near(r.safety.above), note: r.safety.usual_charge ? `One more usual charge takes ${near(r.safety.usual_charge)} off his base${r.safety.safe ? ' and his share stays' : `, and his share would fall to ${pct(r.safety.pct_after)}: ${near(r.safety.drop)} less`}` : 'No charge of his is known' } : null]));
   }
-  if (r.changed) { const c = r.changed; const p = panel('What changed since yesterday', `Against the sum of ${dayStr(c.since)}.`, 'pay-changed'); root.append(p.panel);
+  if (r.changed && (r.pay != null || r.changed.lines.length)) { const c = r.changed; const p = panel('What changed since yesterday', `Against the sum of ${dayStr(c.since)}.`, 'pay-changed'); root.append(p.panel);
     p.body.append(c.lines.length ? statement([...c.lines.map((l) => ({ label: l.label, value: byHow(l.by), note: `${aed(l.was)} then, ${aed(l.now)} now${l.note ? `. ${l.note}` : ''}` })), { label: 'His pay', value: byHow(c.by), kind: 'total', note: `${aed(c.pay_was)} then, ${aed(c.pay_now)} now${c.step_moved ? `. His share went from ${pct(c.pct_was)} to ${pct(c.pct_now)}` : ''}` }]) : note('Nothing changed.')); }
-  if (d.history.length > 1 && !d.over) { const p = panel('Day by day', null, 'pay-days'); root.append(p.panel);
+  if (d.history.length > 1 && !d.over && d.history.some((x) => x.pay != null)) { const p = panel('Day by day', null, 'pay-days'); root.append(p.panel);
     p.body.append(tableFrom([...d.history].reverse(), [{ label: 'Day', key: 'day', render: (x) => esc(dayStr(x.day)) }, { label: 'Base', key: 'base', num: true, render: (x) => (x.base == null ? none('\u2014') : near(x.base)) }, { label: 'Share', key: 'pct', num: true, render: (x) => pct(x.pct) }, { label: 'Pay, est.', key: 'pay', num: true, render: (x) => (x.pay == null ? none('missing') : near(x.pay)) }, { label: 'Month end, est.', key: 'usual', num: true, render: (x) => (x.low == null ? none('\u2014') : esc(span(x.low, x.high))) }], { cards: true, cardLead: 'day', compact: true })); }
   if (d.terms.length || r.absences.length || r.employed) { const p = panel('What is agreed with him, and his leave', null, 'pay-terms'); root.append(p.panel);
     p.body.append(statement([...d.terms.filter((t) => t.state === 'agreed').map((t) => ({ label: t.kind_label, value: aed(t.amount), note: `from ${dayStr(t.from_month)}. ${t.note}` })), ...r.absences.map((a) => ({ label: a.label || 'Away', value: spanWords(a.a, a.b), note: 'The estimate counts no work on these days' })), r.employed ? { label: 'With us', value: countOf(r.employed.days, 'day'), note: `of ${fmt(r.employed.of)} in the month, ${spanWords(r.employed.from, r.employed.to)}` } : null])); }
   if (d.rules && d.plan === 'company') { const p = panel('The rules this uses', null, 'pay-steps'); root.append(p.panel); p.body.append(stepsTable(d.steps), linesOf(d.rules, (l) => ['charging_per_kwh', 'extra_charging', 'tips', 'hotel_jobs', 'tolls_no_refund'].includes(l.key))); }
-  root.append(mustRead([d.ext_id ? hisPage(d.ext_id, 'His own page') : null, `<a class="lnk" href="${href('salik', String(d.person_id), null, { month: d.month })}">His Salik crossings</a>`, `<a class="lnk" href="${href('driver-pay', null, null, { month: d.month })}">Every driver</a>`].filter(Boolean).join(' · ')));
+  root.append(mustRead([d.ext_id && !tab ? hisPage(d.ext_id, 'His own page') : null, `<a class="lnk" href="${href('salik', String(d.person_id), null, { month: d.month })}">His Salik crossings</a>`, `<a class="lnk" href="${href('driver-pay', null, null, { month: d.month })}">Every driver</a>`].filter(Boolean).join(' · ')));
   pageFoot({ basis: 'This is not a payslip and not a promise of pay. His pay is final when a pay run is approved.', colophon: [asOf(d), 'Dubai time'] }, root);
   return title;
 }

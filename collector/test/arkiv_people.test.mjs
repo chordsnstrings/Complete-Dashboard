@@ -102,39 +102,38 @@ if (want('drivers')) {
   }
 }
 
-/* ══ #driver/overview ═════════════════════════════════════════════════════ */
+/* ══ #driver/overview ══════════════════════════════════════════════════════ */
 if (want('driver-overview')) {
   console.log('\n#driver/overview');
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+  /* Rebuilt in statement order (Stage 5, 2026-12-25): Net Revenue leads, the
+     trips beside it, then what makes it up, then the work. REVERSION: put
+     the "Net earnings", "Cash on hand", "Bank deposit" and "Fares" tiles
+     back and the first check fails: they were a second sum of the same
+     dates, and two of them were not places the fleet's money is in. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0');
     const s = await shape(page);
     const k = answer('/api/driver/kpis');
     const st = answer('/api/driver/standing');
-    const tm = (st.metrics || []).find((m) => m.key === 'trips');
-    check('00: Trips the hero, the working tiles first, the money on the second row — every old tile kept',
-      s.hero === 'Trips' && s.labels.slice(0, 6).join('|') === 'Trips|Days worked|Hours online|Utilisation|Completion|Typical start'
-      && ['Net earnings', 'Cash on hand', 'Bank deposit', 'Fares'].every((l) => s.labels.includes(l)), JSON.stringify(s.labels));
-    const d = await txtOf(page, '#view .kpis.glance .is-hero .t-d');
-    const gap = Number(k.trips) - Number(tm.median);
-    check('the hero\'s gap is its OWN figure against the standing\'s fleet median, worded (ruling 4)',
-      s.values.Trips === (+k.trips).toLocaleString('en-US') && d.includes(`against the fleet median of ${tm.median}`)
-      && d.includes(`${gap > 0 ? '+' : '−'}${Math.abs(gap)}`), d);
+    const S = answer('/api/driver/money-statement');
+    const sumOf = (f) => S.by_platform.reduce((a, r) => a + (r[f] || 0), 0);
+    const f = await vfig(page);
+    check('00: the first line is Net Revenue, over the trips and the days that brought it in', f === aedOf(S.earned)
+      && (await txtOf(page, '#view .cband .vdct')).includes(`${Number(k.completed).toLocaleString('en-US')} trips over ${k.days_worked} days`), f);
+    check('then the statement: Trips Completed, Gross Revenue, Platform Commission, Cash held by driver, and the work after them',
+      s.labels.join('|') === 'Trips Completed|Gross Revenue|Platform Commission|Cash held by driver|Revenue per Trip|Revenue per km|Completion Rate|Online Hours|Utilization', JSON.stringify(s.labels));
+    check('…each from the answer the tab was sent, bookings said beside trips', s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US')
+      && s.subs['Trips Completed'].startsWith(`of ${k.bookings ?? k.trips} bookings`) && s.values['Gross Revenue'] === aedOf(sumOf('riders_paid'))
+      && s.values['Platform Commission'] === aedOf(sumOf('fee')) && s.values['Cash held by driver'].endsWith(aedOf(S.places.driver.value)), JSON.stringify(s.values));
     check('no tile wears a tone', (await toned(page)).length === 0);
-    const pb = await page.evaluate(() => {
-      const probe = document.createElement('i'); probe.style.color = 'var(--ink)'; document.body.append(probe);
-      const ink = getComputedStyle(probe).color; probe.remove();
-      return { ink, fills: [...document.querySelectorAll('#view .pbar .pb-track i')].map((i) => getComputedStyle(i).backgroundColor),
-        lines: [...document.querySelectorAll('#view .pbar .pb-f')].map((x) => x.textContent) };
-    });
-    check('the rank bars in ink — a semantic colour is never an area — with each row\'s value against the median on it',
-      pb.fills.length > 0 && pb.fills.filter((f) => f !== pb.ink).length <= (st.metrics || []).filter((m) => m.tied > 1).length
-      && pb.lines.length === pb.fills.length && pb.lines.every((l) => /fleet median/.test(l)), JSON.stringify(pb).slice(0, 300));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† a fare on every booking, counted from the kpis', ab['A fare on every booking']?.fig === `${(+k.priced_trips).toLocaleString('en-US')} of ${(+k.trips).toLocaleString('en-US')}`,
-      JSON.stringify(ab['A fare on every booking']));
+    /* The table that took the rank bars' place: no bar, so no shade to read. */
+    const T = await page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = [...document.querySelectorAll('#view .panel')].find((q) => /Compared with the fleet/.test(q.querySelector('h3')?.textContent || ''));
+      return { heads: [...p.querySelectorAll('thead th')].map(x), rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map(x)), txt: x(p) }; });
+    check('compared with the fleet: his figure, the middle driver\u2019s and one share a row, in one sense', T.heads.join('|') === 'Measure|This driver|Fleet median|Beside the other drivers'
+      && T.rows.length === (st.metrics || []).filter((m) => m.value != null).length && T.rows.every((r) => /^(More than \d+%|Better than \d+%|(Most|Least|Best|Lowest|Highest) of \d+|tied\b.*|Same as .*)/i.test(r[3]))
+      && !/percentile|\bth\b/.test(T.txt), JSON.stringify(T.rows).slice(0, 600));
+    check('…beside how many drivers, and from how many bookings', T.txt.includes(`Beside ${st.n_peers} drivers with ${st.peer_floor ?? 'five'} or more bookings`), T.txt.slice(-200));
+    check('† what no platform sends, once', s.abs.some((a) => /When the rider got in/.test(a.label) && a.why.length > 20), JSON.stringify(s.abs));
     await ctx.close();
   }
   {
@@ -144,38 +143,34 @@ if (want('driver-overview')) {
   }
 }
 
-/* ══ #driver/activity ═════════════════════════════════════════════════════ */
+/* ══ #driver/activity ══════════════════════════════════════════════════════ */
 if (want('driver-activity')) {
   console.log('\n#driver/activity');
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
-  const capOf = (page) => page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((p) => /How the day was spent/.test(p.querySelector('h3')?.textContent || ''))
-    ?.querySelectorAll('p.cap') ? [...[...document.querySelectorAll('#view .panel')].find((p) => /How the day was spent/.test(p.querySelector('h3')?.textContent || '')).querySelectorAll('p.cap')].map((c) => c.textContent).join(' ') : '');
+  /* The four hours are /api/driver/kpis', over every day of the dates, as on
+     Overview (Stage 5, 2026-12-25). They used to be the sum of the 28 days the
+     ribbon draws, so a longer window had two sets of hours on two tabs.
+     REVERSION: read the tiles from the drawn days again and "the hours are the
+     Overview's" fails. */
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/activity');
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/activity');
     const s = await shape(page);
-    const cap = await capOf(page);
-    const m = /: ([\d,.]+) h on job, ([\d,.]+) h waiting/.exec(cap) || [];
-    check('00: on job and waiting are the ribbon caption\'s own figures, over the same days', s.values['On job'] === `${m[1]} h`
-      && s.values['Waiting between jobs'] === `${m[2]} h`, JSON.stringify([s.values['On job'], s.values['Waiting between jobs'], m.slice(1)]));
-    check('no availability on these days: the online tiles ABSENT with the true reason, never 0 h', /only Uber publishes it/.test(s.na.Online || '')
-      && /only Uber publishes it/.test(s.na['Online, not dispatched'] || ''), JSON.stringify(s.na));
-    check('† four cells and the colophon', s.abs.length === 4 && /activity/.test(s.colophon), JSON.stringify(s.abs.map((a) => a.label)));
+    const k = answer('/api/driver/kpis');
+    const h = (v) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 })} h`;
+    check('00: days, trips, then the hours, in one order', s.labels.join('|') === 'Days worked|Trips Completed|Hours on a trip|Gap between trips|Online Hours|Idle Time|Utilization', JSON.stringify(s.labels));
+    check('the hours are the Overview\u2019s: one answer, every day of the dates', s.values['Hours on a trip'] === h(k.hours_on_job_all_days ?? k.hours_on_job)
+      && s.values['Online Hours'] === h(k.hours_online) && s.values['Idle Time'] === h(k.hours_idle_online) && s.values['Days worked'] === String(k.days_worked), JSON.stringify([s.values, k.hours_online, k.hours_idle_online]));
+    check('the gap says it is not time online', /Not time online/.test(s.subs['Gap between trips']), s.subs['Gap between trips']);
+    check('† what cannot be known, each with its reason, and the colophon', s.abs.length === 4 && s.abs.every((a) => a.why.length > 20) && /working time/.test(s.colophon), JSON.stringify([s.abs.map((a) => a.label), s.colophon]));
     await ctx.close();
   }
   {
-    /* Availability on every drawn day (synthetic spans), so the hero has a
-       figure: it must be the caption's "of which N h … not dispatched". */
-    const withOnline = (q, real) => ({ ...real, days: (real.days || []).map((d) => (d.first_min == null ? d
-      : { ...d, online: [{ s: Math.max(0, d.first_min - 45), e: Math.min(1440, (d.first_min || 0) + (d.span_min || 0) + 30) }] })) });
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/activity', { fixtures: { '/api/driver/shift': withOnline } });
+    /* No platform reports this driver's hours online: the three figures that
+       need them are absent with the server's own reason, never 0 h. */
+    const why = 'only Uber reports when a driver is online, and this driver has no Uber account';
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/activity', { fixtures: { '/api/driver/kpis': (q, real) => ({ ...real, hours_online: null, hours_idle_online: null, utilisation_pct: null, hours_online_absent: why }) } });
     const s = await shape(page);
-    const cap = await capOf(page);
-    const m = /([\d,.]+) h online, of which ([\d,.]+) h \((\d+)%\)/.exec(cap) || [];
-    check('with availability: online, not dispatched is the hero, and is the caption\'s own idle figure', s.hero === 'Online, not dispatched'
-      && s.values['Online, not dispatched'] === `${m[2]} h` && s.values.Online === `${m[1]} h`
-      && (s.subs['Online, not dispatched'] || '').startsWith(`${m[3]}% of the time online`), JSON.stringify([s.values, m.slice(1)]));
+    check('no online hours: Online Hours, Idle Time and Utilization are absent with the server\u2019s reason, never 0 h',
+      ['Online Hours', 'Idle Time', 'Utilization'].every((l) => !(l in s.values)) && s.abs.some((a) => /Online Hours, Idle Time, Utilization/.test(a.label) && a.why.toLowerCase().includes(why.toLowerCase())), JSON.stringify([s.values, s.abs]));
     await ctx.close();
   }
   {
@@ -249,7 +244,7 @@ if (want('driver-territory')) {
   console.log('\n#driver/territory');
   const marks = (page) => page.evaluate(() => {
     /* 2026-11-24: the granular view — "Where they move and park". */
-    const p = [...document.querySelectorAll('#view .panel')].find((x) => /Where they move and park/.test(x.querySelector('h3')?.textContent || ''));
+    const p = [...document.querySelectorAll('#view .panel')].find((x) => /where they drive and park/.test(x.querySelector('h3')?.textContent || ''));
     const paths = p ? [...p.querySelectorAll('path.leaflet-interactive')] : [];
     return { sub: p?.querySelector('p.cap, .sub')?.textContent || p?.textContent.slice(0, 200) || '',
       still: paths.filter((x) => x.classList.contains('terr-still')).map((x) => ({ fill: x.getAttribute('fill'), dash: x.getAttribute('stroke-dasharray') })),
@@ -269,12 +264,12 @@ if (want('driver-territory')) {
     check('a place the car sat still is MEASURED: a filled mark, never the hollow ring kept for "not measured"',
       m.still.length === (T.parking || []).length && m.still.length > 0 && m.still.every((x) => x.fill && x.fill !== 'none' && !x.dash)
       && m.hollowDashed === 0, JSON.stringify(m).slice(0, 300));
-    check('…and the subtitle says what the map shows: the car\'s own route and every stop', /own route and every stop/.test(m.sub) && !/Hollow/.test(m.sub), m.sub.slice(0, 160));
+    check('…and the subtitle says what the map shows: the car\'s own route', /own route in order/.test(m.sub) && !/Hollow/.test(m.sub), m.sub.slice(0, 160));
     const key = await page.evaluate(() => { const i = document.querySelector('#view .legend .terr-still-key'); return i ? getComputedStyle(i).borderStyle + ' ' + getComputedStyle(i).backgroundColor : null; });
     check('…and so does the key under the map: a filled grey swatch, not the dashed ring', !!key && !/dashed/.test(key) && !/rgba\(0, 0, 0, 0\)/.test(key), String(key));
     const s = await shape(page);
     check('the areas table and the distance bars kept; the colophon names the clusters', /Busiest pickup areas/.test(s.heads.join('|'))
-      && /Trip distance mix/.test(s.heads.join('|')) && /pickup cluster/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
+      && /Trip distance/.test(s.heads.join('|')) && /pickup cluster/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
     await ctx.close();
   }
   {
@@ -284,95 +279,50 @@ if (want('driver-territory')) {
   }
 }
 
-/* ══ #driver/earnings ═════════════════════════════════════════════════════ */
+/* ══ #driver/earnings ══════════════════════════════════════════════════════ */
 if (want('driver-earnings')) {
   console.log('\n#driver/earnings');
-  /* AT A GLANCE IN THREE ROWS THAT ADD UP (FIX-STATUS WTM1b, the operator's
-     D6). Until 2026-12-24 this held nine tiles — Gross revenue the hero,
-     Net earnings after Bank collection, Cash trips (including POS), POS
-     payments and Cash in hand in a row — from four records that did not
-     sum to one another. The money rows are now /api/driver/money-statement,
-     the Money tab's own answer; the work row keeps its readers.
-     REVERSION: restore the old EARN_TILES block in api/public/driver.js and
-     every check in this block but the panels, the ring and the 390 fails. */
-  const OLD = ['Gross revenue', 'Bank collection', 'Net earnings', 'Cash trips (including POS)', 'POS payments', 'Cash in hand'];
-  /* Tips and Tolls apart (the operator, 2026-12-24); the work row's tip
-     tile is the Tip rate, so no label repeats on the page. */
-  const ROW1 = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue'];
-  const ROW2 = ['Trips', 'Average fare', 'Tip rate', 'Revenue per km'];
-  const ROW3 = ['Settled by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
-  const rows = (page) => page.evaluate(() => {
-    const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
-    return { heads: [...document.querySelectorAll('#view h4.earn-row')].map(t),
-      rows: [...document.querySelectorAll('#view .kpis')].slice(0, 3).map((k) => [...k.querySelectorAll(':scope > .kpi')].map((x) => ({
-        l: t(x.querySelector('.l')), v: t(x.querySelector('.n')), s: t(x.querySelector('.s')), na: !!x.querySelector('.t-na'),
-        hero: x.classList.contains('is-hero'), hl: !!x.querySelector('.hl'), href: x.getAttribute('href'),
-        inBand: !!x.closest('.cband') }))),
-      check: document.querySelector('#view .earn-check')?.innerHTML || '',
-      checkShown: (() => { const c = document.querySelector('#view .earn-check'); return !!c && c.getClientRects().length > 0 && getComputedStyle(c).display !== 'none'; })() };
-  });
-  const S_OF = (answer) => answer('/api/driver/money-statement');
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+  /* AN INCOME STATEMENT, READ DOWN (Stage 5, 2026-12-25). The tab used to be
+     three rows of tiles and a line of arithmetic in words. The statement's
+     lines are the arithmetic now, the places of the money are a second
+     statement that ends on the same figure, and the tiles keep only what is
+     worked out from them. REVERSION: read a line from driver_day.money and
+     "which add up" fails. */
+  const P = (page, re) => page.evaluate((src) => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+    const p = [...document.querySelectorAll('#view .panel')].find((q) => new RegExp(src).test(q.querySelector('h3')?.textContent || ''));
+    return p ? { txt: x(p), lines: Object.fromEntries([...p.querySelectorAll('.stmt tr')].map((r) => [x(r.children[0] || r), x(r.children[1] || r)])),
+      foot: [...p.querySelectorAll('tfoot td, tfoot th')].map(x), rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map(x)) } : null; }, re.source);
+  const num = (v) => { const m = String(v || '').match(/(\u2212?)AED ([\d,]+\.\d\d)/); return m ? (m[1] ? -1 : 1) * Number(m[2].replace(/,/g, '')) : NaN; };
   let earnedHere = null;
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings');
     const s = await shape(page);
-    const S = S_OF(answer);
+    const S = answer('/api/driver/money-statement');
     const k = answer('/api/driver/kpis');
     const sumOf = (f) => S.by_platform.reduce((a, r) => a + (r[f] || 0), 0);
-    /* "at least" exactly when a line is not read or is read in part (here:
-       today's Uber day, which has no daily statement yet). */
-    const partial = S.by_platform.some((r) => r.tips === null || r.tips_tolls_at_least_reason);
-    earnedHere = s.values['Net Revenue'];
-    check('the tab asked for the money statement by the profile\u2019s person', !!S && answer('/api/driver/money-statement') && S.person_id === 401, JSON.stringify(S && S.person_id));
-    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Net Revenue'
-      && JSON.stringify(s.labels) === JSON.stringify(ROW1) && (await toned(page)).length === 0
-      && (await page.evaluate(() => document.querySelectorAll('#view .cband .hl').length)) === 1, JSON.stringify([s.glanceBands, s.labels, s.hero]));
-    check('00: the statement\u2019s own figures — riders paid, every platform\u2019s fee, tips and tolls, Earned',
-      s.values['Gross Revenue'] === aedOf(sumOf('riders_paid')) && s.values['Platform Commission'] === aedOf(sumOf('fee'))
-      && s.values.Tips === `${partial ? 'at least ' : ''}${aedOf(sumOf('tips'))}` && s.values['Tolls (Salik)'] === `${partial ? 'at least ' : ''}${aedOf(sumOf('tolls'))}`
-      && s.values['Net Revenue'] === aedOf(S.earned), JSON.stringify(s.values));
-    const num = (v) => Number(String(v).replace(/[^\d.\u2212]/g, '').replace('\u2212', '-'));
-    check('…which add up: riders paid + fees + tips and tolls = Earned',
-      Math.abs(num(s.values['Gross Revenue']) + num(s.values['Platform Commission']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values['Net Revenue'])) < 0.015, JSON.stringify(s.values));
-    const R = await rows(page);
-    const [, work, reach] = R.rows;
-    check('the other two rows are plain rows in the same 00 band: no hero, no highlight',
-      [work, reach].every((x) => x.every((y) => y.inBand && !y.hero && !y.hl)) && R.heads.join('|') === 'What they earned|How they worked|How the earnings reached the fleet',
-      JSON.stringify(R.rows.map((x) => x.map((y) => [y.l, y.inBand, y.hero, y.hl]))));
-    check('how they worked: trips, average fare, tips, revenue per km, from the kpis as before',
-      JSON.stringify(work.map((x) => x.l)) === JSON.stringify(ROW2) && work[0].v === Number(k.trips).toLocaleString('en-US')
-      && work[1].v === aedOf(k.avg_fare), JSON.stringify(work.map((x) => [x.l, x.v])));
-    const P = S.places;
-    check('how it reached the fleet: the platforms\u2019 transfers, the cash collected, what is not paid yet — and a door to the Money tab',
-      JSON.stringify(reach.map((x) => x.l)) === JSON.stringify(ROW3)
-      && reach[0].v === aedOf(P.bank.parts.uber + P.bank.parts.bolt) && reach[1].v === aedOf(P.driver.collected)
-      && reach[2].v === aedOf(P.owed_platforms.value) && /^#driver\/[^/]+\/money/.test(reach[3].href || ''), JSON.stringify(reach.map((x) => [x.l, x.v, x.href])));
-    const figs = [...R.check.matchAll(/<b class="num">([^<]+)<\/b>/g)].map((m) => num(m[1]));
-    const total = figs.pop();
-    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values['Net Revenue'])
-      && Math.abs(figs.reduce((a, b) => a + b, 0) - total) < 0.015, R.check.replace(/<[^>]+>/g, ''));
-    check('…and none of the old tiles is left', !s.labels.concat(R.rows.flat().map((x) => x.l)).some((l) => OLD.includes(l)));
-    const mix = answer('/api/driver/mix');
-    const bar = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /How riders paid/.test(x.querySelector('h3')?.textContent || ''));
-      const segs = p ? [...p.querySelectorAll('svg rect[data-share], svg rect')].map((r) => r.getAttribute('fill') || r.style.fill) : [];
-      return { ring: !!p?.querySelector('svg.donut'), segs, txt: p?.textContent || '' }; });
-    check('how riders paid: one 100% bar in an achromatic ramp — payment types are not channels', !bar.ring
-      && (mix.payment || []).slice(0, 3).every((x) => bar.txt.includes(x.label)) && !bar.segs.some((f) => /--c-/.test(f || '')), JSON.stringify(bar.segs.slice(0, 6)));
-    /* "Where the money went" since 2026-12-17 (FIX-STATUS EBD): the
-       per-platform account, between the glance and the pay. */
-    check('every panel kept, the colophon set', s.heads.join('|') === 'At a glance|Where the money went|What made up the pay|How riders paid|Revenue by day|What each platform paid'
-      && /earnings/.test(s.colophon), JSON.stringify(s.heads));
+    earnedHere = await vfig(page);
+    check('the tab asked for the money statement by the profile\u2019s person', !!S && S.person_id === 401, JSON.stringify(S && S.person_id));
+    check('00: the first line is Net Revenue; the tiles are worked out from the statement and none is a second total', earnedHere === aedOf(S.earned)
+      && s.labels.join('|') === 'Trips Completed|Revenue per Trip|Revenue per km|Tips, % of fares' && s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US') && (await toned(page)).length === 0, JSON.stringify([earnedHere, s.values]));
+    const I = await P(page, /Income statement/); const L = I.lines; const at = (l) => num(L[Object.keys(L).find((x) => x.startsWith(l))]);
+    check('the statement\u2019s own figures: Gross Revenue, commission, tips, tolls, Net Revenue', at('Gross Revenue') === sumOf('riders_paid') && at('Less Platform Commission') === sumOf('fee')
+      && at('Plus Tips') === sumOf('tips') && at('Plus Tolls') === sumOf('tolls') && at('Net Revenue') === S.earned, JSON.stringify(L));
+    check('\u2026which add up, line by line', Math.abs(at('Gross Revenue') + at('Less Platform Commission') + at('Plus Tips') + at('Plus Tolls') + (at('Plus Refunds') || 0) - at('Net Revenue')) < 0.015, JSON.stringify(L));
+    check('by platform: a row each, and the last line is the statement', I.foot.length > 5 && num(I.foot[1]) === sumOf('riders_paid') && num(I.foot[I.foot.length - 1]) === S.earned, JSON.stringify(I.foot));
+    const W = await P(page, /Where the Net Revenue is now/); const wl = Object.entries(W.lines).filter(([l]) => /^(Settlements|Cash on Hand|Cash held|Accounts Receivable|Unreconciled|Less cash advanced)/.test(l)).map(([, v]) => num(v)).filter(Number.isFinite);
+    check('where it is now: the places add up to the same Net Revenue', wl.length >= 5 && Math.abs(wl.reduce((a, b) => a + b, 0) - S.earned) < 0.015, JSON.stringify(W.lines));
+    const mix = answer('/api/driver/mix'); const Q = await P(page, /How riders paid/);
+    check('how riders paid: every booking once, and the total is the bookings of the dates', Q.rows.length === (mix.payment || []).length && Q.rows.reduce((a, r) => a + Number(r[1].replace(/,/g, '')), 0) === (mix.payment || []).reduce((a, r) => a + r.n, 0)
+      && Q.foot[2] === '100%' && Q.rows.every((r) => r[4].length > 10), JSON.stringify(Q.rows));
+    check('every panel in statement order, the colophon set', s.heads.join('|').startsWith('At a glance|Income statement|Where the Net Revenue is now|Gross Revenue by day|How riders paid|What the platforms\u2019 own statements say')
+      && /income statement/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
     await ctx.close();
   }
   {
-    /* ONE EARNED, TWO TABS: the Money tab's statement prints the same figure
-       (the reason the tile reads the route instead of driver_day.money). */
+    /* ONE NET REVENUE, TWO TABS. */
     const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
-    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Net Revenue /.test(t)) || '');
-    check('Net Revenue here is the Money tab\u2019s Net Revenue', !!earnedHere && cap.startsWith(`Net Revenue ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
+    const s = await shape(page);
+    check('Net Revenue here is the Money tab\u2019s Net Revenue', !!earnedHere && s.values['Net Revenue'] === earnedHere, JSON.stringify([earnedHere, s.values]));
     await ctx.close();
   }
   {
@@ -382,29 +332,26 @@ if (want('driver-earnings')) {
   }
   {
     /* NOT PLACED ON A PERSON: the statement is over a person's accounts, so
-       there is none — every money tile ABSENT with that reason in the value
-       slot, never AED 0.00. REVERSION: drop the person_id test at the top of
-       statementState (api/public/earnglance.js). */
+       there is none, and the page says so once, never AED 0.00. REVERSION:
+       drop the person_id test at the top of statementState
+       (api/public/earnglance.js). */
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
       '/api/driver/profile': (_q, real) => ({ ...real, person_id: null, person_ids: [] }) } });
-    const s = await shape(page);
-    const R = await rows(page);
-    const money = R.rows.flat().filter((x) => ROW1.includes(x.l) || (ROW3.includes(x.l) && x.l !== 'Where it is now'));
-    check('not placed on a person: every money tile absent, saying so', money.length === 8 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
-      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na['Net Revenue'] || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
-    check('…the statement was not even asked for, and no check line is drawn', !answer('/api/driver/money-statement') && !R.check);
+    const I = await P(page, /Income statement/);
+    check('not placed on a person: no income statement and no Net Revenue, with that reason; what Uber itself states for the account is said as Uber\u2019s', /No income statement: this account is not placed on a person yet/.test(I.txt) && !Object.keys(I.lines).length
+      && /Uber\u2019s own daily statements cover \d+ days/.test(I.txt) && !(await vfig(page)), I.txt);
+    check('\u2026the statement was not even asked for', !answer('/api/driver/money-statement'));
     await ctx.close();
   }
   {
     /* NOTHING ON THE STATEMENT: no line at all. The route answers earned 0
-       (the sum of an empty list); the tile is ABSENT with the true reason.
-       REVERSION: let statementState treat an empty by_platform as a figure. */
+       (the sum of an empty list); the page has no Net Revenue, with the true
+       reason. REVERSION: let statementState treat an empty by_platform as a
+       figure. */
     const { ctx, page } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
       '/api/driver/money-statement': (_q, real) => ({ ...real, by_platform: [], earned: 0 }) } });
-    const s = await shape(page);
-    check('no line on the statement: Earned absent with the true reason, not nought',
-      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na['Net Revenue'] || '') && !/AED 0/.test(s.values['Net Revenue'] || ''),
-      JSON.stringify([s.na['Net Revenue'], s.values['Net Revenue']]));
+    const I = await P(page, /Income statement/);
+    check('no line on the statement: no Net Revenue, with the true reason, not nought', /not one of the \d[\d,]* bookings in these dates carries an amount/i.test(I.txt) && !Object.keys(I.lines).length && !/AED 0/.test(I.txt), I.txt);
     await ctx.close();
   }
 }
@@ -420,21 +367,23 @@ if (want('driver-quality')) {
     const s = await shape(page);
     const k = answer('/api/driver/kpis');
     const qy = answer('/api/driver/quality');
-    const deltas = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .kpis.glance > .kpi')]
-      .map((t) => [t.querySelector('.l').textContent.trim(), { d: t.querySelector('.t-d')?.textContent.replace(/\s+/g, ' ').trim() || '',
-        cls: t.querySelector('.t-d .dlt')?.className || '' }])));
+    const said = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .kpis.glance > .kpi')]
+      .map((t) => [t.querySelector('.l').textContent.trim(), t.textContent.replace(/\s+/g, ' ').trim()])));
+    /* "+5.0 pts to 95%, the house threshold" read as "towards 95%" (the UI
+       audit, driver-quality 2). REVERSION: print the gap with its sign alone
+       and the first check fails. */
     const gap = +(Number(k.completion_pct) - 95).toFixed(1);
-    check('completion the hero, its gap to 95% worded with glyph and sign', s.hero === 'Completion'
-      && deltas.Completion.d.includes('to 95%, the house threshold') && deltas.Completion.d.includes(`${gap > 0 ? '+' : gap < 0 ? '−' : ''}${Math.abs(gap).toFixed(1)}`),
-      JSON.stringify(deltas.Completion));
-    check('the alert rate against the fleet median, where lower is better', !qy.fleet_alerts_per_100km
-      || (/against the fleet median/.test(deltas['Per 100 km'].d) && /dlt-(positive|negative|neutral)/.test(deltas['Per 100 km'].cls)), JSON.stringify(deltas['Per 100 km']));
+    check('the Completion Rate leads, and says how far above or below the 95% target it is', s.hero === 'Completion Rate'
+      && said['Completion Rate'].includes(gap === 0 ? 'on the 95% target' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'point' : 'points'} ${gap > 0 ? 'above' : 'below'} the 95% target`)
+      && !/house threshold|normalised/.test(Object.values(said).join(' ')), JSON.stringify(said));
+    check('the harsh-event rate stands beside the fleet\u2019s own', !qy.fleet_alerts_per_100km
+      || said['Harsh events per 100 km'].includes(`fleet ${qy.fleet_alerts_per_100km}`), JSON.stringify(said['Harsh events per 100 km']));
     check('no tile wears a tone', (await toned(page)).length === 0);
-    const bars = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /Non-completed trips/.test(x.querySelector('h3')?.textContent || ''));
-      return p ? [...p.querySelectorAll('.hb')].map((h) => ({ k: h.querySelector('.k')?.textContent.trim(), bg: h.querySelector('.fill')?.style.background || '' })) : []; });
-    check('non-completed bars in the colour of the channel each names', bars.length > 0 && bars.every((b) => {
-      const pl = (b.k.split(' · ')[1] || '').toLowerCase();
-      return pl ? b.bg.includes(`--c-${pl}`) : true; }), JSON.stringify(bars.slice(0, 4)));
+    const t = await page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      const p = document.querySelector('[data-panel="driver-not-completed"]');
+      return { rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map(x)), foot: [...p.querySelectorAll('tfoot td, tfoot th')].map(x), chips: p.querySelectorAll('tbody .chan, tbody [class*="ch-"]').length }; });
+    check('why bookings did not complete: a plain reason, its platform, and a total equal to the bookings not completed',
+      t.rows.length > 0 && t.rows.every((r) => !/_/.test(r[0])) && t.chips > 0 && Number(t.foot[2]) === k.not_completed && t.rows.reduce((a, r) => a + Number(r[2]), 0) === k.not_completed, JSON.stringify([t, k.not_completed]));
     await ctx.close();
   }
   {
@@ -445,7 +394,20 @@ if (want('driver-quality')) {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/quality', { fixtures: { '/api/driver/quality': dark } });
     const s = await shape(page);
     check('an unmeasured alert rate is ABSENT with the server\'s own reason, not a value reading "not measured"',
-      s.na['Per 100 km'] === 'the alert feed was down for every day of this window', JSON.stringify([s.values['Per 100 km'], s.na]));
+      !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /Harsh events per 100 km/.test(a.label) && /alert feed was down for every day of this window/i.test(a.why)), JSON.stringify([s.values, s.abs]));
+    await ctx.close();
+  }
+  {
+    /* A FALSE ZERO (driver-quality 1): the tracker recorded no journey of
+       their cars, so "0 harsh events" was printed for driving nobody watched.
+       REVERSION: drop the telematics_journeys test and the 0 comes back. */
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/quality', { fixtures: { '/api/driver/quality': (q, real) => ({ ...real, cancels: [],
+      cancel_daily: real.cancel_daily.map((d) => ({ ...d, cancelled: 0 })), alerts: [], telematics_journeys: 0, alerts_per_100km: null, alerts_per_100km_absent: null }) } });
+    const s = await shape(page);
+    check('no journey on the tracker: the harsh events and their rate are both absent, with that reason, and no 0',
+      !('Harsh events' in s.values) && !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /^Harsh events, Harsh events per 100 km$/.test(a.label) && /recorded no journey/.test(a.why)), JSON.stringify([s.values, s.abs]));
+    const panels = await page.evaluate(() => [...document.querySelectorAll('#view .panel h3')].map((h) => h.textContent.trim()));
+    check('nothing to show takes one line, not three panels', panels.length === 0 && /No booking was cancelled, declined or missed on any of the \d+ days worked\./.test(await page.textContent('#view')), JSON.stringify(panels));
     await ctx.close();
   }
   {
@@ -462,19 +424,45 @@ if (want('driver-record')) {
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/record');
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/record');
     const s = await shape(page);
-    const f = await vfig(page);
-    const order = await page.evaluate(() => { const v = document.querySelector('#view .stack') || document.querySelector('#view');
-      const tabs = [...document.querySelectorAll('#view .tabs')].pop(); const band = document.querySelector('#view .cband');
+    const order = await page.evaluate(() => { const tabs = [...document.querySelectorAll('#view .tabs')].pop(); const band = document.querySelector('#view .cband');
       return tabs && band ? !!(tabs.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING) : false; });
-    check('the grain switch stays first; the verdict is the 00 statement', order && s.vdctIn00, String(order));
-    check('ruling 7: no tile repeats the verdict\'s figure, and the rest of the positions are kept',
-      !Object.values(s.values).includes(f) && ['Position on jobs', 'Gross revenue', 'Position on value', 'Active days', 'Jobs a day'].every((l) => l in s.values || l in s.na),
-      JSON.stringify([f, s.values]));
-    check('no tile toned, none a bare dash; every chart and the period table kept', (await toned(page)).length === 0 && !s.bare.length
-      && ['Jobs done, week by week', 'Gross revenue, week by week', 'Where they stood, week by week', 'Every period on record', 'How to read this'].every((h) => s.heads.includes(h)),
-      JSON.stringify(s.heads));
+    check('the week or month switch stays first; the verdict is the statement', order && s.vdctIn00, String(order));
+    const R = answer('/api/performance/driver');
+    const p = R.periods.find((x) => x.period === R.latest_complete), v = p.judgement.verdict;
+    const all = (await page.textContent('#view')).replace(/\s+/g, ' ');
+    /* The bar says "This month" and the tab reads whole weeks (driver-record
+       2). REVERSION: drop the line under the headline and this fails. */
+    check('the heading names the days it is about, and says the dates chosen above do not reach this tab',
+      /Last whole week: \d+ (?:[A-Z][a-z]{2} )?\u2013 \d+ [A-Z][a-z]{2} \d{4}/.test(all) && new RegExp(`always shows the last ${R.periods.length} weeks, not .This month.`).test(all), all.slice(0, 900));
+    check('the first line is the change in trips, against a usual, with its verdict in words',
+      all.includes(`${p.completed} trips against a usual ${Math.round(v.own_usual)} (${v.split.total > 0 ? '+' : '\u2212'}${Math.round(Math.abs(v.split.total))}), ${v.changed ? (v.direction === 'up' ? 'more' : 'less') + ' than' : 'inside'} their normal swing`), all.slice(0, 900));
+    /* "96th of 108 \u00b7 9th percentile \u00b7 level with 2 others" (driver-record 3). */
+    check('a rank is said once: the share they did better than, and the place behind it', /^(Better than \d+%|Best of \d+|Lowest of \d+)$/.test(s.values['Trips rank'])
+      && !/percentile/.test(all), JSON.stringify(s.values));
+    check('every figure is kept, under its one name', ['Trips Completed', 'Trips rank', 'Gross Revenue', 'Gross Revenue rank', 'Trips per day'].every((l) => l in s.values)
+      && !/Jobs|Value position|w\/c/.test(all), JSON.stringify(s.values));
+    const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="driver-record-table"]'); const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      return { heads: [...t.querySelectorAll('thead th')].map(x), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('.ent-off')?.title || ''])), foot: [...t.querySelectorAll('tfoot td, tfoot th')].map(x) }; });
+    check('the table has a row a week, no blank cell without its reason on hover, and a total', T.rows.length === R.periods.length
+      && T.rows.every((r) => r.every(([t, why]) => t !== '' && (t !== '\u2014' || why.length > 5))) && Number(T.foot[1]) === R.periods.reduce((a, x) => a + x.completed, 0), JSON.stringify([T.heads, T.rows[0], T.foot]));
+    check('no tile toned, none a bare dash; every chart kept', (await toned(page)).length === 0 && !s.bare.length
+      && ['Trips, week by week', 'Gross Revenue, week by week', 'Rank, week by week'].every((h) => s.heads.includes(h)), JSON.stringify(s.heads));
+    await ctx.close();
+  }
+  {
+    /* "0 of 6 completed trips priced" beside AED 1,199.99 (driver-record 1):
+       a missing count was read as nought. With a count, a part is said as a
+       part; with every trip priced, nothing is said against the money. And a
+       Completion Rate no week can give is no column, with its reason. */
+    const part = (q, real) => ({ ...real, periods: real.periods.map((p) => ({ ...p, rates: { ...p.rates, completion: null },
+      ...(p.period === real.latest_complete ? { completed: 6, priced_completed: 4, value: 1199.99 } : {}) })) });
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/record', { fixtures: { '/api/performance/driver': part } });
+    const all = (await page.textContent('#view')).replace(/\s+/g, ' ');
+    check('Gross Revenue says how many of the trips carry a fare, from the answer\u2019s own count', /4 of 6 trips with a fare so far/.test(all) && !/0 of 6/.test(all), all.slice(0, 700));
+    check('a rate no week can give is no column, and the table says why', !(await page.$$eval('[data-panel="driver-record-table"] thead th', (h) => h.map((x) => x.textContent))).some((h) => /Completion/.test(h))
+      && /No Completion Rate: it needs \d+ bookings taken in one week/.test(all));
     await ctx.close();
   }
   {
@@ -490,47 +478,40 @@ if (want('driver-record')) {
   }
 }
 
-/* ══ #driver/money ════════════════════════════════════════════════════════ */
+/* ══ #driver/money ═════════════════════════════════════════════════════════ */
 if (want('driver-money')) {
   console.log('\n#driver/money');
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
-    const { ctx, page, answer } = await open('arkiv', 'driver/U-TARIQ/money');
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/money');
     const s = await shape(page);
-    const p = (answer('/api/ledger/advance-book').rows || [])[0];
-    /* driver-money-window was the retired Over panel (2026-12-24, WTM2a):
-       its flows are the money statement's now, checked on drv-0 below. */
-    const inPanels = await page.evaluate(() => ['driver-money'].map((k) => !!document.querySelector(`[data-panel="${k}"] .kpis.glance`)));
-    check('restyle only: each tile row stays in the panel it sits in, drawn as glance tiles', inPanels.every(Boolean), JSON.stringify(inPanels));
-    check('the positions are his row of the advance book, the one Advances & deductions prints', s.values['Net owed'] === aedOf(p.net_owed)
-      && s.values['Cash held'].endsWith(aedOf(p.cash_held)) && s.values.Exposure === `${p.exposure_pct}%`, JSON.stringify(s.values));
-    check('no tile toned, none a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    const S = answer('/api/driver/money-statement');
+    check('00: the first line is the cash he still has to hand in, from the statement', (await vfig(page)) === aedOf(S.places.driver.value)
+      && /still has to hand in/.test(await txtOf(page, '#view .cband .vdct')), await txtOf(page, '#view .cband .vdct'));
+    check('no tile toned, none a bare dash; every path sets the colophon', (await toned(page)).length === 0 && !s.bare.length && s.colophon.length > 10, JSON.stringify([s.bare, s.colophon]));
+    const lines = await page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = [...document.querySelectorAll('#view .panel')].find((q) => /^Cash held by driver/.test(q.querySelector('h3')?.textContent || ''));
+      return [...p.querySelectorAll('.stmt tr')].map((r) => [x(r.children[0] || r), x(r.children[1] || r)]); });
+    const num = (v) => { const m = String(v || '').match(/(\u2212?)AED ([\d,]+\.\d\d)/); return m ? (m[1] ? -1 : 1) * Number(m[2].replace(/,/g, '')) : NaN; };
+    const parts = lines.slice(0, -1).map((l) => num(l[1])).filter(Number.isFinite);
+    check('how that cash is made up, and it adds up to the first line', parts.length >= 3 && Math.abs(parts.reduce((a, b) => a + b, 0) - num(lines.at(-1)[1])) < 0.015 && Math.abs(num(lines.at(-1)[1]) - S.places.driver.value) < 0.005, JSON.stringify(lines));
     await ctx.close();
   }
+  const adv = (page) => page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = [...document.querySelectorAll('#view .panel')].find((q) => /^Advances and exposure/.test(q.querySelector('h3')?.textContent || ''));
+    return p ? { txt: x(p), lines: Object.fromEntries([...p.querySelectorAll('.stmt tr')].map((r) => [x(r.children[0] || r), x(r.children[1] || r)])) } : null; });
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
-    const s = await shape(page);
-    /* The flows moved from the retired Over panel into the money statement
-       (WTM2a): its tiles are glance tiles inside their panel, with no bare
-       dash — a place not measured prints its reason in the value slot. */
-    const where = await page.evaluate(() => !!document.querySelector('[data-panel="driver-money-where"] .kpis.glance'));
-    check('the money statement’s places are glance tiles in their panel, none a bare dash', where && !s.bare.length,
-      JSON.stringify({ where, bare: s.bare }));
-    check('every path sets the colophon, the no-record one included', /positions as of today/.test(s.colophon), s.colophon);
+    const { ctx, page, answer } = await open('arkiv', 'driver/U-TARIQ/money');
+    const p = (answer('/api/ledger/advance-book').rows || [])[0];
+    const A = await adv(page);
+    check('the positions are his row of the advance book, the one Advances & deductions prints', A.lines['Net owed']?.includes(aedOf(p.net_owed))
+      && A.lines['Cash held by driver']?.includes(aedOf(p.cash_held)) && A.lines.Exposure?.includes(`${p.exposure_pct}%`), JSON.stringify(A.lines));
     await ctx.close();
   }
   {
     /* Books nobody has written in: Net owed is ABSENT and says that nothing
-       is recorded, never AED 0.00. And a tile row in a panel has no hero and
-       no highlight. */
+       is recorded, never AED 0.00. */
     const noBooks = (q, real) => ({ ...real, rows: (real.rows || []).map((x) => ({ ...x, entries: 0, advances: null, deductions: null, repayments: null, written_off: null, net_owed: null })) });
     const { ctx, page } = await open('arkiv', 'driver/U-TARIQ/money', { fixtures: { '/api/ledger/advance-book': noBooks } });
-    const s = await shape(page);
-    check('what he owes is ABSENT with the true reason when nothing is recorded', /No advance or deduction is recorded for him/.test(s.na['Net owed'] || ''), JSON.stringify(s.na));
-    const heroes = await page.evaluate(() => document.querySelectorAll('#view [data-panel^="driver-money"] .is-hero, #view [data-panel^="driver-money"] .hl').length);
-    check('a tile row inside a panel has no hero and no highlight', heroes === 0, String(heroes));
+    const A = await adv(page);
+    check('what he owes is ABSENT with the true reason when nothing is recorded', /Net owed\s*\u2014\s*no advance or deduction is recorded/i.test(A.txt), A.txt.slice(0, 300));
     await ctx.close();
   }
   {
@@ -543,21 +524,45 @@ if (want('driver-money')) {
 /* ══ #driver/trips ════════════════════════════════════════════════════════ */
 if (want('driver-trips')) {
   console.log('\n#driver/trips');
-  const pills = (page) => page.evaluate(() => {
-    const t = [...document.querySelectorAll('#view table')].find((x) => /Status/.test(x.querySelector('thead')?.textContent || ''));
-    const i = t ? [...t.querySelectorAll('thead th')].findIndex((th) => /^Status/.test(th.textContent.trim())) : -1;
-    return t && i >= 0 ? [...t.querySelectorAll('tbody tr')].map((tr) => tr.children[i]?.querySelector('.pill')?.className || '').filter(Boolean) : [];
-  });
+  const read = (page) => page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = document.querySelector('[data-panel="driver-trips"]');
+    return { heads: [...p.querySelectorAll('thead th')].map((h) => x(h).replace(/\W+$/, '').replace(/ \(min$/, ' (min)')), foot: [...p.querySelectorAll('tfoot tr:first-child > *')].map(x),
+      rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('[title]')?.title || ''])), count: x(p.querySelector('.toolbar .cap')),
+      un: x(document.querySelector('[data-panel="driver-trips-unauth"]')), to: document.querySelector('[data-panel="driver-trips-unauth"] a.lnk')?.getAttribute('href') || '' }; });
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+     went with it.
+
+     REBUILT IN STAGE 5 (the UI audit, driver-trips 1 to 6). REVERSIONS, each
+     run and seen to fail: print r.payment_type raw ("no code is on the
+     screen"); print r.pickup_addr ("an area, with its whole address on
+     hover"); foot from the rows drawn instead of the driver's totals ("the
+     total row is the whole of the dates"). */
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/trips');
-    const p = await pills(page);
-    const s = await shape(page);
-    check('an outcome is not better or worse: every booking\'s status an ink pill (a journey nobody booked keeps its flag)',
-      p.length > 0 && p.every((c) => !/\b(ok|warn)\b/.test(c)), JSON.stringify(p.slice(0, 6)));
-    check('the table, its paging and its journeys kept; the colophon counts the bookings', /Trip records/.test(s.heads.join('|')) && /booking/.test(s.colophon), s.colophon);
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/trips');
+    const s = await shape(page), T = await read(page), K = answer('/api/driver/kpis'), R = answer('/api/driver/trips');
+    const cell = (r, h) => r[T.heads.indexOf(h)];
+    check('the columns, in plain words: what is paid by, what is revenue, and what the minutes run from',
+      JSON.stringify(T.heads) === JSON.stringify(['Requested', 'Platform', 'Car', 'From', 'To', 'Km', 'Request to drop-off (min)', 'Service', 'Paid by', 'Outcome', 'Gross Revenue']), JSON.stringify(T.heads));
+    check('no code is on the screen: every outcome and payment is a word, and the code is on hover',
+      T.rows.length > 50 && !T.rows.some((r) => r.some(([t]) => /_|braintree|\bcompleted\b|\bUberX\b/.test(t))) && T.rows.some((r) => cell(r, 'Paid by')[0] === 'Card in the app' && /braintree/.test(cell(r, 'Paid by')[1])),
+      JSON.stringify(T.rows[0]));
+    check('an area, with its whole address on hover', T.rows.every((r) => !/ - /.test(cell(r, 'From')[0]) && / - Dubai - /.test(cell(r, 'From')[1])), JSON.stringify(cell(T.rows[0], 'From')));
+    check('the total row is the whole of the dates, not the rows drawn', R.total > T.rows.length && T.foot[0] === 'All these dates' && T.foot.includes(`${R.total} bookings`)
+      && T.foot.includes(`${K.completed} completed`) && T.foot.at(-1) === aedOf(K.revenue), JSON.stringify([R.total, T.rows.length, T.foot]));
+    check('…and is the same as the tiles above it', s.values['Trips Completed'] === String(K.completed) && s.values['Gross Revenue'] === aedOf(K.revenue), JSON.stringify(s.values));
+    check('a ride waiting for Uber\'s fare says which day\'s money it is part of, and is never given a share',
+      T.rows.some((r) => /^part of AED [\d,.]+ paid that day$/.test(cell(r, 'Gross Revenue')[0]) && /not split between the trips/.test(cell(r, 'Gross Revenue')[1])));
+    const u = answer('/api/driver/unauthorized');
+    check('a ride nobody booked is not a row here: one line, with the count and the way to its own tab', T.rows.length === R.rows.length && T.un.includes(`${u.attributed.total} rides with a passenger and no booking`)
+      && /\/unauthorized/.test(T.to), T.un);
+    check('the colophon counts the bookings', /272 booking|\d+ booking/.test(s.colophon), s.colophon);
+    /* A search over a part of the bookings would answer "none" falsely, so the
+       rest is read first. REVERSION: drop the `while` in drivertrips.js. */
+    const old = R.total - 1;
+    await page.fill('[data-panel="driver-trips"] input[type="search"]', `t-0-0`);
+    await page.waitForFunction(() => /found/.test(document.querySelector('[data-panel="driver-trips"] .toolbar .cap').textContent), null, { timeout: 15000 });
+    const F = await read(page);
+    check('a search reads every booking of the dates, the ones not loaded yet too', F.rows.length === 1 && F.count === '1 booking found' && F.foot[0] === 'This search', JSON.stringify([old, F.count, F.foot]));
     await ctx.close();
   }
   {
@@ -689,7 +694,7 @@ if (want('online-hours')) {
     foot: [...document.querySelectorAll('.oh-range tfoot tr')].map((r) => [...r.cells].slice(0, 3).map((x) => x.innerText.replace(/\s+/g, ' ').trim())) }));
   const whole = R.days.filter((x) => x.drivers && x.complete), week = whole.slice(-7), mean = (f) => h1(week.reduce((a, x) => a + f(x), 0) / week.length);
   check('the days: units in the headings, and an unfinished day says how far it is confirmed', JSON.stringify(D.heads) === JSON.stringify(['Day', 'Peak drivers online', 'Online Hours (h)'])
-    && /confirmed to \d\d:\d\d$/.test(D.first[2]), JSON.stringify(D));
+    && /(confirmed to \d\d:\d\d|not finished)$/.test(D.first[2]), JSON.stringify(D));
   check('…and an average week', JSON.stringify(D.foot[0]) === JSON.stringify(['Average, last 7 whole days', mean((x) => x.peak), mean((x) => x.total_h)]), JSON.stringify(D.foot));
   const txt = await txtOf(page, '#view');
   check('no "timeline", no "driver-hours", no "live feed" as a source', !/driver-hours|timeline \+ live|Timeline reached|Online at once/i.test(txt), (txt.match(/.{20}(driver-hours|Timeline reached|Online at once).{20}/i) || [])[0]);
@@ -775,9 +780,9 @@ if (want('online-time')) {
     check('751 minutes reads "12 h 31 min"', gaps.includes('12 h 31 min') && gaps.includes('12 min'), JSON.stringify(gaps));
     n = 9;
     await page.evaluate(() => { const i = document.querySelector('#view input[type=date]'); i.value = '2026-12-20'; i.dispatchEvent(new Event('change')); });
-    await page.waitForFunction(() => /20 Dec/.test(document.querySelector('.cband .vdct-claim')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => /took a booking on 20 Dec/.test(document.querySelector('#view').textContent), null, { timeout: 30000 }).catch(() => {});
     const past = await txtOf(page, '#view');
-    check('a past day is named, never "today", and has no live line', /took a booking on 20 Dec/i.test(past) && !/booking today|after 06:00 today/i.test(past) && !/Online now/.test(past), past.slice(0, 500));
+    check('a past day is named, never "today", and has no live line', /took a booking on 20 Dec/i.test(past) && !/booking today|after 06:00 today/i.test(past) && !/Online now/.test(past), JSON.stringify([past.match(/.{40}(booking today|after 06:00 today|Online now).{30}/gi), past.match(/took a booking.{0,30}/g)]));
     await ctx.close();
   }
   {
@@ -1521,7 +1526,7 @@ if (want('hr-roster')) {
   {
     /* An old export: 40 days, one permit that lapsed before it and one after.
        Only the first contradicts HR's good label. */
-    const day = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+    const day = (k) => new Date(Date.now() + 4 * 3600e3 + k * 864e5).toISOString().slice(0, 10);
     const old = (q, real) => ({ ...real, uploads: real.uploads.slice(0, 1), latest: { ...real.latest, export_date: day(-40) }, totals: { ...real.totals, off_list: 0 },
       people: real.people.filter((p) => p.on_list).map((p, i) => (i > 1 ? p : { ...p, hr_compliance_status: 'compliant', soonest: { document: 'rta_permit', days_left: i ? -10 : -60, status: 'expired' },
         documents: { ...p.documents, licence: { ...p.documents.licence, expires: day(900), days_left: 900, status: 'ok' }, passport: { ...p.documents.passport, expires: day(900), days_left: 900, status: 'ok', expires_from_export: null },

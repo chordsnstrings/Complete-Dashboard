@@ -42,13 +42,13 @@ function drawRules(root, { vHost, tilesHost, d }, tabs, redraw) {
   if (!v) {
     const soon = d.versions.find((x) => x.state === 'starts later');
     lead(vHost, { claim: soon ? `No pay rules are in force. The first ones start in ${monthWords(soon.effective_month)}.` : 'No pay rules are approved, so no pay is worked out.' });
-  } else lead(vHost, { claim: `Three plans. The company plan pays ${list(v.steps.map((s) => fmt(s.pct)))}% of the whole month\u2019s base.`, sub: `In force from ${monthWords(v.effective_month)}. First month paid by them: ${v.lines.find((l) => l.key === 'first_paid_month')?.value || 'not decided'}.` });
+  } else lead(vHost, { claim: `Three plans. The company plan pays ${list(v.steps.map((s) => fmt(s.pct)))}% of the whole month\u2019s base.`, sub: `The base is what his trips brought in after platform commission, less charging. In force from ${monthWords(v.effective_month)}. First month paid by them: ${v.lines.find((l) => l.key === 'first_paid_month')?.value || 'not decided'}.` });
   const t = d.tested.filter((x) => x.on_day === 15)[0];
   glance(tilesHost, [
     { key: 'pr-from', label: 'Rules in force since', value: v ? monthWords(v.effective_month) : null, na: v ? null : 'none is approved', sub: v ? `approved by ${whoName(v.approved_by)}` : null },
     { key: 'pr-people', label: 'Drivers with a category', value: d.people_with_category, sub: 'the category decides the plan', href: href('driver-category') },
     { key: 'pr-wait', label: 'Changes waiting for approval', value: wait.length, sub: wait.length ? `from ${monthWords(wait[0].effective_month)}` : 'nothing waits', href: href('pay-rules', 'change') },
-    { key: 'pr-test', label: 'Month-end range that held', value: t ? `${fmt(t.in_range)} of ${fmt(t.drivers)}` : null, na: t ? null : 'no finished month has been tried yet', sub: t ? `drivers, from day 15 of ${monthWords(t.month)}` : null },
+    { key: 'pr-test', label: 'Month end guessed right', value: t ? `${fmt(t.in_range)} of ${fmt(t.drivers)}` : null, na: t ? null : 'no finished month has been tried yet', sub: t ? `drivers whose base ended inside the range shown on day 15 of ${monthWords(t.month)}` : null },
   ]);
   root.append(tabs); gatePanel(root, d.gate, redraw);
   if (v) {
@@ -181,7 +181,7 @@ function drawPeople(root, { vHost, tilesHost, d }, tabs, redraw) {
   const l = panel('What is agreed so far', null, 'pay-terms'); root.append(l.panel);
   const t = d.terms.length ? tableFrom(d.terms, [
     { label: 'Driver', key: 'name', render: (x) => `<a class="lnk" href="${esc(href('driver-pay', x.person_id))}">${esc(x.name)}</a>` }, { label: 'What', key: 'kind_label', render: (x) => esc(x.kind_label) }, { label: 'A month', key: 'amount', num: true, render: (x) => esc(aed(x.amount)) }, { label: 'From', key: 'from_month', render: (x) => esc(monthWords(x.from_month)) },
-    { label: 'Where it stands', key: 'state', render: (x) => `${x.state === 'waiting' ? '<b>Waits for a second person</b>' : esc(x.state === 'agreed' ? 'Agreed' : 'Turned down')}<div class="dim" data-fx="keep">${esc([`typed by ${whoName(x.entered_by)}`, x.approved_by ? `approved by ${whoName(x.approved_by)}` : null, x.refused_by ? `turned down by ${whoName(x.refused_by)}: ${x.refused_why}` : null, x.note].filter(Boolean).join('. '))}</div>` },
+    { label: 'Where it stands', key: 'state', render: (x) => `${x.state === 'waiting' ? '<b>Waits for a second person</b>' : esc(x.state === 'agreed' ? 'Agreed' : 'Turned down')}<div class="dim" data-fx="keep">${esc([`Typed by ${whoName(x.entered_by)}${x.approved_by ? `, approved by ${whoName(x.approved_by)}` : ''}`, x.refused_by ? `turned down by ${whoName(x.refused_by)}: ${x.refused_why}` : null, x.note].filter(Boolean).join('. '))}</div>` },
     { label: 'Action', render: (x) => (x.state !== 'waiting' || !mayApprove() ? none('nothing to do') : `<div class="g-acts"><button type="button" class="btn g-act primary" data-do="approve" data-id="${x.id}">Approve</button><button type="button" class="btn g-act" data-do="refuse" data-id="${x.id}">Turn down</button></div>`) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'pay-terms' }) : note('Nothing is typed yet.');
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const x = d.terms.find((y) => String(y.id) === b.dataset.id); const name = `${x.kind_label.toLowerCase()} of ${aed(x.amount)} for ${x.name}`;
     openUnder(t, b, (host, cancel) => { if (b.dataset.do === 'approve') nameForm(host, { title: `Approve the ${name}, typed by ${whoName(x.entered_by)}`, save: 'Approve', send: (y) => sendCost('/api/pay/term/answer', { ...y, id: x.id, answer: 'approve' }), done: redraw, cancel });

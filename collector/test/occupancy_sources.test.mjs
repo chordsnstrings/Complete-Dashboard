@@ -705,7 +705,7 @@ console.log('\n12. no page, route or doc still says CABMAN is the only seat sens
   check('none of the untrue sentences survives in the pages, the routes or the docs', hits.length === 0,
     hits.join('; '));
   const need = [
-    ['api/public/segments.js', /segSourceLabel\(r\)/], ['api/public/driver.js', /segSourceLabel\(r\)/],
+    ['api/public/segments.js', /segSourceLabel\(r\)/], ['api/public/driver_unauthorized.js', /by_source\[k\]/],
     ['api/public/vehicle.js', /segSourceLabel\(r\)/], ['api/public/day.js', /segSourceLabel\(r\)/],
     ['api/public/m/screens.js', /seenBy\(r\)/], ['api/public/unauthorized.js', /What each seat sensor recorded/],
     ['api/public/unauthorized.js', /before a ride in two records is counted once/], ['api/public/driver_unauthorized.js', /counts_once !== false/],
