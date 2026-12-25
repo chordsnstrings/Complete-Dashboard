@@ -45,5 +45,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS garage_import_one_uq ON garage_import (kind) W
 
 ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS import_id bigint REFERENCES garage_import(id);
 ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS import_ref text;      -- the file's own number for it: R0395, log row 52
-ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_amount numeric(14,2); -- approved in the log with no invoice: evidence, not a cost
+ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS history_undated boolean NOT NULL DEFAULT false; -- the paper gives no day: in_at is where a person put it
+-- The log's own part. A job on a loaded invoice is written on that invoice's
+-- visit, so a visit can be of one load and carry a job of the other.
+ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_import_id bigint REFERENCES garage_import(id);
+ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_ref text;
+ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_amount numeric(14,2); -- what the log says was approved: evidence, not a cost
 CREATE INDEX IF NOT EXISTS garage_visit_import_idx ON garage_visit (import_id) WHERE import_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS garage_visit_log_import_idx ON garage_visit (log_import_id) WHERE log_import_id IS NOT NULL;

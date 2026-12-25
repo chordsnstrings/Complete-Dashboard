@@ -3834,6 +3834,13 @@ a.btn{text-decoration:none;display:inline-block}
 .c-checks li.ok{color:var(--grey-strong)}
 .c-wide{max-width:100%;overflow-x:auto}
 .g-grid>.c-check,.g-grid>.depactions,.g-grid>.g-acc,.g-grid>.c-head{grid-column:1/-1}
+/* Garage, Old records (garagehistory.js): the rows a person ticks, and the
+   long lists folded under one line. */
+.g-ticks{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:4px;font-size:var(--t6)}
+.g-ticks legend{padding:0 0 6px;max-width:620px;line-height:1.5}
+.g-ticks label{display:flex;gap:8px;align-items:center;min-height:32px}
+.c-fold>summary{cursor:pointer;padding:6px 0}
+.c-fold[open]>*+*{margin-top:12px}
 /* ── unauthorized trips as cases (unbooked.js, recovered.js) ─────────────
    Built from the garage's form pieces; only what those do not have is here. */
 /* A button that cannot be pressed yet looks like it: "Save" was drawn exactly

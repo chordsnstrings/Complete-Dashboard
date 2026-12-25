@@ -10909,6 +10909,7 @@
     "paths": [
      "totals.cost",
      "rows[].cost",
+     "rows[].history.log_amount",
      "rows[].who_pays"
     ]
    },
@@ -10952,6 +10953,8 @@
      "events[].who_pays",
      "tesla.last_service.cost",
      "visit.cost",
+     "visit.history.log_amount",
+     "earlier[].history.log_amount",
      "visit.who_pays",
      "earlier[].cost",
      "earlier[].who_pays"
@@ -11144,6 +11147,54 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Returns the file’s BYTES, which a JSON shaper cannot filter, so the handler refuses by kind: an invoice needs GAR in full and a police report ID in full (403 withheld); a job card, a photograph and anything else are VEH."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/history",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). What was loaded from the old invoices and the team's log: file, count, total, what was left out, who loaded and who undid it. Both fleets: a load is of both."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/history",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). Loads the old garage invoices or the team's log (the file is the raw body; ?about= is JSON: the kind, the columns, the documents a person named, the count and total they should come to). A check unless dry_run is false. Refused unless the count and the total are equal to what was typed, when one is already loaded, or when a month is closed. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. Refuses a caller held to one fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/history/undo",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). Takes a whole load back out: every visit, invoice and line it made is cancelled, with a reason. A check unless dry_run is false. Refused in a closed month and when somebody added work to one of them. Nothing is deleted."
  },
  {
   "method": "GET",
@@ -11365,6 +11416,8 @@
      "repeats[].first.cost",
      "repeats[].again.cost",
      "visits[].cost",
+     "visits[].history.log_amount",
+     "now.visit.history.log_amount",
      "visits[].who_pays",
      "now.visit.cost",
      "now.visit.who_pays"

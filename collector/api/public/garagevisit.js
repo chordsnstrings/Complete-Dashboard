@@ -34,7 +34,7 @@ import { dubaiDay } from './tz.js';
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 /* "for brakes", "for A/C and cooling": the label's own capitals are names. */
 const forWork = (code) => { const l = WORK_TYPE[code]?.label || 'work not named'; return /^[A-Z][a-z]/.test(l) ? l[0].toLowerCase() + l.slice(1) : l; };
-const workChoices = (kind) => WORK_TYPES.filter((w) => !w.accidentOnly || kind === 'accident');
+const workChoices = (kind, held = null) => WORK_TYPES.filter((w) => (!w.accidentOnly || kind === 'accident') && (!w.historyOnly || w.code === held));
 export const isOpen = (v) => Boolean(VISIT_STATE[v?.state]?.open) && !v.voided && !v.back_at;
 
 /* ── the money, added up here only to show it while it is typed ───────── */
@@ -491,6 +491,8 @@ function factsPanel(root, d, garages, redraw) {
   const v = d.visit; const p = panel(v.kind === 'accident' ? 'The accident and the car' : 'About this visit', null, 'garage-facts'); root.append(p.panel);
   p.body.append(kv([
     ['Car', `${entity('vehicle', v.plate, v.plate)} <span class="dim">${esc([v.make, v.model].filter(Boolean).join(' '))}${v.fleet_id ? `, ${esc(fleetLabel(v.fleet_id))}` : ''}</span>`],
+    v.history ? ['Where this comes from', `An old record, loaded from ${esc(v.history.ref?.startsWith('log row') ? 'the team\u2019s log' : 'the old invoices')} <span class="dim">${esc([v.history.ref, v.history.undated ? 'the paper has no date, so the day is a stand-in' : null].filter(Boolean).join(', '))}</span>`] : null,
+    v.history?.log_ref ? ['In the team\u2019s log', `${v.history.log_amount == null ? (d.costs ? 'no amount written' : 'yes') : `${esc(money(v.history.log_amount))} approved`} <span class="dim">${esc(v.history.log_ref)}. Not counted as a cost</span>`] : null,
     ['Kind', esc(labelOf(VISIT_KINDS, v.kind) || '')], ['Main work', esc(labelOf(WORK_TYPES, v.work_type) || '')], ['What is wrong', or(v.reason, 'nothing written')],
     ['Garage', or(v.garage, 'not decided yet')], ['Responsible', or(v.responsible, noName('nobody named for this car'))],
     ...(v.accident_id ? [['The accident', `<a class="ent" href="${href('accident', v.accident_id)}">Open the accident</a> <span class="dim">the driver, the report and the claim are written there</span>`]] : []),
@@ -503,7 +505,7 @@ function factsPanel(root, d, garages, redraw) {
     f.classList.add('g-grid'); const was = {}; const got = {}; const put = (k, i, get = (x) => x.value.trim() || null, from = v[k] ?? null) => { got[k] = () => get(i); was[k] = from; return i; };
     const known = garages.some((g) => g.id === v.garage_id);
     put('garage_id', select(f, 'Garage', [{ code: '', label: 'Not decided yet' }, ...garages.filter((g) => !g.retired_at || g.id === v.garage_id).map((g) => ({ code: String(g.id), label: g.name })), ...(v.garage_id && !known ? [{ code: String(v.garage_id), label: v.garage || 'This garage' }] : [])], { value: v.garage_id ?? '', key: 'garage_id' }), (x) => (x.value ? Number(x.value) : null));
-    put('work_type', select(f, 'Main work', workChoices(v.kind), { value: v.work_type, key: 'work_type' }), (x) => x.value);
+    put('work_type', select(f, 'Main work', workChoices(v.kind, v.work_type), { value: v.work_type, key: 'work_type' }), (x) => x.value);
     put('reason', area(f, 'What is wrong', { value: v.reason, key: 'reason' })); const km = put('km_in', input(f, 'Kilometres in', { value: v.km_in ?? '', mode: 'numeric', key: 'km_in' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_in == null ? null : Number(v.km_in));
     /* A finished visit: when it was back decides the days off the road, and the
        kilometres are often read off the car afterwards. Neither could be put

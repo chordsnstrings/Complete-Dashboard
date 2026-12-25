@@ -52,6 +52,7 @@ export const GARAGE_TABS = [
   { id: 'costs', label: 'Costs', ic: '◈' },
   { id: 'garages', label: 'Garages', ic: '⌂' },
   { id: 'people', label: 'Who is responsible', ic: '◧' },
+  { id: 'history', label: 'Old records', ic: '▤' },
 ];
 
 export const VEHICLE_TABS = [

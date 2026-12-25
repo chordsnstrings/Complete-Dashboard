@@ -152,6 +152,7 @@ import { investorRoutes } from './investor_routes.js';
 import { garageRoutes } from './garage_routes.js';
 import { costRoutes } from './cost_routes.js';
 import { accidentRoutes } from './accident_routes.js';
+import { garageHistoryRoutes } from './garage_history_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -7862,6 +7863,7 @@ garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 costRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* Accidents and insurance claims, on the cost book's own writing functions. */
 accidentRoutes(app, { q, wrap, tx: pgTx(pool) });
+garageHistoryRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

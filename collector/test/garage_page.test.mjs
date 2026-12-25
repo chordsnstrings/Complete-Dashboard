@@ -62,7 +62,7 @@ let v = await open('garage', { until: '[data-panel="garage-visits"] table' }); l
 const opened = await api('/api/garage/visits?state=open');
 check('no error, and the open visits come first', !v.errs.length && new RegExp(`${opened.rows.length} cars in a garage now`).test(t), v.errs.join('|'));
 check('every open visit is a row that opens it', (await v.page.$$eval('[data-panel="garage-visits"] tbody a[href^="#garage-visit/"]', (a) => new Set(a.map((x) => x.getAttribute('href'))).size)) >= opened.rows.length);
-check('the filters are addresses', J(await v.page.$$eval('.gr-bar .chip', (a) => a.map((x) => x.getAttribute('href')))) === J(['#garage', '#garage/visits/closed', '#garage/visits/all']));
+check('the filters are addresses', J(await v.page.$$eval('.gr-bar .chip', (a) => a.map((x) => x.getAttribute('href')))) === J(['#garage', '#garage/visits/closed', '#garage/visits/history', '#garage/visits/all']));
 check('New visit is offered', await v.page.$eval('.gr-bar a.btn', (a) => a.getAttribute('href')) === '#garage-visit/new');
 check('late, repeated and not costed are all said in words', /2 days late/.test(t) && /same work 37 days before/.test(t) && /no cost yet/.test(t) && !/AED 0\.00/.test(t));
 check('a garage nobody chose is said, not blank', /Garage not decided yet/.test(t));

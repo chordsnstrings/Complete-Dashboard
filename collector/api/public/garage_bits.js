@@ -15,7 +15,7 @@
    share link (maps.app.goo.gl) carries none, and says so. */
 import { esc, fmt, money, countOf, tableFrom, foldRows, dayStr, dtStr } from './ui.js';
 import { href } from './data.js';
-import { WORK_TYPE, VISIT_STATE, OUT_REASONS, labelOf } from './garage_model.js';
+import { WORK_TYPE, VISIT_STATE, OUT_REASONS, NO_CAR, labelOf } from './garage_model.js';
 import { dueHtml, seesCosts, noName } from './garage_ui.js';
 
 export const off = (t, title = null) => `<span class="ent-off"${title ? ` title="${esc(title)}"` : ''}>${esc(t)}</span>`;
@@ -24,6 +24,11 @@ export const dash = (why) => off('\u2014', why);
 export const workLabel = (code) => WORK_TYPE[code]?.label || (code ? String(code) : 'Work not said');
 export const garageName = (n) => n || 'Garage not decided yet';
 export const noon = (d) => `${String(d).slice(0, 10)}T12:00:00Z`;
+
+/* A car's plate as a link to its garage page, or that the old invoice names none. */
+export const carHtml = (plate) => (plate === NO_CAR ? off('no car named', 'The old invoice names no single car.') : plate ? `<a class="ent" href="${href('vehicle', plate, 'garage')}">${esc(plate)}</a>` : off('no plate'));
+/* What a record loaded from a file says of itself, wherever it is listed. */
+export const historyHtml = (v) => (v.history ? `<div class="th-soft" title="Loaded from a file, not recorded as it happened">old record${v.history.undated ? ', day not known' : ''}</div>` : '');
 
 export const isOpenVisit = (v) => !v.voided && !v.back_at && VISIT_STATE[v.state]?.open !== false;
 
@@ -38,22 +43,22 @@ export function stateHtml(v) {
 function workHtml(v) {
   const r = v.repeat_of;
   return `<a class="ent" href="${href('garage-visit', v.id)}">${esc(workLabel(v.work_type))}</a>`
-    + (v.kind === 'accident' ? '<div class="th-soft">after an accident</div>' : '')
+    + (v.kind === 'accident' ? '<div class="th-soft">after an accident</div>' : '') + historyHtml(v)
     + (v.reason ? `<div class="dim gv-why">${esc(v.reason)}</div>` : '')
     + (r ? `<div class="th-bad">${esc(r.days_ago ? `same work ${countOf(r.days_ago, 'day')} before` : 'same work the same day')}, <a class="lnk" href="${href('garage-visit', r.visit_id)}">${esc(r.garage || 'garage not named')}</a></div>` : '');
 }
 /* `car: false` on the car's own page, where every row is that car. */
 export function visitsTable(rows, { car = true, costs = seesCosts() } = {}) {
   return tableFrom([...rows], [
-    car ? { label: 'Car', key: 'plate', render: (v) => `<a class="ent" href="${href('vehicle', v.plate, 'garage')}">${esc(v.plate)}</a>`
+    car ? { label: 'Car', key: 'plate', render: (v) => carHtml(v.plate)
       + `<div class="dim">${esc([v.make, v.model].filter(Boolean).join(' '))}</div>` } : null,
     { label: 'Work', key: 'work_type', sortValue: (v) => workLabel(v.work_type), render: workHtml },
     { label: 'Garage', key: 'garage', render: (v) => (v.garage ? esc(v.garage) : off(garageName(null))) },
     { label: 'State', key: 'state', sortValue: (v) => (VISIT_STATE[v.state]?.label || ''), render: stateHtml },
-    { label: 'Went in', key: 'in_at', render: (v) => esc(dtStr(v.in_at)) },
+    { label: 'Went in', key: 'in_at', render: (v) => esc(v.history ? dayStr(v.in_at) : dtStr(v.in_at)) },
     { label: 'Expected back', key: 'expected_back', render: (v) => dueHtml(v.expected_back, { open: isOpenVisit(v) }) },
-    { label: 'Days', key: 'days', num: true, render: (v) => (v.days == null ? off('not known') : esc(fmt(v.days))) },
-    { label: 'Responsible', key: 'responsible', render: (v) => (v.responsible ? esc(v.responsible) : off(noName('nobody yet'))) },
+    { label: 'Days', key: 'days', num: true, render: (v) => (v.days == null ? off('not known', v.history ? 'An old invoice gives one day, not how long the car stayed.' : null) : esc(fmt(v.days))) },
+    { label: 'Responsible', key: 'responsible', render: (v) => (v.responsible ? esc(v.responsible) : v.history ? dash('An old record names nobody.') : off(noName('nobody yet'))) },
     costs ? { label: 'Cost', key: 'cost', num: true, sortValue: (v) => v.cost?.total ?? null, render: (v) => costHtml(v.cost) } : null,
   ].filter(Boolean), { sortable: true, sortId: car ? 'gvisits' : 'gcar', cards: true, cardLead: car ? 'plate' : 'work_type',
     onRow: (v) => { location.hash = href('garage-visit', v.id); } });

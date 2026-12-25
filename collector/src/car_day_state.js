@@ -47,7 +47,7 @@ const DUE_SQL = `SELECT d.day::text AS day
     LEFT JOIN LATERAL (SELECT min(s.written_at) AS at FROM car_day_state s WHERE s.day = d.day) w ON true
    WHERE d.ago <= ${REWRITE_DAYS} OR w.at IS NULL
       OR EXISTS (SELECT 1 FROM garage_visit_event e JOIN garage_visit v ON v.id = e.visit_id
-                  WHERE e.at > w.at AND (e.what IN ('opened', 'state', 'voided') OR e.field = 'back_at')
+                  WHERE v.import_id IS NULL AND e.at > w.at AND (e.what IN ('opened', 'state', 'voided') OR e.field = 'back_at')
                     AND ${garageDay('v.in_at')} <= d.day)
       OR EXISTS (SELECT 1 FROM car_out_of_service o
                   WHERE greatest(o.set_at, coalesce(o.ended_at, o.set_at)) > w.at AND o.from_day <= d.day)
@@ -74,7 +74,7 @@ const WRITE_SQL = `WITH span AS (
            AND t.source IN ${TRACKER_SOURCES_SQL} AND ${REAL_FIX('t.')}) f ON true
       LEFT JOIN LATERAL (
         SELECT g.id FROM garage_visit g
-         WHERE g.plate = c.plate AND g.voided_at IS NULL AND g.in_at < s.z
+         WHERE g.plate = c.plate AND g.voided_at IS NULL AND g.import_id IS NULL AND g.in_at < s.z
            AND coalesce(g.back_at, CASE WHEN g.state = 'written_off' THEN (SELECT max(e.at) FROM garage_visit_event e
                   WHERE e.visit_id = g.id AND e.field = 'state' AND e.now_is = 'written_off') END, 'infinity'::timestamptz) >= s.a
          ORDER BY g.in_at DESC, g.id DESC LIMIT 1) v ON true

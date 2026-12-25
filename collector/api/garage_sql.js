@@ -125,13 +125,14 @@ export const garageVisitsSql = (where = 'true') => `
   SELECT v.id, v.plate, c.fleet_id, c.make, c.model, v.kind, v.work_type, v.reason, v.garage_id, g.name AS garage,
          v.state, v.in_at, ${ymd('v.expected_back')} AS expected_back, v.back_at,
          ${ymd(DAY('v.in_at'))} AS in_day, ${ymd('e.last_day')} AS last_day,
-         greatest(0, e.last_day - ${DAY('v.in_at')})::int AS days,
+         /* An old invoice gives one day, not how long the car stayed. */
+         CASE WHEN v.import_id IS NOT NULL AND v.back_at = v.in_at THEN NULL ELSE greatest(0, e.last_day - ${DAY('v.in_at')}) END::int AS days,
          CASE WHEN v.expected_back IS NULL OR v.state = 'written_off' OR v.voided_at IS NOT NULL THEN 0
               ELSE greatest(0, e.last_day - v.expected_back) END::int AS days_late,
          v.driver_id, d.full_name AS driver, v.fault, v.police_report, v.insurer,
          ${ymd('v.surveyed_on')} AS surveyed_on, ${ymd('v.approved_on')} AS approved_on, v.who_pays,
          v.km_in, v.km_in_from, v.km_out, v.km_out_from, o.person AS responsible, v.tesla_visit_id,
-         v.opened_by, v.opened_at, v.voided_at, v.voided_by, v.void_reason, v.accident_id, v.import_id, v.import_ref, v.log_amount,
+         v.opened_by, v.opened_at, v.voided_at, v.voided_by, v.void_reason, v.accident_id, v.import_id, v.import_ref, v.history_undated, v.log_ref, v.log_amount,
          k.net, k.vat, k.total, k.lines
     FROM garage_visit v
     LEFT JOIN c ON c.plate = v.plate
@@ -153,7 +154,9 @@ export const garageVisitsSql = (where = 'true') => `
 /** The same work on the same car again: each visit joined to the nearest
     earlier visit of that car that held the same work type and ended within $2
     days of it (ruling 14). A visit's work is its own work type and every line's.
-    Insurance excess is left out: it is a payment, not work that can fail.
+    Insurance excess is left out: it is a payment, not work that can fail. So
+    is history (import_id): its kind of work was read from words, not chosen by
+    anybody, and a warning not to pay a garage needs better than that.
     $1 plates (null = every car), $2 days, $3 fleet or null.
     The cost beside each is THAT work's lines, not the whole visit's.
     `warranty` is what the earlier visit's lines of that type promise, each
@@ -161,10 +164,10 @@ export const garageVisitsSql = (where = 'true') => `
 export const garageRepeatsSql = `WITH c AS (${garageCarsSql}),
   t AS (
     SELECT v.id AS visit_id, v.work_type FROM garage_visit v
-     WHERE v.voided_at IS NULL AND ($1::text[] IS NULL OR v.plate = ANY($1))
+     WHERE v.voided_at IS NULL AND v.import_id IS NULL AND ($1::text[] IS NULL OR v.plate = ANY($1))
     UNION
     SELECT l.visit_id, l.work_type FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id
-     WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND ($1::text[] IS NULL OR v.plate = ANY($1))),
+     WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND v.import_id IS NULL AND ($1::text[] IS NULL OR v.plate = ANY($1))),
   w AS (
     SELECT v.id, v.plate, t.work_type, v.in_at, v.back_at, ${DAY('v.in_at')} AS in_day, ${DAY('v.back_at')} AS back_day,
            v.garage_id, g.name AS garage, coalesce(v.km_out, v.km_in) AS km_done, v.km_in,
@@ -306,7 +309,7 @@ export function garageVisit(r, pairs = []) {
     accident_id: n(r.accident_id),
     /* Loaded from the old invoices or the team's log, not recorded as it
        happened (sql/schema_v170.sql): its times are the paper's. */
-    history: r.import_id == null ? null : { ref: r.import_ref ?? null, amount: n(r.log_amount) },
+    history: r.import_id == null ? null : { ref: r.import_ref ?? null, undated: r.history_undated === true, log_ref: r.log_ref ?? null, log_amount: n(r.log_amount) },
     cost: r.lines ? { net: n(r.net), vat: n(r.vat), total: n(r.total), lines: r.lines } : null,
     repeat_of: best && !r.voided_at ? { visit_id: Number(best.p.first_id), days_ago: best.p.days_between,
       garage: best.p.first_garage, work_type: best.p.work_type,

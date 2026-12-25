@@ -13492,3 +13492,18 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **A script that puts a line back must not be stopped half way.** A reversion proof
   killed by the two-minute limit left the reversion in the source file. Look at
   `git diff` after every such run.
+
+### Traps learned 2026-12-25 — the garage, accidents and the old records (Stage 8)
+
+- **The team's log writes the day first and its spreadsheet reads the month first.** From row 288 on, 37 date cells of
+  the exported .xlsx are stored month-first (11/08/2026 is held as 8 November) and 211 are right; nothing in a cell says
+  which. A CSV keeps the date as it is written, so the reader refuses a sheet that holds both kinds and asks for the CSV
+  (`readLog` in `src/garage_history.js`).
+- **Two neighbouring rows that look the same are not always one job.** Of four such pairs in the real log, three are one
+  job (rows 53, 109, 126) and one is two (289 and 290). The page shows them and a person ticks.
+- **The log has 12 rows with no car, not 11, and one month's total (row 255):** 373 − 13 − 3 = 357 jobs, the plan's count.
+- **"It still counts" and "it is an open visit" are two questions.** Five queries asked `voided_at IS NULL` and meant "our
+  own record of today": work done twice, the garage's usual stay, a car's state by day, Tesla's unanswered warnings and
+  the suggestions. Each now leaves out `import_id IS NOT NULL`; the cost queries keep it, because an old invoice is a cost.
+- **A list joined to the car list loses the cars that left it.** Garage › Costs was `JOIN`ed and the Income Statement
+  `LEFT JOIN`ed, so an invoice of a car no longer listed was in one total and not in the other.

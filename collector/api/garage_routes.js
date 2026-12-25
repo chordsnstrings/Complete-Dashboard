@@ -297,7 +297,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
   };
   const workType = (v, kind) => {
     const c = String(v ?? '').trim();
-    if (!WORK_TYPE[c]) no('Choose the kind of work from the list.');
+    if (!WORK_TYPE[c] || WORK_TYPE[c].historyOnly) no('Choose the kind of work from the list.');
     if (WORK_TYPE[c].accidentOnly && kind !== 'accident') no(`${WORK_TYPE[c].label} belongs to an accident. This visit is maintenance.`);
     return c;
   };
@@ -373,10 +373,12 @@ export function garageRoutes(app, { q, wrap, tx }) {
   app.get('/api/garage/visits', read(async (req) => {
     const today = dubaiIso();
     const state = String(req.query.state || 'open');
-    if (!['open', 'closed', 'all'].includes(state)) no('state must be open, closed or all.');
+    if (!['open', 'closed', 'history', 'all'].includes(state)) no('state must be open, closed, history or all.');
     const bound = (k) => (blank(req.query[k]) ? null : day(req.query[k], k === 'from' ? 'The first day' : 'The last day'));
     const plate = blank(req.query.plate) ? null : plateOf(req.query.plate);
-    const only = { open: OPEN, closed: `v.voided_at IS NULL AND NOT (${OPEN})`, all: 'true' }[state];
+    /* The old records are a list of their own: hundreds of them would bury the
+       visits somebody here opened and closed. `all` holds both. */
+    const only = { open: OPEN, closed: `v.voided_at IS NULL AND v.import_id IS NULL AND NOT (${OPEN})`, history: 'v.voided_at IS NULL AND v.import_id IS NOT NULL', all: 'true' }[state];
     const rows = await visitsOf(q, today, `${only} AND ($2::text IS NULL OR c.fleet_id = $2) AND ($3::text IS NULL OR v.plate = $3)
        AND ($4::date IS NULL OR ${garageDay('v.in_at')} >= $4::date) AND ($5::date IS NULL OR ${garageDay('v.in_at')} <= $5::date)`,
     [fleetOf(req), plate, bound('from'), bound('to')]);
@@ -538,6 +540,9 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const wasOpen = VISIT_STATE[v.state]?.open;
     const asked = has(b, 'state') ? String(b.state) : has(b, 'back_at') && !blank(b.back_at) ? 'back' : v.state;
     if (!VISIT_STATE[asked]) no('Choose a state from the list.');
+    /* An old record is of a visit long over (sql/schema_v170.sql). Opened
+       again it would take the car off today's road. */
+    if (v.import_id != null && asked !== 'back') clash('This is an old record, loaded from a file. If the car is in a garage now, open a new visit.');
     if (has(b, 'back_at') && !blank(b.back_at) && asked !== 'back') no('A back time goes with “Back on the road”.');
     if (has(b, 'back_at') && blank(b.back_at) && asked === 'back' && v.state === 'back') no('To clear the back time, open the visit again.');
     if (asked === 'back') {
@@ -739,11 +744,12 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const fleet = fleetOf(req);
     const [rows, pairs] = await Promise.all([
       q(`WITH c AS (${garageCarsSql}),
-           v AS (SELECT v.* FROM garage_visit v JOIN c ON c.plate = v.plate WHERE v.voided_at IS NULL AND ($1::text IS NULL OR c.fleet_id = $1)),
+           v AS (SELECT v.* FROM garage_visit v LEFT JOIN c ON c.plate = v.plate WHERE v.voided_at IS NULL AND ($1::text IS NULL OR c.fleet_id = $1)),
            s AS (SELECT v.garage_id, count(*)::int AS visits, count(*) FILTER (WHERE ${OPEN})::int AS open_visits,
                         percentile_cont(0.5) WITHIN GROUP (ORDER BY ${garageDay('v.back_at')} - ${garageDay('v.in_at')})
-                          FILTER (WHERE v.back_at IS NOT NULL) AS median_days,
-                        count(*) FILTER (WHERE v.back_at IS NOT NULL)::int AS finished,
+                          FILTER (WHERE v.back_at IS NOT NULL AND v.import_id IS NULL) AS median_days,
+                        /* An old invoice says one day, not how long the car stayed. */
+                        count(*) FILTER (WHERE v.back_at IS NOT NULL AND v.import_id IS NULL)::int AS finished,
                         (SELECT sum(l.parts + l.labour + l.vat) FROM garage_line l JOIN v x ON x.id = l.visit_id
                           WHERE x.garage_id = v.garage_id AND l.voided_at IS NULL) AS cost
                    FROM v WHERE v.garage_id IS NOT NULL GROUP BY v.garage_id)
@@ -902,9 +908,13 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const p = [today, from, to, fleetOf(req)];
     const base = `WITH c AS (${garageCarsSql}),
       v AS (SELECT v.*, g.name AS garage, ${garageDay('v.in_at')} AS in_day,
-                   greatest(0, least(coalesce(${garageDay('v.back_at')}, ${garageDay(`(SELECT max(x.at) FROM garage_visit_event x
-                      WHERE v.state = 'written_off' AND x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off')`)}, $1::date), $3::date) - ${garageDay('v.in_at')})::int AS days_off
-              FROM garage_visit v JOIN c ON c.plate = v.plate LEFT JOIN garage g ON g.id = v.garage_id
+                   CASE WHEN v.import_id IS NOT NULL AND v.back_at = v.in_at THEN NULL ELSE greatest(0, least(coalesce(${garageDay('v.back_at')}, ${garageDay(`(SELECT max(x.at) FROM garage_visit_event x
+                      WHERE v.state = 'written_off' AND x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off')`)}, $1::date), $3::date) - ${garageDay('v.in_at')}) END::int AS days_off
+              /* A car that has left the list, and an old invoice that names no
+                 car, still cost what they cost: joined away, this page and the
+                 Income Statement (cost_statement.js garageSql) would give two
+                 totals for one month. */
+              FROM garage_visit v LEFT JOIN c ON c.plate = v.plate LEFT JOIN garage g ON g.id = v.garage_id
              WHERE v.voided_at IS NULL AND ${garageDay('v.in_at')} BETWEEN $2::date AND $3::date AND ($4::text IS NULL OR c.fleet_id = $4)),
       l AS (SELECT l.visit_id, l.work_type, l.parts + l.labour AS net, l.vat, l.parts + l.labour + l.vat AS total
               FROM garage_line l JOIN v ON v.id = l.visit_id WHERE l.voided_at IS NULL),

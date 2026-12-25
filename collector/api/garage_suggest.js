@@ -117,7 +117,7 @@ const TESLA_VISITS_SQL = `SELECT n.plate, s.visit_id, s.status, s.checked_in_at,
    WHERE coalesce(s.checked_in_at, s.completed_at) IS NOT NULL
      AND coalesce(s.completed_at, s.checked_in_at) >= now() - interval '${TESLA_VISIT_DAYS} days'
      AND coalesce(s.status, '') !~* 'cancel'
-     AND NOT EXISTS (SELECT 1 FROM garage_visit g WHERE g.voided_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM garage_visit g WHERE g.voided_at IS NULL AND g.import_id IS NULL
            AND (g.tesla_visit_id = s.visit_id
              OR (g.plate = n.plate AND g.in_at < coalesce(s.completed_at, now())
                  AND coalesce(g.back_at, 'infinity'::timestamptz) > coalesce(s.checked_in_at, s.completed_at))))
@@ -131,7 +131,7 @@ const TESLA_VISITS_SQL = `SELECT n.plate, s.visit_id, s.status, s.checked_in_at,
 const TESLA_ALERTS_SQL = `WITH n AS (
     SELECT u.vin, u.plate, greatest('-infinity'::timestamptz,
              (SELECT max(s.completed_at) FROM tesla_service_visit s WHERE s.vin = u.vin),
-             (SELECT max(g.back_at) FROM garage_visit g WHERE g.plate = u.plate AND g.voided_at IS NULL)) AS fixed
+             (SELECT max(g.back_at) FROM garage_visit g WHERE g.plate = u.plate AND g.voided_at IS NULL AND g.import_id IS NULL)) AS fixed
       FROM unnest($1::text[], $2::text[]) AS u(vin, plate)),
   a AS (
     SELECT n.vin, n.plate, n.fixed, t.name, max(t.at) AS last_at, count(*)::int AS times,
