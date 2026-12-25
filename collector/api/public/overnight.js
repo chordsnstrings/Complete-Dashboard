@@ -298,6 +298,10 @@ export async function activityNights(barsHost, days) {
     const w = nightLine(hit.r, { car: d.plates > 1, running: hit.running });
     set(d.day, nightShort(hit.r, { car: d.plates > 1 }) + (hit.running ? ', so far' : ''), w.text, w.off);
   }
+  /* The words above are short and their reason is on hover; a phone has no
+     hover, so a night nobody may see or could not be read says why once. */
+  const why = refused ? `Overnight: ${refused}` : failed ? `Overnight: some nights could not be read (${failed}). That does not mean the car was not parked.` : null;
+  if (why && !barsHost.querySelector('.ovn-why')) barsHost.append(el('p', 'cap ovn-why', esc(why)));
 }
 
 /* ── 3. the driver's day ─────────────────────────────────────────────────

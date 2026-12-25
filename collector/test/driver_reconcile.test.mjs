@@ -274,7 +274,9 @@ console.log('\na lag is not a discrepancy, and the page can tell them apart');
      hours for one driver. It reads /api/driver/kpis alone now (Stage 5), so
      there is no second set to date. */
   const ui = readFileSync('api/public/driver.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  check('and the page prints one set of hours, not the stored record beside it', !/driver\/days/.test(ui) && /k\.hours_online/.test(ui));
+  check('and the page prints one set of hours, not the stored record beside it', /k\.hours_online/.test(ui)
+    /* the record is read for one thing: how many of the days it kept */
+    && [...ui.matchAll(/kept\??\.(\w+)/g)].every((m) => m[1] === 'online_days'), [...ui.matchAll(/kept\??\.(\w+)/g)].map((m) => m[1]).join());
 }
 
 console.log('\none money column the whole roster can be ranked by');

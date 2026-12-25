@@ -576,7 +576,7 @@ console.log('\nthe account fold closes, whichever door it is entered by');
   /* Since Stage 5 it is one line, "Cash held by driver", places.driver.value:
      what was collected less what was handed in or paid by card. */
   check('the driver\u2019s cash is the statement\u2019s place, not any older figure',
-    /P\.driver\?\.value/.test(glanceSrc)
+    /const D = S\.places\.driver;/.test(glanceSrc) && /const v = N\(D\.value\);/.test(glanceSrc)
     && !/cash_booking_value|cash_earnings/.test(glanceSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
   check('…which the money statement sums from trip_cash, cash taken', /sum\(cash_amount\) AS cash, count\(\*\)::int AS trips\s+FROM trip_cash/.test(stmt));
 }

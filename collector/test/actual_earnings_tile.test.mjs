@@ -148,27 +148,27 @@ console.log('\n5 · absent with the true reason, never nought');
     z.value === 'AED 0.00' && /published/.test(z.sub) && /13 days/.test(z.sub) && z.key === 'actual-earnings', JSON.stringify(z));
 }
 
-console.log('\n6 · off the Earnings tab since WTM1b, still the Overview\u2019s figure');
+console.log('\n6 · off every tab: the money statement took its place');
 {
   /* Until 2026-12-24 this held the tile's place on the Earnings tab, right
      after Bank collection. WTM1b (the operator's D6) took both off that tab's
-     At a glance: Earned there is the money statement's, every platform's fee
-     off (api/public/earnglance.js, test/earn_glance.test.mjs), where this
-     figure leaves Bolt and Yango before a commission nobody filed. What stays
-     true is held instead: the tile is not drawn on that tab, the figure it
-     prints is still the Overview's Net earnings (moneyInTile, the same
-     driver_day.money), and the tab's "no money figure" banner still counts
-     day_money, which Where the money went's lede prints.
+     At a glance, and Stage 5 (2026-12-25) took the figure off the Overview and
+     the phone too: every tab prints Net Revenue, the money statement's, every
+     platform's fee off (api/public/drivermoney.js, test/driver_tabs_agree.test.mjs),
+     where this figure leaves Bolt and Yango before a commission nobody filed.
+     What stays true is held instead: no page draws the tile, the two helpers
+     still agree, and the tab's "no money figure" banner still counts
+     day_money.
      REVERSION: put \`actualEarningsTile(k, { worked, bookingsN })\` back in
      tabEarnings and the first check fails. */
   const src = readFileSync(new URL('../api/public/driver.js', import.meta.url), 'utf8');
   const a = src.indexOf('async function tabEarnings(');
   const body = src.slice(a, src.indexOf('\nasync function ', a + 10)).replace(/\/\*[\s\S]*?\*\//g, '');
-  check('the Earnings tab no longer draws this tile; its Earned is the money statement\u2019s',
-    !/actualEarningsTile\(/.test(body) && /earnGlance\(S, prof,/.test(body), '');
-  check('…the same figure is still the Overview\u2019s Net earnings', actualEarningsTile(OCT, W).value === moneyInTile(OCT).value,
+  check('the Earnings tab no longer draws this tile; its Net Revenue is the money statement\u2019s',
+    !/actualEarningsTile\(/.test(body) && /readDriverMoney\(/.test(body), '');
+  check('…and the two helpers still make one figure of one answer', actualEarningsTile(OCT, W).value === moneyInTile(OCT).value,
     JSON.stringify([actualEarningsTile(OCT, W).value, moneyInTile(OCT).value]));
-  check('the tab\'s "no money figure" banner counts day_money too', /moneyMeasured = [^;]*k\.day_money != null/.test(src));
+  check('the tab\'s "no money figure" banner counts day_money too', /worked && k\.day_money == null && k\.statement_fares == null/.test(body));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

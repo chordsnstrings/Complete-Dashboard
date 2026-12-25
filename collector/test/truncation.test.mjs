@@ -75,6 +75,10 @@ const SAYS_SO = /^(total|totals|people|shown|truncated|population|history|fleet_
 const NOT_A_TRUNCATION = new Set([
   // The twelve days either side of the one being viewed. A window, not a page.
   '/api/day.versus_neighbours.series',
+  /* The twelve months the month picker of the Salik page offers: made by
+     generate_series in api/salik_routes.js, this month and the eleven before
+     it, whatever the tables hold. Guarded below. */
+  '/api/salik.months',
   /* The twelve months AHEAD, hand-written in src/dubai_tourism.js as a Map
      literal — 2026-10 through 2027-09. Nothing queried it and nothing cut it
      off; twelve is the span the calendar covers, and it collides with this
@@ -130,6 +134,11 @@ for (const route of declaredRoutes()) {
    size is the number of rows the route returns, so the day it becomes a query
    with a LIMIT, this fails and the exemption is reconsidered rather than
    quietly covering a real truncation. */
+{
+  const sal = readFileSync('api/salik_routes.js', 'utf8');
+  check('the months of the Salik page are a fixed span the route makes, not rows it cut',
+    /months: \(await q\(`SELECT to_char\(x, 'YYYY-MM-DD'\) AS m FROM generate_series\(/.test(sal));
+}
 {
   const tour = readFileSync('src/dubai_tourism.js', 'utf8');
   check('the tourism calendar is still a hand-written span, not a query',

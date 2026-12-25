@@ -3621,7 +3621,7 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .nb{white-space:nowrap}
 /* A link that opens something in place, and the spots an area opens into. */
 button.lnk{background:none;border-width:0 0 1px;border-style:solid;padding:0;font:inherit;cursor:pointer}
-.spotlist{margin:2px 0 6px;padding-left:20px;color:var(--ink-2);display:grid;gap:3px}
+.spotlist{margin:2px 0 6px;padding-left:20px;color:var(--grey-strong);display:grid;gap:3px}
 .timebar{margin:2px 0 10px}
 /* Charging by car, day by day (api/public/charging.js drawCarDays, CCD):
    one narrow column a day, so the count and its low-battery mark sit tight. */

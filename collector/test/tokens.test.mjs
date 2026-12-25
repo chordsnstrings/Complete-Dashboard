@@ -276,7 +276,7 @@ check('the phone’s primary button is --on-fill', /\.m-btn\.primary\s*\{[^}]*co
    on the ring rather than as "empty" — so the map's expression may name that
    branch before the white ring; every other pin still rings in --pin-ring. */
 check('map and driver pins ring in --pin-ring',
-  /color: (?:hollow \? colour : )?(?:noSeat \? css\('--ink'\) : )?css\('--pin-ring'\)/.test(read('map.js')) && /color: css\('--pin-ring'\)/.test(read('driver.js')));
+  /color: (?:hollow \? colour : )?(?:noSeat \? css\('--ink'\) : )?css\('--pin-ring'\)/.test(read('map.js')) && /color: css\('--pin-ring'\)/.test(read('driverplaces.js')));
 for (const t of ['--on-fill', '--pin-ring']) {
   check(`old skin: ${t} is production's white in the light :root`, valueIn(lightRoot, t) === '#ffffff', valueIn(lightRoot, t));
   check(`old skin: …and no dark block moves ${t} off it`, valueIn(mediaDark, t) == null && valueIn(explicitDark, t) == null,

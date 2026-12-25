@@ -231,8 +231,8 @@ console.log('\n6 · every tab that shows this driver’s money reads it here');
   const src = readFileSync(new URL('../api/public/driver.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const led = readFileSync(new URL('../api/public/driverledger.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const bodyOf = (n) => { const a = src.indexOf(`async function ${n}(`); return src.slice(a, src.indexOf('\nasync function ', a + 10)); };
-  for (const n of ['tabOverview', 'tabEarnings']) check(`${n} draws driverMoney’s figures`, /driverMoney\(|readMoney\(/.test(bodyOf(n)), n);
-  check('the Money tab draws them too', /driverMoney\(/.test(led));
+  for (const n of ['tabOverview', 'tabEarnings']) check(`${n} draws driverMoney’s figures`, /readDriverMoney\(/.test(bodyOf(n)), n);
+  check('the Money tab draws them too', /readDriverMoney\(/.test(led));
   check('no tab builds the old tiles', !/moneytiles\.js/.test(src) && !/actualEarningsTile\(|bankDepositTile\(|faresTile\(/.test(src));
   check('the "no money figure" banner counts the statement too', /statementCarriesMoney\(/.test(src));
 }

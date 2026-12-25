@@ -234,7 +234,7 @@ check('within AED 1 either way is agreement, not tips',
 {
   const src = readFileSync(new URL('../api/public/earnwhere.js', import.meta.url), 'utf8');
   check('the Uber caption no longer says every whole week is net less cash plus tips',
-    !/net less cash is what Uber '\s*\+\s*'pays, plus the tips/.test(src) && /where it paid less, or the cash kept was more than the net/.test(src));
+    !/net less cash is what Uber '\s*\+\s*'pays, plus the tips/.test(src) && /less means the row says why/.test(src));
 }
 
 /* ══ SIB3 ══════════════════════════════════════════════════════════════════ */

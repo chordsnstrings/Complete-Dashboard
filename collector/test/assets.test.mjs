@@ -115,7 +115,8 @@ console.log('\nevery makeMap() call awaits it');
    right tool here precisely because it cannot be fooled by the page happening
    to work in whatever fixture a browser test loads. */
 check('makeMap is async', /export async function makeMap/.test(mapJs));
-const callers = ['app.js', 'driver.js', 'vehicle.js'];
+/* driverplaces.js: the driver's Territory tab, out of driver.js since Stage 5. */
+const callers = ['app.js', 'driverplaces.js', 'vehicle.js'];
 let sites = 0;
 for (const f of callers) {
   const src = readFileSync(join(PUB, f), 'utf8');

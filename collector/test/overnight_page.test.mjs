@@ -164,7 +164,7 @@ for (const skin of ['', 'classic']) {
       const a = await page.evaluate(() => {
         const rows = [...document.querySelectorAll('.shift[data-day]')];
         return rows.map((r) => ({ day: r.dataset.day, h: Math.round(r.getBoundingClientRect().height),
-          line: r.querySelector('.sh-n')?.textContent || '', lineH: Math.round(r.querySelector('.sh-n')?.getBoundingClientRect().height || 0),
+          line: r.querySelector('.sh-n')?.textContent || '', full: r.querySelector('.sh-n')?.title || '', lineH: Math.round(r.querySelector('.sh-n')?.getBoundingClientRect().height || 0),
           off: r.querySelector('.sh-n')?.classList.contains('ent-off') }));
       });
       /* The mock's shift days are UTC days (mockapi.mjs dayISO), so from 20:00
@@ -177,11 +177,11 @@ for (const skin of ['', 'classic']) {
         asked.length === 1 && asked[0].includes('plates=L44251') && asked[0].includes(`from=${days[0]}`) && asked[0].includes(`to=${lastAsked}`),
         asked.join(' '));
       const unbegun = a.filter((x) => x.day > YDAY);
-      check(`${tag}: a day whose night has not begun says so`, unbegun.every((x) => /night after this day has not begun yet/.test(x.line) && x.off),
+      check(`${tag}: a day whose night has not begun says so`, unbegun.every((x) => x.line === 'Not begun' && /night after this day has not begun yet/.test(x.full) && x.off),
         JSON.stringify(unbegun));
-      check(`${tag}: a parked night says where and when`, a.some((x) => /^Parked overnight at [A-Z][\w ]+ \(\d\d:\d\d–\d\d:\d\d\)/.test(x.line) && !x.off),
+      check(`${tag}: a parked night says where and when`, a.some((x) => /^Parked, [A-Z][\w ]+$/.test(x.line) && /^Parked overnight at [A-Z][\w ]+ \(\d\d:\d\d–\d\d:\d\d\)/.test(x.full) && !x.off),
         JSON.stringify(a.map((x) => x.line.slice(0, 60))));
-      check(`${tag}: a night that was not a stay says why, as an absent value`, a.some((x) => /^Overnight: (not known|on the move|no reading) — /.test(x.line) && x.off),
+      check(`${tag}: a night that was not a stay says why, as an absent value`, a.some((x) => /^(Not known|Moving|No tracker reading)$/.test(x.line) && /^Overnight: (not known|on the move|no reading) — /.test(x.full) && x.off),
         JSON.stringify(a.map((x) => x.line.slice(0, 60))));
       /* OVN12: the line is cut with an ellipsis, so "inferred" must sit where
          it is never cut — the first draft put it last, and at 390 in Classic
@@ -248,11 +248,12 @@ console.log('\n§2b two cars in one day');
   asked.length = 0;
   const { ctx, page, errors, ok } = await open('driver/drv-0/activity', { shift: SHIFT, until: actDone });
   const line = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', YDAY);
+  const full = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.title || '', YDAY);
   check('the line follows the car driven last, names it, and says the night was inferred — first, where the ellipsis cannot cut it', ok && !errors.length
-    && /^Parked overnight \(inferred\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(line) && asked.some((u) => /plates=L12615/.test(u))
+    && /^L12615: Parked, International City \(inferred\)$/.test(line) && /^Parked overnight \(inferred\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(full) && asked.some((u) => /plates=L12615/.test(u))
     && !asked.some((u) => /L94178/.test(u)), `${line} ${asked.join(' ')} ${errors.join(' | ')}`);
   const todayLine = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', TODAY);
-  check('today’s night has not begun, says so, and is not asked for', todayLine === 'Overnight: the night after this day has not begun yet.'
+  check('today’s night has not begun, says so, and is not asked for', todayLine === 'Not begun'
     && asked.every((u) => !u.includes(`to=${TODAY}`)), `${todayLine} ${asked.join(' ')}`);
   await ctx.close();
   /* OVN12, held on a fixed fixture: L12615 is inferred every night. At 390
@@ -294,7 +295,7 @@ console.log('\n§2c more cars than one read takes, over more nights than one rea
     ok && !errors.length && calls.length >= 4 && calls.every((c) => c.get('plates').split(',').length <= 10 && nightsIn(c) <= 31)
     && new Set(calls.flatMap((c) => c.get('plates').split(','))).size === 12, asked.join(' ') + errors.join(' | '));
   check('every row answered — none "could not be read"', lines.length === 28
-    && lines.every((t) => /^(Parked overnight|Overnight: (not known|on the move|no reading|no tracker))/.test(t)), JSON.stringify(lines.slice(0, 4)));
+    && lines.every((t) => /^(Parked, |Not known|Moving|No tracker)/.test(t)), JSON.stringify(lines.slice(0, 4)));
   await ctx.close();
 }
 
@@ -309,10 +310,13 @@ console.log('\n§4 a role without locations is told the server’s reason');
   await v.ctx.close();
   const a = await open('driver/drv-0/activity', { until: actDone });
   const lines = await a.page.evaluate(() => [...document.querySelectorAll('.shift[data-day]')]
-    .map((r) => [r.dataset.day, r.querySelector('.sh-n')?.textContent || '']));
+    .map((r) => [r.dataset.day, r.querySelector('.sh-n')?.textContent || '', r.querySelector('.sh-n')?.title || '']));
+  const caps = await a.page.evaluate(() => [...document.querySelectorAll('.cap')].map((c) => c.innerText).join(' | '));
   const past = lines.filter(([d]) => d <= YDAY);
-  check('Activity: each past day’s line carries the refusal', !a.errors.length && past.length > 1
-    && past.every(([, t]) => t === `Overnight: ${why}`), JSON.stringify(lines.slice(0, 3)));
+  /* The reason once, in view, under the days: a phone has no hover. REVERSION:
+     drop the caption activityNights writes and this fails. */
+  check('Activity: each past day’s line carries the refusal, and the reason is said once in view', !a.errors.length && past.length > 1
+    && past.every(([, t, f]) => t === 'Not shown' && f === why) && caps.split(why).length === 2, JSON.stringify(lines.slice(0, 3)));
   await a.ctx.close();
   const d = await open(`driver/drv-0/day?on=${YDAY}`, { until: dayDone });
   const dt = await d.page.evaluate(() => document.querySelector('[data-panel="dday-ovn"]')?.innerText || '');
