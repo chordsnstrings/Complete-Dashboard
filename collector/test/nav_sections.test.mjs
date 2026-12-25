@@ -113,7 +113,7 @@ const MENU = {
   Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Cost or supplier bill', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
-  Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
+  Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
   Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],

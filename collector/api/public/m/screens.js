@@ -67,7 +67,7 @@ export const TABS = [
   { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance'] },
   { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤',
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
-    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
+    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
     owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
@@ -107,6 +107,8 @@ export function titleFor(view, param) {
     'off-road': ['Off the road', 'Every car that is not working'],
     'garage-visit': ['Garage visit', 'What is done, what it costs'],
     garage: ['Garage', 'Visits, costs, work done twice'],
+    accidents: ['Accidents', 'What happened, who pays'],
+    accident: ['Accident', 'The claim and who bears it'],
     'car-health': ['Tesla health', 'As each Tesla reports it'],
     'to-review': [/^\d+$/.test(param || '') ? 'One trip' : 'To review', 'Trips with no booking'],
     'money-recovered': ['Money recovered', 'By the month of the trip'],
@@ -3235,6 +3237,8 @@ const ownPage = (load) => async (deck, ctx) => {
 };
 const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
 const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
+const accidentsPage = ownPage(async () => (await import('../accidents.js')).renderAccidents);
+const accidentPage = ownPage(async () => (await import('../accidents.js')).renderAccident);
 const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);
 /* The cost book's forms (docs/MASTER-PLAN.md Stage 3), the same way. */
 const recordCost = ownPage(async () => (await import('../recordcost.js')).renderRecordCost);
@@ -3260,6 +3264,8 @@ export const SCREENS = {
   'off-road': offRoad,
   'garage-visit': garageVisit,
   garage: garagePage,
+  accidents: accidentsPage,
+  accident: accidentPage,
   'car-health': teslaHealth,
   'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
   'to-review': toReview,

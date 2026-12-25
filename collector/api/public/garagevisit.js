@@ -106,9 +106,10 @@ async function renderNew(root, plateIn) {
   const p = panel('Send a car to a garage', 'A car can have one open visit at a time.', 'garage-new'); root.append(p.panel);
   if (!mayRecord()) { p.body.append(note('Your role can read garage visits but not open one.', 'warn')); return { title: 'New garage visit' }; }
   loading(p.body);
-  const asked_ = new URLSearchParams(location.hash.split('?')[1] || ''); const key = asked_.get('s'); const teslaId = asked_.get('tesla_visit_id');
-  const [people, places, road, tesla] = await Promise.all([read('/api/garage/people').catch(() => null), read('/api/garage/garages').catch(() => null), key ? read('/api/garage/off-road').catch(() => null) : null,
-    teslaId && plateIn ? read(`/api/tesla/car?plate=${encodeURIComponent(plateIn)}`).catch(() => null) : null]);
+  const asked_ = new URLSearchParams(location.hash.split('?')[1] || ''); const key = asked_.get('s'); const teslaId = asked_.get('tesla_visit_id'); const accId = asked_.get('accident');
+  const [people, places, road, tesla, hit_] = await Promise.all([read('/api/garage/people').catch(() => null), read('/api/garage/garages').catch(() => null), key ? read('/api/garage/off-road').catch(() => null) : null,
+    teslaId && plateIn ? read(`/api/tesla/car?plate=${encodeURIComponent(plateIn)}`).catch(() => null) : null,
+    accId ? read(`/api/accidents/one?id=${encodeURIComponent(accId)}`).then((x) => x.accident).catch(() => null) : null]);
   if (!root.isConnected) return undefined;
   p.body.innerHTML = '';
   const sug = key ? (road?.suggestions || []).find((s) => s.key === key) || null : null;
@@ -118,10 +119,16 @@ async function renderNew(root, plateIn) {
      put the car in a garage today, tied to nothing, and Tesla's visit went on
      asking to be recorded. It is filled in from Tesla's visit itself. */
   const theirs = !sug && teslaId ? (tesla?.services || []).find((s) => String(s.visit_id) === teslaId) || null : null;
-  const pre = sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : {});
+  /* From an accident (accidents.js): who drove, the fault, the report and the
+     insurer are written there, so this form shows them and does not ask again.
+     Two boxes for one answer is how the two came to differ. */
+  const crash = hit_ && !hit_.voided ? hit_ : null;
+  const pre = crash ? { kind: 'accident', plate: crash.plate, reason: crash.what_happened || '' } : sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : {});
   /* Kept in sight: the page folds a long line behind an "i", and where the
      first values came from is what a person has to check before saving. */
   const filled = (text) => { const x = note(text); x.dataset.fx = 'keep'; p.body.append(x); };
+  if (crash) filled(`For the accident of ${dayStr(crash.on_day)}. The driver, the fault, the police report and the insurer are taken from it.`);
+  else if (accId) p.body.append(note('That accident could not be read, so this visit will not be joined to it.', 'warn'));
   if (sug) filled(`Filled in from ${sug.source === 'Tracker' ? 'the tracker' : sug.source === 'Bookings' ? 'the bookings' : sug.source}: ${sug.title.replace(/\.$/, '')}. Check it, then save.`);
   else if (theirs?.garage_visit_id) p.body.append(Object.assign(note(''), { innerHTML: `This Tesla visit is already recorded. <a class="lnk" href="${href('garage-visit', theirs.garage_visit_id)}">Open it</a>` }));
   else if (theirs) filled(`Filled in from Tesla\u2019s own visit${theirs.place ? ` at ${theirs.place}` : ''}. Choose the main work, check the rest, then save.`);
@@ -161,6 +168,7 @@ async function renderNew(root, plateIn) {
   const insurer = input(acc, 'Insurer', { key: 'insurer' });
   const driver = await driverPick(acc, null);
   if (!root.isConnected) return undefined;
+  if (crash) { acc.remove(); kind.wrap.hidden = true; }
 
   /* What is already known of this car: an open visit stops the form, and the
      same work within ninety days is said before anything is agreed. */
@@ -197,10 +205,10 @@ async function renderNew(root, plateIn) {
       !plate.value.trim() ? 'Choose the car.' : cars.length && !cars.some((c) => String(c.plate).toUpperCase() === plate.value.trim().toUpperCase()) ? 'Choose a car from the list.' : null,
       work.value ? null : 'Choose the main work.', fromBox(inAt.value) ? null : 'Say when it came in.',
       (due.value && inAt.value && due.value < inAt.value.slice(0, 10)) || (back.value && inAt.value && back.value < inAt.value) ? 'It cannot be back before it came in.' : null,
-      kind.value === 'accident' && !fault.value ? 'Say whose fault it was, even "Not decided yet".' : null, driver.check()].filter(Boolean),
+      kind.value === 'accident' && !crash && !fault.value ? 'Say whose fault it was, even "Not decided yet".' : null, driver.check()].filter(Boolean),
     body: () => ({ plate: cars.find((c) => String(c.plate).toUpperCase() === plate.value.trim().toUpperCase())?.plate || plate.value.trim().toUpperCase(), kind: kind.value, work_type: work.value, reason: reason.value.trim() || null,
       garage_id: garage.value ? Number(garage.value) : null, in_at: fromBox(inAt.value), expected_back: due.value || null, ...(back.value ? { back_at: fromBox(back.value) } : {}),
-      ...(kind.value === 'accident' ? { driver_id: driver.id(), fault: fault.value, police_report: police.value.trim() || null, insurer: insurer.value.trim() || null } : {}),
+      ...(crash ? { accident_id: crash.id } : kind.value === 'accident' ? { driver_id: driver.id(), fault: fault.value, police_report: police.value.trim() || null, insurer: insurer.value.trim() || null } : {}),
       ...(sug ? { suggestion_key: sug.key } : {}), ...(pre.tesla_visit_id ? { tesla_visit_id: pre.tesla_visit_id } : {}) }),
     done: (out) => { location.hash = href('garage-visit', out.id); } });
   pageFoot({ basis: 'The car is listed as off the road from the day it came in.', colophon: ['Garage', 'Dubai time'] }, root);
@@ -209,7 +217,7 @@ async function renderNew(root, plateIn) {
 
 /* Who was driving, from the drivers on file: person_id is driver.id, the id
    garage_visit.driver_id holds. Without the list the field says why. */
-async function driverPick(form, current) {
+export async function driverPick(form, current) {
   const list = await unlessWithheld(read('/api/driver-category'), null).catch(() => null);
   const rows = (list?.rows || []).filter((d) => d.person_id != null && d.name);
   if (!rows.length) { field(form, 'Who was driving', { hint: 'The list of drivers could not be read here. The visit can be saved without it.' }); return { id: () => current, check: () => null, touched: false }; }
@@ -261,7 +269,7 @@ export function visitSays(v) {
 /* The booking that says the car is working again is when it was back (?at=). */
 const backFrom = (v) => { const at = new URLSearchParams(location.hash.split('?')[1] || '').get('at'); const t = Date.parse(at || ''); return t >= Date.parse(v.in_at) && t <= Date.now() ? localBox(at) : null; };
 /* A panel that opens a form under its own button, one at a time. */
-function opener(host, label, draw, { primary = false, key = null } = {}) {
+export function opener(host, label, draw, { primary = false, key = null } = {}) {
   const b = el('button', `btn g-add${primary ? ' primary' : ''}`, esc(label)); b.type = 'button'; if (key) b.dataset.open = key;
   const under = el('div', 'g-under');
   b.onclick = () => { if (under.childElementCount) { under.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); return; }
@@ -425,6 +433,26 @@ const cancelled = (list, noun) => {
 
 /* ── photos and PDFs ──────────────────────────────────────────────────── */
 const MAX_FILE = 5 * 1024 * 1024;
+/* One photo or PDF: the same form for a visit and for an accident
+   (accidents.js), so a paper is sent, checked and refused in one way. */
+export function fileForm(f, shut, { kinds, address, done }) {
+  const kind = choice(f, 'What it is', kinds, { key: 'kind' }); const pick = input(f, 'The file', { type: 'file', value: null, key: 'file' }); pick.accept = 'image/*,application/pdf'; pick.classList.add('depfile');
+  const says = el('div', 'depnote'); pick.after(says); let ready = null;
+  pick.onchange = async () => {
+    ready = null; const file = pick.files?.[0]; says.className = 'depnote'; says.textContent = file ? 'Reading the file' : ''; if (!file) return;
+    if (file.type === 'application/pdf') { if (file.size > MAX_FILE) { says.className = 'depnote bad'; says.textContent = 'This PDF is over 5 MB. Send a smaller one.'; return; } ready = { blob: file, name: file.name }; says.textContent = 'Ready to send.'; return; }
+    const out = await compress(file); if (!f.isConnected) return;
+    if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error}.`; return; } ready = { blob: out.blob, name: file.name.replace(/\.\w+$/, '.jpg') }; says.textContent = 'Ready to send.';
+  };
+  whoField(f); const bar = el('div', 'depactions'); const go = el('button', 'btn primary', 'Add the file'); go.type = 'button'; const no = el('button', 'btn', 'Cancel'); no.type = 'button'; no.onclick = shut; const err = el('div', 'depverdict'); err.setAttribute('role', 'status'); bar.append(go, no); f.append(err, bar);
+  go.onclick = async () => {
+    err.innerHTML = ''; const miss = [kind.value ? null : 'Say what it is.', ready ? null : 'Choose a photo or a PDF.', recorder() ? null : 'Say who is recording this.'].filter(Boolean); if (miss.length) { err.append(note(miss.join(' '), 'warn')); return; }
+    go.disabled = true; const to = address({ kind: kind.value, name: ready.name || '', by: recorder() });
+    const r = await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
+    if (!f.isConnected) return; go.disabled = false;
+    if (!r?.ok) { err.append(note(j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } done();
+  };
+}
 function filesPanel(root, d, redraw) {
   const v = d.visit; const p = panel('Photos and papers', null, 'garage-files'); root.append(p.panel);
   /* An invoice is a cost and a police report names people; the server keeps
@@ -447,29 +475,12 @@ function filesPanel(root, d, redraw) {
   } else if (!hid) p.body.append(note('No photo or paper has been added yet.'));
   if (hid) p.body.append(note(`${countOf(hid, 'file')} not shown to your role: an invoice or a police report.`));
   if (!mayRecord() || v.voided) return;
-  const add = opener(p.body, 'Add a photo or PDF', (f, shut) => {
-    const kind = choice(f, 'What it is', ATTACHMENT_KINDS, { key: 'kind' }); const pick = input(f, 'The file', { type: 'file', value: null, key: 'file' }); pick.accept = 'image/*,application/pdf'; pick.classList.add('depfile');
-    const says = el('div', 'depnote'); pick.after(says); let ready = null;
-    pick.onchange = async () => {
-      ready = null; const file = pick.files?.[0]; says.className = 'depnote'; says.textContent = file ? 'Reading the file' : ''; if (!file) return;
-      if (file.type === 'application/pdf') { if (file.size > MAX_FILE) { says.className = 'depnote bad'; says.textContent = 'This PDF is over 5 MB. Send a smaller one.'; return; } ready = { blob: file, name: file.name }; says.textContent = 'Ready to send.'; return; }
-      const out = await compress(file); if (!f.isConnected) return;
-      if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error}.`; return; } ready = { blob: out.blob, name: file.name.replace(/\.\w+$/, '.jpg') }; says.textContent = 'Ready to send.';
-    };
-    whoField(f); const bar = el('div', 'depactions'); const go = el('button', 'btn primary', 'Add the file'); go.type = 'button'; const no = el('button', 'btn', 'Cancel'); no.type = 'button'; no.onclick = shut; const err = el('div', 'depverdict'); err.setAttribute('role', 'status'); bar.append(go, no); f.append(err, bar);
-    go.onclick = async () => {
-      err.innerHTML = ''; const miss = [kind.value ? null : 'Say what it is.', ready ? null : 'Choose a photo or a PDF.', recorder() ? null : 'Say who is recording this.'].filter(Boolean); if (miss.length) { err.append(note(miss.join(' '), 'warn')); return; }
-      go.disabled = true; const q = new URLSearchParams({ visit: v.id, kind: kind.value, name: ready.name || '', by: recorder() });
-      const r = await fetch(`/api/garage/attachment?${q}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
-      if (!f.isConnected) return; go.disabled = false;
-      if (!r?.ok) { err.append(note(j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } redraw();
-    };
-  }, { key: 'file' });
+  const add = opener(p.body, 'Add a photo or PDF', (f, shut) => fileForm(f, shut, { kinds: ATTACHMENT_KINDS, address: (q) => `/api/garage/attachment?${new URLSearchParams({ visit: v.id, ...q })}`, done: redraw }), { key: 'file' });
   p.body.append(add.b, add.under);
 }
 
 /* ── the facts, and correcting them ───────────────────────────────────── */
-const kv = (rows) => {
+export const kv = (rows) => {
   const g = el('div', 'kv'); g.innerHTML = rows.filter(Boolean).map(([k, h]) => `<div class="kv-k">${esc(k)}</div><div class="kv-v">${h}</div>`).join('');
   /* Facts, not prose: a Tesla warning of sixteen words was folded away under
      "1 note" and left "Last warning" with nothing beside it (focus.js). */
@@ -482,6 +493,7 @@ function factsPanel(root, d, garages, redraw) {
     ['Car', `${entity('vehicle', v.plate, v.plate)} <span class="dim">${esc([v.make, v.model].filter(Boolean).join(' '))}${v.fleet_id ? `, ${esc(fleetLabel(v.fleet_id))}` : ''}</span>`],
     ['Kind', esc(labelOf(VISIT_KINDS, v.kind) || '')], ['Main work', esc(labelOf(WORK_TYPES, v.work_type) || '')], ['What is wrong', or(v.reason, 'nothing written')],
     ['Garage', or(v.garage, 'not decided yet')], ['Responsible', or(v.responsible, noName('nobody named for this car'))],
+    ...(v.accident_id ? [['The accident', `<a class="ent" href="${href('accident', v.accident_id)}">Open the accident</a> <span class="dim">the driver, the report and the claim are written there</span>`]] : []),
     ...(v.kind === 'accident' ? [['Driver', v.driver ? entity('driver', v.driver_id == null ? null : personAddr(v.driver_id), v.driver) : or(null, noName('not said'))], ['Fault', or(labelOf(FAULTS, v.fault), 'not said')],
       ['Police report', or(v.police_report, 'no number yet')], ['Insurer', or(v.insurer, 'not named')], ['Surveyed', or(v.surveyed_on && dayStr(v.surveyed_on), 'not yet')], ['Approved', or(v.approved_on && dayStr(v.approved_on), 'not yet')]] : []),
     ['Kilometres in', kmHtml(v.km_in, v.km_in_from)], v.back_at || v.km_out != null ? ['Kilometres out', kmHtml(v.km_out, v.km_out_from)] : null,
@@ -504,17 +516,20 @@ function factsPanel(root, d, garages, redraw) {
     }
     if (d.costs) put('who_pays', select(f, 'Who pays', [{ code: '', label: 'Not said yet' }, ...PAYERS], { value: v.who_pays, key: 'who_pays' }), (x) => x.value || null);
     let drv = { check: () => null };
+    if (v.accident_id) f.append(note('The driver, the fault, the police report and the insurer are changed on the accident.'));
     if (v.kind === 'accident') {
-      put('fault', select(f, 'Fault', FAULTS, { value: v.fault, key: 'fault' }), (x) => x.value); put('police_report', input(f, 'Police report number', { value: v.police_report, key: 'police_report' })); put('insurer', input(f, 'Insurer', { value: v.insurer, key: 'insurer' }));
+      if (!v.accident_id) { put('fault', select(f, 'Fault', FAULTS, { value: v.fault, key: 'fault' }), (x) => x.value); put('police_report', input(f, 'Police report number', { value: v.police_report, key: 'police_report' })); put('insurer', input(f, 'Insurer', { value: v.insurer, key: 'insurer' })); }
       put('surveyed_on', input(f, 'Surveyed on', { type: 'date', value: v.surveyed_on, key: 'surveyed_on' })); put('approved_on', input(f, 'Approved on', { type: 'date', value: v.approved_on, key: 'approved_on' }));
-      drv = await driverPick(f, v.driver_id); if (!f.isConnected) return; if (drv.touched !== false) { got.driver_id = drv.id; was.driver_id = v.driver_id ?? null; }
+      if (!v.accident_id) drv = await driverPick(f, v.driver_id); if (!f.isConnected) return; if (!v.accident_id && drv.touched !== false) { got.driver_id = drv.id; was.driver_id = v.driver_id ?? null; }
     }
     const changes = () => Object.fromEntries(Object.keys(got).map((k) => [k, got[k]()]).filter(([k, x]) => String(x ?? '') !== String(was[k] ?? '')));
     whoField(f);
     saveLine(f, { label: 'Save the changes', path: '/api/garage/visit/update', cancel: shut, done: redraw, check: () => [[km, out].some((x) => x && x.value.trim() && digits(x.value) == null) ? 'Kilometres are digits only.' : null, back && !fromBox(back.value) ? 'Say when it was back.' : null, drv.check(), Object.keys(changes()).length ? null : 'Nothing was changed.'].filter(Boolean), body: () => ({ id: v.id, ...changes() }) });
   }, { key: 'edit' });
   const vd = opener(p.body, 'This visit was a mistake', cancelForm('/api/garage/visit/void', v.id, 'Cancel the visit', { redraw }), { key: 'void' });
-  const bar = el('div', 'g-next'); bar.append(ed.b, vd.b); p.body.append(bar, ed.under, vd.under);
+  const bar = el('div', 'g-next'); bar.append(ed.b, vd.b);
+  if (v.kind === 'accident' && !v.accident_id) bar.append(Object.assign(el('a', 'btn', 'Record the accident'), { href: href('accident', 'new', v.plate, { visit: v.id }) }));
+  p.body.append(bar, ed.under, vd.under);
 }
 
 /* ── what Tesla says ──────────────────────────────────────────────────────

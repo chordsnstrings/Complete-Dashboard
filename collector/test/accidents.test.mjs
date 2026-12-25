@@ -210,7 +210,10 @@ console.log('\n10. where a claim stands, worked out');
   const c = (x) => ({ asked: null, agreed: null, refused_on: null, ...x });
   check('each step', [claimState(null).code, claimState(c({})).code, claimState(c({ asked: 5 })).code, claimState(c({ asked: 5, agreed: 4 })).code, claimState(c({ agreed: 4 }), 1).code, claimState(c({ agreed: 4 }), 4).code, claimState(c({ asked: 5, refused_on: 'x' })).code].join() === 'none,to_send,asked,agreed,part,paid,refused');
   check('nobody owes what was only asked', claimState(c({ asked: 5 })).owed === null && claimState(c({ agreed: 4 }), 1).owed === 3);
-  check('no repair and no money is no sum', whoBears({}) === null && whoBears({ insurer: 10 }).company === -10);
+  check('no repair and no money is no sum', whoBears({}) === null);
+  /* Reverted (repair ?? 0): the insurer's money on a car with no bill entered
+     yet read as a profit of the whole amount; 72 passed, 1 failed. */
+  check('money received with no repair bill: what the company bears is not known, never below zero', whoBears({ insurer: 10 }).company === null && whoBears({ insurer: 10 }).repair === null && whoBears({ repair: 0, insurer: 10 }).company === -10);
 }
 
 m.close?.(); await pg.close();

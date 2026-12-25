@@ -221,6 +221,7 @@ const VIEWS = [
   /* The garage (docs/GARAGE-PLAN.md) and Tesla's own record of our cars. */
   { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back' },
   { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice' },
+  { id: 'accidents', label: 'Accidents', ic: '⚠', sec: 'Fleet', sub: 'What happened, who pays, and whether the insurer has paid' },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them' },
   { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Driver licences and vehicle papers, and when each one expires' },
   { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults' },
@@ -348,7 +349,7 @@ const SUB_PAGES = {
    VIEWS id — so the next view added cannot repeat it. */
 const DRILL_SECTION = {
   driver: 'Drivers', performer: 'Drivers', cohort: 'Drivers', watchlist: 'Drivers',
-  vehicle: 'Fleet', 'garage-visit': 'Fleet', segment: 'Unauthorized trips',
+  vehicle: 'Fleet', 'garage-visit': 'Fleet', accident: 'Fleet', segment: 'Unauthorized trips',
   property: 'Finance',
   day: 'Operations', slot: 'Operations', trip: 'Operations',
   action: 'Today',
@@ -625,6 +626,13 @@ function setHeader(detail) {
       : 'What is being done, what it costs, and when the car is back';
     crumb.innerHTML = `<a href="${href('garage')}">${esc(viewLabel('garage'))}</a><span>/</span><b>${esc(name)}</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'accident') {
+    const name = detail?.title || 'Accident';
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.param === 'new' ? 'When, where and who drove. The rest can follow'
+      : 'What happened, the claim, and who bears the cost';
+    crumb.innerHTML = `<a href="${href('accidents')}">${esc(viewLabel('accidents'))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'notfound') {
     /* Named here for the same reason #performer and #trip are, and for a
        sharper one: the fall-through below takes VIEWS[0], so an address that
@@ -741,6 +749,8 @@ const PAGE_OF = {
   'driver-category': './drivercategory.js',
   'car-health': './carhealth.js',
   'garage-visit': './garagevisit.js',
+  accidents: './accidents.js',
+  accident: './accidents.js',
   'off-road': './offroad.js',
   'hotel-payment': './hotelpayment.js',
   'hr-roster': './hrroster.js',
@@ -1284,6 +1294,9 @@ V['off-road'] = async (root) => (await page('off-road')).renderOffRoad(root);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+/* #accidents; #accident/<id>, #accident/new and #accident/new/<plate>. */
+V.accidents = async (root) => (await page('accidents')).renderAccidents(root);
+V.accident = async (root) => (await page('accident')).renderAccident(root, state.param, state.sub);
 /* #to-review/<case>, #to-review/<list> and #to-review/setup. */
 V['to-review'] = async (root) => (await page('to-review')).renderToReview(root, state.param);
 V['money-recovered'] = async (root) => (await page('money-recovered')).renderMoneyRecovered(root, state.param);

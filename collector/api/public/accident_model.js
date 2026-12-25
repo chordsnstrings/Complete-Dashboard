@@ -56,5 +56,9 @@ export function claimState(c, received = 0) {
     (api/cost_statement.js), so it is beside the sum and not in it. */
 export function whoBears({ repair = null, insurer = 0, driver = 0 } = {}) {
   if (repair == null && !insurer && !driver) return null;
-  return { repair: repair ?? 0, insurer: r2(insurer), driver: r2(driver), company: r2((repair ?? 0) - insurer - driver) };
+  /* No bill entered is not a repair that cost nothing. Counted as 0 it made an
+     accident the insurer had paid for look like a profit of the whole amount
+     (seen on the first drawing of the page), so what the company bears is not
+     known until the repair is. */
+  return { repair, insurer: r2(insurer), driver: r2(driver), company: repair == null ? null : r2(repair - insurer - driver) };
 }

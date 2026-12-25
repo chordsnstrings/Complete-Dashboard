@@ -229,6 +229,8 @@ export const APPLIES_WHY = {
   'off-road': 'it is every car as it stands today, whichever platform it works on',
   garage: 'a visit belongs to a car, not to a platform, and Costs chooses its own months',
   'garage-visit': 'it is one visit',
+  accidents: 'an accident belongs to a car, not to a platform, and an open claim counts until it is paid',
+  accident: 'it is one accident',
   'to-review': 'it is what waits for a decision now, and a trip with no booking has no platform',
   'money-recovered': 'it chooses its own month, and a trip with no booking has no platform',
   'recovered-trip': 'it is what is still to be received now',
