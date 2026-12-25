@@ -1607,15 +1607,15 @@ export function exportRow(bookings = null) {
     return a;
   };
   bar.append(link('day', 'daily totals',
-    'One row per fleet per channel per Dubai day: bookings, completed, drivers, vehicles, km and fares.'));
+    'One row per fleet per channel per Dubai day: bookings, completed, drivers, cars, km and Gross Revenue.'));
   if (bookings == null || bookings <= CSV_MAX_ROWS) {
     bar.append(el('span', 'getout-sep', '·'));
-    bar.append(link('trip', 'every trip',
+    bar.append(link('trip', 'every booking',
       'One row per booking: time, driver, plate, pickup, dropoff, distance, outcome and fare.'));
   } else {
     bar.append(el('span', 'getout-sep', '·'));
     bar.append(el('span', 'getout-no',
-      `every trip — ${fmt(bookings)} bookings is over the ${fmt(CSV_MAX_ROWS)}-row file limit; `
+      `every booking — ${fmt(bookings)} is over the ${fmt(CSV_MAX_ROWS)}-row file limit; `
       + 'narrow the window or pick one fleet'));
   }
   bar.append(el('span', 'getout-tz', `CSV · days in ${TZ_LABEL}`));

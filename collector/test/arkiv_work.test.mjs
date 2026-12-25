@@ -43,8 +43,9 @@ const dubai = () => {
 /* ══ #demand ══════════════════════════════════════════════════════════════ */
 if (want('demand')) {
   console.log('\n#demand');
-  const HEADS = ['At a glance', 'Every hour of every weekday', 'The shape of a day', 'The shape of a week',
-    'A weekend day is a different day', 'Daily volume', 'Trips against weather and holidays', '† What this page does not know'];
+  /* The approved mockup's order (2026-12-25): the answer, when, then the days. */
+  const HEADS = ['At a glance', 'Bookings by weekday and hour', 'Bookings by hour, on an average day', 'Bookings by day', 'Day by day',
+    'Bookings by weekday, on an average day', 'A weekday against a weekend day', 'Weather and calendar', '† What this page does not know'];
   /* "old skin: the old page — no 00 band, the hourly curve…"
      — deleted: the Classic screen was removed (2026-12-25), and
      ?skin=classic draws the Arkiv page checked below. */
@@ -53,9 +54,9 @@ if (want('demand')) {
     const s = await shape(page);
     const D = answer('/api/trips/daily'), G = answer('/api/trips/heatmap');
     check('the section order is the plan\'s', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('the verdict (unchanged arithmetic) is 00\'s statement and its figure is not a tile (ruling 7)',
-      s.vdctIn00 && !!vfig && !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line answers the page, and no second figure stands beside it', s.vdctIn00 && /^Bookings peak at \d\d:00( and on \w+days)?\.$/.test(claim)
+      && await page.evaluate(() => !document.querySelector('#view .cband .vdct-fig')), claim);
     /* 02 and the hero agree: the hero is the tallest SOLID column. */
     const day = await fills(page, '[data-panel="demand-day"]');
     const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-day"] svg text.axis')].length);
@@ -63,8 +64,8 @@ if (want('demand')) {
     const top = solid.reduce((a, b) => (b.h > a.h ? b : a), solid[0]);
     check('02 draws the day as 24 columns and hatches at most the hour in progress',
       day.length === 24 && day.filter((b) => hatched(b.f)).length <= 1 && hrs > 0, JSON.stringify(day.map((b) => b.f.slice(0, 6))));
-    check('…and the hero, the busiest hour, is its tallest solid column', s.hero === 'The busiest hour'
-      && s.values['The busiest hour'] === `${String(top.i).padStart(2, '0')}:00`, `${s.values['The busiest hour']} vs ${top.i}`);
+    check('…and the hero, the busiest hour, is its tallest solid column', s.hero === 'Busiest hour'
+      && s.values['Busiest hour'] === `${String(top.i).padStart(2, '0')}:00`, `${s.values['Busiest hour']} vs ${top.i}`);
     /* 03 per occurrence, recomputed from the two answers the page read. */
     const now = dubai();
     const dow = (d) => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).getUTCDay();
@@ -85,19 +86,30 @@ if (want('demand')) {
     check('…and the busiest weekday tile is the top of it', s.values['Busiest weekday'] === want3[0][0], s.values['Busiest weekday']);
     const two = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-weekend"] svg')].length);
     check('04: a weekday and a weekend day, side by side', two === 2 && /Monday to Friday/.test(await txtOf(page, '[data-panel="demand-weekend"]')), String(two));
-    check('demand nobody served is ABSENT with its reason', /no feed reports a request that no car took/.test(s.na['Demand nobody served'] || ''), JSON.stringify(s.na));
+    check('unserved requests are ABSENT with the reason', /no feed reports a request that no car took/.test(s.na['Unserved requests'] || ''), JSON.stringify(s.na));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const temp = await page.evaluate(() => {
-      const t = document.querySelector('[data-panel="demand-weather"] table');
+      const t = document.querySelector('[data-panel="demand-days"] table');
       if (!t) return null;
       const i = [...t.querySelectorAll('thead th')].findIndex((th) => /Max temp/.test(th.textContent));
       return i < 0 ? null : [...t.querySelectorAll('tbody tr')].filter((tr) => tr.children[i]?.querySelector('.pill')).length;
     });
-    check('the weather table\'s Max temp is a plain figure, not a toned pill (a hot day is not worse)', temp === 0 || temp === null, String(temp));
-    const cells = new Set(G.map((c) => `${c.dow}:${c.h}`)).size;
+    check('the weather table\'s Max temp is a plain figure, not a toned pill (a hot day is not worse)', temp === 0, String(temp));
+    const cells = new Set(G.filter((c) => +c.trips > 0).map((c) => `${c.dow}:${c.h}`)).size;
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† cells with no reading are counted from the heatmap answer', ab['Cells with no reading']?.fig === `${168 - cells} of 168`, JSON.stringify(ab['Cells with no reading']));
-    check('the heatmap still opens #slot and lists the busiest slots', /Busiest slots:/.test(await txtOf(page, '[data-panel="demand-heat"]')));
+    check('† hours with no booking are counted from the heatmap answer', ab['Hours of the week with no booking']?.fig === `${168 - cells} of 168`, JSON.stringify(ab['Hours of the week with no booking']));
+    const slots = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-heat"] details a')].map((a) => a.getAttribute('href')));
+    check('the busiest hours are links a keyboard can reach', slots.length === 10 && slots.every((x) => /^#slot\/\d\/\d+/.test(x)), JSON.stringify(slots.slice(0, 2)));
+    /* The table's two foot rows, recomputed from the answer. */
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-days"] tfoot tr')].map((r) => [...r.children].map((c) => c.textContent.trim())));
+    const whole = D.filter((r) => String(r.d).slice(0, 10) !== now.day && !r.uncollected), all = (k, l = D) => l.reduce((a, r) => a + (+r[k] || 0), 0);
+    check('the day table ends with an average day (today and uncollected days out) and a total of every day',
+      foot.length === 2 && foot[0][0] === `Average of ${whole.length} whole days` && foot[0][1] === Math.round(all('trips', whole) / whole.length).toLocaleString('en-US')
+        && foot[1][0] === `All ${D.length} days` && foot[1][1] === all('trips').toLocaleString('en-US') && foot[1].includes(aed(all('revenue')))
+        && foot[1].includes(aed(all('revenue') / all('priced_trips'))), JSON.stringify(foot));
+    const gone = await page.evaluate(() => [...document.querySelectorAll('[data-panel="demand-days"] tbody tr')].filter((r) => /not collected/.test(r.textContent))
+      .map((r) => [...r.children].slice(1, 8).map((c) => c.textContent.trim())));
+    check('a day nobody collected prints dashes, never noughts', gone.length === D.filter((r) => r.uncollected).length && gone.length > 0 && gone.every((r) => r.every((x) => x === '—')), JSON.stringify(gone[0]));
     await ctx.close();
   }
   {

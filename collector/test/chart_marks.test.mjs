@@ -445,7 +445,7 @@ const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).
    and --s2, which the skin now paints differently from the bars: the key
    must name the job tokens the bars are drawn with. */
 {
-  const keys = ['app.js', 'driver.js', 'revenue.js'].flatMap((f) =>
+  const keys = ['app.js', 'driver.js', 'revenue.js', 'causes.js'].flatMap((f) =>
     [...read(f).matchAll(/legend: \[\['(--[a-z0-9-]+)', '[^']*'\], \['(--[a-z0-9-]+)'/g)].map((m) => `${f} ${m[1]} ${m[2]}`));
   /* At least the five STEP 2 found — a floor, so the check is known to be
      looking at something. Not an exact count: the page phase adds callers
@@ -863,8 +863,13 @@ const capOf = async (page, route, re) => {
   const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
   check(`${skin}: #overview's legend names a day nobody collected, when there is one`,
     /daily\.some\(\(d\) => d\.uncollected\) \? \['lg-now', `Nothing was collected \$\{inPer\}: not zero`\] : null/.test(ovSrc));
-  const dm = await capOf(page, `skin=${skin}#demand`, /^Daily volume/);
-  check(`${skin}: #demand says the same`, new RegExp(`collected is ${word} rather than drawn as zero`).test(dm || ''), dm);
+  /* #demand's own chart prints the words under itself (gapBars), so the page no
+     longer says them a second time in the panel's caption. */
+  await page.goto('about:blank');
+  await page.goto(`${base}/?ui=desktop#demand`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /days: nothing was collected/.test(document.querySelector('[data-panel="demand-daily"]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  const dm = await page.evaluate(() => document.querySelector('[data-panel="demand-daily"]')?.textContent.replace(/\s+/g, ' ') || '');
+  check(`${skin}: #demand says the same`, /nothing was collected — drawn as an empty outline, not as zero/.test(dm), dm.slice(0, 300));
   const cz = await capOf(page, `skin=${skin}#causes`, /^Trips per month/);
   check(`${skin}: #causes names its outline and its hatch, the marks it draws`,
     /Outlined columns are months we hold no data for; hatched ones are partial months/.test(cz || ''), cz);

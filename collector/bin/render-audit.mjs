@@ -452,10 +452,11 @@ const PROBE = () => {
           const ctx = n.closest('.dlt') || n;
           /* The target pages' ruling is an arrow AND A WORD ("▼ 736 under"):
              a signed "-736" beside ▼ read as less than nothing. A tile's word
-             is its label ("Forecast shortfall"). */
+             is its label ("Forecast shortfall"). A booking's outcome is its
+             own word ("▼ Cancelled by rider", "▼ Offer not taken"). */
           const lab = n.closest('.kpi')?.querySelector('.l')?.textContent || '';
           const t = `${lab} ${txt(n.closest('td') || ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
-          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
+          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against|cancelled|not taken)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
         }
       }
       note(rgba(cs.backgroundColor), n, 'background');
