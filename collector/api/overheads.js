@@ -134,6 +134,10 @@ export function overheadBook(app, kit) {
   app.post('/api/costs/overhead/bill', write(async (tq, b, by) => {
     await oneAtATime(tq);
     if (!blank(b.undo)) {
+      /* The closed month was closed on this answer: without it the month says
+         that a bill is missing, and nobody could enter one. */
+      const [e] = await tq(`SELECT to_char(e.service_from, 'YYYY-MM-DD') AS a, to_char(e.service_to, 'YYYY-MM-DD') AS z FROM overhead_bill l JOIN cost_entry e ON e.id = l.entry_id WHERE l.entry_id = $1::bigint AND l.undone_at IS NULL AND e.late_for IS NULL`, [id(b.undo, 'That cost')]);
+      const shut = e ? await closedMonthRefusal(tq, [[e.a, e.z]]) : null; if (shut) clash(shut);
       const [l] = await tq(`UPDATE overhead_bill SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE entry_id = $1::bigint AND undone_at IS NULL RETURNING id`, [id(b.undo, 'That cost'), by, reason(b.why)]);
       if (!l) missing('That cost is not tied to a line.');
       return { sentence: 'That cost is no longer tied to the line.' };

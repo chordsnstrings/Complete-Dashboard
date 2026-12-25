@@ -15,7 +15,7 @@
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
    SECTION 6 is the review of the same day. Against the files as they were,
-   14 of its 17 checks fail; the three that pass are the steps between them. */
+   16 of its 19 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
 import { withoutNames } from '../api/accountant_file.js';
 import { incomeStatement } from '../api/where_money_routes.js';
@@ -180,7 +180,12 @@ console.log('\n6. what the review found (2026-12-25)');
   check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 11 - n && c.left_open === n && c.of === 11, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
   check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${11 - n} of 11 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
   /* Late bills. */
+  const oy = await save('overhead', { category: 'office_other', label: 'Water of the review', starts_on: M, ends_on: M }); const we = await save('entry', bill({ category: 'office_other', invoice_number: 'W-1', net: '20', vat: '1' })); await save('overhead/bill', { id: oy.body.id, entry_id: we.body.id });
   check('(the month closes)', (await closeMonth(post, get, M)).status === 200); const l0 = (await c0()).late;
+  const ut = await save('overhead/bill', { undo: we.body.id, why: 'made up' }); check('the bill that answered a line of a closed month stays its answer', ut.status === 409 && /is closed/.test(why(ut)), ut);
+  /* Garage work of a month that is closed, typed afterwards. */
+  const v2 = await any('/api/garage/visit', { plate: 'T10002', kind: 'maintenance', work_type: 'ac', garage_id: g.id ?? g.garage?.id, in_at: `${plus(M, 7)}T10:00:00+04:00`, back_at: `${plus(M, 8)}T10:00:00+04:00` }); await any('/api/garage/invoice', { visit_id: v2.id, number: 'G-2', invoice_date: plus(M, 8), total_incl: 500 });
+  const next = ck(await get(`/api/costs/month?month=${first(today)}`), 'garage'); check('garage work typed after its month closed is asked for by the next month, or its cost is in no month and nobody is told', next.state === 'open' && next.may_leave === true && /1 visit that finished in \w+ \d{4}, already closed, has no work line, so its cost is in no month/.test(next.says) && !/No garage visit finished/.test(next.says), next); await any('/api/garage/visit/void', { id: v2.id, why: 'made up' });
   const big = await save('entry', bill({ invoice_number: 'L-2', net: '4000', vat: '200', late: true })); check('a late bill that waits for a second person is not \u201ccounted in a later month\u201d', big.body.needs_second !== false && JSON.stringify((await c0()).late) === JSON.stringify(l0), [l0, (await c0()).late]);
   await save('approve', { id: big.body.id, answer: 'approve' }, 'haseeb'); const l1 = (await c0()).late; const un = await save('reverse', { id: big.body.id, why: 'made up' }); if (un.body.id) await save('approve', { id: un.body.id, answer: 'approve' }, 'haseeb');
   check('\u2026approved it is, and undone it is not', l1.bills === l0.bills + 1 && close(l1.amount, l0.amount + 4200) && JSON.stringify((await c0()).late) === JSON.stringify(l0), [l0, l1, (await c0()).late]);
