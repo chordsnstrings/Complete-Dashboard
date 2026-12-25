@@ -729,15 +729,17 @@ console.log('\nthe Record tab is not four headings and a blank');
    rendered as 92/110/92/92px of whitespace under four headings — literally the
    wall of blanks the operator sent a screenshot of.
 
-   REVERSION THAT PROVES THIS: restore
-   `[jobs.body, val.body, pos.body, tbl.body].forEach((b) => { b.innerHTML = ''; })`
-   in driverrecord.js. All three assertions below fail. */
+   The read comes before the panels now (Stage 5, 2026-12-25): a failed read is
+   one line, and no heading stands over nothing.
+
+   REVERSION THAT PROVES THIS: append any panel before the await in
+   driverrecord.js and the first assertion fails. */
 const recTab = await render('quiet', 'record');
-check('a failed record read puts a reason in every panel it emptied',
-  (recTab.notes.filter((n) => /could not be read/.test(n)).length) >= 5,
+check('a failed record read is one line with its reason, and no heading over nothing',
+  recTab.notes.filter((n) => /weekly record/.test(n)).length === 1 && !/week by week\b.*(Trips|Rank), week by week/i.test(recTab.all),
   `${recTab.notes.length} notes: ${recTab.notes.join(' | ').slice(0, 300)}`);
 check('…and says the failure is not a measurement of the driver',
-  /says nothing either way about what they did/.test(recTab.all), recTab.all.slice(0, 300));
+  /says nothing about what this driver did/.test(recTab.all), recTab.all.slice(0, 300));
 /* REVERSION: drop the `tab === 'record'` branch from emptyWindowNote. The
    banner goes back to asserting the record is intact directly above a strip
    saying the record could not be read. */

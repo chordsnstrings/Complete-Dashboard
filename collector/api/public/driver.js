@@ -1695,7 +1695,7 @@ async function tabQuality(root, id, prof) {
   }
   /* What there is nothing of is one line, and it says measured nothings only. */
   const clean = [];
-  if (!cancels.length && known) clean.push(`No booking was cancelled, declined or missed on ${cd.length ? `any of the ${countOf(cd.length, 'day')} worked` : 'any day'}.`);
+  if (!cancels.length && known && cd.length) clean.push(`No booking was cancelled, declined or missed on any of the ${countOf(cd.length, 'day')} worked.`);
   if (!blind && !harsh.drivingN) clean.push('The tracker raised no harsh event.');
   if (clean.length) root.append(say(clean.join(' ')));
   if (!g.children.length) g.remove(); else if (g.children.length === 1) g.classList.remove('g2');

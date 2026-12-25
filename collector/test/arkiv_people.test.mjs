@@ -477,19 +477,45 @@ if (want('driver-record')) {
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
   {
-    const { ctx, page } = await open('arkiv', 'driver/drv-0/record');
+    const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/record');
     const s = await shape(page);
-    const f = await vfig(page);
-    const order = await page.evaluate(() => { const v = document.querySelector('#view .stack') || document.querySelector('#view');
-      const tabs = [...document.querySelectorAll('#view .tabs')].pop(); const band = document.querySelector('#view .cband');
+    const order = await page.evaluate(() => { const tabs = [...document.querySelectorAll('#view .tabs')].pop(); const band = document.querySelector('#view .cband');
       return tabs && band ? !!(tabs.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING) : false; });
-    check('the grain switch stays first; the verdict is the 00 statement', order && s.vdctIn00, String(order));
-    check('ruling 7: no tile repeats the verdict\'s figure, and the rest of the positions are kept',
-      !Object.values(s.values).includes(f) && ['Position on jobs', 'Gross revenue', 'Position on value', 'Active days', 'Jobs a day'].every((l) => l in s.values || l in s.na),
-      JSON.stringify([f, s.values]));
-    check('no tile toned, none a bare dash; every chart and the period table kept', (await toned(page)).length === 0 && !s.bare.length
-      && ['Jobs done, week by week', 'Gross revenue, week by week', 'Where they stood, week by week', 'Every period on record', 'How to read this'].every((h) => s.heads.includes(h)),
-      JSON.stringify(s.heads));
+    check('the week or month switch stays first; the verdict is the statement', order && s.vdctIn00, String(order));
+    const R = answer('/api/performance/driver');
+    const p = R.periods.find((x) => x.period === R.latest_complete), v = p.judgement.verdict;
+    const all = (await page.textContent('#view')).replace(/\s+/g, ' ');
+    /* The bar says "This month" and the tab reads whole weeks (driver-record
+       2). REVERSION: drop the line under the headline and this fails. */
+    check('the heading names the days it is about, and says the dates chosen above do not reach this tab',
+      /Last whole week: \d+ (?:[A-Z][a-z]{2} )?\u2013 \d+ [A-Z][a-z]{2} \d{4}/.test(all) && new RegExp(`always shows the last ${R.periods.length} weeks, not .This month.`).test(all), all.slice(0, 900));
+    check('the first line is the change in trips, against a usual, with its verdict in words',
+      all.includes(`${p.completed} trips against a usual ${Math.round(v.own_usual)} (${v.split.total > 0 ? '+' : '\u2212'}${Math.round(Math.abs(v.split.total))}), ${v.changed ? (v.direction === 'up' ? 'more' : 'less') + ' than' : 'inside'} their normal swing`), all.slice(0, 900));
+    /* "96th of 108 \u00b7 9th percentile \u00b7 level with 2 others" (driver-record 3). */
+    check('a rank is said once: the share they did better than, and the place behind it', /^(Better than \d+%|Best of \d+|Lowest of \d+)$/.test(s.values['Trips rank'])
+      && !/percentile/.test(all), JSON.stringify(s.values));
+    check('every figure is kept, under its one name', ['Trips Completed', 'Trips rank', 'Gross Revenue', 'Gross Revenue rank', 'Trips per day'].every((l) => l in s.values)
+      && !/Jobs|Value position|w\/c/.test(all), JSON.stringify(s.values));
+    const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="driver-record-table"]'); const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      return { heads: [...t.querySelectorAll('thead th')].map(x), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('.ent-off')?.title || ''])), foot: [...t.querySelectorAll('tfoot td, tfoot th')].map(x) }; });
+    check('the table has a row a week, no blank cell without its reason on hover, and a total', T.rows.length === R.periods.length
+      && T.rows.every((r) => r.every(([t, why]) => t !== '' && (t !== '\u2014' || why.length > 5))) && Number(T.foot[1]) === R.periods.reduce((a, x) => a + x.completed, 0), JSON.stringify([T.heads, T.rows[0], T.foot]));
+    check('no tile toned, none a bare dash; every chart kept', (await toned(page)).length === 0 && !s.bare.length
+      && ['Trips, week by week', 'Gross Revenue, week by week', 'Rank, week by week'].every((h) => s.heads.includes(h)), JSON.stringify(s.heads));
+    await ctx.close();
+  }
+  {
+    /* "0 of 6 completed trips priced" beside AED 1,199.99 (driver-record 1):
+       a missing count was read as nought. With a count, a part is said as a
+       part; with every trip priced, nothing is said against the money. And a
+       Completion Rate no week can give is no column, with its reason. */
+    const part = (q, real) => ({ ...real, periods: real.periods.map((p) => ({ ...p, rates: { ...p.rates, completion: null },
+      ...(p.period === real.latest_complete ? { completed: 6, priced_completed: 4, value: 1199.99 } : {}) })) });
+    const { ctx, page } = await open('arkiv', 'driver/drv-0/record', { fixtures: { '/api/performance/driver': part } });
+    const all = (await page.textContent('#view')).replace(/\s+/g, ' ');
+    check('Gross Revenue says how many of the trips carry a fare, from the answer\u2019s own count', /4 of 6 trips with a fare so far/.test(all) && !/0 of 6/.test(all), all.slice(0, 700));
+    check('a rate no week can give is no column, and the table says why', !(await page.$$eval('[data-panel="driver-record-table"] thead th', (h) => h.map((x) => x.textContent))).some((h) => /Completion/.test(h))
+      && /No Completion Rate: it needs \d+ bookings taken in one week/.test(all));
     await ctx.close();
   }
   {

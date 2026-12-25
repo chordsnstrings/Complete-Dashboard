@@ -564,6 +564,10 @@ export function driverRecord(ctx, pk, { id = null, keys = [] } = {}) {
       offered_only_days: row?.offered_only_days ?? 0,
       intensity: r2(row?.intensity),
       value: row?.value ?? null,
+      /* How many completed trips the value is over. It was left out of this
+         answer, so the page printed "0 of 6 completed trips priced" beside
+         AED 1,199.99 (the UI audit, driver-record 1). */
+      priced_completed: row?.priced_completed ?? 0,
       value_per_job: r2(row?.value_per_job),
       value_coverage: row?.value_coverage ?? null,
       value_rankable: !!row?.value_rankable,
