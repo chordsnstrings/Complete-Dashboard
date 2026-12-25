@@ -79,7 +79,7 @@ async function form(root) {
   if (!mayPaper()) { band.append(note('Your role can read handovers and not record one.', 'warn')); return { title: 'Record a handover' }; }
   let d; try { d = await read('/api/cars/form'); } catch (e) { if (e?.name === 'WithheldError') throw e; band.append(note(`The list of cars could not be read: ${e.message}`, 'err')); return { title: 'Record a handover' }; }
   if (!root.isConnected) return null;
-  const P = panel('The handover', 'Leave a driver empty when the car comes from the office or goes back to it', 'handover-new'); root.append(P.panel); const f = el('div', 'depform g-form g-grid'); P.body.append(f);
+  const P = panel('The handover', 'No driver when the office gives or takes it', 'handover-new'); root.append(P.panel); const f = el('div', 'depform g-form g-grid'); P.body.append(f);
   const A = asked(); const plate = select(f, 'Car', [{ code: '', label: 'Choose a car' }, ...d.cars.filter((c) => !c.left).map((c) => ({ code: c.plate, label: `${c.plate}${c.name ? `, ${c.name}` : ''}` }))], { key: 'plate', value: A.get('plate') || '' });
   const when = input(f, 'Date and time', { type: 'datetime-local', key: 'when', value: localBox() });
   const from = personField(f, 'Given by', { key: 'from' }); const to = personField(f, 'Taken by', { key: 'to' }); from.fill(A.get('from')); to.fill(A.get('to'));

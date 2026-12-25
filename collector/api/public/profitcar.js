@@ -89,8 +89,11 @@ export async function renderProfitCar(root) {
 
   /* ── what stands out ────────────────────────────────────────────────── */
   const out = standsOut(rows, d); if (out.length) { const S = panel('What stands out', null, 'pc-out'); root.append(S.panel); const ul = el('ul', 'c-checks'); ul.innerHTML = out.map((x) => `<li class="look" data-fx="keep">${x}</li>`).join(''); S.body.append(ul); }
-  const gaps = new Map(); for (const c of cars) for (const l of c.lines) if (!['gross_profit', 'profit', 'net'].includes(l.key) && (l.value == null || l.state === 'incomplete')) { const g = gaps.get(l.label) || { n: 0, why: l.absent_reason || l.state_text }; g.n += 1; gaps.set(l.label, g); }
-  absenceBand(root, [...gaps].sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([label, g], i) => ({ label, fig: countOf(g.n, 'car'), why: cap1(plainDays(g.why || 'a part of it is not recorded')), hl: i === 0 })), { name: '\u2020 What is still missing', note: 'By the line it belongs to' });
+  const gaps = new Map(); for (const c of cars) for (const l of c.lines) if (!['gross_profit', 'profit', 'net'].includes(l.key) && (l.value == null || l.state === 'incomplete')) { const g = gaps.get(l.label) || { n: 0, why: new Map() }; const w = l.absent_reason || l.state_text || 'a part of it is not recorded'; g.n += 1; g.why.set(w, (g.why.get(w) || 0) + 1); gaps.set(l.label, g); }
+  /* The reason that holds for most of them, with its own count when another
+     reason holds for the rest: one car's reason was printed under all five. */
+  const mostly = (g) => { const [w, n] = [...g.why].sort((a, b) => b[1] - a[1])[0]; return n === g.n ? cap1(plainDays(w)) : `${countOf(n, 'car')}: ${plainDays(w)}`; };
+  absenceBand(root, [...gaps].sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([label, g], i) => ({ label, fig: countOf(g.n, 'car'), why: mostly(g), hl: i === 0 })), { name: '\u2020 What is still missing', note: 'By the line it belongs to' });
   pageFoot({ basis: 'Every platform, whatever is chosen above. A month\u2019s bill is spread over the days it covers. A car that joined or left part-way carries only its own days.' }, root);
 }
 function standsOut(rows, d) {

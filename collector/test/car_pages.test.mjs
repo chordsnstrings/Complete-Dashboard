@@ -20,6 +20,8 @@
      recordcar.js, `order` out of the sheet's map → a month-first list is read
        as day first: "with the date read the way it was confirmed";
      profitcar.js, the not-placed column out → "a cost on no car is a line";
+     profitcar.js, the count out of the reason under a gap → "the reason shown
+       says how many it holds for";
      profitcar.js, `.month` out of the first line → "the first line names the
        month it is about". */
 import { PGlite } from '@electric-sql/pglite';
@@ -139,6 +141,9 @@ console.log('profit per car');
      profit yet", because a month in this answer is a row and not a name. */
   check('the first line names the month it is about', w.includes(`${monthName(M)}: no car shows a profit yet`), w.slice(0, 700));
   check('a line nobody recorded is a dash on the cars too, never AED 0.00', p.columns.find((c) => c.key === 'insurance').cars === null && !/Insurance AED 0\.00/.test(await words(P('pc-adds'))), await words(P('pc-adds')));
+  const gap = new Map(); for (const c of p.cars) for (const l of c.lines) if (!['gross_profit', 'profit', 'net'].includes(l.key) && (l.value == null || l.state === 'incomplete')) { const m = gap.get(l.label) || new Map(); const r = l.absent_reason || l.state_text; m.set(r, (m.get(r) || 0) + 1); gap.set(l.label, m); }
+  const mixed = [...gap.values()].filter((m) => m.size > 1).map((m) => [...m].sort((x, y) => y[1] - x[1])[0]); const flat = w.replace(/\s+/g, ' ').toLowerCase();
+  check('where the cars miss a line for different reasons, the reason shown says how many it holds for', mixed.length > 0 && mixed.every(([r, n]) => flat.includes(`${n} ${n === 1 ? 'car' : 'cars'}: ${r.slice(0, 20).toLowerCase()}`)), [mixed, flat.slice(flat.indexOf('what is still missing'), flat.indexOf('what is still missing') + 700)]);
   check('every car has its row', p.cars.every((c) => (w.includes(c.plate))), w.slice(0, 900)); await shot(page, 'profit-car');
   const adds = await words(P('pc-adds')); const ch = p.columns.find((c) => c.key === 'charging'); check('a cost on no car is a line, and the three add up to the company', Math.abs(ch.cars + ch.other_plates + ch.not_placed - ch.company) < 0.005 && ch.not_placed === -1 && /NOT PLACED ON ANY CAR/i.test(adds) && /Charging −AED 29\.00 −AED 1\.00 −AED 30\.00/.test(adds), adds);
   check('no car shows a profit while driver pay is not worked out car by car', p.cars.every((c) => c.lines.find((l) => l.key === 'profit').value === null) && /driver/i.test(w), w.slice(0, 600));

@@ -185,10 +185,10 @@ const VIEWS = [
      left (docs/MASTER-PLAN.md Stage 7), one car or one spreadsheet of all. */
   { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet' },
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof' },
+  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance' },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for' },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there' },
   { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue' },
-  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet' },
@@ -226,7 +226,7 @@ const VIEWS = [
   { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back' },
   { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice' },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them' },
-  { id: 'handover', label: 'Handover', ic: '⇋', sec: 'Fleet', sub: 'Who gave which car to whom, when, its kilometres and its marks, signed by both' },
+  { id: 'handover', label: 'Handover', ic: '⇋', sec: 'Fleet', sub: 'Who gave which car to whom, when, its km and its marks, signed by both' },
   { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Which drivers and cars cannot legally work today, and which papers run out next' },
   { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults' },
   /* Asked for as "a tab on fleet with the vehicles numbers active on uber but
