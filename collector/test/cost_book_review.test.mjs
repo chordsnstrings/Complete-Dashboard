@@ -3,11 +3,13 @@
    ─────────────────────────────────────────────────────────────────────────
    The cost book was read by somebody who had not written it, looking for a
    Gross Profit printed from a part, a line accepted twice, and a closed month
-   that moves. Every check below failed on the code as it was handed over
-   (commit 3db37a5) and is named by what a manager would have read. Made-up
-   people, plates, suppliers and garages only.
+   that moves. Each check is named by what a manager would have read. This file
+   run on the code as it was handed over (commit 3db37a5): 7 passed, 29 failed;
+   the 7 say that what was right still works. Made-up people, plates, suppliers
+   and garages only.
 
-   REVERSIONS, each run 2026-12-25, seen failing here, then put back:
+   REVERSIONS, each run alone on 2026-12-25, seen failing here, then put back
+   (1e, 3c and 4f were seen failing on 3db37a5 only):
      cost_statement.js payEntries judged over the whole window again → 1a, 1b;
      cost_statement.js `missing` out of payLine's last answer → 1c, 1d;
      cost_statement.js the `waiting` test out of salikLine → 2a;
@@ -27,6 +29,7 @@
        `at_most: true` back → 4h;
      schema_v157.sql `refused_by IS NULL` out of the unique index → 5a;
      cost_routes.js the waiting undoing not turned down in replaceTotals → 5b;
+     cost_routes.js the `less` sentence out of salik/withdraw → 5c;
      where_money_routes.js sumOf back to a plain sum → 6a;
      cache.js the garage invoices out of the salt → 6b. */
 import { PGlite } from '@electric-sql/pglite';
@@ -221,6 +224,8 @@ console.log('\n5. an undoing that was turned down');
   const w = await world(); const t = await w.monthly(M, [{ category: 'salik_total', fleet_id: 'ecosine', amount: '2000', ...NP }]); const id = t.body.saved[0].id;
   await w.save('approve', { id, answer: 'approve' }, 'haseeb'); const u = await w.save('reverse', { id, why: 'a statement is coming' });
   const st = await w.salik([`${M},08:01:00,Gate A,T10001,25.00`], { stated_total: '25' }); const l = cor(await w.statement(M, E, '&fleet=ecosine'), 'salik_paid');
+  const out = await w.save('salik/withdraw', { id: st.body.id, why: 'made up for a test' });
+  check('5c. taking out the statement that replaced a typed total says Salik is not complete now', /not complete without it/.test(out.body?.sentence || ''), out);
   check('5b. a statement replaces a typed total whose undoing still waits for a second person', u.body.needs_second === true && st.status === 200 && close(l.value, -25), [u, st, l]);
 }
 

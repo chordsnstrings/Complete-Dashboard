@@ -746,7 +746,11 @@ export function costRoutes(app, { q, wrap, tx }) {
     const [later] = await tq(`SELECT file_name FROM statement_import WHERE kind = 'salik' AND account = $1 AND id > $2 AND status IN ('ok', 'waiting') AND lines_repeated >= 0 AND covers_from <= $4::date AND covers_to >= $3::date ORDER BY id DESC LIMIT 1`, [i.account, i.id, i.a, i.z]);
     if (later) clash(`"${later.file_name}" was loaded after it and covers some of the same days. Take that one out first.`);
     await endImport(tq, i, 'withdrawn', by, why);
-    return { id: Number(i.id), sentence: `"${i.file_name}" is taken out. Its crossings count in nothing, and it can be loaded again.` };
+    /* A typed total it replaced was undone when it was loaded and does not come
+       back by itself: Salik was then missing and nothing said so. */
+    const st = await costStatement(tq, { from: `${i.a.slice(0, 7)}-01`, to: monthEnd(`${i.z.slice(0, 7)}-01`), fleet: i.fleet_id });
+    const less = i.status === 'ok' && st.cost_of_revenue.find((l) => l.key === 'salik_paid').state !== 'complete';
+    return { id: Number(i.id), sentence: `"${i.file_name}" is taken out. Its crossings count in nothing, and it can be loaded again.${less ? ' Salik for those dates is not complete without it: load the right statement, or type the month\u2019s total.' : ''}` };
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
