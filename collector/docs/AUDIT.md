@@ -3708,6 +3708,12 @@ The audit's list was worked issue by issue in the copies, and each report was ch
 | 4 | 42 | all but known places | nobody has given the pins of the yards and staff housing |
 | Side | 268 | all but the parts named below | sign-in before an upload or an answer (security, postponed); an expected start time (no rota is held); a holiday list; offers from Uber and the hotels |
 
+**The whole joined product, 2026-12-25, on the practice server:** 157 routes drawn at 1500 and 390 px in light and in dark
+(628 drawings) and every figure compared with the answer it came from at 1440 and 412 px. Nothing real was found. What the
+tools listed, and why it stands: the driver photos of the made-up data cannot load here (87 of the "errors"); a heat map's
+see-through shade is read as a colour of its own (joiners, below target); online hours has twenty rows because twenty hours
+of the day had passed; Today's Top drivers is a month beside `/api/day`'s one day.
+
 Looked at in the browser on the practice server at 1500, 820 and 390 px, light and dark. **Not looked at on production:**
 the pages read answers the live server does not give yet. After the deploy: every row of FIX-STATUS AUTO-AB's table of
 moved figures, then the whole sweep.
