@@ -107,7 +107,7 @@ export async function renderIncome(root) {
     `${DEF[T.COST_OF_REVENUE]} A cost FleetMirror does not hold reads — with the reason, never AED 0.00.`, 'income-cost');
   const crows = [
     { line: T.NET_REVENUE, value: aed(d.net_revenue), why: d.net_revenue_absent_reason || '', kind: 'total' },
-    ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : ''}${aed(l.value)}`,
+    ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`,
       why: l.value == null ? l.absent_reason : (l.note || ''), kind: 'line' })),
     ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
       why: DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),

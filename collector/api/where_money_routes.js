@@ -987,10 +987,30 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
            (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
       FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
        AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
+    /* ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by the company-system
+       audit). This line was whatever entries existed, so the first salary
+       typed for one driver would have read as the month's whole driver pay,
+       and Gross Profit would have taken it at its word. Everybody who
+       completed a booking in these dates is a person payroll has to answer
+       for: until each has an entry the sum is "at least", it says how many
+       are in, and Gross Profit stays absent. A driver on two platforms is one
+       person; an account placed on nobody counts as one it cannot tick off. */
+    const [w] = Number(s?.n) ? await q(`WITH drove AS (
+        SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
+          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
+         WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
+      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+          AND effective_on BETWEEN $1::date AND $2::date)
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
+    const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
     out.driver_pay = !Number(s?.ever)
       ? { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' }
       : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Salary' }
-        : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Salary` };
+        : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), drivers: Number(w?.drove) || 0, recorded_for: Number(w?.in_payroll) || 0,
+          ...(short ? { at_least: true, incomplete: true } : {}),
+          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Salary`
+            + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
   }
   out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };
   return out;
@@ -1018,10 +1038,12 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const sumOf = (f) => (by.length ? r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)) : 0);
   const net = top.earned ?? null;
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
-  const missing = lines.filter((l) => l.value == null);
-  const cost = missing.length === lines.length ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
+  /* A line that is only part of its cost is no more a basis for a profit than
+     one that is absent, and is named as such. */
+  const missing = lines.filter((l) => l.value == null || l.incomplete);
+  const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
-    : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not measured, so Gross Profit is not either` }
+    : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not ${missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so Gross Profit is not either` }
       : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
   return {
     from, to, platform, fleet,
@@ -1030,7 +1052,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     platform_commission: top.fees ?? null,
     tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
     net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
-    cost_of_revenue: { lines, total: cost, partial: missing.length > 0 && missing.length < lines.length },
+    cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
     /* What CAN be measured below Net Revenue today: Net Revenue less the
        charging cost. Salik paid has no feed, so Gross Profit itself waits on
        it and on driver pay (RD3); this subtotal is named for what it is. */

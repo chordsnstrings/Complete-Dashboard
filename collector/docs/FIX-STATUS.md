@@ -9057,7 +9057,7 @@ decisions RD1–RD6); this entry is R1.
 and five values, the headline "Net earnings" (`fleetIncome().accounted`) mixed-basis — Uber after its fee beside
 Bolt, Yango and the hotel before commission — and no page answering "did we make money?".
 
-**Built (on branch, NOT deployed):**
+**Built:**
 - `whereStatement()` (api/where_money_routes.js): the fleet statement as one function; Where the money is and the
   Income Statement both call it, so Net Revenue is one figure by construction (`topOnly` skips the cash places).
 - `GET /api/finance/income-statement`: Gross Revenue, Platform Commission (Uber's with its VAT parts), Tips, Tolls,
@@ -9089,13 +9089,13 @@ missing cost; a fleet filter). test/income_page.test.mjs (new) 15/0 in a browser
 order, a column per platform, the cost lines, no retired label, classic, 390 px. test/terms.test.mjs (new) 25/0, and
 putting "Earned" back on Where the money is fails it.
 
-**Not deployed.**
+**DEPLOYED 2026-12-25** in PR 101 (`f039b83`); proved on production in DEPLOY101 below.
 
 ## CLS – The Classic screen removed (2026-12-25)
 
 **Asked:** the operator, 2026-12-25: "Remove classic screen".
 
-**Built (on branch, NOT deployed), step 1 — Classic unreachable:**
+**Built, step 1 — Classic unreachable:**
 - `api/public/index.html` stamps `data-skin="arkiv"` for every reader before the first paint and removes the stored
   `fleet.skin` / `fleet.skin.phone`; `?skin=` is no longer read.
 - The account page's Look panel is gone (`api/public/account.js`), and with it `setLook` and `inChosenLook`
@@ -9127,14 +9127,14 @@ putting "Earned" back on Where the money is fails it.
 
 **Step 2, not started:** the dead Classic branches in the modules (docs/REVAMP-PLAN.md RC).
 
-**Not deployed.**
+**DEPLOYED 2026-12-25** in PR 101 (`f039b83`); proved on production in DEPLOY101 below.
 
 ## RD1 and FEEDS-GREEN – two operator decisions applied (2026-12-25)
 
 **Asked:** the operator, 2026-12-25: "feeds page: yes, new look green for positive" and "charging costs should
 include VAT and VAT gets paid to the govt."
 
-**Built (on branch, NOT deployed):**
+**Built:**
 - **Charging cost includes VAT** (`readCostOfRevenue`, api/where_money_routes.js): the Income Statement's Charging
   cost is `sum(cost_incl_vat)` over the sessions that delivered energy, with `excl_vat` and `vat` beside it and the
   note "including VAT (AED X before VAT + AED Y VAT, paid to the government)". It now agrees with the Charging page
@@ -9147,5 +9147,45 @@ include VAT and VAT gets paid to the govt."
   4.8:1 on the dark. The count tiles stay untoned, as the 00 band's rule has it. Proved: test/vehicle_feeds_page
   (positive chips back to plain → 4 checks fail).
 
-**Not deployed.**
+**DEPLOYED 2026-12-25** in PR 101 (`f039b83`); proved on production in DEPLOY101 below.
+
+## DEPLOY101 – REV1, CLS step 1, RD1 and FEEDS-GREEN on production (2026-12-25)
+
+PR 101 squash-merged as `f039b83` and deployed at about 05:10 UTC on the operator's word ("deploy when ready").
+`/api/health` names `f039b83`, frontend `fleet-302eef536d57`.
+
+**Proved on production** (read-only; the API at its own origin, the screens through bin/prod-mirror.mjs):
+- **One Net Revenue.** 1–24 December: the Income Statement and Where the money is both say AED 824,182.53 (Gross
+  Revenue 1,036,963.13, Platform Commission −256,445.46). On screen, This month: AED 827,151.86 on the Income
+  Statement, Fleet activity, Money in and out and Where the money is alike.
+- **Charging includes VAT.** 1–24 December: −81,842.62 = 77,945.39 + 3,897.23 VAT (5.0%), 2,592 sessions; the page
+  prints both parts and "paid to the government".
+- **Gross Profit** is absent, naming driver pay and the Salik the fleet pays.
+- **Classic is gone.** `?skin=classic` and a stored Classic choice both open on Arkiv, and the stored key is
+  removed; the account page has no Look switch.
+- **#feeds.** "receiving" is --sem-pos and "not receiving" --sem-neg, in light and dark (screenshots of the row).
+- **Driver page.** Earnings runs Gross Revenue, Platform Commission, Tips, Tolls (Salik), Net Revenue; no retired
+  label on either tab; nothing thrown.
+
+## XLS, PAY1 and the sweep's first findings (2026-12-25)
+
+**Found by** the whole-product sweep after PR 101 and by the company-system audit.
+
+- **XLS – a large Excel file could exhaust the API's memory.** `GET /api/export/money.xlsx` over a year coincided
+  with the API restarting at 05:42:14 UTC (about a minute). The platform keeps no crash log to read back, so the
+  cause is from a reproduction: src/xlsx_write.js held every row as text until the end, and under production's own
+  `--max-old-space-size=320` 120,000 rows died "heap out of memory". A synthetic year at this fleet's size (41,000
+  cash trips, 110 drivers) through the real builder peaked at **212 MB of heap before, 61 MB after**, same rows, same
+  2.6 MB file. Now each 1,000 rows are deflated as they are written, and api/money_workbook.js hands the event loop
+  back between batches. Proved: test/xlsx_write 40/0 (the seam at 999/1,000/1,001/2,500 rows, an independent ZIP
+  reader and openpyxl, 120,000 rows inside 96 MB), money_workbook 61/0, export_watermark 23/0, wage_sheet_preview
+  33/0, class_targets 55/0, lowperf 107/0, target_month 60/0.
+- **PAY1 – one salary read as the whole month's driver pay** on the Income Statement. The line now counts the
+  drivers who completed a booking in the dates against those with a salary entry: until all are in it is "at least",
+  says how many are, and Gross Profit stays absent. Proved: where_money 145/0 (three new checks).
+- **bin/page-audit.mjs** asks for a file download only over 31 days or less, and stops the moment the API restarts.
+- **#driver, Time by area** listed 15 areas and did not say it had cut the rest; it does now (bin/slice-audit.mjs).
+  Its other finding, #where's 200 drivers, is a false alarm: the page says so under the table.
+
+**Written on branch, NOT DEPLOYED.**
 

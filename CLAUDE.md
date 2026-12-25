@@ -23,6 +23,8 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/README.md` | What each source gives, how to run the collector locally. |
 | `collector/docs/DRIVER-CATEGORY-PLAN.md` | Driver category (Company · New/Commissioned/Fixed Salary, Investor, Cancelled) and Tier A/B/C: the agreed plan, and what each phase built (FIX-STATUS DCT and TIER). |
 | `collector/docs/WHERE-THE-MONEY-PLAN.md` | "Where the money is": the plan for the fleet money page, the driver Money and Earnings tabs and recording hand-ins — what was measured first, the phases, and the operator's open decisions (D1–D7). |
+| `collector/docs/COMPANY-SYSTEM-PLAN.md` | One app that runs the whole company: every cost attributed to a driver, vehicle management, live driver salary with the operator's share bands, how each input is kept right, phases C0–C9 and the open questions (P1–P13, decisions 1–11). A PLAN: nothing is built until the operator approves it. |
+| `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime. Ruled by the operator, not built; phase C6 of the company plan. |
 | `collector/docs/REVAMP-PLAN.md` | The revamp: one vocabulary (api/public/terms.js), one number per idea, the Income Statement; phases R1–R9 and the operator's decisions RD1–RD6. Read before renaming any figure. |
 | `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |
@@ -96,6 +98,24 @@ most a few characters of one in any report.
 modal filled. The production API caches — always append `&_=$RANDOM`.
 
 ## Verifying
+
+**Test extremely comprehensively.** The operator, 2026-12-25: "be extremely comprehensive when you test. this will
+allow us to create complete system. remember that." Each edit is still checked with its own suites as it is made;
+at every milestone — before a PR is called ready, and after every deploy — the WHOLE product is tested, not only
+the screens a change touched:
+- the full suite once, browser included (`node test/run-all.mjs --jobs=2`), every failure either fixed or shown to
+  fail on the commit before the work began (COVERAGE trap: not the last commit — the one before everything
+  unshipped);
+- every revert proof: take the fix out, watch its test fail, put it back;
+- after a deploy, production itself, read-only, through `bin/prod-mirror.mjs` (:8200) for the browser and the
+  production origin for the API: `bin/render-audit.mjs` on every page at desktop, tablet and phone widths, light
+  AND dark (`THEME=dark`), and in the phone shell (`UI=phone`); `bin/numbers-audit.mjs` (every figure against the
+  API answer the page was sent) at phone and desktop width; `bin/page-audit.mjs` (every endpoint behind every view,
+  five windows); `bin/live-audit.mjs` (the suite's invariants on the live database); `bin/link-audit.mjs`;
+  `bin/slice-audit.mjs`; nothing thrown in the console; screenshots of every changed screen. Gently: watch
+  `/api/health` `started_at` and stop if it changes; long windows and downloads only outside Dubai's working day;
+- each finding written down where it belongs (AUDIT.md, FIX-STATUS, the fix list) and either fixed or reported
+  with the evidence — never left in a log.
 
 ```bash
 cd collector

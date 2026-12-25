@@ -48,6 +48,12 @@ export const EVERY_TRIP_MAX_DAYS = 31;
    the drivers and the days, not the trips, and a year is what a supervisor or
    an accountant asks for; past it the file is refused with the reason. */
 export const MAX_DAYS = 366;
+/* A year's file is tens of thousands of rows written in one go, and Node
+   serves nobody else while it writes. Between every batch the loop is handed
+   back, so the health probe and every other reader are answered while one
+   person's download builds (the outage of 2026-12-25, src/xlsx_write.js). */
+const BREATHE_EVERY = 1000;
+const breathe = () => new Promise((ok) => { setImmediate(ok); });
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel', fms: 'FMS' };
 const FLEET = { ecosine: 'Ecosine', egari: 'Egari' };
@@ -637,7 +643,9 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   ['date', 'text', 'text', 'int', 'money', 'money', 'money', 'money', 'money', 'money', 'int']);
   const pdRows = [...byPersonDay.values()].sort((a, b) => a.e.name.localeCompare(b.e.name) || a.e.key.localeCompare(b.e.key) || a.day.localeCompare(b.day));
   const running = new Map();
+  let n = 0;
   for (const d of pdRows) {
+    if (++n % BREATHE_EVERY === 0) await breathe();
     /* The card part of THIS day's cash fares (null where it cannot be
        known: the day is then at most, as the person's row says). */
     const net = d.cash - (d.card || 0) + d.advanced - d.handedIn;
@@ -657,6 +665,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     bolt_price: 'Bolt’s price — at most: a cash discount Bolt did not report would come off',
     unvalued: 'not priced yet' };
   for (const t of cashRows) {
+    if (++n % BREATHE_EVERY === 0) await breathe();
     ct.row([t.at, h('ID', nameOf(t.who)), plat(t.platform), fleetName(t.fleet_id), h('VEH', t.plate),
       h('CASH', r2(t.cash_amount)), HOW[t.cash_basis] || t.cash_basis, h('REV', r2(t.fare)), t.external_id]);
   }
@@ -775,6 +784,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
       'Cash collected (AED)', 'Commission (AED)', 'Tips (AED)', 'Taxes (AED)', 'To the bank (AED)', 'Closing (AED)'],
     ['date', 'text', 'text', 'text', 'money', 'money', 'money', 'money', 'money', 'money', 'money', 'money', 'money']);
     for (const s of statements) {
+      if (++n % BREATHE_EVERY === 0) await breathe();
       ps.row([s.day, plat(s.platform), fleetName(s.fleet_id),
         s.basis === 'statement' ? 'the platform’s statement' : 'summed from the platform’s dated rows',
         ...['opening_balance', 'earnings', 'refunds_expenses', 'cash_collected', 'commission', 'tips', 'taxes',
@@ -798,6 +808,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
       'Cash taken (AED)', 'Km', 'Trip id'],
     ['datetime', 'text', 'text', 'text', 'text', 'text', 'text', 'text', 'money', 'money', 'num1', 'text']);
     for (const t of trips) {
+      if (++n % BREATHE_EVERY === 0) await breathe();
       const e = who.get(keyOf(t.platform, t.acct));
       et.row([t.at, h('ID', e ? nameOf(e) : t.driver_name), plat(t.platform), fleetName(t.fleet_id), h('VEH', t.plate),
         t.product || '', t.payment_type || '', t.outcome || '', h('REV', t.has_fare ? r2(t.price) : null),

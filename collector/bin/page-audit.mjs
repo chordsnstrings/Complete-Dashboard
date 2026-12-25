@@ -302,13 +302,41 @@ const barren = (j) => j == null || emptiness(j) != null
   || (Array.isArray(j) && !j.length);
 const bodies = new Map();           // `${view}|${W}` -> Map(path -> json)
 
+/* THIS TOOL TOOK PRODUCTION DOWN ONCE (2026-12-25, 05:42 UTC, about a minute,
+   in Dubai's working day): the year's money workbook ran the API out of heap
+   (src/xlsx_write.js says how it was fixed). An audit must not be the thing
+   that breaks what it audits, so:
+     · a file download is asked for only over a month or less — a longer one is
+       a workload, not a page — and the ones left out are counted, by window;
+     · the API's own start time is read before every view, and the moment it
+       changes the run stops and names the view it had just finished. */
+const wide = (w) => w === 'all' || Number(w) > 31;
+const bootedAt = async () => {
+  try { return (await (await fetch(`${B}/api/health?_=${Math.random()}`)).json())?.started_at ?? null; } catch { return null; }
+};
+const booted = await bootedAt();
+let before = 'the start';
+async function stillUp(view, W) {
+  const now = await bootedAt();
+  if (booted && now !== booted) {
+    console.error(`\nSTOPPED: the API ${now ? `restarted (up since ${now}, was ${booted})` : 'stopped answering /api/health'} during or just after ${before}. `
+      + `Nothing after ${view} in the ${W} window was asked. Find out why before running this again.`);
+    process.exit(3);
+  }
+  before = `${view} (${W})`;
+}
+let exportsLeftOut = 0;
+
 const byWindow = [];
 for (const W of WINDOWS) {
 WIN = windowQs(W);
 const report = [];
 for (const view of VIEWS) {
+  await stillUp(view, W);
   const { text, delegates, resolved } = sourceFor(view);
-  const all = paths(text);
+  const every = paths(text);
+  const all = wide(W) ? every.filter((p) => !/^\/api\/export\//.test(p)) : every;
+  exportsLeftOut += every.length - all.length;
   /* Excluded because calling them has an effect, not because they are hard.
      `/api/settings/*` holds credential writes and the run trigger, and every
      `/api/probe/<provider>/<surface>` reaches out to a provider on request.
@@ -623,4 +651,5 @@ if (NARROW !== WIDE) {
 
 const totalBad = byWindow.reduce((a, w) => a + w.bad, 0);
 console.log(`\n${byWindow.length} windows, ${byWindow.reduce((a, w) => a + w.calls, 0)} calls, ${totalBad} failing`);
+if (exportsLeftOut) console.log(`${exportsLeftOut} file downloads were not asked for: this tool asks for one only over 31 days or less`);
 process.exit(totalBad ? 1 : 0);
