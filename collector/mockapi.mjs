@@ -34,6 +34,7 @@ import { hoursOf, withPeople } from './api/target_hours.js';
 import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
 import { lowperfWorkbookOf, watchWorkbookOf } from './api/lowperf_workbook.js';
+import { readProbe } from './src/provider_fields.js';
 import { cabmanSeat } from './api/feed_routes.js';
 /* The Airport page's response is built by the route's own pure half, from
    the REAL OpenSky arrivals of 2026-11-15 (test/fixtures/opensky/), shifted a
@@ -5356,44 +5357,52 @@ app.get('/api/analyst/rules', (_, r) => r.json({
 }));
 
 
+/* The daily check's rows as the collector stores them (made-up values), read
+   by the server's own readProbe: whether each answered, and where every field
+   ends up, are decided once. The three readings that were wrong on production
+   on 2026-12-25 are here: a refusal inside a 200, a connection that timed out,
+   and Yango's ledger, whose fields we store under other names. */
 app.get('/api/probe/results', (_, r) => {
-  const f = (key, fill, distinct, values, type = 'string') => ({ key, type, fill_pct: fill, distinct_seen: distinct, values });
-  const surfaces = [
-    { provider: 'uber', surface: 'drivers', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['driverInformation', 'paginationResult'], note: 'OAuth REST',
-      fields: [f('driverId', 100, 50, null), f('email', 100, 50, null), f('firstName', 100, 48, null),
-        f('phoneNumber.countryCode', 100, 1, ['+971']), f('status', 100, 3, ['ACTIVE', 'WAITLIST', 'INACTIVE'])],
-      unmapped: ['driverIdEncrypted', 'phoneNumber.countryCode'] },
-    { provider: 'uber', surface: 'driver-actions', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['driverStatusOverviews'], note: 'OAuth REST',
-      fields: [f('onboardingStatus', 100, 4, ['ONBOARDING_STATUS_ACTIVE', 'ONBOARDING_STATUS_WAITLIST', 'ONBOARDING_STATUS_INACTIVE', 'ONBOARDING_STATUS_PENDING']),
-        f('vehicleInfo.licensePlate', 100, 40, null), f('statusEntries', 52, 1, [null])],
-      unmapped: ['onboardingStatus', 'statusEntries'] },
-    { provider: 'uber', surface: 'trip-report-session', ok: false, http_status: null, record_count: null,
-      top_keys: null, fields: null, unmapped: null,
-      note: 'The trip export needs a supplier.uber.com session cookie, which expires and has to be re-pasted',
-      error: 'Error: UBER_WEB_COOKIE not set (session expired?)' },
-    { provider: 'hotel', surface: 'trip-report', ok: true, http_status: 200, record_count: 135,
-      top_keys: ['data'], note: 'the bookings themselves',
-      fields: [f('paymentMethod', 100, 8, ['cash-driver', 'pos-driver', 'room-charge', 'posted-for-salary', 'hotel-charge', 'cash-supervisor', 'pos-supervisor', 'foc-complimentary']),
-        f('tripZone', 56, 2, ['inside-dubai', 'outside-dubai']), f('type', 100, 3, ['pick_and_drop', 'drop_off', 'hourly']),
-        f('overRun', 100, 2, ['false', 'true']), f('driverStartLat', 97, 654, null), f('roomNumber', 13, 139, null)],
-      unmapped: ['roomNumber', 'tripPurpose', 'stops', 'hotelOperator'] },
-    { provider: 'fms', surface: 'ecosine:GetAlertData', ok: true, http_status: 200, record_count: 220,
-      top_keys: ['Data'], note: 'harsh-driving and power events',
-      fields: [f('Alert Name', 100, 5, ['Harsh Acceleration', 'Harsh Brake', 'Main Power Lost', 'Overspeed', 'Idle']),
-        f('Start Location', 98, 573, null), f('Plate No', 100, 52, null)],
-      unmapped: ['Start Location'] },
-    { provider: 'yango', surface: 'transactions/park/list', ok: true, http_status: 200, record_count: 50,
-      top_keys: ['transactions', 'cursor'], note: 'the park ledger',
-      fields: [f('category_id', 100, 6, ['platform_commission', 'cash_collected', 'partner_service_manual', 'tip', 'fee', 'bonus']),
-        f('amount', 100, 44, null), f('event_at', 100, 50, null)],
-      unmapped: ['category_id', 'event_at'] },
-  ].map((s) => ({ ...s, unmapped_n: s.unmapped ? s.unmapped.length : null,
-    probed_at: new Date(Date.now() - 3600e3).toISOString(), error: s.error || null }));
-  r.json({ surfaces, last_probe: new Date(Date.now() - 3600e3).toISOString(),
-    failing: surfaces.filter((s) => !s.ok).map((s) => ({ provider: s.provider, surface: s.surface, error: s.error })),
-    note: 'Each surface here is one the collectors already call, with the same credentials and the same read-only verb.' });
+  const f = (key, fill, distinct, values, type = 'string') => ({ key, type, fill_pct: fill, distinct_seen: distinct, distinct_capped: !values && type !== 'array', values });
+  const err = (code, hint, msg) => [f('code', 100, 1, [code]), f('error_hint', 100, 1, [hint]), f('message', 100, 1, [msg])];
+  const row = (provider, surface, status, n, fields, x = {}) => ({ provider, surface, ok: status != null && status < 300, http_status: status, record_count: status == null ? null : n,
+    described_n: status == null ? null : Math.min(n, 300), top_keys: null, fields, unmapped: null, error: status != null && status >= 300 ? `HTTP ${status}` : null, note: null, probed_at: new Date(Date.now() - 3600e3).toISOString(), ...x });
+  const refusedBolt = err('503', 'COMPANIES_NOT_ALLOWED', 'NOT_AUTHORIZED');
+  const NF = [f('error', 100, 1, ['Not Found']), f('statusCode', 100, 1, ['404'])];
+  const down = { error: 'TypeError: fetch failed (UND_ERR_CONNECT_TIMEOUT) https://cabman.example/GetIVDData' };
+  r.json(readProbe([
+    row('uber', 'drivers', 200, 50, [f('driverId', 100, 50, null), f('driverIdEncrypted', 100, 50, null), f('email', 100, 50, null), f('firstName', 100, 48, null),
+      f('lastName', 100, 49, null), f('phoneNumber.countryCode', 100, 1, ['+971']), f('phoneNumber.number', 100, 50, null)]),
+    row('uber', 'driver-actions', 200, 50, [f('driverInfo.driverUuid', 100, 50, null), f('driverInfo.firstName', 100, 2, ['Test', 'Sample']),
+      f('onboardingStatus', 100, 4, ['ONBOARDING_STATUS_ACTIVE', 'ONBOARDING_STATUS_WAITLIST', 'ONBOARDING_STATUS_INACTIVE', 'ONBOARDING_STATUS_PENDING']),
+      f('vehicleInfo.licensePlate', 100, 40, null), f('statusEntries', 52, 0, null, 'array')]),
+    row('uber', 'earner-payments', 200, 50, [f('earnerInfo.uuid', 100, 50, null), f('paymentBreakdowns', 100, 0, null, 'array')]),
+    row('uber', 'transactions', 200, 5, [f('transactionInfo.breakDowns', 100, 0, null, 'array'), f('transactionInfo.tripUuid', 100, 5, null), f('transactionInfo.description', 100, 2, ['trip completed order', 'tip'])]),
+    row('uber', 'trip-report-session', null, null, null, { error: 'Error: UBER_WEB_COOKIE not set (session expired?)' }),
+    row('uber', 'cash-block-scope:ecosine', 200, 2, [f('asked', 100, 1, ['cash_block.read']), f('granted', 100, 1, ['no']), f('uber_said', 100, 1, ['invalid_scope'])]),
+    row('uber', 'earner-history:present', 200, 10, [f('money', 100, 1, ['yes'])]),
+    row('uber', 'earner-history:missing', 200, 0, []),
+    row('hotel', 'trip-report', 200, 135, [f('cost', 100, 60, null, 'number'), f('platformFees', 100, 31, null, 'number'), f('netEarnings', 100, 58, null, 'number'),
+      f('paymentMethod', 100, 8, ['cash-driver', 'pos-driver', 'room-charge', 'posted-for-salary', 'hotel-charge', 'cash-supervisor', 'pos-supervisor', 'foc-complimentary']),
+      f('tripZone', 56, 2, ['inside-dubai', 'outside-dubai']), f('type', 100, 3, ['pick_and_drop', 'drop_off', 'hourly']),
+      f('overRun', 100, 2, ['false', 'true']), f('driverStartLat', 97, 654, null, 'number'), f('roomNumber', 13, 139, null), f('driver.lastName', 100, 2, ['One', 'Two']),
+      f('bookingSource', 100, 2, ['portal', 'phone']), f('isFlagged', 100, 1, ['false']), f('driver.password', 100, 1, ['(withheld)'])]),
+    row('fms', 'ecosine:GetAlertData', 200, 220, [f('Alert Name', 100, 5, ['Harsh Acceleration', 'Harsh Brake', 'Main Power Lost', 'Overspeed', 'Idle']),
+      f('Start Location', 98, 573, null), f('Plate No', 100, 52, null), f('Alert Date Time', 100, 219, null)]),
+    row('fms', 'egari:GetVehicleCurrentDetails', 400, 0, []),
+    row('yango', 'transactions/list', 200, 31, [f('category_id', 100, 6, ['platform_ride_fee', 'cash_collected', 'partner_service_manual', 'tip', 'card_toll_road', 'bonus']),
+      f('amount', 100, 24, null), f('event_at', 100, 31, null), f('order_id', 90, 12, null), f('driver_profile_id', 100, 2, ['d-1', 'd-2']), f('currency_code', 100, 1, ['AED']), f('external_event_id', 100, 31, null)]),
+    row('yango', 'orders/list', 200, 8, [f('id', 100, 8, null), f('category', 100, 2, ['econom', 'comfort']), f('driver_profile.name', 100, 2, ['Test Driver One', 'Test Driver Two']),
+      f('driving_at', 100, 8, null), f('events', 100, 0, null, 'array'), f('cancellation_description', 100, 1, ['null'])]),
+    row('bolt', 'ecosine:getDrivers', 200, 0, refusedBolt), row('bolt', 'ecosine:getFleetOrders', 200, 0, refusedBolt),
+    row('bolt', 'egari:getDrivers', 200, 50, [f('driver_uuid', 100, 50, null), f('state', 100, 2, ['active', 'blocked']), f('active_vehicle.model', 100, 3, ['Model 3', 'Model Y', 'Camry']), f('email', 100, 50, null)]),
+    row('bolt', 'egari:getFleetOrders', 200, 21, [f('order_reference', 100, 21, null), f('order_price.ride_price', 50, 11, null, 'number'), f('order_price.commission', 50, 11, null, 'number'),
+      f('order_price.net_earnings', 50, 11, null, 'number'), f('order_price.tip', 50, 2, ['0', '10'], 'number'), f('order_price.toll_fee', 50, 2, ['0', '4'], 'number'),
+      f('order_price.cancellation_fee', 50, 1, ['0'], 'number'), f('order_price.in_app_discount', 50, 2, ['0', '6'], 'number'), f('driver_phone', 100, 9, null)]),
+    row('bolt', 'ecosine:getCompanyEarnings', 404, 0, NF), row('bolt', 'egari:getCompanyEarnings', 404, 0, NF),
+    row('cabman', 'ecosine:GetIVDData', null, null, null, down), row('cabman', 'egari:GetIVDData', null, null, null, down),
+    row('cabman', 'GetIVDData', 200, 48, [f('VehicleID', 100, 48, null), f('state', 100, 2, ['0', '1']), f('FuelTypeName', 100, 3, ['Electric', 'Petrol', 'Hybrid'])], { probed_at: '2026-08-25T07:09:00Z' }),
+  ]));
 });
 
 

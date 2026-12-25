@@ -15,6 +15,7 @@ import { el, esc, panel, loading, tableFrom, foldRows, note, money, pct, dateStr
   verdict, pill, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { api, href, currentGen, alive, MONTH_SHORT } from './data.js';
+import { personalField } from './field_words.js';
 import { answer } from './answers.js';
 import { sourceStates, retiredRuns, liveRuns, oldestData, collectionDebt, STATE_WORD, runName, runState, plainError, whyLost, WHY,
   refusedAsTooOld, missingDays, missingTrips, heldRows, biggestGap } from './source_health.js';
@@ -415,12 +416,7 @@ function coordinates(host, coverage) {
     ? `${esc(andList(none))} ${none.length === 1 ? 'sends' : 'send'} addresses as text, with no coordinate.` : 'Every feed carries a coordinate.'));
 }
 /* What a provider's own record holds. Examples only where the field is a
-   short list of kinds: a name, a phone number or an id is one person's, and
-   the page needs none of them to say the field exists. */
-const PERSONAL = /^(first|last|full|middle|driver|rider|guest|customer|user)?name$|^(names?|phone|mobile|email|mail|plate|license|licence|licenceno|uuid|id|ids|token|address|location|lat|lon|lng|latitude|longitude|birth|emirates|vin|note|notes|comment|description)$/;
-/* Read word by word ("Driver first name", driver_id, vehiclePlate): matched
-   anywhere in the key, "lat" also hid "platform" and "vin" hid "driving". */
-const personal = (key) => String(key).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some((w) => PERSONAL.test(w));
+   short list of kinds: field_words.js, the rule Provider fields uses too. */
 function rawFields(host, gen) {
   host.append(el('h4', 'sub', 'What each source actually sends'));
   const bar = el('div', 'toolbar');
@@ -458,7 +454,7 @@ function rawFields(host, gen) {
         { label: 'Kept', key: 'already_a_column', render: (r) => (r.already_a_column ? pill('Stored', null) : pill('Raw record only', null)) },
         ...(d.fields.some((f) => f.mapped_to) ? [{ label: 'Stored as', key: 'mapped_to',
           render: (r) => (r.mapped_to ? `<code>${esc(String(r.mapped_to))}</code>` : '<span class="ent-off">not stored</span>') }] : []),
-        { label: 'Examples', key: '_e', render: (r) => (personal(r.key) || +r.distinct_values > 60
+        { label: 'Examples', key: '_e', render: (r) => (personalField(r.key) || +r.distinct_values > 60
           ? '<span class="ent-off" title="a name, a number or an id: one person’s or one trip’s, so no example is shown">not shown</span>'
           : esc((r.examples || []).slice(0, 3).join(' · '))) },
       ], { sortable: true, sortId: 'rawf' }));

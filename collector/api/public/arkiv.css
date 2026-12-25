@@ -1785,3 +1785,6 @@
 @media (max-width:700px){
 :root[data-skin="arkiv"] .setrow{grid-template-columns:minmax(0,1fr);gap:6px}
 }
+/* Provider fields: one closed line per endpoint, its field table inside. */
+:root[data-skin="arkiv"] .pv-ep{border-top:1px solid var(--hair);padding:8px 0}
+:root[data-skin="arkiv"] .pv-ep>summary{cursor:pointer}

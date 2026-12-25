@@ -25,6 +25,7 @@ import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, pers
 import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
+import { readProbe } from '../src/provider_fields.js';
 
 /* A number that lives in a JSON blob is a number a provider can change into a
    word without telling us. Every numeric read out of `raw` is guarded, because
@@ -2222,16 +2223,14 @@ export function analystRoutes(app, { q, wrap, range }) {
       `SELECT provider, surface, ok, http_status, record_count, top_keys, fields,
               unmapped, error, note, probed_at
        FROM provider_probe ORDER BY provider, surface`);
-    res.json({
-      surfaces: rows.map((r) => ({ ...r,
-        fields: typeof r.fields === 'string' ? JSON.parse(r.fields) : r.fields,
-        unmapped_n: r.unmapped?.length ?? null })),
-      last_probe: rows.reduce((a, r) => (!a || r.probed_at > a ? r.probed_at : a), null),
-      failing: rows.filter((r) => !r.ok).map((r) => ({ provider: r.provider, surface: r.surface, error: r.error })),
-      note: 'Each surface here is one the collectors already call, with the same credentials and the '
-        + 'same read-only verb. Values are shown only for fields narrow enough to be a dimension; '
-        + 'anything wider is an identifier, an address or free text and its contents are not recorded.',
-    });
+    /* What came back, said once: whether each endpoint responded, was refused
+       or was never reached, and where every field ends up. The stored `ok`,
+       `error` and `unmapped` were read as they stand, so a connection that
+       timed out read as an answer, a refusal in a 200 read as data, and 223
+       fields read as thrown away where 114 have no place of ours (2026-12-25). Worked
+       out from the stored fields on every read, so a row written by an older
+       check is corrected without asking the provider again. */
+    res.json(readProbe(rows));
   }));
 
   app.get('/api/analyst/findings', wrap(async (req, res) => {

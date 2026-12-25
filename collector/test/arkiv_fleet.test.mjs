@@ -1173,50 +1173,63 @@ if (want('coverage')) {
   }
 }
 
-/* ══ #providers and one field's page ══════════════════════════════════════ */
+/* ══ #providers and one field's page ══════════════════════════════════════
+   Rewritten 2026-12-25 (side stage). Tried: fieldHome() answering 'record' for
+   every field fails "Yango's ledger"; outcomeOf() reading only the status code
+   fails "a refusal inside a 200" and "never reached"; personalField() always
+   false fails "no name, plate or id". */
 if (want('providers')) {
   console.log('\n#providers');
-  const look = (page) => page.evaluate(() => ({
-    kept: [...document.querySelectorAll('[data-surface] tbody .pill')].map((p) => p.className),
-    fills: document.querySelectorAll('[data-surface] .pv-fill > i').length,
-    sw: [...document.querySelectorAll('[data-surface] h3')].filter((h) => h.querySelector('.sw')).length,
-    heads: document.querySelectorAll('[data-surface] h3').length,
-    warnChips: document.querySelectorAll('[data-surface] .chip.warn').length,
-    jump: document.querySelectorAll('#view .chips a.chip[href^="#prov-"]').length,
-    toggle: !!document.querySelector('#pvUnkept'),
-  }));
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'providers');
     const s = await shape(page);
     const d = answer('/api/probe/results');
-    const probed = d.surfaces.filter((x) => x.surface !== '(not configured)');
-    const refusedN = probed.filter((x) => (x.http_status != null && !(x.http_status >= 200 && x.http_status < 300)) || x.ok === false).length;
-    const f = await vfig(page);
-    check('00: the verdict is the statement; its figure folded out of the tiles by name (ruling 7)', s.vdctIn00
-      && (refusedN ? !('Refused or missing' in s.values) : !('Fields we are not keeping' in s.values)) && !('Providers not configured' in s.values), JSON.stringify([f, Object.keys(s.values)]));
-    check('the unconfigured providers in the band\'s note', /not configured|every provider configured/.test(await txtOf(page, '#view .cband .sechd')), await txtOf(page, '#view .cband .sechd'));
+    const ends = d.surfaces.filter((x) => !x.retired && !x.check);
+    const ok = ends.filter((x) => x.outcome === 'data' || x.outcome === 'empty');
+    const add = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0);
+    check('00: how many endpoints responded with data is the hero', s.hero === 'Responding with data' && s.values['Responding with data'] === `${ok.length} of ${ends.length}`, JSON.stringify([s.hero, s.values]));
+    check('refused and not reachable are told apart', s.values['Refused or not reachable'] === n(ends.length - ok.length) && /^5 refused, 2 not reachable$/.test(s.subs['Refused or not reachable'] || ''), s.subs['Refused or not reachable']);
+    check('fields not stored: counted by where each one is, and how many sit in the original record', s.values['Fields not stored'] === n(add(ends, 'record_n') + add(ends, 'dropped_n'))
+      && (s.subs['Fields not stored'] || '').startsWith(`${add(ends, 'record_n')} are`), JSON.stringify([s.values['Fields not stored'], s.subs['Fields not stored']]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const un = await bars(page, 'prov-unkept');
-    check('fields not kept, by provider: ranked, in each provider\'s colour', un.length > 0 && un.every((b, i) => !i || +un[i - 1].v.replace(/,/g, '') >= +b.v.replace(/,/g, '')) && un.every((b) => /--c-|--mk-fill/.test(b.fill)), JSON.stringify(un));
-    const r = await look(page);
-    check('every surface panel kept, a provider swatch in each heading', r.heads === probed.length && r.sw === r.heads, JSON.stringify(r));
-    check('KEPT and NO as outline chips, the filled share a small bar, no amber chip', r.kept.length > 0 && r.kept.every((c) => c === 'pill') && r.fills > 0 && r.warnChips === 0, JSON.stringify(r));
-    check('the jump list and the unkept-only toggle kept', r.jump > 0 && r.toggle, JSON.stringify(r));
+    check('the band says every provider has a login set', /all 6 providers have a login set/.test(await txtOf(page, '#view .cband .sechd')), await txtOf(page, '#view .cband .sechd'));
+    const ans = await txtOf(page, '#pageAnswer');
+    check('the first line: how many responded, and the money that is on no page', ans.includes(`${ok.length} of ${ends.length} endpoints responded with data`) && /Bolt’s cancellation fee/.test(ans) && /Ask Bolt to add Ecosine to our login/.test(ans), ans.slice(0, 400));
+    check('order: 00 → money → endpoints by provider → refused → every field → yes or no → †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Money fields: what reaches the books', 'Endpoints by provider',
+      'Refused or not reachable', 'Every field, endpoint by endpoint', 'Yes or no, asked with the check', '† What this page does not know']), JSON.stringify(s.heads));
+    const rowsOf = (key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())), key);
+    const money = await rowsOf('prov-money');
+    check('the money: Bolt’s tip is stored, its cancellation fee is in the original record only, its earnings unknown', money.some((r) => r[1] === 'Tip' && r[3] === 'Stored') && money.some((r) => r[1] === 'Cancellation fee' && r[3] === 'Original record only')
+      && money.some((r) => r[1] === 'Company earnings' && r[3] === 'Unknown'), JSON.stringify(money));
+    const no = await rowsOf('prov-refused');
+    check('never reached is not "answered 200": CABMAN says no connection (timeout)', no.filter((r) => /^CABMAN/.test(r[0])).every((r) => r[2] === 'No connection (timeout)') && !/error body/i.test(await txtOf(page, '#view')), JSON.stringify(no));
+    check('a refusal inside a 200 is a refusal: Bolt, Ecosine, with the reason', no.filter((r) => /Ecosine/.test(r[1]) && /does not cover this company/.test(r[2])).length === 2, JSON.stringify(no));
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-endpoints"] tfoot td, [data-panel="prov-endpoints"] tfoot th')].map((c) => c.textContent.trim()));
+    check('endpoints by provider: a total under every column', foot.includes(n(ends.length)) && foot.includes(n(add(ends, 'sent_n'))) && foot.includes(n(add(ends, 'record_n'))), JSON.stringify(foot));
+    check('an answer from before each fleet was asked apart is named and not counted', /Not counted: 1 answer from 25 Aug 2026/.test(await txtOf(page, '[data-panel="prov-endpoints"]')));
+    const closed = await page.evaluate(() => ({ n: document.querySelectorAll('.pv-ep').length, open: document.querySelectorAll('.pv-ep[open]').length, on: document.querySelector('[data-panel="prov-fields"] .chip.on')?.dataset.prov }));
+    check('one provider at a time, every endpoint closed', closed.n === ends.filter((x) => x.provider === closed.on).length && closed.open === 0, JSON.stringify(closed));
+    await page.click('[data-panel="prov-fields"] .chip[data-prov="yango"]');
+    await page.evaluate(() => document.querySelectorAll('.pv-ep').forEach((x) => { x.open = true; }));
+    const y = await page.evaluate(() => [...document.querySelectorAll('.pv-ep tbody tr')].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    check('Yango’s ledger: kind, time, order, driver and currency are stored, under our own names', ['category_id', 'event_at', 'order_id', 'driver_profile_id', 'currency_code'].every((k) => /^Stored/.test(y.find((r) => r[0] === k)?.[5] || '')), JSON.stringify(y.slice(0, 8)));
+    check('no name, plate or id is printed as an example; a kind is', y.find((r) => r[0] === 'driver_profile.name')?.[4] === 'not shown' && !/Test Driver One/.test(await txtOf(page, '#view')) && /platform_ride_fee/.test(y.find((r) => r[0] === 'category_id')?.[4] || ''), JSON.stringify(y.map((r) => [r[0], r[4]])));
     await page.click('#pvUnkept');
-    await page.waitForTimeout(400);
-    const r2 = await look(page);
-    const abs = await page.evaluate(() => document.querySelectorAll('#view .absband').length);
-    check('the toggle redraws the panels, and the † band once, after them', r2.heads === probed.length && abs === 1, JSON.stringify([r2.heads, abs]));
+    const left = await page.evaluate(() => { document.querySelectorAll('.pv-ep').forEach((x) => { x.open = true; }); return [...document.querySelectorAll('.pv-ep tbody tr')].map((r) => r.children[5].textContent.trim()); });
+    check('"only the fields that are not stored" leaves only those', left.length > 0 && left.every((t) => !/^Stored/.test(t)), JSON.stringify(left));
     await ctx.close();
   }
   {
     const { ctx, page } = await open('arkiv', 'providers/uber/drivers/firstName');
-    const r = await page.evaluate(() => ({ h: document.querySelector('#view .panel h3')?.textContent, rows: document.querySelectorAll('#view tbody tr').length,
+    const r = await page.evaluate(() => ({ h: document.querySelector('#view .panel h3')?.textContent, rows: document.querySelectorAll('#view tbody tr').length, t: document.querySelector('#view .panel')?.textContent,
       crumb: !!document.querySelector('#view p.cap a.lnk[href="#providers"]') }));
-    check('one field\'s page: restyle only — the crumb, the value table', r.crumb && r.h === 'firstName', JSON.stringify(r));
+    check('one field’s page: the way back, where the field is held, and a name’s values not shown', r.crumb && r.h === 'firstName' && r.rows === 0 && /Stored: held from Uber/.test(r.t) && /values are not shown/.test(r.t), JSON.stringify(r));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open('arkiv', 'providers/hotel/trip-report/paymentMethod');
+    const r = await page.evaluate(() => ({ rows: document.querySelectorAll('#view tbody tr').length }));
+    check('…and a field with a few kinds lists them', r.rows > 0, JSON.stringify(r));
     await ctx.close();
   }
   {

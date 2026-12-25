@@ -750,30 +750,32 @@ export const RULES = {
       acts, none: 'Nothing to act on: every credential that carries a date has more than a week left, and none that is needed is missing.' };
   },
 
-  /* #providers — "Which provider refuses us, and what do we throw away?"
-     data (the page's own reading of /api/probe/results, providers.js):
-     { probed, live, refused, unmapped, worst, unconfigured } */
-  providers({ probed = [], live = [], refused = [], unmapped = 0, worst = null, unconfigured = [] } = {}, ctx) {
-    if (!probed.length) {
-      return absent('No provider has been probed yet: the probe runs from the collector, where the credentials live, once a day or from Settings.');
+  /* #providers — "What do the providers send that never reaches a page, and
+     who is refusing us?" data (providers.js, from /api/probe/results):
+     { asked, unset, money, last } */
+  providers({ asked = [], unset = [], money = [], last = null } = {}, ctx) {
+    if (!asked.length) {
+      return absent('No provider has been checked yet: the daily check runs in the collector, where the logins are, or from Settings.');
     }
-    const lost = num(unmapped) || 0;
-    const text = `${F(live.length)} of ${C(probed.length, 'surface')} answered on the last probe`
-      + (refused.length ? `; ${F(refused.length)} refused` : '')
-      + (lost ? `, and ${C(lost, 'field')} that providers send ${lost === 1 ? 'has' : 'have'} no column on our side.` : '.');
+    const by = (o) => asked.filter((s) => s.outcome === o);
+    const ok = by('data').length + by('empty').length;
+    const no = by('refused'), gone = by('unreachable');
+    const off = money.filter((m) => m.state === 'record' || m.state === 'no');
+    const names = (l) => andList(l.map((m) => `${sourceLabel(m.provider)}’s ${m.field.charAt(0).toLowerCase()}${m.field.slice(1)}`));
+    const text = `${F(ok)} of ${C(asked.length, 'endpoint')} responded with data on the last check${last ? ` (${dtStr(last)})` : ''}. ${
+      !money.length ? '' : off.length ? `Of the money they send, only ${names(off)} ${off.length === 1 && !/ and /.test(off[0].field) ? 'is' : 'are'} on no page.` : 'Every amount they send is used.'}`.trim();
     const acts = [];
-    if (refused.length) acts.push(act(`${C(refused.length, 'surface')} refused on the last probe — read each status code`, ctx.href('providers'), 'Feeds that did not answer'));
-    if (lost && worst?.unmapped_n) {
-      acts.push(act(`${C(lost, 'field')} sent with no column — ${sourceLabel(worst.provider)}’s ${worst.surface} alone has ${F(worst.unmapped_n)}`,
-        ctx.href('providers'), 'prov-unkept'));
-    }
-    if (unconfigured.length) {
-      acts.push(act(`${unconfigured.map((x) => sourceLabel(x.provider)).join(', ')} ${unconfigured.length === 1 ? 'has' : 'have'} no credentials at all`,
-        ctx.href('settings')));
-    }
+    const provs = (l) => [...new Set(l.map((s) => s.provider))];
+    provs(gone).forEach((p) => acts.push(act(`${sourceLabel(p)} cannot be reached: see since when`, ctx.href('sources'))));
+    const barred = no.filter((s) => /does not cover/.test(s.said || ''));
+    provs(barred).forEach((p) => acts.push(act(`Ask ${sourceLabel(p)} to add ${andList([...new Set(barred.filter((s) => s.provider === p && s.fleet).map((s) => sourceLabel(s.fleet)))])} to our login`, ctx.href('providers'), 'prov-refused')));
+    const other = no.length - barred.length;
+    if (other) acts.push(act(`${C(other, 'endpoint')} refused for another reason: read each`, ctx.href('providers'), 'prov-refused'));
+    if (off.length) acts.push(act(`Decide whether to put ${names(off.slice(0, 1))} on the books`, ctx.href('providers'), 'prov-money'));
+    if (unset.length) acts.push(act(`Set a login for ${andList(unset.map((x) => sourceLabel(x.provider)))}`, ctx.href('settings')));
     return { text,
-      basis: 'Basis: the collector’s last probe of every provider surface — a 2xx with something in it counts as answered.',
-      acts, none: 'Nothing to act on: every surface answered and every field is kept.' };
+      basis: 'Basis: one read-only call to each endpoint the collectors use, once a day. A refused endpoint tells nothing about what the provider offers.',
+      acts, none: 'Nothing to act on: every endpoint responded and every amount sent is used.' };
   },
 
   /* #analyst — "What did the model claim, and what survived the check?"
