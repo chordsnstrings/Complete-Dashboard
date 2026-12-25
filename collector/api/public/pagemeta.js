@@ -59,10 +59,9 @@ export const VEHICLE_TABS = [
   { id: 'drivers', label: 'Drivers', ic: '◧' },
   { id: 'movement', label: 'Movement', ic: '◍' },
   { id: 'whereabouts', label: 'Where it was', ic: '◷' },
-  { id: 'earnings', label: 'Earnings', ic: '◈' },
   { id: 'safety', label: 'Safety', ic: '△' },
   { id: 'garage', label: 'Garage', ic: '⚒' },
-  { id: 'compliance', label: 'Compliance', ic: '❑' },
+  { id: 'compliance', label: 'Papers', ic: '❑' },
   { id: 'trips', label: 'Trips', ic: '▤' },
 ];
 

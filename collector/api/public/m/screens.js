@@ -2348,9 +2348,11 @@ async function vehicle(deck, ctx) {
 
   deck.append(el('p', 'm-sec', 'More'));
   rows(deck, [
+    row({ title: 'The car\u2019s file', sub: 'what it made and cost, how it is held, its history', value: '\u203a',
+      to: `#vehicle/${encodeURIComponent(plate)}/file` }),
     row({ title: 'Where it went', sub: 'movement and replay, on the desktop', value: '\u203a',
       to: `#vehicle/${encodeURIComponent(plate)}/movement` }),
-    row({ title: 'Its documents', sub: 'compliance, on the desktop', value: '\u203a',
+    row({ title: 'Its papers', sub: 'registration, insurance and permit', value: '\u203a',
       to: `#vehicle/${encodeURIComponent(plate)}/compliance` }),
   ]);
 }

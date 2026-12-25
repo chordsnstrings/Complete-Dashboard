@@ -400,8 +400,12 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     return { ...r, cars: r.cars.map(({ by_day: _d, ...c }) => c) };
   }));
 
-  const fileOf = async (plate, fleet) => {
+  /* A plate our car list has never had (an old plate on an old booking) has a
+     page of its own and no file. `soft` answers that as a fact, so the page can
+     say it; the workbook, which would be empty, still refuses. */
+  const fileOf = async (plate, fleet, soft = false) => {
     const { cars, carNamed } = await readCars(q, { fleet }); const c = carNamed(normPlate(String(plate || '')) || '');
+    if (soft && (!c || !cars.includes(c))) return { today: dubaiIso(), plate: normPlate(String(plate || '')) || '', known: false, fleet_id: null, name: null, plates: [], holdings: [], now: null, contracts: [], papers: null, warn_days: null, end: null, handovers: [], history: [], history_total: 0, first_booking: null, last_booking: null };
     if (!c || !cars.includes(c)) missing(`${normPlate(String(plate || '')) || 'That plate'} is not on our car list${fleet ? ' for your fleet' : ''}.`);
     const today = dubaiIso(); const none = c.id == null; const cid = none ? 0 : c.id;
     const [rules, allHeld, contracts, inst, leases, papers, visits, handovers, taken, first, spent] = await Promise.all([carSettings(q), holdings(q),
@@ -445,10 +449,10 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     return { today, plate: c.plate, known: !none, fleet_id: c.fleet_id, name: c.name, make: c.make, model: c.model, year: c.year, plates: c.plates, holdings: held, now: lastHeld || null, contracts: deals, papers: papers.cars[0] || null, warn_days: papers.warn_days,
       end: c.end ? { ...c.end, label: ENDS[c.end.kind], worth: lastHeld?.loss?.worth ?? null } : null, handovers: handovers.slice(0, 20), history: H.slice(0, 300), history_total: H.length, first_booking: first[0]?.first || null, last_booking: first[0]?.last || null };
   };
-  app.get('/api/cars/file', read(async (req) => fileOf(req.query.plate, fleetOf(req))));
+  app.get('/api/cars/file', read(async (req) => fileOf(req.query.plate, fleetOf(req), true)));
   const oneCar = async (req) => {
     const fleet = fleetOf(req); const [from, to] = range(req); const { cars, carNamed } = await readCars(q, { fleet }); const c = carNamed(normPlate(String(req.query.plate || '')) || '');
-    if (!c || !cars.includes(c)) missing('That plate is not on our car list.');
+    if (!c || !cars.includes(c)) return { from, to, car: null, absent_reason: 'this plate is not on our list of cars, so it has no statement' };
     const r = await statement({ from, to, fleet: null }); const mine = r.cars.find((x) => x.key === (c.id != null ? `c${c.id}` : `v${c.vin}`));
     return { from: r.from, to: r.to, whole_months: r.whole_months, months: r.months, rules: r.rules, car: mine || null, absent_reason: mine ? null : `${c.plate} was not ours in these dates` };
   };

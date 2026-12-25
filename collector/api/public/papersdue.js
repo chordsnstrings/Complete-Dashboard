@@ -35,7 +35,7 @@ import { monthYear, dubaiDay } from './tz.js';
 import { answer } from './answers.js';
 import { hbars, gapBars } from './charts.js';
 import { gated } from './access.js';
-import { dueHtml, dueWords, dayY, PAPER, paperForm, exceptionForm, undoForm, openUnder, mustRead, mayPaper, mayExcept, plainDays, whoName, today } from './car_ui.js';
+import { dueHtml, dueWords, low, dayY, PAPER, paperForm, exceptionForm, undoForm, openUnder, mustRead, mayPaper, mayExcept, plainDays, whoName, today } from './car_ui.js';
 
 const DAY = 864e5;
 const ago = (n) => (n === 0 ? 'today' : `${countOf(n, 'day')} ago`);
@@ -209,9 +209,9 @@ function wire(t, redraw) {
 /* Plain lines a person can paste into a message. No phone numbers. */
 function listText({ stopped, drove, soonC, soonD, warn }) {
   const l = [`Papers due, ${dayY(today())}`, '', `Cars that cannot legally work today: ${stopped.length}`];
-  for (const c of stopped) for (const p of Object.values(c.papers)) if (p.state === 'expired' && !p.exception) l.push(`- ${c.plate}: ${p.label.toLowerCase()}, ${dueWords(p).toLowerCase()}`);
-  l.push('', `Drivers who drove this week with an expired licence: ${drove.length}`); for (const p of drove) l.push(`- ${p.name}: ${dueWords(lic(p)).toLowerCase()}`);
-  l.push('', `Runs out in the next ${warn} days:`); for (const c of soonC) for (const p of Object.values(c.papers)) if (p.state === 'soon' && !p.exception) l.push(`- ${c.plate}: ${p.label.toLowerCase()}, ${dayY(p.to)}`); for (const p of soonD) l.push(`- ${p.name}: licence, ${dayY(p.licence_expires)}`);
+  for (const c of stopped) for (const p of Object.values(c.papers)) if (p.state === 'expired' && !p.exception) l.push(`- ${c.plate}: ${low(p.label)}, ${low(dueWords(p))}`);
+  l.push('', `Drivers who drove this week with an expired licence: ${drove.length}`); for (const p of drove) l.push(`- ${p.name}: ${low(dueWords(lic(p)))}`);
+  l.push('', `Runs out in the next ${warn} days:`); for (const c of soonC) for (const p of Object.values(c.papers)) if (p.state === 'soon' && !p.exception) l.push(`- ${c.plate}: ${low(p.label)}, ${dayY(p.to)}`); for (const p of soonD) l.push(`- ${p.name}: licence, ${dayY(p.licence_expires)}`);
   return l.join('\n');
 }
 

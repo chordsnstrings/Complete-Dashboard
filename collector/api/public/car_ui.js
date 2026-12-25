@@ -38,11 +38,13 @@ export const dueHtml = (p, o) => { const w = esc(dueWords(p, o)); return p?.stat
    The lines are the server's (api/car_statement.js), in its order. A line with
    no figure prints its reason; one that is not whole says what is missing and
    never sits under a profit. */
-const TOTALS = new Set(['gross_profit', 'profit']);
+const TOTALS = new Set(['net', 'gross_profit', 'profit']);
 export function carStatement(st) {
   return statement(st.lines.map((l) => ({ kind: TOTALS.has(l.key) ? (l.key === 'profit' ? 'total' : 'sub') : 'line', label: l.label,
     ...(l.value == null ? { na: plainDays(cap1(l.absent_reason || 'Not known')) } : { value: aed(l.value), note: plainDays(l.state === 'incomplete' ? cap1(l.state_text) : l.note || '') }) })));
 }
+/* "charging", but "Salik" and "RTA permit": a name keeps its capital inside a sentence. */
+export const low = (s) => (/^(Salik|RTA|VAT|Uber|Bolt|Yango)\b/.test(String(s)) ? String(s) : String(s).charAt(0).toLowerCase() + String(s).slice(1));
 export const lineOf = (st, key) => (st?.lines || []).find((l) => l.key === key) || null;
 
 /* ── the forms ─────────────────────────────────────────────────────────── */

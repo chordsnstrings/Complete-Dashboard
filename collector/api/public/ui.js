@@ -379,7 +379,10 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
        a tool matching a payload field to a column on the WORDS of the
        heading then attributed one endpoint's figure to another's column.
        The key is the fact; the label is the writing. */
-    const dk = c.key ? ` data-key="${esc(c.key)}"` : '';
+    const dk = (c.key ? ` data-key="${esc(c.key)}"` : '')
+      /* A column whose rule needs a sentence carries it in the header's hover;
+         the page that uses it also prints the sentence, for a touch screen. */
+      + (c.hint ? ` title="${esc(c.hint)}"` : '');
     return sortable && c.key
       ? `<th class="${cls}"${dk} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
         + `${esc(c.label)}${mark}</button></th>`

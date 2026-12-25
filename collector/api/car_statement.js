@@ -108,6 +108,8 @@ const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce
     WHERE r.status = 'ok' AND t.report_day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR r.fleet_id = $3)
     ORDER BY t.merchant_no, t.bank_ref, t.report_id DESC`;
 
+/* A line's name inside a sentence: small letters, but Salik keeps its capital. */
+const low = (s) => (/^Salik\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 /* A gap of the company's, said about one car. The company's text counts cars
    ("127 of 139 cars have no insurance"); a car's own is about itself. */
 const OWN_TEXT = {
@@ -117,7 +119,7 @@ const OWN_TEXT = {
   no_rule: () => 'no rule is set for how long a car lasts and what it sells for',
   no_contract: (m) => `it is leased, and no contract covers ${m}`,
   lease_due: (m) => `a lease payment for ${m} is not in the cost book`,
-  cover: (m, label) => `${label.toLowerCase()} for ${m} is not in the cost book`,
+  cover: (m, label) => `${low(label)} for ${m} is not in the cost book`,
 };
 
 export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W }) }) {
@@ -244,7 +246,7 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
 
     const profitOf = (key, label, parts) => {
       const short = parts.filter((l) => l.state !== 'complete');
-      if (short.length) return { key, label, value: null, state: 'absent', missing: short.map((l) => ({ kind: 'line', line: l.key, text: l.label })), absent_reason: `not worked out while ${list(short.map((l) => l.label.toLowerCase()))} ${short.length === 1 ? 'is' : 'are'} not complete` };
+      if (short.length) return { key, label, value: null, state: 'absent', missing: short.map((l) => ({ kind: 'line', line: l.key, text: l.label })), absent_reason: `not worked out while ${list(short.map((l) => low(l.label)))} ${short.length === 1 ? 'is' : 'are'} not complete` };
       return { key, label, value: aedOf(parts.reduce((a, l) => a + fils(l.value), 0)), state: 'complete', missing: [], note: '' };
     };
     const statementOf = (r) => {
