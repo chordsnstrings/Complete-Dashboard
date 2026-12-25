@@ -404,11 +404,11 @@ function totalsLine(ctx, key, category, label, totals, better, more = '', entrie
 }
 
 /* ── Salik ─────────────────────────────────────────────────────────────── */
-async function salikLine(ctx) {
-  const { q, platform, fleet } = ctx;
-  if (platform) return line('salik_paid', { absent: 'Salik is a cost of the car, not of one platform, so it is not split by platform' });
-  if (!ctx.slices.length) return line('salik_paid', { absent: 'the Salik the fleet pays is not recorded in FleetMirror for these dates' });
-  const totals = await totalsOf(ctx, 'salik_total');
+/** Which fleet-months the Salik statements answer. `better`: month|fleet →
+    { amount, crossings } where they cover every day of it; `partly`: why a
+    statement that is in does not. The Income Statement's line and each driver's
+    tolls (src/pay/facts.js) ask this one question here. */
+export async function salikCover(q, slices, fleet = null) {
   /* A statement answers a fleet's days when, for as many Salik accounts as the
      fleet has, the statements loaded cover every one of those days. Only the
      crossings of a statement in use: one that waits for its second person
@@ -431,7 +431,7 @@ async function salikLine(ctx) {
         FROM acc CROSS JOIN LATERAL (SELECT coalesce(sum(t.amount), 0)::float AS amount, count(*)::int AS crossings
                FROM toll_crossing t JOIN statement_import i ON i.id = t.import_id AND i.status = 'ok'
               WHERE t.live AND t.fleet_id = acc.fleet_id AND t.crossed_day BETWEEN acc.a AND acc.b) tc
-       GROUP BY acc.month, acc.fleet_id, tc.amount, tc.crossings ORDER BY 1, 2`, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet]);
+       GROUP BY acc.month, acc.fleet_id, tc.amount, tc.crossings ORDER BY 1, 2`, [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to), fleet]);
   const better = new Map(); const partly = new Map();
   for (const c of covered) {
     const need = Math.max(Number((await costSetting(q, 'salik_accounts', c.b, c.fleet_id))?.value) || 1, Number(c.known));
@@ -440,6 +440,15 @@ async function salikLine(ctx) {
     else partly.set(`${c.month}|${c.fleet_id}`, Number(c.waiting) ? 'a statement waits for a second person'
       : need > 1 ? `a statement covers these days for ${full} of ${need} Salik accounts` : 'the statement loaded does not cover every day of it');
   }
+  return { better, partly };
+}
+
+async function salikLine(ctx) {
+  const { q, platform, fleet } = ctx;
+  if (platform) return line('salik_paid', { absent: 'Salik is a cost of the car, not of one platform, so it is not split by platform' });
+  if (!ctx.slices.length) return line('salik_paid', { absent: 'the Salik the fleet pays is not recorded in FleetMirror for these dates' });
+  const totals = await totalsOf(ctx, 'salik_total');
+  const { better, partly } = await salikCover(q, ctx.slices, fleet);
   /* With every fleet-month set aside there is nothing to wait for: the line is
      complete at nothing, as a typed total set aside is. It stayed absent, so
      Gross Profit could never be shown for that month. */

@@ -523,4 +523,8 @@ export const SCHEMA_FILES = [
      received, known places, the rules, and a book of its own in the driver's
      account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
   'schema_v161.sql',
+  /* Driver pay by the operator's rules, the daily estimate, the pay run, whose
+     each Salik crossing was, leave, and traffic fines
+     (docs/COMPANY-SYSTEM-PLAN.md section 5). */
+  'schema_v164.sql',
 ];
