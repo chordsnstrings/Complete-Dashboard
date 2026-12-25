@@ -87,9 +87,9 @@ function months(root, d, redraw) {
 }
 /* The three answers a recorded line can get, the same for a month and a payment. */
 function acts(t, rows, key, words, redraw) {
-  t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = rows.find((x) => String(x.id) === b.dataset.id); const w = words(r); const to = (path, more) => (x) => sendCost(`/api/pay/service/${path}`, { ...x, [key]: r.id, ...more });
-    openUnder(t, b, (host, cancel) => (b.dataset.do === 'approve' ? nameForm(host, { title: `Approve ${w}`, save: 'Approve', send: to('answer', { answer: 'approve' }), done: redraw, cancel })
-      : whoField(reasonForm(host, b.dataset.do === 'refuse' ? { title: `Turn down ${w}`, save: 'Turn it down', send: to('answer', { answer: 'refuse' }), done: redraw, cancel } : { title: `Undo ${w}`, hint: 'The line stays on the list as undone.', save: 'Undo it', send: to('undo', {}), done: redraw, cancel }).who))); });
+  t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = rows.find((x) => String(x.id) === b.dataset.id); const w = words(r); const to = (path, more) => (x) => sendCost(path, { ...x, [key]: r.id, ...more });
+    openUnder(t, b, (host, cancel) => (b.dataset.do === 'approve' ? nameForm(host, { title: `Approve ${w}`, save: 'Approve', send: to('/api/pay/service/answer', { answer: 'approve' }), done: redraw, cancel })
+      : whoField(reasonForm(host, b.dataset.do === 'refuse' ? { title: `Turn down ${w}`, save: 'Turn it down', send: to('/api/pay/service/answer', { answer: 'refuse' }), done: redraw, cancel } : { title: `Undo ${w}`, hint: 'The line stays on the list as undone.', save: 'Undo it', send: to('/api/pay/service/undo', {}), done: redraw, cancel }).who))); });
 }
 
 /* ── 2 · who left ───────────────────────────────────────────────────────── */
