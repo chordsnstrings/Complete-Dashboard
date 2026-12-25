@@ -277,7 +277,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
   /* Where the money of each way of paying goes first. `lands_in` names the
      figure of the product that holds it next, so a reader can follow it. */
   const METHOD = {
-    card: { label: 'Card', meaning: 'Charged to the rider’s card by the platform.', lands_in: 'platform' },
+    card: { label: 'Card through the platform', meaning: 'Charged to the rider’s card by the platform.', lands_in: 'platform' },
     wallet: { label: LABEL.wallet, meaning: MEANING.wallet, lands_in: 'platform' },
     off_platform: { label: LABEL.off_platform, meaning: MEANING.off_platform, lands_in: 'platform' },
     cash_driver: { label: 'Cash to the driver', meaning: 'The driver keeps it until he hands it in.', lands_in: 'cash_drivers' },

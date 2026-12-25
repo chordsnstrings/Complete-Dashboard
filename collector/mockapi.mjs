@@ -4720,7 +4720,7 @@ const hotels = [
 const mixMethod = (method, settlement_class, label, meaning, lands_in, trips, priced_trips, revenue, km, platforms, foc_trips = 0) => (
   { method, settlement_class, label, meaning, lands_in, trips, priced_trips, foc_trips, revenue, km, platforms });
 const ALL_MIX_METHODS = [
-  mixMethod('card', 'card', 'Card', 'Charged to the rider’s card by the platform.', 'platform', 630, 20, 3400, 7900, ['uber']),
+  mixMethod('card', 'card', 'Card through the platform', 'Charged to the rider’s card by the platform.', 'platform', 630, 20, 3400, 7900, ['uber']),
   mixMethod('wallet', 'wallet', 'Phone wallet or in the app', 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.', 'platform', 210, 0, null, 2600, ['bolt', 'uber']),
   mixMethod('off_platform', 'off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.', 'platform', 470, 450, 26100, 6100, ['uber']),
   mixMethod('cash_driver', 'cash', 'Cash to the driver', 'The driver keeps it until he hands it in.', 'cash_drivers', 418, 76, 6460, 5050, ['hotel', 'uber']),

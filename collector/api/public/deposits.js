@@ -82,6 +82,9 @@ export async function renderDeposits(root) {
     const rows = (held.people || []).filter((x) => x.with_driver > 0).map((x) => ({ ...x, limit: owes.get(String(x.person_id))?.cash_taken ?? null }));
     if (!rows.length) { list.body.append(note('No driver holds cash from the last 30 days.', 'ok')); return; }
     const stale = held.stale?.days ?? 3;
+    /* Drawn only when the ledger read knows it for somebody: a column of dashes
+       tells the reader nothing. */
+    const limits = rows.some((r) => r.limit != null);
     list.body.append(tableFrom(rows, [
       { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money') },
       { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
@@ -89,11 +92,11 @@ export async function renderDeposits(root) {
       { label: 'Days held', key: 'days_held', num: true, render: (r) => heldDays(r, stale) },
       { label: 'Last hand-in', key: 'last_hand_in', sortValue: (r) => r.last_hand_in?.on || '', render: lastHandIn },
       { label: 'Fleet', key: 'fleet_id', render: (r) => esc(r.fleet_id ? r.fleet_id[0].toUpperCase() + r.fleet_id.slice(1) : '—') },
-      { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (r) => (r.limit == null ? '<span class="dim">—</span>' : `<span class="dim">${esc(money(r.limit))}</span>`) },
-      { label: 'Record', key: 'person_id', render: (r) => `<button class="btn btn-sm dep-recv" type="button" data-pid="${esc(r.person_id)}" data-amt="${esc(r.with_driver)}">Received</button>` },
-    ], { sortable: true, sortId: 'deposits', defaultSort: { key: 'days_held', dir: 'desc' }, cards: true, cardLead: 'name',
-      foot: { name: 'Total', with_driver: esc(money(sum(rows, 'with_driver'))), limit: rows.some((r) => r.limit != null) ? `<span class="dim">${esc(money(sum(rows, 'limit')))}</span>` : '—' } }));
-    list.body.append(el('p', 'cap', `Upper limit is every cash fare since ${esc(dateStr(ceiling(people).from))}, less card. It is not a balance.`));
+      limits ? { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (r) => (r.limit == null ? '<span class="dim">—</span>' : `<span class="dim">${esc(money(r.limit))}</span>`) } : null,
+      { label: 'Record', render: (r) => `<button class="btn btn-sm dep-recv" type="button" data-pid="${esc(r.person_id)}" data-amt="${esc(r.with_driver)}">Received</button>` },
+    ].filter(Boolean), { sortable: true, sortId: 'deposits', defaultSort: { key: 'days_held', dir: 'desc' }, cards: true, cardLead: 'name',
+      foot: { name: 'Total', with_driver: esc(money(sum(rows, 'with_driver'))), limit: limits ? `<span class="dim">${esc(money(sum(rows, 'limit')))}</span>` : '—' } }));
+    if (limits) list.body.append(el('p', 'cap', `Upper limit is every cash fare since ${esc(dateStr(ceiling(people).from))}, less card. It is not a balance.`));
     list.body.querySelectorAll('.dep-recv').forEach((b) => {
       b.onclick = () => {
         ui?.set({ person_id: b.dataset.pid, amount: b.dataset.amt });
