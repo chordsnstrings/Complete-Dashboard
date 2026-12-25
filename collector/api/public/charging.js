@@ -469,7 +469,7 @@ export async function renderCharging(root) {
   const cars = panel('Cost by car', null, 'charging-cars');
   const byDay = panel('Every car, day by day', null, 'charging-car-days');
   const wal = panel('PowerDrive wallets', null, 'charging-wallets');
-  const adv = panel('Charging advances to drivers', 'Charging the fleet paid for a driver. He owes it back, so it is not in the cost above.', 'charging-advances');
+  const adv = panel('Charging advances to drivers', 'Charging the fleet paid for a driver, typed by hand. He owes it back. It is kept apart from the cost above, and the two are not matched.', 'charging-advances');
   [cost, yes, cars, byDay, wal].forEach((x) => { x.panel.dataset.feed = 'yocharge'; });
   for (const p of [cost, yes, cars, byDay, wal, adv]) { root.append(p.panel); loading(p.body); }
   loading(band.tilesHost);

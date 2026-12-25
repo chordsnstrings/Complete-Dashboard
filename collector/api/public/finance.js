@@ -63,6 +63,9 @@ export function financeVerdict(inc, P) {
   }
   const held = P?.drivers;
   const net = Number(inc.net_revenue);
+  /* "The fleet kept AED 0.00 of the AED 0.00 riders and hotels were charged"
+     stood over dates with no booking at all (the review of 2026-12-25). */
+  if (!net && !Number(inc.gross_revenue)) return { claim: 'No fare is recorded for these dates' };
   if (held?.value == null || !(net > 0)) return { claim: `The fleet kept ${money(net)} of the ${money(inc.gross_revenue)} riders and hotels were charged` };
   return {
     claim: `${money(net)} ${T.NET_REVENUE}, and ${bounded(held)} of it is cash held by drivers`,

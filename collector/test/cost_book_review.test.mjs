@@ -23,6 +23,8 @@
      garage_routes.js the visit's own month out of invoice/void → 4d;
      cost_statement.js the written-off cars left in coverSql → 4g;
      cost_routes.js the closed-month test out of the setting → 4e;
+     cost_statement.js the `!n && missing.length` answer out of chargingLine, and
+       `at_most: true` back → 4h;
      schema_v157.sql `refused_by IS NULL` out of the unique index → 5a;
      cost_routes.js the waiting undoing not turned down in replaceTotals → 5b;
      where_money_routes.js sumOf back to a plain sum → 6a;
@@ -196,6 +198,13 @@ console.log('\n4. closing a month, and a closed month');
   const cars = async () => (await w.missing()).operating.find((i) => i.category === 'car_insurance')?.plates;
   const during = await cars(); await w.q(`UPDATE garage_visit_event SET at = $1 WHERE visit_id = $2`, [at(E0), v.body.id]).catch((e) => console.log(e.message));
   check('4g. a car written off before the month is not asked for that month\u2019s insurance; one written off since still is', off.status === 200 && during?.length === 2 && (await cars())?.join() === 'T10001', [v, off, during, await cars()]);
+}
+
+{
+  const w = await world(); const at1 = async (a, b) => cor(await w.statement(a, b), 'charging'); const full = await at1(M, E);
+  await w.q(`DELETE FROM charging_session WHERE id = ANY($1)`, [[`c${E}`]]); const part = await at1(M, E); const none = await at1(E, E);
+  check('4h. charging with no session in is absent, never zero; with a day missing it is no upper limit', full.at_most === true && part.at_most === false && !part.at_least && part.missing_count === 1
+    && none.value === null && none.state === 'absent' && /1 day of .* has no charging session at all/.test(none.absent_reason), [full, part, none]);
 }
 
 console.log('\n5. an undoing that was turned down');

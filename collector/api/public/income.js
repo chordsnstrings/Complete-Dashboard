@@ -111,7 +111,7 @@ export async function renderIncome(root) {
     { line: T.NET_REVENUE, value: aed(d.net_revenue), why: d.net_revenue_absent_reason || '', kind: 'total' },
     ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: figure(l), why: standing(l), kind: 'line' })),
     ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
-      why: DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
+      why: line('charging').incomplete ? 'The charging cost above is not all in yet, so this is not final.' : DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
     { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
       why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
   ];

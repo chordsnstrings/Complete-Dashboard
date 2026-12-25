@@ -96,6 +96,21 @@ console.log('\nthe page');
   check('no dash on a tile without its reason', await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance .n')].every((n) => n.textContent.trim() !== '—')));
   check('nothing on the page threw', errors.length === 0, errors.join(' | '));
 
+  /* Dates with no fare read "Of AED 0.00 Net Revenue, — is settled", and dates
+     before the card payments are read said "— is settled" beside real money.
+     REVERSION (2026-12-25): the old one-line claim put back in where.js fails
+     both of these. */
+  const first1 = async (change) => {
+    await page.route('**/api/money/where?*', async (r) => { const j = JSON.parse(JSON.stringify(d)); change(j); await r.fulfill({ json: j }); });
+    await page.goto('about:blank'); await page.goto(`${base}/?ui=desktop#where?from=2024-01-01&to=2024-01-31`, { waitUntil: 'networkidle' }); await page.waitForSelector('#view .kpis.glance .kpi');
+    await page.unroute('**/api/money/where?*');
+    return page.evaluate(() => document.querySelector('#view').innerText.slice(0, 260));
+  };
+  const nobank = await first1((j) => { const b = j.places.find((p) => p.key === 'bank'); b.value = null; b.absent_reason = 'made up for this test'; });
+  check('a settled part nobody measured is said in words, not as a dash', /what is settled is not measured, /.test(nobank) && !/— is settled/.test(nobank), nobank);
+  const empty = await first1((j) => { j.top.earned = 0; j.top.riders_paid = 0; for (const p of j.places) p.value = 0; });
+  check('dates with no fare say so', /No fare is recorded for these dates/.test(empty) && !/AED 0\.00 Net Revenue/.test(empty), empty);
+  await page.goto('about:blank'); await page.goto(`${base}/?ui=desktop#where?${W}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel="where-owed"] a[href^="#hotel-payment"]');
   await page.click('[data-panel="where-owed"] a[href^="#hotel-payment"]');
   await page.waitForFunction(() => /^#hotel-payment/.test(location.hash) && document.querySelector('#view form, #view input'), null, { timeout: 15000 });
   const hp = await page.evaluate(() => document.querySelector('#view').innerText);

@@ -237,10 +237,17 @@ async function chargingLine(ctx) {
   /* INCLUDING VAT (the operator, 2026-12-25, decision RD1: "charging costs
      should include VAT and VAT gets paid to the govt"). */
   const n = Number(c?.sessions) || 0;
+  /* NOTHING READ IS NOT ZERO, AND PART OF IT IS NOT "AT MOST". A month with no
+     session collected read "at most AED 0.00, incomplete, 31 missing": the cost
+     of 31 days nobody has cannot be at most anything. The figure is an upper
+     limit only for what a driver paid himself, so only when every day is in. */
+  if (!n && missing.length) {
+    return line('charging', { missing, aside, absent: `no charging session is in for these dates: ${missing.map((m) => m.text).join('; ')}` });
+  }
   return line('charging', { value: -(Number(c?.incl) || 0), missing, aside, excl_vat: r2(-(Number(c?.excl) || 0)),
     vat: r2(-((Number(c?.incl) || 0) - (Number(c?.excl) || 0))), sessions: n, kwh: Number(c?.kwh) || 0,
-    at_most: true, no_cost: Number(c?.no_cost) || 0,
-    note: `${n} PowerDrive sessions, including VAT (AED ${f2(Number(c?.excl) || 0)} before VAT + AED ${f2((Number(c?.incl) || 0) - (Number(c?.excl) || 0))} VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it`
+    at_most: !missing.length, at_least: false, no_cost: Number(c?.no_cost) || 0,
+    note: `${some(n, 'PowerDrive session')}, including VAT (AED ${f2(Number(c?.excl) || 0)} before VAT + AED ${f2((Number(c?.incl) || 0) - (Number(c?.excl) || 0))} VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it`
       + (missing.length ? `. ${missing.map((m) => m.text).join('; ')}` : '') });
 }
 

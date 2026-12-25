@@ -114,7 +114,13 @@ export async function renderWhere(root) {
   const sum = (...ks) => r2(ks.reduce((a, k) => a + (Number(P[k]?.value) || 0), 0));
   if (top.earned != null) {
     const at = P.drivers?.at_most || P.office?.at_least ? 'about ' : '';
-    verdict(AKB.vHost, { claim: `Of ${money(top.earned)} ${NAME}, ${money(P.bank?.value ?? null)} is settled, ${at}${money(sum('office', 'drivers'))} is cash, and ${money(sum('owed_platforms', 'owed_hotels'))} is still owed`,
+    /* Dates with no fare at all read "Of AED 0.00 Net Revenue, — is settled,
+       about AED 0.00 is cash", and dates before the card payments are read said
+       "— is settled" (the review of 2026-12-25). Both are said in words. */
+    const empty = !Number(top.earned) && !Number(top.riders_paid);
+    const settled = P.bank?.value == null ? 'what is settled is not measured' : `${money(P.bank.value)} is settled`;
+    verdict(AKB.vHost, empty ? { claim: `No fare is recorded for these dates, so there is no ${NAME} to place` }
+      : { claim: `Of ${money(top.earned)} ${NAME}, ${settled}, ${at}${money(sum('office', 'drivers'))} is cash, and ${money(sum('owed_platforms', 'owed_hotels'))} is still owed`,
       sub: P.drivers?.at_most ? `The cash is about, because ${(P.drivers.at_most_reasons || [])[0] || 'part of it is not measured'}.` : null });
   }
   glance(AKB.tilesHost, bandTiles(TILES, { reasons: Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na])) }).tiles);

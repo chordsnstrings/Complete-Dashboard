@@ -62,7 +62,7 @@ export function incomeLines(inc, { fromNet = false } = {}) {
     ...(inc.recovered_trips ? [line(`Plus ${T.RECOVERED_TRIPS || 'Recovered trips'}`, inc.recovered_trips.value, inc.recovered_trips.value == null ? inc.recovered_trips.absent_reason : inc.recovered_trips.note)] : []),
     ...costs.map((l) => ({ label: `Less ${COST[l.key] || l.key}`, ...(l.value == null ? { na: l.absent_reason }
       : { value: bounded(l), note: [l.state && l.state !== 'complete' ? `${cap1(l.state_text)}.` : '', l.note || ''].filter(Boolean).join(' ') }) })),
-    inc.after_charging && gp.value == null ? { label: T.AFTER_CHARGING, value: bounded(inc.after_charging), note: 'the part below Net Revenue that can be measured today', kind: 'sub' } : null,
+    inc.after_charging && gp.value == null ? { label: T.AFTER_CHARGING, value: bounded(inc.after_charging), note: costs.some((l) => l.key === 'charging' && l.incomplete) ? 'the charging cost above is not all in yet, so this is not final' : 'the part below Net Revenue that can be measured today', kind: 'sub' } : null,
     { label: T.GROSS_PROFIT, ...(gp.value == null ? { na: gp.absent_reason } : { value: bounded(gp), note: inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : '' }), kind: 'total' },
   ].filter(Boolean);
   return fromNet ? out.slice(out.findIndex((l) => l.kind === 'total')) : out;
