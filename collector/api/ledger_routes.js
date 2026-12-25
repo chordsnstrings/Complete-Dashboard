@@ -90,7 +90,7 @@ import { cardNet, applyCardNet, dubaiToday, daysBack, NET_FROM } from '../src/ca
 import { isPeriod, periodWindow } from './window.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { advanceBook, overLimit } from './driver_accounts.js';
-import { cashHeld } from './cash_held.js';
+import { cashHeld, STANDING } from './cash_held.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
@@ -899,18 +899,22 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* A DUPLICATE IS WARNED ABOUT, NOT REFUSED. Two supervisors logging one
            handover is the commonest real error, and refusing outright would
            also refuse the genuine case of a driver taking the same amount twice
-           in a day. */
+           in a day. A SALARY is one a month whatever the amount, so any standing
+           salary on that date is the duplicate (two people typing two figures
+           for one month passed until 2026-12-25). An entry that was corrected
+           no longer stands, so it blocks nothing. */
         const [dupe] = await tq(
-          `SELECT id, entered_by, to_char(entered_at, 'YYYY-MM-DD HH24:MI') AS at
-             FROM driver_ledger
-            WHERE person_id = $1 AND type_code = $2 AND abs(amount) = $3
-              AND effective_on = $4::date AND entry_source <> 'verification'
-            ORDER BY id DESC LIMIT 1`, [personId, type.code, amount, day]);
+          `SELECT l.id, l.entered_by, abs(l.amount)::float AS amount, to_char(l.entered_at, 'YYYY-MM-DD HH24:MI') AS at
+             FROM driver_ledger l
+            WHERE l.person_id = $1 AND l.type_code = $2 AND (abs(l.amount) = $3 OR l.type_code = 'salary')
+              AND l.effective_on = $4::date AND ${STANDING('l')}
+            ORDER BY l.id DESC LIMIT 1`, [personId, type.code, amount, day]);
         if (dupe && b.allow_duplicate !== true) {
-          return { refused: [`${personName} already has a ${type.label} of ${amount} on ${day}, `
+          return { refused: [`${personName} already has a ${type.label} of ${dupe.amount} on ${day}, `
             + `entered by ${dupe.entered_by} at ${dupe.at} (entry ${dupe.id}). If this is a `
             + 'second, genuine one, send allow_duplicate: true. Two people logging one handover '
-            + 'is the commonest way this ledger goes wrong.'] };
+            + 'is the commonest way this ledger goes wrong.'],
+          duplicate: { id: Number(dupe.id), entered_by: dupe.entered_by, at: dupe.at.slice(0, 10), amount: dupe.amount, on: day } };
         }
 
         const signed = amount === 0 ? 0 : amount * type.direction;
@@ -971,7 +975,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         };
       }, { rollback: dryRun });
 
-      if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });
+      if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused, ...(out.duplicate ? { duplicate: out.duplicate } : {}) });
       /* After a SAVED entry only, and never awaited into the answer: what the
          server wires here (the hand-in SMS receipt, src/cash_receipt_sms.js)
          must not make a recorded entry look refused. */

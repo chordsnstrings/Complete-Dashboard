@@ -43,6 +43,7 @@ import { signedInActor } from './access/actor.js';
 import { matchName } from './name_match.js';
 import { resolvePerson, personKey } from './ledger_person.js';
 import { identityLinks } from './identity_links.js';
+import { STANDING } from './cash_held.js';
 
 const TYPES_ALLOWED = ['opening_balance', 'cash_opening', 'cash_advance', 'salary_advance',
   'charging_advance', 'repayment', 'salik', 'traffic_fine', 'damage', 'salary'];
@@ -240,6 +241,7 @@ export function importRoutes(app, { q, wrap, tx }) {
        only way to tell which is to read the sheet against the ledger row by
        row. One transaction, and a single bad row refuses the lot with its
        number. */
+    let duplicate = false;
     try {
       const wrote = await tx(async (tq) => {
         const ids = new Set((await tq(`SELECT id FROM driver`)).map((r) => Number(r.id)));
@@ -285,6 +287,20 @@ export function importRoutes(app, { q, wrap, tx }) {
             [r.type_code]);
           if (!t) throw new Error(`row ${i + 1}: unknown type`);
           if (t.needs_proof) throw new Error(`row ${i + 1}: ${r.type_code} requires a photograph`);
+          /* THE SAME SHEET TWICE. Nothing stopped a sheet being imported a second
+             time until 2026-12-25, and every balance on it would have doubled.
+             A row identical to a standing entry (person, kind, amount, day)
+             refuses the import unless a person says it is a second one. */
+          const [same] = b.allow_duplicate === true ? [] : await tq(
+            `SELECT l.entered_by, to_char(l.entered_at, 'YYYY-MM-DD') AS at FROM driver_ledger l
+              WHERE l.person_id = $1 AND l.type_code = $2 AND abs(l.amount) = $3 AND l.effective_on = $4::date
+                AND l.import_batch IS DISTINCT FROM $5 AND ${STANDING('l')} ORDER BY l.id DESC LIMIT 1`,
+            [pid, String(r.type_code), amount, r.effective_on, String(b.batch)]);
+          if (same) {
+            duplicate = true;
+            throw new Error(`row ${i + 1}: the books already hold this amount, kind and day for this driver, `
+              + `entered by ${same.entered_by} on ${same.at}.`);
+          }
           const [name] = await tq(`SELECT full_name FROM driver WHERE id = $1`, [pid]);
           const [made1] = await tq(
             `INSERT INTO driver_ledger
@@ -306,7 +322,7 @@ export function importRoutes(app, { q, wrap, tx }) {
       });
       return res.json({ ok: true, batch: String(b.batch), wrote: wrote.length, entry_ids: wrote });
     } catch (e) {
-      return res.status(400).json({ ok: false, wrote: 0,
+      return res.status(400).json({ ok: false, wrote: 0, ...(duplicate ? { duplicate } : {}),
         refused: [String(e?.message || e)],
         note: 'Nothing was written. An import is all or nothing — a half-applied one leaves a '
           + 'register nobody can reason about, where telling which balances moved means reading '

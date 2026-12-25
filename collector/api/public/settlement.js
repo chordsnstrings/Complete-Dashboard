@@ -15,6 +15,7 @@
 
    There is no form on any of the three. A hand-in and a hotel payment are
    recorded under Record, one form each, and these pages link to them. */
+import { recorderLabel } from './deposit_core.js';
 import { hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
   dateStr, money, sourceLabel, countOf, plural, verdict, asList,
@@ -295,7 +296,7 @@ async function settleReceivables(host) {
       { label: 'Rides from', key: 'covers_from', render: (x) => esc(dateStr(x.covers_from)) },
       { label: 'to', key: 'covers_to', render: (x) => esc(dateStr(x.covers_to)) },
       { label: 'Reference', key: 'reference', render: (x) => esc(x.reference || '—') },
-      { label: 'Recorded by', key: 'entered_by', render: (x) => esc(x.entered_by || '—') },
+      { label: 'Recorded by', key: 'entered_by', render: (x) => esc(x.entered_by ? recorderLabel(x.entered_by) : '—') },
     ], { sortable: true, sortId: 'recv-paid', defaultSort: { key: 'paid_on', dir: 'desc' }, cards: true, cardLead: 'paid_on',
       foot: { paid_on: 'Total', amount: esc(money(sum(got.list, 'amount'))), bookings: fmt(sum(got.list, 'bookings')) },
       capped: got.payments > got.list.length ? `all ${fmt(got.payments)} payments` : null }));

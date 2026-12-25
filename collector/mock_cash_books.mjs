@@ -88,7 +88,7 @@ export function mockAdvanceBook(people, limit) {
     const has = i < 2;
     const held = cash.held.people[i] || null;
     const row = { person_id: p.person_id, name: p.name, ext_id: p.ext_id, link_platform: p.platform, fleet_id: i % 2 ? 'egari' : 'ecosine',
-      last_trip: add(today, -i), category: 'company', subcategory: i % 2 ? 'commissioned' : 'fixed_salary', same_name: 1,
+      last_trip: add(today, -i), category: 'company', subcategory: i % 2 ? 'commissioned' : 'fixed_salary', same_name: 0,
       entries: has ? 3 - i : 0, last_entry_on: has ? add(today, -10 * (i + 1)) : null,
       advances: has ? 2740 - 2560 * i : null, deductions: has ? 300 * i : null, repayments: has ? 1000 - 1000 * i : null, written_off: has ? 0 : null,
       net_owed: has ? (i ? 480 : 1740) : null,
@@ -118,7 +118,7 @@ function mockPayroll(people, month) {
   const rows = people.map((p, i) => {
     const paid = i === 0 ? 3500 : null; const rev = i === 4 ? null : 9100 - 1300 * i;
     return { person_id: p.person_id, name: p.name, ext_id: p.ext_id, link_platform: p.platform, fleet_id: i % 2 ? 'egari' : 'ecosine',
-      last_trip: add(today, -i), category: 'company', subcategory: i % 2 ? 'commissioned' : 'fixed_salary', same_name: 1,
+      last_trip: add(today, -i), category: 'company', subcategory: i % 2 ? 'commissioned' : 'fixed_salary', same_name: 0,
       salary: paid, salary_entries: paid ? 1 : 0, entered_by: paid ? 'ahsan' : null, entered_on: paid ? add(from, 1) : null, last_salary: i < 2 ? 3400 : null,
       net_revenue: rev, net_revenue_absent_reason: rev == null ? 'no completed trip in this month' : null, salary_pct: paid ? r2(paid / rev * 100) : null };
   });

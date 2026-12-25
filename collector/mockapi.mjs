@@ -7,6 +7,8 @@ import express from 'express';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
+import { overLimit } from './api/driver_accounts.js';
+import { matchName } from './api/name_match.js';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -9341,29 +9343,56 @@ app.get('/api/ledger/policy', (_, r) => r.json({
 app.post('/api/ledger/policy', (req, r) => {
   const b = req.body || {};
   const dry = b.dry_run !== false;
-  if (!(Number(b.pct) > 0)) {
+  const pct = Number(b.pct);
+  if (!(pct > 0)) {
     return r.status(400).json({ ok: false, dry_run: dry,
       refused: ['pct must be a number — the percentage itself, so 35 and not 0.35'] });
   }
+  /* Who is over it, by the real rule (overLimit, api/driver_accounts.js) over
+     the same rows #advances draws. */
+  const { rows } = mockAdvanceBook(LEDGER_PEOPLE_ANSWER.people, { pct: 30 });
+  const over = overLimit(rows, pct); const before = overLimit(rows, 30).length;
+  const checked = rows.filter((x) => x.exposure_pct != null).length;
   return r.json({
     ok: true, dry_run: dry,
-    policy: { id: dry ? null : 4, scope: 'global', pct: Number(b.pct),
+    policy: { id: dry ? null : 4, scope: 'global', pct,
       effective_from: b.effective_from, set_by: b.set_by, set_at: dry ? null : '2026-09-21T12:00:00+04',
       note: b.note },
     prior: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' },
-    not_measurable: 1,
-    sentence: `${dry ? 'Would set' : 'Set'} the line to ${Number(b.pct)}% of what a driver `
-      + `generates, from ${b.effective_from}, recorded against ${b.set_by}. The line in force `
-      + 'on that date was 30%, set by Management effective 2026-06-01. Of 2 people whose '
-      + `exposure can be measured, 1 is over ${Number(b.pct)}% — against 1 over the 30% it `
-      + 'replaces. Nothing is blocked either way: the approval step arrives with user management.',
-    append_only: 'this is a new row and nothing was edited. The line that applied in an '
-      + 'earlier month still reads as it did, so a decision taken then can be explained '
-      + 'against the policy it was taken under.',
+    not_measurable: rows.length - checked,
+    over: { drivers: over.map((x) => ({ person_id: x.person_id, name: x.name, ext_id: x.ext_id, exposure_pct: x.exposure_pct,
+      net_owed: x.net_owed, cash_held: x.cash_held, net_revenue: x.net_revenue })), count: over.length, before, checked },
+    sentence: `${dry ? 'This would set' : 'This set'} the advance limit to ${pct}% of a driver's Net Revenue `
+      + `(last 90 days), from ${b.effective_from}, recorded against ${b.set_by}. The limit on that date was 30%, `
+      + `set by Management from 2026-06-01. ${over.length} of ${checked} drivers would be over it; ${before} are over `
+      + 'the one it replaces. Nothing is blocked: an advance to a driver over the limit is still a decision a person makes.',
+    append_only: 'The earlier limits stay on record as they were.',
     note: dry ? 'Nothing was written. This ran against the real constraints inside a '
       + 'transaction that was rolled back — send dry_run: false to store it.' : null,
   });
 });
+
+/* A SHEET, READ THE WAY THE REAL ROUTE READS ONE (api/import_routes.js): the
+   real matcher over the people above. Nothing is stored. */
+app.post('/api/ledger/import/preview', (req, r) => {
+  const people = LEDGER_PEOPLE_ANSWER.people;
+  const entries = (req.body?.rows || []).map((x, i) => {
+    const amount = Number(String(x.amount ?? '').replace(/,/g, ''));
+    const problems = [];
+    if (!String(x.amount ?? '').trim() || !Number.isFinite(amount)) problems.push(`"${x.amount}" is not an amount.`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.effective_on || '')) problems.push(`"${x.effective_on}" is not a date. Use YYYY-MM-DD.`);
+    const m = matchName(x.name, people);
+    const cand = (c) => (c ? { ...c, key: c.key } : null);
+    return { row: i + 1, sheet: x,
+      match: { verdict: m.verdict, why: m.why, confidence: m.confidence, person: cand(m.best),
+        alternatives: (m.alternatives || []).map((a) => ({ ...cand(a.person), score: a.score })) },
+      parsed: { amount: problems.length ? null : amount, effective_on: x.effective_on }, problems };
+  });
+  const n = (v) => entries.filter((e) => e.match.verdict === v).length;
+  r.json({ rows: entries.length, summary: { exact: n('exact'), likely: n('likely'), ambiguous: n('ambiguous'), weak: n('weak'),
+    unmatched: n('none'), with_problems: entries.filter((e) => e.problems.length).length }, entries, note: '' });
+});
+app.post('/api/ledger/import/commit', (req, r) => r.json({ ok: true, batch: req.body?.batch, wrote: (req.body?.rows || []).length, entry_ids: [] }));
 
 const LEDGER_PEOPLE_ANSWER = {
   /* ONE ROW PER PERSON, from the spine — not per account. The real endpoint

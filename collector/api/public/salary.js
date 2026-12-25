@@ -1,46 +1,34 @@
-/* SALARY — a month, a column, and one save.
-   ─────────────────────────────────────────────────────────────────────────
-   The operator: "salary is all-in, one entry per driver monthly — except cash
-   advance given." So this is not the advance form with a different type on it.
-   One entry per driver per month across a hundred and twenty people is a
-   hundred and twenty forms, and nobody does that twice: it is a GRID. Last
-   month's figure sits greyed beside each input, because the fastest way to
-   enter this month is to see where it differs from last.
+/* RECORD › MONTHLY PAYROLL — one salary per driver per month.
+   ─────────────────────────────────────────────────────────────────────
+   RECORDED, NEVER CALCULATED. This page stores what the payroll decided. It
+   works out no wage: sql/schema_v77.sql stores a pay basis with no rate on
+   purpose, and the salary share printed here is the server's own division of
+   two recorded figures (api/driver_accounts.js), never an input to anything.
 
-   ── RECORDED, NEVER CALCULATED ───────────────────────────────────────────
-   The operator's instruction is that this system records what payroll decided
-   and does not derive it. Drivers are variously on a fixed salary, a
-   commission and a salary with incentives, and it differs person to person —
-   so sql/schema_v77.sql stores a pay basis as DOCUMENTATION with no rate
-   anywhere, and this screen shows revenue only as context, never multiplied by
-   anything. A stored rate beside a revenue figure invites a reader to multiply
-   and find the page contradicting payroll in front of the person whose wages
-   are the subject.
+   What was wrong on 2026-12-25: a lifetime of revenue stood beside one month's
+   salary; the month had no total anywhere; an empty box printed "0.00", which
+   reads as a salary of nought; and 323 "on the payroll" counted every record
+   ever made, company accounts and people who left included. The list is now
+   whoever was paid or drove this month or last, with everybody else counted
+   under it and one box to add a name; revenue is Net Revenue of the same
+   month; an empty box says "not entered"; and the month has its total.
 
-   ── AND SALARY IS NOT EXPOSURE ───────────────────────────────────────────
-   Recording pay does not reduce what a driver owes; money going TO somebody is
-   not money they owe. It lands in the `pay` book and the 35% line does not
-   move. That is asserted server-side in test/ledger_exposure.test.mjs and
-   stated here because this is the screen where somebody would expect
-   otherwise.
+   What this page covers: one entry per driver. A month's pay entered as one
+   total for a fleet is a cost, recorded under Costs, and is not in this list.
 
-   ── EVERY ROW IS CHECKED BEFORE ANY ROW IS WRITTEN ───────────────────────
-   "Check the month" runs the server's dry run for every filled row — the real
-   statements against the real constraints, rolled back — and shows what would
-   happen, including the refusals. Only then does "Record the month" commit.
-   The alternative, saving as you tab out of each field, means discovering on
-   row ninety that the supervisor was never picked. */
-import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
+   EVERY ROW IS CHECKED BEFORE ANY ROW IS SAVED. Preview runs the real save for
+   each filled row and rolls it back; only then does Save turn on. */
+import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
-import { api } from './data.js';
-import { ledgerBand, formBars, amountBands, firstReason } from './ledger_ak.js';
-import { submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
-  personRef } from './deposit_core.js';
+import { api, currentGen, alive } from './data.js';
+import { submitEntry, aed, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
+import { catText, catKey, CAT_KEY_LABEL } from './category.js';
+import { driverLink, formLine, formLink } from './money_parts.js';
+import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 import { dubaiDay } from './tz.js';
 
-let SUP = null;
-
-const monthOf = (d) => String(d).slice(0, 7);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 const lastDay = (ym) => {
   const [y, m] = ym.split('-').map(Number);
   return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
@@ -48,256 +36,188 @@ const lastDay = (ym) => {
 
 export async function renderSalary(root) {
   root.innerHTML = '';
-  /* Under the page contract (plan §4 #salary): 00 first, the form and the
-     grid unchanged, then who the pay book covers and how the generated
-     figure spreads, then the † band. */
-  const AK = ledgerBand('The grid is one month; Generated is the whole record');
-  root.append(AK.band); loading(AK.tiles);
-  const head = panel('Pay the month', 'One entry per driver, all in. Recorded, never '
-    + 'calculated — this system holds what payroll decided and does not derive it.', 'salary');
-  root.append(head.panel);
-  loading(head.body);
+  const gen = currentGen();
+  const top = el('div');
+  const form = panel('Enter monthly payroll', 'Gross pay: salary, commission and allowances, before deductions.', 'salary');
+  const grid = panel('Payroll', null, 'salary-grid');
+  const tail = el('div');
+  root.append(top, form.panel, grid.panel, sheetPreviewPanel(), tail);
+  loading(top); loading(grid.body);
 
-  const gridPanel = panel('The month', null, 'salary-grid');
-  root.append(gridPanel.panel);
-  /* Under the contract only: the old skin is held byte for byte by
-     test/arkiv_classic_frozen.test.mjs, and this panel is new rather than a
-     fix to anything that skin draws. Arkiv is the default skin. */
-  root.append(sheetPreviewPanel());
-  const after = el('div');
-  root.append(after);
+  const bar = el('div', 'depform'); form.body.append(bar);
+  const month = field(bar, 'Month', inputOf('month', dubaiDay().slice(0, 7)));
+  const who = recorderField(bar);
+  const ui = twoButtons(form.body, { save: 'Save payroll' });
+  const ded = formLink('advance', 'Record a deduction');
+  if (ded) form.body.append(formLine(ded));
 
-  /* EVERYONE ON THE PAYROLL, which is the roster and not the set of people who
-     already carry a ledger balance. Salary is very often the FIRST thing ever
-     recorded against a new hire — they may have no platform account at all —
-     so a list drawn from existing ledger rows would omit exactly them. */
-  const d = await loadPeople();
-  head.body.innerHTML = '';
-  if (!d.ok) { head.body.append(note(esc(d.error), 'bad')); return; }
-  const people = (d.people || []).filter((p) => p.name);
-  if (!d.exposure_ok) head.body.append(note(esc(d.exposure_absent_reason), 'warn'));
-  /* The whole pay book, once, for the † band's "ever" — the grid's two reads
-     are one month each. */
-  const payAll = api('/api/ledger/entries?book=pay').catch(() => null);
+  let d = null; let people = []; let cells = new Map();
+  const typed = () => [...cells.entries()].map(([i, box]) => ({ p: people[i], v: parseAmount(box.value), raw: box.value.trim() })).filter((r) => r.raw && r.p);
 
-  /* ── the month, and who is recording ──────────────────────────────────── */
-  const bar = el('div', 'depform');
-  const mW = el('div', 'depfield');
-  mW.append(el('label', 'deplabel', 'Month'));
-  const month = el('input', 'depinput');
-  month.type = 'month';
-  month.value = monthOf(dubaiDay());
-  mW.append(month);
-  const whoW = el('div', 'depfield');
-  whoW.append(el('label', 'deplabel', 'Recorded by'));
-  const who = el('div', 'depchips');
-  if (defaultRecorder()) SUP = defaultRecorder();
-  recorders().forEach((s) => {
-    const b = el('button', `depchip${SUP === s ? ' on' : ''}`, esc(recorderLabel(s)));
-    b.type = 'button';
-    b.onclick = () => { SUP = s; [...who.children].forEach((c) => c.classList.toggle('on', c === b)); };
-    who.append(b);
-  });
-  whoW.append(who);
-  bar.append(mW, whoW);
-  head.body.append(bar);
-
-  const verdict = el('div', 'depverdict');
-  const actions = el('div', 'depactions');
-  const checkBtn = el('button', 'btn', 'Check the month');
-  const saveBtn = el('button', 'btn primary', 'Record the month');
-  checkBtn.type = 'button'; saveBtn.type = 'button'; saveBtn.disabled = true;
-  actions.append(checkBtn, saveBtn);
-  head.body.append(verdict, actions);
-
-  const inputs = new Map();
-
-  async function drawGrid() {
-    gridPanel.body.innerHTML = '';
-    loading(gridPanel.body);
-    const ym = month.value || monthOf(dubaiDay());
-    /* Last month's figures, as the thing to type against. */
-    const [y, m] = ym.split('-').map(Number);
-    const prev = m === 1 ? `${y - 1}-12` : `${ym.slice(0, 5)}${String(m - 1).padStart(2, '0')}`;
-    const [thisM, prevM] = await Promise.all([
-      api(`/api/ledger/entries?book=pay&from=${ym}-01&to=${lastDay(ym)}`).catch(() => null),
-      api(`/api/ledger/entries?book=pay&from=${prev}-01&to=${lastDay(prev)}`).catch(() => null),
-    ]);
-    const already = new Map();
-    (thisM?.entries || []).filter((e) => e.type_code === 'salary')
-      .forEach((e) => already.set(e.person_id, e));
-    const before = new Map();
-    (prevM?.entries || []).filter((e) => e.type_code === 'salary')
-      .forEach((e) => before.set(e.person_id, Math.abs(e.amount)));
-
-    gridPanel.body.innerHTML = '';
-    const done = already.size;
-    gridPanel.body.append(note(done
-      ? `${done} of ${people.length} already have a salary recorded for ${esc(ym)}. Those rows `
-        + 'are locked — a second entry for the same month would be a duplicate, and the way to '
-        + 'correct one is a reversing entry, never an edit.'
-      : `Nothing recorded for ${esc(ym)} yet.`, done ? 'ok' : null));
-
-    inputs.clear();
-    gridPanel.body.append(tableFrom(people, [
-      { label: 'Driver', key: 'name',
-        render: (p) => entity('driver', p.ext_id, p.name) },
-      /* "Generated, whole record" under the contract (plan §4 FIX):
-         loadPeople() is unwindowed, so this column is all-time while the
-         column beside it is one month, and a reader took it as the month's. */
-      { label: 'Generated, whole record', key: 'earned', num: true,
-        render: (p) => (p.earned != null ? esc(aed(p.earned))
-          : `<span class="dash" title="${esc(p.earned_absent_reason || '')}">—</span>`) },
-      /* `already` and `before` are keyed on person_id and come from the
-         register, so they can only ever describe somebody who HAS entries.
-         A roster row's person_id is null, which no register row carries — the
-         lookups simply miss, which is the right answer: nobody has recorded a
-         salary for a person who does not exist yet.
-
-         The CELL, though, is keyed on the row index and not on person_id, for
-         the same reason as #opening: data-person="null" would collide every
-         unrecorded driver onto one cell. */
-      { label: 'Last month', key: 'prev', num: true,
-        render: (p) => (p.person_id != null && before.has(p.person_id)
-          ? `<span class="dim">${esc(aed(before.get(p.person_id)))}</span>` : '—') },
-      { label: `Salary for ${ym}`, key: 'pay', num: true,
-        render: (p) => (p.person_id != null && already.has(p.person_id)
-          ? `${esc(aed(Math.abs(already.get(p.person_id).amount)))} <span class="pill ok">recorded</span>`
-          : `<input class="depinput salcell" inputmode="decimal" data-row="${people.indexOf(p)}" `
-            + `placeholder="${p.person_id != null && before.has(p.person_id)
-              ? esc(String(before.get(p.person_id))) : '0.00'}">`) },
-    ], { cards: true, cardLead: 'name' }));
-
-    gridPanel.body.querySelectorAll('.salcell').forEach((i) => {
-      inputs.set(Number(i.dataset.row), i);
-      i.oninput = () => { verdict.innerHTML = ''; saveBtn.disabled = true; };
-    });
-    salaryContract(AK, after, root, people, { ym, prev, already, before, payAll: await payAll });
+  async function draw() {
+    const ym = month.value || dubaiDay().slice(0, 7);
+    ui.clear();
+    ui.commit.textContent = `Save ${MONTHS[Number(ym.slice(5, 7)) - 1]} payroll`;
+    loading(grid.body);
+    d = await api(`/api/ledger/payroll?month=${ym}`).catch((e) => ({ failed: e.message }));
+    if (!alive(gen)) return;
+    top.innerHTML = ''; grid.body.innerHTML = ''; tail.innerHTML = '';
+    if (d.failed) { grid.body.append(note(`The payroll could not be read: ${d.failed}`, 'bad')); return; }
+    people = d.rows.map((r) => ({ ...r }));
+    drawTop(ym); drawGrid(ym); drawTail(ym);
   }
 
-  const filled = () => [...inputs.entries()]
-    .map(([row, i]) => ({ row, p: people[row], v: parseAmount(i.value), raw: i.value.trim() }))
-    .filter((r) => r.raw && r.p);
+  function drawTop(ym) {
+    const s = d.summary;
+    const b = pageBand(top, monthName(ym));
+    const figure = s.total == null ? null : money(s.total);
+    headline(b, { claim: figure ? `${monthName(ym)} payroll: ${figure}` : `No salary recorded for ${monthName(ym)}`,
+      figure: figure || '—', unit: 'gross pay', meta: `${countOf(s.recorded, 'driver')} paid`,
+      sub: 'One entry per driver. A total entered for a whole fleet is not here.' });
+    pageTiles(b, [
+      { label: 'Drivers paid', value: `${fmt(s.recorded)} of ${fmt(people.length)}`, hero: true, sub: monthName(ym) },
+      { label: monthName(d.last_month), ...(s.last_total == null ? { na: 'no salary is recorded for that month' }
+        : { value: money(s.last_total), sub: countOf(s.last_recorded, 'driver') }) },
+      { label: 'Net Revenue, same month', ...(s.net_revenue == null ? { na: 'no driver here has Net Revenue in this month' }
+        : { value: money(s.net_revenue), sub: d.month_over ? 'before tips, tolls and refunds' : `to ${dateStr(d.to)}, before tips and tolls` }) },
+      { label: 'Salary share of Net Revenue', ...(s.salary_pct == null ? { na: 'it needs a salary and Net Revenue for the same driver' }
+        : { value: `${fmt(s.salary_pct, 1)}%`, sub: `over ${countOf(s.salary_pct_over, 'driver')} with both` }) },
+      { label: 'Salaries on record', ...(s.ever ? { value: fmt(s.ever), sub: `since ${monthName(s.first_month)}` } : { na: 'no salary has ever been recorded' }) },
+    ], figure);
+  }
 
-  const entryFor = (r, ym) => ({
-    ...personRef(r.p),
-    person_name: r.p.name,
-    type_code: 'salary', amount: r.v, settles_via: 'bank',
-    effective_on: lastDay(ym), period_start: `${ym}-01`, period_end: lastDay(ym),
-    entered_by: SUP, note: `${ym} salary, all in`,
-  });
+  function drawGrid(ym) {
+    grid.panel.querySelector('h3').textContent = `Payroll: ${monthName(ym)}`;
+    const s = d.summary;
+    if (s.recorded) grid.body.append(el('p', 'cap', `${esc(countOf(s.recorded, 'driver'))} ${plural(s.recorded, 'is', 'are')} already paid for this month. Those rows are locked.`));
+    const pick = el('div', 'depfield pay-filter'); grid.body.append(pick);
+    const keys = [...new Set(people.map(catKey))];
+    const cat = el('select', 'depinput pay-cat');
+    cat.setAttribute('aria-label', 'Category');
+    cat.innerHTML = `<option value="">All categories</option>${keys.map((k) => `<option value="${esc(k)}">${esc(CAT_KEY_LABEL[k] || 'No category')}</option>`).join('')}`;
+    pick.append(cat);
+    const holder = el('div'); grid.body.append(holder);
+    drawRows(holder, ym);
+    const hid = el('p', 'cap pay-hidden'); grid.body.append(hid);
+    cat.onchange = () => {
+      let kept = 0;
+      holder.querySelectorAll('tbody tr').forEach((tr, i) => {
+        tr.hidden = !!cat.value && catKey(people[i]) !== cat.value;
+        if (tr.hidden && cells.get(i)?.value.trim()) kept += 1;
+      });
+      hid.textContent = kept ? `${countOf(kept, 'typed amount')} ${plural(kept, 'is', 'are')} hidden by this filter and will still be saved.` : '';
+    };
+    grid.body.append(addSomeone(holder, ym, cat));
+    const n = d.not_listed || {};
+    const left = [n.no_trip && `${countOf(n.no_trip, 'driver')} with no trip since ${dateStr(n.no_trip_since)}`, n.cancelled && `${countOf(n.cancelled, 'cancelled driver')}`].filter(Boolean);
+    if (left.length) grid.body.append(el('p', 'cap', esc(`Not listed: ${left.join(' and ')}. Add one by name above.`)));
+  }
 
-  checkBtn.onclick = async () => {
-    verdict.innerHTML = '';
-    const ym = month.value;
-    const rows = filled();
-    if (!SUP) { verdict.append(note('Say who is recording this.', 'warn')); return; }
-    if (!rows.length) { verdict.append(note('No amounts have been entered.', 'warn')); return; }
+  function drawRows(holder, ym) {
+    const kept = new Map([...cells.entries()].map(([i, b]) => [i, b.value]));
+    holder.innerHTML = ''; cells = new Map();
+    holder.append(tableFrom(people, [
+      { label: 'Driver', key: 'name', render: (p) => driverLink(p.person_id, p.name)
+        + (p.same_name ? ` <span class="dim">same name as ${p.same_name} other ${plural(p.same_name, 'record', 'records')}</span>` : '') },
+      { label: 'Category', key: 'subcategory', render: (p) => (p.added ? '<span class="dim">—</span>' : esc(catText(p))) },
+      { label: 'Last trip', key: 'last_trip', render: (p) => (p.last_trip ? esc(dateStr(p.last_trip)) : '<span class="dim">none</span>') },
+      { label: 'Net Revenue, this month', key: 'net_revenue', num: true,
+        render: (p) => (p.net_revenue == null ? `<span class="dash" title="${esc(p.net_revenue_absent_reason || '')}">—</span>` : esc(money(p.net_revenue))) },
+      { label: 'Last month’s salary', key: 'last_salary', num: true, render: (p) => (p.last_salary == null ? '<span class="dim">none</span>' : `<span class="dim">${esc(money(p.last_salary))}</span>`) },
+      { label: 'Salary, AED', key: 'salary', num: true, render: (p) => (p.salary != null
+        ? `<b>${esc(money(p.salary))}</b> <span class="pill ok">saved</span>`
+        : `<input class="depinput salcell" inputmode="decimal" data-row="${people.indexOf(p)}" aria-label="Salary for ${esc(p.name)}" placeholder="not entered">`) },
+      { label: 'Share of Net Revenue', key: 'salary_pct', num: true, render: (p) => (p.salary_pct == null ? '<span class="dim">—</span>' : `${fmt(p.salary_pct, 1)}%`) },
+    ], { cards: true, cardLead: 'name', foot: { name: 'Total', net_revenue: esc(money(d.summary.net_revenue)), last_salary: esc(money(d.summary.last_total)),
+      salary: '<b class="pay-total"></b>', salary_pct: d.summary.salary_pct == null ? '—' : `${fmt(d.summary.salary_pct, 1)}%` } }));
+    const totalAt = holder.querySelector('.pay-total');
+    const total = () => {
+      const now = typed().filter((r) => r.v != null).reduce((a, r) => a + r.v, 0);
+      totalAt.textContent = money((d.summary.total || 0) + now);
+    };
+    holder.querySelectorAll('.salcell').forEach((box) => {
+      const i = Number(box.dataset.row); cells.set(i, box);
+      if (kept.has(i)) box.value = kept.get(i);
+      box.oninput = () => { ui.clear(); total(); };
+    });
+    total();
+  }
+
+  /* A new hire's first record is often his first salary, and he may have no
+     trip and no account yet: anybody on the books can be added by name. */
+  function addSomeone(holder, ym, cat) {
+    const w = el('div', 'depfield pay-add');
+    const box = inputOf('search', '', 'Type a driver’s name');
+    box.setAttribute('list', 'pay-people'); box.setAttribute('aria-label', 'Add a driver who is not listed');
+    const dl = el('datalist'); dl.id = 'pay-people';
+    w.append(el('label', 'deplabel', 'Add a driver who is not listed'), box, dl);
+    let all = null;
+    box.onfocus = async () => {
+      if (all) return;
+      all = new Map();
+      const f = await loadPeople();
+      const seen = new Map(); f.people.forEach((p) => seen.set(p.name, (seen.get(p.name) || 0) + 1));
+      f.people.filter((p) => p.name && !people.some((x) => String(x.person_id) === String(p.person_id)))
+        .forEach((p) => all.set(seen.get(p.name) > 1 ? `${p.name} (${p.ext_id ? `${p.platform || 'account'} ${p.ext_id}` : `person ${p.person_id}`})` : p.name, p));
+      dl.innerHTML = [...all.keys()].map((t) => `<option value="${esc(t)}"></option>`).join('');
+    };
+    box.oninput = () => {
+      const p = all?.get(box.value);
+      if (!p) return;
+      people.push({ person_id: p.person_id, platform: p.platform, ext_id: p.ext_id, name: p.name, added: true, salary: null, last_salary: null, net_revenue: null,
+        net_revenue_absent_reason: 'he is not on this month’s list', salary_pct: null, same_name: 0 });
+      all.delete(box.value); box.value = ''; cat.value = '';
+      drawRows(holder, ym); cells.get(people.length - 1)?.focus();
+    };
+    return w;
+  }
+
+  function drawTail(ym) {
+    const none = people.filter((p) => p.net_revenue == null).length;
+    const nought = people.filter((p) => p.net_revenue === 0).length;
+    const left = people.length - d.summary.recorded;
+    const abs = el('div'); tail.append(abs);
+    absenceBand(abs, [
+      { label: 'Drivers with no salary yet', hl: true, fig: fmt(left), why: left ? `Listed above with an empty box for ${monthName(ym)}.` : 'Every driver listed is paid for this month.' },
+      { label: 'Drivers with no Net Revenue', fig: fmt(none + nought), why: none + nought ? `${fmt(none)} had no trip in this month.${nought ? ` ${fmt(nought)} came to exactly AED 0.00.` : ''}` : 'Every driver listed has Net Revenue in this month.' },
+      { label: 'What a salary should be', fig: null, none: 'Not worked out', why: 'This page stores what the payroll decided. It calculates no pay.' },
+    ]);
+    pageFoot({ colophon: [monthName(ym), countOf(people.length, 'driver'), d.summary.total == null ? 'no salary recorded' : `${money(d.summary.total)} gross pay`] }, tail);
+  }
+
+  const entryFor = (r, ym) => ({ ...personRef(r.p), person_name: r.p.name, type_code: 'salary', amount: r.v, settles_via: 'bank',
+    effective_on: lastDay(ym), period_start: `${ym}-01`, period_end: lastDay(ym), entered_by: who(), note: `${ym} salary, all in` });
+
+  ui.check.onclick = async () => {
+    ui.clear();
+    const ym = month.value; const rows = typed();
+    if (!who()) { ui.say('Say who is recording this.'); return; }
+    if (!rows.length) { ui.say('No amounts have been entered.'); return; }
     const bad = rows.filter((r) => r.v == null);
-    if (bad.length) {
-      verdict.append(note(`${bad.length} row${bad.length === 1 ? '' : 's'} could not be read as `
-        + 'an amount. Digits, and at most two decimals.', 'bad'));
-      return;
-    }
-    loading(verdict);
+    if (bad.length) { ui.say(`${countOf(bad.length, 'amount')} could not be read: ${bad.map((r) => r.p.name).join(', ')}. Use digits and at most two decimals.`, 'bad'); return; }
+    loading(ui.verdict);
     const out = await pooled(rows, (r) => submitEntry(entryFor(r, ym)));
-    verdict.innerHTML = '';
-    const refused = out.map((o, k) => (o.error ? { row: rows[k], why: o.error } : null)).filter(Boolean);
-    const total = rows.reduce((a, r) => a + r.v, 0);
-    verdict.append(el('div', 'depsentence',
-      `${esc(String(rows.length - refused.length))} of ${esc(String(rows.length))} rows would be `
-      + `recorded for ${esc(ym)}, totalling ${esc(aed(total))}. Nothing has been written — every `
-      + 'one of those ran against the real constraints inside a transaction that was rolled back.'));
-    refused.forEach((r) => verdict.append(note(`${r.row.p.name}: ${r.why}`, 'bad')));
-    saveBtn.disabled = refused.length === rows.length;
+    ui.clear();
+    const no = out.map((o, k) => (o.error ? { name: rows[k].p.name, why: o.error } : null)).filter(Boolean);
+    const ok = rows.filter((_, k) => !out[k].error);
+    ui.sentence(`${ok.length} of ${rows.length} salaries can be saved for ${monthName(ym)}: ${aed(ok.reduce((a, r) => a + r.v, 0)) || 'AED 0.00'}.`);
+    no.forEach((r) => ui.say(`${r.name}: ${r.why}`, 'bad'));
+    ui.say('Nothing is saved yet.', 'ok');
+    ui.commit.disabled = !ok.length;
   };
-
-  saveBtn.onclick = async () => {
-    saveBtn.disabled = true;
-    const ym = month.value;
-    const rows = filled().filter((r) => r.v != null);
-    loading(verdict);
+  ui.commit.onclick = async () => {
+    ui.commit.disabled = true;
+    const ym = month.value; const rows = typed().filter((r) => r.v != null);
+    loading(ui.verdict);
     const out = await pooled(rows, (r) => submitEntry(entryFor(r, ym), { commit: true }));
-    verdict.innerHTML = '';
-    const failed = out.map((o, k) => (o.error ? { row: rows[k], why: o.error } : null)).filter(Boolean);
-    verdict.append(note(`${rows.length - failed.length} recorded for ${ym}.`,
-      failed.length ? 'warn' : 'ok'));
-    failed.forEach((r) => verdict.append(note(`${r.row.p.name}: ${r.why}`, 'bad')));
-    await drawGrid();
+    const no = out.map((o, k) => (o.error ? { name: rows[k].p.name, why: o.error } : null)).filter(Boolean);
+    cells = new Map();
+    await draw();
+    ui.say(`${countOf(rows.length - no.length, 'salary', 'salaries')} saved for ${monthName(ym)}.`, no.length ? 'warn' : 'ok');
+    no.forEach((r) => ui.say(`${r.name}: ${r.why}`, 'bad'));
   };
-
-  month.onchange = drawGrid;
-  await drawGrid();
-}
-
-/* ── #salary under the page contract ───────────────────────────────────────
-   00: salary recorded for the month (the hero) · last month · on the payroll
-   and their accounts · generated, whole record · no generated figure (none
-   at all, and exactly 0.00, said apart). After the grid: who the pay book
-   covers this month, the generated figure measured / 0.00 / none, and how
-   the measured figures spread. † wage runs on the pay book, payroll as a
-   feed, what a wage should be, and the generated figure's own reason.
-   RECORDED, NEVER CALCULATED holds here too: nothing below multiplies,
-   divides or compares a wage with anything.
-   NOT ADOPTED: a tile offering a figure "to check a wage against" (no GET
-   serves the pay basis, and this file is built never to hold one); the
-   accounts-per-person spread (an identity question, not payroll). */
-function salaryContract(AK, after, root, people, { ym, prev, already, before, payAll }) {
-  const n = people.length;
-  const gen = people.filter((p) => p.earned != null && +p.earned > 0);
-  const zero = people.filter((p) => p.earned != null && +p.earned === 0);
-  const none = people.filter((p) => p.earned == null);
-  const days = gen.reduce((a, p) => a + (+p.earning_days || 0), 0);
-  const total = Math.round(gen.reduce((a, p) => a + (+p.earned || 0), 0) * 100) / 100;
-  glance(AK.tiles, [
-    { label: `Salary recorded for ${ym}`, value: `${fmt(already.size)} of ${fmt(n)}`, hero: true,
-      sub: already.size ? 'those rows are locked in the grid below' : 'nothing is recorded for this month yet' },
-    { label: 'Last month', value: `${fmt(before.size)} of ${fmt(n)}`, sub: `recorded for ${prev}` },
-    { label: 'On the payroll', value: fmt(n),
-      sub: `across ${fmt(people.reduce((a, p) => a + (+p.accounts || 0), 0))} platform accounts` },
-    gen.length
-      ? { label: 'Generated, whole record', value: aed(total),
-        sub: `by ${fmt(gen.length)} of ${fmt(n)} over ${fmt(days)} earning days — context, never a wage` }
-      : { label: 'Generated, whole record', na: firstReason(people, (p) => p.earned_absent_reason)
-        || 'no driver here has a generated figure on the exposure read' },
-    { label: 'No generated figure', value: `${fmt(none.length + zero.length)} of ${fmt(n)}`,
-      sub: `${fmt(none.length)} none at all · ${fmt(zero.length)} exactly 0.00` },
-  ]);
-
-  after.innerHTML = '';
-  const g = el('div', 'grid g3'); after.append(g);
-  const cover = panel(`Who the pay book covers, ${ym}`, 'A person with no row is drawn as the outline: no record, not a nought.', 'salary-cover');
-  const genP = panel('Generated, whole record', 'Measured, exactly 0.00, or no figure at all — three different facts.', 'salary-generated');
-  const spread = panel('How the generated figure spreads', null, 'salary-spread');
-  g.append(cover.panel, genP.panel, spread.panel);
-  formBars(cover.body, [
-    { label: `Recorded for ${ym}`, n: already.size },
-    { label: `Recorded for ${prev}`, n: before.size },
-    { label: `Not recorded for ${ym}`, n: n - already.size, outline: true, why: 'no salary row for this month' },
-  ], { of: n });
-  formBars(genP.body, [
-    { label: 'A generated figure', n: gen.length },
-    { label: 'Exactly 0.00', n: zero.length },
-    { label: 'No figure', n: none.length, outline: true, why: firstReason(people, (p) => p.earned_absent_reason) || '' },
-  ], { of: n });
-  const sp = amountBands(spread.body, gen.map((p) => p.earned), { noun: 'people', aria: 'People by generated amount' });
-  if (sp) spread.body.append(el('p', 'cap', esc(`${fmt(sp.n)} people with a generated figure above nought, in ${aed(sp.step)} bands, each named by its lower edge, over the whole record.`)));
-
-  const pays = payAll?.totals?.rows;
-  const absHost = el('div'); after.append(absHost);
-  absenceBand(absHost, [
-    { label: 'Wage runs on the pay book', fig: pays ? `${fmt(pays)} rows` : null, none: payAll ? 'None, ever' : 'Not loaded',
-      why: !payAll ? 'The pay book did not load, so whether any wage has ever been recorded is not known here.'
-        : pays ? 'Rows on the pay book over the whole record, verification rows excluded.'
-          : 'No salary has been recorded on the pay book at any date — this page is where the first one is.' },
-    { label: 'Payroll as a feed', fig: null, none: 'Not imported',
-      why: 'No payroll system feeds this ledger. Every salary here is typed on this page or brought in from a sheet.' },
-    { label: 'What a wage should be', fig: null, none: 'Not derivable',
-      why: 'This system records what payroll decided and does not derive it: the pay basis is stored as documentation only, with nothing to multiply (sql/schema_v77.sql).' },
-    { label: 'Generated, missing', hl: true, fig: `${fmt(none.length)} of ${fmt(n)}`,
-      why: firstReason(people, (p) => p.earned_absent_reason) || 'Every driver here has a generated figure.' },
-  ]);
-  pageFoot({ colophon: [`The grid: ${ym}`, 'Generated: the whole record', `${fmt(n)} on the payroll`] }, root);
+  month.onchange = () => { cells = new Map(); draw(); };
+  await draw();
 }
 
 /* ── read a wage sheet: the classifier, with nothing behind it ──────────────
@@ -326,9 +246,9 @@ const PERIOD_KIND = { month: 'the whole month', 'first-half': 'first half', 'sec
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function sheetPreviewPanel() {
-  const p = panel('Read a wage sheet',
-    'Which kind of wage sheet a workbook is — where its table starts, its period, company and fleet — '
-    + 'or why it is refused. Nothing is stored.', 'salary-sheet');
+  const p = panel('Check a payroll sheet', 'It says which kind of sheet a workbook is. It saves nothing.', 'salary-sheet');
+  const link = formLink('import-sheet', 'To save salaries from a spreadsheet, use Import a sheet');
+  if (link) p.body.append(formLine(link));
   const form = el('div', 'depform');
   const file = el('input', 'depinput');
   file.type = 'file';

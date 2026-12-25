@@ -21,7 +21,7 @@
    sentence: api/ledger_routes.js assembles that server-side so two shells
    cannot describe one entry differently. And it never saves without a dry run
    first — the button is disabled until the server has said what would happen. */
-import { el, esc, note, loading } from './ui.js';
+import { el, esc, note, loading, dateStr } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
@@ -44,8 +44,14 @@ export const currentSupervisor = () => SUP;
  *                  amount (Money › Where the money is "Received", the driver Money
  *                  tab's "Record a hand-in"). Only fills the fields: the dry run,
  *                  the proof and the save are the same as anywhere else.
+ * @param about     (person) => one line about the chosen driver, printed under his
+ *                  name: what he holds, what he already owes.
+ *
+ * A type may carry `grp`: the kinds are then listed under those headings. On
+ * 2026-12-25 the nine kinds stood in one row, and the four that take money OFF
+ * a driver's balance looked the same as the five that add to it.
  */
-export function entryForm(host, { types, people, onSaved, settlesVia = null, preset = null }) {
+export function entryForm(host, { types, people, onSaved, settlesVia = null, preset = null, about = null }) {
   const form = el('div', 'depform');
   host.append(form);
 
@@ -72,22 +78,33 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
      Offered as chips rather than a <select>, because the choice IS the entry —
      a cash advance and a repayment move a balance in opposite directions and a
      collapsed dropdown is the control most easily left on its default. */
-  const kindW = field('What kind');
-  const kinds = el('div', 'depchips');
+  const kindW = field('Kind of entry');
+  const kinds = el('div', 'depkinds');
   let kind = types[0];
+  const rows = new Map();
+  const rowOf = (g) => {
+    if (!rows.has(g)) {
+      const row = el('div', 'depchips');
+      if (g) kinds.append(el('div', 'depnote depgrp', esc(g)));
+      kinds.append(row); rows.set(g, row);
+    }
+    return rows.get(g);
+  };
   types.forEach((t) => {
     const b = el('button', `depchip${t === kind ? ' on' : ''}`, esc(t.label));
     b.type = 'button';
     b.onclick = () => {
       kind = t;
-      [...kinds.children].forEach((c) => c.classList.toggle('on', c === b));
+      kinds.querySelectorAll('.depchip').forEach((c) => c.classList.toggle('on', c === b));
       kindHint.textContent = t.hint || '';
       reset();
     };
-    kinds.append(b);
+    rowOf(t.grp || '').append(b);
   });
   const kindHint = el('div', 'depnote', esc(kind.hint || ''));
   kindW.append(kinds, kindHint);
+  /* One kind is no choice: the panel's own title already says what it is. */
+  if (types.length === 1) { kinds.remove(); kindW.querySelector('.deplabel')?.remove(); if (!kind.hint) kindW.remove(); }
 
   /* ── who it is against ───────────────────────────────────────────────────
      Picked, never typed. api/identity_map.js is a hand-reviewed list precisely
@@ -114,19 +131,20 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     if (seen.get(p.name) > 1) {
       t += p.ext_id ? ` (${p.platform || 'account'} ${p.ext_id})` : ` (person ${p.person_id})`;
     }
-    if (!p.on_the_ledger) t += ' — new to the ledger';
+    if (!p.on_the_ledger) t += ' (first entry)';
     return t;
   };
   const byLabel = new Map(people.map((p) => [labelOf(p), p]));
   dl.innerHTML = [...byLabel.keys()].map((t) => `<option value="${esc(t)}"></option>`).join('');
   const whoseNote = el('div', 'depnote');
-  whoseW.append(pick, dl, whoseNote);
+  const whoseAbout = el('div', 'depnote depabout');
+  whoseW.append(pick, dl, whoseNote, whoseAbout);
   const chosen = () => byLabel.get(pick.value) || null;
 
   /* ── how much ────────────────────────────────────────────────────────── */
-  const amtW = field('Amount');
+  const amtW = field('Amount, AED');
   const amt = el('input', 'depinput depamount');
-  amt.type = 'text'; amt.inputMode = 'decimal'; amt.placeholder = '0.00';
+  amt.type = 'text'; amt.inputMode = 'decimal'; amt.placeholder = 'Type the amount';
   const amtEcho = el('div', 'depnote');
   amtW.append(amt, amtEcho);
 
@@ -147,13 +165,19 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   const noteW = field('Note');
   const noteIn = el('input', 'depinput');
   noteIn.type = 'text';
-  noteIn.placeholder = 'What a reader a year from now would need to know';
+  noteIn.placeholder = 'What it was for';
   noteW.append(noteIn);
 
+  /* Two people recording one hand-in is the commonest mistake here, so the
+     server refuses the same amount for the same driver on the same day until
+     somebody says it is a second one. The refusal told the reader to "send
+     allow_duplicate: true", which no screen could do: a second, real hand-in
+     could not be recorded at all (2026-12-25). This box is the answer. */
+  let second = null;
   const verdict = el('div', 'depverdict');
   const actions = el('div', 'depactions');
-  const checkBtn = el('button', 'btn', 'Check it');
-  const saveBtn = el('button', 'btn primary', 'Record it');
+  const checkBtn = el('button', 'btn', 'Preview');
+  const saveBtn = el('button', 'btn primary', 'Save');
   checkBtn.type = 'button'; saveBtn.type = 'button'; saveBtn.disabled = true;
   actions.append(checkBtn, saveBtn);
   form.append(verdict, actions);
@@ -162,7 +186,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
 
   const needsProof = () => kind.needs_proof !== false;
   const syncProof = () => { picW.style.display = needsProof() ? '' : 'none'; };
-  const reset = () => { verdict.innerHTML = ''; saveBtn.disabled = true; syncProof(); };
+  const reset = () => { verdict.innerHTML = ''; second = null; saveBtn.disabled = true; syncProof(); };
   syncProof();
 
   amt.oninput = () => {
@@ -179,23 +203,17 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     if (p && p.on_the_ledger) {
       /* accounts is null for a person a money page added to the list itself
          (Where the money is, the phone's Collect today): known, not counted. */
-      msg = p.accounts == null ? 'An entry counts against this person whichever account it is made through.'
-        : `${p.accounts} account${p.accounts === 1 ? '' : 's'} on this person — an entry counts `
-        + 'against them whichever account it is made through.';
+      msg = !p.accounts || p.accounts === 1 ? '' : `He has ${p.accounts} platform accounts. One entry covers them all.`;
     } else if (p) {
-      /* SAID BEFORE THE MONEY MOVES, not discovered afterwards. Recording
-         against a roster account creates the person, and the resolver folds in
-         every sibling the merge register already names — so the operator
-         should know they are opening a record, not adding to one. */
-      msg = `On the ${p.platform || 'platform'} roster${p.ext_id ? ` as ${p.ext_id}` : ''}, with nothing recorded `
-        + 'against them yet. Recording this opens their record and pulls in any other account '
-        + 'the merge register already says is the same person.';
+      /* SAID BEFORE THE MONEY MOVES, not discovered afterwards. */
+      msg = 'This is the first entry for this driver.';
     } else if (pick.value.trim()) {
-      msg = 'Pick a name from the list. This form never takes a typed one, because a name '
-        + 'cannot settle who somebody is.';
+      msg = 'Pick a name from the list.';
     }
+    whoseAbout.textContent = p && about ? (about(p) || '') : '';
     whoseNote.textContent = msg;
     whoseNote.className = `depnote${p || !pick.value.trim() ? '' : ' bad'}`;
+    whoseNote.style.display = msg ? '' : 'none';
     reset();
   };
   noteIn.oninput = reset;
@@ -235,11 +253,26 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
       amount: parseAmount(amt.value), settles_via: settlesVia,
       effective_on: day.value, entered_by: SUP,
       note: noteIn.value.trim(), receipt_sha: sha,
+      ...(second?.checked ? { allow_duplicate: true } : {}),
     };
   };
 
+  const refused = (out) => {
+    if (!out.duplicate) { verdict.append(note(out.error, 'bad')); return; }
+    const d = out.duplicate;
+    verdict.append(note(`${chosen()?.name || 'This driver'} already has this entry: ${kind.label}, ${aed(d.amount)}, on ${dateStr(d.on)}. `
+      + `${recorderLabel(d.entered_by)} saved it on ${dateStr(d.at)}.`, 'warn'));
+    const w = el('label', 'depcheck');
+    second = el('input', ''); second.type = 'checkbox';
+    second.onchange = () => { saveBtn.disabled = true; };
+    w.append(second, document.createTextNode(' This is a second, separate one. Then preview again.'));
+    verdict.append(w);
+  };
+
   checkBtn.onclick = async () => {
+    const keep = second;
     verdict.innerHTML = '';
+    second = keep?.checked ? keep : null;
     const bad = missing();
     if (bad.length) { verdict.append(note(bad.join(' '), 'warn')); return; }
     loading(verdict);
@@ -255,9 +288,9 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     const held = verdict.querySelector('.note');
     verdict.innerHTML = '';
     if (held) verdict.append(held);
-    if (out.error) { verdict.append(note(out.error, 'bad')); return; }
+    if (out.error) { refused(out); return; }
     verdict.append(el('div', 'depsentence', esc(out.sentence)));
-    verdict.append(note('Nothing has been recorded yet.', 'ok'));
+    verdict.append(note('Nothing is saved yet. Press Save to record it.', 'ok'));
     saveBtn.disabled = false;
   };
 
@@ -265,8 +298,9 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     saveBtn.disabled = true;
     const out = await submitEntry(payload(), { commit: true });
     verdict.innerHTML = '';
-    if (out.error) { verdict.append(note(out.error, 'bad')); saveBtn.disabled = false; return; }
-    verdict.append(note(`Recorded. ${out.sentence}`, 'ok'));
+    if (out.error) { refused(out); saveBtn.disabled = !!out.duplicate; return; }
+    second = null;
+    verdict.append(note(`Saved. ${out.sentence}`, 'ok'));
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
     pic.value = ''; picNote.textContent = ''; prev.style.display = 'none';
     shot = null; sha = null;

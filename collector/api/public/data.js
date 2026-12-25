@@ -555,7 +555,9 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* #advances is the same argument as #deposits: an exposure figure is a
      POSITION against a person, and the form beside the list writes against a
      person regardless of any chip above it. */
-  'advances',
+  'advances', 'advance',
+  /* #hotel-payment records one payment and shows the balance as of today. */
+  'hotel-payment',
   /* #salary is a month, chosen on the page itself. */
   'salary',
   /* #opening states a POSITION as of a date on the page itself. */

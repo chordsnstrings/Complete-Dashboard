@@ -52,7 +52,11 @@ export const lastHandIn = (r) => (r.last_hand_in ? `${esc(money(r.last_hand_in.a
 /* A link to a form that lives under Record, only for a reader who may open it. */
 export const formLink = (view, words, ...rest) => (canOpenView(view)
   ? `<a class="lnk" href="${esc(href(view, ...rest))}">${esc(words)}</a>` : '');
-export const formLine = (html) => { const p = el('p', 'cap form-link'); p.innerHTML = html; return p; };
+export const formLine = (...links) => {
+  const p = el('p', 'cap form-link');
+  links.filter(Boolean).forEach((x) => { if (typeof x === 'string') p.insertAdjacentHTML('beforeend', x); else p.append(x); });
+  return p;
+};
 
 /* What a rider paid with goes somewhere first; the words for each place. */
 export const LANDS = {

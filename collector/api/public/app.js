@@ -310,9 +310,9 @@ const VIEWS = [
   { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'PowerDrive\u2019s wallets and every car\u2019s charging, day by day \u2014 and the charging advances recorded by hand, which no meter checks' },
   { id: 'finance', label: 'Money in and out', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'Net Revenue, how riders paid, and every fee, bonus and adjustment on record' },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Every dirham riders paid, and where it is now: the bank, the office, drivers, platforms and hotels' },
-  { id: 'settlement', label: 'How riders pay', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'How each ride is paid for, how much cash drivers hold, and what is still unpaid' },
-  { id: 'corporate', label: 'Hotels and companies', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'Hotel and company bookings, with the cost of each ride as well as its price' },
-  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Finance', grp: 'Cash and balances', sub: 'The percentage of what a driver generates that this fleet keeps their obligations within — stored and effective-dated rather than compiled in, with every line it has ever had and who moved it' },
+  { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe' },
+  { id: 'corporate', label: 'Hotel and corporate accounts', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'What hotel and company rides earn, who pays for them, and what is still owed' },
+  { id: 'advances', label: 'Advances', ic: '⊖', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver owes the fleet, and how that stands against the advance limit' },
   /* ABOVE Bank reconciliation, deliberately, and this is not a cosmetic
      ordering. Reconciliation's "bank payout" is the sum of what drivers earned
      over a period — a month on that page, built from the same daily figures
@@ -361,13 +361,15 @@ const VIEWS = [
   { id: 'provenance', label: 'Audit trail', ic: '⌗', sec: 'Finance', grp: 'Checks',
     sub: 'Every API call that returned money, and whether the headline figure uses it' },
   /* ── Record ──────────────────────────────────────────────────────────── */
-  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record a driver handing cash back, and see who is carrying the most — the leg that turns cash in hand from a guess into a balance' },
-  { id: 'advances', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'What each driver owes against what they generate, the line they are kept within, and the form that records a new advance, a repayment or a deduction' },
-  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One entry per driver per month, all in — what payroll decided, recorded here rather than derived' },
-  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'What each driver was holding on the day it was counted — the one figure this ledger cannot derive, and the one that turns an exposure from not-measurable into a number' },
+  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds' },
+  { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'Record money a driver now owes the fleet, or has paid back' },
+  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One salary per driver per month, as the payroll decided it' },
+  { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for' },
+  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there' },
+  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
-  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
+  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Trips, quality and platform activity for every driver' },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books on each platform, and who is earning nothing' },
@@ -920,6 +922,7 @@ const PAGE_OF = {
   'car-health': './carhealth.js',
   'garage-visit': './garagevisit.js',
   'off-road': './offroad.js',
+  'hotel-payment': './hotelpayment.js',
   'hr-roster': './hrroster.js',
   'import-sheet': './importsheet.js',
   'low-performers': './lowperf.js',
@@ -928,6 +931,7 @@ const PAGE_OF = {
   'online-time': './onlinetime.js',
   'same-person': './sameperson.js',
   'top-performers': './performers.js',
+  advance: './advance.js',
   advances: './advances.js',
   airport: './airport.js',
   analyst: './analyst.js',
@@ -2291,6 +2295,8 @@ V['driver-category'] = async (root) => (await page('driver-category')).renderDri
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
 V.where = async (root) => (await page('where')).renderWhere(root);
 V.income = async (root) => (await page('income')).renderIncome(root);
+V.advance = async (root) => (await page('advance')).renderAdvance(root);
+V['hotel-payment'] = async (root) => (await page('hotel-payment')).renderHotelPayment(root);
 V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
