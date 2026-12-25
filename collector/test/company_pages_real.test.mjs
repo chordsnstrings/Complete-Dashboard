@@ -12,9 +12,12 @@
    company_pages.test.mjs draws are the screens production draws.
 
    PROVED BY TAKING IT OUT (2026-12-25), each put back after:
-     · `parts` left out of suppliers.js's payment: "the payment is on its bill";
-     · `map` left out of bankmatch.js's second step: "loaded by the columns";
-     · the month sent under another name by monthclose.js: "one person asks";
+     · `parts` left out of suppliers.js's payment: "the check says what stays
+       owed", and the walk stops there;
+     · `map` left out of bankmatch.js's second step: "with the right one it
+       shows that it adds up", and the walk stops there;
+     · the month sent under another name by monthclose.js: the walk stops at the
+       first check that is left for a named person;
      · `holes` taken out of mock_company.mjs's answer: "the bank: no name
        missing". */
 import { app as mock } from '../mockapi.mjs';

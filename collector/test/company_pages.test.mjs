@@ -6,7 +6,7 @@
 
    PROVED BY TAKING IT OUT (2026-12-25), each put back after:
      · mayMatch() answering yes to everybody: "bank-match: a reader sees…";
-     · the due date left out of stateHtml(): "a late bill says how late";
+     · the late line left out of stateHtml(): "a late bill says how late";
      · the `not_checked` lines left out of monthclose.js: "what the app cannot
        check is said". */
 import { app as mock } from '../mockapi.mjs';

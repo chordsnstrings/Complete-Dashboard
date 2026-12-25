@@ -15,7 +15,7 @@ import express from 'express';
 import { monthOf, monthName, nextMonth, monthEnd } from './api/period_lock.js';
 import { sayWho } from './api/cost_statement.js';
 import { linesOf, changesOf, NOT_CHECKED } from './api/month_close.js';
-import { NAMED } from './api/bank_book.js';
+import { NAMED, KIND } from './api/bank_book.js';
 import { WAYS } from './api/supplier_book.js';
 import { BANK_FIELDS, formatOf, openTable, readMt940, readCamt053, readTableStatement, amountOf } from './src/bank_statement.js';
 import { fingerprint } from './src/salik_statement.js';
@@ -26,7 +26,6 @@ const aed = (n) => `AED ${Number(n).toLocaleString('en-US', { minimumFractionDig
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const gap = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const FORMAT = { csv: 'CSV', xlsx: 'Excel', mt940: 'MT940', camt053: 'camt.053' };
-const KIND = { payout: 'Platform settlement', card: 'Card machine money', hotel: 'Hotel payment', hand_in: 'Driver hand-in', supplier: 'Supplier payment', pay: 'Driver pay', cost: 'A cost', cash: 'Cash put into the bank', named: 'Named by a person' };
 
 export function mountCompanyMocks(app, book, { incomeOf }) {
   const { now, THIS, M, entries, suppliers, aside, locks, closedNow, missingOf, limit, next, RECORDERS, FLEETS, typeOf } = book; const OLD = monthOf(plus(M, -1)); const kindOf = { insurer: 'Insurance company', landlord: 'Landlord', software: 'Software', garage: 'Garage', other: 'Other', telecom: 'Telephone or internet' };
@@ -96,8 +95,8 @@ export function mountCompanyMocks(app, book, { incomeOf }) {
   const bankAccounts = [{ id: 91, name: 'Main account', bank: 'Bank One', fleet_id: null, last4: '0001', starts_on: M, retired_on: null, knows_number: true }]; const d = (n) => plus(M, n - 1);
   const L = (n, day, amount, words, more = {}) => ({ id: 900 + n, account_id: 91, account: 'Main account', statement_id: 95, booked_on: d(day), amount, words, reference: more.ref || null, match: more.match || null, suggestion: more.sug ? { kind: more.sug[0], target: `t${n}`, words: more.sug[1], on: d(more.sug[2] || day), amount } : null, could_be: more.may || null, undone: [] });
   const is = (kind, words, day, said, by = 'haseeb') => ({ kind, target: 'x', is: words, said_on: d(day), said_amount: said, how: 'person', why: null, by_whom: by, matched_on: now });
-  const bank = [L(1, 3, 104220.4, 'UBER BV WEEKLY SETTLEMENT', { match: is('payout', 'Uber settlement, Ecosine', 3, 104220.4) }), L(2, 3, 2951.2, 'BOLT OPERATIONS OU', { match: is('payout', 'Bolt settlement, Ecosine', 3, 2951.2) }), L(3, 4, -9450, 'TRANSFER LANDLORD B R-11', { match: is('supplier', 'Payment to Landlord B', 4, -9450) }), L(4, 6, 61240, 'CARD ACQUIRER SETTLEMENT', { match: is('card', `Card machines, ${d(5)}`, 5, 61240) }),
-    L(5, 7, -52.5, 'MONTHLY ACCOUNT FEE'), L(6, 10, 98114.1, 'UBER BV WEEKLY SETTLEMENT', { sug: ['payout', 'Uber settlement, Ecosine', 10] }), L(7, 12, -4450, 'TRF 5512 LANDLORD B', { sug: ['supplier', 'Payment to Landlord B', 12] }), L(8, 13, 25000, 'CASH DEPOSIT BRANCH 12'), L(9, 14, -81200, 'SALARY FILE', { may: { exact: false, words: 'Driver pay for Egari', on: d(28), said: -81200, difference: 0 } }),
+  const bank = [L(1, 3, 104220.4, 'UBER BV WEEKLY SETTLEMENT', { match: is('payout', 'Uber settlement, Ecosine', 3, 104220.4) }), L(2, 3, 2951.2, 'BOLT OPERATIONS OU', { match: is('payout', 'Bolt settlement, Ecosine', 3, 2951.2) }), L(3, 4, -9450, 'TRANSFER LANDLORD B R-10', { match: { ...is('named', NAMED.at(-1)[1], 4, null), said_on: null, why: 'October rent, paid before the app kept payments' } }), L(4, 6, 61240, 'CARD ACQUIRER SETTLEMENT', { match: is('card', `Card machines, ${d(5)}`, 5, 61240) }),
+    L(5, 7, -52.5, 'MONTHLY ACCOUNT FEE'), L(6, 10, 98114.1, 'UBER BV WEEKLY SETTLEMENT', { sug: ['payout', 'Uber settlement, Ecosine', 10] }), L(7, 13, -4450, 'TRF 5512 LANDLORD B', { sug: ['supplier', 'Payment to Landlord B', 13] }), L(8, 13, 25000, 'CASH DEPOSIT BRANCH 12'), L(9, 14, -81200, 'SALARY FILE', { may: { exact: false, words: 'Driver pay for Egari', on: d(28), said: -81200, difference: 0 } }),
     L(10, 17, 3890, 'HOTEL A STATEMENT', { sug: ['hotel', 'Hotel payment for 14 bookings, HTL-7', 17] }), L(11, 20, 4120, 'INWARD TRF REF 99812'), L(12, 24, 2980.1, 'BOLT OPERATIONS OU', { may: { exact: false, words: 'Bolt settlement, Ecosine', on: d(24), said: 3184.22, difference: -204.12 } })];
   const statements = [{ id: 95, account_id: 91, account: 'Main account', format: 'camt053', file_name: 'bank-made-up.xml', covers_from: M, covers_to: monthEnd(M), opening: 412180.4, status: 'ok', why: null, loaded_by: 'haseeb', loaded_on: now, withdrawn_by: null, withdrawn_why: null, sha: 'x' }];
   const linesIn = (s) => bank.filter((l) => l.statement_id === s.id); const live = () => bank.filter((l) => statements.find((s) => s.id === l.statement_id)?.status === 'ok');

@@ -183,7 +183,7 @@ export async function renderSuppliers(root, param = null) {
   ]);
   const p1 = panel('Bills to pay', 'Late first, then by the day each is due.', 'supplier-bills'); root.append(p1.panel);
   if (d.bills.length) p1.body.append(billsTable(d.bills, d, redraw)); else p1.body.append(note(d.payees.length ? 'No bill is open.' : 'No bill from a supplier is recorded yet. Record one on Cost or supplier bill, with the supplier chosen.', d.payees.length ? 'ok' : undefined));
-  if (mayRecordCost()) { p1.body.append(mustRead(linkBtn(href('record-cost'), 'Record a bill'))); opener(p1.body, 'Record a payment', (h, cancel) => payForm(h, d, { done: redraw, cancel })); }
+  if (mayRecordCost()) { opener(p1.body, 'Record a payment', (h, cancel) => payForm(h, d, { done: redraw, cancel })); p1.body.append(mustRead(`${linkBtn(href('record-cost'), 'Record a bill')} on its own page: a bill is a cost.`)); }
   p1.body.append(mustRead('A payment above the limit needs a second person, and the person who entered it cannot approve it. A cost counts in the month of the work, not the month it is paid.'));
 
   overheadPanel(root, o, d, redraw);

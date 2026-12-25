@@ -9,13 +9,14 @@
      · the check on what is left of a bill: "a bill is not paid twice" fails;
      · the reversal's look at payments: "a paid bill cannot be undone" fails;
      · the expected line dropped from the statement: "it is on What is missing"
-       fails, and with it "no Operating Profit while a line is missing";
-     · the whole-month rule: "ten days of a closed month" fails;
+       fails, and four after it;
+     · the whole-month rule: "ten days with every cost in them" fails;
      · `asked_by === by`: "the person who asked cannot close it" fails;
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails. */
 import { readWorkbook } from '../src/salary/xlsx.js';
 import { withoutNames } from '../api/accountant_file.js';
+import { incomeStatement } from '../api/where_money_routes.js';
 import { closeMonth, readyToClose } from './close_month.mjs';
 import { company, counter, close, why, today, plus, first, M, E } from './company_money_world.mjs';
 
@@ -120,7 +121,10 @@ console.log('\n4. the month close');
   check('closed by the second person, with its Operating Profit', shut.status === 200 && s.operating_profit.value != null && close(shut.body.operating_profit, s.operating_profit.value) && close(s.operating_profit.value, s.gross_profit.value + s.operating_costs.total), [shut, s.operating_profit]);
   check('every line of it adds up from Net Revenue', close(s.gross_profit.value, s.net_revenue + s.cost_of_revenue.total), s.gross_profit);
   check('EBITDA is absent with its reason', s.ebitda.value === null && /accountant/.test(s.ebitda.absent_reason));
-  const ten = await get(`/api/finance/income-statement?from=${M}&to=${plus(M, 9)}`); check('ten days of a closed month have no Operating Profit', ten.operating_profit.value === null && /whole months only/.test(ten.operating_profit.absent_reason) || ten.gross_profit.value === null, ten.operating_profit);
+  const ten = await get(`/api/finance/income-statement?from=${M}&to=${plus(M, 9)}`); check('ten days of a closed month have no Operating Profit', ten.operating_profit.value === null, ten.operating_profit);
+  /* Pay and Salik already stop Gross Profit there. With each of them measured for the days, the rule itself has to answer. */
+  const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;
+  check('ten days with every cost in them have none either, and a whole month has one', all(false).value === null && /whole months only/.test(all(false).absent_reason) && all(true).value === 90, [all(false), all(true)]);
   c = await get(`/api/costs/month?month=${M}`); check('nothing has changed since', c.frozen === true && c.changes.length === 0 && s.closed_month.changes.length === 0 && s.closed_month.kept === true, [c.changes, s.closed_month]);
   const was = s.operating_profit.value; await q(`UPDATE platform_account_day SET closing_balance = 760, refunds_expenses = 10 WHERE fleet_id = 'ecosine'`); await q(`UPDATE trip SET price = 1010 WHERE external_id = 'x1'`); const s2 = await statement(); c = await get(`/api/costs/month?month=${M}`);
   const net = c.changes.find((y) => y.key === 'net_revenue');

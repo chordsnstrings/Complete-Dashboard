@@ -9,6 +9,8 @@
    at a real database; see the SUB table in each. */
 export const ROUTES = [
   // The first screen and its two ledgers.
+  /* Company money (Stage 9): what is owed, one supplier, the bank, the month. */
+  'suppliers', 'suppliers/s2', 'bank-match', 'month-close', 'month-close/2026-10',
   'unit', 'unit/assets', 'unit/drivers', 'unit/nonsense',
   /* The Month target page (2026-10-08): this month — days gone, today, days
      to come — and a month that is over, the branch where the last cell says

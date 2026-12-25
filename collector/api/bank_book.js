@@ -44,7 +44,7 @@ const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOS
 const gap = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 const cap1 = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
 export const NAMED = Object.freeze([['between', 'Money between our own accounts'], ['loan', 'A loan or its interest'], ['tax', 'Tax or a government refund'], ['owner', 'Money from or to the owner'], ['returned', 'A payment that came back'], ['other', 'Something else']]);
-const KIND = { payout: 'Platform settlement', card: 'Card machines', hotel: 'Hotel payment', supplier: 'Supplier payment', cost: 'Cost', pay: 'Pay', recovered: 'Recovered trip', cash: 'Cash banked', named: 'Named by a person' };
+export const KIND = { payout: 'Platform settlement', card: 'Card machines', hotel: 'Hotel payment', supplier: 'Supplier payment', cost: 'Cost', pay: 'Pay', recovered: 'Recovered trip', cash: 'Cash banked', named: 'Named by a person' };
 /* How many days after our side's day the bank may show it: [earliest, latest].
    A supplier payment is typed on the day it was sent; a bill recorded as a cost
    carries the day of the bill, which can be weeks before the money leaves. */
