@@ -1,0 +1,298 @@
+/* THE MENU: every page, its place, its name and the code that draws it.
+   ─────────────────────────────────────────────────────────────────────
+   WHAT WAS WRONG (measured 2026-12-25). This list lived inside app.js, which
+   builds the desktop shell when it is imported, so the phone could not read
+   it. The phone kept a list of its own: other groups ("Analyse", "Operate"),
+   other names ("Unbooked trips" for Unauthorized trips), and 38 of the 81
+   pages were a card that said "Built for a bigger screen".
+
+   WHAT THIS IS. One list, plain data, no imports, read by app.js (the rail,
+   the strip under the title, the crumbs) and by the phone (its tabs, More, the
+   titles, the jobs on its first screen, and the frame that draws a desktop
+   page: m/frame.js). A page added here is on both menus.
+
+   `at` is the module that draws the page and the function in it, called with
+   (root, param, sub). A page that is not in a module of its own (live and
+   safety, still written inside app.js) has no `at`, and then the phone must
+   have a screen of its own for it: test/phone_menu.test.mjs holds both. */
+export const VIEWS = [
+  /* ── Today ───────────────────────────────────────────────────────────── */
+  { id: 'target', label: 'Today', ic: '◎', sec: 'Today', sub: 'The month, today and every hour — on target or not, live for everyone', at: ['targetpage.js', 'targetPage'] },
+  /* The operator, 2026-10-08: "next to target there should be a page for
+     monthly view of the target, per day" — every day against its target on
+     one chart, where the month lands at today's pace, and the 30 drivers
+     furthest behind their share (./targetmonth.js). */
+  { id: 'month-target', label: 'Month target', ic: '▦', sec: 'Today', sub: 'Every day of the month against its target, where the month lands, and the drivers behind', at: ['targetmonth.js', 'monthTargetPage'] },
+  { id: 'compare', label: 'Today vs yesterday', ic: '⧉', sec: 'Today', sub: 'Two days side by side, both counted up to the same Dubai minute', at: ['compare.js', 'renderCompare'] },
+  { id: 'playbook', label: 'Action list', ic: '☑', sec: 'Today', sub: 'What to do next to earn more, each job with the sums behind it', at: ['playbook.js', 'renderPlaybook'] },
+  { id: 'insights', label: 'Findings', ic: '✦', sec: 'Today', twin: 'playbook', sub: 'What needs doing, most urgent first', at: ['insights.js', 'renderInsights'] },
+  /* ── Finance ─────────────────────────────────────────────────────────── */
+  /* The Income Statement, Finance's first page (REV1, docs/REVAMP-PLAN.md). */
+  { id: 'income', label: 'Income Statement', ic: '≡', sec: 'Finance', grp: 'Statements', sub: 'Gross Revenue to Net Revenue, Cost of Revenue and Gross Profit, by platform', at: ['income.js', 'renderIncome'] },
+  { id: 'revenue', label: 'Revenue by platform', ic: '◇', sec: 'Finance', grp: 'Statements', sub: 'What each platform reports about money, and which ones report nothing', at: ['revenue.js', 'renderRevenue'] },
+  { id: 'unit', label: 'Revenue per car and driver', ic: '◆', sec: 'Finance', grp: 'Statements', sub: 'What each car and driver earned per day, per km and per trip, including zero earners', at: ['economics.js', 'renderEconomics'] },
+  { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'What charging costs, by wallet, by car and by day, from PowerDrive', at: ['charging.js', 'renderCharging'] },
+  { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now', at: ['finance.js', 'renderFinance'] },
+  { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled', at: ['where.js', 'renderWhere'] },
+  { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe', at: ['settlement.js', 'renderSettlement'] },
+  { id: 'corporate', label: 'Hotel and corporate accounts', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'What hotel and company rides earn, who pays for them, and what is still owed', at: ['corporate.js', 'renderCorporate'] },
+  { id: 'advances', label: 'Advances', ic: '⊖', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver owes the fleet, and how that stands against the advance limit', at: ['advances.js', 'renderAdvances'] },
+  /* ABOVE Bank reconciliation, deliberately, and this is not a cosmetic
+     ordering. Reconciliation's "bank payout" is the sum of what drivers earned
+     over a period — a month on that page, built from the same daily figures
+     used below — which is a real quantity and is not a transfer. This page
+     holds the transfers themselves, and a reader who meets the derived figure
+     first will read the measured one as contradicting it. THAT ARGUMENT IS
+     UNCHANGED, and it is the whole of why this row sits where it sits.
+
+     ── THE NUMBER THIS COMMENT USED TO CITE WAS THE WRONG WEEK ────────────
+     It read: "Measured on Ecosine's closed week of 7–13 Sep 2026:
+     reconciliation says AED 110,962.09 and Uber's own books say the wire was
+     AED 103,567.54." That is a gap of AED 7,394.55, and 7,394.55 / 103,567.54
+     = 7.14% — which is where the "7.1% apart" the product printed came from.
+     The division was right. The pairing was not.
+
+     AED 103,567.54 was wired on MONDAY 2026-09-07, and a Monday wire settles
+     the Mon–Sun week that ENDED THE DAY BEFORE — 31 Aug – 6 Sep. So the
+     sentence set one week's driver earnings beside the wire for the week
+     BEFORE it. The 7.1% was an artefact of the mismatch: large, stable,
+     reproducible and about nothing.
+
+     The wire that settles 7–13 Sep is the one paid on Monday 2026-09-14.
+     Beside the right wire, read from production on 2026-09-17:
+
+       ours — the seven daily bank_payout figures /api/reconcile prints for
+       7–13 Sep, each sum(driver_payout_day.earnings) for that day:
+         14,324.61 + 15,770.41 + 17,192.37 + 16,612.39
+         + 17,532.04 + 15,726.00 + 13,804.27              = 110,962.09
+       Uber's wire, Mon 2026-09-14                        = 111,179.66
+       difference                                              217.57  (0.20%)
+
+     The two registers agree to a fifth of one percent. They still count
+     different events — a week of per-driver earnings is not a transfer — and
+     that difference in KIND, not a seven-percent disagreement in SIZE, is the
+     reason the measured page is read first. The ordering survives its evidence
+     being corrected; the operator no longer gets told their books are out by
+     seven percent. See api/public/payouts.js for the per-transfer comparison
+     that now does this arithmetic against the week each wire names, rather
+     than by hand in a comment against whichever wire was nearest. */
+  { id: 'payouts', label: 'Settlements received', ic: '⇛', sec: 'Finance', grp: 'Checks', sub: 'Every transfer a platform reports making to the company, on the date it reports', at: ['payouts.js', 'renderPayouts'] },
+  { id: 'reconcile', label: 'Payout check', ic: '⇌', sec: 'Finance', grp: 'Checks', sub: 'Month by month: the payout Uber reports against the payout we expected', at: ['reconcile.js', 'renderReconcile'] },
+  /* The register the finance team asked for in as many words: "how much got
+     into the account, which date, from the source exactly". Above Bank
+     reconciliation because it is what reconciliation is done AGAINST. */
+  { id: 'receipts', label: 'Provider statements', ic: '⑉', sec: 'Finance', grp: 'Checks', sub: 'Every amount a provider sent us: the dates it covers, what it is, and whether it is counted', at: ['receipts.js', 'renderReceipts'] },
+  { id: 'provenance', label: 'Audit trail', ic: '⌗', sec: 'Finance', grp: 'Checks', sub: 'How Net Revenue is built, feed by feed', at: ['provenance.js', 'renderProvenance'] },
+  /* ── Record ──────────────────────────────────────────────────────────── */
+  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds', at: ['deposits.js', 'renderDeposits'] },
+  { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'Record money a driver now owes the fleet, or has paid back', at: ['advance.js', 'renderAdvance'] },
+  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One salary per driver per month, as the payroll decided it', at: ['salary.js', 'renderSalary'] },
+  { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for', at: ['monthlytotals.js', 'renderMonthlyTotals'] },
+  { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total', at: ['salikstatement.js', 'renderSalikStatement'] },
+  { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
+  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
+  { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
+  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
+  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue', at: ['policy.js', 'renderPolicy'] },
+  /* Beside it, because it is the other half of the same subject: that page
+     shows what a rule PROVED, this one asks about what it cannot. */
+  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet', at: ['importsheet.js', 'renderImport'] },
+  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, whose job it is, and closing the month', at: ['missing.js', 'renderMissing'] },
+  /* ── Drivers ─────────────────────────────────────────────────────────── */
+  { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in', at: ['drivers.js', 'renderDriverDirectory'] },
+  { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked', at: ['roster.js', 'renderRoster'] },
+  { id: 'retention', label: 'Joiners and leavers', ic: '⇅', sec: 'Drivers', sub: 'Whether the driver count fell because people left or because nobody joined', at: ['retention.js', 'renderRetention'] },
+  { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The last complete week, and what the best did differently', at: ['topearners.js', 'renderTopEarners'] },
+  { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Gross Revenue against each driver’s own Gross Revenue target, and who is improving', at: ['lowperf.js', 'lowPerformersPage'] },
+  /* Beneath the two ranking pages because it is the question they cannot
+     answer. They rank a week; this one measures each driver against their OWN
+     record, so a steadily excellent driver never appears on it and one in the
+     middle who has quietly halved does. */
+  { id: 'performance', label: 'Week on week', ic: '◲', sec: 'Drivers', sub: 'Trips and Gross Revenue per driver, against the week before and against their own normal', at: ['performance.js', 'renderPerformance'] },
+  /* Beside Compliance, because it is where most of that page's documents now
+     come from: the operator's HR export is the only source for passport,
+     Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
+  { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month', at: ['drivercategory.js', 'renderDriverCategory'] },
+  { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
+  { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
+  { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },
+  /* Because the fold is now partly a RULE, and a rule that joins two humans
+     has to be readable by the person who knows them. Under People rather than
+     under Sources: it is a claim about who somebody is, not about a feed. */
+  /* The texts drivers are sent on their own — the 05:00 cash reminder and
+     the request to register a trip — and every one held back, with why.
+     Under People: each row is a message to a person. */
+  { id: 'messages', label: 'SMS log', ic: '✉', sec: 'Drivers', sub: 'Every text sent to a driver, and every one held back with its reason', at: ['messages.js', 'renderMessages'] },
+  /* ── Fleet ───────────────────────────────────────────────────────────── */
+  { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Live vehicle positions, refreshed by CABMAN every 5 minutes' },
+  { id: 'map', label: 'Map and replay', ic: '◍', sec: 'Fleet', twin: 'live', sub: 'Where every vehicle is now, and where it went on any given day', at: ['fleetmap.js', 'renderMap'] },
+  { id: 'vehicles', label: 'Cars', ic: '▤', sec: 'Fleet', sub: 'How much each car is used, and how much money it brings in', at: ['vehicles.js', 'renderVehicles'] },
+  /* The garage (docs/GARAGE-PLAN.md) and Tesla's own record of our cars. */
+  { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back', at: ['offroad.js', 'renderOffRoad'] },
+  { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice', at: ['garage.js', 'renderGarage'] },
+  { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them', at: ['carhealth.js', 'renderCarHealth'] },
+  { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Driver licences and vehicle papers, and when each one expires', at: ['papersdue.js', 'renderPapersDue'] },
+  { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults' },
+  /* Asked for as "a tab on fleet with the vehicles numbers active on uber but
+     not receiving any seat sensor or FMS data and which one's receiving". One
+     row per car Uber lists as active, green or red per feed, and who to ring.
+     Every rule behind it is in api/feed_routes.js. */
+  { id: 'feeds', label: 'Tracker data', ic: '◌', sec: 'Fleet', sub: 'Which cars active on Uber are sending seat-sensor and FMS data, and which are not, with each driver and their phone', at: ['feeds.js', 'renderFeeds'] },
+  /* ── Unauthorized trips ──────────────────────────────────────────────── */
+  { id: 'unauthorized', label: 'Unauthorized trips', ic: '⚠', sec: 'Unauthorized trips', sub: 'Trips where the seat sensor saw a rider but no platform has a booking', at: ['unauthorized.js', 'renderUnauthorized'] },
+  /* Each such trip followed until a person has decided it, and the money that
+     comes back (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  { id: 'to-review', label: 'To review', ic: '☑', sec: 'Unauthorized trips', sub: 'Each trip with no booking, followed until somebody has decided what it was', at: ['to_review.js', 'renderToReview'] },
+  { id: 'money-recovered', label: 'Money recovered', ic: '⊕', sec: 'Unauthorized trips', sub: 'What drivers paid back for trips with no booking, and where every one of those trips went', at: ['recovered.js', 'renderMoneyRecovered'] },
+  /* THE LIST ITSELF, WITH AN ADDRESS. Asked for as "another tab of all
+     unauthorized trips" — and until now there was no way to ask for one. The
+     page above folds its segment list to eight of N and has no tab bar;
+     #segments has always held the full filterable list and was reachable only
+     by clicking a donut slice or a verdict chip, which is not a destination
+     anybody can be sent to. It is the same page, not a second one: it now
+     carries the attribution — who the evidence names beside each journey, on
+     which rung, and how much of the list cannot be narrowed to one person at
+     all. DRILL_PAGE already mapped `segments` into this section, so the strip
+     lit correctly before this row existed and still does. */
+  { id: 'segments', label: 'Full list', ic: '≣', sec: 'Unauthorized trips', sub: 'Every trip that carried a passenger nobody booked, with the likely driver and how sure we are', at: ['segments.js', 'renderSegments'] },
+  /* ── Operations ──────────────────────────────────────────────────────── */
+  { id: 'overview', label: 'Fleet activity', ic: '◱', sec: 'Operations', sub: 'How many trips the fleet ran, on which platforms, and how they ended', at: ['overview.js', 'renderOverview'] },
+  /* The record itself, browsable. Every other page here aggregates it; this
+     one lists it, which is what an operator wants when they remember a job
+     and not a statistic. */
+  { id: 'trips', label: 'Every booking', ic: '≣', sec: 'Operations', sub: 'One row per booking, completed or not, newest first', at: ['trips.js', 'renderTrips'] },
+  { id: 'platforms', label: 'Platforms', ic: '◨', sec: 'Operations', sub: 'Uber, Bolt, Yango and the hotel channel side by side: bookings, money, completion and offers accepted', at: ['platforms.js', 'renderPlatforms'] },
+  { id: 'demand', label: 'When bookings come in', ic: '◷', sec: 'Operations', sub: 'Bookings by hour, weekday and day for the chosen dates', at: ['demand.js', 'renderDemand'] },
+  /* The other half of the market, and the only page in the product that
+     measures supply. It sits beside Demand because it is the same axes with
+     the other series on them. */
+  { id: 'supply', label: 'Online time', ic: '◑', sec: 'Operations', sub: 'When and where drivers on Uber are online without a trip', at: ['supply.js', 'renderSupply'] },
+  { id: 'optimise', label: 'Where cars wait', ic: '◎', sec: 'Operations', sub: 'Where cars wait for their next booking, and which cars to move', at: ['optimise.js', 'renderOptimise'] },
+  { id: 'corridors', label: 'Routes', ic: '⇄', sec: 'Operations', sub: 'Which pickup areas feed which drop-off areas, and what each route earns', at: ['corridors.js', 'renderCorridors'] },
+  /* The operator, 2026-11-16: "add flight details and flights actually
+     landing, and how that impacts the airport trips" — landings at DXB and
+     DWC from the OpenSky Network beside the fleet's airport pickups, hour by
+     hour, and the relationship over a window (./airport.js, /api/airport). */
+  { id: 'airport', label: 'Airport', ic: '✈', sec: 'Operations', sub: 'Flights landing at DXB and DWC hour by hour, the fleet’s airport pickups, and how the two move together', at: ['airport.js', 'renderAirport'] },
+  { id: 'forecast', label: 'Forecast', ic: '◠', sec: 'Operations', sub: 'Expected bookings for the next three months, and how sure that is', at: ['forecast.js', 'renderForecast'] },
+  { id: 'capacity', label: 'Driver cover', ic: '◫', sec: 'Operations', sub: 'Which hours of the week need more drivers next month than work them now', at: ['capacity.js', 'renderCapacity'] },
+  { id: 'causes', label: 'Why bookings changed', ic: '◔', sec: 'Operations', sub: 'Sharp changes from month to month, split into more or fewer drivers and more or less work for each', at: ['causes.js', 'renderCauses'] },
+  { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Patterns a model finds in the bookings each night, and which of them the data confirms', at: ['analyst.js', 'renderAnalyst'] },
+  /* ── Records and set-up ──────────────────────────────────────────────── */
+  { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'Whose passport, Emirates ID, licence, visa or RTA driver permit has expired by HR’s dates, and the upload of a new HR export', at: ['hrroster.js', 'renderHrRoster'] },
+  { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Platform records joined into one driver, and the evidence for each', at: ['identity.js', 'renderIdentity'] },
+  { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs of records only a person can settle: one driver, or two', at: ['sameperson.js', 'renderSamePerson'] },
+  { id: 'sources', label: 'Collection health', ic: '⛁', sec: 'Records and set-up', sub: 'Whether each source is still collecting, and how far back it goes', at: ['sources.js', 'renderSources'] },
+  { id: 'coverage', label: 'Missing days', ic: '▦', sec: 'Records and set-up', sub: 'Which days each source collected, and which days are missing', at: ['coverage.js', 'renderCoverage'] },
+  { id: 'providers', label: 'Provider fields', ic: '⌗', sec: 'Records and set-up', sub: 'What each provider sends, where we keep it, and what no page uses', at: ['providers.js', 'renderProviders'] },
+  { id: 'settings', label: 'Settings', ic: '⚙', sec: 'Records and set-up', sub: 'The logins each provider needs, when each runs out, and re-collecting days', at: ['settings.js', 'renderSettings'] },
+];
+
+/* EIGHT SECTIONS, by what the reader came to do (docs/MASTER-PLAN.md section 4,
+   approved by the operator 2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   The seven before these (Today, Money, Finance, Work, People, Fleet, Sources)
+   split by subject, and the audit of 2026-12-24 found what that cost: money
+   sat under two headings with seven pages each, five forms that RECORD money
+   were filed among the reports that read it, and unauthorized trips — money
+   nobody has yet — were two of seven tabs under Fleet. So: Finance is every
+   report about money, Record is every form, and Unauthorized trips is a job
+   of its own. Every address is what it was; only its place and name moved,
+   and the pages the plan adds take their places here as each is built. */
+export const SECTIONS = [
+  { id: 'Today', ic: '◉', to: 'target' },
+  { id: 'Finance', ic: '⑆', to: 'income' },
+  { id: 'Record', ic: '⊕', to: 'deposits' },
+  { id: 'Drivers', ic: '◧', to: 'drivers' },
+  { id: 'Fleet', ic: '▤', to: 'live' },
+  { id: 'Unauthorized trips', ic: '⚠', to: 'unauthorized' },
+  { id: 'Operations', ic: '◱', to: 'overview' },
+  { id: 'Records and set-up', ic: '⛁', to: 'hr-roster' },
+];
+/* Pages that are a tab of another page's address (#settlement/cash) and have a
+   place of their own in the menu: how much cash drivers hold, and what hotels
+   owe, are two of the first questions Finance is asked. */
+export const SUB_PAGES = {
+  settlement: [{ param: 'cash', label: 'Cash held by drivers' }, { param: 'receivables', label: 'Hotels owed' }],
+};
+
+/* Which section a view belongs to — EVERY view, including the ones with no
+   VIEWS row.
+   ─────────────────────────────────────────────────────────────────────────
+   This replaces PARENT, which mapped a detail page to the top-level page it
+   sits within so the rail could light it. PARENT had entries for driver,
+   vehicle, property, day, performer, action, slot, segments and segment — and
+   none for `trip` or `cohort`, so #trip/<id> and #cohort/<key> lit nothing at
+   all and forced no group open: exactly the defect the comment it carried said
+   had been fixed for the other three.
+
+   Keyed on the section rather than on a parent page, because that is what the
+   rail now shows, and covered by a test that walks every key of V and every
+   VIEWS id — so the next view added cannot repeat it. */
+export const DRILL_SECTION = {
+  driver: 'Drivers', performer: 'Drivers', cohort: 'Drivers', watchlist: 'Drivers',
+  vehicle: 'Fleet', 'garage-visit': 'Fleet', segment: 'Unauthorized trips',
+  property: 'Finance',
+  day: 'Operations', slot: 'Operations', trip: 'Operations',
+  action: 'Today',
+  access: 'Records and set-up', approvals: 'Records and set-up', 'fleet-names': 'Records and set-up',
+};
+/* A cohort is reached from six different pages, so its key says where it came
+   from and the rail follows it home rather than guessing. */
+export const COHORT_SECTION = { unit: 'Finance', settlement: 'Finance', tiers: 'Operations',
+  vehicles: 'Fleet', safety: 'Fleet', roster: 'Drivers', retention: 'Drivers' };
+export const sectionOf = (view, param) => {
+  if (view === 'cohort') {
+    return COHORT_SECTION[String(param || '').split('-')[0]] || DRILL_SECTION.cohort;
+  }
+  return (VIEWS.find((v) => v.id === view) || {}).sec || DRILL_SECTION[view] || null;
+};
+/* Which page inside the section a drill-down belongs to. Only for lighting the
+   strip — the section itself comes from sectionOf, which covers more keys. */
+export const DRILL_PAGE = { driver: 'drivers', performer: 'top-performers', watchlist: 'low-performers', vehicle: 'vehicles',
+  property: 'corporate', day: 'demand', slot: 'demand', trip: 'trips',
+  segment: 'segments', action: 'playbook',
+  access: 'settings', approvals: 'settings', 'fleet-names': 'settings' };
+/* A crumb names a page by the name the menu gives it, never a second one. */
+export const viewLabel = (id) => (VIEWS.find((v) => v.id === id) || {}).label || id;
+
+/* PAGES REACHED FROM A LINK, not from the menu: the same two names, for the
+   phone's frame. */
+export const DRILL_AT = {
+  driver: ['driver.js', 'renderDriver'], vehicle: ['vehicle.js', 'renderVehicle'],
+  performer: ['performers.js', 'renderPerformer'], watchlist: ['lowperf.js', 'watchListPage'],
+  cohort: ['cohort.js', 'renderCohort'], property: ['corporate.js', 'renderProperty'],
+  day: ['day.js', 'renderDay'], slot: ['slot.js', 'renderSlot'], trip: ['trip.js', 'renderTrip'],
+  segment: ['segments.js', 'renderSegment'], action: ['action.js', 'renderAction'],
+  'garage-visit': ['garagevisit.js', 'renderGarageVisit'],
+  account: ['account.js', 'accountPage'], access: ['accessadmin.js', 'accessPage'],
+  approvals: ['approvals.js', 'approvalsPage'], 'fleet-names': ['fleetsadmin.js', 'fleetsPage'],
+};
+/* What a page reached from a link is called where nothing better is known. */
+export const DRILL_LABEL = { driver: 'Driver', vehicle: 'Car', performer: 'One driver’s week', watchlist: 'Watch list',
+  cohort: 'The list behind the figure', property: 'Hotel or company', day: 'One day', slot: 'One hour of the week',
+  trip: 'One booking', segment: 'One unauthorized trip', action: 'One finding', 'garage-visit': 'Garage visit',
+  account: 'My account', access: 'Access', approvals: 'Approvals', 'fleet-names': 'Fleet names' };
+export const rowOf = (id) => VIEWS.find((v) => v.id === id) || null;
+/** The module and function that draw a page, or null where none is named. */
+export const drawnBy = (id) => rowOf(id)?.at || DRILL_AT[id] || null;
+
+/* THE JOBS DONE ON THE MOVE, for the top of the phone's first screen: what a
+   supervisor does standing beside a car. Each is one page of the menu above and
+   is offered only while that page is ON the menu, so a job appears by itself
+   the day its page is added and nobody is sent to a form that does not exist
+   (handover, fine and accident are being built, 2026-12-25). `to` is the
+   address the job opens: the form, where the page has one of its own. */
+export const JOBS = [
+  { view: 'deposits', label: 'Take cash', sub: 'from a driver', ic: '⇩', to: ['deposits'] },
+  { view: 'handover', label: 'Hand over a car', sub: 'signed by both', ic: '⇋', to: ['handover', 'new'] },
+  { view: 'garage', label: 'Book a garage visit', sub: 'with photos', ic: '⚒', to: ['garage-visit', 'new'] },
+  { view: 'fine', label: 'Record a fine', sub: 'who had the car', ic: '⚑', to: ['fine'] },
+  { view: 'accidents', label: 'Record an accident', sub: 'on the road', ic: '⚠', to: ['accident', 'new'] },
+  { view: 'to-review', label: 'Answer an unauthorized trip', sub: 'what it was', ic: '☑', to: ['to-review'] },
+  { view: 'online-time', label: 'Call a late starter', sub: 'who has not come online', ic: '☏', to: ['online-time'] },
+  { view: 'record-cost', label: 'Record a bill', sub: 'with its picture', ic: '⊡', to: ['record-cost'] },
+  { view: 'advance', label: 'Give an advance', sub: 'or a deduction', ic: '⊕', to: ['advance'] },
+  { view: 'recovered-trip', label: 'Take money for a trip', sub: 'an agreed unauthorized trip', ic: '↩', to: ['recovered-trip'] },
+];
+export const jobs = (views = VIEWS) => JOBS.filter((j) => views.some((v) => v.id === j.view));

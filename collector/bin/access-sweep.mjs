@@ -99,7 +99,7 @@ async function cookiesFor(w) {
 }
 
 /* ── the pages ───────────────────────────────────────────────────────── */
-const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+const appSrc = readFileSync(new URL('../api/public/menu.js', import.meta.url), 'utf8');
 const VIEW_IDS = [...appSrc.slice(appSrc.indexOf('const VIEWS = ['), appSrc.indexOf('const SECTIONS = ['))
   .matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1]);
 const EXTRA = ['account', 'access', 'access/teams', 'access/roles', 'access/requests', 'access/audit', 'access/settings',

@@ -23,7 +23,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const src = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+/* The menu is menu.js since 2026-12-25 (the phone reads the same list); the V
+   handlers are still app.js's. */
+const src = ['menu.js', 'app.js'].map((f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8')).join('\n');
 
 /* ── what the file declares ──────────────────────────────────────────────── */
 const SECTIONS = [...src.matchAll(/\{ id: '([A-Z][a-z -]+)', ic: '[^']*', to: '([a-z-]+)' \}/g)]

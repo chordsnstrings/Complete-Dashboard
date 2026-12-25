@@ -10,7 +10,8 @@
    connection a reader taps twice, and the second screen must not be painted
    over by the first one's response arriving late.
 */
-import { state, q, qAll, qChan, api, href, windowLabel } from '../data.js';
+import { state, q, qAll, qChan, api, href, windowLabel, hidesRange } from '../data.js';
+import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf } from '../menu.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
   skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
@@ -35,7 +36,7 @@ import { sourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth } from '../tz.js';
-import { who, roleNames, signOut, fleetNames } from '../access.js';
+import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView } from '../access.js';
 import { todayLive, todayLede, FARES_LAG, tripValue, moneyHalves, wiredNote } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../targetpage.js';
@@ -51,135 +52,58 @@ import { verdictLabel, seenBy } from '../unauthorized_words.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
 
+/* THE FIVE TABS, and which pages light each one: the sections of the menu
+   (../menu.js), so a page added to the menu has its tab without a line here.
+   They were five lists typed by hand, and #driver-category, #retention,
+   #cancellations and thirteen more opened with no tab lit at all. `screens` are
+   the phone's own addresses, which the menu does not know. */
 export const TABS = [
-  { id: 'today', route: 'today', label: 'Today', ic: '◱', owns: ['today', 'target', 'overview', 'demand'] },
-  { id: 'money', route: 'money', label: 'Money', ic: '◈',
-    owns: ['money', 'where', 'finance', 'receipts', 'platforms', 'payouts', 'deposits',
-      /* The Money-section pages that have no phone screen of their own still
-         belong to this tab. Left out, opening one from a desktop link on a
-         phone shows the fallback under NO tab marked — which reads as having
-         navigated out of the product rather than into a page that is simply
-         wide. */
-      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
-  /* 'online-time' is a People page and has a phone screen of its own — the
-     one screen here whose rows dial rather than drill, because chasing a
-     driver who has not come online is done from the phone in your hand. */
-  { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance'] },
-  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤',
-    /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
-    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
-  { id: 'more', route: 'more', label: 'More', ic: '⋯',
-    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
-      'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
-      'optimise', 'trips', 'provenance', 'identity'] },
+  { id: 'today', route: 'today', label: 'Today', ic: '◱', secs: ['Today'], screens: ['today'] },
+  { id: 'money', route: 'money', label: 'Money', ic: '◈', secs: ['Finance', 'Record'], screens: ['money'] },
+  { id: 'people', route: 'people', label: 'Drivers', ic: '◧', secs: ['Drivers'], screens: ['people'] },
+  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤', secs: ['Fleet'], screens: ['fleet'] },
+  { id: 'more', route: 'more', label: 'More', ic: '⋯', secs: ['Unauthorized trips', 'Operations', 'Records and set-up'], screens: ['more', 'credentials', 'account'] },
 ];
+/** The tab a page belongs to, or null for an address that is no page. */
+export const tabOf = (view, param) => TABS.find((t) => t.screens.includes(view) || t.secs.includes(sectionOf(view, param))) || null;
 
 /* The header names the window the screen is ACTUALLY showing. It said
    "Last N days" unconditionally, which under a calendar period is a label for
    a window the screen is not using. */
 const WINDOW_NOTE = () => windowLabel()
-  + (state.platform ? ` · ${state.platform}` : '') + (state.fleet ? ` · ${state.fleet}` : '');
+  + (state.platform ? ` · ${sourceLabel(state.platform)}` : '') + (state.fleet ? ` · ${fleetLabel(state.fleet)}` : '');
 
+/* THE HEADER. A page of the menu is called what the menu calls it, on both
+   shells: this was a second list of 60 names, twenty-one of them with the line
+   "Built for a bigger screen". Written here are only the phone's own addresses
+   (they have no row in the menu), and the short line under a name where the
+   screen has something truer to say than the window. */
+const OWN_TITLE = {
+  today: ['Today', () => `Now, then ${windowLabel().replace(/^(This|Last)/, (w) => w.toLowerCase())}`],
+  target: ['Today', () => OWN_TITLE.today[1]()],
+  money: ['Money', () => WINDOW_NOTE()],
+  people: ['Drivers', () => WINDOW_NOTE()],
+  fleet: ['Cars', () => WINDOW_NOTE()],
+  more: ['More', () => 'Every page, as in the menu'],
+  credentials: ['Paste a credential', () => 'Tested before it is stored'],
+};
+const OWN_SUB = {
+  deposits: 'One driver, one amount', 'online-time': 'Who to call', payouts: 'As the platforms report them',
+  charging: 'Yesterday and today', 'low-performers': 'Each driver against their own target',
+  live: 'Positions now', sources: 'Is each source still collecting',
+};
 export function titleFor(view, param) {
-  const t = {
-    /* The screen leads with the day and then widens; the subtitle said
-       THIS MONTH under a tab called Today, which named the second half of
-       the screen and not the first. */
-    today: ['Today', `now, then ${WINDOW_NOTE()}`],
-    /* #target is the desktop's name for the same screen: the phone's Today
-       already leads with the target cards, so the address opens them rather
-       than "Built for a bigger screen" (audit, target #15). */
-    target: ['Today', `now, then ${WINDOW_NOTE()}`],
-    money: ['Money', WINDOW_NOTE()],
-    revenue: ['Money', WINDOW_NOTE()],
-    unit: ['Money', WINDOW_NOTE()],
-    settlement: ['Money', WINDOW_NOTE()],
-    people: ['People', WINDOW_NOTE()],
-    'online-time': ['Late starts', 'Who came online after the start time'],
-    /* Rendered by the desktop module through SCREENS.fallback, like every
-       other People page without a phone screen of its own — but NAMED here,
-       because a header reading "performance" is the router's word for the page
-       and not the product's. */
-    performance: ['Week on week', 'Against each driver\u2019s own record'],
-    'low-performers': ['Below target', 'Each driver against their share of the target'],
-    watchlist: ['Watch list', 'Followed from the day it was saved'],
-    fleet: ['Fleet', WINDOW_NOTE()],
-    'off-road': ['Off the road', 'Every car that is not working'],
-    'garage-visit': ['Garage visit', 'What is done, what it costs'],
-    garage: ['Garage', 'Visits, costs, work done twice'],
-    'car-health': ['Tesla health', 'As each Tesla reports it'],
-    'to-review': [/^\d+$/.test(param || '') ? 'One trip' : 'To review', 'Trips with no booking'],
-    'money-recovered': ['Money recovered', 'By the month of the trip'],
-    'recovered-trip': ['Recovered trip', 'Agreed, not received yet'],
-    more: ['More', 'Everything else'],
-    trips: ['Every booking', WINDOW_NOTE()],
-    live: ['Fleet right now', 'Positions now'],
-    safety: ['Driving safety', 'Harsh-driving events'],
-    unauthorized: ['Unauthorized', 'Moved with no booking'],
-    sources: ['Collection health', 'Collector health'],
-    driver: [param || 'Driver', 'Everything on this person'],
-    vehicle: [param || 'Vehicle', 'Everything on this car'],
-    /* Named, even where the screen is the fallback: a header reading
-       "insights" is the router's word for the page, not the product's. */
-    corporate: ['Hotel and corporate accounts', 'What they earn and still owe'],
-    credentials: ['Credentials', 'Tested before they are stored'],
-    analyst: ['Automated findings', 'Patterns the data confirms'],
-    optimise: ['Where cars wait', 'And which cars to move'],
-    /* The menu's names for the five that open the message about wide screens. */
-    supply: ['Online time', 'Built for a bigger screen'],
-    forecast: ['Forecast', 'Built for a bigger screen'],
-    capacity: ['Driver cover', 'Built for a bigger screen'],
-    corridors: ['Routes', 'Built for a bigger screen'],
-    'online-hours': ['Online hours', 'Built for a bigger screen'],
-    insights: ['Findings', 'Built for a bigger screen'],
-    /* The one finding page, which the action list links straight into and
-       which had no entry here at all — so a phone opening a finding got a
-       header reading "action", the router's word, over a screen that names
-       people and asks somebody to ring them. */
-    action: ['Finding', 'One flag, and who it is about'],
-    receipts: ['Provider statements', 'Every figure a provider filed'],
-    /* Not "Payouts" — the word means a driver's payout everywhere else in this
-       product, and this screen is about the wire that reached the COMPANY's
-       bank. The subtitle says whose money it is. */
-    payouts: ['Settlements received', 'Every transfer a platform made to the company'],
-    deposits: ['Cash hand-in', 'Record a driver handing cash back'],
-    where: ['Where the money is', 'Every dirham riders paid, and where it is now'],
-    identity: ['Driver records', 'Records the roster proves are one driver'],
-    compliance: ['Papers due', 'Built for a bigger screen'],
-    demand: ['When bookings come in', 'Built for a bigger screen'],
-    platforms: ['Platforms', 'Built for a bigger screen'],
-    causes: ['Why bookings changed', 'Built for a bigger screen'],
-    map: ['Map and replay', 'Built for a bigger screen'],
-    settings: ['Settings', 'Built for a bigger screen'],
-    /* NAMED, even though each of these renders the fallback. This file says it
-       three times already — "a header reading 'insights' is the router's word
-       for the page and not the product's" — and a phone opening #charging from
-       a desktop link showed a header reading "charging" over a message about
-       wide tables, which names nothing and helps nobody. */
-    /* A screen of its own since 2026-12-14 (charging(), below). */
-    charging: ['Charging', 'Every car\u2019s charges, yesterday and today'],
-    advances: ['Advances', 'What each driver owes'],
-    advance: ['Advance or deduction', 'Built for a bigger screen'],
-    'hotel-payment': ['Hotel payment', 'Built for a bigger screen'],
-    salary: ['Monthly payroll', 'One entry per driver per month'],
-    opening: ['Opening cash balances', 'What each driver was holding when counted'],
-    'monthly-totals': ['Payroll and Salik totals', 'The two figures Gross Profit waits for'],
-    'salik-statement': ['Salik statement', 'Load it as a file'],
-    'record-cost': ['Cost or supplier bill', 'What we spent, with its proof'],
-    missing: ['What is missing', 'And closing the month'],
-    'import-sheet': ['Import a sheet', 'Balances from a spreadsheet'],
-    policy: ['Advance limit', 'The most a driver may owe, as a share of Net Revenue'],
-    /* Flights landing and the fleet's airport trips (2026-11-16): a desktop
-       page with two charts and four tables; named here so the phone's
-       fallback header is not the router's word. */
-    airport: ['Airport', 'Built for a bigger screen'],
-    /* Three statement pages whose header still read the router's word
-       ("finance", "provenance"; 2026-12-25). */
-    finance: ['Income and cash', 'What came in, and what it cost'],
-    reconcile: ['Payout check', 'Built for a bigger screen'],
-    provenance: ['Audit trail', 'Built for a bigger screen'],
-  }[view];
-  return { title: t ? t[0] : (view || 'Fleet'), sub: t ? t[1] : 'Built for a bigger screen' };
+  const own = OWN_TITLE[view];
+  if (own) return { title: own[0], sub: own[1]() };
+  const row = rowOf(view);
+  const line = OWN_SUB[view] || (hidesRange(view) ? sectionOf(view, param) || '' : WINDOW_NOTE());
+  if (row) {
+    const tab = (SUB_PAGES[view] || []).find((x) => x.param === param);
+    return { title: tab?.label || row.label, sub: line };
+  }
+  if (view === 'vehicle' && param) return { title: param, sub: line };
+  if (DRILL_LABEL[view]) return { title: DRILL_LABEL[view], sub: line };
+  return { title: 'Page not found', sub: '' };
 }
 
 /* A number the API sends as a string stays a string all the way to the screen
@@ -1531,44 +1455,50 @@ async function tripsScreen(deck, ctx) {
 }
 
 /* ── More ───────────────────────────────────────────────────────────────── */
+/* EVERY PAGE, AS IN THE MENU: the desktop's sections, groups and names, in its
+   order, from its own list (../menu.js). It was a hand-kept list under other
+   headings ("Analyse", "Operate", "On the desktop"), with 21 of the menu's 73
+   pages on it and six of those marked "built for a bigger screen". A page this
+   role may not open is left out, as the desktop's rail leaves it out. */
+export function menuList() {
+  const may = (v) => canOpenView(v.id, '', '', { phone: Boolean(screenFor(v.id)) });
+  return SECTIONS.map((sec) => ({ id: sec.id, pages: VIEWS.filter((v) => v.sec === sec.id && may(v)).flatMap((v) => [
+    { id: v.id, label: v.label, sub: v.sub, grp: v.grp || null, to: href(v.id) },
+    ...(SUB_PAGES[v.id] || []).map((x) => ({ id: `${v.id}/${x.param}`, label: x.label, sub: null, grp: v.grp || null, to: href(v.id, x.param) }))]) }))
+    .filter((x) => x.pages.length);
+}
 async function more(deck) {
-  deck.append(el('p', 'm-sec', 'Analyse'));
-  rows(deck, [
-    row({ title: 'Where cars wait', sub: 'and which cars to move', value: '›', to: href('optimise') }),
-    row({ title: 'Hotel and corporate accounts', sub: 'what they earn and still owe', value: '›', to: href('corporate') }),
-    /* Under Analyse and not under "On the desktop", which is where a view with
-       no phone screen goes. It has one now. */
-    row({ title: 'Settlements received', sub: 'every transfer a platform made', value: '›', to: href('payouts') }),
-    row({ title: 'Automated findings', sub: 'patterns the data confirms', value: '›', to: href('analyst') }),
-    /* Low performers (2026-10-19), under the redesign only: the old skin's
-       phone draws what it drew before, byte for byte, until the operator
-       flips the default (test/phone_classic.test.mjs) — its readers reach the
-       screen by its address. */
-    row({ title: 'Below target', sub: 'drivers under their share, and watch lists', value: '›', to: href('low-performers') }),
-  ]);
-  deck.append(el('p', 'm-sec', 'Operate'));
-  rows(deck, [
-    row({ title: 'Fleet right now', sub: 'positions now', value: '›', to: href('live') }),
-    row({ title: 'Driving safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
-    row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
-    row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
-    row({ title: 'To review', sub: 'each of those trips, until it is decided', value: '›', to: href('to-review') }),
-    row({ title: 'Recovered trip', sub: 'take the money that was agreed', value: '›', to: href('recovered-trip') }),
-    row({ title: 'Money recovered', sub: 'by month', value: '›', to: href('money-recovered') }),
-    row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }),
-    /* A bill is photographed with the phone in the hand, and What is missing
-       links to the other Record pages (Stage 3, 2026-12-25). */
-    row({ title: 'Cost or supplier bill', sub: 'record what we spent, with its picture', value: '›', to: href('record-cost') }),
-    row({ title: 'What is missing', sub: 'what has not arrived this month', value: '›', to: href('missing') }),
-    row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
-    row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
-  ]);
-  deck.append(el('p', 'm-sec', 'On the desktop'));
-  rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'map', 'settings'].map((v) => row({
-    title: { provenance: 'Audit trail', insights: 'Findings',
-      compliance: 'Papers due', demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
-    sub: 'built for a bigger screen', value: '›', to: href(v),
-  })));
+  const menu = menuList();
+  const host = el('div', 'm-menu');
+  const draw = (needle = '') => {
+    host.innerHTML = '';
+    const has = (p) => !needle || `${p.label} ${p.sub || ''}`.toLowerCase().includes(needle);
+    for (const sec of menu) {
+      const hit = sec.pages.filter(has);
+      if (!hit.length) continue;
+      const h = el('h2', 'm-sec', esc(sec.id)); h.dataset.sec = sec.id; host.append(h);
+      let grp = null, box = null;
+      for (const p of hit) {
+        if (!box || p.grp !== grp) {
+          grp = p.grp;
+          if (grp) host.append(el('h3', 'm-grp', esc(grp)));
+          box = rows(host, []);
+        }
+        const r = row({ title: p.label, sub: p.sub, value: '›', to: p.to });
+        r.classList.add('wrapsub'); r.dataset.page = p.id; box.append(r);
+      }
+    }
+    if (!host.children.length) empty(host, 'No page has that in its name', 'Clear the search to see the whole menu.');
+  };
+  search(deck, 'Find a page', (v) => draw(String(v || '').trim().toLowerCase()));
+  draw();
+  deck.append(host);
+  /* A tool of this app with no page on the desktop's menu: a sign-in string is
+     read off a phone. Under admin only, as the audit asked (phone-more 46). */
+  if (canOpenView('credentials', '', '', { phone: true })) {
+    deck.append(el('h2', 'm-sec', 'For an admin'));
+    rows(deck, [row({ title: 'Paste a credential', sub: 'tested first, then stored', value: '›', to: href('credentials') })]);
+  }
 
   const c = card('This app', null);
   const p = el('p', 'm-cap');
@@ -2976,12 +2906,6 @@ async function onlineTime(deck, ctx) {
   await load();
 }
 
-/* ── the fallback ───────────────────────────────────────────────────────
-   A route this app has no screen for still has to resolve: an address someone
-   sent to a phone must not dead-end. A driver or vehicle SUB-page renders the
-   real desktop module, which exports its renderer and is styled by app.css;
-   the rest are pages built around a wide table, and the honest answer for
-   those is the desktop build, one tap away and returning to this address. */
 /* ── Where cars wait (#optimise) ────────────────────────────── */
 /* The desktop page's own order, for a phone: the median wait first, then
    WHERE cars stand and WHEN it is worth being online, as two ranked lists.
@@ -3100,41 +3024,6 @@ async function optimise(deck, ctx) {
   places();
 }
 
-async function fallback(deck, ctx) {
-  const { view, param, sub } = ctx;
-  const box = el('div', 'm-fallback');
-  deck.append(box);
-  if ((view === 'driver' || view === 'vehicle') && param) {
-    skeleton(box, 3);
-    try {
-      const mod = view === 'driver' ? await import('../driver.js') : await import('../vehicle.js');
-      if (!ctx.alive()) return;
-      box.innerHTML = '';
-      await (view === 'driver'
-        ? mod.renderDriver(box, param, sub || 'overview')
-        : mod.renderVehicle(box, param, sub || 'overview'));
-    } catch (e) {
-      if (!ctx.alive()) return;
-      box.innerHTML = '';
-      failed(box, e);
-    }
-    return;
-  }
-  empty(box, 'Built for a bigger screen',
-    'This view is a wide table, and squeezing it onto a phone would lose the row you are reading.');
-  /* Under the skin the one way on from here is the house's full-width 48px
-     button, left under the sentence that explains it, as on Credentials —
-     not a 44px chip floating in the middle of the screen, which is the
-     form the redesign gives a FILTER. Same words, same address. */
-  const b = el('button', 'm-btn');
-  b.type = 'button';
-  b.textContent = 'Open it on the desktop version';
-  b.onclick = () => { location.href = `/?ui=desktop#${[view, param, sub].filter(Boolean).join('/')}`; };
-  const wrap = el('div');
-  wrap.append(b);
-  deck.append(wrap);
-}
-
 /* ── below target, and a watch list followed (../lowperf.js) ────────────
    The desktop page's list as cards: grouped by how far below target, each
    person's share of their target, what they are short by, their days off and
@@ -3220,61 +3109,22 @@ async function watchList(deck, ctx) {
   if (w.missing.length) deck.append(el('p', 'm-cap', `${w.missing.length} saved ${w.missing.length === 1 ? 'person was' : 'people were'} not found on any day shown.`));
 }
 
-/* ── the garage's pages (docs/GARAGE-PLAN.md) ────────────────────────────
-   Off the road and one visit are the desktop's own modules, laid out for a
-   phone's width and a thumb: the form a person fills in beside the car must
-   be the form the office sees, so it is one form. Fetched when opened. */
-const ownPage = (load) => async (deck, ctx) => {
-  const box = el('div', 'm-fallback');
-  deck.append(box);
-  skeleton(box, 3);
-  const draw = await load();
-  if (!ctx.alive()) return;
-  const d = await draw(box, ctx.param, ctx.sub);
-  if (d?.title && ctx.alive()) ctx.setTitle(d.title);
-};
-const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
-const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
-const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);
-/* The cost book's forms (docs/MASTER-PLAN.md Stage 3), the same way. */
-const recordCost = ownPage(async () => (await import('../recordcost.js')).renderRecordCost);
-const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
-const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
-const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
-/* An unauthorized trip as a case, the money for it and the month's result
-   (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
-const toReview = ownPage(async () => (await import('../to_review.js')).renderToReview);
-const moneyRecovered = ownPage(async () => (await import('../recovered.js')).renderMoneyRecovered);
-const recoveredTrip = ownPage(async () => (await import('../recovered.js')).renderRecoveredTrip);
-const teslaHealth = ownPage(async () => (await import('../carhealth.js')).renderCarHealth);
-
+/* THE PHONE'S OWN SCREENS. Every other page of the menu is the desktop's own
+   module in the one frame (./frame.js), so this table is only what a phone does
+   differently: a screen a thumb reads faster than the page it stands for.
+   `target`, `drivers` and `vehicles` are the menu's addresses for Today,
+   Drivers and Cars. Until 2026-12-25 #overview, #finance, #unit, #settlement and
+   #revenue also opened Money or Today: five menu entries that drew a page the
+   reader had not asked for. Each opens its own page now. */
 export const SCREENS = {
-  today, money: moneyScreen, people, fleet, live, safety, unauthorized, sources, more,
-  corporate, analyst, credentials, optimise, trips: tripsScreen, fallback,
-  'online-time': onlineTime, payouts,
-  'low-performers': lowPerformers, watchlist: watchList,
-  /* The one screen here that WRITES. See its own block comment. */
-  deposits,
-  /* Every car's charging, yesterday and today (CCD, 2026-12-14). */
-  charging,
-  'off-road': offRoad,
-  'garage-visit': garageVisit,
-  garage: garagePage,
-  'car-health': teslaHealth,
-  'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
-  'to-review': toReview,
-  'money-recovered': moneyRecovered,
-  'recovered-trip': recoveredTrip,
-  /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
-     (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
-     renders the real module. Decided in render() rather than here, because a
-     route table cannot see whether `sub` is set. */
-  driver, vehicle,
-  /* The desktop's own addresses, so a link that predates this app still lands
-     somewhere sensible rather than on the fallback. */
-  target: today, overview: today, drivers: people, vehicles: fleet, finance: moneyScreen,
-  unit: moneyScreen, settlement: moneyScreen, revenue: moneyScreen,
+  today, target: today, money: moneyScreen, people, drivers: people, fleet, vehicles: fleet, driver, vehicle, more,
+  live, safety, unauthorized, sources, corporate, analyst, credentials, optimise, trips: tripsScreen,
+  'online-time': onlineTime, payouts, 'low-performers': lowPerformers, watchlist: watchList,
+  deposits, charging,
 };
+/** The screen an address opens: the phone's own, or the desktop page in the
+    frame. A driver's and a car's TABS (#driver/x/money) are desktop pages. */
+export const screenFor = (view, sub) => (SCREENS[view] && !(sub && (view === 'driver' || view === 'vehicle')) ? SCREENS[view] : null);
 
 /* ── cash handed in ─────────────────────────────────────────────────────
    ═══════════════════════════════════════════════════════════════════════════

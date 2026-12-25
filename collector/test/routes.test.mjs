@@ -118,7 +118,7 @@ check('app applies the parsed route', /applyRoute\(\)/.test(jsTxt));
    every VIEWS id and fails on any that resolves to no section. What is kept
    here is the shape: a drill-down map exists, and it names a section rather
    than a page. */
-check('a detail page resolves to a section', /const DRILL_SECTION = \{/.test(jsTxt));
+check('a detail page resolves to a section', /const DRILL_SECTION = \{/.test(readFileSync('api/public/menu.js', 'utf8')));
 check('…and the resolver is what the rail and the strip both read',
   /const sectionOf = \(view, param\)/.test(jsTxt)
   && /sectionOf\(state\.view, state\.param\)/.test(jsTxt));

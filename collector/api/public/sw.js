@@ -98,6 +98,9 @@ const SHELL_FILES = [
      under the Arkiv tokens — usable, but not what the reader chose. */
   '/m/arkiv-m.css',
   '/m/app.js', '/m/ui.js', '/m/screens.js',
+  /* The menu both shells read, and the frame that draws a desktop page inside
+     the phone (2026-12-25). The pages themselves are fetched when opened. */
+  '/menu.js', '/m/frame.js',
   /* FOCUS and MOTION on the phone (2026-11-12, FIX-STATUS MOB): m/app.js
      imports both modules, m/focus-m.js imports the desktop's ../focus.js for
      its rules, and index.html appends the motion sheet for a reader with the

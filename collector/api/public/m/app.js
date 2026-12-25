@@ -18,12 +18,13 @@
                    desktop reader would be caching an app they never see.
 */
 import { state, parseHash, href, q, qAll, hidesRange, hidesChannel,
-  applyWindow, setFilter } from '../data.js';
+  applyWindow, setFilter, newRender } from '../data.js';
 import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
    desktop shell renders every clock through, and it names timeZone: TZ. */
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
-import { SCREENS, TABS, titleFor } from './screens.js';
+import { TABS, tabOf, titleFor, screenFor } from './screens.js';
+import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
 import { mountAssistant } from '../agentchat.js';
@@ -60,7 +61,11 @@ const head = el('div', 'm-head');
 const backBtn = el('button', 'm-ico');
 backBtn.type = 'button'; backBtn.innerHTML = '‹'; backBtn.title = 'Back';
 backBtn.style.display = 'none';
-backBtn.onclick = () => history.back();
+/* Back, and never out of the app: opened from a link, the page before this one
+   is somebody's message, so the arrow goes to the page's own tab instead. */
+backBtn.onclick = () => { if (moved) history.back(); else location.hash = href(tabOf(parseHash().view, parseHash().param)?.route || 'today'); };
+let moved = false;
+addEventListener('hashchange', () => { moved = true; });
 const titleWrap = el('div');
 titleWrap.style.cssText = 'flex:1 1 auto;min-width:0';
 const titleEl = el('h1', null, 'Today');
@@ -70,7 +75,10 @@ const filterBtn = el('button', 'm-ico');
 filterBtn.type = 'button'; filterBtn.innerHTML = '⋮'; filterBtn.title = 'Window and channels';
 const refreshBtn = el('button', 'm-ico');
 refreshBtn.type = 'button'; refreshBtn.innerHTML = '⟳'; refreshBtn.title = 'Refresh';
-head.append(backBtn, titleWrap, filterBtn, refreshBtn);
+/* Where the assistant's button stands (agentchat.js `dock`): in the header,
+   over nothing. */
+const chatDock = el('div', 'm-chat');
+head.append(backBtn, titleWrap, filterBtn, chatDock, refreshBtn);
 
 const deck = el('div', 'm-deck');
 const tabs = el('nav', 'm-tabs');
@@ -139,9 +147,8 @@ TABS.forEach((t) => {
 });
 
 const currentTab = () => {
-  const v = parseHash().view || 'today';
-  const t = TABS.find((x) => x.owns.includes(v));
-  return t ? t.id : null;
+  const r = parseHash();
+  return tabOf(r.view || 'today', r.param)?.id || null;
 };
 
 /* ── the window / channel sheet ─────────────────────────────────────────── */
@@ -297,16 +304,18 @@ async function render() {
   deck.classList.add(depth < lastDepth ? 'pop' : 'push');
   lastDepth = depth;
 
-  /* A detail page has a phone screen; its TABS do not. `#driver/x` is the
-     person, and `#driver/x/earnings` is one of the desktop's tabs about them —
-     which the fallback renders from the real module rather than this app
-     reimplementing seven of them badly. */
-  const screen = (sub && (id === 'driver' || id === 'vehicle'))
-    ? SCREENS.fallback : SCREENS[id];
+  /* The phone's own screen, or the page's own module in the one frame
+     (./frame.js). A new render ends the one before it for the desktop modules
+     too: they ask data.js alive(), and until 2026-12-25 nothing on the phone
+     ever moved that on, so a page the reader had left kept its minute timer. */
+  newRender();
+  const screen = screenFor(id, sub);
   const t = titleFor(id, param, sub);
   titleEl.textContent = t.title;
   subEl.textContent = t.sub || '';
-  backBtn.style.display = depth > 1 || !currentTab() ? '' : 'none';
+  /* A way back from everything but a tab's own first screen. A page opened from
+     More had none: one segment deep, it read as a root. */
+  backBtn.style.display = TABS.some((x) => x.route === id && !param) ? 'none' : '';
   document.title = `${t.title} · FleetMirror`;
   [...tabs.children].forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab()));
   akFrame(id, backBtn.style.display !== 'none');
@@ -316,26 +325,14 @@ async function render() {
   resetWithheld();
   resetRetention();
   /* A screen this role does not open says so, with the reason and a way to
-     ask — the same rule as the desktop (ULM-DESIGN §7). */
+     ask — the same rule as the desktop (ULM-DESIGN §7). A framed page is the
+     desktop's page and is asked about as the desktop asks. */
+  const how = { phone: Boolean(screen) };
   if (gated() && !['account', 'access', 'fleet-names', 'more'].includes(id)
-    && !canOpenView(id, sub || '', param || '', { phone: true })) {
-    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', { phone: true }), view: location.hash.slice(1),
+    && !canOpenView(id, sub || '', param || '', how)) {
+    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1),
       title: `${t.title} is not open to your role` }));
     if (g === gen) freshness();
-    return;
-  }
-  /* The account, Access and fleet-names pages are the desktop's own modules,
-     which lay themselves out for a phone width. */
-  const PAGES = { account: ['../account.js', 'accountPage'], access: ['../accessadmin.js', 'accessPage'],
-    'fleet-names': ['../fleetsadmin.js', 'fleetsPage'] };
-  if (PAGES[id]) {
-    try {
-      const m = await import(PAGES[id][0]);
-      const d = await m[PAGES[id][1]](deck, param, sub);
-      if (d?.title && g === gen) { titleEl.textContent = d.title; document.title = `${d.title} · FleetMirror`; }
-    } catch (e) {
-      if (g === gen) deck.append(closedBlock({ title: 'This page did not open', detail: e.message }));
-    }
     return;
   }
   try {
@@ -348,7 +345,7 @@ async function render() {
       if (title) { titleEl.textContent = title; document.title = `${title} · FleetMirror`; }
       if (sub2 != null) subEl.textContent = sub2;
     };
-    await (screen || SCREENS.fallback)(deck,
+    await (screen || framed)(deck,
       { view: id, param, sub, alive: () => g === gen, setTitle });
     akApplies(g, id);
     await (akFoot(g, id));
@@ -420,6 +417,10 @@ function akFrame(id, deep) {
       ? [part('Channel and fleet not applied', ' ak-ctl-off')]
       : [part(PLATFORM_WORD[state.platform || ''] || state.platform),
         part(fleetWord(state.fleet || '') || state.fleet)]));
+  /* A bar that only says it does not apply is a line of noise above a form
+     (phone-deposits 30, phone-more 48): where no window and no filter is read,
+     there is no bar. */
+  ctl.hidden = (none || hidesRange(id) || Boolean(PHONE_FIXED_WINDOW[id])) && (none || hidesChannel(id));
   word.style.display = deep ? 'none' : '';
   word.href = href('today');
 }
@@ -507,9 +508,9 @@ loadWho().then(() => {
   const home = TABS.find((t) => canOpenView(t.route, '', '', { phone: true }))?.route || 'more';
   if (!location.hash) location.hash = href(gated() ? home : 'today');
   render();
-  /* The chat assistant, the whole screen when open, a button above the tabs
+  /* The chat assistant: the whole screen when open, a button in the header
      when not (agentchat.js). */
-  mountAssistant();
+  mountAssistant({ dock: chatDock });
 });
 
 /* ── the worker ─────────────────────────────────────────────────────────

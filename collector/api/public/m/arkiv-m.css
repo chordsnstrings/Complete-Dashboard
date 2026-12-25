@@ -37,7 +37,12 @@
    ========================================================================== */
 
 /* ── 1 · the token ─────────────────────────────────────────────────────── */
-:root[data-skin="arkiv"][data-ui="phone"]{--pg-phone:1}
+:root[data-skin="arkiv"][data-ui="phone"]{--pg-phone:1;
+  /* NOTHING ON A PHONE IS UNDER 12 PX. The four smallest steps of the one
+     scale are 9.4 to 11.6 px, sizes chosen for a desk; at arm's length in a car
+     park they are not read (docs/MASTER-PLAN.md section 2). Raised here once,
+     for the phone's own screens and for every desktop page in the frame. */
+  --t1:.75rem;--t2:.75rem;--t3:.75rem;--t4:.766rem;--t5:.79rem}
 
 /* ── 2 · the shell ───────────────────────────────────────────────────────────
    The same header, deck and tab bar m.css builds, with three changes
@@ -622,3 +627,57 @@
 :where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(textarea:focus-visible){outline:2px solid var(--ink);outline-offset:1px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-search input,
 :root[data-skin="arkiv"][data-ui="phone"] .m-noteinput{font-size:var(--t9)}
+
+/* ── 24 · THE FRAME: every desktop page inside the phone (m/frame.js) ─────────
+   One block for all of them, measured on every entry of the menu
+   (test/phone_menu.test.mjs) at 360 and 390 px: nothing wider than the screen
+   but a table, which scrolls inside its own box; no text under 12 px; nothing
+   to tap under 44 px. The page itself is arkiv.css's, unchanged. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-pagesub{margin:0;font-size:var(--t6);line-height:1.45;color:var(--grey)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page{gap:var(--stack-gap,22px);min-width:0;max-width:100%;overflow-wrap:break-word}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page>*,
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .panel,
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .cband{min-width:0;max-width:100%}
+:root[data-skin="arkiv"][data-ui="phone"] .m-menu{display:flex;flex-direction:column;gap:22px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-grp{margin:0 0 -14px;font-size:var(--t5);font-weight:600;color:var(--grey)}
+/* The tiles pull their first gutter out by its own width and clip it; the
+   desktop's 21 px is more than this deck's 16 px of side padding. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .kpis{--kpi-gut:14px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .kpi{padding-inline:14px}
+/* A THUMB'S 44 PX. Controls grow; a link inside a line of text keeps its line
+   and has its target drawn around it, 14 px above and below, which moves
+   nothing (padding did: the underline is the link's bottom border, and it
+   struck through the next line). */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(button,select,summary,.btn,.tabs a,input:not([type=checkbox]):not([type=radio]):not([type=range])){min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page summary{display:flex;align-items:center;gap:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(.btn,label.btn){display:inline-flex;align-items:center;justify-content:center;min-width:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page label:has(>:is(input[type=checkbox],input[type=radio])){display:inline-flex;align-items:center;gap:8px;min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page a:not(.btn):not(.kpi):not(.tg-d):not(.leaflet-bar a):not(.tabs a){position:relative}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page a:not(.btn):not(.kpi):not(.tg-d):not(.leaflet-bar a):not(.tabs a)::after{content:"";position:absolute;
+  inset:-14px -4px;min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .hb{min-height:44px;align-items:center}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .leaflet-bar a{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center}
+/* Text a page set smaller than the scale by a share of its parent, or in
+   pixels: a <small> in a cell, the 24 hour heads of Online hours, the
+   eyebrow of the closed page. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(small,th,.hc-x),
+:root[data-skin="arkiv"][data-ui="phone"] .m-deck .ac-eyebrow{font-size:var(--t1)}
+/* The verdict's own figure starts where its sentence starts; on the desktop it
+   stands in a column of its own at the right edge. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .vdct-fig{text-align:left;justify-self:start;align-items:flex-start}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .sechd{flex-wrap:wrap}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .sechd-note{text-align:left}
+
+/* ── 25 · THE HEADER'S THREE BUTTONS ─────────────────────────────────────────
+   The assistant stands in the header (agentchat.js `dock`) and never over a
+   figure. The name of the page takes a second line rather than losing its end:
+   "Revenue per car and driver" does not fit beside three buttons at 360 px. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-chat{flex:none;display:flex}
+:root[data-skin="arkiv"][data-ui="phone"] .m-chat:empty{display:none}
+:root[data-skin="arkiv"][data-ui="phone"] .asst-fab.asst-docked{position:relative;right:auto;bottom:auto;width:44px;height:44px;
+  border-radius:0;border:1px solid var(--hair);background:var(--paper);color:var(--ink);box-shadow:none}
+:root[data-skin="arkiv"][data-ui="phone"] .asst-docked svg{width:22px;height:22px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-head h1{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:2;overflow:hidden}
+:root[data-skin="arkiv"][data-ui="phone"] .m-head{gap:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .ak-ctl[hidden]{display:none}
