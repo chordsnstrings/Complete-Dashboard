@@ -273,16 +273,25 @@ DO $t$ DECLARE x text; BEGIN
 END $t$;
 
 -- One plate is on one car a day, and one car carries one plate a day.
+-- THE ROW IS READ AGAIN WHEN THE TRANSACTION ENDS, never taken from NEW. NEW is
+-- the row as it was at that one step. A car first seen with two plates is
+-- written plate by plate in one transaction: the first plate goes in with no
+-- last day, gets one a moment later, and NEW still said "no last day" at the
+-- end. So the check refused what was right, and with it the whole hour's list:
+-- one VIN on two plates in the vehicle records, and no car was ever on file
+-- and no form of the car file could save (found in review, 2026-12-25;
+-- test/car_file_moves.test.mjs, "a car first seen on two plates").
 CREATE OR REPLACE FUNCTION car_plate_one() RETURNS trigger LANGUAGE plpgsql AS $f$
-DECLARE o record;
+DECLARE o record; me record;
 BEGIN
-  IF NEW.undone_at IS NOT NULL THEN RETURN NULL; END IF;
-  SELECT p.plate, p.car_id = NEW.car_id AS same_car INTO o FROM car_plate p
-   WHERE p.id <> NEW.id AND p.undone_at IS NULL AND (p.plate = NEW.plate OR p.car_id = NEW.car_id)
-     AND daterange(p.from_day, p.to_day, '[]') && daterange(NEW.from_day, NEW.to_day, '[]') LIMIT 1;
+  SELECT * INTO me FROM car_plate WHERE id = NEW.id;
+  IF NOT FOUND OR me.undone_at IS NOT NULL THEN RETURN NULL; END IF;
+  SELECT p.plate, p.car_id = me.car_id AS same_car INTO o FROM car_plate p
+   WHERE p.id <> me.id AND p.undone_at IS NULL AND (p.plate = me.plate OR p.car_id = me.car_id)
+     AND daterange(p.from_day, p.to_day, '[]') && daterange(me.from_day, me.to_day, '[]') LIMIT 1;
   IF FOUND THEN
-    IF o.plate = NEW.plate AND NOT o.same_car THEN
-      RAISE EXCEPTION 'plate % is on another car on some of those days', NEW.plate USING ERRCODE = 'P0001';
+    IF o.plate = me.plate AND NOT o.same_car THEN
+      RAISE EXCEPTION 'plate % is on another car on some of those days', me.plate USING ERRCODE = 'P0001';
     END IF;
     RAISE EXCEPTION 'this car already carries plate % on some of those days', o.plate USING ERRCODE = 'P0001';
   END IF;

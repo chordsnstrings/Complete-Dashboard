@@ -67,7 +67,7 @@ import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { carOwnCosts, OWN_KINDS } from './car_cost.js';
-import { notOursIn, onSameCar } from '../src/car_file.js';
+import { carOnSql, carsInMonthsSql } from '../src/car_file.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -190,7 +190,7 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
     note, ...rest };
 }
 const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
-  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
+  month: monthOf(w.a), day: w.a, fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
 
 /* ── charging ──────────────────────────────────────────────────────────── */
 async function chargingLine(ctx) {
@@ -493,21 +493,22 @@ const garageSql = `WITH car AS (${garageCarsSql})
 export const garageByPlateSql = `WITH car AS (${garageCarsSql})
   SELECT g.category, g.plate, to_char(g.on_day, 'YYYY-MM-DD') AS day, count(*)::int AS entries, sum(g.amount)::float AS value FROM (${garageRows}) g WHERE g.co GROUP BY 1, 2, 3`;
 
-/* The cars with no policy or card covering every day of a month. A car written
-   off before the month began is not asked for one: it would stand on the list,
-   and hold the month open, for ever. Nor is one sold or handed back before it,
-   or bought after it (src/car_file.js notOursIn). */
-const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1::date[], $2::date[], $3::date[]) AS x(month, a, b))
-  SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(*)::int AS cars,
+/* The cars with no policy or card covering every day of a month THEY WERE OURS
+   (src/car_file.js carsInMonthsSql): a car written off, sold or handed back is
+   not asked for one after its last day, nor before its first. It would stand on
+   the list, and hold the month open, for ever. A policy belongs to the car that
+   carried the plate on the policy's first day, the rule its cost follows. */
+const coverSql = `WITH car AS (${carsInMonthsSql}),
+  bill AS MATERIALIZED (SELECT e.plate, e.service_from, e.service_to, ${carOnSql('e.plate', 'e.service_from')} AS car_id FROM cost_entry e
+     WHERE e.plate IS NOT NULL AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')})
+  SELECT to_char(car.month, 'YYYY-MM-DD') AS month, count(*)::int AS cars,
          array_agg(car.plate ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without,
-         array_agg(car.fleet_id ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without_fleet
-    FROM m CROSS JOIN car
-    LEFT JOIN LATERAL (SELECT range_agg(daterange(e.service_from, e.service_to, '[]')) @> daterange(m.a, m.b, '[]') AS ok FROM cost_entry e
-         WHERE ${onSameCar('car.plate')} AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}) h ON true
-   WHERE ($4::text IS NULL OR car.fleet_id = $4) AND NOT ${notOursIn('car.plate', 'm.month', '(m.month + interval \'1 month - 1 day\')')}
-     AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = car.plate AND v.state = 'written_off' AND v.voided_at IS NULL
-           AND (SELECT max(${garageDay('x.at')}) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
-   GROUP BY m.month ORDER BY m.month`;
+         array_agg(car.fleet_id ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without_fleet,
+         array_agg(car.car_id::int ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without_car
+    FROM car
+    LEFT JOIN LATERAL (SELECT range_agg(daterange(b.service_from, b.service_to, '[]')) @> daterange(car.a, car.b, '[]') AS ok FROM bill b
+         WHERE CASE WHEN car.car_id IS NULL THEN b.plate = car.plate ELSE b.car_id = car.car_id END) h ON true
+   GROUP BY car.month ORDER BY car.month`;
 
 async function cardFees(ctx) {
   const { q, from, to, fleet, today } = ctx;
@@ -589,16 +590,16 @@ async function operatingLines(ctx) {
       }
       if (OWN_KINDS.includes(t.code)) {
         for (const m of own.missing.filter((x) => x.category === t.code)) {
-          const left = m.plates.filter((p, i) => !ctx.setAside(t.code, m.month, m.fleets[i], p));
+          const at = m.plates.map((p, i) => i).filter((i) => !ctx.setAside(t.code, m.month, m.fleets[i], m.plates[i])); const left = at.map((i) => m.plates[i]);
           aside += m.plates.length - left.length;
-          if (left.length && !ctx.closed.has(m.month)) missing.push({ kind: 'cars', why: m.kind, category: t.code, month: m.month, count: left.length, of: m.of, plates: left, text: `${left.length} of ${some(m.of, 'car')} ${left.length === 1 ? 'has' : 'have'} ${m.text} in ${monthName(m.month)}` });
+          if (left.length && !ctx.closed.has(m.month)) missing.push({ kind: 'cars', why: m.kind, category: t.code, month: m.month, count: left.length, of: m.of, plates: left, car_ids: at.map((i) => m.car_ids[i]), text: `${left.length} of ${some(m.of, 'car')} ${left.length === 1 ? 'has' : 'have'} ${m.text} in ${monthName(m.month)}` });
         }
       } else if (t.expected_for === 'car') {
         const rowsC = await q(coverSql, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet, t.code]);
         for (const c of rowsC) {
-          const out1 = (c.without || []).filter((p, i) => !ctx.setAside(t.code, c.month, c.without_fleet[i], p));
+          const at = (c.without || []).map((p, i) => i).filter((i) => !ctx.setAside(t.code, c.month, c.without_fleet[i], c.without[i])); const out1 = at.map((i) => c.without[i]);
           aside += (c.without || []).length - out1.length;
-          if (out1.length && !ctx.closed.has(c.month)) missing.push({ kind: 'cars', category: t.code, month: c.month, count: out1.length, of: Number(c.cars), plates: out1, text: `${out1.length} of ${some(Number(c.cars), 'car')} ${out1.length === 1 ? 'has' : 'have'} no ${t.label.toLowerCase()} covering ${monthName(c.month)}` });
+          if (out1.length && !ctx.closed.has(c.month)) missing.push({ kind: 'cars', category: t.code, month: c.month, count: out1.length, of: Number(c.cars), plates: out1, car_ids: at.map((i) => c.without_car[i]), text: `${out1.length} of ${some(Number(c.cars), 'car')} ${out1.length === 1 ? 'has' : 'have'} no ${t.label.toLowerCase()} covering ${monthName(c.month)}` });
         }
       }
     }

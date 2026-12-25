@@ -169,6 +169,7 @@
    opened. */
 import { personKeyStored } from './custody_sql.js';
 import { authorizingEnd } from './booking_close_sql.js';
+import { carOnSql } from '../src/car_file.js';
 
 /* HOW FAR EITHER SIDE A BOOKING MAY SIT AND STILL BRACKET A JOURNEY.
    ─────────────────────────────────────────────────────────────────────────
@@ -430,8 +431,11 @@ export const TIER_MEANS = {
    (test/car_handover.test.mjs compares the two, column by column).
 
    WHEN A HANDOVER SPEAKS about a journey:
-     · it is the last one on the car before the journey starts (whatever plate
-       the car carried then is the plate it was written on);
+     · it is the last one on THE CAR before the journey starts, whatever plate
+       it was written on. Joined by the plate, a handover of one car went on
+       naming its driver on the next car that got that plate, and stopped
+       speaking the day its own car got a new one (review, 2026-12-25;
+       test/car_handover.test.mjs, section 6);
      · no other handover falls inside the journey: a car given away half way
        through had two people, and the ladder below is asked instead;
      · its word has not ended. It ends when somebody else completes a booking
@@ -446,6 +450,7 @@ export const TIER_MEANS = {
    last driver on Uber gave it back, so the ladder must not name him. */
 const HAND_KEYS = `(SELECT array_agg(DISTINCT ${personKeyStored('v')}) FROM vehicle_driver_day v JOIN driver_platform_id p ON p.external_id = v.driver_ext_id AND p.platform = v.platform AND p.detached_at IS NULL WHERE p.driver_id = h.to_person)`;
 const handoverJoin = (o) => `
+LEFT JOIN LATERAL (SELECT ${carOnSql(`${o}.plate`, `(${o}.started_at AT TIME ZONE 'Asia/Dubai')::date`)} AS id) hcar ON true
 LEFT JOIN LATERAL (
   SELECT h.id, h.at, h.to_person, d.full_name AS name, f.full_name AS from_name, h.from_person,
          (h.to_signed IS NOT NULL OR h.to_person IS NULL) AND (h.from_signed IS NOT NULL OR h.from_person IS NULL) AS signed,
@@ -453,8 +458,8 @@ LEFT JOIN LATERAL (
          coalesce((SELECT p.external_id FROM driver_platform_id p WHERE p.driver_id = h.to_person AND p.detached_at IS NULL ORDER BY (p.platform = 'uber') DESC, p.platform, p.external_id LIMIT 1), 'p' || h.to_person) AS ext,
          coalesce(${HAND_KEYS}, ARRAY['p' || h.to_person]) AS keys
     FROM car_handover h LEFT JOIN driver d ON d.id = h.to_person LEFT JOIN driver f ON f.id = h.from_person
-   WHERE h.id = (SELECT l.id FROM car_handover l WHERE l.plate = ${o}.plate AND l.undone_at IS NULL AND l.at <= ${o}.started_at ORDER BY l.at DESC, l.id DESC LIMIT 1)
-     AND NOT EXISTS (SELECT 1 FROM car_handover n WHERE n.plate = ${o}.plate AND n.undone_at IS NULL AND n.at > ${o}.started_at AND n.at < ${SEG_END(o)})
+   WHERE h.id = (SELECT l.id FROM car_handover l WHERE l.car_id = hcar.id AND l.undone_at IS NULL AND l.at <= ${o}.started_at ORDER BY l.at DESC, l.id DESC LIMIT 1)
+     AND NOT EXISTS (SELECT 1 FROM car_handover n WHERE n.car_id = hcar.id AND n.undone_at IS NULL AND n.at > ${o}.started_at AND n.at < ${SEG_END(o)})
      AND (book.clock_skew_min IS NULL OR h.at < ${o}.started_at - make_interval(mins => abs(book.clock_skew_min)))
      AND NOT EXISTS (
        SELECT 1 FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL

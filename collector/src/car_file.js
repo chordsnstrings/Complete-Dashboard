@@ -33,22 +33,54 @@ import { dubaiIso } from './util.js';
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 
-/** A plate that stands for no car of ours in the days from..to: its car was
-    sold, returned or written off before them; it was bought after them; or the
-    car carries another plate by their end, and is counted under that one. The
-    car a plate means is the last one that took it by the end of the days. SQL
-    over a plate and two days. */
-export const notOursIn = (plate, from, to) => `EXISTS (SELECT 1 FROM (SELECT y.car_id, y.to_day FROM car_plate y WHERE y.plate = ${plate} AND y.undone_at IS NULL AND (y.from_day IS NULL OR y.from_day <= ${to})
-         ORDER BY y.from_day DESC NULLS LAST, y.id DESC LIMIT 1) cpx WHERE
-       EXISTS (SELECT 1 FROM car_end ex WHERE ex.car_id = cpx.car_id AND ex.undone_at IS NULL AND ex.on_day < ${from})
-       OR EXISTS (SELECT 1 FROM car_plate nx WHERE nx.car_id = cpx.car_id AND nx.undone_at IS NULL AND nx.from_day > cpx.to_day AND nx.from_day <= ${to})
-       OR (EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL)
-           AND NOT EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL AND hx.from_day <= ${to})))`;
+/** The car a plate was on that day, as SQL: carOn (readCars, below) for a query.
+    A plate only one car ever carried is that car's on every day. */
+export const carOnSql = (plate, day) => `(SELECT z.car_id FROM car_plate z WHERE z.plate = ${plate} AND z.undone_at IS NULL
+       AND (((z.from_day IS NULL OR z.from_day <= ${day}) AND (z.to_day IS NULL OR z.to_day >= ${day}))
+         OR NOT EXISTS (SELECT 1 FROM car_plate w WHERE w.plate = z.plate AND w.undone_at IS NULL AND w.car_id <> z.car_id))
+      ORDER BY coalesce((z.from_day IS NULL OR z.from_day <= ${day}) AND (z.to_day IS NULL OR z.to_day >= ${day}), false) DESC, z.id DESC LIMIT 1)`;
 
-/** A cost entry `e` written on this plate, or on another plate the same car
-    carried on the days the entry is for. */
-export const onSameCar = (plate, e = 'e') => `(${e}.plate = ${plate} OR EXISTS (SELECT 1 FROM car_plate sx JOIN car_plate ox ON ox.car_id = sx.car_id AND ox.undone_at IS NULL WHERE sx.plate = ${plate} AND sx.undone_at IS NULL AND ox.plate = ${e}.plate
-       AND (ox.from_day IS NULL OR ox.from_day <= ${e}.service_to) AND (ox.to_day IS NULL OR ox.to_day >= ${e}.service_from)))`;
+/** Our cars in each month asked about, ONE ROW A CAR, with the days of the
+    month it was ours: { month, car_id, plate, fleet_id, a, b }. $1..$3 are the
+    months, their first days and their last days; $4 is a fleet or null. Not
+    ours: after it was sold, given back or written off, and before the first
+    day it is recorded as held.
+
+    ONE ROW A CAR, NOT A PLATE. It asked about plates, and that went wrong four
+    ways (review, 2026-12-25; test/car_file_moves.test.mjs):
+      · a car whose plate changed in November was asked for twice in October,
+        "4 of 4 cars" for a fleet of three, and one of the two could never be
+        answered, so October could never be closed;
+      · a new plate typed before the vehicle records knew it was in no list, so
+        nothing was missing on that car and its statement showed AED 0.00;
+      · a plate that moved to another car took the first car's insurance with
+        it, and the second car's line said "complete" at nought;
+      · a car sold on the 10th was asked for insurance until the 30th.
+    `plate` is the one it carried at the end of the month. */
+export const carsInMonthsSql = `SELECT mx.month, kx.id AS car_id, px.plate, coalesce(px.fleet_id, kx.fleet_id) AS fleet_id, greatest(mx.a, own.first) AS a, least(mx.b, gone.day) AS b
+     FROM unnest($1::date[], $2::date[], $3::date[]) AS mx(month, a, b) CROSS JOIN car kx
+     JOIN LATERAL (SELECT y.plate, y.fleet_id FROM car_plate y WHERE y.car_id = kx.id AND y.undone_at IS NULL
+          ORDER BY (y.from_day IS NULL OR y.from_day <= mx.month + interval '1 month - 1 day') DESC, CASE WHEN y.from_day <= mx.month + interval '1 month - 1 day' THEN y.from_day END DESC NULLS LAST, y.from_day LIMIT 1) px ON true
+     LEFT JOIN LATERAL (SELECT min(h.from_day) AS first FROM car_holding h WHERE h.car_id = kx.id AND h.undone_at IS NULL) own ON true
+     LEFT JOIN LATERAL (SELECT least((SELECT min(e.on_day) FROM car_end e WHERE e.car_id = kx.id AND e.undone_at IS NULL),
+          (SELECT max((ev.at AT TIME ZONE 'Asia/Dubai')::date) FROM garage_visit v JOIN garage_visit_event ev ON ev.visit_id = v.id AND ev.field = 'state' AND ev.now_is = 'written_off'
+            WHERE v.state = 'written_off' AND v.voided_at IS NULL AND v.plate IN (SELECT cp.plate FROM car_plate cp WHERE cp.car_id = kx.id AND cp.undone_at IS NULL))) AS day) gone ON true
+    WHERE ($4::text IS NULL OR coalesce(px.fleet_id, kx.fleet_id) = $4) AND greatest(mx.a, own.first) <= least(mx.b, gone.day)
+    UNION ALL
+    /* A car the hourly list has not filed yet: its plate is all there is. */
+    SELECT mx.month, NULL::bigint, gx.plate, gx.fleet_id, mx.a, mx.b FROM unnest($1::date[], $2::date[], $3::date[]) AS mx(month, a, b)
+     CROSS JOIN (SELECT DISTINCT ON (g.vin) g.* FROM (${garageCarsSql}) g WHERE g.vin <> '' AND NOT EXISTS (SELECT 1 FROM car k0 WHERE k0.vin = g.vin) ORDER BY g.vin, g.plate) gx
+    WHERE ($4::text IS NULL OR gx.fleet_id = $4)
+      AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = gx.plate AND v.state = 'written_off' AND v.voided_at IS NULL
+           AND (SELECT max((ev.at AT TIME ZONE 'Asia/Dubai')::date) FROM garage_visit_event ev WHERE ev.visit_id = v.id AND ev.field = 'state' AND ev.now_is = 'written_off') < mx.month)`;
+
+/** Every plate a bill may be written on: the vehicle records' cars, and the
+    plates a person typed on the car file that the records do not know yet. A
+    car whose new plate was typed the day it was fitted had its lease payment
+    refused as "not on our car list" until a platform sent that plate. */
+export const carListSql = `SELECT gx.plate, gx.fleet_id, gx.make, gx.model, gx.year, gx.vin FROM (${garageCarsSql}) gx
+    UNION ALL SELECT DISTINCT ON (cp.plate) cp.plate, coalesce(cp.fleet_id, kx.fleet_id), kx.make, kx.model, kx.year, kx.vin FROM car_plate cp JOIN car kx ON kx.id = cp.car_id
+     WHERE cp.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM (${garageCarsSql}) gy WHERE gy.plate = cp.plate)`;
 
 /** Bring `car` and `car_plate` in step with the vehicle records. `tq` runs
     inside the caller's transaction. Returns { added, plates, questions }. */
@@ -143,6 +175,10 @@ export async function readCars(q, { fleet = null } = {}) {
   const carNamed = (plate) => { const l = on.get(plate); if (!l) return null; return (l.find(({ p }) => !p.to) || [...l].sort((a, b) => String(a.p.to).localeCompare(String(b.p.to))).at(-1)).c; };
   return { cars: list.filter((c) => !fleet || c.fleet_id === fleet).sort((a, b) => (a.plate < b.plate ? -1 : 1)), carOn, carNamed };
 }
+
+/** The plate a car carried on a day: what a bill for those days is written on.
+    Before its first plate and after its last, the nearest one. */
+export const plateOn = (c, day) => (c.plates.find((p) => (!p.from || p.from <= day) && (!p.to || p.to >= day)) || (c.plates[0]?.from > day ? c.plates[0] : null) || { plate: c.plate }).plate;
 
 /** The worker's hour: one transaction, and what it could not settle logged. */
 export async function carFileTick(tx, log = null) {

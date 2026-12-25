@@ -9,7 +9,7 @@
        no figure";
      car_cost.js, `held.asOf(s.at)` made `held` → "a price typed after the
        closing changes nothing in that month";
-     car_file.js notOursIn, the car_end clause out → "the month after it left
+     car_file.js carsInMonthsSql, the car_end line out → "the month after it left
        asks for no insurance or registration for it";
      car_file.js carOn, an ended plate no longer finding its car → "one car, one
        statement, over both plates";

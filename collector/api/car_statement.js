@@ -48,7 +48,7 @@ import { dubaiToday } from '../src/card_notes.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { readCars } from '../src/car_file.js';
 import { makeNetSplit, netOf, fils, aedOf, toFils, shareFils, LINES } from './net_split.js';
-import { costStatement, monthSlices, bookByPlateSql, garageByPlateSql } from './cost_statement.js';
+import { costStatement, monthSlices, bookByPlateSql, garageByPlateSql, sayWho } from './cost_statement.js';
 import { carOwnCosts, HELD } from './car_cost.js';
 import { incomeStatement, recoveredLine } from './where_money_routes.js';
 import { investorBlock } from './investor.js';
@@ -117,7 +117,7 @@ const OWN_TEXT = {
   no_price: () => 'its price is not recorded, so the value it lost is not known',
   price_waits: () => 'its price waits for a second person',
   no_rule: () => 'no rule is set for how long a car lasts and what it sells for',
-  no_contract: (m) => `it is leased, and no contract covers ${m}`,
+  no_contract: (m) => `it is leased, and no contract covers every day of ${m}`,
   lease_due: (m) => `a lease payment for ${m} is not in the cost book`,
   cover: (m, label) => `${low(label)} for ${m} is not in the cost book`,
 };
@@ -221,8 +221,8 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
         if (m.kind === 'not_closed') continue;
         if (kinds && !kinds.includes(m.category)) continue;
         const month = monthName(m.month);
-        if (m.plates) { if (m.plates.some((p) => r.car.plates.some((x) => x.plate === p))) out.push({ month: m.month, category: m.category, kind: m.why || m.kind, text: OWN_TEXT[m.why || 'cover'](month, labelOf.get(m.category) || '') }); continue; }
-        if (m.plate && !r.car.plates.some((x) => x.plate === m.plate)) continue;
+        if (m.plates) { if (m.plates.some((p, i) => (m.car_ids?.[i] != null ? m.car_ids[i] === r.car.id : r.car.plates.some((x) => x.plate === p)))) out.push({ month: m.month, category: m.category, kind: m.why || m.kind, text: OWN_TEXT[m.why || 'cover'](month, labelOf.get(m.category) || '') }); continue; }
+        if (m.plate && carOn(m.plate, m.day || m.month) !== r.car) continue;
         if (!m.plate && m.fleet_id && m.fleet_id !== r.car.fleet_id) continue;
         /* A bill for the whole fleet that waits is the company's to wait for. */
         if (!m.plate && m.kind === 'second_person' && ['vehicle', 'fees'].includes(lineKey)) continue;
@@ -249,6 +249,8 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
       if (short.length) return { key, label, value: null, state: 'absent', missing: short.map((l) => ({ kind: 'line', line: l.key, text: l.label })), absent_reason: `not worked out while ${list(short.map((l) => low(l.label)))} ${short.length === 1 ? 'is' : 'are'} not complete` };
       return { key, label, value: aedOf(parts.reduce((a, l) => a + fils(l.value), 0)), state: 'complete', missing: [], note: '' };
     };
+    const setAsideFor = (c, of) => (costs.set_aside || []).filter((a) => of?.includes(a.category) && (!a.fleet_id || a.fleet_id === c.fleet_id) && (!a.plate || c.plates.some((p) => p.plate === a.plate)) && slices.some((s) => s.month === a.month))
+      .map((a) => `${monthName(a.month)}, \u201c${a.why}\u201d (${sayWho(a.by)})`);
     const statementOf = (r) => {
       const c = r.car; const held = (own.held.get(c.id) || []).filter((h) => h.from <= costs.to && (!h.to || h.to >= costs.from));
       const kinds = uniq(held.map((h) => h.held_as)); const v = (k) => -(r.cost.get(k) || 0);
@@ -272,12 +274,19 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
         const m = gaps('vehicle', r, of || otherKinds);
         if (key === 'lease' && !m.length && !r.entries.get('lease') && held.length) return lineOf(key, label, 0, { note: kinds.includes('leased') ? '' : `The car is ${kinds.map((k) => ({ owned: 'owned', financed: 'bought with a loan', investor: 'an investor\u2019s' })[k]).filter(Boolean).join(', then ')}.` });
         if (key === 'lease' && !held.length) return lineOf(key, label, r.entries.get('lease') ? v('lease') : null, { missing: [{ kind: 'not_said', text: OWN_TEXT.not_said() }] });
+        if (key === 'depreciation' && own.unknown.has(c.id) && !m.length) {
+          const l = own.unknown.get(c.id).map(monthName);
+          return lineOf(key, label, v(key) || null, { missing: [{ kind: 'not_in_books', text: `${list(l)} ${l.length === 1 ? 'was' : 'were'} closed before how this car is held and its price were recorded, so ${l.length === 1 ? 'its' : 'their'} books hold no loss of value for it` }] });
+        }
         if (key === 'depreciation' && held.length && !m.length) {
           const none = kinds.every((k) => ['leased', 'investor'].includes(k));
           return lineOf(key, label, v(key), { note: none ? `The car is ${kinds.includes('leased') ? 'leased' : 'an investor\u2019s'}, so the company loses no value on it.` : 'Price less resale value, in equal parts over its days.' });
         }
+        /* Nought with a reason: a named person said this car needs no such bill
+           that month, or closed the month with none recorded. */
+        const why = setAsideFor(c, of); const none = !r.entries.get(key) && !m.length;
         return lineOf(key, label, m.length && !r.entries.get(key) ? null : v(key), { missing: m, late: ['garage', 'other'].includes(key), nothing: key === 'garage' ? 'no garage cost is recorded for these dates' : key === 'other' ? 'no other cost is recorded for these dates' : null,
-          note: r.entries.get(key) ? some(r.entries.get(key), key === 'garage' ? 'garage line' : 'entry', key === 'garage' ? 'garage lines' : 'entries') : '' });
+          note: r.entries.get(key) ? some(r.entries.get(key), key === 'garage' ? 'garage line' : 'entry', key === 'garage' ? 'garage lines' : 'entries') : none && why.length ? `Set aside: ${why.join('; ')}.` : none && !open.length ? 'Nothing is recorded, and the month is closed.' : '' });
       });
       const feeL = lineOf('card_fees', 'Card machine fees', r.entries.get('card_fees') != null || r.cards ? v('card_fees') : companyFee.value == null ? null : 0, { missing: gaps('fees', r, ['card_fees']), nothing: companyFee.absent,
         note: 'The bank\u2019s fee on its drivers\u2019 card payments, on the cars they drove that day.' });

@@ -12,7 +12,14 @@
      unauthorized_sql.js, `book.clock_skew_min IS NULL OR` made true → a wrong
        clock settles it;
      car_handover.js, the unsigned reason out → an unsigned handover is saved
-       with no word on why. */
+       with no word on why;
+     car_handover.js, the `moved` check out → "it counts the trips it takes from
+       one name and gives to another" (section 5);
+     unauthorized_sql.js, `car_id = hcar.id` made `plate = o.plate` again →
+       "the car keeps the man who took it" and "the car that got its old plate"
+       (section 6);
+     car_handover.js, `h.car_id = ANY` made the car's plates again → "each car's
+       page lists its own handovers". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -102,6 +109,34 @@ console.log('\n4. where a handover cannot settle it');
   const list = await get('/api/cars/handovers'); const wrong = list.rows.find((x) => x.plate === 'T10001');
   const u = await save('cars/undo', { what: 'handover', id: wrong.id, why: 'written on the wrong car' });
   check('taken back, the bookings answer again', u.status === 200 && (await who('T10001', D, '13:00')).attribution_tier !== 'handover' && (await who('T10001', D, '16:00')).attribution_tier !== 'handover', u);
+}
+console.log('\n5. a handover typed late says what it renames, before it is saved');
+{
+  const old = plus(D, -20); await ride('U-1', 'Test Driver One', 'T10003', old, '08:00', '08:30'); await seen('T10003', old, '15:00', '15:30'); await seen('T10003', plus(old, 1), '02:00', '02:30');
+  const was = await who('T10003', old, '15:00');
+  const late = { plate: 'T10003', day: old, time: '12:00', from_person: 1, to_person: 2, unsigned_why: 'made up for a test' };
+  const dry = await send('cars/handover', late); const said = dry.body.checks.find((x) => /written down late/.test(x.text));
+  check('it counts the trips it takes from one name and gives to another', was.attribution_responsible === 'Test Driver One' && said?.ok === false && /^It is written down late\. 2 trips with no booking since then are put to Test Driver Two now/.test(said.text), dry.body.checks);
+  check('and the check itself renamed nobody', (await who('T10003', old, '15:00')).attribution_responsible === 'Test Driver One');
+  await save('cars/handover', late);
+  check('saved, it is as the check said', (await who('T10003', old, '15:00')).attribution_responsible === 'Test Driver Two' && (await who('T10003', plus(old, 1), '02:00')).attribution_responsible === 'Test Driver Two');
+  const none = await send('cars/handover', { ...late, day: plus(old, 3), from_person: 2, to_person: 1 });
+  check('one that renames nothing says nothing about it', !none.body.checks.some((x) => /written down late/.test(x.text)), none.body.checks);
+}
+
+console.log('\n6. a plate that moved to another car: a handover stays with its car');
+{
+  const P = plus(D, 6); const to3 = plus(P, 1);
+  await save('cars/handover', { plate: 'T10001', day: plus(D, 5), time: '20:00', from_person: 3, to_person: 1, unsigned_why: 'made up for a test' });
+  /* From P the first car carries T40001, and its old plate goes on the third. */
+  const a = await save('cars/plate', { plate: 'T10001', new_plate: 'T40001', from_day: P, why: 'made up for a test' });
+  const b = await save('cars/plate', { plate: 'T10003', new_plate: 'T10001', from_day: P, why: 'made up for a test' });
+  await seen('T40001', to3, '10:00', '10:30'); await seen('T10001', to3, '10:00', '10:30');
+  const mine = await who('T40001', to3, '10:00'); const other = await who('T10001', to3, '10:00');
+  check('the car keeps the man who took it, on its new plate', a.status === 200 && b.status === 200 && mine?.attribution_tier === 'handover' && mine.attribution_responsible === 'Test Driver One', [a.body, b.body, mine]);
+  check('and the car that got its old plate is not put to him by that handover', !(other?.attribution_tier === 'handover' && other.attribution_responsible === 'Test Driver One'), other);
+  const f = await get('/api/cars/file?plate=T10001'); const g = await get('/api/cars/file?plate=T40001');
+  check('each car\u2019s page lists its own handovers', f.handovers.every((h) => h.plate === 'T10003') && g.handovers.every((h) => h.plate === 'T10001') && g.handovers.length >= 1, [f.handovers.map((h) => [h.plate, h.day]), g.handovers.map((h) => [h.plate, h.day])]);
 }
 m.close?.();
 console.log(`\n${pass} passed, ${fail} failed`);
