@@ -207,7 +207,9 @@ check('every route the source declares is actually registered on the app',
    object, and for objects, that the keys the real route returns exist in the
    fixture. It deliberately does not compare values. */
 {
-  const mockSrc = readFileSync('mockapi.mjs', 'utf8');
+  /* The garage's and Tesla's fixtures are in files of their own, mounted by
+     mockapi.mjs (mock_garage.mjs, mock_tesla.mjs), so all of them are read. */
+  const mockSrc = readdirSync('.').filter((f) => /^mock\w*\.mjs$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
   const mockRoutes = new Set([...mockSrc.matchAll(/app\.get\('(\/api\/[^']*)'/g)].map((m) => m[1]));
   /* swr.js names the endpoints the client must NOT serve from its cache. A
      reference in order to avoid something is not a use of it, and counting them
@@ -622,6 +624,20 @@ check('an idle-client failure is logged, not fatal',
   const db2 = readFileSync('src/db.js', 'utf8');
   check('a query that will not finish cannot hold a pool slot for ever',
     /statement_timeout: Number\(process\.env\.STATEMENT_TIMEOUT_MS \|\| 120000\)/.test(db2));
+}
+
+/* EVERY JOB A SETTINGS BUTTON ASKS FOR IS ONE THE SERVER KNOWS. An unknown mode
+   is not refused: it is queued as 'incremental', and the button's own note
+   still says what it was meant to start. "Read Tesla now" did exactly that
+   while it was being added (2026-12-25) — a full collection run, and no Tesla
+   read. */
+{
+  const srvSrc = readFileSync('api/server.js', 'utf8'); const page = readFileSync('api/public/app.js', 'utf8');
+  const known = [...(srvSrc.match(/const JOB_MODES = \[([^\]]*)\]/)?.[1] || '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+  const run = page.slice(page.indexOf('const RUN = {'), page.indexOf('};', page.indexOf('const RUN = {')));
+  const asked = [...run.matchAll(/^\s*run\w+: \['([\w-]+)'/gm)].map((m) => m[1]);
+  const lost = asked.filter((m) => !known.includes(m));
+  check(`every job a Settings button asks for is one the server knows (${asked.length})`, known.length > 5 && asked.length >= 5 && !lost.length, `not known: ${lost.join(', ')}`);
 }
 
 server.close();

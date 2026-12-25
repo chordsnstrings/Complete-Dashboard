@@ -3600,3 +3600,183 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .dcat-form .dcf-act{display:flex;gap:8px;margin-top:6px}
 .dcat-flagrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .dcat-flagrow a.on{outline:2px solid currentColor;outline-offset:1px}
+
+/* ── TESLA HEALTH ──────────────────────────────────────────────────────────
+   Tesla health (carhealth.js), the car page's Garage tab (vehgarage.js) and
+   the Garage page (garage.js). A state is its word, in ink with a mark in front:
+   the house keeps red and green for a figure against a target, with an arrow
+   (SPEC 3A L3, bin/render-audit.mjs semantic-no-glyph), and these were red
+   words until 2026-12-25. An old reading is dotted under as well as worded. */
+.th-fig{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.th-fig[title]{cursor:help}
+.th-bad,.th-w-hard,.g-bad,.th-good,.g-good{color:var(--ink);font-weight:700}
+.th-bad::before,.th-w-hard::before,.g-bad::before{content:"! " / ""}
+.th-good::before,.g-good::before{content:"\2713  " / ""}
+.th-soft{color:var(--ink)}
+.th-age,.th-warr,.th-spec{white-space:nowrap}
+.th-old{color:var(--ink);font-weight:500;text-decoration:underline dotted;text-underline-offset:3px}
+.th-tyres{display:inline-grid;grid-template-columns:auto auto auto;gap:0 10px;font-variant-numeric:tabular-nums;align-items:baseline}
+.th-tyres i{font-style:normal;color:var(--grey);font-size:var(--t4)}
+.th-w-soft{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.th-group{margin:0 0 6px}
+.th-group-h{margin:10px 0 0;padding:0 0 6px;font-size:var(--t6);font-weight:600;color:var(--ink)}
+.th-group-h .dim{margin-left:6px;font-weight:400}
+summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
+.th-need{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2.4fr) minmax(0,1.2fr) 160px;
+  gap:4px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--hair,var(--rule))}
+.th-n-act{text-align:right}
+/* The Garage page: one bar over a tab (its filter, its one action), the months
+   of Costs, the four small tables side by side, and the garage form. */
+.gr-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.gr-bar:empty{display:none}
+.gr-bar input[type=search]{flex:1 1 220px;max-width:360px;min-height:36px;padding:6px 10px}
+.gr-bar .chip{cursor:pointer;min-height:32px;display:inline-flex;align-items:center}
+.gr-months{display:flex;flex-wrap:wrap;gap:8px 14px}
+.gr-months label{display:inline-flex;align-items:center;gap:8px;font-size:var(--t5);color:var(--grey-strong)}
+.gr-months select{min-height:36px;padding:4px 8px}
+.gr-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 36px;align-items:start}
+.gv-why{max-width:34ch}
+.gr-form{max-width:760px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.gr-form>.g-wide,.gr-form>.depactions,.gr-form>.depverdict,.gr-form>.depfield:has(>.depchips){grid-column:1/-1}
+.gr-places{display:flex;flex-direction:column;gap:12px}
+.gr-place{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px;border:1px solid var(--hair,var(--rule))}
+.gr-place label{display:flex;flex-direction:column;gap:4px;font-size:var(--t4);color:var(--grey-strong);min-width:0}
+.gr-place .depinput{width:100%;box-sizing:border-box}
+.gr-place .gr-link,.gr-place-say{grid-column:1/-1}
+.gr-place-say:empty{display:none}
+.gr-places~.btn{align-self:flex-start}
+.gr-place button{justify-self:start;grid-column:1/-1}
+.gr-ask{padding:12px 14px;border-left:3px solid var(--ink)}
+.gr-ask p{margin:0 0 8px}
+.gr-tick{display:inline-flex;align-items:center;min-width:28px;min-height:28px;cursor:pointer;vertical-align:middle}
+.gr-tick input{width:18px;height:18px;margin:0}
+.depfield[hidden]{display:none}
+/* The car page's Garage tab. */
+.vg-line{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin-top:12px}
+.vg-acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.vg-kv .kv{display:grid;grid-template-columns:minmax(110px,38%) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-top:1px solid var(--rule)}
+.vg-kv .kv:first-child{border-top:0}
+.vg-kv .kv-v{text-align:left}
+@media(max-width:560px){
+  .gv-why{max-width:none}
+  /* A total row under cards is a card too: without this it shrank to its words
+     and stood at the left edge (measured at 390px, 162px of 354). */
+  [data-panel^="garage-"] .tcards tfoot,[data-panel^="garage-"] .tcards tfoot tr,
+  [data-panel^="car-"] .tcards tfoot,[data-panel^="car-"] .tcards tfoot tr{display:block;width:100%}
+  .tcards td .btn{min-height:44px;padding:12px 16px}
+}
+a.btn{text-decoration:none;display:inline-block}
+@media(max-width:900px){.gr-pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){
+  .gr-form{grid-template-columns:minmax(0,1fr)}
+  .gr-place{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gr-bar .btn,.vg-acts .btn,.gr-place .btn,.gr-places~.btn{min-height:44px;padding:12px 16px}
+  .gr-bar .chip{min-height:40px;padding:0 14px}
+  .gr-bar input[type=search]{max-width:none;min-height:44px}
+  .gr-months select{min-height:44px}
+  .gr-tick{min-width:44px;min-height:44px}
+  .gr-tick input{width:22px;height:22px}
+  .th-need{grid-template-columns:minmax(0,1fr)}
+  .th-n-act{text-align:left}
+  .th-n-act:empty{display:none}
+  .th-n-act .btn{min-height:44px;padding:12px 16px}
+}
+
+/* ── GARAGE ─────────────────────────────────────────────────────────────────
+   Off the road (offroad.js), one garage visit (garagevisit.js) and the pieces
+   they share (garage_ui.js). The forms are the deposit form's (.dep*), so a
+   control keeps its 44px target; what is here is only where they sit. Late,
+   low and wrong are words first: .g-bad marks text that already says it, as
+   Tesla health does above. */
+.g-none{color:var(--grey)}
+.g-nw{white-space:nowrap}
+.g-form{max-width:720px}
+.g-form .depfield[hidden]{display:none}
+.g-formhead{margin:0;font-weight:600;font-size:var(--t7)}
+/* A button on its own under a panel's list: its own width, not the panel's. */
+.g-add{align-self:flex-start}
+.g-under:empty{display:none}
+.g-under:not(:empty){margin:12px 0 4px;padding:14px 0 4px;border-top:1px solid var(--rule)}
+/* The first step at 16px or over: a phone zooms the page into a smaller field. */
+.g-form .depinput,.gr-form .depinput{font-size:var(--t9)}
+.g-form textarea.depinput{resize:vertical;min-height:64px}
+.g-form input.depfile{padding:8px 12px}
+.g-form .depchip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-fill)}
+.g-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;align-items:start}
+.g-grid>.g-wide,.g-grid>.g-acc,.g-grid>.g-known,.g-grid>.g-total,.g-grid>.depverdict,.g-grid>.depactions,.g-grid>.depfield:has(.depchips){grid-column:1/-1}
+.g-acc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;border-top:1px solid var(--rule);padding-top:14px}
+.g-acc[hidden]{display:none}
+.g-acc>.g-wide,.g-acc>.g-formhead{grid-column:1/-1}
+.g-known{display:flex;flex-direction:column;gap:10px}
+.g-known:empty{display:none}
+.g-total{margin:0;font-weight:600;font-size:var(--t7);font-variant-numeric:tabular-nums}
+
+/* A thing to stop and read before agreeing to anything. */
+.g-warn{border:1px solid var(--rule-strong);border-left:3px solid var(--critical);padding:10px 14px;line-height:1.5;font-size:var(--t6)}
+.g-warn b{display:block}
+
+/* Needs an answer: the words, then one button and Dismiss. */
+.g-asks{display:flex;flex-direction:column}
+.g-ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;padding:12px 0;border-top:1px solid var(--rule)}
+.g-ask[hidden]{display:none}
+.g-ask:first-child{border-top:0;padding-top:0}
+.g-ask-w{display:flex;flex-direction:column;gap:2px;font-size:var(--t6);line-height:1.45;min-width:0}
+.g-ask-w b{font-size:var(--t7)}
+.g-ask-w .dim{font-size:var(--t5)}
+.g-ask-a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.g-ask-a[hidden]{display:none}
+.g-ask-a .btn,.g-next .btn,.g-add{min-height:40px;padding:0 16px;display:inline-flex;align-items:center;text-decoration:none}
+.g-ask .g-under{grid-column:1/-1}
+
+/* The row's own buttons, and the form that opens under the row. */
+.g-acts{display:flex;gap:6px;flex-wrap:wrap}
+.btn.g-act{display:inline-flex;align-items:center;min-height:32px;padding:0 10px;text-decoration:none;white-space:nowrap}
+.g-formrow>td{padding:14px 12px 18px;white-space:normal}
+
+/* The steps of a visit, left to right; down the page on a phone. */
+.g-steps{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px}
+.g-steps li{border-top:2px solid var(--rule);padding-top:8px;display:flex;flex-direction:column;gap:2px;font-size:var(--t6);line-height:1.4}
+.g-steps li b{font-weight:500}
+.g-steps li.todo b{color:var(--grey)}
+.g-steps li.done{border-top-color:var(--ink)}
+.g-steps li.now{border-top-color:var(--ink);border-top-width:4px;padding-top:6px}
+.g-steps li.now b{font-weight:700}
+.g-next{display:flex;gap:8px;flex-wrap:wrap}
+
+/* The way in from the phone's Fleet tab, with the page's own sentence. */
+.g-road{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;min-height:44px;padding:10px 0 12px;border-bottom:1px solid var(--rule);color:var(--ink);text-decoration:none}
+.g-road b{font-size:var(--t7);font-weight:600}
+.g-road span{grid-column:1;color:var(--grey-strong);font-size:var(--t5);line-height:1.4}
+.g-road i{grid-row:1/3;grid-column:2;font-style:normal;font-size:var(--t8)}
+
+.g-inv{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding-bottom:12px}
+.g-inv>.stmt{align-self:stretch}
+.g-inv>p{margin:0}
+.g-more{font-size:var(--t5)}
+.g-more ul{margin:8px 0 0;padding-left:18px;line-height:1.6}
+.g-links{margin:0}
+.g-files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.g-file{display:flex;flex-direction:column;gap:3px;color:var(--ink);text-decoration:none;font-size:var(--t5);line-height:1.4;overflow-wrap:anywhere}
+.g-file img,.g-file .g-pdf{width:100%;height:110px;box-sizing:border-box;border:1px solid var(--rule);object-fit:cover;background:var(--surface-2)}
+.g-file .g-pdf{display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--grey-strong)}
+
+@media (max-width:760px){
+  .g-ask{grid-template-columns:minmax(0,1fr)}
+  .g-ask-a{justify-content:stretch}
+  .g-ask-a .btn,.g-next .btn{flex:1 1 40%;justify-content:center;min-height:46px}
+  .g-next .btn.primary{flex-basis:100%}
+  .g-add{align-self:stretch;justify-content:center;min-height:46px}
+  .g-steps{grid-auto-flow:row;grid-auto-columns:auto;gap:0}
+  .g-steps li,.g-steps li.now{border-top:0;border-left:2px solid var(--rule);padding:0 0 14px 14px}
+  .g-steps li.done{border-left-color:var(--ink)}
+  .g-steps li.now{border-left:4px solid var(--ink);padding-left:12px}
+  .btn.g-act{min-height:44px;padding:0 14px}
+}
+@media (max-width:560px){
+  /* Four short figures: two by two, so the questions start on the first screen. */
+  :root[data-skin="arkiv"] .kpis.glance.g-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g-form,.g-grid,.g-acc{max-width:none}
+  .g-grid,.g-acc{grid-template-columns:minmax(0,1fr)}
+  .tcards tr.g-formrow>td{display:block;padding:0}
+  .tcards .g-acts{justify-content:flex-end}
+}

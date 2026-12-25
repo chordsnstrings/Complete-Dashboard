@@ -6889,7 +6889,8 @@ within a minute of the trip ending.
 ## Tesla Fleet API — what it holds, verified 2026-09-10
 
 > **Newer: "Tesla: a business key that sees the fleet", 2026-12-25, at the end of this file.** A partner token of the
-> newer application does see the cars; the statement below that it sees none is about the old one.
+> newer application does see the cars; the statement below that it sees none is about the old one. Tesla is collected
+> again since then, so "no page reads any of this" is about the September sign-in only.
 
 > **No page reads any of this as of 2026-09-15.** `#tesla` was removed on the
 > operator's instruction: the stored access token expired on 2026-09-10 and this
@@ -13288,22 +13289,81 @@ These belong with "Traps that have cost time more than once".
   asks again with `cut` = the minute of the last run. Any new caller must do the same.
 - **A share of a whole number is not whole.** Judge it on the figure the page prints, or it says "under by 0".
 
-## Tesla: a business key that sees the fleet — measured 2026-12-25, research only
+## Tesla: a business key that sees the fleet — measured 2026-12-25, collected since
 
 **This replaces the September finding that "a partner token sees no cars".** That was the old application. The operator
-holds a newer application's key, whose partner token answers `account_type: business`. Nothing was built from it, and
-no page or collector uses it. The key is held outside the repository.
+holds a newer application's key, whose partner token answers `account_type: business`. The key is held outside the
+repository. `src/sources/tesla.js` collects the free reads, `api/tesla_fleet_routes.js` serves them (Tesla health and
+the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 
 - **It sees 79 cars; 78 match our 79 Tesla VINs** (60 Ecosine, 18 Egari). One of ours is not on the account, one on the
   account matches no VIN of ours, and four are marked in service.
-- **The token** lasts 8 hours and comes from `client_credentials`; there is no refresh token to lose. Scopes: openid,
-  vehicle_device_data, vehicle_location.
-- **What it could add:** odometer, battery level, tyre pressures and warnings, location and speed, charging state and
-  energy added, Supercharger sessions in AED, car alerts, warranty and service visits with cost. It says whether a
-  driver is present. **It does not say whether a passenger is aboard**, so it cannot settle an unauthorized trip.
+- **The token** lasts 8 hours and comes from `client_credentials`; there is no refresh token. Scopes: `openid
+  vehicle_device_data vehicle_location`, exactly those: Tesla refuses the whole request for one more.
+- **What the free reads give:** battery level and Tesla's own range, tyre pressures and warnings, charging state and
+  energy added, what stands open, software, car alerts, warranty, service visits with cost, and Supercharger sessions in
+  AED. They say whether somebody is in the driver's seat. **They do not say whether a passenger is aboard**, so they
+  cannot settle an unauthorized trip. **They carry no odometer and no position**: those are paid live reads.
 - **Cost for 79 cars a month:** the free endpoints, nothing; an odometer reading a day, $4.74; streaming with location
   every 30 seconds, $47.40 and a small server; polling for location, $682.56, so never that way.
 - **The allowance is shared with the charging company, which uses the same application.** Going over it suspends access
-  and deletes the streaming set-up. The UAE is not on Tesla's list of countries for payment.
-- **Not known:** whether production can fetch a token. Tesla's sign-in refused DigitalOcean's addresses in September.
-  Test that before designing anything.
+  and deletes the streaming set-up. The UAE is not on Tesla's list of countries for payment. So the collector has one
+  network function with a list of the free addresses, and counts its requests a day in `tesla_call_day`.
+- ~~**Not known:** whether production can fetch a token.~~ **Measured 2026-12-25: it cannot, and it does not need to.**
+  From production, both sign-in addresses still answer 403 from Tesla's edge, and the data address answers normally. A
+  GitHub runner reached the sign-in 8 times of 8. So a GitHub job asks, and production uses the answer (below).
+- **Match a Tesla to a plate only through `PLATE_BY_VIN`** (`api/tesla_range.js`). Yango's VIN column is wrong often (58
+  VINs over 104 cars, above), and read row by row it put one car's battery and tyre warning on another car's plate. A
+  plate has the VIN the register gives it: the vehicle table, then Uber, then Yango. Found on made-up rows on
+  2026-12-25; how many cars it would have moved on production was not measured.
+- **`charge_energy_added` can be missing from a reading.** A charge is then only proved by the next reading that has it,
+  so a stretch for the range ends at the last reading that carried the old figure.
+
+### What 79 cars answered on 2026-12-25
+
+- **79 of 79 answered the cached read** (`vehicle_data_cached`), asleep and offline cars included. It never wakes a car:
+  it is what the car last told Tesla, stamped with the CAR's own time in milliseconds on each block.
+- **That time is old more often than it looks: 3.1 hours at the middle car, over a day for 27, over a week for 21.** So
+  52 were fresh. Every reading is stored under the car's own time and every page shows its age.
+- **Tyres: 62 of 79 carried a soft warning and 13 a hard one.** Among the 52 fresh cars it was 41 soft. The usual cold
+  pressure is about 2.9 bar. A soft warning is therefore counted, never listed as something to do.
+- **The level on the screen is not always the level the car can use:** `usable_battery_level` was 1 or 2 points lower on
+  6 cars, and Tesla's range follows the usable one. Range is learned and predicted on that one.
+- **Warranties show as EXPIRED years before their date**, because the 80,000 km was reached first. `expirationDate` is
+  still 2027 or 2028 and `warrantyExpiredOn` says when it really ended. Read the list a warranty is in, not its date.
+- **Service visits are finished ones only**, and Tesla's own: an outside garage never appears. Work and cost come from a
+  second read of each visit, and only once its final invoice exists.
+- **Supercharger sessions: 5,368, at most 50 a page** whatever is asked for (`limit=1000` gave 50); the total is in the
+  `x-total-count` header. 32 of the newest 50 stated no cost. That is unknown, not free, and is stored as null.
+
+### How it runs, and what a deploy needs
+
+- **Token:** `.github/workflows/tesla-token.yml` runs `node bin/tesla-token.mjs mint` at 23 past every fourth hour and by
+  hand, and saves TESLA_ACCESS_TOKEN and TESLA_ACCESS_EXPIRES with `PUT /api/settings`. It needs two repository secrets,
+  TESLA_CLIENT_ID and TESLA_CLIENT_SECRET (and ADMIN_TOKEN if the API has one set). Without them it ends green with a
+  notice. The repository and its logs are public, so it prints no value and nothing either side answered. GitHub runs a
+  schedule only from the default branch, often late, and stops it after 60 days without a commit. **If sign-in is ever
+  made compulsory on the API (`enforced`), this anonymous write is refused** and the job needs an account of its own.
+- **Collector, Dubai time:** readings at :13 and :43; alerts at :29 past 01, 04, 07 … 22; service visits, warranties,
+  Superchargers and the learned range at 03:19. All of it once, 14 minutes after a first start. The half-hourly pass logs
+  mode `realtime`, so it does not empty the API's cache twice an hour. By hand: `node src/index.js tesla [read|alerts|night]`.
+- **Requests a day for 79 cars:** about 3,840 cached reads and lists, 632 alert reads, and 160 or so at night. All free.
+- **401, 402 and 429 end a pass at once**; any other failure costs one car. `source_state` (`tesla`, `status`) holds how
+  the connection stands and the last good read; `range` the learned rates; `sessions` how far the first walk has got.
+
+### The range prediction, and what it can and cannot learn from
+
+- Tesla's `battery_range` is a rating: 2.28 to 5.32 km for each 1% over the 79 cars, whatever the driving. Ours is what
+  the car really drove for each 1% it really used, over stretches with no charge inside, in the last 60 days.
+- **Kilometres come from the tracker's odometer** (`telemetry_snapshot.odometer`), the same tracker at both ends. Lines
+  between fixes miss the corners, journeys are filed twice, bookings miss empty driving. CABMAN has carried one on every
+  fix but has been silent since about 11 December 2026; FMS on live fixes since 2026-11-24. **So most Teslas cannot be
+  learned today.** On 2026-12-25, of 77 Teslas on the live map, 14 had an FMS fix from the last day, 12 an older FMS
+  one, 18 only CABMAN's old one, and 33 no tracker that counts kilometres. Those keep Tesla's figure and say why. One
+  paid odometer reading a car a day ($4.74 a month) would give every car its own kilometres.
+- **PowerDrive's end-of-charge level has never been filled (0 of 1,234)**, so a stretch from one PowerDrive charge to the
+  next cannot be measured yet. Its plug-in level is used as the end of a stretch that starts at a Tesla reading. So
+  learning starts with the first Tesla readings, and a car needs about a week of driving before it has 5 stretches.
+- Until then the figure shown is Tesla's and is called Tesla's. `range_check` on `/api/tesla/fleet` is the middle error
+  when each stretch is predicted from the car's others. It is null until 10 can be tested. **Nothing may call the
+  prediction accurate before that number exists.**

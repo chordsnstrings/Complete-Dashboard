@@ -1,0 +1,70 @@
+# Tesla token: ask Tesla for an access token and leave it with the dashboard.
+# ─────────────────────────────────────────────────────────────────────────────
+# WHY A GITHUB JOB. Measured 2026-12-25 (collector/docs/COVERAGE.md, "Tesla"):
+# Tesla's sign-in answers production's network with 403, at both of its
+# addresses, while the data address answers it. A GitHub runner reached the
+# sign-in 8 times of 8. The token lasts 8 hours and nothing renews it, so this
+# asks every 4 hours: one missed run costs nothing, two in a row and the Tesla
+# readings stop until the next.
+#
+# WHAT IT NEEDS. Repository secrets (Settings → Secrets and variables → Actions):
+#   TESLA_CLIENT_ID, TESLA_CLIENT_SECRET   the Tesla business key
+#   ADMIN_TOKEN                            only if the dashboard asks for one
+# Without the first two it ends green and says what to add: a red run every
+# four hours for a key nobody has added yet would teach everyone to ignore it.
+#
+# THIS REPOSITORY AND THESE LOGS ARE PUBLIC. So:
+#   * never on pull_request, nor pull_request_target: a pull request's own code
+#     must never run beside these secrets;
+#   * the secrets reach one step and no other, and no third-party action runs
+#     beside them;
+#   * the script prints no token, no secret and nothing either side answered
+#     (collector/bin/tesla-token.mjs, `mint`), and masks the token besides.
+#
+# GitHub runs a schedule only from the repository's DEFAULT branch, starts it
+# late when busy, and switches it off after 60 days with no commit.
+# Minute 23: the hour and the quarters are GitHub's busiest.
+
+name: Tesla token
+
+on:
+  schedule:
+    - cron: '23 1,5,9,13,17,21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tesla-token
+  cancel-in-progress: false
+
+jobs:
+  mint:
+    name: ask Tesla, store with the dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No `npm ci`: the script uses Node alone, and a package's install script
+      # has no business running in the job that holds this key.
+      - name: Ask Tesla for a token and store it
+        env:
+          TESLA_CLIENT_ID: ${{ secrets.TESLA_CLIENT_ID }}
+          TESLA_CLIENT_SECRET: ${{ secrets.TESLA_CLIENT_SECRET }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          if [ -z "$TESLA_CLIENT_ID" ] || [ -z "$TESLA_CLIENT_SECRET" ]; then
+            echo "::notice title=Tesla token::Nothing was asked. Add the repository secrets TESLA_CLIENT_ID and TESLA_CLIENT_SECRET, then run this again."
+            exit 0
+          fi
+          node bin/tesla-token.mjs mint

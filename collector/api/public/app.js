@@ -795,6 +795,14 @@ function setHeader(detail) {
       ? `<a href="${href(c.from)}">${esc(c.fromLabel)}</a><span>/</span><b>${esc(c.label)}</b>`
       : `<b>Who exactly?</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'garage-visit') {
+    /* No entry in VIEWS: without this branch one visit was titled "Today". */
+    const name = detail?.title || 'Garage visit';
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.param === 'new' ? 'Where the car goes, for what, and when it is expected back'
+      : 'What is being done, what it costs, and when the car is back';
+    crumb.innerHTML = `<a href="${href('garage')}">${esc(viewLabel('garage'))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'notfound') {
     /* Named here for the same reason #performer and #trip are, and for a
        sharper one: the fall-through below takes VIEWS[0], so an address that
@@ -7615,6 +7623,7 @@ V.settings = async (root) => {
     <button class="btn sec" id="runAnalyst">Run the analyst</button>
     <button class="btn sec" id="runFares">Fetch Uber fares (last 2 days)</button>
     <button class="btn sec" id="runCharging">Read PowerDrive charging now</button>
+    <button class="btn sec" id="runTesla">Read Tesla now</button>
     <span class="note" id="setNote"></span>`;
   credP.body.append(actions);
   const note = actions.querySelector('#setNote');
@@ -7650,6 +7659,9 @@ V.settings = async (root) => {
        outside its six-hourly schedule — the first read after its key and
        client id are saved, above all. */
     runCharging: ['charging', 'PowerDrive read queued — every customer and wallet, then the sessions; a full read takes about twenty minutes'],
+    /* Every Tesla's last reading, warnings, warranties and service visits
+       (src/sources/tesla.js): the first read after the token job has run. */
+    runTesla: ['tesla', 'Tesla read queued: readings, warnings, warranties and service visits. No car is woken'],
   };
   /* Its own route, with no admin token (the operator, 2026-10-07): see
      POST /api/uber/fares/run in api/server.js. */

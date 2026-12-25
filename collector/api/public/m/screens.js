@@ -60,7 +60,9 @@ export const TABS = [
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
   { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance'] },
-  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤', owns: ['fleet', 'vehicles', 'vehicle'] },
+  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤',
+    /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
+    owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
     owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'insights', 'compliance',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
@@ -94,6 +96,10 @@ export function titleFor(view, param) {
     'low-performers': ['Below target', 'Each driver against their share of the target'],
     watchlist: ['Watch list', 'Followed from the day it was saved'],
     fleet: ['Fleet', WINDOW_NOTE()],
+    'off-road': ['Off the road', 'Every car that is not working'],
+    'garage-visit': ['Garage visit', 'What is done, what it costs'],
+    garage: ['Garage', 'Visits, costs, work done twice'],
+    'car-health': ['Tesla health', 'As each Tesla reports it'],
     more: ['More', 'Everything else'],
     trips: ['Every booking', WINDOW_NOTE()],
     live: ['Fleet right now', 'Positions now'],
@@ -1047,9 +1053,21 @@ async function people(deck, ctx) {
 
 /* ── Fleet ──────────────────────────────────────────────────────────────── */
 async function fleet(deck, ctx) {
+  /* THE CARS THAT ARE NOT WORKING, FIRST (offroad.js; docs/GARAGE-PLAN.md).
+     The morning's question is asked at the cars, so its answer heads this
+     tab, in the page's own sentence. It is filled in when it arrives and
+     never holds the list below; where it cannot be read, the link is still
+     the way to the page. A link of its own and not a row: every row on this
+     tab is a car. */
   const bar = el('div');
   bar.style.cssText = 'display:flex;flex-direction:column;gap:10px';
   deck.append(bar);
+  const road = el('a', 'g-road', '<b>Off the road</b><span>every car that is not working, and why</span><i aria-hidden="true">\u203a</i>');
+  road.href = href('off-road');
+  bar.append(road);
+  const roadSays = road.querySelector('span');
+  Promise.all([import('../offroad.js'), api('/api/garage/off-road', { cache: 'no-store' })])
+    .then(([m, d]) => { const said = m.offRoadLine(d?.totals); if (said && ctx.alive()) roadSays.textContent = said; }).catch(() => { /* the words stay as they are */ });
   const list = el('div');
   deck.append(list);
   skeleton(list, 5);
@@ -3229,6 +3247,24 @@ async function watchList(deck, ctx) {
   if (w.missing.length) deck.append(el('p', 'm-cap', `${w.missing.length} saved ${w.missing.length === 1 ? 'person was' : 'people were'} not found on any day shown.`));
 }
 
+/* ── the garage's pages (docs/GARAGE-PLAN.md) ────────────────────────────
+   Off the road and one visit are the desktop's own modules, laid out for a
+   phone's width and a thumb: the form a person fills in beside the car must
+   be the form the office sees, so it is one form. Fetched when opened. */
+const ownPage = (load) => async (deck, ctx) => {
+  const box = el('div', 'm-fallback');
+  deck.append(box);
+  skeleton(box, 3);
+  const draw = await load();
+  if (!ctx.alive()) return;
+  const d = await draw(box, ctx.param, ctx.sub);
+  if (d?.title && ctx.alive()) ctx.setTitle(d.title);
+};
+const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
+const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
+const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);
+const teslaHealth = ownPage(async () => (await import('../carhealth.js')).renderCarHealth);
+
 export const SCREENS = {
   today, money: moneyScreen, people, fleet, live, safety, unauthorized, sources, more,
   corporate, analyst, credentials, optimise, trips: tripsScreen, fallback,
@@ -3238,6 +3274,10 @@ export const SCREENS = {
   deposits,
   /* Every car's charging, yesterday and today (CCD, 2026-12-14). */
   charging,
+  'off-road': offRoad,
+  'garage-visit': garageVisit,
+  garage: garagePage,
+  'car-health': teslaHealth,
   /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
      (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
      renders the real module. Decided in render() rather than here, because a

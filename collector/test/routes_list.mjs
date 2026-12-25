@@ -48,6 +48,11 @@ export const ROUTES = [
   'vehicles', 'vehicle/L45235', 'vehicle/L45235/drivers', 'vehicle/L45235/movement',
   'vehicle/L45235/earnings', 'vehicle/L45235/safety', 'vehicle/L45235/compliance',
   'vehicle/L45235/trips',
+  /* The garage and the Tesla feed (2026-12-25): each tab, a visit open, a
+     visit finished, one that is not there, the form, and a car's own tab. */
+  'off-road', 'garage', 'garage/costs', 'garage/repeats', 'garage/garages', 'garage/people',
+  'garage-visit/101', 'garage-visit/90', 'garage-visit/999999', 'garage-visit/new',
+  'car-health', 'vehicle/L45235/garage',
   /* The drill-downs behind the tiles. One of each kind — a driver set from a
      ledger, a vehicle set from a directory, a roster bucket — plus a key
      nothing declares, because a stale bookmark must render a message rather

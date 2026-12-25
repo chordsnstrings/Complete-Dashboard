@@ -54,6 +54,9 @@ import { platformFares, platformPayouts, platformStatements, payoutPeople, fleet
   uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
 import { resolveOpenFill, applyFillToPlatforms, nameDerived, heldFill, filedStatement, runningWeekSql, runningWeekOf, RUNNING_WEEK_WHY } from './statement_fill_sql.js';
 import { teslaRoutes } from './tesla_routes.js';
+/* What every Tesla last said about itself (src/sources/tesla.js), its needs and
+   its predicted range. Reads our own tables and never calls Tesla. */
+import { teslaFleetRoutes } from './tesla_fleet_routes.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
 import { wageSheetRoutes } from './wage_sheet_routes.js';
 import { cancellationRoutes } from './cancellation_routes.js';
@@ -134,6 +137,8 @@ import { driverCategoryRoutes } from './driver_category_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
+/* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
+import { garageRoutes } from './garage_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -4742,8 +4747,10 @@ app.post('/api/settings/paste', requireAdmin, wrap(async (req, res) => {
    only ever arrives on a Monday cron is a rating nobody can check today. */
 /* 'fares' is src/run.js fareRefresh(2) on demand — the 09:00 Dubai pass, for
    an operator who needs yesterday's Uber prices before the next scheduled
-   one (2026-10-07: "I need the fares for yesterday. I need to check."). */
-const JOB_MODES = ['backfill', 'incremental', 'analyst', 'probe', 'timeline', 'timeline-roster', 'profile', 'audit', 'fares', 'charging', 'charging-wallets'];
+   one (2026-10-07: "I need the fares for yesterday. I need to check.").
+   'tesla' is every Tesla read in turn, all of it free (src/index.js): the
+   first thing anyone wants once a token has been stored. */
+const JOB_MODES = ['backfill', 'incremental', 'analyst', 'probe', 'timeline', 'timeline-roster', 'profile', 'audit', 'fares', 'charging', 'charging-wallets', 'tesla'];
 /* The fleets a run can be narrowed to. Taken from the configured Uber orgs
    rather than written down twice: a third fleet is a credential the operator
    pastes, not a code change, and a list that has to be edited alongside is a
@@ -7415,6 +7422,7 @@ dayRoutes(app, { q, wrap });
 onlineRoutes(app, { q, wrap });
 cancellationRoutes(app, { q, wrap });
 teslaRoutes(app, { q, wrap });
+teslaFleetRoutes(app, { q, wrap });
 /* What the tracker roster set aside, in words (FIXLIST C18) — and the
    wage-sheet classifier's write-free preview. See each file's header. */
 fleetRosterRoutes(app, { q, wrap });
@@ -7663,6 +7671,7 @@ driverCategoryRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
+garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare
@@ -7710,7 +7719,9 @@ app.use('/api', (err, req, res, next) => {
       error: 'that file is larger than this route accepts',
       limit: err.limit ?? null,
       received: err.length ?? null,
-      detail: 'Compress the image before sending it — the phone does this before upload. '
+      /* "The image" until 2026-12-25, when the garage began to take invoices
+         as PDFs: a phone shrinks a photograph, and nothing shrinks a PDF. */
+      detail: 'Compress the photo before sending it, or scan the PDF at a lower quality. '
         + 'This is a size refusal, not a timeout: sending the same bytes again will be '
         + 'refused the same way.',
     });

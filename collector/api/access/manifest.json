@@ -10350,5 +10350,629 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/earnings_breakdown_routes.js (FIX-STATUS EBD). One driver's window, per platform: Uber week by week from its statements (gross, fee, net, cash) against the payout rows dated inside the window (daily grain only), with what is left and why; Bolt from Bolt's own orders (bolt_fi_order: price, commission, net; cash rides against in-app; fees; what Bolt owes the fleet) and the quoted prices on bookings that never ran; hotel fares; cash trips per platform; and the total earned beside the Net earnings tile's figure, with why they differ. Read by the Earnings tab's 'Where the money went'."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/off-road",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].last_driver",
+     "rows[].last_driver_id",
+     "rows[].responsible",
+     "rows[].visit.driver",
+     "rows[].visit.driver_id",
+     "rows[].visit.responsible"
+    ]
+   },
+   {
+    "class": "GAR",
+    "paths": [
+     "rows[].visit.who_pays"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "suggestions[].place",
+     "suggestions[].action.prefill.garage_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). The cars not working and why, and the open suggestions. rows[].visit carries no cost. Which garage a tracker puts a car at is in suggestions[].place and the prefill only, never in a sentence. Bookings and tracker positions are read for the whole company, then only for the cars of the fleet asked for."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/visits",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "totals.cost",
+     "rows[].cost",
+     "rows[].who_pays"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].driver",
+     "rows[].driver_id",
+     "rows[].responsible"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Garage visits, open, closed or all; a voided one is listed under all only, marked, and is in no total."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/visit",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "lines[].parts",
+     "lines[].labour",
+     "lines[].vat",
+     "lines[].total",
+     "lines[].invoice_id",
+     "lines[].invoice_number",
+     "invoices",
+     "events[].who_pays",
+     "tesla.last_service.cost",
+     "visit.cost",
+     "visit.who_pays",
+     "earlier[].cost",
+     "earlier[].who_pays"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "events[].driver",
+     "tesla.driver",
+     "tesla.driver_id",
+     "visit.driver",
+     "visit.driver_id",
+     "visit.responsible",
+     "earlier[].driver",
+     "earlier[].driver_id",
+     "earlier[].responsible"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). One visit with its lines, invoices, history, papers (the list only), the car’s earlier visits and Tesla’s last word on it. A payer or driver that changed is in events[].who_pays and events[].driver, never in was/now."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/visit",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Opens a visit. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/visit/update",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "visit.cost",
+     "visit.who_pays"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "visit.driver",
+     "visit.driver_id",
+     "visit.responsible"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Changes a visit, one event a field. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/visit/void",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Voids a visit with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/line",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds a work line. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/line/void",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Voids a work line with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/invoice",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds an invoice to a visit. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/invoice/void",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Voids an invoice; its lines stay on the visit without one. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/attachment",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "auditRead": true,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. Body {ok, sha256, already_held}. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/attachment",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Returns the file’s BYTES, which a JSON shaper cannot filter, so the handler refuses by kind: an invoice needs GAR in full and a police report ID in full (403 withheld); a job card, a photograph and anything else are VEH."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/garages",
+  "subject": "VEH",
+  "carries": [
+   "CT",
+   "GAR",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "rows[].cost"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].contact_name"
+    ]
+   },
+   {
+    "class": "CT",
+    "paths": [
+     "rows[].contact_phone"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "rows[].places[].lat",
+     "rows[].places[].lng"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). The company’s garages with their places, and what our visits there came to; with ?fleet= the counts and the cost are that fleet’s."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/garage",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.list",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds, corrects or retires a garage and its places. The list is the company’s, not a fleet’s."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/people",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person",
+     "rows[].user_id",
+     "people"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Who is responsible for each car today, and who can be chosen: active dashboard accounts (names only) and names already used."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/person",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.assign",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Sets who is responsible for one or many cars from a day. Appended, never changed; all the cars or none."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/out",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/out/end",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Brings a car back into service. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/suggestion",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Answers one suggestion, done or dismissed; the key names the fact, so a new fact asks again. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/repeats",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "rows[].first.cost",
+     "rows[].again.cost"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). The same work on the same car again within ?days= of the earlier visit’s end."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/costs",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). What garage visits cost, dated by the day the car went in: by car, work, garage, payer and month, with the visits nobody has priced counted."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/car",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "cost",
+     "repeats[].first.cost",
+     "repeats[].again.cost",
+     "visits[].cost",
+     "visits[].who_pays",
+     "now.visit.cost",
+     "now.visit.who_pays"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "responsible",
+     "visits[].driver",
+     "visits[].driver_id",
+     "visits[].responsible",
+     "now.visit.driver",
+     "now.visit.driver_id",
+     "now.visit.responsible"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). One car: where it stands, its visits, its cost and its days off the road."
+ },
+ {
+  "method": "GET",
+  "path": "/api/tesla/fleet",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "SYS",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "cars[].driver",
+     "cars[].driver_id"
+    ]
+   },
+   {
+    "class": "GAR",
+    "paths": [
+     "cars[].last_service.cost"
+    ]
+   },
+   {
+    "class": "SYS",
+    "paths": [
+     "read_at",
+     "status",
+     "why"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/tesla_fleet_routes.js, read by Tesla health (api/public/carhealth.js). Reads our own tables, filled by src/sources/tesla.js; it never calls Tesla and never bills. Body {read_at, status ok|no_token|refused|never|error, why, cars[] {plate, vin_end, fleet_id, make, model, year, driver, driver_id, state, in_service, in_service_since, read_at, age_h, fresh, battery, range, tyres, open_parts, software, update, alerts_24h, last_alert, warranty, last_service, needs[], visit}, unmatched, totals {cars, fresh, stale, never_answered, in_service, tyre_hard, tyre_soft, battery_low, no_warranty, with_needs}, range_check {cars, stretches, median_error_pct}|null}. Only the last four of a VIN leave the server. No position is stored or served. 'param': the handler filters every car and every total by ?fleet= on the register's fleet for the plate, and a car on no plate of ours is served only without it. GAR: what a Tesla service visit cost. ID: who last drove the car, within seven days."
+ },
+ {
+  "method": "GET",
+  "path": "/api/tesla/car",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "car.driver",
+     "car.driver_id"
+    ]
+   },
+   {
+    "class": "GAR",
+    "paths": [
+     "car.last_service.cost",
+     "services[].total",
+     "supercharges[].cost",
+     "supercharge_total"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "supercharges[].place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/tesla_fleet_routes.js, read by the vehicle page's Garage tab (api/public/vehgarage.js). ?plate=. Body {car (the shape of /api/tesla/fleet)|null, why, history[] (30 Dubai days) {day, battery_min, battery_max, tyre_min_bar, warn}, alerts[] {at, text, times}, services[] {visit_id, at, completed_at, place, status, work[{description, pay_type}], total, currency, garage_visit_id}, warranties[], supercharges[] (200 newest) {at, place, kwh, cost, minutes}, supercharge_total {sessions, kwh, cost, cost_unknown}}. Money is AED or null, never 0 for unknown. 'param': with ?fleet= a car of another fleet answers car null, like a car not on the account. LOC: where the car was charged. The service centre's name is not a position: it is Tesla's own building."
  }
 ]

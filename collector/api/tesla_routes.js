@@ -146,7 +146,10 @@ export function teslaRoutes(app, { q, wrap }) {
        GROUP BY model ORDER BY plates DESC`, []);
 
     const clientSet = !!get('TESLA_CLIENT_ID', '') && !!get('TESLA_CLIENT_SECRET', '');
-    const granted = !!get('TESLA_REFRESH_TOKEN', '');
+    /* A business key has no refresh token: the job on GitHub stores an access
+       token and nothing else (src/auth/tesla.js), so a refresh token alone
+       read "nobody has approved this" for ever while the cars were answering. */
+    const granted = !!get('TESLA_REFRESH_TOKEN', '') || !!get('TESLA_ACCESS_TOKEN', '');
     let live = null;
     if (granted) {
       const t = await accessToken();
@@ -163,13 +166,7 @@ export function teslaRoutes(app, { q, wrap }) {
       /* The sentence every surface prints while the grant is missing. One
          place, so the desktop and the phone cannot word it differently. */
       why: granted ? null
-        : (clientSet
-          ? 'The Tesla application is configured but nobody has approved it against the Tesla '
-            + 'account that owns the cars. Those credentials authenticate the app, not the '
-            + 'vehicles — until somebody signs in, Tesla answers with an empty list, and that '
-            + 'is a fact about the grant rather than about the fleet.'
-          : 'No Tesla client id and secret are set, so this application cannot even identify '
-            + 'itself to Tesla yet.'),
+        : 'No Tesla token is stored yet. The GitHub job "Tesla token" fetches one every four hours.',
     });
   }));
 

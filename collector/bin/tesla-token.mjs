@@ -15,14 +15,26 @@
      minting and refreshing   must happen somewhere Tesla answers  ← this file
      using the token          happens on production, unchanged
 
-   Run it from an office machine, a laptop, anything that is not in a blocked
+   Run it from an office machine, a laptop, a GitHub runner (8 of 8 tries
+   reached the sign-in server on 2026-12-25), anything that is not in a blocked
    cloud range. It talks to Tesla, then writes the result back to the dashboard
    over its own settings API.
 
+     node bin/tesla-token.mjs mint        ask for a token with the business key, and store it
      node bin/tesla-token.mjs status      what the dashboard holds right now
      node bin/tesla-token.mjs claim       spend the held sign-in code, once
      node bin/tesla-token.mjs refresh     renew, and store the rotation
      node bin/tesla-token.mjs check       ask Tesla for the vehicle list
+
+   `mint` IS WHAT RUNS NOW (.github/workflows/tesla-token.yml, every 4 hours).
+   The key belongs to a Tesla BUSINESS account: client_credentials, an 8-hour
+   token, no refresh token and nobody to sign in. claim/refresh/check are the
+   older personal sign-in and are kept for it.
+
+   THE REPOSITORY AND ITS JOB LOGS ARE PUBLIC, so `mint` prints no token, no
+   secret and none of what Tesla or the dashboard answered — only a status
+   number, Tesla's own one-word error code, and what to do. The repository is
+   told nothing a reader could use.
 
    REFRESH TOKENS ARE SINGLE USE. Tesla's documentation: "single use only and
    expires after 3 months", with up to 24 hours of grace on the most recently
@@ -30,7 +42,7 @@
    MUST store what comes back or the fleet is signed out a day later. That is
    why this writes before it reports, and reports what it wrote. Schedule it
    well inside the access token's life — every six hours is comfortable. */
-const BASE = process.env.DASH_BASE || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
+const BASE = String(process.env.DASH_BASE || 'https://fleet-dashboard-wpeqb.ondigitalocean.app').replace(/\/+$/, '');
 const AUTH_DEFAULT = 'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3';
 const REDIRECT = `${BASE}/teslaredirect`;
 
@@ -107,9 +119,103 @@ const storeAccess = async (data) => {
   console.log(`  stored an access token, good for about ${h} hours.`);
 };
 
-const cmd = process.argv[2] || 'status';
+/* ASK FOR A TOKEN WITH THE BUSINESS KEY, AND STORE IT.
+   ──────────────────────────────────────────────────────────────────────────
+   Its own function, sharing neither `post` nor `putSetting`: those quote what
+   the other side answered, which is right on a laptop and wrong in a public
+   log. Everything said here is a status, a short error CODE that has been
+   checked to look like one, and an instruction.
 
-if (cmd === 'status') {
+   The scopes are exactly the ones this key was given. Tesla refuses the whole
+   request for one it was not (`invalid_scope`), so this is a constant and not
+   the list the personal sign-in asks for. `vehicle_cmds` is not here: nothing
+   this product does may touch a car. */
+export const MINT_SCOPE = 'openid vehicle_device_data vehicle_location';
+/* A code such as `invalid_client`, or nothing. Anything longer or stranger is
+   not quoted: it could hold a piece of what was sent. */
+const code = (v) => (typeof v === 'string' && /^[a-z][a-z_]{2,40}$/.test(v) ? v : null);
+/* An HTTPS address, or this machine itself (the test's own server). The secret
+   and the token are sent to these two addresses and to no other. */
+const safeUrl = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || ['127.0.0.1', 'localhost'].includes(x.hostname); } catch { return false; } };
+
+export async function mint({ env = process.env, fetchImpl = fetch, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  base = BASE, host = env.TESLA_AUTH_BASE || AUTH_DEFAULT, say = (m) => console.log(m) } = {}) {
+  const id = String(env.TESLA_CLIENT_ID || '').trim(); const secret = String(env.TESLA_CLIENT_SECRET || '').trim();
+  const missing = [!id && 'TESLA_CLIENT_ID', !secret && 'TESLA_CLIENT_SECRET'].filter(Boolean);
+  if (missing.length) throw new Error(`Not set in this environment: ${missing.join(' and ')}. Nothing was asked and nothing was stored.`);
+  if (!safeUrl(host) || !safeUrl(base)) throw new Error('The sign-in address or the dashboard address is not HTTPS. Nothing was sent.');
+  const region = String(env.TESLA_REGION || 'eu').trim().toLowerCase();
+  const audience = `https://fleet-api.prd.${region}.vn.cloud.tesla.com`;
+  const call = async (url, opts, what) => {
+    /* Three tries: a runner's first connection sometimes drops, and the next
+       run is four hours away. `redirect: 'error'` so neither the secret nor
+       the token is ever re-sent to an address somebody else chose. */
+    for (let i = 1; ; i += 1) {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 30000);
+      try {
+        const r = await fetchImpl(url, { ...opts, redirect: 'error', signal: ctl.signal });
+        const text = await r.text();
+        if (r.status >= 500 && i < 3) { await sleep(5000 * i); continue; }
+        let body = null; try { body = JSON.parse(text); } catch { /* said below, by its status */ }
+        return { status: r.status, body, html: /<html|access denied/i.test(text) };
+      } catch (e) {
+        if (i < 3) { await sleep(5000 * i); continue; }
+        /* The kind of failure only. An error's message can quote its request. */
+        throw new Error(`${what} did not answer (${code(String(e?.cause?.code || '').toLowerCase()) || (e?.name === 'AbortError' ? 'no answer in 30 seconds' : 'connection failed')}). Tried 3 times.`);
+      } finally { clearTimeout(t); }
+    }
+  };
+  const t = await call(`${String(host).replace(/\/+$/, '')}/token`, { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'fleet-dashboard/1.0' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret, scope: MINT_SCOPE, audience }).toString() },
+  'Tesla\'s sign-in');
+  if (t.html) throw new Error(`Tesla's edge refused this machine's network (HTTP ${t.status}) before the sign-in saw it. The key is not the problem. Run it from another network.`);
+  const token = t.body?.access_token;
+  if (t.status !== 200 || typeof token !== 'string' || token.length < 20) {
+    const c = code(t.body?.error);
+    throw new Error(`Tesla gave no token (HTTP ${t.status}${c ? `, ${c}` : ''}).${
+      c === 'invalid_client' || c === 'unauthorized_client' || t.status === 401 ? ' The client id or secret is wrong, or was replaced in the Tesla account.'
+        : c === 'invalid_scope' ? ' The key no longer has the access this asks for.' : ''} The dashboard keeps its last token until that ends.`);
+  }
+  /* In a GitHub job, hide the value from every later line before anything else
+     can happen. The one line that names it is the command that masks it, and
+     GitHub does not print that line. */
+  if (env.GITHUB_ACTIONS === 'true') say(`::add-mask::${token}`);
+  const life = Number(t.body.expires_in) > 0 ? Number(t.body.expires_in) : 28800;
+  const until = now() + life * 1000;
+  /* ONE PUT WITH BOTH, never two: a new token beside the old one's end reads
+     as expired, and an old token beside the new end as good for hours. */
+  const admin = String(env.ADMIN_TOKEN || '').trim();
+  const p = await call(`${base}/api/settings`, { method: 'PUT',
+    headers: { 'content-type': 'application/json', ...(admin ? { 'x-admin-token': admin } : {}) },
+    body: JSON.stringify({ TESLA_ACCESS_TOKEN: token, TESLA_ACCESS_EXPIRES: String(until) }) }, 'The dashboard');
+  if (p.status === 401 || p.status === 403) {
+    throw new Error(`Tesla gave a token, but the dashboard refused to store it (HTTP ${p.status}). ${admin
+      ? 'The ADMIN_TOKEN given is not the dashboard\'s.' : 'It asks for ADMIN_TOKEN: add it as a repository secret.'}`);
+  }
+  const did = Array.isArray(p.body?.updated) ? p.body.updated : [];
+  if (p.status !== 200 || p.body?.ok !== true || !did.includes('TESLA_ACCESS_TOKEN:set') || !did.includes('TESLA_ACCESS_EXPIRES:set')) {
+    throw new Error(`Tesla gave a token, but the dashboard did not confirm storing it (HTTP ${p.status}).`);
+  }
+  say(`Stored a Tesla token. It is good for about ${Math.round(life / 360) / 10} hours, until ${new Date(until).toISOString()}.`);
+  return { until, life };
+}
+
+/* Run as a command, not when a test imports `mint`. */
+const { pathToFileURL } = await import('node:url');
+const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+const cmd = isMain ? process.argv[2] || 'status' : null;
+
+if (cmd === null) {
+  /* imported */
+} else if (cmd === 'mint') {
+  try { await mint(); } catch (e) {
+    /* `::error::` puts it on the run's own page; without GitHub it is a line. */
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=Tesla token::${e.message}`);
+    die(e.message);
+  }
+
+} else if (cmd === 'status') {
   const s = await settings();
   console.log(`\n  dashboard   ${BASE}`);
   console.log(`  token host  ${await tokenHost()}`);
@@ -213,5 +319,5 @@ if (cmd === 'status') {
   console.log(`\n  ${t.status} ${JSON.stringify(t.body).slice(0, 400)}\n`);
 
 } else {
-  die('usage: node bin/tesla-token.mjs [status|claim|refresh|check]');
+  die('usage: node bin/tesla-token.mjs [mint|status|claim|refresh|check]');
 }

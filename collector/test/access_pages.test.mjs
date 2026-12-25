@@ -328,7 +328,7 @@ await section('6', async () => {
   const n = await page.locator('[data-acx="matrix"] thead th[data-role]').count();
   check('the matrix has the fourteen built-in roles', n === 14, String(n));
   const rows = await page.locator('[data-acx="matrix"] tbody tr:not(.acx-grp)').count();
-  check('…across the nineteen classes', rows === 19, String(rows));
+  check('…across the twenty classes', rows === 20, String(rows));
   await page.locator('[data-acx="role-base"]').selectOption('CLK');
   await page.locator('[data-acx="role-name"]').fill('Night cash desk');
   await page.locator('[data-acx="role-create"]').click();
