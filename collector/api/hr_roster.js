@@ -142,11 +142,12 @@ export async function identityContext(q) {
 
   const refused = new Map();
   for (const r of REFUSED) {
-    refused.set(pairKey(r.a.id, r.b.id), { source: 'register', why: r.why });
+    refused.set(pairKey(r.a.id, r.b.id), { source: 'register', why: r.why, said: r.said || null });
   }
   for (const l of links.filter((x) => x.rejected)) {
     refused.set(pairKey(l.alias_ext_id, l.canonical_ext_id), { source: 'same-person',
-      why: l.rejected_reason || 'ruled two people on #same-person' });
+      why: l.rejected_reason || 'ruled two people on #same-person',
+      said: 'somebody answered “two drivers” for them on Possible duplicates' });
   }
 
   const parent = new Map();
@@ -171,7 +172,8 @@ export async function identityContext(q) {
     const applied = ['shared_phone', 'shared_email'].includes(l.basis) || l.confirmed_at != null;
     edges.push({ a: l.alias_ext_id, a_platform: l.alias_platform, b: l.canonical_ext_id,
       b_platform: l.canonical_platform, source: 'link', basis: l.basis,
-      confirmed: l.confirmed_at != null, confirmed_by: l.confirmed_by || null, applied });
+      confirmed: l.confirmed_at != null, confirmed_at: l.confirmed_at || null,
+      confirmed_by: l.confirmed_by || null, applied });
     if (applied) union(l.alias_ext_id, l.canonical_ext_id);
   }
   for (const m of MERGES) {
@@ -251,6 +253,77 @@ export function proposalsOf(matched, ctx, exportDate) {
    The second is the shape the 2026-09-23 export found: an unconfirmed
    `same_name` link attaching a Yango account to one member of a refused
    pair, while HR files that Yango account with the OTHER member. */
+/* ── THE SAME FINDING, FOR THE PERSON WHO DECIDES IT ──────────────────────
+   `evidence` above names a pair by the first eight characters of two account
+   ids, the rule by its column value (“same_name”) and the reason by a test's
+   file name: "HR files 8089…  with Uber account 4d4e…, which this product has
+   ruled a different person from 76ed…". That is how whoever maintains the
+   register checks it. On Possible duplicates it was also ALL the reader got,
+   folded behind a note (audit, 2026-12-25: "the panel looks empty").
+
+   So each contradiction carries the same facts again: `title`, one line, and
+   `facts`, short sentences — names, HR numbers, platforms and dates, no id and
+   no column name. The page prints those; `evidence` stays for the HR list page
+   and for whoever has to edit the register. */
+const FLEETS = { ecosine: 'Ecosine', egari: 'Egari' };
+const PLATS = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'hotel' };
+const BASIS_SAID = { same_name: 'the same name', similar_name: 'similar names',
+  shared_car_name: 'similar names and the same car', shared_phone: 'the same phone number',
+  shared_email: 'the same email address' };
+/* "12 Sep 2026", spelled here and not by the locale: Node writes "Sept" where
+   every browser this product meets writes "Sep". */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const saidDay = (v) => {
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T00:00:00+04:00` : v);
+  if (Number.isNaN(d.getTime())) return null;
+  const x = new Date(d.getTime() + 4 * 36e5); // Dubai, which keeps one offset all year
+  return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
+};
+export function plainContradiction(c) {
+  const fleet = (e) => FLEETS[e.fleet_id] || e.fleet_id || 'our';
+  const who = (e) => `${e.name || 'an employee with no name on the list'} (${fleet(e)} ${e.employee_id})`;
+  const plat = (p) => (p ? PLATS[p] || p : null);
+  const a = c.accounts || [];
+  const [e0, e1] = c.employees || [];
+  const l = c.link;
+  const facts = [];
+  /* What joined them, in the words of where the join came from. */
+  const joined = !l ? null
+    : l.source === 'link'
+      ? `They were joined on ${BASIS_SAID[l.basis] || 'a match'}${l.confirmed
+        ? `, confirmed${l.confirmed_at && saidDay(l.confirmed_at) ? ` on ${saidDay(l.confirmed_at)}` : ''} by ${l.confirmed_by || 'somebody whose name was not recorded'}.`
+        : ['shared_phone', 'shared_email'].includes(l.basis) ? ' without being asked.' : ', and nobody has confirmed it yet.'}`
+      : l.source === 'register' ? 'They were joined by an admin, in the merge register.'
+        : 'They are already joined in one driver record.';
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const an = (w) => (/^[AEIOU]/.test(w || '') ? `an ${w}` : `a ${w}`);
+  const held = (c.refused_said || []).map((x) =>
+    `HR also gives ${x.employee.name || x.employee.employee_id} ${an(plat(x.platform) || 'platform')} account of their own. `
+    + (x.said ? `${cap(x.said)}, so they are ruled two people.` : 'Those two accounts are ruled two people.'));
+  let title;
+  if (c.kind === 'hr_lists_account_twice') {
+    title = `HR’s list gives one account to ${(c.employees || []).map(who).join(' and to ')}`;
+    facts.push('One of those two rows carries somebody else’s account number.');
+  } else if (c.kind === 'hr_groups_refused') {
+    title = `HR’s list gives ${who(e0)} two accounts that belong to two drivers`;
+    facts.push(`HR files ${an(plat(a[0]?.platform) || 'platform')} account and ${an(plat(a[1]?.platform) || 'platform')} account under this one employee.`);
+    const s = (c.refused_said || [])[0]?.said;
+    facts.push(s ? `${cap(s)}, so they are ruled two people.` : 'Those two accounts are ruled two people.');
+  } else if (c.kind === 'link_to_refused_partner') {
+    title = `An account of ${who(e0)} is joined to a record of a different driver`;
+    if (joined) facts.push(joined);
+    facts.push(...held);
+  } else {
+    title = `${who(e0)} and ${who(e1)} are merged as one driver, but HR lists them as two employees`;
+    const pa = plat(a[0]?.platform), pb = plat(a[1]?.platform);
+    if (pa && pb) facts.push(`The merge joins the ${pa} account of the first to the ${pb} account of the second.`);
+    if (joined) facts.push(joined);
+    facts.push(...held);
+    if (c.ruled_apart) facts.push(`They are already ruled two drivers here: ${c.ruled_apart}.`);
+  }
+  return { title, facts };
+}
+
 export function contradictionsOf(matched, ctx) {
   const owners = new Map();
   for (const r of matched) {
@@ -261,7 +334,7 @@ export function contradictionsOf(matched, ctx) {
   }
   const out = [];
   const seen = new Set();
-  const push = (c, dedupe) => { if (!seen.has(dedupe)) { seen.add(dedupe); out.push(c); } };
+  const push = (c, dedupe) => { if (!seen.has(dedupe)) { seen.add(dedupe); out.push({ ...c, ...plainContradiction(c) }); } };
   const accOf = (id, platform) => ({ platform: platform || null, ext_id: id });
   /* "Confirmed" is said with who, because it matters: on the 2026-09-23
      export the one contradiction was a `same_name` link carrying a
@@ -297,19 +370,25 @@ export function contradictionsOf(matched, ctx) {
          OTHER member. Said, because it is what makes the link, not HR, the
          likelier one to be wrong. */
       const ruled = [];
+      const said = [];
       for (const [mine, other] of [[e.a, e.b], [e.b, e.a]]) {
         for (const r of owners.get(mine)) {
           for (const x of r.accounts.filter((y) => y.via !== 'phone' && y.ext_id !== mine)) {
             const ref = ctx.refused.get(pairKey(other, x.ext_id));
             if (ref) ruled.push(`HR files ${short(mine)} with ${acctText(x)}, which this product has ruled a `
               + `different person from ${short(other)} (${ref.why})`);
+            if (ref) said.push({ employee: emp(r), platform: x.platform, said: ref.said || null });
           }
         }
       }
+      const own = ctx.refused.get(pairKey(e.a, e.b));
       push({ kind: 'link_joins_two_employees', employees: [emp(oa[0]), emp(ob[0])],
+        ruled_apart: own ? (own.said || 'they were already ruled two drivers') : null,
+        refused_said: said,
         accounts: [accOf(e.a, e.a_platform), accOf(e.b, e.b_platform)],
         link: { source: e.source, alias_ext_id: e.a, canonical_ext_id: e.b, basis: e.basis,
-          confirmed: e.confirmed, confirmed_by: e.confirmed_by || null },
+          confirmed: e.confirmed, confirmed_at: e.confirmed_at || null,
+            confirmed_by: e.confirmed_by || null },
         touches_refused_pair: ruled.length > 0,
         evidence: `An existing ${linkText(e)} joins ${short(e.a)} and ${short(e.b)} as one person; `
           + `HR lists them under two employees — ${empText(oa[0])} and ${empText(ob[0])}.`
@@ -327,10 +406,12 @@ export function contradictionsOf(matched, ctx) {
       for (const x of r.accounts.filter((y) => y.via !== 'phone' && y.ext_id !== mine)) {
         const ref = ctx.refused.get(pairKey(other, x.ext_id));
         if (!ref) continue;
-        push({ kind: 'link_to_refused_partner', employees: [emp(r)],
+        push({ kind: 'link_to_refused_partner', employees: [emp(r)], ruled_apart: null,
+          refused_said: [{ employee: emp(r), platform: x.platform, said: ref.said || null }],
           accounts: [accOf(mine), accOf(other, otherPlat), { platform: x.platform, ext_id: x.ext_id }],
           link: { source: e.source, alias_ext_id: e.a, canonical_ext_id: e.b, basis: e.basis,
-            confirmed: e.confirmed, confirmed_by: e.confirmed_by || null },
+            confirmed: e.confirmed, confirmed_at: e.confirmed_at || null,
+            confirmed_by: e.confirmed_by || null },
           touches_refused_pair: true,
           evidence: `An existing ${linkText(e)} attaches ${short(mine)} to ${short(other)}. HR files `
             + `${short(mine)} with ${acctText(x)} under ${empText(r)} — and ${short(other)} and `
@@ -346,7 +427,8 @@ export function contradictionsOf(matched, ctx) {
       for (let j = i + 1; j < accts.length; j += 1) {
         const ref = ctx.refused.get(pairKey(accts[i].ext_id, accts[j].ext_id));
         if (!ref) continue;
-        push({ kind: 'hr_groups_refused', employees: [emp(r)],
+        push({ kind: 'hr_groups_refused', employees: [emp(r)], ruled_apart: null,
+          refused_said: [{ employee: emp(r), platform: accts[j].platform, said: ref.said || null }],
           accounts: [accts[i], accts[j]].map((a) => ({ platform: a.platform, ext_id: a.ext_id })), link: null,
           evidence: `HR files ${acctText(accts[i])} and ${acctText(accts[j])} under one employee, `
             + `${empText(r)} — and this product has ruled them two people (${ref.why}).` },
@@ -906,7 +988,8 @@ export async function hrQueue(q) {
       decided_at: p.decided_at || null, decided_note: p.decided_note || null,
       on_latest_export: Number(p.last_upload_id) === Number(latest.id),
       contradicts: contradictions.filter((c) => c.accounts.some((a) =>
-        a.ext_id === p.alias_ext_id || a.ext_id === p.canonical_ext_id)).map((c) => c.evidence),
+        a.ext_id === p.alias_ext_id || a.ext_id === p.canonical_ext_id))
+        .map((c) => [`${c.title}.`, ...c.facts].join(' ')),
     };
     if (p.verdict) { decided.push(item); continue; }
     if (!item.on_latest_export) { withdrawn += 1; continue; }

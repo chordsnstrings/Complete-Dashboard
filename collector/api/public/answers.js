@@ -750,6 +750,48 @@ export const RULES = {
       acts, none: 'Nothing to act on: every credential that carries a date has more than a week left, and none that is needed is missing.' };
   },
 
+  /* #identity — "Which records are joined into one driver, and do those joins
+     count in the money and trip totals?" data (identity.js, from
+     /api/drivers/identity-links): { rec, hr, links } — rec is the server's own
+     sum (api/merge_words.js), hr how many merges HR's list disagrees with, or
+     null when that list could not be read. */
+  identity({ rec, hr = null, links } = {}, ctx) {
+    if (num(links) == null) return absent('The merged records did not load.');
+    const n = num(rec?.merged), ok = num(rec?.in_totals);
+    if (!links || !n) return { text: 'No two records are joined into one driver.', acts: [], none: 'Nothing to act on here.' };
+    const apart = num(rec.driver_pages_only) || 0;
+    const text = `${C(n, 'pair')} of records ${plural(n, 'is', 'are')} merged into single drivers; ${
+      ok == null ? 'the server did not say how many the totals join' : !apart ? 'every one counts as one driver in the money and trip totals'
+        : `${F(ok)} ${plural(ok, 'counts', 'count')} as one driver in every money and trip total, and ${F(apart)} only on the driver pages`}.`;
+    const acts = [];
+    if (apart) acts.push(act(`${C(apart, 'merge')} not in the totals yet: ask an admin to add ${plural(apart, 'it', 'them')} to the merge register`, ctx.href('identity'), 'id-links'));
+    if (hr) acts.push(act(`HR’s list disagrees with ${C(hr, 'merge')}: settle ${plural(hr, 'it', 'them')}`, ctx.href('same-person')));
+    if (rec.automatic_unseen) acts.push(act(`${C(rec.automatic_unseen, 'automatic merge')} nobody has looked at`, ctx.href('identity'), 'id-links'));
+    return { text,
+      basis: 'Basis: a pair is one driver in the totals when both its records carry the same driver key, which every money and trip total groups by.',
+      acts, none: 'Nothing to act on: every merge counts in every total, and HR’s list disagrees with none.' };
+  },
+
+  /* #same-person — "Which pairs, and which charging accounts, still need a
+     person to answer?" data (sameperson.js): { pending, hr, charging } —
+     pending from /api/same-person; hr the merges HR's list disagrees with, or
+     null when it could not be read; charging { accounts, suggestions } from
+     /api/charging/review, null until it answers or when it could not. */
+  'same-person'({ pending, hr = null, charging = null } = {}, ctx) {
+    if (num(pending) == null) return absent('The pairs to review did not load.');
+    const own = num(charging?.accounts);
+    const text = `${pending ? `${C(pending, 'pair')} of records ${plural(pending, 'waits', 'wait')} for an answer` : 'No pair of records is waiting for an answer'}${
+      hr ? `${pending ? ', and' : ', but'} HR’s list disagrees with ${C(hr, 'existing merge')}: review ${plural(hr, 'that one', 'those')} first` : ''}.${
+      own ? ` ${C(own, 'charging account')} still ${plural(own, 'needs', 'need')} an owner.` : ''}`;
+    const acts = [];
+    if (hr) acts.push(act(`Split or keep the ${plural(hr, 'merge', `${F(hr)} merges`)} HR disagrees with`, ctx.href('same-person'), 'sp-hr-contra'));
+    if (pending) acts.push(act(`Answer the ${C(pending, 'pair')}: one driver filed twice, or two`, ctx.href('same-person'), 'sp-pending'));
+    if (own) acts.push(act(`Say which driver owns each of the ${C(own, 'charging account')}`, ctx.href('same-person'), 'sp-charging-review'));
+    return { text,
+      basis: 'Basis: records with the same phone or email are joined without asking and are not here.',
+      acts, none: 'Nothing to act on: every pair has been answered and every charging account has an owner.' };
+  },
+
   /* #providers — "What do the providers send that never reaches a page, and
      who is refusing us?" data (providers.js, from /api/probe/results):
      { asked, unset, money, last } */

@@ -534,8 +534,10 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      either record drove. All three controls would govern nothing, and would
      ride along into every driver link leaving the page — sending a reviewer
      who clicked a name into a driver page narrowed to a month that has
-     nothing to do with why they clicked. */
-  'same-person',
+     nothing to do with why they clicked. #identity is the pairs already
+     joined, from a route that takes none of the three either: until
+     2026-12-25 it showed the controls and ignored them. */
+  'same-person', 'identity',
   /* #driver-category is every person record and their category today: no
      window, no fleet chip, no channel. A category is a fact on a date, not a
      figure over a range. */

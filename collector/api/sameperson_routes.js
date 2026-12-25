@@ -48,7 +48,10 @@ import { clearPersonMapCache } from './person_map.js';
    (hr_roster_proposal), never in driver_identity_link — see api/hr_roster.js
    for why that table would delete them — and shown here beside the rule's,
    marked basis `hr_roster` so the reviewer sees where each came from. */
-import { hrQueue, decideHr } from './hr_roster.js';
+import { hrQueue, decideHr, saidDay } from './hr_roster.js';
+/* What was found and how the merges add up, said once for this page and
+   Driver records. */
+import { mergeEvidence, mergeReckoning, countsAsOne } from './merge_words.js';
 
 /* The bases that merge on their own. Anything else is a proposal, and this
    list is the single definition of that split — api/identity_links.js applies
@@ -102,7 +105,8 @@ export function samePersonRoutes(app, { q, wrap }) {
       `SELECT l.alias_ext_id, l.alias_platform, l.alias_name,
               l.canonical_ext_id, l.canonical_platform, l.canonical_name, l.canonical_key,
               l.basis, l.evidence, l.phone_tail, l.first_seen_at,
-              l.confirmed_at, l.confirmed_by, l.rejected, l.rejected_reason
+              l.confirmed_at, l.confirmed_by, l.rejected, l.rejected_reason,
+              l.rejected_at, l.rejected_by
          FROM driver_identity_link l
         WHERE l.basis <> ALL($1::text[])
         ORDER BY l.rejected, l.confirmed_at NULLS FIRST, l.canonical_name`,
@@ -146,7 +150,8 @@ export function samePersonRoutes(app, { q, wrap }) {
        reviewer answering the link needs to see that, where they answer it. */
     const hrAgainst = (r) => (hrq?.contradictions || []).filter((c) => c.link
       && c.link.source === 'link' && c.link.alias_ext_id === r.alias_ext_id
-      && c.link.canonical_ext_id === r.canonical_ext_id).map((c) => c.evidence);
+      && c.link.canonical_ext_id === r.canonical_ext_id)
+      .map((c) => [`${c.title}.`, ...c.facts].join(' '));
     const pairs = rows.map((r) => {
       const a = side(r.alias_ext_id, r.alias_name, r.alias_platform);
       const b = side(r.canonical_ext_id, r.canonical_name, r.canonical_platform);
@@ -157,10 +162,17 @@ export function samePersonRoutes(app, { q, wrap }) {
         alias_ext_id: r.alias_ext_id,
         basis: r.basis,
         evidence: r.evidence,
+        why: mergeEvidence(r),
         phone_tail: r.phone_tail,
         proposed_at: r.first_seen_at,
         verdict: r.rejected ? 'different' : r.confirmed_at ? 'same' : null,
-        decided_by: r.confirmed_by || null,
+        decided_by: (r.rejected ? r.rejected_by : r.confirmed_by) || null,
+        /* When it was answered. "Two drivers" carries it since schema_v156;
+           null on an older one, which the page says rather than guesses. */
+        decided_at: (r.rejected ? r.rejected_at : r.confirmed_at) || null,
+        /* Splitting a pair the totals already count as one needs an admin as
+           well; the page says so where the pair is answered. */
+        in_totals: countsAsOne(r),
         decided_note: r.rejected_reason || null,
         alias: a,
         canonical: b,
@@ -170,10 +182,8 @@ export function samePersonRoutes(app, { q, wrap }) {
            of them, and reading it as evidence against a merge would reject
            almost every true pair. */
         plate_note: shared.length
-          ? `Both records have driven ${shared.join(', ')} — the same car, which one person doing `
-            + 'two jobs looks like.'
-          : 'These records have never driven the same car. On a fleet this size that is the '
-            + 'ordinary case and is not evidence either way.',
+          ? `Both records have driven the same car: ${shared.join(', ')}.`
+          : 'The two records never drove the same car. That is usual in this fleet and proves nothing.',
       };
     });
 
@@ -191,18 +201,19 @@ export function samePersonRoutes(app, { q, wrap }) {
         source: 'hr_roster',
         basis: 'hr_roster',
         evidence: p.evidence,
+        why: mergeEvidence({ basis: 'hr_roster' }),
         phone_tail: null,
         proposed_at: null,
         verdict: p.verdict,
         decided_by: p.decided_by,
+        decided_at: p.decided_at,
         decided_note: p.decided_note,
         alias: a,
         canonical: b,
         shared_plates: shared,
         plate_note: shared.length
-          ? `Both records have driven ${shared.join(', ')} — the same car.`
-          : 'These records have never driven the same car. HR’s roster is the evidence here, '
-            + 'not the car.',
+          ? `Both records have driven the same car: ${shared.join(', ')}.`
+          : 'The two records never drove the same car. HR’s list is the evidence here, not the car.',
         employee: { fleet_id: p.fleet_id, employee_id: p.employee_id, name: p.employee_name },
         accounts: p.accounts,
         hr_contradiction: p.contradicts.length ? p.contradicts.join(' ') : null,
@@ -219,24 +230,22 @@ export function samePersonRoutes(app, { q, wrap }) {
       hr_roster: hrq?.latest ? { ...hrq.latest, withdrawn: hrq.withdrawn,
         already_one_person: hrq.already_one } : null,
       hr_note: hrError
-        ? `HR's roster proposals could not be read just now (${hrError}); the pairs above are the `
-          + 'rule\'s only, and that is a failure to read, not an empty HR list.'
+        ? `HR's list could not be read just now (${hrError}). The pairs here are only the ones found by name.`
         : hrq?.latest
-          ? `Pairs marked HR come from HR's roster (export of ${hrq.latest.export_date}): platform `
-            + 'ids HR filed under one employee. A verdict on one is RECORDED and folds nobody — '
-            + 'an HR proposal is never applied by this product; promoting a pair into the merge '
-            + 'register is a separate, deliberate edit.'
-          : 'No HR roster has been uploaded, so HR proposes nothing yet.',
+          ? `Pairs marked HR come from HR's list of ${saidDay(hrq.latest.export_date)}. `
+            + 'An answer on one merges nothing.'
+          : 'No HR list has been uploaded, so HR proposes nothing yet.',
       conclusive_bases: CONCLUSIVE,
+      /* The same sum Driver records prints (api/merge_words.js). */
+      reconcile: mergeReckoning((await identityLinks(q)).rows, { hr: hrq
+        ? { same: hrq.decided.filter((p) => p.verdict === 'same').length } : null }),
       /* How the two halves differ, in the words the page prints, so the
          reviewer knows what they are being asked and what they are not. */
-      why: 'A phone number or an email address on two records is an identifier, so those merge '
-        + 'without asking. These are pairs where the only evidence is that one name sits inside '
-        + 'the other — which is what one person filed twice looks like, and equally what two '
-        + 'relatives look like. Nothing here has been applied.',
-      refuted_note: 'A pair where both records carry a trip at the same moment in two different '
-        + 'cars is two people, and never reaches this queue — it is ruled out before the '
-        + 'proposal is written.',
+      why: 'Two records with the same phone number or email address are joined without asking. These '
+        + 'pairs share only a name. One driver filed twice looks like that, and so do two relatives. '
+        + 'Nothing is joined until somebody answers.',
+      refuted_note: 'Two records that had trips at the same time in two different cars are two '
+        + 'people. Such a pair is never put to anybody here.',
     });
   }));
 
@@ -260,13 +269,11 @@ export function samePersonRoutes(app, { q, wrap }) {
       return res.json({ ok: true, proposal_id: id, verdict: v, source: 'hr_roster',
         applied_now: false, spine: null,
         effect: v === 'same'
-          ? 'Recorded: you agree with HR that these are one person. Nothing was merged — an HR '
-            + 'proposal is never applied by this product. The records stay apart on every page '
-            + 'until the pair is promoted into the merge register, which is a separate edit.'
+          ? 'Recorded: one driver, as HR says. Nothing was merged. The records stay apart until an '
+            + 'admin adds the pair to the merge register.'
           : v === 'different'
-            ? 'Recorded: these are two people, whatever HR\'s roster says. HR\'s row for this '
-              + 'employee is probably carrying somebody else\'s id.'
-            : 'Back in the queue, unanswered.' });
+            ? 'Recorded: two drivers. HR\'s row for this employee probably carries somebody else\'s account.'
+            : 'Reopened. The pair waits for an answer again.' });
     }
     const { alias_ext_id: alias, verdict, note = null } = req.body || {};
     /* The signed-in person, never a name the page sent: a signed-in caller
@@ -276,7 +283,9 @@ export function samePersonRoutes(app, { q, wrap }) {
     if (!alias || !['same', 'different', 'undecided'].includes(String(verdict))) {
       return res.status(400).json({ error: 'alias_ext_id and verdict (same | different | undecided) required' });
     }
-    const [row] = await q(`SELECT basis FROM driver_identity_link WHERE alias_ext_id = $1`, [alias]);
+    const [row] = await q(
+      `SELECT basis, canonical_ext_id, alias_name, canonical_name, alias_ext_id
+         FROM driver_identity_link WHERE alias_ext_id = $1`, [alias]);
     if (!row) return res.status(404).json({ error: 'no such proposal', alias_ext_id: alias });
     /* A conclusive link is not this queue's to overturn. Rejecting one is a
        real thing an operator may want to do — the phone was reassigned — but it
@@ -284,24 +293,24 @@ export function samePersonRoutes(app, { q, wrap }) {
        whose whole subject is names. Refused by name rather than silently
        ignored, so a caller aiming at the wrong surface is told. */
     if (CONCLUSIVE.includes(row.basis)) {
-      return res.status(409).json({ error: 'this pair was merged on an identifier, not on a name',
-        basis: row.basis, where: 'decide it on the identity links page' });
+      return res.status(409).json({ error: 'this pair was joined on a phone number or an email, not on a name',
+        basis: row.basis, where: 'it is listed on Driver records' });
     }
 
     if (verdict === 'same') {
       await q(`UPDATE driver_identity_link
                   SET confirmed_at = now(), confirmed_by = $2,
-                      rejected = false, rejected_reason = NULL
+                      rejected = false, rejected_reason = NULL, rejected_at = NULL, rejected_by = NULL
                 WHERE alias_ext_id = $1`, [alias, by]);
     } else if (verdict === 'different') {
       await q(`UPDATE driver_identity_link
-                  SET rejected = true, rejected_reason = $2,
+                  SET rejected = true, rejected_reason = $2, rejected_at = now(), rejected_by = $3,
                       confirmed_at = NULL, confirmed_by = NULL
-                WHERE alias_ext_id = $1`, [alias, note || `ruled two people${by ? ` by ${by}` : ''}`]);
+                WHERE alias_ext_id = $1`, [alias, note || `ruled two people${by ? ` by ${by}` : ''}`, by]);
     } else {
       await q(`UPDATE driver_identity_link
                   SET confirmed_at = NULL, confirmed_by = NULL,
-                      rejected = false, rejected_reason = NULL
+                      rejected = false, rejected_reason = NULL, rejected_at = NULL, rejected_by = NULL
                 WHERE alias_ext_id = $1`, [alias]);
     }
     /* The read layer holds the map for thirty seconds. Cleared here so the
@@ -339,26 +348,45 @@ export function samePersonRoutes(app, { q, wrap }) {
       clearPersonMapCache();
     }
 
+    /* A SPLIT IS NOT THE MIRROR OF A MERGE, and the answer has to say so.
+       ─────────────────────────────────────────────────────────────────
+       Confirming folds two person rows; rejecting only stops the pages from
+       joining the records again. If the spine already filed both accounts
+       under one person, it still does — src/persons.js never detaches, by
+       design (sql/schema_v101.sql is one such pair taken apart by hand). This
+       said "They stay apart" either way, which for a pair that had been merged
+       was not true. So it looks. */
+    let stillOne = false;
+    if (verdict !== 'same') {
+      const held = await q(
+        `SELECT count(DISTINCT driver_id)::int AS people, count(*)::int AS n FROM driver_platform_id
+          WHERE external_id = ANY($1::text[]) AND detached_at IS NULL`,
+        [[alias, row.canonical_ext_id]]).catch(() => []);
+      stillOne = Number(held[0]?.n) >= 2 && Number(held[0]?.people) === 1;
+    }
+    const totals = countsAsOne(row);
+    const admin = [stillOne && 'their accounts are still filed under one driver record',
+      totals && 'the money and trip totals still count them as one driver'].filter(Boolean);
+    const left = admin.length ? ` But ${admin.join(', and ')}: an admin has to separate them.` : '';
+
     res.json({ ok: true, alias_ext_id: alias, verdict,
       applied_now: links.byAlias.has(alias),
+      still_one_record: stillOne,
       /* What the spine did about it, in the same breath. */
       spine,
-      /* What the verdict actually did, in words. "Confirmed" is not
-         self-explanatory: it folds the two records on every page from the next
-         request, and it does NOT move the stored person_key that the rollups
-         group by — the same distinction api/identity_links.js documents. */
+      /* What the verdict actually did, in words the page prints. */
       effect: verdict === 'same'
-        ? 'The two records now read as one person on the driver pages and the directory'
+        ? 'Recorded: one driver. The two records are joined on the driver pages now'
           + (spine && spine.folded
-            ? `, and the person spine folded ${spine.folded + 1} records into one immediately`
+            ? `, which folded ${spine.folded + 1} records into one immediately`
             : spine && spine.needs_merge
-              ? ', but one of them already carries money — folding them moves a balance, which '
-                + 'is an authorised operation and is recorded. Nothing was moved here.'
+              ? ', but one of them already carries money. Joining their money is a separate, '
+                + 'authorised step, and nothing was moved here'
               : '')
-          + '. The stored key the monthly rollups group by is unchanged until the pair is '
-          + 'promoted into api/identity_map.js.'
+          + `.${totals ? ' The money and trip totals already count them as one.'
+            : ' The money and trip totals count them apart until an admin adds the pair to the merge register.'}`
         : verdict === 'different'
-          ? 'They stay apart, and the collector will not propose this pair again.'
-          : 'Back in the queue, unanswered.' });
+          ? `Recorded: two drivers. This pair will not be proposed again.${left}`
+          : `Reopened. The pair waits for an answer again.${left}` });
   }));
 }

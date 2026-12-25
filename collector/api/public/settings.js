@@ -404,7 +404,7 @@ const KEPT = {
   elsewhere: ['Held by the collector', 'not readable from here; the collector, which is what uses it, has it'],
 };
 const isSet = (d) => d.configured || (d.seen_by || []).length > 0;
-const keptChip = (d) => {
+export const keptChip = (d) => {
   if (!isSet(d)) {
     return d.optional ? `<span class="ent-off" title="${esc(d.optional)}">Not set, optional</span>` : pill('Not set', null, 'nothing holds this one');
   }

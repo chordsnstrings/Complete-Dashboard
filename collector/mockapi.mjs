@@ -35,6 +35,10 @@ import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
 import { lowperfWorkbookOf, watchWorkbookOf } from './api/lowperf_workbook.js';
 import { readProbe } from './src/provider_fields.js';
+/* The merged records' own reading, so the two pages that print it add up here
+   exactly as they do on the server. */
+import { countsAsOne, isAutomatic, mergeEvidence, mergeReckoning, MERGE_NOTES } from './api/merge_words.js';
+import { plainContradiction, saidDay } from './api/hr_roster.js';
 import { cabmanSeat } from './api/feed_routes.js';
 /* The Airport page's response is built by the route's own pure half, from
    the REAL OpenSky arrivals of 2026-11-15 (test/fixtures/opensky/), shifted a
@@ -669,12 +673,19 @@ app.post('/api/hr-roster/commit', hrBody, (req, r) => {
 });
 const HR_CONTRA = [{ kind: 'link_to_refused_partner',
   employees: [{ fleet_id: 'ecosine', employee_id: 'D101', name: drivers[0] }],
-  accounts: [{ platform: 'yango', ext_id: 'y-0' }, { platform: 'uber', ext_id: 'drv-4' }, { platform: 'uber', ext_id: 'drv-0' }],
-  link: { source: 'link', alias_ext_id: 'y-0', canonical_ext_id: 'drv-4', basis: 'same_name', confirmed: false },
-  evidence: 'An existing unconfirmed “same_name” link attaches y-0 to drv-4. HR files y-0 with Uber '
-    + 'account drv-0 under Ecosine employee D101 — and drv-4 and drv-0 are a pair this product has '
+  accounts: [{ platform: 'hotel', ext_id: 'drv-7' }, { platform: 'uber', ext_id: 'drv-3' }, { platform: 'uber', ext_id: 'drv-0' }],
+  /* The link is one this mock's own queue holds, so Split and Keep have a
+     pair to act on. */
+  link: { source: 'link', alias_ext_id: 'drv-7', canonical_ext_id: 'drv-3', basis: 'similar_name',
+    confirmed: true, confirmed_at: '2026-09-12T08:00:00.000Z', confirmed_by: null },
+  touches_refused_pair: true, ruled_apart: null,
+  refused_said: [{ employee: { fleet_id: 'ecosine', employee_id: 'D101', name: drivers[0] }, platform: 'uber',
+    said: 'the two Uber accounts had 31 trips at the same time in two different cars' }],
+  evidence: 'An existing confirmed (no reviewer recorded) “similar_name” link attaches drv-7 to drv-3. HR files drv-7 with Uber '
+    + 'account drv-0 under Ecosine employee D101 — and drv-3 and drv-0 are a pair this product has '
     + 'ruled two people (simultaneous trips in two cars). Both cannot be right: either the link is '
-    + 'wrong or HR’s row is.' }];
+    + 'wrong or HR’s row is.' }].map((c) => ({ ...c, ...plainContradiction(c) }));
+const hrAgainst = (alias) => { const c = HR_CONTRA.find((x) => x.link?.alias_ext_id === alias); return c ? [`${c.title}.`, ...c.facts].join(' ') : null; };
 
 app.get('/api/compliance/vehicles', (_, r) => {
   const rows = [
@@ -2088,7 +2099,7 @@ const SP = [
       first_trip: '2024-11-02T06:00:00.000Z', last_trip: '2026-09-14T08:00:00.000Z',
       plates: ['L12615'], fleets: ['egari'] },
     shared_plates: [] },
-  { alias_ext_id: 'drv-7', basis: 'similar_name', verdict: 'same', decided_by: 'operations',
+  { alias_ext_id: 'drv-7', basis: 'similar_name', verdict: 'same', decided_by: 'operations', decided_at: '2026-09-12T08:00:00.000Z',
     alias: { driver_ext_id: 'drv-7', name: 'ROY OCDOL', platform: 'hotel', trips: 44,
       first_trip: '2025-06-01T06:00:00.000Z', last_trip: '2026-08-02T06:00:00.000Z',
       plates: ['L40971'], fleets: ['ecosine'] },
@@ -2096,7 +2107,7 @@ const SP = [
       first_trip: '2024-10-10T06:00:00.000Z', last_trip: '2026-09-14T07:00:00.000Z',
       plates: ['L40971'], fleets: ['ecosine'] },
     shared_plates: ['L40971'] },
-  { alias_ext_id: 'drv-2', basis: 'similar_name', verdict: 'different',
+  { alias_ext_id: 'drv-2', basis: 'similar_name', verdict: 'different', decided_at: '2026-09-01T08:00:00.000Z',
     decided_note: 'two brothers on one address — checked by phone 2026-09-01',
     alias: { driver_ext_id: 'drv-2', name: 'ASAD KHAN', platform: 'bolt', trips: 77,
       first_trip: '2026-01-04T06:00:00.000Z', last_trip: '2026-09-10T06:00:00.000Z',
@@ -2108,17 +2119,25 @@ const SP = [
 ];
 const spEvidence = (p) => `${p.canonical.platform} filed \u201C${p.canonical.name}\u201D and `
   + `${p.alias.platform} filed \u201C${p.alias.name}\u201D. Every part of the shorter name `
-  + 'appears in the longer one, which is what one person filed twice usually looks like \u2014 '
+  + `appears in the longer one (${p.alias.name.split(' ').length} of ${p.canonical.name.split(' ').length}), which is what one person filed twice usually looks like \u2014 `
   + 'and is also what two relatives look like. Nothing here proves it either way, which is why '
   + 'it is being asked rather than applied.';
 const spPlateNote = (p) => (p.shared_plates.length
-  ? `Both records have driven ${p.shared_plates.join(', ')} \u2014 the same car, which one `
-    + 'person doing two jobs looks like.'
-  : 'These records have never driven the same car. On a fleet this size that is the ordinary '
-    + 'case and is not evidence either way.');
-const spOut = (p) => ({ ...p, evidence: spEvidence(p), plate_note: spPlateNote(p),
-  phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z',
-  hr_contradiction: p.alias_ext_id === 'drv-4' ? HR_CONTRA[0].evidence : null });
+  ? `Both records have driven the same car: ${p.shared_plates.join(', ')}.`
+  : 'The two records never drove the same car. That is usual in this fleet and proves nothing.');
+/* The merge table's row behind a pair: what the server reads the evidence and
+   the totals from. */
+const spLink = (p) => ({ alias_ext_id: p.alias_ext_id, alias_platform: p.alias.platform, alias_name: p.alias.name,
+  canonical_ext_id: p.canonical.driver_ext_id, canonical_platform: p.canonical.platform, canonical_name: p.canonical.name,
+  basis: p.basis, evidence: spEvidence(p), phone_tail: null });
+const spOut = (p) => ({ ...p, evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
+  phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z', decided_by: p.decided_by || null, decided_at: p.decided_at || null,
+  decided_note: p.decided_note || null, in_totals: countsAsOne(spLink(p)), hr_contradiction: hrAgainst(p.alias_ext_id) });
+/* Every merge the two pages count: the phone pairs, and the names confirmed. */
+const mockMerges = () => [...PHONE_LINKS, ...SP.filter((p) => p.verdict === 'same').map((p) => ({ ...spLink(p),
+  canonical_key: p.canonical.name.toLowerCase(), first_seen_at: '2026-09-11T09:10:00.000Z', last_seen_at: '2026-09-14T09:10:00.000Z',
+  confirmed_at: p.decided_at, confirmed_by: p.decided_by || null }))];
+const mockReckoning = () => mergeReckoning(mockMerges(), { hr: { same: HR_SP.filter((p) => p.verdict === 'same').length } });
 /* HR's proposals, in the queue's own shape — addressed by proposal_id and
    deliberately carrying no alias_ext_id, like the real route. */
 const HR_SP = [{ proposal_id: 1, source: 'hr_roster', basis: 'hr_roster', verdict: null,
@@ -2135,8 +2154,9 @@ const HR_SP = [{ proposal_id: 1, source: 'hr_roster', basis: 'hr_roster', verdic
     + 'platform id HR typed, never by a name. An employer\'s roster is strong evidence but it is not '
     + 'an identifier the platforms share — an id pasted into the wrong row joins two people — so '
     + 'nothing has been merged. This asks.',
-  plate_note: 'Both records have driven L45235 — the same car.',
-  hr_contradiction: HR_CONTRA[0].evidence }];
+  why: mergeEvidence({ basis: 'hr_roster' }), decided_at: null,
+  plate_note: 'Both records have driven the same car: L45235.',
+  hr_contradiction: hrAgainst('drv-7') }];
 
 app.get('/api/same-person', (_req, r) => {
   /* COUNTS ONLY — what #drivers asks for to name the backlog beside its count,
@@ -2156,21 +2176,18 @@ app.get('/api/same-person', (_req, r) => {
   return r.json({
   pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict)],
   decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict)],
-  hr_contradictions: HR_CONTRA,
+  hr_contradictions: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different'),
+  reconcile: mockReckoning(),
   hr_roster: { upload_id: HR_UPLOADS[0].id, export_date: HR_UPLOADS[0].export_date,
     withdrawn: 0, already_one_person: 0 },
-  hr_note: `Pairs marked HR come from HR's roster (export of ${HR_UPLOADS[0].export_date}): platform `
-    + 'ids HR filed under one employee. A verdict on one is RECORDED and folds nobody — an HR '
-    + 'proposal is never applied by this product; promoting a pair into the merge register is a '
-    + 'separate, deliberate edit.',
+  hr_note: `Pairs marked HR come from HR's list of ${saidDay(HR_UPLOADS[0].export_date)}. `
+    + 'An answer on one merges nothing.',
   conclusive_bases: ['shared_phone', 'shared_email'],
-  why: 'A phone number or an email address on two records is an identifier, so those merge '
-    + 'without asking. These are pairs where the only evidence is that one name sits inside '
-    + 'the other \u2014 which is what one person filed twice looks like, and equally what two '
-    + 'relatives look like. Nothing here has been applied.',
-  refuted_note: 'A pair where both records carry a trip at the same moment in two different '
-    + 'cars is two people, and never reaches this queue \u2014 it is ruled out before the '
-    + 'proposal is written.',
+  why: 'Two records with the same phone number or email address are joined without asking. These '
+    + 'pairs share only a name. One driver filed twice looks like that, and so do two relatives. '
+    + 'Nothing is joined until somebody answers.',
+  refuted_note: 'Two records that had trips at the same time in two different cars are two '
+    + 'people. Such a pair is never put to anybody here.',
   });
 });
 
@@ -2181,16 +2198,23 @@ app.post('/api/same-person/decide', (req, r) => {
     const hv = req.body.verdict;
     h.verdict = hv === 'undecided' ? null : hv;
     h.decided_by = hv === 'undecided' ? null : 'you';
+    h.decided_at = hv === 'undecided' ? null : new Date().toISOString();
     return r.json({ ok: true, proposal_id: h.proposal_id, verdict: hv, source: 'hr_roster',
-      applied_now: false, spine: null, effect: 'Recorded. Nothing was merged.' });
+      applied_now: false, spine: null, effect: hv === 'same'
+        ? 'Recorded: one driver, as HR says. Nothing was merged. The records stay apart until an admin adds the pair to the merge register.'
+        : hv === 'different' ? 'Recorded: two drivers. HR\'s row for this employee probably carries somebody else\'s account.'
+          : 'Reopened. The pair waits for an answer again.' });
   }
   const p = SP.find((x) => x.alias_ext_id === req.body?.alias_ext_id);
   if (!p) return r.status(404).json({ error: 'no such proposal' });
   const v = req.body?.verdict;
   p.verdict = v === 'undecided' ? null : v;
-  p.decided_by = v === 'same' ? 'you' : p.decided_by;
-  return r.json({ ok: true, alias_ext_id: p.alias_ext_id, verdict: v, applied_now: v === 'same',
-    effect: 'mock' });
+  p.decided_by = v === 'undecided' ? null : 'you';
+  p.decided_at = v === 'undecided' ? null : new Date().toISOString();
+  p.decided_note = v === 'different' ? 'ruled two people by you' : null;
+  return r.json({ ok: true, alias_ext_id: p.alias_ext_id, verdict: v, applied_now: v === 'same', still_one_record: false, spine: null,
+    effect: v === 'same' ? 'Recorded: one driver. The two records are joined on the driver pages now. The money and trip totals count them apart until an admin adds the pair to the merge register.'
+      : v === 'different' ? 'Recorded: two drivers. This pair will not be proposed again.' : 'Reopened. The pair waits for an answer again.' });
 });
 
 app.get('/api/driver/territory', (req, r) => {
@@ -7007,8 +7031,7 @@ app.get('/api/finance/ledger', (_, r) => r.json([
    promoted into the stored key, one the rule made and nobody has promoted, a
    link the names already cover, and one a person overruled — plus the coverage
    figure that stops the page reading as a clean bill of health. */
-app.get('/api/drivers/identity-links', (_, r) => r.json({
-  links: [
+const PHONE_LINKS = [
     { alias_ext_id: '76ede4ae-768b-4126-804b-0b5c88043682', alias_platform: 'uber',
       alias_name: 'Muhammad Khalid', canonical_ext_id: '67483c64055e070d79100112',
       canonical_platform: 'hotel', canonical_name: 'MUHAMMAD KHALIFA AFZAL KHALID',
@@ -7037,29 +7060,25 @@ app.get('/api/drivers/identity-links', (_, r) => r.json({
       phone_tail: '1188', first_seen_at: '2026-09-07T09:10:00.000Z',
       last_seen_at: '2026-09-07T09:10:00.000Z', confirmed_at: null, confirmed_by: null,
       promoted: false },
-  ],
+];
+app.get('/api/drivers/identity-links', (_, r) => r.json({
+  links: mockMerges().map((l) => ({ promoted: false, ...l, in_totals: countsAsOne(l), automatic: isAutomatic(l), why: mergeEvidence(l) })),
   promoted: 2,
+  reconcile: mockReckoning(),
+  hr_disagrees: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different').length,
   rejected: [
     { alias_ext_id: '67483c64055e070d79100114', alias_platform: 'hotel',
       alias_name: 'Sana Ullah Sher Zamin',
       canonical_ext_id: 'b7511fa7-cbdf-4373-8539-c7ae020c31e2', canonical_platform: 'uber',
-      canonical_name: 'Sanaullah Sher Zamin',
+      canonical_name: 'Sanaullah Sher Zamin', basis: 'shared_phone', rejected_at: null, rejected_by: null,
+      why: mergeEvidence({ basis: 'shared_phone', phone_tail: '3311' }),
       evidence: 'uber filed “Sanaullah Sher Zamin” and hotel filed “Sana Ullah Sher Zamin” '
         + 'against the same phone number, ending 3311',
       phone_tail: '3311', rejected_reason: 'two brothers on one handset — settled by a phone call',
       last_seen_at: '2026-09-07T09:10:00.000Z' },
   ],
   coverage: { roster_rows: 289, accounts: 434, with_phone: 268, without_phone: 166 },
-  basis_note: 'Two records the roster gave the same phone number, on two different channels. '
-    + 'A number on three records links nobody, and neither does one that appears twice within '
-    + 'a single channel.',
-  precedence_note: 'A person’s decision wins over the rule in both directions.',
-  reach_note: 'This can only see a record that carries a phone number. Bolt files none at all, '
-    + 'and reaches Uber only because Bolt and the hotel channel file the same full name.',
-  applies_note: 'A link folds the driver directory and the driver pages on the next request. '
-    + 'On its own it does not move person_key, which is a stored column. The rows marked '
-    + 'promoted have been moved into api/identity_map.js, so the stored key carries them and '
-    + 'every rollup folds them too.',
+  ...MERGE_NOTES,
 }));
 
 /* The receipts register. The fixture carries the three cases the page's copy

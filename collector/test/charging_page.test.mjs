@@ -180,15 +180,15 @@ console.log('\nPowerDrive');
     sent.push(route.request().postDataJSON());
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
   });
-  const items = await page.$$('[data-panel="charging-review"] li');
+  const items = await page.$$('[data-panel="charging-review"] tbody tr');
   check('the queue offers each suggestion with its reason', items.length === 2
-    && /this mobile belongs to 2 of our records/.test(await items[0].innerText()), String(items.length));
+    && /This mobile is on 2 of our records/.test(await items[0].innerText()), String(items.length));
   await (await items[0].$('button.btn:not(.ghost)')).click();
   await page.waitForTimeout(400);
-  await page.waitForSelector('[data-panel="charging-review"] li', { timeout: 10000 });
-  await (await (await page.$$('[data-panel="charging-review"] li'))[1].$('button.ghost')).click();
+  await page.waitForSelector('[data-panel="charging-review"] tbody tr', { timeout: 10000 });
+  await (await (await page.$$('[data-panel="charging-review"] tbody tr'))[1].$('button.ghost')).click();
   await page.waitForTimeout(400);
-  check('"Same person" and "Not this person" send that customer, that person, and the decision',
+  check('"Same driver" and "Not this driver" send that customer, that person, and the decision',
     sent.length === 2 && sent[0].yc_user_id === 'yc-r1' && sent[0].person_id === 105 && sent[0].decision === 'confirm'
     && sent[1].yc_user_id === 'yc-r2' && sent[1].person_id === 106 && sent[1].decision === 'refuse', JSON.stringify(sent));
   /* REVERSION (run 2026-11-03): decide('confirm') sending decision: 'refuse'

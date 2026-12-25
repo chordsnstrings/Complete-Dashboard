@@ -395,8 +395,11 @@ console.log('\nthe directory folds the two records into one row');
     && links.body.coverage.without_phone
        === links.body.coverage.accounts - links.body.coverage.with_phone,
     JSON.stringify(links.body.coverage));
-  check('…and that a link does not move the stored person_key',
-    /does not move person_key/.test(links.body.applies_note || ''), links.body.applies_note);
+  /* In the reader's words since 2026-12-25: it said "person_key",
+     "api/identity_map.js" and "sql/schema_v53.sql". */
+  check('…and that a merge does not reach the totals by itself, without naming a file or a column',
+    /only after an admin adds the pair/.test(links.body.applies_note || '')
+    && !/person_key|\.js|\.sql/.test(links.body.applies_note || ''), links.body.applies_note);
 
   /* THE THIRD RECORD. Bolt files no phone, so no link names his Bolt account;
      it reaches him because Bolt and the hotel channel file the same full name.

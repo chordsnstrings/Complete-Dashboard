@@ -50,11 +50,18 @@ check('the table has no column a secret could be written to',
 
 console.log('\ncredential visibility: the page shows the union, not one environment');
 
-const api = readFileSync('api/public/app.js', 'utf8');
+/* What the page DRAWS, since 2026-12-25: these two read the text of app.js,
+   and failed when the page moved to its own file without a word on it
+   changing. REVERSION (run that day): isSet() reading `configured` alone ->
+   the first check fails. */
+const { keptChip } = await import('../api/public/settings.js');
+const kept = (d) => keptChip(d).replace(/<[^>]*>/g, '').trim();
 check('a credential held only by another component reads as held, not as unset',
-  /on \$\{esc\(where\)\}/.test(api) && /others\.length/.test(api), '');
+  kept({ configured: false, seen_by: ['collector'] }) === 'Held by the collector', kept({ configured: false, seen_by: ['collector'] }));
 check('and one held nowhere still reads as unset',
-  /return pill\('unset'\);/.test(api));
+  kept({ configured: false, seen_by: [] }) === 'Not set', kept({ configured: false, seen_by: [] }));
+check('…unless nothing is lost without it, which is said',
+  kept({ configured: false, seen_by: [], optional: 'the other key does the same work' }) === 'Not set, optional');
 check('describeSettings merges the other components in',
   /FROM credential_visibility/.test(src) && /seen_by:/.test(src));
 /* A missing table must not take the Settings page down — it is new, and the

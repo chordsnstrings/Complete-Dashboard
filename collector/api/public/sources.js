@@ -115,7 +115,7 @@ function moneyReach(host, { status, coverage, states }) {
   if (trips.hotel) add({ what: 'Hotel', trips: trips.hotel.to_ts, from: 'The amount booked', to: priced.hotel,
     means: 'What a hotel has paid is recorded by hand' });
   const led = run('ledger');
-  if (led.length) add({ what: 'Statement ledger', trips: null, from: 'The office’s workbook', to: newest(led, 'window_end'), day: true,
+  if (led.length) add({ what: sourceLabel('ledger'), trips: null, from: 'The office’s workbook', to: newest(led, 'window_end'), day: true,
     means: `Last imported ${dateStr(newest(led, 'finished_at'))}; nothing schedules it` });
   const cards = run('network_cards'); const mail = run('ni_reports');
   if (cards.length || mail.length) {

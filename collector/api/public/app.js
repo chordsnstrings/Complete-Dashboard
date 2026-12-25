@@ -446,12 +446,12 @@ const VIEWS = [
   { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Claims the model made, checked against the database, with the numbers behind each' },
   /* ── Records and set-up ──────────────────────────────────────────────── */
   { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'The HR system’s driver export — every person’s passport, Emirates ID, licence, visa and RTA permit expiry, and the upload that brings a new export in' },
-  { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Records the roster proves belong to the same driver, and the evidence for each' },
-  { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs whose names look like one driver, waiting for somebody to confirm or deny it — a phone or an email merges on its own and never appears here' },
+  { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Platform records joined into one driver, and the evidence for each' },
+  { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs of records only a person can settle: one driver, or two' },
   { id: 'sources', label: 'Collection health', ic: '⛁', sec: 'Records and set-up', sub: 'Whether each source is still collecting, and how far back it goes' },
   { id: 'coverage', label: 'Missing days', ic: '▦', sec: 'Records and set-up', sub: 'Which days each source collected, and which days are missing' },
-  { id: 'providers', label: 'Provider fields', ic: '⌗', sec: 'Records and set-up', sub: 'Every field each source sends, and the ones we do not store yet' },
-  { id: 'settings', label: 'Settings', ic: '⚙', sec: 'Records and set-up', sub: 'Credentials and collection schedule' },
+  { id: 'providers', label: 'Provider fields', ic: '⌗', sec: 'Records and set-up', sub: 'What each provider sends, where we keep it, and what no page uses' },
+  { id: 'settings', label: 'Settings', ic: '⚙', sec: 'Records and set-up', sub: 'The logins each provider needs, when each runs out, and re-collecting days' },
 ];
 
 /* ─────────── shell ─────────── */

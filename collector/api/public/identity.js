@@ -1,53 +1,63 @@
-/* Who this product thinks is one person, and on what evidence.
+/* #identity — "Driver records": which platform records are joined into one
+   driver, on what evidence, and whether the join counts in the totals.
    ═══════════════════════════════════════════════════════════════════════════
-   It started with one report: "Muhammad Khalifa Afzal Khalid has uber trips,
-   but it doesn't show that uber is there. it only shows bolt trips." He did —
-   4,461 of them, on an Uber account filed under the shorter name "Muhammad
-   Khalid", against the 822 his row showed. The two records carry the same
-   phone number and nothing joined on it.
+   It started with one report: a driver with 4,461 Uber trips whose page showed
+   only his 822 Bolt ones, because the two accounts carried different spellings
+   of his name. The two records carry the same phone number and nothing joined
+   on it. Fifty-eight people were in that state. The fix is a RULE, and a rule
+   that folds two humans into one has to be readable by the person who knows
+   them.
 
-   Fifty-eight people were in that state. This page exists because the fix is a
-   RULE, and a rule that folds two humans into one has to be readable by the
-   person who knows them. Every row here names both records, both channels and
-   the last four digits of the number that joined them, and says whether the
-   names could have joined them without it.
+   REBUILT 2026-12-25 (MASTER-PLAN side stage; audit, 13 issues). What a reader
+   met before:
 
-   Three things it is careful to keep apart, because they are three different
-   claims and the page is worthless if they blur:
+     · "Records the roster proves belong to the same driver", over 543 pairs of
+       which 438 rest on a name that somebody confirmed;
+     · beside a pair joined in every total, the sentence written when it was
+       only proposed: "Nothing here proves it either way, which is why it is
+       being asked rather than applied", 60 to 90 words, 543 times;
+     · "Yes — in the stored key", "person_key", "api/identity_map.js",
+       "sql/schema_v53.sql";
+     · 543 here, 458 on Possible duplicates, 450 in a footnote, and no sum;
+     · a count of what is in the totals that was wrong: 499, where 463 are
+       (api/merge_words.js says how it was measured).
 
-     what the rule DID       — the links, with their evidence
-     what a person OVERRULED — kept and shown, not filtered away, because an
-                               operator who said "those are two brothers"
-                               should see that they did
-     what the rule CANNOT SEE — 166 of 434 rows carry no phone on any record,
-                               and a page listing sixty links without saying so
-                               reads as "the roster is now clean" */
-import { el, esc, panel, loading, tableFrom, note, sourceLabel, countOf,
-  entity, dtStr, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, pill } from './ui.js';
-import { fmt, empty, hbars, gapBars } from './charts.js';
+   Now: the answer first; the pairs as a statement that adds up, the same one
+   Possible duplicates prints; then every pair, with what was found in a few
+   words and the rest one click away. Three things are still kept apart,
+   because they are three different claims: what was JOINED, what a person
+   REFUSED (kept and shown, never filtered away), and what the automatic rule
+   CANNOT SEE — without which a list of merges reads as "the roster is now
+   clean". */
+import { el, esc, panel, loading, tableFrom, note, countOf, plural, entity, dateStr, chanChip, fmt,
+  glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, pill } from './ui.js';
+import { empty, hbars } from './charts.js';
 import { q, href } from './data.js';
+import { answer } from './answers.js';
+import { mergeStatement, pairAcross } from './merge_statement.js';
 
-/* THE BASIS OF A LINK, and what each one lets the page say.
-   ─────────────────────────────────────────────────────────────────────────
-   The page was written when every link was a shared phone, and it still reads
-   as if they all were: "Joined by: phone ···" with an empty tail and "Could
-   the names have done it? No" on every row. Measured on production (plan
-   pass, 2026-09-24): 365 of 433 links rest on a NAME — similar_name 247,
-   same_name 93, shared_car_name 25 — so for those the name IS the evidence
-   and "No" is false. /api/drivers/identity-links sends `basis` on every link
-   (and folds shared_email too, api/identity_links.js); under the page
-   contract the page reads it. The old skin is frozen and still says "No". */
-const BASIS = {
-  shared_phone: 'a shared phone', shared_email: 'a shared email', similar_name: 'similar names',
-  same_name: 'the same name', shared_car_name: 'the same car and name',
+const squash = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/* The two records of a pair. The second name is printed only where it differs:
+   the point of the row is what the platforms filed, and the same name twice
+   tells nobody anything. */
+const records = (r) => `${chanChip(r.canonical_platform, { tone: null })} ${chanChip(r.alias_platform, { tone: null })}`
+  + (squash(r.alias_name) && squash(r.alias_name) !== squash(r.canonical_name)
+    ? `<br><span class="dim">also filed as</span> ${esc(r.alias_name)}` : '');
+
+const whyOf = (r) => r.why || { type: 'Another match', short: 'Another match', found: r.evidence || '' };
+const evidence = (r) => `<details class="id-ev"><summary>${esc(whyOf(r).short)}</summary><p>${esc(whyOf(r).found)}${whyOf(r).cars ? ` Same car: ${esc(whyOf(r).cars)}.` : ''}`
+  + `${r.first_seen_at ? ` First found on ${esc(dateStr(r.first_seen_at))}.` : ''}</p></details>`;
+
+/* Who said yes, and when. An automatic pair says it was automatic — the column
+   read "not yet" for a pair already joined in every total, which looked like
+   work waiting; a confirmation with no name says so on the row it belongs to. */
+const confirmed = (r) => {
+  const by = r.confirmed_at
+    ? `${esc(dateStr(r.confirmed_at))} <span class="dim">(${r.confirmed_by ? `by ${esc(r.confirmed_by)}` : 'reviewer not recorded'})</span>` : '';
+  if (r.automatic) return `Automatic${by ? `<br><span class="dim">also confirmed</span> ${by}` : ''}`;
+  return by || '<span class="dim">no date recorded</span>';
 };
-const basisOf = (r) => BASIS[r.basis] || String(r.basis || 'a shared phone').replace(/_/g, ' ');
-const byName = (r) => /name/.test(String(r.basis || ''));
-
-const pair = (r) => `<b>${esc(r.canonical_name || r.canonical_ext_id)}</b>`
-  + `<span class="dim"> · ${esc(sourceLabel(r.canonical_platform))}</span>`
-  + `<br><span class="dim">also filed as</span> ${esc(r.alias_name || r.alias_ext_id)}`
-  + `<span class="dim"> · ${esc(sourceLabel(r.alias_platform))}</span>`;
 
 export async function renderIdentity(root) {
   root.innerHTML = '';
@@ -55,193 +65,138 @@ export async function renderIdentity(root) {
   const d = await q('/api/drivers/identity-links').catch(() => null);
   root.innerHTML = '';
   if (!d) {
-    empty(root, 'The identity links could not be read',
-      'They are written by the collector on every roster pull; Missing days says when it last ran.');
+    answer(root, 'identity', {});
+    empty(root, 'The merged records could not be read',
+      'They are written each time the driver lists are collected. Collection health says when that last ran.');
     return;
   }
-
   const links = d.links || [];
-  const rejected = d.rejected || [];
+  const rec = d.reconcile || {};
   const cov = d.coverage || {};
-  /* Promoted: the rule found it AND somebody moved it into the register, so it
-     is in the stored person_key column and every rollup in the product folds
-     it. Un-promoted links fold the driver pages and nothing else, and the two
-     look identical on this page unless it says which is which. */
-  const promoted = links.filter((r) => r.promoted);
-  /* A link whose two names already fold is real and redundant — the name rule
-     has it. Separating them is the difference between "the rule found sixty
-     people" and "the rule found sixty people, of whom fifty-eight were being
-     counted twice". */
-  const needed = links.filter((r) => !/changes nothing/.test(r.evidence || ''));
-
-  /* Under the page contract (plan §4 identity): correctness first — the
-     Joined-by and "Could the names have done it?" columns read the link's
-     basis — then a 00 band with the joins split by basis; what each basis
-     joined and how much of it is in every total; the channel pairs each link
-     joins; when each was first found; the pair table folded to twelve; the
-     Overruled table unchanged; a † band holding the reach and applies notes
-     and the confirmations that carry no name. */
-  const AKB = glanceBand(root, null);
-  const ID_TILES = [
-    { label: 'Records joined', value: fmt(links.length),
-      sub: needed.length === links.length
-        ? 'every one of them a pair no name rule could have reached'
-        : `${fmt(needed.length)} of them could not have been joined by name` },
-    promoted.length
-      ? { label: 'In every total', value: fmt(promoted.length),
-        sub: `of ${fmt(links.length)} — these are in the stored key, so the money and trip `
-          + 'rollups fold them too; the rest fold the driver pages only',
-        tone: 'ok' }
-      : null,
-    { label: 'Accounts carrying a phone', value: fmt(cov.with_phone ?? 0),
-      sub: `of ${fmt(cov.accounts ?? 0)} the product counts work for — this rule can only see `
-        + 'an account that carries one' },
-    /* THE LIMIT, as a tile rather than a footnote. It is the figure that stops
-       this page being read as a clean bill of health. */
-    cov.without_phone
-      ? { label: 'Accounts it cannot see', value: fmt(cov.without_phone),
-        sub: 'no phone number on any of their records — mostly Bolt, which files none at all, '
-          + 'so nothing on this page says anything about them',
-        tone: 'warn' }
-      : null,
-    rejected.length
-      ? { label: 'Links a person overruled', value: fmt(rejected.length),
-        sub: 'kept below, because a rule that quietly drops a correction is a rule nobody can correct' }
-      : null,
-  ];
-  {
-    const count = (k) => links.filter((r) => (r.basis || 'shared_phone') === k).length;
-    const names = links.filter(byName).length;
-    const split = [
-      { label: 'Joined on a shared phone', value: fmt(count('shared_phone')), sub: 'the last four digits are on the row' },
-      { label: 'Joined on a name', value: fmt(names),
-        sub: `${fmt(count('similar_name'))} similar · ${fmt(count('same_name'))} identical · ${fmt(count('shared_car_name'))} the same car too` },
-      ...(count('shared_email') ? [{ label: 'Joined on an email', value: fmt(count('shared_email')), sub: 'the same address on both records' }] : []),
-    ];
-    /* The old sub-line described every link as a pair no NAME could have
-       reached; for a name-basis link the name did reach it. */
-    const recJoined = { ...ID_TILES[0], hero: true,
-      sub: `${fmt(links.length - names)} on a number or an address, ${fmt(names)} on a name` };
-    glance(AKB.tilesHost, bandTiles([recJoined, ...split, ...ID_TILES.slice(1)]).tiles);
-    if (links.length) { identityBasis(root, links); identityPairs(root, links); identityFound(root, links); }
-  }
+  answer(root, 'identity', { rec, hr: d.hr_disagrees, links: links.length });
+  tiles(root, d, rec, cov);
 
   if (!links.length) {
-    const p0 = panel('No two records have been joined this way',
-      'Which is either a roster with no duplicates in it, or a collector that has not run since '
-      + 'this rule shipped.');
-    empty(p0.body, 'Nothing to show', d.reach_note || '');
-    root.append(p0.panel);
+    const p = panel('No two records are joined', 'Either no driver has two records, or the driver lists have not been read yet');
+    empty(p.body, 'Nothing to show', d.reach_note || '');
+    root.append(p.panel);
   } else {
-    /* The subtitle was the API's basis_note — "two records the roster gave the
-       same phone number" — over a table most of whose rows are joined on a
-       name. Under the contract it names what the rows rest on. */
-    const lp = panel(`${countOf(links.length, 'pair')} joined as one person`,
-      'Each pair, and what joined it — a shared phone, a shared email, or the names themselves');
-    const LINK_COLS = [
-      { label: 'The person', key: 'canonical_name', render: pair },
-      { label: 'Joined by', key: 'phone_tail',
-        render: (r) => ((r.basis || 'shared_phone') === 'shared_phone' ? pill(`phone ···${esc(r.phone_tail || '')}`) : pill(basisOf(r))) },
-      /* The sentence, in full. It is the column somebody argues with. */
-      { label: 'Evidence', key: 'evidence',
-        render: (r) => `<span class="dim">${esc(r.evidence)}</span>` },
-      { label: 'Could the names have done it?', key: 'evidence',
-        render: (r) => (byName(r)
-          ? pill('Yes — the name is the evidence')
-          : pill(/changes nothing/.test(r.evidence || '') ? 'Yes — already folded' : 'No')) },
-      { label: 'Folds the totals too', key: 'promoted',
-        render: (r) => (pill(r.promoted ? 'Yes — in the stored key' : 'Pages only')) },
-      { label: 'Checked by a person', key: 'confirmed_at',
-        render: (r) => (r.confirmed_at
-          ? `${dtStr(r.confirmed_at)}${r.confirmed_by ? `<span class="dim"> · ${esc(r.confirmed_by)}</span>` : ''}`
-          : '<span class="ent-off" title="the rule decided this one and nobody has looked at it yet">not yet</span>') },
-      { label: 'Open', key: 'canonical_ext_id',
-        render: (r) => entity('driver', r.canonical_ext_id, 'the person') },
-    ];
-    const tbl = tableFrom(links, LINK_COLS, { sortable: true, sortId: 'idlink' });
-    foldRows(lp.body, tbl, { shown: 12, total: links.length, noun: 'pair', key: 'id-links' });
-    root.append(lp.panel);
+    const st = mergeStatement(rec);
+    if (st) {
+      const p = panel(`How the ${fmt(links.length)} merged pairs break down`, 'What joined them, and whether the totals count each pair as one driver', 'id-basis');
+      p.body.append(st);
+      root.append(p.panel);
+    }
+    pairTable(root, links);
+    across(root, links);
   }
-
-  if (rejected.length) {
-    const rp = panel('Overruled by a person',
-      'The rule proposed these and somebody said no. They stay refused through every later run, '
-      + 'and they stay here so the disagreement is on the record rather than in somebody’s memory.');
-    rp.body.append(tableFrom(rejected, [
-      { label: 'The pair', key: 'canonical_name', render: pair },
-      { label: 'Why not', key: 'rejected_reason',
-        render: (r) => (r.rejected_reason
-          ? esc(r.rejected_reason)
-          : '<span class="ent-off" title="rejected without a reason recorded">no reason recorded</span>') },
-      { label: 'What the rule saw', key: 'evidence',
-        render: (r) => `<span class="dim">${esc(r.evidence)}</span>` },
-      { label: 'Last proposed', key: 'last_seen_at', render: (r) => dtStr(r.last_seen_at) },
-    ], { sortable: true, sortId: 'idrej' }));
-    root.append(rp.panel);
-  }
-
-  /* The two caveats that decide how far a reader may trust this. Printed, not
-     implied — the second one in particular is the difference between a page
-     figure and a finance figure. */
-  identityAbsence(root, d, links);
-  const links2 = el('p', 'cap');
-  links2.innerHTML = 'The hand-checked merges this sits beside are in '
-    + '<code>api/identity_map.js</code>, one pair at a time with the measurement that decided '
-    + `each. Next to this: <a class="lnk" href="${href('drivers')}">the directory these links fold</a> `
-    + `and <a class="lnk" href="${href('compliance')}">the roster they are read from</a>.`;
-  root.append(links2);
+  refused(root, d.rejected || []);
+  absences(root, d, links);
+  const more = el('p', 'cap');
+  more.innerHTML = `The drivers these join are on <a class="lnk" href="${href('drivers')}">Drivers</a>; `
+    + `their documents are on <a class="lnk" href="${href('compliance')}">Papers due</a>.`;
+  root.append(more);
 }
 
-/* ── #identity under the page contract ───────────────────────────────────── */
-/* What each basis joined, and how much of it is in every total. */
-function identityBasis(root, links) {
-  const p = panel('What joined them', 'Links by the evidence they rest on; the count beside each is how many are in every total', 'id-basis');
-  root.append(p.panel);
-  const by = new Map();
-  links.forEach((r) => { const k = r.basis || 'shared_phone'; const x = by.get(k) || { n: 0, promoted: 0 };
-    x.n++; if (r.promoted) x.promoted++; by.set(k, x); });
-  const box = el('div'); p.body.append(box);
-  hbars(box, [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([k, x]) => ({ label: BASIS[k] || k, n: x.n, promoted: x.promoted })),
-    { signed: false, color: '--mk-fill', shareOf: (x) => `${fmt(x.promoted)} in every total` });
+function tiles(root, d, rec, cov) {
+  const band = glanceBand(root, null);
+  const n = (d.links || []).length;
+  const refusedN = (d.rejected || []).length;
+  const held = (v) => (v == null ? { value: null, na: 'the server did not say which pairs the totals join' } : { value: fmt(v) });
+  glance(band.tilesHost, bandTiles([
+    { key: 'id-merged', label: 'Merged pairs of records', value: fmt(n), hero: true,
+      sub: `${fmt(rec.automatic ?? 0)} automatic, ${fmt(rec.on_names ?? 0)} confirmed on a name` },
+    { key: 'id-totals', label: 'One driver in every total', ...held(rec.in_totals), sub: `of ${fmt(n)}; money and trips` },
+    { key: 'id-pages', label: 'Driver pages only', ...held(rec.driver_pages_only), sub: rec.driver_pages_only ? 'the totals still count two drivers' : 'none' },
+    { key: 'id-accounts', label: 'Platform accounts', value: fmt(cov.accounts ?? 0), sub: 'with trips, or listed by a platform' },
+    { key: 'id-phone', label: 'With a phone number', value: fmt(cov.with_phone ?? 0), sub: 'can be matched automatically' },
+    { key: 'id-nophone', label: 'Without a phone number', value: fmt(cov.without_phone ?? 0), sub: 'Bolt files none, for example' },
+    refusedN ? { key: 'id-refused', label: 'Ruled two drivers', value: fmt(refusedN), sub: 'never joined again' } : null,
+  ].filter(Boolean)).tiles);
 }
-/* The channel pairs each link joins, one bar per pair, channel order. */
-function identityPairs(root, links) {
-  const p = panel('Which channels each link joins', 'One bar per pair of channels a link sits across', 'id-pairs');
+
+/* Every pair, with a search and four ways to narrow it. Each way is somebody's
+   list: what an admin still has to apply, what nobody has looked at, and what
+   carries no reviewer. */
+function pairTable(root, links) {
+  const p = panel('Merged pairs', 'Each pair of records, what joined them, and who confirmed it', 'id-links');
   root.append(p.panel);
-  const by = new Map();
-  links.forEach((r) => {
-    const k = [sourceLabel(r.canonical_platform), sourceLabel(r.alias_platform)].sort().join(' – ');
-    by.set(k, (by.get(k) || 0) + 1);
+  const LISTS = [
+    ['all', 'All', () => true],
+    ['pages', 'Driver pages only', (r) => r.in_totals === false],
+    ['auto', 'Automatic, seen by nobody', (r) => r.automatic && !r.confirmed_at],
+    ['anon', 'Reviewer not recorded', (r) => r.confirmed_at && !r.confirmed_by],
+  ].map(([k, label, is]) => ({ k, label, is, n: links.filter(is).length })).filter((x) => x.k === 'all' || x.n);
+  let list = 'all';
+  let text = '';
+  const chips = el('div', 'chips');
+  LISTS.forEach((l) => {
+    const b = el('button', 'chip', `${l.label} ${fmt(l.n)}`);
+    b.type = 'button'; b.dataset.v = l.k;
+    b.onclick = () => { list = l.k; draw(); };
+    chips.append(b);
   });
+  const bar = el('div', 'toolbar', '<input type="search" aria-label="Find a driver" placeholder="Find a name or a platform">');
+  bar.querySelector('input').oninput = (e) => { text = squash(e.target.value); draw(); };
+  const box = el('div');
+  p.body.append(chips, bar, box);
+  const COLS = [
+    { label: 'Driver', key: 'canonical_name', render: (r) => entity('driver', r.canonical_ext_id, r.canonical_name || 'Open driver') },
+    { label: 'Records joined', key: 'alias_name', sortValue: (r) => pairAcross(r.canonical_platform, r.alias_platform), render: records },
+    { label: 'Evidence', key: 'basis', sortValue: (r) => whyOf(r).short, render: evidence },
+    { label: 'One driver in the totals?', key: 'in_totals', sortValue: (r) => (r.in_totals ? 1 : 0),
+      render: (r) => (r.in_totals ? 'Yes' : pill('Driver pages only', 'warn', 'The money and trip totals count these two records as two drivers until an admin adds the pair')) },
+    { label: 'Confirmed', key: 'confirmed_at', render: confirmed },
+  ];
+  function draw() {
+    chips.querySelectorAll('.chip').forEach((b) => { b.classList.toggle('on', b.dataset.v === list); b.setAttribute('aria-pressed', String(b.dataset.v === list)); });
+    const is = LISTS.find((l) => l.k === list).is;
+    const rows = links.filter(is).filter((r) => !text
+      || squash([r.canonical_name, r.alias_name, pairAcross(r.canonical_platform, r.alias_platform)].join(' ')).includes(text));
+    box.innerHTML = '';
+    if (!rows.length) { box.append(note('No merged pair matches.')); return; }
+    const inT = rows.filter((r) => r.in_totals).length;
+    foldRows(box, tableFrom(rows, COLS, { sortable: true, sortId: 'idlink', cards: true, cardLead: 'canonical_name',
+      foot: { canonical_name: `<b>${esc(countOf(rows.length, 'pair'))}</b>`, in_totals: `<b>${fmt(inT)} yes</b>, ${fmt(rows.length - inT)} no` } }),
+    { shown: 12, total: rows.length, noun: 'pair', key: 'id-links' });
+  }
+  draw();
+}
+
+function across(root, links) {
+  const p = panel('Which platforms the pairs join', 'Merged pairs by the platforms of their two records', 'id-pairs');
+  root.append(p.panel);
+  const by = new Map();
+  links.forEach((r) => { const k = pairAcross(r.canonical_platform, r.alias_platform); by.set(k, (by.get(k) || 0) + 1); });
   const box = el('div'); p.body.append(box);
   hbars(box, [...by.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })), { signed: false, color: '--mk-fill' });
 }
-/* When each link was first found, a column a day; the part in every total
-   drawn over the whole. */
-function identityFound(root, links) {
-  const p = panel('When each link was first found', 'Links by the day the rule first proposed them; the solid part is in every total', 'id-found');
+
+function refused(root, rejected) {
+  if (!rejected.length) return;
+  const p = panel('Ruled two drivers', 'Pairs that were proposed and somebody refused; they are never joined again', 'id-refused');
+  p.body.append(tableFrom(rejected, [
+    { label: 'Driver', key: 'canonical_name', render: (r) => entity('driver', r.canonical_ext_id, r.canonical_name || 'Open driver') },
+    { label: 'The two records', key: 'alias_name', render: records },
+    { label: 'Why not', key: 'rejected_reason', render: (r) => (r.rejected_reason ? esc(r.rejected_reason) : '<span class="dim">no reason recorded</span>') },
+    { label: 'Evidence', key: 'basis', sortValue: (r) => whyOf(r).short, render: evidence },
+    { label: 'Refused', key: 'rejected_at', sortValue: (r) => r.rejected_at || null,
+      render: (r) => (r.rejected_at ? esc(dateStr(r.rejected_at)) : '<span class="dim">date not recorded</span>') },
+  ], { sortable: true, sortId: 'idrej', cards: true, cardLead: 'canonical_name' }));
   root.append(p.panel);
-  const days = new Map();
-  links.forEach((r) => { const d = String(r.first_seen_at || '').slice(0, 10); if (!d) return;
-    const x = days.get(d) || { total: 0, promoted: 0 }; x.total++; if (r.promoted) x.promoted++; days.set(d, x); });
-  const undated = links.filter((r) => !r.first_seen_at).length;
-  if (!days.size) { p.body.append(note('No link carries the day it was first found.')); return; }
-  const box = el('div'); p.body.append(box);
-  gapBars(box, [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, x]) => ({ d, ...x })),
-    { x: 'd', y: 'promoted', label: 'in every total', secondary: 'total', secondaryLabel: 'found', inProgress: false,
-      aria: 'Identity links by the day they were first found' });
-  if (undated) p.body.append(el('p', 'cap', `${countOf(undated, 'link')} carry no first-found day and are not drawn.`));
 }
-function identityAbsence(root, d, links) {
-  const confirmed = links.filter((r) => r.confirmed_at);
-  const anon = confirmed.filter((r) => !r.confirmed_by).length;
-  const absHost = el('div'); root.append(absHost);
-  absenceBand(absHost, [
-    { label: 'A name on a confirmation', hl: anon > 0, fig: anon ? `${fmt(anon)} of ${fmt(confirmed.length)}` : null,
-      none: confirmed.length ? 'Every one named' : 'None confirmed',
-      why: anon ? 'These links carry the time somebody confirmed them and no name: they were confirmed before sign-in existed, or by a visitor who was not signed in, so nobody can say who. A signed-in person\u2019s confirmation carries their name.' : confirmed.length ? 'Every confirmation names who made it.' : 'Nobody has confirmed a link yet.' },
-    { label: 'What the rule can see', fig: null, none: 'See the note', why: d.reach_note || 'The rule sees only accounts that carry a phone number.' },
-    { label: 'Where a link applies', fig: null, none: 'See the note', why: d.applies_note || 'A link folds the driver pages; only a promoted link folds the totals.' },
+
+function absences(root, d, links) {
+  const done = links.filter((r) => r.confirmed_at);
+  const anon = done.filter((r) => !r.confirmed_by).length;
+  const host = el('div'); root.append(host);
+  absenceBand(host, [
+    { label: 'Who confirmed a pair', hl: anon > 0, fig: anon ? `${fmt(anon)} of ${fmt(done.length)}` : null,
+      none: done.length ? 'Every one named' : 'None confirmed',
+      why: anon ? `${plural(anon, 'This confirmation has', 'These confirmations have')} a date and no name: made before sign-in existed, or by somebody not signed in. A confirmation made while signed in carries the name.`
+        : done.length ? 'Every confirmation names who made it.' : 'Nobody has confirmed a pair yet.' },
+    { label: 'What the automatic match can see', fig: null, none: 'See the note', why: d.reach_note || 'It sees only accounts that carry a phone number.' },
+    { label: 'Where a merge counts', fig: null, none: 'See the note', why: d.applies_note || 'A merge joins the driver pages at once, and the totals after an admin applies it.' },
   ]);
-  pageFoot({ colophon: ['identity links', `${fmt(links.length)} pairs`] }, root);
+  pageFoot({ colophon: ['merged records', `${fmt(links.length)} pairs`] }, root);
 }
