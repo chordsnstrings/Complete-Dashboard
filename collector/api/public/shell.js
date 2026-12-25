@@ -266,7 +266,7 @@ export const APPLIES_WHY = {
   vehicle: 'it answers for this car on every channel',
   property: 'it answers for this property on every channel',
   coverage: 'what it reads is not split by channel or fleet yet',
-  charging: 'an advance is recorded against a person, not a channel',
+  charging: 'a charging session belongs to a car and a wallet, not to a booking platform',
 };
 
 export function appliesSentence(view = state.view) {

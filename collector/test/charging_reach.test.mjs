@@ -54,8 +54,8 @@ const { dayMonth } = await import('../api/public/tz.js');
     JSON.stringify(a && [a.from, a.to]));
   check('…its figures are that answer\'s: cars charged, worked with no PowerDrive charge, charges on no car',
     a && new RegExp(`Cars charged, ${dayMonth(a.from)}\\s*${a.totals.cars_charged}`).test(t)
-    && new RegExp(`Worked, no PowerDrive charge\\s*${a.totals.cars_worked_never_charged}`).test(t)
-    && new RegExp(`On no car\\s*${a.totals.off_car}`).test(t), t.slice(0, 500));
+    && new RegExp(`Cars worked with no session\\s*${a.totals.cars_worked_never_charged}`).test(t)
+    && new RegExp(`Not linked to a car\\s*${a.totals.off_car}`).test(t), t.slice(0, 500));
   await ctx.close();
 }
 /* Found on production 2026-12-14, the day 61 wallets were confirmed: "On no
@@ -68,7 +68,7 @@ const { dayMonth } = await import('../api/public/tz.js');
   await page.waitForSelector('[data-panel="charging-yesterday"] .kpi', { timeout: 20000 }).catch(() => {});
   const t = await page.evaluate(() => (document.querySelector('[data-panel="charging-yesterday"]')?.textContent || '').replace(/\s+/g, ' '));
   check('…the charges on no car give every reason with its count, so they add up',
-    /On no car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
+    /Not linked to a car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
   await ctx.close();
 }
 

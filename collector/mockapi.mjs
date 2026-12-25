@@ -9624,25 +9624,29 @@ app.get('/api/charging/review', (_req, r) => r.set('Cache-Control', 'private, no
       yc_name: 'Driver Six', yc_phone: '•••••••902', yc_fleet_group: 'egari', our_name: drivers[6] },
   ],
   unplaced: [{ yc_user_id: 'yc-u1', yc_name: 'Unplaced Customer', yc_phone: '•••••••557', yc_fleet_group: 'ecofleet', stranded: false }] }));
+/* DERIVED FROM THE CAR-DAYS BELOW (2026-12-25). The real route and the real
+   day-by-day route read one table over one window, so their cars, sessions and
+   amounts are the same rows. Here they were two made-up lists, 25 sessions over
+   three cars beside 90 over five, on one page. */
 app.get('/api/charging/sessions', (req, r) => {
-  const to = String(req.query.to || dayISO(0)).slice(0, 10);
-  const from = String(req.query.from || dayISO(29)).slice(0, 10);
-  const vehicles = [
-    { plate: plates[0], charges: 11, kwh: 412.6, cost: 297.07, minutes: 618, last_at: new Date(Date.now() - 9e6).toISOString(), drivers: 2,
-      basis: { session_plate: 2, only_car: 8, nearest_trip: 1 } },
-    { plate: plates[1], charges: 7, kwh: 266.1, cost: 191.59, minutes: 402, last_at: new Date(Date.now() - 18e6).toISOString(), drivers: 1,
-      basis: { session_plate: 0, only_car: 7, nearest_trip: 0 } },
-    { plate: plates[2], charges: 4, kwh: 150.2, cost: 108.14, minutes: 240, last_at: new Date(Date.now() - 27e6).toISOString(), drivers: 1,
-      basis: { session_plate: 0, only_car: 1, nearest_trip: 3 } },
-  ];
-  r.json({ from, to, ...PD_SYNC(), why: null, currency: 'AED',
-    totals: { sessions: 27, charges: 25, no_energy: 2, energy_unknown: 0, kwh: 913.4, cost: 657.65, cost_unknown: 0, on_a_car: 22,
-      basis: { session_plate: 2, only_car: 16, nearest_trip: 4, no_trip: 2, no_link: 1, not_yet: 0 } },
+  const d = pdCarDays(req.query);
+  const sum = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0), c2 = (v) => Math.round(v * 100) / 100, k1 = (v) => Math.round(v * 10) / 10;
+  const basisOf = (xs) => ({ session_plate: xs.reduce((a, x) => a + x.basis.session_plate, 0), only_car: xs.reduce((a, x) => a + x.basis.only_car, 0),
+    nearest_trip: xs.reduce((a, x) => a + x.basis.nearest_trip, 0) });
+  const of = (p) => d.rows.filter((x) => x.plate === p);
+  const vehicles = d.cars.filter((v) => v.charges).map((v) => ({ plate: v.plate, charges: v.charges, kwh: v.kwh, cost: v.cost, minutes: v.minutes, last_at: v.last_at,
+    drivers: 1, basis: basisOf(of(v.plate)) }));
+  const t = d.totals, off = d.off_car, offKwh = k1(sum(off, 'kwh')), offCost = c2(offKwh * 1.26);
+  const day = (x) => { const on = d.rows.filter((y) => y.day === x), o = off.find((y) => y.day === x);
+    return { day: x, charges: sum(on, 'charges') + o.charges, kwh: k1(sum(on, 'kwh') + o.kwh), cost: c2(sum(on, 'cost') + o.kwh * 1.26) }; };
+  const sessions = t.charges + t.off_car;
+  r.json({ from: d.from, to: d.to, ...PD_SYNC(), why: null, currency: 'AED',
+    totals: { sessions: sessions + t.no_energy, charges: sessions, no_energy: t.no_energy, energy_unknown: 0, kwh: k1(t.kwh + offKwh), cost: c2((t.cost || 0) + offCost), cost_unknown: 0,
+      on_a_car: t.charges, basis: { ...basisOf(d.rows), ...t.off_car_reasons } },
     vehicles,
-    drivers: [0, 1, 2].map((i) => ({ person_id: String(100 + i), name: drivers[i], charges: 9 - i * 2, kwh: 330 - i * 60, cost: 238 - i * 43,
-      last_at: new Date(Date.now() - (i + 1) * 9e6).toISOString(), cars: i ? 1 : 2 })),
-    days: [0, 1, 2, 3].map((d) => ({ day: dayISO(d), charges: 6 - d, kwh: 220 - d * 30, cost: 158 - d * 21 })),
-    sites: [{ site: 'Al Quoz Hub', charges: 14, kwh: 520.3 }, { site: 'Marina Mall P2', charges: 11, kwh: 393.1 }], sites_total: 2 });
+    drivers: vehicles.map((v) => { const i = plates.indexOf(v.plate); return { person_id: String(100 + i), name: drivers[i], charges: v.charges, kwh: v.kwh, cost: v.cost, last_at: v.last_at, cars: 1 }; }),
+    days: d.days.map(day), sites: [{ site: 'Al Quoz Hub', charges: Math.ceil(sessions / 2), kwh: k1((t.kwh + offKwh) / 2) },
+      { site: 'Marina Mall P2', charges: Math.floor(sessions / 2), kwh: k1((t.kwh + offKwh) / 2) }], sites_total: 2 });
 });
 /* Card-machine payments (api/card_routes.js, FIX-STATUS CARD-1): person 401
    has three payments on two terminals, one a chargeback; anyone else has no
@@ -9742,11 +9746,11 @@ app.get('/api/charging/vehicle', (req, r) => {
    never charged at PowerDrive, a sixth charged once on a day it took no
    booking; one charge in four with no battery reading; charges on no car
    each day, by reason. Synthetic plates and names only. */
-app.get('/api/charging/car-days', (req, r) => {
-  const plate = req.query.plate ? String(req.query.plate).toUpperCase() : null;
-  let to = String(req.query.to || dayISO(0)).slice(0, 10);
+const pdCarDays = (query) => {
+  const plate = query.plate ? String(query.plate).toUpperCase() : null;
+  let to = String(query.to || dayISO(0)).slice(0, 10);
   if (to > dayISO(0)) to = dayISO(0);
-  const asked = String(req.query.from || dayISO(29)).slice(0, 10);
+  const asked = String(query.from || dayISO(29)).slice(0, 10);
   const span = Math.round((Date.parse(to) - Date.parse(asked)) / 864e5) + 1;
   const capped = span > 62 ? { asked_from: asked, max_days: 62 } : null;
   const from = capped ? new Date(Date.parse(to) - 61 * 864e5).toISOString().slice(0, 10) : asked;
@@ -9767,7 +9771,8 @@ app.get('/api/charging/car-days', (req, r) => {
           soc_min: (di + ci) % 4 === 1 ? null : 14 + ((di * 7 + ci * 11) % 50), soc_known: (di + ci) % 4 === 1 ? 0 : charges,
           soc_low: (di + ci) % 4 !== 1 && 14 + ((di * 7 + ci * 11) % 50) < 20 ? 1 : 0,
           sites: [ci % 2 ? 'Marina Mall P2' : 'Al Quoz Hub'], drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], person_id: String(401 + ci) }], unnamed: 0,
-          basis: { session_plate: ci === 5 ? charges : 0, only_car: ci === 5 ? 0 : charges, nearest_trip: 0 }, trips, km: trips ? trips * 14 : null });
+          basis: ci === 5 ? { session_plate: charges, only_car: 0, nearest_trip: 0 } : ci === 0 && di % 5 === 0 ? { session_plate: 0, only_car: 0, nearest_trip: charges }
+            : { session_plate: 0, only_car: charges, nearest_trip: 0 }, trips, km: trips ? trips * 14 : null });
       } else if (trips) worked.push({ day, plate: p, fleet_id: ci % 3 === 2 ? 'egari' : 'ecosine', trips, km: trips * 14, drivers: [drivers[ci]], driver_refs: [{ name: drivers[ci], id: `u-${ci}` }] });
     });
   });
@@ -9782,7 +9787,7 @@ app.get('/api/charging/car-days', (req, r) => {
   }).filter((c) => c.charges || c.days_worked).sort((a, b) => b.charges - a.charges || b.days_worked - a.days_worked);
   const off = plate ? null : days.map((day, di) => ({ day, charges: 3 + (di % 3), kwh: (3 + (di % 3)) * 22.4, no_link: 2 + (di % 3), no_trip: 1, not_yet: 0 }));
   const s = (xs, k) => xs.reduce((a, x) => a + (x[k] || 0), 0);
-  r.set('Cache-Control', 'private, no-store').json({ plate, from, to, capped, ...PD_SYNC(), why: null, currency: 'AED',
+  return { plate, from, to, capped, ...PD_SYNC(), why: null, currency: 'AED',
     today: dayISO(0), today_partial: to >= dayISO(0), read_through: new Date(Date.now() - 25 * 6e4).toISOString(), days,
     totals: { charges: s(rows, 'charges'), kwh: Math.round(s(rows, 'kwh') * 10) / 10, cost: rows.length ? Math.round(s(rows, 'cost') * 100) / 100 : null,
       cost_unknown: 0, minutes: s(rows, 'minutes'), car_days: rows.length, soc_known: s(rows, 'soc_known'), soc_low: s(rows, 'soc_low'),
@@ -9791,8 +9796,9 @@ app.get('/api/charging/car-days', (req, r) => {
       worked_car_days: rows.filter((x) => x.trips).length + worked.length, worked_car_days_charged: rows.filter((x) => x.trips).length,
       charged_without_booking: rows.filter((x) => !x.trips).length, off_car: off ? s(off, 'charges') : null,
       off_car_reasons: off ? { no_link: s(off, 'no_link'), no_trip: s(off, 'no_trip'), not_yet: s(off, 'not_yet') } : null, no_energy: plate ? 1 : 9 },
-    cars, rows, worked_only: worked, off_car: off });
-});
+    cars, rows, worked_only: worked, off_car: off };
+};
+app.get('/api/charging/car-days', (req, r) => r.set('Cache-Control', 'private, no-store').json(pdCarDays(req.query)));
 
 /* GET /api/airport (api/airport_routes.js): thirty collected UTC days at
    both airports from the real 2026-11-15 lists; today not yet published, its

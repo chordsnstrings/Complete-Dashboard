@@ -13,11 +13,11 @@
      · provenance.js feedRows giving a sum to a feed that repeats its days:
        check 9;
      · where_money_routes.js counting a fleet and a day as a day: check 12;
-     · a feed taken out of feeds.js: check 10. */
+     · a feed taken out of statement_feeds.js: check 10. */
 import { readFileSync } from 'node:fs';
 import { byFeed, kindSum, replacedBy } from '../api/public/receipts.js';
 import { trail, feedRows, termOf } from '../api/public/provenance.js';
-import { feedOf, KIND, ledgerName } from '../api/public/feeds.js';
+import { feedOf, KIND, ledgerName } from '../api/public/statement_feeds.js';
 import { T } from '../api/public/terms.js';
 import { assembleWhere } from '../api/where_money_routes.js';
 

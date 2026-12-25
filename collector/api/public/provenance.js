@@ -19,7 +19,7 @@
    TWO LISTS OF ONE THING, IN CODE NAMES. Ranked bars of amounts that "are never
    added", used against unused by ink against grey alone, then the same feeds
    again in two tables with one sixty-word reason four times over. One table: a
-   row a feed, Used? in a word, the reason in a few. The names are feeds.js.
+   row a feed, Used? in a word, the reason in a few. The names are statement_feeds.js.
 
    A FEED WITH NO SUM HAS NO AMOUNT. "AED 1,516,873.86 returned" by Uber's daily
    earnings report held most days twice, once in the week and once alone; the
@@ -31,7 +31,7 @@ import { q, href, windowLabel } from './data.js';
 import { T } from './terms.js';
 import { incomeLines, awaiting, platformName, fleetName } from './finlines.js';
 import { lineName } from './uber_lines.js';
-import { KIND, kindName, feedOf, feedName, ledgerName, noSum } from './feeds.js';
+import { KIND, kindName, feedOf, feedName, ledgerName, noSum } from './statement_feeds.js';
 
 const num = (v) => (v == null ? null : Number(v));
 const r2 = (v) => Math.round(v * 100) / 100;

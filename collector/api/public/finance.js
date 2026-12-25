@@ -32,7 +32,7 @@ import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
-import { ledgerName } from './feeds.js';
+import { ledgerName } from './statement_feeds.js';
 import { incomeLines, cashLines, platformTable, basisList, fromIncome, weekOnWeek, uberLines, awaiting, bounded, platformName } from './finlines.js';
 
 const sentence = (s) => { const t = String(s || ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };

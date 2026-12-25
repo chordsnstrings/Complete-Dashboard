@@ -10,7 +10,8 @@
      · uberLines: `rows.filter((c) => c.amount != null)` → `rows`: check 3;
      · uberLines: a parent AND its parts added (tree.total → the sum of every
        line): check 1;
-     · cashLines: the part values printed without their sign: check 5;
+     · cashLines: the places printed without their sign: check 5b (check 5
+       passed: its places are all above nothing, so 5b was added);
      · a <form> put back on where.js, and "paid into the bank" on
        payouts.js: the last two checks. */
 import { readFileSync } from 'node:fs';
@@ -48,6 +49,8 @@ const w = assembleWhere({ from: '2026-12-07', to: '2026-12-08', today: '2026-12-
   const total = lines.find((l) => l.kind === 'total');
   check('5. the places in bold add up to Net Revenue, and to the answer’s own', close(subs.reduce((a, l) => a + (num(l.value) || 0), 0), num(total.value)) && close(num(total.value), w.top.earned),
     JSON.stringify(lines.map((l) => [l.kind, l.label, l.value, l.na])));
+  const minus = cashLines({ places: [{ key: 'bank', label: 'Settled', value: 100 }, { key: 'unexplained', label: 'Not explained', value: -7 }], check: { cash_advanced: 3 }, top: { earned: 90 } });
+  check('5b. a place below nothing, and what is taken off, keep their minus', close(minus.filter((l) => l.kind !== 'total').reduce((a, l) => a + (num(l.value) || 0), 0), 90), JSON.stringify(minus.map((l) => l.value)));
   check('6. a part not measured prints its reason and no figure', lines.filter((l) => l.na).every((l) => l.value == null && l.na.length > 10));
   check('7. it says no bank statement is read', lines.some((l) => l.label === 'Bank statement' && /not read by FleetMirror/.test(l.na)));
   check('8. AT MOST and AT LEAST are on the figure', bounded({ value: 5, at_most: true }) === 'at most AED 5.00' && bounded({ value: 5, at_least: true }) === 'at least AED 5.00');
@@ -69,7 +72,7 @@ const SEVEN = ['finance.js', 'where.js', 'provenance.js', 'receipts.js', 'reconc
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
 for (const f of SEVEN) {
   const t = src(f);
-  check(`${f}: no form on the page, and nothing is posted from it`, !/el\('(form|textarea)'|<form|depositForm|apiPost|method:\s*'POST'/.test(t));
+  check(`${f}: no form on the page, and nothing is posted from it`, !/el\('(form|textarea)'|<form|entryForm|depositForm|drawReview|apiPost|method:\s*'POST'/.test(t));
   check(`${f}: no claim that a bank was checked`, !/(reached|into|in|to) the (fleet’s |fleet's )?bank\b(?! statement)/i.test(t), (t.match(/.{40}(reached|into|in|to) the (fleet’s |fleet's )?bank\b(?! statement).{20}/i) || [])[0]);
 }
 

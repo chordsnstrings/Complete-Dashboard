@@ -26,7 +26,7 @@
    November. The page showed it as the arrival whenever there were two of them.
    When a statement arrived is not kept, so it is a dash with that reason.
 
-   THE STORE'S WORDS. "uber graphql breakdown · payout": feeds.js names them.
+   THE STORE'S WORDS. "uber graphql breakdown · payout": statement_feeds.js names them.
 
    What has not changed: a week is never divided into days (nobody measured the
    days), a period belongs to the month it ends in, and where two statements
@@ -38,7 +38,7 @@ import { fmt, empty, pairBars } from './charts.js';
 import { q, href, windowLabel } from './data.js';
 import { dubaiDay } from './tz.js';
 import { fleetName } from './finlines.js';
-import { KIND, kindName, feedOf, feedName, noSum, NO_SUM } from './feeds.js';
+import { KIND, kindName, feedOf, feedName, noSum, NO_SUM } from './statement_feeds.js';
 
 const FIRST = typeof innerWidth === 'number' && innerWidth < 560 ? 8 : 20;
 const ORDER = ['fare', 'payout', 'component', 'ledger', 'statement'];

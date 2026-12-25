@@ -186,66 +186,48 @@ if (want('advances')) {
 /* ══ #charging ═══════════════════════════════════════════════════════════ */
 if (want('charging')) {
   console.log('\n#charging');
+  /* REBUILT 2026-12-25 (UI audit, charging 1–12): the page leads with what the
+     charging cost, not with a register nobody has ever written in; it holds no
+     form; and the wallets waiting for a person are a count and a link. The old
+     section pinned "Advanced over …" as the hero, the "Both sides of this
+     reconciliation" bars and four cells about a token. */
   const { ctx, page, answer } = await open('arkiv', 'charging');
   const s = await shape(page);
-  const reg = answer('/api/ledger/entries');
-  const n = answer('/api/ledger/people').people.filter((p) => p.name).length;
-  const r = await page.evaluate(() => ({
-    note: document.querySelector('.cband .sechd-note')?.textContent.trim() || '',
-    span: document.querySelector('.cband .ch-span')?.textContent || '',
-    sides: [...document.querySelectorAll('[data-panel="charging-sides"] .hb')].map((h) => [h.querySelector('.k').textContent,
-      h.querySelector('.fill').className, h.querySelector('.v').textContent.trim()]),
-    gapPanel: !!document.querySelector('[data-panel="charging-gap"]'),
-    supply: !!document.querySelector('.absband a[href^="#supply"]'),
-  }));
-  /* PowerDrive's panels sit straight under the 00 band (2026-11-03): the
-     wallets, the review queue, charging by car, and since 2026-12-14 every
-     car's charging day by day (CCD) — then the register. */
-  check('the order: 00, yesterday, the four PowerDrive panels, Record one, Who has had what, Every entry, both sides, † — the gap panel became the band',
-    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Charging yesterday', 'Charging wallets — PowerDrive', 'Wallets to confirm', 'Charging by car — PowerDrive',
-      'Charging by car, day by day — PowerDrive', 'Record one', 'Who has had what', 'Every entry, most recent first',
-      'Both sides of this reconciliation', '† What this page does not know']) && !r.gapPanel, JSON.stringify(s.heads));
-  check('the window claimed is the window the register ANSWERED — here the whole record, said so in the head, the hero and a caption',
-    reg.from == null && reg.to == null && r.note === 'The whole record' && s.hero === 'Advanced over the whole record'
-    && /answered over the whole record/.test(r.span), JSON.stringify([r.note, s.hero, r.span]));
-  check('the hero is the register\'s own total', s.values[s.hero] === aed(reg.totals.advance), s.values[s.hero]);
-  check('drivers with one, over everyone the form can point at', s.values['Drivers with one'] === `${reg.by_person.length} of ${n}`, s.values['Drivers with one']);
-  /* With PowerDrive read (the mock's 25 charges), the meter tile is a COUNT
-     that says it is not reconciled — never a claim that the advances were
-     checked. The absent branch is the scenario below, PowerDrive unread. */
-  const pd = answer('/api/charging/sessions');
-  check('PowerDrive read: the meter tile counts its charges and says they are read, not reconciled',
-    s.values['PowerDrive charges, to check it against'] === String(pd.totals.charges) && !('A meter to check it against' in s.na)
-    && /not yet reconciled/.test(s.subs['PowerDrive charges, to check it against'] || ''), JSON.stringify([s.values, s.subs]));
-  check('both sides: the form\'s people, the ones with an advance, and the drivers with a PowerDrive charge as a FILLED bar',
-    r.sides.length === 3 && !/hb-outline/.test(r.sides[2][1]) && r.sides[2][2] === String(pd.drivers.length)
-    && r.sides[1][2] === String(reg.by_person.length), JSON.stringify(r.sides));
-  check('the † band keeps every bullet and the Supply link', s.abs.length === 4 && r.supply
-    && /dx\/charging\/history/.test(s.abs[0].why) && /2026-09-10/.test(s.abs[1].why) && /VEHICLE/.test(s.abs[2].why)
-    && /AREA NAME/.test(s.abs[3].why), JSON.stringify(s.abs.map((a) => a.label)));
+  const reg = answer('/api/ledger/entries'), pd = answer('/api/charging/sessions'), w = answer('/api/charging/wallets');
+  check('the order: 00, whose cost, yesterday, by car, day by day, wallets, advances, †',
+    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Whose cost it is', 'Charging yesterday', 'Cost by car', 'Every car, day by day',
+      'PowerDrive wallets', 'Charging advances to drivers', '† What this page does not know']), JSON.stringify(s.heads));
+  check('the hero is the charging cost, the sessions route\'s own total', s.hero === 'Charging cost' && s.values[s.hero] === aed(pd.totals.cost), JSON.stringify([s.hero, s.values[s.hero]]));
+  check('…with the energy, the price of a kWh and the cars', /kWh$/.test(s.values.Energy) && s.values['Cost per kWh'] === aed(Math.round(pd.totals.cost / pd.totals.kwh * 100) / 100)
+    && s.values['Cars charged'] === String(pd.vehicles.length), JSON.stringify(s.values));
+  const cost = await txt(page, '[data-panel="charging-cost"]');
+  check('who paid is not split, and the page says so beside the whole amount, "at most" as the Income Statement has it',
+    /Paid by the company\s*—\s*not split/.test(cost) && /Paid by drivers from their own wallets\s*—\s*not split/.test(cost)
+    && cost.includes(`at most ${aed(pd.totals.cost)}`), cost.slice(0, 500));
+  const adv = await txt(page, '[data-panel="charging-advances"]');
+  check('the charging advances are the register\'s own total, over the dates it ANSWERED: here all time',
+    reg.from == null && reg.to == null && adv.includes(aed(reg.totals.advance)) && /all time, typed by hand/.test(adv), adv.slice(0, 300));
+  check('no form and no matching queue on a report: a link to each',
+    await page.evaluate(() => !document.querySelector('#view .depform, #view form, #view [data-panel="charging-review"]')
+      && !!document.querySelector('[data-panel="charging-advances"] a[href^="#advance"]') && !!document.querySelector('[data-panel="charging-wallets"] a[href^="#same-person"]')));
+  const wal = await txt(page, '[data-panel="charging-wallets"]');
+  check('…and the count of wallets waiting is the wallets route\'s', new RegExp(`Wallet matches to confirm\\s*${w.totals.review + w.totals.unplaced}`).test(wal), wal.slice(0, 500));
+  check('the † band says what is missing in plain words: no address, no script, no token', s.abs.length === 4
+    && JSON.stringify(s.abs.map((x) => x.label)) === JSON.stringify(['Who paid for each session', 'Charging on other networks', 'Advances matched to sessions', 'Idle hours at charging sites'])
+    && !/\/api\/|\.mjs|HTML 403|OAuth|egress|token/i.test(s.abs.map((x) => x.why).join(' ')), JSON.stringify(s.abs));
   await ctx.close();
-  /* A window with no charging row: the hero is ABSENT, and the window the
-     answer covers is the one named. */
-  /* …and PowerDrive not read yet (the state production starts in): the
-     meter is ABSENT with the route's own reason, the third bar an OUTLINE. */
+  /* PowerDrive not read yet, and a register with no row in its dates. */
   const unread = 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).';
   const e = await open('arkiv', 'charging', { fixtures: { '/api/ledger/entries': (_q, real) => ({ ...real, from: '2026-09-01',
     to: '2026-09-24', entries: [], by_person: [], totals: { ...real.totals, rows: 0, advance: null } }),
   '/api/charging/sessions': (_q, real) => ({ ...real, customers: 0, why: unread }),
-  '/api/charging/wallets': (_q, real) => ({ ...real, customers: 0, why: unread }),
-  '/api/charging/review': (_q, real) => ({ ...real, customers: 0, why: unread, review: [], unplaced: [] }) } });
-  const es = await shape(e.page);
-  check('an empty window: the hero is ABSENT with "no record, not a measured nought", over the dates answered',
-    es.hero === 'Advanced over 2026-09-01 to 2026-09-24' && /no record, not a measured nought/.test(es.na[es.hero] || ''), JSON.stringify([es.hero, es.na]));
-  const who = await txt(e.page, '[data-panel="charging-people"]');
-  check('…and "who has had what" names the same dates, not the control bar\'s label', /over 2026-09-01 to 2026-09-24/.test(who)
-    && !/This month/.test(who), who);
-  check('PowerDrive unread: a meter to check it against is ABSENT with the route\'s reason, not a nought',
-    (es.na['A meter to check it against'] || '').includes('none read — PowerDrive has not been read yet'), JSON.stringify(es.na));
-  const eSides = await e.page.evaluate(() => [...document.querySelectorAll('[data-panel="charging-sides"] .hb')].map((h) => h.querySelector('.fill').className));
-  check('…the third bar is the OUTLINE, and the wallets panel says why instead of drawing AED 0',
-    /hb-outline/.test(eSides[2] || '') && (await txt(e.page, '[data-panel="charging-wallets"]')).includes('has not been read yet')
-    && !/AED 0\.00/.test(await txt(e.page, '[data-panel="charging-wallets"]')), JSON.stringify(eSides));
+  '/api/charging/car-days': (_q, real) => ({ ...real, customers: 0, why: unread }),
+  '/api/charging/wallets': (_q, real) => ({ ...real, customers: 0, why: unread }) } });
+  const none = await txt(e.page, '[data-panel="charging-advances"]');
+  check('an empty register is one sentence over the dates it answered: no record, not AED 0',
+    /No charging advance is recorded, 1 Sep 2026 to 24 Sep 2026/.test(none) && /no record, not AED 0/.test(none) && !/AED 0\.00/.test(none), none);
+  const parts = await Promise.all(['.cband', '[data-panel="charging-cost"]', '[data-panel="charging-cars"]', '[data-panel="charging-car-days"]', '[data-panel="charging-wallets"]'].map((x) => txt(e.page, x)));
+  check('PowerDrive unread: every panel gives the route\'s reason and no amount', parts.every((t) => t.includes('has not been read yet') && !/AED [0-9]/.test(t)), JSON.stringify(parts.map((x) => x.slice(0, 120))));
   await e.ctx.close();
   /* The Classic screen was removed (2026-12-25): its old-skin check went
      with it — no browser can reach that page now. */
