@@ -86,10 +86,11 @@ import { resolvePerson, personKey } from './ledger_person.js';
 /* One answer to "who is this", read from the table src/persons.js builds. */
 import { personMap } from './person_map.js';
 import { aedText } from '../src/util.js';
-import { cardNet, applyCardNet, dubaiToday, NET_FROM } from '../src/card_notes.js';
+import { cardNet, applyCardNet, dubaiToday, daysBack, NET_FROM } from '../src/card_notes.js';
 import { isPeriod, periodWindow } from './window.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { advanceBook, overLimit } from './driver_accounts.js';
+import { cashHeld } from './cash_held.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
@@ -1515,6 +1516,16 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         ORDER BY dr.full_name NULLS LAST`, [from, to, onePerson, cutoff]);
 
     const pct = policy ? Number(policy.pct) : null;
+    /* THE CARD PART OF A COUNTED DRIVER'S CASH comes from the one answer
+       (api/cash_held.js): this sum left card-machine payments in, so the same
+       driver held more here than on Cash held by drivers. Nobody counted: no
+       second read. */
+    const asOf = to || dubaiToday();
+    const cardOf = new Map();
+    if (rows.some((r) => r.opening_on != null)) {
+      const { held } = await cashHeld(q, { from: daysBack(asOf, 29), to: asOf });
+      for (const x of held.people) if (x.start_basis === 'count') cardOf.set(Number(x.person_id), x.paid_by_card);
+    }
     const people = rows.map((r) => {
       /* THE ARITHMETIC still needs a number, and the RESPONSE still needs the
          absence. Measured on production 2026-09-22: person 202 has literally
@@ -1547,14 +1558,12 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
       const opening = cashKnown ? Number(r.opening_amount) : null;
       const collected = r.collected_value == null ? 0 : Number(r.collected_value);
       const handed = r.handed_amount == null ? 0 : Number(r.handed_amount);
-      const cash = cashKnown ? round2(opening + collected + handed) : null;
+      const byCard = cashKnown ? (cardOf.get(Number(r.person_id)) || 0) : 0;
+      const cash = cashKnown ? round2(opening + collected + handed - byCard) : null;
       const cashReason = cashKnown ? null
-        : 'no opening cash position has been stated for this person, so how much fare cash '
-          + 'they are holding is unknown. It is not zero, and it cannot be derived: '
-          + 'driver_statement_day.unremitted is a daily figure, nothing in this database '
-          + 'records a remittance, and only 16.3% of that ledger can be joined to a person by '
-          + 'id at all (measured 2026-09-21). The accounts team states the position and the '
-          + 'date it is as of; everything after that date is counted from here.';
+        : 'no opening cash count has been entered for this driver, so what he held before the '
+          + 'fares on record began is not known. It is not zero. Once a count and its date are '
+          + 'entered under Record, everything after that date is added to it.';
 
       /* THE FLOOR, stated rather than implied. Not every cash trip carries a
          price — 74.9% did over seven weeks measured on production — so the
@@ -1636,6 +1645,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
                on the figure needs to know which is in play. */
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
+            paid_by_card_since: round2(byCard),
             handed_in_entries: r.handed_n || 0,
             collected_at_most_trips: atMostN,
             is_at_most: atMostN > 0,

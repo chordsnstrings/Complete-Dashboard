@@ -74,6 +74,15 @@ await entry({ p: two, name: 'Test Driver Two', type: 'cash_advance', dir: 1, boo
 const after = (await get('/api/money/cash-held')).body.people.find((x) => Number(x.person_id) === two);
 check('a corrected hand-in counts for nothing, and neither does the entry that corrects it', after.with_driver === 60 && after.handed_in === 0 && after.advanced === 0 && after.last_hand_in === null, JSON.stringify(after));
 
+/* He is counted: the driver page's exposure read must hold the same fare cash. */
+await entry({ p: one, name: 'Test Driver One', type: 'cash_opening', dir: 1, book: 'cash', amount: 500, on: back(3) });
+await q(`INSERT INTO card_import (id, read_at, rows_read, rows_kept, day_from, day_to, status) VALUES (1, now(), 1, 1, $1, $2, 'ok')`, [back(20), today]);
+await q(`INSERT INTO card_payment (import_id, row_no, txn_day, fleet_id, terminal_id, amount, emirates_id) VALUES (1, 1, $1, 'ecosine', 'T1', 30, '784199000000001')`, [back(2)]);
+await q(`INSERT INTO card_id_link (emirates_id, person_id, decided_by) VALUES ('784199000000001', $1, 'test')`, [one]);
+const c2 = (await get('/api/money/cash-held')).body.people.find((x) => Number(x.person_id) === one);
+const ex = (await get(`/api/ledger/exposure?person_id=${one}`)).body.people[0];
+check('a counted driver holds 500 + 80 − 30 by card − 50 on both reads', c2.with_driver === 500 && c2.paid_by_card === 30 && ex.owes.cash === 500, JSON.stringify([c2.with_driver, ex.owes.cash]));
+
 console.log('\nan "at most" is said with its reasons');
 const ans = cashHeldAnswer({ ...{ from: 'a', to: 'b', filtered: false, people: [], unplaced_cash: 0, unvalued_trips: 0, counted: 0, handins_ever: false, advances_ever: true, value: 0 },
   build: { opening: null, collected: 0, advanced: 0, paid_by_card: null, handed_in: 0, before_window: 0 } }, { card: { absent: 'the sheet was never read' } });
