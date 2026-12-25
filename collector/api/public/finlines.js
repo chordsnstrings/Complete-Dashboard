@@ -111,9 +111,17 @@ export function platformTable(rows, t, { sortId = 'platrev' } = {}) {
   ], { compact: true, sortId, foot: { platform: 'Total', gross: n(t.gross), fee: n(t.fee), _c: pct(share(t.fee, t.gross), 1),
     tips: t.tips == null ? '—' : `${low ? 'at least ' : ''}${n(t.tips)}`, tolls: t.tolls == null ? '—' : `${low ? 'at least ' : ''}${n(t.tolls)}`, refunds: n(t.refunds), net: `<b>${n(t.net)}</b>` } });
 }
-/** How each platform is measured, under its table. */
+/** How each platform is measured, under its table.
+    The first line is about VAT. The audit of 24 Dec 2026 asked for "incl. VAT"
+    beside Gross Revenue; that would be a claim nobody has made. Of the fare
+    lines the four sources send, none carries a VAT part: the VAT they file is
+    on their own fee (Uber's tax_on_service_fee, AED -10,445.47 of the 30 days
+    to 24 Dec; Yango's inside its fee groups, src/driver_tiers.js). So the page
+    says what is held and takes nothing out. */
+export const FARE_VAT = 'No platform states a VAT part inside a fare, so none is taken out. The VAT on a platform’s own fee is inside its commission.';
 export function basisList(rows) {
   const ul = el('ul', 'where-basis');
+  if (rows.length) ul.append(el('li', 'dim', `${esc(T.GROSS_REVENUE)}: ${FARE_VAT}`));
   for (const { platform, b } of rows) {
     if (b.basis) ul.append(el('li', 'dim', `${esc(platformName(platform))}: ${esc(b.basis)}`));
     const why = b.tips_tolls_absent_reason || b.tips_tolls_at_least_reason || b.tolls_absent_reason;

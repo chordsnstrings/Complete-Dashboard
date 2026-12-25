@@ -13,9 +13,10 @@
      · cashLines: the places printed without their sign: check 5b (check 5
        passed: its places are all above nothing, so 5b was added);
      · a <form> put back on where.js, and "paid into the bank" on
-       payouts.js: the last two checks. */
+       payouts.js: the last two checks;
+     · "incl. VAT" put in place of FARE_VAT's sentence: check 9. */
 import { readFileSync } from 'node:fs';
-import { uberLines, cashLines, incomeLines, weekOnWeek, bounded } from '../api/public/finlines.js';
+import { uberLines, cashLines, incomeLines, weekOnWeek, bounded, FARE_VAT } from '../api/public/finlines.js';
 import { assembleWhere } from '../api/where_money_routes.js';
 
 let pass = 0, fail = 0;
@@ -55,6 +56,8 @@ const w = assembleWhere({ from: '2026-12-07', to: '2026-12-08', today: '2026-12-
   check('7. it says no bank statement is read', lines.some((l) => l.label === 'Bank statement' && /not read by FleetMirror/.test(l.na)));
   check('8. AT MOST and AT LEAST are on the figure', bounded({ value: 5, at_most: true }) === 'at most AED 5.00' && bounded({ value: 5, at_least: true }) === 'at least AED 5.00');
 }
+
+check('9. nothing says a fare includes VAT: no platform states it', /No platform states a VAT part inside a fare/.test(FARE_VAT) && !/incl/i.test(FARE_VAT), FARE_VAT);
 
 console.log('\nthe Income Statement');
 {

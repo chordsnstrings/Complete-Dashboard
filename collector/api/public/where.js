@@ -175,7 +175,7 @@ export async function renderWhere(root) {
       { label: 'Handed in', key: 'handed_in', num: true, render: (r) => esc(money(r.handed_in)) },
       { label: 'Cash held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
       { label: 'Holding since', key: 'oldest_open_day', render: (r) => esc(r.oldest_open_day ? dateStr(r.oldest_open_day) : '—') },
-      ...(canRecord ? [{ label: 'Record', key: 'person_id', render: (r) => (r.person_id
+      ...(canRecord ? [{ label: 'Record', render: (r) => (r.person_id
         ? `<a class="lnk where-recv" href="${esc(href('deposits', r.person_id, Number(r.with_driver).toFixed(2)))}">Received</a>` : '') }] : []),
     ], { compact: true, sortable: true, sortId: 'wherecash',
       foot: { name: `All ${countOf(people.length, 'driver')}`, collected: esc(money(add('collected'))), ...(anyAdv ? { advanced: esc(money(add('advanced'))) } : {}),
