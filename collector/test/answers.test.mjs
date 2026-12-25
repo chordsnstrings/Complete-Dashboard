@@ -338,14 +338,32 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: who stopped, who started → their cohorts', J(t.acts.map((a) => a.href)) === J(['#cohort/retention-stopped', '#cohort/retention-started']));
   check('#retention: not enough history → the server’s reason', run('retention', { ok: false, reason: 'Two months of history are needed.' }).absent === 'Two months of history are needed.');
 
-  const rev = { totals: { accounted: 774811.08, bookings: 17965, accounted_bookings: 17000, priced_bookings: 16195 },
-    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965 }, { platform: 'bolt', bookings: 1000, payouts: 5 }] };
+  /* #revenue reads Net Revenue from the Income Statement (2026-12-25); the
+     page hands the rule its three answers and the totals it prints. PROVED BY
+     REVERTING: the rule put back on totals.accounted fails the first check. */
+  const plat = (platform, more = {}) => ({ platform, gross_revenue: 100, net_revenue: 80, ...more });
+  const rev = { totals: { accounted: 774811.08, bookings: 17965 }, sums: { net: 806606.94, settled: 469000, owed: 152665.5 },
+    income: { net_revenue: 806606.94, by_platform: [plat('uber'), plat('yango'), plat('bolt')] },
+    where: { flags: [], platform_places: [{ platform: 'hotel', owed: 0 }] }, silent_platforms: [],
+    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965, fares: 1 }, { platform: 'bolt', bookings: 1000, fares: 5 }] };
   const v = run('revenue', rev);
-  check('#revenue: what is accounted for, over how many bookings, how many carry a fare',
-    v.text === 'AED 774,811.08 is accounted for this month: 17,000 of 17,965 bookings are on a channel whose money we hold, 16,195 with a fare on the trip itself.', v.text);
-  check('…acts: the channel with work and no money, the one paid only by statement', /^Yango reports 965 bookings and no money anywhere/.test(v.acts[0]?.text || '') && v.acts[1]?.href === '#reconcile', J(v.acts));
-  check('#revenue: no money held → absent with why, never "AED 0.00 accounted for"',
-    /No fare and no payout statement covers this month/.test(run('revenue', { totals: { accounted: null, bookings: 5 }, platforms: [] }).absent || ''));
+  check('#revenue: Net Revenue, how many platforms, how much is settled and still owed',
+    v.text === 'Net Revenue is AED 806,606.94 from 3 platforms this month: AED 469,000.00 is settled to the bank and AED 152,665.50 is still owed.', v.text);
+  check('…with nothing missing the box says what was checked', !v.acts.length && /its commission is measured, and no payment is late/.test(v.none || ''), J(v));
+  const gaps = run('revenue', { ...rev, silent_platforms: [{ platform: 'bolt' }],
+    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965 }],
+    income: { ...rev.income, by_platform: [plat('uber'), plat('yango', { net_revenue: null })] },
+    where: { flags: [{ key: 'overdue', text: 'Uber has not paid ecosine AED 5.00, due 21 Dec 2026' }, { key: 'unexplained', text: 'no' }], platform_places: [{ platform: 'hotel', owed: 33750 }] } });
+  check('…acts are the real gaps: a platform with no money, a commission not measured, a late payment, a silent platform, the hotels',
+    /^Yango: 965 bookings with no fare and no statement/.test(gaps.acts[0]?.text || '') && /^Yango: the commission is not measured/.test(gaps.acts[1]?.text || '')
+      && gaps.acts.some((a) => /^Uber has not paid/.test(a.text) && a.href === '#where') && !gaps.acts.some((a) => a.text === 'no'), J(gaps.acts));
+  const hotel = run('revenue', { ...rev, where: { flags: [], platform_places: [{ platform: 'hotel', owed: 33750 }] } });
+  check('…hotels owing is one, and opens where a payment is recorded', hotel.acts[0]?.text === 'Hotels owe AED 33,750.00 for these dates. Record a payment when one arrives' && hotel.acts[0].href === '#where', J(hotel.acts));
+  check('#revenue: settled and owed not shown to the reader → the sentence stops at Net Revenue',
+    run('revenue', { ...rev, where: null, sums: { net: 806606.94 } }).text === 'Net Revenue is AED 806,606.94 from 3 platforms this month.');
+  check('#revenue: not measured → absent with the Income Statement\'s reason, never AED 0.00',
+    run('revenue', { ...rev, sums: { net: null, net_why: 'no Bolt order was received' } }).absent === 'Net Revenue this month is not measured: no Bolt order was received.');
+  check('#revenue: the Income Statement not read → absent with why', /^Net Revenue is not shown: the Income Statement could not be read/.test(run('revenue', { ...rev, income: null, sums: { net: null, net_why: 'the Income Statement could not be read: HTTP 502' } }).absent || ''));
 
   const c = run('compliance', { vExpired: 3, vWeek: 1, dExpired: 144, dWeek: 2, byPerson: true, dNoDate: 0, pConflict: 2 });
   check('#compliance: people with an expired licence, vehicle papers expired, what lapses this week',
@@ -446,10 +464,10 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     && /; 1 more document expires within a week\.$/.test(run('compliance', { vExpired: 1, vWeek: 1, dExpired: 0 }).text || ''));
 
   /* #revenue for the wall screen: bookings as totals only → null here. */
-  const rw = run('revenue', { totals: { accounted: 5000, bookings: null, accounted_bookings: null, priced_bookings: null },
+  const rw = run('revenue', { totals: { bookings: null }, sums: { net: 5000 }, income: { by_platform: [{ platform: 'uber', net_revenue: 5000 }] }, where: {},
     platforms: [{ platform: 'uber', bookings: null }], _withheld: { BK: 'A' } });
-  check('#revenue, bookings withheld: the money is said, the counts are said withheld — never "0 of 0 bookings"',
-    rw.text === 'AED 5,000.00 is accounted for this month; how many bookings that covers is not shown to your role.' && rw.none == null, J(rw));
+  check('#revenue, bookings withheld: the money is said, no platform is judged by its bookings, and the box does not say all is well',
+    rw.text === 'Net Revenue is AED 5,000.00 from 1 platform this month.' && !rw.acts.length && rw.none == null, J(rw));
 
   /* #overview / #compare: a share or a list the server did not send is not
      a check that passed. */
@@ -579,7 +597,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
+const VIEWS = /^#(where|income|target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);

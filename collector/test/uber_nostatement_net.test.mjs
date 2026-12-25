@@ -185,8 +185,10 @@ check('a directory row carries the fee taken off its Fares (\u221275 on the unfi
     && carFaresNetOfUberFee([vr]) && !carFaresNetOfUberFee([vrf]), j([vr.fares_uber_fee, vrf.fares_uber_fee]));
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
 const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicles.js');
-check('the Revenue page\u2019s Per km takes the word from fareMoneyWord',
-  /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc));
+/* Revenue by platform left the two bases on 2026-12-25: Net Revenue on every
+   platform, so its figure per km is Net Revenue too and needs no such word. */
+check('the Revenue page\u2019s figure per km is Net Revenue per booked km, with no second basis to name',
+  /NET_REVENUE\} per booked km/.test(revSrc) && !/fareMoneyWord|revenue_per_km|per_km_basis|gross fare/.test(revSrc));
 /* Revenue per car and driver has one basis on every platform since 2026-12-25
    (net=1, api/net_ledgers.js), so it has no basis to put a word on. */
 check('Revenue per car and driver reads Net Revenue on every platform, and names no other basis',
@@ -216,7 +218,7 @@ check('every Net earnings / Accounted sub-line takes the word from inFaresWord, 
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
-  [daySrc, revSrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
+  [daySrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc) && !bare.test(revSrc)
     && /* one car page since the Classic twin went, 2026-12-25 */ (carSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
     && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
     && (carSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1

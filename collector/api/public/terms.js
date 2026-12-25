@@ -18,6 +18,7 @@ export const T = Object.freeze({
   TIPS: 'Tips',
   TOLLS: 'Tolls (Salik)',
   REFUNDS: 'Refunds & Adjustments',
+  TIPS_ADJUSTMENTS: 'Tips & Adjustments',
   NET_REVENUE: 'Net Revenue',
   NET_REVENUE_ALL: 'Net Revenue, all drivers',
   INVESTOR_REVENUE: 'Investor drivers’ revenue',
@@ -35,6 +36,9 @@ export const T = Object.freeze({
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
   AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
+  SETTLED: 'Settled to the bank',
+  CASH_COLLECTED: 'Cash collected by drivers',
+  STILL_OWED: 'Still owed',
 });
 
 export const DEF = Object.freeze({
@@ -43,6 +47,7 @@ export const DEF = Object.freeze({
   [T.TIPS]: 'What riders added for the driver, as each platform files it.',
   [T.TOLLS]: 'Salik and toll roads the riders paid back through the platform.',
   [T.REFUNDS]: 'Refunds, reimbursements and platform corrections credited to the fleet.',
+  [T.TIPS_ADJUSTMENTS]: 'Tips, Tolls (Salik) and Refunds & Adjustments together.',
   [T.NET_REVENUE]: 'Gross Revenue less Platform Commission, plus Tips, Tolls and Refunds: what the fleet keeps from the trips.',
   [T.NET_REVENUE_ALL]: 'Net Revenue from every driver’s trips, investor drivers included.',
   [T.INVESTOR_REVENUE]: 'Net Revenue from the trips of investor drivers. They keep it, so it is not the company’s.',
@@ -58,6 +63,9 @@ export const DEF = Object.freeze({
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
   [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',
+  [T.SETTLED]: 'What a platform or a hotel has paid the fleet for the trips of these dates.',
+  [T.CASH_COLLECTED]: 'Fares riders paid the driver in cash.',
+  [T.STILL_OWED]: 'Net Revenue of these dates that a platform or a hotel has not paid yet.',
 });
 
 /* Retired money labels: a page that has moved to this list must not show

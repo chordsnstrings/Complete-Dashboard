@@ -815,35 +815,38 @@ export const RULES = {
   /* #revenue — "Which channels report money, and which do not?"
      data: /api/revenue — the same verdicts.js revenueVerdict the page uses */
   revenue(d, ctx) {
-    if (!d || !d.totals) return absent('The money by platform did not load.');
-    const t = d.totals;
-    const v = revenueVerdict({ platforms: d.platforms || [], totals: t });
-    if (num(t.accounted) == null) {
-      return absent(`No fare and no payout statement covers ${winPhrase(ctx.win)}, so no money is accounted for${v.bookings ? ` against its ${C(v.bookings, 'booking')}` : ''}.`);
-    }
-    /* Booking counts here are BK (manifest: totals.bookings, platforms[].
-       bookings). A reader who holds revenue but bookings only as totals —
-       the wall screen — gets them null, revenueVerdict then sums nothing,
-       and the first version read "0 of 0 bookings are on a channel whose
-       money we hold". The money is said; the counts are said to be withheld,
-       and no channel is judged by bookings it cannot see. */
-    const noBK = withheld(ctx, 'BK', d);
-    const text = noBK
-      ? `${M(t.accounted)} is accounted for ${winPhrase(ctx.win)}; how many bookings that covers is not shown to your role.`
-      : `${M(t.accounted)} is accounted for ${winPhrase(ctx.win)}: ${F(num(t.accounted_bookings) || 0)} of `
-        + `${C(v.bookings, 'booking')} ${num(t.accounted_bookings) === 1 ? 'is' : 'are'} on a channel whose money we hold`
-        + (num(t.priced_bookings) != null ? `, ${F(t.priced_bookings)} with a fare on the trip itself.` : '.');
-    const names = (rows) => rows.map((r) => sourceLabel(r.platform)).join(', ');
+    if (!d || !d.totals) return absent('The revenue by platform did not load.');
+    const inc = d.income, S = d.sums || {};
+    if (!inc) return absent(`Net Revenue is not shown: ${S.net_why || 'the Income Statement did not load'}.`);
+    const net = num(S.net);
+    if (net == null) return absent(`Net Revenue ${winPhrase(ctx.win)} is not measured: ${S.net_why || 'no fare is on record'}.`);
+    const by = inc.by_platform || [];
+    if (!by.length) return absent(`No platform reports a fare ${winPhrase(ctx.win)}, so there is no Net Revenue to show.`);
+    const names = (rows) => andList(rows.map((r) => sourceLabel(r.platform)));
+    const where = [num(S.settled) != null ? `${M(S.settled)} is settled to the bank` : null,
+      num(S.owed) != null ? `${M(S.owed)} is still owed` : null].filter(Boolean);
+    const text = `Net Revenue is ${M(net)} from ${C(by.length, 'platform')} ${winPhrase(ctx.win)}${where.length ? `: ${where.join(' and ')}` : ''}.`;
+    /* The box lists real gaps. It said "Nothing to act on" on dates for which
+       the page itself called two commissions missing (audit, 2026-12-19).
+       Booking counts are BK: a reader without them is not told a platform has
+       "0 bookings", the platform is not judged. */
+    const v = revenueVerdict({ platforms: d.platforms || [], totals: d.totals });
     const acts = [];
     if (v.dark.length) {
-      acts.push(act(`${names(v.dark)} ${v.dark.length === 1 ? 'reports' : 'report'} ${C(v.darkBookings, 'booking')} and no money anywhere — see what ${v.dark.length === 1 ? 'it sends' : 'they send'}`, ctx.href('providers')));
+      acts.push(act(`${names(v.dark)}: ${C(v.darkBookings, 'booking')} with no fare and no statement, so ${v.dark.length === 1 ? 'its' : 'their'} money is not in Net Revenue. See why`, ctx.href('sources')));
     }
-    if (v.payoutOnly.length) {
-      acts.push(act(`${names(v.payoutOnly)}: no fare on the trip, money only in the weekly statement — check it against the bank`, ctx.href('reconcile')));
-    }
+    const noFee = by.filter((b) => b.net_revenue == null);
+    if (noFee.length) acts.push(act(`${names(noFee)}: the commission is not measured for these dates`, ctx.href('sources')));
+    for (const f of (d.where?.flags || []).filter((x) => x.key === 'overdue')) acts.push(act(f.text, ctx.href('where')));
+    const silent = d.silent_platforms || [];
+    if (silent.length) acts.push(act(`${names(silent)} ${silent.length === 1 ? 'is' : 'are'} set up and returned no booking. See why`, ctx.href('sources')));
+    const hotel = (d.where?.platform_places || []).find((x) => x.platform === 'hotel');
+    if (num(hotel?.owed) > 0) acts.push(act(`Hotels owe ${M(hotel.owed)} for these dates. Record a payment when one arrives`, ctx.href('where')));
+    for (const b of by) if (b.tips_tolls_at_least_reason) acts.push(act(`${sourceLabel(b.platform)}: tips and tolls are counted on part of its trips only`, ctx.href('income')));
     return { text,
-      basis: `Basis: every fare and payout statement on record for the window (${scopeWords(ctx)}); a booking on a channel that files neither is counted, with no money.`,
-      acts, none: noBK ? null : 'Nothing to act on: every channel with work reports money, and each carries a fare on the trip.' };
+      basis: `Basis: Gross Revenue less Platform Commission, plus tips, tolls and refunds, the same way for every platform (${scopeWords(ctx)}).`,
+      acts, none: withheld(ctx, 'BK', d) || !d.where ? null
+        : 'Nothing to act on: every platform with bookings reports its fares, its commission is measured, and no payment is late.' };
   },
 
   /* #compliance — "Who and what cannot legally work, and what lapses next?"

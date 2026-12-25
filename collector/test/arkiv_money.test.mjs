@@ -9,7 +9,7 @@
    every load and no longer reads ?skin=). Its "old skin" checks went with
    it, and test/arkiv_classic_frozen.test.mjs too. Where an Arkiv page was
    held to what the Classic page drew — #unit's tile keys and ledger
-   captions, #revenue's tone classes — it is now held to the answer those
+   captions — it is now held to the answer those
    are drawn from (economics.js, revenue.js), or, for a key that is a
    constant of the module, to the list the Classic page carried on the last
    commit that had it: with no second skin, a cross-skin comparison would
@@ -224,107 +224,152 @@ console.log('\n#unit/drivers');
   await ctx.close();
 }
 
-/* ══ #revenue — Money by platform ═════════════════════════════════════════ */
+/* ══ #revenue — Revenue by platform ═══════════════════════════════════════
+   docs/MASTER-PLAN.md stage 2, fourteen issues of the audit of 2026-12-19.
+   The page prints three answers side by side, so every figure is held to the
+   answer that owns it: Gross Revenue to Net Revenue to the Income Statement,
+   settled / cash / owed to Where the money is, the rest to /api/revenue.
+   PROVED BY REVERTING, 2026-12-25, one at a time:
+     `net: num(inc.net_revenue)` in sums() taken from anywhere else
+        → "the hero is the Income Statement's Net Revenue" fails;
+     `other` left out of the table's columns
+        → "settled + cash + owed + the last column" fails;
+     lineName() returning its code → "no code of Uber's is on the page" fails;
+     weeksBadge() returning null → "each breakdown panel wears its weeks" fails;
+     the gap line out of linesTree() → "what Uber does not itemize" fails. */
 console.log('\n#revenue');
-const REV_HEADS = ['At a glance', 'What each channel is accounted on', 'How many bookings each channel filed',
-  'Uber’s money, six ways', 'Money by channel', 'What the platforms added', 'What the platforms took out',
-  'Channels whose money is not collected', 'The payout, broken down', '† What this page does not know'];
+const REV_HEADS = ['At a glance', 'Revenue by platform', 'Net Revenue by platform', 'Bookings by platform', 'Bookings and fares by platform',
+  'Uber: from Gross Revenue to the bank', 'Uber: what its weekly driver statements say', 'Platforms whose money is not collected',
+  'Revenue lines on the platform statement', 'Deductions on the platform statement', 'Uber’s statement, line by line', '† What this page does not know'];
 const revRead = (page) => page.evaluate(() => {
   const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
-  const tbl = document.querySelector('[data-panel="rev-accounted"]') ? [...document.querySelectorAll('#view table')]
-    .find((x) => /Report a fare/i.test(x.querySelector('thead')?.textContent || '')) : null;
-  return {
-    first: document.querySelector('#view .stack')?.firstElementChild?.className,
-    vfig: t(document.querySelector('.cband .vdct-fig > b')),
-    tones: [...document.querySelectorAll('#view .kpis .kpi')].map((k) => [t(k.querySelector('.l')), (k.className.match(/t-\w+/) || [''])[0]]),
-    acc: [...document.querySelectorAll('[data-panel="rev-accounted"] .hb')].map((h) => [t(h.querySelector('.k')), t(h.querySelector('.v')),
-      h.querySelector('.fill').className]),
-    six: [...document.querySelectorAll('[data-panel="rev-six"] .hb')].map((h) => [t(h.querySelector('.k')), t(h.querySelector('.v'))]),
-    head: tbl ? [...tbl.querySelectorAll('thead th')].map(t) : [],
-    rows: tbl ? [...tbl.querySelectorAll('tbody tr')].map((tr) => [tr.className, t(tr.querySelector('td'))]) : [],
-    added: document.querySelectorAll('[data-panel="rev-added"] .hb').length,
-    took: [...document.querySelectorAll('[data-panel="rev-took"] .hb .v')].map(t),
-    dropped: t(document.querySelector('.cband .rev-dropped')),
+  const tbl = (key) => {
+    const x = document.querySelector(`[data-panel="${key}"] table`);
+    if (!x) return null;
+    const head = [...x.querySelectorAll('thead th')].map((h) => t(h).replace(/[↑↓▾▴]/g, '').trim());
+    const row = (tr) => Object.fromEntries([...tr.children].map((c, i) => [head[i], t(c)]));
+    return { head, rows: [...x.querySelectorAll('tbody tr')].map(row), foot: row(x.querySelector('tfoot tr') || document.createElement('tr')) };
   };
+  const st = (key) => [...document.querySelectorAll(`[data-panel="${key}"] table.stmt tr`)].map((r) => ({ kind: r.className.replace('st-', ''),
+    label: t(r.children[0]), value: t(r.children[1]), note: t(r.children[2]), pad: parseFloat(r.children[0].style.paddingLeft) || 0 }));
+  return { main: tbl('revenue-channels'), fares: tbl('rev-fares'), uber: st('rev-six'), weekly: st('rev-uber-weekly'), tree: st('rev-tree'),
+    weeklyText: t(document.querySelector('[data-panel="rev-uber-weekly"]')), notes: [...document.querySelectorAll('[data-panel="revenue-channels"] .where-basis li')].map(t),
+    badges: ['rev-added', 'rev-took', 'rev-tree'].map((k) => t(document.querySelector(`[data-panel="${k}"] > p.cap`))),
+    bars: Object.fromEntries(['rev-net-chart', 'rev-added', 'rev-took'].map((k) => [k, [...document.querySelectorAll(`[data-panel="${k}"] .hb`)].map((h) => [t(h.querySelector('.k')), t(h.querySelector('.v'))])])),
+    lead: t(document.querySelector('.answer') || document.querySelector('[data-answer]')), text: t(document.querySelector('#view')) };
 });
-/* The Classic screen was removed (2026-12-25): its tile row and its Basis
-   and Why columns are no longer reachable. The tone classes the Arkiv tiles
-   were held to "as the old page had them" are worked out from the answer,
-   as revenue.js does, below. */
+/* A table cell or a statement value as a number; a dash is null. */
+const cellNum = (v) => { const x = String(v ?? '').replace(/AED|at least|%/g, '').replace(/[\s,]/g, '').replace('−', '-'); return x === '' || x === '—' ? null : Number(x); };
+const near = (a, b) => (a == null || b == null ? a == b : Math.abs(a - b) < 0.006);   // eslint-disable-line eqeqeq
+/* The page's own Income Statement: the strip above it asks for the last 14
+   days', by dates rather than by period. */
+const incOf = (answer) => answer('/api/finance/income-statement', (x) => Boolean(x.period));
+const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 {
   const { ctx, page, answer } = await open('arkiv', 'revenue');
   const s = await shape(page);
   const r = await revRead(page);
-  const d = answer('/api/revenue');
-  const t = d.totals;
+  const d = answer('/api/revenue'), inc = incOf(answer), w = answer('/api/money/where');
   const live = d.platforms.filter((x) => (+x.bookings || 0) > 0);
-  check('the section order is the plan\'s: 00, accounted by channel, bookings beside Uber six ways, the table, '
-    + 'the leaf lines, the payout tree, †', JSON.stringify(s.heads) === JSON.stringify(REV_HEADS), JSON.stringify(s.heads));
-  check('00 leads the page and the verdict is its statement', r.first === 'cband' && s.vdctIn00, r.first);
-  check('all seven tiles, Accounted for the hero with the answer\'s total (the verdict\'s figure here is a count)',
-    s.glance === 7 && s.hero === 'Accounted for' && s.values['Accounted for'] === aed(t.accounted) && r.vfig !== s.values['Accounted for'],
-    JSON.stringify([r.vfig, s.values]));
-  /* revenue.js: Accounted for is toned by how much of the window is dark
-     (or under-covered), the no-money tile by whether any booking is dark or
-     under-covered; the five between carry no tone. */
-  const tAcc = t.dark_pct == null ? ''
-    : `t-${t.dark_pct >= 50 ? 'critical' : (t.dark_pct >= 10 || (t.undercovered_pct || 0) >= 10) ? 'warn' : 'good'}`;
-  const tDark = `t-${t.dark_bookings ? 'critical' : t.undercovered_bookings ? 'warn' : 'good'}`;
-  const revTones = [['Accounted for', tAcc], ['Fares charged', ''], ['Paid into the bank', ''], ['On-trip revenue', ''],
-    ['Cash the platforms report', ''], ['Tips', ''], ['Bookings with no money value', tDark]];
-  check('…each tile keeps its tone class (the plan: labels, sub-lines and tone classes kept)',
-    JSON.stringify(r.tones) === JSON.stringify(revTones), JSON.stringify([r.tones, revTones]));
-  check('01: one bar per channel, its best figure and basis; a channel with none is the OUTLINE with its reason',
-    r.acc.length === live.length && live.every((p) => {
-      const row = r.acc.find(([k]) => k.startsWith(p.platform === 'hotel' ? 'Hotel' : p.platform[0].toUpperCase() + p.platform.slice(1)));
-      return row && (p.best == null ? /hb-outline/.test(row[2]) && row[1] === p.basis_note : row[1] === aed(p.best));
-    }), JSON.stringify(r.acc));
-  const u = live.find((p) => p.platform === 'uber');
-  check('03: Uber six ways, every figure the answer filed, the counted one marked',
-    r.six.every(([k, v]) => v === aed(u[{ 'Fares on the trips': 'fares', 'Statement gross': 'statement_gross',
-      'Statement net': 'statement_net', 'Paid into the bank': 'payouts', 'Service fee Uber kept': 'statement_fees',
-      'Cash taken at the kerb': 'statement_cash' }[k.replace(' · counted', '')]])) && r.six.length >= 4, JSON.stringify(r.six));
-  check('the channel table: one line of figures a row, Basis and Why on a full-width line beneath it',
-    !r.head.includes('Basis') && !r.head.includes('Why') && r.rows.filter(([c]) => c === 'rev-why').length === live.length
-    && r.rows.every(([c], i) => (i % 2 ? c === 'rev-why' : c !== 'rev-why')), JSON.stringify(r.rows));
-  /* Sorted, the second line must follow ITS channel, not the row index. */
-  await page.evaluate(() => [...document.querySelectorAll('#view table thead th')].find((th) => /^Bookings/.test(th.textContent.trim()))
-    ?.querySelector('button, .sortbtn, [role="button"]')?.click() || [...document.querySelectorAll('#view table thead th')]
-    .find((th) => /^Bookings/.test(th.textContent.trim()))?.click());
-  await page.waitForTimeout(400);
-  const after = await page.evaluate(() => {
-    const tbl = [...document.querySelectorAll('#view table')].find((x) => /Report a fare/i.test(x.querySelector('thead')?.textContent || ''));
-    return [...tbl.querySelectorAll('tbody tr')].map((tr) => [tr.className, tr.className === 'rev-why'
-      ? tr.textContent.replace(/\s+/g, ' ').trim() : tr.querySelector('td').textContent.trim()]);
-  });
-  const pairs = [];
-  for (let i = 0; i + 1 < after.length; i += 2) pairs.push([after[i][1], after[i + 1][1]]);
-  check('…and after a sort each second line is still its own channel\'s', pairs.length === live.length && pairs.every(([name, why]) => {
-    const p = live.find((x) => x.platform.toLowerCase() === name.toLowerCase());
-    return p && why.includes(p.basis_note.slice(0, 40));
-  }), JSON.stringify(pairs.map(([n, w]) => [n, w.slice(0, 60)])));
-  check('the leaf lines: eight at most each way, what was taken out signed', r.added <= 8 && r.took.every((v) => v.startsWith('−')),
-    JSON.stringify(r.took));
-  check('the † band: under-covered bookings, the bank line, channels with neither, channels silent',
-    s.abs.length === 4 && s.abs[0].fig === String(t.undercovered_bookings || 0) && s.abs[2].fig.endsWith(`of ${live.length}`),
-    JSON.stringify(s.abs));
-  check('the colophon', s.colophon.includes(`${t.bookings.toLocaleString('en-US')} bookings`) && s.colophon.includes(aed(t.accounted)), s.colophon);
+  check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(REV_HEADS), JSON.stringify(s.heads));
+  check('the hero is the Income Statement\'s Net Revenue, and Where the money is agrees', s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(inc.net_revenue)
+    && inc.net_revenue === w.top.earned, JSON.stringify([s.hero, s.values, w.top.earned]));
+  check('Gross Revenue, Platform Commission and Tips & Adjustments are that answer\'s, and add up to it',
+    s.values['Gross Revenue'] === aed(inc.gross_revenue) && s.values['Platform Commission'] === aed(inc.platform_commission)
+    && s.values['Tips & Adjustments'] === aed(inc.tips + inc.tolls + inc.refunds)
+    && near(cellNum(s.values['Gross Revenue']) + cellNum(s.values['Platform Commission']) + cellNum(s.values['Tips & Adjustments']), inc.net_revenue), JSON.stringify(s.values));
+  const placed = (k) => w.platform_places.reduce((a, x) => a + (x[k] || 0), 0);
+  check('settled, cash and still owed are Where the money is\'s', s.values['Settled to the bank'] === aed(placed('settled'))
+    && s.values['Cash collected by drivers'] === aed(placed('cash')) && s.values['Still owed'] === aed(placed('owed')), JSON.stringify(s.values));
+  const own = w.places.find((x) => x.key === 'owed_platforms').value + w.places.find((x) => x.key === 'owed_hotels').value;
+  check('…and still owed is the two owed places of that page together', near(placed('owed'), own), `${placed('owed')} ${own}`);
+  check('one row a platform; every money cell is its answer\'s', r.main.rows.length === inc.by_platform.length && inc.by_platform.every((b) => {
+    const row = r.main.rows.find((x) => x.Platform === PNAME[b.platform]), p = w.platform_places.find((x) => x.platform === b.platform);
+    return row && near(cellNum(row['Gross Revenue']), b.gross_revenue) && near(cellNum(row['Platform Commission']), b.platform_commission) && near(cellNum(row['Net Revenue']), b.net_revenue)
+      && near(cellNum(row.Settled), p.settled) && near(cellNum(row['Cash collected']), p.cash) && near(cellNum(row['Still owed']), p.owed);
+  }), JSON.stringify(r.main.rows));
+  check('settled + cash + owed + the last column is Net Revenue, on every row and on the total', [...r.main.rows, r.main.foot].every((x) => near(
+    ['Settled', 'Cash collected', 'Still owed', 'Other or not matched'].reduce((a, k) => a + (cellNum(x[k]) || 0), 0), cellNum(x['Net Revenue']))), JSON.stringify([r.main.rows, r.main.foot]));
+  check('the total row is the tiles', near(cellNum(r.main.foot['Net Revenue']), inc.net_revenue) && near(cellNum(r.main.foot['Gross Revenue']), inc.gross_revenue)
+    && near(cellNum(r.main.foot.Settled), placed('settled')) && near(cellNum(r.main.foot['Still owed']), placed('owed')), JSON.stringify(r.main.foot));
+  check('a dash has its true reason in words under the table', w.platform_places.filter((x) => x.settled == null).every((x) => r.notes.includes(`${PNAME[x.platform]}: ${x.settled_absent_reason}`)), JSON.stringify(r.notes));
+  check('Bolt\'s and Yango\'s commission are printed, never "not published"', ['Bolt', 'Yango'].every((n) => cellNum(r.main.rows.find((x) => x.Platform === n)['Platform Commission']) < 0) && !/not published/.test(r.text));
+  check('trips with a fare: X of Y eligible (Z not eligible), the answer\'s own counts', live.every((p) => {
+    const c = r.fares.rows.find((x) => x.Platform === PNAME[p.platform])['Trips with a fare'], f = (n) => n.toLocaleString('en-US');
+    return c === `${f(p.priced_bookings)} of ${f(p.chargeable_bookings)} eligible${p.uncharged_bookings ? ` (${f(p.uncharged_bookings)} not eligible)` : ''}`;
+  }), JSON.stringify(r.fares.rows.map((x) => x['Trips with a fare'])));
+  /* Uber's statement: one flow, top to bottom. */
+  const v = (l, of = r.uber) => cellNum(of.find((x) => x.label === l)?.value);
+  check('Uber: gross − commission + tips + refunds = Net Revenue; less cash, unpaid and the named difference = settled',
+    near(v('Gross Revenue') + v('Less Platform Commission') + v('Plus Tips') + v('Plus Refunds & Adjustments'), v('Net Revenue'))
+    && near(v('Net Revenue') + v('Less cash collected by drivers') + v('Less not paid out yet') + (v('Difference from Uber’s daily statement') || 0), v('Settled to the bank')), JSON.stringify(r.uber));
+  check('…the commission in its two parts, and the difference with the reason Where the money is gives it',
+    near(v('Uber’s service fee') + v('VAT on commission'), v('Less Platform Commission'))
+    && r.uber.find((x) => /^Difference/.test(x.label))?.note === w.places.find((x) => x.key === 'unexplained').reasons.find((x) => x.key === 'uber_statement').why, JSON.stringify(r.uber));
+  const u = live.find((p) => p.platform === 'uber'), wk = (l) => v(l, r.weekly);
+  check('Uber\'s weekly statements: their gross, commission, net, tips, Salik and cash, to the payment they lead to',
+    wk('Gross Revenue on the statements') === u.statement_gross && wk('Less Platform Commission, before VAT') === -u.statement_fees && wk('Net on the statements') === u.statement_net
+    && near(wk('Payment the statements lead to'), u.statement_net + u.statement_tips + u.statement_salik - u.statement_cash), JSON.stringify(r.weekly));
+  check('…and how far their gross is from the trips\' Gross Revenue, in words', r.weeklyText.includes(`${aed(inc.by_platform.find((b) => b.platform === 'uber').gross_revenue - u.statement_gross)} less than the Gross Revenue of the trips`), r.weeklyText.slice(-400));
+  /* Uber's tree: plain names, one indented statement, no share column. */
+  check('no code of Uber\'s is on the page, and no "Share of its parent"', !/little fare|your earnings|taxes earnings|reimbursements expenses|driver tax\b|[a-z]+_[a-z]+/.test(r.text) && !/Share of its parent/i.test(r.text)
+    && r.tree.some((x) => x.label === 'Base fare') && r.tree.some((x) => x.label === 'VAT on commission') && r.tree.some((x) => x.label === 'A new uber line'), (r.text.match(/.{20}[a-z]+_[a-z]+.{10}/) || [''])[0]);
+  const top = r.tree.filter((x) => x.kind === 'sub');
+  check('the unindented lines add up to the total of the statement; a deeper line sits further in', near(top.reduce((a, x) => a + cellNum(x.value), 0), cellNum(r.tree.at(-1).value))
+    && r.tree.find((x) => x.label === 'Base fare').pad > r.tree.find((x) => x.label === 'Fares').pad && r.tree.find((x) => x.label === 'Fares').pad > 0, JSON.stringify(r.tree));
+  check('the payments feed, which repeats part of the weeks, is said and not added', !r.tree.some((x) => /Fares after Uber/.test(x.label)) && /payments feed also shows AED 1,840\.00/.test(r.text));
+  check('each breakdown panel wears its weeks under its title', r.badges.every((b) => /^Statement weeks \d+ \w+ – \d+ \w+ \d{4} \(31 of 31 days\)$/.test(b)), JSON.stringify(r.badges));
+  check('a deduction is signed', r.bars['rev-took'].length > 0 && r.bars['rev-took'].every(([, x]) => x.startsWith('−')) && r.bars['rev-added'].length <= 8, JSON.stringify(r.bars['rev-took']));
+  check('it is "platform" throughout, and "Accounted for" is gone', !/\bchannels?\b/i.test(r.text) && !/accounted for/i.test(r.text), (r.text.match(/.{30}\bchannels?\b.{20}/i) || [''])[0]);
+  check('no US-style date', !/\b[A-Z][a-z]{2} \d{1,2}, \d{4}/.test(r.text), (r.text.match(/\b[A-Z][a-z]{2} \d{1,2}, \d{4}/) || [''])[0]);
+  check('the † band and the colophon', s.abs.length === 4 && s.abs[0].fig === String(d.totals.undercovered_bookings || 0) && s.abs[2].fig.endsWith(`of ${live.length}`)
+    && s.colophon.includes(aed(inc.net_revenue)), JSON.stringify([s.abs, s.colophon]));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }
-/* Ruling 7: when the verdict's figure IS the accounted total, the tile that
-   printed it a second time is not drawn, and its split is kept in words. */
+/* The weeks short of the dates, the open week, a line Uber does not itemize,
+   a week that starts before the dates: each said where it matters. */
 {
-  const priced = (_q, real) => ({ ...real, platforms: real.platforms.map((p) => (p.platform === 'uber'
-    ? { ...p, fares: 90000, priced_bookings: p.bookings, best: 61200, basis: 'statement', basis_note: 'statement net' } : p)) });
-  const { ctx, page, answer } = await open('arkiv', 'revenue', { fixtures: { '/api/revenue': priced } });
-  const s = await shape(page);
+  const fix = (_q, real) => {
+    const [a, b] = real.window;
+    const day = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
+    return { ...real,
+      components: real.components.map((c) => (c.category === 'toll' ? { ...c, amount: 1500 } : c)),
+      components_span: { from: day(a, 5), to: day(a, 25), days: 21, span_days: 21, gap_days: 0, window_days: real.window_days, whole_window: false },
+      running_week: [{ platform: 'uber', from: day(b, -3), to: b, why: 'Uber has not filed it yet' }],
+      platforms: real.platforms.map((p) => (p.platform === 'uber' ? { ...p, statement_net: 71200, open_week_derived: 10000, open_week_days: 4, payouts: 52000, payout_days: 27, payout_drivers: 57,
+        first_period: day(a, -2), last_period: day(b, 3) } : p)) };
+  };
+  const { ctx, page } = await open('arkiv', 'revenue', { fixtures: { '/api/revenue': fix } });
   const r = await revRead(page);
-  const t = answer('/api/revenue').totals;
-  check('the verdict carries the accounted total, and no tile repeats it (ruling 7)',
-    r.vfig === aed(t.accounted) && !Object.values(s.values).includes(r.vfig) && !('Accounted for' in s.values), JSON.stringify([r.vfig, s.values]));
-  check('…the split it carried is kept in words under the band, and the hero passes on',
-    r.dropped.startsWith('Accounted for —') && r.dropped.includes(aed(t.accounted_fares)) && s.hero === 'Fares charged', `${r.dropped} | ${s.hero}`);
+  check('the badge says how many of the days the weeks cover', r.badges.every((b) => /\(21 of 31 days\)$/.test(b)), JSON.stringify(r.badges));
+  check('what Uber does not itemize is a line of its own, so the lines add up', r.tree.some((x) => x.label === 'Difference Uber does not itemize' && x.value === 'AED 600.00'), JSON.stringify(r.tree.slice(-8)));
+  const wk = (l) => r.weekly.find((x) => x.label === l);
+  check('the week not filed is left out of the statement\'s net and valued apart', wk('Net on the statements')?.value === 'AED 61,200.00' && /not filed yet and is not in these lines/.test(r.weeklyText) && r.weeklyText.includes('AED 10,000.00 net'), r.weeklyText);
+  check('the payment beside it, the difference, and the days each covers', wk('Uber’s driver reports say it paid')?.value === 'AED 52,000.00' && wk('Difference')?.value === 'AED 190.00', JSON.stringify(r.weekly));
+  check('…and why the weeks start before the dates', /Uber files whole weeks: the ones that touch these dates run from/.test(r.weeklyText), r.weeklyText.slice(-300));
+  check('the statements cover fewer days than the trips, and the page says so', /The statements cover 27 of the 31 days; the trips cover them all\./.test(r.weeklyText), r.weeklyText);
+  await ctx.close();
+}
+/* A reader who may not see where the money is keeps Net Revenue and gets the
+   reason for the rest; with an investor the company's figure and every
+   driver's are both there. */
+{
+  const hide = (_q, real) => ({ ...real, places: null, check: null, flags: null, platform_places: real.platform_places.map((p) => ({ platform: p.platform, settled: null, cash: null, owed: null, other: null })) });
+  const { ctx, page, answer } = await open('arkiv', 'revenue', { fixtures: { '/api/money/where': hide } });
+  const s = await shape(page);
+  check('without Where the money is: Net Revenue stands, settled, cash and owed say they are not shown to the role',
+    s.values['Net Revenue'] === aed(incOf(answer).net_revenue)
+    && ['Settled to the bank', 'Cash collected by drivers', 'Still owed'].every((l) => /not shown to your role/.test(`${s.values[l]} ${s.subs[l]}`)), JSON.stringify([s.values, s.subs]));
+  await ctx.close();
+}
+{
+  const inv = (_q, real) => ({ ...real, net_revenue: real.net_revenue - 1000, investors: { people: 1, net_revenue_all_drivers: real.net_revenue, net_revenue: 1000, by_platform: [], fees: { value: null } } });
+  const { ctx, page, answer } = await open('arkiv', 'revenue', { fixtures: { '/api/finance/income-statement': inv } });
+  const s = await shape(page), r = await revRead(page);
+  const net = incOf(answer).net_revenue;
+  check('with an investor: the tile is the company\'s figure, the table every driver\'s, each named', s.values['Net Revenue'] === aed(net)
+    && s.subs['Net Revenue'].includes(`Net Revenue, all drivers ${aed(net + 1000)}`) && near(cellNum(r.main.foot['Net Revenue, all drivers']), net + 1000), JSON.stringify([s.values['Net Revenue'], s.subs['Net Revenue'], r.main.foot]));
   await ctx.close();
 }
 {

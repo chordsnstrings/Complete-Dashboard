@@ -162,12 +162,15 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
   check('the phone overview\u2019s Net earnings parts name accounted_derived (the desktop has since CAL-R4)',
     /n\(k\.accounted_derived\)\s*\?/.test(readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8')));
-  check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
+  /* The Revenue page left the mixed basis on 2026-12-25: it reads Net Revenue
+     from the Income Statement, so it has no accounted parts to name. */
+  check('the revenue page has no accounted parts to name: it reads Net Revenue', !/accounted/.test(revSrc.replace(/\/\*[^]*?\*\//g, '')) && /\/api\/finance\/income-statement/.test(revSrc));
   /* "Uber's money, six ways" drew the filled statement_net as "Statement net"
-     beside gross, fees and cash that leave the running week out. */
-  check('…and its "six ways" panel does not print derived money as "Statement net"',
-    /\['statement_net', derived\s*\?/.test(revSrc) && /Number\(u\.open_week_derived\)/.test(revSrc)
-      && /in the net only, worked out from its own fares/.test(revSrc));
+     beside gross, fees and cash that leave the running week out. Its
+     successor takes the open week's money back out and names it apart. */
+  check('…and its Uber statement panel leaves the open week out of the net and names it apart',
+    /r2\(n\(f\.statement_net\) - open\)/.test(revSrc) && /open = n\(f\.open_week_derived\)/.test(revSrc)
+      && /not filed yet and is not in these lines/.test(revSrc));
 }
 const DC = await get(`/api/day?day=${shift(C2[0], 2)}`);
 check('…and a closed day keeps Uber\u2019s statement (75), nothing derived',

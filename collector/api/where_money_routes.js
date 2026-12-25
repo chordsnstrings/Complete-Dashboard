@@ -278,7 +278,7 @@ export function assembleWhere(parts) {
   }
   if (want('hotel') && P.hotel.riders) {
     byPlatform.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, ...tipsTollsFields('hotel', P.hotel), adjustments: 0,
-      earned: r2(P.hotel.riders), basis: 'the hotel’s fares; the fleet’s own channel keeps no fee' });
+      earned: r2(P.hotel.riders), basis: 'the hotel’s fares; these are the fleet’s own bookings, so no platform keeps a fee' });
   }
   const anyEarnedNull = byPlatform.some((b) => b.earned == null);
   const top = {

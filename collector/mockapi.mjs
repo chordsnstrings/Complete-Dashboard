@@ -4407,7 +4407,7 @@ app.get('/api/revenue', (_, r) => {
   const platforms = [
     /* uber_fees / uber_fee_bookings: Uber's own fee on the priced fares and
        how many carry it (FIX-STATUS UNS); null and 0 where nothing is priced. */
-    { platform: 'uber', bookings: 6142, priced_bookings: 0, chargeable_bookings: 4422, uncharged_bookings: 1720, fares: null, priced_km: null,
+    { platform: 'uber', bookings: 6142, completed_trips: 4391, priced_bookings: 0, chargeable_bookings: 4422, uncharged_bookings: 1720, fares: null, priced_km: null,
       uber_fees: null, uber_fee_bookings: 0,
       km: 78400, drivers: 61, vehicles: 74, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 0, revenue_per_km: null,
@@ -4419,7 +4419,7 @@ app.get('/api/revenue', (_, r) => {
       statement_net: 61200, statement_gross: 78400, statement_fees: 17200, statement_tips: 610,
       statement_salik: 2400, statement_cash: 12400, statement_bank: 46200, statement_days: 31,
       statement_drivers: 58 },
-    { platform: 'hotel', bookings: 1267, priced_bookings: 1267, chargeable_bookings: 1267, uncharged_bookings: 0, fares: 61400, priced_km: 15600,
+    { platform: 'hotel', bookings: 1267, completed_trips: 1251, priced_bookings: 1267, chargeable_bookings: 1267, uncharged_bookings: 0, fares: 61400, priced_km: 15600,
       uber_fees: null, uber_fee_bookings: 0,
       km: 15600, drivers: 22, vehicles: 31, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 100, revenue_per_km: 3.94,
@@ -4439,7 +4439,7 @@ app.get('/api/revenue', (_, r) => {
        is UNDER-COVERED (it is inside `undercovered_bookings`), and it must
        never be inside `dark_bookings`. The fixture had no partial_payout row
        at all, so neither branch of that split was reachable from the mock. */
-    { platform: 'yango', bookings: 214, priced_bookings: 96, chargeable_bookings: 154, uncharged_bookings: 60, fares: 4180, priced_km: 1180,
+    { platform: 'yango', bookings: 214, completed_trips: 149, priced_bookings: 96, chargeable_bookings: 154, uncharged_bookings: 60, fares: 4180, priced_km: 1180,
       uber_fees: null, uber_fee_bookings: 0,
       km: 2640, drivers: 9, vehicles: 11, payouts: 3210, cash: 640, payout_periods: 12,
       components: null, tips: null, fare_coverage_pct: 44.9, revenue_per_km: 1.22,
@@ -4456,7 +4456,7 @@ app.get('/api/revenue', (_, r) => {
       statement_net: 3400, statement_gross: 4250, statement_fees: 850, statement_tips: 60,
       statement_salik: 40, statement_cash: 480, statement_bank: 3020, statement_days: 17,
       statement_drivers: 9 },
-    { platform: 'bolt', bookings: 618, priced_bookings: 121, chargeable_bookings: 445, uncharged_bookings: 173, fares: 5100, priced_km: 1490,
+    { platform: 'bolt', bookings: 618, completed_trips: 431, priced_bookings: 121, chargeable_bookings: 445, uncharged_bookings: 173, fares: 5100, priced_km: 1490,
       uber_fees: null, uber_fee_bookings: 0,
       km: 7300, drivers: 14, vehicles: 18, payouts: null, cash: null, payout_periods: 0,
       components: null, tips: null, fare_coverage_pct: 19.6, revenue_per_km: 3.42,
@@ -4470,11 +4470,21 @@ app.get('/api/revenue', (_, r) => {
      route says which days that is (CAL-R9). This fixture's tree covers the
      whole window. */
   const cspan = { first_period: dayISO(30).slice(0, 10), last_period: dayISO(0).slice(0, 10) };
+  /* Uber's weekly statement in the codes production files (Aug to Dec 2026),
+     three deep, with one code api/public/uber_lines.js has no name for, and
+     the payments feed (`earnings`) beside it, which repeats part of it. */
+  const line = (category, parent, amount, drivers) => ({ platform: 'uber', category, parent, amount, drivers, driver_accounts: drivers, ...cspan });
   const components = [
-    { platform: 'uber', category: 'net_fare', parent: null, amount: 41200, drivers: 58, ...cspan },
-    { platform: 'uber', category: 'tip', parent: 'net_fare', amount: 1840, drivers: 34, ...cspan },
-    { platform: 'uber', category: 'toll', parent: 'net_fare', amount: 610, drivers: 41, ...cspan },
-    { platform: 'uber', category: 'cash_collected', parent: null, amount: -8300, drivers: 44, ...cspan },
+    line('your_earnings', null, 58410, 58),
+    line('fare', 'your_earnings', 78400, 58), line('little_fare', 'fare', 74100, 58), line('surge', 'fare', 1900, 31),
+    line('wait_time', 'fare', 1650, 44), line('cancellation', 'fare', 750, 29),
+    line('service_fee', 'your_earnings', -19600, 58), line('taxes_earnings', 'your_earnings', -1000, 58),
+    line('tax_on_service_fee', 'taxes_earnings', -980, 58), line('intermediary_charges_ams_airport_surcharge_driver_tax', 'taxes_earnings', -20, 12),
+    line('tip', 'your_earnings', 610, 34),
+    line('payouts', null, -12400, 44), line('cash_collected', 'payouts', -12400, 44),
+    line('reimbursements_expenses', null, 2400, 41), line('refunds', 'reimbursements_expenses', 2400, 41),
+    line('toll', 'refunds', 2100, 41), line('airport_fee_partner', 'refunds', 260, 9), line('a_new_uber_line', 'refunds', 40, 2),
+    line('earnings', null, 1840, 34), line('net_fare', 'earnings', 1900, 34),
   ];
   r.json({
     window: [dayISO(30).slice(0, 10), dayISO(0).slice(0, 10)], window_days: 31,
