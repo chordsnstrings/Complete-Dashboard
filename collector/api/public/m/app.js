@@ -250,7 +250,7 @@ deck.addEventListener('touchend', (e) => {
   deck.style.transition = 'transform .3s var(--ease-out)';
   deck.style.transform = '';
   setTimeout(() => { deck.style.transition = ''; }, 320);
-  if (dy > 96) refresh();
+  if (dy > 96 && !typed()) refresh();
   pulling = false;
 }, { passive: true });
 
@@ -483,6 +483,20 @@ function akChrome() {
 akChrome();
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome);
 
+/* A FORM HALF FILLED IS NOT REDRAWN UNDER THE PERSON FILLING IT.
+   This screen draws itself again when the phone comes back online, and when it
+   is pulled down. Both emptied a hand-in that was typed and photographed at the
+   car, the first one at the very moment the signal returned and he could have
+   sent it. While something typed in a form is still there, neither happens; the
+   refresh button asks first. A list's search box is not a form. */
+const touched = new Set();
+for (const ev of ['input', 'change']) {
+  deck.addEventListener(ev, (e) => { if (e.target.closest?.('.depform, .m-form')) touched.add(e.target); });
+}
+const typed = () => {
+  for (const i of touched) if (!i.isConnected) touched.delete(i);
+  return [...touched].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked : i.type === 'file' ? i.files.length > 0 : i.value !== ''));
+};
 function refresh() {
   navigator.serviceWorker?.controller?.postMessage('skip-waiting');
   /* And ASK whether there is a new one, rather than only telling the current
@@ -493,10 +507,10 @@ function refresh() {
   navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => {});
   render();
 }
-refreshBtn.onclick = () => { refreshBtn.classList.add('on'); refresh(); setTimeout(() => refreshBtn.classList.remove('on'), 600); };
+refreshBtn.onclick = () => { if (typed() && !confirm('What you typed is not saved yet. Draw the page again and lose it?')) return; refreshBtn.classList.add('on'); refresh(); setTimeout(() => refreshBtn.classList.remove('on'), 600); };
 
 addEventListener('hashchange', render);
-addEventListener('online', render);
+addEventListener('online', () => { if (!typed()) render(); });
 /* Who is signed in, before the first screen: which tabs show, which screen is
    home, and whether sign-in is required at all depend on it. */
 installFetchGuard();
@@ -536,7 +550,9 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading) return;
     reloading = true;
-    location.reload();
+    /* The same rule: the new version waits until the form is saved or left. */
+    const go = () => { if (typed()) setTimeout(go, 5000); else location.reload(); };
+    go();
   });
   addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* http, or blocked */ });

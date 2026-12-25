@@ -11,6 +11,7 @@
 import { el, esc, money, pct, dayStr, secHead, highlight } from '../ui.js';
 import { fmt, isToday, spark } from '../charts.js';
 import { channelKey } from '../tokens.js';
+import { dayMonth } from '../tz.js';
 
 export { el, esc, money, pct, dayStr, fmt, isToday, spark };
 
@@ -417,3 +418,22 @@ export const rowMark = (rowEl, name) => {
   if (rowEl && k) rowEl.dataset.ch = k;
   return rowEl;
 };
+
+/* A DAY, IN THE PRODUCT'S OWN DATE FORMAT. A phone draws its date box in the
+   phone's language, so a phone set to US English said "12/24/2026" where every
+   other line of the screen says "24 Dec 2026" (phone-online-time 60). The words
+   are ours and the picker is the phone's: the box lies over the words, seen
+   through, so a tap opens it and a screen reader still finds a date field. */
+export function dayField(input) {
+  const host = el('span', `${input.className} m-day`);
+  const words = el('span', 'm-day-t');
+  const say = () => {
+    const d = input.value ? new Date(`${input.value}T12:00:00Z`) : null;
+    words.textContent = d ? dayMonth(d, { weekday: true, year: true }) : 'Choose a day';
+  };
+  input.addEventListener('input', say); input.addEventListener('change', say);
+  input.addEventListener('click', () => { try { input.showPicker?.(); } catch { /* the phone opens its own */ } });
+  say();
+  host.append(words, input);
+  return host;
+}

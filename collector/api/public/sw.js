@@ -152,6 +152,8 @@ const SHELL_FILES = [
      ./access_model.js — both on the phone's path to its first screen — and
      every page links /access.css. */
   '/access.js', '/access_model.js', '/access.css',
+  /* access.js post() sends every change through it. */
+  '/sendonce.js',
   /* data.js imports ./retention_note.js too (2026-11-12): the line a page
      prints when its window reaches data the retention pass has thinned. */
   '/retention_note.js',

@@ -12,7 +12,8 @@
 import { el, esc, note, dayStr, statement } from './ui.js';
 import { href } from './data.js';
 import { canDo, post, csrfHeaders } from './access.js';
-import { compress, putReceipt } from './deposit_core.js';
+import { compress, putReceipt, cameraButton } from './deposit_core.js';
+import { sendOnce } from './sendonce.js';
 import { read, recorder, field, input } from './garage_ui.js';
 
 export { read, recorder };
@@ -50,11 +51,11 @@ export async function sendCost(path, body) {
 /** The same for a file, which is sent as it is with its answers beside it. */
 export async function sendFile(path, bytes, about) {
   try {
-    const r = await fetch(`${path}?${new URLSearchParams({ about: JSON.stringify(about) })}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    const r = await sendOnce(`${path}?${new URLSearchParams({ about: JSON.stringify(about) })}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'content-type': 'application/octet-stream', ...csrfHeaders() }, body: bytes });
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, ...j } : { ...j, ok: false, error: j.detail || (r.status === 413 ? 'The file is over 4 MB. Load a shorter period.' : `The server answered ${r.status} with no reason.`) };
-  } catch { return { ok: false, error: 'The server did not answer. Try again.' }; }
+  } catch (e) { return { ok: false, error: e.lost ? e.message : 'The server did not answer. Try again.' }; }
 }
 
 /* ── the picture of the bill ───────────────────────────────────────────────
@@ -63,7 +64,7 @@ export async function sendFile(path, bytes, about) {
 export function proofField(form, { need = true, hint = null } = {}) {
   const pick = input(form, need ? 'Picture of the bill' : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. This store does not take a PDF.' });
   pick.accept = 'image/*'; pick.classList.add('depfile');
-  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says);
+  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
   let ready = null; let sha = null;
   pick.onchange = async () => {

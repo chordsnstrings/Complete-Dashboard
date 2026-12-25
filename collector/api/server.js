@@ -209,6 +209,8 @@ import { INTERNAL_TOKEN } from './access/internal.js';
 /* Liveness and the per-client request budget, both mounted before the caller
    is identified — api/ops.js. */
 import { makeHealth, makeRateLimiter } from './ops.js';
+/* A change sent twice because its answer was lost is written once. */
+import { onceOnly } from './once_only.js';
 
 process.on('unhandledRejection', (e) => log.error('api', 'unhandledRejection', { err: String(e) }));
 
@@ -353,6 +355,8 @@ app.use(requestBudget);
 const access = accessLayer({ db: pool, log });
 app.use(access.identify);
 app.use(access.gate);
+/* After the gate, so a second send is allowed or refused like the first. */
+app.use(onceOnly());
 /* Before the cache, so a hit carries it too: x-fm-retention on the routes
    that read a range the data-retention pass has thinned or removed
    (api/data_retention_notes.js READERS). Sets nothing until a pass has run

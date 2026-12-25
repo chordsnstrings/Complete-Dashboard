@@ -24,7 +24,8 @@ import { el, esc, panel, note, loading, tableFrom, entity, money, countOf, daySt
   verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
 import { href, personAddr } from './data.js';
 import { fleetLabel, unlessWithheld } from './access.js';
-import { compress } from './deposit_core.js';
+import { compress, cameraButton } from './deposit_core.js';
+import { sendOnce } from './sendonce.js';
 import { WORK_TYPES, WORK_TYPE, VISIT_KINDS, VISIT_STATES, VISIT_STATE, FAULTS, PAYERS, ATTACHMENT_KINDS, REPEAT_DAYS, labelOf } from './garage_model.js';
 import { read, send, seesCosts, costsWhy, mayRecord, mayCost, recorder, whoField, saveLine, input, area, select, choice, field, digits,
   today, addDays, between, localBox, fromBox, seesNames, noName } from './garage_ui.js';
@@ -449,7 +450,7 @@ function filesPanel(root, d, redraw) {
   if (!mayRecord() || v.voided) return;
   const add = opener(p.body, 'Add a photo or PDF', (f, shut) => {
     const kind = choice(f, 'What it is', ATTACHMENT_KINDS, { key: 'kind' }); const pick = input(f, 'The file', { type: 'file', value: null, key: 'file' }); pick.accept = 'image/*,application/pdf'; pick.classList.add('depfile');
-    const says = el('div', 'depnote'); pick.after(says); let ready = null;
+    const says = el('div', 'depnote'); pick.after(says); cameraButton(pick); let ready = null;
     pick.onchange = async () => {
       ready = null; const file = pick.files?.[0]; says.className = 'depnote'; says.textContent = file ? 'Reading the file' : ''; if (!file) return;
       if (file.type === 'application/pdf') { if (file.size > MAX_FILE) { says.className = 'depnote bad'; says.textContent = 'This PDF is over 5 MB. Send a smaller one.'; return; } ready = { blob: file, name: file.name }; says.textContent = 'Ready to send.'; return; }
@@ -460,9 +461,10 @@ function filesPanel(root, d, redraw) {
     go.onclick = async () => {
       err.innerHTML = ''; const miss = [kind.value ? null : 'Say what it is.', ready ? null : 'Choose a photo or a PDF.', recorder() ? null : 'Say who is recording this.'].filter(Boolean); if (miss.length) { err.append(note(miss.join(' '), 'warn')); return; }
       go.disabled = true; const q = new URLSearchParams({ visit: v.id, kind: kind.value, name: ready.name || '', by: recorder() });
-      const r = await fetch(`/api/garage/attachment?${q}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch(() => null); const j = r ? await r.json().catch(() => ({})) : {};
+      let lost = null;
+      const r = await sendOnce(`/api/garage/attachment?${q}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch((e) => { lost = e.message; return null; }); const j = r ? await r.json().catch(() => ({})) : {};
       if (!f.isConnected) return; go.disabled = false;
-      if (!r?.ok) { err.append(note(j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } redraw();
+      if (!r?.ok) { err.append(note(lost || j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } redraw();
     };
   }, { key: 'file' });
   p.body.append(add.b, add.under);

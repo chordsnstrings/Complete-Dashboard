@@ -4,6 +4,7 @@ import { custodyWindows, carRuns, movementSegments, movementTotals } from './api
 import { whereaboutsBody } from './api/whereabouts.js';
 import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBody, addDays as ovnAdd, POPULATION_DAYS as OVN_DAYS } from './api/overnight.js';
 import express from 'express';
+import { onceOnly } from './api/once_only.js';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountSplitMocks } from './mock_split.mjs';
@@ -72,6 +73,8 @@ const app = express();
    request — the fixture would answer 404 "no such proposal" to a verdict the
    operator could see themselves click. */
 app.use(express.json({ limit: '256kb' }));
+/* The real one, so a browser test of a dropped connection tests it. */
+app.use(onceOnly());
 const plates = ['L45235', 'L12615', 'L46174', 'L40971', 'L94178', 'L36397', 'L76098', 'L82923'];
 /* One person's category, in one place. The roster fixture and the cohort
    drill-down fixture both read it, so a mock driver who is "stopped

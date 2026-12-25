@@ -29,6 +29,7 @@
 import { who, confirmIdentity } from './access.js';
 import { api } from './data.js';
 import { money } from './ui.js';
+import { sendOnce } from './sendonce.js';
 
 /* The route's limit is 1MB (api/ledger_routes.js). Aim under it with room for
    the multipart-free raw body to be exactly what we measured. */
@@ -68,11 +69,32 @@ export async function compress(file, { maxBytes = MAX_BYTES, maxEdge = MAX_EDGE 
     + 'screen will go. Take it again from closer in, or with less of the room in frame.' };
 }
 
+/** "Take a photo" beside a file box, on the phone only. `capture` on the box
+ *  itself opens the camera and nothing else, so a bill that came as a picture
+ *  or a PDF could not be chosen; without it the camera was three taps away.
+ *  One box, two ways in: this button asks for the camera, the box for a file. */
+export function cameraButton(pick) {
+  if (typeof document === 'undefined' || document.documentElement.dataset.ui !== 'phone') return null;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn dep-camera'; b.textContent = 'Take a photo';
+  b.onclick = () => {
+    const accept = pick.accept;
+    pick.accept = 'image/*'; pick.setAttribute('capture', 'environment');
+    pick.click();
+    pick.removeAttribute('capture'); pick.accept = accept;
+  };
+  pick.before(b);
+  return b;
+}
+
 /** Upload the compressed bytes. Returns { sha256, … } or { error }. */
 export async function putReceipt(blob, by) {
-  const r = await fetch(`/api/ledger/receipt?by=${encodeURIComponent(by)}`, {
-    method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob,
-  });
+  let r;
+  try {
+    r = await sendOnce(`/api/ledger/receipt?by=${encodeURIComponent(by)}`, {
+      method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob,
+    });
+  } catch (e) { return { error: e.message, lost: true }; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return { error: j.error || `the receipt was refused (${r.status})`, detail: j.detail };
   return j;
@@ -82,10 +104,15 @@ export async function putReceipt(blob, by) {
  *  server's default and is stated explicitly here so a reader of this file does
  *  not have to know that. */
 export async function submitEntry(body, { commit = false } = {}, again = true) {
-  const r = await fetch('/api/ledger/entry', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, dry_run: !commit }),
-  });
+  let r;
+  /* `lost`: no answer came. What was typed stays in the form, and the same
+     entry sent again is written once (./sendonce.js). */
+  try {
+    r = await sendOnce('/api/ledger/entry', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, dry_run: !commit }),
+    });
+  } catch (e) { return { error: e.message, lost: true, duplicate: null }; }
   const j = await r.json().catch(() => ({}));
   /* An entry above the company's threshold asks the person recording it to
      confirm it is them (api/access/middleware.js); once, then the entry is

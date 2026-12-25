@@ -514,7 +514,7 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-fieldnote:empty::before{display:none}
 /* The search hits: one ruled list rather than eight floating pills. */
 :root[data-skin="arkiv"][data-ui="phone"] .m-picklist{gap:0;margin-top:0}
-:root[data-skin="arkiv"][data-ui="phone"] .m-pick,:root[data-skin="arkiv"][data-ui="phone"] .m-collect{min-height:44px;padding:9px 12px;border-radius:0;
+:root[data-skin="arkiv"][data-ui="phone"] .m-pick{min-height:44px;padding:9px 12px;border-radius:0;
   background:var(--paper);border:1px solid var(--grey-2);border-top:0;color:var(--ink);font-family:var(--sans)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-pick:active{background:var(--paper-2)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-pickhint{font-family:var(--mono);font-size:var(--t3);color:var(--grey);
@@ -695,3 +695,28 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapall .k b,
 :root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapsub .k span{white-space:normal;overflow:visible;text-overflow:clip}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page .tp-strip .tg-d{height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-listbar{display:flex;flex-direction:column;gap:10px}
+
+/* ── 28 · THE FORMS, ONE-HANDED ───────────────────────────────────────────────
+   A row that fills in the form is a button drawn as a row. In every form a
+   field is 16 px or more (iOS zooms the page on a smaller one and does not zoom
+   back), a button is the width of the thumb's reach, and the day and the
+   note do not touch. */
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect{width:100%;text-align:left;background:none;
+  border:0;border-top:1px solid var(--hair);border-radius:0;color:var(--ink);font-family:var(--sans)}
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect:first-child{border-top:0}
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-form,
+:root[data-skin="arkiv"][data-ui="phone"] .m-stack{display:flex;flex-direction:column;gap:inherit;scroll-margin-top:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-noteinput+.m-noteinput{margin-top:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice{display:flex;align-items:center;gap:10px;min-height:44px;font-family:var(--sans);font-size:var(--t7)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice[hidden]{display:none}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice input{flex:none;width:24px;height:24px;margin:0}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(.depinput,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:var(--t9)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .dep-camera{width:100%;min-height:48px;margin-bottom:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .depcheck{display:flex;align-items:center;min-height:44px;gap:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-day{position:relative;display:flex;align-items:center;flex:1 1 auto}
+:root[data-skin="arkiv"][data-ui="phone"] .m-day+.m-noteinput{margin-top:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-day>input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0}
+:root[data-skin="arkiv"][data-ui="phone"] .m-day:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-day-t{white-space:nowrap}
