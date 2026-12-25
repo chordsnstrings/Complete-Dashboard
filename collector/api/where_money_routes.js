@@ -935,7 +935,7 @@ export function flagsNote(from, today) {
    Operating Profit needs Gross Profit and every line below it complete. */
 const NOT_IN = (l) => (l.state ? l.state !== 'complete' : l.value == null || l.incomplete);
 const COST_NAME = { charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays',
-  vehicle: 'car costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs' };
+  vehicle: 'vehicle costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs' };
 const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l.key]))} ${missing.length === 1 && !/costs|fees/.test(COST_NAME[missing[0].key]) ? 'is' : 'are'} not ${
   missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so ${what} is not either`;

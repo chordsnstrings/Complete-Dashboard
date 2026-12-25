@@ -584,7 +584,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* The cost forms and What is missing choose their own month on the page. */
   'monthly-totals', 'salik-statement', 'record-cost', 'missing',
   /* Company money: a balance of today, and a month chosen on the page. */
-  'suppliers', 'bank-match', 'month-close',
+  'suppliers', 'bank-match', 'month-close', 'cost-types',
   /* The car file is each car as it stands today, and the rules by their date. */
   'record-car',
   /* The pay pages, Salik, fines and leave: a month, chosen on the page. */

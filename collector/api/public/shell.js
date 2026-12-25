@@ -254,6 +254,7 @@ export const APPLIES_WHY = {
   'record-car': 'it is each car\u2019s file as it stands today',
   missing: 'the month is chosen on the page, and a month closes for both fleets together',
   suppliers: 'what is owed is as of today, for both fleets together',
+  'cost-types': 'it is one list for the whole company, as it stands today',
   'bank-match': 'the month is chosen on the page, and a bank account can hold both fleets’ money',
   'month-close': 'the month is chosen on the page, and a month closes for both fleets together',
   'import-sheet': 'it is a file and a review queue',

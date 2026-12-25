@@ -46,6 +46,7 @@ import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELD
    tools, so a check, a save and a refusal work the same everywhere. */
 import { supplierBook, bookDue, paidOn } from './supplier_book.js';
 import { overheadBook, tieOverhead } from './overheads.js';
+import { costTypes } from './cost_types.js';
 import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
 import { matchTolls } from '../src/toll_match.js';
@@ -294,7 +295,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
 
   /* The tools the books of Stage 9 are handed (imports at the top). */
   const kit = { q, wrap, tx, F, W, read, write, run, answer, no, missing, clash, text, reason, day, aMonth, id, money, blank, aed, f2, r2, addDays, today: dubaiIso, actor,
-    typeOf, second, proof, supplierOf, oneAtATime, everyFleet: (fleet) => everyFleet(fleet), missingOf: (rq, month, fleet) => missingOf(rq, month, fleet), closedMonthRefusal, monthOf };
+    typeOf, second, proof, supplierOf, oneAtATime, everyFleet: (fleet) => everyFleet(fleet), missingOf: (rq, month, fleet) => missingOf(rq, month, fleet), closedMonthRefusal, monthOf, fleetOf, costSetting };
 
   /* ── what a form needs to draw itself ──────────────────────────────── */
   app.get('/api/costs/form', read(async (req) => {
@@ -982,7 +983,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
 
-  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit);
+  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit); costTypes(app, kit);
   return { recordCost, answerCost, actor, read, run, write, proof, second, supplierOf, oneAtATime };
 }
 

@@ -211,7 +211,7 @@ const BY_ROUTE = {
   company: [
     'GET /api/costs/suppliers', 'GET /api/costs/supplier', 'POST /api/costs/payment', 'POST /api/costs/payment/approve',
     'POST /api/costs/payment/undo', 'POST /api/costs/bill/due', 'POST /api/costs/supplier/terms', 'POST /api/costs/supplier/statement',
-    'GET /api/costs/overheads', 'POST /api/costs/overhead', 'POST /api/costs/overhead/end', 'POST /api/costs/overhead/bill',
+    'GET /api/costs/types', 'POST /api/costs/type', 'GET /api/costs/overheads', 'POST /api/costs/overhead', 'POST /api/costs/overhead/end', 'POST /api/costs/overhead/bill',
     'GET /api/costs/bank', 'GET /api/costs/bank/line', 'POST /api/costs/bank/account', 'POST /api/costs/bank/statement',
     'POST /api/costs/bank/statement/withdraw', 'POST /api/costs/bank/match', 'POST /api/costs/bank/unmatch', 'GET /api/costs/month',
     'POST /api/costs/month/ask', 'POST /api/costs/month/leave', 'GET /api/export/accountant.xlsx'],

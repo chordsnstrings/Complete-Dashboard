@@ -34,7 +34,7 @@ export const T = Object.freeze({
   DRIVER_GROSS_PROFIT: 'Driver Gross Profit',
   // below Gross Profit (docs/MASTER-PLAN.md Stage 3)
   OPERATING_COSTS: 'Operating Costs',
-  CAR_COSTS: 'Car costs',
+  CAR_COSTS: 'Vehicle costs',
   EMPLOYMENT_COSTS: 'Driver employment costs',
   FEE_COSTS: 'Card and bank fees',
   OFFICE_COSTS: 'Office costs',

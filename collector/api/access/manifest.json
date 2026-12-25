@@ -12664,6 +12664,55 @@
  },
  {
   "method": "GET",
+  "path": "/api/costs/types",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_types.js. The kinds of cost, the Income Statement line each is on, who looks after it, and every change with who and why."
+ },
+ {
+  "method": "POST",
+  "path": "/api/costs/type",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/cost_types.js. Adds a kind of cost or changes one, with a reason. Its line is chosen once. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/vehicle",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cost_types.js. The Vehicle costs line of the Income Statement by type, by month and by car. The cars and what is on no car add up to the line."
+ },
+ {
+  "method": "GET",
   "path": "/api/costs/overheads",
   "subject": "COST",
   "carries": [

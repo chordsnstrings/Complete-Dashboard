@@ -146,7 +146,7 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
   const slices = b >= a ? monthSlices(a, b) : [];
   const months = slices.map((s) => s.month);
   const [types, worked, aside, closed, waiting, nameOf, categories] = await Promise.all([
-    q(`SELECT code, label, line, source, cadence, expected_for, owner, due_day FROM cost_category WHERE active ORDER BY sort`),
+    q(`SELECT code, label, line, source, cadence, expected_for, owner, due_day, active FROM cost_category ORDER BY sort`),
     slices.length && known.length ? q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, f.fleet FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)
         CROSS JOIN unnest($4::text[]) AS f(fleet)
        WHERE EXISTS (SELECT 1 FROM trip t WHERE t.fleet_id = f.fleet AND t.status = 'completed'
@@ -587,7 +587,7 @@ async function cardFees(ctx) {
    undoing goes into the open month, api/cost_routes.js bookDays), and so did a
    car or a card machine that joined after it was closed: a closed month whose
    figures moved, found in the review of 2026-12-25. */
-const LINE_WORDS = { vehicle: 'car cost', employment: 'driver employment cost', fees: 'card or bank fee', office: 'office cost' };
+const LINE_WORDS = { vehicle: 'vehicle cost', employment: 'driver employment cost', fees: 'card or bank fee', office: 'office cost' };
 
 /* A fine is a cost once a named person has said who pays it (api/fine_routes.js).
    Until then it is missing from the month it happened in, by name. */
@@ -599,16 +599,16 @@ async function openFines(ctx) {
     text: `nobody has decided who pays ${some(r.n, 'traffic fine')} of ${monthName(r.month)} for ${ctx.nameOf(r.fleet_id)}` }));
 }
 
-async function operatingLines(ctx) {
+async function operatingLines(ctx, only = OPERATING) {
   const { q, from, to, platform, fleet } = ctx;
-  if (platform) return OPERATING.map((k) => line(k, { absent: `${/^[aeiou]/.test(LINE_WORDS[k]) ? 'an' : 'a'} ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
-  const [book, garage, fees] = [await q(bookSql, [from, to, fleet]), await q(garageSql, [from, to, fleet]), await cardFees(ctx)];
+  if (platform) return only.map((k) => line(k, { absent: `${/^[aeiou]/.test(LINE_WORDS[k]) ? 'an' : 'a'} ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
+  const [book, garage, fees] = [await q(bookSql, [from, to, fleet]), await q(garageSql, [from, to, fleet]), only.includes('fees') ? await cardFees(ctx) : {}];
   /* The value the cars lost, and the cars nobody has said enough about
      (api/car_cost.js). */
   const own = await carOwnCosts(q, { from, to, slices: ctx.slices, fleet, today: ctx.today });
   const bookOf = new Map(book.map((b) => [b.category, b])); const garageOf = new Map(garage.map((g) => [g.category, g]));
   const out = [];
-  for (const key of OPERATING) {
+  for (const key of only) {
     if (key === 'office' && fleet) { out.push(line('office', { absent: 'office costs are the whole company\u2019s, so they are not split by fleet' })); continue; }
     const types = ctx.types.filter((t) => t.line === key);
     const parts = []; const missing = []; let aside = 0; let value = 0; let rows = 0; let others = 0; let undecided = 0;
@@ -619,6 +619,11 @@ async function operatingLines(ctx) {
       const n = (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
+      /* A TYPE OUT OF USE STILL COUNTS WHAT IS RECORDED UNDER IT, and is asked
+         for no more. The list left it out whole, so taking a type out of use
+         would have lowered the cost of every month it was ever used in, the
+         closed ones too (api/cost_types.js, 2026-12-25). */
+      if (!t.active) continue;
       if (t.code === 'card_fees') { missing.push(...fees.missing); aside += fees.aside; continue; }
       /* A LINE A PERSON WROTE DOWN IS ASKED FOR BY NAME (api/overheads.js), and
          then the type is not asked for as well: "Office rent for November is not
@@ -675,6 +680,14 @@ async function operatingLines(ctx) {
       others: r2(others), undecided: r2(undecided), note: `${say.join('. ')}` }));
   }
   return out;
+}
+
+/** One operating line by itself, with the same words, gaps and sum as on the
+    Income Statement (api/cost_types.js, the Vehicle costs page). */
+export async function operatingLine(q, key, { from, to, fleet = null, today = dubaiToday() }) {
+  const ctx = await contextOf(q, { from, to, platform: null, fleet, today });
+  const [line] = await operatingLines(ctx, [key]);
+  return { line, from: ctx.from, to: ctx.to, slices: ctx.slices, closed: ctx.closed };
 }
 
 /** The costs of a window, line by line.

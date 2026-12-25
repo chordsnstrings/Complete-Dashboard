@@ -121,7 +121,7 @@ export function mountCostMocks(app) {
 
   /* ── reads ─────────────────────────────────────────────────────────── */
   const setting = (k) => { const s = settings.filter((x) => x.key === k && !x.fleet_id).at(-1); return { value: s.value, since: s.since, set_by: s.set_by, why: s.why }; };
-  app.get('/api/costs/form', (_, r) => r.json({ today: now, types: types.map(({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type }) => ({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type })),
+  app.get('/api/costs/form', (_, r) => r.json({ today: now, types: types.filter((t) => t.active !== false).map(({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type }) => ({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type })),
     suppliers: suppliers.filter((s) => !s.retired), supplier_kinds: SUPPLIER_KINDS.map(([code, label]) => ({ code, label })), cars, fleets: FLEETS, closed_months: closedNow().map((c) => c.month),
     settings: { second_person_above: setting('second_person_above'), proof_years: setting('proof_years'), salik_accounts: setting('salik_accounts') }, salik_columns: FIELDS.map(({ key, label, need }) => ({ key, label, need })) }));
   app.get('/api/costs/who-had', (req, r) => {

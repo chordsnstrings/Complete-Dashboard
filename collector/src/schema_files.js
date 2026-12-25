@@ -543,4 +543,6 @@ export const SCHEMA_FILES = [
      close with its second person and its frozen figures (docs/MASTER-PLAN.md
      Stage 9). */
   'schema_v171.sql',
+  /* The kinds of cost, set by a person, with every change kept. */
+  'schema_v172.sql',
 ];

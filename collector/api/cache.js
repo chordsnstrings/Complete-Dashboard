@@ -351,6 +351,8 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || count(ends_on)::text || '/' || coalesce(max(ends_on)::text, '-') FROM overhead) AS o,
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_bill) AS ob,
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os,
+  /* A type renamed or put out of use: the statement prints its name. */
+  (SELECT count(*)::text FROM cost_type_change) AS ty,
   /* The car file: a price and how a car is held make its loss of value, a
      contract and a sale say which months ask for a bill, a plate says whose
      car a bill is. */
