@@ -101,7 +101,9 @@ import { capacityRoutes } from './capacity_routes.js';
    the same page without either being mistaken for the other. */
 import { payoutRoutes } from './payout_routes.js';
 import { revenueRoutes, receiptRoutes } from './revenue_routes.js';
-import { placeEnds, placeAt, RATE_SQL, forgone } from './place_sql.js';
+import { placeEnds, placeAt, RATE_SQL, forgone, rateBasis, NO_RATE } from './place_sql.js';
+import { isStuck, stuckRule, stuckReason, SENSOR_OF } from './seat_sensor_sql.js';
+import { loadRules } from '../src/unbooked_cases.js';
 /* The seat-sensor providers and the rule that counts one ride once across
    them. An api/*_sql.js module, so test/mount.mjs injects it by discovery. */
 import { occCountsOnce, occSourceLabel, occBySource, occCoverageBySource, OCC_DEDUPE_RULE,
@@ -3462,6 +3464,7 @@ app.get('/api/unauthorized/summary', wrap(async (req, res) => {
      cannot disagree with it. */
   const [extra] = await q(
     `SELECT round(sum(distance_km) FILTER (WHERE verdict='unauthorized' AND once)::numeric,0) unauth_km,
+            sum(distance_km) FILTER (WHERE verdict='unauthorized' AND once) unauth_km_exact,
             count(*) FILTER (WHERE verdict='unauthorized' AND low_confidence AND once)::int low_confidence,
             count(*) FILTER (WHERE low_confidence AND once)::int needs_a_human,
             /* How much of the window this answer actually covers.
@@ -3481,6 +3484,16 @@ app.get('/api/unauthorized/summary', wrap(async (req, res) => {
                a day with evidence. */
             count(DISTINCT (started_at AT TIME ZONE 'Asia/Dubai')::date)::int days_with_data
      FROM ${SEG_ONCE}`, [from, to, fleet]);
+  /* WHY A JOURNEY COULD NOT BE JUDGED, as the matcher recorded it, each ride
+     once. The page printed one sentence for all of them, "a revenue channel was
+     unreadable at the time", over 115 journeys whose recorded reason was that
+     they run past the end of the tracker data. The numbers inside a sentence
+     are folded so the same reason is one row; the page turns it into words
+     (api/public/unauthorized_words.js reasonOf). */
+  const notJudged = await q(
+    `SELECT coalesce(regexp_replace(verdict_reason, '[0-9]+', 'N', 'g'), '') AS reason,
+            count(*) FILTER (WHERE once)::int n
+     FROM ${SEG_ONCE} WHERE verdict = 'unverifiable' GROUP BY 1 ORDER BY n DESC`, [from, to, fleet]);
   const daysInWindow = Math.max(1, Math.round(
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1);
   const byVerdict = Object.fromEntries(rows.map((r) => [r.verdict, r.n]));
@@ -3503,16 +3516,15 @@ app.get('/api/unauthorized/summary', wrap(async (req, res) => {
   res.json({
     byVerdict: rows,
     value: {
-      forgone_aed: forgone(extra?.unauth_km, rate),
+      /* On the measured kilometres, not on the whole number the tile prints:
+         rounded first, this page read AED 69,503.61 where the full list read
+         AED 69,502.26 for the same journeys at the same rate. */
+      forgone_aed: forgone(extra?.unauth_km_exact, rate),
       aed_per_km: rate,
-      km: extra?.unauth_km ?? null,
-      basis: rate == null
-        ? 'no booking in this window carries both a fare and a distance, so there is no rate '
-          + 'to value the unexplained distance at'
-        : `AED ${rate}/km — the fleet’s own rate over this window, across ${rk.rate_trips} `
-          + `bookings carrying both a fare and a distance (${rk.rate_km} km). `
-          + 'Revenue forgone, not a cash cost.',
+      km: extra?.unauth_km_exact == null ? null : Math.round(Number(extra.unauth_km_exact) * 10) / 10,
+      basis: rate == null ? NO_RATE() : rateBasis(rate, rk),
     },
+    not_judged: notJudged,
     /* Stated beside the verdicts rather than left to be inferred from a chart:
        a reader who does not know the evidence covers three days will read every
        figure here as a month's worth. */
@@ -3640,10 +3652,7 @@ app.get('/api/unauthorized/list', wrap(async (req, res) => {
   res.json(rows.map((r) => ({ ...r,
     forgone_aed: forgone(r.distance_km, rate),
     aed_per_km: rate,
-    rate_basis: rate == null
-      ? 'no booking in this window carries both a fare and a distance, so there is no rate to value this at'
-      : `the fleet’s own rate over this window — AED ${rate}/km across ${rk.rate_trips} bookings `
-        + `carrying both a fare and a distance (${rk.rate_km} km). Revenue forgone, not a cash cost.` })));
+    rate_basis: rate == null ? NO_RATE() : rateBasis(rate, rk) })));
 }));
 
 // Names the drivers who actually held the car on the days the flags occurred —
@@ -3841,12 +3850,15 @@ app.get('/api/unauthorized/daily', wrap(async (req, res) => {
    The CABMAN suspect-segment count is CABMAN's own segments only: a stuck
    FMS journey says nothing about a CABMAN pad on the same car. */
 const SENSOR_FIX_FLOOR = 20;
-const cabmanState = (r) => (r.sensor_suspect_segments > 0 ? 'suspect'
+const ALWAYS = 'always reads a passenger';
+const cabmanState = (r, pct) => (r.sensor_suspect_segments > 0 ? 'suspect'
+  : isStuck(r.occupied_fixes, r.total_fixes - r.unreported_fixes, pct) ? ALWAYS
   : r.occupied_fixes > 0 ? 'ok'
     : r.total_fixes >= SENSOR_FIX_FLOOR ? 'never triggers' : 'too few fixes to judge');
 const CABMAN_REASON = {
   suspect: (r) => `${r.sensor_suspect_segments} CABMAN DT interval(s) on this car read as physically `
     + 'implausible — a pad stuck on — and were excluded from every verdict.',
+  [ALWAYS]: (r) => stuckReason(r.occupied_fixes, r.total_fixes - r.unreported_fixes, 'The CABMAN pad'),
   ok: (r) => `The CABMAN DT pad reported an occupied seat on ${r.occupied_fixes} of ${r.total_fixes} fixes.`,
   'never triggers': (r) => `The CABMAN DT pad reported on ${r.total_fixes} fixes and never once said `
     + 'the seat was occupied — a dead pad produces no interval to judge.',
@@ -3855,6 +3867,7 @@ const CABMAN_REASON = {
 };
 app.get('/api/sensor-health', wrap(async (req, res) => {
   const [from, to, , fleet] = range(req);
+  const pct = (await loadRules(q)).stuck_pct;
   const rows = await q(
     `SELECT t.plate,
             -- A window over the grouped query counts the GROUPS, so the true
@@ -3926,13 +3939,15 @@ app.get('/api/sensor-health', wrap(async (req, res) => {
             + 'this window, so the absence of a journey seat count proves nothing either way.' };
   });
   const fmsLive = fms.filter((r) => r.counted_fixes > 0).map((r) => {
-    const state = r.occupied_fixes > 0 ? 'ok' : r.bookings > 0 ? 'never reports a passenger'
+    const state = isStuck(r.occupied_fixes, r.counted_fixes, pct) ? ALWAYS
+      : r.occupied_fixes > 0 ? 'ok' : r.bookings > 0 ? 'never reports a passenger'
       : 'no bookings to judge against';
     return { plate: r.plate, source: 'fms_live', source_label: OCC_SOURCE_LABEL.fms_live,
       counted_fixes: r.counted_fixes, occupied_fixes: r.occupied_fixes, bookings: r.bookings,
       judgeable: state !== 'no bookings to judge against',
       state, dead: state === 'never reports a passenger',
-      reason: state === 'ok'
+      reason: state === ALWAYS ? stuckReason(r.occupied_fixes, r.counted_fixes, 'The FMS seat count')
+        : state === 'ok'
         ? `FMS’s live seat count read 1 or more on ${r.occupied_fixes} of ${r.counted_fixes} fixes.`
         : state === 'never reports a passenger'
           ? `FMS reported a live seat count on ${r.counted_fixes} fixes and the car carried `
@@ -3942,13 +3957,24 @@ app.get('/api/sensor-health', wrap(async (req, res) => {
   });
   /* Dead first within each FMS source, as the CABMAN list puts its furthest
      from plausible first. */
-  const deadFirst = (a, b) => Number(b.dead) - Number(a.dead) || a.plate.localeCompare(b.plate);
+  const doubt = (r) => (r.state === ALWAYS ? 2 : r.dead ? 1 : 0);
+  const deadFirst = (a, b) => doubt(b) - doubt(a) || a.plate.localeCompare(b.plate);
   fmsLive.sort(deadFirst); fmsTrip.sort(deadFirst);
   const cab = rows.map(({ _total, ...r }) => {
-    const state = cabmanState(r);
+    const state = cabmanState(r, pct);
     return { ...r, source: 'cabman', source_label: OCC_SOURCE_LABEL.cabman,
       state, dead: state === 'never triggers', reason: CABMAN_REASON[state](r) };
   });
+  /* The unauthorized journeys that rest on a sensor in doubt: a ride once, by
+     the record that stands for it, and only where that record came from the
+     sensor that is stuck. They stay in every total; the page says how many. */
+  const stuck = [...cab, ...fmsLive].filter((r) => r.state === ALWAYS);
+  const doubted = stuck.length ? await q(
+    `SELECT plate, source, count(*) FILTER (WHERE once)::int n FROM ${SEG_ONCE}
+      WHERE verdict = 'unauthorized' AND plate = ANY($4::text[]) GROUP BY 1, 2`, [from, to, fleet, stuck.map((r) => r.plate)]) : [];
+  for (const r of stuck) {
+    r.unauthorized = doubted.filter((x) => x.plate === r.plate && SENSOR_OF[x.source] === SENSOR_OF[r.source]).reduce((a, x) => a + x.n, 0);
+  }
   const FMS_CAP = 100;
   const all = [...cab, ...fmsLive.slice(0, FMS_CAP), ...fmsTrip.slice(0, FMS_CAP)];
   const grand = total + fmsLive.length + fmsTrip.length;
@@ -3957,6 +3983,7 @@ app.get('/api/sensor-health', wrap(async (req, res) => {
   res.json({
     rows: all,
     total: grand, shown: all.length, truncated: grand > all.length,
+    in_doubt: { cars: new Set(stuck.map((r) => r.plate)).size, journeys: stuck.reduce((a, r) => a + r.unauthorized, 0), rule: stuckRule(pct), pct },
     by_source: {
       cabman: { label: OCC_SOURCE_LABEL.cabman, ...per(cab, total, cab.length,
         `dead when at least ${SENSOR_FIX_FLOOR} fixes and none of them occupied`) },

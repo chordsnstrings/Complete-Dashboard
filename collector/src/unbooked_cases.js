@@ -28,6 +28,7 @@
 import { attributionJoin, ATTRIBUTION_COLS } from '../api/unauthorized_sql.js';
 import { occCountsOnce } from '../api/occupancy_sql.js';
 import { placeAtArea } from '../api/place_sql.js';
+import { stuckSensors, SENSOR_OF } from '../api/seat_sensor_sql.js';
 import { canonAreaSql } from './area_alias.js';
 import { collectedPairs, dubaiDay } from './driver_sms.js';
 import { findMatch, RULES as MATCH } from './reconcile.js';
@@ -165,7 +166,7 @@ const BOOKED = (c) => `
                   >= least(s.ended_at - s.started_at, ${c}.ended_at - ${c}.started_at) / 2
             ORDER BY least(s.ended_at, ${c}.ended_at) - greatest(s.started_at, ${c}.started_at) DESC LIMIT 1)`;
 
-async function judgeJourney(q, key, { rules, places, dual, held }) {
+async function judgeJourney(q, key, { rules, places, dual, held, stuck }) {
   const [j] = await q(JOURNEY_SQL, [key.source, key.plate, iso(key.started_at)]);
   if (!j) return null;
   const sources = j.sources || [j.source];
@@ -189,7 +190,10 @@ async function judgeJourney(q, key, { rules, places, dual, held }) {
     /* A CABMAN reading on a car with both trackers may belong to another car
        (docs/COVERAGE.md), so there it is no proof of a passenger. */
     seat_seen: sources.includes('fms_live') || (sources.includes('cabman') && !twoTrackers),
-    not_collected: missing.length > 0, sensor_held: held.has(j.plate),
+    not_collected: missing.length > 0,
+    /* In doubt because drivers keep saying so, or because every sensor that
+       saw this journey has read "passenger" nearly all week. */
+    sensor_held: held.has(j.plate) || sources.every((s) => stuck.has(`${j.plate}|${SENSOR_OF[s]}`)),
   }, rules);
   return { j, sources, cands, g, known_start, known_end, used, missing, twoTrackers };
 }
@@ -327,8 +331,10 @@ export async function unbookedCasesRun({ q, from, to, now = new Date() }) {
       const dual = new Set((await q(
         `SELECT plate FROM occupancy_segment WHERE started_at >= $1::timestamptz - interval '30 days'
           GROUP BY plate HAVING bool_or(source = 'cabman') AND bool_or(source LIKE 'fms%')`, [hi])).map((r) => r.plate));
+      const stuck = new Set((await stuckSensors(q, { from: iso(new Date(new Date(hi).getTime() - 7 * 864e5)), to: hi,
+        plates: [...new Set(keys.map((k) => k.plate))], pct: rules.stuck_pct })).map((s) => `${s.plate}|${s.sensor}`));
       for (const k of keys) {
-        const r = await judgeJourney(q, k, { rules, places, dual, held });
+        const r = await judgeJourney(q, k, { rules, places, dual, held, stuck });
         if (!r) continue;
         if (r.g.grade === 'weak') { await setAside(q, r); out.set_aside += 1; continue; }
         if (await openCase(q, r, rules)) { out.opened += 1; out[r.g.grade] += 1; }

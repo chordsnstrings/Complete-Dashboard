@@ -17,10 +17,10 @@
    `/api/segment` is one interval with everything that was true around it —
    every booking on every channel within an hour either side, not just the
    nearest; the driver who actually held the car that day; and the raw fixes. */
-import { placeEnds, RATE_SQL, forgone } from './place_sql.js';
+import { placeEnds, RATE_SQL, forgone, rateBasis, NO_RATE } from './place_sql.js';
 import { custodyNames, custodyRefs, peopleCount, personKey } from './custody_sql.js';
 import { areaOf } from './analytics_routes.js';
-import { occCountsOnce, occSourceLabel, occBySource, OCC_DEDUPE_RULE, OCC_SOURCES } from './occupancy_sql.js';
+import { occCountsOnce, occSeenBy, occSourceLabel, occBySource, OCC_DEDUPE_RULE, OCC_SOURCES } from './occupancy_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
 
 /* THE RECONCILER'S OWN VOCABULARY, in one place.
@@ -106,6 +106,9 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.day || '') ? req.query.day : null;
     const driver = req.query.driver ? String(req.query.driver) : null;
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 300));
+    /* Each ride once, named by every provider that recorded it (see `once` in
+       api/unauthorized_routes.js); without it, every record. */
+    const once = String(req.query.once || '') === '1';
     /* ONE FLEET'S SEGMENTS, for a reader whose access covers one fleet
        (api/access/one_fleet.js). This list never read the fleet chip at all
        — the system audit of 2026-11-12 found it answering both fleets under
@@ -126,7 +129,7 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
        AND ($4::text IS NULL OR o.plate = $4)
        AND ($5::text IS NULL OR (o.started_at AT TIME ZONE 'Asia/Dubai')::date = $5::date)
        AND ($6::text IS NULL OR ${custodyNames('o.plate', SEG_DAY, '$7')} ILIKE '%' || $6 || '%')
-       AND ($7::text IS NULL OR o.fleet_id = $7)`;
+       AND ($7::text IS NULL OR o.fleet_id = $7)${once ? ` AND ${occCountsOnce('o')}` : ''}`;
     /* The window alone ($1, $2), narrowed to the one fleet ($3) when there is
        one — what the facets are counted over. */
     const pw = [from, to, only];
@@ -148,7 +151,7 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
     const ONCE_WIN = `(SELECT o.*, ${occCountsOnce('o')} AS once FROM occupancy_segment o
        WHERE ${WIN}) o`;
     const [rows, byVerdict, byPlate, byDay, byReason, [tot], [facetN], bySource] = await Promise.all([
-      q(`SELECT ${SEG_COLS}, ${CUSTODY_1} AS drivers, ${CUSTODY_IDS_1} AS driver_refs
+      q(`SELECT ${SEG_COLS}, ${occSeenBy('o')} AS seen_by, ${CUSTODY_1} AS drivers, ${CUSTODY_IDS_1} AS driver_refs
           FROM occupancy_segment o WHERE ${WHERE}
           ORDER BY o.started_at DESC, o.source LIMIT ${limit}`, p),
       // Facets are computed over the WINDOW, not over the current filter —
@@ -178,12 +181,14 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
           GROUP BY 1 ORDER BY 1`, pw),
       // What the reconciler actually said. This is the honest version of the
       // hardcoded sentence: a reason with no rows is a reason we never give.
-      q(`SELECT ${REASON_SHAPE('o.verdict_reason')} AS key, count(*)::int n,
+      // Counted per ride like every other facet; it counted records, so the
+      // menu read "matched uber trip 15,898" over 11,532 matched journeys.
+      q(`SELECT ${REASON_SHAPE('o.verdict_reason')} AS key, count(*) FILTER (WHERE o.once)::int n, count(*)::int segments,
                 min(o.verdict) AS verdict,
                 max(${SKEW('o.verdict_reason')})::int AS max_skew_min,
                 count(*) FILTER (WHERE ${SKEW('o.verdict_reason')} IS NOT NULL)::int skewed
-          FROM occupancy_segment o WHERE ${WIN}
-          GROUP BY 1 ORDER BY n DESC LIMIT 20`, pw),
+          FROM ${ONCE_WIN}
+          GROUP BY 1 ORDER BY n DESC LIMIT 60`, pw),
       q(`SELECT count(*)::int n,
                 count(*) FILTER (WHERE o.low_confidence)::int low_confidence,
                 count(*) FILTER (WHERE o.verdict_reason IS NULL)::int unreasoned
@@ -215,7 +220,7 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
       /* How the facet counts relate to the rows and to each other. */
       dedupe_rule: OCC_DEDUPE_RULE,
       /* A facet list is a set of filters somebody can choose. Two of these are
-         capped — the 40 busiest plates and the 20 commonest reasons — and a
+         capped — the 40 busiest plates and the 60 commonest reasons — and a
          truncated facet list is not a shorter menu, it is a filter that cannot
          be selected at all: the plate you are looking for is simply absent and
          the page gives no hint that it exists. The counts say how many there
@@ -386,12 +391,7 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
         forgone_aed: forgone(seg.distance_km, rate),
         aed_per_km: rate,
         km: seg.distance_km,
-        basis: rate == null
-          ? `no booking in ${month} carries both a fare and a distance, so there is `
-            + 'no rate to value this journey at'
-          : `AED ${rate}/km — the fleet’s own rate in ${month}, over ${rk.rate_trips} `
-            + `bookings carrying both a fare and a distance (${rk.rate_km} km). `
-            + 'Revenue forgone, not a cash cost.',
+        basis: rate == null ? NO_RATE(month) : rateBasis(rate, rk, `in ${month}`),
       },
       track,
       profile: {

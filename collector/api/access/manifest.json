@@ -7709,6 +7709,7 @@
      "rows[].forgone_aed",
      "rows[].aed_per_km",
      "rows[].rate_basis",
+     "distribution.by_tier[].forgone_aed",
      "value"
     ]
    }
@@ -7718,7 +7719,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/unauthorized_routes.js:358-479. Body {rows[], total, rides, by_source, dedupe_rule, shown, offset, limit, truncated, filter{verdict,tier,fleet,verdict_rejected}, distribution{bracketed,last_trip,sole_custodian,ambiguous,unknown,segments,by_tier[]}, tier_means, bracket{}, last_trip{}, status_feed{history_from,role}, coverage{...}, value{aed_per_km,basis}, note} (:395-478). Each row = SEG_COLS ("
+  "notes": "api/unauthorized_routes.js:358-479. ?once=1 lists each ride once, rows[].seen_by naming every provider that recorded it. Body {rows[], total, rides, by_source, dedupe_rule, shown, offset, limit, truncated, filter{verdict,tier,fleet,verdict_rejected}, distribution{bracketed,last_trip,sole_custodian,ambiguous,unknown,segments,by_tier[]}, tier_means, bracket{}, last_trip{}, status_feed{history_from,role}, coverage{...}, value{aed_per_km,basis}, note} (:395-478). Each row = SEG_COLS ("
  },
  {
   "method": "GET",

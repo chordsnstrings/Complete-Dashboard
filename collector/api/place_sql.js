@@ -111,6 +111,15 @@ export const RATE_SQL = `
 /* Absent with a reason, never a zero: a segment with no measured distance did
    not travel nothing, it was not measured, and a window with no priced-and
    -measured booking behind it has no rate to value anything at. */
+/* What the rate rests on, in one sentence for every page that values a journey
+   at it. Four routes each wrote their own, with raw counts ("20346 bookings",
+   "294166 km") and the method last; the audit asked for the method first and
+   readable numbers. "An estimate, not a cash cost": it is what those
+   kilometres would have earned, never money paid out and never a debt. */
+const whole = (n) => Math.round(Number(n)).toLocaleString('en-US');
+export const rateBasis = (rate, rk, over = 'over this window') => `Valued at AED ${rate}/km, the fleet’s average ${over}: `
+  + `${whole(rk.rate_trips)} bookings carrying both a fare and a distance (${whole(rk.rate_km)} km). An estimate, not a cash cost.`;
+export const NO_RATE = (over = 'this window') => `no booking in ${over} carries both a fare and a distance, so there is no rate to value it at`;
 export const forgone = (distanceKm, rate) => (
   distanceKm == null || rate == null || !(rate > 0)
     ? null

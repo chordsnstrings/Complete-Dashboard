@@ -121,6 +121,8 @@ export const RULES = Object.freeze([
     says: 'Above this amount, the person who records the money is not the person who agreed it.' },
   { code: 'seat_faults', kind: 'number', value: '3', min: 1, max: 20, unit: 'answers', label: '“Seat sensor fault” answers before a car is stopped',
     says: 'The car then opens no more cases until its sensor has been checked.' },
+  { code: 'stuck_pct', kind: 'number', value: '90', min: 50, max: 99, unit: '%', label: 'Readings that may say “passenger” before a sensor is in doubt',
+    says: 'Counted over seven days. No car carries a passenger that often, so its journeys open no case.' },
   { code: 'repeat_days', kind: 'number', value: '90', min: 7, max: 365, unit: 'days', label: 'Days looked back for repeats', says: 'Agreed cases only.' },
   { code: 'share_found', kind: 'switch', value: 'on', label: 'A driver earns his share on a recovered trip the company found first',
     says: 'He earns it either way while this is on.' },
