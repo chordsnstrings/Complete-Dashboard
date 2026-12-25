@@ -80,7 +80,7 @@ import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { readCashHeld, cashHeldAnswer, cashHeld, unplacedCard } from './cash_held.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
-import { filedStatement } from './statement_fill_sql.js';
+import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -1205,9 +1205,31 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
         SELECT person_id::text AS person_id, round(sum(cash)::numeric, 2)::float AS cash FROM hit
          WHERE person_id IS NOT NULL GROUP BY 1`, [from, to, platform, fleet, ids]) : [];
     const stBy = new Map(st.map((x) => [x.person_id, x.cash]));
+    /* The cars and the last cash trip behind each driver's cash, how many of
+       the trips have no amount yet and on which platform, and the Uber week
+       whose statement has not come (its cash is in no filed statement). */
+    const [seen, noAmount, running] = await Promise.all([
+      ids.length ? q(`SELECT dp.driver_id::text AS person_id, array_remove(array_agg(DISTINCT c.plate), NULL) AS plates, max(c.requested_at) AS last_cash_trip,
+                             count(*) FILTER (WHERE c.cash_amount IS NULL)::int AS no_amount
+                        FROM trip_cash c JOIN driver_platform_id dp ON dp.platform = c.platform AND dp.external_id = c.driver_ext_id AND dp.detached_at IS NULL
+                       WHERE c.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND c.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+                         AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4)
+                       GROUP BY 1`, [from, to, platform, fleet]) : [],
+      q(`SELECT platform, count(*)::int AS trips, count(*) FILTER (WHERE cash_amount IS NULL)::int AS no_amount FROM trip_cash
+          WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+            AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4) GROUP BY 1 ORDER BY 1`, [from, to, platform, fleet]),
+      q(runningWeekSql(), [from, to, platform, fleet]),
+    ]);
+    const seenBy = new Map(seen.map((x) => [x.person_id, x]));
     res.json({ ...answer, note: held.filtered_reason,
+      trips: { total: noAmount.reduce((a, x) => a + x.trips, 0), no_amount: noAmount.reduce((a, x) => a + x.no_amount, 0),
+        no_amount_by: Object.fromEntries(noAmount.filter((x) => x.no_amount).map((x) => [x.platform, x.no_amount])) },
+      statement_cash: st.length ? r2(st.reduce((a, x) => a + (Number(x.cash) || 0), 0)) : null, statement_drivers: st.length,
+      running_week: runningWeekOf(running),
       with_supervisors: { amount: r2(sup?.amount || 0), trips: Number(sup?.trips) || 0 },
-      people: held.people.map((x) => ({ ...x, statement_cash: stBy.get(x.person_id) ?? null })) });
+      people: held.people.map((x) => ({ ...x, statement_cash: stBy.get(x.person_id) ?? null,
+        plates: seenBy.get(x.person_id)?.plates || [], last_cash_trip: seenBy.get(x.person_id)?.last_cash_trip || null,
+        no_amount: seenBy.get(x.person_id)?.no_amount || 0 })) });
   }));
 
   /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).

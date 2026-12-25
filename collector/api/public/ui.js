@@ -1308,10 +1308,10 @@ export const tierLabel = (t) => {
    the table falls through to tierLabel, which turns an unknown snake_case
    enum into words rather than printing it raw. */
 export const PAY_ROUTE = {
-  card: 'Card', wallet: 'Wallet', cash: 'Cash',
-  on_account: 'On account', salary: 'Salary deduction',
-  off_platform: 'Settled off-platform', adjustment: 'Adjustment',
-  complimentary: 'Complimentary', unknown: 'Route not reported',
+  card: 'Card', wallet: 'Phone wallet or in the app', cash: 'Cash',
+  on_account: 'Billed to a hotel or company', salary: 'Taken from a salary',
+  off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)',
+  complimentary: 'Free of charge', unknown: 'No payment method given',
 };
 export const payRoute = (c) => PAY_ROUTE[String(c ?? '').trim().toLowerCase()] || tierLabel(c);
 

@@ -230,12 +230,26 @@ const W = 'from=2026-08-01&to=2026-08-31';
      business-account explanation the evidence does not support. */
   {
     const m = by.off_platform?.meaning || '';
-    check('offline is described as a settlement route', /settlement route/.test(m), m);
-    check('…that Uber paid for, rather than as unpaid or unexplained work',
-      /paid|commissioned/i.test(m) && !/no further detail/i.test(m), m);
+    check('offline is described as a fare Uber collected outside its app', /collected the fare outside its app/.test(m), m);
+    check('…that Uber pays out, rather than as unpaid or unexplained work',
+      /pays it out like any other fare/i.test(m) && !/no further detail/i.test(m), m);
     check('…and not as a business-account label',
       !/business[- ]account|u4b|for business/i.test(m), m);
   }
+  /* One line per way of paying: the same bookings and the same fares as the
+     classes, with the driver's card machine apart from the cards charged in
+     the app and the supervisor's cash apart from the driver's (2026-12-25).
+     Reverted (METHOD_SQL answering settlement_class): both checks fail. */
+  const mm = Object.fromEntries(s.methods.map((x) => [x.method, x]));
+  const sumOf = (xs, k) => Math.round(xs.reduce((a, x) => a + (x[k] || 0), 0) * 100) / 100;
+  check('the ways of paying add up to the classes, bookings and fares',
+    sumOf(s.methods, 'trips') === sumOf(s.classes, 'trips') && sumOf(s.methods, 'revenue') === sumOf(s.classes, 'revenue')
+    && s.methods_total.trips === sumOf(s.methods, 'trips') && s.methods_total.revenue === sumOf(s.methods, 'revenue'),
+    JSON.stringify([s.methods_total, sumOf(s.classes, 'trips'), sumOf(s.classes, 'revenue')]));
+  check('the card machine in the car and the supervisor’s cash are lines of their own, each with where it lands',
+    mm.pos?.lands_in === 'bank' && mm.cash_supervisor?.lands_in === 'cash_office' && mm.cash_driver?.lands_in === 'cash_drivers'
+    && mm.pos.trips + mm.card.trips === by.card.trips && mm.cash_driver.trips + mm.cash_supervisor.trips === by.cash.trips,
+    JSON.stringify(s.methods.map((x) => [x.method, x.trips, x.lands_in])));
   // A GPS trace has no payment type because "how was this paid" is not a
   // question about a GPS trace. It is excluded from the base rather than
   // charted as a 40-trip "unknown" slice.
@@ -493,6 +507,18 @@ const W = 'from=2026-08-01&to=2026-08-31';
   check('a cost equal to the fare is not reported as a cost',
     s2.cost == null || s2.has_cost === false || s2.cost !== s2.revenue,
     `cost ${s2.cost} revenue ${s2.revenue} has_cost ${s2.has_cost}`);
+  /* Production's shape (2026-12-25): some bookings carry the fare twice and
+     some carry it once. The old rule compared the two TOTALS, so the bookings
+     with no cost became "Kept". Reverted (REAL_COST taken out): both fail. */
+  await q(`CREATE TEMP TABLE kept_cost AS SELECT external_id, cost FROM trip WHERE platform = 'hotel'`);
+  await q(`UPDATE trip SET cost = CASE WHEN external_id LIKE '%1' THEN NULL ELSE price END WHERE platform = 'hotel'`);
+  const s3 = await get(`/api/corporate/summary?${W}&_=1`);
+  check('bookings that carry the fare twice, beside bookings that carry it once, give no cost and no profit',
+    s3.has_cost === false && s3.cost === null && s3.gross_profit === null && /files the price of the ride as its cost/.test(s3.cost_absent_reason || ''),
+    JSON.stringify([s3.has_cost, s3.cost, s3.gross_profit, s3.revenue]));
+  const l3 = await get(`/api/corporate/leakage?${W}&kind=complimentary&_=1`);
+  check('…and no free ride is called a cost', l3.summary.foc_cost === null, String(l3.summary.foc_cost));
+  await q(`UPDATE trip t SET cost = k.cost FROM kept_cost k WHERE t.platform = 'hotel' AND k.external_id = t.external_id`);
 }
 
 /* ── leakage ─────────────────────────────────────────────────────────────── */

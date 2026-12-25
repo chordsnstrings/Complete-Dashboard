@@ -6,6 +6,7 @@ import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBod
 import express from 'express';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
+import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -4714,28 +4715,41 @@ const hotels = [
   { id: 'h-palm', name: 'Palm Grand' }, { id: 'h-marina', name: 'Marina Bay' },
   { id: 'h-creek', name: 'Creek View' }, { id: 'h-jbr', name: 'JBR Residences' },
 ];
+const mixMethod = (method, settlement_class, label, meaning, lands_in, trips, priced_trips, revenue, km, platforms, foc_trips = 0) => (
+  { method, settlement_class, label, meaning, lands_in, trips, priced_trips, foc_trips, revenue, km, platforms });
+const MIX_METHODS = [
+  mixMethod('card', 'card', 'Card', 'Charged to the rider’s card by the platform.', 'platform', 630, 20, 3400, 7900, ['uber']),
+  mixMethod('wallet', 'wallet', 'Phone wallet or in the app', 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.', 'platform', 210, 0, null, 2600, ['bolt', 'uber']),
+  mixMethod('off_platform', 'off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.', 'platform', 470, 450, 26100, 6100, ['uber']),
+  mixMethod('cash_driver', 'cash', 'Cash to the driver', 'The driver keeps it until he hands it in.', 'cash_drivers', 418, 76, 6460, 5050, ['hotel', 'uber']),
+  mixMethod('cash_supervisor', 'cash', 'Cash to a supervisor', 'The office has it already.', 'cash_office', 12, 12, 840, 150, ['hotel']),
+  mixMethod('pos', 'card', 'Card machine in the car', 'Paid on the fleet’s own card machine; it goes to the bank.', 'bank', 190, 190, 21400, 1900, ['hotel']),
+  mixMethod('on_account', 'on_account', 'Billed to a hotel or company', 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.', 'receivable', 84, 84, 9200, 1500, ['hotel']),
+  mixMethod('salary', 'salary', 'Taken from a salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.', 'receivable', 22, 22, 1900, 380, ['hotel']),
+  mixMethod('complimentary', 'complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.', 'nothing', 8, 0, null, 120, ['hotel'], 8),
+];
+const MIX_CLASSES = [['card', 'Card', 'Charged to the rider’s card.'], ['wallet', 'Phone wallet or in the app', 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.'],
+  ['off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.'], ['cash', 'Cash', 'The driver was handed money and is holding it until it is banked.'],
+  ['on_account', 'Billed to a hotel or company', 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.'],
+  ['salary', 'Taken from a salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.'], ['complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.']];
 app.get('/api/settlement/mix', (_, r) => r.json({
   total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'],
   pos_driver: { trips: 190, priced_trips: 190, revenue: 21400 },
   pos_card: { on_cash: 1200, from: '2026-08-01', to: '2026-11-21', absent: null },
   cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600,
     card_unplaced: { payments: 12, amount: 840.5 }, at_most: true },
-  classes: [
-    { settlement_class: 'card', label: 'Card', meaning: 'Cleared through a card processor at the end of the ride.',
-      trips: 820, trip_share_pct: 38.3, priced_trips: 210, revenue: 24800, avg_fare: 118.1, km: 9800, foc_trips: 0, platforms: ['uber', 'hotel'], last_at: new Date().toISOString() },
-    { settlement_class: 'off_platform', label: 'Settled off-platform', meaning: 'Uber records the fare as settled outside the app. The export gives no further detail, so this is a settlement route and not, on this evidence, a business-account label.',
-      trips: 470, trip_share_pct: 22.0, priced_trips: 0, revenue: null, avg_fare: null, km: 6100, foc_trips: 0, platforms: ['uber'], last_at: new Date().toISOString() },
-    { settlement_class: 'cash', label: 'Cash', meaning: 'The driver was handed money and is holding it until it is banked.',
-      trips: 430, trip_share_pct: 20.1, priced_trips: 88, revenue: 7300, avg_fare: 83.0, km: 5200, foc_trips: 0, platforms: ['uber', 'hotel'], last_at: new Date().toISOString() },
-    { settlement_class: 'wallet', label: 'Wallet', meaning: 'Apple Pay, Google Pay, PayPal and equivalents — cleared, no cash risk.',
-      trips: 210, trip_share_pct: 9.8, priced_trips: 0, revenue: null, avg_fare: null, km: 2600, foc_trips: 0, platforms: ['uber'], last_at: new Date().toISOString() },
-    { settlement_class: 'on_account', label: 'On account', meaning: 'Charged to the room or the property. Outstanding until the hotel settles.',
-      trips: 84, trip_share_pct: 3.9, priced_trips: 84, revenue: 9200, avg_fare: 109.5, km: 1500, foc_trips: 0, platforms: ['hotel'], last_at: new Date().toISOString() },
-    { settlement_class: 'salary', label: 'Salary deduction', meaning: 'Posted against an employee’s salary. Outstanding until payroll runs.',
-      trips: 22, trip_share_pct: 1.0, priced_trips: 22, revenue: 1900, avg_fare: 86.4, km: 380, foc_trips: 0, platforms: ['hotel'], last_at: new Date().toISOString() },
-    { settlement_class: 'complimentary', label: 'Complimentary', meaning: 'Given away. Costs a driver-hour and fuel, earns nothing.',
-      trips: 8, trip_share_pct: 0.4, priced_trips: 0, revenue: null, avg_fare: null, km: 120, foc_trips: 8, platforms: ['hotel'], last_at: new Date().toISOString() },
-  ],
+  /* One row per way of paying, and the classes they fold into. */
+  methods: MIX_METHODS.map((m) => ({ ...m, avg_fare: m.priced_trips ? Math.round(m.revenue / m.priced_trips * 100) / 100 : null })),
+  methods_total: { trips: MIX_METHODS.reduce((a, m) => a + m.trips, 0), priced_trips: MIX_METHODS.reduce((a, m) => a + m.priced_trips, 0),
+    revenue: MIX_METHODS.reduce((a, m) => a + (m.revenue || 0), 0) },
+  classes: MIX_CLASSES.map(([cls, label, meaning]) => {
+    const ms = MIX_METHODS.filter((m) => m.settlement_class === cls);
+    const add = (k) => ms.reduce((a, m) => a + (m[k] || 0), 0);
+    const priced = add('priced_trips'); const trips = add('trips');
+    return { settlement_class: cls, label, meaning, trips, trip_share_pct: Math.round(trips / 2140 * 1000) / 10, priced_trips: priced,
+      revenue: priced ? add('revenue') : null, avg_fare: priced ? Math.round(add('revenue') / priced * 100) / 100 : null, km: add('km'), foc_trips: add('foc_trips'),
+      platforms: [...new Set(ms.flatMap((m) => m.platforms))].sort(), last_at: new Date().toISOString() };
+  }).sort((a, b) => b.trips - a.trips),
 }));
 app.get('/api/settlement/cash-exposure', (_, r) => r.json({
   unvalued_by_platform: { uber: 2 },
@@ -4830,13 +4844,12 @@ app.get('/api/money/where', (req, r) => {
   const to = req.query.to || today;
   const from = req.query.from || `${to.slice(0, 7)}-01`;
   const out = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null });
-  out.collect = { from, to, unplaced_cash: 140,
-    note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded`,
-    /* Ids no fixture person carries: ids 1..8 are other people in the people
-       fixture, and Received opened the form on one of them. */
-    people: WM_PEOPLE.map((name, i) => ({ person_id: String(9001 + i), name, fleet_id: i % 3 ? 'ecosine' : 'egari',
-      platforms: i % 2 ? ['uber'] : ['bolt', 'uber'], collected: 2400 - 210 * i, paid_by_card: 120 + 10 * i, handed_in: 0,
-      with_driver: 2280 - 220 * i, oldest_open_day: wmAddDays(from, Math.min(i, 5)), cash_trips: 40 - 3 * i })) };
+  const { held, answer } = mockHeld(from, to < today ? to : today, { today, staleDays: Number(req.query.stale_days) || 3 });
+  /* Ids no fixture person carries (9001…): ids 1..8 are other people in the
+     people fixture, and Received opened the form on one of them. */
+  out.collect = { from, to, unplaced_cash: 140, people: held.people.filter((x) => x.with_driver > 0),
+    note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
+  out.cash_held = answer;
   out.flags = wmFlags(out, { today, staleDays: req.query.stale_days, handinsEver: 0 });
   out.flags_note = wmFlagsNote(from, today, req.query.stale_days);
   r.json(out);
@@ -4863,37 +4876,11 @@ app.get('/api/driver/money-statement', (req, r) => {
       bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } } });
   r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
 });
-app.get('/api/settlement/receivables', (_, r) => r.json({
-  counterparties: 41, priced_trips: 180, oldest_days: 96, shown: 8, truncated: true,
-  /* RECV_TO_DATE binds only the upper end, so the oldest debt really is the
-     oldest on record. The tile has always branched on this and the endpoint
-     never sent it, so the page claimed the figure was bounded by the window. */
-  ages_over_all_time: true,
-  rows: hotels.map((h, i) => ({ settlement_class: 'on_account', label: 'On account', counterparty: h.name,
-    partner_id: h.id, driver_ext_id: null, driver_ids: [], drivers: 3 + i,
-    trips: 30 - i * 6, priced_trips: 30 - i * 6,
-    amount: (30 - i * 6) * 110, oldest: dayISO(70 - i * 10), newest: dayISO(i),
-    age_days: 70 - i * 10 })).concat([{ settlement_class: 'salary', label: 'Salary deduction',
-      counterparty: drivers[0], partner_id: null, driver_ext_id: 'drv-0', driver_ids: ['drv-0'],
-      drivers: 1, trips: 12, priced_trips: 12,
-      amount: 980, oldest: dayISO(41), newest: dayISO(3), age_days: 41 }]),
-  total: 8250, total_trips: 84,
-  ageing: {
-    as_at: dayISO(0).slice(0, 10),
-    note: 'Nothing in this data records a receivable being settled, so every '
-      + 'receivable booking up to the end of the selected window is counted as '
-      + 'outstanding. Ageing is measured from the booking date.',
-    total_trips: 84,
-    buckets: [
-      { label: '0-30 days', trips: 41, counterparties: 7, amount: 4180 },
-      { label: '31-60 days', trips: 26, counterparties: 5, amount: 2640 },
-      { label: '61-90 days', trips: 12, counterparties: 3, amount: 1210 },
-      { label: 'over 90 days', trips: 5, counterparties: 2, amount: 220 },
-    ],
-  },
-}));
+/* /api/settlement/receivables and /api/money/cash-held are in mock_cash_books.mjs. */
 app.get('/api/corporate/summary', (_, r) => r.json({
-  bookings: 1253, priced: 1245, revenue: 138400, cost: 96200, has_cost: true, avg_fare: 111.2, km: 18600,
+  bookings: 1253, priced: 1240, revenue: 138400, cost: null, has_cost: false, costed_revenue: null, costed_bookings: 0, gross_profit: null,
+  cost_absent_reason: 'The hotel system files the price of the ride as its cost, so there is no real cost to take off.',
+  zero_fare_trips: 3, unpriced_trips: 3, avg_fare: 111.2, km: 18600,
   revenue_per_km: 7.44, deadhead_km: 3120, deadhead_measured: 1140, deadhead_measured_pct: 91,
   deadhead_ratio_pct: 16.8, foc_trips: 10, overrun_trips: 7, scheduled_trips: 604, scheduled_pct: 48.2,
   /* Authorisation as GRANTED, not as an object that exists. On production every
@@ -4914,7 +4901,7 @@ app.get('/api/corporate/summary', (_, r) => r.json({
 }));
 app.get('/api/corporate/properties', (_, r) => r.json(hotels.map((h, i) => ({
   partner_id: h.id, name: h.name, bookings: 696 - i * 180, priced: 690 - i * 180,
-  revenue: (696 - i * 180) * 110, cost: (696 - i * 180) * 76, avg_fare: 110 + i * 4,
+  revenue: (696 - i * 180) * 110, cost: null, costed_revenue: null, avg_fare: 110 + i * 4,
   km: (696 - i * 180) * 14, revenue_per_km: 7.8 - i * 0.3, avg_deadhead_km: 2.4 + i * 0.8,
   foc: Math.max(0, 6 - i * 2), overrun: Math.max(0, 4 - i), scheduled: Math.round((696 - i * 180) * 0.48),
   scheduled_pct: 48, hourly: 20 - i * 4, pick_and_drop: 400 - i * 100, drop_off: 260 - i * 70,
@@ -4932,9 +4919,9 @@ app.get('/api/corporate/property', (req, res) => {
       { label: 'drop_off', n: 260, revenue: 24800, avg_km: 12.1 },
       { label: 'hourly', n: 36, revenue: 5760, avg_km: 41.0 }],
     payments: [{ label: 'cash-driver', settlement_class: 'cash', label_class: 'Cash', n: 220, revenue: 23000 },
-      { label: 'room-charge', settlement_class: 'on_account', label_class: 'On account', n: 166, revenue: 19200 },
+      { label: 'room-charge', settlement_class: 'on_account', label_class: 'Billed to a hotel or company', n: 166, revenue: 19200 },
       { label: 'pos-driver', settlement_class: 'card', label_class: 'Card', n: 190, revenue: 21400 },
-      { label: 'posted-for-salary', settlement_class: 'salary', label_class: 'Salary deduction', n: 120, revenue: 12960 }],
+      { label: 'posted-for-salary', settlement_class: 'salary', label_class: 'Taken from a salary', n: 120, revenue: 12960 }],
     guests: Array.from({ length: 18 }, (_, i) => ({ guest_id: `guest-${1000 + i}`, bookings: 9 - (i % 8),
       revenue: (9 - (i % 8)) * 112, room_no: String(1200 + i), first_at: dayISO(60 - i), last_at: dayISO(i) })),
     /* 40 of a property's 478 passengers were listed with nothing saying so. */
@@ -4964,13 +4951,13 @@ app.get('/api/corporate/guests', (_, r) => r.json({
 }));
 app.get('/api/corporate/leakage', (req, r) => {
   const kinds = [
-    { kind: 'complimentary', label: 'Given away', why: 'A driver-hour and the fuel were spent; nothing was billed.', n: 10 },
+    { kind: 'complimentary', label: 'Complimentary rides (given free)', why: 'Given free on purpose. Nothing was charged; the fare shown is what the ride would have cost.', n: 10 },
     { kind: 'overrun', label: 'Ran past the booked hours', why: 'An hourly charter that ran over its booked hours.', n: 7 },
-    { kind: 'unpriced', label: 'No fare recorded', why: 'The booking closed without a fare.', n: 8 },
-    { kind: 'zero_priced', label: 'Priced at zero', why: 'A completed booking with a fare of exactly zero.', n: 3 },
-    { kind: 'unauthorized', label: 'Charged with no authorisation on file', why: 'A billed booking with no authorisation object attached, at a property whose own workflow requires one.', n: 12 },
-    { kind: 'deadhead_exceeds_fare', label: 'Drove further to reach the job than the job itself', why: 'The unpaid approach leg was longer than the paid ride.', n: 46 },
-    { kind: 'missing', label: 'Flagged as a missing trip by the booking system', why: 'The booking system itself flagged this record as incomplete.', n: 0 },
+    { kind: 'unpriced', label: 'Unpriced bookings (no fare at all)', why: 'The booking has no fare. Either it was never billed or the price never reached FleetMirror.', n: 3 },
+    { kind: 'zero_priced', label: 'Zero-fare bookings (AED 0.00, not marked free)', why: 'The fare is AED 0.00 and the ride is not marked as free. Ask the hotel desk why.', n: 3 },
+    { kind: 'unauthorized', label: 'Charged without an approval', why: 'A billed booking with no authorisation object attached, at a property whose own workflow requires one.', n: 12 },
+    { kind: 'deadhead_exceeds_fare', label: 'Longer drive to the pickup than the ride itself', why: 'The unpaid approach leg was longer than the paid ride.', n: 46 },
+    { kind: 'missing', label: 'Marked as a missing trip by the hotel system', why: 'The booking system itself flagged this record as incomplete.', n: 0 },
   ];
   const rows = req.query.kind ? Array.from({ length: 12 }, (_, i) => ({
     external_id: `bk-${i}`, requested_at: new Date(Date.now() - i * 72e5).toISOString(),
@@ -4978,12 +4965,12 @@ app.get('/api/corporate/leakage', (req, r) => {
     driver_ext_id: `drv-${i % drivers.length}`, plate: plates[i % plates.length],
     property: hotels[i % hotels.length].name, partner_id: 'h-palm', partner_id: hotels[i % hotels.length].id,
     product: ['pick_and_drop', 'hourly', 'drop_off'][i % 3], payment_type: 'room-charge',
-    settlement_class: 'on_account', price: 120 - i * 4, cost: 80 - i * 3, distance_km: 3 + i,
+    settlement_class: 'on_account', price: 120 - i * 4, cost: null, distance_km: 3 + i,
     deadhead_km: 12 - i * 0.4, hours: null, room_no: String(1100 + i), trip_purpose: null,
     over_run: false, has_authorization: i % 3 === 0, guest_id: `guest-${3000 + i}`,
   })) : [];
   r.json({ kinds: kinds.map((k) => ({ ...k, disabled: null })),
-    summary: { total: 1253, overrun_value: 1840, foc_cost: null, foc_km: 148.2, foc_hours: 6.4,
+    summary: { total: 1253, overrun_value: 1840, foc_cost: null, foc_fare: 960, foc_km: 148.2, foc_hours: 6.4,
       wasted_km: 386.4, properties_requiring_approval: 2, properties: 6 },
     kind: req.query.kind || null, rows });
 });
@@ -9378,7 +9365,7 @@ app.post('/api/ledger/policy', (req, r) => {
   });
 });
 
-app.get('/api/ledger/people', (_, r) => r.json({
+const LEDGER_PEOPLE_ANSWER = {
   /* ONE ROW PER PERSON, from the spine — not per account. The real endpoint
      listed accounts and offered 508 of them while #drivers showed 347 people
      over the same roster, which is one man with two balances. The fixture
@@ -9410,7 +9397,10 @@ app.get('/api/ledger/people', (_, r) => r.json({
   unplaced_reason: null,
   note: '5 people across 7 platform accounts. This is the same count the drivers directory '
     + 'shows, because both read one table — see src/persons.js.',
-}));
+};
+app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
+mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
+
 
 app.get('/api/ledger/entries', (req, r) => {
   const book = String(req.query.book || '');

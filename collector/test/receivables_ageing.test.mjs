@@ -120,7 +120,7 @@ check('the buckets add up to the balance, in bookings and in money',
    failed the guard, so the panel was ABSENT rather than empty. Live on
    2026-09-01 it was hiding AED 70,434 across 565 bookings. */
 check('the page reads the path the endpoint actually ships',
-  /r\.ageing\.buckets/.test(readFileSync('api/public/settlement.js', 'utf8'))
+  /r\.ageing\??\.buckets/.test(readFileSync('api/public/settlement.js', 'utf8'))
   && !/\br\.buckets\b/.test(readFileSync('api/public/settlement.js', 'utf8')),
   'a guard on an absent key hides the panel instead of emptying it');
 check('every bucket carries its debtor count, counted the way the list groups',
