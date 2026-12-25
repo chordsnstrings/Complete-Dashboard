@@ -6700,7 +6700,14 @@
      "by_platform[].tips",
      "by_platform[].tolls",
      "by_platform[].refunds",
-     "by_platform[].net_revenue"
+     "by_platform[].net_revenue",
+     "by_day[].gross_revenue",
+     "by_day[].net_revenue",
+     "by_day[].uber",
+     "by_day[].bolt",
+     "by_day[].yango",
+     "by_day[].hotel",
+     "by_day[].uber_awaiting"
     ]
    },
    {
@@ -6730,7 +6737,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/where_money_routes.js (docs/REVAMP-PLAN.md R1). The income statement: Gross Revenue, Platform Commission, Tips, Tolls, Refunds, Net Revenue (whereStatement().top, the same figure as /api/money/where), Cost of Revenue (charging, driver pay, Salik paid), Gross Profit, the company's other costs and Operating Profit (costStatement in api/cost_statement.js). ?by=month or ?by=fleet adds the same costs for each."
+  "notes": "api/where_money_routes.js (docs/REVAMP-PLAN.md R1). The income statement: Gross Revenue, Platform Commission, Tips, Tolls, Refunds, Net Revenue (whereStatement().top, the same figure as /api/money/where), Cost of Revenue (charging, driver pay, Salik paid), Gross Profit, the company's other costs and Operating Profit (costStatement in api/cost_statement.js). by_day[] is the same Net Revenue by day (api/net_days.js). ?by=month or ?by=fleet adds the same costs for each."
  },
  {
   "method": "GET",

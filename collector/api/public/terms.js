@@ -40,6 +40,21 @@ export const T = Object.freeze({
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
   AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
+  // ── settlements: two questions, two names (audit of 2026-12-24: one word,
+  //    'the bank', stood for three figures over the same thirty days) ─────
+  SETTLEMENTS_FOR_TRIPS: 'Settlements for these trips',
+  SETTLEMENTS_RECEIVED: 'Settlements received',
+  CARD_SETTLEMENTS: 'Card-machine settlements',
+  CASH_FARES: 'Cash fares',
+  UNRECONCILED: 'Unreconciled Difference',
+  BANK_STATEMENT: 'Bank statement',
+  // ── what a platform reported against what we recorded ─────────────────
+  EXPECTED_PAYOUT: 'Expected payout',
+  PAYOUT_REPORT: 'Payout per Uber report',
+  PAYOUT_VARIANCE: 'Payout variance',
+  // ── rates ─────────────────────────────────────────────────────────────
+  REVENUE_PER_TRIP: 'Revenue per Trip',
+  REVENUE_PER_KM: 'Revenue per km',
 });
 
 export const DEF = Object.freeze({
@@ -67,7 +82,23 @@ export const DEF = Object.freeze({
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
   [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',
+  [T.SETTLEMENTS_FOR_TRIPS]: 'What the platforms and the card company report paying for the trips of these dates, whenever they paid it.',
+  [T.SETTLEMENTS_RECEIVED]: 'What a platform reports it paid to the fleet inside these dates, for whichever trips it was.',
+  [T.CARD_SETTLEMENTS]: 'Card payments taken on the drivers’ card machines, as Network International’s daily report lists them.',
+  [T.CASH_FARES]: 'Fares riders paid the driver in cash, as each platform files them.',
+  [T.UNRECONCILED]: 'Net Revenue less everything the places on this page account for. Every cause we can name has its own line.',
+  [T.BANK_STATEMENT]: 'Not read by FleetMirror. Every settlement here is what a platform or the card company reports, not what the bank shows.',
+  [T.EXPECTED_PAYOUT]: 'Uber’s net earnings plus tips and Salik refunds, less the cash its drivers took: what the payout should be.',
+  [T.PAYOUT_REPORT]: 'What Uber’s daily report, driver by driver, says it paid out: after its commission and the cash the drivers kept.',
+  [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
+  [T.REVENUE_PER_TRIP]: 'Gross Revenue divided by the bookings that carry a fare.',
+  [T.REVENUE_PER_KM]: 'Gross Revenue divided by the kilometers of the trips that report both a fare and a distance.',
 });
+
+/* THE ONE SENTENCE ABOUT THE BANK. FleetMirror has no bank feed, so no page
+   may say a payment "reached the bank" or "was checked against the bank". Every
+   page that shows a settlement prints this beside it. */
+export const NO_BANK_FEED = 'not read by FleetMirror: every settlement here is what a platform or the card company reports, not what the bank shows';
 
 /* Retired money labels: a page that has moved to this list must not show
    them (test/terms.test.mjs). Kept here so the list and the rule live

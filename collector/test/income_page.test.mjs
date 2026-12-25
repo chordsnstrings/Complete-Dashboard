@@ -57,7 +57,7 @@ console.log('\nthe page under Arkiv');
     /19,341\.58/.test(cost) && /including VAT/.test(cost) && /AED 921\.03 VAT, paid to the government/.test(cost), cost.slice(0, 500));
   check('driver pay and Salik paid are absent with their reasons', /no salary has ever been recorded/.test(cost) && /not recorded in FleetMirror/.test(cost));
   check('Gross Profit is absent with the true reason — never Net Revenue passed off as it',
-    /Gross Profit/.test(cost) && /driver pay, the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
+    /Gross Profit/.test(cost) && /driver pay and the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
   check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue after charging cost/.test(cost));
   /* REVERSION: put "Earned" back on the hero and this fails. */
   const retired = RETIRED.filter((l) => new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(txt));

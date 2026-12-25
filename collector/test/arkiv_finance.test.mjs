@@ -43,179 +43,82 @@ const deltaOf = (page, label) => page.evaluate((l) => {
 }, label);
 const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
 
-/* ══ #finance ═════════════════════════════════════════════════════════════ */
+/* ══ #finance ═════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 with the page (api/public/finance.js), which is built
+   around the Income Statement now. The checks on "Mixed-basis revenue", the
+   "Fares" tile that held three of four platforms, and "Bank collection" (what
+   Uber reported paying plus card payments, added) went with those figures: the
+   audit of 2026-12-24 proved each wrong (finance 1, 2 and 6). */
 if (want('finance')) {
   console.log('\n#finance');
-  const HEADS = ['At a glance', 'Mixed-basis revenue, day by day', 'Gross Revenue a day', 'Bank collection a day',
-    'How the rider paid', 'What each priced tier earns', 'What makes up a payout', 'Tips by driver',
-    'What the operator ledger added', 'What it took out', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25): its eleven-tile row and
-     payment ring are no longer reachable, and the "old figures" below are
-     held to the answers they are drawn from instead. */
+  const HEADS = ['At a glance', 'Income Statement', 'Cash position', 'From Gross Revenue to Net Revenue, by platform', 'Net Revenue by day',
+    'Uber’s statement, from fare to payout', 'Payout per Uber report, by day', 'Revenue by product', 'Tips by driver',
+    'Yango’s ledger: credits and debits', '† What this page does not know'];
+  const rowOf = (page, key, label) => page.evaluate(([k, l]) => {
+    const tr = [...document.querySelectorAll(`[data-panel="${k}"] table.stmt tr`)].find((r) => (r.querySelector('th,td')?.textContent || '').trim() === l);
+    return tr ? [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()) : null;
+  }, [key, label]);
   {
-    const { ctx, page, answer } = await open('arkiv', 'finance');
+    const { ctx, page, answer, answers } = await open('arkiv', 'finance');
     const s = await shape(page);
-    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), 
-      /* The strip asks for its own fourteen settled days (Stage 1); the page's
-         statement is the one asked with the page's period and grain. */
-      I = answer('/api/finance/income-statement', (q) => Boolean(q.grain));
-    const S = answer('/api/settlement/mix'), T = answer('/api/earnings/tips');
-    check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
-      + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    const K = answer('/api/kpis'), T = answer('/api/earnings/tips');
+    const W = answer('/api/money/where');
+    /* The strip at the top asks the same address for its own fourteen days. */
+    const I = answers.find((a) => a.path === '/api/finance/income-statement' && a.body.from === W.from && a.body.to === W.to)?.body;
+    check('the sections, in order: the statement, the cash position, platforms, days, Uber’s lines, payouts, products, tips, entries, †',
+      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('00 leads and the verdict is its statement (ruling 7)', s.first === 'cband' && s.vdctIn00, s.first);
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('no tile repeats the verdict\'s figure (ruling 7)', !Object.values(s.values).includes(vfig) || !vfig, `${vfig} ${JSON.stringify(s.values)}`);
-    /* REV1: Net Revenue (the Income Statement's) is the hero; the kpis
-       answer's mixed-basis accounted total keeps its true name beside it. */
-    check('Net Revenue the hero, at the Income Statement\'s figure; the mixed-basis total named for what it is',
-      s.glanceBands === 1 && s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue)
-      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify([s.glanceBands, s.hero, I.net_revenue, K.accounted, s.values]));
-    /* Worked out as app.js financeTiles does: the bank's wire plus the POS
-       payments (hotel card-machine fares and the card payments that paid
-       cash trips), the statement's on-trip net, and the settlement answer's
-       cash_in_hand. These were "the old page's figures" until 2026-12-25. */
-    const posFares = S?.pos_driver?.revenue != null ? +S.pos_driver.revenue : 0;
-    const posCard = S?.pos_card?.on_cash != null ? +S.pos_card.on_cash : 0;
-    const CH = S?.cash_in_hand || {};
-    const finWant = {
-      'Bank collection': aed((K.reported_payouts == null ? 0 : +K.reported_payouts) + posFares + posCard),
-      'On-trip revenue': aed(K.statement_net),
-      'Cash trips (including POS)': aed((+CH.cash || 0) + posFares),
-      'POS payments': aed(posFares + posCard),
-      'Cash in hand': aed(CH.value != null ? CH.value : CH.cash),
-    };
-    check('Bank collection, On-trip revenue and the three cash tiles carry the answers\' figures exactly',
-      K.reported_payouts != null && K.statement_net != null && CH.cash != null
-      && Object.entries(finWant).every(([l, v]) => s.values[l] && s.values[l] === v), JSON.stringify([s.values, finWant]));
-    /* The operator, 2026-11-24: cash trips INCLUDING POS — the hotel's fares
-       paid on the driver's card machine are added, and said. */
-    check('Cash in hand: the drivers\' cash trips less the card payments (POS) that paid them, and what each part is',
-      s.values['Cash in hand'] === 'AED 29,600.00'
-      && /AED 30,800\.00 of drivers’ cash trips \(400 completed, the platform’s own cash figure where it filed one\) less AED 1,200\.00 that card payments \(POS\) paid of them, fares from 2026-08-01 to 2026-11-21/
-        .test(s.subs['Cash in hand'] || '') && /12 not valued yet/.test(s.subs['Cash in hand'] || ''),
-      JSON.stringify([s.values['Cash in hand'], s.subs['Cash in hand']]));
-    check('Bank collection adds the POS payments, which come into the bank, and says what they are',
-      /plus AED 22,600(\.00)? of POS payments: AED 21,400(\.00)? hotel fares on the card machine and AED 1,200(\.00)? of card payments that paid cash trips/
-        .test(s.subs['Bank collection'] || ''), s.subs['Bank collection']);
-    check('the cash tile is the driver page\'s: the drivers\' completed cash trips plus the hotel\'s card-machine (POS) fares, and says so',
-      s.values['Cash trips (including POS)'] === 'AED 52,200.00'
-      && /AED 30,800\.00 from 400 completed cash trips .* plus AED 21,400\.00 from 190 hotel fares paid on the driver’s card machine \(POS\)/.test(s.subs['Cash trips (including POS)'] || ''),
-      JSON.stringify([s.values['Cash trips (including POS)'], s.subs['Cash trips (including POS)']]));
-    check('…so the three tiles read across: cash trips (including POS) − POS payments = cash in hand (52,200 − 22,600 = 29,600)',
-      s.values['POS payments'] === 'AED 22,600.00' && s.values['Cash in hand'] === 'AED 29,600.00'
-      && /AED 21,400\.00 from 190 hotel fares on the driver’s card machine · AED 1,200\.00 of card payments \(Network International\) that paid cash trips/.test(s.subs['POS payments'] || ''),
-      JSON.stringify([s.values['POS payments'], s.subs['POS payments'], s.values['Cash in hand']]));
-    check('Trip value booked is the daily answer\'s fares total, and never called Money in',
-      s.values['Gross Revenue'] === aed(F.totals.fares) && /the top line of the Income Statement/.test(s.subs['Gross Revenue']), s.subs['Gross Revenue']);
-    const derived = F.rows.filter((r) => r.money_derived);
-    if (+F.totals.money_derived_part > 0 && (F.open_statement || []).some(Boolean)) {
-      check('The open week is the derived part, with the rate and the closed days it was worked out from',
-        s.values['The open week'] === aed(F.totals.money_derived_part) && /worked out at [\d.]+% of that week's own fares/.test(s.subs['The open week']),
-        `${s.values['The open week']} ${s.subs['The open week']}`);
-    }
-    check('no tile wears a tone — a level is not better or worse', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    check('no tile prints a bare dash or nought', s.bare.length === 0, JSON.stringify(s.bare));
-
-    /* The week-on-week change, recomputed from the rows the page was sent. */
-    const today = dubaiToday();
-    const wow = (key, skip = () => false) => {
-      const days = F.rows.filter((r) => r.d < today && !skip(r) && r[key] != null && !r.nothing_recorded);
-      if (days.length < 14) return null;
-      const sum = (a) => a.reduce((x, r) => x + (+r[key] || 0), 0);
-      const now = sum(days.slice(-7)), before = sum(days.slice(-14, -7));
-      return before ? ((now - before) / before) * 100 : null;
-    };
-    const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-    const dm = await deltaOf(page, 'Mixed-basis revenue');
-    const wm = wow('money', (r) => r.money_derived);
-    check('Money in\'s change is over closed statement days only — the derived open week is left out',
-      wm == null ? /not compared/.test(dm) : dm.includes(signed(wm)), `${dm} vs ${wm}`);
-    const dp = await deltaOf(page, 'Bank collection');
-    const wp = wow('payout');
-    check('Platform payouts\' change is the last seven whole days against the seven before',
-      wp == null ? /not compared/.test(dp) : dp.includes(signed(wp)), `${dp} vs ${wp}`);
-
-    /* 01: the open week's days hatched, every filed day solid. */
-    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-money"] svg [data-rise]')]
-      .map((m) => m.getAttribute('fill') || ''));
-    /* A day nothing reported is a HOLE (no bar), never a nought bar. */
-    const drawn = F.rows.filter((r) => !r.nothing_recorded);
-    const want01 = drawn.map((r, i) => !!r.money_derived || (i === drawn.length - 1 && r.d === today));
-    check('01: a bar per reported day (a silent day stays a hole), the open week\'s derived days hatched and every filed day solid',
-      marks.length === drawn.length && marks.every((f, i) => /^url\(/.test(f) === want01[i]),
-      JSON.stringify({ n: marks.length, rows: drawn.length, derived: derived.length, fills: marks.map((f) => f.slice(0, 8)) }));
-    if (derived.length) {
-      check('…and the hatch is said in words under the chart', /Hatched bars are the open week/.test(await txtOf(page, '[data-panel="fin-money"]')));
-    }
-    const pay = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-paymix"] .hbars .hb')].map((h) => ({
-      k: h.querySelector('.k')?.textContent.trim(), fill: h.querySelector('.fill')?.style.background || '', click: h.hasAttribute('data-click') })));
-    const P = answer('/api/mix/detail', (q) => q.by === 'payment');
-    const atRide = (k) => /^(Card|Phone wallet) ·/.test(k);
-    check('04: how the rider paid is ranked bars, not a ring — card and wallet in ink, every other route grey',
-      s.rings === 0 && pay.length > 1 && pay.every((b) => (atRide(b.k) ? /--ink/.test(b.fill) : /--grey/.test(b.fill))), JSON.stringify(pay));
-    check('…each labelled with what it earned, or "no fare reported" where nothing was priced — never a nought',
-      pay.every((b) => / · (AED [\d,]+\.\d\d over [\d,]+ priced|no fare reported)$/.test(b.k)) && !pay.some((b) => /AED 0\.00/.test(b.k)), JSON.stringify(pay.map((b) => b.k)));
-    check('…and the routes that open a page still do (cash, card, wallet, on account, salary)',
-      pay.filter((b) => /^(Cash|Card|Wallet|On account|Salary deduction) ·/.test(b.k)).every((b) => b.click), JSON.stringify(pay));
-    check('…over the payment answer\'s every trip', pay.length >= 1 && !!P, '');
+    check('the hero is Net Revenue at the Income Statement’s figure, and Gross Revenue beside it',
+      s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue) && s.values['Gross Revenue'] === aed(I.gross_revenue),
+      JSON.stringify([s.hero, s.values, I.net_revenue]));
+    check('no figure is called mixed-basis, a bank collection or money in the bank', !/mixed-basis|bank collection|in the bank|reached the bank/i
+      .test(await page.evaluate(() => document.querySelector('#view').textContent)));
+    check('no form is on the page (Record owns every form)', await page.evaluate(() => !document.querySelector('#view form, #view input:not([type=search]), #view textarea')));
+    check('no tile wears a tone and none prints a bare dash', (await toned(page)).length === 0 && s.bare.length === 0, JSON.stringify([await toned(page), s.bare]));
+    const nr = await rowOf(page, 'fin-statement', 'Net Revenue'), gp = await rowOf(page, 'fin-statement', 'Gross Profit');
+    check('01 holds the Net Revenue line at the same figure, and Gross Profit with its value or its reason',
+      nr?.[1] === aed(I.net_revenue) && (I.gross_profit?.value == null ? gp?.[1] === '—' && /not measured/.test(gp?.[2] || '') : gp?.[1] === aed(I.gross_profit.value)), JSON.stringify([nr, gp]));
+    const bank = await rowOf(page, 'fin-cash', 'Bank statement');
+    check('02 says no bank statement is read', bank?.[1] === '—' && /not read by FleetMirror/.test(bank?.[2] || ''), JSON.stringify(bank));
+    const places = await Promise.all((W?.places || []).map(async (p) => [p, await rowOf(page, 'fin-cash', p.label)]));
+    const ex = (v) => (v == null ? null : aed(v));
+    check('…and every place of Where the money is, at that answer’s figures', places.length === 6
+      && places.every(([p, r]) => r && (p.value == null ? r[1] === '—' : r[1].endsWith(ex(p.value)))), JSON.stringify(places.map(([p, r]) => [p.label, p.value, r?.[1]])));
+    check('…that add up to its Net Revenue', Math.abs((W?.places || []).reduce((a, p) => a + (+p.value || 0), 0) - W?.top?.earned) < 0.05);
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-platforms"] tfoot tr:last-child > *')].map((c) => c.textContent.trim()));
+    check('03 ends in a total row at Gross and Net Revenue', foot[0] === 'Total' && foot.includes(aed(I.gross_revenue)) && foot.includes(aed(I.net_revenue)), JSON.stringify(foot));
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-money"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
+    const days = (I.by_day || []).filter((d) => d.net_revenue != null);
+    check('04: a bar for each day that has a Net Revenue, and the days Uber has not filed hatched',
+      marks.length === days.length && marks.every((f, i) => /^url\(/.test(f) === Boolean(days[i].uber_awaiting)),
+      JSON.stringify({ n: marks.length, days: days.length, hatched: marks.filter((f) => /^url/.test(f)).length, awaiting: days.filter((d) => d.uber_awaiting).length }));
+    check('…with the hatch said in words', /estimate: Uber has not filed this day/.test(await txtOf(page, '[data-panel="fin-money"]')), await txtOf(page, '[data-panel="fin-money"]'));
     const tierTiles = await rowTiles(page, '[data-panel="fin-tiers"] .kpis .kpi');
-    const tierWant = { Fares: aed(K.accounted_fares), 'Average fare': aed(K.avg_fare), 'Revenue per km': aed(K.revenue_per_km) };
-    check('05 is headed by Fares, Average fare and Revenue per km — the old tiles, at the kpis answer\'s figures',
-      K.accounted_fares != null && K.avg_fare != null && K.revenue_per_km != null
-      && Object.entries(tierWant).every(([l, v]) => tierTiles[l] && tierTiles[l] === v), JSON.stringify([tierTiles, tierWant]));
-    const tipTiles = await rowTiles(page, '[data-panel="fin-tips"] .kpis .kpi');
-    /* The fleet's tips: the tips answer's totals, or the sum of its rows. */
+    check('07 is headed by Revenue per Trip and Revenue per km, at the kpis answer’s figures',
+      tierTiles['Revenue per Trip'] === aed(K.avg_fare) && tierTiles['Revenue per km'] === aed(K.revenue_per_km), JSON.stringify([tierTiles, K.avg_fare, K.revenue_per_km]));
+    const prods = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-tiers"] tbody tr td:first-child')].map((c) => c.textContent.trim()));
+    check('…and no provider code for a product', prods.length > 1 && prods.every((p) => !/^(uber|bolt|yango|hotel): /.test(p)), JSON.stringify(prods));
+    const tipFoot = await txtOf(page, '[data-panel="fin-tips"] tfoot tr:last-child');
     const tipList = Array.isArray(T) ? T : (T?.rows || []);
     const tipTotal = T?.totals?.tips != null ? +T.totals.tips : tipList.reduce((a, r) => a + (+r.tips || 0), 0);
-    check('07 is headed by the fleet\'s Tips tile, at the tips answer\'s total', tipTotal > 0 && tipTiles.Tips === aed(tipTotal),
-      JSON.stringify([tipTiles, tipTotal]));
-    const tipPills = await page.evaluate(() => document.querySelectorAll('[data-panel="fin-tips"] .pill').length);
-    check('…and a tip rate is a plain figure, not a green/amber/red pill', tipPills === 0, String(tipPills));
-
-    /* †. */
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† Trips that carry a fare: the kpis answer\'s share, with the old note\'s reason',
-      ab['Trips that carry a fare']?.fig === `${(+K.priced_pct).toFixed(1)}%`, JSON.stringify(ab['Trips that carry a fare']));
-    const rows = L?.totals?.rows ?? 0;
-    check('† Money out is absent, and its reason counts the operator ledger from the ledger\'s own answer',
-      ab['Money out']?.none && ab['Money out'].why.includes(`holds ${rows} ${rows === 1 ? 'entry' : 'entries'}`)
-      && ab['Money out'].why.includes(L.from || L.to ? 'between' : 'over the whole record'), JSON.stringify(ab['Money out']));
-    const elsewhere = K.uncounted_payouts != null ? +K.uncounted_payouts : null;
-    if (elsewhere != null) {
-      check('† Payouts counted elsewhere is the kpis answer\'s uncounted figure', ab['Payouts counted elsewhere']?.fig === (elsewhere ? aed(elsewhere) : 'None'),
-        JSON.stringify(ab['Payouts counted elsewhere']));
-    }
-    check('the colophon names the window and the Net Revenue (REV1)', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), s.colophon);
+    check('08 ends in a row for all drivers, at the tips answer’s total', tipTotal > 0 && tipFoot.includes(aed(tipTotal)), JSON.stringify([tipFoot, tipTotal]));
+    check('the colophon names the Net Revenue', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), JSON.stringify([s.colophon, I.net_revenue]));
+    const uber = await txtOf(page, '[data-panel="fin-components"]');
+    check('05 names a line with no amount instead of printing nought for it', !/AED 0\.00/.test(uber) && /no amount/i.test(uber), uber.slice(0, 500));
     await ctx.close();
   }
   {
-    /* The daily series did not load: the tiles built on it say so, and the
-       charts say so — nothing is drawn at nought. */
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': null } });
-    const s = await shape(page);
-    check('no daily series: Trip value booked and The open week are ABSENT with that reason',
-      /daily money series did not load/.test(s.na['Gross Revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
-      JSON.stringify(s.na));
-    check('…and the two day charts say so rather than drawing nothing', /did not load/.test(await txtOf(page, '[data-panel="fin-tripvalue"]'))
-      && /did not load/.test(await txtOf(page, '[data-panel="fin-payouts"]')));
+    /* The income statement did not answer: nothing is drawn at nought. */
+    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/income-statement': null } });
+    const text = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no statement: the page says it could not be read, and prints no AED 0.00 as Net Revenue', /could not be read|did not load/.test(text)
+      && !/Net RevenueAED 0\.00/.test(text), text.slice(0, 400));
     await ctx.close();
   }
   {
-    /* Fewer than fourteen whole days: no change is invented. */
-    const short = (_q, real) => ({ ...real, rows: real.rows.slice(-9) });
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': short } });
-    const d = await deltaOf(page, 'Bank collection');
-    check('under fourteen whole days, the change is not computed and says how many days the window holds',
-      /not compared: this window holds \d+ whole days? of it, and a week against a week needs fourteen/.test(d), d);
-    await ctx.close();
-  }
-  {
-    /* The ledger answered a named span: the reason names it. */
-    const spanned = (_q, real) => ({ ...real, from: '2026-09-01', to: '2026-09-30' });
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/ledger/entries': spanned } });
-    const ab = (await shape(page)).abs.find((a) => a.label === 'Money out');
-    check('† Money out names the span the ledger answered for, from its own from/to',
-      /between 2026-09-01 and 2026-09-30/.test(ab?.why || ''), ab?.why);
+    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/money/where': null } });
+    const text = await txtOf(page, '[data-panel="fin-cash"]');
+    check('no answer for the places: the cash position says so', /could not be read|did not load/.test(text), text);
     await ctx.close();
   }
   {

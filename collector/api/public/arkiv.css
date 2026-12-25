@@ -1654,6 +1654,7 @@
 
 /* ══ THE STATEMENT AND THE LEGEND (ui.js statement, legendHtml) ═══════════ */
 :root[data-skin="arkiv"] .stmt{width:100%;max-width:920px;border-collapse:collapse;font-size:var(--t6)}
+:root[data-skin="arkiv"] .stmt caption{text-align:left;color:var(--grey);font-size:var(--t5);padding:0 0 8px}
 :root[data-skin="arkiv"] .stmt th,:root[data-skin="arkiv"] .stmt td{padding:9px 0;border-bottom:1px solid var(--hair);
   text-align:left;font-weight:400;vertical-align:baseline;color:var(--ink)}
 :root[data-skin="arkiv"] .stmt td.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;
@@ -1723,6 +1724,7 @@
 :root[data-skin="arkiv"] .tscroll .tg-over{color:var(--sem-pos)}
 :root[data-skin="arkiv"] .tscroll .tg-under{color:var(--sem-neg)}
 @media(max-width:700px){:root[data-skin="arkiv"] .tcards td.foot-none{display:none}}
+:root[data-skin="arkiv"] .lg-s.lg-gap{border-color:var(--abs-outline)}
 :root[data-skin="arkiv"] .lg-s.lg-hatch{border-color:var(--ink);background:repeating-linear-gradient(45deg,var(--ink) 0 1px,transparent 1px 4px)}
 :root[data-skin="arkiv"] .cmp-step{white-space:nowrap;font-family:var(--mono)}
 :root[data-skin="arkiv"] .authbanner .ab-why{margin:9px 0 0;color:var(--ink-2)}

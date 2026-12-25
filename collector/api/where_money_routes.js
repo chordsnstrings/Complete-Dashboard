@@ -79,11 +79,18 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
+import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
+/* What the sentences below print in place of 'ecosine' and '2026-12-28'
+   (audit of 2026-12-24): the fleet's name, and the date as every page writes
+   it. */
+const fleetName = (f) => ({ ecosine: 'Ecosine', egari: 'Egari' })[String(f || '').toLowerCase()] || String(f || '');
+const onDay = (d) => { const t = Date.parse(`${String(d).slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(t) ? String(d) : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(t)); };
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -209,9 +216,9 @@ export function assembleWhere(parts) {
   const uberResidual = uberEarned - (U.paid + U.owed + U.unstated + U.cash);
   if (uberOn && uberDays.length && Math.abs(uberResidual) >= 0.01) {
     reasons.push({ key: 'uber_statement', amount: r2(uberResidual),
-      why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record do not add up to riders paid less Uber’s fee and VAT plus tips and refunds, to this amount'
-        + (U.closingDays ? `; ${U.closingDays} day(s) without the next day’s statement are credited by their closing balance, which does not chain into the next opening` : '')
-        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so riders paid less the fee is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
+      why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record differ from Gross Revenue less Uber’s commission and VAT, plus tips and refunds, by this amount'
+        + (U.closingDays ? `; ${cnt(U.closingDays, 'day')} without the next day’s statement ${U.closingDays === 1 ? 'is' : 'are'} credited by ${U.closingDays === 1 ? 'its' : 'their'} closing balance, which does not run on into the next opening` : '')
+        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so Net Revenue is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
   }
   /* Uber's own check on its wires. In the bank counts what Uber CREDITED
      for these days, so a wire that differs from Uber's balance that morning
@@ -220,7 +227,7 @@ export function assembleWhere(parts) {
   for (const w of wireChecks) {
     const delta = r2((N(w.amount) || 0) - (N(w.opening) || 0));
     if (Math.abs(delta) >= 0.01) {
-      notes.push(`Uber’s transfer of ${w.paid_on} to ${w.fleet} differed from its own balance that morning by AED ${f2(delta)}; In the bank counts what Uber credited for these days, not the transfer`);
+      notes.push(`Uber’s settlement of ${onDay(w.paid_on)} to ${fleetName(w.fleet)} differed from its own balance that morning by AED ${f2(delta)}. Settlements for these trips counts what Uber credited for these days, not the transfer`);
     }
   }
 
@@ -256,7 +263,7 @@ export function assembleWhere(parts) {
       adjustments: r2(U.tips + U.refunds), adjustment_parts: { tips: r2(U.tips), refunds_expenses: r2(U.refunds) },
       tips: r2(U.tips), tolls: null, refunds: r2(U.refunds),
       tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null,
-      tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here: see Refunds and tolls',
+      tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here',
       earned: r2(uberEarned), unstated_days: U.unstatedDays,
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
         + (U.unstatedDays ? ` — ${cnt(U.unstatedDays, 'day')} not on it ${U.unstatedDays === 1 ? 'is' : 'are'} valued from the trips alone` : '')
@@ -296,7 +303,7 @@ export function assembleWhere(parts) {
   const onPos = cardOk ? N(card.on_pos) || 0 : null;
   const handinsKnown = Number(handins.ever) > 0 && !handins.absent;
   const handed = handinsKnown ? N(handins.amount) || 0 : 0;
-  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under With drivers';
+  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under Cash held by Drivers';
   /* A CASH ADVANCE is the company's money handed to a driver: not earned, but
      with the driver all the same (the operator, 2026-09-22: cash taken is
      "cash trip amount + cash advance − cash deposited"). So it adds to With
@@ -306,29 +313,30 @@ export function assembleWhere(parts) {
   const tripCash = (uberOn ? U.cash : 0) + P.bolt.cash + P.yango.cash + P.hotel.cash;
 
   const bankParts = [];
-  if (uberOn && uberDays.length) bankParts.push({ key: 'uber', label: 'Uber’s transfers for these days', value: r2(U.paid),
-    note: U.unstatedPaidDays ? `${U.unstatedPaidDays} day(s) Uber did not state are valued from the trips; their week’s transfer has arrived` : undefined });
+  if (uberOn && uberDays.length) bankParts.push({ key: 'uber', label: 'Uber settlements for these trips', value: r2(U.paid),
+    note: U.unstatedPaidDays ? `${cnt(U.unstatedPaidDays, 'day')} Uber did not state ${U.unstatedPaidDays === 1 ? 'is' : 'are'} valued from the trips; the settlement for that week is on record` : undefined });
   if (want('bolt') && P.bolt.riders) {
-    bankParts.push({ key: 'bolt', label: 'Bolt’s payments for these days', value: r2(P.bolt.paid),
-      note: 'Bolt states no period for a payment; each is taken to pay the Mon–Sun week before it, as every Bolt payment on record fell on a Monday' });
+    bankParts.push({ key: 'bolt', label: 'Bolt settlements for these trips', value: r2(P.bolt.paid),
+      estimated: true,
+      note: 'Estimated period: Bolt does not say which week a payment covers, so each is taken to cover the Monday to Sunday before it' });
   }
   const hotelPaid = r2((hotel?.on_account_paid || 0) + (hotel?.salary_paid || 0));
   if (want('hotel') && hotelPaid) bankParts.push({ key: 'hotels', label: 'Hotel payments', value: hotelPaid,
     note: 'bookings charged to a room, a hotel or a salary that a recorded hotel payment settled' });
   bankParts.push(cardOk
-    ? { key: 'card', label: 'Card machine (Network International)', value: r2(onCash + onPos),
-      note: `card payments matched to cash trips ${f2(onCash)} and to card-at-the-car fares ${f2(onPos)}, ${card.from || ''} to ${card.card_to}` }
-    : { key: 'card', label: 'Card machine (Network International)', value: null,
+    ? { key: 'card', label: 'Card-machine settlements (Network International)', value: r2(onCash + onPos),
+      note: `matched to cash fares AED ${f2(onCash)} and to hotel fares paid by card in the car AED ${f2(onPos)}${card.from ? `, ${onDay(card.from)} to ${onDay(card.card_to)}` : ''}` }
+    : { key: 'card', label: 'Card-machine settlements (Network International)', value: null,
       absent_reason: card?.absent || 'the card payments could not be read' });
   /* A part that cannot be read is never a part worth nothing: all of them
      absent is an absent place, some of them absent makes it AT LEAST. */
   const known = bankParts.filter((b) => b.value != null);
-  const bank = { key: 'bank', label: 'In the bank', value: known.length ? sum(known, (b) => b.value) : null, parts: bankParts };
-  if (!known.length) bank.absent_reason = bankParts.find((b) => b.value == null)?.absent_reason || 'nothing that reaches the bank is measured for this choice';
+  const bank = { key: 'bank', label: 'Settlements for these trips', value: known.length ? sum(known, (b) => b.value) : null, parts: bankParts };
+  if (!known.length) bank.absent_reason = bankParts.find((b) => b.value == null)?.absent_reason || 'no settlement is measured for this choice';
   else if (known.length < bankParts.length) { bank.at_least = true; bank.at_least_reason = bankParts.find((b) => b.value == null).absent_reason; }
 
   const supervisor = r2(hotel?.cash_supervisor || 0);
-  const office = { key: 'office', label: 'With the office', parts: [] };
+  const office = { key: 'office', label: 'Cash on Hand (office)', parts: [] };
   if (handinsKnown) office.parts.push({ key: 'handins', label: 'Cash drivers handed in', value: r2(handed) });
   else office.parts.push({ key: 'handins', label: 'Cash drivers handed in', value: null, absent_reason: handinsWhy });
   if (supervisor) office.parts.push({ key: 'supervisor', label: 'Cash a supervisor took at the hotel', value: supervisor,
@@ -337,9 +345,9 @@ export function assembleWhere(parts) {
   else if (supervisor) { office.value = supervisor; office.at_least = true; }
   else { office.value = null; office.absent_reason = office.parts[0].absent_reason; }
 
-  const drivers = { key: 'drivers', label: 'With drivers',
+  const drivers = { key: 'drivers', label: 'Cash held by Drivers',
     value: r2(tripCash - (onCash || 0) - handed + advanced),
-    parts: [{ key: 'collected', label: 'Cash collected', value: r2(tripCash) },
+    parts: [{ key: 'collected', label: 'Cash fares', value: r2(tripCash) },
       { key: 'advanced', label: 'plus cash advanced to them', value: advancesKnown ? r2(advanced) : null,
         absent_reason: advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded') },
       { key: 'card', label: 'less paid by card', value: onCash == null ? null : r2(-onCash), absent_reason: onCash == null ? (card?.absent || 'the card payments could not be read') : null },
@@ -347,11 +355,11 @@ export function assembleWhere(parts) {
     at_most_reasons: [] };
   if (!handinsKnown) drivers.at_most_reasons.push(handins.absent || 'no hand-in is recorded, so cash already handed in is still counted here');
   if (onCash == null) drivers.at_most_reasons.push(card?.absent || 'the card payments could not be read');
-  if (cardOk && N(card.unmatched) > 0) drivers.at_most_reasons.push(`AED ${f2(card.unmatched)} of card payments reached the bank without matching a fare; some may have paid this cash`);
+  if (cardOk && N(card.unmatched) > 0) drivers.at_most_reasons.push(`AED ${f2(card.unmatched)} of card payments matched no fare; some may have paid this cash`);
   if (N(cashBasis.bolt_price) > 0) drivers.at_most_reasons.push(`AED ${f2(cashBasis.bolt_price)} of Bolt cash is at its price; Bolt’s cash discount is not known without its order`);
   drivers.at_most = drivers.at_most_reasons.length > 0;
   if (N(cashBasis.unvalued) > 0) {
-    notes.push(`${cashBasis.unvalued} cash trip(s) have no fare to value, so With drivers leaves them out`);
+    notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by Drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
   }
   if (N(cashBasis.fare_only) > 0) {
     notes.push(`AED ${f2(cashBasis.fare_only)} of cash is at the fare alone; a rider who paid tolls on top paid more`);
@@ -360,25 +368,25 @@ export function assembleWhere(parts) {
   const owedParts = [];
   if (uberOn && uberDays.length) {
     owedParts.push({ key: 'uber', label: 'Uber, not paid out yet', value: r2(U.owed) });
-    if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on Uber’s statement yet', value: r2(U.unstated),
-      note: `${U.unstatedDays - U.unstatedPaidDays} day(s) valued from the trips: fare + Uber’s fee − the cash the driver took`
+    if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on its statement yet (estimate)', value: r2(U.unstated),
+      note: `estimate: ${cnt(U.unstatedDays - U.unstatedPaidDays, 'day')} valued from the trips, the fare less Uber’s commission less the cash the driver took`
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so this is at most` : '') });
   }
   if (want('bolt') && P.bolt.riders) owedParts.push({ key: 'bolt', label: 'Bolt, not paid out yet', value: unmeasured('bolt') ? null : r2(P.bolt.owed),
     absent_reason: unmeasured('bolt') ? top.by_platform.find((b) => b.platform === 'bolt')?.absent_reason : null });
-  if (want('yango') && P.yango.riders) owedParts.push({ key: 'yango', label: 'Yango, due — payment not tracked', value: unmeasured('yango') ? null : r2(P.yango.owed),
+  if (want('yango') && P.yango.riders) owedParts.push({ key: 'yango', label: 'Yango, due', value: unmeasured('yango') ? null : r2(P.yango.owed),
     absent_reason: unmeasured('yango') ? top.by_platform.find((b) => b.platform === 'yango')?.absent_reason : null,
     note: 'Yango sends no record of paying the fleet, so whether this has been paid is not measured' });
-  const owedPlatforms = { key: 'owed_platforms', label: 'Owed by platforms',
+  const owedPlatforms = { key: 'owed_platforms', label: 'Accounts Receivable: Platforms',
     value: owedParts.some((x) => x.value == null) ? null : sum(owedParts, (x) => x.value), parts: owedParts,
     lands: [...lands.values()].filter((l) => Math.abs(l.amount) >= 0.01).map((l) => ({ ...l, amount: r2(l.amount) }))
       .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.platform < b.platform ? -1 : 1)) };
   if (owedPlatforms.value == null) owedPlatforms.absent_reason = owedParts.find((x) => x.value == null)?.absent_reason;
 
   const hotelOwed = r2((hotel?.on_account || 0) + (hotel?.salary || 0));
-  const owedHotels = { key: 'owed_hotels', label: 'Owed by hotels', value: want('hotel') ? hotelOwed : 0,
-    parts: [{ key: 'on_account', label: 'Charged to the room or the hotel', value: r2(hotel?.on_account || 0) },
-      { key: 'salary', label: 'Posted for a salary deduction', value: r2(hotel?.salary || 0) }],
+  const owedHotels = { key: 'owed_hotels', label: 'Accounts Receivable: Hotels & Corporate', value: want('hotel') ? hotelOwed : 0,
+    parts: [{ key: 'on_account', label: 'Charged to a room or a hotel account', value: r2(hotel?.on_account || 0) },
+      { key: 'salary', label: 'Taken from a staff salary', value: r2(hotel?.salary || 0) }],
     note: hotelPaid ? 'charged to an account and not settled by any recorded hotel payment'
       : 'no hotel payment covers these bookings, so every booking charged to an account is still owed' };
 
@@ -390,7 +398,7 @@ export function assembleWhere(parts) {
   const hotelCard = r2(hotelCardDriver + hotelCardSup);
   if (want('hotel') && hotelCardSup) {
     reasons.push({ key: 'hotel_card_supervisor', amount: hotelCardSup,
-      why: 'hotel fares paid on a supervisor’s card machine: card payments are matched to drivers’ fares only, so these are in the bank through Network International but placed on no fare' });
+      why: 'hotel fares paid on a supervisor’s card machine: card payments are matched to drivers’ fares only, so these are placed on no fare' });
   }
   if (want('hotel') && hotelCard) {
     const unmatchedCard = r2(hotelCardDriver - (onPos || 0));
@@ -416,13 +424,13 @@ export function assembleWhere(parts) {
   if (unexplainedValue != null && Math.abs(unexplainedValue - traced) >= 0.01) {
     reasons.push({ key: 'untraced', amount: r2(unexplainedValue - traced), why: 'not traced to a reason' });
   }
-  const unexplained = { key: 'unexplained', label: 'Unexplained', value: unexplainedValue,
+  const unexplained = { key: 'unexplained', label: 'Unreconciled Difference', value: unexplainedValue,
     absent_reason: top.earned == null ? top.earned_absent_reason : null, reasons };
 
   const notInSum = [];
   if (cardOk && N(card.unmatched) > 0) {
     notInSum.push({ key: 'card_unmatched', amount: r2(card.unmatched),
-      why: 'card payments that reached the bank without matching a fare (no driver on the terminal, an Emirates ID nobody holds, or more than the day’s fares). Matching them would lower With drivers or the card-at-the-car line' });
+      why: 'card payments that match no fare: no driver on the card machine, an Emirates ID nobody holds, or more than the day’s fares. Matching them would lower Cash held by Drivers or the hotel card fares above' });
   }
   /* One shape for every place, whatever this window held: a key that only
      appears when it applies makes the answer's shape depend on the data, and
@@ -747,10 +755,10 @@ export function tipsTollsFields(platform, x, tt = {}) {
     const b = tt.bolt || { priced: 0, in_feed: 0 };
     if (b.priced > 0 && b.in_feed === 0) {
       return { tips: null, tolls: null, tips_tolls_at_least_reason: null,
-        tips_tolls_absent_reason: `none of these ${b.priced} Bolt trip(s) is in Bolt’s order feed, and only an order carries its tip and toll (this client may read Egari’s orders, not Ecosine’s)` };
+        tips_tolls_absent_reason: `none of these ${cnt(b.priced, 'Bolt trip')} is among the orders Bolt sends us, and only an order carries its tip and toll (Bolt sends Egari’s orders, not Ecosine’s)` };
     }
     if (b.priced > b.in_feed) {
-      out.tips_tolls_at_least_reason = `${b.priced - b.in_feed} of ${b.priced} Bolt trips are not in Bolt’s order feed (this client may read Egari’s orders, not Ecosine’s), so their tips and tolls are not counted`;
+      out.tips_tolls_at_least_reason = `${b.priced - b.in_feed} of ${b.priced} Bolt trips are not among the orders Bolt sends us (it sends Egari’s, not Ecosine’s), so their tips and tolls are not counted`;
     }
   }
   if (platform === 'yango' && !(tt.yango || {}).held) {
@@ -914,7 +922,7 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
   const n = staleDays3(staleDays);
   const u = out.check?.unexplained;
   if (u != null && Math.abs(u) >= 1) {
-    flags.push({ key: 'unexplained', amount: r2(u), text: `AED ${f2(Math.abs(u))} is unexplained for these dates` });
+    flags.push({ key: 'unexplained', amount: r2(u), text: `AED ${f2(Math.abs(u))} of Net Revenue is not found in any place below: see the causes` });
   }
   const cutoff = addDays(today, -n);
   const stale = (out.collect?.people || []).filter((x) => x.oldest_open_day && x.oldest_open_day < cutoff && x.with_driver > 0);
@@ -928,10 +936,10 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
      is waiting for (review of 2026-12-24). */
   for (const l of (out.places || []).find((p) => p.key === 'owed_platforms')?.lands || []) {
     if (l.overdue && Number(l.amount) >= 1) flags.push({ key: 'overdue', platform: l.platform, fleet: l.fleet || null, on: l.on, amount: l.amount,
-      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet})` : ''} was due to pay AED ${f2(l.amount)} on ${l.on} and has not` });
+      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${fleetName(l.fleet)})` : ''} was due to pay AED ${f2(l.amount)} on ${onDay(l.on)} and no payment is on record` });
   }
   if (!Number(handinsEver)) {
-    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so With the office cannot be measured and With drivers is a ceiling' });
+    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so Cash on Hand (office) is not fully known and Cash held by Drivers is an upper limit' });
   }
   return raw;
 }
@@ -943,7 +951,7 @@ const staleDays3 = (v) => Math.max(1, Math.min(60, Number(v) || 3));
 export function flagsNote(from, today, staleDays) {
   const n = staleDays3(staleDays);
   return from >= addDays(today, -Math.max(n, 3) - 1)
-    ? `Cash held longer than ${n} days and late platform payments are found only in days inside the window, and this one starts on ${from}: choose the last 4 weeks to check them.`
+    ? `Cash held longer than ${n} days and late platform payments are found only in days inside the window, and this one starts on ${onDay(from)}: choose the last 4 weeks to check them.`
     : null;
 }
 
@@ -957,7 +965,8 @@ export function flagsNote(from, today, staleDays) {
 const NOT_IN = (l) => (l.state ? l.state !== 'complete' : l.value == null || l.incomplete);
 const COST_NAME = { charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays',
   vehicle: 'car costs', employment: 'driver employment costs', fees: 'card and bank fees', office: 'office costs' };
-const notMeasured = (missing, what) => `${missing.map((l) => COST_NAME[l.key]).join(', ')} ${missing.length === 1 && !/costs|fees/.test(COST_NAME[missing[0].key]) ? 'is' : 'are'} not ${
+const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l.key]))} ${missing.length === 1 && !/costs|fees/.test(COST_NAME[missing[0].key]) ? 'is' : 'are'} not ${
   missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so ${what} is not either`;
 export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [] }) {
   const by = (top.by_platform || []).map((b) => ({
@@ -1018,7 +1027,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     operating_profit: op,
     operating_margin_pct: op.value != null && net ? r2((100 * op.value) / net) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
-    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
+    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.' },
   };
 }
 
@@ -1182,6 +1191,8 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     out.collect = { people: collect.people.filter((x) => x.with_driver > 0), unplaced_cash: collect.unplaced_cash,
       from, to, note: `cash collected on ${from} to ${to} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
     out.flags = flagsOf(out, { today, staleDays, handinsEver: r.handRow?.ever || 0 });
+    /* The Income Statement's days (api/net_days.js): the same rows, by day. */
+    if (topOnly) out.by_day = netByDay({ uberDays, others, tipsTolls, measured: { bolt: !boltUnmeasured, yango: !yangoUnmeasured } });
     out.flags_note = flagsNote(from, today, staleDays);
     return out;
   }
@@ -1208,7 +1219,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
     const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
     res.json({ ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain) }),
-      whole_months: costs.whole_months, months: costs.months,
+      by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
       ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) });
   }));
 
@@ -1283,9 +1294,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     if (out.refused) return res.status(422).json({ ok: false, ...out });
     const what = cls === 'on_account' ? 'charged to a room or a hotel' : 'posted for a salary deduction';
     res.json({ ok: true, dry_run: dryRun, id: dryRun ? null : out.id, total: out.total, bookings: out.bookings,
-      sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${b.paid_on}, settling `
-        + `${out.bookings} booking(s) ${what} from ${b.covers_from} to ${b.covers_to}`
-        + `${b.reference ? `, reference ${String(b.reference).slice(0, 200)}` : ''}. They leave Owed by hotels and count In the bank.` });
+      sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${onDay(b.paid_on)}, settling `
+        + `${cnt(out.bookings, 'booking')} ${what} from ${onDay(b.covers_from)} to ${onDay(b.covers_to)}`
+        + `${b.reference ? `, reference ${String(b.reference).slice(0, 200)}` : ''}. They leave Accounts Receivable and count as settled.` });
   }));
 
   /* GET /api/driver/money-statement?person=<id>&from&to — one person's. */

@@ -906,39 +906,21 @@ const appSrc = appSrcRaw.replace(/\/\*[\s\S]*?\*\//g, '');
 check('the fleet cash tile no longer falls through to money(0)',
   !/money\(cash\.revenue\)\)\s*:\s*money\(0\)/.test(appSrc)
   && !/:\s*money\(0\),/.test(appSrc), 'api/public/app.js still renders money(0)');
-check('…and its reason names the wider fact when no booking is in the range',
-  /no booking of any kind falls in this range/.test(appSrc)
-  && !/'no cash booking in this range'/.test(appSrc),
-  'api/public/app.js still prints the narrow sentence');
+/* THE TILE ITSELF WENT (2026-12-25): the Finance page prints Cash held by
+   Drivers from /api/money/where, the one read of it, and that answer carries
+   its own reason. What is left to hold here is that no file of the page turns
+   a missing amount into AED 0.00. */
+const finSrc = (await Promise.all(['finance.js', 'finlines.js', 'where.js'].map(async (f) => (await fetch(`http://127.0.0.1:${port}/${f}`)).text())))
+  .join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+check('…and no Finance page prints a hard-coded nought', !/money\(0\)/.test(finSrc), 'a Finance page renders money(0)');
 /* REVERSION: restore `n: +r.amount || 0` in the Finance ledger chart, or the
    unconditional `cur.amount += +c.amount || 0` seed in componentTree. A null
    amount becomes a zero-length bar labelled with its category again. */
 check('no hbars caller in app.js coerces a null amount to a zero-length bar',
   !/n:\s*\+[a-z]\.amount\s*\|\|\s*0/.test(appSrc),
   'api/public/app.js still passes `+x.amount || 0` to hbars');
-check('…and componentTree records whether anything behind a category was valued',
-  /cur\.measured = true/.test(appSrc) && /c\.amount != null/.test(appSrc),
-  'api/public/app.js aggregates amounts from a zero seed regardless of nulls');
-/* THE HALF OF THAT FIX THAT STOPPED AT THE CHART. `measured` gated the bars and
-   the net, and the children table eighty lines below went on reading `c.amount`
-   — seeded at 0 and left there — so one category was named in words as carrying
-   no amount and then printed AED 0.00 in a column of measured ones.
-
-   REVERSION THAT PROVES THIS: restore `amount: c.amount` in componentTree's
-   rows.push and this fails. */
-check('…and its children table carries an unvalued category through as null',
-  /amount: c\.measured \? c\.amount : null/.test(appSrc),
-  'api/public/app.js still prints AED 0.00 for a category nobody valued');
-/* The fleet cash tile's denominator: /api/settlement/mix classifies only what
-   it can and returns unlabelled_trips beside the classes, and the Finance
-   page's own settlement caption says so. Naming k.trips as "bookings" quoted a
-   denominator the same page calls the wrong one.
-
-   REVERSION: restore `+k.trips > 0 ? money(0) : '—'` and the k.trips sentence. */
-check('…and the fleet cash tile counts the bookings whose route was recorded',
-  /settle\.unlabelled_trips/.test(appSrc)
-  && /whose settlement route is/.test(appSrc),
-  'api/public/app.js still measures cash over every booking in the range');
+/* componentTree's own checks (a category nobody valued is null, never AED
+   0.00) moved to test/finance_lines.test.mjs with its successor, uberLines. */
 
 console.log('\nthe statement caption counts the statements that contributed');
 

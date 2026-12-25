@@ -42,6 +42,7 @@ import { cabmanSeat } from './api/feed_routes.js';
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
 import { assembleWhere, assembleDriver, incomeStatement as wmIncome, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
+import { netByDay } from './api/net_days.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -3633,32 +3634,36 @@ app.get('/api/mix', (req, r) => {
   if (by === 'fleet') return r.json([
     { label: 'ecosine', n: 1701, revenue: 68200 }, { label: 'egari', n: 383, revenue: 14100 }]);
   // product tiers — the point is that share of trips and share of revenue differ
+  /* In the shape production sends: the platform inside the label and beside
+     it, the bookings that carry a fare, and the two rates. */
+  const mix = (label, n, revenue, priced_n, priced_km) => ({ label, platform: label.split(':')[0], n, revenue, priced_n, priced_km,
+    avg_km: priced_km ? +(priced_km / priced_n).toFixed(1) : null, revenue_per_trip: priced_n ? +(revenue / priced_n).toFixed(2) : null,
+    revenue_per_km: priced_km ? +(revenue / priced_km).toFixed(2) : null });
   return r.json([
-    { label: 'UberX', n: 1204, revenue: 34900 },
-    { label: 'Comfort', n: 486, revenue: 24300 },
-    { label: 'Uber Black', n: 112, revenue: 18600 },
-    { label: 'hotel', n: 131, revenue: 9073 },
-    { label: 'Electric', n: 151, revenue: 4400 }]);
+    mix('uber: UberX', 1204, 34900, 1101, 15400), mix('uber: Comfort', 486, 24300, 460, 6300), mix('uber: Black', 112, 18600, 98, 2100),
+    mix('hotel: pick_and_drop', 81, 6073, 81, 1300), mix('hotel: drop_off', 50, 3000, 50, 610), mix('uber: Electric', 151, 4400, 140, 1450),
+    mix('uber: Other', 9, 0, 0, 0)]);
 });
 
 /* Aggregated to the fleet, like the real endpoint: one row per
    (category, parent), with the roots present so the tree can nest and net.
-   The per-driver shape this used to return was never read — componentTree()
+   The per-driver shape this used to return was never read — the page
    folds on (parent, category) the moment it arrives. */
 app.get('/api/earnings/components', (_, r) => r.json({
   /* One shape whether or not a period fits the window: the span is what tells a
      reader which range to ask for, and it is present either way. */
-  overlapping: 0, first_period: '2026-08-24', last_period: '2026-08-30', rows: [
-  { category: 'earnings', parent: null, amount: 57232, currency: 'AED', drivers: 41 },
-  { category: 'payouts', parent: null, amount: -23920, currency: 'AED', drivers: 38 },
-  { category: 'reimbursements', parent: null, amount: 980, currency: 'AED', drivers: 12 },
-  { category: 'net_fare', parent: 'earnings', amount: 52180, currency: 'AED', drivers: 41 },
-  { category: 'tip', parent: 'earnings', amount: 1642, currency: 'AED', drivers: 22 },
-  { category: 'promotion', parent: 'earnings', amount: 3410, currency: 'AED', drivers: 9 },
-  { category: 'toll_reimbursement', parent: 'reimbursements', amount: 980, currency: 'AED', drivers: 12 },
-  { category: 'cash_collected', parent: 'payouts', amount: -14800, currency: 'AED', drivers: 38 },
-  { category: 'service_fee', parent: 'payouts', amount: -9120, currency: 'AED', drivers: 38 },
-] }));
+  overlapping: 0, first_period: '2026-08-24', last_period: '2026-08-30',
+  /* Uber's weekly statement in the codes production files, three deep, with the
+     payments feed (`earnings`) beside it, which repeats part of it, and one
+     line named with no amount. Every parent is the sum of its children. */
+  rows: [['your_earnings', null, 58410, 41], ['fare', 'your_earnings', 78400, 41], ['little_fare', 'fare', 74100, 41], ['surge', 'fare', 1900, 22],
+    ['wait_time', 'fare', 1650, 31], ['cancellation', 'fare', 750, 19], ['service_fee', 'your_earnings', -19600, 41], ['taxes_earnings', 'your_earnings', -1000, 41],
+    ['tax_on_service_fee', 'taxes_earnings', -980, 41], ['intermediary_charges_ams_airport_surcharge_driver_tax', 'taxes_earnings', -20, 9],
+    ['tip', 'your_earnings', 610, 22], ['promotion', 'your_earnings', null, 3], ['payouts', null, -14800, 38], ['cash_collected', 'payouts', -14800, 38],
+    ['reimbursements_expenses', null, 980, 12], ['refunds', 'reimbursements_expenses', 980, 12], ['toll', 'refunds', 980, 12],
+    ['earnings', null, 1840, 14], ['net_fare', 'earnings', 1840, 14],
+  ].map(([category, parent, amount, n]) => ({ category, parent, amount: amount == null ? null : String(amount), currency: 'AED', drivers: n, driver_accounts: n })),
+}));
 
 /* Ranked by tip RATE, so the ranking needs a fare base worth dividing by: the
    real endpoint has a 300-dirham floor and reports how many drivers it left
@@ -4819,14 +4824,17 @@ app.get('/api/finance/income-statement', (req, r) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
   const from = req.query.from || `${to.slice(0, 7)}-01`;
-  const top = assembleWhere({ ...wmParts(from, to, today), fleet: req.query.fleet || null, platform: req.query.platform || null }).top;
+  const parts = wmParts(from, to, today); const only = req.query.platform || null;
+  const top = assembleWhere({ ...parts, fleet: req.query.fleet || null, platform: only }).top;
+  /* The days, by the server's own arithmetic (api/net_days.js). */
+  const by_day = netByDay({ uberDays: only && only !== 'uber' ? [] : parts.uberDays, others: parts.others.filter((x) => !only || x.platform === only) });
   const filtered = req.query.fleet || req.query.platform;
   /* Stage 3: whole months, the cost book's own lines; other dates, the shape a
      window that is not whole months has. */
   const lastDay = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
   const month = `${to.slice(0, 7)}-01`; const whole = from === month && to === lastDay(month) && to < today;
   const book = costBook.lines(month);
-  const windowed = { whole_months: whole, months: [{ month, whole, closed: false }] };
+  const windowed = { by_day, whole_months: whole, months: [{ month, whole, closed: false }] };
   if (whole && !filtered) return r.json({ ...wmIncome(top, Object.fromEntries(book.cor.map((l) => [l.key, l])), { from, to, platform: null, fleet: null, ops: book.ops }), ...windowed });
   return r.json({ ...wmIncome(top, {
     charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
