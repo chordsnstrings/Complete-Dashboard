@@ -167,6 +167,22 @@ console.log('\n3. Bolt, Yango, the hotel, the card machine, hand-ins');
   check('Unexplained is its reasons, to the fils', close(P.unexplained.value, P.unexplained.reasons.reduce((a, x) => a + x.amount, 0)));
   check('balanced', close(placeSum(o), o.top.earned), `${placeSum(o)} vs ${o.top.earned}`);
 
+  /* WHAT BECAME OF EACH PLATFORM'S NET REVENUE (Revenue by platform): the
+     same arithmetic, cut by platform. PROVED BY REVERTING, 2026-12-25: `other`
+     put at 0 fails the first check; hotelPaid given as 0 instead of null
+     fails the third. */
+  const PP = Object.fromEntries(o.platform_places.map((x) => [x.platform, x]));
+  check('each platform: settled + cash + owed + other is its Net Revenue', o.top.by_platform.every((b) => {
+    const x = PP[b.platform]; return close((x.settled || 0) + x.cash + x.owed + x.other, b.earned); }), JSON.stringify(o.platform_places));
+  check('…and its parts are the places\u2019: Bolt settled 35 and cash 40, Yango owed 27, the hotel owes 200 and 200 was paid by card or to a supervisor',
+    close(PP.bolt.settled, 35) && close(PP.bolt.cash, 40) && close(PP.bolt.other, 0) && close(PP.yango.owed, 27) && close(PP.hotel.owed, 200) && close(PP.hotel.other, 200), JSON.stringify(PP));
+  check('…a payment nobody files is null with its true reason, never 0', PP.yango.settled === null && /sends no record/.test(PP.yango.settled_absent_reason)
+    && PP.hotel.settled === null && /no hotel payment is recorded/.test(PP.hotel.settled_absent_reason) && PP.bolt.settled_absent_reason === null);
+  const dark = assembleWhere({ ...base, commission: { bolt: { measured: false }, yango: { measured: true, kept: 0.22 } } });
+  const db0 = dark.platform_places.find((x) => x.platform === 'bolt');
+  check('…and with Bolt\u2019s commission not measured, what it settled and owes is not either, for that reason',
+    db0.settled === null && db0.owed === null && db0.other === null && db0.owed_absent_reason === dark.top.by_platform.find((b) => b.platform === 'bolt').absent_reason, JSON.stringify(db0));
+
   const withHand = assembleWhere({ ...base, handins: { ever: 3, amount: 30 } });
   const H = Object.fromEntries(withHand.places.map((p) => [p.key, p]));
   check('a recorded hand-in moves cash from drivers to the office', close(H.office.value, 80) && close(H.drivers.value, 70) && !H.office.at_least);
@@ -226,7 +242,7 @@ console.log('\n3b. the daily check (Phase 3)');
   check('unexplained money is flagged, at its size', /AED 80\.50 is unexplained/.test(k('unexplained')?.text || ''), JSON.stringify(f));
   check('cash held longer than 3 days is flagged, counting only those drivers', k('stale_cash')?.count === 1 && close(k('stale_cash').amount, 1500));
   check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
-  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(egari\) was due/.test(k('overdue').text));
+  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(Egari\) was due/.test(k('overdue').text));
   check('until a hand-in is recorded, that is said too', !!k('no_handins'));
   const neg = flagsOf({ check: { unexplained: 0 }, collect: { people: [] }, places: [{ key: 'owed_platforms', lands: [
     { platform: 'bolt', fleet: 'ecosine', on: '2026-12-14', amount: -150, overdue: true }, { platform: 'bolt', fleet: 'egari', on: '2026-12-14', amount: 0.01, overdue: true }] }] },

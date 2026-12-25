@@ -737,15 +737,20 @@ console.log('\n6 · no sideways scroll at 390px');
      car map bled 18px past a panel that no longer has side padding. */
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/?ui=desktop&skin=arkiv#unit`, { waitUntil: 'load' });
-  await page.waitForSelector('.panel.mapwrap .leaflet-container', { timeout: 20000 }).catch(() => {});
+  /* The map is folded away at the page's foot since 2026-12-25 (Stage 2) and
+     is drawn when it is opened. */
+  const fold = page.locator('[data-panel="unit-map"] > summary');
+  await fold.waitFor({ timeout: 20000 }).catch(() => {});
+  await fold.click().catch(() => {});
+  await page.waitForSelector('[data-panel="unit-map"] .leaflet-container', { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(600);
   const spill = await page.evaluate(() => {
     const out = [];
-    document.querySelectorAll('#view .panel, #view .kpi, #view .grid > *').forEach((n) => {
+    document.querySelectorAll('#view .panel, #view .kpi, #view .grid > *, #view .fold').forEach((n) => {
       if (n.scrollWidth > n.clientWidth + 2 && !n.closest('.tscroll'))
         out.push(`${n.className} +${n.scrollWidth - n.clientWidth}px`);
     });
-    return { out, map: !!document.querySelector('.panel.mapwrap .leaflet-container') };
+    return { out, map: !!document.querySelector('[data-panel="unit-map"] .leaflet-container') };
   });
   check('#unit: the car map drew, and nothing sticks out of its panel',
     spill.map && spill.out.length === 0, JSON.stringify(spill));

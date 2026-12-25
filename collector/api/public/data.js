@@ -533,6 +533,10 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      two spans: the shell's range, grouping and channel chips would govern
      nothing on either (./lowperf.js). */
   'low-performers', 'watchlist',
+  /* #performance is one Monday-to-Sunday week or one month, chosen by its own
+     chips. It stood under "Last 30 days · All platforms · Both fleets", and
+     none of the three changed a figure on it (2026-12-25). */
+  'performance',
   /* Sign-in and access pages: about people and settings, never a window. */
   'account', 'access', 'fleet-names', 'approvals',
   'online-time', 'online-hours',

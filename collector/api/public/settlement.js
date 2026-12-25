@@ -504,7 +504,7 @@ async function settleCash(host) {
   cashAbsence(host, c, hand); return;
 }
 function cashAbsence(host, c, hand) {
-  const rows = hand?.totals?.rows || 0;
+  const rows = hand?.totals?.standing ?? hand?.totals?.rows ?? 0;
   const handed = hand?.totals?.cash;
   const span = hand && (hand.from || hand.to) ? `between ${hand.from || 'the first entry'} and ${hand.to || 'today'}` : 'over the whole record';
   const seen = c.value_known_pct == null ? null : +c.value_known_pct;

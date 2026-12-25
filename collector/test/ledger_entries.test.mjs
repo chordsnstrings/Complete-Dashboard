@@ -80,7 +80,7 @@ check('every seeded type carries a note a human can read',
    list because no photograph of a decision exists — not because it needs less
    control; its control is an admin gate on the route. */
 const noProof = (await db.query(
-  `SELECT code FROM ledger_type WHERE NOT needs_proof ORDER BY code`)).rows.map((r) => r.code);
+  `SELECT code FROM ledger_type WHERE NOT needs_proof AND code NOT LIKE 'correction%' ORDER BY code`)).rows.map((r) => r.code);
 check('only the types that CANNOT have a receipt are exempt from one',
   noProof.join(',') === 'cash_opening,commission,deduction_waived,incentive,opening_balance,salary,salik,writeoff',
   noProof.join(','));
@@ -112,9 +112,14 @@ check('every type that DECREASES it is -1',
 check('an opening cash position is a POSITIVE obligation — they are holding our money',
   dir.cash_opening === 1, String(dir.cash_opening));
 check('and handing it in is the negative of that', dir.cash_deposit === -1, String(dir.cash_deposit));
-check('the two lists name every type in the registry, so a new one cannot slip past',
-  owed.length + owing.length === Object.keys(dir).length,
-  `${owed.length + owing.length} named vs ${Object.keys(dir).length} in the registry`);
+/* The corrections (sql/schema_v151.sql) are one per book and direction, and
+   say their own direction in their name; nobody can pick one on a form. */
+const fixes = Object.keys(dir).filter((c) => c.startsWith('correction_'));
+check('a correction in every book, both ways, each with the direction its name says',
+  fixes.length === 8 && fixes.every((c) => dir[c] === (c.endsWith('_up') ? 1 : -1)), fixes.join(','));
+check('the lists name every type in the registry, so a new one cannot slip past',
+  owed.length + owing.length + fixes.length === Object.keys(dir).length,
+  `${owed.length + owing.length + fixes.length} named vs ${Object.keys(dir).length} in the registry`);
 
 /* ── a correct row ───────────────────────────────────────────────────────── */
 check('a cash advance inserts, positive, in the advance book',

@@ -434,6 +434,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
                    this route has its own copy of the query and the two must
                    agree, or #revenue and #overview report different coverage
                    for the same month. */
+                count(*) FILTER (WHERE n.outcome = 'completed')::int completed_trips,
                 count(*) FILTER (WHERE n.outcome = 'completed' OR n.has_fare)::int chargeable_bookings,
                 count(*) FILTER (WHERE n.outcome <> 'completed' AND NOT n.has_fare)::int uncharged_bookings,
                 round(sum(n.price) FILTER (WHERE n.has_fare)::numeric,2) fares,
@@ -629,7 +630,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
     for (const f of fares) Object.assign(row(f.platform), {
       bookings: f.bookings, booking_days: f.booking_days, priced_bookings: f.priced_bookings, fares: num(f.fares),
       ...uberFeeFields(feeOf.get(f.platform)),
-      chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
+      completed_trips: f.completed_trips, chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       priced_km: num(f.priced_km), km: num(f.km), drivers: f.drivers, vehicles: f.vehicles,
       first_at: f.first_at, last_at: f.last_at,
     });

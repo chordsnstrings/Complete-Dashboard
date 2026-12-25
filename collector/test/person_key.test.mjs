@@ -144,7 +144,8 @@ console.log('\nthe cross-platform table groups on the stored fold');
   const src = readFileSync('api/server.js', 'utf8');
   const at = src.indexOf("app.get('/api/drivers/cross-platform'");
   const body = src.slice(at, src.indexOf('res.json({ platforms', at));
-  check('it groups on the stored column', /GROUP BY t\.person_key/.test(body));
+  check('it groups on the person spine, then on the stored column',
+    /GROUP BY coalesce\('p:' \|\| sp\.driver_id, t\.person_key\)/.test(body));
   check('and no longer recomputes the fold in the SQL',
     !/regexp_replace/.test(body) && !/\$\{CANON\(/.test(body),
     'the regex is back in the grouping key');
@@ -165,7 +166,7 @@ console.log('\nthe cross-platform table groups on the stored fold');
      zeros for a platform whose trips carry no driver name. */
   check('the population rides on the one aggregation, not a second of them',
     /count\(\*\) OVER \(\)/.test(body)
-    && (body.match(/GROUP BY t\.person_key/g) || []).length === 1
+    && (body.match(/GROUP BY coalesce\(.p:/g) || []).length === 1
     && !/GROUP BY 1\) s/.test(body),
     'the window is still grouped by person twice');
 }

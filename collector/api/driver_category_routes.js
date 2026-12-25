@@ -59,6 +59,33 @@ import {
   TIERS, REASON_TEXT, SETS_IN_FORCE_SQL, computeTiers, lastMonthOf, monthStart, finalFrom, parseMonth, addMonths,
   REJUDGE_MONTHS, SAME_PLATFORM,
 } from '../src/driver_tiers.js';
+import { personNames } from './person_names.js';
+import { normaliseName, wordsOf } from '../src/fleet_names.js';
+
+/* THE COMPANY'S OWN ACCOUNTS ARE NOT DRIVERS (Stage 2, 2026-12-25).
+   Uber lists the fleet itself on its driver roster: two of the 323 person
+   records on production are the two companies, each with one Uber account
+   under the name Uber registers the fleet by, no trip and no HR row. HR was
+   asked to give them a category and the Tiers tab judged them.
+
+   Told apart by the PLATFORM'S OWN WORD, never by how a name looks: a record
+   is a company's when a platform it has an account on reports exactly that
+   name for one of our own fleet accounts (fleet_legal_name, filled by
+   src/sources/discovery.js), case, punctuation and the legal form folded by
+   the rule the fleet names already use. A driver who merely shares a word
+   with a fleet's name is not caught, and a fleet no platform names catches
+   nobody. The record is marked, not dropped: the page leaves it off its lists
+   and says how many it left off. */
+export async function companyRecords(q) {
+  const names = await q(`SELECT DISTINCT platform, name FROM fleet_legal_name`).catch(() => []);
+  const reported = new Set(names.map((n) => `${n.platform}|${normaliseName(n.name)}`).filter((k) => !k.endsWith('|')));
+  if (!reported.size) return new Set();
+  const first = [...new Set(names.map((n) => wordsOf(n.name)[0]?.key).filter(Boolean))].map((w) => `${w.replace(/[%_\\]/g, '\\$&')}%`);
+  const rows = await q(`
+    SELECT d.id, d.full_name, a.platform FROM driver d JOIN driver_platform_id a ON a.driver_id = d.id
+     WHERE a.detached_at IS NULL AND lower(btrim(d.full_name)) LIKE ANY($1::text[])`, [first]);
+  return new Set(rows.filter((r) => reported.has(`${r.platform}|${normaliseName(r.full_name)}`)).map((r) => Number(r.id)));
+}
 
 /* LAST MONTH'S TIER, for the list, the history and every badge: the computed
    row and the latest override (FIX-STATUS TIER). An override with no tier
@@ -163,7 +190,7 @@ const LIST_SQL = `
     SELECT k.person_id,
            sum(l.amount) FILTER (WHERE l.book IN ('advance', 'deduction')) AS amount,
            count(l.id) FILTER (WHERE l.book IN ('advance', 'deduction'))::int AS n
-      FROM canc k LEFT JOIN driver_ledger l ON l.person_id = k.person_id AND l.entry_source <> 'verification'
+      FROM canc k LEFT JOIN driver_ledger_standing l ON l.person_id = k.person_id
      GROUP BY k.person_id)
   SELECT d.id AS person_id, d.full_name AS name,
          coalesce(act.fleet_id, stfleet.fleet_id) AS fleet_id,
@@ -202,6 +229,9 @@ const LIST_SQL = `
    ORDER BY lower(coalesce(d.full_name, '')), d.id`;
 
 const num = (v) => (v == null ? null : Number(v));
+/** The person's one name (api/person_names.js), and the list in its order. */
+const named = (rows, names) => rows.map((r) => ({ ...r, name: names.of(r.person_id) || r.name }))
+  .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()) || a.person_id - b.person_id);
 
 /** One SQL row → the row the page reads, flags gathered under `flags`. */
 export function shapeRow(r, month = null) {
@@ -213,7 +243,7 @@ export function shapeRow(r, month = null) {
       ? { state: Number(r.owes_amount) > 0 ? 'owes' : Number(r.owes_amount) < 0 ? 'credit' : 'settled',
           amount: Number(r.owes_amount), entries: Number(r.owes_rows) }
       : { state: 'nothing_recorded', amount: null, entries: 0,
-          reason: 'No advance or deduction has been recorded on his driver account, so what he owes is not known — not nought.' };
+          reason: 'No advance or deduction has been recorded on their driver account, so what they owe is not known — not nought.' };
   return {
     person_id: Number(r.person_id),
     name: r.name || null,
@@ -289,7 +319,7 @@ export function validateSet(body, today = dubaiToday()) {
   const category = opt(b.category);
   const sub = opt(b.subcategory);
   if (category != null && !['company', 'investor'].includes(category)) {
-    return { error: 'A set is for Company or Investor drivers, or for every tiered driver: Cancelled and Not yet set are never tiered.' };
+    return { error: 'A set is for Company or Investor drivers, or for every tiered driver: a cancelled driver, or one with no category, is never tiered.' };
   }
   if (sub != null && !SUBCATEGORIES.includes(sub)) return { error: `The subcategory must be one of: ${SUBCATEGORIES.join(', ')}.` };
   if (sub != null && category !== 'company') return { error: 'A subcategory needs the Company category.' };
@@ -318,7 +348,8 @@ export function driverCategoryRoutes(app, { q, wrap }) {
   app.get('/api/driver-category', wrap(async (req, res) => {
     const today = dubaiToday();
     const last = lastMonthOf(today);
-    const rows = (await q(LIST_SQL, [today, last])).map((r) => shapeRow(r, last));
+    const company = await companyRecords(q);
+    const rows = named((await q(LIST_SQL, [today, last])).map((r) => ({ ...shapeRow(r, last), company_account: company.has(Number(r.person_id)) })), await personNames(q));
     /* WHAT THIS READER SEES HERE, lifts included. The HR officer holds no
        bookings and no cash anywhere else, but sees both on this route (the
        manifest's liftForRoles), and the page cannot work that out from the
@@ -330,9 +361,9 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     res.json({
       today, rules: RULES, rows, sees,
       notes: {
-        owes: 'Advances and deductions outstanding on the driver account. Cash he may still be holding is not in it — that is the Cash page.',
-        still_live: 'An Uber, Bolt or Yango account still active, or a car on one of his accounts after his last working day. The hotel channel reports no account state, so it is not judged.',
-        fleet: 'A person\'s fleet is the one his most recent day of work says.',
+        owes: 'Advances and deductions outstanding on the driver account. Cash they may still be holding is not in it: see Cash held by drivers.',
+        still_live: 'An Uber, Bolt or Yango account still active, or a car on one of their accounts after their last working day. The hotel channel reports no account state, so it is not judged.',
+        fleet: 'A person\'s fleet is the one their most recent day of work says.',
       },
     });
   }));
@@ -368,7 +399,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
         LEFT JOIN tm ON tm.person_id = me.person_id
         LEFT JOIN ov ON ov.person_id = me.person_id`, [id, last]);
     res.json({
-      person_id: id, name: p.full_name || null, today,
+      person_id: id, name: (await personNames(q)).of(id) || p.full_name || null, today,
       current: out.find((r) => r.is_current) || null,
       next: out.find((r) => r.is_next) || null,
       new_since: cur?.new_since || null, day91: cur?.day91 || null,
@@ -529,8 +560,10 @@ export function driverCategoryRoutes(app, { q, wrap }) {
         LEFT JOIN ov ON ov.person_id = tm.person_id
        WHERE tm.month = $1::date
        ORDER BY lower(coalesce(d.full_name, '')), d.id`, [m]);
-    const out = rows.map((r) => ({
+    const company = await companyRecords(q);
+    const out = named(rows.map((r) => ({
       person_id: Number(r.person_id), name: r.name || null, fleet_id: r.fleet_id || null,
+      company_account: company.has(Number(r.person_id)),
       category: r.category || null, subcategory: r.subcategory || null,
       revenue: r.revenue == null ? null : Number(r.revenue),
       /* What the figure was built from (FIX-STATUS TIERNET): driver_day's
@@ -543,7 +576,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       threshold: r.threshold_set_id == null ? null : { id: Number(r.threshold_set_id), a_from: r.a_from, b_from: r.b_from },
       ...tierOf(r, m),
       computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
-    }));
+    })), await personNames(q));
     /* No counts here: a one-fleet reader's rows are narrowed by the gate, and
        counts made over every fleet would sit beside rows that do not add up to
        them (the review of 2026-12-17). The page counts what it was given. */

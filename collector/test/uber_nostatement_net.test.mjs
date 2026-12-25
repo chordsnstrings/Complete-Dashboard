@@ -32,7 +32,7 @@ import { refreshRollups } from '../src/rollup.js';
 import { companyMonth } from '../src/monthly_report.js';
 import { chooseBasis, faresMoney } from '../api/income_sql.js';
 import { readFileSync } from 'node:fs';
-import { fareMoneyWord, carFaresNetOfUberFee, inFaresWord } from '../api/public/ui.js';
+import { inFaresWord } from '../api/public/ui.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -148,7 +148,7 @@ check('the monthly report: earned 315, Uber on "fares less its fee", not "fares 
 const VD = await get(`/api/vehicles/directory?${W}`);
 const vr = (Array.isArray(VD) ? VD : VD.rows || []).find((r) => r.plate === 'NS1') || {};
 check('/api/vehicles/directory: the car\u2019s money counted on fares is 315, not 390', near(vr.revenue, 315), j({ revenue: vr.revenue }));
-const EA = await get(`/api/economics/assets?${W}`);
+const EA = await get(`/api/economics/assets?${W}&basis=mixed`);
 const ea = (EA.by_platform || EA.platforms || []).find((r) => r.platform === 'uber') || {};
 check('/api/economics/assets: Uber\u2019s channel money 265', near(ea.money, 265), j(ea).slice(0, 200));
 
@@ -157,7 +157,7 @@ check('/api/economics/assets: Uber\u2019s channel money 265', near(ea.money, 265
    filed day his car's Uber channel has no payout and stays on its fares, and
    the row says why the fee is not taken there rather than claiming the
    payments report has not reached the trips. */
-const EF = await get('/api/economics/assets?from=2026-02-10&to=2026-02-10');
+const EF = await get('/api/economics/assets?from=2026-02-10&to=2026-02-10&basis=mixed');
 const efu = (EF.by_platform || []).find((r) => r.platform === 'uber') || {};
 check('a car\u2019s Uber trips on a day Uber FILED stay at their fares (200), named as on a filed day',
   near(efu.money, 200) && /2 priced trips are on days Uber filed a statement for/.test(efu.basis_note || '')
@@ -173,24 +173,27 @@ const vrf = (Array.isArray(VDF) ? VDF : VDF.rows || []).find((r) => r.plate === 
 const VKF = await get('/api/vehicle/kpis?plate=NS2&from=2026-02-10&to=2026-02-10');
 check('…and on a day Uber FILED it agrees with its directory row (200), not 150',
   near(vrf.revenue, 200) && near(VKF.accounted, 200), j({ page: VKF.accounted, dir: vrf.revenue }));
-/* The words the pages put on those figures (review of UNS). Four places
-   named a fare-basis figure from its basis alone — "gross fare", "a rider's
-   charge, not what the fleet kept", "a rider's fare before commission" —
-   over an Uber figure that is now the fares less Uber's fee. */
-check('the pages\u2019 word for Uber\u2019s fares-basis money is "fares less Uber\u2019s fee", Bolt\u2019s still "gross fare"',
-  fareMoneyWord(ru) === 'fares less Uber\u2019s fee' && fareMoneyWord(ea) === 'fares less Uber\u2019s fee'
-    && fareMoneyWord(rb) === 'gross fare', j([fareMoneyWord(ru), fareMoneyWord(ea), fareMoneyWord(rb)]));
+/* What tells an Uber fare from a rider's charge is the fee on the row: set
+   where it was taken off, null everywhere else (review of UNS). The pages'
+   own words for it went with the pages that showed fares, on 2026-12-25. */
+check('Uber\u2019s channel rows carry the fee taken off their fares, and Bolt\u2019s carries none',
+  ru.uber_fees != null && ea.uber_fees != null && rb.uber_fees == null, j([ru.uber_fees, ea.uber_fees, rb.uber_fees]));
 check('a directory row carries the fee taken off its Fares (\u221275 on the unfiled days, none on the filed day)',
-  near(vr.fares_uber_fee, -75) && vrf.fares_uber_fee === null
-    && carFaresNetOfUberFee([vr]) && !carFaresNetOfUberFee([vrf]), j([vr.fares_uber_fee, vrf.fares_uber_fee]));
+  near(vr.fares_uber_fee, -75) && vrf.fares_uber_fee === null, j([vr.fares_uber_fee, vrf.fares_uber_fee]));
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
-const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicle.js');
-check('the Revenue page\u2019s Per km and the Economics channel pill take the word from fareMoneyWord',
-  /'statement net' : fareMoneyWord\(r\)/.test(revSrc) && !/'statement net' : 'gross fare'/.test(revSrc)
-    && /'partial_fares' \? fareMoneyWord\(r\) : 'net payout'/.test(ecoSrc) && !/\? 'gross fare' : 'net payout'/.test(ecoSrc));
-check('the Vehicles page says "a rider\u2019s charge" / "before commission" only where no Uber fee was taken',
-  (vehSrc.match(/carFaresNetOfUberFee\(rows/g) || []).length === 2
-    && /netUber\s*\? 'the fares, Uber/.test(vehSrc) && /\(netUber\s*\? `no payout reaches any car in this window; \$\{money\(fares\)\} on fare-basis channels is counted from the fares/.test(vehSrc));
+const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicles.js');
+/* Revenue by platform left the two bases on 2026-12-25: Net Revenue on every
+   platform, so its figure per km is Net Revenue too and needs no such word. */
+check('the Revenue page\u2019s figure per km is Net Revenue per booked km, with no second basis to name',
+  /NET_REVENUE\} per booked km/.test(revSrc) && !/fareMoneyWord|revenue_per_km|per_km_basis|gross fare/.test(revSrc));
+/* Revenue per car and driver has one basis on every platform since 2026-12-25
+   (api/net_ledgers.js), so it has no basis to put a word on. */
+check('Revenue per car and driver reads Net Revenue on every platform, and names no other basis',
+  /q\('\/api\/economics\/assets'\)/.test(ecoSrc) && !/basis=|fareMoneyWord|partial_fares|gross fare|net payout/.test(ecoSrc));
+/* The Vehicles page had the same two bases, and a sentence for each. It reads
+   Net Revenue from the split on every platform now (api/net_split.js). */
+check('the Vehicles page reads Net Revenue per car from the split, and names no other basis',
+  /qAll\('\/api\/money\/split\/cars'\)/.test(vehSrc) && !/fares_uber_fee|carFaresNetOfUberFee|before commission|\.payout\b/.test(vehSrc));
 /* The fares half of every Money in / Net earnings / Accounted tile says
    "in fares" beside accounted_fares; its Uber part is not gross any more, so
    the fleet income carries the fee inside it and the tiles say so. */
@@ -206,16 +209,16 @@ check('fleetIncome names Uber\u2019s fee inside accounted_fares (\u221275) on ev
 check('\u2026and the tiles\u2019 words follow it: "in fares (Uber\u2019s less Uber\u2019s own fee)" there, "in fares" on the filed day',
   inFaresWord(K) === 'in fares (Uber\u2019s less Uber\u2019s own fee)' && inFaresWord(VKF) === 'in fares',
   j([inFaresWord(K), inFaresWord(VKF)]));
-const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
+const carSrc = src('vehicle.js'); const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
 const bare = /\$\{money\(n?\(?[a-z]\.accounted_fares\)?\)\} in fares/;
 check('every Net earnings / Accounted sub-line takes the word from inFaresWord, none says a bare "in fares"',
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
-  [daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
-    && /* one car page since the Classic twin went, 2026-12-25 */ (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
+  [daySrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc) && !bare.test(revSrc)
+    && /* one car page since the Classic twin went, 2026-12-25 */ (carSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
     && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
-    && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1
+    && (carSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1
     && /sub: k\.accounted_fares_uber_fee != null/.test(appSrc));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);
@@ -231,7 +234,7 @@ check('the driver\u2019s Money in tile: Uber 265 + Bolt 50 = 315, never the gros
   near(DK.accounted, 315) && near(DK.accounted_fares, 315), j({ a: DK.accounted, f: DK.accounted_fares }));
 const [ddA] = await q(`SELECT round(sum(money)::numeric, 2)::float m FROM driver_day WHERE driver_ext_id = ANY($1)`, [[A, AB]]);
 check('…which is driver_day\u2019s own figure for the same days', near(DK.accounted, ddA.m), j([DK.accounted, ddA.m]));
-const ED = await get(`/api/economics/drivers?${W}`);
+const ED = await get(`/api/economics/drivers?${W}&basis=mixed`);
 const er = (ED.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(A)) || {};
 check('the people ledger: 315', near(er.money, 315), j({ m: er.money }));
 /* Economics says whose fares are not gross: its rows and totals carry

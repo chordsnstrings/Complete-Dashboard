@@ -73,6 +73,7 @@ import { canonicalName, mergedIds, mergedNames, mergedPlatforms, ALIAS_KEY,
    because the disagreement was resolved one id at a time. */
 import { keyResolver } from './fold_key.js';
 import { personMap } from './person_map.js';
+import { personNames } from './person_names.js';
 /* The links a roster proved rather than a person checked: two records, two
    channels, one phone number. Consulted AFTER the register, so a human's
    decision always wins — see api/identity_links.js. */
@@ -791,6 +792,8 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
   /* One answer to "who is this", read from the table src/persons.js builds
      on every collector pass. */
   const spine = await personMap(q);
+  /* One name per person, whatever the window or the filter. */
+  const names = await personNames(q);
   /* Still built, for the accounts the spine has not placed yet. */
   const resolveKey = keyResolver(links, linkedKey);
   const byName = new Map();
@@ -1046,6 +1049,11 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     delete p._photo; delete p._photoMiss; delete p.has_photo; delete p.photo_platform;
     return {
       ...p,
+      driver_name: names.of(p.person_id) || p.driver_name,
+      /* The platforms this person holds an account on, whether or not they worked
+         it in this window: the person spine's own list, so every page that shows
+         a person's accounts can show the same ones. */
+      accounts_held: (p.person_id != null && spine.person.get(Number(p.person_id))?.platforms) || null,
       km: p.km == null ? null : Math.round(Number(p.km)),
       // Computed once, over the whole person.
       completion_pct: p.bookable ? Math.round((p.completed / p.bookable) * 100) : null,

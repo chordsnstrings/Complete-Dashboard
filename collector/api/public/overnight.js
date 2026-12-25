@@ -29,7 +29,7 @@
    (from/to) would ride along on every call (COVERAGE trap "params() puts the
    shell's window on EVERY call"), and the route reads from/to as a range of
    nights. */
-import { el, esc, note, tableFrom, foldRows, sourceLabel } from './ui.js';
+import { el, esc, note, pill, tableFrom, foldRows, sourceLabel } from './ui.js';
 import { api, href } from './data.js';
 import { dubaiDay } from './tz.js';
 
@@ -188,8 +188,7 @@ function drawNight(out, body) {
       + `title="${esc(`${r.plate}: where it was on ${wdm(shiftDay(r.night, 1))}, minute by minute`)}">${esc(r.plate)}</a>` },
     { label: 'Where it spent the night', key: 'where_sort', render: (r) => {
       if (r.status === 'parked' && r.area) return esc(r.area);
-      if (r.status === 'parked') return `<span class="ent-off ovn-why">${UNNAMED} — ${esc(r.reason || '')}</span>`;
-      return `<span class="ent-off ovn-why"><b>${esc(STATUS_WORD[r.status] || r.status)}</b> — ${esc(r.reason || '')}</span>`;
+      return `<span class="ovn-st">${pill(r.status === 'parked' ? UNNAMED : STATUS_WORD[r.status] || r.status, r.status === 'silent' ? 'warn' : 'dim', r.reason || '')}</span>`;
     } },
     { label: 'From – to', key: 'when_sort', render: (r) => (r.status === 'parked'
       ? `<span class="num">${esc(spanWords(r, { days: true }))}</span>` : '<span class="ent-off">—</span>') },
@@ -198,6 +197,29 @@ function drawNight(out, body) {
     { label: 'Tracker', key: 'tracker_word' },
   ], { sortable: true, sortId: 'ovn', defaultSort: { key: 'where_sort', dir: 'asc' }, cards: true, cardLead: 'plate' });
   foldRows(out, tbl, { shown: 12, total: rows.length, noun: 'car', key: 'vehicles-ovn' });
+  /* ONE LINE SAYS WHAT EACH WORD MEANS, and the row carries the word alone
+     (the audit of 2026-12-19: the same long sentence stood in every row).
+     What is known of each car is kept, car by car, one click away. */
+  const off = rows.filter((r) => r.status !== 'parked' || !r.area);
+  const has = (st) => off.some((r) => r.status === st);
+  const legend = [
+    has('silent') && 'No reading: no position for over 24 hours, and a parked car and a dead tracker look the same.',
+    has('unknown') && 'Not known: the tracker was silent for most of the night, or the car moved while it was.',
+    has('moving') && 'On the move: it drove, or stood in more than one place, for most of the night.',
+    has('no_tracker') && 'No tracker: none has ever reported this car.',
+    has('parked') && 'Unnamed ground: parked where the fleet has never driven near, so the place has no name.',
+  ].filter(Boolean);
+  if (legend.length) out.append(keep(el('p', 'cap ovn-legend', esc(legend.join(' ')))));
+  if (off.length) {
+    const d = el('details', 'fold ovn-each');
+    d.innerHTML = `<summary>What is known of the ${off.length === 1 ? 'one car' : `${off.length} cars`} with no named place</summary>`;
+    d.append(tableFrom(off, [
+      { label: 'Car', key: 'plate', render: (r) => esc(r.plate) },
+      { label: 'State', key: 'status', render: (r) => esc(r.status === 'parked' ? UNNAMED : STATUS_WORD[r.status] || r.status) },
+      { label: 'Why', key: 'reason', render: (r) => `<span class="ovn-why">${esc(r.reason || '')}</span>` },
+    ]));
+    out.append(d);
+  }
   out.append(el('p', 'cap ovn-pop', esc(`${body.population} The night of ${wdm(n.night)} is 00:00–05:00 on ${wdm(n.window.on)}; `
     + 'the place is the stay that held the car longest in that window, from its tracker alone — no booking is read. '
     + `${body.area_why || ''}`)));

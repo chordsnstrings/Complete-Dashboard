@@ -143,6 +143,8 @@ import { driverCategoryRoutes } from './driver_category_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
+import { netSplitRoutes } from './net_split_routes.js';
+import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
@@ -2065,10 +2067,18 @@ app.get('/api/drivers/cross-platform', wrap(async (req, res) => {
      predicate match the partial index's definition is what took the driver
      directory from 4.3 seconds to 41, because the planner then chose that
      index and walked most of the table with it. person_key is the grouping
-     key here, never the filter. */
+     key here, never the filter.
+
+     THE PERSON SPINE FIRST (2026-12-25), as the Drivers page beside it counts:
+     the stored key folds by name and by the merge register, so a person whose
+     two accounts are spelled differently was two rows here and one there.
+     Measured on production for 18-20 December 2026: "of the 101 people who
+     worked in these dates" under a headline of 98 drivers who drove, two of
+     them listed in five rows. An account the spine has not placed, or has on
+     two people, keeps the stored key. */
   const rows = await q(
     `WITH people AS (
-       SELECT t.person_key AS person, max(n.driver_name) driver_name,
+       SELECT coalesce('p:' || sp.driver_id, t.person_key) AS person, max(n.driver_name) driver_name,
             ${cols}${cols ? ',' : ''}
             count(*) FILTER (WHERE n.is_booking)::int booking_trips,
             count(*) FILTER (WHERE NOT n.is_booking)::int telematics_journeys,
@@ -2078,7 +2088,7 @@ app.get('/api/drivers/cross-platform', wrap(async (req, res) => {
             -- Any one of the person's platform ids. /api/driver/* resolves an
             -- id to the whole folded person, so one is enough to make the name
             -- a link; without it the row named somebody you could not open.
-            (array_agg(DISTINCT n.driver_ext_id) FILTER (WHERE n.driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
+            (array_agg(DISTINCT n.driver_ext_id) FILTER (WHERE btrim(n.driver_ext_id) <> ''))[1] AS driver_ext_id,
             round(sum(n.distance_km) FILTER (WHERE n.has_distance)::numeric,0) km,
             round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2) revenue,
             count(*) FILTER (WHERE n.has_fare)::int priced_trips,
@@ -2104,8 +2114,11 @@ app.get('/api/drivers/cross-platform', wrap(async (req, res) => {
               FILTER (WHERE nullif(btrim(n.plate), '') IS NOT NULL)::int plate_n,
             mode() WITHIN GROUP (ORDER BY nullif(btrim(n.plate), '')) AS main_plate
        FROM trip_norm n ${JOIN_TRIP}
+       LEFT JOIN (SELECT external_id, min(driver_id) AS driver_id FROM driver_platform_id
+                   WHERE detached_at IS NULL GROUP BY 1 HAVING count(DISTINCT driver_id) = 1) sp
+              ON sp.external_id = n.driver_ext_id
        WHERE ${W('n')} AND coalesce(btrim(n.driver_name), '') <> ''
-       GROUP BY t.person_key)
+       GROUP BY coalesce('p:' || sp.driver_id, t.person_key))
      SELECT *,
             /* The population, carried on every row rather than counted by a
                second pass over the same grain. */
@@ -2125,7 +2138,7 @@ app.get('/api/drivers/cross-platform', wrap(async (req, res) => {
     multi_platform: pop?.multi ?? 0,
     shown: rows.length,
     truncated: (pop?.people ?? 0) > rows.length,
-    note: 'One row per person: platform accounts are folded by name, and the columns cover every '
+    note: 'One row per person, as the Drivers page counts them, and the columns cover every '
       + 'platform with data in this window, so the total is the sum of what is shown.' });
 }));
 
@@ -7487,10 +7500,10 @@ driverRoutes(app, { q, wrap, endOfDay });
    call placed before it lands inside the slice — where the harness mounts route
    modules by discovery and the imported name does not exist. Every test over
    the whole API then dies with ReferenceError before its first assertion. */
-economicsRoutes(app, { q, wrap, range });
+economicsRoutes(app, { q, wrap, range, F, W });
 
 /* ───────────────── per-vehicle detail pages ───────────────── */
-vehicleRoutes(app, { q, wrap, endOfDay });
+vehicleRoutes(app, { q, wrap, endOfDay, range, F, W });
 feedRoutes(app, { q, wrap });
 cohortRoutes(app, { q, wrap });
 
@@ -7801,9 +7814,13 @@ teslaKeeperRoutes(app, { q, wrap });
 /* Driver category: the list with its flags, one person's history, and the set
    (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
 driverCategoryRoutes(app, { q, wrap });
+/* What an Investor pays the company a month (api/investor.js). */
+investorRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
+/* Net Revenue per driver and per car: the fleet's figure above, split. */
+netSplitRoutes(app, { q, wrap, range, F, W });
 garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

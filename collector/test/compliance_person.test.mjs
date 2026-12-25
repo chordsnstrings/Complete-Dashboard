@@ -375,6 +375,15 @@ console.log('\nthe page renders people, and says that is what it is counting');
      verdict's figure is the expired PEOPLE and the tile is not drawn. The
      headline checks therefore read the verdict, which is where Arkiv says
      the same thing. */
+  /* The mock has one car with an expired document since 2026-12-25 (the car
+     list calls it expired and the document list did not have it). A vehicle
+     document in the count would hide what this file is about, so it is taken
+     out of the answer here. */
+  await page.route('**/api/compliance/vehicles*', async (r) => {
+    const res = await r.fetch(); const b = await res.json();
+    b.rows = b.rows.filter((x) => Number(x.days_left) >= 0); b.totals.expired = 0;
+    return r.fulfill({ response: res, json: b });
+  });
   await page.goto(`${base}/#compliance`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="compliance-people"] table', { timeout: 20000 });
   check('the view renders without a page error', errs.length === 0, errs.join(' | '));

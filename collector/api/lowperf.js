@@ -46,24 +46,33 @@
    the 7 days before it, which is the active rule's own reach: a driver active
    on the first day of the period was active because of a trip in that week.
 
-   ── GETTING BETTER, against everyone else ──────────────────────────────────
-   Three weeks, each a block of 7 days ending on the period's last COUNTED day
-   (so with a settled Sunday at the end they are calendar weeks; with
-   yesterday still being priced, they end the day before), each as a share of the
-   person's target in it. A person IMPROVING moved at least TREND_POINTS
-   percentage points more than everyone else did between the last two weeks;
-   SLIPPING moved that much less; anything between is STEADY. Against everyone
-   else, because a quiet week moves the whole fleet at once — the bottom-45
-   Tuesday/Thursday report found its 44 down 12% while everyone else was down
-   10%, and on their own figures alone they would all have read "slipping". A
-   week with fewer than WEEK_MIN_ACTIVE active days is too short to say.
+   ── GETTING BETTER, on their own figures ─────────────────────────────────
+   Three whole weeks, Monday to Sunday, the last one ended on or before the
+   period's last day, each as a share of the person's own target in it. A
+   person is IMPROVING when their own share rose by TREND_POINTS percentage
+   points or more between the last two weeks, SLIPPING when it fell by that
+   much, STEADY between. What the on-target drivers did over the same two
+   weeks is carried beside it (rest_change, relative), never in the arrow.
+
+   Until 2026-12-25 the arrow was the difference between the two, and the
+   weeks were any seven days ending on the last counted day. Measured on
+   production that day: a driver whose own share fell 1.6 points read "▲
+   improving +34.2", because the on-target drivers had fallen 35.8; and the
+   weeks ran Friday to Thursday beside two pages that rank Monday to Sunday.
+   The old reason was sound — a quiet week moves the whole fleet at once — so
+   the fleet's move is still said, in words, on the same line.
+
+   A week with a day that has not settled is PROVISIONAL: it is printed, named
+   as that with the day and the reason, and nobody is called better or worse
+   on it. A week with fewer than WEEK_MIN_ACTIVE active days is too short to
+   say.
 
    ── WATCH LISTS ─────────────────────────────────────────────────────────
    A list saved on a day and followed from then on (api/lowperf_routes.js
    keeps them): its members day by day from two weeks before the save, and any
    two spans compared — by default the two weeks before the save against the
-   days since — each member's share of target against everyone else's, by the
-   same rule as the trend. Everyone else is everyone active on those days under
+   days since — each member's own share of target, with everyone else's move
+   beside it, by the same rule as the trend. Everyone else is everyone active on those days under
    the list's own hotel and fleet setting, less the list. Members are found by
    their person key and, if a merge in the identity register has re-keyed
    them since, by any of the platform accounts they held when saved. */
@@ -71,7 +80,7 @@ import {
   computeMonth, loadFacts, targetRows, monthSpan, tripsMin, driversActiveOn, monthOf, monthName,
   addDays, shortDay, validDay, DRIVER_DAYS, classRows, loadClasses, driverShares,
 } from './revenue_target.js';
-import { loadDriverDays } from './target_month.js';
+import { loadDriverDays, NAME_NOT_ON_FILE } from './target_month.js';
 import { monthWeights } from './target_weights.js';
 import { personKeyStored } from './custody_sql.js';
 import { DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
@@ -80,14 +89,13 @@ import { dubaiDay } from './window.js';
 /* The longest period one answer covers: three months of days × a person grid
    is already a large page. */
 export const MAX_DAYS = 93;
-/* The trend: three blocks of seven days. */
+/* The trend: three whole weeks, Monday to Sunday. */
 export const WEEK = 7;
 export const WEEKS = 3;
 /* A week asks for this many active days before its share means anything. */
 export const WEEK_MIN_ACTIVE = 3;
-/* Points of target a person must move beyond everyone else to be named
-   improving or slipping. Ten: the bottom-45 report's 44 were 2 points apart
-   from everyone else over a Tuesday and a Thursday, which is noise. */
+/* Points of target a person's own share must move to be named improving or
+   slipping. Ten: less than that is one good or one bad day in a week. */
 export const TREND_POINTS = 10;
 export const HOTEL_MODES = ['hide', 'mostly', 'show'];
 /* "Mostly hotel": more than half of a person's bookings. */
@@ -294,9 +302,8 @@ async function loadDays(q, { lo, to, today, now, min }) {
 /** Everything the list needs: the period, the trend's weeks before it, and
     the period's extras. */
 export async function loadLowperf(q, { from, to, today, now = new Date(), min = null, fleet = null }) {
-  /* The trend's weeks end on the period's last COUNTED day, which a morning
-     with yesterday still unpriced puts a day or two before `to`: a further
-     week of days is read so the first week is whole even then. */
+  /* The trend's last week ended on the Sunday on or before `to`, up to six
+     days back, so the first of the three starts up to 27 days back. */
   const lo = earlier(from, addDays(to, -(WEEK * (WEEKS + 1) - 1)));
   const [days, extras, hours, detail] = await Promise.all([
     loadDays(q, { lo, to, today, now, min }),
@@ -336,6 +343,9 @@ export function judgeDays({ lo, to, today, months, min }) {
         shares: counted ? driverShares(t, mo.facts, d.day, d.plan, active) : null,
         trips_min: d.trips_min ?? min,
         active,
+        /* Over, and not every platform has delivered it or its bookings are
+           not priced: a week holding it is provisional. */
+        open: d.state !== 'past' || !d.settled, open_why: d.settled ? null : d.why,
       });
     }
   }
@@ -419,30 +429,33 @@ export function measuresOf(t) {
   };
 }
 
-/* WHY BELOW TARGET — each cause a measurement held against everyone else's
-   middle value (the median of the drivers on or over target, same days, same
+/* WHY BELOW TARGET — each cause a measurement held against the median of the
+   on-target drivers (the drivers on or over target, same days, same
    settings), never a guess. A cause is named only when it is plainly the
    case; a driver can carry several, or none (then the gap is spread thin and
    the page says so). The thresholds are this file's and printed on the page:
-     days off      a quarter or more of their active days off, and at least
-                   twice everyone else's share — the target is per active day;
-     short days    under three-quarters of everyone else's hours on jobs a day
-                   driven;
-     low rate      under 85% of everyone else's fares an hour on jobs;
+     days off      a quarter or more of their available days not worked, and at
+                   least twice the on-target share — the target is per
+                   available day;
+     short days    under three-quarters of the on-target hours on trip a day
+                   worked;
+     low rate      under 85% of the on-target revenue per hour on trip;
      late starts   the day's first request typically two hours or more after
-                   everyone else's AND short days — a night driver who works
-                   full hours is not "late";
-     few trips     under three-quarters of everyone else's trips a day driven;
-     abandons      3 or more accepted jobs abandoned, at least 5% of accepted
-                   jobs and twice everyone else's rate (offers declined are not
-                   abandons: Bolt logs them and Uber does not). */
+                   the on-target drivers' AND short days — a night driver who
+                   works full hours is not "late";
+     few trips     under three-quarters of the on-target trips a day worked;
+     abandons      3 or more bookings cancelled after accepting, at least 5% of
+                   accepted bookings and twice the on-target rate (offers
+                   declined are not counted: Bolt logs them and Uber does not).
+   "Hours on trip" is from the request to the drop-off, added up: the drive to
+   the rider is in it, and it is on every platform that files both times. */
 export const CAUSES = [
-  { key: 'days_off', label: 'Days off', rule: 'a quarter or more of their active days not driven, and twice everyone else’s share or more' },
-  { key: 'short_days', label: 'Short days', rule: 'under three-quarters of everyone else’s hours on jobs a day driven' },
-  { key: 'low_rate', label: 'Low AED an hour', rule: 'under 85% of everyone else’s fares an hour on jobs' },
-  { key: 'late_start', label: 'Late starts', rule: 'first request of the day two hours or more after everyone else’s, with short days' },
-  { key: 'few_trips', label: 'Few trips', rule: 'under three-quarters of everyone else’s trips a day driven' },
-  { key: 'abandons', label: 'Abandoned jobs', rule: 'three or more accepted jobs abandoned, 5% of accepted jobs or more and twice everyone else’s rate' },
+  { key: 'days_off', label: 'Days off', rule: '25% or more of available days not worked, and at least twice the on-target median' },
+  { key: 'short_days', label: 'Short days', rule: 'under ¾ of the on-target median hours on trip, per day worked' },
+  { key: 'low_rate', label: 'Low revenue per hour on trip', rule: 'under 85% of the on-target median' },
+  { key: 'late_start', label: 'Late starts', rule: 'first request 2 hours or more after the on-target median, and short days' },
+  { key: 'few_trips', label: 'Few trips', rule: 'under ¾ of the on-target median trips, per day worked' },
+  { key: 'abandons', label: 'Driver cancellations after accepting', rule: '3 or more, at 5% or more of accepted bookings and twice the on-target median' },
 ];
 /** Pure. Everyone else's middle values, from their measures. */
 export function mediansOf(list) {
@@ -499,32 +512,37 @@ const refDay = (d, l, r) => ({ ...d, list_avg: l.avg, list_n: l.n, list_trips: l
 const figures = (x) => ({ gross: r2(x.gross), target: r2(x.target), pct: x.pct, days_active: x.days_active,
   days_driven: x.days_driven, trips: x.trips, trips_target: x.trips_target });
 
-/** The trend's three weeks, oldest first, the last ending on `end`. */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "14–20 Dec", "30 Nov – 6 Dec": a week as every weekly page names it. */
+export const weekSpan = (a, b) => {
+  const d = (x) => Number(x.slice(8));
+  const m = (x) => MON[Number(x.slice(5, 7)) - 1];
+  return a.slice(0, 7) === b.slice(0, 7) ? `${d(a)}–${d(b)} ${m(b)}` : `${d(a)} ${m(a)} – ${d(b)} ${m(b)}`;
+};
+/** The trend's three weeks, oldest first: whole weeks, Monday to Sunday, the
+    last one ended on or before `end`. */
 export function weeksOf(end) {
+  const sunday = addDays(end, -(new Date(`${end}T12:00:00Z`).getUTCDay()));
   return Array.from({ length: WEEKS }, (_, i) => {
-    const e = addDays(end, -WEEK * (WEEKS - 1 - i));
+    const e = addDays(sunday, -WEEK * (WEEKS - 1 - i));
     const s = addDays(e, -(WEEK - 1));
-    return { from: s, to: e, label: `${shortDay(s)} – ${shortDay(e)}` };
+    return { from: s, to: e, label: weekSpan(s, e) };
   });
 }
 
-/** Pure. A move from span A to span B against everyone else's: improving,
-    slipping or steady, or why it cannot be said. `a`, `b` a person's figures
-    (pct, days_active) and labels; `ra`, `rb` everyone else's pct; `need` the
-    active days each span asks for. */
+/** Pure. A person's own move from span A to span B: improving, slipping or
+    steady, or why it cannot be said — with everyone else's move beside it.
+    `a`, `b` a person's figures (pct, days_active) and labels, `provisional`
+    the reason a span is not settled; `ra`, `rb` everyone else's pct; `need`
+    the active days each span asks for. */
 export function verdictOf(a, b, ra, rb, need = WEEK_MIN_ACTIVE) {
   const none = (why) => ({ verdict: null, change: null, rest_change: null, relative: null, why });
-  for (const w of [b, a]) {
-    if (w.days_active < need) {
-      return none(`Active on ${w.days_active} counted ${w.days_active === 1 ? 'day' : 'days'} of ${w.label} — `
-        + `${need === 1 ? 'it needs one' : `a span needs ${need}`} to say.`);
-    }
-  }
-  if (ra == null || rb == null) return none('Everyone else has no counted day in one of the two spans, so there is nothing to hold the change against.');
+  for (const w of [b, a]) if (w.provisional) return none(`${w.label} is provisional: ${w.provisional}`);
+  for (const w of [b, a]) if (w.days_active < need) return none(`Too few days to judge: ${w.days_active} available in ${w.label}, ${need} needed.`);
   const change = r1(b.pct - a.pct);
-  const restChange = r1(rb - ra);
-  const relative = r1(change - restChange);
-  const verdict = relative >= TREND_POINTS ? 'improving' : relative <= -TREND_POINTS ? 'slipping' : 'steady';
+  const restChange = ra == null || rb == null ? null : r1(rb - ra);
+  const relative = restChange == null ? null : r1(change - restChange);
+  const verdict = change >= TREND_POINTS ? 'improving' : change <= -TREND_POINTS ? 'slipping' : 'steady';
   return { verdict, change, rest_change: restChange, relative, why: null };
 }
 export const trendOf = (weeks, rest) => verdictOf(weeks[WEEKS - 2], weeks[WEEKS - 1], rest[WEEKS - 2].pct, rest[WEEKS - 1].pct);
@@ -565,7 +583,7 @@ function rowOf(p, t, hours, detail = NO_DETAIL) {
   const m = measuresOf(t);
   const perDayTarget = t.days_active ? t.target / t.days_active : null;
   return {
-    pk: p.pk, name: w.name || '(unnamed)', driver_ext_id: w.driver_ext_id || null, ids: ex.ids || [], fleet: w.fleet || null,
+    pk: p.pk, name: w.name || NAME_NOT_ON_FILE, driver_ext_id: w.driver_ext_id || null, ids: ex.ids || [], fleet: w.fleet || null,
     plate: ex.plate || null, platforms: w.platforms || [],
     hotel_share: p.hotelShare, hotel_only: p.hotelOnly,
     gross: r2(t.gross), gross_target: r2(t.target), gross_short: r2(Math.max(0, t.target - t.gross)), gross_pct: t.pct,
@@ -604,12 +622,16 @@ export function lowperfOf({ from, to, lo, today, min, months, dd, extras, hours,
   const all = judgeDays({ lo, to, today, months, min });
   const period = all.filter((d) => d.day >= from);
   const counted = period.filter((d) => d.counted);
-  /* The weeks end on the last day that can be judged: ending them on an
-     unsettled yesterday would make the latest "week" six days long and
-     compare it with a whole one. */
-  const anchor = counted.length ? counted[counted.length - 1].day : to;
-  const weekDefs = weeksOf(anchor);
+  /* Whole weeks, Monday to Sunday. One with a day that has not settled says
+     so and is held out of the trend: six priced days against seven would
+     read as a fall. */
+  const weekDefs = weeksOf(to);
   const weekDays = weekDefs.map((w) => all.filter((d) => d.day >= w.from && d.day <= w.to));
+  weekDays.forEach((ds, i) => {
+    const o = ds.filter((d) => d.open);
+    weekDefs[i].provisional = o.length ? o.map((d) => d.open_why || `${d.label} is not over yet.`).join(' ') : null;
+    weekDefs[i].open_days = o.map((d) => d.label);
+  });
 
   const { pop, hidden } = populationOf(period, { dd, extras, hotel, fleet });
   for (const p of pop) {

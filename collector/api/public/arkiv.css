@@ -1066,6 +1066,11 @@
 :root[data-skin="arkiv"] .pchip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink)}
 :root[data-skin="arkiv"] .pchip.dim{color:var(--grey)}
 :root[data-skin="arkiv"] .lic-d{display:block;margin-top:2px}
+/* A person's name in a wide table: on one line where there is room for it. With
+   every column on, the Drivers table squeezed names to one word a line, six
+   lines a row. Only above 820px: on a phone the name column is the frozen one
+   and must leave room for the figures beside it. */
+@media (min-width:821px){:root[data-skin="arkiv"] td .rkw{display:flex;align-items:baseline;min-width:25ch;max-width:36ch}}
 /* #roster's table (plan §4): driver names wrapped to four lines at 1440 in a
    column squeezed by seventeen others; a floor on its width keeps a name to
    one or two. The frame scrolls sideways inside itself at a phone width. */
@@ -1522,14 +1527,6 @@
 /* Between a phone's cards and a wide table the name fell to a word a line. */
 @media (min-width:641px){:root[data-skin="arkiv"] .an-open{min-width:190px}}
 @media (max-width:640px){:root[data-skin="arkiv"] .an-open{min-height:44px}:root[data-skin="arkiv"] .an-one>summary{padding:10px 0}}
-
-/* #revenue: Money by channel's Basis and Why as a full-width second line
-   under each channel's row. On a phone the table scrolls sideways and the
-   line would scroll off with it, so its text holds to the visible width. */
-:root[data-skin="arkiv"] tr.rev-why>td{white-space:normal;padding-top:2px}
-@media(max-width:820px){
-  :root[data-skin="arkiv"] tr.rev-why .rev-why-in{position:sticky;left:0;max-width:calc(100vw - 64px)}
-}
 
 /* #corporate/leakage: the counters as a ranked check list — count, then
    label, one to a line — each still the address of its bookings. A measured

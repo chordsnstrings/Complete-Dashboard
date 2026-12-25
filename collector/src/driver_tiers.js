@@ -133,11 +133,11 @@ export const FINAL_DAY = 5;
 export const REASON_TEXT = Object.freeze({
   not_set: 'no category on the month\u2019s last day',
   cancelled: 'cancelled on the month\u2019s last day',
-  not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before his first full month',
-  no_threshold: 'no threshold set matches his group yet',
+  not_whole_month: 'not in a tiered category for the whole month \u2014 no tier before their first full month',
+  no_threshold: 'no threshold set covers their category yet',
   no_money: 'no money on file for the month',
-  money_incomplete: 'he drove on days with no money on file yet, so the month\u2019s figure is not complete',
-  commission_unmeasured: 'part of his money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so his money after commission is not known',
+  money_incomplete: 'they drove on days with no money on file yet, so the month\u2019s figure is not complete',
+  commission_unmeasured: 'part of their money is on Bolt or Yango bookings the platform gave no commission figure for (no Bolt order, no fee in Yango\u2019s payment ledger), and it gave none for any priced booking that month to measure its share on, so their money after commission is not known',
 });
 /* The platforms whose trip prices are in driver_day.money BEFORE the
    platform's commission, and so come off in the tier base (header). */
@@ -205,7 +205,7 @@ export const COMMISSION_CTES = `
          AND l.event_at < ((mm.m1 + 32)::timestamp AT TIME ZONE 'Asia/Dubai')
        GROUP BY 1),
     cpt AS (
-      SELECT j.person, j.day, j.platform, j.price,
+      SELECT j.person, j.day, j.platform, j.price, j.external_id, j.fleet_id,
              CASE j.platform WHEN 'bolt' THEN bo.net_earnings WHEN 'yango' THEN j.price + yf.fee END AS after
         FROM jb j
         LEFT JOIN LATERAL (

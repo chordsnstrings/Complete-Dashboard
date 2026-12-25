@@ -195,8 +195,8 @@ export function registerRoutes(app, { q, wrap, winDays }) {
               sum(amount)       FILTER (WHERE type_code = 'cash_opening')    AS cash_amount,
               max(effective_on) FILTER (WHERE type_code = 'opening_balance') AS owed_on,
               sum(amount)       FILTER (WHERE type_code = 'opening_balance') AS owed_amount
-         FROM driver_ledger
-        WHERE person_id = $1 AND entry_source <> 'verification'`, [pid]);
+         FROM driver_ledger_standing
+        WHERE person_id = $1`, [pid]);
 
     const cashOpen = opening?.cash_on != null;
     const owedOpen = opening?.owed_on != null;
@@ -417,6 +417,12 @@ export function registerRoutes(app, { q, wrap, winDays }) {
                         reason until an opening exists, which is honest,
                         because without it the figure would silently mean the
                         first thing while being labelled the second. */
+    /* Which entries were undone, and which undo one (sql/schema_v151.sql):
+       both halves stay on the register, each naming the other. */
+    const fixes = await q(`SELECT id::text AS id, reverses_id::text AS of FROM driver_ledger
+        WHERE person_id = $1 AND reverses_id IS NOT NULL`, [pid]);
+    const correctsOf = new Map(fixes.map((x) => [x.id, Number(x.of)]));
+    const correctedBy = new Map(fixes.map((x) => [x.of, Number(x.id)]));
     let taken = Number(carry.cash_trips_before);
     let cash = Number(carry.cash_trips_before) + Number(carry.cash_led_before);
     let owed = Number(carry.owed_before);
@@ -478,6 +484,9 @@ export function registerRoutes(app, { q, wrap, winDays }) {
                 : 'no photograph is attached to this entry' }),
         receipt_sha: r.receipt_sha,
         entry_source: r.entry_source,
+        entry_id: isLedger ? Number(r.ref) : null,
+        reverses_id: isLedger ? correctsOf.get(String(r.ref)) ?? null : null,
+        corrected_by: isLedger ? correctedBy.get(String(r.ref)) ?? null : null,
         verification,
         /* A card trip moved no balance and the row says so rather than
            leaving two empty cells to read as nought. */
@@ -533,13 +542,22 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        book would fold a charging advance and a debt write-off into a cash
        figure. The deposit half takes the whole cash book EXCEPT the opening,
        matching the exposure route's `handed` CTE, so a future settling type
-       is picked up without another edit. */
+       is picked up without another edit.
+
+       ONLY WHAT STANDS. A corrected entry and the correction that undoes it
+       cancel in the running balances above, but the two are under different
+       types, so a sum by type kept one half: found 2026-12-25 on made-up data,
+       a cash advance of 777.77 that had been corrected still added 777.77 to
+       cash taken, and a corrected opening count was taken off the deposits.
+       Same rule as the driver_ledger_standing view (sql/schema_v151.sql). */
+    const stands = (l) => l.corrected_by == null && l.reverses_id == null;
+    const isAdvance = (l) => l.type_code === 'cash_advance' && stands(l);
+    const isDeposit = (l) => l.book === 'cash' && l.type_code !== 'cash_opening' && stands(l);
     const cashFares = sum((l) => l.cash_in);
-    const cashAdvance = sum((l) => (l.type_code === 'cash_advance' ? l.amount : 0));
-    const cashDeposit = sum((l) => (l.book === 'cash' && l.type_code !== 'cash_opening'
-      ? l.amount : 0));
-    const cashAdvanceRows = count((l) => l.type_code === 'cash_advance');
-    const cashDepositRows = count((l) => l.book === 'cash' && l.type_code !== 'cash_opening');
+    const cashAdvance = sum((l) => (isAdvance(l) ? l.amount : 0));
+    const cashDeposit = sum((l) => (isDeposit(l) ? l.amount : 0));
+    const cashAdvanceRows = count(isAdvance);
+    const cashDepositRows = count(isDeposit);
     const cashTripRows = count((l) => l.kind === 'trip' && l.cash_in != null);
     /* CARD-3b: what card payments settled of this window's cash fares from
        NET_FROM comes off (src/card_notes.js). Not taken off, the reason why. */

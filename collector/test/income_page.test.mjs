@@ -87,6 +87,34 @@ console.log('\nthe classic skin, and a phone');
   await ph.close();
 }
 
+/* WITH AN INVESTOR DRIVER (docs/MASTER-PLAN.md stage 2). The total of every
+   driver stays beside the company's, the fee is a line of its own, and the
+   subtotal that holds the fee is named for it: it used to say "Net Revenue
+   after charging cost" over a sum with the fee in it.
+   PROVED BY REVERTING, 2026-12-25: with the subtotal always named
+   T.AFTER_CHARGING the last check fails. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  let real = null;
+  await page.route('**/api/finance/income-statement*', async (r) => {
+    const res = await r.fetch(); const d = await res.json();
+    if (r.request().url().includes(W.split('&')[0])) real = d.net_revenue;
+    const net = d.net_revenue - 9000;
+    return r.fulfill({ response: res, json: { ...d, net_revenue: net, after_charging: d.after_charging && { ...d.after_charging, value: d.after_charging.value - 6000 },
+      investors: { people: 1, net_revenue_all_drivers: d.net_revenue, net_revenue: 9000, by_platform: [{ platform: 'uber', net_revenue: 9000 }], fees: { value: 3000, note: 'one driver, 30 days' } } } });
+  });
+  await page.goto(`${base}/?ui=desktop#income?${W}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="income-cost"] table', { timeout: 20000 });
+  const rows = (k) => page.$$eval(`[data-panel="${k}"] tbody tr`, (r) => r.map((x) => [...x.cells].map((c) => c.innerText.trim())));
+  const s1 = Object.fromEntries((await rows('income-statement')).map((r) => [r[0], r.at(-1)]));
+  check('an investor: the total of every driver, what investors keep, the company\u2019s Net Revenue and the fee are four lines',
+    s1['Net Revenue, all drivers'] === `AED ${aed(real)}` && s1['Less Investor drivers\u2019 revenue'] === '\u2212AED 9,000.00' && s1['Net Revenue'] === `AED ${aed(real - 9000)}` && s1['Plus Investor fees'] === 'AED 3,000.00', JSON.stringify(s1));
+  const s2 = (await rows('income-cost')).map((r) => r[0]);
+  check('\u2026and the subtotal that holds the fee says so', s2.includes('Net Revenue and investor fees, after charging cost') && !s2.includes('Net Revenue after charging cost'), JSON.stringify(s2));
+  await ctx.close();
+}
+
 await browser.close();
 srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

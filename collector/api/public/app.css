@@ -3068,11 +3068,17 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-range input{font:inherit;padding:2px 4px}
 .lp-acts{margin-left:auto}
 .lp-t td,.lp-t th{vertical-align:top}
-.lp-t .lp-meta{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
+.lp-t .lp-meta,.lp-weeks .lp-meta,.csub{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
 .lp-t .lp-read{white-space:normal;min-width:22ch;max-width:46ch;color:var(--grey-strong)}
 /* Narrow: the written line goes (its trend is in the cell beside it, its days
    off in the days column), or every row stands a phone-screen tall. */
-@media (max-width:760px){.lp-t .lp-read{display:none}}
+@media (max-width:760px){.lp-t .lp-read{display:none}
+/* At 390 px the line under a name held the name's column open, so the first
+   figure was off the screen and only the start of its bar showed: a red line
+   that looked full for a driver at 41% as for one at 90%. */
+.lp-t .lp-meta,.lp-weeks .lp-meta,.lp-t thead th{white-space:normal}
+.lp-t tbody th.l{max-width:19ch}
+.lp-t .lp-bar{min-width:52px}}
 .lp-t tr.lp-band th{padding-top:14px;border-top:1.5px solid var(--ink);color:var(--ink)}
 .lp-bar{display:block;height:3px;margin-top:3px;background:var(--rule)}
 .lp-bar i{display:block;height:3px;background:var(--critical)}
@@ -3095,12 +3101,14 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-grid .lp-nc{background-image:repeating-linear-gradient(135deg,transparent 0 4px,var(--rule) 4px 5px)}
 .lp-grid .lp-saved{border-left:2px solid var(--ink)}
 .lp-weeks td,.lp-weeks th{white-space:normal}
+.lp-page .lp-head .stmt{margin:0 0 18px}
+.lp-morebar{margin:0 0 8px}
 .lp-lists{margin:0 0 10px;padding-left:18px}
 .lp-lists li{margin:3px 0}
 .lp-save{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .lp-save input{font:inherit;padding:3px 6px;min-width:28ch}
 .lp-save .mt-xmsg{flex-basis:auto;text-align:left}
-[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
+[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,[data-panel="lp-weeks"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
 /* The grid's row ends, reference rows and cell switch; a figure in a cell
    is a link to that driver's day, so it keeps the cell's colour. */
 .lp-metric{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
@@ -3108,7 +3116,6 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-grid td a:hover,.lp-grid td a:focus-visible{text-decoration:underline}
 .lp-grid .lp-avg{border-left:1px solid var(--rule);font-weight:600;color:var(--ink);min-width:7ch;white-space:normal}
 .lp-grid .lp-avg small{display:block;font-size:var(--t1);font-weight:400;color:var(--grey)}
-.lp-grid .lp-avg small.tg-under{color:var(--critical)}
 .lp-grid thead th.lp-avg{font-size:var(--t2);line-height:1.15;max-width:10ch}
 .lp-grid .lp-ref td,.lp-grid .lp-ref th{color:var(--grey);font-style:italic;text-align:center}
 .lp-grid .lp-ref th{text-align:left}
@@ -3116,7 +3123,7 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 @media (max-width:760px){.lp-grid .lp-who{max-width:14ch}}
 /* Causes: a chip per measured cause beside a name; the detail row under it. */
 .lp-chips{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
-.lp-chip{display:inline-block;padding:0 5px;font-size:var(--t2);font-weight:500;line-height:1.5;color:var(--critical);background:var(--critical-bg);white-space:nowrap}
+.lp-chip{display:inline-block;padding:0 5px;font-size:var(--t2);font-weight:500;line-height:1.5;color:var(--ink);background:var(--critical-bg);white-space:nowrap}
 .lp-chip-none{color:var(--grey);background:transparent;border:1px solid var(--rule)}
 .lp-open{display:block;margin-top:4px;padding:0 4px;font:inherit;font-size:var(--t2);color:var(--ink);background:transparent;border:1px solid var(--rule);cursor:pointer;white-space:nowrap}
 .lp-open:hover,.lp-open:focus-visible{border-color:var(--ink)}
@@ -3590,8 +3597,13 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .dcat-form .dcf-grid label.wide{flex:1 1 320px}
 .dcat-form .dcf-grid select,.dcat-form .dcf-grid input{min-height:30px}
 .dcat-form .dcf-act{display:flex;gap:8px;margin-top:6px}
-.dcat-flagrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
-.dcat-flagrow a.on{outline:2px solid currentColor;outline-offset:1px}
+/* The list's own choices, then its search, then the table. */
+[data-panel="dcat-people"]>.chips{margin:10px 0}
+[data-panel="dcat-people"]>.toolbar{margin:0 0 10px}
+/* Off the edge of a narrow screen this column was squeezed to one word a
+   line, and every row grew as tall as its reason. */
+.dcat-why{display:inline-block;min-width:24ch}
+.dcat-month{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 14px;font-size:var(--t5)}
 
 /* ── TESLA HEALTH ──────────────────────────────────────────────────────────
    Tesla health (carhealth.js), the car page's Garage tab (vehgarage.js) and

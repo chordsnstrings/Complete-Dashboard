@@ -106,7 +106,9 @@ for (const skin of ['', 'classic']) {
           areas: p.querySelector('.ovn-areas')?.innerText || '',
           chips: [...p.querySelectorAll('.ovn-chip[data-k]')].map((c) => [c.dataset.k, Number(c.querySelector('b')?.textContent)]),
           rows: rows.map((r) => [...r.cells].map((c) => c.innerText.replace(/\s+/g, ' ').trim()).join(' | ')),
-          offs: [...p.querySelectorAll('tbody .ent-off.ovn-why')].map((s) => s.innerText),
+          legend: p.querySelector('.ovn-legend')?.innerText || '',
+          shut: p.querySelector('.ovn-each')?.open === false,
+          offs: [...p.querySelectorAll('.ovn-each tbody tr')].map((s) => s.textContent.replace(/\s+/g, ' ').trim()),
           link: p.querySelector('tbody a.lnk[href*="L45235"]')?.getAttribute('href') || null,
           /* Not cut: the Arkiv fold layer reads "No reading" as an absence
              line and clamps it to one line (seen at 390 before the counts
@@ -123,9 +125,13 @@ for (const skin of ['', 'classic']) {
       const total = g.chips.reduce((a, [, v]) => a + v, 0);
       check(`${tag}: five counts — parked seen, inferred, not known, no reading, on the move — over the 20 cars`,
         g.chips.length === 5 && total === 20 && g.chips.every(([, v]) => Number.isFinite(v)), JSON.stringify(g.chips));
-      check(`${tag}: the cars the night does not account for come first, each with its reason as an absent value`,
-        /^L\d+ \| no reading — No reading since/.test(g.rows[0] || '') && g.offs.some((t) => /Moved while the tracker was silent/.test(t))
-        && g.offs.some((t) => /^on the move — It drove for/.test(t)), JSON.stringify(g.rows.slice(0, 4)));
+      /* PROVED BY REVERTING, 2026-12-25: with the reason back in the cell the
+         first of these fails; without the legend line the second does. */
+      check(`${tag}: the cars the night does not account for come first, a word in each row and no sentence`,
+        /^L\d+ \| no reading \| — \|/i.test(g.rows[0] || '') && g.rows.every((t) => t.length < 90), JSON.stringify(g.rows.slice(0, 4)));
+      check(`${tag}: one line says what each word means`, /No reading: no position for over 24 hours/.test(g.legend) && /Not known: /.test(g.legend) && /On the move: /.test(g.legend), g.legend);
+      check(`${tag}: what is known of each car is kept, folded, car by car`, g.shut && g.offs.some((t) => /no readingNo reading since/.test(t))
+        && g.offs.some((t) => /Moved while the tracker was silent/.test(t)) && g.offs.some((t) => /on the moveIt drove for/.test(t)), JSON.stringify(g.offs.slice(0, 4)));
       check(`${tag}: a plate opens that car’s "Where it was" on the morning after`,
         new RegExp(`^#vehicle/L45235/whereabouts\\?(.*&)?day=${TODAY}(&|$)`).test(g.link || ''), g.link);
       check(`${tag}: a parked row says where, from–to with days, and seen or inferred`,
@@ -144,8 +150,8 @@ for (const skin of ['', 'classic']) {
           .find((b) => /show the other/i.test(b.textContent || ''))?.click(); });
         await page.waitForTimeout(300);
         const un = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-ovn"] tbody tr')]
-          .map((r) => [...r.cells].map((c) => c.innerText.replace(/\s+/g, ' ').trim()).join(' | ')).find((t) => /^L76098/.test(t)) || '');
-        check('unnamed ground is "unnamed ground", with why — never a guessed name', /^L76098 \| unnamed ground — Ground the fleet has never driven near has no name/.test(un), un);
+          .map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join(' | ')).filter((t) => /^L76098/.test(t)).join(' // '));
+        check('unnamed ground is "unnamed ground", with why — never a guessed name', /^L76098 \| unnamed ground \| \d/.test(un) && /L76098 \| unnamed ground \| Ground the fleet has never driven near has no name/.test(un), un);
       }
       await ctx.close();
     }

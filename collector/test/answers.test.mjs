@@ -132,15 +132,40 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     /no pace to carry/.test(run('month-target', { month_name: 'May', summary: { month_target: 5 }, days: [{ state: 'today' }], trajectory: {} }).absent || ''));
 }
 
+/* ── #top-performers ── */
+{
+  const week = { monday: '2026-12-14', n: 51, span: '14–20 Dec 2026', text: 'Week 51: 14–20 Dec 2026' };
+  const base = { week, money: true, top: { name: 'Test Driver One', rate: 'AED 644.62' }, perDay: 'AED 320.22', change: -30.51, prevWeek: '7–13 Dec 2026', open: [], ranked: 90, rest: 16 };
+  const r = run('top-performers', base);
+  check('#top-performers: who, how much, over which dates, and the fleet beside it',
+    r.text === 'Test Driver One brought in the most in the week of 14–20 Dec 2026: AED 644.62 Net Revenue per day worked. The fleet average was AED 320.22, 30.5% below 7–13 Dec 2026.', r.text);
+  check('…a week that has not settled is the first thing to act on', /^2 days of this week have not settled/.test(run('top-performers', { ...base, open: ['2026-12-19', '2026-12-20'] }).acts[0].text));
+  check('…a settled one is not mentioned there', !r.acts.some((a) => /settled/.test(a.text)), J(r.acts));
+  const work = run('top-performers', { ...base, money: false, hidden: true, top: { name: 'Test Driver One', rate: '15.3' }, perDay: '7.2', change: null });
+  check('…money withheld from the role is said as that, not as a week with no fares', /money is not shown to your role/.test(work.basis) && /15\.3 bookings per day worked/.test(work.text), J(work));
+  check('…no whole week → absent', run('top-performers', { none: true }).absent === 'No whole week is on record yet.');
+}
+
 /* ── #drivers ── */
 {
-  const r = run('drivers', { total: 330, active: 115, idle: 139, never: 76, expired: 144, notFilled: 151, pendingPairs: 47 });
-  check('#drivers: on the books, drove, did not, never have, expired',
-    r.text === '330 drivers on the books: 115 drove this month, 139 did not and 76 never have; 144 hold an expired licence.', r.text);
+  const r = run('drivers', { total: 330, active: 115, idle: 139, never: 76, completed: 3200, net: 121000.5, expired: 144, expiredDrove: 40,
+    shared: { n: 61, date: '1 Jan 2026' }, notFilled: 151, pendingPairs: 47 });
+  check('#drivers: who drove, what they brought in, who is idle, who never drove',
+    r.text === '115 of 330 drivers drove this month and brought in 3,200 completed trips and AED 121,000.50 Net Revenue. 139 are idle and 76 have never driven.', r.text);
   check('…acts: Compliance, the HR roster, the pairs awaiting review',
     J(r.acts.map((a) => a.href)) === J(['#compliance', '#hr-roster', '#same-person']), J(r.acts));
-  check('#drivers: no directory → absent', run('drivers', {}).absent === 'The driver directory did not load.');
-  check('#drivers: an empty directory → absent with why, not "0 drivers"', /holds nobody/.test(run('drivers', { total: 0 }).absent || ''));
+  /* It read "144 drivers cannot legally drive". The file may be what is out of
+     date: 40 of them drove, and 61 share one date. */
+  check('…a licence reads as expired ON FILE, with how many of them drove and the date many share — never "cannot legally drive"',
+    r.acts[0].text === 'The licence on file has expired for 144 drivers, and 40 of them drove. 61 share one date, 1 Jan 2026: check the register first'
+      && !/legally/.test(J(r)), r.acts[0].text);
+  check('…the basis in plain words', r.basis === 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.', r.basis);
+  const noMoney = run('drivers', { total: 330, active: 115, idle: 139, never: 76, completed: 3200, net: null });
+  check('…money that could not be measured is left out of the line, not said as zero',
+    /brought in 3,200 completed trips\. 139/.test(noMoney.text) && !/AED/.test(noMoney.text), noMoney.text);
+  check('…nobody has a category yet → it is on the list to do', run('drivers', { total: 330, active: 1, unset: 330 }).acts.some((a) => a.href === '#driver-category'));
+  check('#drivers: no directory → absent', run('drivers', {}).absent === 'The list of drivers did not load.');
+  check('#drivers: an empty directory → absent with why, not "0 drivers"', /no driver on the list/.test(run('drivers', { total: 0 }).absent || ''));
   const clean = run('drivers', { total: 3, active: 3, idle: 0, never: 0 });
   check('…nothing fired → "none" says what was checked', !clean.acts.length && /^Nothing to act on: /.test(clean.none), J(clean));
 }
@@ -149,7 +174,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 {
   const rows = [
     { vin: 'A', trips: 5, last_fix: 1 }, { vin: 'B', trips: 0, telematics_journeys: 2, last_fix: 1 },
-    { vin: 'C', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: 1, stale: true }, { vin: 'D', trips: 3, doc_days_left: 5, last_fix: 1 },
+    { vin: 'C', trips: 0, telematics_journeys: 0, cab_days_moved: 0, last_fix: 1, stale: true, fix_age_min: 2000 }, { vin: 'D', trips: 3, doc_days_left: 5, last_fix: 1 },
     { vin: null, trips: 9 },
   ];
   const r = run('vehicles', { rows });
@@ -205,17 +230,57 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 /* ── #low-performers ── */
 {
   const v = { from: '2026-10-01', to: '2026-10-21', counted_days: 21, hotel: 'hide',
-    totals: { population: 106, below_target: 100000, below_gross: 70200, no_cause: 9 },
+    totals: { population: 106, below_target: 100000, below_gross: 70200, no_cause: 9, hidden_hotel_only: 17 },
     rows: [{ band: 'lt50', trend: { verdict: 'slipping' } }, { band: 'lt80', trend: { verdict: 'steady' } }] };
-  const r = run('low-performers', { v, hotelWord: 'Hotel-only drivers left out' });
-  check('#low-performers: how many are below, over how many days, earning what share',
-    r.text === '2 of 106 drivers are below target over the 21 days counted, earning 70.2% of what they were asked.', r.text);
+  const r = run('low-performers', { v, hotelWord: 'Hotel-only drivers not counted', span: '1–21 Oct 2026' });
+  check('#low-performers: how many are below, who is not counted, how much short and at what share',
+    r.text === '2 of 106 drivers are below their Gross Revenue target over 1–21 Oct 2026 (17 hotel-only drivers not counted). Together they are AED 29,800.00 short, at 70.2% of target.', r.text);
   check('…the basis names the span, the fleets and the hotel setting the page is on',
-    r.basis === 'Basis: each active driver’s gross against their own daily target, 1 Oct 2026 – 21 Oct 2026, both fleets; hotel-only drivers left out.', r.basis);
+    r.basis === 'Basis: each driver’s Gross Revenue, before commission, against their own Gross Revenue target, 21 days counted, both fleets; hotel-only drivers not counted.', r.basis);
   check('…acts: under half, slipped, no measured cause — each to its panel',
     J(r.acts.map((a) => a.to)) === J(['lp-list', 'lp-weeks', 'lp-why']), J(r.acts));
   check('#low-performers: failed → absent', run('low-performers', { v: { _err: new Error('HTTP 504') } }).absent === 'The list could not be read: HTTP 504.');
   check('#low-performers: the server’s why', run('low-performers', { v: { why: 'No target is set for this period.' } }).absent === 'No target is set for this period.');
+}
+
+/* ── #performance (2026-12-25) ── */
+{
+  const base = { name: { text: 'Week 51: 14–20 Dec 2026', span: '14–20 Dec 2026' }, grain: 'week', running: false, last: true, prev: '7–13 Dec 2026', drivers: 108, trips: 4145, gross: 260222.79,
+    tripsChange: -24.7, grossChange: -31.9, moved: '1 driver is well below their normal; none is above.', down: 1, up: 0, complete: true, beforeComplete: true };
+  const p = run('performance', base);
+  check('#performance: the week by its dates, the fall in trips and in Gross Revenue, and who is off their normal',
+    p.text === '108 drivers completed 4,145 trips in the last complete week, 14–20 Dec 2026: 24.7% fewer trips and 31.9% less Gross Revenue than in 7–13 Dec 2026. 1 driver is well below their normal; none is above.', p.text);
+  check('…it leads to them', J(p.acts.map((a) => a.to)) === J(['perf-movers']), J(p.acts));
+  const late = run('performance', { ...base, complete: false });
+  check('…a week that is not fully collected says so first', late.acts[0].to === 'perf-collected' && /not fully collected/.test(late.acts[0].text), J(late.acts));
+  const before = run('performance', { ...base, down: 0, beforeComplete: false });
+  check('…and so does a hole in the week it is compared with', J(before.acts.map((a) => a.to)) === J(['perf-collected']) && /week before is not fully collected/.test(before.acts[0].text), J(before.acts));
+  const run2 = run('performance', { ...base, running: true, soFar: '4 of 7 days', last: false, prev: null, tripsChange: null, grossChange: null, moved: null, down: 0 });
+  check('…a running week is not compared, and claims no check it did not make', run2.text === '108 drivers completed 4,145 trips so far in 14–20 Dec 2026 (4 of 7 days).' && !run2.none && !run2.acts.length, J(run2));
+  check('…nothing to act on only where the collection is known', !!run('performance', { ...base, down: 0 }).none && !run('performance', { ...base, down: 0, complete: null }).none);
+  check('…nobody worked → absent, with the period', run('performance', { none: true, name: base.name }).absent === 'Nobody accepted a booking in 14–20 Dec 2026.');
+}
+
+/* ── #driver-category (2026-12-25) ── */
+{
+  const base = { tab: 'categories', days: 60, hidden: false, recent: 126, todo: 126, people: 321, unset: 321, sets: 0, month: 'November 2026', tiered: 0, driving: 0, live: 0, owes: 0 };
+  const k = run('driver-category', base);
+  check('#driver-category: nobody set → how many need one, and why it matters',
+    k.text === 'Nobody has a category yet: 126 drivers who drove in the last 60 days need one before any tier can be worked out.', k.text);
+  check('…the two things to do, in their order', J(k.acts.map((a) => a.text)) === J(['Set a category for 126 drivers', 'Add tier thresholds: none is in force for November 2026']), J(k.acts));
+  const later = run('driver-category', { ...base, todo: 1, recent: 7, unset: 2, sets: 2, driving: 1 });
+  check('…some set → how many are left, and a cancelled driver who still drives', later.text === '1 of 7 drivers who drove in the last 60 days still needs a category.'
+    && later.acts.some((a) => a.text === '1 cancelled driver still drives: stop their accounts'), J(later));
+  const hid = run('driver-category', { ...base, hidden: true, driving: null, owes: null, unset: 100 });
+  check('…a role without bookings is told so, and no count of drivers is made up', /not shown to your role/.test(hid.text) && !/126/.test(hid.text.replace('321', '')), hid.text);
+  const all = run('driver-category', { ...base, todo: 0, sets: 2, driving: null });
+  check('…nothing to act on names only the checks made', all.none === 'Nothing to act on: every driver has a category, none has a live account or car, none has a recorded debt.', J(all));
+  const t = { tab: 'tiers', month: 'November 2026', A: 0, B: 0, C: 0, no: 321, people: 321, unset: 321, oneReason: 'no category on the month’s last day', sets: 0, todo: 126, days: 60, final: true, finalOn: '5 Dec 2026' };
+  const none = run('driver-category', t);
+  check('…tiers: nobody has one, and both reasons; "final" is not said of a month with no tier', none.text === 'Nobody has a tier for November 2026: no category is set and no threshold is in force.' && !/Final since/.test(none.basis), J(none));
+  const some = run('driver-category', { ...t, A: 2, B: 1, C: 1, no: 4, sets: 2, unset: 2, todo: 0 });
+  check('…tiers: how many in each, and how many in none', some.text === 'November 2026: 2 drivers in Tier A, 1 in Tier B and 1 in Tier C. 4 have no tier.' && /Final since 5 Dec 2026/.test(some.basis), J(some));
+  check('…tiers a role may not see are absent with that reason', /does not see drivers/.test(run('driver-category', { tab: 'tiers', month: 'November 2026', withheld: true }).absent || ''));
 }
 
 /* ── #compare ── */
@@ -449,14 +514,32 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: who stopped, who started → their cohorts', J(t.acts.map((a) => a.href)) === J(['#cohort/retention-stopped', '#cohort/retention-started']));
   check('#retention: not enough history → the server’s reason', run('retention', { ok: false, reason: 'Two months of history are needed.' }).absent === 'Two months of history are needed.');
 
-  const rev = { totals: { accounted: 774811.08, bookings: 17965, accounted_bookings: 17000, priced_bookings: 16195 },
-    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965 }, { platform: 'bolt', bookings: 1000, payouts: 5 }] };
+  /* #revenue reads Net Revenue from the Income Statement (2026-12-25); the
+     page hands the rule its three answers and the totals it prints. PROVED BY
+     REVERTING: the rule put back on totals.accounted fails the first check. */
+  const plat = (platform, more = {}) => ({ platform, gross_revenue: 100, net_revenue: 80, ...more });
+  const rev = { totals: { accounted: 774811.08, bookings: 17965 }, sums: { net: 806606.94, settled: 469000, owed: 152665.5 },
+    income: { net_revenue: 806606.94, by_platform: [plat('uber'), plat('yango'), plat('bolt')] },
+    where: { flags: [], platform_places: [{ platform: 'hotel', owed: 0 }] }, silent_platforms: [],
+    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965, fares: 1 }, { platform: 'bolt', bookings: 1000, fares: 5 }] };
   const v = run('revenue', rev);
-  check('#revenue: what is accounted for, over how many bookings, how many carry a fare',
-    v.text === 'AED 774,811.08 is accounted for this month: 17,000 of 17,965 bookings are on a channel whose money we hold, 16,195 with a fare on the trip itself.', v.text);
-  check('…acts: the channel with work and no money, the one paid only by statement', /^Yango reports 965 bookings and no money anywhere/.test(v.acts[0]?.text || '') && v.acts[1]?.href === '#reconcile', J(v.acts));
-  check('#revenue: no money held → absent with why, never "AED 0.00 accounted for"',
-    /No fare and no payout statement covers this month/.test(run('revenue', { totals: { accounted: null, bookings: 5 }, platforms: [] }).absent || ''));
+  check('#revenue: Net Revenue, how many platforms, how much is settled and still owed',
+    v.text === 'Net Revenue is AED 806,606.94 from 3 platforms this month: AED 469,000.00 is settled to the bank and AED 152,665.50 is still owed.', v.text);
+  check('…with nothing missing the box says what was checked', !v.acts.length && /its commission is measured, and no payment is late/.test(v.none || ''), J(v));
+  const gaps = run('revenue', { ...rev, silent_platforms: [{ platform: 'bolt' }],
+    platforms: [{ platform: 'uber', bookings: 16000, fares: 1 }, { platform: 'yango', bookings: 965 }],
+    income: { ...rev.income, by_platform: [plat('uber'), plat('yango', { net_revenue: null })] },
+    where: { flags: [{ key: 'overdue', text: 'Uber has not paid ecosine AED 5.00, due 21 Dec 2026' }, { key: 'unexplained', text: 'no' }], platform_places: [{ platform: 'hotel', owed: 33750 }] } });
+  check('…acts are the real gaps: a platform with no money, a commission not measured, a late payment, a silent platform, the hotels',
+    /^Yango: 965 bookings with no fare and no statement/.test(gaps.acts[0]?.text || '') && /^Yango: the commission is not measured/.test(gaps.acts[1]?.text || '')
+      && gaps.acts.some((a) => /^Uber has not paid/.test(a.text) && a.href === '#where') && !gaps.acts.some((a) => a.text === 'no'), J(gaps.acts));
+  const hotel = run('revenue', { ...rev, where: { flags: [], platform_places: [{ platform: 'hotel', owed: 33750 }] } });
+  check('…hotels owing is one, and opens where a payment is recorded', hotel.acts[0]?.text === 'Hotels owe AED 33,750.00 for these dates. Record a payment when one arrives' && hotel.acts[0].href === '#where', J(hotel.acts));
+  check('#revenue: settled and owed not shown to the reader → the sentence stops at Net Revenue',
+    run('revenue', { ...rev, where: null, sums: { net: 806606.94 } }).text === 'Net Revenue is AED 806,606.94 from 3 platforms this month.');
+  check('#revenue: not measured → absent with the Income Statement\'s reason, never AED 0.00',
+    run('revenue', { ...rev, sums: { net: null, net_why: 'no Bolt order was received' } }).absent === 'Net Revenue this month is not measured: no Bolt order was received.');
+  check('#revenue: the Income Statement not read → absent with why', /^Net Revenue is not shown: the Income Statement could not be read/.test(run('revenue', { ...rev, income: null, sums: { net: null, net_why: 'the Income Statement could not be read: HTTP 502' } }).absent || ''));
 
   const hr = { latest: { export_date: '2026-09-23' }, age: 93, stale_after: 30, counts: { people: 143, expired: 60, due: 34, docs_expired: 62, docs_expired_since: 46 },
     totals: { matched: { none: 9 }, expiring: { rta_permit: { expired: 52 }, licence: { expired: 6 }, visa: { expired: 4 }, passport: { expired: 0 } } } };
@@ -499,7 +582,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('#drivers, bookings withheld: who drove is said to be withheld — never "0 drove … 330 never have"',
     noBK.text === '330 drivers on the books; who drove this month is not shown to your role.' && !/\b0 drove|never have/.test(noBK.text), noBK.text);
   check('…licence dates withheld: no licence is judged, and the basis says why', !noBK.acts.length
-    && /licence dates are not shown to your role, so no licence is judged here\.$/.test(noBK.basis), J(noBK));
+    && /Licence dates are not shown to your role, so no licence is judged here\.$/.test(noBK.basis), J(noBK));
   check('…and with nothing checkable there is no "Nothing to act on" at all', noBK.none == null, J(noBK.none));
   const masked = run('drivers', { total: 5, active: 5, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 },
     { ...ctx, withheld: new Map([['DOC', 'M']]) });
@@ -507,7 +590,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     masked.none === 'Nothing to act on: no pair of records awaits review.' && !/licence/.test(masked.text), J(masked));
   const unknownPairs = run('drivers', { total: 3, active: 3, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: null });
   check('#drivers: the pair backlog not (yet) counted — refused below MRG, failed, or in flight — is not "no pair awaits review"',
-    unknownPairs.none === 'Nothing to act on: no licence has expired and every driver has a licence date.', unknownPairs.none);
+    unknownPairs.none === 'Nothing to act on: no licence on file has expired and every driver has a licence date.', unknownPairs.none);
   const zeroPairs = run('drivers', { total: 3, active: 3, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 });
   check('…a COUNTED zero is', /and no pair of records awaits review\.$/.test(zeroPairs.none || ''), zeroPairs.none);
   check('…one pair "awaits", not "await"', /^1 pair of records awaits review/.test(run('drivers', { total: 3, active: 3, pendingPairs: 1 }).acts[0]?.text || ''));
@@ -578,10 +661,10 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     && /; 1 more document expires within a week\.$/.test(run('compliance', { vExpired: 1, vWeek: 1, dExpired: 0 }).text || ''));
 
   /* #revenue for the wall screen: bookings as totals only → null here. */
-  const rw = run('revenue', { totals: { accounted: 5000, bookings: null, accounted_bookings: null, priced_bookings: null },
+  const rw = run('revenue', { totals: { bookings: null }, sums: { net: 5000 }, income: { by_platform: [{ platform: 'uber', net_revenue: 5000 }] }, where: {},
     platforms: [{ platform: 'uber', bookings: null }], _withheld: { BK: 'A' } });
-  check('#revenue, bookings withheld: the money is said, the counts are said withheld — never "0 of 0 bookings"',
-    rw.text === 'AED 5,000.00 is accounted for this month; how many bookings that covers is not shown to your role.' && rw.none == null, J(rw));
+  check('#revenue, bookings withheld: the money is said, no platform is judged by its bookings, and the box does not say all is well',
+    rw.text === 'Net Revenue is AED 5,000.00 from 1 platform this month.' && !rw.acts.length && rw.none == null, J(rw));
 
   /* #overview / #compare: a share or a list the server did not send is not
      a check that passed. */
@@ -591,6 +674,10 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     run('compare', { p: { cut_minutes: 1440, totals: { a: { bookings: 5 }, b: { bookings: 5 } } }, a: '2026-11-12', b: '2026-11-11' }).none
       === 'Nothing to act on: nobody who drove the day before is missing.');
   check('#live: one car "reports" no usable fix', /^1 car reports no usable fix/.test(run('live', { rows: [{ stale: false, speed: 0 }, { stale: false, speed: 0 }], fixed: 1 }).acts[0]?.text || ''));
+  /* "every tracker is reporting" was said of 26 cars that have no tracker. */
+  const fine = (fix) => run('vehicles', { rows: fix.map((f, i) => ({ vin: `V${i}`, trips: 3, last_fix: f, fix_age_min: f ? 5 : null })) }).none;
+  check('#vehicles: a car with no tracker is not a tracker that is reporting', /every tracker is reporting/.test(fine(['x', 'x'])) && /no tracker is silent \(1 car has none\)/.test(fine(['x', null]))
+    && /no car has a tracker reading to check/.test(fine([null, null])), J([fine(['x', null]), fine([null, null])]));
   check('#vehicles: one still car — "find it"', /did not move at all — find it$/.test(run('vehicles', { rows: [{ vin: 'A', trips: 0 }] }).acts[0]?.text || ''));
 }
 
@@ -612,8 +699,8 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
   const noPct = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [] }, rec: { totals: {}, rows: [{ paid_on: '2026-10-19', delta: 5, delta_pct: null }] } });
   check('…and a share the server did not send is left out, not printed as 0.00%', !/0\.00%|\(\)/.test(noPct.text) && /above our figure\.$/.test(noPct.text), noPct.text);
   check('a page with no rule draws nothing (null)', answerFor('notfound', {}) === null);
-  check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week'].map(winPhrase))
-    === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week']));
+  check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week', '14 Dec 2026 – 20 Dec 2026'].map(winPhrase))
+    === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week', 'from 14 Dec 2026 to 20 Dec 2026']));
   check('scopeWords names the chips', scopeWords({}) === 'every platform, both fleets' && /^Bolt only/.test(scopeWords({ platform: 'bolt' })));
   check('num: "" and null are not zero', num('') === null && num(null) === null && num('0') === 0);
 }
@@ -621,10 +708,11 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live'], 'driver.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'sources.js': ['sources'], 'settings.js': ['settings'], 'coverage.js': ['coverage'],
   'identity.js': ['identity'], 'sameperson.js': ['same-person'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
+  'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'drivercategory.js': ['driver-category'],
   'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'], 'messages.js': ['messages'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
@@ -659,10 +747,10 @@ for (const f of ['answers.js', 'answerline.js']) {
 const answersJs = src('answers.js').replace(/\/\*[\s\S]*?\*\//g, '');
 check('answer() hands every rule what this render withheld (access.js withheldNow → ctx.withheld)',
   /import \{ withheldNow \} from '\.\/access\.js'/.test(answersJs) && /withheld: withheldNow\(\)/.test(answersJs));
-const driverJs = src('driver.js');
-check('driver.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
-  /pendingPairs: pairsCount \}/.test(driverJs) && /pairsCount = c\.pending != null && Number\.isFinite\(Number\(c\.pending\)\) \? Number\(c\.pending\) : null;[\s\S]{0,300}answerDrivers\(\);/.test(driverJs)
-    && !/if \(pendingPairs\) answerDrivers\(\)/.test(driverJs));
+const driverJs = src('drivers.js');
+check('drivers.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
+  /let pairs = null;/.test(driverJs) && /pendingPairs: pairs,/.test(driverJs)
+    && /c\.pending == null \|\| !Number\.isFinite\(Number\(c\.pending\)\)\) return;\s*pairs = Number\(c\.pending\); say\(\);/.test(driverJs));
 check('V.compliance keeps each call’s failure and hands it to the rule (vErr, dErr)',
   /api\('\/api\/compliance\/vehicles'\)\.catch\(\(e\) => \(\{ rows: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
     && /api\('\/api\/compliance\/drivers'\)\.catch\(\(e\) => \(\{ drivers: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
@@ -719,7 +807,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver|identity)\b/;
+const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver|identity|where|income|top-performers|performance|driver-category)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);
@@ -838,7 +926,7 @@ for (const r of ['drivers', 'payouts', 'low-performers']) {
   check('#drivers in Chromium, bookings and licence dates withheld: "who drove … is not shown to your role" — never "0 drove"',
     /on the books; who drove .* is not shown to your role\./.test(x.line) && !/\b0 drove|never have/.test(x.line), J(x));
   check('…no licence judged, no pair claimed: no action and no "Nothing to act on"', !x.acts.length && !x.none
-    && /licence dates are not shown to your role/.test(x.basis), J(x));
+    && /licence dates are not shown to your role/i.test(x.basis), J(x));
   await c.close();
 }
 /* The Classic screen was removed (2026-12-25): index.html stamps the Arkiv

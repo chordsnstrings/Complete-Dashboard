@@ -202,25 +202,22 @@ console.log('\nand the VIN is on the list, not one page at a time');
     'platforms is every channel with a record; only vin_platforms filed a VIN');
   check('…and the count of distinct VINs, so a disagreement is visible rather than resolved',
     /vp\.distinct_vins/.test(routes));
-  const ui0 = readFileSync('api/public/vehicle.js', 'utf8');
-  check('the "two channels agree" tile requires both to have filed, and to agree',
-    /vin_channels \|\| \[\]\)\.length > 1 && r\.distinct_vins === 1/.test(ui0),
+  /* The Vehicles page is a file of its own since 2026-12-25 (vehicles.js),
+     and what its tiles said of the register is in one panel, Register
+     clean-up, with the plates. */
+  const ui = readFileSync('api/public/vehicles.js', 'utf8');
+  check('"two providers filed the same VIN" requires both to have filed, and to agree',
+    /vin_channels \|\| \[\]\)\.length > 1 && r\.distinct_vins === 1/.test(ui),
     'counting rows with two channels counts plates where neither filed a VIN');
-  check('…and a disagreement gets a tile of its own rather than one VIN chosen silently',
-    /Two channels disagree/.test(ui0) && /distinct_vins \|\| 0\) > 1/.test(ui0));
-  const ui = readFileSync('api/public/vehicle.js', 'utf8');
-  check('the page counts distinct VINs beside the plate count',
-    /new Set\(rows\.map\(\(r\) => r\.vin\)\.filter\(Boolean\)\)/.test(ui));
-  check('…and says how many plates carry none rather than implying the rest are duplicates',
-    /plates carry'\)\} no VIN/.test(ui) || /no VIN, so/.test(ui));
-  /* "Searchable": the register's search haystack carries the VIN, however it
-     is spelled — a template string until 2026-11-12, then WIRE's joined
-     `hay` list (which also stopped a missing make printing "undefined" into
-     it). Either way the filter must actually use it. */
+  check('…and a disagreement is a list of its own rather than one VIN chosen silently',
+    /Two providers disagree on the VIN/.test(ui) && /distinct_vins \|\| 0\) > 1/.test(ui));
+  check('the fleet is the plates with a VIN, and the rest are listed apart',
+    /const cars = rows\.filter\(\(r\) => r\.vin\)/.test(ui) && /const others = rows\.filter\(\(r\) => !r\.vin\)/.test(ui));
+  check('…and says a plate with no VIN may be a car already counted, rather than implying that it is',
+    /nobody can say whether it is a car already counted/.test(ui));
   check('the VIN is a column and is searchable',
-    /label: 'VIN', key: 'vin'/.test(ui)
-      && (/r\.vin \|\| ''/.test(ui)
-        || (/const hay = \(r\) => \[[^\]]*\br\.vin\b/.test(ui) && /rows\.filter\(\(r\) => hay\(r\)\.includes\(t\)\)/.test(ui))));
+    /label: 'VIN', key: 'vin'/.test(ui) && /const hay = \(r\) => \[[^\]]*\br\.vin\b/.test(ui)
+      && /cars\.filter\(\(r\) => hay\(r\)\.includes\(term\)\)/.test(ui));
   /* The row cap that sat under "this is the whole fleet". */
   check('the directory\'s row cap is above anything this register can reach',
     /const DIR_LIMIT = (\d+);/.test(routes) && Number(/const DIR_LIMIT = (\d+);/.exec(routes)[1]) >= 2000,

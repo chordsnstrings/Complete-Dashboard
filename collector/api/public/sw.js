@@ -140,6 +140,8 @@ const SHELL_FILES = [
   /* …and Low performers (2026-10-19): app.js imports it for the page, and
      m/screens.js for the phone's Below target and watch-list screens. */
   '/lowperf.js',
+  /* …which names its figures from the one money vocabulary (2026-12-25). */
+  '/terms.js',
   /* Sign-in and access: data.js imports ./access.js, which imports
      ./access_model.js — both on the phone's path to its first screen — and
      every page links /access.css. */

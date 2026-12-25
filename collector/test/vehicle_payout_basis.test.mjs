@@ -66,7 +66,7 @@ const get = async (p) => {
 };
 
 const dir = await get(`/api/vehicles/directory?${WIN}`);
-const eco = await get(`/api/economics/assets?${WIN}`);
+const eco = await get(`/api/economics/assets?${WIN}&basis=mixed`);
 const econ = new Map(eco.rows.map((r) => [r.plate, r]));
 const num = (v) => (v == null ? null : Number(v));
 const near = (a, b) => (a == null && b == null) || Math.abs(Number(a || 0) - Number(b || 0)) < 0.01;
@@ -258,7 +258,7 @@ const mixApi = await mountAll(mix);
 const mixWin = 'from=2026-08-01&to=2026-08-14';
 const mRow = ((await mixApi.get(`/api/vehicles/directory?${mixWin}`)).body || [])
   .find((r) => r.plate === 'M100');
-const mEco = ((await mixApi.get(`/api/economics/assets?${mixWin}`)).body.rows || [])
+const mEco = ((await mixApi.get(`/api/economics/assets?${mixWin}&basis=mixed`)).body.rows || [])
   .find((r) => r.plate === 'M100');
 
 check('the mixed-basis plate really is mixed — two channels paid and were counted, one paid and was not',

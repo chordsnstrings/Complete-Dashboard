@@ -34,9 +34,15 @@
 
    Uber's is measured at exactly 25% on every priced trip. Yango's is filed as
    price_platform_commission, around 23%, and is subtracted at collection.
-   Bolt's is real and this fleet has no surface that reports it — which is
-   precisely why the sentence must not claim otherwise. The hotel channel
-   bills the property and keeps the invoice. */
+   Bolt's is measured from its own orders (Egari's; Ecosine's are valued at
+   the share those show), and Yango's from its ledger: src/driver_tiers.js
+   COMMISSION_CTES, which api/where_money_routes.js and api/net_split.js read.
+   This file does not take either off, so a figure chosen here on fares is
+   still before that commission, and its note says where the commission is.
+   (Until 2026-12-25 this comment and the note both said Bolt's had no surface
+   that reports it and "is not published to us", for the same dates on which
+   Where the money is printed it.) The hotel channel bills the property and
+   keeps the invoice. */
 import { peopleCountStored } from './custody_sql.js';
 
 /* A PAYOUT ROW THAT CARRIES MONEY, and a payout DAY that is one.
@@ -835,8 +841,8 @@ export function chooseBasis(r, windowDays) {
       + `carry one, and this channel reports no payout covering the window — `
       + (uberFeeNote(r)
         ?? (COMMISSION_CHANNELS.has(r.platform)
-          ? 'so this is the GROSS the rider was charged, and the commission this channel takes '
-            + 'out of it before the fleet is paid is not published to us'
+          ? 'so this is the GROSS the rider was charged, before the platform’s commission; the '
+            + 'commission is measured on Where the money is and the Income Statement'
           : 'and nothing takes a commission out of this money between the booking and the bank'));
   } else if (r.payouts != null) {
     /* The payout is real and covers a fraction of the window. Reporting it as
@@ -879,7 +885,7 @@ export function chooseBasis(r, windowDays) {
   } else if (r.priced_bookings) {
     r.basis = 'partial_fares';
     r.best = faresMoney(r);
-    r.basis_note = `fares on only ${r.priced_bookings} of ${r.bookings} bookings `
+    r.basis_note = `fares on only ${r.priced_bookings} of ${r.chargeable_bookings ?? r.bookings} bookings that could carry one `
       + `(${r.fare_coverage_pct}%) — the rest of this channel’s money is not collected`
       + (uberFeeNote(r) ? `; ${uberFeeNote(r)}` : '');
   } else if (!r.bookings) {
@@ -909,11 +915,17 @@ export function chooseBasis(r, windowDays) {
 
 /* The bookings a channel reports no money for. A `none` channel has no figure
    at all, so every booking of its is dark; a partial_fares channel has priced
-   some of them, and only the rest are. See dark_bookings below. */
-const darkOf = (rows, n) => rows.reduce(
-  (a, r) => a + (r.basis === 'partial_fares'
-    ? Math.max(0, n(r.bookings) - n(r.priced_bookings))
-    : n(r.bookings)), 0);
+   some of them, and only the rest are. See dark_bookings below.
+
+   ONLY A BOOKING THAT COULD CARRY A FARE (2026-12-25). A booking canceled
+   without a charge has no money to be missing, and coverage() already leaves
+   it out of the rate. This count did not: on made-up data Revenue by platform
+   said "76 bookings with no fare" above its own table, "177 of 225 eligible
+   (28 not eligible)", which is 48. */
+const darkOf = (rows, n) => rows.reduce((a, r) => {
+  const could = r.chargeable_bookings ?? r.bookings;
+  return a + (r.basis === 'partial_fares' ? Math.max(0, n(could) - n(r.priced_bookings)) : n(could));
+}, 0);
 
 /* The fleet's income: the best figure per platform, summed, with the parts it
    is made of named. `rows` are platform rows already carrying bookings,
@@ -1058,6 +1070,15 @@ export function fleetIncome(rows, windowDays) {
        nothing priced. */
     dark_bookings: darkOf(darkRows, n),
     dark_pct: bookings ? Math.round((darkOf(darkRows, n) / bookings) * 1000) / 10 : null,
+    /* EVERY booking that could carry a fare, has none, and is on a platform
+       whose statement does not state it either (2026-12-25). dark_bookings
+       counts only a channel under PARTIAL_FARES_PCT, because it answers "is
+       the money a floor"; Revenue by platform printed it under the words
+       "Bookings with no fare or statement", so on production, 1-20 December,
+       it said 0 of 14,997 above a table reading "592 of 597 eligible" for the
+       hotels and "363 of 364" for Bolt: six bookings, not none. */
+    no_fare_bookings: rows.filter((r) => ['fares', 'partial_fares', 'none', 'zero_payout'].includes(r.basis))
+      .reduce((a, r) => a + Math.max(0, n(r.chargeable_bookings ?? r.bookings) - n(r.priced_bookings)), 0),
     /* The other half of the split: bookings on a channel we DO hold money for,
        where that money covers only part of the days the channel worked. Not
        dark — counted in `accounted` and in accounted_bookings — but not fully

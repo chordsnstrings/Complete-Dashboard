@@ -368,20 +368,20 @@ const VIEWS = [
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
-  { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Trips, quality and platform activity for every driver' },
+  { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in' },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked' },
   { id: 'retention', label: 'Joiners and leavers', ic: '⇅', sec: 'Drivers', sub: 'Whether the driver count fell because people left or because nobody joined' },
-  { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The best drivers of the last complete week, and what they did differently' },
-  { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Everyone below their target over a period, day by day, and whether they are getting better' },
+  { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The last complete week, and what the best did differently' },
+  { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Gross Revenue against each driver’s own Gross Revenue target, and who is improving' },
   /* Beneath the two ranking pages because it is the question they cannot
      answer. They rank a week; this one measures each driver against their OWN
      record, so a steadily excellent driver never appears on it and one in the
      middle who has quietly halved does. */
-  { id: 'performance', label: 'Week on week', ic: '◲', sec: 'Drivers', sub: 'Every active driver ranked on jobs and on gross revenue separately, and who is doing something different from what they usually do' },
+  { id: 'performance', label: 'Week on week', ic: '◲', sec: 'Drivers', sub: 'Trips and Gross Revenue per driver, against the week before and against their own normal' },
   /* Beside Compliance, because it is where most of that page's documents now
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
-  { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'Who each driver is to the company — Company (New, Commissioned, Fixed Salary), Investor or Cancelled — set by HR or Operations, every change kept with its date and who made it' },
+  { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month' },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.' },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.' },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off' },
@@ -703,7 +703,7 @@ function setHeader(detail) {
        only known once the list is read. */
     $('#viewTitle').textContent = detail?.name || 'Watch lists';
     $('#viewSub').textContent = state.param
-      ? 'The people saved below target on a day, followed from then on — each against everyone else'
+      ? 'The people saved below target on a day, followed from then on, beside everyone else'
       : 'Lists saved from Below target, each followed from the day it was saved';
     crumb.innerHTML = `<a href="${href('low-performers')}">${esc(viewLabel('low-performers'))}</a><span>/</span>`
       + `<b>${esc(state.param ? (detail?.name || '') : 'Watch lists')}</b>`;
@@ -926,7 +926,7 @@ const PAGE_OF = {
   'online-hours': './onlinehours.js',
   'online-time': './onlinetime.js',
   'same-person': './sameperson.js',
-  'top-performers': './performers.js',
+  'top-performers': './topearners.js',
   advances: './advances.js',
   airport: './airport.js',
   analyst: './analyst.js',
@@ -945,7 +945,7 @@ const PAGE_OF = {
   income: './income.js',
   insights: './insights.js',
   driver: './driver.js',
-  drivers: './driver.js',
+  drivers: './drivers.js',
   feeds: './feeds.js',
   forecast: './forecast.js',
   garage: './garage.js',
@@ -983,7 +983,7 @@ const PAGE_OF = {
   unauthorized: './segments.js',
   unit: './economics.js',
   vehicle: './vehicle.js',
-  vehicles: './vehicle.js',
+  vehicles: './vehicles.js',
   watchlist: './lowperf.js',
 };
 const loaded = new Map();            // module address → the module, once in hand
@@ -1104,184 +1104,9 @@ V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(
 V['online-hours'] = async (root) => (await page('online-hours')).renderOnlineHours(root, state.param);
 V.cancellations = async (root) => (await page('cancellations')).renderCancellations(root);
 
-V.drivers = async (root) => {
-  const gen = currentGen();
-  const { renderDriverDirectory, driversConcentration, driversAbsence } = await page('drivers');
-  /* The directory's rows are REUSED rather than re-fetched.
-     /api/drivers/directory is the slowest request on this page — 7.5s cold at
-     365 days — and it was issued twice per load, once by the directory and
-     again in the Promise.all below, under the same URL. The request log showed
-     it as DUPLICATE x2 and the page took 18s cold where half of that was
-     asking the same question twice. */
-  const dir = await renderDriverDirectory(root);
-  if (!alive(gen)) return;
-  /* Under the page contract the scatter sits beside "How the work
-     concentrates" (§04, new, from the directory rows already held) and the
-     cross-platform table takes the full width below them. */
-  const g = el('div', 'grid g2'); root.append(g);
-  const sc = panel('Trips vs distance', 'Each dot is a driver — spot high-trip/low-km and vice versa'); g.append(sc.panel);
-  const cc = panel('How the work concentrates', 'Share of the window\u2019s bookings run by the busiest people, busiest first.', 'drivers-conc');
-  if (cc) g.append(cc.panel);
-  const xp = panel('Cross-platform activity', 'The same person working more than one app'); (root).append(xp.panel);
-  /* Named for what the endpoint returns. It carries no acceptance field at all
-     — the column below reads it from the row and finds nothing — and
-     hours_online is non-null on five rows in three hundred. A caption that
-     promises three things and delivers one teaches the reader to distrust the
-     page rather than the caption. */
-  const perf = panel('Platform performance records',
-    'The reporting periods each platform published for a driver: trips, the statement total, and — where '
-    + 'the platform publishes it, which is rarely — hours online.');
-  root.append(perf.panel);
-  [sc.body, xp.body, perf.body].forEach(loading);
-  const [cross, pf] = await Promise.all([
-    q('/api/drivers/cross-platform'), q('/api/drivers/performance')]);
-  if (!alive(gen)) return;
-
-  /* Plotted from the DIRECTORY, not the leaderboard.
-     The caption says "each dot is a driver" and the leaderboard is one row per
-     ACCOUNT — grouped by (name, id, platform) — so a person working two apps
-     was two dots, each showing a fraction of their work, and the dot you
-     clicked opened a page whose totals did not match it. The leaderboard is
-     also capped at 100 accounts, which on a fleet this size is a sample of the
-     roster presented as the roster. The directory is one row per person and
-     covers everyone. */
-  const dots = (Array.isArray(dir) ? dir : [])
-    .filter((r) => (r.trips || 0) > 0)
-    .map((r) => ({ ...r, driver_ext_id: r.ids?.[0] || r.driver_ext_id,
-      trips: +r.trips, km: +(r.km || 0) }))
-    .sort((a, b) => b.trips - a.trips);
-  scatter(sc.body, dots.slice(0, 80),
-    { x: 'trips', y: 'km', label: 'driver_name', xLabel: 'trips', yLabel: 'km',
-      onClick: (r) => { location.hash = href('driver', r.driver_ext_id); } });
-  if (cc) driversConcentration(cc.body, dots);
-  sc.body.append(el('p', 'cap', dots.length > 80
-    ? `The 80 busiest of ${fmt(dots.length)} people who drove in this window. One dot per person: `
-      + 'platform accounts are folded, so somebody working two apps is one dot carrying both.'
-    : 'One dot per person: platform accounts are folded, so somebody working two apps is one '
-      + 'dot carrying both.'));
-  xp.body.innerHTML = '';
-  /* This read `cross.filter(...)`. The endpoint returns
-     `{platforms, drivers, multi_platform, note}` and has since it was rewritten
-     to fold accounts by person — so `.filter` was being called on an object and
-     threw, which the view's catch-all turned into "Could not load this view"
-     across the WHOLE Drivers page, directory included. It went unnoticed
-     because the mock API had no fixture for this route and the catch-all
-     returned `[]`, on which `.filter` works.
-
-     The columns come from `cross.platforms` rather than a hardcoded list, which
-     is the same fix the endpoint itself already carries: the hardcoded list had
-     no `hotel`, one of only three platforms with trip data, so a driver working
-     Uber and the hotel channel scored one platform and this panel printed the
-     flat denial below — on a page whose own directory had just listed them. */
-  const people = cross.drivers || (Array.isArray(cross) ? cross : []);
-  /* Under the contract the platform columns run in the fixed channel order
-     (SPEC L5.1), not the payload's. */
-  const plats = [...(cross.platforms || [])].sort((a, b) => {
-    const o = (p) => { const i = CHANNEL_ORDER.indexOf(String(p).toLowerCase()); return i < 0 ? 99 : i; };
-    return o(a) - o(b);
-  });
-  const col = (pl) => `${pl}_trips`;
-  const multi = people.filter((r) => plats.filter((pl) => (r[col(pl)] || 0) > 0).length > 1);
-  /* The headline counts come from the endpoint, which computes them over every
-     person in the window. `people` is capped at 150 rows, so counting them here
-     printed "N of 150" for a fleet of 240 — a sentence that is simply false,
-     and false in the direction that makes the fleet look smaller than it is. */
-  const popN = cross.people ?? people.length;
-  const multiN = cross.multi_platform ?? multi.length;
-  if (!multiN) {
-    xp.body.append(el('div', 'note', plats.length
-      ? `No driver in this window has trips on more than one of: ${plats.map(sourceLabel).join(', ')}.`
-      : 'No platform has trips in this window, so there is nothing to compare.'));
-  } else {
-    xp.body.append(tableFrom(multi.slice(0, 15), [
-      { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-      /* The only place in the product where a raw platform token was a column
-         HEADING: hotel | uber | yango, beside headings reading Bookings and
-         Accounts. */
-      ...plats.map((pl) => ({ label: sourceLabel(pl), key: col(pl), num: true })),
-      /* Zero is a number, and here it is the whole finding: this person's work
-         is all bookings and no unexplained journeys. Rendered as an em-dash it
-         read as "not measured", which on a column beside three trip counts is
-         the opposite of what a zero means. */
-      { label: 'Telematics', key: 'telematics_journeys', num: true,
-        render: (r) => (r.telematics_journeys ? fmt(r.telematics_journeys)
-          : (r.telematics_journeys === 0 ? '<span class="dim">0</span>' : '—')) },
-      { label: 'Bookings', key: 'booking_trips', num: true },
-      { label: 'Accounts', key: 'accounts', num: true },
-      /* The car. The endpoint's own comment says why it computes this — "a
-         person working three platforms is usually working them from ONE car,
-         and that was the fact this table could not show" — and then the table
-         still did not show it. main_plate is the one they drove most in the
-         window; plate_n is how many they touched. */
-      { label: 'Mainly drives', key: 'main_plate',
-        absent: 'no trip on these people carries a plate',
-        render: (r) => (r.main_plate
-          ? entity('vehicle', r.main_plate, r.main_plate)
-            + (r.plate_n > 1 ? `<span class="dim" title="${esc((r.plates || []).join(', '))}${
-              r.plate_n > (r.plates || []).length ? ' and others' : ''}"> +${fmt(r.plate_n - 1)} more</span>` : '')
-          : '<span class="ent-off" title="no trip of theirs in this window records a plate">—</span>') },
-      { label: 'Km', key: 'km', num: true,
-        absent: 'no trip on these people carries a usable distance',
-        render: (r) => (r.km == null ? '<span class="ent-off">—</span>' : fmt(r.km)) },
-    ], { sortable: true, sortId: 'cross', defaultSort: { key: 'booking_trips', dir: 'desc' } }));
-    xp.body.append(el('p', 'cap',
-      `${fmt(multiN)} of ${fmt(popN)} people in this window work more than one channel`
-      /* Two different cuts, and the sentence named neither of the numbers on
-         screen. The endpoint sends the 150 busiest people, and this TABLE then
-         shows the 15 busiest of the multi-channel ones — so a reader counting
-         fifteen rows was reading a sentence about a hundred and fifty. */
-      + (multi.length > 15 ? `, and the ${fmt(Math.min(15, multi.length))} busiest of them are `
-        + 'listed below' : '')
-      + (cross.truncated ? `, drawn from the ${fmt(people.length)} busiest people in the window. ` : '. ')
-      + 'Columns cover every platform with data, so the booking total is the sum of what is shown; '
-      + 'telematics journeys are counted apart because they are the same physical trips seen by the tracker.'));
-  }
-  perf.body.innerHTML = '';
-  /* {rows, periods, totals, shown, truncated} — a bare array before. The cap
-     started to bite the moment the Uber collector was fixed: a weekly period
-     used to hold ten drivers because that was all the collector could see, and
-     now holds a hundred and fifty, so the first 300 rows are two periods rather
-     than a year of them. Tolerant of the old shape so a stale bundle still
-     draws something. */
-  const pfRows = Array.isArray(pf) ? pf : (pf.rows || []);
-  const pfTot = (Array.isArray(pf) ? null : pf.totals) || {};
-  perf.body.append(tableFrom(pfRows.slice(0, 25), [
-    { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-    { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-    { label: 'Period', key: 'period_start', render: (r) => dayStr(r.period_start) },
-    { label: 'Trips', key: 'trips', num: true },
-    /* Measured: null on all 300 records. The caption above already warns that
-       hours are published "rarely"; on this fleet the honest word is never, so
-       the column steps aside for the ones that carry figures. */
-    { label: 'Hrs online', key: 'hours_online', num: true,
-      absent: 'no channel published hours for any of these periods — Uber reports hours_online '
-        + 'for 9 of 241 people and none of them appear here, and the other channels report none '
-        + 'at all',
-      render: (x) => (x.hours_online ? (+x.hours_online).toFixed(1) : '—') },
-    /* Statement and Counted, for the same reason as the driver page: these are
-       report windows and they overlap, so the platform's own figure and the
-       part of it that has not already been counted elsewhere are two different
-       numbers. Only the second one adds up. */
-    { label: 'Statement', key: 'earnings', num: true, render: (x) => money(x.earnings) },
-    { label: 'Counted', key: 'counted', num: true, render: (x) => money(x.counted ?? x.earnings) },
-  ], { sortable: true, sortId: 'perf', defaultSort: { key: 'period_start', dir: 'desc' },
-    capped: pfTot.total > pfRows.length ? `all ${fmt(pfTot.total)} records` : null,
-    /* Plan §4 #drivers: "§06 performance records get a 3px channel row
-       marker in the gutter" — each record is one platform's statement. */
-    rowMark: (r) => r.platform }));
-  if (pfTot.total) {
-    perf.body.append(el('p', 'cap',
-      `Showing 25 of ${fmt(pfTot.total)} records — ${fmt(pfTot.people)} people across `
-      + `${fmt(pfTot.periods)} reporting periods on ${(pfTot.platforms || []).map(sourceLabel).join(', ') || 'no platform'}, `
-      + `${money(pfTot.earnings)} over ${countOf(pfTot.payout_days, 'paid day')}. `
-      + 'The total counts each day once: report windows overlap where a backfill '
-      + 'and a catch-up describe the same week, and adding the statements would '
-      + 'count those days twice.'
-      + (pf.truncated ? ' The list is the most recent periods, not all of them.' : '')));
-  }
-  driversAbsence(root, dir);
-  pageFoot({ colophon: [windowLabel(), `${fmt(Array.isArray(dir) ? dir.length : 0)} on the books`] }, root);
-};
+/* The page is its own module (drivers.js), its split with the drivers' own
+   pages made on 2026-12-25 when it moved to Net Revenue. */
+V.drivers = async (root) => (await page('drivers')).renderDriverDirectory(root);
 
 // The per-driver pages themselves. `state.param` is the platform driver id and
 // `state.sub` is the tab — both come straight from the URL.
@@ -1632,7 +1457,7 @@ V.identity = async (root) => (await page('identity')).renderIdentity(root);
 V.provenance = async (root) => (await page('provenance')).renderProvenance(root);
 /* The first screen: the fleet as a ledger rather than as a trip count. */
 V.unit = async (root) => (await page('unit')).renderEconomics(root);
-V['top-performers'] = async (root) => (await page('top-performers')).renderPerformers(root, 'top');
+V['top-performers'] = async (root) => (await page('top-performers')).renderTopEarners(root, state.param);
 /* The Low performers page (./lowperf.js, 2026-10-19): everyone below their
    target over a period — the Month target page's targets — day by day, and
    whether they are improving; #watchlist/<id> follows a list saved from it. */
@@ -1714,102 +1539,7 @@ V.providers = async (root) => {
 V.roster = async (root) => (await page('roster')).renderRoster(root);
 V.analyst = async (root) => (await page('analyst')).renderAnalyst(root);
 
-V.vehicles = async (root) => {
-  const gen = currentGen();
-  const { renderVehicleDirectory, vdirTail } = await page('vehicles');
-  /* /api/vehicles is not fetched at all any more.
-     ───────────────────────────────────────────────────────────────────────
-     It cost 12.2s cold at a 365-day window — of a 43.7s page — and everything
-     this view took from it (plate, trips, and a total) is already on
-     /api/vehicles/directory, which the directory above has just fetched for
-     all 140 vehicles. The two were also awaited in sequence, so the second
-     request did not start until the first finished. The directory's rows are
-     reused and the tier request now runs alongside it. */
-  const dirP = renderVehicleDirectory(root);
-  const tierP2 = q('/api/product/by-vehicle').catch(() => []);
-  const rows = (await dirP) || [];
-  if (!alive(gen)) return;
-  answer(root, 'vehicles', { rows });
-  const spread = panel('Fleet spread', 'How trips are spread across the fleet. A long tail means cars carrying no work.');
-  root.append(spread.panel); loading(spread.body);
-  const tierP = panel('Which assets serve which tier',
-    'Uber Black and Comfort earn several times what UberX does per trip, so tier is an allocation decision. This is which cars are actually taking that work.');
-  root.append(tierP.panel); loading(tierP.body);
-
-  const byTier = await tierP2;
-  if (!alive(gen)) return;
-  const earning = rows.filter((r) => (+r.trips || 0) > 0)
-    .sort((a, b) => (+b.trips || 0) - (+a.trips || 0));
-  /* A vehicle is not a channel: ink bars under the page contract. */
-  hbars(spread.body, earning.slice(0, 14).map((r) => ({ label: r.plate, n: +r.trips || 0 })), { color: '--mk-fill', signed: false,
-    onClick: (d) => { location.hash = href('vehicle', d.label); } });
-  /* Out of the CARS, not every plate with a record (FIXLIST V2). */
-  const carsN = rows.filter((r) => r.vin).length;
-  spread.body.append(el('p', 'cap', earning.length > 14
-    ? `The 14 busiest of ${fmt(earning.length)} vehicles with a booking in this range; the fleet is `
-      + `${fmt(carsN)} cars. Every one of them is in the directory above.`
-    : `Every one of the ${fmt(earning.length)} vehicles with a booking in this range; the fleet is `
-      + `${fmt(carsN)} cars.`));
-
-  tierP.body.innerHTML = '';
-  if (!byTier.length) {
-    tierP.body.append(note('No product tier recorded against vehicles in this range. Uber names the tier on each trip, so this fills in with the Uber feed.'));
-  } else {
-    // Pivot to one row per plate, one column per tier — the shape that answers
-    // "is the premium work concentrated, and on which cars".
-    const tiers = [...new Set(byTier.map((r) => r.product))]
-      .sort((a, b) => byTier.filter((x) => x.product === b).reduce((s, x) => s + x.trips, 0)
-                    - byTier.filter((x) => x.product === a).reduce((s, x) => s + x.trips, 0))
-      .slice(0, 6);
-    const byPlate = new Map();
-    for (const r of byTier) {
-      const cur = byPlate.get(r.plate) || { plate: r.plate, total: 0 };
-      cur[r.product] = r.trips; cur.total += r.trips;
-      // Custody comes back on every row for the plate; keep the first.
-      if (!cur.driver_refs) { cur.driver_refs = r.driver_refs; cur.driver_n = r.driver_n; }
-      byPlate.set(r.plate, cur);
-    }
-    /* The concentration sentence is computed over ALL vehicles; the slice is
-       for the table only. Computing it over the visible 30 made both the count
-       and the share wrong, and wrong in the direction that makes the fleet look
-       more concentrated than it is — which is that sentence's whole point. */
-    const allPlates = [...byPlate.values()].sort((a, b) => b.total - a.total);
-    const pivot = allPlates.slice(0, 30);
-    tierP.body.append(tableFrom(pivot, [
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-      { label: 'Driven by', key: 'driver_refs', render: (r) => custody(r)
-        + (r.driver_n > (r.driver_refs || []).length
-          ? ` <span class="dim">+${fmt(r.driver_n - (r.driver_refs || []).length)}</span>` : '') },
-      /* tierLabel, not the raw key: the hotel channel's product names are
-         database enums (drop_off, pick_and_drop) and they were sitting in the
-         header row beside Uber's Comfort and Black. */
-      ...tiers.map((t) => ({ label: tierLabel(t), key: t, num: true,
-        absent: `no vehicle in this table took a ${tierLabel(t)} booking in this window — the `
-          + 'column is here because some vehicle on the fleet did',
-        render: (r) => (r[t] ? `${fmt(r[t])}<span class="dim"> · ${Math.round((r[t] / r.total) * 100)}%</span>` : '—') })),
-      { label: 'Total', key: 'total', num: true, render: (r) => fmt(r.total) },
-    ], { sortable: true, sortId: 'vtier', defaultSort: { key: 'total', dir: 'desc' } }));
-    if (allPlates.length > pivot.length) {
-      tierP.body.append(el('p', 'cap',
-        `Showing the ${fmt(pivot.length)} busiest of ${fmt(allPlates.length)} vehicles.`));
-    }
-    // Concentration is the actionable part: a premium tier served by two cars
-    // is a single point of failure for the fleet's best-earning work.
-    const premium = tiers.find((t) => /black|lux|premier|comfort/i.test(t));
-    if (premium) {
-      const serving = allPlates.filter((r) => r[premium]).sort((a, b) => (b[premium] || 0) - (a[premium] || 0));
-      const total = serving.reduce((a, r) => a + r[premium], 0);
-      const topTwo = serving.slice(0, 2).reduce((a, r) => a + r[premium], 0);
-      tierP.body.append(el('p', 'cap',
-        `${countOf(serving.length, 'vehicle')} took ${esc(premium)} work. ` +
-        (serving.length && total
-          ? `The top two carried ${Math.round((topTwo / total) * 100)}% of it` +
-            (serving.length <= 3 ? ' — losing one of those cars takes most of the tier with it.' : '.')
-          : '')));
-    }
-  }
-  vdirTail(root, rows);
-};
+V.vehicles = async (root) => (await page('vehicles')).renderVehicles(root);
 
 // The per-vehicle pages. `state.param` is the plate, `state.sub` is the tab.
 V.vehicle = async (root) => (await page('vehicle')).renderVehicle(root, state.param, state.sub || 'overview');
@@ -2648,7 +2378,7 @@ async function financeContract(root) {
   const counted = k.accounted_payouts == null ? 0 : +k.accounted_payouts;
   const elsewhere = k.uncounted_payouts != null ? +k.uncounted_payouts
     : (wired != null && wired - counted >= 1 ? wired - counted : 0);
-  const rows = reg?.totals?.rows;
+  const rows = reg?.totals?.standing ?? reg?.totals?.rows;
   const span = reg && (reg.from || reg.to) ? `between ${reg.from || 'the first entry'} and ${reg.to || 'today'}` : 'over the whole record';
   absenceBand(absHost, [
     { label: 'Trips that carry a fare', hl: true, fig: k.priced_pct != null ? pct(k.priced_pct, 1) : null, none: 'None',

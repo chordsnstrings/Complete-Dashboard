@@ -196,6 +196,29 @@ await db.query(`DELETE FROM card_id_link WHERE emirates_id = '784199000000099'`)
 const afterUnlink = await get('/api/thing');
 check('…and so does an unlink', afterUnlink.version !== afterLink.version, `${afterLink.version} -> ${afterUnlink.version}`);
 
+/* A salary, and an investor's fee, are typed by a person and no run follows:
+   each moves the version, or the Income Statement keeps its old answer.
+   REVERSION, 2026-12-25: with the version built from c, r and l only (as it
+   was) both checks fail. Setting a category that is not Investor moves
+   nothing: no figure on a cached page reads it. */
+{
+  await db.query(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One') ON CONFLICT DO NOTHING`);
+  const v = async () => { await new Promise((r) => setTimeout(r, 300)); return (await get('/api/thing')).version; };
+  const v0 = await v();
+  await db.query(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
+     VALUES (901, 'Test Driver One', 'person:901', 'salary', -1, 'pay', -100, '2026-12-01', 'ahsan', 'test')`);
+  const v1 = await v();
+  check('a salary entry moves the version', v1 !== v0, `${v0} -> ${v1}`);
+  await db.query(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, source, set_by) VALUES (901, 'company', 'commissioned', '2026-12-01', 'manual', 'test')`);
+  const v2 = await v();
+  check('a category that is not Investor does not', v2 === v1, `${v1} -> ${v2}`);
+  await db.query(`INSERT INTO driver_category_change (person_id, category, effective_from, source, set_by) VALUES (901, 'investor', '2026-12-02', 'manual', 'test')`);
+  const v3 = await v();
+  await db.query(`INSERT INTO investor_fee (person_id, monthly_aed, starts_on, set_by) VALUES (901, 1000, '2026-12-02', 'test')`);
+  const v4 = await v();
+  check('marking an investor does, and so does his fee', v3 !== v2 && v4 !== v3, `${v2} -> ${v3} -> ${v4}`);
+}
+
 /* A burst of readers on a just-invalidated page must not each start the same
    aggregate — that is the thundering herd the cache exists to prevent,
    arriving one moment later. */

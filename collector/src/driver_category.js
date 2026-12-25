@@ -184,10 +184,13 @@ export async function autoCommission(q, { today = dubaiToday() } = {}) {
 export async function followCategoryFold(q, survivor, gone) {
   const keep = Number(survivor);
   const drop = [...new Set((gone || []).map(Number))].filter((n) => Number.isInteger(n) && n !== keep);
-  const tally = { categories: 0, overrides: 0, tiers_dropped: 0, tiers_moved: 0 };
+  const tally = { categories: 0, overrides: 0, tiers_dropped: 0, tiers_moved: 0, investor_fees: 0 };
   if (!drop.length) return tally;
   tally.categories = (await q(`UPDATE driver_category_change SET person_id = $1 WHERE person_id = ANY($2::bigint[]) RETURNING id`, [keep, drop])).length;
   tally.overrides = (await q(`UPDATE driver_tier_override SET person_id = $1 WHERE person_id = ANY($2::bigint[]) RETURNING id`, [keep, drop])).length;
+  /* An investor's monthly fee is about the person too (sql/schema_v151.sql):
+     left on the folded record it would stop being due. */
+  tally.investor_fees = (await q(`UPDATE investor_fee SET person_id = $1 WHERE person_id = ANY($2::bigint[]) RETURNING id`, [keep, drop])).length;
   tally.tiers_dropped = (await q(`DELETE FROM driver_tier_month WHERE person_id = ANY($1::bigint[]) AND status = 'provisional' RETURNING month`, [drop])).length;
   /* The survivor's undecided month gives way to a folded record's final one. */
   await q(`DELETE FROM driver_tier_month s

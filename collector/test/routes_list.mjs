@@ -26,6 +26,9 @@ export const ROUTES = [
      which is a different set of periods and a different set of baselines, not
      a relabelling of the same page. */
   'performance', 'performance?grain=month',
+  /* Category (2026-12-25): the page was built after this list and never put on
+     it, so no audit had opened it. Its three lists and its other tab. */
+  'driver-category', 'driver-category/recent', 'driver-category/all', 'driver-category/tiers',
   'overview', 'demand', 'day/2026-08-14', 'day/not-a-date', 'drivers',
   /* Compare, in all four shapes it is reachable in: no days at all (today
      against yesterday), one day, two days, and the reader's override that

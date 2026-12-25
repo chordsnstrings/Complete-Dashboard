@@ -290,6 +290,17 @@ check('start_times reads "7am" itself and marks an 08:00 log-in late by 60 minut
 const fh = await tool('fleet_hours', { from: D0, to: D });
 check('fleet_hours carries the measured hours per driver', fh.rows?.find((r) => r.driver_id === A)?.online_h === 11.3
   || fh.rows?.find((r) => r.driver_id === A)?.online_h === 11.2, JSON.stringify(fh.rows?.find((r) => r.driver_id === A)));
+/* Stage 2, 2026-12-25: the assistant named another figure than the Drivers
+   page for the same driver and the same days (payouts and fares in one sum).
+   PROVED BY REVERTING: with the tool asking for basis=mixed this fails. */
+{
+  const s = (await bare.get(`/api/money/split/drivers?from=${D0}&to=${D}`)).body;
+  const byId = new Map((s.rows || []).flatMap((r) => (r.ids || [r.driver_ext_id]).map((id) => [id, r])));
+  const withMoney = (fh.rows || []).filter((r) => r.money_aed != null);
+  check('…its money is each driver’s part of the fleet’s Net Revenue, the figure the Drivers page shows',
+    withMoney.length > 0 && withMoney.every((r) => byId.get(r.driver_id)?.net_revenue === r.money_aed)
+    && fh.columns.some((c) => c.key === 'money_aed' && c.label === 'Net Revenue'), JSON.stringify([withMoney, s.rows?.slice(0, 3)]).slice(0, 900));
+}
 
 /* ── §2 live ──────────────────────────────────────────────────────────── */
 console.log('\n§2 live cars and live statuses');

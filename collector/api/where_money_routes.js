@@ -79,11 +79,15 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
+import { makeNetSplit } from './net_split.js';
+import { investorBlock } from './investor.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+/** '2026-12-07' as the pages write a day: 7 Dec 2026. */
+const dayWords = (d) => new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N = (v) => (v == null || v === '' ? null : Number(v));
 const sum = (xs, f = (x) => x) => r2(xs.reduce((a, x) => a + (Number(f(x)) || 0), 0));
@@ -208,7 +212,7 @@ export function assembleWhere(parts) {
   if (uberOn && uberDays.length && Math.abs(uberResidual) >= 0.01) {
     reasons.push({ key: 'uber_statement', amount: r2(uberResidual),
       why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record do not add up to riders paid less Uber’s fee and VAT plus tips and refunds, to this amount'
-        + (U.closingDays ? `; ${U.closingDays} day(s) without the next day’s statement are credited by their closing balance, which does not chain into the next opening` : '')
+        + (U.closingDays ? `; ${cnt(U.closingDays, 'day')} without the next day’s statement ${U.closingDays === 1 ? 'is' : 'are'} credited by the closing balance, which does not chain into the next opening` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so riders paid less the fee is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
   }
   /* Uber's own check on its wires. In the bank counts what Uber CREDITED
@@ -276,7 +280,7 @@ export function assembleWhere(parts) {
   }
   if (want('hotel') && P.hotel.riders) {
     byPlatform.push({ platform: 'hotel', riders_paid: r2(P.hotel.riders), fee: 0, ...tipsTollsFields('hotel', P.hotel), adjustments: 0,
-      earned: r2(P.hotel.riders), basis: 'the hotel’s fares; the fleet’s own channel keeps no fee' });
+      earned: r2(P.hotel.riders), basis: 'the hotel’s fares; these are the fleet’s own bookings, so no platform keeps a fee' });
   }
   const anyEarnedNull = byPlatform.some((b) => b.earned == null);
   const top = {
@@ -305,7 +309,7 @@ export function assembleWhere(parts) {
 
   const bankParts = [];
   if (uberOn && uberDays.length) bankParts.push({ key: 'uber', label: 'Uber’s transfers for these days', value: r2(U.paid),
-    note: U.unstatedPaidDays ? `${U.unstatedPaidDays} day(s) Uber did not state are valued from the trips; their week’s transfer has arrived` : undefined });
+    note: U.unstatedPaidDays ? `${cnt(U.unstatedPaidDays, 'day')} Uber did not state ${U.unstatedPaidDays === 1 ? 'is' : 'are'} valued from the trips; the week’s transfer has arrived` : undefined });
   if (want('bolt') && P.bolt.riders) {
     bankParts.push({ key: 'bolt', label: 'Bolt’s payments for these days', value: r2(P.bolt.paid),
       note: 'Bolt states no period for a payment; each is taken to pay the Mon–Sun week before it, as every Bolt payment on record fell on a Monday' });
@@ -359,7 +363,7 @@ export function assembleWhere(parts) {
   if (uberOn && uberDays.length) {
     owedParts.push({ key: 'uber', label: 'Uber, not paid out yet', value: r2(U.owed) });
     if (U.unstatedDays > U.unstatedPaidDays) owedParts.push({ key: 'uber_unstated', label: 'Uber, not on Uber’s statement yet', value: r2(U.unstated),
-      note: `${U.unstatedDays - U.unstatedPaidDays} day(s) valued from the trips: fare + Uber’s fee − the cash the driver took`
+      note: `${cnt(U.unstatedDays - U.unstatedPaidDays, 'day')} valued from the trips: fare + Uber’s fee − the cash the driver took`
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so this is at most` : '') });
   }
   if (want('bolt') && P.bolt.riders) owedParts.push({ key: 'bolt', label: 'Bolt, not paid out yet', value: unmeasured('bolt') ? null : r2(P.bolt.owed),
@@ -429,10 +433,31 @@ export function assembleWhere(parts) {
     at_most_reasons: [], note: null, lands: [], reasons: [] };
   const places = [bank, office, drivers, owedPlatforms, owedHotels, unexplained]
     .map((pl) => ({ ...PLACE_KEYS, ...Object.fromEntries(Object.entries(pl).filter(([, v]) => v !== undefined)) }));
+  /* WHAT BECAME OF EACH PLATFORM'S NET REVENUE (Revenue by platform,
+     2026-12-25). The places above are the fleet's; that page said, for the
+     same dates, that Bolt reports no payment and no commission, because it
+     read another table. This is the same arithmetic cut the other way, so
+     for every platform:
+       settled + cash with drivers + still owed + other = its Net Revenue.
+     `settled` is null with its reason where nobody files the payment; what
+     that leaves out is in `owed`, as it is in the places. */
+  const PLACED = {
+    uber: () => ({ settled: r2(U.paid), cash: r2(U.cash), owed: r2(U.owed + U.unstated) }),
+    bolt: () => ({ settled: r2(P.bolt.paid), cash: r2(P.bolt.cash), owed: r2(P.bolt.owed) }),
+    yango: () => ({ settled: null, settled_absent_reason: 'Yango sends no record of paying the fleet', cash: r2(P.yango.cash), owed: r2(P.yango.owed) }),
+    hotel: () => ({ settled: hotelPaid || null, settled_absent_reason: hotelPaid ? null : 'no hotel payment is recorded for these bookings', cash: r2(P.hotel.cash), owed: hotelOwed }),
+  };
+  const platformPlaces = byPlatform.map((b) => {
+    const x = { settled_absent_reason: null, ...PLACED[b.platform]() };
+    if (b.earned == null) Object.assign(x, { settled: null, settled_absent_reason: b.absent_reason, owed: null });
+    return { platform: b.platform, ...x, owed_absent_reason: b.earned == null ? b.absent_reason : null,
+      other: b.earned == null ? null : r2(b.earned - (x.settled || 0) - x.cash - x.owed) };
+  });
   return {
     from, to, fleet, platform, today,
     top,
     places,
+    platform_places: platformPlaces,
     check: { earned: top.earned, cash_advanced: top.cash_advanced, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,
@@ -507,7 +532,7 @@ export function assembleDriver(parts) {
        the trips, which carry neither, so the two are then "at least". */
     rows.push({ platform: 'uber', riders_paid: r2(U.riders), fee: r2(U.fee), adjustments: r2(U.tips + U.salik),
       tips: r2(U.tips), tolls: r2(U.salik), tips_tolls_absent_reason: null,
-      tips_tolls_at_least_reason: U.unstatedDays ? `${U.unstatedDays} Uber day(s) have no daily statement for this driver yet, and only the statement files tips and tolls` : null,
+      tips_tolls_at_least_reason: U.unstatedDays ? `${cnt(U.unstatedDays, 'Uber day')} ${U.unstatedDays === 1 ? 'has' : 'have'} no daily statement for this driver yet, and only the statement files tips and tolls` : null,
       earned: r2(U.riders + U.fee + U.tips + U.salik),
       bank: r2(U.paid), cash: r2(U.cash), owed: r2(U.owed + U.unstated) });
   }
@@ -656,16 +681,13 @@ async function readWires(q, fleet) {
 async function readCommission(q, from, to, accounts = null) {
   const [row] = await q(`WITH mm AS (SELECT $1::date AS m0, $2::date AS m1),
     ${COMMISSION_CTES},
-    pf AS (SELECT DISTINCT ON (person, day, platform) person, day, platform, fleet_id FROM jb
-            WHERE platform IN ('bolt', 'yango') ORDER BY person, day, platform, fleet_id),
     mine AS (SELECT DISTINCT person FROM jb WHERE $3::text[] IS NOT NULL AND driver_ext_id = ANY($3::text[])
               AND platform IN ('bolt', 'yango'))
     SELECT (SELECT json_agg(x) FROM (
-              SELECT c.platform, coalesce(pf.fleet_id, '') AS fleet_id, to_char(c.day, 'YYYY-MM-DD') AS day,
+              SELECT c.platform, coalesce(c.fleet_id, '') AS fleet_id, to_char(c.day, 'YYYY-MM-DD') AS day,
                      sum(coalesce(c.price - c.after, c.price * k.kept)) AS off,
                      bool_or(c.after IS NULL AND k.kept IS NULL AND c.price <> 0) AS unmeasured
                 FROM cpt c JOIN kept k ON k.platform = c.platform
-                LEFT JOIN pf ON pf.person = c.person AND pf.day = c.day AND pf.platform = c.platform
                WHERE $3::text[] IS NULL OR c.person IN (SELECT person FROM mine)
                GROUP BY 1, 2, 3) x) AS rows,
            (SELECT json_agg(k) FROM kept k) AS kept`, [from, to, accounts]);
@@ -794,7 +816,7 @@ async function readFleet(q, p, F, W, today) {
                  advance given back is no longer company money with the
                  driver, and must not be asked for again. */
               coalesce(sum(amount) FILTER (WHERE type_code IN ('cash_advance', 'repayment') AND effective_on BETWEEN $1::date AND $2::date), 0) AS adv_amount
-         FROM driver_ledger WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND entry_source <> 'verification'`, [from, to]),
+         FROM driver_ledger_standing WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment')`, [from, to]),
     readWires(q, fleet),
   ]);
   return { fareRows, feeRows, cashRows, stRows, commission, hotelRows, handRow: handRow[0], wires };
@@ -844,8 +866,8 @@ async function readCollect(q, p, card) {
          max(d.full_name) AS name,
          -coalesce(sum(l.amount) FILTER (WHERE l.type_code = 'cash_deposit'), 0) AS amount,
          coalesce(sum(l.amount) FILTER (WHERE l.type_code IN ('cash_advance', 'repayment')), 0) AS advanced
-      FROM driver_ledger l LEFT JOIN driver d ON d.id = l.person_id
-     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND l.entry_source <> 'verification'
+      FROM driver_ledger_standing l LEFT JOIN driver d ON d.id = l.person_id
+     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment')
        AND l.effective_on BETWEEN $1::date AND $2::date GROUP BY 1, 2`, [from, to]);
   const handBy = new Map();
   const advBy = new Map();
@@ -926,7 +948,7 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
      is waiting for (review of 2026-12-24). */
   for (const l of (out.places || []).find((p) => p.key === 'owed_platforms')?.lands || []) {
     if (l.overdue && Number(l.amount) >= 1) flags.push({ key: 'overdue', platform: l.platform, fleet: l.fleet || null, on: l.on, amount: l.amount,
-      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet})` : ''} was due to pay AED ${f2(l.amount)} on ${l.on} and has not` });
+      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet[0].toUpperCase()}${l.fleet.slice(1)})` : ''} was due to pay AED ${f2(l.amount)} on ${dayWords(l.on)} and has not` });
   }
   if (!Number(handinsEver)) {
     flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so With the office cannot be measured and With drivers is a ceiling' });
@@ -955,7 +977,7 @@ export function flagsNote(from, today, staleDays) {
    or fleet filter leaves it absent with that reason.
    Driver pay: driver_ledger salary entries over the window's months (RD3);
    absent while none is recorded. Salik paid: no feed. */
-export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null }) {
+export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null, investors = null }) {
   const out = {};
   if (platform || fleet) {
     out.charging = { value: null, absent_reason: platform
@@ -987,8 +1009,8 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
     out.driver_pay = { value: null, absent_reason: 'driver pay is recorded per person, not per platform or fleet, so it is not split here' };
   } else {
     const [s] = await q(`SELECT count(*)::int AS n, coalesce(sum(abs(amount)), 0)::float AS amount,
-           (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
-      FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+           (SELECT count(*)::int FROM driver_ledger_standing WHERE type_code = 'salary') AS ever
+      FROM driver_ledger_standing WHERE type_code = 'salary'
        AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
     /* ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by the company-system
        audit). This line was whatever entries existed, so the first salary
@@ -1001,11 +1023,13 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
     const [w] = Number(s?.n) ? await q(`WITH drove AS (
         SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
           FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-         WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
            AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger_standing WHERE type_code = 'salary'
           AND effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`,
+    /* An investor pays the company; payroll owes him no entry. */
+    [from, to, investors?.ids || []]) : [];
     const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
     out.driver_pay = !Number(s?.ever)
       ? { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll, so what the drivers were paid is not known' }
@@ -1015,6 +1039,10 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
           note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
             + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
   }
+  /* An investor bears his running costs, and a charging session says a car,
+     not whether an investor drove it, so his part is still inside the line:
+     said, not guessed (api/investor.js). */
+  if (investors && out.charging.value != null) out.charging.note += '; charging by investor drivers, which they bear, is still in this figure';
   out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };
   return out;
 }
@@ -1022,7 +1050,10 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
 /* The statement itself, from the fleet statement's top and the costs. A
    line that cannot be measured is null with its reason; Gross Profit is
    absent while any cost line is, and "at least" while charging is "at most". */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null }) {
+/** `investors` is api/investor.js investorBlock: null while nobody is marked
+    Investor, and then this answer is, key for key, what it was before
+    investors existed. */
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, investors = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1039,32 +1070,42 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     basis: b.basis || null,
   }));
   const sumOf = (f) => (by.length ? r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)) : 0);
-  const net = top.earned ?? null;
+  const all = top.earned ?? null;
+  /* The company's Net Revenue: every driver's, less what investors keep. */
+  const net = !investors || all == null ? all : investors.net_revenue == null ? null : r2(all - investors.net_revenue);
+  const why = all != null && net == null ? investors.net_revenue_absent_reason : top.earned_absent_reason;
+  const fees = Number(investors?.fees?.value) || 0;
+  const income = net == null ? null : r2(net + fees);
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
   /* A line that is only part of its cost is no more a basis for a profit than
      one that is absent, and is named as such. */
   const missing = lines.filter((l) => l.value == null || l.incomplete);
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
-  const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
+  const gp = net == null ? { value: null, absent_reason: why || 'Net Revenue is not measured for these dates' }
     : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not ${missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so Gross Profit is not either` }
-      : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
+      : { value: r2(income + cost), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
   return {
     from, to, platform, fleet,
     by_platform: by,
     gross_revenue: top.riders_paid ?? sumOf('gross_revenue'),
     platform_commission: top.fees ?? null,
     tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
-    net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
+    net_revenue: net, net_revenue_absent_reason: net == null ? (why || 'not measured for these dates') : null,
+    ...(investors ? { investors: { people: investors.people, net_revenue_all_drivers: all, net_revenue: investors.net_revenue,
+      by_platform: investors.by_platform, fees: investors.fees, net_revenue_and_fees: income } } : {}),
     cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
     /* What CAN be measured below Net Revenue today: Net Revenue less the
        charging cost. Salik paid has no feed, so Gross Profit itself waits on
        it and on driver pay (RD3); this subtotal is named for what it is. */
     after_charging: net != null && cogs.charging?.value != null
-      ? { value: r2(net + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
+      ? { value: r2(income + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
     gross_profit: gp,
-    gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / net) : null,
+    gross_margin_pct: gp.value != null && income ? r2((100 * gp.value) / income) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
-    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
+    bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.'
+      /* The places hold everybody's money, an investor's too, so while somebody
+         is one they add up to the line above this figure, not to this figure. */
+      + (investors ? ' The places there hold investor drivers’ money as well, so they add up to Net Revenue, all drivers.' : '') },
   };
 }
 
@@ -1095,8 +1136,10 @@ async function personOf(q, req) {
   return seen ? { unplaced: id } : { unknown: id };
 }
 
-export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
-  /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
+/* The fleet statement as a function other route files can call: the split of
+   Net Revenue over drivers and cars (api/net_split.js) starts from this very
+   figure, so the parts cannot be parts of a different whole. */
+export function makeWhereStatement({ q, F, W }) {
   /* THE FLEET STATEMENT, as one function (REV1, docs/REVAMP-PLAN.md §4): Where
      the money is and the Income Statement both call it, so the two cannot
      disagree — the only way "Net Revenue" can be one number on every page is
@@ -1231,9 +1274,25 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     out.flags_note = flagsNote(from, today, staleDays);
     return out;
   }
+  return whereStatement;
+}
 
+export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
+  const whereStatement = makeWhereStatement({ q, F, W });
+  const netSplit = makeNetSplit({ q, F, W, whereStatement });
+  /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
   app.get('/api/money/where', wrap(async (req, res) => {
-    res.json(await whereStatement(range(req), { staleDays: req.query.stale_days }));
+    const p = range(req);
+    const [w, investors] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days }), investorBlock(q, netSplit, p)]);
+    /* Investors' money is in every place below — with drivers, owed by a
+       platform, in the bank — so the check stays on every driver's Net
+       Revenue, and the company's part is named beside it. */
+    if (investors) {
+      w.top.investors = { people: investors.people, net_revenue: investors.net_revenue,
+        company_net_revenue: w.top.earned == null || investors.net_revenue == null ? null : r2(w.top.earned - investors.net_revenue),
+        absent_reason: w.top.earned == null ? w.top.earned_absent_reason : investors.net_revenue_absent_reason };
+    }
+    res.json(w);
   }));
 
   /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).
@@ -1244,8 +1303,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   app.get('/api/finance/income-statement', wrap(async (req, res) => {
     const p = range(req);
     const [from, to, platform, fleet] = p;
-    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet })]);
-    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet }));
+    const investors = await investorBlock(q, netSplit, p);
+    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet, investors })]);
+    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet, investors }));
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.
@@ -1373,20 +1433,19 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
             AND t.driver_ext_id = ANY($3::text[]) GROUP BY 1, 2`, [from, to, accts.filter((a) => a.platform === 'hotel').map((a) => a.external_id)]),
       accts.some((a) => ['bolt', 'yango'].includes(a.platform)) ? readCommission(q, from, tripTo, ids) : { rows: [], kept: {} },
       q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, -sum(amount) AS amount,
-                (SELECT count(*)::int FROM driver_ledger WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit'
-                  AND entry_source <> 'verification') AS ever
-           FROM driver_ledger WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit'
-            AND entry_source <> 'verification' AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
+                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit') AS ever
+           FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit'
+            AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
       readWires(q, null),
       q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, sum(amount) FILTER (WHERE effective_on BETWEEN $2::date AND $3::date) AS amount,
-                (SELECT count(*)::int FROM driver_ledger WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification') AS ever
-           FROM driver_ledger WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment') AND entry_source <> 'verification'
+                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_advance') AS ever
+           FROM driver_ledger_standing WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment')
             AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
     ]);
-    const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger
-        WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification'`, [pid]);
-    const [everRow] = hand.length ? hand : await q(`SELECT count(*)::int AS ever FROM driver_ledger
-        WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit' AND entry_source <> 'verification'`, [pid]);
+    const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
+        WHERE person_id = $1 AND type_code = 'cash_advance'`, [pid]);
+    const [everRow] = hand.length ? hand : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
+        WHERE person_id = $1 AND type_code = 'cash_deposit'`, [pid]);
     const card = await cardNet(q, [pid], { from, to: [to, today].sort()[0], today, withDays: true })
       .then((n) => (n.absent ? { absent: n.absent } : n.noId.has(String(pid))
         ? { absent: 'no Emirates ID is known for this driver, so no card payment can be placed on them' }
@@ -1417,7 +1476,14 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     }
     const unm = { bolt: Boolean(commission.kept?.bolt && commission.kept.bolt.kept == null),
       yango: Boolean(commission.kept?.yango && commission.kept.yango.kept == null) };
-    const keysOf = (pred) => new Set([...fares.keys(), ...cash.keys(), ...payBy.keys(), ...off.keys()].filter(pred));
+    /* A day whose statement carries a tip or a toll counts even when the
+       driver took no Uber trip on it: the tip of a late-night trip lands on the
+       next day. It is in the fleet's Net Revenue and in this driver's row of
+       it (api/net_split.js), and this statement left it out (review of
+       2026-12-25: a tip of 7.77 and a toll of 4.00 on such a day were on the
+       Drivers page and not here). */
+    const tipDays = [...stBy].filter(([, x]) => Number(x.tips) || Number(x.salik)).map(([k]) => k);
+    const keysOf = (pred) => new Set([...fares.keys(), ...cash.keys(), ...payBy.keys(), ...off.keys(), ...tipDays].filter(pred));
     const uberDays = [...keysOf((k) => k.startsWith('uber|'))].map((k) => {
       const [, f, day] = k.split('|');
       return { fleet: f || null, day, fares: fares.get(k) || 0, fee: fee.get(k) || 0, cash: cash.get(k) || 0,

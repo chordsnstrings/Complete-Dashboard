@@ -143,6 +143,12 @@ const EXEMPT_LIST = new Set([
      that has never been held by anyone. That is the row's whole content, and
      there is no honest driver to name in it. */
   '/api/playbook.actions[].detail',
+  /* The split of the fleet's Net Revenue (api/net_split.js): money placed on a
+     car or on a person, and nothing else. A page joins it by plate or by
+     person onto a list that already names both (the vehicle directory, the
+     economics ledgers); a second driver column here would be a
+     second answer to who had the car. */
+  '/api/money/split/cars.rows', '/api/money/split/drivers.rows',
 ]);
 
 const plateNoDriver = [], driverNoVehicle = [], nameNoId = [], broke = [];
@@ -178,7 +184,7 @@ for (const route of declaredRoutes()) {
         if (namesDriver && !namesVehicle
             && !startsAny(route, SUBJECT_IS_THE_VEHICLE)
             && !startsAny(route, SUBJECT_IS_THE_DRIVER)
-            && !startsAny(route, NOT_ABOUT_ONE_ASSET))
+            && !startsAny(route, NOT_ABOUT_ONE_ASSET) && !EXEMPT_LIST.has(where))
           driverNoVehicle.push(`${where}  [${[...keys].slice(0, 10).join(',')}]`);
         /* A name with no id beside it cannot be linked, whatever the render
            layer wants to do. driver_refs carries both, so it counts. */

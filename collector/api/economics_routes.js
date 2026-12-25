@@ -61,6 +61,9 @@ import { alertCoverage, alertRate, alertRateReason, drivingCount,
    reaches only src/db.js and src/log.js, and api/server.js and test/mount.mjs
    already import it. */
 import { isoDay } from '../src/sources/ledger.js';
+import { personKeyer, makeNetSplit } from './net_split.js';
+import { personNames } from './person_names.js';
+import { assetsOnNet, driversOnNet } from './net_ledgers.js';
 
 /* A day as this product writes days everywhere else. */
 const dayLabel = (v) => (v == null ? '—'
@@ -75,7 +78,22 @@ const round = (v, d = 2) => (v == null || !Number.isFinite(Number(v))
    a reason, so it has to arrive as null rather than as 0. */
 const rate = (num, den, d = 2) => (den > 0 && num != null ? round(num / den, d) : null);
 
-export function economicsRoutes(app, { q, wrap, range }) {
+export function economicsRoutes(app, { q, wrap, range, F, W }) {
+  /* The two ledgers answer on Net Revenue, from the one split of the fleet's
+     figure (api/net_split.js, api/net_ledgers.js). Until 2026-12-25 that was
+     asked for with ?net=1, and a caller that forgot it got another figure
+     under the same name `money`: Uber's payout after its fee beside Bolt's
+     and Yango's fares before theirs. The assistant was the last such caller.
+     Now nobody has to ask, and net=1 is still understood.
+     ?basis=mixed gives that older answer. No screen asks for it: it is how
+     the suites on the payout matching below read what the matching did. */
+  const netSplit = makeNetSplit({ q, F, W });
+  const onNet = (req, p) => {
+    if (req.query.basis === 'mixed') return null;
+    const run = netSplit(p);
+    run.catch(() => {});              // awaited at the end; a rejection meanwhile is not unhandled
+    return run;
+  };
   /* The window as whole Dubai days, for the per-day denominators and for the
      idle-day arithmetic. `range` already validated it. */
   const spanDays = (from, to) => Math.max(1, Math.round(
@@ -151,6 +169,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
      instead of once per trip. See api/vehicle_routes.js. */
   app.get('/api/economics/assets', wrap(async (req, res) => {
     const p = range(req);
+    const net = onNet(req, p);
     const [from, to] = p;
     const windowDays = spanDays(from, to);
     /* Which days the ALERT FEED covered, asked before anything else because
@@ -179,7 +198,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
     const cabP = p[2] ? Promise.resolve([])
       : q(`SELECT plate, array_agg(to_char(local_day, 'YYYY-MM-DD')) days
              FROM (${CABMAN_MOVE_DAYS('$1', '$2', '$3')}) c GROUP BY plate`, [from, to, p[3]]);
-    const [work, attributed, decor, unatt, coverage] = await Promise.all([
+    const [work, attributed, decor, unatt, coverage, names] = await Promise.all([
       /* The work, at BOTH grains, from ONE scan of the trip table.
          ──────────────────────────────────────────────────────────────────
          Two things have to be known about a plate and they are not the same
@@ -482,6 +501,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
          WHERE ($3::text IS NULL OR u.platform = $3)`, [from, to, p[2]]),
 
       moneyCoverage(from, to),
+      /* One name per person, the Drivers page's (api/person_names.js). */
+      personNames(q),
     ]);
 
     /* The chip's asset population, decided once and applied to all three
@@ -747,7 +768,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
         last_fix: r.last_fix ?? null,
         stale: r.stale ?? null, status: r.status ?? null,
         lat: r.lat ?? null, lng: r.lng ?? null,
-        current_driver: r.current_driver ?? null,
+        current_driver: names.ofAccount(r.current_driver_id) || r.current_driver || null,
         current_driver_id: r.current_driver_id ?? null,
         driver_as_of: r.driver_as_of ?? null,
         /* Three states, and the middle one is the interesting one. A car that
@@ -823,7 +844,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
       : round((unatt || []).reduce((a, r) => a + Number(r.earnings || 0), 0), 2);
     const earningDays = rows.reduce((a, r) => a + r.days_earning, 0);
 
-    res.json({
+    const answer = {
       window: [from, to],
       window_days: windowDays,
       /* Which days the safety column was measured over, and the assumption
@@ -892,7 +913,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
           : null,
       },
       coverage,
-    });
+    };
+    res.json(net ? assetsOnNet(answer, await net) : answer);
   }));
 
   /* ── the people ledger ─────────────────────────────────────────────────
@@ -907,6 +929,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
      "WHO IS ONE PERSON" below (CAL-R2, CAL-K3). */
   app.get('/api/economics/drivers', wrap(async (req, res) => {
     const p = range(req);
+    const net = onNet(req, p);
     const [from, to] = p;
     const windowDays = spanDays(from, to);
     /* The days the alert feed covered, and therefore the only days this page's
@@ -948,7 +971,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
         .map((x) => [x.k, x])
       : []);
 
-    const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine] = await Promise.all([
+    const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine, names] = await Promise.all([
+
       /* What each account was actually paid, at day grain with the overlapping
          report windows already resolved — never driver_performance directly,
          where one driver's twenty-eight weeks were held as sixty-seven rows.
@@ -1096,7 +1120,33 @@ export function economicsRoutes(app, { q, wrap, range }) {
                    BETWEEN $1::date AND $2::date
              AND ($3::text IS NULL OR t.platform=$3) AND ($4::text IS NULL OR t.fleet_id=$4)
              AND coalesce(btrim(t.driver_name), '') <> ''
+         ),
+         /* The same work, split by CHANNEL, because the income rule chooses
+            between a fare and a payout one channel at a time — see where the
+            rows are assembled below, and /api/economics/assets, which has
+            carried its own copy of this since it was written. A second read of
+            w rather than a second query: w is the expensive part and it is
+            already materialised.
+
+            ONE read for everybody (2026-12-25). It was a subquery inside the
+            select list, so it read the whole of w again for each account:
+            measured on a made-up year of 267,150 trips over 1,764 accounts,
+            24.2 s, of which 22.8 s was w read 1,764 times. Grouped once and
+            joined it is under 2 s, and the answer is the same byte for byte. */
+         ch AS (
+           SELECT c.pk, json_agg(to_jsonb(c) - 'pk') AS channels
+             FROM (SELECT pk, platform,
+                          count(*) FILTER (WHERE is_booking)::int bookings,
+                          count(*) FILTER (WHERE has_fare)::int priced_bookings,
+                          count(*) FILTER (WHERE outcome = 'completed' OR has_fare)::int chargeable_bookings,
+                          count(*) FILTER (WHERE outcome <> 'completed' AND NOT has_fare)::int uncharged_bookings,
+                          round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
+                          round(sum(distance_km) FILTER (WHERE is_booking AND has_distance)::numeric,0) km,
+                          count(DISTINCT local_day)::int booking_days
+                     FROM w GROUP BY pk, platform ORDER BY pk, platform) c
+            GROUP BY c.pk
          )
+         SELECT a.*, ch.channels FROM (
          SELECT pk AS driver_ext_id, max(driver_name) driver_name,
                 max(person_key) person_key,
                 count(*) FILTER (WHERE is_booking)::int bookings,
@@ -1132,26 +1182,9 @@ export function economicsRoutes(app, { q, wrap, range }) {
                 count(*) FILTER (WHERE outcome <> 'completed' AND NOT has_fare)::int uncharged_bookings,
                 count(DISTINCT plate) FILTER (WHERE plate IS NOT NULL AND plate <> '')::int vehicles,
                 array_agg(DISTINCT platform) platforms,
-                /* The same work, split by CHANNEL, because the income rule
-                   chooses between a fare and a payout one channel at a time —
-                   see where the rows are assembled below, and
-                   /api/economics/assets, which has carried its own copy of
-                   this since it was written. A nested aggregate rather than a
-                   second query: the w CTE is the expensive part and it is
-                   already materialised. */
-                (SELECT json_agg(c) FROM (
-                   SELECT platform,
-                          count(*) FILTER (WHERE is_booking)::int bookings,
-                          count(*) FILTER (WHERE has_fare)::int priced_bookings,
-                          count(*) FILTER (WHERE outcome = 'completed' OR has_fare)::int chargeable_bookings,
-                          count(*) FILTER (WHERE outcome <> 'completed' AND NOT has_fare)::int uncharged_bookings,
-                          round(sum(price) FILTER (WHERE has_fare)::numeric,2) fares,
-                          round(sum(distance_km) FILTER (WHERE is_booking AND has_distance)::numeric,0) km,
-                          count(DISTINCT local_day)::int booking_days
-                     FROM w w2 WHERE w2.pk = w.pk GROUP BY platform) c) AS channels,
                 min(fleet_id) fleet_id,
                 max(requested_at) last_trip
-         FROM w GROUP BY 1`, pd),
+         FROM w GROUP BY 1) a LEFT JOIN ch ON ch.pk = a.driver_ext_id`, pd),
 
       /* Standing, so a person earning nothing can be told apart from a person
          who is not ALLOWED to earn — opposite remedies, and the money column
@@ -1255,6 +1288,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
          builds is an account that has to be looked up in it. */
       q(`SELECT external_id, driver_id::text AS person
            FROM driver_platform_id WHERE detached_at IS NULL`),
+      /* One name per person, the Drivers page's (api/person_names.js). */
+      personNames(q),
     ]);
 
     /* The register's name fold, kept for ONE job only: keying a standing row
@@ -1292,19 +1327,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
        on its own id. The name is never consulted. An id filed against two
        persons (none on production: 886 ids, 886 persons-of-id) is treated
        as unheld rather than guessed. */
-    const spineOf = new Map();
-    for (const x of spine) {
-      if (!x.external_id) continue;
-      spineOf.set(x.external_id, spineOf.has(x.external_id) && spineOf.get(x.external_id) !== x.person
-        ? null : x.person);
-    }
-    const keyOf = (id, personKey) => {
-      const sp = id ? spineOf.get(id) : null;
-      if (sp) return `p:${sp}`;
-      const pk = String(personKey || '').trim();
-      if (pk) return `k:${pk}`;
-      return id ? `id:${id}` : null;
-    };
+    const keyOf = personKeyer(spine);
     /* Each account's key, as the money and work rows resolved it — so the
        standing rows below land on the same person without a name. */
     const accountKey = new Map();
@@ -1330,7 +1353,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
          for an account the register does not hold IS canon() — the same key
          keyOf falls back to through the stored person_key. */
       const k = (s.driver_ext_id && accountKey.get(s.driver_ext_id))
-        || (s.driver_ext_id && spineOf.get(s.driver_ext_id) ? `p:${spineOf.get(s.driver_ext_id)}` : null)
+        || (s.driver_ext_id && keyOf(s.driver_ext_id, null).startsWith('p:') ? keyOf(s.driver_ext_id, null) : null)
         || (canon(s.full_name) ? `k:${canon(s.full_name)}` : null);
       if (!k) continue;
       const cur = standing.get(k);
@@ -1574,7 +1597,9 @@ export function economicsRoutes(app, { q, wrap, range }) {
     const idleDays = Math.max(0, windowDays - r.days_worked);
       return {
         driver_ext_id: r.ids[0] || r.driver_ext_id || null,
-        driver_name: r.driver_name,
+        /* The person this row is, as /api/money/split/drivers keys it. */
+        key: r.key,
+        driver_name: (r.key.startsWith('p:') && names.of(r.key.slice(2))) || r.driver_name,
         ids: r.ids,
         accounts: r.ids.length,
         platforms: [...r.platforms].sort(),
@@ -1689,7 +1714,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
     const withAvail = rows.filter((r) => r.measured_hours_online > 0);
     const msum = (f) => round(withAvail.reduce((a, r) => a + (Number(f(r)) || 0), 0), 2);
 
-    res.json({
+    const answer = {
       window: [from, to],
       window_days: windowDays,
       /* Which days the Alerts /100km column was measured over, and the
@@ -1746,6 +1771,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
           : 'No platform on this fleet reports online hours, so there is no hourly rate to compute.',
       },
       coverage,
-    });
+    };
+    res.json(net ? driversOnNet(answer, await net) : answer);
   }));
 }

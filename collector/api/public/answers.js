@@ -100,13 +100,15 @@ const noneOf = (checked) => {
 };
 
 /* The window, as a phrase inside a sentence: "this month", "in the last 30
-   days", "in August 2026", "in 3 Aug 2026 – 19 Aug 2026" (data.js windowLabel
+   days", "in August 2026", "from 3 Aug 2026 to 19 Aug 2026" (data.js windowLabel
    is written as a heading). */
 export function winPhrase(label) {
   const s = String(label || '').trim();
   if (!s) return '';
   if (/^(Today|Yesterday|This |Last (week|month)$)/.test(s)) return s[0].toLowerCase() + s.slice(1);
   if (/^Last \d/.test(s)) return `in the ${s[0].toLowerCase()}${s.slice(1)}`;
+  const span = s.match(/^(\d.*\d) – (\d.*\d)$/);
+  if (span) return `from ${span[1]} to ${span[2]}`;
   return `in ${s}`;
 }
 
@@ -317,15 +319,16 @@ export const RULES = {
         pacing && r.per_day >= s.per_day_left ? 'the recent days carry the month to its target' : null]) };
   },
 
-  /* #drivers — "Who is on the books, who is working, and who may not?"
-     data (the directory's own counts, driver.js renderDriverDirectory):
-     { total, active, idle, never, expired, notFilled, pendingPairs } */
+  /* #drivers — "Who drove, and what did each earn?"
+     data (drivers.js renderDriverDirectory, the directory's own counts and the
+     split's own total): { total, active, idle, never, completed, net, expired,
+     expiredDrove, shared: {n, date}, notFilled, pendingPairs, unset } */
   drivers(d = {}, ctx) {
     const total = num(d.total);
-    if (total == null) return absent('The driver directory did not load.');
-    if (!total) return absent('The driver directory holds nobody for this reader.');
+    if (total == null) return absent('The list of drivers did not load.');
+    if (!total) return absent('There is no driver on the list for this reader.');
     /* WHAT THE PAGE'S COUNTS ARE, FOR A READER WHO DOES NOT SEE EVERYTHING.
-       The directory's counts are .filter() over the rows (driver.js): drove =
+       The directory's counts are .filter() over the rows (drivers.js): drove =
        `active_in_window`, never = `!ever_driven`, expired = a negative
        `licence_days_left`. Those fields are BK and DOC (api/access/
        manifest.json), and the server sends a withheld one as null — so for a
@@ -348,25 +351,125 @@ export const RULES = {
        without MRG (refused) or when it fails: then the backlog is unknown,
        which is not "no pair awaits review". */
     const pending = num(d.pendingPairs);
+    /* Null for a reader without money, and where the split could not be
+       measured: then the line is about people and trips only. */
+    const net = num(d.net), done = num(d.completed);
+    const brought = active && !noBK ? [done == null ? null : C(done, 'completed trip'), net == null ? null : `${M(net)} Net Revenue`].filter(Boolean).join(' and ') : '';
     const text = noBK
       ? `${C(total, 'driver')} on the books; who drove ${winPhrase(ctx.win)} is not shown to your role.`
-      : `${C(total, 'driver')} on the books: ${F(active)} drove ${winPhrase(ctx.win)}, `
-        + `${F(idle)} did not and ${F(never)} never have`
-        + (expired ? `; ${C(expired, 'holds an expired licence', 'hold an expired licence')}.` : '.');
+      : `${F(active)} of ${C(total, 'driver')} drove ${winPhrase(ctx.win)}${brought ? ` and brought in ${brought}` : ''}. `
+        + `${F(idle)} ${idle === 1 ? 'is' : 'are'} idle and ${F(never)} ${never === 1 ? 'has' : 'have'} never driven.`;
     const acts = [];
-    if (expired) acts.push(act(`${C(expired, 'driver')} cannot legally drive: the licence has expired — check them`, ctx.href('compliance')));
-    if (notFilled) {
-      acts.push(act(`${C(notFilled, 'driver')} ${notFilled === 1 ? 'has' : 'have'} no real licence date on file — `
-        + 'whether they may drive cannot be judged', ctx.href('hr-roster')));
+    /* A STATEMENT ABOUT THE FILE, NOT ABOUT THE LAW. This read "146 drivers
+       cannot legally drive: the licence has expired". 61 of the 146 carry one
+       shared date, 1 Jan 2026, and 40 of the 146 drove that same week
+       (production, 14–20 Dec 2026): the file may be what is out of date. */
+    if (expired) {
+      const drove = noBK ? 0 : num(d.expiredDrove) || 0;
+      acts.push(act(`The licence on file has expired for ${C(expired, 'driver')}${drove ? `, and ${F(drove)} of them drove` : ''}. `
+        + (d.shared?.n ? `${F(d.shared.n)} share one date, ${d.shared.date}: check the register first` : 'Check them'), ctx.href('compliance')));
     }
-    if (pending) acts.push(act(`${C(pending, 'pair')} of records ${pending === 1 ? 'awaits' : 'await'} review — one person may be counted twice`, ctx.href('same-person')));
+    if (notFilled) {
+      acts.push(act(`${C(notFilled, 'driver')} ${notFilled === 1 ? 'has' : 'have'} no real licence date on file, `
+        + 'so whether they may drive cannot be judged', ctx.href('hr-roster')));
+    }
+    if (pending) acts.push(act(`${C(pending, 'pair')} of records ${pending === 1 ? 'awaits' : 'await'} review: one person may be counted twice`, ctx.href('same-person')));
+    if (num(d.unset)) acts.push(act(`No category is set for ${C(d.unset, 'driver')}`, ctx.href('driver-category')));
     return { text,
-      basis: 'Basis: one row per person in the driver directory (reviewed merges only); licence dates from the '
-        + 'roster, a placeholder date shared by half the roster excluded'
-        + (noDOC ? '; licence dates are not shown to your role, so no licence is judged here.' : '.'),
+      basis: 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.'
+        + (noDOC ? ' Licence dates are not shown to your role, so no licence is judged here.' : ''),
       acts,
-      none: noneOf([noDOC || expired ? null : 'no licence has expired', noDOC || notFilled ? null : 'every driver has a licence date',
+      none: noneOf([noDOC || expired ? null : 'no licence on file has expired', noDOC || notFilled ? null : 'every driver has a licence date',
         pending === 0 ? 'no pair of records awaits review' : null]) };
+  },
+
+  /* #top-performers — "Who brought in the most in the last whole week?"
+     data (topearners.js): { week: {n, span, text}, latest, money, hidden,
+     top: {name, rate}, perDay, change (%), prevWeek, open: [days] or null,
+     ranked, rest }, or { none } where no whole week is on record. */
+  'top-performers'(d = {}, ctx) {
+    if (d.none) return absent('No whole week is on record yet.');
+    if (!d.week) return absent('The week could not be read.');
+    const unit = d.money ? 'Net Revenue per day worked' : 'bookings per day worked';
+    const act$ = [];
+    const when = `the week of ${d.week.span}`;
+    const chg = num(d.change);
+    const move = chg == null || !d.prevWeek ? '' : Math.abs(chg) < 0.05 ? `, the same as in ${d.prevWeek}`
+      : `, ${fmt(Math.abs(chg), 1)}% ${chg > 0 ? 'above' : 'below'} ${d.prevWeek}`;
+    const text = !d.top ? `Nobody worked enough of ${when} to be ranked.`
+      : `${d.top.name} ${d.money ? 'brought in the most' : 'took the most bookings'} in ${when}: ${d.top.rate} ${unit}.`
+        + (d.perDay ? ` The fleet average was ${d.perDay}${move}.` : '');
+    if (d.open?.length) act$.push(act(`${C(d.open.length, 'day')} of this week ${d.open.length === 1 ? 'has' : 'have'} not settled, so these figures can still change`, ctx.href('coverage')));
+    if (num(d.rest)) act$.push(act(`${C(d.rest, 'driver')} worked too little of the week to be ranked: see why`, ctx.href('top-performers', d.week.monday), 'perf-out'));
+    act$.push(act('See who is below target', ctx.href('low-performers')));
+    return { text,
+      basis: d.money ? 'Basis: each driver’s Net Revenue from Monday to Sunday over the days they worked, the same figure as on Drivers. Ranking needs 4 days and 15 bookings.'
+        : `Basis: bookings from Monday to Sunday over the days worked, because ${d.hidden ? 'money is not shown to your role' : d.why || 'no fare is on record for this week'}. Ranking needs 4 days and 15 bookings.`,
+      acts: act$ };
+  },
+
+  /* #performance — "What did the fleet do this week, and who is off their own
+     normal?" data (performance.js): { name: {text, span}, grain, running,
+     soFar, last, prev (span), drivers, trips, gross, tripsChange, grossChange
+     (%), moved (sentence), down, up, complete, beforeComplete (true, false or
+     null where it is not known) }, { none } or { err }. */
+  performance(d = {}, ctx) {
+    if (d.err) return absent(`The page could not be read: ${d.err}.`);
+    if (d.none) return absent(`Nobody accepted a booking in ${d.name?.span || 'this period'}.`);
+    const move = (v, what) => (num(v) == null ? null : Math.abs(v) < 0.05 ? `the same ${what}` : `${fmt(Math.abs(v), 1)}% ${v > 0 ? 'more' : what === 'trips' ? 'fewer' : 'less'} ${what}`);
+    const t = move(d.tripsChange, 'trips'), g = move(d.grossChange, 'Gross Revenue');
+    const than = [t, g].some((x) => x && !/^the same/.test(x)) ? 'than' : 'as';
+    const which = d.running ? `so far in ${d.name.span} (${d.soFar})` : d.last ? `in the last complete ${d.grain}, ${d.name.span}` : `in ${d.name.span}`;
+    const text = `${C(d.drivers, 'driver')} completed ${C(d.trips, 'trip')} ${which}`
+      + `${d.prev && (t || g) ? `: ${[t, g].filter(Boolean).join(' and ')} ${than} in ${d.prev}` : ''}.${d.moved ? ` ${d.moved}` : ''}`;
+    const acts = [];
+    if (d.complete === false) acts.push(act(`This ${d.grain} is not fully collected: see what is missing`, ctx.href('performance'), 'perf-collected'));
+    else if (!d.running && d.prev && d.beforeComplete === false) acts.push(act(`The ${d.grain} before is not fully collected, so the change can mislead`, ctx.href('performance'), 'perf-collected'));
+    if (!d.running && d.down) acts.push(act(`${C(d.down, 'driver')} well below their normal: see why, then ask them`, ctx.href('performance'), 'perf-movers'));
+    if (!d.running && d.up) acts.push(act(`${C(d.up, 'driver')} well above their normal: see what changed`, ctx.href('performance'), 'perf-movers'));
+    return { text, basis: `Basis: completed trips and the fares charged for them before platform commission, ${d.grain === 'month' ? 'whole months' : 'Monday to Sunday'}, Dubai time; both fleets, every platform.`,
+      acts, none: d.running || d.complete == null || !d.moved ? undefined : 'Nothing to act on: every platform delivered and nobody is outside their normal range.' };
+  },
+
+  /* #driver-category — "Who is each driver to the company, and which tier did
+     they reach last month?" d: { tab: 'categories', days, hidden (bookings are
+     not this reader's), recent, todo, people, unset, sets (null: not read),
+     month, tiered, driving, live, owes (null: not shown) }, { tab: 'tiers',
+     month, A, B, C, no, people, unset, oneReason, sets, todo, days, final,
+     finalOn }, { none } or { err }. */
+  'driver-category'(d, ctx) {
+    const at = (p, s) => ctx.href('driver-category', p, s);
+    if (d.err) return { absent: `${d.tab === 'tiers' ? 'The tiers' : 'The categories'} could not be read: ${d.err}.`, acts: [] };
+    if (d.withheld) return { absent: `Your role does not see drivers, so the tiers for ${d.month} are not shown.`, acts: [] };
+    if (d.none) return { absent: d.none, acts: [] };
+    if (d.tab === 'tiers') {
+      const some = d.A + d.B + d.C;
+      const why = [d.unset === d.no && d.no ? 'no category is set' : null, d.sets === 0 ? 'no threshold is in force' : null].filter(Boolean);
+      const acts = [];
+      if (d.sets === 0) acts.push(act(`Add a threshold set for ${d.month}`, ctx.href('driver-category', 'tiers'), 'tier-add'));
+      if (d.todo) acts.push(act(`Set a category for ${C(d.todo, 'driver')} who drove in the last ${F(d.days)} days`, at('all', 'not_set')));
+      return { text: some ? `${d.month}: ${C(d.A, 'driver')} in Tier A, ${F(d.B)} in Tier B and ${F(d.C)} in Tier C. ${F(d.no)} ${plural(d.no, 'has', 'have')} no tier.`
+        : `Nobody has a tier for ${d.month}${why.length ? `: ${why.join(' and ')}` : d.oneReason ? `: ${d.oneReason}` : ''}.`,
+      basis: `Basis: each driver's revenue for the month after platform commission, against the thresholds in force. ${!d.final ? `Provisional until ${d.finalOn}.` : some ? `Final since ${d.finalOn}.` : 'A tier given now is final.'}`,
+      acts, none: some && !d.no ? 'Nothing to act on: every driver has a tier.' : undefined };
+    }
+    const acts = [];
+    if (d.todo) acts.push(act(`Set a category for ${C(d.todo, 'driver')}`, at('all', 'not_set'), 'dcat-people'));
+    if (d.driving) acts.push(act(`${C(d.driving, 'cancelled driver')} still ${plural(d.driving, 'drives', 'drive')}: stop their accounts`, at('all', 'drove_after')));
+    if (d.live) acts.push(act(`${C(d.live, 'cancelled driver')} ${plural(d.live, 'has', 'have')} an account or a car still live`, at('all', 'still_live')));
+    if (d.owes) acts.push(act(`${C(d.owes, 'cancelled driver')} still ${plural(d.owes, 'owes', 'owe')} advances`, at('all', 'owes')));
+    if (d.sets === 0) acts.push(act(`Add tier thresholds: none is in force for ${d.month}`, at('tiers')));
+    const set = d.recent - d.todo;
+    const text = d.hidden ? `${F(d.people - d.unset)} of ${C(d.people, 'person', 'people')} have a category; ${F(d.unset)} do not. Who of them drives is not shown to your role.`
+      : !d.recent ? `Nobody drove in the last ${F(d.days)} days, so nobody needs a category now.`
+        : !set ? `Nobody has a category yet: ${C(d.todo, 'driver')} who drove in the last ${F(d.days)} days ${plural(d.todo, 'needs', 'need')} one before any tier can be worked out.`
+          : d.todo ? `${F(d.todo)} of ${C(d.recent, 'driver')} who drove in the last ${F(d.days)} days still ${plural(d.todo, 'needs', 'need')} a category.`
+            : `Every one of the ${C(d.recent, 'driver')} who drove in the last ${F(d.days)} days has a category.`;
+    /* Only the checks this reader was given. */
+    const seen = [d.hidden ? null : 'every driver has a category', d.driving === 0 ? 'no cancelled driver drives' : null, d.live === 0 ? 'none has a live account or car' : null,
+      d.owes === 0 ? 'none has a recorded debt' : null].filter(Boolean);
+    return { text, basis: 'Basis: every person record except the company\u2019s own accounts. HR, the Operations manager or the Owner set the category.', acts: acts.slice(0, 3),
+      none: seen.length ? `Nothing to act on: ${seen.join(', ')}.` : undefined };
   },
 
   /* #vehicles — "Which cars are not working?"
@@ -383,6 +486,8 @@ export const RULES = {
     const still = membersOf('vehicles-still', rows).length;
     const stale = membersOf('vehicles-stale', rows).length;
     const docs = membersOf('vehicles-docs-due', rows).length;
+    /* A car with no tracker is not a tracker that is reporting. */
+    const blind = cars.filter((r) => !r.last_fix).length;
     const earning = cars.length - moved - still;
     const idle = [moved ? `${F(moved)} moved without one` : null, still ? `${F(still)} did not move at all` : null].filter(Boolean);
     const text = idle.length
@@ -391,11 +496,12 @@ export const RULES = {
     const acts = [];
     if (moved) acts.push(act(`${C(moved, 'car')} moved with nothing paying for it — review ${moved === 1 ? 'its' : 'their'} journeys`, ctx.href('cohort', 'vehicles-moved-no-booking')));
     if (still) acts.push(act(`${C(still, 'car')} did not move at all — find ${still === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-still')));
-    if (stale) acts.push(act(`${C(stale, 'tracker')} ${stale === 1 ? 'has' : 'have'} gone quiet — check ${stale === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-stale')));
-    if (docs) acts.push(act(`${C(docs, 'car')} ${docs === 1 ? 'has' : 'have'} a document expiring within 30 days`, ctx.href('cohort', 'vehicles-docs-due')));
+    if (stale) acts.push(act(`${C(stale, 'tracker')} silent over 24 hours — check ${stale === 1 ? 'it' : 'them'}`, ctx.href('cohort', 'vehicles-stale')));
+    if (docs) acts.push(act(`${C(docs, 'car')} ${docs === 1 ? 'has' : 'have'} a document that expired or expires within 30 days`, ctx.href('cohort', 'vehicles-docs-due')));
     return { text,
-      basis: 'Basis: every plate with a VIN in the vehicle directory, over the window; a plate with no VIN is set aside, not counted.',
-      acts, none: 'Nothing to act on: every car took a booking, every tracker is reporting and no document is due.' };
+      basis: 'Basis: the cars in service, which is every plate with a VIN. A plate with no VIN is in Register clean-up and is not counted.',
+      acts, none: `Nothing to act on: every car took a booking, ${!blind ? 'every tracker is reporting' : blind === cars.length ? 'no car has a tracker reading to check'
+        : `no tracker is silent (${C(blind, 'car')} ${blind === 1 ? 'has' : 'have'} none)`} and no document is due.` };
   },
 
   /* #unauthorized — "Did cars move with no booking behind them, and what did it cost?"
@@ -536,7 +642,7 @@ export const RULES = {
   /* #low-performers — "Who is below target, by how much, and why?"
      data: { v: the list endpoint's answer (lowperf.js listUrl), hotelWord: the
      page's own words for its hotel setting (lowperf.js HOTEL_WORD) } */
-  'low-performers'({ v, hotelWord = null } = {}, ctx) {
+  'low-performers'({ v, hotelWord = null, span: said = null } = {}, ctx) {
     if (!v || v._err) return absent(failed('The list', v?._err));
     if (v.why) return absent(v.why);
     const rows = v.rows || [];
@@ -547,19 +653,22 @@ export const RULES = {
     const earned = scoped ? sum('gross') : num(t.below_gross);
     const days = C(v.counted_days, 'day');
     const n = rows.length;
-    const span = v.from === v.to ? dayLabel(v.from) : `${dayLabel(v.from)} – ${dayLabel(v.to)}`;
-    const basis = `Basis: each active driver’s gross against their own daily target, ${span}, `
+    const span = `over ${said || `${dayLabel(v.from)} – ${dayLabel(v.to)}`}`;
+    const hid = [[num(t.hidden_hotel_only), 'hotel-only'], [num(t.hidden_mostly_hotel), 'mostly-hotel']].filter(([x]) => x)
+      .map(([x, w]) => `${F(x)} ${w} ${x === 1 ? 'driver' : 'drivers'}`).join(' and ');
+    const basis = `Basis: each driver’s Gross Revenue, before commission, against their own Gross Revenue target, ${days} counted, `
       + `${v.fleet ? sourceLabel(v.fleet) : 'both fleets'}${hotelWord ? `; ${hotelWord.toLowerCase()}` : ''}.`;
-    if (!n) return { text: `Nobody is below target over the ${days} counted.`, basis, acts: [], none: 'Nothing to act on: nobody is below target.' };
+    if (!n) return { text: `Nobody is below their Gross Revenue target ${span}${hid ? ` (${hid} not counted)` : ''}.`, basis, acts: [], none: 'Nothing to act on: nobody is below target.' };
+    const short = asked == null || earned == null ? null : Math.max(0, asked - earned);
     const text = `${scoped || num(t.population) == null ? C(n, 'driver') : `${F(n)} of ${C(t.population, 'driver')}`} `
-      + `${n === 1 ? 'is' : 'are'} below target over the ${days} counted`
-      + (asked ? `, earning ${P((100 * earned) / asked, 1)} of what they were asked.` : '.');
+      + `${n === 1 ? 'is' : 'are'} below ${n === 1 ? 'the' : 'their'} Gross Revenue target ${span}${hid ? ` (${hid} not counted)` : ''}.`
+      + (asked && short != null ? ` ${n === 1 ? 'That is' : 'Together they are'} ${money(short)} short, at ${P((100 * earned) / asked, 1)} of target.` : '');
     const acts = [];
     const lt50 = rows.filter((r) => r.band === 'lt50').length;
     const slipping = rows.filter((r) => r.trend?.verdict === 'slipping').length;
     const noCause = num(t.no_cause) || 0;
     if (lt50) acts.push(act(`${C(lt50, 'driver')} ${lt50 === 1 ? 'is' : 'are'} under half of their target — start with them`, ctx.href('low-performers'), 'lp-list'));
-    if (slipping) acts.push(act(`${C(slipping, 'driver')} slipped last week against the week before`, ctx.href('low-performers'), 'lp-weeks'));
+    if (slipping) acts.push(act(`${C(slipping, 'driver')} fell 10 points or more last week`, ctx.href('low-performers'), 'lp-weeks'));
     if (noCause) acts.push(act(`${C(noCause, 'driver')} below target ${noCause === 1 ? 'carries' : 'carry'} no measured cause — ask them why`, ctx.href('low-performers'), 'lp-why'));
     return { text, basis, acts, none: 'Nothing to act on: nobody is under half, nobody slipped, and every gap has a measured cause.' };
   },
@@ -968,35 +1077,38 @@ export const RULES = {
   /* #revenue — "Which channels report money, and which do not?"
      data: /api/revenue — the same verdicts.js revenueVerdict the page uses */
   revenue(d, ctx) {
-    if (!d || !d.totals) return absent('The money by platform did not load.');
-    const t = d.totals;
-    const v = revenueVerdict({ platforms: d.platforms || [], totals: t });
-    if (num(t.accounted) == null) {
-      return absent(`No fare and no payout statement covers ${winPhrase(ctx.win)}, so no money is accounted for${v.bookings ? ` against its ${C(v.bookings, 'booking')}` : ''}.`);
-    }
-    /* Booking counts here are BK (manifest: totals.bookings, platforms[].
-       bookings). A reader who holds revenue but bookings only as totals —
-       the wall screen — gets them null, revenueVerdict then sums nothing,
-       and the first version read "0 of 0 bookings are on a channel whose
-       money we hold". The money is said; the counts are said to be withheld,
-       and no channel is judged by bookings it cannot see. */
-    const noBK = withheld(ctx, 'BK', d);
-    const text = noBK
-      ? `${M(t.accounted)} is accounted for ${winPhrase(ctx.win)}; how many bookings that covers is not shown to your role.`
-      : `${M(t.accounted)} is accounted for ${winPhrase(ctx.win)}: ${F(num(t.accounted_bookings) || 0)} of `
-        + `${C(v.bookings, 'booking')} ${num(t.accounted_bookings) === 1 ? 'is' : 'are'} on a channel whose money we hold`
-        + (num(t.priced_bookings) != null ? `, ${F(t.priced_bookings)} with a fare on the trip itself.` : '.');
-    const names = (rows) => rows.map((r) => sourceLabel(r.platform)).join(', ');
+    if (!d || !d.totals) return absent('The revenue by platform did not load.');
+    const inc = d.income, S = d.sums || {};
+    if (!inc) return absent(`Net Revenue is not shown: ${S.net_why || 'the Income Statement did not load'}.`);
+    const net = num(S.net);
+    if (net == null) return absent(`Net Revenue ${winPhrase(ctx.win)} is not measured: ${S.net_why || 'no fare is on record'}.`);
+    const by = inc.by_platform || [];
+    if (!by.length) return absent(`No platform reports a fare ${winPhrase(ctx.win)}, so there is no Net Revenue to show.`);
+    const names = (rows) => andList(rows.map((r) => sourceLabel(r.platform)));
+    const where = [num(S.settled) != null ? `${M(S.settled)} is settled to the bank` : null,
+      num(S.owed) != null ? `${M(S.owed)} is still owed` : null].filter(Boolean);
+    const text = `Net Revenue is ${M(net)} from ${C(by.length, 'platform')} ${winPhrase(ctx.win)}${where.length ? `: ${where.join(' and ')}` : ''}.`;
+    /* The box lists real gaps. It said "Nothing to act on" on dates for which
+       the page itself called two commissions missing (audit, 2026-12-19).
+       Booking counts are BK: a reader without them is not told a platform has
+       "0 bookings", the platform is not judged. */
+    const v = revenueVerdict({ platforms: d.platforms || [], totals: d.totals });
     const acts = [];
     if (v.dark.length) {
-      acts.push(act(`${names(v.dark)} ${v.dark.length === 1 ? 'reports' : 'report'} ${C(v.darkBookings, 'booking')} and no money anywhere — see what ${v.dark.length === 1 ? 'it sends' : 'they send'}`, ctx.href('providers')));
+      acts.push(act(`${names(v.dark)}: ${C(v.darkBookings, 'booking')} with no fare and no statement, so ${v.dark.length === 1 ? 'its' : 'their'} money is not in Net Revenue. See why`, ctx.href('sources')));
     }
-    if (v.payoutOnly.length) {
-      acts.push(act(`${names(v.payoutOnly)}: no fare on the trip, money only in the weekly statement — check it against the bank`, ctx.href('reconcile')));
-    }
+    const noFee = by.filter((b) => b.net_revenue == null);
+    if (noFee.length) acts.push(act(`${names(noFee)}: the commission is not measured for these dates`, ctx.href('sources')));
+    for (const f of (d.where?.flags || []).filter((x) => x.key === 'overdue')) acts.push(act(f.text, ctx.href('where')));
+    const silent = d.silent_platforms || [];
+    if (silent.length) acts.push(act(`${names(silent)} ${silent.length === 1 ? 'is' : 'are'} set up and returned no booking. See why`, ctx.href('sources')));
+    const hotel = (d.where?.platform_places || []).find((x) => x.platform === 'hotel');
+    if (num(hotel?.owed) > 0) acts.push(act(`Hotels owe ${M(hotel.owed)} for these dates. Record a payment when one arrives`, ctx.href('where')));
+    for (const b of by) if (b.tips_tolls_at_least_reason) acts.push(act(`${sourceLabel(b.platform)}: tips and tolls are counted on part of its trips only`, ctx.href('income')));
     return { text,
-      basis: `Basis: every fare and payout statement on record for the window (${scopeWords(ctx)}); a booking on a channel that files neither is counted, with no money.`,
-      acts, none: noBK ? null : 'Nothing to act on: every channel with work reports money, and each carries a fare on the trip.' };
+      basis: `Basis: Gross Revenue less Platform Commission, plus tips, tolls and refunds, the same way for every platform (${scopeWords(ctx)}).`,
+      acts, none: withheld(ctx, 'BK', d) || !d.where ? null
+        : 'Nothing to act on: every platform with bookings reports its fares, its commission is measured, and no payment is late.' };
   },
 
   /* #compliance — "Who and what cannot legally work, and what lapses next?"

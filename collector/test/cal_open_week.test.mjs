@@ -162,12 +162,15 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
   check('the phone overview\u2019s Net earnings parts name accounted_derived (the desktop has since CAL-R4)',
     /n\(k\.accounted_derived\)\s*\?/.test(readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8')));
-  check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
+  /* The Revenue page left the mixed basis on 2026-12-25: it reads Net Revenue
+     from the Income Statement, so it has no accounted parts to name. */
+  check('the revenue page has no accounted parts to name: it reads Net Revenue', !/accounted/.test(revSrc.replace(/\/\*[^]*?\*\//g, '')) && /\/api\/finance\/income-statement/.test(revSrc));
   /* "Uber's money, six ways" drew the filled statement_net as "Statement net"
-     beside gross, fees and cash that leave the running week out. */
-  check('…and its "six ways" panel does not print derived money as "Statement net"',
-    /\['statement_net', derived\s*\?/.test(revSrc) && /Number\(u\.open_week_derived\)/.test(revSrc)
-      && /in the net only, worked out from its own fares/.test(revSrc));
+     beside gross, fees and cash that leave the running week out. Its
+     successor takes the open week's money back out and names it apart. */
+  check('…and its Uber statement panel leaves the open week out of the net and names it apart',
+    /r2\(n\(f\.statement_net\) - open\)/.test(revSrc) && /open = n\(f\.open_week_derived\)/.test(revSrc)
+      && /not filed yet and is not in these lines/.test(revSrc));
 }
 const DC = await get(`/api/day?day=${shift(C2[0], 2)}`);
 check('…and a closed day keeps Uber\u2019s statement (75), nothing derived',
@@ -180,13 +183,13 @@ check('/api/trend/monthly moves the running week onto the fill in the month(s) i
 
 /* ── (b) person money: the running week from the person's own trips ──────── */
 console.log('(b) person money values the running week from the trips');
-const E = await get(`/api/economics/drivers?${OPEN}`);
+const E = await get(`/api/economics/drivers?${OPEN}&basis=mixed`);
 const er = (E.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('the people ledger: his trips\u2019 fare less fee, 3 × 75 + 30 = 255, not the tail 25.71',
   near(er.money, 255) && near(er.open_week_from_trips, 255), JSON.stringify({ m: er.money, o: er.open_week_from_trips }));
 check('…and says why no statement stands for those days', /has not filed a statement for this week/.test(E.totals?.open_week_why || ''),
   String(E.totals?.open_week_why));
-const EC = await get(`/api/economics/drivers?${CLOSED}`);
+const EC = await get(`/api/economics/drivers?${CLOSED}&basis=mixed`);
 const ec = (EC.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('…a closed week does not move (525, nothing from trips)', near(ec.money, 525) && ec.open_week_from_trips == null,
   JSON.stringify({ m: ec.money, o: ec.open_week_from_trips }));

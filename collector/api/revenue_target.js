@@ -144,7 +144,7 @@ export const MAX_TARGET = 1e9;
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const pairName = (p) => `${PLATFORM[p.source] || cap(p.source)} · ${cap(p.fleet)}`;
+export const pairName = (p) => `${PLATFORM[p.source] || cap(p.source)} · ${cap(p.fleet)}`;
 
 /* ── calendar arithmetic on Dubai day strings ────────────────────────────── */
 export const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -176,17 +176,36 @@ const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) 
 /* Four reads over the span, each grouped by day, and nothing else: the
    arithmetic below is plain JavaScript over these, so a test can hand it a
    fleet of ten cars without a database. */
-export async function loadFacts(q, from, to) {
-  const [days, cars, people, runs] = await Promise.all([
-    q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day,
+const readDays = (q, from, to, fleet = null) => q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day,
               coalesce(round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2), 0)::float AS fares,
               count(*) FILTER (WHERE n.has_fare)::int AS priced,
               count(*) FILTER (WHERE n.outcome = 'completed' OR n.has_fare)::int AS chargeable,
               count(*) FILTER (WHERE n.outcome = 'completed')::int AS completed,
               count(*)::int AS bookings
          FROM trip_norm n
-        WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking
-        GROUP BY 1`, [from, to]),
+        WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking${fleet ? ' AND n.fleet_id = $3' : ''}
+        GROUP BY 1`, fleet ? [from, to, fleet] : [from, to]);
+const readRuns = (q, from, to) => q(`SELECT source, fleet_id AS fleet, to_char(window_start, 'YYYY-MM-DD') AS ws,
+              to_char(window_end, 'YYYY-MM-DD') AS we, max(finished_at) AS fin
+         FROM collection_run
+        WHERE source = ANY($3::text[]) AND fleet_id IS NOT NULL AND status IN ('ok', 'partial')
+          AND ${TRIP_RUN_SQL}
+          AND finished_at >= $1::date - 14 AND window_end >= $1::date - 1 AND window_start <= $2::date
+        GROUP BY 1, 2, 3, 4`, [from, to, BOOKING_SOURCES]);
+const runsOf = (runs) => runs.map((r) => ({ source: r.source, fleet: r.fleet, ws: r.ws, we: r.we, fin: new Date(r.fin).getTime() }));
+
+/** Only what settledness() asks, for the days [from, to]: the bookings and
+    their fares by day, and what each channel delivered. The two reads
+    loadFacts() makes for it, so a page that asks "is this week fully
+    collected" gets the target page's own answer without its cars and people. */
+export async function loadSettled(q, from, to, fleet = null) {
+  const [days, runs] = await Promise.all([readDays(q, from, to, fleet), readRuns(q, from, to)]);
+  return { days: new Map(days.map((r) => [r.day, r])), runs: runsOf(runs).filter((r) => !fleet || r.fleet === fleet) };
+}
+
+export async function loadFacts(q, from, to) {
+  const [days, cars, people, runs] = await Promise.all([
+    readDays(q, from, to),
     /* Each plate's fares on each day, and whether it EARNED (a fare above
        zero) — the same rows the DISTINCT read gave, plus their sum, so a
        vehicle class's earnings come from the read that already counts its
@@ -208,13 +227,7 @@ export async function loadFacts(q, from, to) {
         WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking
           AND n.outcome = 'completed' AND n.driver_name IS NOT NULL
         GROUP BY 1, 2`, [from, to]),
-    q(`SELECT source, fleet_id AS fleet, to_char(window_start, 'YYYY-MM-DD') AS ws,
-              to_char(window_end, 'YYYY-MM-DD') AS we, max(finished_at) AS fin
-         FROM collection_run
-        WHERE source = ANY($3::text[]) AND fleet_id IS NOT NULL AND status IN ('ok', 'partial')
-          AND ${TRIP_RUN_SQL}
-          AND finished_at >= $1::date - 14 AND window_end >= $1::date - 1 AND window_start <= $2::date
-        GROUP BY 1, 2, 3, 4`, [from, to, BOOKING_SOURCES]),
+    readRuns(q, from, to),
   ]);
   const byDay = new Map(days.map((r) => [r.day, r]));
   const carDays = new Map();
@@ -238,7 +251,7 @@ export async function loadFacts(q, from, to) {
   }
   return {
     from, to, days: byDay, carDays, personDays, plateFares, personCar,
-    runs: runs.map((r) => ({ source: r.source, fleet: r.fleet, ws: r.ws, we: r.we, fin: new Date(r.fin).getTime() })),
+    runs: runsOf(runs),
   };
 }
 
@@ -277,7 +290,7 @@ export function settledness(facts, day) {
     why.push(`only ${(Math.floor(coverage * 10) / 10).toFixed(1)}% of ${shortDay(day)}’s bookings carry a fare yet `
       + '— Uber publishes fares hours after the ride, sometimes most of a day later, and they are fetched every hour');
   }
-  return { settled: !why.length, missing, coverage: r2(coverage), why: why.length ? `${cap(why.join('; '))}.` : null };
+  return { settled: !why.length, missing, expected: [...expected.values()].map((p) => ({ source: p.source, fleet: p.fleet })), coverage: r2(coverage), why: why.length ? `${cap(why.join('; '))}.` : null };
 }
 
 const jsonOf = (v) => (v == null ? null : typeof v === 'string' ? JSON.parse(v) : v);

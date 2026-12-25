@@ -89,4 +89,28 @@ const panelText = (page) => page.evaluate((sel) => document.querySelector(sel)?.
     (await panelText(page)).includes('could not be read as an .xlsx workbook') && !(await page.$(`${PANEL} table`)));
   await ctx.close();
 }
+/* A SALARY THAT WAS CORRECTED OPENS ITS ROW AGAIN (review of Stage 2,
+   2026-12-25). A corrected entry stays on the register, and this page read any
+   salary entry as "recorded": after a wrong salary was undone its row stayed
+   locked and the right one could not be typed. Proved by taking the
+   corrected_by test out of api/public/salary.js: both checks fail. */
+{
+  const pay = (fixed) => (query, real) => {
+    const mine = { id: 90, person_id: 1, type_code: 'salary', label: 'Salary', book: 'pay', amount: -3000, effective_on: query.from,
+      entered_by: 'ahsan', note: 'wrong month', receipt: { sha256: null, held: false, absent_reason: 'none taken' }, reverses_id: null, corrected_by: fixed ? 91 : null };
+    const undo = { ...mine, id: 91, type_code: 'correction_pay_up', label: 'Correction', amount: 3000, reverses_id: 90, corrected_by: null };
+    return { ...real, entries: fixed ? [undo, mine] : [mine], totals: { ...real.totals, rows: fixed ? 2 : 1, standing: fixed ? 0 : 1, corrections: fixed ? 1 : 0, pay: fixed ? null : -3000 } };
+  };
+  const seen = async (fixed) => {
+    const { ctx, page } = await open('arkiv', 'salary', { fixtures: { '/api/ledger/entries': pay(fixed) } });
+    const o = await page.evaluate(() => ({ locked: [...document.querySelectorAll('td .pill.ok')].filter((x) => x.textContent === 'recorded').length,
+      boxes: document.querySelectorAll('.salcell').length, text: document.body.textContent.replace(/\s+/g, ' ') }));
+    await ctx.close();
+    return o;
+  };
+  const kept = await seen(false), undone = await seen(true);
+  check('a salary that stands locks its row', kept.locked === 1, JSON.stringify({ ...kept, text: 0 }));
+  check('one that was corrected does not: the row takes the right amount', undone.locked === 0 && undone.boxes === kept.boxes + 1, JSON.stringify({ ...undone, text: 0 }));
+  check('…and the page says no wage is on the pay book', /Nothing recorded for/.test(undone.text) && !/2 rows/.test(undone.text));
+}
 await done();
