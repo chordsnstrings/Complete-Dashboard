@@ -48,6 +48,7 @@
 import { readFileSync } from 'node:fs';
 import { answerFor, RULES, winPhrase, scopeWords, num } from '../api/public/answers.js';
 import { ACTS_MAX } from '../api/public/answerline.js';
+import { foundLine, sideOf } from '../api/public/findingwords.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -307,15 +308,21 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 
 /* ── #analyst ── */
 {
-  const r = run('analyst', { confirmed: 83, refuted: 45, immaterial: 80, unsupported: 3, runs: 18, model: 'glm' });
-  check('#analyst: survived, contradicted, too small',
-    r.text === '83 judgements survived the check over 18 passes; 45 were contradicted by the data and 80 were true but too small to act on.', r.text);
+  /* 83 nightly checks are not 83 findings: the line counts each finding once,
+     at its latest check (the route's `distinct`; the audit, Analyst 0). */
+  const f = (metric, direction, more = {}) => ({ dimension: 'platform', segment: 'bolt', metric, direction, verdict: 'confirmed', ...more });
+  const claims = [f('cancel_pct', 'higher'), f('completion_pct', 'higher'), f('avg_km', 'higher'), f('cancel_pct', 'higher', { segment: 'x', not_comparable: 'tracker_in_rest' })];
+  const r = run('analyst', { confirmed: 83, refuted: 45, immaterial: 80, unsupported: 3, runs: 18, nights: 17, model: 'glm',
+    distinct: { confirmed: 3, refuted: 1, immaterial: 4, unsupported: 0, not_comparable: 1 },
+    problems: claims.filter((x) => !x.not_comparable && sideOf(x) === 'problem').length, found: foundLine({ distinct: { confirmed: 3 } }) });
+  check('#analyst: distinct findings, not nightly checks', r.text === '3 findings are confirmed by the data. 1 was rejected and 4 are true but too small to matter.', r.text);
+  check('…the act is the problems alone: a strength and a longer trip are not', r.acts.length === 1 && r.acts[0].text === '1 confirmed problem to review', J(r.acts));
   const failed = run('analyst', { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0, runs: 0,
     last_pass: { outcome: 'failed', finished_at: '2026-11-12T03:10:00Z', error: 'Token Plan usage limit reached' } });
   check('#analyst: the last pass failed → absent with the model’s own error, not "has not run yet"',
-    /could not reach the model .*Token Plan usage limit reached\. Nothing has been judged since\./.test(failed.absent || '') && !/has not run/.test(failed.absent), failed.absent);
-  check('#analyst: no model configured → that reason', /No model is configured/.test(run('analyst', { configured: false }).absent || ''));
-  check('#analyst: never run → that reason', /No analyst pass has run yet/.test(run('analyst', {}).absent || ''));
+    /could not reach the model .*Token Plan usage limit reached\. Nothing has been checked since\./.test(failed.absent || '') && !/has not run/.test(failed.absent), failed.absent);
+  check('#analyst: no model configured → that reason', /No model is set up/.test(run('analyst', { configured: false }).absent || ''));
+  check('#analyst: never run → that reason', /No nightly check has run yet/.test(run('analyst', {}).absent || ''));
 }
 
 /* ── beyond the main pages: #roster, #retention, #revenue, #compliance ── */

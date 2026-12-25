@@ -45,6 +45,7 @@ import { assembleWhere, assembleDriver, incomeStatement as wmIncome, flagsOf as 
 import { sameChannels, yearOnYear } from './src/seasonal.js';
 import { CONTEXT as CITY_CONTEXT } from './src/dubai_tourism.js';
 import { foldEvents } from './src/event_fold.js';
+import { notComparable } from './src/analyst.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -5289,6 +5290,22 @@ app.get('/api/analyst/findings', (req, r) => {
       segment_n: 696, baseline_n: 557, effect: 3.8, effect_pct: 181.0, p_value: null,
       claimed_value: null, why: 'Every approach kilometre is driven with nobody paying.',
       action: 'Stage two cars at the property between 07:00 and 10:00 rather than dispatching from Business Bay.' },
+    { verdict: 'confirmed', claim: 'Bolt platform trips have a higher cancellation rate than all other platforms', dimension: 'platform',
+      verdict_reason: 'cancellation rate for bolt is 51.1% against 9.2% across the other 3,612 trips (p = <0.001)',
+      metric: 'cancel_pct', segment: 'bolt', measured_value: 51.1, baseline_value: 9.2,
+      segment_n: 1068, baseline_n: 3612, effect: 41.9, effect_pct: 455.4, p_value: 0,
+      claimed_value: null, why: 'Half the cars sent to a Bolt rider come back empty.',
+      action: 'Audit Bolt dispatch matching and driver acceptance this week.' },
+    { verdict: 'confirmed', claim: 'Hotel platform trips have a higher completion rate than all other platforms', dimension: 'platform',
+      verdict_reason: 'completion rate for hotel is 99.6% against 88.4% across the other 4,140 trips (p = <0.001)',
+      metric: 'completion_pct', segment: 'hotel', measured_value: 99.6, baseline_value: 88.4,
+      segment_n: 443, baseline_n: 4140, effect: 11.2, effect_pct: 12.7, p_value: 0,
+      claimed_value: null, why: 'Hotel work is the most dependable work the fleet has.', action: 'Put the steadiest drivers on hotel bookings.' },
+    { verdict: 'confirmed', claim: 'Uber platform trips have a higher average trip distance than all others', dimension: 'platform',
+      verdict_reason: 'average trip distance for uber is 14.2km against 12.3km across the other 1,943 records (p = <0.001)',
+      metric: 'avg_km', segment: 'uber', measured_value: 14.2, baseline_value: 12.3, compared_with: null,
+      segment_n: 1600, baseline_n: 1943, effect: 1.9, effect_pct: 15.4, p_value: 0,
+      claimed_value: null, why: 'Longer trips need more range.', action: 'Send long-range cars to Uber.' },
     { verdict: 'refuted', claim: 'Night trips are cancelled more often than the rest of the day',
       verdict_reason: 'cancellation rate for night is 4.1%, lower than the 7.2% elsewhere — the claim says higher',
       metric: 'cancel_pct', segment: 'night', measured_value: 4.1, baseline_value: 7.2,
@@ -5304,16 +5321,29 @@ app.get('/api/analyst/findings', (req, r) => {
       metric: 'avg_fare', segment: 'Black', measured_value: null, baseline_value: null,
       segment_n: 0, baseline_n: 1245, effect: null, effect_pct: null, p_value: null,
       claimed_value: 180, why: 'Tier pricing would be the clearest lever on revenue per kilometre.', action: null },
-  ].map((f, i) => ({ ...f, id: i + 1, run_id: 'an-20260821', dimension: 'settlement',
+  ].map((f, i) => ({ ...f, id: i + 1, run_id: 'an-20260821',
+    dimension: f.dimension || { 'Palm Grand': 'property', night: 'daypart', Friday: 'weekday', Black: 'tier' }[f.segment] || 'settlement',
     unit: f.metric === 'avg_deadhead_km' ? 'km' : f.metric === 'avg_fare' ? 'AED' : '%',
     metric_label: f.metric,
-    direction: f.effect != null && f.effect < 0 ? 'lower' : 'higher', check_kind: 'rate_gap',
+    /* What was CLAIMED: a rejected claim is one whose figures point the other way. */
+    direction: (f.effect != null && f.effect < 0) !== (f.verdict === 'refuted') ? 'lower' : 'higher', check_kind: 'rate_gap',
     model: 'glm-5-2-260617', created_at: new Date().toISOString(),
     window_start: dayISO(30), window_end: dayISO(0) }));
   const want = String(req.query.verdict || 'confirmed').split(',');
-  r.json({ confirmed: 2, refuted: 1, immaterial: 1, unsupported: 1, runs: 3,
+  /* One row a claim, as api/analytics_routes.js groups them: these eight were
+     each checked on some of the 29 nights. */
+  const claims = all.map((f, i) => {
+    const nights = [29, 12, 7, 28, 11, 1, 4, 1][i], ok = f.verdict === 'confirmed', ago = i === 2 ? 6 : 0;
+    const at = (n) => new Date(Date.now() - n * 864e5).toISOString();
+    return { ...f, compared_with: f.compared_with === null ? null : 'bookings', created_at: at(ago),
+      nights_checked: nights, nights_confirmed: ok ? nights : 0, first_confirmed: ok ? at(ago + nights - 1) : null, last_confirmed: ok ? at(ago) : null,
+      measured_min: ok ? +(f.measured_value * 0.97).toFixed(1) : null, measured_max: ok ? +(f.measured_value * 1.02).toFixed(1) : null };
+  }).map((f) => ({ ...f, not_comparable: notComparable(f) }));
+  const distinct = { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0, not_comparable: 0 };
+  claims.forEach((f) => { distinct[f.not_comparable ? 'not_comparable' : f.verdict] += 1; });
+  r.json({ confirmed: 87, refuted: 1, immaterial: 4, unsupported: 1, runs: 29, nights: 29, claims, distinct,
     last_run: new Date().toISOString(), model: 'glm-5-2-260617',
-    findings: all.filter((f) => want.includes(f.verdict)),
+    findings: req.query.view === 'claims' ? [] : all.filter((f) => want.includes(f.verdict)),
     fleet: null,
     /* Whether the model that writes these is configured at all. An empty list
        means "no finding" only when the generator can run; with ARK_API_KEY

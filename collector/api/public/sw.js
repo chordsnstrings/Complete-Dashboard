@@ -123,7 +123,7 @@ const SHELL_FILES = [
      static imports from /m/app.js and fails on any module it does not name. */
   '/tokens.js', '/deposit_core.js', '/today.js', '/onlinetime.js',
   /* The words of the bookings list (m/screens.js, 2026-12-25). */
-  '/terms.js', '/bookingwords.js',
+  '/terms.js', '/bookingwords.js', '/findingwords.js',
   /* m/screens.js imports ../category.js for the driver category badge
      (FIX-STATUS DCT, 2026-12-17). */
   '/category.js',

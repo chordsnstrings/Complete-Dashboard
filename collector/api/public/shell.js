@@ -238,6 +238,7 @@ export const APPLIES_WHY = {
   capacity: 'it fits a rota to demand from every channel, over its own trailing window, and names it',
   map: 'it has its own car-and-day picker',
   segment: 'it is one occupancy segment, addressed by plate and time',
+  analyst: 'each nightly check covers the whole fleet and every channel, over its own last 30 days',
   trip: 'it is one booking, addressed by the provider’s own id',
   feeds: 'it is every car Uber lists as active now, judged on the last day — and under it every car on CABMAN\u2019s list, over the last 7 days',
   /* The first page (./targetpage.js): the month's target is set for the

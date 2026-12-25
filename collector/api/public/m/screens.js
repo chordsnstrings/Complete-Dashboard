@@ -46,6 +46,7 @@ import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortD
 import { focusSwitch } from './focus-m.js';
 import { T } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
+import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
@@ -114,7 +115,7 @@ export function titleFor(view, param) {
        "insights" is the router's word for the page, not the product's. */
     corporate: ['Hotels and companies', 'The hotel channel'],
     credentials: ['Credentials', 'Tested before they are stored'],
-    analyst: ['Automated findings', 'Claims the data was asked to settle'],
+    analyst: ['Automated findings', 'Patterns the data confirms'],
     optimise: ['Where cars wait', 'Where the next trip is'],
     insights: ['Findings', 'Built for a bigger screen'],
     /* The one finding page, which the action list links straight into and
@@ -1512,7 +1513,7 @@ async function more(deck) {
     /* Under Analyse and not under "On the desktop", which is where a view with
        no phone screen goes. It has one now. */
     row({ title: 'Settlements received', sub: 'every transfer a platform made', value: '›', to: href('payouts') }),
-    row({ title: 'Automated findings', sub: 'claims the data was asked to settle', value: '›', to: href('analyst') }),
+    row({ title: 'Automated findings', sub: 'patterns the data confirms', value: '›', to: href('analyst') }),
     /* Low performers (2026-10-19), under the redesign only: the old skin's
        phone draws what it drew before, byte for byte, until the operator
        flips the default (test/phone_classic.test.mjs) — its readers reach the
@@ -2512,63 +2513,53 @@ async function corporate(deck, ctx) {
 /* ── analyst ────────────────────────────────────────────────────────────── */
 async function analyst(deck, ctx) {
   skeleton(deck, 3);
-  const d = await q('/api/analyst/findings').catch(() => null);
+  /* The desktop's own request and words (../findingwords.js): one row a
+     finding at its latest check, whole fleet, the last 30 nights. This screen
+     said "230 of 336 claims held up", which was 28 findings counted nightly. */
+  const d = await api(`/api/analyst/findings?${new URLSearchParams({ ...findingsWindow(), view: 'claims' })}`).catch(() => null);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!d) { failed(deck, new Error('The analyst could not be reached.')); return; }
+  if (!d) { failed(deck, new Error('The findings could not be reached.')); return; }
   if (!d.runs) {
-    empty(deck, 'The analyst has not run yet', 'Nothing has been proposed or tested on this fleet.');
+    empty(deck, 'No nightly check has run yet', d.empty_reason || 'So there is no finding to show.');
     return;
   }
+  const n = d.distinct || {};
+  const like = (d.claims || []).filter((f) => !f.not_comparable), ok = like.filter((f) => f.verdict === 'confirmed');
+  const by = (side) => ok.filter((f) => sideOf(f) === side).sort((a, b) => String(a.unit).localeCompare(String(b.unit)) || Math.abs(b.effect) - Math.abs(a.effect));
+  const problems = by('problem');
   const statement = lede(deck, {
-    claim: `${fmt(d.confirmed)} of ${fmt(d.confirmed + d.refuted + d.immaterial + d.unsupported)} claims held up`,
-    sub: `Across ${fmt(d.runs)} passes. A claim the data refuses is as much of an answer as one it `
-      + 'supports, so the refuted and the immaterial are kept rather than discarded.',
-    tone: d.confirmed ? null : 'warn',
+    claim: foundLine(d),
+    sub: `${problems.length ? `${countOf(problems.length, 'problem')}. ` : ''}Each is measured in the database, over ${countOf(d.nights ?? d.runs, 'night')} of checks.`,
   });
   stats(deck, [
-    { label: 'Confirmed', value: fmt(d.confirmed), tone: 'good' },
-    { label: 'Refuted', value: fmt(d.refuted) },
-    { label: 'Immaterial', value: fmt(d.immaterial) },
-    { label: 'Unsupported', value: fmt(d.unsupported), tone: d.unsupported ? 'warn' : null },
+    { label: 'Confirmed', value: fmt(n.confirmed) },
+    { label: 'Rejected', value: fmt(n.refuted) },
+    { label: 'Too small', value: fmt(n.immaterial) },
+    { label: 'Not checkable', value: fmt(n.unsupported) },
   ]);
   /* 00 heads the statement; the four verdicts stay tiles with no hero (the
      statement's figure is the headline — ruling 7). */
-  deck.insertBefore(secHead('00', 'At a glance', 'every pass the analyst has made'), statement);
-  const found = d.findings || [];
-  if (found.length) {
-    deck.append(el('p', 'm-sec', 'What it found'));
-    found.slice(0, 12).forEach((f) => {
+  deck.insertBefore(secHead('00', 'At a glance', 'the last 30 nights, both fleets'), statement);
+  for (const [title, list] of [['Problems', problems], ['Strengths', by('strength')], ['Other differences', by('other')]]) {
+    if (!list.length) continue;
+    deck.append(el('p', 'm-sec', title));
+    list.forEach((f) => {
       const c = card(null, null);
       c.card.classList.add('m-finding');
-      const b = el('b', null, esc(f.claim || ''));
-      b.style.cssText = 'display:block;font-size:.92rem;line-height:1.35;margin-bottom:5px';
-      const tag = el('span', 'm-chip');
-      tag.textContent = f.verdict || '';
-      tag.style.cssText = 'font-size:.66rem;padding:3px 9px;'
-        + `color:var(--${f.verdict === 'confirmed' ? 'good' : f.verdict === 'refuted' ? 'critical' : 'grey'})`;
-      /* A VERDICT ON A CLAIM IS NOT BETTER OR WORSE, so under the colour law
-         (SPEC L3: green or red means better or worse and nothing else) it is
-         not painted green or red: a refuted claim is an answer, not bad news.
-         The word carries it, in an ink tag — and the inline sizes, which the
-         sheet cannot outrank, are the redesign's classes instead. */
-      b.removeAttribute('style'); b.className = 'ak-claim';
-      tag.removeAttribute('style'); tag.className = 'm-chip ak-verdict';
-      c.body.append(b, tag);
+      c.body.append(el('b', 'ak-claim', esc(findingSentence(f))),
+        el('p', 'm-cap', esc(`${inUnit(f, f.measured_value)} against ${inUnit(f, f.baseline_value)}: ${gapOf(f)}, over ${countOf(f.segment_n, 'booking')}.`)),
+        el('p', 'm-cap', esc(`Last confirmed ${dayMonth(f.last_confirmed)}, on ${countOf(f.nights_confirmed, 'night')} in all.`)));
+      if (f.action) c.body.append(el('p', 'm-cap', `<b>Suggested by the model, not checked:</b> ${esc(f.action)}`));
       deck.append(c.card);
     });
   }
+  const apart = Number(n.not_comparable) || 0;
+  if (apart) deck.append(el('p', 'm-cap', esc(`${countOf(apart, 'more claim', 'more claims')} ${apart === 1 ? 'is' : 'are'} not counted: ${apart === 1 ? 'it sets' : 'they set'} bookings beside something that is not a booking.`)));
   if (d.last_run) {
-    const p = el('p', 'm-cap');
-    p.style.cssText = 'margin:4px 2px 0;text-align:center';
-    /* dtStr, because this one crosses a DAY. last_run
-       2026-09-01T23:10:13.470Z (production /api/analyst/findings, measured) is
-       "Sep 2 03:10" in Dubai and "9/1/2026, 7:10:13 PM" on a New York phone —
-       not a few hours out, the wrong date, telling a reader the analyst had not
-       run today when it had. */
-    p.textContent = `Last pass ${dtStr(d.last_run)}`
-      + (d.model ? ` \u00b7 ${d.model}` : '');
-    deck.append(p);
+    /* dtStr, because this one crosses a DAY: 23:10 UTC is the next day in
+       Dubai (production, measured). */
+    deck.append(el('p', 'm-cap', esc(`Last check ${dtStr(d.last_run)}.`)));
   }
 }
 

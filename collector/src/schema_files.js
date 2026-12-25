@@ -503,4 +503,7 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* What an automated finding was compared with: bookings only, from
+     2026-12-25 (src/analyst.js METRICS). */
+  'schema_v153.sql',
 ];

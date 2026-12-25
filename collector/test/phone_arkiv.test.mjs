@@ -30,7 +30,7 @@
    clock, so a figure on screen can be compared with the answer it came from. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PUB, launch, phonePage, loadFixture } from './phone_harness.mjs';
+import { PUB, launch, phonePage, loadFixture, CLAIMS } from './phone_harness.mjs';
 
 let pass = 0, fail = 0;
 const j = JSON.stringify;
@@ -969,27 +969,27 @@ console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reas
   await q3.close();
 }
 
-console.log('\n4.11 · Analyst: 00, the verdicts as tiles with no hero, and findings whose verdict wears no semantic hue');
+console.log('\n4.11 · Automated findings: 00, the counts as tiles with no hero, then problems before strengths');
 {
-  const d = ans('/api/analyst/findings?period=month&grain=auto');
+  /* Distinct findings, in the desktop's own words (findingwords.js): this
+     screen said "230 of 336 claims held up", 28 findings counted nightly.
+     REVERSION: `d.confirmed` in place of `n.confirmed` fails the second line. */
+  const d = CLAIMS;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('analyst');
   const o = await outline(p.page);
   const m = await p.page.evaluate(() => ({
-    hero: !!document.querySelector('.m-stat.hero'),
-    tags: [...document.querySelectorAll('.m-finding .ak-verdict')].map((t) => ({ w: t.textContent,
-      c: getComputedStyle(t).color, inline: t.getAttribute('style') })),
-    claims: [...document.querySelectorAll('.m-finding .ak-claim')].map((b) => b.textContent),
+    hero: !!document.querySelector('.m-stat.hero'), claim: document.querySelector('.m-lede h2, .m-lede .m-claim, .m-lede')?.textContent || '',
+    claims: [...document.querySelectorAll('.m-finding .ak-claim')].map((b) => b.textContent), text: document.querySelector('.m-deck').innerText,
   }));
-  check('00 heads the statement, then the tiles, then What it found',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'tiles', 'sec:What it found']), o.join(' → '));
-  check('the verdict tiles carry no hero: the statement’s figure is the headline (ruling 7)', !m.hero);
-  const found = (d.findings || []).slice(0, 12);
-  check(`every finding keeps its claim and its verdict word (${found.length})`,
-    m.claims.length === found.length && found.every((f, i) => m.claims[i] === (f.claim || '') && m.tags[i].w === (f.verdict || '')),
-    JSON.stringify(m.tags.slice(0, 3)));
-  check('…and no verdict is painted green or red (a refuted claim is an answer, not bad news)',
-    m.tags.every((t) => t.c === 'rgb(10, 10, 11)' && !t.inline), JSON.stringify(m.tags.slice(0, 3)));
+  check('00 heads the statement, then the tiles, then Problems, then Strengths',
+    JSON.stringify(o.filter((x) => x !== 'ak-applies' && x !== 'card:').slice(0, 5)) === JSON.stringify(['head:At a glance', 'statement', 'tiles', 'sec:Problems', 'sec:Strengths']), o.join(' → '));
+  check('the statement counts distinct findings, and the tiles carry no hero', m.text.includes(`${d.distinct.confirmed} findings are confirmed by the data.`) && !m.hero, m.claim);
+  const ok = d.claims.filter((f) => f.verdict === 'confirmed' && !f.not_comparable);
+  check(`every confirmed finding is one card, in a plain sentence (${ok.length})`, m.claims.length === ok.length
+    && m.claims[0] === 'Bolt bookings are cancelled more often' && !/_pct|p [<=]|segment/.test(m.text), JSON.stringify(m.claims));
+  check('…the gap in points, the advice marked as not checked, the one that is not comparable said', /51\.1% against 9\.2%: \+41\.9 points/.test(m.text)
+    && /Suggested by the model, not checked:/.test(m.text) && /1 more claim is not counted: it sets bookings beside something that is not a booking\./.test(m.text), m.text.slice(0, 600));
   await p.close();
 }
 

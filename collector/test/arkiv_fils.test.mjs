@@ -77,7 +77,7 @@ for (const r of ROUTES.filter((x) => !ONLY || ONLY.includes(x))) {
    so the scan above cannot see #analyst's money cards. A fixture gives the
    confirmed findings an AED metric (synthetic figures) and reads them. */
 if (!ONLY || ONLY.includes('analyst')) {
-  const aedF = (q, real) => ({ ...real, findings: (real.findings || []).map((f) => ({ ...f, unit: 'AED',
+  const aedF = (q, real) => ({ ...real, claims: (real.claims || []).map((f) => ({ ...f, unit: 'AED',
     measured_value: 116, baseline_value: 59.8, effect: 56.2 })) });
   const { ctx, page } = await open('arkiv', 'analyst', { fixtures: { '/api/analyst/findings': aedF } });
   const hits = await scan(page);

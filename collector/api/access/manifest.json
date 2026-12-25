@@ -209,7 +209,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -219,7 +224,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -229,7 +239,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -239,7 +254,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -249,7 +269,12 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
@@ -259,14 +284,21 @@
      "findings[].claim",
      "findings[].why",
      "findings[].action",
-     "findings[].verdict_reason"
+     "findings[].verdict_reason",
+     "claims[].segment",
+     "claims[].claim",
+     "claims[].why",
+     "claims[].action",
+     "claims[].verdict_reason"
     ]
    },
    {
     "class": "BK",
     "paths": [
      "findings[].segment_n",
-     "findings[].baseline_n"
+     "findings[].baseline_n",
+     "claims[].segment_n",
+     "claims[].baseline_n"
     ]
    },
    {
@@ -276,6 +308,7 @@
      "last_pass",
      "empty_reason",
      "runs",
+     "nights",
      "last_run",
      "model"
     ]
@@ -286,7 +319,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/analytics_routes.js:2090-2190 (response at 2155). findings[] = SELECT * FROM analyst_finding (sql/schema_v10.sql:20-50): {id, run_id, window_start, window_end, fleet_id, claim, why, action, check_kind, metric, dimension, segment, direction, claimed_value, measured_value, baseline_value, segment_n, baseline_n, effect, effect_pct, p_value, verdict, verdict_reason, model, created_at}, plus unit a"
+  "notes": "claims[] is one row a claim (dimension, segment, metric, direction) at its latest check, with nights_checked, nights_confirmed, first_confirmed, last_confirmed, measured_min, measured_max, metric_label and not_comparable; distinct{confirmed, refuted, immaterial, unsupported, not_comparable} counts them; view=claims leaves findings[] empty. api/analytics_routes.js:2090-2190 (response at 2155). findings[] = SELECT * FROM analyst_finding (sql/schema_v10.sql:20-50): {id, run_id, window_start, window_end, fleet_id, claim, why, action, check_kind, metric, dimension, segment, direction, claimed_value, measured_value, baseline_value, segment_n, baseline_n, effect, effect_pct, p_value, verdict, verdict_reason, model, created_at}, plus unit a"
  },
  {
   "method": "GET",

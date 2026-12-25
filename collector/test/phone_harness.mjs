@@ -88,6 +88,24 @@ export const keyOf = (u) => { const x = new URL(u); return x.pathname + x.search
 
 export async function launch() { return launchChromium(); }
 
+/* The automated findings, one row a finding (/api/analyst/findings?view=claims).
+   The recording is older than that view (2026-12-25) and its key would move
+   with the clock's dates, so it is answered from here: made-up figures in the
+   route's own shape. Four confirmed, one of them not comparable. */
+const claim = (o) => ({ dimension: 'platform', verdict: 'confirmed', compared_with: 'bookings', not_comparable: null, unit: '%', nights_checked: 7, nights_confirmed: 7,
+  first_confirmed: '2026-09-17T23:10:00Z', last_confirmed: '2026-09-23T23:10:00Z', created_at: '2026-09-23T23:10:00Z', baseline_n: 3612, action: null, ...o });
+export const CLAIMS = {
+  confirmed: 28, refuted: 0, immaterial: 4, unsupported: 0, runs: 7, nights: 7, last_run: '2026-09-23T23:10:00Z', model: 'm', findings: [], configured: true,
+  distinct: { confirmed: 3, refuted: 0, immaterial: 1, unsupported: 0, not_comparable: 1 },
+  claims: [
+    claim({ id: 1, segment: 'hotel', metric: 'completion_pct', direction: 'higher', measured_value: 99.6, baseline_value: 88.4, effect: 11.2, segment_n: 443 }),
+    claim({ id: 2, segment: 'cash', dimension: 'settlement', metric: 'cancel_pct', direction: 'higher', measured_value: 24.2, baseline_value: 8.2, effect: 16, segment_n: 430 }),
+    claim({ id: 3, segment: 'bolt', metric: 'cancel_pct', direction: 'higher', measured_value: 51.1, baseline_value: 9.2, effect: 41.9, segment_n: 1068, action: 'Look at how Bolt sends its bookings.' }),
+    claim({ id: 4, segment: 'uber', metric: 'avg_km', direction: 'higher', unit: 'km', measured_value: 14.2, baseline_value: 12.3, effect: 1.9, segment_n: 1600, compared_with: null, not_comparable: 'tracker_in_rest' }),
+    claim({ id: 5, segment: 'night', dimension: 'daypart', metric: 'cancel_pct', direction: 'higher', verdict: 'immaterial', measured_value: 11, baseline_value: 9.8, effect: 1.2, segment_n: 880, nights_confirmed: 0, last_confirmed: null }),
+  ],
+};
+
 /* One phone page. `answer(key, route)` may be passed to record instead of
    replay (bin/phone-fixture.mjs); otherwise the fixture answers. */
 export async function phonePage(browser, {
@@ -152,6 +170,10 @@ export async function phonePage(browser, {
         if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
           || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
+          return;
+        }
+        if (path === '/api/analyst/findings' && /view=claims/.test(key) && !fixture?.answers?.[key]) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CLAIMS) });
           return;
         }
         const hit = fixture?.answers?.[key];

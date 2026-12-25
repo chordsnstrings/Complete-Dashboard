@@ -1510,20 +1510,17 @@
 :root[data-skin="arkiv"] .cmp-stale::before{content:"";content:"" / "warning: ";display:inline-block;box-sizing:border-box;
   width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:.05em;border:1.5px solid var(--sem-neg)}
 
-/* #analyst: a verdict is not better or worse, so its chip is ink with the
-   tab's glyph; each card names the window and pass that measured it; a
-   value the database could not measure says so in the value slot; a claim's
-   earlier judgements fold beneath it, each a full card. */
-:root[data-skin="arkiv"] .an-chip{background:var(--w-ink);color:var(--ink);gap:6px}
-:root[data-skin="arkiv"] .an-when{font-family:var(--mono);font-size:var(--t2);letter-spacing:.06em;
-  color:var(--grey);margin:4px 0 0}
-:root[data-skin="arkiv"] .an-na{font-family:var(--sans);font-size:var(--t5);font-weight:600;color:var(--ink-2)}
-:root[data-skin="arkiv"] .an-claim+.an-claim{margin-top:18px}
-:root[data-skin="arkiv"] .an-times{margin:6px 0 0}
-:root[data-skin="arkiv"] .an-older{margin-top:6px}
-:root[data-skin="arkiv"] .an-older>summary{cursor:pointer;font-family:var(--mono);font-size:var(--t2);
-  letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);padding:6px 0}
-:root[data-skin="arkiv"] .an-older .finding{margin-top:10px;padding-left:14px;border-left:1px solid var(--hair)}
+/* #analyst: a finding's name in a table is a button that opens it in full
+   below, drawn as the link it reads as; the folded findings sit close, as the
+   list they are. */
+:root[data-skin="arkiv"] .an-open{appearance:none;background:none;border:0;border-radius:0;padding:0;font:inherit;color:inherit;text-align:left;
+  cursor:pointer;text-decoration:underline;text-decoration-color:var(--grey-2);text-decoration-thickness:1px;text-underline-offset:4px}
+:root[data-skin="arkiv"] .an-open:hover{text-decoration-color:var(--ink)}
+:root[data-skin="arkiv"] .fold.an-one{margin-top:0;padding:10px 0}
+:root[data-skin="arkiv"] .an-one>.acx-dl{margin:10px 0 0}
+/* Between a phone's cards and a wide table the name fell to a word a line. */
+@media (min-width:641px){:root[data-skin="arkiv"] .an-open{min-width:190px}}
+@media (max-width:640px){:root[data-skin="arkiv"] .an-open{min-height:44px}:root[data-skin="arkiv"] .an-one>summary{padding:10px 0}}
 
 /* #revenue: Money by channel's Basis and Why as a full-width second line
    under each channel's row. On a phone the table scrolls sideways and the

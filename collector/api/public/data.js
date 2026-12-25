@@ -571,6 +571,11 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      platform and an id and nothing else — a range, a channel or a fleet
      control above it would govern nothing, and would ride along into every
      link leaving the page. */
+  /* #analyst (2026-12-25): each nightly check covers the whole fleet, every
+     channel, over its own last 30 days. The chips narrowed nothing (a chosen
+     fleet emptied the page: no check is made for one fleet) and the range
+     chose which nights' checks to list, not what they measured. */
+  'analyst',
   'compliance', 'forecast', 'retention', 'capacity', 'map', 'segment', 'trip',
   /* #feeds is every car Uber lists as active NOW, judged on readings in the
      last day. /api/vehicles/feeds takes no window, no platform (it is Uber's

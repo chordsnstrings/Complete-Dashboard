@@ -442,7 +442,7 @@ const VIEWS = [
   { id: 'forecast', label: 'Forecast', ic: '◠', sec: 'Operations', sub: 'Expected trips for next month, day by day, and how uncertain each day is' },
   { id: 'capacity', label: 'Driver cover', ic: '◫', sec: 'Operations', sub: 'Which hours next month need more drivers than the rota covers today' },
   { id: 'causes', label: 'Why bookings changed', ic: '◔', sec: 'Operations', sub: 'Sharp changes from month to month, split into more or fewer drivers and more or less work for each' },
-  { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Claims the model made, checked against the database, with the numbers behind each' },
+  { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Patterns a model finds in the bookings each night, and which of them the data confirms' },
   /* ── Records and set-up ──────────────────────────────────────────────── */
   { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'The HR system’s driver export — every person’s passport, Emirates ID, licence, visa and RTA permit expiry, and the upload that brings a new export in' },
   { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Records the roster proves belong to the same driver, and the evidence for each' },
