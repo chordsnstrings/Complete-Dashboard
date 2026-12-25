@@ -65,7 +65,7 @@ export const lead = (host, o) => { const v = verdict(host, o); const x = v.query
 export const byHow = (v) => `${v > 0 ? '+' : ''}${aed(v)}`;
 
 /** The page while pay by driver is not shown: why, what will be here, the rules. */
-export async function closedPage(root, { band, vHost, tilesHost }, d, { title, shows, still = null }) {
+export async function closedPage(root, { band, vHost, tilesHost }, d, { title, shows, still = null, steps = true }) {
   tilesHost.innerHTML = '';
   lead(vHost, { claim: `${title} is built and not shown yet.`, sub: d.why });
   const w = panel('What is waiting', null, 'pay-closed'); root.append(w.panel);
@@ -73,7 +73,8 @@ export async function closedPage(root, { band, vHost, tilesHost }, d, { title, s
   w.body.append(el('p', 'cap', 'When it opens, this page shows:'));
   const ul = el('ul', 'c-checks'); ul.innerHTML = shows.map((t) => `<li data-fx="keep">${esc(t)}</li>`).join(''); w.body.append(ul);
   if (still) w.body.append(mustRead(still, 'depnote'));
-  let r = null; try { r = await read('/api/pay/rules'); } catch (e) { if (e?.name !== 'WithheldError') band.append(note(`The pay rules could not be read: ${e.message}`, 'warn')); }
+  /* `steps: false` on a page that does not go by the shares (Stage 10). */
+  let r = null; if (steps) try { r = await read('/api/pay/rules'); } catch (e) { if (e?.name !== 'WithheldError') band.append(note(`The pay rules could not be read: ${e.message}`, 'warn')); }
   if (!root.isConnected) return;
   const v = r?.versions.find((x) => x.id === r.in_force);
   if (v) {
@@ -81,7 +82,7 @@ export async function closedPage(root, { band, vHost, tilesHost }, d, { title, s
     p.body.append(stepsTable(v.steps), linesOf(v.lines, (l) => !/^step/.test(l.key)));
     p.body.append(el('p', 'cap', `<a class="lnk" href="${href('pay-rules')}">Pay rules, and how they change</a>`));
   }
-  pageFoot({ basis: 'No name and no amount of any driver is sent to this page while it is closed.', colophon: ['Pay rules only'] }, root);
+  pageFoot({ basis: 'No name and no amount of any driver is sent to this page while it is closed.', colophon: [steps ? 'Pay rules only' : 'Closed'] }, root);
 }
 const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthWords = (m) => (m ? `${NAMES[Number(String(m).slice(5, 7)) - 1]} ${String(m).slice(0, 4)}` : '');

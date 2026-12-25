@@ -25,7 +25,7 @@ export async function renderContracts(root) {
   const who = /^\d{1,9}$/.test(asked().get('person') || '') ? asked().get('person') : null;
   const at = await begin(root, `/api/pay/contracts${who ? `?person=${who}` : ''}`, 'What is on file'); if (!at) return;
   const { vHost, tilesHost, d } = at;
-  if (d.shown === false) { await closedPage(root, at, d, { title: 'Contracts', shows: ['The day each driver joined, his basic wage and the leave he had left', 'The last four of his worker number and of his bank account', 'What is missing for whom, and the form to type it'] }); return; }
+  if (d.shown === false) { await closedPage(root, at, d, { title: 'Contracts', steps: false, shows: ['The day each driver joined, his basic wage and the leave he had left', 'The last four of his worker number and of his bank account', 'What is missing for whom, and the form to type it'] }); return; }
   const redraw = again(() => renderContracts(root), root); const here = d.people.filter((p) => !p.left); const lack = here.filter((p) => p.missing.length); const count = (k) => here.filter((p) => p.missing.includes(k)).length;
   const top = d.kinds.filter((k) => here.some((p) => p.missing.includes(k.code))).map((k) => ({ ...k, n: count(k.code) })).sort((a, b) => b.n - a.n)[0];
   lead(vHost, { claim: !here.length ? 'No driver is on the company\u2019s plans yet.' : !lack.length ? `Everything is on file for all ${countOf(here.length, 'driver')}.` : `Something is missing for ${fmt(lack.length)} of ${countOf(here.length, 'driver')}.`,

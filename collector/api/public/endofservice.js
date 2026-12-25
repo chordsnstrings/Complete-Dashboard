@@ -33,7 +33,7 @@ export async function renderEndOfService(root, param = null) {
   const tab = TABS.some(([k]) => k === param) ? param : 'build'; const tabs = tabBar(TABS.map(([id, label]) => ({ id, label })), tab, (id) => href('end-of-service', id === 'build' ? null : id));
   const at = await begin(root, tab === 'rules' ? '/api/pay/work-rules' : '/api/pay/service', 'End of service'); if (!at) return; const redraw = again(() => renderEndOfService(root, param), root);
   if (tab === 'rules') { rules(root, at, tabs, redraw); return; }
-  if (at.d.shown === false) { root.append(tabs); await closedPage(root, at, at.d, { title: T.END_OF_SERVICE, shows: ['What each driver would be owed if he left today, and what is missing for whom', 'Each month\u2019s cost, as one total in the cost book', 'What a driver who left is owed, and what he was paid'], still: `The rules of the law it goes by name nobody, and <a class="lnk" href="${href('end-of-service', 'rules')}">can be read now</a>.` }); return; }
+  if (at.d.shown === false) { root.append(tabs); await closedPage(root, at, at.d, { title: T.END_OF_SERVICE, steps: false, shows: ['What each driver would be owed if he left today, and what is missing for whom', 'Each month\u2019s cost, as one total in the cost book', 'What a driver who left is owed, and what he was paid'], still: `The rules of the law it goes by name nobody, and <a class="lnk" href="${href('end-of-service', 'rules')}">can be read now</a>.` }); return; }
   (tab === 'left' ? left : build)(root, at, tabs, redraw);
 }
 
