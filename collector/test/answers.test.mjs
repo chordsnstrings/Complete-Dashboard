@@ -172,7 +172,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const nov = run('unauthorized', { sum: { totals: { segments: 10, unauthorized: 3, unauth_km: 20 }, value: { forgone_aed: null, basis: 'No fare rate is set.' } } });
   check('…no rate → revenue forgone named as not valued, with the server’s reason — never AED 0.00',
     /lost revenue is not estimated: No fare rate is set\.$/.test(nov.text) && !/AED 0\.00/.test(nov.text), nov.text);
-  check('#unauthorized: no journey examined → absent', /No telematics journey was examined this month/.test(run('unauthorized', { sum: { totals: { segments: 0 } } }).absent || ''));
+  check('#unauthorized: no journey examined → absent', /No seat sensor recorded a journey this month/.test(run('unauthorized', { sum: { totals: { segments: 0 } } }).absent || ''));
   check('#unauthorized: no summary → absent', run('unauthorized', {}).absent === 'The unauthorized-trip summary did not load.');
 }
 

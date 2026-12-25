@@ -357,15 +357,16 @@ function drawHealth(host, S, sensors) {
     if (total > rows.length) host.append(el('p', 'cap', `${fmt(rows.length)} of ${fmt(total)} cars: the faults first, then the readings furthest from normal.`));
   };
   const share = { label: '“Passenger”', key: 'pct', num: true, render: (r) => (r.pct == null ? '<span class="ent-off" title="no reading in this period">—</span>' : `${fmt(r.pct, 1)}%`) };
-  const rest = S.cab.concat(S.live).some((r) => r.unauthorized) ? [{ label: 'Trips resting on it', key: 'unauthorized', num: true, render: doubtLast }] : [];
+  /* Only on the table that has one: a column empty in every row says nothing. */
+  const rest = (list) => (list.some((r) => r.unauthorized) ? [{ label: 'Trips resting on it', key: 'unauthorized', num: true, render: doubtLast }] : []);
   const doubtful = pct == null ? '' : ` In doubt when more than ${fmt(pct)}% of them say “passenger”.`;
   part('CABMAN seat pad', `A fault when at least ${FIX_FLOOR} readings came in and none says “passenger”.${doubtful}`, S.cab, [
-    share, { label: 'Readings', key: 'total_fixes', num: true }, { label: 'That say “passenger”', key: 'occupied_fixes', num: true }, ...rest], 'cabman',
+    share, { label: 'Readings', key: 'total_fixes', num: true }, { label: 'That say “passenger”', key: 'occupied_fixes', num: true }, ...rest(S.cab)], 'cabman',
   sensors?.by_source?.cabman?.total ?? S.cab.length);
   if (!sensors?.by_source) return;
   part('FMS live seat count', `A fault when the car had bookings and no reading says “passenger”.${doubtful}`, S.live, [
     share, { label: 'Readings', key: 'counted_fixes', num: true }, { label: 'That say “passenger”', key: 'occupied_fixes', num: true },
-    { label: 'Bookings', key: 'bookings', num: true }, ...rest], 'live', sensors.by_source.fms_live?.total ?? S.live.length);
+    { label: 'Bookings', key: 'bookings', num: true }, ...rest(S.live)], 'live', sensors.by_source.fms_live?.total ?? S.live.length);
   part('FMS trip seat count', 'A fault when the car had bookings and FMS wrote no trip with a seat count.', S.trip, [
     { label: 'Trips with a seat count', key: 'journeys', num: true }, { label: 'Live readings', key: 'live_fixes', num: true },
     { label: 'Bookings', key: 'bookings', num: true }], 'trip', sensors.by_source.fms_trip?.total ?? S.trip.length);

@@ -412,7 +412,7 @@ export const RULES = {
     const segs = num(t.segments);
     const w = winPhrase(ctx.win);
     if (segs == null) return absent('The summary does not say how many journeys were examined, so no share of them can be stated.');
-    if (!segs) return absent(`No telematics journey was examined ${w}, so nothing can be said about movement without a booking.`);
+    if (!segs) return absent(`No seat sensor recorded a journey ${w}, so nothing can be said about movement without a booking.`);
     const un = num(t.unauthorized);
     if (un == null) return absent('The summary does not say how many journeys had no booking behind them.');
     const km = num(t.unauth_km);
@@ -456,8 +456,8 @@ export const RULES = {
         ctx.href('unauthorized'), 'Seat sensor health'));
     }
     return { text,
-      basis: `Basis: every telematics journey in the window (${scopeWords(ctx)}), matched against the bookings `
-        + 'of every channel; a journey cut by a telemetry gap is not judged.',
+      basis: `Basis: every journey a seat sensor recorded in this period (${scopeWords(ctx)}), compared with the bookings `
+        + 'of every platform. A journey the tracker did not see whole is not judged.',
       acts, none: 'Nothing to act on: every journey could be judged, and every seat sensor works.' };
   },
 
