@@ -25,6 +25,14 @@
                     "From his pay, with his agreement". It counts as received
                     from that day, so a run has to take it: until 2026-12-25
                     none did, and the company booked money it never kept
+     not filed      the days he drove for Uber whose statement is not in, and
+                    his trips Uber has priced and not yet filed its commission
+                    for. His tips and the tax on the commission come from that
+                    statement and from nowhere else: without this a finished
+                    month with one day missing was "final" and could be paid,
+                    AED 37.50 short on a made-up driver (2026-12-25). A day
+                    Uber answered with nothing (payout_ask) is not waited for.
+                    Production held every day of 1 October to 24 December
      given back     what an earlier run took for a line that was corrected or
                     waived after, less what a run already gave back (backOf)
      advances       his advance book, and what he agreed to pay back a month
@@ -184,7 +192,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
      approved its fine stood as already taken, by the very run being looked at:
      Driver pay then showed AED 832 more to transfer than the run had paid. */
   const OWN = `EXISTS (SELECT 1 FROM pay_run_person o JOIN pay_run ro ON ro.id = o.run_id WHERE ro.month = $2::date AND l.source_ref = 'pay_run:' || o.run_id || ':' || o.id)`;
-  const [split, cats, names, sessions, unlinked, linked, ledger, takes, terms, absences, rec, recBy, found, carry, fees, walletDays, cover, fromPay, makes, spine, links] = await Promise.all([
+  const [split, cats, names, sessions, unlinked, linked, ledger, takes, terms, absences, rec, recBy, found, carry, fees, walletDays, cover, fromPay, makes, filed, spine, links] = await Promise.all([
     netSplit([month, to, null, null]),
     q(`SELECT person_id::text AS person_id, category, subcategory, ${D('effective_from')} AS effective_from, ${D('new_since')} AS new_since, ${D('last_working_day')} AS last_working_day,
          row_number() OVER (ORDER BY set_at, id)::int AS set_order FROM driver_category_change WHERE effective_from <= $1::date`, [to]),
@@ -219,6 +227,10 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`SELECT l.id::text AS id, l.person_id::text AS person_id, abs(l.amount)::text AS amount, ${D('l.effective_on')} AS day, l.note FROM unbooked_money m JOIN unbooked_case c ON c.id = m.case_id JOIN driver_ledger_standing l ON l.id = m.ledger_id
         WHERE m.kind = 'received' AND m.way = 'from_pay' AND NOT c.choose_one AND m.received_on BETWEEN $1::date AND $2::date ORDER BY m.received_on, m.id`, [rules?.first_paid_month || month, end]),
     q(`SELECT plate, make FROM vehicle WHERE make IS NOT NULL`),
+    /* The fleet's statement and, where it holds tips, the drivers' own beside it. */
+    q(`SELECT a.fleet_id || '|' || ${D('a.day')} AS k FROM platform_account_day a WHERE a.platform = 'uber' AND a.basis = 'statement' AND a.day BETWEEN $1::date AND $2::date
+          AND (coalesce(a.tips, 0) = 0 OR EXISTS (SELECT 1 FROM driver_statement_day s WHERE s.platform = 'uber' AND s.fleet_id = a.fleet_id AND s.day = a.day AND s.source <> 'ledger'))
+       UNION SELECT fleet_id || '|' || ${D('day')} FROM payout_ask WHERE platform = 'uber' AND outcome = 'empty' AND day BETWEEN $1::date AND $2::date`, span),
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`), identityLinks(q),
   ]);
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
@@ -247,17 +259,21 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   const termOf = new Map(terms.map((t) => [`${t.person_id}|${t.kind}`, toFils(t.amount)]));
   const recOf = new Map(recBy.map((r) => [String(r.person_id), r])); const carryOf = new Map(carry.map((c) => [c.person_id, toFils(c.carry)]));
   const investors = investorDays(cats.map((c) => ({ ...c, id: c.set_order, set_at: 0 })));
+  /* What an investor owes by the days up to `until`: the whole month on his pay
+     page, the days so far beside an Income Statement of the days so far. */
+  const feeOf = (id, until) => { const v = feesDue({ people: [id], on: investors.on }, fees.filter((f) => f.person_id === id), month, until).value; return v == null ? null : toFils(v); };
 
   /* ── each driver's month, from the one split ── */
   const engine = new Set(makes.filter((v) => !plugsIn(v.make)).map((v) => v.plate));
-  const month_ = new Map();
+  const month_ = new Map(); const isFiled = new Set(filed.map((r) => r.k));
   for (const a of split.atoms) {
     const key = a.acct ? split.keyOf(a.acct, a.person_key) : null;
     if (!key?.startsWith('p:')) continue;
     const id = key.slice(2);
-    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, hotel: 0, trips: 0, no_fare: 0, days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
+    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, hotel: 0, trips: 0, no_fare: 0, no_fee: 0, open: new Set(), days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
     month_.set(id, x);
-    x.net += netOf(a); x.tips += a.tips; x.tolls += a.tolls; x.trips += a.trips || 0; x.no_fare += a.no_fare || 0;
+    x.net += netOf(a); x.tips += a.tips; x.tolls += a.tolls; x.trips += a.trips || 0; x.no_fare += a.no_fare || 0; x.no_fee += a.no_fee || 0;
+    if (a.platform === 'uber' && a.trips && !isFiled.has(`${a.fleet}|${a.day}`)) x.open.add(a.day);
     if (a.platform === 'hotel') x.hotel += netOf(a) - a.tips - a.tolls;
     if (a.trips) { x.days.add(a.day); if (!engine.has(a.plate)) x.electric.add(a.day); x.fleets.set(a.fleet, (x.fleets.get(a.fleet) || 0) + a.trips); x.acct.set(a.acct, (x.acct.get(a.acct) || 0) + a.trips); }
     x.platforms.add(a.platform);
@@ -313,14 +329,14 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const unmeasured = x ? [...x.platforms].filter((f) => split.unmeasured.has(f)).map((f) => split.unmeasured.get(f)) : [];
     people.push({ person_id: Number(id), name: byId.get(id) || null, ext_id: x ? top(x.acct) : null, fleet_id: x ? top(x.fleets) : null, category: p.category, subcategory: p.subcategory, plan, gone_on: p.plan === 'gone' ? p.left : null, changed_on: p.changed_on || null,
       other_records: (twins.get(id) || []).filter((o) => ids.has(o)).length,
-      over, unmeasured, net: { net: x?.net || 0, tips: x?.tips || 0, tolls: x?.tolls || 0, hotel: x?.hotel || 0 }, trips: x?.trips || 0, no_fare: x?.no_fare || 0, days_worked: x?.days.size || 0,
+      over, unmeasured, net: { net: x?.net || 0, tips: x?.tips || 0, tolls: x?.tolls || 0, hotel: x?.hotel || 0 }, trips: x?.trips || 0, no_fare: x?.no_fare || 0, no_fee: x?.no_fee || 0, not_filed: x?.open.size || 0, days_worked: x?.days.size || 0,
       recovered: found.share_found === false ? { amount: 0, trips: 0, note: 'The rule for unauthorized trips says a driver earns no share on them' }
         : { amount: rec.amount == null ? null : toFils(recOf.get(id)?.amount), trips: recOf.get(id)?.trips || 0 },
       kwh, charges: now.reduce((a, r) => a + r.n, 0), charging_cost: now.reduce((a, r) => a + toFils(r.cost), 0), charging_known: wallets.length > 0, days_electric: x?.electric.size || 0, should_charge: (x?.electric.size || 0) >= CHARGE_EXPECTED_DAYS,
       usual_charge: usual,
       wallet: wallets.length ? { fleet_wallet: endW.length > 0 && endW.every((w) => w.using_fleet_wallet), start: startW.length === wallets.length ? startW.reduce((a, w) => a + toFils(w.first), 0) : null, end: endW.length === wallets.length ? endW.reduce((a, w) => a + toFils(w.last), 0) : null } : null,
       tolls: toll, typed_tolls: typed ? toFils(typed.amount) : null, deductions, given_back: back, given_back_trips: backTrips, advance: { left: Math.max(0, advance), a_month: termOf.get(`${id}|advance_a_month`) ?? null }, salary: termOf.get(`${id}|basic_salary`) ?? null,
-      investor_fee: plan === 'investor' ? ((v) => (v == null ? null : toFils(v)))(feesDue({ people: [id], on: investors.on }, fees.filter((f) => f.person_id === id), month, end).value) : null,
+      investor_fee: plan === 'investor' ? feeOf(id, end) : null, investor_fee_so_far: plan === 'investor' ? feeOf(id, to) : null,
       employed: from > month || until < end ? { from, to: until, days: Math.max(0, daysOf(from, until)), of: daysOf(month, end) } : null,
       absences: abs,
       ...(history ? { history: { fares: past.get(id) || new Map(), kwh: new Map(s.map((r) => [r.day, r.kwh])) } } : {}) });

@@ -34,7 +34,7 @@ import { monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { signedInActor } from './access/actor.js';
 import { payGate, practice } from './pay_gate.js';
 import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
-import { checkRules, versionFor, ruleLines, changesBetween, bandWords, CHOICES } from '../src/pay/rules.js';
+import { checkRules, versionFor, ruleLines, changesBetween, bandWords, trialOf, CHOICES } from '../src/pay/rules.js';
 import { readFacts, limitsOn, ruleVersions, prevMonth } from '../src/pay/facts.js';
 import { whatIf, LAST_MONTH_UNTIL } from '../src/pay/estimate.js';
 import { stepsOf, shareOf, toFils, PLAN_WORDS } from '../src/pay/engine.js';
@@ -175,7 +175,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const [rows, rec, nameOf] = [await q(`SELECT person_id::text AS person_id, name, fleet_id, plan, result FROM pay_estimate_day WHERE month = $1::date AND day = $2::date ORDER BY name, person_id`, [month, pass.day]), await recordedFor(month), await fleetNames(q)];
     const c = pass.company; const plans = Object.fromEntries(Object.entries(c.plans).map(([k, p]) => [k, { label: PLAN_WORDS[k], people: p.people, known: p.known, pay: A(p.pay), low: A(p.low), usual: A(p.usual), high: A(p.high) }]));
     const paid = Object.entries(plans).filter(([k]) => ['company', 'hotel'].includes(k)).map(([, p]) => p); const add = (k) => (paid.some((p) => p.known) ? r2(paid.reduce((a, p) => a + p[k], 0)) : null);
-    return { ...base, absent_reason: null, day: pass.day, worked_at: pass.at, over: c.over === true, to: c.to, version_id: c.version_id,
+    return { ...base, absent_reason: null, day: pass.day, worked_at: pass.at, over: c.over === true, trial: trialOf(month, versionFor(await ruleVersions(q), month)?.rules), to: c.to, version_id: c.version_id,
       company: { pay: add('pay'), low: add('low'), usual: add('usual'), high: add('high'), known: paid.reduce((a, p) => a + p.known, 0), of: paid.reduce((a, p) => a + p.people, 0), plans, steps: c.steps, near_step: c.near_step, tolls_known: c.tolls_known,
         net_revenue: A(c.net_revenue), net_revenue_absent_reason: c.net_revenue_absent_reason || null, unplaced: A(c.unplaced?.net ?? null),
         charging_unmatched: { ...c.charging_unmatched, cost: A(c.charging_unmatched?.cost ?? null) }, recorded: rec.size ? r2([...rec.values()].reduce((a, r) => a + r.amount, 0)) : null },
@@ -202,7 +202,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
         JOIN driver_ledger_standing s ON s.id = p.salary_entry_id WHERE p.person_id = $1 AND r.month = $2::date ORDER BY p.id DESC LIMIT 1`, [p.id, month]))[0] || null,
       await termsOf(p.id), (await ruleVersions(q)).find((x) => x.id === row.version_id)];
     const nameOf = await fleetNames(q); const res = shownPay(row.result, { whole: true });
-    return { ...base, absent_reason: null, ext_id: row.result.ext_id, fleet_id: row.fleet_id, fleet_name: row.fleet_id ? nameOf(row.fleet_id) : null, plan: row.plan, plan_label: PLAN_WORDS[row.plan], day: pass.day, worked_at: pass.at, over: row.result.over === true, result: res, history: hist,
+    return { ...base, absent_reason: null, ext_id: row.result.ext_id, fleet_id: row.fleet_id, fleet_name: row.fleet_id ? nameOf(row.fleet_id) : null, plan: row.plan, plan_label: PLAN_WORDS[row.plan], day: pass.day, worked_at: pass.at, over: row.result.over === true, trial: trialOf(month, v?.rules), result: res, history: hist,
       steps: v ? bandWords(v.rules.company.bands) : null, rules: v ? ruleLines(v.rules) : null, recorded: rec ? r2(rec.amount) : null, recorded_by_run: rec?.by_run === true, difference: rec && res.pay != null ? r2(rec.amount - res.pay) : null,
       run: run ? { ...run, id: Number(run.id), run_id: Number(run.run_id) } : null, terms };
   }));
@@ -306,7 +306,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
        November stood on "nobody" though the app knew who had the car. */
     const rows = facts.people.filter((x) => x.trips || x.net.net || pay.has(x.person_id) || his.has(x.person_id) || charges.has(x.person_id)).map((x) => {
       const investor = x.plan === 'investor'; const why = [];
-      const net = investor ? x.investor_fee : x.unmeasured.length ? null : x.net.net;
+      const net = investor ? x.investor_fee_so_far : x.unmeasured.length ? null : x.net.net;
       if (net == null) why.push(investor ? 'his monthly amount is not typed' : x.unmeasured[0]);
       const rec = x.recovered.amount || 0;
       /* An investor charges at his own cost. PowerDrive's bill holds it all the

@@ -18,14 +18,19 @@
      schema_v165.sql out of src/schema_files.js          → a month of no pay stops the run
      pay_run_routes.js, trialOf() made null              → the trial month is paid
      pay_run_routes.js, `carry_out` out of seal()        → an old refund is kept
-     engine.js, `atCost` out of the charging note        → a rate that was not used */
+     engine.js, `atCost` out of the charging note        → a rate that was not used
+     engine.js, the wait `not_filed` out                 → pay without his tips, "final"
+     engine.js, the wait `no_fee` out                    → a base with no commission off it
+     engine.js, `solid` made `over`                      → a share of an estimate, "final"
+     facts.js, the `payout_ask` half of `filed` out      → a day Uber has nothing for, waited for
+     estimate.js, waitsOf() keeping the first man's words → "2 crossings" said of a man with 3 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { makeNetSplit } from '../api/net_split.js';
 import { clearIdentityLinkCache } from '../api/identity_links.js';
 import { W, F, planOver, backOf, plugsIn } from '../src/pay/facts.js';
-import { workMonth } from '../src/pay/estimate.js';
+import { workMonth, waitsOf } from '../src/pay/estimate.js';
 import { workOut } from '../src/pay/engine.js';
 import { matchTolls } from '../src/toll_match.js';
 
@@ -44,14 +49,14 @@ const person = async (id, category = 'company', sub = 'commissioned', { from = '
   if (wallet) await q(`INSERT INTO charging_link (yc_user_id, person_id, tier) VALUES ($1, $2, 'confirmed')`, [`w${id}`, id]);
   if (category) await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, new_since, set_by) VALUES ($1, $2, $3, $4, $5, 't')`, [id, category, sub, from, since]);
 };
-const trip = (id, at, price, { fee = 0, acct = `U-${id}` } = {}) => q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
-    VALUES ('uber', 'ecosine', $1, $2, 'Test Driver', $3, $4::timestamptz, $4::timestamptz + interval '30 minutes', 'completed', $5, 'card', 'AED', 10, $6)`, [`t${++n}`, acct, `T${1000 + id}`, `${at}+04`, price, JSON.stringify({ uber_payments: { service_fee: -fee } })]);
-const statement = (id, day, tips, refund) => q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES ('uber', 'ecosine', 'Made up ' || $1, $1, $2, $3, $4, 'statement')`, [`U-${id}`, day, tips, refund]);
+const trip = (id, at, price, { fee = 0, acct = `U-${id}`, fleet = 'ecosine' } = {}) => q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
+    VALUES ('uber', $7, $1, $2, 'Test Driver', $3, $4::timestamptz, $4::timestamptz + interval '30 minutes', 'completed', $5, 'card', 'AED', 10, $6)`, [`t${++n}`, acct, `T${1000 + id}`, `${at}+04`, price, JSON.stringify(fee == null ? {} : { uber_payments: { service_fee: -fee } }), fleet]);
+const statement = (id, day, tips, refund, fleet = 'ecosine') => q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES ('uber', $5, 'Made up ' || $1, $1, $2, $3, $4, 'statement')`, [`U-${id}`, day, tips, refund, fleet]);
 /* Uber's own statement of the fleet, every day; by[day] = [tips, VAT, toll refunds]. */
-const fleetDays = async (a, b, by = {}) => { for (let d = a; d <= b; d = plus(d, 1)) await q(`INSERT INTO platform_account_day (platform, fleet_id, day, basis, opening_balance, closing_balance, bank_transferred, cash_collected, tips, taxes, refunds_expenses) VALUES ('uber', 'ecosine', $1, 'statement', 0, 0, 0, 0, $2, $3, $4)`, [d, ...(by[d] || [0, 0, 0])]); };
+const fleetDays = async (a, b, by = {}, fleet = 'ecosine') => { for (let d = a; d <= b; d = plus(d, 1)) await q(`INSERT INTO platform_account_day (platform, fleet_id, day, basis, opening_balance, closing_balance, bank_transferred, cash_collected, tips, taxes, refunds_expenses) VALUES ('uber', $5, $1, 'statement', 0, 0, 0, 0, $2, $3, $4)`, [d, ...(by[d] || [0, 0, 0]), fleet]); };
 const charge = (id, at, kwh, cost = kwh) => q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_incl_vat) VALUES ($1, $2, $3, $4, $5)`, [`s${++n}`, `w${id}`, `${at}+04`, kwh, cost]);
-const salikFile = async (a, b) => (await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
-    VALUES ('salik', 'ecosine', 'A1', $1, $2, 'made-up.csv', $3, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 't') RETURNING id`, [a, b, `sha${++n}`]))[0].id;
+const salikFile = async (a, b, fleet = 'ecosine') => (await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
+    VALUES ('salik', $4, 'A1', $1, $2, 'made-up.csv', $3, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 't') RETURNING id`, [a, b, `sha${++n}`, fleet]))[0].id;
 const crossing = (file, id, at, amount) => q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) VALUES ($1, 'ecosine', 'A1', $2, $3::timestamptz, $4, 'Gate', $5, $6)`, [file, ++n, `${at}+04`, at.slice(0, 10), `T${1000 + id}`, amount]);
 const line = (id, type, amount, on) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by)
     SELECT $1::bigint, 'x', 'test', $2::date, t.code, t.direction, t.book, $4::numeric * t.direction, 'made up for the test', 'none', 'tester' FROM ledger_type t WHERE t.code = $3 RETURNING id::int AS id`, [id, on, type, amount]).then((r) => r[0].id);
@@ -92,6 +97,11 @@ const JAN = '2027-01-01'; const FEB3 = '2027-02-03'; const T5 = '2027-01-05T10:0
   await charge(15, '2026-12-31T23:59:00', 50); await charge(15, '2027-01-01T00:01:00', 10); await charge(15, '2027-02-01T00:00:00', 50);
   /* 16 and 17. Both brought in 5,000.00; all the charging was on 17's wallet. */
   await person(16); await person(17); await trip(16, T5, 5000); await trip(17, T5, 5000); await charge(17, '2027-01-05T22:00:00', 100);
+  /* 18. The other fleet, whose statement of the 20th Uber has not sent: 50.00 of
+     tips and 50.00 of tax are not known. 19. Priced, and no commission filed. */
+  await person(18); for (const d of ['2027-01-05', '2027-01-20']) { await trip(18, `${d}T10:00:00`, 5000, { fee: 1000, fleet: 'egari' }); await statement(18, d, 50, 0, 'egari'); }
+  await fleetDays(JAN, '2027-01-19', { '2027-01-05': [50, -50, 0] }, 'egari'); await fleetDays('2027-01-21', '2027-01-31', {}, 'egari'); await salikFile(JAN, '2027-01-31', 'egari');
+  await person(19); await trip(19, T5, 5000, { fee: null });
   await fleetDays(JAN, '2027-01-31', { '2027-01-05': [66.66, -400, 124] });
   const file = await salikFile(JAN, '2027-01-31'); await crossing(file, 7, '2027-01-05T10:10:00', 40); await matchTolls(q, {});
 
@@ -108,10 +118,17 @@ const JAN = '2027-01-01'; const FEB3 = '2027-02-03'; const T5 = '2027-01-05T10:0
   const mid = J.get(15); check('the month begins and ends at midnight in Dubai: 5,000.00 less 10 kWh', D(mid.base) === '4987.40' && D(mid.pay) === '997.48', [D(mid.base), D(mid.pay)]);
   check('a charge is of the man whose wallet paid it: 1,000.00 and 974.80', D(J.get(16).pay) === '1000.00' && D(J.get(17).pay) === '974.80', [D(J.get(16).pay), D(J.get(17).pay)]);
 
+  const late = J.get(18); check('a day Uber has not sent: he waits, and nothing of the sum is called final', late.waits.map((w) => w.code).join() === 'not_filed' && /1 day he drove/.test(late.waits[0].text) && ['net_revenue', 'tips', 'share'].every((k) => label(late, k).state === 'estimate') && D(late.pay) === '2037.50', [late.waits, D(late.pay)]);
+  await fleetDays('2027-01-20', '2027-01-20', { '2027-01-20': [50, -50, 0] }, 'egari'); const came = (await month(JAN, FEB3)).get(18);
+  check('it came: 10,000.00 less 2,100.00 is 7,900.00; 25% and his 100.00 of tips are 2,075.00', D(came.base) === '7900.00' && D(came.pay) === '2075.00' && !came.waits.length && label(came, 'share').state === 'final', [D(came.base), D(came.pay), came.waits]);
+  await q(`DELETE FROM platform_account_day WHERE fleet_id = 'egari' AND day = '2027-01-20'`); await q(`INSERT INTO payout_ask (platform, fleet_id, day, outcome) VALUES ('uber', 'egari', '2027-01-20', 'empty')`);
+  check('a day Uber answered with nothing is not waited for', !(await month(JAN, FEB3)).get(18).waits.length); await fleetDays('2027-01-20', '2027-01-20', { '2027-01-20': [50, -50, 0] }, 'egari');
+  const fee = J.get(19); check('a fare with no commission filed: he waits, his base is too high', fee.waits.map((w) => w.code).join() === 'no_fee' && label(fee, 'share').state === 'estimate', fee.waits);
+
   /* The owner decides about part months, and about February. */
   const [seed] = await q('SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1');
   const version = (from, rules) => q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($1, $2, 'made up', 'one', 'two', now())`, [from, JSON.stringify({ ...seed.rules, ...rules })]);
-  const before = JSON.stringify([...J].map(([id, r]) => [id, r.pay, r.base, r.transfer]));
+  const before = JSON.stringify([...await month(JAN, FEB3)].map(([id, r]) => [id, r.pay, r.base, r.transfer]));
   await version('2027-02-01', { charging_per_kwh: 9, company: { kind: 'share_by_band', applies_to: 'whole', bands: [{ pct: 50 }] } });
   const again = await month(JAN, FEB3); check('a rule changed from February moves nothing of January, to the fils', JSON.stringify([...again].map(([id, r]) => [id, r.pay, r.base, r.transfer])) === before);
   /* February so far: one fare of 999.00 and 50 kWh at 9.00. Half of 549.00. */
@@ -135,6 +152,8 @@ console.log('\n2. the small rules on their own');
   check('a waiver already given back forgives nothing new', backOf([L('1', 'traffic_fine', 300), L('2', 'deduction_waived', -300), L('3', 'damage', 200), L('8', 'deduction_given_back', 300), L('9', 'given_back_in_pay', -300)], [T('1', 300, 300)]).waived === 0);
   check('a line that stands and was taken gives nothing back, whatever month it is of', backOf([], [T('1', 300, 300)]).back === 0);
   check('a trip from his pay that was undone comes back in its own book', ((x) => x.back === 120 && x.trips === 120)(backOf([], [T('5', 120, 0, true)])));
+  const w = (text) => ({ waits: [{ code: 'doubtful_tolls', text, whose: 'Finance' }] });
+  check('a reason counted for two men is true of both', /^Some crossings/.test(waitsOf([w('2 crossings may be his'), w('3 crossings may be his')])[0].text) && waitsOf([w('2 crossings may be his')])[0].text === '2 crossings may be his');
   check('a petrol or hybrid car is never plugged in; an unknown one is taken as electric', !plugsIn('Lexus') && !plugsIn(' TOYOTA') && plugsIn('BYD') && plugsIn(null));
   const [seed] = await q('SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1');
   const f = { plan: 'company', over: true, net: { net: 500000, tips: 0, tolls: 0 }, trips: 1, days_worked: 1, kwh: 100, charging_cost: 14000, charging_known: true, recovered: { amount: 0 }, tolls: { known: true, cost: 0, refund: 900 }, wallet: { fleet_wallet: false, start: 0, end: 0 } };

@@ -133,7 +133,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const trial = !!rules?.first_paid_month && month < rules.first_paid_month;
   const net = f.net;
   const absent = (f.unmeasured || [])[0] || null;
-  const netState = !over || f.no_fare ? 'estimate' : 'final';
+  const netState = !over || f.no_fare || f.no_fee || f.not_filed ? 'estimate' : 'final';
   const tips = net ? net.tips : 0;
 
   if (plan === 'none') {
@@ -150,6 +150,8 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     out.not_paid = 'An investor is not paid by the company. He keeps his fares and owes the company a fixed amount a month';
     return out;
   }
+
+  if (over && f.not_filed && !absent) wait('not_filed', `Uber\u2019s statement is not in for ${cnt(f.not_filed, 'day')} he drove, so his tips and the tax on its commission are missing`, 'The app, when Uber files it');
 
   if (plan === 'hotel') {
     const whole = f.salary ?? (rules.hotel?.basic_salary == null ? null : toFils(rules.hotel.basic_salary));
@@ -178,6 +180,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
       if (rules.hotel_jobs === 'leave_out') line('hotel_out', 'Less hotel jobs', -(net.hotel || 0), netState, 'The rules leave them out');
     }
     if (over && f.no_fare) wait('no_fare', `${cnt(f.no_fare, 'trip')} of the month ${f.no_fare === 1 ? 'has' : 'have'} no fare yet`, 'The app, when Uber files them');
+    if (over && f.no_fee && !absent) wait('no_fee', `Uber has not filed its commission on ${cnt(f.no_fee, 'trip')} of the month, so his base is too high`, 'The app, when Uber files it');
     const rec = f.recovered?.amount ?? null;
     line('recovered', 'Plus recovered trips', rec ?? 0, rec == null ? 'missing' : 'final', rec == null ? (f.recovered?.why || 'No money has been recorded for an unauthorized trip') : f.recovered.note || (f.recovered.trips ? cnt(f.recovered.trips, 'trip') : 'None received this month'));
     const kwh = Number(f.kwh) || 0;
@@ -207,7 +210,10 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
       const s = shareOf(steps, out.base);
       out.pct = s.pct; out.step = s.step; out.share = s.share; out.steps = steps;
       line('base', 'Base', out.base, 'sum', out.base < 0 ? 'Below zero: the share is zero, and nothing is carried into next month' : null);
-      line('share', `Share, ${s.pct}% of the whole base`, s.share, over ? 'final' : 'estimate');
+      /* A share is as final as what it is a share of. Money for unauthorized
+         trips that nobody ever recorded is no doubt about the rest. */
+      const solid = over && !waits.length && lines.every((l) => l.key === 'recovered' || ['final', 'sum'].includes(l.state));
+      line('share', `Share, ${s.pct}% of the whole base`, s.share, solid ? 'final' : 'estimate');
       const perTrip = f.trips ? out.base / f.trips : null;
       out.per_trip = perTrip;
       out.next = nextStep(steps, out.base, perTrip);
@@ -233,7 +239,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   } else {
     out.tolls = { known: true, ...tollsOf(t), crossings: t.crossings || 0, waiting: t.waiting || 0 };
     charged = out.tolls.charged;
-    line('tolls', 'Less tolls not refunded', -charged, over ? 'final' : 'estimate', `Cost ${f2(out.tolls.cost)}, refunded ${f2(out.tolls.refund)}${out.tolls.carry_in ? `, kept over from an earlier month ${f2(out.tolls.carry_in)}` : ''}${out.tolls.carry_out ? `. ${aed(out.tolls.carry_out)} ${trial ? 'more was refunded than spent. In a trial month nothing is kept' : 'is kept for next month'}` : ''}`);
+    line('tolls', 'Less tolls not refunded', -charged, over && !out.tolls.waiting ? 'final' : 'estimate', `Cost ${f2(out.tolls.cost)}, refunded ${f2(out.tolls.refund)}${out.tolls.carry_in ? `, kept over from an earlier month ${f2(out.tolls.carry_in)}` : ''}${out.tolls.carry_out ? `. ${aed(out.tolls.carry_out)} ${trial ? 'more was refunded than spent. In a trial month nothing is kept' : 'is kept for next month'}` : ''}`);
     if (over && out.tolls.waiting) wait('doubtful_tolls', `${cnt(out.tolls.waiting, 'crossing')} may be his and nobody has said yet`, 'Finance, on Salik');
   }
   if (f.typed_tolls != null && plan !== 'hotel') wait('typed_tolls', `A Salik deduction of ${aed(f.typed_tolls)} was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it. Correct that line on his account, or let the company bear his crossings on Salik`, 'Finance');

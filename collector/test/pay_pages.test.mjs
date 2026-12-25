@@ -19,6 +19,10 @@
    pay_ui.js dayOf(), read as another time zone        → tomorrow's date
    pay_gate.js made to answer shown                    → names on ten pages
    payrules.js, the plans as a statement of amounts    → 5 px wide at 390
+   payrun.js, `d.trial ? 0 :` out of the approval      → a button the server refuses
+   payrun.js, the line "Plus taken before"             → a sum that does not add up
+   salik.js, the three tiles with no statement loaded  → "0 are doubtful"
+   pay_routes.js, an investor's whole month in a part  → AED 677 on nobody
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
@@ -36,7 +40,7 @@ const PAGES = ['driver-pay', 'pay-run', 'pay-rules', 'pay-rules/change', 'pay-ru
 await api('/api/pay/rules');                                   // the made-up fleet is built on the first question
 const browser = await launchChromium(); const errs = [];
 async function open(hash, { w = 1440, ui = 'desktop' } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: 1000 }, ...(ui === 'phone' ? { isMobile: true, hasTouch: true } : {}) });
+  const ctx = await browser.newContext({ viewport: { width: w, height: 1000 }, serviceWorkers: 'block', ...(ui === 'phone' ? { isMobile: true, hasTouch: true } : {}) });
   const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(`${hash}: ${String(e).slice(0, 200)}`));
   await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel], .kpi', { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(400);
   return { page, close: () => ctx.close() };
@@ -63,7 +67,10 @@ console.log('Driver pay');
   check('every line of the sum is there, and a line not in yet says why', /Net Revenue AED/.test(sum) && /Less charging/.test(sum) && /Base AED/.test(sum) && /Less tolls not refunded — Not in yet\. The Salik statement/.test(sum), sum);
   check('where the base can end: the picture says it in words too', /So far AED .* Likely to end between AED/.test(await page.locator(`${P('pay-range')} svg`).getAttribute('aria-label')));
   check('the next step: what is missing, how many trips, what it is worth', /To reach \d+% AED/.test(await words(page, P('pay-next'))) && /trips? like his usual ones/.test(await words(page, P('pay-next'))) && /What reaching it is worth AED/.test(await words(page, P('pay-next'))), await words(page, P('pay-next')));
-  check('and what changed since the last sum', /then, AED .* now/.test(await words(page, P('pay-changed'))), await words(page, P('pay-changed')));
+  /* The made-up cars start at eight. Run at half past midnight, today had
+     nothing in it yet and this failed on a page that was right (2026-12-26). */
+  const early = Number(new Date(Date.now() + 4 * 3600e3).toISOString().slice(11, 13)) < 12;
+  check('and what changed since the last sum', (early ? /then, AED .* now|Nothing changed/ : /then, AED .* now/).test(await words(page, P('pay-changed'))), await words(page, P('pay-changed')));
   await close();
 }
 
@@ -116,11 +123,32 @@ console.log('Pay run: worked out, decided, approved, paid, undone');
   await close();
 }
 
+console.log('A trial month, and money given back');
+{
+  /* The practice month is paid, so the answer is changed on its way: the server's
+     own side of both is in pay_by_hand and pay_run. */
+  const TRIAL = `${monthName(M)} is a trial month: it is worked out, and nothing of it is approved or paid from here. The first month paid by the rules is January 2027.`;
+  const { page, close } = await open('today'); let change = (d) => d;
+  await page.route('**/api/pay/run?*', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: change(await a.json()) }); });
+  const at = async (f) => { change = f; await page.goto(`${base}/#today`); await settle(page); await page.goto(`${base}/#pay-run?month=${M}`); await settle(page); return words(page); };
+  const wait = (d) => { const r = d.runs[0]; r.state = 'waiting'; r.approved_by = null; r.approved_at = null; r.paid = { drivers: 0, amount: 0, difference: 0, differ: 0 }; for (const x of r.people) if (['approved', 'paid'].includes(x.state)) Object.assign(x, { state: 'ready', paid_on: null, paid_amount: null }); d.runs = [r]; return d; };
+  const offered = await at(wait); check('a month that is paid offers the approval', await has(page, P('run-steps'), 'Approve the ready ones') && !/trial/.test(offered), offered.slice(0, 300));
+  const t = await at((d) => ({ ...wait(d), trial: TRIAL })); await shot(page, 'run-trial');
+  check('a trial month says so in its first lines, and nobody is offered to approve it', t.includes('is a trial month') && /to transfer if it were paid/.test(t) && /Not approved and not paid this is a trial month/.test(t) && !(await has(page, P('run-steps'), 'Approve the ready ones')) && await has(page, P('run-steps'), 'Put it aside'), t.slice(0, 600));
+  const g = await at((d) => { const r = wait(d).runs[0]; const x = r.people.find((y) => y.state === 'ready'); x.given_back = 300; x.transfer += 300; r.totals.given_back = 300; r.totals.transfer += 300; return d; });
+  check('what an earlier run took and was undone is a line of its own, in the sum and in the table', /Plus taken before and undone since AED 300\.00/.test(await words(page, P('run-total'))) && /Given back/i.test(await words(page, P('run-people'))) && /AED 300\.00 of it is given back/.test(g), g.slice(0, 500));
+  const z = await at((d) => { const x = d.runs[0].people.find((y) => y.state === 'approved'); Object.assign(x, { state: 'paid', transfer: 0, paid_on: null, paid_amount: null }); return d; });
+  check('nothing to transfer is not called paid', /Approved, nothing to transfer/.test(z), await words(page, P('run-people')));
+  await close();
+}
+
 console.log('Profit per driver, now that a run is approved');
 {
   const d = await api(`/api/pay/profit?month=${M}`); const { page, close } = await open(`profit-driver?month=${M}`); const T = await words(page, P('profit-drivers'));
   const full = d.rows.filter((r) => r.profit != null); const gap = d.rows.filter((r) => r.profit == null);
   check('drivers with every line have a figure, the others a reason in words', full.length > 0 && T.includes(aed(full[0].profit)) && gap.length > 0 && T.toLowerCase().includes(gap[0].missing[0].toLowerCase()), T.slice(0, 500));
+  const now = await api(`/api/pay/profit?month=${THIS}`); const inv = now.rows.find((r) => r.investor && r.net_revenue != null); const day = Number(dubaiDay().slice(8)); const long = new Date(Date.UTC(Number(THIS.slice(0, 4)), Number(THIS.slice(5, 7)), 0)).getUTCDate();
+  check('in a month that is not over an investor owes by its days, as on the Income Statement', Math.abs(inv.net_revenue - 3500 * day / long) < 0.02 && Math.abs(now.not_placed.net_revenue) < 0.02, JSON.stringify([inv.net_revenue, now.not_placed]));
   const part = (k) => d.rows.reduce((a, r) => a + (r[k] || 0), 0) + (d.not_placed[k] || 0);
   check('the drivers and what is on nobody come to the Income Statement, line for line', ['net_revenue', 'charging', 'driver_pay', 'salik_borne'].every((k) => Math.abs(part(k) - d.statement[k]) < 0.02 && T.includes(aed(k === 'net_revenue' ? d.statement[k] : -d.statement[k]).replace('AED -', '\u2212AED '))), JSON.stringify([['net_revenue', 'charging', 'driver_pay', 'salik_borne'].map((k) => [k, part(k), d.statement[k]]), T.slice(-300)])); await shot(page, 'profit'); await close();
 }
@@ -137,6 +165,9 @@ console.log('Salik, crossing by crossing');
   await page.locator(D).getByRole('button', { name: 'The company\u2019s', exact: true }).click(); await page.fill(`${D} ${box('why')}`, 'The car was at the garage'); await page.locator(D).getByRole('button', { name: 'Haseeb', exact: true }).click();
   await press(page, D, 'See what it will do'); await shot(page, 'salik-checked'); await press(page, D, 'Save the decision');
   const c1 = (await api(`/api/salik/doubtful?month=${M}`)).counts; check('decided by a named person, and off the list', c1.ask === c0 - 2 && c1.decided >= 2 && /The car was at the garage/.test(await words(page)), JSON.stringify([c0, c1]));
+  await page.goto(`${base}/#salik/doubtful?month=${THIS}`); await settle(page); const none = await words(page);
+  check('no statement: nothing is counted as doubtful, and it is said why', /No Salik statement for .* is loaded/.test(none) && await page.locator('[data-tile="sd-ask"], .kpi').count() === 0 && !/AED 0\.00/.test(none), none.slice(0, 300));
+  await page.goto(`${base}/#salik/2?month=${THIS}`); await settle(page); check('and one driver\u2019s page says which of the two it is', /No Salik statement for .* is loaded, so his crossings are not known/.test(await words(page)), (await words(page)).slice(0, 300));
   const one = d.by_driver.find((x) => x.pays); await page.goto(`${base}/#salik/${one.person_id}?month=${M}`); await settle(page); await shot(page, 'salik-one');
   check('one driver: every crossing, the car and how we know', (await words(page, '#viewTitle')) === one.name && /booking was running, \d\d:\d\d to \d\d:\d\d/.test(await words(page, P('salik-crossings'))), (await words(page, P('salik-crossings'))).slice(0, 300));
   await close();

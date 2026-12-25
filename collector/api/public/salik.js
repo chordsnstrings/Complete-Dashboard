@@ -78,7 +78,7 @@ async function renderOne(root, param) {
     sub: owes || (split && !split.complete ? 'What he owes is not worked out: the statement of the whole month is not in.' : null) }); tilesHost.remove();
   monthPick(root, { ...d, months: split?.months }, 'salik', String(d.person_id));
   const p = panel('Each crossing', null, 'salik-crossings'); root.append(p.panel);
-  if (!d.rows.length) p.body.append(note('None. Either the statement is not loaded, or he had no car at a toll gate.'));
+  if (!d.rows.length) p.body.append(note(!split ? 'None is on record as his.' : !split.crossings ? `No Salik statement for ${d.month_name} is loaded, so his crossings are not known.` : split.complete ? 'The statements of the whole month are in, and none of their crossings is his.' : 'Only part of the month is loaded, and none of the crossings on it is his.'));
   else p.body.append(tableFrom(d.rows, [{ label: 'When', key: 'at', render: (x) => at2(x.at) }, { label: 'Gate', key: 'gate', render: (x) => esc(x.gate || '\u2014') }, { label: 'Car', key: 'plate', render: (x) => entity('vehicle', x.plate, x.plate) }, { label: 'Toll', key: 'amount', num: true, render: (x) => aed(x.amount) },
     { label: 'How we know', key: 'how', render: (x) => `<span class="seg-why" data-fx="keep">${esc(x.decided_by ? `${whoName(x.decided_by)} decided: ${x.decided_why}` : x.how)}</span>${x.no_refund ? '<div class="dim" data-fx="keep">This job states no refund</div>' : ''}` }], { cards: true, cardLead: 'at', sortable: true, sortId: 'salik-one', foot: { amount: aed(d.total) } }));
   root.append(mustRead(`<a class="lnk" href="${href('driver-pay', String(d.person_id), null, { month: d.month })}">His pay for the month</a> · <a class="lnk" href="${href('salik', null, null, { month: d.month })}">Every driver</a>`));
@@ -90,8 +90,9 @@ async function renderOne(root, param) {
 async function renderDoubtful(root) {
   const m = askedMonth(); const g = await begin(root, `/api/salik/doubtful${m ? `?month=${m}` : ''}`, 'The crossings to decide'); if (!g) return;
   const { vHost, tilesHost, d } = g; const c = d.counts; const redraw = again(() => renderDoubtful(root), root);
-  lead(vHost, { claim: c.ask ? `${countOf(c.ask, 'crossing')} of ${d.month_name} ${c.ask === 1 ? 'needs' : 'need'} somebody to say who drove: ${aed(c.ask_amount)}.` : c.all ? `No crossing of ${d.month_name} waits for a decision.` : `No Salik statement for ${d.month_name} is loaded.`, sub: c.all ? 'Until somebody decides, they stay with the company, and a driver they may belong to waits in the pay run.' : null });
-  glance(tilesHost, [{ key: 'sd-ask', label: 'A driver is likely, not certain', value: c.ask, sub: aed(c.ask_amount) }, { key: 'sd-none', label: 'Nobody found', value: c.nobody + c.not_looked, sub: 'stays with the company' }, { key: 'sd-done', label: 'Decided by a person', value: c.decided, sub: `of ${countOf(c.all, 'crossing')}` }]);
+  lead(vHost, { claim: c.ask ? `${countOf(c.ask, 'crossing')} of ${d.month_name} ${c.ask === 1 ? 'needs' : 'need'} somebody to say who drove: ${aed(c.ask_amount)}.` : c.all ? `No crossing of ${d.month_name} waits for a decision.` : `No Salik statement for ${d.month_name} is loaded.`, sub: c.ask ? 'Until somebody decides, they stay with the company, and a driver they may belong to waits in the pay run.' : c.all ? null : 'Who drove is asked once it is in.' });
+  /* No statement: three noughts would say that nothing is doubtful. */
+  if (!c.all) tilesHost.remove(); else glance(tilesHost, [{ key: 'sd-ask', label: 'A driver is likely, not certain', value: c.ask, sub: aed(c.ask_amount) }, { key: 'sd-none', label: 'Nobody found', value: c.nobody + c.not_looked, sub: 'stays with the company' }, { key: 'sd-done', label: 'Decided by a person', value: c.decided, sub: `of ${countOf(c.all, 'crossing')}` }]);
   monthPick(root, { ...d, months: monthsBack(d.today) }, 'salik', 'doubtful');
   if (d.rows.length) {
     const p = panel('Choose the crossings, then say whose they are', null, 'salik-decide'); root.append(p.panel);

@@ -46,8 +46,8 @@ import { fleetNames } from './cost_statement.js';
 import { closedMonthRefusal, monthOf, monthEnd, monthName, nextMonth, holdOpen } from './period_lock.js';
 import { payForms, audit, accountLine, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
 import { shownPay } from './pay_routes.js';
-import { workMonth } from '../src/pay/estimate.js';
-import { versionFor } from '../src/pay/rules.js';
+import { workMonth, waitsOf } from '../src/pay/estimate.js';
+import { versionFor, trialOf } from '../src/pay/rules.js';
 import { takeOff, overLimits, toFils, PLAN_WORDS } from '../src/pay/engine.js';
 import { limitsOn, prevMonth, ruleVersions } from '../src/pay/facts.js';
 
@@ -59,9 +59,6 @@ const people = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
    it: a refund that grew while nothing was charged moved only what is kept for
    next month, and the run kept the old amount. */
 const seal = (r) => JSON.stringify([r.plan, r.pay, r.base, r.share, r.salary, r.tips, r.tolls?.charged ?? null, r.tolls?.carry_in ?? null, r.tolls?.carry_out ?? null, r.take_off?.total ?? null, r.given_back || 0, r.waits.map((w) => w.code)]);
-/* What a page says of a month before the first one paid by the rules. */
-const trialOf = (month, rules) => (rules?.first_paid_month && month < rules.first_paid_month
-  ? `${monthName(month)} is a trial month: it is worked out, and nothing of it is approved or paid from here. The first month paid by the rules is ${monthName(rules.first_paid_month)}.` : null);
 /* Nothing to pay, to take, to give back or to keep, and he completed no trip.
    A part month nobody has decided on changes nothing for a man with nothing. */
 const nothing = ({ f, r }) => !f.trips && r.pay === 0 && !r.given_back && !r.tolls?.cost && !r.tolls?.refund && r.waits.every((w) => w.code === 'part_month');
@@ -131,11 +128,10 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const all = could.filter((x) => !nothing(x)); const idle = could.length - all.length; const trial = trialOf(month, done.facts.rules);
     if (!all.length) no(have.size ? `Everybody of ${monthName(month)} is already paid or recorded.` : `Nobody has pay for ${monthName(month)}.`);
     const [run] = await tq(`INSERT INTO pay_run (month, version_id, prepared_by) VALUES ($1::date, $2::bigint, $3) RETURNING id`, [month, done.facts.version.id, by]);
-    const count = { ready: 0, waiting: 0, stopped: 0 }; let transfer = 0; let pay = 0; const why = new Map();
+    const count = { ready: 0, waiting: 0, stopped: 0 }; let transfer = 0; let pay = 0;
     const lines = all.map(({ f, r }) => {
       const state = r.waits.length || r.pay == null ? 'waiting' : r.breaches.length ? 'stopped' : 'ready';
       count[state] += 1; if (state === 'ready') { transfer += r.transfer; pay += r.pay; }
-      for (const x of r.waits) why.set(x.text, (why.get(x.text) || 0) + 1);
       const off = r.take_off || { tolls: 0, advance: 0, deductions: [] };
       return { person_id: f.person_id, name: f.name || `driver ${f.person_id}`, fleet_id: f.fleet_id, plan: r.plan, state, base: A(r.base), pct: r.pct, pay: A(r.pay), tolls: A(off.tolls), toll_carry_out: A(r.tolls?.carry_out || 0), deductions: A(off.deductions.reduce((a, d) => a + d.take, 0)), advance: A(off.advance), transfer: A(r.transfer), result: { ...r, ext_id: f.ext_id, trips: f.trips, days_worked: f.days_worked, kwh: f.kwh } };
     });
@@ -143,7 +139,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
         SELECT $2::bigint, x.person_id, x.name, x.fleet_id, x.plan, x.state, x.base, x.pct, x.pay, x.tolls, x.toll_carry_out, x.deductions, x.advance, x.transfer, x.result FROM jsonb_to_recordset($1::jsonb)
           AS x(person_id bigint, name text, fleet_id text, plan text, state text, base numeric, pct numeric, pay numeric, tolls numeric, toll_carry_out numeric, deductions numeric, advance numeric, transfer numeric, result jsonb)`, [JSON.stringify(lines), run.id]);
     await audit(tq, { by, ip, action: 'pay_run', why: `worked out ${monthName(month)}`, payload: { month, ...count } });
-    return { id: dry ? null : Number(run.id), month, ...count, pay: A(pay), transfer: A(transfer), why: [...why].map(([t, n]) => ({ text: t, people: n })).sort((x, y) => y.people - x.people).slice(0, 8), left_out: have.size, idle, trial,
+    return { id: dry ? null : Number(run.id), month, ...count, pay: A(pay), transfer: A(transfer), why: waitsOf(all.map((x) => x.r)).map((x) => ({ text: x.text, people: x.people })).slice(0, 8), left_out: have.size, idle, trial,
       sentence: `${people(count.ready)} ready, ${aed(A(transfer))} to transfer.${count.waiting ? ` ${people(count.waiting)} ${count.waiting === 1 ? 'waits' : 'wait'} for something.` : ''}${count.stopped ? ` ${people(count.stopped)} stopped by a limit: a named person decides.` : ''}${have.size ? ` ${people(have.size)} already paid or recorded for ${monthName(month)} ${have.size === 1 ? 'is' : 'are'} not in it.` : ''}${idle ? ` ${people(idle)} ${idle === 1 ? 'has' : 'have'} no trip and nothing to be paid, so ${idle === 1 ? 'he is' : 'they are'} not in it.` : ''} ${trial || 'Nothing is paid until a second person approves it.'}` };
   }));
 
