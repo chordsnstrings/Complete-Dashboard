@@ -22,7 +22,7 @@ import { dubaiDay } from './tz.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
 import { asideSay, carsOf, countsOf, byFeed, byState, rankOf, feedsDown, downWhy, noPlaceWhy, ageText, stateLabel, jobOf, jobLabel, jobMinutes, JOBS,
-  FRESH_MIN, MOVING_KMH } from './live_model.js';
+  FRESH_MIN, MOVING_KMH, untracked } from './live_model.js';
 import { RIGHT_NOW_TABS } from './pagemeta.js';
 
 const REFRESH_MS = 60000;
@@ -54,18 +54,19 @@ function tilesFor(k, { map = false } = {}) {
   const online = onTrip + (k.uber.by.find((x) => x.label === 'Online, waiting')?.n || 0);
   const passenger = k.seats ? { key: 'passenger', label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported in the last 30 minutes' }
     : { key: 'passenger', label: 'Passenger on board', na: 'no car with a seat sensor reported in the last 30 minutes' };
+  const why = untracked(k); const told = (t) => (why && t.value != null ? { key: t.key, label: t.label, hero: t.hero, na: why } : t);
   const moving = { key: 'moving', label: 'Moving now', value: fmt(k.moving), sub: `above ${MOVING_KMH} km/h, of the ${fmt(k.reporting)} reporting` };
   if (map) {
     return [{ key: 'shown', label: 'Shown on the map', value: `${fmt(k.onMap)} of ${fmt(k.cars)}`, sub: k.noPlace ? `${countOf(k.noPlace, 'car')} with no position` : 'every car has a position', hero: true },
       passenger, moving,
-      { key: 'old', label: 'Old position', value: fmt(k.behind), sub: `${fmt(k.stale)} stale, ${fmt(k.silent)} silent over 24 h; drawn hollow` }];
+      { key: 'old', label: 'Old position', value: fmt(k.behind), sub: `${fmt(k.stale)} stale, ${fmt(k.silent)} silent over 24 h; drawn hollow` }].map(told);
   }
+  const uber = online ? { key: 'uber', label: 'Uber drivers on a trip', value: `${fmt(onTrip)} of ${fmt(online)}`, sub: `online in the last ${FRESH_MIN} minutes, ${Math.round((onTrip / online) * 100)}%` }
+    : { key: 'uber', label: 'Uber drivers on a trip', na: `Uber has reported no driver online in the last ${FRESH_MIN} minutes` };
   return [{ key: 'reporting', label: 'Reporting now', value: `${fmt(k.reporting)} of ${fmt(k.cars)}`, sub: `the tracker reported in the last ${FRESH_MIN} minutes`, hero: true },
-    passenger, moving,
-    online ? { key: 'uber', label: 'Uber drivers on a trip', value: `${fmt(onTrip)} of ${fmt(online)}`, sub: `online in the last ${FRESH_MIN} minutes, ${Math.round((onTrip / online) * 100)}%` }
-      : { key: 'uber', label: 'Uber drivers on a trip', na: `Uber has reported no driver online in the last ${FRESH_MIN} minutes` },
+    passenger, moving, uber,
     { key: 'stale', label: 'Stale position', value: fmt(k.stale), sub: 'last reported 30 minutes to 24 hours ago' },
-    { key: 'silent', label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest is ${k.longest.plate}, ${ageText(k.longest.age)}` : 'every tracker reported in the last day' }];
+    { key: 'silent', label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest is ${k.longest.plate}, ${ageText(k.longest.age)}` : 'every tracker reported in the last day' }].map((t) => (t === uber ? t : told(t)));
 }
 /* A feed that has gone quiet, in red, above everything it makes wrong. */
 function feedLines(host, cars) {
@@ -99,7 +100,7 @@ async function theList(root) {
   p.body.innerHTML = '';
   /* Plates the tracker retired are a plain fact; a list that could not be read is a warning. */
   if (aside) p.body.append(asideLost ? note(aside, 'warn') : mustRead(esc(aside)));
-  if (!cars.length) { p.body.append(note('Positions appear once a tracker feed, CABMAN or FMS, has credentials saved in Settings.')); pageFoot({ basis: null, colophon: ['Fleet right now'] }, root); return; }
+  if (!cars.length) { p.body.append(mustRead(`No feed reports any car right now. Positions come from the FMS and CABMAN trackers. <a class="lnk" href="${href('sources')}">Which feeds are answering</a>`)); pageFoot({ basis: null, colophon: ['Fleet right now'] }, root); return; }
   carsTable(p.body, cars);
   p.body.append(mustRead(`Positions come from the FMS and CABMAN trackers, and driver status from Uber. Each feed is read every few minutes. Moving means above ${MOVING_KMH} km/h.`));
 
@@ -254,7 +255,7 @@ async function theMap(root) {
     } else under.innerHTML = '';               // or each minute adds the two lines below again
     under.append(mustRead(`Each mark is the last place the car\u2019s tracker put it; point at it for how old that is. Press a mark to see the car\u2019s day.${k.noPlace ? ` Not drawn: ${noPlaceSays(k)}` : ''}`));
     if (aside) under.append(mustRead(esc(aside)));
-    if (!k.onMap) under.append(note(k.cars ? `${countOf(k.cars, 'car')} reported in, and none of them with a position.` : 'No position is stored yet.', 'warn'));
+    if (!k.onMap) under.append(note(k.cars ? `${countOf(k.cars, 'car')} listed, and no tracker gives a position for ${plural(k.cars, 'it', 'any of them')}.` : 'No feed reports any car right now.', 'warn'));
     first = false;
   };
   await draw();

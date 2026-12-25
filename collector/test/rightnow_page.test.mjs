@@ -15,6 +15,8 @@
      - rightnow.js: then() giving the bare word → 1 fails;
      - rightnow.js: "Not reported" said whatever the cars carry → 1 fails;
      - rightnow.js: feedLines() saying nothing → 1 fails;
+     - live_model.js untracked() always null → 2 fail ("0 of 0" and "every
+       tracker reported in the last day" with no tracker at all);
      - swr.js: the tracker list off NEVER → 1 fails: the page is drawn again and
        the map is back at its first view;
      - rightnow.js theMap(): the lines under a map that failed not cleared → 1
@@ -83,6 +85,14 @@ console.log('\n1 · the list');
   const a = (await shape(page)).abs.find((x) => x.label === 'Fuel or charge level');
   check('no level from any car: not reported, and why', a?.none && a.fig === 'Not reported' && /FMS sends zero for every car/.test(a.why), JSON.stringify(a));
   await ctx.close();
+}
+
+/* Nothing to count: a reason, and never "every tracker reported" of none. */
+for (const [name, rows, why] of [['no feed reports any car', [], /no feed reports any car/], ['Uber’s status only', [{ plate: 'T10001', fleet_id: 'ecosine', source: 'uber', status: 'online', trackers: [], uber: { status: 'online', age_min: 1 } }], /no car here has a tracker/]]) {
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/live': rows } });
+  const list = await txt(page, '#view'); await ctx.close();
+  const M = await open('arkiv', 'live/map', { fixtures: { '/api/live': rows } }); const map = await txt(M.page, '#view'); await M.ctx.close();
+  check(`${name}: the reason, on the list and on the map`, [list, map].every((t) => why.test(t) && !/0 of [01]\b(?!on)|every tracker reported|every car has a position|credentials saved/.test(t.replace(/Uber drivers on a trip0 of 1/, ''))), [list.slice(0, 700), map.slice(0, 500)]);
 }
 
 console.log('\n2 · the map');

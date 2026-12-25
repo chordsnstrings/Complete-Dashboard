@@ -142,6 +142,12 @@ await q(`INSERT INTO garage_line (visit_id, work_type, description, parts, labou
 }
 await q('DELETE FROM garage_line WHERE visit_id = 902'); await q('DELETE FROM garage_visit WHERE id IN (901, 902)'); await q('DELETE FROM accident WHERE id IN (901, 902)');
 
+{
+  const W = await open(); await W.page.route(/\/api\/accidents(\?|$)/, (x) => x.fulfill({ json: { day: today(), rows: [], quiet_days: 14, visits_without: [], totals: { accidents: 0, this_year: 0, undecided: 0, claims_open: 0, owed: 0, asked_open: 0, claims_asked: 0, received_year: 0, waiting: 0, to_decide: 0 } } }));
+  await W.go('accidents'); const w = await W.words();
+  check('with no accident at all it does not say every claim has an answer', /none is on record/.test(w) && !/every one has an answer|every report decided/.test(w) && W.errs.length === 0, [w.slice(0, 600), W.errs]); await W.close();
+}
+
 console.log('\u00a77 a reader who may not see amounts');
 const NO_GAR = ROLES.find((r) => r.levels.GAR !== 'F' && r.levels.VEH === 'F' && r.levels.ID === 'F'); const NO_ID = ROLES.find((r) => r.levels.ID !== 'F' && r.levels.VEH === 'F');
 for (const [role, without, seen] of [[NO_GAR, /AED \d/, /not shown|do not include|does not include/i], [NO_ID, /Test Driver One/, /not shown to your role/]].filter(([r]) => r)) {

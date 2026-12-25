@@ -123,6 +123,11 @@ export function countsOf(cars) {
   return k;
 }
 
+/** Why no tracker count can be given, or null when one can. With no car, or with
+    Uber's driver status alone, "0 silent: every tracker reported in the last
+    day" was said of no tracker at all. */
+export const untracked = (k) => (k.tracked ? null : k.cars ? 'no car here has a tracker' : 'no feed reports any car');
+
 /** One row a feed, and their total: how old what it says is. */
 export function byFeed(cars) {
   const row = (label, source, list) => ({ label, source, now: list.filter((c) => c.fresh).length, late: list.filter((c) => c.state === 'stale').length,

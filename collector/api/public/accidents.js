@@ -62,11 +62,11 @@ export async function renderAccidents(root) {
   verdict(vHost, { claim: accidentsLine(t, { costs }) }); vHost.append(mustRead(esc(costs ? RULE : costsWhy()), 'vdct-sub'));
   tilesHost.classList.add('g-two');
   glance(tilesHost, [
-    { key: 'claims', label: 'Claims open', value: t.claims_open, sub: t.claims_asked ? `${countOf(t.claims_asked, 'claim')} with no answer yet` : 'every one has an answer' },
+    { key: 'claims', label: 'Claims open', value: t.claims_open, sub: t.claims_asked ? `${countOf(t.claims_asked, 'claim')} with no answer yet` : t.claims_open ? 'every one has an answer' : 'nothing is asked of an insurer' },
     costs ? { key: 'owed', label: 'Insurers owe', value: aed(t.owed), sub: 'agreed and not paid yet' } : null,
     costs ? { key: 'asked', label: 'Asked, not agreed', value: aed(t.asked_open), sub: 'owed by nobody until an insurer agrees' } : null,
     costs ? { key: 'received', label: 'Received this year', value: aed(t.received_year), sub: t.waiting ? `${aed(t.waiting)} more waits for a second person` : 'taken off the cost of each car' } : null,
-    { key: 'year', label: 'Accidents this year', value: t.this_year, sub: `${countOf(t.accidents, 'accident')} on record in all, ${t.undecided ? `${t.undecided} with a report not decided` : 'every report decided'}` },
+    { key: 'year', label: 'Accidents this year', value: t.this_year, sub: t.accidents ? `${countOf(t.accidents, 'accident')} on record in all, ${t.undecided ? `${t.undecided} with a report not decided` : 'every report decided'}` : 'none is on record' },
   ].filter(Boolean));
   const bar = el('div', 'g-next');
   if (mayRecord()) bar.append(Object.assign(el('a', 'btn primary', 'Record an accident'), { href: href('accident', 'new') }));

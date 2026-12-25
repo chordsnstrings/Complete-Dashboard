@@ -44,7 +44,7 @@ import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../target
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
-import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, FRESH_MIN } from '../live_model.js';
+import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
 import { safetyOf, timesFleet, typeMakes } from '../safety_model.js';
 import { T, OPS, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
@@ -1216,10 +1216,11 @@ async function live(deck, ctx) {
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   if (!feed) { failed(deck, new Error('The live feed could not be fetched.')); return; }
-  if (!feed.length) { empty(deck, 'No car is reporting', 'The telematics collector may be behind.'); return; }
+  if (!feed.length) { empty(deck, 'No car is reporting', 'No feed reports any car right now.'); return; }
 
   const cars = carsOf(feed), k = countsOf(cars);
   const checked = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
+  const why = untracked(k); const told = (t) => (why && t.value != null ? { label: t.label, na: why } : t);
   atGlance(deck, [
     { label: 'Reporting now', value: `${fmt(k.reporting)} of ${fmt(k.cars)}`, sub: `the tracker reported in the last ${FRESH_MIN} minutes` },
     k.seats ? { label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported' }
@@ -1227,7 +1228,7 @@ async function live(deck, ctx) {
     { label: 'Moving now', value: fmt(k.moving), sub: 'above 3 km/h' },
     { label: 'Stale position', value: fmt(k.stale), sub: '30 minutes to 24 hours old', tone: k.stale ? 'warn' : 'good' },
     { label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest ${ageText(k.longest.age)}` : 'none', tone: k.silent ? 'warn' : 'good' },
-  ], { note: checked ? `last checked ${timeStr(checked)} Dubai` : 'no reading carries a time' });
+  ].map(told), { note: checked ? `last checked ${timeStr(checked)} Dubai` : 'no reading carries a time' });
   for (const f of feedsDown(cars)) {
     const bar = el('div', 'm-stale', esc(`${sourceLabel(f.source)}: no position from any of its ${countOf(f.n, 'car')} for ${ageText(f.age)}. ${downWhy(f)}`));
     bar.setAttribute('role', 'status'); deck.append(bar);
