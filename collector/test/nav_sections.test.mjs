@@ -100,15 +100,17 @@ check('and every drill-down points at a section that exists',
 
 /* THE MENU THE OPERATOR APPROVED, 2026-12-25 (docs/MASTER-PLAN.md section 4),
    held page by page: what is in each section and in what order. A page added
-   by a later stage is added here in the same commit. REVERSION: move any page
+   by a later stage is added here in the same commit. Stage 3 (2026-12-25)
+   put every form under Record (Hotel payment and Advance limit joined it) and
+   left the reports in Finance (Advances). REVERSION: move any page
    to another section, or rename one, and this names it. */
 console.log('\nthe approved menu');
 const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Money in and out',
-    'Where the money is', 'How riders pay', 'Hotels and companies', 'Advance limit',
+    'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Opening cash balances', 'Import a sheet'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
   Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
@@ -171,11 +173,16 @@ console.log('\nno page reprints the heading the shell already gave it');
 const pages = readdirSync(new URL('../api/public/', import.meta.url))
   .filter((f) => f.endsWith('.js') && f !== 'app.js');
 const echoes = [];
+const OWN = Object.fromEntries([...src.matchAll(/^ {2}'?([\w-]+)'?: '\.\/([\w-]+\.js)',$/gm)].map((m) => [m[1], m[2]]));
+check('every page names the file that draws it', VIEWS.filter((v) => OWN[v.id]).length > 40, String(Object.keys(OWN).length));
 for (const f of pages) {
   const body = readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
   for (const v of VIEWS) {
     if (v.sub && body.includes(v.sub)) echoes.push(`${f} repeats the sub of #${v.id}`);
-    if (body.includes(`panel('${v.label}'`)) echoes.push(`${f} panels the label of #${v.id}`);
+    /* Its OWN page: Money in and out and a driver's page each carry a panel
+       "How riders paid", which is the one name for that idea and not an echo
+       of the page of that name (2026-12-25). */
+    if (body.includes(`panel('${v.label}'`) && f === OWN[v.id]) echoes.push(`${f} panels the label of #${v.id}`);
   }
 }
 check('no view module reprints its own label or its own one-liner',

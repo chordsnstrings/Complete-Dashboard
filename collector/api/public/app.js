@@ -1062,8 +1062,9 @@ V.notfound = async (root) => {
   /* Cheap and good enough to catch the two cases that actually happen: a page
      renamed since the link was written (#hotels → Corporate & hotels) and a
      typo close to a real id. Matched on the LABEL as well as the id, which is
-     what gets #hotels to the page that holds the hotel channel. */
-  const needle = typed.toLowerCase();
+     what gets #hotels to the page that holds the hotel channel, and one hotel
+     or two is the same word: the label is "Hotel and corporate accounts". */
+  const needle = typed.toLowerCase().replace(/(..)s$/, '$1');
   const near = needle.length >= 3
     ? VIEWS.filter((v) => v.id.includes(needle) || needle.includes(v.id)
       || v.label.toLowerCase().includes(needle)).slice(0, 4)

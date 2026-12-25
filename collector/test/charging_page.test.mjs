@@ -143,9 +143,10 @@ check('and the reason is given: it matches an AREA NAME, not a meter',
 
 /* ── the repayment absence is explained, not silent ────────────────────── */
 check('the form offers charging advances only',
-  (await page.$$eval('[data-panel="charging-form"] .depchips .depchip',
-    (c) => c.map((x) => x.textContent.trim()))).filter((t) => /advance|repay/i.test(t)).length === 1,
-  JSON.stringify(await page.$$eval('[data-panel="charging-form"] .depchips .depchip',
+  /* One kind is words since 2026-12-25, not a button that is always on. */
+  (await page.$$eval('[data-panel="charging-form"] .depkind', (c) => c.map((x) => x.textContent.trim()).join('|'))) === 'Charging advance'
+    && !(await page.$$eval('[data-panel="charging-form"] .depchip', (c) => c.map((x) => x.textContent.trim()))).some((t) => /advance|repay/i.test(t)),
+  JSON.stringify(await page.$$eval('[data-panel="charging-form"] .depkind, [data-panel="charging-form"] .depchip',
     (c) => c.map((x) => x.textContent.trim()))));
 check('and the page says WHY a repayment is not recorded here',
   /records a repayment against the PERSON and not against a particular advance/.test(

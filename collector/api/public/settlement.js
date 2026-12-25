@@ -22,7 +22,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
   UBER_FARE_WHY, glance, secHead, absenceBand, pageFoot, notRepeated } from './ui.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
-import { heldText, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
+import { heldText, heldFrom, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
   landsCell, methodCols, methodFoot, ageingTable } from './money_parts.js';
 
 export const SETTLE_TABS = [
@@ -94,7 +94,7 @@ async function settleMix(host) {
     { label: 'Free of charge', value: fmt(by.complimentary?.trips || 0), sub: 'rides given free, no fare' },
   ], figure);
 
-  const p = panel('How riders paid', 'Fares are what riders were charged, before the platform’s commission.', 'pay-methods');
+  const p = panel('Every way of paying', 'Fares are what riders were charged, before the platform’s commission.', 'pay-methods');
   host.append(p.panel);
   p.body.append(tableFrom(methods, [
     ...methodCols(total),

@@ -103,8 +103,12 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   });
   const kindHint = el('div', 'depnote', esc(kind.hint || ''));
   kindW.append(kinds, kindHint);
-  /* One kind is no choice: the panel's own title already says what it is. */
-  if (types.length === 1) { kinds.remove(); kindW.querySelector('.deplabel')?.remove(); if (!kind.hint) kindW.remove(); }
+  /* One kind is no choice, so it is words and not a button. `titled` says the
+     panel's own title already names it (Record a hand-in). */
+  if (types.length === 1) {
+    kinds.replaceWith(el('div', 'depkind', esc(kind.label)));
+    if (kind.titled) { kindW.querySelector('.depkind').remove(); kindW.querySelector('.deplabel').remove(); if (!kind.hint) kindW.remove(); }
+  }
 
   /* ── who it is against ───────────────────────────────────────────────────
      Picked, never typed. api/identity_map.js is a hand-reviewed list precisely

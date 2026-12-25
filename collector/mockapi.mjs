@@ -9652,7 +9652,12 @@ app.get('/api/charging/sessions', (req, r) => {
 /* Card-machine payments (api/card_routes.js, FIX-STATUS CARD-1): person 401
    has three payments on two terminals, one a chargeback; anyone else has no
    Emirates ID known. Synthetic IDs only. */
-const CARD_READ = () => ({ read_at: new Date(Date.now() - 18e5).toISOString(), covers_from: '2026-01-01', covers_to: '2026-11-22',
+/* One moment for the whole run: a time that ticked between two reads made
+   every answer "changed", and the page redrew itself about three times a
+   second once Cash hand-in opened its reconciliation (2026-12-25). The real
+   read_at moves once a day, and the server marks these answers no-store. */
+const CARD_READ_AT = new Date(Date.now() - 18e5).toISOString();
+const CARD_READ = () => ({ read_at: CARD_READ_AT, covers_from: '2026-01-01', covers_to: '2026-11-22',
   skipped_rows: 0, skipped: {}, failed: null, why: null });
 app.get('/api/card/driver', (req, r) => {
   const person = String(req.query.person || '').replace(/^p/i, '');

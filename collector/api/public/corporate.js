@@ -88,7 +88,7 @@ async function corpProperties(host) {
   host.append(pp.panel);
   pp.body.append(tableFrom(rows, [
     { label: 'Hotel', key: 'name', render: (r) => (r.partner_id == null
-      ? `<span class="ent-off" title="no booking names its property — partner id is empty">${esc(r.name)}</span>`
+      ? `<span class="ent-off" title="no booking names its hotel">${esc(r.name)}</span>`
       : entity('property', r.partner_id, r.name)) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => `${fmt(r.bookings)} <small class="dim">${pct((r.bookings / totalB) * 100, 1)}</small>` },
     { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
@@ -122,8 +122,8 @@ async function corpProperties(host) {
      is read by a pointer, not by a phone — so it is also said. */
   const nameless = rows.filter((r) => r.partner_id == null);
   if (nameless.length) {
-    pp.body.append(el('p', 'cap', esc(`${andList(nameless.map((r) => r.name))}: no booking names its property — the `
-      + `partner id is empty — so ${nameless.length === 1 ? 'this row has' : 'these rows have'} no property page to open.`)));
+    pp.body.append(el('p', 'cap', esc(`${andList(nameless.map((r) => r.name))}: no booking names its hotel, `
+      + `so ${nameless.length === 1 ? 'this row has' : 'these rows have'} no page to open.`)));
   }
   host.append(note(rows.some((r) => r.cost != null && r.cost !== r.revenue)
     ? 'Gross Profit is taken over the bookings with a real cost.'
@@ -644,7 +644,7 @@ async function corpOverview(host) {
       : { value: `${fmt(s.deadhead_km)} km`, sub: `measured on ${pct(s.deadhead_measured_pct, 0)} of bookings` }) },
     { label: 'Complimentary rides', value: fmt(s.foc_trips), sub: lk?.summary?.foc_fare ? `${money(lk.summary.foc_fare)} not charged` : 'given free on purpose' },
   ], figure).tiles);
-  if (!s.bookings) { host.append(note('No hotel or company booking in these dates. If that looks wrong, check Data sources.')); }
+  if (!s.bookings) { host.append(note('No hotel or company booking in these dates. If that looks wrong, check Collection health.')); }
 
   /* ── what is owed, as of today ── */
   const ar = panel('What hotels, companies and staff owe', 'As of today, whatever dates are chosen. By the date of the ride.', 'corp-owed');
@@ -812,8 +812,8 @@ async function propertyOverviewContract(host, d, id) {
   /* Three different reasons for no row, said as themselves: the list did
      not load; it loaded and this property is not on it for this window; or
      the row is there and files no cost. */
-  const noRow = props == null ? 'the property list did not load, so its cost is not known here'
-    : 'this property is not on the window’s property list, so its cost is not known here';
+  const noRow = props == null ? 'the list of hotels did not load, so its cost is not known here'
+    : 'this hotel is not on the list for these dates, so its cost is not known here';
   glance(tiles, [
     hasCost
       ? { label: 'Gross Profit at this hotel', value: money(kept), hero: true,

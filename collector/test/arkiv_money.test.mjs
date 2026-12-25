@@ -327,22 +327,29 @@ const revRead = (page) => page.evaluate(() => {
 
 /* ══ #corporate — five tabs ═══════════════════════════════════════════════ */
 console.log('\n#corporate');
-const CORP_HEADS = ['At a glance', 'The only margin in the product', 'What is booked', 'Where the money leaks',
-  'How the fare is settled', 'Empty km before pickup, by time of day', 'Who books', 'Booked ahead or called on the spot',
-  'Empty km after the drop, by drop area', 'Empty km after each drop, by drop area', '† What this page does not know'];
+/* Rebuilt 2026-12-25. It led with "Kept", AED 5,650.00 in production: the
+   fares of the bookings the hotel system gave no cost for, because on every
+   booking with both the cost IS the price. The page leads with Gross Revenue
+   and what is owed as of today; a Gross Profit is drawn only where a real cost
+   exists. REVERSION: print `sum.revenue - sum.cost` as Gross Profit whatever
+   the answer says, and "no real cost" below fails. */
+const CORP_HEADS = ['At a glance', 'What hotels, companies and staff owe', 'How guests paid', 'What is booked', 'Revenue leakage',
+  'Empty km to pickup, by time of day', 'Booked ahead or on the day', 'Gross Revenue by hotel', 'Empty km after the drop', '† What this page does not know'];
 const corpRead = (page) => page.evaluate(() => {
   const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   const panelOf = (name) => [...document.querySelectorAll('#view .panel')].find((p) => t(p.querySelector('h3')) === name);
+  const foot = (name) => [...(panelOf(name)?.querySelectorAll('tfoot tr > *') || [])].map(t);
   return {
     vfig: t(document.querySelector('.cband .vdct-fig > b')),
-    bandCap: [...document.querySelectorAll('.cband > p.cap')].map(t),
-    margin: [...document.querySelectorAll('[data-panel="corp-margin"] .hb')].map((h) => [t(h.querySelector('.k')), t(h.querySelector('.v'))]),
-    marginText: t(document.querySelector('[data-panel="corp-margin"] .pbody')),
+    tabs: [...document.querySelectorAll('#view .tabs a, #view .tabbar a')].map(t),
+    owed: foot('What hotels, companies and staff owe'), owedRows: panelOf('What hotels, companies and staff owe')?.querySelectorAll('tbody tr').length,
+    paid: foot('How guests paid'),
     leaks: [...document.querySelectorAll('[data-panel="corp-leaks"] a.hb')].map((a) => [t(a.querySelector('.k')), t(a.querySelector('.v')),
       a.getAttribute('href'), a.querySelector('.fill').className]),
-    who: [...(panelOf('Who books')?.querySelectorAll('.hb') || [])].map((h) => [t(h.querySelector('.k')), h.hasAttribute('data-click')]),
-    whoCap: t(panelOf('Who books')?.querySelector('.cap')),
-    ahead: [...(panelOf('Booked ahead or called on the spot')?.querySelectorAll('.hb') || [])].map((h) => t(h.querySelector('.k'))),
+    hours: [...(panelOf('Empty km to pickup, by time of day')?.querySelectorAll('.hb .k') || [])].map(t),
+    who: [...(panelOf('Gross Revenue by hotel')?.querySelectorAll('.hb') || [])].map((h) => [t(h.querySelector('.k')), h.hasAttribute('data-click')]),
+    ahead: [...(panelOf('Booked ahead or on the day')?.querySelectorAll('.hb') || [])].map((h) => t(h.querySelector('.k'))),
+    text: t(document.querySelector('#view')),
   };
 });
 {
@@ -351,52 +358,51 @@ const corpRead = (page) => page.evaluate(() => {
   const r = await corpRead(page);
   const sm = answer('/api/corporate/summary');
   const lk = answer('/api/corporate/leakage');
-  check('the order: 00, the margin, what is booked beside the leaks, settlement, empty km by time of day, who books, '
-    + 'booked ahead, the two drop-area charts, †', JSON.stringify(s.heads) === JSON.stringify(CORP_HEADS), JSON.stringify(s.heads));
-  check('00: the verdict is the statement and no tile repeats its figure (ruling 7)',
-    s.vdctIn00 && r.vfig && !Object.values(s.values).includes(r.vfig), JSON.stringify([r.vfig, s.values]));
-  check('…Billed is the verdict\'s figure, so its sub-line is kept in words under the band',
-    r.vfig === aed(sm.revenue) && !('Billed' in s.values) && r.bandCap.some((c) => c.startsWith('Billed —') && c.includes(`over ${sm.priced.toLocaleString('en-US')} priced bookings`)),
-    JSON.stringify(r.bandCap));
-  check('Kept is the hero: billed less the cost filed, and its share', s.hero === 'Kept'
-    && s.values.Kept === aed(sm.revenue - sm.cost) && s.subs.Kept.startsWith(`${((sm.revenue - sm.cost) / sm.revenue * 100).toFixed(1)}% of what was billed`),
-    JSON.stringify([s.values.Kept, s.subs.Kept]));
-  check('01: billed, cost filed, kept — the summary\'s three figures', JSON.stringify(r.margin.map(([, v]) => v))
-    === JSON.stringify([aed(sm.revenue), aed(sm.cost), aed(sm.revenue - sm.cost)]), JSON.stringify(r.margin));
-  check('03: every check, zeros included, each the address of its bookings', r.leaks.length === lk.kinds.length
+  const owe = answer('/api/settlement/receivables');
+  const grp = (k) => owe.groups.find((g) => g.key === k).balance;
+  check('the order: 00, what is owed, how guests paid, what is booked, the leaks, empty km, booked ahead, by hotel, after the drop, †',
+    JSON.stringify(s.heads) === JSON.stringify(CORP_HEADS), JSON.stringify(s.heads));
+  check('00: the verdict is Gross Revenue and no tile repeats its figure (ruling 7)',
+    s.vdctIn00 && r.vfig === aed(sm.revenue) && !Object.values(s.values).includes(r.vfig), JSON.stringify([r.vfig, s.values]));
+  check('what hotels and companies owe today is the hero, with staff salaries apart', s.hero === 'Owed by hotels and companies, today'
+    && s.values[s.hero] === aed(grp('on_account')) && s.values['Owed from staff salaries, today'] === aed(grp('salary')), JSON.stringify(s.values));
+  check('no real cost filed: Gross Profit is ABSENT with the reason, and nothing on the page says "kept" or a margin',
+    /files the price of the ride as its cost/.test(s.na['Gross Profit'] || '') && !/\bKept\b|margin/i.test(r.text), JSON.stringify(s.na));
+  check('the ages add up to the balance, the total row is the answer’s', r.owedRows === 2 && r.owed.at(-1) === aed(owe.total)
+    && Math.abs(owe.ageing.buckets.reduce((x, y) => x + y.amount, 0) - owe.total) < 0.005, JSON.stringify(r.owed));
+  check('how guests paid has a total and says where each way of paying lands', r.paid[0] === 'Total' && /Accounts Receivable|Cash held by Drivers/.test(r.text), JSON.stringify(r.paid));
+  check('every leak is listed, zeros included, each the address of its bookings', r.leaks.length === lk.kinds.length
     && r.leaks.every(([, , h], i) => h.split('?')[0] === `#corporate/leakage/${lk.kinds[i].kind}`)
     && r.leaks.some(([, v]) => v === '0'), JSON.stringify(r.leaks));
+  check('free, AED 0.00 and no fare at all are three names', ['Complimentary rides', 'Zero-fare bookings', 'Unpriced bookings']
+    .every((w) => r.leaks.some(([k]) => k.startsWith(w))), JSON.stringify(r.leaks.map(([k]) => k)));
+  check('each time of day says its hours', r.hours.length > 0 && r.hours.every((h) => /\d\d–\d\d$/.test(h)), JSON.stringify(r.hours));
   check('booked ahead: two NAMED bars — the booked-ahead slice is not folded into "Other"',
-    JSON.stringify(r.ahead) === JSON.stringify(['Scheduled in advance', 'On demand']), JSON.stringify(r.ahead));
-  check('who books: a named property opens its page', r.who.length > 0 && r.who.every(([, c]) => c), JSON.stringify(r.who));
-  check('the † band: which hotel, repeat business, approvals, hours given away', JSON.stringify(s.abs.map((a) => a.label))
-    === JSON.stringify(['Which hotel', 'Repeat business', 'Approvals', 'Hours given away']), JSON.stringify(s.abs));
+    r.ahead.length === 2 && !r.ahead.some((x) => /other/i.test(x)), JSON.stringify(r.ahead));
+  check('by hotel: a named hotel opens its page', r.who.length > 0 && r.who.every(([, c]) => c), JSON.stringify(r.who));
+  check('the † band: which hotel, fares, repeat business, approvals, hours', s.abs.length === 5 && s.abs[0].label === 'Which hotel'
+    && s.abs.every((a) => a.why), JSON.stringify(s.abs));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }
-/* Production today: no booking names its property. The concentration index
-   is an artefact, and an unnamed bar must not open "No property chosen". */
+/* Production today: no booking names its hotel. */
 const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)',
   bookings: real.reduce((a, x) => a + x.bookings, 0) }];
 {
   const { ctx, page } = await open('arkiv', 'corporate', { fixtures: { '/api/corporate/properties': UNNAMED } });
   const s = await shape(page);
   const r = await corpRead(page);
-  check('with no named property, How much rests on one client is ABSENT with the reason, not an index of 10,000',
-    /no booking names its property/.test(s.na['How much rests on one client'] || ''), JSON.stringify(s.na));
-  check('…the unnamed bar is not a link, and the Herfindahl caption is gone', r.who.length === 1 && r.who[0][1] === false
-    && !/Herfindahl/.test(r.whoCap), JSON.stringify([r.who, r.whoCap]));
-  check('…and the † band says no hotel is named', s.abs[0].fig === 'None named' && /no partner id/.test(s.abs[0].why), JSON.stringify(s.abs[0]));
+  check('with no hotel named, there is no Hotels tab and no one-bar chart: the page says it is not available and why',
+    !/\bHotels\b/.test(r.tabs.join('|')) && r.who.length === 0 && /Bookings carry no hotel id/.test(r.text), JSON.stringify([r.tabs, r.who]));
+  check('…and the † band says no hotel is named', s.abs[0].fig === 'None named' && /stopped sending the hotel’s name in July 2026/.test(s.abs[0].why), JSON.stringify(s.abs[0]));
   await ctx.close();
 }
 {
   const { ctx, page } = await open('arkiv', 'corporate', { fixtures: {
-    '/api/corporate/summary': (_q, real) => ({ ...real, has_cost: false, cost: null }) } });
+    '/api/corporate/summary': (_q, real) => ({ ...real, has_cost: true, cost: 600, costed_revenue: 1000, costed_bookings: 9, gross_profit: 400, cost_absent_reason: null }) } });
   const s = await shape(page);
-  const r = await corpRead(page);
-  check('with no cost filed, Kept is ABSENT with the reason and the margin chart says why it is empty',
-    /files no delivery cost/.test(s.na.Kept || '') && r.margin.length === 0 && /no margin to draw/.test(r.marginText),
-    JSON.stringify([s.na, r.marginText]));
+  check('with a real cost on some bookings, Gross Profit is the server’s figure and says over how many', s.values['Gross Profit'] === aed(400)
+    && /9 bookings/.test(s.subs['Gross Profit'] || ''), JSON.stringify([s.values['Gross Profit'], s.subs['Gross Profit']]));
   await ctx.close();
 }
 {
@@ -405,7 +411,7 @@ const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)'
   const r = await corpRead(page);
   const u = r.leaks.find(([, , h]) => h.split('?')[0].endsWith('/unauthorized'));
   check('an authorisation check with nothing in scope is the OUTLINE with its reason, not a measured nought',
-    u && /hb-outline/.test(u[3]) && u[1] === 'nothing in scope', JSON.stringify(u));
+    u && /hb-outline/.test(u[3]) && u[1] === 'nothing to check', JSON.stringify(u));
   await ctx.close();
 }
 /* The Classic screen was removed (2026-12-25): "the old overview — its tile
@@ -416,9 +422,9 @@ const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)'
   const r = await page.evaluate(() => ({
     cell: document.querySelector('#view tbody tr td .ent-off')?.getAttribute('title') || '',
     link: !!document.querySelector('#view tbody tr td a'),
-    cap: [...document.querySelectorAll('#view .panel .cap')].map((c) => c.textContent).find((x) => /partner id is empty/.test(x)) || '' }));
+    cap: [...document.querySelectorAll('#view .panel .cap')].map((c) => c.textContent).find((x) => /names its hotel/.test(x)) || '' }));
   check('properties: the unnamed row is not a link, and its reason is on it and in the words beneath',
-    /partner id is empty/.test(r.cell) && !r.link && /\(unnamed\): no booking names its property/.test(r.cap), JSON.stringify(r));
+    /no booking names its hotel/.test(r.cell) && !r.link && /\(unnamed\): no booking names its hotel/.test(r.cap), JSON.stringify(r));
   await ctx.close();
 }
 /* The Passengers tab: the purpose sentence had no subject when no row names
@@ -464,14 +470,15 @@ console.log('\n#property');
   const s = await shape(page);
   const row = answer('/api/corporate/properties').find((x) => x.partner_id === 'h-palm');
   const pr = answer('/api/corporate/property').profile;
-  check('the order: 00, billed-cost-kept, the two daily charts, the exceptions, what they book, how they settle, when, †',
-    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Billed, cost, kept', 'Bookings and revenue per day',
+  check('the order: 00, revenue-cost-profit, the two daily charts, the exceptions, what they book, how they settle, when, †',
+    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Gross Revenue, cost and Gross Profit', 'Bookings and revenue per day',
       'The exceptions on this property’s bookings', 'What they book', 'How they settle', 'When they travel', '† What this page does not know']),
     JSON.stringify(s.heads));
-  check('Kept on this property is the hero, from the property\'s row on the list', s.hero === 'Kept on this property'
-    && s.values['Kept on this property'] === aed(row.revenue - row.cost), s.values['Kept on this property']);
-  check('…and all eight of the old tiles follow', ['Bookings', 'Revenue', 'Average fare', 'Guests', 'Drivers', 'Vehicles',
-    'First booking', 'Last booking'].every((l) => l in s.values) && s.values.Revenue === aed(pr.revenue), JSON.stringify(s.values));
+  check('Gross Profit at this hotel is absent with the reason while the cost filed is the price itself',
+    row.cost == null || row.cost === row.revenue ? /files the price of the ride as its cost/.test(s.na['Gross Profit at this hotel'] || '')
+      : s.values['Gross Profit at this hotel'] === aed((row.costed_revenue ?? row.revenue) - row.cost), JSON.stringify([s.na, s.values['Gross Profit at this hotel']]));
+  check('…and all eight of the old tiles follow', ['Bookings', 'Gross Revenue', 'Average fare', 'Guests', 'Drivers', 'Vehicles',
+    'First booking', 'Last booking'].every((l) => l in s.values) && s.values['Gross Revenue'] === aed(pr.revenue), JSON.stringify(s.values));
   const charts = await page.evaluate(() => document.querySelectorAll('[data-panel="prop-daily"] svg').length);
   check('two daily charts, never a dual axis', charts === 2, String(charts));
   check('the † band says what no per-property payload carries', s.abs.length >= 3 && s.abs.every((a) => a.why), JSON.stringify(s.abs));
@@ -480,9 +487,9 @@ console.log('\n#property');
 {
   const { ctx, page } = await open('arkiv', 'property/h-palm', { fixtures: { '/api/corporate/properties': [] } });
   const s = await shape(page);
-  check('a property missing from the window\'s list: Kept is ABSENT with THAT reason, not "did not load"',
-    /not on the window’s property list/.test(s.na['Kept on this property'] || '') && !/did not load/.test(s.na['Kept on this property'] || ''),
-    JSON.stringify(s.na));
+  const gp = s.na['Gross Profit at this hotel'] || '';
+  check('a hotel missing from the list for these dates: Gross Profit is ABSENT with THAT reason, not "did not load"',
+    /not on the list/.test(gp) && !/did not load/.test(gp), JSON.stringify(s.na));
   await ctx.close();
 }
 

@@ -24,7 +24,9 @@ import { heldText, heldFrom, heldDays, sinceCell, lastHandIn, driverLink, formLi
 import { pageBand, pageTiles, entriesTable } from './record_parts.js';
 import { T } from './terms.js';
 
-const TYPES = [{ code: 'cash_deposit', label: 'Cash handed in' }];
+/* Open stays open when the page draws itself again after a hand-in is saved. */
+let CARD_OPEN = false;
+const TYPES = [{ code: 'cash_deposit', label: 'Cash handed in', titled: true }];
 const sum = (xs, k) => xs.reduce((a, x) => a + (Number(x[k]) || 0), 0);
 
 export async function renderDeposits(root) {
@@ -114,6 +116,7 @@ export async function renderDeposits(root) {
   function drawTail(held, people) {
     tail.innerHTML = '';
     const fold = el('details', 'fold'); tail.append(fold);
+    fold.open = CARD_OPEN;
     const head = el('summary', '', 'Card-machine reconciliation (Network International)');
     const body = el('div', 'stack');
     fold.append(head, body);
@@ -121,11 +124,14 @@ export async function renderDeposits(root) {
       if (s?.covers_from) head.textContent = `Card-machine reconciliation (Network International), ${dateStr(s.covers_from)} to ${dateStr(s.covers_to)}`;
     }).catch(() => {});
     let drawn = false;
-    fold.addEventListener('toggle', () => {
+    const show = () => {
+      CARD_OPEN = fold.open;
       if (!fold.open || drawn) return;
       drawn = true; loading(body);
       cardMachineFleet(body).catch((e) => { body.innerHTML = ''; body.append(note(`The card payments could not be drawn: ${e.message}`, 'bad')); });
-    });
+    };
+    fold.addEventListener('toggle', show);
+    if (fold.open) show();
     const counted = people.filter((p) => p.owes?.cash != null).length;
     const abs = el('div'); tail.append(abs);
     absenceBand(abs, [

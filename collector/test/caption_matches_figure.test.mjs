@@ -300,7 +300,7 @@ const hotels = await headerOf();
 check('#hotels is not silently answered by Unit economics either',
   /not found/i.test(hotels.title), `title "${hotels.title}"`);
 check('…and it points at the page that does hold the hotel channel',
-  /Hotels and companies/.test(hotels.body), hotels.body.slice(0, 300));
+  /Hotel and corporate accounts/.test(hotels.body), hotels.body.slice(0, 300));
 
 /* The address is quoted back into innerHTML, and a hash is reader-supplied. */
 await open('#%3Cimg%20src=x%20onerror=window.__x=1%3E',
