@@ -17,6 +17,7 @@ import { dubaiMonth } from '../util.js';
 import { log } from '../log.js';
 import { lastJsonArray } from '../analyst.js';
 import { collectWeb } from './events_web.js';
+import { isEnglish } from '../event_fold.js';
 
 const SRC = 'events';
 const q = (t, p = []) => pool.query(t, p).then((r) => r.rows);
@@ -565,7 +566,10 @@ export async function collect({ mode = 'incremental' } = {}) {
     // news tier (best-effort; never blocks the rest)
     let newsRows = [];
     try {
-      const arts = await fetchNews(failed);
+      /* GDELT answers an English query with headlines in every language, and
+         the thirty that reach the classifier were partly Chinese, Turkish and
+         Dutch: nobody here could read what it kept (src/event_fold.js). */
+      const arts = (await fetchNews(failed)).filter((a) => isEnglish(a.title));
       const verdicts = await classifyNews(arts, failed);
       const byIdx = Object.fromEntries(verdicts.map((v) => [v.i, v]));
       newsRows = arts.slice(0, 30).map((a, i) => {

@@ -183,13 +183,19 @@ check('the causes view is wired to a renderer', /V\.causes = /.test(jsTxt));
 check('it reads the trend, break and event endpoints',
   ["/api/trend/monthly", "/api/breaks", "/api/events"].every((p) => causesJs.includes(p)));
 // A month with no data must never be drawn as a zero-height bar.
-check('months with no data are drawn as gaps', /m\.no_data/.test(causesJs) && /no data/.test(causesJs));
-// Same verdict, opposite meaning depending on direction — a rise once read
-// "the work stopped arriving".
-check('break copy is direction-aware', /rose \? a\.up : a\.down/.test(causesJs));
-check('an unattributable break has its own copy', /unattributable: \{/.test(causesJs));
+check('months with no data are drawn as gaps', /none: m\.no_data/.test(causesJs) && /gapLabel: 'no booking is held for this month'/.test(causesJs));
+/* The words for what moved, asked of the page's own functions. Same split,
+   opposite meaning depending on direction: a rise once read "the work stopped
+   arriving". And a step whose drivers are not known is not split at all. */
+const { splitBreak, movedBy } = await import('../api/public/causes.js');
+const said = (trips_from, trips_to, drivers_from, drivers_to) => movedBy(splitBreak({ trips_from, trips_to, drivers_from, drivers_to }));
+check('break copy is direction-aware', said(1000, 200, 100, 95) === 'mostly because each driver did less'
+  && said(200, 1000, 95, 100) === 'mostly because each driver did more' && said(1000, 500, 100, 50) === 'mostly because fewer drivers worked',
+[said(1000, 200, 100, 95), said(200, 1000, 95, 100), said(1000, 500, 100, 50)].join(' | '));
+check('…and names the part that pulled the other way', said(1000, 1500, 100, 80) === 'each driver did more, while fewer drivers worked', said(1000, 1500, 100, 80));
+check('a break that names no driver is not split', splitBreak({ trips_from: 10, trips_to: 40, drivers_from: null, drivers_to: 3 }) === null);
 check('candidate events are labelled as candidates, not causes',
-  /Candidates, not proof/.test(causesJs));
+  /At the time \(not proof\)/.test(causesJs) && /Nothing here shows that they caused the change/.test(causesJs));
 /* The two detail views must link to each other, or the custody chain dead-ends.
    Checked for the DESTINATION, not for one spelling of it: this pinned the
    exact string `href('vehicle', r.plate)` and broke when those anchors became

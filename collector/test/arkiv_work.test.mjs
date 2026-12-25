@@ -15,6 +15,7 @@
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
+import { monthYear as monthName } from '../api/public/tz.js';
 
 const { check, start, open, done } = harness('Arkiv page phase — Work');
 await start();
@@ -389,28 +390,69 @@ if (want('causes')) {
     const { ctx, page, answer } = await open('arkiv', 'causes');
     const s = await shape(page);
     const T = answer('/api/trend/monthly'), B = answer('/api/breaks');
-    /* "Coming up in Dubai" (EVW, 2026-11-16): the leads the web search found
-       for the next 21 days, beside the events already on the record. */
-    check('the plan\'s order: 00, the trend, what moved, drivers | per driver, the cards, gaps, events, coming up, fewer drivers, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Trips per month', 'What moved, at each break', 'How many drivers', 'What each one did',
-        'Big jumps between months', 'Coverage gaps', 'What was on in Dubai', 'Coming up in Dubai', 'Fewer drivers, or less work?', '† What this page does not know']), JSON.stringify(s.heads));
-    check('the largest move is the hero, and no tile repeats the verdict\'s figure', s.hero === 'Largest move'
-      && !Object.values(s.values).includes(await txtOf(page, '#view .cband .vdct-fig > b')), JSON.stringify(s.values));
-    const all = [...(T.breaks || [])].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct));
-    const big = all.find((b) => !b.boundary_artifact) || all[0];
-    const sp = big && big.drivers_from && big.drivers_to ? (() => { const p0 = big.trips_from / big.drivers_from; const head = (big.drivers_to - big.drivers_from) * p0;
-      return Math.round((head / (big.trips_to - big.trips_from)) * 100); })() : null;
-    check('the headcount\'s share of the largest move is ΔD·p₀ over ΔT', sp == null ? !!s.na['The headcount explains'] : s.values['The headcount explains'] === `${sp}%`,
-      `${s.values['The headcount explains']} vs ${sp}`);
-    const real = all.filter((b) => !b.boundary_artifact && b.drivers_from && b.drivers_to);
-    const deco = await bars(page, '[data-panel="causes-deco"]');
-    check('02: a headcount bar and a per-driver bar for every real break that names its drivers', deco.length === real.length * 2, `${deco.length} vs ${real.length * 2}`);
-    const cards = Array.isArray(B) ? B.length : 0;
-    const folded = await page.evaluate(() => document.querySelectorAll('#view details.causes-fold .bk, #view details.causes-fold > div').length);
-    check('the break cards fold after the first four — nothing removed', cards > 4 ? folded > 0 : folded === 0, `${cards} cards, ${folded} folded`);
-    const fms = (Array.isArray(B) ? B : []).some((b) => b.platform === 'fms');
-    check('an FMS break card says journeys, not trips (the plan\'s fix)', !fms || /journeys on FMS/.test(await txtOf(page, '#view')), String(fms));
+    /* The approved order (the audit, Causes 1 to 10): the answer, one table of
+       changes, the months drawn, then and now, the events, the channels shut. */
+    check('the order: 00, the changes, the months, drivers | per driver, then and now, coming up, what was on, the channels, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Sharp monthly changes, and what moved', 'Bookings per month', 'Drivers working', 'Bookings per driver',
+        'Then and now: fewer drivers, or less work each?', 'Coming up in Dubai', 'What was on in Dubai', 'The same changes, one channel at a time', '† What this page does not know']), JSON.stringify(s.heads));
+    const breaks = T.breaks || [];
+    const rowsOf = () => page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-breaks"] tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    const R = await rowsOf();
+    check('one row a change, newest first', R.length === breaks.length && R[0]?.[0].includes(monthName(breaks[breaks.length - 1].to)), `${R.length} vs ${breaks.length}: ${R[0]?.[0]}`);
+    const int = (x) => Number(String(x).replace(/\u2212/g, '-').replace(/ .*$/, '').replace(/[^\d.-]/g, ''));
+    const drawn = R.map((r, i) => ({ r, b: breaks[breaks.length - 1 - i] }));
+    const real = drawn.filter(({ b }) => !b.boundary_artifact && b.comparable !== 'no' && b.drivers_from && b.drivers_to);
+    check('the part from drivers is ΔD × the old bookings per driver, and the two parts add up', real.length > 0 && real.every(({ r, b }) => {
+      const head = Math.round((b.drivers_to - b.drivers_from) * (b.trips_from / b.drivers_from));
+      return int(r[2]) === head && Math.abs(int(r[2]) + int(r[3]) - (b.trips_to - b.trips_from)) <= 1; }), JSON.stringify(real.map((x) => x.r.slice(0, 4))));
+    const data = drawn.filter(({ b }) => b.boundary_artifact || b.comparable === 'no');
+    check('a change that is only about the data is not split, and says why', data.every(({ r }) => r[2] === '\u2014' && r[3] === '\u2014' && /Not a business change: /.test(r[6])), JSON.stringify(data.map((x) => x.r)));
+    /* The headline: the last whole month against the same month a year before,
+       and the largest change by BOOKINGS among the fair ones. */
+    const fair = breaks.filter((b) => !b.boundary_artifact && b.comparable !== 'no');
+    const top = fair.reduce((x, b) => (!x || Math.abs(b.trips_to - b.trips_from) > Math.abs(x.trips_to - x.trips_from) ? b : x), null);
+    const pct = (v) => (v < 0 ? `\u2212${Math.abs(v)}%` : v > 0 ? `+${v}%` : '0%');
+    check('the largest change is the one of most bookings on the same channels', s.values['Largest change, same channels'] === pct(top.change_pct), `${s.values['Largest change, same channels']} vs ${top.change_pct}`);
+    /* The practice record starts inside August 2025, so its last whole month
+       has nothing fair a year earlier: absent, and the reason is that one. */
+    const y = T.year_ago, V = await txtOf(page, '#view .cband .vdct');
+    check('a year earlier the record holds only in part: absent with that reason, and the largest change leads', !!y && y.ratio == null
+      && /holds only \d+ of its \d+ days/.test(s.na[`${monthName(y.m)} against ${monthName(y.ly_m)}`] || '') && V.startsWith(`The largest change was `), `${JSON.stringify(s.na)} ${V.slice(0, 160)}`);
+    check('the cause of a change is absent, with the reason', !!s.na['Cause of a change'], JSON.stringify(s.na));
+    const folds = await page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-channels"] details')].map((d) => [d.open, d.querySelector('summary').textContent, d.querySelectorAll('tbody tr').length]));
+    const nB = (p) => (Array.isArray(B) ? B : []).filter(p).length;
+    check('every change on one channel is kept, shut; the tracker\'s are journeys', folds.every((f) => f[0] === false)
+      && folds.reduce((n, f) => n + f[2], 0) === nB(() => true) && (!nB((b) => b.platform === 'fms') || /GPS tracker journeys/.test(folds.map((f) => f[1]).join())), JSON.stringify(folds));
+    /* The event's own summary is outside this: it is the event's text. */
+    const words = await page.evaluate(() => { const v = document.querySelector('#view').cloneNode(true); v.querySelector('[data-panel="causes-events"]')?.remove(); return v.textContent; });
+    check('no "supply" or "demand" for a figure that measures neither, and no advice', !/\bsupply\b|\bdemand\b|attributable|headcount|What this implies|Recruitment/i.test(words), (words.match(/.{30}(\bsupply\b|\bdemand\b|attributable|headcount|What this implies|Recruitment).{30}/i) || [''])[0]);
     check('no tile wears a tone', (await toned(page)).length === 0);
+    await ctx.close();
+  }
+  /* The year-on-year first line, and a channel's data start. Taken out of
+     causes.js one at a time: the `comparable === 'no'` line of notBusiness →
+     1 of these fails; `like_ratio` sentence → 1; the biggest by percent
+     instead of by bookings → 1; eventsAt without the both-months test → 1. */
+  {
+    const M = (m, trips, drivers, more = {}) => ({ m, trips, drivers, drivers_known: true, earning_vehicles: drivers, no_data: false, partial_month: false, booking_platforms: ['uber'], ...more });
+    const Brk = (from, to, a, b, da, db, more = {}) => ({ from, to, change_pct: Math.round((b / a - 1) * 100), trips_from: a, trips_to: b, drivers_from: da, drivers_to: db,
+      boundary_artifact: false, partial_side: null, comparable: 'yes', started: [], stopped: [], city: [], ...more });
+    const trend = { source: 'rollup', gaps: [], months: [M('2025-03', 2000, 100), M('2025-04', 24000, 110), M('2025-10', 12000, 100), M('2025-11', 40000, 160), M('2026-02', 30000, 130), M('2026-03', 7000, 100), M('2026-11', 27000, 120)],
+      breaks: [Brk('2025-03', '2025-04', 2000, 24000, 100, 110, { comparable: 'no', started: [{ platform: 'uber', trips: 21000, first: true }] }),
+        Brk('2025-10', '2025-11', 12000, 26000, 100, 104), Brk('2026-02', '2026-03', 30000, 7000, 130, 100)],
+      year_ago: { m: '2026-11', ly_m: '2025-11', trips: 27000, ly_trips: 40000, drivers: 120, ly_drivers: 160, ratio: 0.675, like_ratio: 0.65, comparable: 'partly', new_channels: [{ platform: 'hotel', trips: 1000 }] } };
+    const events = [
+      { source: 'web', title: 'Test all-year fair', category: 'festival', starts_on: '2026-01-01', ends_on: '2026-06-30', expected_effect: 'demand_up' },
+      { source: 'web', title: 'Test March race', category: 'sports', starts_on: '2026-03-20', ends_on: '2026-03-21', expected_effect: 'demand_up', url: 'https://example.com/race' }];
+    const { ctx, page } = await open('arkiv', 'causes', { fixtures: { '/api/trend/monthly': trend, '/api/events': events } });
+    const s = await shape(page), V = await txtOf(page, '#view .cband .vdct');
+    check('the first line is the last whole month against a year earlier', V.startsWith('Bookings in Nov 2026 were 32% below Nov 2025.') && /27,000 against 40,000\./.test(V), V);
+    check('…and what it is without the channel only one of them has', /Without the Hotel channel, held in only one of the two months, it was 35% below\./.test(V), V);
+    check('the largest change is a fall of 23,000 bookings, not a rise of 117% nor the start of a channel', s.values['Largest change, same channels'] === '\u221277%', JSON.stringify(s.values));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="causes-breaks"] tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' ')));
+    check('the month a channel\'s data starts is named as that', /Not a business change: Uber\u2019s data starts in Apr 2025\./.test(rows[2] || ''), rows[2]);
+    check('an event on in both months from end to end is not offered beside the change; one inside it is, with its source', /Test March race, 20 Mar 2026|Test March race, 20 Mar/.test(rows[0] || '') && !/all-year/.test(rows[0] || '')
+      && await page.evaluate(() => !!document.querySelector('[data-panel="causes-breaks"] a[href="https://example.com/race"][rel~="noopener"]')), rows[0]);
     await ctx.close();
   }
   {

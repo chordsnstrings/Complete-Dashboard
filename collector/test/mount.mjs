@@ -28,6 +28,10 @@ import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from '../api/cancellation_sql.
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
   isPeriod, periodPartial } from '../api/window.js';
 import { rollupGrainSql } from '../src/rollup.js';
+/* #causes: which months are one business, the city's own figures, and one row an event. */
+import { yearOnYear, sameChannels } from '../src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
+import { foldEvents, isEnglish, isAboutHere } from '../src/event_fold.js';
 /* server.js prints the idle-cost assumption through aedText, to the fils. */
 import { aedText } from '../src/util.js';
 /* The real redaction, not a stub: GET /api/settings now answers a
@@ -182,7 +186,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     recordImport, spanOf, tallyBatch, takeTally,
     LEDGER_CADENCE, ledgerSilence, aedText,
     FIX_FRESH: "interval '30 minutes'",
-    rollupGrainSql, rollupState: async () => [],
+    rollupGrainSql, rollupState: async () => [], yearOnYear, sameChannels, CITY_CONTEXT, foldEvents, isEnglish, isAboutHere,
     /* The response cache object server.js closes over. The harness mounts a
        slice of that file, so anything the slice references has to be here —
        and a stub is right rather than the real cache: these tests assert what

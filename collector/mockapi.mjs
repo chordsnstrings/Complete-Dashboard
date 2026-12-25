@@ -41,6 +41,10 @@ import { cabmanSeat } from './api/feed_routes.js';
    the page is reviewed against the shape the route returns. */
 import { airportShape, addDays as apAddDays } from './api/airport_routes.js';
 import { assembleWhere, assembleDriver, incomeStatement as wmIncome, flagsOf as wmFlags, flagsNote as wmFlagsNote, addDays as wmAddDays, payMonday as wmMonday } from './api/where_money_routes.js';
+/* #causes: the same rules the server applies. */
+import { sameChannels, yearOnYear } from './src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from './src/dubai_tourism.js';
+import { foldEvents } from './src/event_fold.js';
 import { readFileSync as apRead } from 'node:fs';
 import { gunzipSync as apGunzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -3499,12 +3503,20 @@ app.get('/api/trend/monthly', (_, r) => {
           partial_month: false, days_in_record: null, outside_booking_record: null };
   });
   const breaks = [];
+  /* The channels of each month, for the "is this one business" check
+     (src/seasonal.js): the hotel channel starts in July 2026. */
+  const mix = new Map(months.filter((m) => m.trips > 0).map((m) => [m.m, new Map((m.booking_platforms || []).includes('hotel')
+    ? [['hotel', 920], ['uber', m.trips - 920]] : [['uber', m.trips]])]));
   for (let i = 1; i < months.length; i++) {
     const a = months[i - 1], b = months[i];
     if (a.no_data || b.no_data || !a.trips) continue;
     const d = (b.trips - a.trips) / a.trips;
     if (Math.abs(d) < 0.3) continue;
+    const chan = sameChannels(mix.get(a.m), mix.get(b.m));
     breaks.push({ from: a.m, to: b.m, change_pct: Math.round(d * 100),
+      comparable: chan.comparable, like_from: chan.like_from, like_to: chan.like_to, stopped: chan.stopped,
+      started: chan.started.map((c) => ({ ...c, first: true })),
+      city: CITY_CONTEXT.filter((c) => c.m === a.m || c.m === b.m).map((c) => ({ m: c.m, kind: c.kind, text: c.short })),
       trips_from: a.trips, trips_to: b.trips,
       drivers_from: a.drivers_known ? a.drivers : null,
       drivers_to: b.drivers_known ? b.drivers : null,
@@ -3518,26 +3530,28 @@ app.get('/api/trend/monthly', (_, r) => {
   }
   // No gaps any more: the Uber backfill closed the 299-day hole, so every
   // month between the first and last trip on record has data.
-  r.json({ source: 'rollup', months, breaks, gaps: [] });
+  const whole = [...months].reverse().find((m) => !m.no_data && !m.partial_month && m.trips > 0);
+  r.json({ source: 'rollup', months, breaks, gaps: [],
+    year_ago: whole ? yearOnYear(months, { byPlatform: mix }).find((x) => x.m === whole.m) || null : null });
 });
 
 const EV = [
-  { title: 'Ramadan 1447', category: 'holiday', scope: 'uae', starts_on: '2026-02-18', ends_on: '2026-03-19',
+  { source: 'calendar', title: 'Ramadan 1447', category: 'holiday', scope: 'uae', starts_on: '2026-02-18', ends_on: '2026-03-19',
     expected_effect: 'demand_down', confidence: 0.85,
     summary: 'Daytime demand collapses and shifts to the hours after iftar; total volume typically falls.' },
-  { title: 'Eid al-Fitr 1447', category: 'holiday', scope: 'uae', starts_on: '2026-03-19', ends_on: '2026-03-22',
+  { source: 'calendar', title: 'Eid al-Fitr 1447', category: 'holiday', scope: 'uae', starts_on: '2026-03-19', ends_on: '2026-03-22',
     expected_effect: 'demand_up', confidence: 0.7, summary: 'Sharp short spike in evening and late-night trips.' },
-  { title: 'Dubai summer 2026', category: 'seasonal', scope: 'dubai', starts_on: '2026-06-15', ends_on: '2026-09-15',
+  { source: 'seasonal', title: 'Dubai summer 2026', category: 'seasonal', scope: 'dubai', starts_on: '2026-06-15', ends_on: '2026-09-15',
     expected_effect: 'demand_down', confidence: 0.75,
     summary: 'Residents leave the country and outdoor activity stops; EV range also falls under continuous AC load.' },
-  { title: 'UAE school summer break 2026', category: 'seasonal', scope: 'uae', starts_on: '2026-07-01', ends_on: '2026-08-31',
+  { source: 'seasonal', title: 'UAE school summer break 2026', category: 'seasonal', scope: 'uae', starts_on: '2026-07-01', ends_on: '2026-08-31',
     expected_effect: 'demand_down', confidence: 0.6, summary: 'School-run and family trips disappear for two months.' },
-  { title: 'Dubai high season 2025-26', category: 'seasonal', scope: 'dubai', starts_on: '2025-11-01', ends_on: '2026-04-15',
+  { source: 'seasonal', title: 'Dubai high season 2025-26', category: 'seasonal', scope: 'dubai', starts_on: '2025-11-01', ends_on: '2026-04-15',
     expected_effect: 'demand_up', confidence: 0.8, summary: 'Tourist arrivals peak; airport and hotel transfers rise.' },
-  { title: 'Regional tension, Strait of Hormuz', category: 'geopolitical', scope: 'gulf', starts_on: '2026-05-02', ends_on: '2026-06-10',
+  { source: 'manual', title: 'Regional tension, Strait of Hormuz', category: 'geopolitical', scope: 'gulf', starts_on: '2026-05-02', ends_on: '2026-06-10',
     expected_effect: 'demand_down', confidence: 0.45,
     summary: 'Reduced inbound travel and cautious discretionary spend; effect on ride demand is indirect.' },
-  { title: 'UAE fuel price revision', category: 'economic', scope: 'uae', starts_on: '2026-08-01', ends_on: '2026-08-01',
+  { source: 'news', title: 'UAE fuel price revision', category: 'economic', scope: 'uae', starts_on: '2026-08-01', ends_on: '2026-08-01',
     expected_effect: 'cost_up', confidence: 0.5, summary: 'Affects the ICE portion of the fleet only; the EV fleet is unaffected.' },
   /* A web-search lead (src/sources/events_web.js) inside the record, so the
      events table's "found by web search" marking has a row to draw. */
@@ -3545,7 +3559,7 @@ const EV = [
     starts_on: '2026-11-23', ends_on: '2026-11-23', expected_effect: 'demand_down', confidence: 0.7,
     url: 'https://example.com/dubai-run', summary: 'Sheikh Zayed Road, Downtown — about 300,000 expected' },
 ];
-app.get('/api/events', (_, r) => r.json(EV));
+app.get('/api/events', (_, r) => r.json(foldEvents(EV).reverse()));
 
 /* The forward view (api/server.js /api/events/web): the web tier's newest run
    and the leads that have not ended. One lead carries a verified url, one had
@@ -3556,22 +3570,25 @@ app.get('/api/events/web', (_, r) => r.json({
   today: dayISO(0),
   tier: { status: 'ok', error: null, finished_at: new Date(Date.now() - 3 * 3600e3).toISOString(),
     rows_written: 3, window_start: dayISO(0), window_end: dayISO(-20) },
-  total: 3,
+  total: 3, found: 24,
+  running: [{ code: `lantern-festival:${dayISO(6)}`, title: 'Dubai Lantern Festival', category: 'festival', starts_on: dayISO(6), ends_on: dayISO(-20),
+    expected_effect: 'demand_up', confidence: 0.9, url: null, summary: null, venue: null, area: 'Dubai', expected_attendance: null, found_on: dayISO(0),
+    source_title: null, url_unverified: false, citations_n: 9, start_open: true, end_open: true, found_n: 7 }],
   events: [
     { code: `dp-world-tour-championship:${dayISO(-2)}`, title: 'DP World Tour Championship', category: 'sports',
       starts_on: dayISO(-2), ends_on: dayISO(-5), expected_effect: 'demand_up', confidence: 0.6,
       url: 'https://example.com/dp-world-tour', summary: 'Jumeirah Golf Estates, Dubailand — about 60,000 expected',
       venue: 'Jumeirah Golf Estates', area: 'Dubailand', expected_attendance: 60000, found_on: dayISO(0),
-      source_title: 'DP World Tour Championship 2026 — tickets', url_unverified: false, citations_n: 9 },
+      source_title: 'DP World Tour Championship 2026 — tickets', url_unverified: false, citations_n: 9, start_open: false, end_open: false, found_n: 2 },
     { code: `arena-concert:${dayISO(-6)}`, title: 'Headline concert at Coca-Cola Arena', category: 'concert',
       starts_on: dayISO(-6), ends_on: dayISO(-6), expected_effect: 'demand_up', confidence: 0.75,
       url: null, summary: 'Coca-Cola Arena, City Walk — about 17,000 expected',
       venue: 'Coca-Cola Arena', area: 'City Walk', expected_attendance: 17000, found_on: dayISO(1),
-      source_title: null, url_unverified: true, citations_n: 9 },
+      source_title: null, url_unverified: true, citations_n: 9, start_open: false, end_open: false, found_n: 4 },
     { code: `uae-national-day:${dayISO(-15)}`, title: 'UAE National Day holiday', category: 'holiday',
       starts_on: dayISO(-15), ends_on: dayISO(-16), expected_effect: 'unknown', confidence: null,
       url: null, summary: null, venue: null, area: null, expected_attendance: null, found_on: dayISO(0),
-      source_title: null, url_unverified: false, citations_n: 9 },
+      source_title: null, url_unverified: false, citations_n: 9, start_open: false, end_open: false, found_n: 1 },
   ],
 }));
 
@@ -6130,7 +6147,7 @@ app.get('/api/mix/detail', (req, r) => {
       ] });
   }
   r.json({ dimension: req.query.by || 'product', per_platform: true, total_trips: 2043,
-    unlabelled_trips: 0, unlabelled_platforms: [], groups: [] });
+    unlabelled_trips: 0, unlabelled_priced_n: 0, unlabelled_revenue: null, unlabelled_platforms: [], groups: [] });
 });
 
 

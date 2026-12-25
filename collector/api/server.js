@@ -49,6 +49,9 @@ import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
   isPeriod, periodPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
+import { yearOnYear, sameChannels } from '../src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
+import { foldEvents, isEnglish, isAboutHere } from '../src/event_fold.js';
 import { responseCache } from './cache.js';
 import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY,
   uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
@@ -5325,7 +5328,7 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
        AND ($2::text IS NULL OR fleet_id = $2)`,
     [req.query.platform || null, trendFleet]);
   if (!observed.length && !stmtSpan[0]?.a) {
-    return res.json({ months: [], breaks: [], gaps: [], source: trendSource });
+    return res.json({ months: [], breaks: [], gaps: [], year_ago: null, source: trendSource });
   }
 
   /* A month with no rows is ambiguous: the fleet may have stood still, or we
@@ -5690,6 +5693,20 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
           outside_booking_record: null });
   }
 
+  /* The channels each month's bookings came from, off the per-channel rows
+     read above, so a month a channel's data STARTS in is not read as growth.
+     Null, not an empty Map, where the grain is not there: "could not be
+     checked" is a different answer from "no channel". */
+  const mix = platMonths.reduce((acc, r) => {
+    if (!(+r.bookings > 0)) return acc;
+    if (!acc.has(r.m)) acc.set(r.m, new Map());
+    acc.get(r.m).set(r.platform, Number(r.bookings));
+    return acc;
+  }, new Map());
+  const byPlatform = mix.size ? mix : null;
+  const firstMonth = new Map();
+  for (const m of [...mix.keys()].sort()) for (const p of mix.get(m).keys()) if (!firstMonth.has(p)) firstMonth.set(p, m);
+
   // Month-over-month breaks, computed only between months we actually observed.
   const breaks = [];
   for (let i = 1; i < months.length; i++) {
@@ -5697,8 +5714,17 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     if (a.no_data || b.no_data || !a.trips) continue;   // never step across a hole
     const d = (b.trips - a.trips) / a.trips;
     if (Math.abs(d) < 0.3) continue;
+    const chan = sameChannels(mix.get(a.m), mix.get(b.m));
     breaks.push({
       from: a.m, to: b.m, change_pct: Math.round(d * 100),
+      /* Whether the two months are two readings of one business, and which
+         channel is in one of them only. `first` is true where the later month
+         is the channel's first in the whole record: its DATA starts there. */
+      comparable: chan.comparable, like_from: chan.like_from, like_to: chan.like_to,
+      /* What the city published about either month (src/dubai_tourism.js, the
+         list #forecast prints with its sources). */
+      city: CITY_CONTEXT.filter((c) => c.m === a.m || c.m === b.m).map((c) => ({ m: c.m, kind: c.kind, text: c.short })),
+      started: chan.started.map((c) => ({ ...c, first: firstMonth.get(c.platform) === b.m })), stopped: chan.stopped,
       /* A move into or out of a month the record only partly covers is not a
          business event. Collection here starts on 21 August, so August holds
          eleven days and September reads as +344% against it. Reported rather
@@ -5736,7 +5762,13 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
   }
   if (run) gaps.push(run);
 
-  res.json({ months, breaks, gaps, source: trendSource });
+  /* The last whole month against the same month a year earlier, by the rule
+     #forecast uses (src/seasonal.js). Null where the record holds no year-ago
+     month to set it against. */
+  const whole = [...months].reverse().find((m) => !m.no_data && !m.partial_month && !m.outside_booking_record && m.trips > 0);
+  const year_ago = whole ? yearOnYear(months, { byPlatform }).find((r) => r.m === whole.m) || null : null;
+
+  res.json({ months, breaks, gaps, year_ago, source: trendSource });
 }));
 
 // external context joined to the day (weather + calendar) for causality overlays
@@ -7101,12 +7133,22 @@ app.get('/api/breaks', wrap(async (req, res) => {
 
 app.get('/api/events', wrap(async (req, res) => {
   const [from, to] = [...win(req)];
-  res.json(await q(
-    `SELECT source, code, title, category, scope, starts_on, ends_on,
-            expected_effect, confidence, url, summary
+  /* LIMIT 300, newest first, was counted in FINDINGS: the web search writes
+     about twenty a day, so within weeks they would have pushed Ramadan and the
+     school terms out of the answer. Folded first (src/event_fold.js), and a
+     headline is kept only when it is in English and names Dubai or the UAE:
+     production offered Chinese oil prices as a reason for March 2026. */
+  const rows = await q(
+    `SELECT source, code, title, category, scope, to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(coalesce(ends_on, starts_on), 'YYYY-MM-DD') AS ends_on,
+            expected_effect, confidence, url, summary,
+            raw->>'venue' AS venue, raw->>'area' AS area,
+            raw->>'found_on' AS found_on, raw->'citation'->>'title' AS source_title,
+            coalesce((raw->>'model_url_unverified')::boolean, false) AS url_unverified
      FROM world_event
      WHERE starts_on <= $2 AND coalesce(ends_on, starts_on) >= $1
-     ORDER BY starts_on DESC LIMIT 300`, [from, to]));
+     ORDER BY starts_on DESC LIMIT 5000`, [from, to]);
+  res.json(foldEvents(rows.filter((r) => r.source !== 'news' || (isEnglish(r.title) && isAboutHere(r.title)))).reverse());
 }));
 
 /* What is coming up, found by web search — and, when nothing was found, why.
@@ -7145,17 +7187,22 @@ app.get('/api/events/web', wrap(async (req, res) => {
             raw->>'found_on' AS found_on, raw->'citation'->>'title' AS source_title,
             coalesce((raw->>'model_url_unverified')::boolean, false) AS url_unverified,
             coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(raw->'citations') = 'array'
-                                             THEN raw->'citations' END), 0) AS citations_n,
-            count(*) OVER () AS found
+                                             THEN raw->'citations' END), 0) AS citations_n
        FROM world_event
       WHERE source = 'web' AND coalesce(ends_on, starts_on) >= $1::date
-      ORDER BY starts_on, title LIMIT 100`, [today]);
-  /* `total` is how many there are before the hundred: production held more on
-     2026-12-25 and the list ended at 100 without a word. */
-  res.json({ today, tier: tier || null, total: Number(events[0]?.found || 0),
-    events: events.map(({ found, ...e }) => ({ ...e,
-      expected_attendance: e.expected_attendance == null ? null : Number(e.expected_attendance),
-      citations_n: Number(e.citations_n) })) });
+      ORDER BY starts_on, title LIMIT 5000`, [today]);
+  /* One row an event (src/event_fold.js): 117 findings on 2026-12-25 were 57
+     events, the Shopping Festival twenty of them. `events` is what is still to
+     START; `running` is what is on already, whose start is before today or is
+     only the first day a search asked about. `total` counts the events to
+     come, `found` the findings behind both lists. */
+  const all = foldEvents(events.map((e) => ({ ...e,
+    expected_attendance: e.expected_attendance == null ? null : Number(e.expected_attendance),
+    citations_n: Number(e.citations_n) })));
+  const on = (e) => e.starts_on < today || (e.starts_on === today && e.start_open);
+  const upcoming = all.filter((e) => !on(e));
+  res.json({ today, tier: tier || null, total: upcoming.length, found: events.length,
+    events: upcoming.slice(0, 100), running: all.filter(on) });
 }));
 
 // operator-added context — the people who run the fleet know things the APIs never will
