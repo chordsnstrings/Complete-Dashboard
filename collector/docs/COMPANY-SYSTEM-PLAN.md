@@ -2,16 +2,21 @@
 
 Written 2026-12-25. **Nothing here is built.** This is the plan to approve before any code.
 
-> **Changed the same day, after your answer that security fixes come later.** While the app opens without sign-in, anything typed into it can be read by anyone. So the order below is adjusted:
+> **Changed the same day, after your answer that security fixes come later.** Until sign-in is required, nothing personal and no named pay is typed into the app. So the order below is adjusted:
 > - **Can start now:** the correction and "incomplete" work in C0; C1 with **one payroll total and one Salik total per month, no names**; the car file (C5) and the garage (C6). C1 done this way still gives **Gross Profit**.
 > - **Waits for sign-in:** pay per person, the pay run, the live salary (C2), the driver's own page (C4), and ID papers, IBANs and contracts. The pay **engine** can be built and tested on made-up drivers meanwhile, so it is ready the day sign-in is on.
 > - **Already fixed since the audit** (section 1.4): a part-recorded payroll no longer reads as the whole month (fault 1), and a year's money workbook no longer exhausts the server (fault 6). Both wait for a deploy.
+
+> **Your answers of 25 December are built into this version:** who pays for charging, what "extra charging" is, tolls, the three kinds of driver, self-paid charging, and what "black trips" are. Each is marked **Answered** where it is used (section 5.3). Unauthorized trips have their own section, 5A.
+>
+> **One small job has a date on it: 1 January.** The app must start keeping each charging wallet's balance every day before then, or January's opening credit is lost (section 5.3). It needs no names and no new page.
 
 The operator asked for three things:
 
 1. "a comprehensive system for all costs attributed to the drivers including vehicle management system … one complete app that will run the complete company … how to ensure everything gets the right input, both manual and through api".
 2. "give the drivers live salary calculations as of today and what is possible by the end of the month so that they can reach their target".
-3. New salary rules, given the same day. They are in section 5.3, with the questions they leave open.
+3. New salary rules, given the same day, and answers to the first questions about them. They are in section 5.3, with the questions still open.
+4. "Unauthorized Trips and the money that they bring. we will work on this comprehensively as well." That is section 5A.
 
 **How to read the marks.** Every claim about the app carries one:
 
@@ -37,7 +42,8 @@ Parts headed **Technical** are for whoever builds it. You can skip them.
 |---|---|---|
 | The driver account | What a driver owes the company, and what the company owes him | Built, **empty** |
 | The cost book | What the company spent, on which car or person, and who bears it | Does not exist |
-| Pay | The rules, the live estimate, the monthly pay run | The recording page exists, **empty**. No calculation |
+| Pay | Three plans: company drivers on a share, hotel drivers on a salary, investors who pay the company | The recording page exists, **empty**. No calculation |
+| Unauthorized trips | Ask, decide, recover the money, write off | Found and shown every day. **Nobody can answer, decide or record money** |
 | The car file | Everything about one car, from purchase to sale | Trips, trackers and registration expiry only |
 | The garage | Visits, work done, invoices, downtime | Fully planned (docs/GARAGE-PLAN.md), nothing built |
 | Company money | Suppliers, bills, bank, overheads, hotel invoices, month close | Platform payouts and hotel payments only |
@@ -48,8 +54,9 @@ Parts headed **Technical** are for whoever builds it. You can skip them.
 |---|---|---|
 | C0 | Safe to hold this data | Pay and ID papers can be kept here at all |
 | C1 | The cost book, Salik total and recorded payroll | **Gross Profit, for the first time** |
-| C2 | Pay rules and the live salary (staff only, in shadow) | Driver pay every day, not once a month |
-| C3 | Salik and fines, line by line, matched to drivers | Fair deductions; true cost per driver |
+| CU | Unauthorized trips and the money they bring | Recovered money, and fairness to drivers |
+| C2 | Pay plans and the live salary (staff only, in shadow) | Driver pay every day, **before tolls** |
+| C3 | Tolls per driver first, then fines | **The first real payslip.** Your toll rule needs this |
 | C4 | The driver's own pay page | "As of today" and "possible by month end" on his phone |
 | C5 | The car file: finance, insurance, registration, documents | Operating cost per car |
 | C6 | The garage | Repairs, downtime, repeat work |
@@ -57,9 +64,18 @@ Parts headed **Technical** are for whoever builds it. You can skip them.
 | C8 | Hotels, leave and end of service, tax packs, investor cars | The full company |
 | C9 | Automatic feeds and extras | Less typing |
 
-**Your pay rules are in** (section 5.3): a share of 20, 25, 30 or 35% on the whole month's base, with charging at AED 1.26 per kWh. They make pay jump by AED 350, 625 and 750 at the three marks, which is exactly what a driver should be shown.
+**Your pay rules are in** (section 5.3). Company drivers earn 20, 25, 30 or 35% of the whole month's base, with charging at AED 1.26 per kWh. Pay jumps by AED 350, 625 and 750 at the three marks, which is exactly what a driver should be shown. Tolls the platforms did not refund come off in full, after the share. Hotel drivers have a salary. Investors pay the company.
 
-**Three things to decide or do first:** the open questions on the pay rules (P1 to P13), above all what a "recovered black trip" is; who pays for charging (decision 3); and sign-in (decision 1).
+**What the answers changed**
+- **The order of the build.** Tolls per driver must be ready before the first real payslip.
+- **Net Revenue may be too high.** If investors keep what they earn, their fares are not the company's. The size cannot be measured until investors are marked.
+- **Unauthorized trips are a build of their own.** November had 1,230 journeys with no booking, worth up to AED 85,363 [prod]. Only about 3 in 10 stand up to a strict test.
+
+**The four answers that matter most now**
+1. **Investors (I1 to I6):** who they are, whether they keep their fares, and how much they pay.
+2. **U1:** does a driver earn a share of a trip the company had to find?
+3. **P3:** is unused charging credit taken off when it is topped up, or only when it is used? Recommend when used.
+4. **P13:** one finished past month for one driver of each kind, with the exact figure paid.
 
 ---
 
@@ -76,12 +92,13 @@ Parts headed **Technical** are for whoever builds it. You can skip them.
 | Commission, bonus, reimbursement, paid out | `driver_ledger`, four more types | same | none of their own | Empty | The Income Statement counts only `salary` and would ignore the other pay types [code] |
 | Driver category | `driver_category_change` | `/api/driver-category` | Driver category | **Empty.** 0 of 323 people set [prod] | Someone from HR or operations to set all of them |
 | Tier A, B, C | `tier_threshold_set`, `driver_tier_month` | `/api/driver-category/thresholds` | Driver category, Tiers tab | **Empty.** No threshold set exists [prod], so nobody has a tier | Perhaps nothing: your new share bands may replace it (section 5.3) |
-| Recovered "black" trips | none | none | Unauthorized trips lists the journeys, with no money | Nothing | A definition, and a record of the money (section 5.3, P2) |
+| Money from unauthorized trips | `occupancy_segment` holds the journeys, rewritten on every pass | read-only routes | Unauthorized trips | 1,230 journeys in November [prod]. **No answer, decision or money is recorded anywhere** | Everything in section 5A |
 | Advances and repayments | `driver_ledger`, `advance` book | `/api/ledger/entry` | Advances | Empty | The entries; monthly instalments; the driver's written consent |
 | The advance limit | `ledger_policy` | `/api/ledger/policy` | The lending line | Empty. "no threshold has ever been stored" [prod] | One number |
 | Cash held and handed in | `driver_ledger`, `cash` book | `/api/ledger/entry` | Cash handed in, Starting balances | Empty | A start-day count, then every hand-in |
 | How a driver settles his cash | `driver.cash_rule` | none | none | **Several places read it; no page can set it** [code] | A place to set it |
-| Charging | `charging_session`, `charging_user`, `charging_link` | `/api/charging/*` | Charging | **Full.** November: 4,584 sessions, 112,230.5 kWh, AED 141,410.21 with VAT [prod] | Who paid. 24 fleet customers unplaced and 51 matches waiting for review [prod] |
+| Charging | `charging_session`, `charging_user`, `charging_link` | `/api/charging/*` | Charging | **Full.** November: 4,584 sessions, 112,230.5 kWh, AED 141,410.21 with VAT [prod] | The company tops up the wallets (your answer). Nothing marks a driver's own top-up. 24 fleet customers unplaced and 51 matches waiting for review [prod] |
+| Unused charging credit | `charging_user.balance` | `/api/charging/wallets` | Charging; the driver's Money tab | **Today's balance only:** AED 16,852.96 in 243 linked wallets [prod]. Written over at each reading [code] | A balance kept for every day; every company top-up |
 | Salik charged to a driver | `driver_ledger`, type `salik` | `/api/ledger/entry` | none of its own | Empty | Everything: no feed, no import, no page |
 | Traffic fine charged to a driver | `driver_ledger`, type `traffic_fine` | same | none of its own | Empty | Everything: no fine number, no car, no date and time |
 | Damage charged to a driver | `driver_ledger`, type `damage` | same | none of its own | Empty | The accident record it should link to |
@@ -143,8 +160,8 @@ Codes: **D** driver, **V** vehicle, **O** company. The same codes are used in se
 | Code | Item | Say | Why |
 |---|---|---|---|
 | D1 | Pay: the share of the month's base, tips, any fixed part | **Now, first** | The largest missing cost, and your live-salary request |
-| D2 | Charging | **Now** | Collected already. Only "who paid" is missing |
-| D3 | Salik | **Now, first** | The second missing half of Gross Profit |
+| D2 | Charging, and credit left in the wallets | **Now** | Sessions are collected already. Daily balances and company top-ups are not kept |
+| D3 | Salik, line by line, with the refund beside it | **Now, first** | The second missing half of Gross Profit, and your toll rule needs it per driver |
 | D4 | Traffic fines | **Now** | Money, safety, and a paper trail for any deduction |
 | D5 | Parking | **Now**, as a simple cost line | Small amounts. Do not build a parking system |
 | D6 | Advances and loans | **Now** | Built. Needs instalments and signed consent |
@@ -195,6 +212,8 @@ Codes: **D** driver, **V** vehicle, **O** company. The same codes are used in se
 | O8 | Corporate tax support | **Later** | Same |
 | O9 | Documents and expiry reminders | **Now** | |
 | O10 | Approvals | **Now** | |
+| O11 | Unauthorized trips and their money | **Now** | Your answer of 25 December. Section 5A |
+| O12 | Investor accounts: what they owe, what is passed on to them | **Now** for who they are; the accounts with C2 | Until then Net Revenue may be too high |
 
 ### 2.4 What should stay out
 
@@ -221,10 +240,11 @@ Each kind of cost has **one source**. If a feed supplies it, typing it by hand i
 |---|---|---|---|---|---|
 | D1 | Pay | **Calculated** from your rules, then **approved** by payroll | Finance prepares, Owner approves | Live estimate daily; one run a month | The pay run, line by line; the bank's salary file result |
 | D2 | Charging | **Feed**, live now (PowerDrive). For pay: its kWh × your dated rate. For the statement: its recorded cost | nobody | Every 6 hours [notes] | The session record |
-| D2 | Extra charging | **Not defined yet** (P3) | — | — | — |
-| D1 | Recovered black trips | **Not defined yet** (P2). No feed carries the money | Operations [assumed] | As it happens | Receipt |
-| D2 | Wallet top-ups by the company | **Not confirmed.** PowerDrive has a wallet transaction address that *moves* money and must never be called [notes]. Ask PowerDrive: is there a read-only list of wallet credits with date, amount and who paid? Until then, a monthly file or typed total | Finance | Monthly | PowerDrive statement |
-| D3 | Salik | **File import.** Salik offers a monthly statement; its own page says the website covers the past year [web 3]. A business feed or API: **not confirmed** | Finance | Monthly, by the 3rd | The statement file |
+| D2 | Unused credit (extra charging) | **Feed**: each wallet's balance, kept once a day from now on | nobody | Daily, above all on the 1st | The balance, with the time it was read |
+| O11 | Unauthorized trips | The journeys: **feed**. The answer, the decision and the money: typed | Supervisor; cash desk for money | Within days of the trip | Receipt or bank line |
+| O12 | Investor's monthly amount | Typed once as a plan; payments from the bank line | Finance | Monthly | Contract; bank line |
+| D2 | Wallet top-ups by the company | Typed when made, or a monthly list from PowerDrive. A feed is **not confirmed.** PowerDrive has a wallet transaction address that *moves* money and must never be called [notes]. Ask PowerDrive: is there a read-only list of wallet credits with date, amount and who paid? Until then, a monthly file or typed total | Finance | Monthly | PowerDrive statement |
+| D3 | Salik | **File import, with every crossing**, because tolls are charged per driver. A monthly total is enough only for Gross Profit. Salik offers a monthly statement; its own page says the website covers the past year [web 3]. A business feed or API: **not confirmed** | Finance | Monthly, by the 3rd | The statement file |
 | D4 | Fines | **File or typed.** Dubai Police lists companies among users, allows search by plate or traffic code, and emails a list of violations [web 4]. A bulk download or API: **not confirmed** | Operations | Weekly | The police list and the payment receipt |
 | D5 | Parking | Typed | Operations | As it happens | Receipt photo |
 | D6 | Advances | Typed (page exists) | Cash desk | As it happens | Receipt and signed consent |
@@ -303,12 +323,16 @@ Every cost starts as 100% the company's. A split is recorded in shares: company,
 
 *Example with made-up numbers.* A AED 1,000 repair: insurer 700, driver 100, company 200. The company's cost is 200. The insurer's 700 and the driver's 100 are money owed to the company until they arrive.
 
+**Tolls follow your rule of 25 December.** Cost 800, refunded by the platforms 700, driver 100, company 0. The refund is measured, not assumed. A crossing with no named driver, or made while staff or a garage had the car, stays with the company.
+
 ### 4.5 Two people
 
 | Action | Enters | Approves |
 |---|---|---|
 | Any cost or bill above a limit you set | Finance, technician or HR | Someone else |
-| Any charge to a driver (fine, damage, Salik) | Operations proposes | Finance |
+| Any charge to a driver (fine, damage) | Operations proposes | Finance |
+| The month's tolls, as one run for all drivers | The app works them out; Finance checks the doubtful matches | Owner, with the pay run |
+| An unauthorized trip: confirmed, amount, write-off | Supervisor | Finance; Owner for a write-off |
 | Pay rules | Finance | Owner |
 | The monthly pay run | Finance | Owner |
 | Bank details of a driver or supplier | HR or Finance | Someone else, always |
@@ -348,6 +372,10 @@ This is the most important control. Checking only what was typed never finds wha
 | Pay for every Company driver who worked or was employed | No approved pay line |
 | Salik for every account and each fleet | No statement covers the month |
 | Charging | A day with no collection, or a charge on no car |
+| Every wallet's balance on the 1st | No reading in the first hours of the month |
+| Every company top-up | A wallet received more than was recorded |
+| Every investor's monthly amount | No payment, or no plan |
+| Every open unauthorized trip | Older than its time limit |
 | An instalment for every financed or leased car | No bank line or payment |
 | Insurance for every car in service | No policy covers the day |
 | Registration for every car in service | None, or expired |
@@ -393,12 +421,13 @@ A **pay plan** is a named set of rules. Each has versions with a start month. Ch
 |---|---|
 | Who it covers | Category, subcategory, tier, fleet, hotel or platform driver, or one named person. The most specific wins, the way tier thresholds already work [code] |
 | Period | Whole month, half month, or any cut-off day |
-| The base | A list of parts, each added or taken away, each with its own on/off: fares after commission, tips, tolls, refunds, hotel jobs, recovered trips, charging, extra charging |
+| Kind of plan | Company driver on a share · salary · **amount owed to the company** (investor) |
+| The base | A list of parts, each added or taken away, each with its own on/off: fares after commission, tips, toll refunds, fare corrections, hotel jobs, recovered unauthorized trips, charging, unused charging credit |
 | Rule types | Share by band · fixed amount · amount per day, trip or hour · bonus on reaching a mark · guaranteed minimum · maximum · typed amount |
 | How a band applies | **On the whole amount** (your rule) or only on the part above the mark. The choice is compulsory |
 | Unit rates | Charging AED per kWh, with a start date |
 | Part months | Joined, left, changed category, unpaid leave: by calendar days or by a fixed divisor such as 26 or 30 |
-| After the share | Which deductions, in which order, the most per month, and "carry the rest forward" |
+| After the share | Tolls not refunded, in full. Then which deductions, in which order, the most per month, and "carry the rest forward" |
 | Legal limits | Kept apart from the plans, with dates and the source |
 | Rounding | To the fils, or to the dirham, and at which step |
 
@@ -421,7 +450,12 @@ Anything outside this list needs code. The most likely examples are pay based on
 
 Charging is taken at **AED 1.26 per kWh**. The sheet budgeted AED 1; the operator corrected it.
 
-In the design this is one pay plan: a base of five parts, one unit rate, and one share-by-band rule on the whole amount. It needs no special code.
+**With the answers of the same day, for a company driver:**
+
+> **Base** = fares after the platforms' commission + money received from unauthorized trips − charging − unused charging credit (if you choose that, P3)
+> **Pay** = share × the whole base − tolls the platforms did not refund − other agreed deductions (P7) + tips (if you agree, P1)
+
+In the design this is one pay plan. It needs no special code.
 
 #### What the rules do
 
@@ -450,43 +484,157 @@ If they ever part, **recommend:**
 - **The Income Statement** always uses the cost PowerDrive recorded.
 - The app compares the two every month and warns when they differ by more than 1%. You then set a new rate **from a date**.
 - The rate needs a start date now. **From which month does 1.26 apply?** Months already paid at AED 1 keep AED 1.
+- One exception: if unused credit is taken off when it is topped up (below), pay must use PowerDrive's recorded dirhams, because a wallet is counted in dirhams and not in kWh.
 
-#### Not stated: questions for the operator
+#### Extra charging: unused credit in the wallet
 
-Until each is answered the app shows that part as "not decided". The size is given where it can be measured.
+> **Answered 2026-12-25:** "extra charging is what we may have to give to the drivers. so we top up the portal in powerdrive with money. then the driver uses it. may be they didn't use 200 AED. that's already paid for can be used. that's extra charging."
 
-| # | Question | Recommendation | Why, and what changes |
+So the company fills the wallets, and "extra charging" is credit it has paid for that the driver has not used yet.
+
+**The rule that keeps it honest.** For any month:
+
+> used in sessions + (credit at the end − credit at the start) = what was topped up
+
+**Two months, made-up numbers.** The company tops up 500, then 100.
+
+| | Month 1 | Month 2 | Both |
 |---|---|---|---|
-| P1 | Tips are taken out of the base. Does the driver keep **all** of them on top of his share? | Yes, in full, on their own line | Fleet-wide AED 9,940 in November [prod]. If not, say who gets them, or drivers will ask |
-| P2 | What is a "recovered black trip"? | See the box below | It decides whether money is counted twice |
-| P3 | What is "extra charging", next to "charging"? How is it measured? | Say it in one sentence. Until then no line exists for it | Possible meanings: charging on another network with a receipt; charging above an allowance; private use of the car; idle fees at the charger. Each needs a different record |
-| P4 | Is "net earnings" the app's **Net Revenue**? That includes tolls and refunds the platforms pay back | Leave **tolls out**. Keep fare corrections in | A toll paid back only repays the Salik the company paid, and that Salik is not in your formula. Leaving it in gives the driver 20% to 35% of a cost repayment. Refunds and tolls were AED 55,984 of November's AED 1,285,101 [prod], so this can move the base by about 4% |
-| P5 | Do **hotel jobs** count, and at the full fare? | Decide with the hotel drivers' own terms | Uber fares count after a 25% fee; hotel fares have none taken off. The same fare is worth a third more to the driver on a hotel job |
-| P6 | Who is this for: Commissioned, New, Fixed Salary, hotel, Investor? Is there a basic salary as well? From which month? | Commissioned and New first; the others on their own plans; from 1 January 2027 | If the share is all there is, ask your PRO what wage the contract states: leave and end of service depend on it (5.9) |
-| P7 | What comes off **after** the share: advances, fines, Salik, damage? In what order, and how much a month? | Advances first, in agreed instalments; then decided fines and damage; within the legal limits | None has a single record yet [prod] |
-| P8 | If the driver pays a charge **from his own money**, is he paid back? | Yes, paid back in full, and the charge still counts in the base | Otherwise he pays twice: once at the charger and again through the base |
-| P9 | A part month: joiner, leaver, leave, car in the garage. Do the marks shrink with the days? | Shrink them by calendar days for joiners and leavers only | A driver who starts on the 16th cannot reach 7,000 in half a month |
-| P10 | What if the base is **below zero**? | Pay is zero. Do not carry the minus forward | Otherwise he starts the next month in debt for the company's electricity |
-| P11 | Money that arrives **after** payday: does it go back to its own month, or into the next? | Back to its own month until a lock date; after that into the next | With jumps, AED 60 late can be worth AED 750. See 5.7 and decision 2 |
-| P12 | A base of **exactly** AED 7,000.00 | As written: 7,000.00 pays 20%, but 12,500.00 and 15,000.00 pay the higher share | Only to confirm it is meant |
-| P13 | **One finished past month for one driver of each kind**, with the exact figure payroll paid | — | This is the test. If the app does not reach the same figure, the rules are not complete |
+| Credit at the start | 0 | 200 | |
+| Topped up | 500 | 100 | **600** |
+| Used in sessions | 300 | 250 | 550 |
+| Credit at the end | 200 | 50 | |
+| **Wrong:** sessions + credit at the end | 500 | 300 | **800** — 200 is taken twice |
+| **Way A, when topped up:** sessions + change in credit | 300 + 200 = 500 | 250 − 150 = 100 | **600** |
+| **Way B, only when used:** sessions alone | 300 | 250 | **550**, and the last 50 when he uses it |
 
-> **P2 in detail: recovered black trips.** The phrase appears nowhere in the app. What the app has is close but is not money:
-> - **Unauthorized trips:** the seat sensor saw a passenger and no platform had a booking. The app lists them and may name the likely driver. It records **no amount and no recovery** [code].
-> - **A text message** asks the driver to register such a trip "with your supervisor" [code]. What the supervisor then writes down, and where, is outside the app.
-> - **The hotel portal** marks some bookings as a missing trip, as the driver's own trip, and as approved by an operator. The app stores those marks and no note explains them [code]. **If supervisors register recovered trips there, the money is already in Net Revenue. Adding it again would count it twice.**
->
-> Please say: what makes a trip "recovered"; who records it and where; whether the amount is what the passenger paid or what the driver handed in; and whether it ever reaches the hotel portal.
-> *Recommendation:* one record per recovered trip, linked to the unauthorized trip it settles, with amount, driver, date, who took the money and a receipt. The seat-sensor feed matters here too: it has stopped for the Ecosine cars.
+- **When credit falls, the line turns round.** In month 2 of way A the line is **+150**: it is given back to the base, because it was already taken off in month 1.
+- What comes off is the **base**, not his pay. AED 200 off the base costs him AED 40 to 70, plus a whole step if he is near a mark.
+
+**Still open (P3): when does it come off?** *Recommend way B, only when used.* Then the extra-charging line is always nothing, and charging means the sessions. Reasons:
+
+1. **The office would decide a driver's pay.** Base 15,050 on the last day: 35%, AED 5,267.50. The office then tops up his wallet by 200. With way A the base is 14,850: 30%, AED 4,455.00. He loses **AED 812.50** for credit he has not touched.
+2. **Way A cannot be worked out for the past.** The app keeps only the latest balance of each wallet and writes over it every few hours [code]. A month-end balance cannot be read back. Way B works for any month.
+3. **Way A takes a driver's own money too.** If he tops up himself and does not use it, his own credit comes off his base.
+4. **The money is small.** All linked wallets together hold AED 16,853 today, against about AED 141,000 of charging a month [prod].
+
+Under way B the company does not lose the credit. It is shown as **company money sitting at PowerDrive**, and it is taken back when a driver leaves.
+
+**Who has a wallet today** [prod]
+
+| Group | Count | What their line reads |
+|---|---|---|
+| Own balance | 214 of 243 linked wallets, AED 16,931. 89 of them charged in the last 30 days and hold AED 15,086 | The rule above |
+| Marked "fleet wallet" | 29. **None charged in the last 30 days** | "No credit of his own: he charges against the company's limit." His sessions still count. The extra line does not apply |
+| Below zero | 50 | He used more than was put in. The sessions already count. Under way A the minus waits until the next top-up |
+| Credit, but no charge for 30 days | 31, AED 1,865 | Company money to take back now |
+| Linked to nobody | 51 matches waiting, 24 fleet customers unplaced | On no driver's base. Shown as one total, "credit linked to nobody" |
+
+Thirteen drivers have two wallets or more. They are added together.
+
+**When a driver leaves:** stop top-ups on his last day; take his final sessions; move the credit left back to the company; close the wallet. He is not charged for credit he did not use. Under way A, taking it back returns the same amount to his base. Whether PowerDrive can move credit back is **not confirmed**.
+
+**What must be stored from now on, whichever way you choose:**
+1. **Each wallet's balance once a day**, and above all in the first hour of each month. The app already reads all wallets at about 00:17 Dubai [notes]; it only has to keep the figure. **If this starts before 1 January, January can be worked out either way. If not, way A can start only in February.**
+2. **Every company top-up:** driver, amount, date, who did it. One line typed at the time, or a monthly list from PowerDrive.
+
+#### A driver who charges with his own money
+
+> **Answered 2026-12-25:** "if a driver pays for charging himself that is not accounted for. but drivers will be specifically spoken to to ensure they don't recharge their account. company will deduct charging cost as per the current structure then start calculating salary."
+
+- **The rule:** every recorded session comes off the base. A self-paid one is not paid back.
+- **What it costs him:** he pays AED 100 at the charger, and his base falls by 100, so his pay falls by 20 to 35. He is out **AED 120 to 135**, and more if it takes him below a mark. Drivers should be told this in those words.
+- **What the app cannot see today:** a session records its cost, and a wallet has one balance. **Nothing marks whose money it was** [code].
+- **How it could flag it:** once daily balances and company top-ups are stored, the app can work out what went into each wallet with the rule above, and compare. "This wallet received AED 350. The company put in 200. AED 150 came from somewhere else." That goes to a person to talk to the driver. It changes no pay by itself.
+
+#### Tolls (Salik)
+
+> **Answered 2026-12-25:** "The actual amount after refund will be charged to the driver. so toll let's say costs 800, and refund is 700, we will show both in statement and charge driver 100."
+
+- Toll refunds are **not** in the base.
+- Cost and refund are both shown. The difference comes off his pay **in full, after the share**.
+
+| Your example | AED |
+|---|---|
+| Salik on his car while he had it | −800.00 |
+| Refunded by the platforms | +700.00 |
+| **Taken from his pay** | **−100.00** |
+| Cost to the company | 0.00 |
+
+- It is worth more to him than it looks: AED 100 of tolls costs him 100. AED 100 of charging costs him 20 to 35.
+- **If the refund is larger than the cost** (not stated, P4a): *recommend* charge nothing and carry the extra to next month's tolls. It is usually a crossing that is not on the statement yet.
+
+**This needs Salik per driver, line by line, and that changes the order of the build.** A driver's final pay cannot be worked out from one monthly Salik total. So the toll half of C3 must be finished **before the first real payslip**. Until then every estimate carries the words **"Before tolls"**, and shows the refund that is known.
+
+**Where a refund is not known, he would be overcharged.** Uber states tolls per driver on its daily statement. Bolt does for Egari only. Yango does. **Bolt for Ecosine and all hotel jobs state none** [code, notes]. On those jobs the whole crossing would fall on the driver. That needs a rule (P4b).
+
+**Cash rides.** On most cash trips checked, the passenger paid the toll in cash [notes]. If the driver hands all that cash in, the company already has the refund. The app must count it as a refund once, and not charge him as well.
+
+#### Three plans, not one
+
+> **Answered 2026-12-25:** "different categories are different. Hotel Drivers have basic salary, Investor Drivers need to pay the company one fixed monthly money, and company drivers are on commission."
+
+| Plan | Who | What it is | Still needed |
+|---|---|---|---|
+| **Company** | Company drivers | The share bands above | Does a New Driver start on the same bands? From which month? |
+| **Hotel** | Hotel drivers | A basic salary | The amount or amounts. Anything on top: overtime, tips, a share? If he also drives Uber, does that count? Do tolls come off his salary? From which month? |
+| **Investor** | Investor drivers | He pays **the company** a fixed amount each month | See below |
+
+**The investor plan turns the figures round.** The platforms pay the company's account, not the driver. So two readings are possible:
+
+1. **He keeps what he earns.** Then his fares are **not the company's revenue**. The fixed amount is. The company holds his money for a while and owes it to him.
+2. **The company keeps the fares** and he pays a fee as well. This seems unlikely, but nobody has said.
+
+*Reading 1, made-up numbers:* he earns 9,000 after the platforms' fee, 1,500 of it already in his hand as cash. His fixed amount is 4,000, and he pays his own charging, 800.
+
+| | AED |
+|---|---|
+| Company revenue from him | **4,000**, not 9,000 |
+| The company owes him: 9,000 − 1,500 − 4,000 − 800 | **2,700** |
+
+**So under reading 1, Net Revenue as shown today is too high** by everything investors earn, less their fixed amounts. **I could not measure how much.** Nobody's category is set, so the app does not know who an investor is. PowerDrive's "investor" group now holds two of our linked wallets, and neither had money in November [prod]. As soon as investors are marked on the Driver category page, the app can state the size for any month.
+
+**Facts needed (I1 to I6):**
+
+| # | Fact | Why |
+|---|---|---|
+| I1 | Who the investors are | Nothing else can start |
+| I2 | Does he keep his platform earnings? | Reading 1 or 2 |
+| I3 | The fixed amount, for each, and its start | |
+| I4 | **Is it an instalment that ends, or a rent that does not?** On 17 December you described a down payment and a monthly EMI [notes] | An instalment means he is buying the car: the money is not all income, and the car leaves the company's books. A rent means it is income and the car stays |
+| I5 | Who pays his charging, Salik, insurance, fines and repairs? | It decides what comes off what is owed to him |
+| I6 | What if he earns less than the fixed amount? | He owes the difference. For how long? |
+
+Until I2 is answered, no investor's figures should be used in Gross Profit. The Income Statement should say "investors not separated yet".
+
+#### The questions, and where each stands
+
+| # | Question | State | Answer or recommendation |
+|---|---|---|---|
+| P1 | Tips are taken out of the base. Does the driver keep **all** of them on top? | **Open** | Recommend yes, on their own line. Fleet-wide AED 9,940 in November [prod] |
+| P2 | What is a "recovered black trip"? | **Answered 25 Dec** | "Unauthorized Trips and the money that they bring." Section 5A plans it. Its own questions are U1 to U9 |
+| P3 | What is "extra charging"? | **Answered 25 Dec** | Unused PowerDrive credit the company paid for. **Open:** taken off when topped up, or only when used? Recommend when used |
+| P4 | Do tolls and refunds count in the base? | **Answered 25 Dec** | Tolls: no. Cost less refund comes off after the share. *Fare corrections* by a platform stay in the base: please confirm |
+| P4a | A toll refund larger than the cost? | **Open** | Recommend carry it to next month |
+| P4b | Crossings with **no refund to see**: hotel jobs, Bolt on Ecosine, driving to a pickup, driving home | **Open** | Recommend: hotel and Ecosine Bolt crossings during a booking are the company's; every other crossing while he has the car is his |
+| P5 | Does a company driver's **hotel job** count in his base, at the full fare? | **Open** | Uber fares count after a 25% fee; hotel fares have none taken off, so the same fare is worth a third more to him |
+| P6 | Who is covered, is there a basic salary, from which month? | **Partly answered 25 Dec** | Three plans. No amounts and no start month yet |
+| P7 | What else comes off after the share: advances, fines, damage? What order, how much a month? | **Open** | Recommend tolls, then advances in agreed instalments, then decided fines and damage, within the legal limits |
+| P8 | If a driver pays for charging himself, is he paid back? | **Answered 25 Dec** | No. "Not accounted for" |
+| P9 | A part month: joiner, leaver, leave, car in the garage. Do the marks shrink? | **Open** | Recommend shrink by calendar days for joiners and leavers only |
+| P10 | A base **below zero**? | **Open** | Recommend pay is zero, and the minus is not carried forward |
+| P11 | Money that arrives **after** payday: its own month, or the next? | **Open** | Recommend its own month until a lock date, then the next |
+| P12 | A base of **exactly** AED 7,000.00 | **Open**, small | As written it pays 20%, but exactly 12,500.00 and 15,000.00 pay the higher share. Is that meant? |
+| P13 | **One finished past month for one driver of each kind**, with the exact figure payroll paid | **Open** | This is the test. If the app does not reach the same figure, the rules are not complete |
 
 #### Checked against two things the app already has
 
 - **Tier A, B, C is a different ladder.** It uses *last* month's money after commission, **before** charging, against marks the admin sets. None is set [prod]. Your new shares use *this* month's base, after charging. Two ladders on one page will confuse drivers. **Recommend:** the share bands decide pay. Then either drop the tiers, or define a tier as the band a driver reached last month.
 - **The "35% line" is not your 35% share.** It is a **lending limit**: what a driver owes plus the cash he holds must stay within 35% of the revenue he generates [code]. No figure is stored today [prod]. The two share a number and nothing else. **Recommend:** keep them apart, call it "Advance limit", and base it on *pay*. At a base of AED 7,000 his pay is 1,400, but 35% of 7,000 is 2,450. The old line would let him owe more than he earns in a month.
 
-### 5.4 One driver, line by line
+### 5.4 One company driver, line by line
 
-> **The driver and his numbers are MADE UP. The shares and the charging rate are yours.** Undecided parts are shown at zero and named.
+> **The driver and his numbers are MADE UP. The shares, the charging rate and the toll rule are yours.** Where a point is still open, the example follows the recommendation and says so.
 
 *Day 24 of a 31-day month. He has worked 22 days and done 220 trips.*
 
@@ -494,18 +642,22 @@ Until each is answered the app shows that part as "not decided". The size is giv
 |---|---|---|---|
 | Fares after the platforms' commission | | 12,900.00 | Final to Sunday; estimate since |
 | Tips | | 180.00 | |
-| Net Revenue | | **13,080.00** | |
-| Plus recovered trips | one trip | 150.00 | P2 not decided |
-| Less tips | | −180.00 | paid to him separately, if P1 is yes |
+| Toll refunds | | 210.00 | |
+| Net Revenue | | **13,290.00** | |
+| Less tips | they are not in the base | −180.00 | |
+| Less toll refunds | they are not in the base | −210.00 | |
+| Plus recovered unauthorized trips | one trip, money received | +150.00 | Final |
 | Less charging | 900 kWh × 1.26 | −1,134.00 | up to yesterday |
-| Less extra charging | | 0.00 | P3 not decided |
+| Less extra charging | credit went from 60 to 140 | 0.00 | 80 not used yet, so not taken (P3 open). Way A would take 80 |
 | **Base** | | **11,916.00** | |
-| Share | 25% of the whole | | |
-| **Estimated pay so far** | 25% × 11,916.00 | **2,979.00** | Estimate |
+| **Share** | 25% × 11,916.00, the whole amount | **2,979.00** | Estimate |
+| Less tolls | cost 260.00, refunded 210.00 | −50.00 | Until C3: "before tolls" |
+| **Estimated pay so far** | | **2,929.00** | Estimate |
+| Tips paid to him | | +180.00 | P1 open |
 
-**The next step up:** AED **584** more in the base reaches 12,500. At his own average of AED 54.16 a trip that is about **11 trips**, one normal day's work for him. His pay would be 3,750.00 instead of 2,979.00: **AED 771 more**.
+**The next step up:** AED **584** more in the base reaches 12,500. At his own average of AED 54.16 a trip that is about **11 trips**, one normal day's work for him. His share would be 3,750.00 instead of 2,979.00: **AED 771 more**.
 
-**Possible by month end** (7 days left; his pattern says he works 5)
+**Possible by month end, before tolls** (7 days left; his pattern says he works 5)
 
 | | Low | Usual | High |
 |---|---|---|---|
@@ -516,7 +668,7 @@ Until each is answered the app shows that part as "not decided". The size is giv
 
 "On your usual days you finish AED 384 short of the 35% share. **Eight more trips over your five days** reaches 15,000 and pays 5,250.00 instead of 4,384.80: **AED 865 more**."
 
-*After the month:* Calculated 4,410.00 · Recorded 4,400.00 · Difference −10.00, "rounded by payroll".
+*After the month:* Calculated 4,340.00 after tolls · Recorded 4,330.00 · Difference −10.00, "rounded by payroll".
 
 ### 5.5 "As of today": what is final, what is estimated, what is missing
 
@@ -526,28 +678,31 @@ Until each is answered the app shows that part as "not decided". The size is giv
 | Uber fares | Hours later: about 4 on a good day, 15 or more on a bad one [notes] | **Estimated** for today | Priced within a day or so |
 | Uber's fee | Comes with the fare, per trip | **Estimated** until the fare arrives | Exact per trip |
 | Uber week | Filed Monday to Sunday, after the week closes | **Estimated** | **Final.** On a closed week the trips and the statement agreed to 0.3% [notes] |
-| Uber tips and tolls | On the daily statement per driver | Missing for today | Final with the statement |
+| Uber tips and toll refunds | On the daily statement per driver | Missing for today | Final with the statement |
 | Bolt, Egari | Bolt's own order figures | Near live | Final |
 | Bolt, Ecosine | Bolt refuses this fleet's orders. The commission is worked out from Egari's share (30.3% in November) [prod, notes] | **Estimated** | **Always estimated**, until Bolt grants access |
 | Yango | Trips and its ledger, per order | Near live | Final |
-| Hotel | The booked fare | Near live. No tip or toll field exists | Final when the job closes |
+| Hotel | The booked fare | Near live. No tip or toll field exists, so no refund can be shown (P4b) | Final when the job closes |
 | **Charging: in the base** | Read every 6 hours, a little more often for our own drivers [notes] | Known up to the last reading | Final about a day after month end [assumed] |
-| Charging on another network | No feed | **Missing** (see P3) | Only with a receipt |
-| Recovered trips: in the base | No record exists | **Not decided** | Once recorded |
+| Unused charging credit | Today's balance only | **Not kept by day yet** | From the day it is kept. Not needed if you choose "only when used" |
+| Charging on another network | No feed | **Missing.** The app never sees it, so it does not reduce his base | Not covered by your rules |
+| Unauthorized trips: in the base | No record exists | **"None recorded"**, never zero | When the money is received (5A) |
+| **Tolls: after the share** | Monthly Salik statement, line by line | **Missing.** The estimate says "before tolls" and shows the refund so far | Final with the statement, from C3 |
 | Advances | Only if the desk records them | **Missing.** Nothing recorded yet | Exact once recorded |
 | Cash held | Cash trips less hand-ins | **"At most"** until hand-ins are recorded. Reduces pay only if you say so (P7) | Exact once recorded |
-| Salik he owes | Monthly statement | **Missing** until C3. Reduces pay only if you say so | Final with the statement |
 | Fines, damage | When found | **Missing** until C3 and C6. Reduce pay only after a person decides | Final once decided |
 
 **Charging now decides pay, so its gaps matter.** Of 1,234 charges on 1 to 13 December, 282 were made by PowerDrive customers not linked to any of our people [notes]. Today 51 matches wait for review and 24 fleet customers are unplaced [prod]. Each one means a driver whose base is **too high**. So a driver who worked 10 days or more in an electric car and shows no charge at all goes on the missing list. His payslip waits.
 
-A deduction appears in the estimate only if your rule says it reduces pay **and** the record exists. If nothing is recorded yet, the page says "Salik for this month is not in yet", never "AED 0". Every line on the driver's page carries one plain word: **Final**, **Estimate** or **Not in yet**.
+A deduction appears in the estimate only if your rule says it reduces pay **and** the record exists. If nothing is recorded yet, the page says "Tolls for this month are not in yet", never "AED 0". Every line on the driver's page carries one plain word: **Final**, **Estimate** or **Not in yet**.
 
 ### 5.6 "What is possible by month end": the method
 
+This is for company drivers. A hotel driver sees his salary and the days counted. An investor sees what he has earned, what he still owes this month, and what will be passed on to him.
+
 1. **Days left.** Take out approved leave and days his car is in the garage.
 2. **His own pattern.** Which weekdays he really worked over the last 8 weeks.
-3. **His own earnings, after his own charging.** What his recent working days added to the base, adjusted for the weekday. A Thursday brings about 1.13 of an average day and a Sunday 0.78 [notes]. Charging is lumpy, so it is spread by his usual kWh per dirham of fares, at your rate.
+3. **His own earnings, after his own charging.** What his recent working days added to the base, adjusted for the weekday. A Thursday brings about 1.13 of an average day and a Sunday 0.78 [notes]. Charging is lumpy, so it is spread by his usual kWh per dirham of fares, at your rate. Once C3 is live, his usual unrefunded toll per working day is taken off too, after the share.
 4. **Many possible months.** Fill the days left by drawing from his own past days, 1,000 times. Apply the pay rules to each, then read off low, usual and high. The share jumps, so the average month does not give the average pay. That is why the rules run on every draw.
 5. **The range.** The low figure is beaten 9 times in 10. The high figure is reached 1 time in 10. If the range crosses a mark, the page says the chance in words: "about 6 in 10 to reach 30%".
 6. **New drivers.** Under 10 working days there is no pattern yet. Use the middle of their category and say so.
@@ -562,7 +717,7 @@ This reuses the month target, weekday weights and hourly target that exist (`api
 
 **The problem in one example (made up).** A base of 12,540.00 pays 30%: 3,762.00. A charge of 45 kWh from the last evening arrives late: AED 56.70. The base is now 12,483.30 and pays 25%: 3,120.83. A charge of AED 57 took **AED 641** off his pay.
 
-**What can lower it:** a late charge · a wallet matched to him that was not before · a fare Uber corrected or refunded · a card payment reversed · today's estimated fee replaced by the real one · a tip separated from a fare · an extra-charging record.
+**What can lower it:** a late charge · a wallet matched to him that was not before · a fare Uber corrected or refunded · a card payment reversed · today's estimated fee replaced by the real one · a tip separated from a fare · tolls, when the Salik statement arrives · a top-up of his wallet, if you choose "when topped up".
 
 **What the design does:**
 
@@ -624,6 +779,10 @@ These marks are proposals [assumed]. If day 10 fails, show no projection until t
 | Payday | Wages for a month are due on the 1st of the next [web 8] | May a top-up follow a few days later, once the last money is final? |
 | On-time share | At least 85% of wages due, where lawful deductions apply [web 8]. One law firm reads this as limiting deductions to 15% in practice [web 9] | Is that right for us? |
 | **Pay that is only a share** | The contract must state the amount or type of wage [web 2] | What does the contract state? Is a fixed part needed? |
+| **Tolls charged to the driver** | The law lists the only reasons money may be taken from a wage. A toll difference is not named among them [web 2] | Is it allowed? Does it need his written agreement? Is it better written into the contract as part of how the wage is worked out? |
+| **Unauthorized trips** | Penalties only under an approved rulebook, at most 5% of the wage [web 2] | May the fare be taken from pay, or must he hand it in? What must he be told first? |
+| **Self-paid charging** | Nothing found on this | He pays, and his base still falls. Is that safe if a driver complains? |
+| **Investors** | Not checked | Is he an employee, a buyer of the car, or a customer? The answer decides whether wage law applies at all |
 | **Charging inside the base** | Nothing found on this | Is taking charging off the base a "deduction from wages", or part of how the wage is defined? The answer changes which limits apply |
 | Loans and advances | Need the worker's **written consent**, and no interest [web 2] | Is a signed app form enough? |
 | Money paid by mistake | At most 20% of the wage [web 2] | |
@@ -646,7 +805,8 @@ The app will **stop** a pay run that breaks a limit and name it. It will not sil
 | Cash rule on the person | **Move** to a dated setting | A driver can change arrangement mid-year |
 | Entry type `salary` in the driver account | **Keep** | It is Recorded pay: one all-in line per person per period. The parts live on the pay run |
 | Entry types `commission` and `incentive` | **Retire** (kept, not offered) | Otherwise there are two ways to record one wage, and the statement reads only one |
-| `reimbursement` and `pay_out` | **Keep** | Different events. `reimbursement` fits P8 |
+| `reimbursement` and `pay_out` | **Keep** | Different events. `reimbursement` is not used for self-paid charging, by your answer |
+| `salik` in the driver account | **Keep** | It becomes the month's toll difference, one line, written by the toll run |
 | The 35% line (`ledger_policy`) | **Keep, rename** to Advance limit | Not the same idea as the 35% share |
 | Wage-sheet reader (`src/salary/sheet.js`, `period.js`, `preview.js`) | **Keep for now, remove later** | Useful only if you want past months loaded, or used as test cases |
 | Excel reader (`src/salary/xlsx.js`) | **Keep** | The HR import uses it too |
@@ -656,16 +816,218 @@ The app will **stop** a pay run that breaks a limit and name it. It will not sil
 
 ### 5.12 Technical
 
-- **The base is built up from its parts, never as "statement net less tips".** Uber's statement net per driver **already excludes tips and tolls** (`src/rollup.js`), while the app's Net Revenue **includes** them. Subtracting tips from the statement figure would take them off twice. Base = fares − commission ± the chosen parts − kWh × rate.
+- **The base is built up from its parts, never as "statement net less tips".** Uber's statement net per driver **already excludes tips and tolls** (`src/rollup.js`), while the app's Net Revenue **includes** them. Subtracting tips from the statement figure would take them off twice. Base = fares − commission + recovered trips received − kWh × rate (− change in wallet credit, way A only). Toll refunds never enter it: they are read apart from `driver_statement_day.salik` (Uber), Bolt's order (`toll_fee`, Egari only) and Yango's ledger (`card_toll_road`).
 - That per-driver figure is the one REVAMP phase R2 will build (tier base plus tips and tolls). **C2 depends on R2.** Do not write a second one.
 - Charging per driver joins `charging_session` to a person through `charging_link` (confirmed or automatic only), on `started_at` in Dubai time and `kwh > 0`: the same rule the Charging page uses. A charge belongs to the person whose wallet was used, not to the car.
-- Tables: `pay_plan`, `pay_plan_version` (append-only, `effective_month`, prepared and approved by), `pay_rule` (version, order, kind, measure, checked JSON), `pay_plan_scope` (category, subcategory, tier, fleet, person, `effective_from`), `pay_unit_rate` (charging AED/kWh, `effective_from`), `person_employment` (joined, left, basic wage, worker number, IBAN sealed), `person_absence`, `pay_limit` (dated, with its source), `pay_run`, `pay_run_person`, `pay_run_line`, `pay_estimate_day` (one row per person per day, with the parts, so a change can be explained), `pay_query`. `recovered_trip` waits for P2.
+- Tables: `pay_plan`, `pay_plan_version` (append-only, `effective_month`, prepared and approved by), `pay_rule` (version, order, kind, measure, checked JSON), `pay_plan_scope` (category, subcategory, tier, fleet, person, `effective_from`), `pay_unit_rate` (charging AED/kWh, `effective_from`), `person_employment` (joined, left, basic wage, worker number, IBAN sealed), `person_absence`, `pay_limit` (dated, with its source), `pay_run`, `pay_run_person`, `pay_run_line`, `pay_estimate_day` (one row per person per day, with the parts, so a change can be explained), `pay_query`. Recovered trips come from `unbooked_money` (5A).
+- **Wallets.** `charging_user` holds one row per wallet and is overwritten by every read (`ON CONFLICT … DO UPDATE`); no other table holds a balance. New: `charging_wallet_day` (`yc_user_id`, day, balance, hold amount, fleet-wallet flag, limit used, `read_at`; first and last reading of each day) and `wallet_topup` (wallet, amount, day, by, reference, document). Read-only from PowerDrive: its wallet-transaction address moves money and must never be called [notes]. Sessions between midnight and the first reading are added back by their own time.
+- **Tolls per driver and month** = matched `toll_crossing` gross − refunds on the same days, never below zero, the rest carried (P4a). The refund on a cash ride that sits inside `cash_collected` is counted once.
+- **Investor plan** writes no `salary`. It needs `investor_deal` (person, car, amount, kind: instalment or rent, start, end, who pays charging, tolls, repairs) and a statement of what is owed to him. `whereStatement()` must learn to leave his fares out of company revenue under reading 1, in one place, so every page follows.
 - Your rule as stored: `{kind: "share_by_band", applies_to: "whole", bands: [{to: 7000.00, to_inclusive: true, pct: 20}, {to: 12500.00, to_inclusive: false, pct: 25}, {to: 15000.00, to_inclusive: false, pct: 30}, {pct: 35}]}`. The base is rounded to the fils before the band is read.
 - One engine, `src/pay/engine.js`, a pure function: (rules, facts, day) to lines. The estimate, the pay run and the back-test all call it. The server computes; no page multiplies.
 - It runs in the collector after the :15 and :45 roll-ups and writes `pay_estimate_day`. The API reads one row. The API box has 512 MB and is capped at 320 MB of heap [code], so nothing heavy runs in a request.
 - Driver identity: principal kind `driver` with a `person_id`; routes only under `/api/me/*`; a new manifest grain `self`; no parameter may name another person; refused everywhere else, including in open mode; `no-store`.
 - An approved pay run writes one `salary` line per person, `source_ref = pay_run:<id>`; the transfer writes `pay_out`.
-- Tests that must fail when undone: 7,000.00 against 7,000.01; 12,499.99 against 12,500.00; 14,999.99 against 15,000.00; tips off once only; a base below zero; a rate change from a month; a late charge crossing a mark.
+- Tests that must fail when undone: 7,000.00 against 7,000.01; 12,499.99 against 12,500.00; 14,999.99 against 15,000.00; tips off once only; toll refunds never in the base; tolls after the share and not before; cost 800 and refund 700 charge exactly 100; a refund above the cost charges nothing; sessions plus change in credit equals top-ups over two months; the same credit never taken twice; a falling balance gives back; a fleet-wallet driver has no credit line; a self-paid session comes off and is not paid back; an investor's fares are not in company revenue once he is marked; a base below zero; a rate change from a month; a late charge crossing a mark.
+
+---
+
+## 5A. Unauthorized trips and the money they bring
+
+> **The operator, 2026-12-25:** "Unauthorized Trips and the money that they bring. we will work on this comprehensively as well."
+
+An unauthorized trip is a journey in a company car, with someone aboard, that no platform booked. Your pay rule adds the money recovered from such trips to a driver's base. So this section has two jobs: get the money back, and be fair to the driver.
+
+### 5A.1 What exists today
+
+| Part | What it does | Where |
+|---|---|---|
+| Detection | Every half hour, compares each occupied journey with every booking on Uber, Bolt, Yango and the hotel portal. Fifteen minutes of slack each side | `src/reconcile.js` [code] |
+| Three witnesses | CABMAN's seat pad · FMS's live passenger count · FMS's own journey record | [code] |
+| Set aside, not accused | Too short, parked, a gap in the tracker, a stuck sensor, or a platform that was not collected that day | [code] |
+| Who was driving | A five-step ladder from the bookings. **Always an inference**, and labelled so | `api/unauthorized_sql.js` [code] |
+| Pages | Unauthorized trips · All unauthorized trips · one journey · a tab on the driver page, the car page and the phone | [code] |
+| A value | Kilometres × the fleet's own AED per km. Called "revenue forgone, not a cash cost" | [code] |
+| A text to the driver | "Please Register your trip from X to Y – z km with your supervisor". By your ruling it never says "unauthorized". At most 3 a day per person | `src/driver_sms.js` [code] |
+
+**What does not exist** [code]: a case that stays open until someone answers it · the driver's answer · a decision · an amount · any money received · a write-off · any way to close one. Every route on this subject only reads. What a supervisor does after the text is not in the app.
+
+**A technical fact that shapes everything.** The detected journeys are **not a permanent record**. Each pass deletes its days and writes them again, and a weekly pass does it for many months back [code, notes]. A journey can change its start time or vanish when a late booking explains it. So money cannot hang on that table. A case must be its own record, with a frozen copy of what was seen.
+
+### 5A.2 How big it is
+
+| [prod] | November 2026 | 1–24 December |
+|---|---|---|
+| Journeys matched to a booking | 15,611 | 8,838 |
+| **Journeys no booking explains** | **1,230** | **718** |
+| Kilometres on them | 18,437 | 13,023 |
+| At the fleet's average fare per km | AED 4.63 | AED 4.47 |
+| **Value if all had been sold rides** | **AED 85,363** | **AED 58,213** |
+| Could not be judged | 165 | 77 |
+
+**AED 85,363 is not money that is owed.** It is a ceiling, and a loose one. The next part says why.
+
+### 5A.3 How far the detection can be trusted
+
+**The weak point is known.** FMS files a passenger count of 1 or more on **every** journey: 234,824 of 234,824 checked in September [notes]. So on an FMS car, "someone was aboard" may only be the driver. The journey record alone proves the car moved, not that it carried a passenger.
+
+I looked at the last 20 days of November: 738 journeys [prod, one reading].
+
+| Test | Journeys | Share |
+|---|---|---|
+| All | 738 | 100% |
+| Only FMS's journey record: **no real seat evidence** | 382 | 52% |
+| Shorter than 4 km | 237 | 32% |
+| Within 30 minutes of a booking: probably driving to or from it | 162 | 22% |
+| **Passes everything:** 4 km or more, away from any booking, a seat pad or live count saw someone, and one driver is named | **213** | **29%** |
+| …and his own bookings sit on both sides of it | 29 | 4% |
+
+The 213 cover 4,225 km, about AED 19,600 in 20 days. **So the honest size is nearer AED 30,000 a month than AED 85,000**, before anyone has asked a driver a single question.
+
+**Who was driving, November** [prod]: named by his own trips on both sides 140 · by the last Uber trip on the car 579 · the only person with the car that day 425 · several people possible 68 · nobody 18. There is no record of who really drove, so nobody can say how often this is right [code].
+
+**Ordinary reasons for a journey with no booking:** going home or starting the day · moving between yards. The garage study found cars moved that way with no booking [notes] · a garage or a charger · a colleague or family aboard · a booking entered late · a platform that was not collected · a tracker with the wrong clock or filed under the wrong plate.
+
+**So a detection is a question, never a finding.** Three grades:
+
+| Grade | When | What happens |
+|---|---|---|
+| **Strong** | Passes every test above, and the platforms were all collected | A case opens and the driver is asked |
+| **Possible** | One test fails: no seat evidence, or the driver is known only from who had the car that day | A person looks first. Asked only if that person says so |
+| **Weak** | Short, near a booking, starts or ends at a known place, wrong clock, several drivers | Counted. No case, no text |
+
+**Known places** are new: a list of yards, garages, charging sites and staff housing. A journey between two of them is explained by itself. The garage plan's list of garages and visits feeds it.
+
+### 5A.4 The path of one case
+
+| Step | Who | What is recorded | Time limit [assumed] |
+|---|---|---|---|
+| 1. **Detected** | The app | Frozen copy: car, times, places, km, which witness, grade, who is named and why | |
+| 2. **Reviewed** | Supervisor | Ask, or set aside with a reason. Strong cases may be asked at once | 1 day |
+| 3. **Asked** | The app, by today's text | When, to whom | At once; nothing between 23:00 and 07:00 |
+| 4. **Answered** | The driver to his supervisor; later on his own page | His words, and one reason from the list | 2 days |
+| 5. **Confirmed**, or **Refused** | Supervisor. A second person if money comes off pay | Confirmed: it was a paid ride. Refused: the reason | 5 days |
+| 6. **Amount** | Supervisor | What the passenger paid, how, and the proof. The estimate stays beside it | with step 5 |
+| 7. **Recovered** | Cash desk | Money received: date, amount, how, receipt. It can come in parts | by month close |
+| 8. **Written off** | Someone else than step 5 | What will not be recovered, and why | by month close |
+| **Explained** | The app, at any step | A booking turned up that covers it. The case closes by itself | |
+
+**Reasons to refuse:** booking entered late · car moved for the company · garage or charging · allowed private use · colleague or family, no payment · not me: the wrong driver · tracker or seat fault · other, in words.
+
+Nothing is deleted. A closed case can be opened again with a reason.
+
+### 5A.5 What a trip is worth: the estimate
+
+Today every kilometre is worth the fleet's average. That is poor for one trip: a 5 km ride earns far more per km than a 40 km one. **Recommend**, in this order, and print which was used:
+
+1. The middle fare of our own past bookings between the same two areas, in the same part of the day, where there are at least 10.
+2. The middle fare for that distance.
+3. The fleet's AED per km, as today.
+
+It is shown as a range and always with "est.": "**est. AED 60 to 95**, from 34 bookings like it". The estimate starts the conversation. **It is never charged by itself.** What counts is what was paid. If the driver's figure is far below the range, the page says so, and a person decides.
+
+### 5A.6 The money: who records it and with what proof
+
+- **Recorded by** the cash desk or a named supervisor, on the case. **Checked by** a second person.
+- **Ways it can arrive:** cash handed in · bank or card · paid by the passenger to the company · taken from pay, only with his agreement and within the legal limits.
+- **Proof:** a receipt photo for cash, or the bank line.
+- **It must not go through "Cash handed in" as it is today.** That entry lowers the cash he holds from *booked* rides. This cash was never in that figure. Mixed together, he would look as if he had settled fares he still holds. It needs its own entry type.
+
+### 5A.7 Never counted twice
+
+One trip can bring money in by two doors: registered as a booking in the hotel portal, or recorded here. **One trip, one door.**
+
+- **Registered in the portal.** The booking arrives with the next collection. The matcher finds it against the journey, and the case closes as "Explained by a booking". Its money is in Net Revenue already, through the hotel line. **It is not a recovered trip and is not added to the base again.**
+- **Recorded here.** The case holds the money. If a booking later turns up over the same journey, the app stops and asks a person to choose. One of the two is reversed.
+- **What the portal shows today.** It has a mark for a missing trip. **None of November's 1,188 hotel bookings carries it** [prod]. So if supervisors do enter such trips there, they look like any other booking.
+- **Correction to an earlier version of this plan:** the portal's "approved by operator" mark is explained in the code. It is about billing approval at one property and has nothing to do with these trips [code].
+
+**Recommend:** a paid ride the driver declares goes into the portal **before** the journey is matched, like any booking. Anything found by the app is recorded on its case. Then the two never meet.
+
+### 5A.8 Where it sits in the figures
+
+- **Income Statement:** its own line, **Recovered trips**, inside Gross Revenue, with no commission. Only money **received** is counted. The estimate never is.
+- **The driver's base:** the same received amount is added. *Made-up example:* the estimate was 83, the passenger paid 70 in cash, and he hands in 70. The base rises by 70. At 25% he earns 17.50 of it.
+- **Which month:** recommend the month the money arrives, because the month of the trip may be closed (U8).
+- **Where the money is:** cases confirmed and not yet paid show as "Confirmed, not yet recovered". They are not revenue.
+- **Trips Completed and the targets:** not counted there. They are shown beside them.
+- **VAT on such fares:** ask your tax adviser.
+
+**One thing in the rule to think about.** The whole recovered amount goes into the base. So a driver who takes a private ride, is found, and hands over the fare still earns 20% to 35% of it. That may be right, to encourage honesty. It may also make it worth the risk. That is question U1, the first one to answer.
+
+### 5A.9 Fairness: a wrong detection, and how he disputes it
+
+A wrong detection tells an honest man he stole. Guards:
+
+1. **No money comes off on a detection.** Only on a confirmed case, decided by a person, seen by a second.
+2. **Neutral words.** Keep your ruling: "please register your trip". On his page: "A trip with no booking: 14 Nov, 21:10, 18 km. What was it?"
+3. **He sees the evidence:** the map, the times, which witness, and why he was named ("you had the trip before it, ending 44 minutes earlier").
+4. **"It was not me" stops everything** until a person has looked. If two people had the car, neither is asked first.
+5. **No answer is not a confession.** After the time limit it goes to a person.
+6. **Refused cases disappear from his record.** Only confirmed ones count, anywhere.
+7. **Refusals teach the filter.** Three "seat fault" answers on one car open a job for the technician, and that car stops producing cases.
+8. **He can appeal** a confirmed case to someone who did not decide it.
+
+Names and accusations are personal data. Named cases wait for sign-in; counts do not.
+
+### 5A.10 Repeat behaviour
+
+Count **confirmed** cases only, per driver and per car, over 90 days, for each 100 hours driven. In the 20-day sample the 213 strongest journeys sat on 59 people. Twelve people had five or more, and five people had 67 of them [prod]. **None is confirmed, so that says where to look first and nothing about anybody.**
+
+- Many cases on one **car** with different drivers: suspect the sensor.
+- Many on one **driver** over several cars: a pattern to discuss.
+- Same place, same hour, every week: a private client.
+
+What follows from a pattern is your decision (U6). Any penalty needs a rulebook the Ministry has approved, and is limited to 5% of the wage [web 2].
+
+### 5A.11 The monthly page
+
+| Line | November would open with |
+|---|---|
+| Journeys no booking explains | 1,230 [prod] |
+| Set aside as weak | to be counted |
+| **Cases opened** | |
+| − explained by a late booking · − refused, by reason · − confirmed · = **still open**, with age | must add up |
+| Confirmed: estimate, received, written off, still to come | must add up |
+| Recovered, as a share of confirmed | |
+| Refused, as a share of answered: **the false-alarm rate** | the figure that says whether to trust the rest |
+| Cars watched, and days watched | 111 cars, 30 of 30 days [prod] |
+
+The first two rows are already in the app. If the false-alarm rate is above one in three [assumed mark], the strong grade is too loose, and the texts should stop until it is fixed.
+
+### 5A.12 It depends on the sensors
+
+- **CABMAN has gone silent.** It watched 41 cars in November. In December its last reading was on the **11th** [prod]. FMS still watches 67 cars.
+- CABMAN's seat pad is the best witness there is. Without it, those cars produce no cases at all. **A lower December count is not better behaviour.**
+- So every figure is given **per car watched per day**, and the page names the cars nobody is watching.
+- Cars with both trackers disagree about where the car is [notes]. Their CABMAN journeys never open a case by themselves.
+
+Getting CABMAN back is worth more than any filter.
+
+### 5A.13 Questions for the operator
+
+| # | Question | Recommendation |
+|---|---|---|
+| U1 | Does a driver earn his share on a trip **the company had to find**? | Full share if he registers it before he is asked. No share if it is found first; the money still comes in |
+| U2 | If he says no money changed hands, or cannot prove the fare, what is owed? | What a person decides, never the estimate by itself |
+| U3 | **Where do supervisors write registered trips today?** May we have November's list? | Needed before the build. It also shows how good the detection is |
+| U4 | What private use of a car is allowed: home, food, charging, family? | Write it down and give it to drivers. Without it, "refused" has no meaning |
+| U5 | Who reviews, who approves, who may write off, and how quickly? | Supervisor, Finance, Owner; 1, 5 and 30 days |
+| U6 | What happens after repeated confirmed cases? | A talk, then a written warning. Check with your lawyer |
+| U7 | Which places are yours: yards, garages, chargers, staff housing? | One list, shared with the garage plan |
+| U8 | Is the money counted in the month of the trip, or the month it arrives? | The month it arrives |
+| U9 | How far back? | From the start date only. More than 1,200 older journeys were on file in September [notes], and nobody can answer for them fairly |
+
+### 5A.14 Technical
+
+- Tables: `unbooked_case` (car or plate, start, end, frozen evidence JSON, grade, `person_id`, how named, status, opened at) · `unbooked_case_event` (every step, who, when, why; append-only) · `unbooked_money` (case, amount, way, received on, document, ledger entry; append-only, reversible) · `known_place` (kind, pin, radius, retired).
+- **Match a case to detections by car and overlapping time (±15 minutes), never by the row's key.** `occupancy_segment` is deleted and rewritten on every pass, and FMS's final record can start 20 minutes off its first one. `src/driver_sms.js` already matches this way.
+- A job after each reconcile: opens cases, freezes evidence, closes the explained ones, and never touches a decided one except to raise a flag.
+- Money stops the clock: a case with money and a booking over the same journey goes to a "choose one" queue. Recording money on a case that already overlaps a booking is refused.
+- New entry type `unbooked_fare` in its own book, so cash in hand is not touched.
+- The page reads stored cases. Today's "who drove" list is worked out on every read and is heavy: a month took 5 to 25 seconds for each page [prod].
+- Access: case names are class ACCUSE, money is CASH, monthly counts are REV.
+- Tests that must fail when undone: a booking that arrives late closes the case and adds nothing twice; a case survives a full re-run of the matcher; a weak journey sends no text; "not me" blocks the charge; an estimate never reaches the Income Statement; November's opened, explained, refused, confirmed and open cases add up.
 
 ---
 
@@ -697,6 +1059,8 @@ One server function, `costStatement(from, to, by)`, reads the feeds, the cost bo
 | `statement_import` | kind · account · covers from, to · file sha256 unique · stated total, read total · status and why | The pattern of `ni_report` |
 | `expected_exception` | category, month, car or person · reason · by | Feeds the missing list |
 | `period_lock` | month · book · closed by, at · reopened by, why | Checked by every write, inside the transaction |
+
+**Wallets (C0):** `charging_wallet_day`, `wallet_topup` (5.12). **Unauthorized trips (CU):** `unbooked_case`, `unbooked_case_event`, `unbooked_money`, `known_place` (5A.14). **Investors (C2):** `investor_deal`.
 
 **Salik and fines (C3)**
 
@@ -761,9 +1125,11 @@ Names above Gross Profit are the REVAMP-PLAN's and do not change. The rest are p
 | Line | Source |
 |---|---|
 | Gross Revenue − Platform Commission + Tips + Tolls + Refunds = **Net Revenue** | exists |
-| − Charging cost (with VAT) | exists |
+| … with **Recovered trips** as its own line in Gross Revenue: money received only | 5A |
+| … with **Investor amounts** as its own line, and investors' fares taken out, if they keep them | 5.3 |
+| − Charging cost (with VAT): what was used, not what was topped up | exists |
 | − Driver pay | pay runs |
-| − Salik paid (with VAT) | statement |
+| − Salik paid (with VAT), **less tolls charged to drivers**. Refunds stay above, in Net Revenue | statement and toll run |
 | = **Gross Profit**, Gross Margin % | |
 | − Vehicle Costs: lease and depreciation, insurance, registration, servicing, tyres and repairs, cleaning, trackers | cost book |
 | − Driver Employment Costs: visa and permits, medical, accommodation, training, uniform and SIM, leave, end of service | cost book |
@@ -772,12 +1138,14 @@ Names above Gross Profit are the REVAMP-PLAN's and do not change. The rest are p
 | = **Operating Profit** | |
 | − Finance cost (loan interest) − Corporate tax = **Net Profit** | later |
 
-Fines and repairs a driver or insurer bears are not in it. They are money owed to the company.
+Fines and repairs a driver or insurer bears are not in it. They are money owed to the company. **Charging credit not used yet** is not a cost either: it is company money at PowerDrive, AED 16,853 today [prod]. It belongs on Where the money is.
+
+**Your toll example on the statement:** Tolls refunded +700 (in Net Revenue), Salik paid −800, charged to drivers +100. Effect on profit: nothing.
 Each line says one of: a figure, "incomplete, N missing", or why it is absent. **A profit appears only when every line above it is complete**, or when a closed month names its exceptions.
 
 ### 7.2 Profit per driver and per car
 
-- **Driver:** Net Revenue − pay − charging − Salik he did not bear = **Driver Gross Profit**. Then his employment costs.
+- **Driver:** Net Revenue − pay − charging − Salik he did not bear = **Driver Gross Profit**. Then his employment costs. For an **investor**: his amount, less any cost the company bears for him.
 - **Car:** Net Revenue − charging − Salik − a share of pay (by the days each driver had it) = **Car Gross Profit**. Then its vehicle costs = **Car Profit before Overheads**.
 - Office overheads are not spread over cars. Any split would be invented.
 - Both lists add up to the fleet's line, with "not placed on any car" as its own row.
@@ -800,12 +1168,12 @@ It fits REVAMP §6. New items are in bold.
 - **Record:** as planned, plus **Supplier bill** · **Cost** · **Fine** · **Salik statement** · **Pay run** · **Bank statement**
 - **Drivers:** as planned, plus **Leave and absence**
 - **Compliance & records:** as planned, plus **Papers due** (people and cars in one list)
-- **Fleet:** as planned, plus **Off the road** · **Garage** · **Accidents** · **Handover**
+- **Fleet:** as planned. Unbooked journeys gains **Cases** and **Recovered money**. Plus **Off the road** · **Garage** · **Accidents** · **Handover**
 - **Set-up:** **Pay rules** · **Cost categories** · **Suppliers** · **Cars**
 
 Reports hold no forms. Every report line links to its Record page with the car or driver already chosen, as REVAMP rules.
 
-**The phone.** Four tasks belong there: handover with photos, garage visit, fine or accident, cash. Everything else stays on the desktop. The driver's own page is separate.
+**The phone.** Five tasks belong there: handover with photos, garage visit, fine or accident, cash, and a supervisor answering an unauthorized trip. Everything else stays on the desktop. The driver's own page is separate.
 
 ---
 
@@ -815,33 +1183,42 @@ Size is counted in things to build, never in time. T = tables, R = routes, P = p
 
 Every phase ends the same way: tests that fail when the change is undone, the notes updated, deployed after your approval, and **checked on production with every form filled and every page photographed**.
 
-### C0 — Safe to hold this data  ·  T 2 · R 4 · P 2 · I 0 · J 1
-- **Built:** corrections in the driver account; the "incomplete" rule on Driver pay; the document store (PDF and photo); reminders for expired papers, including those with no date; new data kinds and actions in the access model.
-- **You provide:** a working account for each staff member; then sign-in set to Required. A fresh HR export. A category for all 323 people. Answers to the 51 waiting charging matches and the "same person" queue.
-- **We know it works when:** a signed-out visitor gets nothing; a wrong salary can be reversed and the statement returns to the fils; one salary entry reads "incomplete, 1 of N"; the 16 expired registrations appear in the reminders.
+### C0 — Safe to hold this data  ·  T 4 · R 5 · P 2 · I 0 · J 2
+- **Built first, before 1 January:** each charging wallet's balance kept every day.
+- **Built:** a place to record company top-ups; corrections in the driver account; the "incomplete" rule on Driver pay; the document store (PDF and photo); reminders for expired papers, including those with no date; new data kinds and actions in the access model.
+- **You provide:** a working account for each staff member; then sign-in set to Required. A fresh HR export. A category for all 323 people, **investors and hotel drivers first**. Answers to the 51 waiting charging matches and the "same person" queue.
+- **We know it works when:** a wrong salary can be reversed and the statement returns to the fils; one salary entry reads "incomplete, 1 of N"; the 16 expired registrations appear in the reminders.
 - **Unlocks:** everything else. Without it, the rest should not hold pay or ID papers.
 
 ### C1 — The cost book, Salik total, recorded payroll  ·  T 7 · R 8 · P 4 · I 2 · J 1
-- **Built:** cost categories, suppliers, cost entries with shares and approval; the Salik statement import, by account and month; the payroll month recorded with a completeness check; card fees on the statement; the Missing entries page; month lock.
-- **You provide:** December 2026 or January 2027 payroll totals per person; the Salik statement for each account; who bears Salik; the answer on charging (decision 3).
+- **Built:** cost categories, suppliers, cost entries with shares and approval; the Salik statement import, keeping **every crossing** and its total; the payroll month recorded with a completeness check; card fees on the statement; the Missing entries page; month lock.
+- **You provide:** December 2026 or January 2027 payroll totals per person; the Salik statement for each account; one real Salik statement, to see its columns.
 - **We know it works when:** the imported Salik adds up to the statement's own total; the same file twice is refused; Net Revenue is unchanged to the fils; Gross Profit appears for one month and disappears when one driver's pay is removed.
 - **Unlocks: Gross Profit.**
 
-### C2 — Pay rules and live salary, staff only  ·  T 14 · R 9 · P 3 · I 1 · J 2
-- **Needs:** REVAMP R2 (Net Revenue per driver), the answers to P1 to P12, categories set and charging wallets matched (C0).
-- **Built:** the engine; your share bands and the dated charging rate; the pay rule screens; recovered trips, once defined; leave and absence; the daily estimate with what changed; the month-end range; the next step; the pay run with two people; and the back-test.
-- **You provide:** the answers; one finished past month per kind of driver (P13); who prepares and approves.
-- **We know it works when:** the past months come out at payroll's own figure to the fils; each mark is right to the fils on both sides; tips come off once; every driver's charging adds up to PowerDrive's total, with the unmatched part named; the back-test passes 5.8; changing a rate from February leaves January unchanged; a run over a legal limit is stopped.
-- **Unlocks:** driver pay **every day**, marked "est.". Two shadow months start.
+### CU — Unauthorized trips and the money they bring  ·  T 4 · R 8 · P 4 · I 0 · J 2
+- **Can start now:** known places, grades, better estimates, the monthly counts. **Waits for sign-in:** named cases, answers and money.
+- **Built:** cases with a frozen copy of the evidence; review, ask, answer, decide; money received with proof; write-off; the monthly page; closing a case when a booking turns up.
+- **You provide:** answers to U1 to U9; the supervisors' list of registered trips for one month; your yards, garages, chargers and staff housing; the private-use rule.
+- **We know it works when:** a trip registered in the hotel portal closes its case and adds nothing twice; a case survives a full re-run of the matcher; opened = explained + refused + confirmed + open, to the last case; of 50 strong cases asked, the false-alarm rate is known and is under one in three [assumed mark]; an estimate never reaches the Income Statement.
+- **Unlocks:** the "recovered" part of the base; real money; a fair record.
 
-### C3 — Salik and fines, line by line  ·  T 2 · R 6 · P 3 · I 2 · J 1
-- **Built:** each crossing and each fine matched to a driver by the ladder (4.3); a decision queue; the charge to his account; the police list import.
-- **You provide:** the fines list; the rule on who pays; whether old fines are loaded, and from when.
-- **We know it works when:** a hand-checked sample of 100 crossings and 30 fines names the right driver; a crossing with no booking is never charged to anyone; the lines add up to C1's total.
-- **Unlocks:** true cost per driver; fair deductions; the last inputs for net pay.
+### C2 — Pay plans and live salary, staff only  ·  T 14 · R 9 · P 3 · I 1 · J 2
+- **Needs:** REVAMP R2 (Net Revenue per driver); P1, P3, P5, P6, P7 and P9 to P11 answered; I1 to I6 for investors; categories set and charging wallets matched (C0).
+- **Built:** the engine; three plans: share, salary, investor; the dated charging rate; the pay rule screens; leave and absence; the daily estimate with what changed; the month-end range; the next step; the pay run with two people; investors' fares separated from company revenue; and the back-test.
+- **You provide:** the answers; the hotel salaries; the investor deals; one finished past month per kind of driver (P13); who prepares and approves.
+- **We know it works when:** the past months come out at payroll's own figure to the fils; each mark is right to the fils on both sides; tips and toll refunds never reach the base; every driver's charging adds up to PowerDrive's total, with the unmatched part named; the back-test passes 5.8; changing a rate from February leaves January unchanged; a run over a legal limit is stopped.
+- **Unlocks:** driver pay **every day**, marked "est., before tolls". The shadow run starts, but **a month counts as clean only once tolls and recovered trips are in it**.
+
+### C3 — Tolls per driver first, then fines  ·  T 2 · R 6 · P 3 · I 2 · J 1
+- **The toll half comes before the first real payslip**, because of your rule of 25 December. The fines half can follow.
+- **Built:** each crossing matched to a driver by the ladder (4.3); the refund beside the cost, by platform; the month's toll run; doubtful crossings to a queue; then each fine, its decision and its charge; the police list import.
+- **You provide:** the Salik statement with every crossing, for each account; answers to P4a and P4b; the fines list; the rule on fines; whether old fines are loaded, and from when.
+- **We know it works when:** a hand-checked sample of 100 crossings and 30 fines names the right driver; cost − refund − charged to drivers = what the company bore, to the fils; a crossing with no driver is charged to nobody; a cash ride's toll is refunded once; the lines add up to C1's total.
+- **Unlocks: the first real payslip.** True cost per driver; fair deductions.
 
 ### C4 — The driver's own pay page  ·  T 2 · R 6 · P 2 · I 0 · J 1
-- **Needs:** C0 fully done, C2 through two shadow months, C3 if fines or Salik reduce pay.
+- **Needs:** C0 fully done; C2 through two clean shadow months; the toll half of C3; CU, so that recovered trips are in his base.
 - **Built:** the driver sign-in by phone code; the "me only" addresses; the page in the chosen languages; the "This is wrong" queue; the invitation SMS.
 - **You provide:** the languages and someone to check them; who answers drivers, and how fast; the consent wording; a first group of about 10 drivers.
 - **We know it works when:** one driver's sign-in is refused on every other address in the app, all of them tried; a driver with three platform accounts sees one total; the page, the staff page and the payslip agree to the fils; the pilot group can say in their own words what the figure means.
@@ -866,20 +1243,20 @@ Every phase ends the same way: tests that fail when the change is undone, the no
 - **Unlocks: Operating Profit.**
 
 ### C8 — The full company  ·  T 6 · R 8 · P 5 · I 1 · J 1
-- **Built:** hotel invoices and ageing per hotel; leave and end-of-service amounts building up; investor cars and instalments; the salary bank file; monthly packs for the accountant and tax adviser; disposal of cars.
-- **You provide:** hotel contracts and billing contacts; investor terms; basic wage and joining date per person; the bank's file format.
+- **Built:** hotel invoices and ageing per hotel; leave and end-of-service amounts building up; investors' instalment plans and the handing over of a car; the salary bank file; monthly packs for the accountant and tax adviser; disposal of cars.
+- **You provide:** hotel contracts and billing contacts; basic wage and joining date per person; the bank's file format.
 - **We know it works when:** hotel invoices equal the bookings they cover; the bank accepts a test salary file; the accountant can post the month from the pack alone.
 
 ### C9 — Automatic feeds and extras  ·  sized when each is confirmed
 - A Salik or fines feed, a bank feed, WhatsApp, invoices read from email, the e-invoicing provider link, service due by mileage.
 
-**What runs beside it.** R2 must come before C2. R3 (Record pages) should land with C1. R8 (driver and car pages) becomes C2 and C5. The rest of REVAMP is unaffected.
+**What runs beside it.** CU, C5 and C6 can run beside C1 and C2. R2 must come before C2. R3 (Record pages) should land with C1. R8 (driver and car pages) becomes C2 and C5. The rest of REVAMP is unaffected.
 
 ---
 
 ## 9. Decisions for you
 
-Only the ones that block or change the build. The recommendation is first. **The questions on the pay rules themselves are P1 to P13 in section 5.3**, and P2, P4, P6 and P8 matter most.
+Only the ones that block or change the build. The recommendation is first. **The questions on the pay rules are P1 to P13 in section 5.3, on investors I1 to I6 there, and on unauthorized trips U1 to U9 in 5A.13.** The investor questions, U1, P3 and P13 matter most now.
 
 These answer the open REVAMP decisions: RD2 is decision 3, RD3 is decision 2 and phase C2, RD4 is decision 5. RD5 (the menu) and RD6 (the phone) stand as they are.
 
@@ -887,19 +1264,19 @@ These answer the open REVAMP decisions: RD2 is decision 3, RD3 is decision 2 and
 *Recommend: yes, in C0, before anything else.* *If no:* C2 and C4 must not be built. You held this open for testing. This plan changes the reason to.
 
 **2. The pay period and payday.** Wages are due on the 1st. Uber's last days may still be unpriced then, and one late charge or fare can move a driver across a mark worth up to AED 750.
-*Recommend: on the 1st, pay the share on what is final. Lock the month on the 5th and pay the top-up then. Never pay high and take back.* Your lawyer must confirm that a top-up is allowed. *Other answers:* one payment on the 1st on the figures to hand, with the rest on the next payslip (simpler, but a driver near a mark waits a month for his step); or a cut-off such as the 25th (final figures, but the marks no longer match a calendar month).
+*Recommend: on the 1st, pay the share on what is final. Lock the month on the 5th and pay the top-up then. Never pay high and take back.* Your lawyer must confirm that a top-up is allowed. **Your toll rule adds a second lag:** the month's Salik statement comes after the month ends, so its tolls cannot come off on the 1st. *Recommend: take them at the lock on the 5th, against the top-up, or the next month if the top-up is smaller.* *Other answers:* one payment on the 1st on the figures to hand, with the rest on the next payslip (simpler, but a driver near a mark waits a month for his step); or a cut-off such as the 25th (final figures, but the marks no longer match a calendar month).
 
-**3. Who pays for charging?** (RD2) Your rule takes charging off the base, which makes sense only if the **company** pays for it. PowerDrive marks 29 of 243 linked wallets as using the fleet wallet [prod]. The other 214 have their own balance, and nothing says who filled it.
-*Recommend: the company pays for all work charging; tell us who tops up the personal wallets.* *If the company tops them up:* all of it is the company's cost, and the "at most" on the Income Statement goes away. *If some drivers do:* they must be paid back (P8), or they pay twice, and the statement must show it.
+**3. Who pays for charging? — ANSWERED 2026-12-25.** The company tops up the wallets ("we top up the portal in powerdrive with money"). Every session comes off the base. A driver's own top-up is not paid back. (RD2)
+*What changes:* charging is the company's cost, so the words "at most" can leave the Income Statement. In their place: "includes any charge a driver paid himself, which nothing marks". *Still unproven:* that every top-up was the company's. Only the top-up record and daily balances can show it. *Still to decide:* P3.
 
-**4. Who bears Salik and traffic fines?**
-*Recommend: Salik on a booking is the company's; Salik with no booking goes to review; fines go to the driver only after a named person decides.* *Other answers* change deductions, not the build, but C3 needs the rule. Your lawyer should see it.
+**4. Who bears Salik and traffic fines? — SALIK ANSWERED 2026-12-25; FINES OPEN.** Salik: cost less refund is charged to the driver, in full, after the share.
+*Still to decide:* P4a and P4b, above all hotel jobs and Ecosine's Bolt, where no refund can be seen. *Fines, recommend:* to the driver only after a named person decides. Your lawyer should see both.
 
 **5. Add vehicle costs per car?** (RD4)
 *Recommend: yes, starting from one spreadsheet of the 139 cars.* *If no:* the app stops at Gross Profit, and "which car should we sell" stays unanswered.
 
-**6. Investor cars.** Whose income is it, and what does the company keep?
-*Recommend: keep investors apart from C2, and answer before C8.* *If their fares are not the company's income,* today's Net Revenue is too high, and we need to know soon. How many investors are there?
+**6. Investors. — PARTLY ANSWERED 2026-12-25.** They "need to pay the company one fixed monthly money".
+*Still to decide:* I1 to I6 in section 5.3. *Recommend: mark who they are now, and answer whether they keep their fares before any Gross Profit is shown.* If they do, today's Net Revenue is too high. This moved forward from C8 to C2.
 
 **7. Keep IBAN, joining date, contract dates and worker number?** The HR import throws the first three away, by the 2026-09-23 decision.
 *Recommend: keep them, sealed, seen by payroll and the Owner only.* *If no:* no salary bank file and no end-of-service figure. Everything else works.
@@ -926,6 +1303,9 @@ These answer the open REVAMP decisions: RD2 is decision 3, RD3 is decision 2 and
 | **Personal papers leak** | Passports, IDs, IBANs and pay in one place | C0 first; numbers sealed and masked; every view logged; download links that expire |
 | **Data protection law** | The federal law is in force; its detailed rules appeared unpublished in mid-2026 [web 16]. The data is held in Frankfurt [notes] | Ask a lawyer about consent, drivers' rights and hosting outside the UAE. Keep only what is used |
 | **An estimate is taken as a promise** | A dispute, or worse | The wording in 5.9; the range; how safe a step is (5.7); two shadow months; the question button; no amounts by SMS |
+| **An honest driver is accused** | The seat evidence is weak on about half of the journeys found (5A.3) | Grades; a question, not a charge; "not me" stops everything; the false-alarm rate on the page |
+| **Investors' money is counted as the company's** | Net Revenue and Gross Profit too high, and money owed to them not shown | Mark them first; no Gross Profit until they are separated or named as not separated |
+| **Tolls with no refund to see** | A driver on hotel jobs or Ecosine's Bolt pays tolls he should not | P4b; the page shows cost, refund and "refund not known" apart |
 | **A driver is charged for someone else's fine** | Unfair, and possibly unlawful | The ladder; a named decision; the driver sees the reason; limits enforced |
 | **A feed dies** | The figure goes stale | See the table below |
 | **One server, no spare** | If the database fails, everything stops. Backups go back 7 days only [notes] | Before C2: a standby, and a weekly encrypted copy outside, as BACKUP-RESTORE already describes |
@@ -955,12 +1335,14 @@ These answer the open REVAMP decisions: RD2 is decision 3, RD3 is decision 2 and
 
 | Question | Ask |
 |---|---|
-| What "recovered black trip" and "extra charging" mean, and where they are recorded | You (P2, P3) |
-| What the hotel portal's marks for a missing trip and a driver's own trip mean | Whoever runs the portal |
+| How much of Net Revenue belongs to investors | Nobody is marked as an investor. Once they are, the app can say |
+| Where supervisors write registered trips today | You (U3) |
+| What the hotel portal's marks for a missing trip and a driver's own trip mean. The first was on none of November's 1,188 bookings [prod] | Whoever runs the portal |
+| Whether PowerDrive can list top-ups, and move unused credit back | PowerDrive |
+| Whether the Salik statement lists every crossing with plate and time | Salik. **C3 depends on it** |
 | Does Salik offer businesses a line-by-line file or an API, and what columns are in it? | Salik, business accounts. Nine old Salik and fine reports exist in your files in a format the app cannot open [notes]. One current sample answers most of this |
 | Can a company download all its fines at once, or get a feed? | Dubai Police and RTA |
 | Can a fine and its points be moved to the driver by a company? | Dubai Police. Sources disagree |
-| Is there a read-only list of PowerDrive wallet top-ups? | PowerDrive |
 | Which bank, which file format, any API for company accounts? | Your bank |
 | The current salary file format | Your bank |
 | RTA limits on the age of limousine cars | RTA. Only a consultancy page was found, saying under 5 years at registration |

@@ -9193,3 +9193,51 @@ every part's checksum right and openpyxl reading all ten sheets; Net Revenue for
 824,182.53; the server did not restart. **Not yet proved there: the year's file**, which waits for outside Dubai's
 working day.
 
+
+## STAGE1 – The frame and Today (MASTER-PLAN stage 1, 2026-12-25)
+
+**Built and tested on `claude/practical-galileo-p92zg8` (PR 103). NOT DEPLOYED.** The operator: "Start Stage 1", and of
+the menu, "the new money is perfect."
+
+**The frame**
+- **The menu** is MASTER-PLAN section 4 as proposed. Every old address still lands on its page.
+- **The strip** across the top is four figures: Trips, Gross Revenue, Net Revenue (est.), Active drivers. It is hidden
+  on form and set-up pages. The figures it dropped are each still on their own page.
+- **One date style**, "25 Dec", everywhere, through `api/public/tz.js`. **One line when a feed is down.**
+- **The dead Classic branches are gone** (REVAMP-PLAN RC step 2).
+- **Fields have one look.** Eight pages still drew the browser's grey boxes.
+
+**Figures that read differently, and why.** Nothing else changes by a fils.
+- **Net Revenue (est.) in the strip** = Gross × the share the fleet kept over the last 14 settled days. Today's gross was
+  set beside a net that stopped at the last settled day, so the two were not the same trips. Measured kept share: 78.31%
+  to 79.67% a day over 18–24 December, 79.38% over 10–23 December, 79.59% over 3–9 December.
+- **Fleet activity asks its nine answers again, once, when two that must agree do not.** At 11:21 Dubai on 25 December the
+  tile said Gross 1,042,603.46 and the statement 1,042,123.09, bookings 17,830 against 17,819: answers cached a few
+  minutes apart. Asked fresh, they agree.
+- **Idle cars**: 168 became 36. The list is the 141 cars the directory calls the fleet; 132 records are set aside, and
+  the 37 blocked cars are counted apart.
+- **Days judged against the plan as set**: 3 of 24 became 5 of 24.
+- **Cash** on the Action list is what drivers hold now (165,269.25), not what they took in the window (182,213.43).
+- **Month end** shows the realistic landing. The best case was drawn as if it were the forecast.
+- **One daily average**, over complete days only.
+- **Findings: all of them.** 274 were open and the page showed 200 without saying so.
+- **Expired licences**: 33 of 100 were placeholder dates and are no longer called expired. Of 90 real ones, 6 drove in
+  the last 30 days, and those come first.
+
+**Faults found on the way, and fixed**
+- An override of a driver's cash-advance limit was not used by the ledger.
+- "Today" on two screens was the UTC day, so it was yesterday until 04:00 in Dubai.
+- Every coloured figure on the target pages now has an arrow and a word. The class table had colour alone.
+- "Fares pending", and the Action list's "Figure", were columns of dashes; each is drawn only while a row has one.
+- A roster entry with no id read "On the platform roster as undefined".
+
+**Proof.** Suites for each part: arkiv_today 75/0, where_money 145/0, page_contract 86/0, arkiv_skin 117/0, tokens 150/0,
+target_hours 69/0, target_month 60/0, phone_arkiv 254/0. Taking a fix out makes its check fail: the field look, the
+warning word, two ages on one page, wallet days (three ways), licence findings (three ways), the advance-limit override,
+the date style, the UTC today, the daily average, the rank bar's ink. The full suite: see the end of this entry.
+
+**schema_v148** keeps each PowerDrive wallet's balance by the day. It has to be live before 1 January 2027: PowerDrive
+gives only the balance now, so a day not kept cannot be read back.
+
+**Left open, for the stage that owns the page:** the sweep findings in AUDIT "Stage 1 sweep"; the licence rule reads the
+HR date before the platform's, and Compliance the other way round.

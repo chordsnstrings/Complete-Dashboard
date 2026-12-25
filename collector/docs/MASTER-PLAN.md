@@ -1,6 +1,6 @@
 # The master plan: one app that runs the company, in one new design
 
-Written 2026-12-25. **A plan to approve. Nothing in it is built except where it says so.**
+Written 2026-12-25. **A plan. Stage 1 is built; nothing after it is, except where it says so.**
 
 The operator asked: "create a comprehensive plan including company system plan and the UI overhaul". This document joins them into **one build order**. It decides what is built and when. The detail stays in the documents it joins:
 
@@ -37,7 +37,9 @@ Where they disagree on order, this one wins.
 
 **Already live** (25 December): the Income Statement page, one set of money names on the main money pages, the Classic screen removed, charging with VAT, green on Feeds.
 
-**Waiting for you:** approval of this order, then the questions in section 7. Stage 1 needs only one of them (the menu).
+**Stage 1 is built** (25 December, PR 103; FIX-STATUS STAGE1), and waits for your word to deploy. The mockups of the new pages for stages 3 to 9 are on the design canvas, in "New pages, stages 3 to 9": 26 pages and an index, all fed by one made-up month so their totals agree.
+
+**Waiting for you:** the questions in section 7, and approval of each new page's mockup before it is built.
 
 ---
 
@@ -87,7 +89,7 @@ Where they disagree on order, this one wins.
 | **Black trips** | Unauthorized Trips and the money they bring | A stage of its own (stage 4) |
 | **Security** | Later | See the gate in section 6 |
 
-**The investor note matters today.** If an investor driver keeps his fares and pays you a fixed fee, his fares are not company revenue; the fee is. The app currently counts every fare as revenue, so **Net Revenue may be too high**. How much depends on which drivers are investors, and no driver has a category set yet. This is why the split comes in stage 2, before any profit is shown.
+**The investor note matters today.** If an investor driver keeps his fares and pays you a fixed fee, his fares are not company revenue; the fee is. The app currently counts every fare as revenue, so **Net Revenue may be too high**. How much depends on which drivers are investors, and no driver has a category set yet. The six questions this turns on are I1 to I6 in COMPANY-SYSTEM-PLAN section 5.3. This is why the split comes in stage 2, before any profit is shown.
 
 ---
 
@@ -113,7 +115,7 @@ Your word stays: the audit suggested "Unbooked journeys", but you say **Unauthor
 Each stage ends the same way: tests that fail when the change is undone, the notes updated, a deploy after your approval, and every page of it checked on the live app at desktop, tablet and phone width, in light and dark.
 
 ### Stage 1 — The frame and Today
-*6 screens · 75 issues (19 serious)*
+*6 screens · 75 issues (19 serious)* · **Built 25 December, not yet deployed**
 
 **Built**
 - The new menu, with old links still working.
@@ -204,7 +206,9 @@ Each stage ends the same way: tests that fail when the change is undone, the not
 - Recovered money on the Income Statement, in the driver's base for his share, and in his history.
 - The month's score: found, reviewed, recovered, still open, by driver.
 
-**From you:** who reviews and who takes the money (question 6). **The CABMAN sensors back on:** no car is sending CABMAN data now, and Ecosine's stopped around 11 December, so fewer of these trips can be seen.
+**How big it is, measured** (COMPANY-SYSTEM-PLAN section 5A): in November 1,230 journeys had no booking behind them. If every one had been a sold ride they would be worth AED 85,363. That is a loose ceiling, not money owed: only about 3 in 10 pass every test, so the honest size is nearer **AED 30,000 a month**. A detection is a question, never a finding.
+
+**From you:** who reviews and who takes the money (question 6); whether a driver earns his share on a trip the company had to find (U1); November's list of registered trips (U3). **The CABMAN sensors back on:** no car is sending CABMAN data now, and Ecosine's stopped around 11 December, so fewer of these trips can be seen.
 **Done when:** a hand-checked sample is judged the same way by the app and by your supervisor; the recovered total equals the receipts; a false alarm leaves no mark against the driver.
 
 | Screen today | Becomes | Issues | Serious |
@@ -224,6 +228,8 @@ Each stage ends the same way: tests that fail when the change is undone, the not
 - What changed since yesterday and why, because a late charge can drop a driver a whole step.
 - The pay run: worked out by the app, approved by a second person, compared with what was paid.
 - The driver page rebuilt in statement order.
+
+**When tolls come off:** the month's Salik statement arrives after the month ends, so tolls are taken when the month locks on the 5th, never guessed on the 1st. They must be split by driver before the first real payslip.
 
 **From you:** the remaining pay questions (3 to 5); one finished past month for one driver of each kind, with the exact pay, as the test.
 **Done when:** the app reaches payroll's own figure for the test months to the fils; two months run side by side with every difference explained; the month-end forecast, replayed on past months, is close enough to show a driver.
@@ -368,7 +374,7 @@ Only what changes the build. The first stops stage 1; the rest can follow.
 
 | # | Question | My suggestion | Needed by |
 |---|---|---|---|
-| 1 | Is the menu in section 4 right? | Yes, start with it | Stage 1 |
+| 1 | ~~Is the menu in section 4 right?~~ | **Answered 25 December: yes.** Built | Stage 1 |
 | 2 | **Investor drivers:** which ones, how much a month, do they keep all their fares, and who pays their charging, Salik and repairs? | They keep the fares and bear the running costs; the fee is the company's income | Stage 2 |
 | 3 | **Extra charging:** does unused credit come off his base in the month you top it up, or only when he uses it? | Only when he uses it. It is fairer near a jump, and the total is the same | Stage 5 |
 | 4 | **From which month** do the new rules start, and what is each hotel driver's basic salary? | Start 1 January 2027, with December as a trial | Stage 5 |

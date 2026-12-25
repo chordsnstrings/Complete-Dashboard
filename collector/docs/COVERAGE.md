@@ -6888,6 +6888,9 @@ within a minute of the trip ending.
 
 ## Tesla Fleet API — what it holds, verified 2026-09-10
 
+> **Newer: "Tesla: a business key that sees the fleet", 2026-12-25, at the end of this file.** A partner token of the
+> newer application does see the cars; the statement below that it sees none is about the old one.
+
 > **No page reads any of this as of 2026-09-15.** `#tesla` was removed on the
 > operator's instruction: the stored access token expired on 2026-09-10 and this
 > server cannot mint a new one, because Tesla's auth edge refuses DigitalOcean
@@ -13257,3 +13260,33 @@ These belong with "Traps that have cost time more than once".
   | `/api/vehicles/directory` | 17.4 s | 3.0–6.3 s |
   | `/api/drivers/directory` | 8.2 s | 1.6 s |
   | `/api/trend/monthly` | 6.6 s | 1.3–1.8 s |
+
+### Traps learned 2026-12-25 — Stage 1 (FIX-STATUS STAGE1)
+
+- **TWO ANSWERS ON ONE PAGE CAN BE MINUTES APART.** Each route caches on its own, so a tile and the statement under it
+  can count different trips. Do not "fix" one of them: ask the set again with one stamp (`overview.js` `apart()`).
+- **A REVERT PROOF THAT PRINTS "NO PROOF" MAY NOT HAVE RUN.** Copies of the tree lacked the root `*.mjs` files, so the
+  suite died on import. Check that the suite ran before reading its verdict.
+- **A CHECK CAN FAIL ON A CORRECT PAGE.** Three did in one day (AUDIT "Stage 1 sweep"). Read the page before the code.
+- **CABMAN: 0 of 123 cars sending since about 11 December 2026.** Unauthorized-trip counts after that date are low
+  because fewer can be seen, not because fewer happen.
+
+## Tesla: a business key that sees the fleet — measured 2026-12-25, research only
+
+**This replaces the September finding that "a partner token sees no cars".** That was the old application. The operator
+holds a newer application's key, whose partner token answers `account_type: business`. Nothing was built from it, and
+no page or collector uses it. The key is held outside the repository.
+
+- **It sees 79 cars; 78 match our 79 Tesla VINs** (60 Ecosine, 18 Egari). One of ours is not on the account, one on the
+  account matches no VIN of ours, and four are marked in service.
+- **The token** lasts 8 hours and comes from `client_credentials`; there is no refresh token to lose. Scopes: openid,
+  vehicle_device_data, vehicle_location.
+- **What it could add:** odometer, battery level, tyre pressures and warnings, location and speed, charging state and
+  energy added, Supercharger sessions in AED, car alerts, warranty and service visits with cost. It says whether a
+  driver is present. **It does not say whether a passenger is aboard**, so it cannot settle an unauthorized trip.
+- **Cost for 79 cars a month:** the free endpoints, nothing; an odometer reading a day, $4.74; streaming with location
+  every 30 seconds, $47.40 and a small server; polling for location, $682.56, so never that way.
+- **The allowance is shared with the charging company, which uses the same application.** Going over it suspends access
+  and deletes the streaming set-up. The UAE is not on Tesla's list of countries for payment.
+- **Not known:** whether production can fetch a token. Tesla's sign-in refused DigitalOcean's addresses in September.
+  Test that before designing anything.
