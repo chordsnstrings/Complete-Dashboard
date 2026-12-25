@@ -11,7 +11,7 @@
    the mockup's lease line is missing: no record says which cars are leased, so
    a lease cannot be expected of any car yet. */
 import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, plural, verdict, glance, glanceBand, pageFoot, entity } from './ui.js';
-import { href } from './data.js';
+import { href, personAddr } from './data.js';
 import { canDo } from './access.js';
 import { T } from './terms.js';
 import { whoField, input, select, between, today } from './garage_ui.js';
@@ -102,7 +102,7 @@ export async function renderMissing(root) {
   if (d.to_decide.length) {
     const p = panel('Does the driver pay?', 'The company pays it until a named person decides.', 'missing-decide'); root.append(p.panel);
     const t = tableFrom(d.to_decide, [
-      { label: 'Driver', key: 'name', render: (s) => `<b>${esc(s.name || 'not shown to your role')}</b><div class="dim" data-fx="keep">${esc([s.label, s.plate, `bill of ${dayStr(s.bill_date)}`, s.reason].filter(Boolean).join(' · '))}</div>` },
+      { label: 'Driver', key: 'name', render: (s) => `<b>${entity('driver', s.person_id ? personAddr(s.person_id) : null, s.name || 'not shown to your role')}</b><div class="dim" data-fx="keep">${esc([s.label, s.plate, `bill of ${dayStr(s.bill_date)}`, s.reason].filter(Boolean).join(' · '))}</div>` },
       { label: 'Driver\u2019s part', key: 'amount', num: true, render: (s) => esc(aed(s.amount)) }, { label: 'Entered by', key: 'entered_by', render: (s) => esc(whoName(s.entered_by)) },
       { label: 'Action', render: (s) => (mayCharge() ? `<div class="g-acts"><button type="button" class="btn g-act" data-d="charge" data-id="${s.id}">The driver pays</button><button type="button" class="btn g-act" data-d="company" data-id="${s.id}">The company pays</button></div>` : '<span class="g-none">view only</span>') },
     ], { cards: true, cardLead: 'name' });

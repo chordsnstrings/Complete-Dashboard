@@ -189,7 +189,7 @@ function drawWallets(host, w) {
     + `${w.customers_read ? `${fmt(w.customers_read)} customers read, ` : ''}${fmt(w.customers)} kept: those in our groups there `
     + 'or matching one of our drivers. Nobody else’s details are stored. A wallet is linked by itself only when its mobile belongs to exactly '
     + 'one of our drivers and one PowerDrive customer, and the two names share a word. '
-    + 'A driver with no linked wallet is not in this list; he is not shown with AED 0.')));
+    + 'A driver with no linked wallet is not in this list; he is not shown with a zero balance.')));
 }
 
 /* ── charging by car ────────────────────────────────────────────────────── */
@@ -411,7 +411,7 @@ function drawAdvances(host, reg) {
   if (!reg || !Array.isArray(reg.entries)) { host.append(note('The charging advances could not be read.', 'bad')); foot(); return; }
   const t = reg.totals || {}, people = reg.by_person || [];
   if (!reg.entries.length && t.advance == null) {
-    host.append(line(`No charging advance is recorded, ${spanOf(reg)}. They are typed by hand, so this means no record, not AED 0.`));
+    host.append(line(`No charging advance is recorded, ${spanOf(reg)}. They are typed by hand, so this means no record, not zero.`));
     foot(); return;
   }
   host.append(kpiRow([

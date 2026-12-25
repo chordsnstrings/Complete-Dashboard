@@ -146,7 +146,7 @@ console.log('\nnothing read, nothing recorded');
   const parts = await Promise.all(['charging-cost', 'charging-cars', 'charging-car-days', 'charging-wallets', 'charging-yesterday'].map(X.panel));
   check('PowerDrive unread: every panel gives the reason and no amount', [await X.t('.cband'), ...parts].every((t) => t.includes('has not been read yet') && !/AED \d/.test(t)), JSON.stringify(parts.map((t) => t.slice(0, 90))));
   const t = await X.panel('charging-advances');
-  check('a register with no row is no record, never AED 0.00', /No charging advance is recorded, all time\. They are typed by hand, so this means no record, not AED 0\./.test(t) && !/AED 0\.00/.test(t), t);
+  check('a register with no row is no record, never AED 0.00', /No charging advance is recorded, all time\. They are typed by hand, so this means no record, not zero\./.test(t) && !/AED 0\.00/.test(t), t);
   check('…and nothing threw', !X.errs.length, JSON.stringify(X.errs));
   await X.ctx.close();
 }

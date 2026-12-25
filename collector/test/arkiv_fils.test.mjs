@@ -14,10 +14,12 @@
    under the contract, against the mock — the visible text of #view and the
    page foot, every title attribute (a tooltip is page text) and every SVG
    <title> a chart carries. A match is "AED" followed by a number with no
-   decimal part, or a compact k/M figure. #finance's worked example is also
-   read where the scan cannot see it: Arkiv folds that caption under ⓘ (in
-   the page, not drawn). It used to be read off the old skin, which drew it;
-   the Classic screen was removed on 2026-12-25.
+   decimal part, or a compact k/M figure. The seven statement pages are also
+   read where that scan cannot see: Arkiv folds a long caption under ⓘ (in the
+   page, not drawn). Until 2026-12-25 only #finance's worked example was read
+   so; the rebuilt page carries no worked example, so the whole of its text is
+   read, and its six neighbors' with it. Proved by writing the empty register of
+   #charging as "not AED 0", which this then found.
 
    Synthetic data only: the mock. ONLY=<route> narrows a run. */
 import { harness } from './arkiv_pages.mjs';
@@ -34,7 +36,7 @@ const ROUTES = [
   'revenue', 'unit', 'unit/assets', 'unit/drivers', 'corporate', 'charging', 'policy', 'deposits', 'salary', 'advances',
   'opening', 'import-sheet',
   // Finance
-  'finance', 'receipts', 'payouts', 'reconcile', 'reconcile/2026-08', 'settlement', 'settlement/cash',
+  'finance', 'where', 'receipts', 'payouts', 'payouts/ask', 'reconcile', 'reconcile/2026-08', 'settlement', 'settlement/cash',
   'settlement/receivables', 'provenance',
   // Work
   'demand', 'trips', 'supply', 'platforms', 'platforms/tiers', 'platforms/funnel', 'corridors', 'causes',
@@ -86,14 +88,14 @@ if (!ONLY || ONLY.includes('analyst')) {
     && txt.includes('AED 116.00') && txt.includes('AED 59.80') && txt.includes('+AED 56.20'), JSON.stringify(hits.slice(0, 4)));
   await ctx.close();
 }
-if (!ONLY || ONLY.includes('finance')) {
-  /* textContent, not the scan's innerText: the caption is folded on the
-     Arkiv page, and a folded caption is still page text a reader opens. */
-  const { ctx, page } = await open('arkiv', 'finance');
-  const txt = await page.evaluate(() => document.querySelector('#view').textContent);
-  const ex = (txt.match(/a 15% rate on AED [^,]*? outranks a 6% rate on AED [\d,.]+/) || [''])[0];
-  check('#finance: the worked example, folded under ⓘ, carries its fils too — "AED 63.00", "AED 506.00"',
-    ex.includes('AED 63.00') && ex.includes('AED 506.00'), JSON.stringify(ex || txt.match(/.{0,60}15% rate.{0,60}/)?.[0] || ''));
+for (const r of ['finance', 'where', 'provenance', 'receipts', 'reconcile', 'payouts', 'charging']) {
+  if (ONLY && !ONLY.includes(r)) continue;
+  /* textContent, not the scan's innerText: a folded caption is still page text
+     a reader opens. */
+  const { ctx, page } = await open('arkiv', r, r !== 'charging' ? {} : { fixtures: { '/api/ledger/entries': (_q, real) => ({ ...real, entries: [], by_person: [], totals: { ...real.totals, rows: 0, advance: null } }) } });
+  const bare = await page.evaluate(() => { const t = document.querySelector('#view').textContent; const out = [];
+    for (const m of t.matchAll(/AED[\s\u00a0]?[−-]?\d[\d,]*(?!\.\d|[\d,])/g)) out.push(t.slice(Math.max(0, m.index - 30), m.index + 25)); return out; });
+  check(`#${r}: …and so does every caption folded under ⓘ`, bare.length === 0, JSON.stringify(bare.slice(0, 4)));
   await ctx.close();
 }
 await done();

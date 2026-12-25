@@ -225,7 +225,7 @@ if (want('charging')) {
   '/api/charging/wallets': (_q, real) => ({ ...real, customers: 0, why: unread }) } });
   const none = await txt(e.page, '[data-panel="charging-advances"]');
   check('an empty register is one sentence over the dates it answered: no record, not AED 0',
-    /No charging advance is recorded, 1 Sep 2026 to 24 Sep 2026/.test(none) && /no record, not AED 0/.test(none) && !/AED 0\.00/.test(none), none);
+    /No charging advance is recorded, 1 Sep 2026 to 24 Sep 2026/.test(none) && /no record, not zero/.test(none) && !/AED 0\.00/.test(none), none);
   const parts = await Promise.all(['.cband', '[data-panel="charging-cost"]', '[data-panel="charging-cars"]', '[data-panel="charging-car-days"]', '[data-panel="charging-wallets"]'].map((x) => txt(e.page, x)));
   check('PowerDrive unread: every panel gives the route\'s reason and no amount', parts.every((t) => t.includes('has not been read yet') && !/AED [0-9]/.test(t)), JSON.stringify(parts.map((x) => x.slice(0, 120))));
   await e.ctx.close();
