@@ -67,6 +67,10 @@ function mockReceivables(query) {
   });
   const oldest = groups.map((g) => g.oldest_on).sort()[0];
   const L = [['0–30 days', 0, 30], ['31–60 days', 31, 60], ['61–90 days', 61, 90], ['Over 90 days', 91, null]];
+  /* A debtor's bookings spread over the ages he owes in, the rest in his
+     oldest, so the four ages hold the bookings of the balance as the real
+     answer's do: this page read 35 + 21 + 21 + 14 under "110 bookings". */
+  const tripsIn = (x, i) => { const at = [0, 1, 2, 3].filter((k) => x.ageing[k] > 0); return !at.includes(i) ? 0 : i === at.at(-1) ? x.owing_trips - 4 * (at.length - 1) : 4; };
   const zero = { ...row('salary', 'drv-2', 'Driver 3', 0, 3), amount: 0, trips: 4, priced_trips: 4, owing_trips: 0, oldest_on: null, age_days: null, ageing: [0, 0, 0, 0], billed: 0 };
   return { as_of: today, total: sum(rows, 'amount'), total_absent_reason: null, total_trips: sum(rows, 'owing_trips'), priced_trips: sum(rows, 'priced_trips') + 4,
     no_fare_trips: 0, counterparties: rows.length, oldest_on: oldest, oldest_days: gap(oldest, today), ages_over_all_time: true,
@@ -76,7 +80,7 @@ function mockReceivables(query) {
     groups, rows, nothing_owed: [zero],
     ageing: { as_at: today, note: 'By the date of the ride. A booking leaves this list when a hotel payment recorded under Record settles it.',
       total_trips: sum(rows, 'owing_trips'), buckets: L.map(([label, a, b], i) => ({ label, from_days: a, to_days: b,
-        trips: rows.filter((x) => x.ageing[i] > 0).length * 7, counterparties: rows.filter((x) => x.ageing[i] > 0).length, amount: r2(rows.reduce((s, x) => s + x.ageing[i], 0)) })) },
+        trips: rows.reduce((s, x) => s + tripsIn(x, i), 0), counterparties: rows.filter((x) => x.ageing[i] > 0).length, amount: r2(rows.reduce((s, x) => s + x.ageing[i], 0)) })) },
     shown: rows.length, truncated: false };
 }
 

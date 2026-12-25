@@ -572,6 +572,8 @@ if (want('settlement')) {
     const t = await footOf(page, '[data-panel="recv-ageing"]');
     check('the four ages are in a table whose total row is the balance', t.foot.at(-1) === aed(R.total)
       && R.ageing.buckets.every((k, i) => t.foot[i + 1] === aed(k.amount)), JSON.stringify(t.foot));
+    check('and the bookings of the four ages are the bookings of the balance', R.ageing.buckets.reduce((x, k) => x + k.trips, 0) === R.total_trips
+      && R.groups.reduce((x, g) => x + g.bookings, 0) === R.total_trips, JSON.stringify([R.ageing.buckets.map((k) => k.trips), R.total_trips]));
     const owes = await footOf(page, '[data-panel="recv-on_account"]');
     check('each kind has its subtotal, and what was received is a column of its own', owes.foot[0] === 'Subtotal'
       && owes.foot[owes.heads.indexOf('Still owed')] === aed(R.groups[0].balance) && owes.heads.includes('Received'), JSON.stringify(owes));
