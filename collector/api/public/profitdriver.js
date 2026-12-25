@@ -28,7 +28,7 @@ export async function renderProfitDriver(root) {
   const gp = d.gross_profit; const mid = full.length ? full[Math.floor(full.length / 2)].profit : null;
   glance(tilesHost, [
     { key: 'pd-gp', label: `${T.GROSS_PROFIT}, the company`, value: gp?.value == null ? null : near(gp.value), na: gp?.value == null ? cap1(gp?.absent_reason || 'a line is missing') : null, sub: gp?.value == null ? null : 'the Income Statement\u2019s', href: href('income') },
-    { key: 'pd-mid', label: 'The driver in the middle', value: mid == null ? null : near(mid), na: mid == null ? 'nobody has every line in' : null, sub: mid == null ? null : `of ${countOf(full.length, 'driver')} with every line in` },
+    { key: 'pd-mid', label: `The middle driver\u2019s ${T.GROSS_PROFIT}`, value: mid == null ? null : near(mid), na: mid == null ? 'nobody has every line in' : null, sub: mid == null ? null : `of ${countOf(full.length, 'driver')} with every line in` },
     { key: 'pd-lose', label: 'Cost more than they brought in', value: full.length ? lose.length : null, na: full.length ? null : 'nobody has every line in', sub: full.length ? 'drivers' : null },
     { key: 'pd-gap', label: 'A line is missing', value: gaps.length, sub: gaps.length ? topReason(gaps) : 'every line is in' },
   ]);

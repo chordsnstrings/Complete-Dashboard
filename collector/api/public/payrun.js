@@ -31,7 +31,7 @@ export async function renderPayRun(root) {
   const live = d.runs.filter((r) => r.state !== 'put aside'); const want = asked().get('run');
   const run = d.runs.find((r) => String(r.id) === want) || live.find((r) => r.state === 'waiting') || live[0] || null;
   if (!run) {
-    lead(vHost, { claim: d.over ? `The pay run for ${d.month_name} has not been worked out.` : `${d.month_name} is not over, so there is no pay run yet.`, sub: d.typed.drivers ? `${countOf(d.typed.drivers, 'driver')} already ${d.typed.drivers === 1 ? 'has' : 'have'} a salary typed on Monthly payroll: ${aed(d.typed.amount)}. The run leaves them out.` : null });
+    lead(vHost, { claim: d.over ? `The pay run for ${d.month_name} has not been worked out.` : `${d.month_name} is not over, so there is no pay run yet.`, sub: `A pay run is the list of what each driver is paid for one month. One person works it out and a second approves it.${d.typed.drivers ? ` ${countOf(d.typed.drivers, 'driver')} already ${d.typed.drivers === 1 ? 'has' : 'have'} a salary typed on Monthly payroll: ${aed(d.typed.amount)}. The run leaves them out.` : ''}` });
     tilesHost.remove(); monthPick(root, d, 'pay-run'); prepare(root, d, redraw); runs(root, d, null); foot(root, d); return;
   }
   const t = run.totals; const P = run.people; const by = (s) => P.filter((x) => x.state === s); const wait = by('waiting'); const stop = by('stopped'); const out = run.state === 'waiting' ? [] : [...by('left out'), ...by('undone')]; const inRun = P.filter((x) => ['ready', 'approved', 'paid'].includes(x.state));

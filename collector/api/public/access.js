@@ -170,7 +170,7 @@ export const VIEW_SUBJECT = Object.freeze({
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unauthorized trips names a likely driver. */
-  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE',
+  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'PAY',
   'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'LOC', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID',

@@ -9759,7 +9759,10 @@ const LEDGER_PEOPLE_ANSWER = {
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
-mountPayMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+/* The eight drivers whose pages open here are in it too, so the Pay tab of
+   #driver/p401 has a sum: one on the hotel plan, one with no plan, one
+   investor, the rest on the company plan. */
+mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

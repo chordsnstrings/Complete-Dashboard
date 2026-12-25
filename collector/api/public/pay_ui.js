@@ -30,13 +30,13 @@ export const payLink = (r, month) => (r.person_id == null ? esc(r.name || 'no na
 export const hisPage = (ext, text = 'His page') => (ext ? `<a class="lnk" href="${esc(href('driver', ext))}">${esc(text)}</a>` : '');
 
 /** The month a page is about, as links to the ones it can show. */
-export function monthPick(root, { months, month }, view, param = null) {
+export function monthPick(root, { months, month }, view, param = null, sub = null) {
   if (!months?.length) return null;
   const w = el('div', 'depform g-form pay-month'); root.append(w);
   const f = el('div', 'depfield'); f.dataset.field = 'month'; const l = el('label', 'deplabel', 'Month'); const s = el('select', 'depinput'); s.id = `pay-month-${view}`; l.htmlFor = s.id;
   const list = months.some((m) => m.month === month) ? months : [{ month, name: month.slice(0, 7) }, ...months];
   s.innerHTML = list.map((m) => `<option value="${esc(m.month)}">${esc(m.name)}</option>`).join(''); s.value = month;
-  s.onchange = () => { location.hash = href(view, param, null, { month: s.value }); };
+  s.onchange = () => { location.hash = href(view, param, sub, { month: s.value }); };
   f.append(l, s); w.append(f); return w;
 }
 /** After a save: the page again, with what the server said at the top. */

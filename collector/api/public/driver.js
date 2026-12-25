@@ -1743,6 +1743,7 @@ const EMPTY_WINDOW_TAIL = {
   earnings: 'The money that reached them for these dates, if any, is below.',
   money: 'The balances below are as of today and stand whatever dates are chosen.',
   record: 'This tab reads whole weeks and months, not the dates chosen.',
+  pay: 'This tab reads a whole month, not the dates chosen.',
 };
 
 export function emptyWindowNote(prof, tab) {
@@ -1767,6 +1768,9 @@ export function emptyWindowNote(prof, tab) {
 const TABS = { overview: tabOverview, activity: tabActivity, territory: renderDriverPlaces,
   earnings: tabEarnings, quality: tabQuality, record: renderDriverRecord,
   money: renderDriverLedger, trips: renderDriverTrips,
+  /* Read when it is opened: the pay page brings its own parts, and nine tabs
+     of ten do not need them. */
+  pay: async (...a) => (await import('./driverpay.js')).renderDriverPayTab(...a),
   unauthorized: tabUnauthorized };
 
 /* ── page shell ──────────────────────────────────────────────────────────── */
