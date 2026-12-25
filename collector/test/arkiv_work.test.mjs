@@ -337,29 +337,50 @@ if (want('corridors')) {
     const { ctx, page, answer } = await open('arkiv', 'corridors');
     const s = await shape(page);
     const C = answer('/api/geo/corridors'), t = C.totals;
-    check('the plan\'s order: 00, busiest routes, where work starts, km against fare, morning/evening, same area, the table, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'The busiest routes between two areas', 'Where jobs start',
-        'How far a route runs, and what it earns', 'Morning areas and evening areas', 'Work that never leaves the area', 'Common routes',
-        '† What this page does not know']), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('the verdict is 00\'s statement and no tile repeats its figure', s.vdctIn00 && !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
+    /* The side stage's page (2026-12-25). REVERSION (run that day, with
+       corridors.js of baff321 back): the first four fail and the run stops at
+       the table, which that page keeps in a panel with no name. */
+    check('the page\'s order: 00, the routes, where bookings start, morning/evening, length against fare, same area, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Top routes', 'Where bookings start', 'Morning and evening pickups, by area',
+        'Route length against Revenue per Trip', 'Starts and ends in the same area', '† What this page does not know']), JSON.stringify(s.heads));
+    const N = (v) => (+v).toLocaleString('en-US');
     const named = C.corridors.filter((r) => r.from_area !== '(unrecorded)' && r.to_area !== '(unrecorded)');
-    const same = named.filter((r) => r.from_area === r.to_area);
-    const sent = C.corridors.reduce((a, r) => a + (+r.trips || 0), 0);
-    check('Never leaves the area counts the same-area routes the server sent', s.values['Never leaves the area'] === same.reduce((a, r) => a + r.trips, 0).toLocaleString('en-US')
-      && s.subs['Never leaves the area'].includes(`routes the server sent`) && sent > 0, `${s.values['Never leaves the area']} ${s.subs['Never leaves the area']}`);
-    const r01 = await bars(page, '[data-panel="corr-routes"]');
-    const between = named.filter((r) => r.from_area !== r.to_area).sort((a, b) => b.trips - a.trips).slice(0, 12);
-    check('01: the busiest routes between two different named areas, top twelve', JSON.stringify(r01.map(([k]) => k))
-      === JSON.stringify(between.map((r) => `${r.from_area} → ${r.to_area}`)), JSON.stringify([r01.slice(0, 3), between.slice(0, 3).map((r) => r.from_area)]));
-    const unnamed = await page.evaluate(() => [...document.querySelectorAll('#view .hbars .hb .k')].filter((k) => /unrecorded/.test(k.textContent)).length);
-    check('"(unrecorded)" is never drawn as a place (AUDIT #47)', unnamed === 0, String(unnamed));
-    const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="corr-scatter"] svg circle').length);
+    const areas = C.origins.filter((o) => o.area !== '(unrecorded)');
+    const between = named.filter((r) => r.from_area !== r.to_area).sort((a, b) => b.trips - a.trips)[0];
+    const P = (n) => `${((n / t.pickups_named) * 100).toFixed(1)}%`;
+    const claim = await txtOf(page, '#view .cband .vdct-claim');
+    check('the first line names the busiest pickup area and the busiest route between two', s.vdctIn00
+      && claim.startsWith(`${areas[0].area} is the busiest pickup area, with ${N(areas[0].trips)} pickups (${P(areas[0].trips)})`)
+      && claim.includes(`${between.from_area} → ${between.to_area} is the busiest route between two areas, with ${N(between.trips)} bookings`), claim);
+    check('one base: the hero is the pickups with a known area, and every share is of it', s.hero === 'Pickups with a known area' && s.values[s.hero] === N(t.pickups_named)
+      && s.values['Top 5 pickup areas'] === P(areas.slice(0, 5).reduce((a, o) => a + o.trips, 0)), JSON.stringify(s.values));
+    check('Start and end in one area is the server\'s count over the window, with its share and its distance', s.values['Start and end in one area'] === N(t.same_area)
+      && s.subs['Start and end in one area'].startsWith(P(t.same_area)) && /km on average/.test(s.subs['Start and end in one area']), JSON.stringify(s.subs));
+    const table = () => page.evaluate(() => { const T = document.querySelector('[data-panel="corr-table"] table'); const x = (n) => (n.innerText || '').replace(/\s+/g, ' ').trim();
+      return { heads: [...T.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...T.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)) }; });
+    let T0 = await table();
+    check('the routes carry their Gross Revenue, Revenue per Trip and Revenue per km', JSON.stringify(T0.heads) === JSON.stringify(['From', 'To', 'Bookings', 'Average km',
+      'Gross Revenue', 'Revenue per Trip', 'Revenue per km', 'With a fare', 'Request to drop-off (includes waiting)', 'Platforms']), JSON.stringify(T0.heads));
+    const g0 = C.corridors.filter((r) => r.gross != null).sort((a, b) => b.gross - a.gross)[0];
+    await page.evaluate(() => { const h = [...document.querySelectorAll('[data-panel="corr-table"] thead th')].find((x) => /Gross Revenue/.test(x.textContent)); (h.querySelector('button') || h).click(); });
+    await page.waitForTimeout(150);
+    T0 = await table();
+    check('…and sort by it, largest first', T0.rows[0][4].startsWith(`AED ${(+g0.gross).toLocaleString('en-US', { minimumFractionDigits: 2 })}`), JSON.stringify(T0.rows[0]));
+    const wave = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-wave"] tbody tr')].map((r) => [...r.cells].map((c) => c.innerText.trim())));
+    const a0 = areas[0], rate = (n, pair) => n / (pair[1] - pair[0] + 1) / C.wave.days;
+    check('morning and evening are pickups an hour, so a longer evening does not win by its length', wave[0][0] === a0.area
+      && wave[0][2] === rate(a0.morning, C.wave.morning).toFixed(2) && wave[0][3] === rate(a0.evening, C.wave.evening).toFixed(2), JSON.stringify([wave[0], a0, C.wave]));
+    const unnamed = await page.evaluate(() => [...document.querySelectorAll('#view .hbars .hb .k')].filter((k) => /unrecorded|not recorded/i.test(k.textContent)).length);
+    check('an unnamed area is never drawn as a place (AUDIT #47)', unnamed === 0, String(unnamed));
+    const dots = await page.evaluate(() => ({ dots: document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-dot').length,
+      tags: [...document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-tag')].map((x) => x.textContent), ref: document.querySelectorAll('[data-panel="corr-scatter"] svg .sc-ref').length }));
     const priced = named.filter((r) => +r.priced > 0 && r.avg_km != null && r.avg_fare != null).length;
-    check('03: one dot per named route with a priced trip', priced ? dots === priced : dots === 0, `${dots} vs ${priced}`);
+    check('one dot per named route with a fare, five of them numbered, and the line is the average Revenue per km', dots.dots === priced && dots.ref === 1
+      && JSON.stringify(dots.tags) === '["1","2","3","4","5"]' && (await txtOf(page, '[data-panel="corr-scatter"]')).includes(`AED ${(+t.revenue_per_km).toFixed(2)} per km`), JSON.stringify(dots));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† routes not drawn is the pairs in the window less the routes sent', ab['Routes not drawn']?.fig === String(Math.max(0, (t.corridors_all ?? C.corridors.length) - C.corridors.length)),
-      JSON.stringify(ab['Routes not drawn']));
+    check('† the pickups with no area recorded', ab['Pickups with no area recorded']?.fig === N(t.pickups_all - t.pickups_named), JSON.stringify(s.abs));
+    const txt = await txtOf(page, '#view');
+    check('no "corridor", no "the server sent", no "(unrecorded)", no "Priced"', !/corridor|the server|unrecorded|\bpriced\b/i.test(txt), (txt.match(/.{20}(corridor|the server|unrecorded|\bpriced\b).{20}/i) || [])[0]);
     check('no tile wears a tone', (await toned(page)).length === 0);
     await ctx.close();
   }
@@ -368,10 +389,11 @@ if (want('corridors')) {
     const unnamed = (_q, real) => ({ ...real, corridors: [{ from_area: '(unrecorded)', to_area: 'Al Garhoud', trips: 99999, avg_km: '5', priced: 10, avg_fare: '40', platforms: ['uber'] },
       { from_area: 'Al Garhoud', to_area: '(unrecorded)', trips: 88888, avg_km: '5', priced: 10, avg_fare: '40', platforms: ['uber'] }, ...real.corridors] });
     const { ctx, page } = await open('arkiv', 'corridors', { fixtures: { '/api/geo/corridors': unnamed } });
-    const r01 = await bars(page, '[data-panel="corr-routes"]');
-    const dots = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-scatter"] svg circle')].length);
-    check('a route with an unnamed end is in no chart — not the busiest bar, not a dot (AUDIT #47)',
-      !r01.some(([k]) => /unrecorded/.test(k)) && !(await txtOf(page, '[data-panel="corr-scatter"]')).includes('unrecorded'), JSON.stringify([r01.slice(0, 2), dots]));
+    const said = await txtOf(page, '#view .cband');
+    const cells = await page.evaluate(() => [...document.querySelectorAll('[data-panel="corr-table"] tbody tr')].slice(0, 2).map((r) => [r.cells[0].innerText.trim(), r.cells[1].innerText.trim()]));
+    check('a route with an unnamed end is not the busiest route and not a dot (AUDIT #47)',
+      !/not recorded|99,999|88,888/i.test(said) && !/not recorded/i.test(await txtOf(page, '[data-panel="corr-scatter"]')), said.slice(0, 200));
+    check('…and in the table it says "Area not recorded"', JSON.stringify(cells) === JSON.stringify([['Area not recorded', 'Al Garhoud'], ['Al Garhoud', 'Area not recorded']]), JSON.stringify(cells));
     await ctx.close();
   }
   {

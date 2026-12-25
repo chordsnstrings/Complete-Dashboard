@@ -5184,8 +5184,9 @@ app.get('/api/geo/corridors', (_, r) => {
      the WHOLE window, so pickups_named (3,180 over 63 areas) is larger than
      the 2,670 in the ten origin rows below. */
   totals: { corridors_3plus: 47, corridors_all: 210, origins_all: 63,
-    pickups_all: 3780, pickups_named: 3180 },
-  shown: 60, truncated: true, origins_shown: 40, origins_truncated: true,
+    pickups_all: 3780, pickups_named: 3180,
+    same_area: 412, same_area_km: '6.4', revenue_per_km: '7.10' },
+  shown: 40, truncated: true, origins_shown: 40, origins_truncated: true,
     /* The tiles and the origins panel are a roll-up of the same aggregate the
        corridor list needs, so they can be asked for on their own — cold at 365
        days the live endpoint measured 8.45s and the page 7.9-14.4s of one
@@ -5224,8 +5225,16 @@ app.get('/api/geo/corridors', (_, r) => {
         avg_km: 8 + j * 4, avg_min: 18 + j * 7,
         min_n: Math.max(1, Math.round(trips * ((i + j) % 4 === 0 ? 0.2 : 0.8))), min_reported_n: 0,
         priced: (i + j) % 3 ? 0 : 20, complimentary: (i + j) % 5 === 0 ? 1 : 0,
-        avg_fare: (i + j) % 3 ? null : 96 + j * 12, platforms: ['uber', 'fms'] };
-    })).filter((c) => c.from_area !== c.to_area),
+        avg_fare: (i + j) % 3 ? null : 96 + j * 12,
+        /* The fare sum avg_fare is the mean of, and the rate over the same
+           bookings (every priced one here carries its distance). */
+        gross: (i + j) % 3 ? null : String((20 * (96 + j * 12)).toFixed(2)),
+        revenue_per_km: (i + j) % 3 ? null : String(((96 + j * 12) / (8 + j * 4)).toFixed(2)),
+        rate_n: (i + j) % 3 ? 0 : 20, platforms: ['uber', 'hotel'] };
+    /* Routes that start and end in one area are real and among the busiest on
+       the live fleet; the fixture filtered them out, so the panel about them
+       drew its empty state on every run. */
+    })),
     /* The unnamed bucket is a real origin row on the live endpoint and the
        largest one — 2,112 of 13,536 pickups on production — and the page has a
        tile and a caption that exist only to state it. Without it here the

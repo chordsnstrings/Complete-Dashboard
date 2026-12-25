@@ -527,7 +527,7 @@ console.log('\ncash exposure aggregates the window once');
      the average fare excludes and `priced` did not, so the printed denominator
      was not the one the AED was divided by; `min_n` says how many rows carried
      a duration at all, which on the live fleet is zero on every corridor. */
-  const ADDED = ['complimentary', 'min_n', 'min_reported_n'];
+  const ADDED = ['complimentary', 'min_n', 'min_reported_n', 'gross', 'revenue_per_km', 'rate_n'];
   const trim = (r) => { const c = { ...r }; for (const k of ADDED) delete c[k]; return c; };
   const sorted = (a) => JSON.stringify([...a].map(trim)
     .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))));
