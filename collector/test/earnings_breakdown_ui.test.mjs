@@ -1,5 +1,7 @@
 /* WHERE THE MONEY WENT in the browser (FIX-STATUS EBD) — the driver page's
-   Earnings tab against mockapi.mjs, in both skins.
+   Earnings tab against mockapi.mjs, on the Arkiv page. (It ran in both
+   skins until the Classic screen was removed on 2026-12-25; the "classic"
+   pass is gone, and so is ?skin= on every page this file opens.)
      · the panel draws the per-platform account: the corrected total on its
        face (not folded under ⓘ in Arkiv — the focus pass folds prose), the
        Uber week table with a cut week said as such, Bolt's commission and
@@ -24,19 +26,24 @@ const SHOTS = process.env.SHOTS || null;
 const flat = (s) => String(s || '').replace(/\s+/g, ' ');
 
 const browser = await launchChromium();
-async function open({ skin = 'classic', breakdown = null } = {}) {
+async function open({ breakdown = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
   if (breakdown) await page.route('**/api/driver/money-breakdown*', (r) => r.fulfill(breakdown));
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#driver/drv-0/earnings`, { waitUntil: 'load' });
-  await page.waitForSelector('text=Earned', { timeout: 15000 }).catch(() => {});
+  await page.goto(`${base}/?ui=desktop#driver/drv-0/earnings`, { waitUntil: 'load' });
+  await page.waitForSelector('text=Net Revenue', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(900);
   const where = page.locator('[data-panel="earn-where"]');
   const out = {
     errs,
     present: await where.count(),
     where: flat(await where.innerText().catch(() => '')),
+    /* The panel's notes as well as what is drawn. The cases below that use
+       this were written against the Classic panel, which printed its
+       captions; Arkiv folds a plain note under ⓘ (in the page, not drawn),
+       so a caption is read here, and what is ON THE FACE is still `where`. */
+    whereAll: flat(await where.textContent().catch(() => '')),
     ledeShown: await where.locator('p.where-lede').isVisible().catch(() => false),
     /* textContent, not innerText: Arkiv folds a plain note under ⓘ, where it
        is in the page but not drawn. */
@@ -47,14 +54,14 @@ async function open({ skin = 'classic', breakdown = null } = {}) {
     tiles: flat(await page.evaluate(() => [...document.querySelectorAll('#view .kpis > .kpi')]
       .map((k) => `${k.querySelector('.l')?.textContent || ''} ${k.querySelector('.n')?.textContent || ''}`).join(' | '))),
   };
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/earn-where-${skin}${breakdown ? `-${breakdown.status}` : ''}.png`, fullPage: true });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/earn-where${breakdown ? `-${breakdown.status}` : ''}.png`, fullPage: true });
   await ctx.close();
   return out;
 }
 
-for (const skin of ['classic', 'arkiv']) {
-  console.log(`${skin}:`);
-  const v = await open({ skin });
+{
+  console.log('arkiv:');
+  const v = await open();
   check('the tab draws without a page error', v.errs.length === 0, v.errs.join(' | '));
   check('the panel is drawn', v.present === 1);
   check('…its lede gives the corrected total on the face, beside the tile and why they differ', v.ledeShown
@@ -113,20 +120,20 @@ const mixed = { from: '2026-11-30', to: '2026-12-17', person_id: 403, bolt: null
   tile_net_earnings: 2442.44, difference: 0, why_different: '', accounts_beyond_tile: 0 } };
 const mx = await open({ breakdown: { status: 200, json: mixed } });
 check('the caption sums riders paid and Uber\u2019s fee over the weeks Uber itemised, and names the one it did not',
-  /riders paid AED 3,000\.00, Uber kept AED 750\.00 \(25(\.0)?%\) over the weeks Uber has itemised \(not [^)]*(?:20 Dec|Dec 20)[^)]*, filed as the driver\u2019s net only so far\)/.test(mx.where)
-  && !/riders paid AED 0\.00/.test(mx.where), mx.where.slice(0, 1200));
+  /riders paid AED 3,000\.00, Uber kept AED 750\.00 \(25(\.0)?%\) over the weeks Uber has itemised \(not [^)]*(?:20 Dec|Dec 20)[^)]*, filed as the driver\u2019s net only so far\)/.test(mx.whereAll)
+  && !/riders paid AED 0\.00/.test(mx.whereAll), mx.whereAll.slice(0, 1200));
 check('…a week paid by one 7-day report shows that report; a whole week with none says none was filed; the cut week keeps "none dated here"',
   /one 7-day report/.test(mx.where) && /none filed/.test(mx.where) && /none dated here/.test(mx.where), mx.where.slice(0, 1200));
 check('…Yango is a part, with its bookings and the fee Yango charged, on the tile\u2019s basis',
-  /Yango AED 105\.00/.test(mx.where) && /2 completed bookings at AED 100\.00 and 1 cancellation fee, AED 5\.00 \u2014 AED 105\.00 in all/.test(mx.where)
-  && mx.errs.length === 0, mx.where.slice(0, 1500));
+  /Yango AED 105\.00/.test(mx.where) && /2 completed bookings at AED 100\.00 and 1 cancellation fee, AED 5\.00 \u2014 AED 105\.00 in all/.test(mx.whereAll)
+  && mx.errs.length === 0, mx.whereAll.slice(0, 1500));
 const runOnly = { ...mixed, uber: { ...mixed.uber, weeks: [mixed.uber.weeks[2]], gross: null, fees: null, fee_pct: null, net: 87.44, cash: 10, paid: null,
   whole_weeks: 0, cut_weeks: 1 }, yango: null,
 total: { ...mixed.total, earned: 87.44, parts: [{ ...mixed.total.parts[0], earned: 87.44 }], tile_net_earnings: 87.44 } };
 const ro = await open({ breakdown: { status: 200, json: runOnly } });
 check('a window holding only the running week: the caption says Uber has not itemised it — never "riders paid AED 0.00"',
-  /Uber has not itemised the riders\u2019 fares and its fee for the week of [^\u2014]*(?:20 Dec|Dec 20)/.test(ro.where) && !/riders paid AED/.test(ro.where)
-  && /no Uber payout is filed for the days in this window/.test(ro.where), ro.where.slice(0, 900));
+  /Uber has not itemised the riders\u2019 fares and its fee for the week of [^\u2014]*(?:20 Dec|Dec 20)/.test(ro.whereAll) && !/riders paid AED/.test(ro.whereAll)
+  && /no Uber payout is filed for the days in this window/.test(ro.whereAll), ro.whereAll.slice(0, 900));
 
 /* EBD-OPEN (2026-12-18): the days no filed Uber statement covers are in the
    total from the trips; the panel says so with the three figures. */
@@ -151,7 +158,7 @@ console.log('Hours online, absent: the server\u2019s reason (CAL-T8):');
     const body = await resp.json();
     await r.fulfill({ response: resp, json: { ...body, hours_online: null, hours_online_absent: why } });
   });
-  await page.goto(`${base}/?ui=desktop&skin=classic#driver/drv-0`, { waitUntil: 'load' });
+  await page.goto(`${base}/?ui=desktop#driver/drv-0`, { waitUntil: 'load' });
   await page.waitForSelector('text=Hours online', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(900);
   const body = flat(await page.locator('body').innerText());
@@ -164,11 +171,11 @@ console.log('Hours online, absent: the server\u2019s reason (CAL-T8):');
 console.log('failures:');
 const gone = await open({ breakdown: { status: 404, json: { error: 'not found' } } });
 check('a server without the route (404): no panel, no page error', gone.present === 0 && gone.errs.length === 0, gone.errs.join(' | '));
-check('…and the tiles are left as they were: the money statement\u2019s, Earned among them', !/Uber\u2019s payouts only/.test(gone.body) && !/Bolt at its trip prices/.test(gone.body)
-  && /Riders paid/.test(gone.tiles) && /Earned\s*AED [\d,]+\.\d\d/.test(gone.tiles), gone.tiles.slice(0, 300));
+check('…and the tiles are left as they were: the money statement\u2019s, Net Revenue among them', !/Uber\u2019s payouts only/.test(gone.body) && !/Bolt at its trip prices/.test(gone.body)
+  && /Gross Revenue/.test(gone.tiles) && /Net Revenue\s*AED [\d,]+\.\d\d/.test(gone.tiles), gone.tiles.slice(0, 300));
 const bad = await open({ breakdown: { status: 500, json: { error: 'boom' } } });
 check('any other failure is said in the panel, in words, and the tab still draws', bad.present === 1
-  && /Where the money went could not be read/.test(bad.where) && /Earned\s*AED [\d,]+\.\d\d/.test(bad.tiles) && bad.errs.length === 0, bad.where);
+  && /Where the money went could not be read/.test(bad.where) && /Net Revenue\s*AED [\d,]+\.\d\d/.test(bad.tiles) && bad.errs.length === 0, bad.where);
 
 await browser.close(); srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

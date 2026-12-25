@@ -42,11 +42,14 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
    the first paint. Deterministic, and it is a state a real reader can be in. */
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
-  /* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-     tiles, pills), written when Classic was the desktop default. Arkiv became
-     the default on 2026-09-28 and draws these pages in its own layout; Classic
-     is still a look anyone can choose, so what this file proves still ships. */
-  await page.goto(`${base}/?skin=classic#policy`, { waitUntil: 'networkidle' });
+  /* The Classic screen was removed (2026-12-25): this file used to open
+     ?skin=classic, because it was written against the CLASSIC desktop page's
+     DOM. Every browser now draws Arkiv, which keeps the form and the history
+     panels (data-panel="policy-form", "policy-history") as they were and
+     moves "Where it stands" into the 00 band — its tiles become 00's and its
+     notes 00's opening lines (.pol-lead). The headline checks below read that
+     band; what they assert about it is unchanged. */
+  await page.goto(`${base}/#policy`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="policy-history"] table', { timeout: 15000 });
   const body = await page.evaluate(() => document.body.innerText);
 
@@ -54,8 +57,9 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, r
      this asserted `!/^20%/m` over document.body.innerText and failed against a
      correct page: the future-dated 20% row appears at the start of a line in
      the history table below, which is exactly where it SHOULD appear. An
-     assertion about what the headline says has to read the headline. */
-  const headline = await page.$eval('[data-panel="policy"]', (e) => e.innerText);
+     assertion about what the headline says has to read the headline — on
+     Arkiv that is the 00 band, the one carrying Where it stands' notes. */
+  const headline = await page.$eval('.cband:has(.pol-lead)', (e) => e.innerText);
   check('the line in force is the headline, and it is the one in force',
     /\b30%/.test(headline) && !/\b20%/.test(headline), headline.slice(0, 300));
   check('with the date it started and who set it',
@@ -147,7 +151,9 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, r
 {
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
   const page = await ctx.newPage();
-  await page.goto(`${base}/?skin=classic#policy`, { waitUntil: 'networkidle' });
+  /* No ?skin=classic since the Classic screen was removed (2026-12-25): a
+     phone draws Arkiv's #policy, which is the page that has to fit. */
+  await page.goto(`${base}/#policy`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1200);
   const doc = await page.evaluate(() => document.documentElement.scrollWidth);
   const vw = await page.evaluate(() => window.innerWidth);

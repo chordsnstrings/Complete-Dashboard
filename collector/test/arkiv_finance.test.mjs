@@ -2,11 +2,18 @@
    ═══════════════════════════════════════════════════════════════════════════
    docs/UI-REDESIGN-PLAN.md §4 (Finance), the operator's rulings (§1) and the
    house principle. For every converted page: the contract's shape under the
-   skin, its figures against the answer the page itself received, its absences
-   with their true reasons, and the old skin still building the old page
-   (byte for byte is test/arkiv_classic_frozen.test.mjs's job). ONLY=<page>
-   narrows a run (finance, receipts, payouts, reconcile, settlement,
-   provenance).
+   skin, its figures against the answer the page itself received, and its
+   absences with their true reasons. ONLY=<page> narrows a run (finance,
+   receipts, payouts, reconcile, settlement, provenance).
+
+   The Classic screen was removed (2026-12-25; index.html stamps Arkiv on
+   every load and no longer reads ?skin=). Its "old skin: the old page"
+   checks went with it, and test/arkiv_classic_frozen.test.mjs too. A tile
+   that was held to "the old page's figure" — read off the Classic page —
+   is now held to the answer that figure is drawn from, worked out the way
+   the page's tile builder does (app.js financeTiles, receipts.js,
+   reconcile.js, settlement.js): with no second skin to read, an Arkiv
+   figure compared with a Classic one would only be compared with itself.
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
@@ -39,40 +46,44 @@ const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Duba
 /* ══ #finance ═════════════════════════════════════════════════════════════ */
 if (want('finance')) {
   console.log('\n#finance');
-  const HEADS = ['At a glance', 'Net earnings, day by day', 'Gross revenue a day', 'Bank collection a day',
+  const HEADS = ['At a glance', 'Mixed-basis revenue, day by day', 'Gross Revenue a day', 'Bank collection a day',
     'How the rider paid', 'What each priced tier earns', 'What makes up a payout', 'Tips by driver',
     'What the operator ledger added', 'What it took out', '† What this page does not know'];
-  let classic = {};
-  {
-    const { ctx, page } = await open('classic', 'finance');
-    classic = await rowTiles(page, '#view .kpis .kpi');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      donut: !!document.querySelector('#view svg.donut'), pills: document.querySelectorAll('#view .pill').length }));
-    /* Nine since 2026-11-24: Cash in hand (the operator: "add Cash In Hand to
-       the Finance page too"). */
-    /* Ten since 2026-11-24: Cash trips (including POS), POS payments and Cash
-       in hand in a row, on the driver page's definition (the operator: "yes,
-       use the driver page's definition on Finance"). */
-    check('old skin: the old page — no 00 band, its ten tiles in one row (cash trips, POS payments, cash in hand in a row), the payment ring',
-      !r.band && Object.keys(classic).length === 10 && r.donut
-      && Object.keys(classic).indexOf('POS payments') === Object.keys(classic).indexOf('Cash trips (including POS)') + 1
-      && Object.keys(classic).indexOf('Cash in hand') === Object.keys(classic).indexOf('POS payments') + 1, JSON.stringify({ ...r, tiles: Object.keys(classic) }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): its eleven-tile row and
+     payment ring are no longer reachable, and the "old figures" below are
+     held to the answers they are drawn from instead. */
   {
     const { ctx, page, answer } = await open('arkiv', 'finance');
     const s = await shape(page);
-    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries');
+    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), I = answer('/api/finance/income-statement');
+    const S = answer('/api/settlement/mix'), T = answer('/api/earnings/tips');
     check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
       + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('00 leads and the verdict is its statement (ruling 7)', s.first === 'cband' && s.vdctIn00, s.first);
     const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
     check('no tile repeats the verdict\'s figure (ruling 7)', !Object.values(s.values).includes(vfig) || !vfig, `${vfig} ${JSON.stringify(s.values)}`);
-    check('eight tiles in one band, Net earnings the hero with the kpis answer\'s accounted total',
-      s.glance === 8 && s.glanceBands === 1 && s.hero === 'Net earnings' && s.values['Net earnings'] === aed(K.accounted), JSON.stringify(s.values));
-    check('Bank collection, On-trip revenue and the three cash tiles carry the old page\'s figures exactly',
-      ['Bank collection', 'On-trip revenue', 'Cash trips (including POS)', 'POS payments', 'Cash in hand']
-        .every((l) => s.values[l] && s.values[l] === classic[l]), JSON.stringify([s.values, classic]));
+    /* REV1: Net Revenue (the Income Statement's) is the hero; the kpis
+       answer's mixed-basis accounted total keeps its true name beside it. */
+    check('Net Revenue the hero, at the Income Statement\'s figure; the mixed-basis total named for what it is',
+      s.glanceBands === 1 && s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue)
+      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify(s.values));
+    /* Worked out as app.js financeTiles does: the bank's wire plus the POS
+       payments (hotel card-machine fares and the card payments that paid
+       cash trips), the statement's on-trip net, and the settlement answer's
+       cash_in_hand. These were "the old page's figures" until 2026-12-25. */
+    const posFares = S?.pos_driver?.revenue != null ? +S.pos_driver.revenue : 0;
+    const posCard = S?.pos_card?.on_cash != null ? +S.pos_card.on_cash : 0;
+    const CH = S?.cash_in_hand || {};
+    const finWant = {
+      'Bank collection': aed((K.reported_payouts == null ? 0 : +K.reported_payouts) + posFares + posCard),
+      'On-trip revenue': aed(K.statement_net),
+      'Cash trips (including POS)': aed((+CH.cash || 0) + posFares),
+      'POS payments': aed(posFares + posCard),
+      'Cash in hand': aed(CH.value != null ? CH.value : CH.cash),
+    };
+    check('Bank collection, On-trip revenue and the three cash tiles carry the answers\' figures exactly',
+      K.reported_payouts != null && K.statement_net != null && CH.cash != null
+      && Object.entries(finWant).every(([l, v]) => s.values[l] && s.values[l] === v), JSON.stringify([s.values, finWant]));
     /* The operator, 2026-11-24: cash trips INCLUDING POS — the hotel's fares
        paid on the driver's card machine are added, and said. */
     check('Cash in hand: the drivers\' cash trips less the card payments (POS) that paid them, and what each part is',
@@ -92,7 +103,7 @@ if (want('finance')) {
       && /AED 21,400\.00 from 190 hotel fares on the driver’s card machine · AED 1,200\.00 of card payments \(Network International\) that paid cash trips/.test(s.subs['POS payments'] || ''),
       JSON.stringify([s.values['POS payments'], s.subs['POS payments'], s.values['Cash in hand']]));
     check('Trip value booked is the daily answer\'s fares total, and never called Money in',
-      s.values['Gross revenue'] === aed(F.totals.fares) && /never added to Net earnings/.test(s.subs['Gross revenue']), s.subs['Gross revenue']);
+      s.values['Gross Revenue'] === aed(F.totals.fares) && /the top line of the Income Statement/.test(s.subs['Gross Revenue']), s.subs['Gross Revenue']);
     const derived = F.rows.filter((r) => r.money_derived);
     if (+F.totals.money_derived_part > 0 && (F.open_statement || []).some(Boolean)) {
       check('The open week is the derived part, with the rate and the closed days it was worked out from',
@@ -112,7 +123,7 @@ if (want('finance')) {
       return before ? ((now - before) / before) * 100 : null;
     };
     const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-    const dm = await deltaOf(page, 'Net earnings');
+    const dm = await deltaOf(page, 'Mixed-basis revenue');
     const wm = wow('money', (r) => r.money_derived);
     check('Money in\'s change is over closed statement days only — the derived open week is left out',
       wm == null ? /not compared/.test(dm) : dm.includes(signed(wm)), `${dm} vs ${wm}`);
@@ -145,10 +156,16 @@ if (want('finance')) {
       pay.filter((b) => /^(Cash|Card|Wallet|On account|Salary deduction) ·/.test(b.k)).every((b) => b.click), JSON.stringify(pay));
     check('…over the payment answer\'s every trip', pay.length >= 1 && !!P, '');
     const tierTiles = await rowTiles(page, '[data-panel="fin-tiers"] .kpis .kpi');
-    check('05 is headed by Fares, Average fare and Revenue per km — the old tiles, the old figures',
-      ['Fares', 'Average fare', 'Revenue per km'].every((l) => tierTiles[l] && tierTiles[l] === classic[l]), JSON.stringify(tierTiles));
+    const tierWant = { Fares: aed(K.accounted_fares), 'Average fare': aed(K.avg_fare), 'Revenue per km': aed(K.revenue_per_km) };
+    check('05 is headed by Fares, Average fare and Revenue per km — the old tiles, at the kpis answer\'s figures',
+      K.accounted_fares != null && K.avg_fare != null && K.revenue_per_km != null
+      && Object.entries(tierWant).every(([l, v]) => tierTiles[l] && tierTiles[l] === v), JSON.stringify([tierTiles, tierWant]));
     const tipTiles = await rowTiles(page, '[data-panel="fin-tips"] .kpis .kpi');
-    check('07 is headed by the fleet\'s Tips tile, the old figure', tipTiles.Tips && tipTiles.Tips === classic.Tips, JSON.stringify(tipTiles));
+    /* The fleet's tips: the tips answer's totals, or the sum of its rows. */
+    const tipList = Array.isArray(T) ? T : (T?.rows || []);
+    const tipTotal = T?.totals?.tips != null ? +T.totals.tips : tipList.reduce((a, r) => a + (+r.tips || 0), 0);
+    check('07 is headed by the fleet\'s Tips tile, at the tips answer\'s total', tipTotal > 0 && tipTiles.Tips === aed(tipTotal),
+      JSON.stringify([tipTiles, tipTotal]));
     const tipPills = await page.evaluate(() => document.querySelectorAll('[data-panel="fin-tips"] .pill').length);
     check('…and a tip rate is a plain figure, not a green/amber/red pill', tipPills === 0, String(tipPills));
 
@@ -165,7 +182,7 @@ if (want('finance')) {
       check('† Payouts counted elsewhere is the kpis answer\'s uncounted figure', ab['Payouts counted elsewhere']?.fig === (elsewhere ? aed(elsewhere) : 'None'),
         JSON.stringify(ab['Payouts counted elsewhere']));
     }
-    check('the colophon names the window and the money in', s.colophon.includes(aed(K.accounted)), s.colophon);
+    check('the colophon names the window and the Net Revenue (REV1)', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), s.colophon);
     await ctx.close();
   }
   {
@@ -174,7 +191,7 @@ if (want('finance')) {
     const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': null } });
     const s = await shape(page);
     check('no daily series: Trip value booked and The open week are ABSENT with that reason',
-      /daily money series did not load/.test(s.na['Gross revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
+      /daily money series did not load/.test(s.na['Gross Revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
       JSON.stringify(s.na));
     check('…and the two day charts say so rather than drawing nothing', /did not load/.test(await txtOf(page, '[data-panel="fin-tripvalue"]'))
       && /did not load/.test(await txtOf(page, '[data-panel="fin-payouts"]')));
@@ -212,18 +229,9 @@ if (want('receipts')) {
   const HEADS = ['At a glance', 'How many documents claim each day', 'How many of each day’s claims a later filing displaces',
     'What each kind is worth', 'What a later filing displaced, by kind', 'The grain each was filed at', 'Which surface filed them',
     'By month, as the providers booked it', 'Every filing, newest first', '† What this page does not know'];
-  let classic = {};
-  let classicCols = [];
-  {
-    const { ctx, page } = await open('classic', 'receipts');
-    classic = await rowTiles(page, '#view .kpis .kpi');
-    classicCols = await page.evaluate(() => [...document.querySelectorAll('#view table')].pop()
-      ?.querySelectorAll('thead th').length || 0);
-    const band = await page.$('#view .cband');
-    check('old skin: the old page — no 00 band, its four tiles, the nine-column register',
-      !band && Object.keys(classic).length === 4 && classicCols === 9, JSON.stringify({ tiles: Object.keys(classic), classicCols }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): its four tiles and
+     nine-column register are no longer reachable; the figures below that
+     were held to it are held to the receipts answer. */
   const dayList = (a, b) => { const o = []; for (let t = Date.parse(`${a}T12:00:00Z`), e = Date.parse(`${b}T12:00:00Z`); t <= e; t += 864e5) o.push(new Date(t).toISOString().slice(0, 10)); return o; };
   {
     const { ctx, page, answer } = await open('arkiv', 'receipts');
@@ -235,16 +243,18 @@ if (want('receipts')) {
       JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('Filings on record is the hero and counts every row the register answered',
       s.hero === 'Filings on record' && s.values['Filings on record'] === String(rows.length), JSON.stringify(s.values));
-    check('Credited, net of re-filings is KEPT with the old figure, and says it is not a total across kinds (review correction)',
-      s.values['Credited, net of re-filings'] === classic['Credited, net of re-filings']
-      && /not a total across kinds/.test(s.subs['Credited, net of re-filings']), JSON.stringify([s.values, classic]));
+    check('Credited, net of re-filings is KEPT — the live filings\' sum — and says it is not a total across kinds (review correction)',
+      s.values['Credited, net of re-filings'] === aed(sum(live))
+      && /not a total across kinds/.test(s.subs['Credited, net of re-filings']), JSON.stringify([s.values, aed(sum(live))]));
     check('Set aside as re-filed is the superseded rows plus the overlapped parts of the rest',
       s.values['Set aside as re-filed'] === aed(sum(sup) + sum(live, 'superseded_amount')), s.values['Set aside as re-filed']);
     check('Provider rows inside is the sum of rows_seen', s.values['Provider rows inside'] === sum(rows, 'rows_seen').toLocaleString('en-US'), s.values['Provider rows inside']);
     const days = new Set(rows.filter((r) => r.period_start && r.period_end)
       .flatMap((r) => dayList(String(r.period_start).slice(0, 10), String(r.period_end).slice(0, 10))));
     check('Days claimed is the union of every filing\'s days', s.values['Days claimed'] === days.size.toLocaleString('en-US'), `${s.values['Days claimed']} vs ${days.size}`);
-    check('Filed for a single date carries the old figure', s.values['Filed for a single date'] === classic['Filed for a single date'], '');
+    const daily = live.filter((r) => r.is_daily).length;
+    check('Filed for a single date counts the live filings filed for one day', daily > 0
+      && s.values['Filed for a single date'] === daily.toLocaleString('en-US'), `${s.values['Filed for a single date']} vs ${daily}`);
     check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
     check('no tile prints a bare dash', s.bare.length === 0, JSON.stringify(s.bare));
     const tags = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] .tag')].map((t) => t.className));
@@ -307,18 +317,13 @@ if (want('payouts')) {
     'Each wire against our own figure', 'Month by month', 'What we have not asked Uber about', 'Uber, by month', 'Bolt, by month',
     'Every transfer, by the date it arrived', 'Every transfer date, by channel',
     'What each platform publishes about its own transfers', 'The provider’s own books, day by day', '† What this page does not know'];
-  let classic = {};
-  let classicApi = [];
-  {
-    const { ctx, page, answers } = await open('classic', 'payouts');
-    classic = await rowTiles(page, '#view .kpis .kpi');
-    classicApi = [...new Set(answers.map((a) => a.path))].sort();
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      order: [...document.querySelectorAll('#view .panel > h3')].some((h) => h.textContent.trim() === 'The same transfers, in order') }));
-    check('old skin: the old page — no 00 band, its four tiles, the all-channel chart', !r.band && Object.keys(classic).length === 4 && r.order,
-      JSON.stringify({ ...r, tiles: Object.keys(classic) }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25). The paths the old page
+     fetched were read off it to prove the new one adds none; they are pinned
+     here as the Classic page fetched them on the last commit that had it
+     (measured on the baseline checkout, 2026-12-25): the shell's own reads
+     and the page's two payloads. */
+  const classicApi = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/payouts',
+    '/api/finance/payouts/reconcile', '/api/kpis', '/api/platforms', '/api/status'];
   {
     const { ctx, page, answer, answers } = await open('arkiv', 'payouts');
     const s = await shape(page);
@@ -329,9 +334,8 @@ if (want('payouts')) {
       JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(classicApi), JSON.stringify(classicApi));
     check('the section order is the plan\'s, with per-date bars for each channel kept (the review\'s correction)',
       JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('Transferred to the bank is the hero, the register\'s sum, the old figure',
-      s.hero === 'Transferred to the bank' && s.values['Transferred to the bank'] === aed(total)
-      && s.values['Transferred to the bank'] === classic['Transferred to the bank'], JSON.stringify(s.values));
+    check('Transferred to the bank is the hero, the register\'s sum',
+      s.hero === 'Transferred to the bank' && s.values['Transferred to the bank'] === aed(total), JSON.stringify(s.values));
     const byCh = new Map();
     D.payouts.forEach((r) => byCh.set(r.platform, (byCh.get(r.platform) || 0) + amt(r.amount)));
     const sub = s.subs['Transferred to the bank'];
@@ -398,15 +402,9 @@ if (want('reconcile')) {
     '† What this page does not know'];
   const ML = (m) => { const [y, mm] = String(m).split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mm - 1]} ${y}`; };
   const pct1 = (v) => `${Math.abs(v).toFixed(1)}%`;
-  let classic = {};
-  {
-    const { ctx, page } = await open('classic', 'reconcile');
-    classic = await rowTiles(page, '#view .kpis .kpi');
-    const band = await page.$('#view .cband');
-    check('old skin: the old page — no 00 band, its five tiles with the Gap', !band && Object.keys(classic).length === 5 && 'Gap' in classic,
-      JSON.stringify(Object.keys(classic)));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): its five tiles with the
+     Gap are no longer reachable; Compared over and Trips are held to the
+     reconcile answer's totals instead. */
   {
     const { ctx, page, answer } = await open('arkiv', 'reconcile');
     const s = await shape(page);
@@ -437,8 +435,10 @@ if (want('reconcile')) {
     const bl = `Bank paid in ${ML(last.m)}`;
     check('Bank paid in the latest month is its bank side, its change in words and never toned',
       s.values[bl] === aed(last.bank_covered) && /neither better nor worse/.test(s.subs[bl]) && !(await deltaOf(page, bl)), JSON.stringify([s.values[bl], s.subs[bl]]));
-    check('Compared over and Trips carry the old page\'s figures', s.values['Compared over'] === classic['Compared over'] && s.values.Trips === classic.Trips,
-      JSON.stringify([s.values, classic]));
+    check('Compared over and Trips are the answer\'s matched driver-days and trips',
+      +t.matched_pairs > 0 && t.trips != null
+      && s.values['Compared over'] === Number(t.matched_pairs).toLocaleString('en-US')
+      && s.values.Trips === Number(t.trips).toLocaleString('en-US'), JSON.stringify([s.values, t.matched_pairs, t.trips]));
     check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
     const cap1 = await txtOf(page, '[data-panel="recon-pair"]');
     check('Expected payout and Bank payout are not dropped: both totals and their coverage are 01\'s caption line',
@@ -494,16 +494,9 @@ if (want('reconcile')) {
 /* ══ #settlement, #settlement/cash, #settlement/receivables ══════════════ */
 if (want('settlement')) {
   console.log('\n#settlement');
-  let classic = {};
-  {
-    const { ctx, page } = await open('classic', 'settlement');
-    classic = await rowTiles(page, '#view .kpis .kpi');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      toned: document.querySelectorAll('#view .cards .card.t-good, #view .cards .card.t-warn').length }));
-    check('old skin: the old page — no 00 band, the route tile first, toned class cards',
-      !r.band && Object.keys(classic)[0] === 'Bookings with a settlement route' && r.toned > 0, JSON.stringify({ ...r, tiles: Object.keys(classic) }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): its route tile and toned
+     class cards are no longer reachable; the tiles below are held to the
+     settlement answer's classes instead. */
   {
     const { ctx, page, answer } = await open('arkiv', 'settlement');
     const s = await shape(page);
@@ -515,8 +508,21 @@ if (want('settlement')) {
       && !s.labels.some((l) => /still to collect/i.test(l)), JSON.stringify(s.labels));
     const line = await txtOf(page, '#view .cband > p.cap');
     check('…the route count folds into the band\'s opening line', line.startsWith(`${total.toLocaleString('en-US')} bookings with a settlement route`), line);
-    check('…the other tiles are the old ones with the old figures, Settled at the ride leading',
-      s.hero === 'Settled at the ride' && s.labels.every((l) => s.values[l] === classic[l]), JSON.stringify([s.values, classic]));
+    /* Each a share of the bookings with a route, worked out as settlement.js
+       does: card+wallet, cash, on account+salary, off-platform, and the
+       remainder of every class none of those names (each only if present;
+       a cash share of none is a measured 0.0%). */
+    const share = (cls) => M.classes.filter((c) => cls(c.settlement_class)).reduce((a, c) => a + c.trips, 0);
+    const p1 = (n) => `${(n / total * 100).toFixed(1)}%`;
+    const NAMED = ['card', 'wallet', 'cash', 'on_account', 'salary', 'off_platform'];
+    const offN = share((c) => c === 'off_platform'), restN = share((c) => !NAMED.includes(c));
+    const mixWant = { 'Settled at the ride': p1(share((c) => ['card', 'wallet'].includes(c))), 'Paid in cash': p1(share((c) => c === 'cash')),
+      'Settled after the ride': p1(share((c) => ['on_account', 'salary'].includes(c))),
+      ...(M.classes.some((c) => c.settlement_class === 'off_platform') ? { 'Settled off-platform': p1(offN) } : {}),
+      ...(restN ? { 'Everything else': p1(restN) } : {}) };
+    check('…the other tiles are the old ones, each the answer\'s share, Settled at the ride leading',
+      s.hero === 'Settled at the ride' && JSON.stringify(s.labels) === JSON.stringify(Object.keys(mixWant))
+      && s.labels.every((l) => s.values[l] === mixWant[l]), JSON.stringify([s.values, mixWant]));
     check('…and none keeps a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
     const bars = await page.evaluate(() => [...document.querySelectorAll('#view .panel .hbars .hb')].map((h) => ({
       k: h.querySelector('.k')?.textContent.trim(), fill: h.querySelector('.fill')?.style.background || '', p: h.querySelector('.hb-p')?.textContent.trim() })));
@@ -616,15 +622,8 @@ if (want('settlement')) {
 /* ══ #provenance ══════════════════════════════════════════════════════════ */
 if (want('provenance')) {
   console.log('\n#provenance');
-  {
-    const { ctx, page } = await open('classic', 'provenance');
-    const t = await rowTiles(page, '#view .kpis .kpi');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      toned: document.querySelectorAll('#view .tag.ok, #view .tag.bad').length }));
-    check('old skin: the old page — no 00 band, its three tiles, the toned yes/no tags', !r.band && Object.keys(t).length === 3 && r.toned > 0,
-      JSON.stringify({ ...r, tiles: Object.keys(t) }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): its three tiles and toned
+     yes/no tags are no longer reachable, so that check went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'provenance');
     const s = await shape(page);

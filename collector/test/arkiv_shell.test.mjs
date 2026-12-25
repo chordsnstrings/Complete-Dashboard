@@ -7,9 +7,11 @@
    (with a sentence naming what does not apply here) → the livebar → the
    title block → #view → the footer. What this file holds down, and why:
 
-   0. WHICH SHELL IS A TOKEN — --pg-shell, 0 in app.css and 1 in arkiv.css —
-      and the old skin's shell is exactly index.html's: no masthead, no moved
-      node, the rail's three-line freshness, the old banner and band markup.
+   0. WHICH SHELL IS A TOKEN — --pg-shell, 0 in app.css and 1 in arkiv.css.
+      (This also held that the old skin's shell was exactly index.html's: no
+      masthead, no moved node, the rail's three-line freshness, the old banner
+      and band markup. The Classic screen was removed on 2026-12-25, nothing
+      can open that shell any more, and that block is gone.)
    1. The sentence: every page on NO_FILTER / NO_RANGE / NO_PLATFORM_FLEET
       has one that names EXACTLY the controls it hides; a reason exists for
       every page but the three that take the shared one, and no reason names
@@ -137,40 +139,13 @@ const ROWS = [
     surface: 'synthetic roster', detail: 'refused — another synthetic reason', checked_at: '2026-09-23T08:30:00Z' }),
 ];
 
-console.log('\n0 · the old skin keeps index.html’s shell, untouched');
-{
-  const ctx = await fresh();
-  const page = await ctx.newPage();
-  await page.route('**/api/auth**', (r) => r.fulfill({ contentType: 'application/json', body: authBody(ROWS) }));
-  await page.goto(`${base}/?ui=desktop&skin=classic#overview`, { waitUntil: 'load' });
-  await page.waitForSelector('#authBanner.stopped', { timeout: 15000 }).catch(() => {});
-  await page.waitForSelector('#todayNow:not([hidden])', { timeout: 15000 }).catch(() => {});
-  await settle(page);
-  const o = await page.evaluate(() => ({
-    mast: !!document.querySelector('#mast, .mast, #secRow, #fApplies'),
-    cls: document.querySelector('#app').className,
-    nav: document.querySelector('#nav').parentElement.className,
-    filters: document.querySelector('#filters').parentElement.className,
-    theme: document.querySelector('#themeBtn').parentElement.className,
-    setup: document.querySelector('#settingsLink').textContent,
-    fresh: document.querySelector('#freshness').innerHTML,
-    li: document.querySelector('#authBanner li')?.innerHTML || '',
-    band: document.querySelector('#todayNow').innerHTML,
-    order: [...document.querySelector('.main').children].map((n) => n.id || n.className),
-  }));
-  check('no masthead, no section row, no sentence, no class on #app', !o.mast && o.cls === '', JSON.stringify(o.cls));
-  check('#nav in the rail, #filters in the topbar, #themeBtn in the rail’s foot',
-    o.nav === 'side' && o.filters === 'topbar' && o.theme === 'side-foot', `${o.nav} ${o.filters} ${o.theme}`);
-  check('…and the main column in index.html’s order',
-    o.order.join(' ') === 'authBanner topbar sectabs todayNow view pageFoot',
-    o.order.join(' '));
-  check('settings is still "⚙ settings"', /⚙ settings/.test(o.setup), o.setup);
-  check('freshness is still three lines', (o.fresh.match(/<br>/g) || []).length === 2 && !/fr-sep/.test(o.fresh), o.fresh);
-  check('the banner row is still one line of prose', /^<strong>/.test(o.li) && / — /.test(o.li) && !/ab-who|ab-meta/.test(o.li),
-    o.li.slice(0, 80));
-  check('the band is still one run', !/lb-top|lb-figs|lb-notes|lb-scope/.test(o.band) && /tn-now/.test(o.band), o.band.slice(0, 80));
-  await ctx.close();
-}
+/* "0 · the old skin keeps index.html’s shell, untouched" opened
+   ?skin=classic and held the Classic shell: no masthead, #nav in the rail,
+   "⚙ settings", three-line freshness, the one-line banner and band. The
+   Classic screen was removed (2026-12-25, the operator: "Remove classic
+   screen"): index.html stamps Arkiv for everyone and no longer reads ?skin,
+   so that address draws the sheet tested in section 3, and the block —
+   which asserted a page no reader can reach — is deleted. */
 
 /* ══ 3. the shell, in a browser ═══════════════════════════════════════════ */
 console.log('\n3 · the sheet, under the skin');

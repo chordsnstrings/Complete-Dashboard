@@ -56,6 +56,7 @@
    tabEarnings) only lays the rows out. */
 import { money, countOf, esc, dateStr, UBER_FARE_WHY } from './ui.js';
 import { fmt } from './charts.js';
+import { T } from './terms.js';
 
 const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const N = (v) => (v == null || v === '' ? null : Number(v));
@@ -129,8 +130,8 @@ export function earnGlance(S, prof, ctx = {}) {
        paid keeps it, beside the reason it is not the figure. */
     return {
       state: st,
-      earned: [na('Riders paid', 'earn-riders', statementFares(k) ? `${st.short} \u2014 ${statementFares(k)}` : st.short), na('Platform fees', 'earn-fees'),
-        na('Tips', 'earn-tips'), na('Tolls (Salik)', 'earn-tolls'), { ...na('Earned', 'earn-earned', st.why), hero: true }],
+      earned: [na(T.GROSS_REVENUE, 'earn-riders', statementFares(k) ? `${st.short} \u2014 ${statementFares(k)}` : st.short), na(T.PLATFORM_COMMISSION, 'earn-fees'),
+        na(T.TIPS, 'earn-tips'), na(T.TOLLS, 'earn-tolls'), { ...na(T.NET_REVENUE, 'earn-earned', st.why), hero: true }],
       reached: [na('Paid to the bank by platforms', 'earn-bank'), na('Cash collected by the driver', 'earn-cash'),
         na('Not paid yet by platforms', 'earn-owed'), link],
       check: null,
@@ -179,26 +180,26 @@ export function earnGlance(S, prof, ctx = {}) {
   const pub = st.published ? ' \u2014 what the platforms filed for these dates, at nought' : '';
 
   const earned = [
-    revHeld ? { label: 'Riders paid', key: 'earn-riders', value: '\u2014', sub: 'what riders paid is not shown to your role' }
-      : noFare ? { label: 'Riders paid', key: 'earn-riders', value: '\u2014', sub: fareWhy }
-      : { label: 'Riders paid', key: 'earn-riders', value: money(riders),
+    revHeld ? { label: T.GROSS_REVENUE, key: 'earn-riders', value: '\u2014', sub: 'what riders paid is not shown to your role' }
+      : noFare ? { label: T.GROSS_REVENUE, key: 'earn-riders', value: '\u2014', sub: fareWhy }
+      : { label: T.GROSS_REVENUE, key: 'earn-riders', value: money(riders),
         sub: `what the riders were charged${each((r) => r.riders_paid) ? `: ${each((r) => r.riders_paid)}` : ''}${pop}${pub}` },
-    revHeld ? { label: 'Platform fees', key: 'earn-fees', value: '\u2014', sub: 'the platforms\u2019 fees are not shown to your role' }
-      : noFare ? { label: 'Platform fees', key: 'earn-fees', value: '\u2014',
+    revHeld ? { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: '\u2014', sub: 'the platforms\u2019 fees are not shown to your role' }
+      : noFare ? { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: '\u2014',
       sub: 'each platform\u2019s fee is taken off the fares, and no booking of theirs in this window reports one' }
-      : fees == null ? { label: 'Platform fees', key: 'earn-fees', value: '\u2014', sub: feeNull.absent_reason || `what ${PL[feeNull.platform] || feeNull.platform} kept is not measured for these dates` }
-        : { label: 'Platform fees', key: 'earn-fees', value: money(fees),
+      : fees == null ? { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: '\u2014', sub: feeNull.absent_reason || `what ${PL[feeNull.platform] || feeNull.platform} kept is not measured for these dates` }
+        : { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: money(fees),
           sub: `Uber\u2019s service fee on each trip, Bolt\u2019s and Yango\u2019s commission${each((r) => r.fee) ? `: ${each((r) => r.fee)}` : ''}`
             + ' \u2014 the VAT on Uber\u2019s fee is not itemised for one driver, so it sits in the payout difference on the Money tab' },
-    partTile('tips', 'Tips', 'earn-tips', 'what riders added for the driver, as each platform files it'),
-    partTile('tolls', 'Tolls (Salik)', 'earn-tolls', 'Salik and toll roads the riders paid back, as each platform files them'),
-    noFare ? { label: 'Earned', key: 'earn-earned', hero: true, value: '\u2014',
+    partTile('tips', T.TIPS, 'earn-tips', 'what riders added for the driver, as each platform files it'),
+    partTile('tolls', T.TOLLS, 'earn-tolls', 'Salik and toll roads the riders paid back, as each platform files them'),
+    noFare ? { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: '\u2014',
       sub: 'what riders paid is not measured for these dates (no booking of theirs reports a fare), so neither is what they earned' }
-      : S.earned == null ? { label: 'Earned', key: 'earn-earned', hero: true, value: '\u2014',
+      : S.earned == null ? { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: '\u2014',
         sub: S.earned_absent_reason || 'not measured for these dates' }
-        : { label: 'Earned', key: 'earn-earned', hero: true, value: money(S.earned),
-          sub: 'riders paid, less every platform\u2019s fee, plus tips and tolls \u2014 the Money tab\u2019s Earned. '
-            + 'Net earnings on the Overview leaves Bolt and Yango before their commission where no statement was filed, '
+        : { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: money(S.earned),
+          sub: `${T.GROSS_REVENUE}, less every platform\u2019s ${T.PLATFORM_COMMISSION}, plus tips and tolls \u2014 the Money tab\u2019s ${T.NET_REVENUE}. `
+            + 'The money tile on this driver\u2019s Overview tab leaves Bolt and Yango before their commission where no statement was filed, '
             + 'so the two differ by that commission' },
   ];
 
@@ -276,7 +277,7 @@ export function earnGlance(S, prof, ctx = {}) {
     ].filter(([v]) => nonZero(v));
     check = `Check: paid to the bank by platforms ${b(bank)} + cash collected by the driver ${b(collected)}`
       + ` + not paid yet ${b(owed)}${extra.map(([v, l]) => ` + ${esc(l)} ${b(v)}`).join('')}`
-      + ` = ${b(S.earned)} earned.`
+      + ` = ${b(S.earned)} ${T.NET_REVENUE}.`
       + (nonZero(P.unexplained.value) ? ' The Money tab itemises what is unexplained.' : '');
   }
   return { state: st, earned, reached, check };

@@ -285,11 +285,17 @@ const stubs = {
 };
 const live = (file, name) => new Function('ctx', `with (ctx) { return (${sliceFn(file, name)}); }`)(
   new Proxy(stubs, { has: (t, k) => !(k in globalThis) || k in t, get: (t, k) => (k in t ? t[k] : () => '') }));
-const tiles = live('app.js', 'overviewTiles')({ accounted: 300.02, accounted_statements: 0.004,
-  accounted_derived: 300, accounted_platforms: ['uber'] });
-const net = (tiles.find((t) => t.label === 'Net earnings') || {}).sub || '';
-check('R4: the Net earnings caption names the derived open-week money', /300\.00 worked out from the open Uber week/.test(net), net);
-check('R4: …and never prints a remainder under half a fils as statement net', !/statement net/.test(net), net);
+/* R4 became REV1 (docs/REVAMP-PLAN.md): the overview's money tile is Net
+   Revenue from the Income Statement, never the mixed-basis accounted total,
+   so its parts (statements, the derived open week) no longer caption it. */
+const K4 = { accounted: 300.02, accounted_statements: 0.004, accounted_derived: 300, accounted_platforms: ['uber'] };
+const tiles = live('app.js', 'overviewTiles')(K4, { net_revenue: 1234.5 });
+const net = tiles.find((t) => t.label === 'Net Revenue') || {};
+check('REV1: the overview tile is Net Revenue, at the Income Statement\u2019s figure', /1,?234\.50/.test(net.html ?? net.value ?? '') && /Income Statement/.test(net.sub || ''), JSON.stringify(net));
+check('REV1: …and the mixed-basis total is not on it, under any name', !tiles.some((t) => t.label === 'Net earnings') && !/300\.02/.test(JSON.stringify(net)), JSON.stringify(tiles.map((t) => t.label)));
+const tilesNa = live('app.js', 'overviewTiles')(K4, { net_revenue: null, net_revenue_absent_reason: 'what Bolt kept is not measured for these dates' });
+const na = tilesNa.find((t) => t.label === 'Net Revenue') || {};
+check('REV1: Net Revenue not measured: absent with the true reason, never the mixed figure', (na.html ?? na.value) === '\u2014' && /what Bolt kept is not measured/.test(na.sub || ''), JSON.stringify(na));
 const fin = live('app.js', 'financeTiles')({ k: { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 } });
 const avg = (fin.find((t) => t.label === 'Average fare') || {}).sub || '';
 check('R10: the Average fare caption says priced BOOKINGS and how many are fees',

@@ -1,6 +1,8 @@
 /* DRIVER CATEGORY in the browser (FIX-STATUS DCT): the page, the Drivers list
    column and filter, and the badge on the driver page — against mockapi.mjs,
-   in both skins.
+   on the Arkiv page. (It opened ?skin=classic by default until the Classic
+   screen was removed on 2026-12-25; every page it opens is Arkiv now, and
+   the few checks on a sentence Arkiv folds under ⓘ read it with words().)
      · a visitor reads every count, flag and row, and is told to sign in to set
        one; no tick boxes and no Set buttons are drawn for them;
      · a signed-in holder of drivers.categorise ticks two people and sets them
@@ -37,7 +39,7 @@ const HRO_LEVELS = Object.fromEntries(['ID', 'CT', 'DOC', 'HR', 'MRG', 'COND', '
 const HRO = meAs(['drivers.categorise', 'hr.import', 'export', 'agent.ask'], HRO_LEVELS);
 
 const browser = await launchChromium();
-async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts = null, tiersPatch = null } = {}) {
+async function open(hash, { me = null, posts = null, tierPosts = null, tiersPatch = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
@@ -64,11 +66,14 @@ async function open(hash, { me = null, skin = 'classic', posts = null, tierPosts
       return r.fulfill({ response: resp, json: tiersPatch(await resp.json()) });
     });
   }
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#${hash}`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
   return { page, errs, close: () => ctx.close() };
 }
 const text = async (page, sel) => (await page.locator(sel).first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+/* textContent: a plain note that Arkiv's focus pass folds under ⓘ is in the
+   page but not drawn, and innerText skips it. Folded is not absent. */
+const words = async (page, sel) => (await page.locator(sel).first().textContent().catch(() => '') || '').replace(/\s+/g, ' ');
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 
 console.log('\n1. a visitor reads it, and is told how to set one');
@@ -93,7 +98,7 @@ console.log('\n1. a visitor reads it, and is told how to set one');
   await v.page.locator('#dcall').check();
   check('…and everyone on asking', /8 people shown/.test(await text(v.page, '[data-panel="dcat-people"]')));
   check('no page error', v.errs.length === 0, v.errs.join(' | '));
-  await shot(v.page, 'dcat-visitor-classic');
+  await shot(v.page, 'dcat-visitor');
   await v.close();
 }
 
@@ -110,7 +115,7 @@ console.log('\n2. HR sets two people at once');
   await v.page.selectOption('select[name="category"]', 'investor');
   check('Subcategory and the cancellation fields are hidden for Investor',
     await v.page.locator('label[data-for="company"]').isHidden() && await v.page.locator('label[data-for="cancelled"]').first().isHidden());
-  await shot(v.page, 'dcat-hr-classic');
+  await shot(v.page, 'dcat-hr');
   await v.page.locator('form.dcat-form button[type=submit]').click();
   await v.page.waitForTimeout(1200);
   check('the POST carries exactly those two people and the category, nothing else chosen for them',
@@ -139,7 +144,7 @@ console.log('\n2b. the HR officer, who holds no bookings and no cash, is told so
   check('the bookings and cash flags say "not shown", not 0', /Drove after his last working day · not shown/i.test(flags)
     && /Still owes money · not shown/i.test(flags) && /Not yet set, and driving · not shown/i.test(flags)
     && /Still live on a platform or holding a car · 1/i.test(flags), flags);
-  const counts = await text(v.page, '[data-panel="dcat-counts"]');
+  const counts = await words(v.page, '[data-panel="dcat-counts"]');
   check('the page says what the role does not see', /does not see bookings, driver cash/i.test(counts)
     && /who of them is driving is not shown to your role/i.test(counts), counts.slice(-400));
   check('no page error', v.errs.length === 0, v.errs.join(' | '));
@@ -228,11 +233,12 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
      after each platform's commission, and the month's sentence names the
      shares measured for it (the mock: Bolt 30.34% on 144, Yango 22.09%). */
   const tHeads = await t.page.locator('[data-panel="tier-month"] th').allInnerTexts();
+  const mw = await words(t.page, '[data-panel="tier-month"]');
   check('…the money column is "Money in", never "Net money in", and its basis is said beside it — after commission, with the month\u2019s shares',
     tHeads.some((h) => /^Money in/i.test(h.trim())) && !tHeads.some((h) => /net money/i.test(h))
-    && /after each platform\u2019s commission/.test(mt) && /less the 30\.3% by which Bolt\u2019s own net fell short of the price on the 144 priced /.test(mt)
-    && /less the 22\.1% Yango kept/.test(mt) && /hotel at its fares, its platform fee not taken off/.test(mt)
-    && !/before their commission/.test(mt), `${tHeads.join('|')} ${mt.slice(0, 900)}`);
+    && /after each platform\u2019s commission/.test(mw) && /less the 30\.3% by which Bolt\u2019s own net fell short of the price on the 144 priced /.test(mw)
+    && /less the 22\.1% Yango kept/.test(mw) && /hotel at its fares, its platform fee not taken off/.test(mw)
+    && !/before their commission/.test(mw), `${tHeads.join('|')} ${mw.slice(0, 900)}`);
   const cellTitle = await t.page.locator('[data-panel="tier-month"] td span[title*="before commission"]').first().getAttribute('title').catch(() => null);
   check('…a driver\u2019s Money in carries what it was before commission and what came off for each platform',
     /before commission/.test(cellTitle || '') && /AED 412\.50 off for Bolt/.test(cellTitle || '') && /AED 96\.20 off for Yango/.test(cellTitle || '') && !/kept/.test(cellTitle || ''), String(cellTitle));
@@ -251,7 +257,7 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
     for (const r of b.rows) Object.assign(r, { money_gross: null, bolt_off: null, yango_off: null });
     return b;
   } });
-  const gt = await text(gross.page, '[data-panel="tier-month"]');
+  const gt = await words(gross.page, '[data-panel="tier-month"]');
   check('a month worked out before the base was netted says its figures are Bolt and Yango at their trip prices, not after commission',
     /was worked out before Bolt and Yango counted after their commission/.test(gt) && /Bolt and Yango at their trip prices before their commission/.test(gt)
     && !/Money in is after each platform/.test(gt) && gross.errs.length === 0, gt.slice(0, 900));
@@ -298,9 +304,9 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   await o.close();
 }
 
-console.log('\n6. the Arkiv skin draws the same page');
+console.log('\n6. the Arkiv skin draws the page');
 {
-  const v = await open('driver-category', { me: HR, skin: 'arkiv' });
+  const v = await open('driver-category', { me: HR });
   const t = await text(v.page, '[data-panel="dcat-people"]');
   check('the page draws under the Arkiv skin, with no page error', /Company · Commissioned/i.test(t) && v.errs.length === 0, v.errs.join(' | ') || t.slice(0, 200));
   await shot(v.page, 'dcat-hr-arkiv');

@@ -27,6 +27,16 @@
       own three, #overview's two, #demand's three, #causes', the driver
       Record's four — prints the word for what is drawn, in either skin.
 
+   THE CLASSIC SCREEN WAS REMOVED on 2026-12-25 (the operator: "Remove
+   classic screen"). index.html stamps Arkiv for everyone and no longer reads
+   ?skin, so every page this file opened under ?skin=classic drew Arkiv, and
+   each "old skin:" check asserted marks no reader can be shown. The browser
+   half now draws under Arkiv alone: the old-skin checks are deleted where
+   they stood, and a check that held both skins keeps its Arkiv half. The
+   source checks in section 0 stay — app.css still declares the old --mk-*
+   and charts.js still falls back to CLASSIC_FORM with no stylesheet; those
+   branches go when the modules lose theirs (docs/REVAMP-PLAN.md R9).
+
    Synthetic data only. The browser half renders against mockapi.mjs. */
 import { readFileSync } from 'node:fs';
 import { app as mock } from '../mockapi.mjs';
@@ -81,9 +91,10 @@ await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
 const errors = [];
-/* One page per skin, on a quiet route, with charts.js imported into it. The
-   skin is the real switch: ?skin=arkiv stamps the attribute and loads
-   arkiv.css before first paint; ?skin=classic stores the old skin. */
+/* One page, on a quiet route, with charts.js imported into it. index.html
+   stamps the attribute and loads arkiv.css before first paint for every
+   reader; ?skin= is no longer read (2026-12-25), so `skin` only names the
+   page in an error. */
 async function open(skin, { scheme = 'light', width = 1440 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme,
     serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -152,7 +163,8 @@ const derivedDays = [{ d: '2026-09-01', n: 40 }, { d: '2026-09-02', n: 44 }, { d
 const hours = Array.from({ length: 24 }, (_, i) => ({ h: `${String(i).padStart(2, '0')}:00`, n: i < 21 ? 3 + (i % 4) : 0, gap: i >= 21 }));
 
 const S = {};
-for (const skin of ['classic', 'arkiv']) {
+{
+  const skin = 'arkiv';
   const { ctx, page } = await open(skin);
   S[skin] = {
     gap: await page.evaluate(RENDER, ['gapBars', 1090, month, GAP]),
@@ -169,32 +181,28 @@ for (const skin of ['classic', 'arkiv']) {
 }
 
 console.log('\n0 · gapBars counts its absent bars in the unit it is drawn in');
-check('bucketNoun: an hour chart says "3 of 24 hours", in both skins',
-  ['classic', 'arkiv'].every((k) => S[k].hr.caps.some((c) => c.startsWith('3 of 24 hours: not yet reached'))),
-  JSON.stringify([S.classic.hr.caps, S.arkiv.hr.caps]));
-check('…and every caller that does not ask still says days', ['classic', 'arkiv'].every((k) =>
-  S[k].gap.caps.some((c) => /^1 of 15 days: /.test(c))), JSON.stringify(S.arkiv.gap.caps));
+/* "in both skins" until the Classic screen was removed (2026-12-25). */
+check('bucketNoun: an hour chart says "3 of 24 hours"',
+  S.arkiv.hr.caps.some((c) => c.startsWith('3 of 24 hours: not yet reached')), JSON.stringify(S.arkiv.hr.caps));
+check('…and every caller that does not ask still says days',
+  S.arkiv.gap.caps.some((c) => /^1 of 15 days: /.test(c)), JSON.stringify(S.arkiv.gap.caps));
 
 console.log('\n0 · gapBars hatches a bar measured differently from its neighbours');
-check('hatchIf: the derived day is drawn as the unfinished form in both skins, every other bar solid',
-  ['classic', 'arkiv'].every((k) => {
-    const m = S[k].der.all;
+check('hatchIf: the derived day is drawn as the unfinished form, every other bar solid',
+  (() => {
+    const m = S.arkiv.der.all;
     const solid = (x) => /^var\(/.test(x.fill || '') && !x['stroke-dasharray'];
     return m.length === 4 && solid(m[0]) && solid(m[1]) && solid(m[3]) && !solid(m[2]);
-  }), JSON.stringify(['classic', 'arkiv'].map((k) => S[k].der.all.map((x) => [x.fill, x['stroke-dasharray'] || '']))));
+  })(), JSON.stringify(S.arkiv.der.all.map((x) => [x.fill, x['stroke-dasharray'] || ''])));
 
 console.log('\n1 · barChart');
-const C = S.classic, A = S.arkiv;
-check('the old skin reads the old form', C.nine.form.fit === false && C.nine.form.max === 96
-  && C.nine.form.absent === 'hatch' && C.nine.form.projected === 'solid', JSON.stringify(C.nine.form));
+/* The old skin's half of this section — the old form read, the <rect> with
+   rx ≤ 3, the 96px ceiling, the old spacing, the solid forecast bar — is
+   deleted: the Classic screen was removed (2026-12-25). */
+const A = S.arkiv;
 check('Arkiv reads SPEC’s', A.nine.form.fit === true && A.nine.form.max === 24 && A.nine.form.end === 4
   && A.nine.form.base === 0 && A.nine.form.gap === 2 && A.nine.form.absent === 'outline'
   && A.nine.form.unfinished === 'hatch' && A.nine.form.projected === 'hatch', JSON.stringify(A.nine.form));
-check('old skin: every bar is the <rect> it always was, rx ≤ 3',
-  C.nine.marks.length === 9 && C.nine.marks.every((m) => m.tag === 'rect' && +m.rx <= 3 && +m.rx > 0),
-  JSON.stringify(C.nine.marks.map((m) => [m.tag, m.rx])));
-check('old skin: a nine-bar chart 1,090px wide keeps its wide bars (the 96px ceiling)',
-  C.nine.marks.every((m) => m.w > 60), JSON.stringify(C.nine.marks.map((m) => Math.round(m.w))));
 check('Arkiv: every bar is a path with its data end rounded', A.nine.marks.length === 9
   && A.nine.marks.every((m) => m.tag === 'path' && /Q/.test(m.d)), JSON.stringify(A.nine.marks.map((m) => m.tag)));
 /* Square at the baseline: the path leaves the baseline straight up, and the
@@ -210,15 +218,10 @@ const gaps = (ms) => ms.slice(1).map((m, i) => m.x - (ms[i].x + ms[i].w));
 check('Arkiv: ninety bars in 515px keep a 2px surface gap between touching marks',
   gaps(A.dense.marks).every((g) => g >= 1.999 || A.dense.marks.every((m) => m.w <= 1.5)),
   JSON.stringify(gaps(A.dense.marks).slice(0, 5).map((g) => +g.toFixed(2))));
-check('old skin: the same ninety bars keep the old spacing', C.dense.marks.length === 90
-  && gaps(C.dense.marks).some((g) => g < 2), JSON.stringify(gaps(C.dense.marks).slice(0, 3).map((g) => +g.toFixed(2))));
 check('Arkiv: a data end on the axis still reads as the value (the path spans the bar’s height)',
   A.nine.marks.every((m, i) => i === 0 || m.h >= A.nine.marks[i - 1].h - 0.01));
 
-const cProj = C.fc.marks.slice(6), aProj = A.fc.marks.slice(6);
-check('old skin: a forecast bar stays solid, as production draws it',
-  cProj.length === 2 && cProj.every((m) => /^var\(--/.test(m.fill)) && C.fc.pats.length === 0,
-  JSON.stringify(cProj.map((m) => m.fill)));
+const aProj = A.fc.marks.slice(6);
 check('Arkiv: a forecast bar is HATCHED, in its own colour, with a 1px edge in that colour',
   aProj.length === 2 && aProj.every((m) => /^url\(#/.test(m.fill) && m.stroke === 'var(--b400)'),
   JSON.stringify(aProj.map((m) => [m.fill, m.stroke])));
@@ -228,9 +231,8 @@ check('the hatch is SPEC §5: 4px pitch, 45°, a 1px line in the series colour a
   A.fc.pats.length === 1 && pat.w === '4' && pat.rot === 'rotate(45)' && pat.line.stroke === 'var(--b400)'
   && pat.line.op === 'var(--hatch-a)' && pat.line.sw === '1' && Math.abs(+pat.line.opNow - 0.45) < 0.001,
   JSON.stringify(A.fc.pats));
-check('the words follow the form: solid in the old skin, hatched in Arkiv',
-  C.fc.words.projected === 'solid' && A.fc.words.projected === 'hatched',
-  JSON.stringify([C.fc.words, A.fc.words]));
+check('the words follow the form: hatched in Arkiv',
+  A.fc.words.projected === 'hatched', JSON.stringify(A.fc.words));
 {
   const { ctx, page } = await open('arkiv', { scheme: 'dark' });
   const dk = await page.evaluate(RENDER, ['barChart', 900, fc, { x: 'd', y: 'n', projectedKey: 'proj' }]);
@@ -242,12 +244,11 @@ check('the words follow the form: solid in the old skin, hatched in Arkiv',
 
 console.log('\n2 · gapBars: not measured is an outline, unfinished is a hatch');
 {
-  const c = S.classic.gap, a = S.arkiv.gap;
-  check('old skin: the fixed 720 × 240 box it always drew', c.vb === '0 0 720 240', c.vb);
+  /* The old skin's checks here (the 720 × 240 box, the hatched void, the
+     hollow today, the outline behind, production's captions) are deleted:
+     the Classic screen was removed (2026-12-25). */
+  const a = S.arkiv.gap;
   check('Arkiv: drawn at the size it is seen at (the host’s 1,090px)', /^0 0 1090 /.test(a.vb), a.vb);
-  check('old skin: the uncollected day is a HATCHED band across its step, the full height',
-    c.absent.length === 1 && c.absent[0].tag === 'rect' && /^url\(#gh/.test(c.absent[0].fill)
-    && c.absent[0].w > 40 && Math.abs(c.absent[0].h - (c.plot.base - c.plot.top)) < 0.5, JSON.stringify(c.absent));
   const ab = a.absent[0] || {};
   check('Arkiv: the uncollected day is an OUTLINE — 1px abs-outline, no fill, hoverable inside',
     a.absent.length === 1 && ab.tag === 'path' && ab.fill === 'none' && ab.stroke === 'var(--abs-outline)'
@@ -256,10 +257,7 @@ console.log('\n2 · gapBars: not measured is an outline, unfinished is a hatch')
     ab.w <= 24 && /Q/.test(ab.d || '') && Math.abs(ab.h - (a.plot.base - a.plot.top)) < 1.01,
     JSON.stringify([ab.w, ab.h, a.plot]));
   check('Arkiv: …and the old void pattern is not drawn at all', !a.pats.some((p) => /^gh/.test(p.id)));
-  const cLive = c.all[c.all.length - 1], aLive = a.all[a.all.length - 1];
-  check('old skin: today’s bar is HOLLOW — paper-2 inside a dashed edge in the series colour',
-    cLive.tag === 'rect' && cLive.fill === 'var(--surface-2)' && cLive['stroke-dasharray'] === '3 2'
-    && cLive.stroke === 'var(--b400)', JSON.stringify(cLive));
+  const aLive = a.all[a.all.length - 1];
   check('Arkiv: today’s bar is a HATCH in its own colour, with a 1px edge in that colour',
     aLive.tag === 'path' && /^url\(#ht/.test(aLive.fill) && aLive.stroke === 'var(--b400)'
     && aLive['stroke-width'] === '1' && !aLive['stroke-dasharray'], JSON.stringify(aLive));
@@ -269,28 +267,21 @@ console.log('\n2 · gapBars: not measured is an outline, unfinished is a hatch')
     JSON.stringify(hp));
   check('Arkiv: every other bar is solid, a path with its data end rounded',
     a.all.slice(0, -1).every((m) => m.tag === 'path' && m.fill === 'var(--b400)'), JSON.stringify(a.all.map((m) => m.fill)));
-  check('old skin: the measure behind is an OUTLINE, 2px wider each side',
-    c.behind.length === 14 && c.behind.every((m) => m.tag === 'rect' && m.fill === 'none'), String(c.behind.length));
   check('Arkiv: the measure behind is a WASH (14% of the series colour), never an outline',
     a.behind.length === 14 && a.behind.every((m) => m.tag === 'path' && m.fill === 'var(--b400)'
       && +m['fill-opacity'] === 0.14 && !m.stroke), JSON.stringify(a.behind[0]));
-  const cc = c.caps.join(' | '), ac = a.caps.join(' | ');
-  check('old skin: the captions are production’s, word for word',
-    /It is drawn hollow rather than filled so it is not read as a fall\./.test(cc)
-    && /days: nothing was collected — drawn as a hatched band, not as zero\./.test(cc), cc);
+  const ac = a.caps.join(' | ');
   check('Arkiv: the captions name what Arkiv draws',
     /It is drawn hatched rather than solid so it is not read as a fall\./.test(ac)
     && /days: nothing was collected — drawn as an empty outline, not as zero\./.test(ac)
     && !/hollow|hatched band/.test(ac), ac);
-  const cw = S.classic.wk, aw = S.arkiv.wk;
-  check('a clipped week: hollow in the old skin, hatched under Arkiv, and each caption says which',
-    cw.all[2]['stroke-dasharray'] === '3 2' && /^url\(#ht/.test(aw.all[2].fill)
-    && /Drawn hollow, because a part-week/.test(cw.caps.join(' ')) && /Drawn hatched, because a part-week/.test(aw.caps.join(' ')),
-    JSON.stringify([cw.caps, aw.caps]));
-  check('the words: hatch/hollow/outline in the old skin, outline/hatch/pale bar under Arkiv',
-    c.words.absent === 'hatched' && c.words.unfinished === 'hollow' && c.words.behind === 'an outline'
-    && a.words.absent === 'outlined' && a.words.unfinished === 'hatched' && a.words.behind === 'a pale bar',
-    JSON.stringify([c.words, a.words]));
+  const aw = S.arkiv.wk;
+  check('a clipped week: hatched under Arkiv, and the caption says so',
+    /^url\(#ht/.test(aw.all[2].fill) && /Drawn hatched, because a part-week/.test(aw.caps.join(' ')),
+    JSON.stringify([aw.all[2].fill, aw.caps]));
+  check('the words: outline/hatch/pale bar under Arkiv',
+    a.words.absent === 'outlined' && a.words.unfinished === 'hatched' && a.words.behind === 'a pale bar',
+    JSON.stringify(a.words));
 }
 
 /* Every caption the plan and the review listed, as a scan of the page code:
@@ -337,25 +328,22 @@ const payDays = Array.from({ length: 91 }, (_, i) => {
   const t = new Date(Date.UTC(2024, 11, 23) + i * 7 * 864e5);
   return { day: t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }), v: 1000 + (i % 9) * 900 };
 });
-for (const skin of ['classic', 'arkiv']) {
-  const { ctx, page } = await open(skin);
+/* "old skin: a chart drawn detached keeps the 720 fallback" — deleted: the
+   Classic screen was removed (2026-12-25). */
+{
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(DETACHED, ['barChart', 1090, payDays, { x: 'day', y: 'v' }]);
   const g = await page.evaluate(DETACHED, ['gapBars', 1090, payDays, { x: 'day', y: 'v', inProgress: false }]);
   const narrow = await page.evaluate(DETACHED, ['barChart', 515, payDays, { x: 'day', y: 'v' }]);
-  if (skin === 'classic') {
-    check('old skin: a chart drawn detached keeps the 720 fallback it has on production',
-      r.vb.startsWith('0 0 720 ') && g.vb === '0 0 720 240', JSON.stringify([r.vb, g.vb]));
-  } else {
-    check('Arkiv: barChart drawn detached is drawn again at the host’s 1,090px once it is on the page',
-      r.vb.startsWith('0 0 1090 '), r.vb);
-    check('Arkiv: …and so is gapBars', g.vb.startsWith('0 0 1090 '), g.vb);
-    check('Arkiv: 91 "23 Dec 2024"-long labels print as many as fit, and none overlaps',
-      r.labels >= 6 && r.overlaps === 0 && g.overlaps === 0, JSON.stringify([r, g]));
-    /* Twelve fit at 1,090px; at a two-up panel's 515px they do not, and the
-       old fixed twelve ran together there. */
-    check('Arkiv: …and at a two-up panel’s 515px, fewer labels and still none overlapping',
-      narrow.labels < 12 && narrow.labels >= 3 && narrow.overlaps === 0, JSON.stringify(narrow));
-  }
+  check('Arkiv: barChart drawn detached is drawn again at the host’s 1,090px once it is on the page',
+    r.vb.startsWith('0 0 1090 '), r.vb);
+  check('Arkiv: …and so is gapBars', g.vb.startsWith('0 0 1090 '), g.vb);
+  check('Arkiv: 91 "23 Dec 2024"-long labels print as many as fit, and none overlaps',
+    r.labels >= 6 && r.overlaps === 0 && g.overlaps === 0, JSON.stringify([r, g]));
+  /* Twelve fit at 1,090px; at a two-up panel's 515px they do not, and the
+     old fixed twelve ran together there. */
+  check('Arkiv: …and at a two-up panel’s 515px, fewer labels and still none overlapping',
+    narrow.labels < 12 && narrow.labels >= 3 && narrow.overlaps === 0, JSON.stringify(narrow));
   await ctx.close();
 }
 
@@ -380,25 +368,20 @@ const AREA = async ([width, data]) => {
     line: [...svg.querySelectorAll('path[stroke]')].map((p) => [p.getAttribute('stroke-width'), p.getAttribute('stroke-linejoin')]) };
 };
 const series = [{ d: 'a', v: 10 }, { d: 'b', v: 14 }, { d: 'c', v: null }, { d: 'd', v: 12 }, { d: 'e', v: 19 }];
-for (const skin of ['classic', 'arkiv']) {
-  const { ctx, page } = await open(skin);
+/* "old skin: the 720 box, the 30% → 0 gradient, the dashed bridge…" —
+   deleted: the Classic screen was removed (2026-12-25). */
+{
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(AREA, [800, series]);
-  if (skin === 'classic') {
-    check('old skin: the 720 box, the 30% → 0 gradient, the dashed bridge, r 3.5, no endpoint label',
-      r.vb === '0 0 720 240' && Math.abs(r.stops[0] - 0.3) < 1e-6 && r.stops[1] === 0
-      && r.bridge.length === 1 && r.bridge[0] !== 'none' && r.dots.every((x) => x === '3.5px') && r.end && !r.end.shown,
-      JSON.stringify(r));
-  } else {
-    check('Arkiv: drawn at the host’s width', r.vb.startsWith('0 0 800 '), r.vb);
-    check('Arkiv: the area is a flat 10% wash', r.stops.length === 2 && r.stops.every((o) => Math.abs(o - 0.1) < 1e-6),
-      JSON.stringify(r.stops));
-    check('Arkiv: a gap is a gap — no bridge across the hole', r.bridge.length === 1 && r.bridge[0] === 'none',
-      JSON.stringify(r.bridge));
-    check('Arkiv: markers are r 4', r.dots.length >= 1 && r.dots.every((x) => x === '4px'), JSON.stringify(r.dots));
-    check('Arkiv: the endpoint carries its value, inside the drawing', r.end && r.end.shown && r.end.text === '19 trips'
-      && r.end.inside, JSON.stringify(r.end));
-  }
-  check(`${skin}: lines stay 2px with round joins`, r.line.length === 2 && r.line.every(([w, j]) => w === '2' && j === 'round'),
+  check('Arkiv: drawn at the host’s width', r.vb.startsWith('0 0 800 '), r.vb);
+  check('Arkiv: the area is a flat 10% wash', r.stops.length === 2 && r.stops.every((o) => Math.abs(o - 0.1) < 1e-6),
+    JSON.stringify(r.stops));
+  check('Arkiv: a gap is a gap — no bridge across the hole', r.bridge.length === 1 && r.bridge[0] === 'none',
+    JSON.stringify(r.bridge));
+  check('Arkiv: markers are r 4', r.dots.length >= 1 && r.dots.every((x) => x === '4px'), JSON.stringify(r.dots));
+  check('Arkiv: the endpoint carries its value, inside the drawing', r.end && r.end.shown && r.end.text === '19 trips'
+    && r.end.inside, JSON.stringify(r.end));
+  check('arkiv: lines stay 2px with round joins', r.line.length === 2 && r.line.every(([w, j]) => w === '2' && j === 'round'),
     JSON.stringify(r.line));
   await ctx.close();
 }
@@ -430,39 +413,32 @@ const hbRows = [{ label: 'Uber', n: 50 }, { label: 'Earnings', n: 30 }, { label:
   { label: 'A long value', n: 123456789.5 }];
 const hbPlat = [{ label: 'Bolt · Comfort', plat: 'bolt', n: 9 }, { label: 'Something else', n: 4 }];
 const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
-for (const skin of ['classic', 'arkiv']) {
-  const { ctx, page } = await open(skin);
+/* The old skin's three here (the --b400 fill and --s2 deduction on the old
+   track, no gutter marker, its legend) are deleted: the Classic screen was
+   removed (2026-12-25). */
+{
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(HB, [hbRows, false]);
   const p = await page.evaluate(HB, [hbPlat, true]);
   const [uber, earn, cash] = r.rows;
-  if (skin === 'classic') {
-    check('old skin: the default fill is --b400 and a deduction --s2, on the old track, as before',
-      earn.fill === rgb('#6699bd') && cash.fill === rgb('#c2683a') && earn.track !== 'rgba(0, 0, 0, 0)'
-      && Math.round(earn.trackH) === 15, JSON.stringify([earn, cash]));
-    check('old skin: no gutter marker is shown', [...r.rows, ...p.rows].every((x) => !x.mark || !x.mark.shown),
-      JSON.stringify(r.rows.map((x) => x.mark)));
-    check('old skin: the default legend still matches its bars', r.legend[0] === earn.fill && r.legend[1] === cash.fill,
-      JSON.stringify(r.legend));
-  } else {
-    check('Arkiv: the default fill is INK', earn.fill === rgb(T.NEUTRAL.ink), earn.fill);
-    check('Arkiv: a deduction is GREY, with its − sign', cash.fill === rgb(T.NEUTRAL.grey) && /^−/.test(cash.v),
-      JSON.stringify(cash));
-    check('Arkiv: no track ground, a bar at most 14px', earn.track === 'rgba(0, 0, 0, 0)' && earn.trackH <= 14,
-      JSON.stringify([earn.track, earn.trackH]));
-    check('Arkiv: the data end is rounded 4px — the right end, or the left for a deduction',
-      earn.radius === '0px 4px 4px 0px' && cash.radius === '4px 0px 0px 4px', JSON.stringify([earn.radius, cash.radius]));
-    check('Arkiv: a row labelled with a channel carries that channel’s 3px gutter marker',
-      uber.mark && uber.mark.shown && uber.mark.bg === rgb(T.CHANNEL.uber) && uber.mark.w === 3 && uber.kLeft >= 10,
-      JSON.stringify(uber));
-    check('Arkiv: …so does a row coloured by channel, and a row that is no channel has none',
-      p.rows[0].mark?.shown && p.rows[0].mark.bg === rgb(T.CHANNEL.bolt) && !p.rows[1].mark && !earn.mark,
-      JSON.stringify(p.rows));
-    check('Arkiv: the label stays ink — text never wears the channel', uber.kColor === rgb(T.NEUTRAL.ink), uber.kColor);
-    check('Arkiv: every row’s track is one width, however wide its value, so bar lengths compare',
-      new Set(r.rows.map((x) => x.trackBox.join())).size === 1, JSON.stringify(r.rows.map((x) => x.trackBox)));
-    check('Arkiv: the default legend matches its bars (ink added, grey deducted)',
-      r.legend[0] === earn.fill && r.legend[1] === cash.fill, JSON.stringify(r.legend));
-  }
+  check('Arkiv: the default fill is INK', earn.fill === rgb(T.NEUTRAL.ink), earn.fill);
+  check('Arkiv: a deduction is GREY, with its − sign', cash.fill === rgb(T.NEUTRAL.grey) && /^−/.test(cash.v),
+    JSON.stringify(cash));
+  check('Arkiv: no track ground, a bar at most 14px', earn.track === 'rgba(0, 0, 0, 0)' && earn.trackH <= 14,
+    JSON.stringify([earn.track, earn.trackH]));
+  check('Arkiv: the data end is rounded 4px — the right end, or the left for a deduction',
+    earn.radius === '0px 4px 4px 0px' && cash.radius === '4px 0px 0px 4px', JSON.stringify([earn.radius, cash.radius]));
+  check('Arkiv: a row labelled with a channel carries that channel’s 3px gutter marker',
+    uber.mark && uber.mark.shown && uber.mark.bg === rgb(T.CHANNEL.uber) && uber.mark.w === 3 && uber.kLeft >= 10,
+    JSON.stringify(uber));
+  check('Arkiv: …so does a row coloured by channel, and a row that is no channel has none',
+    p.rows[0].mark?.shown && p.rows[0].mark.bg === rgb(T.CHANNEL.bolt) && !p.rows[1].mark && !earn.mark,
+    JSON.stringify(p.rows));
+  check('Arkiv: the label stays ink — text never wears the channel', uber.kColor === rgb(T.NEUTRAL.ink), uber.kColor);
+  check('Arkiv: every row’s track is one width, however wide its value, so bar lengths compare',
+    new Set(r.rows.map((x) => x.trackBox.join())).size === 1, JSON.stringify(r.rows.map((x) => x.trackBox)));
+  check('Arkiv: the default legend matches its bars (ink added, grey deducted)',
+    r.legend[0] === earn.fill && r.legend[1] === cash.fill, JSON.stringify(r.legend));
   await ctx.close();
 }
 /* Every caller that drew the default bars under its own key named --b400
@@ -508,7 +484,8 @@ const chans = [{ label: 'FMS telematics', n: 611 }, { label: 'Uber', n: 487 }, {
 const kinds = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'].map((label, i) => ({ label, n: 60 - i * 8 }));
 const nineKinds = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((label, i) => ({ label, n: 90 - i * 9 }));
 const D = {};
-for (const skin of ['classic', 'arkiv']) {
+{
+  const skin = 'arkiv';
   const { ctx, page } = await open(skin);
   D[skin] = {
     chans: await page.evaluate(DN, [chans, {}]),
@@ -521,13 +498,11 @@ for (const skin of ['classic', 'arkiv']) {
   await ctx.close();
 }
 {
-  const c = D.classic, a = D.arkiv;
-  const S_OLD = ['#2f6f9f', '#c2683a', '#2f8f6f', '#4a4e8c', '#8a6a12'].map(rgb);
-  check('old skin: a channel donut with no colorFor still paints the five --s slots it painted, by position',
-    JSON.stringify(c.chans.arcs.map((x) => x.fill)) === JSON.stringify(S_OLD), JSON.stringify(c.chans.arcs));
-  check('old skin: …through the new names (a slot, with the channel asked for by name first)',
-    c.chans.arcs[1].attr === 'var(--chan-uber, var(--cat-2))' && c.kinds.arcs[0].attr === 'var(--cat-1)',
-    JSON.stringify([c.chans.arcs[1].attr, c.kinds.arcs[0].attr]));
+  /* The old skin's checks here (the five --s slots by position, the grey
+     "Other" ring of nine, "the old skin never measures", its slot for an
+     unmapped channel) are deleted, and the checks that held both skins keep
+     their Arkiv half: the Classic screen was removed (2026-12-25). */
+  const a = D.arkiv;
   const CH = ['fms', 'uber', 'bolt', 'hotel', 'yango'].map((k) => rgb(T.CHANNEL[k]));
   check('Arkiv: the same donut paints each channel in its identity, by NAME',
     JSON.stringify(a.chans.arcs.map((x) => x.fill)) === JSON.stringify(CH), JSON.stringify(a.chans.arcs.map((x) => x.fill)));
@@ -539,9 +514,6 @@ for (const skin of ['classic', 'arkiv']) {
   check('Arkiv: …neighbours on the ring at least 20 apart in lightness, and the ring closes at least 10 apart',
     kl.every((l, i) => Math.abs(l - kl[(i + 1) % kl.length]) >= 10) && kl.slice(1).every((l, i) => Math.abs(l - kl[i]) >= 20),
     JSON.stringify(kl.map((x) => x.toFixed(0))));
-  check('old skin: nine categories fold the tail into a grey "Other", never a slot colour',
-    c.nine.arcs.length === 8 && c.nine.arcs[7].attr === 'var(--grey)' && c.nine.keys[7].label === 'Other (2)'
-      && c.nine.form === 'ring', JSON.stringify(c.nine.keys));
   /* The reskin review's finding 2: under Arkiv, eight graphite slots on one
      axis repeat (slot 7 is slot 4) and slot 5 is 1.3 ΔE from the fold, so a
      nine-category ring would name nothing. It is drawn as labelled bars, the
@@ -552,14 +524,11 @@ for (const skin of ['classic', 'arkiv']) {
   check('Arkiv: six distinct categories stay a ring, and so do the channels and the unmapped pair',
     a.kinds.form === 'ring' && a.chans.form === 'ring' && a.unmapped.form === 'ring',
     JSON.stringify([a.kinds.form, a.chans.form, a.unmapped.form]));
-  check('the old skin never measures: every donut it draws is a ring',
-    [c.chans, c.kinds, c.nine, c.unmapped].every((x) => x.form === 'ring'));
-  check('Arkiv: a channel the caller could not map is unidentified grey; the old skin keeps its slot',
-    a.unmapped.arcs.find((x, i) => a.unmapped.keys[i].label === 'Careem').fill === rgb(T.NEUTRAL.grey)
-    && c.unmapped.arcs.find((x, i) => c.unmapped.keys[i].label === 'Careem').fill === rgb('#c2683a'),
-    JSON.stringify([a.unmapped, c.unmapped].map((x) => x.arcs)));
-  check('both skins: every key swatch is the colour of its arc', [c, a].every((x) =>
-    [x.chans, x.kinds, x.nine].every((d) => d.keys.every((k, i) => k.sw === d.arcs[i].fill))));
+  check('Arkiv: a channel the caller could not map is unidentified grey',
+    a.unmapped.arcs.find((x, i) => a.unmapped.keys[i].label === 'Careem').fill === rgb(T.NEUTRAL.grey),
+    JSON.stringify(a.unmapped.arcs));
+  check('every key swatch is the colour of its arc',
+    [a.chans, a.kinds, a.nine].every((d) => d.keys.every((k, i) => k.sw === d.arcs[i].fill)));
   const b = a.bars;
   check('as:"bars" draws ranked bars and no ring', !b.ring && b.rows.length === 6
     && b.rows.map((r) => r.label).join() === 'FMS telematics,Uber,Bolt,Hotel,Careem,Other (1)', JSON.stringify(b.rows));
@@ -571,8 +540,8 @@ for (const skin of ['classic', 'arkiv']) {
   check('Arkiv: …a channel row carries its marker, a row that is not a channel has none',
     b.rows.length === 6 && b.rows.slice(0, 4).every((r) => r.mark) && !b.rows[4].mark && !b.rows[5].mark,
     JSON.stringify(b.rows.map((r) => r.mark)));
-  check('as:"bar100" draws one 100% bar with its key, and no ring', !a.bar100.ring && a.bar100.segs === 6
-    && !c.bar100.ring && c.bar100.segs === 6, JSON.stringify([a.bar100.segs, c.bar100.segs]));
+  check('as:"bar100" draws one 100% bar with its key, and no ring', !a.bar100.ring && a.bar100.segs === 6,
+    JSON.stringify(a.bar100.segs));
 }
 
 /* ── 5b · the ring in the dark, and the live map's stale pin ───────────────
@@ -610,24 +579,21 @@ const PINS = async () => {
   return { p, grey: css('--grey'), ring: css('--pin-ring'), b300: css('--b300'), outline: css('--abs-outline'),
     fmsMoving: css('--c-fms-available'), ink: css('--ink') };
 };
-for (const skin of ['classic', 'arkiv']) {
-  const { ctx, page } = await open(skin);
+/* "old skin: a stale pin keeps its faded fill and its white ring" —
+   deleted: the Classic screen was removed (2026-12-25). */
+{
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(PINS);
   const [stale, moving] = r.p;
-  if (skin === 'arkiv') {
-    /* The page contract's #map (P72, plan §4): a stale pin is the ABSENCE
-       outline, hollow; a moving pin with no seat reading is its feed's moving
-       step (FMS here), filled, with a dashed ink ring — no longer the graphite
-       --b300, which is what made a stale fill and it indistinguishable in the
-       first place. */
-    check('Arkiv: a stale pin is a hollow ring in the absence outline',
-      stale && stale.fillOpacity === '0' && stale.stroke === r.outline, JSON.stringify(r));
-    check('Arkiv: …while "moving, no seat reading" stays a filled pin — its feed\'s moving step, a dashed ink ring', moving && moving.fillOpacity === '0.95'
-      && moving.fill === r.fmsMoving && moving.stroke === r.ink && !!moving.dash, JSON.stringify([moving, r.fmsMoving]));
-  } else {
-    check('old skin: a stale pin keeps its faded fill and its white ring, as production draws it',
-      stale && stale.fillOpacity === '0.45' && stale.stroke === r.ring && r.ring === '#ffffff', JSON.stringify(r));
-  }
+  /* The page contract's #map (P72, plan §4): a stale pin is the ABSENCE
+     outline, hollow; a moving pin with no seat reading is its feed's moving
+     step (FMS here), filled, with a dashed ink ring — no longer the graphite
+     --b300, which is what made a stale fill and it indistinguishable in the
+     first place. */
+  check('Arkiv: a stale pin is a hollow ring in the absence outline',
+    stale && stale.fillOpacity === '0' && stale.stroke === r.outline, JSON.stringify(r));
+  check('Arkiv: …while "moving, no seat reading" stays a filled pin — its feed\'s moving step, a dashed ink ring', moving && moving.fillOpacity === '0.95'
+    && moving.fill === r.fmsMoving && moving.stroke === r.ink && !!moving.dash, JSON.stringify([moving, r.fmsMoving]));
   await ctx.close();
 }
 {
@@ -661,17 +627,15 @@ const hmRows = [{ dow: 1, h: 8, trips: 60 }, ...[0, 1, 2, 3, 4, 5].map((k) => ({
   { dow: 3, h: 3, trips: 0 }];
 const at = (d, h) => d * 24 + h;
 const H6 = {};
-for (const [skin, scheme] of [['classic', 'light'], ['arkiv', 'light'], ['arkiv', 'dark']]) {
+for (const [skin, scheme] of [['arkiv', 'light'], ['arkiv', 'dark']]) {
   const { ctx, page } = await open(skin, { scheme });
   H6[`${skin}-${scheme}`] = await page.evaluate(HM, [hmRows]);
   await ctx.close();
 }
 {
-  const c = H6['classic-light'], a = H6['arkiv-light'], k = H6['arkiv-dark'];
-  check('old skin: the blue ramp, a zero and an unrecorded hour drawn alike, the old key, the 760 box',
-    c.vb === '0 0 760 208' && c.cells[at(1, 8)].fill === 'var(--b700)' && c.cells[at(3, 3)].fill === 'var(--surface-2)'
-    && c.cells[at(0, 0)].fill === 'var(--surface-2)' && c.cells[at(0, 0)].stroke === 'var(--rule)'
-    && c.swatches === 8 && /none/.test(c.text), JSON.stringify([c.vb, c.cells[at(1, 8)], c.cells[at(3, 3)], c.swatches]));
+  /* "old skin: the blue ramp, a zero and an unrecorded hour drawn alike…" —
+     deleted: the Classic screen was removed (2026-12-25). */
+  const a = H6['arkiv-light'], k = H6['arkiv-dark'];
   check('Arkiv: drawn at the host’s width', a.vb === '0 0 1000 208', a.vb);
   const tue = [0, 1, 2, 3, 4, 5].map((q) => a.cells[at(2, 10 + q)].fill);
   check('Arkiv: graphite, --seq-0 … --seq-5 as sequentialIndex picks, the busiest hour the darkest step',
@@ -756,26 +720,24 @@ const STEEP = async ([w]) => {
   const slope = ((y1 - y2) / pxPerAed) / ((x2 - x1) / pxPerKm); // screen y runs down
   return { slope: Math.round(slope * 100) / 100, topY: Math.min(...[...svg.querySelectorAll('.gl')].map((g) => +g.getAttribute('y1'))), y2 };
 };
-for (const skin of ['classic', 'arkiv']) {
+{
+  const skin = 'arkiv';
   const { ctx, page } = await open(skin);
   const st = await page.evaluate(STEEP, [860]);
   check(`${skin}: a reference line steeper than the box keeps its slope and ends on the top edge`,
     st.slope === 5 && Math.abs(st.y2 - st.topY) < 0.5, JSON.stringify(st));
   await ctx.close();
 }
-for (const skin of ['classic', 'arkiv']) {
-  const { ctx, page } = await open(skin);
+/* "old skin: the 720 × 280 box, 60% dots in a 1.5px ring, a dashed
+   reference line" — deleted: the Classic screen was removed (2026-12-25). */
+{
+  const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(SC, [860]);
-  if (skin === 'classic') {
-    check('old skin: the 720 × 280 box, 60% dots in a 1.5px ring, a dashed reference line',
-      r.vb === '0 0 720 280' && r.dots.every((d) => d.op === '0.6' && d.sw === '1.5px') && r.ref === '4px, 3px', JSON.stringify(r));
-  } else {
-    check('Arkiv: drawn at the host’s width', r.vb.startsWith('0 0 860 '), r.vb);
-    check('Arkiv: every marker solid, r ≥ 4, inside a 2px surface ring',
-      r.dots.length === 12 && r.dots.every((d) => d.op === '1' && d.sw === '2px' && d.r >= 4), JSON.stringify(r.dots[0]));
-    check('Arkiv: the reference line is solid', r.ref === 'none', r.ref);
-    check('Arkiv: every label, the rotated y label included, inside the drawing', r.inside, JSON.stringify(r.out));
-  }
+  check('Arkiv: drawn at the host’s width', r.vb.startsWith('0 0 860 '), r.vb);
+  check('Arkiv: every marker solid, r ≥ 4, inside a 2px surface ring',
+    r.dots.length === 12 && r.dots.every((d) => d.op === '1' && d.sw === '2px' && d.r >= 4), JSON.stringify(r.dots[0]));
+  check('Arkiv: the reference line is solid', r.ref === 'none', r.ref);
+  check('Arkiv: every label, the rotated y label included, inside the drawing', r.inside, JSON.stringify(r.out));
   await ctx.close();
 }
 /* #unit/assets told the reader to look "well below that line" over a scatter
@@ -805,17 +767,16 @@ const toHex = (c) => '#' + c.match(/\d+/g).slice(0, 3).map((x) => (+x).toString(
 const outcome = [{ label: 'Completed', n: 700 }, { label: 'Did not complete', n: 220 }, { label: 'Other / not reported', n: 80 }];
 const byChan = [{ label: 'Uber', n: 800 }, { label: 'Bolt', n: 150 }, { label: 'Hotel', n: 50 }];
 const SBR = {};
-for (const [skin, scheme] of [['classic', 'light'], ['arkiv', 'light'], ['arkiv', 'dark']]) {
+for (const [skin, scheme] of [['arkiv', 'light'], ['arkiv', 'dark']]) {
   const { ctx, page } = await open(skin, { scheme });
   SBR[`${skin}-${scheme}`] = { out: await page.evaluate(SB, [outcome, 640]), ch: await page.evaluate(SB, [byChan, 640]) };
   await ctx.close();
 }
 {
-  const c = SBR['classic-light'], a = SBR['arkiv-light'], d = SBR['arkiv-dark'];
-  check('old skin: the 400 × 30 box, hairline strokes, the rx-5 clip, the --s slots, 14px paper labels',
-    c.out.vb === '0 0 400 30' && c.out.segs.every((x) => x.stroke === 'var(--surface)') && c.out.clip.rx === '5'
-    && JSON.stringify(c.out.segs.map((x) => x.fill)) === JSON.stringify(['#2f6f9f', '#c2683a', '#2f8f6f'].map(rgb))
-    && c.out.labels.every((l) => l.size === '14px' && l.fill === rgb('#fbfaf7')), JSON.stringify(c.out));
+  /* "old skin: the 400 × 30 box, hairline strokes, the rx-5 clip…" —
+     deleted, and the key-swatch check below keeps its Arkiv half: the
+     Classic screen was removed (2026-12-25). */
+  const a = SBR['arkiv-light'], d = SBR['arkiv-dark'];
   check('Arkiv: drawn 24px tall at the host’s width', a.out.vb === '0 0 640 24', a.out.vb);
   const gapsA = a.out.segs.slice(1).map((x, i) => +(x.x - (a.out.segs[i].x + a.out.segs[i].w)).toFixed(3));
   check('Arkiv: a 2px surface gap between segments, and no stroke around any',
@@ -837,8 +798,8 @@ for (const [skin, scheme] of [['classic', 'light'], ['arkiv', 'light'], ['arkiv'
       pairs.length >= 4 && pairs.every((q) => q >= 4.5) && [r.out, r.ch].every((x) => x.labels.every((l) => l.size !== '14px')),
       JSON.stringify(pairs.map((q) => q.toFixed(2))));
   }
-  check('both skins: every key swatch is the colour of its segment',
-    [c, a, d].every((r) => [r.out, r.ch].every((x) => x.keys.every((k, i) => k === x.segs[i].fill))));
+  check('light and dark: every key swatch is the colour of its segment',
+    [a, d].every((r) => [r.out, r.ch].every((x) => x.keys.every((k, i) => k === x.segs[i].fill))));
 }
 
 /* The shift track's online layer (#driver/activity): app.css paints the bar
@@ -852,11 +813,14 @@ for (const [skin, scheme] of [['classic', 'light'], ['arkiv', 'light'], ['arkiv'
 
 /* #forecast itself: the caption names the treatment the chart draws. */
 console.log('\n1b · #forecast says what it draws');
-for (const skin of ['classic', 'arkiv']) {
+/* "old skin: nothing is hatched, and the caption no longer says it is" —
+   deleted: the Classic screen was removed (2026-12-25). */
+{
+  const skin = 'arkiv';
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1200 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${skin} #forecast: ${String(e.message).slice(0, 160)}`));
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#forecast`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/?ui=desktop#forecast`, { waitUntil: 'networkidle' });
   await page.waitForSelector('#view [data-panel="fc-months"] table', { timeout: 30000 });
   const got = await page.evaluate(() => {
     const p = [...document.querySelectorAll('#view .panel')]
@@ -867,16 +831,11 @@ for (const skin of ['classic', 'arkiv']) {
       hatched: bars.filter((b) => /^url\(#/.test(b.getAttribute('fill') || '')).length, bars: bars.length,
       swProj: p.querySelectorAll('.legend .sw-proj').length };
   });
-  if (!got) { check(`${skin}: the observed-and-forecast panel is on the page`, false); continue; }
-  if (skin === 'classic') {
-    check('old skin: nothing is hatched, and the caption no longer says it is',
-      got.hatched === 0 && !/hatch/i.test(got.cap) && /forecast, in the colours the key names/.test(got.cap), got.cap);
-  } else {
-    check('Arkiv: the forecast bars are hatched, and the caption says so',
-      got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast\./.test(got.cap),
-      `${got.hatched} of ${got.bars} · ${got.cap}`);
-  }
-  check(`${skin}: the key marks the projected series`, got.swProj === 2, String(got.swProj));
+  check(`${skin}: the observed-and-forecast panel is on the page`, !!got);
+  check('Arkiv: the forecast bars are hatched, and the caption says so',
+    !!got && got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast\./.test(got.cap),
+    got ? `${got.hatched} of ${got.bars} · ${got.cap}` : 'no panel');
+  check(`${skin}: the key marks the projected series`, got?.swProj === 2, String(got?.swProj));
   await ctx.close();
 }
 
@@ -891,15 +850,18 @@ const capOf = async (page, route, re) => {
     return p ? p.querySelector('.cap')?.textContent || '' : null;
   }, re.source);
 };
-for (const skin of ['classic', 'arkiv']) {
+/* The old skin's three ("…is hatched", under "Trips per day") are deleted:
+   the Classic screen was removed (2026-12-25). */
+{
+  const skin = 'arkiv';
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1200 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${skin} pages: ${String(e.message).slice(0, 160)}`));
-  const word = skin === 'classic' ? 'hatched' : 'outlined';
+  const word = 'outlined';
   /* Under the skin #overview is built to the page contract (reskin STEP 3):
      its hero chart is "Bookings per day", whose caption names the same
-     treatment. Changed deliberately; the old skin keeps "Trips per day". */
-  const ov = await capOf(page, `skin=${skin}#overview`, skin === 'classic' ? /^Trips per/ : /^Bookings per/);
+     treatment. */
+  const ov = await capOf(page, `skin=${skin}#overview`, /^Bookings per/);
   check(`${skin}: #overview says a day nobody collected is ${word}`,
     new RegExp(`nobody collected is ${word}, not zero`).test(ov || ''), ov);
   const dm = await capOf(page, `skin=${skin}#demand`, /^Daily volume/);
@@ -910,7 +872,7 @@ for (const skin of ['classic', 'arkiv']) {
   await ctx.close();
 }
 
-check('no page error in either skin', errors.length === 0, errors.join(' | '));
+check('no page error', errors.length === 0, errors.join(' | '));
 await browser.close();
 srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -2,9 +2,10 @@
    ═══════════════════════════════════════════════════════════════════════════
    docs/UI-REDESIGN-PLAN.md §4 (Today), the operator's rulings (§1) and the
    house principle. For every converted page: the contract's shape under the
-   skin, its figures against the answer the page itself received, its absences
-   with their true reasons, and the old skin still building the old page
-   (byte for byte is test/arkiv_classic_frozen.test.mjs's job).
+   skin, its figures against the answer the page itself received, and its
+   absences with their true reasons. (The checks that the old skin still
+   built the old page went with the Classic screen, removed 2026-12-25, and
+   test/arkiv_classic_frozen.test.mjs with them.)
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
@@ -172,20 +173,9 @@ const PRICED = {
   check('…and the cancellation assumption is Not counted rather than "None open"', s.abs[3].fig === 'Not counted', JSON.stringify(s.abs[3]));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'insights');
-  const s = await shape(page);
-  const r = await page.evaluate(() => ({
-    list: document.querySelectorAll('#view .hbars > .insight-row').length,
-    pills: [...document.querySelectorAll('#view tbody .pill')].map((p) => p.textContent),
-  }));
-  check('the old skin keeps today\'s page: a kpiRow of five, no 00, no † band, no highlight',
-    s.first === 'kpis' && s.kpiRows === 1 && s.glance === 0 && s.abs.length === 0 && s.hl === 0, JSON.stringify(s));
-  check('…its two panels, the list in .hbars, the targets as pills', JSON.stringify(s.heads)
-    === JSON.stringify(['Ranked actions', 'What Uber is asking the fleet to fix']) && r.list === 7
-    && r.pills.join() === 'below target,below target,on target', JSON.stringify([s.heads, r]));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): the old skin's page is no
+   longer reachable (index.html stamps Arkiv on every load), so its check
+   went with it. */
 
 /* ══ #playbook ═════════════════════════════════════════════════════════════ */
 console.log('\n#playbook');
@@ -264,15 +254,9 @@ const pbRead = (page) => page.evaluate(() => {
     && /filed no journey in this window/.test(s.abs[3].why), JSON.stringify(s.abs[3]));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'playbook');
-  const s = await shape(page);
-  const r = await pbRead(page);
-  const claim = await page.evaluate(() => document.querySelector('#view .vdct-claim')?.textContent || '');
-  check('the old skin keeps today\'s page: a kpiRow, the red caveat note, its own verdict wording',
-    s.kpiRows === 1 && s.glance === 0 && s.abs.length === 0 && r.errNote && /worth AED .* a month/.test(claim), JSON.stringify([s.kpiRows, claim]));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): the old skin's page is no
+   longer reachable (index.html stamps Arkiv on every load), so its check
+   went with it. */
 
 /* ══ #compare ══════════════════════════════════════════════════════════════ */
 console.log('\n#compare');
@@ -358,14 +342,9 @@ console.log('\n#compare');
   check('#compare at 390: no sideways scroll', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'compare');
-  const s = await shape(page);
-  const cap = await page.evaluate(() => document.querySelector('#view').textContent);
-  check('the old skin keeps today\'s page: seven tiles with Change, no 00, no † band',
-    s.kpiRows === 1 && s.glance === 0 && s.abs.length === 0 && /Change/.test(cap), String(s.kpiRows));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): the old skin's page is no
+   longer reachable (index.html stamps Arkiv on every load), so its check
+   went with it. */
 
 /* ══ #analyst ══════════════════════════════════════════════════════════════ */
 console.log('\n#analyst');
@@ -461,13 +440,9 @@ const anRead = (page) => page.evaluate(() => {
   check('…a metric carried by one platform names it with its swatch, not coloured text', JSON.stringify(sw) === '[2,1]', JSON.stringify(sw));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'analyst');
-  const s = await shape(page); const r = await anRead(page);
-  check('the old skin keeps today\'s page: a kpiRow of five, toned cards, no 00', s.kpiRows === 1 && s.glance === 0
-    && r.toned > 0 && r.chips.length === 0, JSON.stringify([s.kpiRows, r.toned]));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): the old skin's page is no
+   longer reachable (index.html stamps Arkiv on every load), so its check
+   went with it. */
 
 /* ══ #action ═══════════════════════════════════════════════════════════════ */
 console.log('\n#action');
@@ -523,11 +498,8 @@ console.log('\n#action');
   check('a finding that is not open says so, as before', /no longer open/.test(t), t.slice(0, 120));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'action/idle_vehicle/L46207');
-  const s = await shape(page);
-  check('the old skin keeps today\'s page: a kpiRow, no 00, no † band', s.kpiRows === 1 && s.glance === 0 && s.abs.length === 0);
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): the old skin's page is no
+   longer reachable (index.html stamps Arkiv on every load), so its check
+   went with it. */
 
 await done();

@@ -25,6 +25,7 @@ import { el, esc, panel, loading, note, kpiRow, tableFrom, money, contract, glan
 import { q, windowLabel, href, personAddr } from './data.js';
 import { canOpenView, confirmIdentity } from './access.js';
 import { NEUTRAL } from './tokens.js';
+import { T } from './terms.js';
 import { entryForm } from './entry_form.js';
 import { loadPeople, recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 
@@ -161,9 +162,9 @@ export async function renderWhere(root) {
   /* ── 00 ─────────────────────────────────────────────────────────── */
   const TILES = [
     top.earned == null
-      ? { label: 'Earned', value: null, na: top.earned_absent_reason || 'not measured for these dates', hero: true, who: false }
-      : { label: 'Earned', value: money(top.earned), hero: true, who: false, key: 'where-earned',
-        sub: `riders paid ${money(top.riders_paid)}, less fees ${money(Math.abs(top.fees || 0))}, plus tips, tolls and refunds ${money(top.adjustments || 0)}` },
+      ? { label: T.NET_REVENUE, value: null, na: top.earned_absent_reason || 'not measured for these dates', hero: true, who: false }
+      : { label: T.NET_REVENUE, value: money(top.earned), hero: true, who: false, key: 'where-earned',
+        sub: `${T.GROSS_REVENUE} ${money(top.riders_paid)}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(top.fees || 0))}, plus tips, tolls and refunds ${money(top.adjustments || 0)}` },
     ...['bank', 'office', 'drivers', 'owed_platforms', 'owed_hotels', 'unexplained'].map((k) => placeTile(P[k])).filter(Boolean),
   ];
   const reasons = Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na]));
@@ -178,7 +179,7 @@ export async function renderWhere(root) {
   if (d.check?.unexplained != null) {
     const parts = (d.places || []).filter((p) => p.key !== 'unexplained').map((p) => `<b class="num">${esc(p.value == null ? '—' : money(p.value))}</b>`);
     checkLine.innerHTML = `Check: ${parts.join(' + ')} + unexplained <b class="num">${esc(money(d.check.unexplained))}</b>`
-      + ` = <b class="num">${esc(money(d.check.earned))}</b> earned`
+      + ` = <b class="num">${esc(money(d.check.earned))}</b> ${T.NET_REVENUE}`
       + (d.check.cash_advanced ? ` + <b class="num">${esc(money(d.check.cash_advanced))}</b> cash advanced` : '');
   } else {
     checkLine.textContent = `No check line: ${top.earned_absent_reason || 'what was earned is not measured for these dates'}.`;
@@ -196,18 +197,18 @@ export async function renderWhere(root) {
   } else if (d.flags_note) root.append(el('p', 'cap dim where-flags-note', esc(d.flags_note)));
 
   /* ── 01 From riders to earned ───────────────────────────────────── */
-  const p1 = panel('From riders to earned, by platform', 'Each platform on its own terms: what riders paid, what it kept, what it passed on', 'where-top');
+  const p1 = panel(`From ${T.GROSS_REVENUE} to ${T.NET_REVENUE}, by platform`, 'Each platform on its own terms: what riders paid, what it kept, what it passed on', 'where-top');
   p1.body.append(tableFrom((top.by_platform || []).map((b) => ({ ...b, name: PLATFORM[b.platform] || b.platform })), [
     { label: 'Platform', key: 'name' },
-    { label: 'Riders paid', key: 'riders_paid', num: true, render: (r) => aed(r.riders_paid) },
-    { label: 'Fee or commission', key: 'fee', num: true, render: (r) => (r.fee == null ? `<span class="dim">${esc(r.absent_reason || 'not measured')}</span>` : aed(r.fee)) },
+    { label: T.GROSS_REVENUE, key: 'riders_paid', num: true, render: (r) => aed(r.riders_paid) },
+    { label: T.PLATFORM_COMMISSION, key: 'fee', num: true, render: (r) => (r.fee == null ? `<span class="dim">${esc(r.absent_reason || 'not measured')}</span>` : aed(r.fee)) },
     /* Tips, tolls and Uber's refunds, each its own column (the operator,
        2026-12-24). — is a platform that does not file the line, with the
        reason under the table; never a nought nobody measured. */
     { label: 'Tips', key: 'tips', num: true, render: (r) => (r.tips == null ? '—' : `${r.tips_tolls_at_least_reason ? 'at least ' : ''}${aed(r.tips)}`) },
     { label: 'Tolls (Salik)', key: 'tolls', num: true, render: (r) => (r.tolls == null ? (r.platform === 'uber' && r.refunds != null ? 'in refunds' : '—') : `${r.tips_tolls_at_least_reason ? 'at least ' : ''}${aed(r.tolls)}`) },
     { label: 'Refunds and expenses', key: 'refunds', num: true, render: (r) => (r.refunds == null ? '' : aed(r.refunds)) },
-    { label: 'Earned', key: 'earned', num: true, render: (r) => (r.earned == null ? '—' : `<b>${esc(money(r.earned))}</b>`) },
+    { label: T.NET_REVENUE, key: 'earned', num: true, render: (r) => (r.earned == null ? '—' : `<b>${esc(money(r.earned))}</b>`) },
   ], { compact: true }));
   /* How each is measured, under the table rather than as a column: a column
      of sentences made every row a paragraph tall at phone width. */

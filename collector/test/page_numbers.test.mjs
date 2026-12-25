@@ -104,12 +104,21 @@ check('…and the vehicles tile likewise',
    publishes none, so a money tile fed from it describes the hotel channel and
    calls it the fleet. The tile must be the ACCOUNTED figure — fares plus
    platform payouts — not the fares alone. */
-const moneyTile = tile(/^Net earnings/i);
-check('the money tile is money IN, not the fares alone',
-  near(moneyTile, Math.round(+api.accounted)), `${moneyTile} vs accounted ${api.accounted}`);
-check('…and is therefore NOT the fares figure',
-  !near(moneyTile, Math.round(+api.revenue)) || +api.revenue === +api.accounted,
-  `${moneyTile} vs fares ${api.revenue}`);
+/* REV1 (docs/REVAMP-PLAN.md, 2026-12-25): the money tile is Net Revenue,
+   the Income Statement's figure — Gross Revenue less every platform's
+   commission, plus tips, tolls and refunds — not the mixed-basis accounted
+   total it used to be. Absent (no number) when the statement cannot measure
+   it, never the mixed figure in its place. */
+const inc = (await get('/api/finance/income-statement?from=2026-08-01&to=2026-08-31')).body;
+const moneyTile = tile(/^Net Revenue/i);
+check('the money tile is Net Revenue, the Income Statement\u2019s figure',
+  tiles.some((t) => /^Net Revenue/i.test(t.l))
+    && (inc.net_revenue == null ? moneyTile == null : near(moneyTile, Math.round(+inc.net_revenue))),
+  `${moneyTile} vs net_revenue ${inc.net_revenue} (${inc.net_revenue_absent_reason || ''})`);
+check('…and is NOT the fares alone, nor the mixed-basis accounted total',
+  moneyTile == null || ((!near(moneyTile, Math.round(+api.revenue)) || +api.revenue === +inc.net_revenue)
+    && (!near(moneyTile, Math.round(+api.accounted)) || +api.accounted === +inc.net_revenue)),
+  `${moneyTile} vs fares ${api.revenue}, accounted ${api.accounted}`);
 
 /* The fixture has a telematics feed in it deliberately: an FMS row is the
    same physical car moving, not a booking, and adding it to demand

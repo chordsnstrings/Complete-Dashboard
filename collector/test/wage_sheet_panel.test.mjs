@@ -7,8 +7,12 @@
    where the table starts, period, company line, fleet, rows — or refused with
    its reason; a request refused outright (too large, not a workbook) shows
    that reason rather than an empty table; the reply's own "nothing was
-   stored" sentence is on the page; and the old skin, held byte for byte by
-   arkiv_classic_frozen, does not grow the panel.
+   stored" sentence is on the page.
+
+   The Classic screen was removed (2026-12-25): the check that the old skin,
+   held byte for byte by arkiv_classic_frozen, did not grow the panel went
+   with it — there is no second skin left to stay out of, and that suite is
+   deleted.
 
    The answer the panel draws is the REAL classifier's: built here by running
    src/salary/preview.js over the same synthetic workbook the page uploads,
@@ -17,7 +21,7 @@
 
    REVERSION, proved 2026-11-12: api/public/salary.js without the panel
    (the base file swapped in, restored byte for byte) — every check but the
-   old-skin one fails. */
+   old-skin one failed, and that one is gone with the Classic screen. */
 import { harness } from './arkiv_pages.mjs';
 import { Workbook } from '../src/xlsx_write.js';
 import { previewWorkbook } from '../src/salary/preview.js';
@@ -85,10 +89,4 @@ const panelText = (page) => page.evaluate((sel) => document.querySelector(sel)?.
     (await panelText(page)).includes('could not be read as an .xlsx workbook') && !(await page.$(`${PANEL} table`)));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'salary');
-  check('the old skin does not grow the panel (held byte for byte)', !(await page.$(PANEL)));
-  await ctx.close();
-}
-
 await done();

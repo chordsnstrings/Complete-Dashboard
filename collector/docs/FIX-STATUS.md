@@ -9039,4 +9039,113 @@ closes to the fils). Reverts: no Bolt tips read fails 4; tips not owed by the pl
 fails 1; the Tolls tile removed breaks earn_glance. earn_glance 41/0, driver_empty_window_page 69/0, arkiv_people
 driver-earnings 20/0, where_page 26/0, driver_money_tab 60/0, mockapi 10/0.
 
+**Deployed 2026-12-24 15:50 UTC** (5cd6add, PR 100; /api/health commit 5cd6add). On production, last 4 weeks: Uber tips
+AED 7,320.95 (tolls in refunds and expenses, AED 41,267.86, said so); Bolt tips AED 21.00 and tolls AED 313.00, "at
+least" — 341 of 486 Bolt trips are Ecosine's, outside the order feed; Yango tips AED 16.75, tolls AED 151.20; hotel
+absent with its reason. Per driver: a hotel driver absent with the reason; an Uber driver AED 26.14 / 21.60; an
+Ecosine Bolt account "none of these 5 Bolt trips is in Bolt's order feed"; an Egari Bolt driver AED 0.00 / 30.50; a
+Yango driver AED 4.00 / 35.70. Screenshot of a mixed driver's Earnings tab: Tips and Tolls (Salik) apart, Tip rate in
+the work row, and the row closes on Earned (13,375.33 − 3,176.52 + 87.09 + 62.70 = 10,348.60).
+
+## REV1 – Net Revenue computed once, the Income Statement, one money vocabulary (2026-12-25)
+
+**Asked:** the operator: "Net Revenue and income statement. Let's make all numbers name the same. Create a
+comprehensive plan to revamp the app as well with changes in UX and UI." The plan is docs/REVAMP-PLAN.md (R1–R9,
+decisions RD1–RD6); this entry is R1.
+
+**The defect.** The UI audit of 2026-12-24 (AUDIT.md) found the fleet's revenue after commission under eight names
+and five values, the headline "Net earnings" (`fleetIncome().accounted`) mixed-basis — Uber after its fee beside
+Bolt, Yango and the hotel before commission — and no page answering "did we make money?".
+
+**Built (on branch, NOT deployed):**
+- `whereStatement()` (api/where_money_routes.js): the fleet statement as one function; Where the money is and the
+  Income Statement both call it, so Net Revenue is one figure by construction (`topOnly` skips the cash places).
+- `GET /api/finance/income-statement`: Gross Revenue, Platform Commission (Uber's with its VAT parts), Tips, Tolls,
+  Refunds & Adjustments, Net Revenue, by platform and in total; Cost of Revenue — Charging cost (PowerDrive
+  sessions with energy, EXCLUDING VAT per RD1, the inclusive figure beside it; "at most", not split by who paid,
+  RD2; absent under a platform or fleet filter), Driver pay (driver_ledger salary, absent while none is recorded,
+  RD3), Salik paid (absent, no feed); Net Revenue after charging cost (the measurable subtotal, "at least"); Gross
+  Profit absent naming every cost not measured. Cacheable: the cache version now moves on a ledger write
+  (api/cache.js VERSION_SQL `d`), so a salary entry shows at once. Access: subject REV, carries PAY and REV.
+- **Finance › Income Statement** (api/public/income.js), Finance's first page: Net Revenue the hero; the statement
+  with a column per platform and a total, every absent line with its reason; Cost of Revenue and Gross Profit; the
+  bridge to Where the money is.
+- `api/public/terms.js`: the money terms and their one-line definitions. Where the money is, the driver Earnings tab
+  (glance, check line) and Money tab (statement, check line) import their labels: Gross Revenue, Platform Commission,
+  Tips, Tolls (Salik), Net Revenue — Earned, Riders paid and Platform fees are retired there.
+- Fleet activity (both skins) leads with **Net Revenue** from the Income Statement (no delta: the compare endpoint's
+  money change is on the mixed basis) and says Net Revenue in its summary; Money in and out leads with Net Revenue and
+  names its own total **Mixed-basis revenue** (its halves and its daily line add up to that and nothing else).
+  app.js writes the names out: it may not import another module on the first screen.
+
+**Not yet (R2 and later, pinned in test/terms.test.mjs):** per-driver and per-car figures still read "Net earnings"
+(driver Overview money tile, Drivers, Top/Low performers, Vehicles, Money per car and driver, the day page, the
+phone). The header strip moves in R4 with the phone's Today cell (test/today_band.test.mjs holds them together);
+the phone waits on RD6.
+
+**Proved:** where_money 142/0 (the Income Statement's Net Revenue is Where the money is's to the fils, by platform
+too; charging, driver pay, Salik paid each a value or absent with the true reason; Gross Profit absent naming every
+missing cost; a fleet filter). test/income_page.test.mjs (new) 15/0 in a browser: Finance opens on it, the statement
+order, a column per platform, the cost lines, no retired label, classic, 390 px. test/terms.test.mjs (new) 25/0, and
+putting "Earned" back on Where the money is fails it.
+
 **Not deployed.**
+
+## CLS – The Classic screen removed (2026-12-25)
+
+**Asked:** the operator, 2026-12-25: "Remove classic screen".
+
+**Built (on branch, NOT deployed), step 1 — Classic unreachable:**
+- `api/public/index.html` stamps `data-skin="arkiv"` for every reader before the first paint and removes the stored
+  `fleet.skin` / `fleet.skin.phone`; `?skin=` is no longer read.
+- The account page's Look panel is gone (`api/public/account.js`), and with it `setLook` and `inChosenLook`
+  (`api/public/access.js`) and the reload app.js made into an account's chosen look.
+- `POST /api/auth/prefs` (api/access/routes.js) drops a stored look and keeps none.
+- Deleted: test/arkiv_classic_frozen.test.mjs, test/phone_classic.test.mjs and their recordings
+  (test/fixtures/arkiv_classic_frozen.json, phone_classic_dom.json.gz); CI's allowed failures lose
+  arkiv_classic_frozen. The phone harness defaults to Arkiv. Tests that compared a page with its Classic rendering
+  compare with the API answer.
+- test/access_pages.test.mjs part 13: Arkiv with Classic stored AND asked for in the address; the stored choice
+  forgotten; no switch on the account page; a request to keep Classic keeps nothing.
+
+- 40 browser suites moved off Classic (three parallel agents, disjoint files): "old skin" checks deleted; checks that
+  had become Arkiv-against-Arkiv self-comparisons (the "Classic" page was Arkiv) re-anchored on the API answer the
+  page was sent (arkiv_finance, arkiv_money, phone_arkiv's Latest booking and hand-in); arkiv_skin rewritten to the
+  new pre-paint script (11 rewritten checks fail on the old code); charging_page, compliance_person and policy_ui
+  read Arkiv's 00 band (they had crashed reading Classic-only panels).
+- **A figure Classic alone still printed, put back:** Compliance folds "Drivers who cannot legally work" into its
+  verdict on Arkiv and dropped the tile's sub-line, so "N expired licence records" was printed nowhere once Classic
+  went. app.js keeps a folded tile's sub-line under the band (as revenue.js does); test/compliance_person proves it
+  (fails with the caption disabled).
+- R1 follow-ups the sweep found: page_numbers, driver_fares, earnings_breakdown_ui and six page_contract checks
+  still asked for "Net earnings" / "Riders paid" / "Earned" or five deltas; moved to Net Revenue.
+- **Left as found, failing before R1 too:** page_contract's #overview section order and "no bare 0" (the charging
+  section added 2026-12-14), arkiv_fils #deposits "allowing AED 5 a day for tips" (a whole-dirham amount),
+  access_pages' 6 role checks (needs Postgres; allowed in CI).
+- **For the operator:** #feeds drew "receiving" green only on Classic (the operator's ask); Arkiv draws it as a plain
+  chip and only the bad verdicts in the negative colour. With Classic gone, nothing is green there.
+
+**Step 2, not started:** the dead Classic branches in the modules (docs/REVAMP-PLAN.md RC).
+
+**Not deployed.**
+
+## RD1 and FEEDS-GREEN – two operator decisions applied (2026-12-25)
+
+**Asked:** the operator, 2026-12-25: "feeds page: yes, new look green for positive" and "charging costs should
+include VAT and VAT gets paid to the govt."
+
+**Built (on branch, NOT deployed):**
+- **Charging cost includes VAT** (`readCostOfRevenue`, api/where_money_routes.js): the Income Statement's Charging
+  cost is `sum(cost_incl_vat)` over the sessions that delivered energy, with `excl_vat` and `vat` beside it and the
+  note "including VAT (AED X before VAT + AED Y VAT, paid to the government)". It now agrees with the Charging page
+  and the car pages, which already printed charging "VAT included". A session with no VAT-inclusive cost is counted
+  as such. terms.js's definition says so. Proved: test/where_money (put the excluding-VAT value back → 2 checks
+  fail), test/income_page (the inclusive figure and the VAT sentence on the page).
+- **Green for receiving on #feeds** (api/public/feeds.js): on the new look "receiving" and "pad working" are their
+  word in `--sem-pos`, as "not receiving" and the bad CABMAN verdicts are in `--sem-neg` — text colour on an outline
+  chip, never a fill, never colour alone; neutral verdicts stay ink. `--sem-pos` is 5.2:1 on the light paper and
+  4.8:1 on the dark. The count tiles stay untoned, as the 00 band's rule has it. Proved: test/vehicle_feeds_page
+  (positive chips back to plain → 4 checks fail).
+
+**Not deployed.**
+

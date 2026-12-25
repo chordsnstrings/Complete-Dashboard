@@ -765,7 +765,7 @@ async function today(deck, ctx) {
     absenceBand(deck, [
       { label: 'Bookings not yet priced', fig: noPrice == null ? null : fmt(noPrice), hl: true, none: 'Not counted',
         why: noPrice == null ? 'The kpis answer carries no priced count for this window.'
-          : `${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings carry a price, and Gross revenue is over those alone. `
+          : `${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
             + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
             + 'without a fee has no price to carry.' },
       { label: 'Bookings carrying no distance', fig: noKm == null ? null : fmt(noKm), none: 'Not counted',
@@ -950,7 +950,7 @@ async function moneyScreen(deck, ctx) {
     absenceBand(deck, [
       { label: 'Bookings not yet priced', fig: noPrice == null ? null : fmt(noPrice), hl: true, none: 'Not counted',
         why: noPrice == null ? 'The kpis answer carries no booking count for this window.'
-          : `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price, and Gross revenue is over those alone. `
+          : `${fmt(priced)} of ${fmt(k.trips)} bookings carry a price, and Gross Revenue is over those alone. `
             + `${UBER_FARE_WHY}, so the newest Uber bookings are priced only after it; a booking cancelled `
             + 'without a fee has no price to carry.' },
       { label: 'Net earnings, day by day', fig: null, none: 'No series',

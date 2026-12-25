@@ -117,11 +117,11 @@ shell.use('/api', (req, res) => get(`/api${req.url}`)
 const server = shell.listen(0);
 const browser = await launchChromium();
 const page = await browser.newPage({ viewport: { width: 1750, height: 1400 } });
-/* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-   tiles, pills), written when Classic was the desktop default. Arkiv became
-   the default on 2026-09-28 and draws these pages in its own layout; Classic
-   is still a look anyone can choose, so what this file proves still ships. */
-await page.goto(`http://127.0.0.1:${server.address().port}/?ui=desktop&skin=classic#revenue?${W}`,
+/* The Classic screen was removed (2026-12-25): this opened ?skin=classic,
+   which index.html no longer reads, so it reads the Arkiv page — the only
+   one there is. The cells asserted below are the same in both; only the
+   column count differs (see the last check). */
+await page.goto(`http://127.0.0.1:${server.address().port}/?ui=desktop#revenue?${W}`,
   { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(2000);
 for (let i = 0; i < 30; i++) {
@@ -140,6 +140,8 @@ const t = await page.evaluate(() => {
   return {
     cols: [...el.querySelectorAll('thead th')].map((x) => x.innerText.trim()),
     rows: [...el.querySelectorAll('tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')),
+    chan: el.querySelectorAll('tbody tr:not(.rev-why)').length,
+    why: [...el.querySelectorAll('tbody tr.rev-why')].map((r) => r.querySelector('td')?.getAttribute('colspan')),
     cut: w ? w.scrollWidth - w.clientWidth : null,
   };
 });
@@ -179,9 +181,17 @@ check('the gross column is on screen, not past the right-hand edge',
 check('…and so is the column carrying the commission',
   hidden != null && !hidden.some((c) => /On-trip/i.test(c)), JSON.stringify(hidden));
 /* And the first cut of this WAS a tenth column, which pushed four off the
-   screen. Nine is the count this table has room for. */
-check('no tenth column was added to make room for either of them',
-  (t?.cols || []).length === 9, (t?.cols || []).join(' | '));
+   screen. Nine is the count this table has room for.
+   The Classic screen was removed (2026-12-25), and with it the nine-column
+   header this asserted. Arkiv draws seven columns of figures and puts the
+   other two facts, Basis and Why, on a full-width second line under each
+   channel's row (api/public/revenue.js, "Under the contract Basis and Why
+   are the second, full-width line"). So the same claim, read off the page
+   that ships: seven columns, every channel carrying its second line across
+   all seven — nine facts, no tenth. */
+check('no tenth column was added to make room for either of them — seven columns, Basis and Why on each row\'s second line',
+  (t?.cols || []).length === 7 && t.chan >= 2 && t.why.length === t.chan && t.why.every((c) => c === '7'),
+  `${(t?.cols || []).join(' | ')} · ${t?.chan} rows, second lines ${JSON.stringify(t?.why)}`);
 
 await browser.close();
 server.close();

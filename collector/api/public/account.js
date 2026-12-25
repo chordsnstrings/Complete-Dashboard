@@ -12,16 +12,10 @@
    retries. The page decides nothing: a button offered here that the server
    then refuses shows the server's own sentence, in place, never a guess.
 
-   ── WHY THE LOOK IS HERE AND NOT IN A SETTINGS STORE ──────────────────────
-   The operator, 2026-09-28: "let's do arkiv as the default, and let users
-   switch to classic". The switch has to work for somebody who has no account
-   (sign-in is optional until the Owner requires it), so it is written to this
-   browser first (setLook → localStorage, the key index.html reads before the
-   first paint) and, for a signed-in person, to their account as well, which
-   app.js applies on any browser they sign in on. Which look is on NOW is read
-   from the page contract (ui.js contract(): arkiv.css declares it, app.css
-   does not) — never from the skin attribute, which test/arkiv_skin.test.mjs
-   forbids any module to branch on.
+   ── THE LOOK ─────────────────────────────────────────────────────────────
+   The Look panel (Arkiv or Classic) was here from 2026-09-28 until the
+   operator removed the Classic screen on 2026-12-25; index.html stamps Arkiv
+   for everyone.
 
    ── WHAT IS NOT ON THIS PAGE, AND WHY ─────────────────────────────────────
    There is no "change my name" and no "change my email": no route accepts
@@ -36,7 +30,7 @@
    accessadmin.js, which imports it from here: both pages are loaded on
    demand, and this is the one of the two every signed-in person opens. */
 import { el, esc, panel, note, tableFrom, dtStr, dateStr, contract } from './ui.js';
-import { who, loadWho, getJson, post, signOut, setLook, toSignIn, fleetLabel } from './access.js';
+import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel } from './access.js';
 import { ROLE, ROLES, CLASS, CLASSES, CAP, CAPS, rank } from './access_model.js';
 import { registerPasskey, passkeySupported } from './signin_methods.js';
 
@@ -81,7 +75,7 @@ export async function accountPage(root, _param, _sub) {
   const reviewsHost = h('div'); root.append(reviewsHost);
   import('./reviews_ui.js').then((m) => m.waitingPanel(reviewsHost)).catch(() => {});
   if (who.owner) root.append(previewPanel());
-  root.append(passwordPanel(), twoStepPanel(), passkeysPanel(), mobilePanel(), sessionsPanel(), lookPanel(), requestsPanel());
+  root.append(passwordPanel(), twoStepPanel(), passkeysPanel(), mobilePanel(), sessionsPanel(), requestsPanel());
   return { title: 'Your account', sub: `Signed in as ${who.user?.email || ''}` };
 }
 
@@ -94,7 +88,7 @@ function anonymousPanels(root) {
       + 'Signed in, the pages follow your role, and your own settings follow you to any browser.'));
   p.body.append(h('div', { class: 'acx-actions' },
     h('button', { type: 'button', class: 'btn primary', onclick: () => toSignIn() }, 'Sign in')));
-  root.append(p.panel, lookPanel());
+  root.append(p.panel);
 }
 
 function devicePanel(root) {
@@ -102,7 +96,7 @@ function devicePanel(root) {
   p.body.append(el('p', 'acx-p', `It is signed in as the screen “${esc(who.device?.name || 'unnamed')}”, with the Wall display role: `
     + 'company totals, live counts and how fresh the data is. It has no password and no person behind it; '
     + 'the Owner or an Access admin can switch it off from Set up → Access → Screens.'));
-  root.append(p.panel, lookPanel());
+  root.append(p.panel);
 }
 
 function previewStrip() {
@@ -545,35 +539,6 @@ function sessionsPanel() {
     draw();
   });
   draw();
-  return p.panel;
-}
-
-/* ── the look ─────────────────────────────────────────────────────────── */
-const LOOKS = [
-  { id: 'arkiv', name: 'Arkiv', desc: 'Black on white, numbered sections, and every missing figure’s reason printed where the figure would be. The default.' },
-  { id: 'classic', name: 'Classic', desc: 'FleetMirror as it looked before: rounded panels, coloured tiles and a blue accent.' },
-];
-function lookPanel() {
-  const p = panel('Look', who.signedIn && who.kind === 'user'
-    ? 'Kept for your account, so it follows you to any browser you sign in on.'
-    : 'Kept in this browser.', 'acct-look');
-  const now = contract() ? 'arkiv' : 'classic';
-  const group = h('div', { class: 'acx-looks', role: 'radiogroup', 'aria-label': 'Look' });
-  const msg = msgLine();
-  for (const l of LOOKS) {
-    const id = uid();
-    const input = h('input', { type: 'radio', name: 'acx-look', value: l.id, id, checked: l.id === now, 'data-acx': `look-${l.id}` });
-    input.addEventListener('change', async () => {
-      if (!input.checked || l.id === now) return;
-      msg.set('Switching…');
-      await setLook(l.id);
-      location.reload();
-    });
-    group.append(h('label', { class: `acx-look${l.id === now ? ' on' : ''}`, for: id }, input,
-      h('span', { class: 'acx-look-t' }, h('b', null, l.name), l.id === now ? h('span', { class: 'dim' }, ' — on now') : null),
-      h('span', { class: 'acx-look-d' }, l.desc)));
-  }
-  p.body.append(group, msg);
   return p.panel;
 }
 

@@ -6,17 +6,19 @@
    for #charging (it showed "built for a bigger screen"), and shortcuts from
    the daily pages. What must hold, against the mock:
      · desktop #charging opens with a link down to the grid, and the link
-       lands on it (both skins);
+       lands on it;
      · desktop Fleet activity (the redesign) carries yesterday's charging,
        the figures being the route's own for that one day, with a link on;
      · the car list (the redesign) carries each car's PowerDrive charges in
        the window — the count /api/charging/sessions gives that car, a dash
-       with its reason for a car with none, never 0 — and the old skin's
-       table is unchanged;
+       with its reason for a car with none, never 0;
      · the PHONE build: #charging is a screen (yesterday and today so far,
        the cars charged, the cars that worked with no charge, the charges on
        no car), not the fallback; the car screen lists the car's days; Today
-       and More link to it; the old skin's phone is unchanged.
+       and More link to it.
+   The checks on the old skin (its car list and its phone Today unchanged,
+   and #charging's link in both skins) went with the Classic screen, removed
+   2026-12-25: no browser can reach it.
    Synthetic plates and names only (mockapi.mjs). */
 import { harness, settle } from './arkiv_pages.mjs';
 import { launchChromium } from './browser.mjs';
@@ -25,7 +27,8 @@ const { check, start, open, done, errors } = harness('Reaching the per-car charg
 await start();
 
 /* ── desktop ────────────────────────────────────────────────────────────── */
-for (const skin of ['arkiv', 'classic']) {
+{
+  const skin = 'arkiv';
   console.log(`\n#charging — the way down to the grid — ${skin}`);
   const { ctx, page } = await open(skin, 'charging');
   const link = await page.$('a[data-jump="charging-car-days"]');
@@ -38,7 +41,7 @@ for (const skin of ['arkiv', 'classic']) {
   await ctx.close();
 }
 /* REVERSION (run 2026-12-14): the jump link's prepend removed -> both
-   checks fail in both skins. */
+   checks fail (in both skins, then). */
 
 {
   console.log('\nFleet activity — yesterday\'s charging (the redesign)');
@@ -70,7 +73,8 @@ for (const skin of ['arkiv', 'classic']) {
   await ctx.close();
 }
 
-for (const skin of ['arkiv', 'classic']) {
+{
+  const skin = 'arkiv';
   console.log(`\n#vehicles — PowerDrive charges per car — ${skin}`);
   const { ctx, page, answer } = await open(skin, 'vehicles');
   await page.waitForSelector('table th', { timeout: 20000 }).catch(() => {});
@@ -86,9 +90,7 @@ for (const skin of ['arkiv', 'classic']) {
     });
     return { at, rows };
   });
-  if (skin === 'classic') {
-    check('the old skin\'s car list is unchanged: no charging column', g && g.at === -1, JSON.stringify(g?.at));
-  } else {
+  {
     const s = answer('/api/charging/sessions');
     const by = new Map((s?.vehicles || []).map((v) => [v.plate, v.charges]));
     const charged = g?.rows.filter((r) => by.has(r.plate)) || [];
@@ -181,7 +183,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
 }
 
 {
-  console.log('\nphone — Today and More lead to it (the redesign); the old skin is unchanged');
+  console.log('\nphone — Today and More lead to it (the redesign)');
   const t = await phone('today');
   const a = [...t.answers].reverse().find((x) => x.path === '/api/charging/car-days')?.body;
   check('Today: a Charging row with yesterday\'s figures, opening the screen',
@@ -191,10 +193,6 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const m = await phone('more');
   check('More: Charging under Operate', (await m.page.$$eval('a.m-row[href^="#charging"]', (x) => x.length)) === 1, m.text.slice(0, 400));
   await m.ctx.close();
-  const c = await phone('today', 'classic');
-  check('the old skin\'s phone Today has no new row, and asks nothing new', !(await c.page.$('a.m-row[href^="#charging"]'))
-    && !c.answers.some((x) => x.path === '/api/charging/car-days'), '');
-  await c.ctx.close();
 }
 
 await browser.close();

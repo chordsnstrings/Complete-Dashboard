@@ -22,11 +22,11 @@
 #   --allow-fail     known failures that are not defects in the code under
 #                    test — reported on every run, never counted:
 #                      access_pages          needs a Postgres this runner lacks
-#                      arkiv_classic_frozen  fails 7 routes on any machine
 #                      truncation            fails in 30-day months
-#                    (the first two are browser files and are skipped anyway;
-#                    they stay listed so a run without --skip-browser is still
-#                    read correctly). A listed file that starts passing is
+#                    (access_pages is a browser file and is skipped anyway;
+#                    it stays listed so a run without --skip-browser is still
+#                    read correctly; arkiv_classic_frozen went with the
+#                    Classic screen, 2026-12-25). A listed file that starts passing is
 #                    called out in the log, so the list cannot go stale quietly.
 #
 # Also known (COVERAGE, system audit 2026-11-12) and NOT allow-listed, because
@@ -109,4 +109,4 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - name: Tests
-        run: node test/run-all.mjs --skip-browser --allow-fail=access_pages,arkiv_classic_frozen,truncation --shard=${{ matrix.shard }}/4 --jobs=2
+        run: node test/run-all.mjs --skip-browser --allow-fail=access_pages,truncation --shard=${{ matrix.shard }}/4 --jobs=2

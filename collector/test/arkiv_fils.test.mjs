@@ -14,8 +14,10 @@
    under the contract, against the mock — the visible text of #view and the
    page foot, every title attribute (a tooltip is page text) and every SVG
    <title> a chart carries. A match is "AED" followed by a number with no
-   decimal part, or a compact k/M figure. #finance is also read in the old
-   skin, because the caption is shared and the lead's ruling moved it there.
+   decimal part, or a compact k/M figure. #finance's worked example is also
+   read where the scan cannot see it: Arkiv folds that caption under ⓘ (in
+   the page, not drawn). It used to be read off the old skin, which drew it;
+   the Classic screen was removed on 2026-12-25.
 
    Synthetic data only: the mock. ONLY=<route> narrows a run. */
 import { harness } from './arkiv_pages.mjs';
@@ -85,10 +87,13 @@ if (!ONLY || ONLY.includes('analyst')) {
   await ctx.close();
 }
 if (!ONLY || ONLY.includes('finance')) {
-  const { ctx, page } = await open('classic', 'finance');
-  const hits = await scan(page);
-  check('#finance in the old skin: the shared worked example carries its fils too', hits.length === 0
-    && (await page.evaluate(() => document.querySelector('#view').innerText)).includes('AED 63.00'), JSON.stringify(hits.slice(0, 4)));
+  /* textContent, not the scan's innerText: the caption is folded on the
+     Arkiv page, and a folded caption is still page text a reader opens. */
+  const { ctx, page } = await open('arkiv', 'finance');
+  const txt = await page.evaluate(() => document.querySelector('#view').textContent);
+  const ex = (txt.match(/a 15% rate on AED [^,]*? outranks a 6% rate on AED [\d,.]+/) || [''])[0];
+  check('#finance: the worked example, folded under ⓘ, carries its fils too — "AED 63.00", "AED 506.00"',
+    ex.includes('AED 63.00') && ex.includes('AED 506.00'), JSON.stringify(ex || txt.match(/.{0,60}15% rate.{0,60}/)?.[0] || ''));
   await ctx.close();
 }
 await done();

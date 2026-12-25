@@ -112,7 +112,13 @@ console.log('\nwhere their money is (a driver placed on a person)');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  await page.goto(`${base}/?skin=classic#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  /* The Classic screen was removed (2026-12-25): this file used to open
+     ?skin=classic and read the tab's notes with innerText. Every browser now
+     draws Arkiv, which folds a panel's explanatory notes (data-fx="fold")
+     behind its "ⓘ notes" toggle and sets headings in capitals. Folded is not
+     absent, so the checks on those notes and headings read textContent; the
+     words they look for are the ones they always looked for. */
+  await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
   /* WHERE THEIR MONEY IS (docs/WHERE-THE-MONEY-PLAN.md, Phase 1): the money
      statement leads the tab — earned, and where every dirham of it is now,
      with the check line that adds the places back up to it. */
@@ -123,7 +129,7 @@ console.log('\nwhere their money is (a driver placed on a person)');
       const ks = [...document.querySelectorAll('[data-panel]')].map((e) => e.dataset.panel);
       return ks.indexOf('driver-money-where') > -1 && ks.indexOf('driver-money-where') < ks.indexOf('driver-money');
     }));
-  check('it says what was earned and that this is where all of it is now', /Earned AED [\d,.]+ over .*where all of it is now/.test(whereTxt), whereTxt.slice(0, 200));
+  check('it says what was earned and that this is where all of it is now', /Net Revenue AED [\d,.]+ over .*where all of it is now/.test(whereTxt), whereTxt.slice(0, 200));
   check('the six places are tiles', ['In the bank', 'With the office', 'With the driver', 'Owed by platforms', 'Owed by hotels', 'Unexplained']
     .every((l) => new RegExp(l, 'i').test(whereTxt)), whereTxt.slice(0, 400));
   /* This driver has a hand-in recorded and an Emirates ID, so With the
@@ -131,11 +137,11 @@ console.log('\nwhere their money is (a driver placed on a person)');
      test/where_money.test.mjs §3. */
   check('With the driver is a plain figure once a hand-in is recorded and card is known',
     /With the driver\s+AED [\d,.]+/i.test(whereTxt) && !/With the driver\s+at most/i.test(whereTxt), whereTxt.slice(0, 400));
-  check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ earned/.test(whereTxt));
+  check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ Net Revenue/.test(whereTxt));
   const stmtTxt = await page.$eval('[data-panel="driver-money-statement"]', (e) => e.innerText);
-  check('the statement gives tips and tolls a line each (the operator, 2026-12-24)', /Plus tips/.test(stmtTxt) && /Plus tolls \(Salik\)/.test(stmtTxt)
-    && !/Plus tips and tolls/.test(stmtTxt), stmtTxt.slice(0, 400));
-  check('the statement runs from riders paid to where it is now', /Riders paid/.test(stmtTxt) && /Earned/.test(stmtTxt)
+  check('the statement gives tips and tolls a line each (the operator, 2026-12-24)', /Plus Tips/.test(stmtTxt) && /Plus Tolls \(Salik\)/.test(stmtTxt)
+    && !/Plus tips and tolls/i.test(stmtTxt), stmtTxt.slice(0, 400));
+  check('the statement runs from riders paid to where it is now', /Gross Revenue/.test(stmtTxt) && /Net Revenue/.test(stmtTxt)
     && /still with the driver/.test(stmtTxt) && /Owed by the platform/.test(stmtTxt), stmtTxt.slice(0, 300));
   /* THE OPERATOR'S CASH-TAKEN RULE, now the statement's (it lived in the
      retired Over panel): collected + cash advanced − paid by card − handed
@@ -149,7 +155,7 @@ console.log('\nwhere their money is (a driver placed on a person)');
     - (ms.places.bank.parts.card_on_cash || 0) - (ms.places.office.handed_in || 0);
   check('and they compose: collected + advanced − card − handed in = with the driver',
     Math.abs(comp - ms.places.driver.value) < 0.005, `${comp} vs ${ms.places.driver.value}`);
-  check('the income for the dates chosen is on screen as Earned', new RegExp(`Earned AED ${ms.earned.toLocaleString('en-US', { minimumFractionDigits: 2 })}`).test(whereTxt),
+  check('the income for the dates chosen is on screen as Earned', new RegExp(`Net Revenue AED ${ms.earned.toLocaleString('en-US', { minimumFractionDigits: 2 })}`).test(whereTxt),
     whereTxt.slice(0, 160));
   check('cash day by day carries the advance on its day', /Advanced/i.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.innerText)));
   /* PHASE 2: the hand-in is recorded from the tab, on the one form the
@@ -160,7 +166,7 @@ console.log('\nwhere their money is (a driver placed on a person)');
   check('…on this driver, not an empty picker',
     (await page.$eval('[data-panel="driver-money-handin"] input[type="search"]', (e) => e.value)).length > 0);
   check('cash, day by day, says what it is counted from',
-    /Counted from .*no starting count/.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.innerText)));
+    /Counted from .*no starting count/.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.textContent)));
 
   await ctx.close();
 }
@@ -169,11 +175,7 @@ console.log('\na driver who has a record');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  /* ?skin=classic: this file asserts the CLASSIC desktop page's DOM (panels,
-     tiles, pills), written when Classic was the desktop default. Arkiv became
-     the default on 2026-09-28 and draws these pages in its own layout; Classic
-     is still a look anyone can choose, so what this file proves still ships. */
-  await page.goto(`${base}/?skin=classic#driver/U-TARIQ/money`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#driver/U-TARIQ/money`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="driver-money-register"] table', { timeout: 20000 });
   const body = await page.evaluate(() => document.body.innerText);
 
@@ -194,8 +196,8 @@ console.log('\na driver who has a record');
      an empty list under a tile reading AED 3,500. */
   check('the register heading names the window it is over (renamed Entries: "statement" is the money statement now)',
     /Entries for /.test(await page.$eval('[data-panel="driver-money-register"]',
-      (e) => e.innerText)),
-    (await page.$eval('[data-panel="driver-money-register"]', (e) => e.innerText)).slice(0, 80));
+      (e) => e.textContent)),
+    (await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)).slice(0, 80));
 
   /* An account not placed on a person has no money statement — a statement
      is over every account a person holds — and the panel says so rather than
@@ -283,8 +285,9 @@ console.log('\na driver who has a record');
   check('and an expired one says it was held until a date and is no longer served',
     proof.some((p) => /held until .* no longer serves it/s.test(p.title || '')),
     JSON.stringify(proof.map((p) => p.title)));
+  const view = await page.evaluate(() => document.getElementById('view').textContent);
   check('the page says entries are never edited, and what a correction is instead',
-    /a correction is a reversing entry/.test(body), body.slice(-400));
+    /a correction is a reversing entry/.test(view), view.slice(-400));
 
   const doc = await page.evaluate(() => document.documentElement.scrollWidth);
   check('the page does not slide sideways', doc <= 1280, String(doc));
@@ -303,11 +306,11 @@ console.log('\nan empty statement is not measured, never AED 0.00 (WTM1b finding
     if (b.places?.office) b.places.office.handed_in = 0;
     return r.fulfill({ response: res, json: b });
   });
-  await page.goto(`${base}/?skin=classic#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="driver-money-where"] .note, [data-panel="driver-money-where"] .kpi', { timeout: 20000 });
   const w = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
   check('Where their money is says not measured, with the reason', /is not measured: /.test(w), w.slice(0, 300));
-  check('…and prints no Earned AED 0.00', !/Earned\s+AED\s*0\.00/i.test(w) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
+  check('…and prints no Earned AED 0.00', !/(Earned|Net Revenue)\s+AED\s*0\.00/i.test(w) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
   await ctx.close();
 }
 
@@ -315,9 +318,11 @@ console.log('\na driver who has no record — which is most of them');
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  await page.goto(`${base}/?skin=classic#driver/U-NOBODY/money`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/#driver/U-NOBODY/money`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="driver-money"] .note', { timeout: 20000 });
-  const body = await page.evaluate(() => document.body.innerText);
+  /* textContent: the "not a balance of zero" note is folded behind the
+     panel's note toggle on the Arkiv page (see the top of this section). */
+  const body = await page.evaluate(() => document.getElementById('view').textContent);
 
   check('the page says nothing has been recorded, in plain English',
     /nothing has ever been recorded against this driver/i.test(body), body.slice(0, 600));
@@ -348,8 +353,8 @@ console.log('\na driver who has no record — which is most of them');
   check('with their trips in it, not an empty table', stRows > 0, `${stRows} rows`);
   check('and the panel says the register carries work and no recorded money',
     /carries their work and no recorded money/.test(
-      await page.$eval('[data-panel="driver-money-register"]', (e) => e.innerText)),
-    (await page.$eval('[data-panel="driver-money-register"]', (e) => e.innerText)).slice(0, 200));
+      await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)),
+    (await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)).slice(0, 200));
   check('both running balances read absent, never zero',
     !/AED 0\.00/.test(await page.$eval('[data-panel="driver-money-register"]',
       (e) => e.innerText)),

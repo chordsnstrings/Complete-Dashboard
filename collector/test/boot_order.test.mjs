@@ -25,9 +25,10 @@
    inserted has loaded. This file holds that down:
      0. index.html writes the module through the parser and appends none;
      1. with app.css held back 2s, the desktop build renders a page with no
-        error in the old skin and under Arkiv (whose shell and page contract
-        are built on the first render), and the phone build renders its
-        screens with no error.
+        error under Arkiv (whose shell and page contract are built on the
+        first render), and the phone build renders its screens with no error.
+        (The old skin's half went with the Classic screen, removed
+        2026-12-25: index.html no longer reads ?skin=.)
    Synthetic data only: the browser half renders against mockapi.mjs. */
 import { readFileSync } from 'node:fs';
 import { app as mock } from '../mockapi.mjs';
@@ -70,9 +71,6 @@ const desk = () => ({
   shell: document.querySelector('#app')?.classList.contains('ak-shell') || false,
   glance: !!document.querySelector('#view .glance'),
 });
-const classic = await boot(`${base}/?ui=desktop&skin=classic#overview`, { viewport: { width: 1440, height: 900 } }, desk);
-check('desktop, old skin: the page renders, with no error', classic.errs.length === 0 && classic.title === 'Fleet activity'
-  && classic.view > 0 && !classic.shell, JSON.stringify(classic));
 const arkiv = await boot(`${base}/?ui=desktop&skin=arkiv#overview`, { viewport: { width: 1440, height: 900 } }, desk);
 check('desktop, Arkiv: the page renders in the new shell and the page contract, with no error',
   arkiv.errs.length === 0 && arkiv.title === 'Fleet activity' && arkiv.shell && arkiv.glance, JSON.stringify(arkiv));

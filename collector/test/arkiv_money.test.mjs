@@ -2,9 +2,18 @@
    ═══════════════════════════════════════════════════════════════════════════
    docs/UI-REDESIGN-PLAN.md §4 (Money), the operator's rulings (§1) and the
    house principle. For every converted page: the contract's shape under the
-   skin, its figures against the answer the page itself received, its absences
-   with their true reasons, and the old skin still building the old page
-   (byte for byte is test/arkiv_classic_frozen.test.mjs's job).
+   skin, its figures against the answer the page itself received, and its
+   absences with their true reasons.
+
+   The Classic screen was removed (2026-12-25; index.html stamps Arkiv on
+   every load and no longer reads ?skin=). Its "old skin" checks went with
+   it, and test/arkiv_classic_frozen.test.mjs too. Where an Arkiv page was
+   held to what the Classic page drew — #unit's tile keys and ledger
+   captions, #revenue's tone classes — it is now held to the answer those
+   are drawn from (economics.js, revenue.js), or, for a key that is a
+   constant of the module, to the list the Classic page carried on the last
+   commit that had it: with no second skin, a cross-skin comparison would
+   only compare the Arkiv page with itself.
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
@@ -32,21 +41,14 @@ const UNIT_HEADS = ['At a glance', 'What a car earns on a day it earns anything'
   'What a person earns on a day they work', 'Days earned against the rate, one dot per car', 'What the cars did',
   'What the people did', 'The hours behind the hourly rate', 'Insured cars that earned nothing',
   'Where each car was last seen', '† What this page does not know'];
-let classicUnitKeys = [];
-let classicCaps = [];
+/* The Classic #unit tile row's data-kpi keys, measured on the baseline
+   checkout of the last commit with the Classic screen (2026-12-25). Rule 1
+   keeps every one of them on the Arkiv tiles. */
+const CLASSIC_UNIT_KEYS = ['unit-aed-per-earning-day', 'unit-idle-days'];
 const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bottom', 'unit-drivers-top', 'unit-drivers-bottom']
   .map((k) => document.querySelector(`[data-panel="${k}"] .cap, [data-panel="${k}"] > p`)?.textContent.replace(/\s+/g, ' ').trim() || ''));
-{
-  const { ctx, page } = await open('classic', 'unit');
-  classicUnitKeys = await keys(page, '#view .kpis .kpi');
-  classicCaps = await ledgerCaps(page);
-  const r = await page.evaluate(() => ({
-    band: !!document.querySelector('#view .cband'), rows: document.querySelectorAll('#view .kpis').length,
-    hist: !!document.querySelector('[data-panel="unit-hist"]') }));
-  check('old skin: the old page — no 00 band, its tile row, none of the contract\'s charts',
-    !r.band && r.rows >= 1 && !r.hist, JSON.stringify(r));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): "the old page — no 00 band,
+   its tile row, none of the contract's charts" has no page left to read. */
 {
   const { ctx, page, answer } = await open('arkiv', 'unit');
   const s = await shape(page);
@@ -62,8 +64,9 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   check('all eight tiles, in one band, Money placed on cars the hero with the assets answer\'s total',
     s.glance === 8 && s.glanceBands === 1 && s.hero === 'Money placed on cars'
     && s.values['Money placed on cars'] === aed(t.money), JSON.stringify(s.values));
+  const unitKeys = await keys(page, '#view .kpis.glance > .kpi');
   check('…the tiles\' keys are the old page\'s, every one (rule 1)',
-    JSON.stringify(await keys(page, '#view .kpis.glance > .kpi')) === JSON.stringify(classicUnitKeys), JSON.stringify(classicUnitKeys));
+    JSON.stringify(unitKeys) === JSON.stringify(CLASSIC_UNIT_KEYS), JSON.stringify(unitKeys));
   check('…and the Finance comparison and the refusal to price never-earned idle days are still on their tiles',
     s.subs['Money placed on cars'].includes(`against ${aed(K.accounted)} on Finance`)
     && /have never earned, which have no rate of their own/.test(s.subs['Days a car sat idle']), s.subs['Days a car sat idle']);
@@ -77,8 +80,18 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
     hcap.includes(`over ${perDay.length} cars that earned`) && hcap.includes(`median ${aed(perDay[Math.floor(perDay.length / 2)])}`)
     && !!(await page.$('[data-panel="unit-hist"] svg')), hcap);
   check('…with the fleet rate the assets answer carries', hcap.includes(`the fleet rate is ${aed(t.aed_per_earning_day)}`), hcap);
-  check('the four ranked ledgers keep their threshold captions word for word',
-    JSON.stringify(await ledgerCaps(page)) === JSON.stringify(classicCaps) && classicCaps.every(Boolean), JSON.stringify(classicCaps));
+  /* The threshold is the window's (economics.js): ten earning days, or a
+     third of a shorter window, said in the caption. */
+  const wDays = A.window_days || 30;
+  const gate = Math.max(1, Math.min(10, Math.ceil(wDays / 3)));
+  const nD = (n, noun) => `${n === 1 ? 'one' : n} ${noun}${n === 1 ? '' : 's'}`;
+  const short = gate < 10 ? ` The window is ${nD(wDays, 'day')}, so the usual ten would rank nobody.` : '';
+  const wantCaps = [`At least ${nD(gate, 'earning day')}, so a car that worked once for a good fare does not lead the fleet.${short}`,
+    'The same threshold. These held a driver and earned almost nothing.', `At least ${nD(gate, 'day')} driven.${short}`,
+    `At least ${nD(gate, 'day')} driven. They worked the days, the money per day is what is low.`];
+  const caps = await ledgerCaps(page);
+  check('the four ranked ledgers keep their threshold captions word for word, at the window\'s threshold',
+    JSON.stringify(caps) === JSON.stringify(wantCaps), JSON.stringify([caps, wantCaps]));
   const did = await page.evaluate(() => ['unit-cars-did', 'unit-people-did', 'unit-hours'].map((k) => [...document
     .querySelectorAll(`[data-panel="${k}"] .hb`)].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()])));
   check('what the cars did: earning, moved with no money, never moved — the assets totals',
@@ -132,9 +145,8 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
     && wa.includes(`availability is measured for ${dt.people_with_availability} of ${dt.people} people`)
     && !wa.includes('for anyone in this window'), wa.slice(0, 400));
   await a.ctx.close();
-  const c = await open('classic', 'unit', { fixtures: { '/api/economics/drivers': noHours } });
-  check('…the old skin keeps its sentence', (await why(c.page)).includes('availability has not been collected for anyone in this window'));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): "the old skin keeps its
+     sentence" has no page left to read. */
 }
 
 /* ══ #unit/assets — Every vehicle ═════════════════════════════════════════ */
@@ -167,9 +179,8 @@ console.log('\n#unit/assets');
   check('the colophon', s.colophon.includes(`${A.rows.length} vehicles`) && s.colophon.includes(aed(t.money)), s.colophon);
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
-  const c = await open('classic', 'unit/assets');
-  check('old skin: no line, no 00 band', !(await c.page.$('#view svg .sc-ref')) && !(await c.page.$('#view .cband')));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it. */
 }
 
 /* ══ #unit/drivers — Every driver ═════════════════════════════════════════ */
@@ -191,12 +202,8 @@ console.log('\n#unit/drivers');
   check('the table holds every person', (await page.$$eval('#view table tbody tr', (x) => x.length)) === D.rows.length);
   check('the colophon', s.colophon.includes(`${D.rows.length} people`) && s.colophon.includes(aed(dt.money)), s.colophon);
   await ctx.close();
-  const c = await open('classic', 'unit/drivers');
-  const cs = await shape(c.page);
-  const sub = await c.page.evaluate(() => [...document.querySelectorAll('#view .kpis .kpi')]
-    .find((k) => /Per hour online/.test(k.textContent))?.querySelector('.s')?.textContent.trim() || '');
-  check('old skin: its tile still carries the API\'s hours_note', sub === dt.hours_note && cs.glance === 0, sub);
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): "its tile still carries the
+     API's hours_note" has no page left to read. */
 }
 {
   const none = (_q, real) => ({ ...real, totals: { ...real.totals, aed_per_measured_hour: null, measured_hours_online: null,
@@ -231,16 +238,10 @@ const revRead = (page) => page.evaluate(() => {
     dropped: t(document.querySelector('.cband .rev-dropped')),
   };
 });
-let classicRevTones = [];
-{
-  const { ctx, page } = await open('classic', 'revenue');
-  const r = await revRead(page);
-  classicRevTones = r.tones;
-  const head = await page.evaluate(() => [...document.querySelectorAll('#view table thead')].map((h) => h.textContent).join('|'));
-  check('old skin: its tile row, and the channel table still carries Basis and Why as columns',
-    !(await page.$('#view .cband')) && r.tones.length === 7 && /Basis/.test(head) && /Why/.test(head), JSON.stringify(r.tones));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): its tile row and its Basis
+   and Why columns are no longer reachable. The tone classes the Arkiv tiles
+   were held to "as the old page had them" are worked out from the answer,
+   as revenue.js does, below. */
 {
   const { ctx, page, answer } = await open('arkiv', 'revenue');
   const s = await shape(page);
@@ -254,8 +255,16 @@ let classicRevTones = [];
   check('all seven tiles, Accounted for the hero with the answer\'s total (the verdict\'s figure here is a count)',
     s.glance === 7 && s.hero === 'Accounted for' && s.values['Accounted for'] === aed(t.accounted) && r.vfig !== s.values['Accounted for'],
     JSON.stringify([r.vfig, s.values]));
+  /* revenue.js: Accounted for is toned by how much of the window is dark
+     (or under-covered), the no-money tile by whether any booking is dark or
+     under-covered; the five between carry no tone. */
+  const tAcc = t.dark_pct == null ? ''
+    : `t-${t.dark_pct >= 50 ? 'critical' : (t.dark_pct >= 10 || (t.undercovered_pct || 0) >= 10) ? 'warn' : 'good'}`;
+  const tDark = `t-${t.dark_bookings ? 'critical' : t.undercovered_bookings ? 'warn' : 'good'}`;
+  const revTones = [['Accounted for', tAcc], ['Fares charged', ''], ['Paid into the bank', ''], ['On-trip revenue', ''],
+    ['Cash the platforms report', ''], ['Tips', ''], ['Bookings with no money value', tDark]];
   check('…each tile keeps its tone class (the plan: labels, sub-lines and tone classes kept)',
-    JSON.stringify(r.tones) === JSON.stringify(classicRevTones), JSON.stringify([r.tones, classicRevTones]));
+    JSON.stringify(r.tones) === JSON.stringify(revTones), JSON.stringify([r.tones, revTones]));
   check('01: one bar per channel, its best figure and basis; a channel with none is the OUTLINE with its reason',
     r.acc.length === live.length && live.every((p) => {
       const row = r.acc.find(([k]) => k.startsWith(p.platform === 'hotel' ? 'Hotel' : p.platform[0].toUpperCase() + p.platform.slice(1)));
@@ -399,12 +408,8 @@ const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)'
     u && /hb-outline/.test(u[3]) && u[1] === 'nothing in scope', JSON.stringify(u));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'corporate');
-  const s = await shape(page);
-  check('old skin: the old overview — its tile row, no 00 band', s.kpiRows >= 1 && s.glance === 0 && !s.vdctIn00, JSON.stringify([s.kpiRows, s.glance]));
-  await ctx.close();
-}
+/* The Classic screen was removed (2026-12-25): "the old overview — its tile
+   row, no 00 band" has no page left to read. */
 /* The Properties tab: an unnamed row says why it opens nothing. */
 {
   const { ctx, page } = await open('arkiv', 'corporate/properties', { fixtures: { '/api/corporate/properties': UNNAMED } });
@@ -448,10 +453,8 @@ const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)'
     /leak-noscope/.test(r.rows[r.rows.length - 1][1]) && r.rows[r.rows.length - 1][0] === 'none in scope'
     && /nothing in scope, not a measured nought/.test(r.why), JSON.stringify([r.rows[r.rows.length - 1], r.why]));
   await ctx.close();
-  const c = await open('classic', 'corporate/leakage');
-  const order = await c.page.evaluate(() => [...document.querySelectorAll('#view .leaks .leak span')].map((x) => x.textContent));
-  check('…the old skin keeps the server\'s order', JSON.stringify(order) === JSON.stringify(lk.kinds.map((k) => k.label)), JSON.stringify(order));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): "the old skin keeps the
+     server's order" has no page left to read. */
 }
 
 /* ══ #property/<id> ═══════════════════════════════════════════════════════ */

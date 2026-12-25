@@ -3,9 +3,11 @@
    docs/UI-REDESIGN-PLAN.md §4 (People — drivers, People — the rest), the
    operator's rulings (§1) and the house principle. For every converted page:
    the contract's shape under the skin, its figures against the answers the
-   page itself received, its absences with their true reasons, and the old
-   skin still building the old page (byte for byte is
-   test/arkiv_classic_frozen.test.mjs's job). ONLY=<page> narrows a run.
+   page itself received, and its absences with their true reasons. ONLY=<page>
+   narrows a run. (The checks that the old skin still built the old page —
+   among them three "(frozen)" ones that held defects the Arkiv page fixes —
+   went with the Classic screen, removed 2026-12-25, and
+   test/arkiv_classic_frozen.test.mjs with them.)
 
    Synthetic data only: the mock, and fixtures built here. */
 import { harness, shape } from './arkiv_pages.mjs';
@@ -29,15 +31,9 @@ const aedOf = (n) => `${Number(n) < 0 ? '−' : ''}AED ${Math.abs(Number(n)).toL
 /* ══ #drivers ═════════════════════════════════════════════════════════════ */
 if (want('drivers')) {
   console.log('\n#drivers');
-  {
-    const { ctx, page } = await open('classic', 'drivers');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      cardsLoose: !!document.querySelector('#view > .dircards'),
-      toned: document.querySelectorAll('#view td[class*="v-"]').length }));
-    check('old skin: no 00 band, the cards loose under the search box, completion still a coloured cell',
-      !r.band && r.cardsLoose && r.toned > 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'drivers');
     const s = await shape(page);
@@ -109,15 +105,9 @@ if (want('drivers')) {
 /* ══ #driver/overview ═════════════════════════════════════════════════════ */
 if (want('driver-overview')) {
   console.log('\n#driver/overview');
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      row: document.querySelectorAll('#view .kpis:not(.glance) > .kpi').length }));
-    /* Twelve since 2026-11-03: the Charging wallet tile beside the cash
-       (the operator: "the driver pages should also have charging wallet"). */
-    check('old skin: no 00 band, the twelve-tile row', !r.band && r.row === 12, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0');
     const s = await shape(page);
@@ -157,11 +147,9 @@ if (want('driver-overview')) {
 /* ══ #driver/activity ═════════════════════════════════════════════════════ */
 if (want('driver-activity')) {
   console.log('\n#driver/activity');
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/activity');
-    check('old skin: no 00 band, no † band', !(await page.$('#view .cband')) && !(await page.$('#view .absband')));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   const capOf = (page) => page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((p) => /How the day was spent/.test(p.querySelector('h3')?.textContent || ''))
     ?.querySelectorAll('p.cap') ? [...[...document.querySelectorAll('#view .panel')].find((p) => /How the day was spent/.test(p.querySelector('h3')?.textContent || '')).querySelectorAll('p.cap')].map((c) => c.textContent).join(' ') : '');
   {
@@ -201,11 +189,9 @@ if (want('driver-activity')) {
 if (want('driver-day')) {
   console.log('\n#driver/day');
   const H = 'driver/drv-0/day?on=2026-09-20';
-  {
-    const { ctx, page } = await open('classic', H);
-    check('old skin: the headline stands alone, no 00 band', !(await page.$('#view .cband')) && !!(await page.$('#view .vdct')));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', H);
     const s = await shape(page);
@@ -271,16 +257,9 @@ if (want('driver-territory')) {
          unreported is dashed: it is a line, not a ring (class terr-route). */
       hollowDashed: paths.filter((x) => !x.classList.contains('terr-route') && x.getAttribute('fill') === 'none' && x.getAttribute('stroke-dasharray')).length };
   });
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/territory');
-    const m = await marks(page);
-    /* 2026-11-24: the waiting spots are minutes the tracker saw inside the
-       driver's own hours (the movement rollup) — measured in either skin, so
-       filled in either skin; the hollow dashed ring is gone from this map. */
-    check('old skin too: a place the car waited is a filled mark, not a hollow dashed ring', m.still.length > 0
-      && m.still.every((x) => x.fill && x.fill !== 'none' && !x.dash) && m.hollowDashed === 0, JSON.stringify(m).slice(0, 200));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/territory');
     const m = await marks(page);
@@ -319,7 +298,7 @@ if (want('driver-earnings')) {
   const OLD = ['Gross revenue', 'Bank collection', 'Net earnings', 'Cash trips (including POS)', 'POS payments', 'Cash in hand'];
   /* Tips and Tolls apart (the operator, 2026-12-24); the work row's tip
      tile is the Tip rate, so no label repeats on the page. */
-  const ROW1 = ['Riders paid', 'Platform fees', 'Tips', 'Tolls (Salik)', 'Earned'];
+  const ROW1 = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue'];
   const ROW2 = ['Trips', 'Average fare', 'Tip rate', 'Revenue per km'];
   const ROW3 = ['Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
   const rows = (page) => page.evaluate(() => {
@@ -333,17 +312,9 @@ if (want('driver-earnings')) {
       checkShown: (() => { const c = document.querySelector('#view .earn-check'); return !!c && c.getClientRects().length > 0 && getComputedStyle(c).display !== 'none'; })() };
   });
   const S_OF = (answer) => answer('/api/driver/money-statement');
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/earnings');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), rings: document.querySelectorAll('#view svg.donut').length }));
-    check('old skin: no 00 band, how riders paid still a ring', !r.band && r.rings === 1, JSON.stringify(r));
-    const R = await rows(page);
-    check('old skin: three rows of four under their names — what they earned, how they worked, how it reached the fleet',
-      R.heads.join('|') === 'What they earned|How they worked|How the earnings reached the fleet'
-      && JSON.stringify(R.rows.map((x) => x.map((y) => y.l))) === JSON.stringify([ROW1, ROW2, ROW3]), JSON.stringify([R.heads, R.rows.map((x) => x.map((y) => y.l))]));
-    check('…and the old tiles have left it', !R.rows.flat().some((x) => OLD.includes(x.l)));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   let earnedHere = null;
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings');
@@ -354,18 +325,18 @@ if (want('driver-earnings')) {
     /* "at least" exactly when a line is not read or is read in part (here:
        today's Uber day, which has no daily statement yet). */
     const partial = S.by_platform.some((r) => r.tips === null || r.tips_tolls_at_least_reason);
-    earnedHere = s.values.Earned;
+    earnedHere = s.values['Net Revenue'];
     check('the tab asked for the money statement by the profile\u2019s person', !!S && answer('/api/driver/money-statement') && S.person_id === 401, JSON.stringify(S && S.person_id));
-    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Earned'
+    check('00: one glance band, five tiles, Earned the hero, untoned, one highlight', s.glanceBands === 1 && s.glance === 5 && s.hero === 'Net Revenue'
       && JSON.stringify(s.labels) === JSON.stringify(ROW1) && (await toned(page)).length === 0
       && (await page.evaluate(() => document.querySelectorAll('#view .cband .hl').length)) === 1, JSON.stringify([s.glanceBands, s.labels, s.hero]));
     check('00: the statement\u2019s own figures — riders paid, every platform\u2019s fee, tips and tolls, Earned',
-      s.values['Riders paid'] === aedOf(sumOf('riders_paid')) && s.values['Platform fees'] === aedOf(sumOf('fee'))
+      s.values['Gross Revenue'] === aedOf(sumOf('riders_paid')) && s.values['Platform Commission'] === aedOf(sumOf('fee'))
       && s.values.Tips === `${partial ? 'at least ' : ''}${aedOf(sumOf('tips'))}` && s.values['Tolls (Salik)'] === `${partial ? 'at least ' : ''}${aedOf(sumOf('tolls'))}`
-      && s.values.Earned === aedOf(S.earned), JSON.stringify(s.values));
+      && s.values['Net Revenue'] === aedOf(S.earned), JSON.stringify(s.values));
     const num = (v) => Number(String(v).replace(/[^\d.\u2212]/g, '').replace('\u2212', '-'));
     check('…which add up: riders paid + fees + tips and tolls = Earned',
-      Math.abs(num(s.values['Riders paid']) + num(s.values['Platform fees']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values.Earned)) < 0.015, JSON.stringify(s.values));
+      Math.abs(num(s.values['Gross Revenue']) + num(s.values['Platform Commission']) + num(s.values.Tips) + num(s.values['Tolls (Salik)']) - num(s.values['Net Revenue'])) < 0.015, JSON.stringify(s.values));
     const R = await rows(page);
     const [, work, reach] = R.rows;
     check('the other two rows are plain rows in the same 00 band: no hero, no highlight',
@@ -381,7 +352,7 @@ if (want('driver-earnings')) {
       && reach[2].v === aedOf(P.owed_platforms.value) && /^#driver\/[^/]+\/money/.test(reach[3].href || ''), JSON.stringify(reach.map((x) => [x.l, x.v, x.href])));
     const figs = [...R.check.matchAll(/<b class="num">([^<]+)<\/b>/g)].map((m) => num(m[1]));
     const total = figs.pop();
-    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values.Earned)
+    check('the check line is on the face and closes on Earned', R.checkShown && total === num(s.values['Net Revenue'])
       && Math.abs(figs.reduce((a, b) => a + b, 0) - total) < 0.015, R.check.replace(/<[^>]+>/g, ''));
     check('…and none of the old tiles is left', !s.labels.concat(R.rows.flat().map((x) => x.l)).some((l) => OLD.includes(l)));
     const mix = answer('/api/driver/mix');
@@ -400,8 +371,8 @@ if (want('driver-earnings')) {
     /* ONE EARNED, TWO TABS: the Money tab's statement prints the same figure
        (the reason the tile reads the route instead of driver_day.money). */
     const { ctx, page } = await open('arkiv', 'driver/drv-0/money');
-    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Earned /.test(t)) || '');
-    check('Earned here is the Money tab\u2019s Earned', !!earnedHere && cap.startsWith(`Earned ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
+    const cap = await page.evaluate(() => [...document.querySelectorAll('#view p.cap')].map((p) => p.textContent.replace(/\s+/g, ' ')).find((t) => /^Net Revenue /.test(t)) || '');
+    check('Net Revenue here is the Money tab\u2019s Net Revenue', !!earnedHere && cap.startsWith(`Net Revenue ${earnedHere} over`), JSON.stringify([earnedHere, cap.slice(0, 80)]));
     await ctx.close();
   }
   {
@@ -420,7 +391,7 @@ if (want('driver-earnings')) {
     const R = await rows(page);
     const money = R.rows.flat().filter((x) => ROW1.includes(x.l) || (ROW3.includes(x.l) && x.l !== 'Where it is now'));
     check('not placed on a person: every money tile absent, saying so', money.length === 8 && money.every((x) => x.na && /not placed on a person yet/.test(x.v))
-      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na.Earned || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
+      && /^this account is not placed on a person yet, so it has no money statement/.test(s.na['Net Revenue'] || ''), JSON.stringify(money.map((x) => [x.l, x.v.slice(0, 60)])));
     check('…the statement was not even asked for, and no check line is drawn', !answer('/api/driver/money-statement') && !R.check);
     await ctx.close();
   }
@@ -432,8 +403,8 @@ if (want('driver-earnings')) {
       '/api/driver/money-statement': (_q, real) => ({ ...real, by_platform: [], earned: 0 }) } });
     const s = await shape(page);
     check('no line on the statement: Earned absent with the true reason, not nought',
-      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na.Earned || '') && !/AED 0/.test(s.values.Earned || ''),
-      JSON.stringify([s.na.Earned, s.values.Earned]));
+      /^not one of their \d[\d,]* bookings in this window carries an amount/.test(s.na['Net Revenue'] || '') && !/AED 0/.test(s.values['Net Revenue'] || ''),
+      JSON.stringify([s.na['Net Revenue'], s.values['Net Revenue']]));
     await ctx.close();
   }
 }
@@ -441,11 +412,9 @@ if (want('driver-earnings')) {
 /* ══ #driver/quality ══════════════════════════════════════════════════════ */
 if (want('driver-quality')) {
   console.log('\n#driver/quality');
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/quality');
-    check('old skin: no 00 band', !(await page.$('#view .cband')));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/quality');
     const s = await shape(page);
@@ -489,12 +458,9 @@ if (want('driver-quality')) {
 /* ══ #driver/record ═══════════════════════════════════════════════════════ */
 if (want('driver-record')) {
   console.log('\n#driver/record');
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/record');
-    check('old skin: no 00 band, the six position tiles in a row', !(await page.$('#view .cband'))
-      && (await page.$$('#view .kpis:not(.glance) > .kpi')).length === 6);
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/record');
     const s = await shape(page);
@@ -527,13 +493,9 @@ if (want('driver-record')) {
 /* ══ #driver/money ════════════════════════════════════════════════════════ */
 if (want('driver-money')) {
   console.log('\n#driver/money');
-  {
-    const { ctx, page } = await open('classic', 'driver/U-TARIQ/money');
-    const r = await page.evaluate(() => ({ glance: document.querySelectorAll('#view .kpis.glance').length,
-      rows: document.querySelectorAll('#view [data-panel="driver-money"] .kpis:not(.glance)').length }));
-    check('old skin: the tiles are kpiRows, dashes and all', r.glance === 0 && r.rows === 1, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/U-TARIQ/money');
     const s = await shape(page);
@@ -591,12 +553,9 @@ if (want('driver-trips')) {
     const i = t ? [...t.querySelectorAll('thead th')].findIndex((th) => /^Status/.test(th.textContent.trim())) : -1;
     return t && i >= 0 ? [...t.querySelectorAll('tbody tr')].map((tr) => tr.children[i]?.querySelector('.pill')?.className || '').filter(Boolean) : [];
   });
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/trips');
-    const p = await pills(page);
-    check('old skin: a completed booking\'s status is a green pill', p.some((c) => /\bok\b/.test(c)), JSON.stringify(p.slice(0, 4)));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/trips');
     const p = await pills(page);
@@ -620,12 +579,9 @@ if (want('driver-unauthorized')) {
   const blind = (q, real) => ({ ...real, coverage: { ...(real.coverage || {}), days_with_data: 0 },
     attributed: { ...(real.attributed || {}), total: 0, rows: [], by_tier: {} },
     also_a_candidate: { ...(real.also_a_candidate || {}), total: 0, rows: [] } });
-  {
-    const { ctx, page } = await open('classic', 'driver/drv-0/unauthorized', { fixtures: { '/api/driver/unauthorized': blind } });
-    const zeros = await page.evaluate(() => [...document.querySelectorAll('#view .kpis > .kpi .n')].filter((n) => n.textContent.trim() === '0').length);
-    check('old skin (frozen): the blind window still prints its counts as 0 — found, not changed there', zeros >= 5, String(zeros));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/unauthorized');
     const s = await shape(page);
@@ -661,13 +617,9 @@ if (want('driver-unauthorized')) {
 /* ══ #online-time ═════════════════════════════════════════════════════════ */
 if (want('online-time')) {
   console.log('\n#online-time');
-  {
-    const { ctx, page } = await open('classic', 'online-time');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      pills: [...document.querySelectorAll('#view table tbody td .tag.bad')].length }));
-    check('old skin: no 00 band, the late rows still a red pill', !r.band && r.pills >= 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'online-time');
     const s = await shape(page);
@@ -725,14 +677,9 @@ if (want('online-time')) {
 /* ══ #performer ═══════════════════════════════════════════════════════════ */
 if (want('performer')) {
   console.log('\n#performer');
-  {
-    const { ctx, page } = await open('classic', 'performer/drv-0');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      tiles: document.querySelectorAll('#view .kpis:not(.glance) > .kpi').length,
-      fares: [...document.querySelectorAll('#view table thead th')].some((th) => /^Fares/.test(th.textContent.trim()) && th.closest('.panel')?.querySelector('h3')?.textContent.includes('day by day')) }));
-    check('old skin: the five live tiles, no band, no Fares column in the day table', !r.band && r.tiles === 5 && !r.fares, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const unrec = (q, real) => ({ ...real, areas: [...(real.areas || []), { area: '(unrecorded)', picked_up: 7 }] });
     const { ctx, page, answer } = await open('arkiv', 'performer/drv-0', { fixtures: { '/api/performer': unrec } });
@@ -768,13 +715,9 @@ if (want('performer')) {
 /* ══ #cohort ══════════════════════════════════════════════════════════════ */
 if (want('cohort')) {
   console.log('\n#cohort');
-  {
-    const { ctx, page } = await open('classic', 'cohort/unit-licence-due');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      due: [...document.querySelectorAll('#view .kpis > .kpi')].find((k) => /Licences due/.test(k.textContent))?.querySelector('.n')?.textContent.trim() }));
-    check('old skin (frozen): no band, and "Licences due" still counts the lapsed with the due', !r.band && r.due != null, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'cohort/unit-licence-due');
     const s = await shape(page);
@@ -816,16 +759,9 @@ if (want('cohort')) {
 /* ══ #cancellations ═══════════════════════════════════════════════════════ */
 if (want('cancellations')) {
   console.log('\n#cancellations');
-  {
-    const { ctx, page } = await open('classic', 'cancellations');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      tiles: document.querySelectorAll('#view .kpis > .kpi').length,
-      pills: document.querySelectorAll('#view td .pill.err, #view td .pill.warn').length,
-      notes: document.querySelectorAll('#view .panel .note').length }));
-    check('old skin: no band, the five tiles, the counts still red/amber pills, the notes under the table',
-      !r.band && r.tiles === 5 && r.pills > 0 && r.notes >= 1, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'cancellations');
     const s = await shape(page);
@@ -909,14 +845,9 @@ if (want('roster')) {
       segs: [...p.querySelectorAll('svg rect[data-fade]')].map((r) => ({ fill: r.getAttribute('fill'), click: r.style.cursor === 'pointer' })),
       caps: [...p.querySelectorAll('p.cap')].map((c) => c.textContent) } : null;
   }, title);
-  {
-    const { ctx, page } = await open('classic', 'roster');
-    const s = await shape(page);
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), tiles: document.querySelectorAll('#view .kpis > .kpi').length,
-      toned: document.querySelectorAll('#view td .pill.warn, #view td .pill.err, #view td .pill.bad').length }));
-    check('old skin: no band, the tile row, the standings a ring, the standing pills toned', !r.band && r.tiles >= 6 && s.rings > 0 && r.toned > 0, JSON.stringify([r, s.rings]));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'roster');
     const s = await shape(page);
@@ -1035,13 +966,9 @@ if (want('performers')) {
       .sort((a, b) => (top ? rate(b) - rate(a) : rate(a) - rate(b)));
     return { rows, money, rate, ranked };
   };
-  {
-    const { ctx, page } = await open('classic', 'top-performers');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), tiles: document.querySelectorAll('#view .kpis > .kpi').length,
-      pills: [...document.querySelectorAll('#view tbody tr')].slice(0, 3).some((tr) => tr.querySelectorAll('.pill').length > 0) }));
-    check('old skin: no band, the four tiles, fleet and platforms still pills', !r.band && r.tiles === 4 && r.pills, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   /* #low-performers no longer ranks a week (2026-10-19): it is everyone below
      their target over a period (./lowperf.js), checked in its own block
      below. The ranking checks hold for #top-performers, which still draws it. */
@@ -1151,13 +1078,9 @@ if (want('performers')) {
 /* ══ #performance, by week and by month ═══════════════════════════════════ */
 if (want('performance')) {
   console.log('\n#performance');
-  {
-    const { ctx, page } = await open('classic', 'performance');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), tiles: document.querySelectorAll('#view .kpis > .kpi').length,
-      amber: document.querySelectorAll('#view td span.good, #view td span.warn').length }));
-    check('old skin: no band, the six tiles, differences still good/warn spans with no minus', !r.band && r.tiles === 6 && r.amber > 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   for (const hash of ['performance', 'performance?grain=month']) {
     const month = /month/.test(hash);
     const { ctx, page, answer } = await open('arkiv', hash);
@@ -1228,16 +1151,9 @@ if (want('performance')) {
 if (want('retention')) {
   console.log('\n#retention');
   const MON = (iso) => new Date(`${iso}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-  {
-    const { ctx, page } = await open('classic', 'retention');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      line: !!document.querySelector('#view svg path[stroke-dasharray]'), pills: document.querySelectorAll('#view td .pill.ok, #view td .pill.bad').length,
-      blue: [...document.querySelectorAll('#view td.num[style]')].some((t) => /--b400/.test(t.getAttribute('style'))),
-      meta: document.querySelector('#view .vdct')?.textContent || '' }));
-    check('old skin: no band, the headcount a dashed line over the flow, New/Stopped pills, the grid in blue, the raw ISO month in the verdict',
-      !r.band && r.line && r.pills > 0 && r.blue && /\d{4}-\d{2}/.test(r.meta), JSON.stringify({ ...r, meta: r.meta.slice(0, 80) }));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'retention');
     const s = await shape(page);
@@ -1293,14 +1209,9 @@ if (want('retention')) {
 /* ══ #compliance ══════════════════════════════════════════════════════════ */
 if (want('compliance')) {
   console.log('\n#compliance');
-  {
-    const { ctx, page } = await open('classic', 'compliance');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      rec: [...document.querySelectorAll('#view .kpis > .kpi .l')].some((l) => /Licence dates that are a default|No licence date on file/.test(l.textContent)),
-      tags: document.querySelectorAll('#view td .tag.err, #view td .tag.warn, #view td .tag.ok').length }));
-    check('old skin: no band, the record-level tiles in the row, Due and State as coloured tags', !r.band && r.rec && r.tags > 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'compliance');
     const s = await shape(page);
@@ -1361,13 +1272,9 @@ if (want('compliance')) {
 /* ══ #hr-roster ═══════════════════════════════════════════════════════════ */
 if (want('hr-roster')) {
   console.log('\n#hr-roster');
-  {
-    const { ctx, page } = await open('classic', 'hr-roster');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), tiles: document.querySelectorAll('#view .kpis > .kpi').length,
-      tags: document.querySelectorAll('#view td .tag.ok, #view td .tag.warn, #view td .tag.err, #view td .tag.bad').length }));
-    check('old skin: no band, the four tiles, statuses as coloured tags', !r.band && r.tiles === 4 && r.tags > 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'hr-roster');
     const s = await shape(page);
@@ -1420,14 +1327,9 @@ if (want('identity')) {
       canonical_ext_id: `syn-c-${i}`, canonical_platform: 'uber', canonical_name: `Synthetic Person ${i}`, canonical_key: `synthetic person ${i}`,
       basis: b, evidence: `synthetic ${b} evidence`, phone_tail: null, first_seen_at: `2026-09-1${i}T09:00:00.000Z`,
       last_seen_at: `2026-09-1${i}T09:00:00.000Z`, confirmed_at: i < 2 ? '2026-09-20T10:00:00.000Z' : null, confirmed_by: null, promoted: i === 0 })) ] });
-  {
-    const { ctx, page } = await open('classic', 'identity', { fixtures: { '/api/drivers/identity-links': nameLinks } });
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      no: [...document.querySelectorAll('#view td .tag.warn')].filter((t) => t.textContent.trim() === 'No').length,
-      emptyTail: [...document.querySelectorAll('#view td .tag')].filter((t) => /^phone ···$/.test(t.textContent.trim())).length }));
-    check('old skin (frozen): no band, and a name-basis link still reads "phone ···" and "No" — the defect the new skin fixes', !r.band && r.no >= 5 && r.emptyTail >= 5, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'identity', { fixtures: { '/api/drivers/identity-links': nameLinks } });
     const s = await shape(page);
@@ -1483,13 +1385,9 @@ if (want('same-person')) {
       alias: { ...(base?.alias || {}), trips: 10 + i, platform: 'bolt' }, canonical: { ...(base?.canonical || {}), trips: 5, platform: 'uber' } }));
     return { ...real, decided: [...(real.decided || []), ...extra] };
   };
-  {
-    const { ctx, page } = await open('classic', 'same-person', { fixtures: { '/api/same-person': many } });
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), cards: document.querySelectorAll('#view .sp-pair.done').length,
-      hidden: [...document.querySelectorAll('#view .sp-pair.done')].filter((c) => c.hidden).length }));
-    check('old skin: no band, every answered card drawn and none folded', !r.band && r.cards >= 20 && r.hidden === 0, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* The Classic screen was removed (2026-12-25): the old skin's page is no
+     longer reachable (index.html stamps Arkiv on every load), so its check
+     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', 'same-person', { fixtures: { '/api/same-person': many } });
     const s = await shape(page);

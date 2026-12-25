@@ -26,8 +26,9 @@
       actions whose addresses are real routes; light AND dark keep every text
       in it at AA contrast against what it sits on; at 390 the box never
       widens the page and every action is at least 44px tall; an in-page action
-      scrolls to its panel; a navigation clears the box; the Classic skin never
-      builds it.
+      scrolls to its panel; a navigation clears the box. (The check that the
+      Classic skin never built it went with the Classic screen, removed
+      2026-12-25: no browser can reach that skin now.)
 
    1b. THE INDEPENDENT REVIEW (2026-11-12, FIX-STATUS ANS13–ANS20): nothing
       withheld from the reader's role, nothing from a call that failed, and
@@ -526,11 +527,11 @@ const srv = mock.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
-const open = async (route, { width = 1280, theme = 'light', skin = 'arkiv' } = {}) => {
+const open = async (route, { width = 1280, theme = 'light' } = {}) => {
   const c = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', timezoneId: 'Asia/Dubai', colorScheme: theme });
   const page = await c.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#${route}`, { waitUntil: 'load' });
+  await page.goto(`${base}/?ui=desktop#${route}`, { waitUntil: 'load' });
   await page.waitForLoadState('networkidle', { timeout: 25000 }).catch(() => {});
   await page.waitForFunction(() => document.getElementById('pageAnswer') || document.querySelector('#view .empty'), null, { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(400);
@@ -683,11 +684,9 @@ for (const r of ['drivers', 'payouts', 'low-performers']) {
     && /licence dates are not shown to your role/.test(x.basis), J(x));
   await c.close();
 }
-{
-  const o = await open('payouts', { skin: 'classic' });
-  check('the Classic skin never builds it (held byte-frozen)', await o.page.evaluate(() => !document.getElementById('pageAnswer') && !document.querySelector('.ans')));
-  await o.c.close();
-}
+/* The Classic screen was removed (2026-12-25): index.html stamps the Arkiv
+   skin on every load and no longer reads ?skin=, so "the Classic skin never
+   builds the box" has no page left to be asserted on. */
 
 await browser.close();
 srv.close();

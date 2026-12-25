@@ -59,6 +59,53 @@ running off the edge of a half-width panel.
 
 ---
 
+## 2026-12-24 — understandability, in accounting terms (every page)
+
+**Asked:** the operator: "do a complete UI audit and let me know how we can make things more understandable by users.
+Go through every page, create mockups … Use Accounting Terms as standard like Gross Revenue COGS etc. Audit
+comprehensively."
+
+**How.** Eight auditors, one per menu section (plus the driver tabs, the vehicle page and the phone app), rendered
+every screen through `bin/prod-mirror.mjs` (production bytes, live data, GET only) at 1440 px and 390 px between 15:20
+and 15:45 UTC, read each view's module, and wrote per page: purpose, readers, verdict, every issue with a fix, the
+labels renamed to a standard, and a mockup in up to six blocks. An editor pass unified the terms (110 in a glossary,
+501 label replacements), listed the problems that span pages and proposed a menu. Driver names were replaced
+("Driver A"), contact data and plates left out. The result is a Design canvas for the operator (claude.ai artifact
+"FleetMirror UI audit: every page, in accounting terms") — not in this repository.
+
+**Found.** 83 screens: 36 confusing, 47 need work, none yet clear without explanation; 873 issues, 216 high.
+The single worst: the fleet's revenue after commission has eight names and five values across pages ("Earned",
+"Net earnings", "Accounted for", "Money placed on cars", …), and the header strip's "Net earnings" is mixed-basis
+(Uber after its fee, Bolt/Yango/hotel before commission). Worst pages by high-severity issues:
+- `revenue` (Money by platform): 6 high of 14.
+- `finance` (Money in and out): 6 high of 17.
+- `reconcile` (Bank reconciliation): 5 high of 12.
+- `forecast` (Forecast): 5 high of 13.
+- `compliance` (Compliance): 5 high of 15.
+- `sources` (Data sources): 5 high of 12.
+- `target` (Target): 4 high of 15.
+- `overview` (Fleet activity): 4 high of 14.
+
+**The 15 changes, in the editor's order** (each with its pages on the canvas):
+1. Compute Net Revenue once (/api/money/where top.earned: Gross Revenue − Platform Commission for every platform + Tips + Tolls (Salik) + Refunds & Reimbursements + Platform Adjustments) and show that figure under that name on every page.
+2. Rebuild the shared today strip.
+3. Turn Money in and out into an Income Statement: Gross Revenue → Platform Commission (by platform, VAT as a sub-line) → Net Fares → Tips / Tolls (Salik) / Refunds / Adjustments → Net Revenue → Cost of Revenue (Charging cost AED; Driver pay, Salik paid and vehicle costs absent with true reasons) → Gross Profit '—' with its reason.
+4. One Cash held by Drivers figure with its build (Cash fares collected + Advances − Card-machine settlements − Hand-ins), a stated start date and 'Holding since', used on every page.
+5. Make Accounts Receivable — Hotels & Corporate a single as-of-today balance: ageing buckets that sum to it, recorded hotel payments subtracted, named debtors, and hotel accounts kept apart from staff salary deductions with subtotals.
+6. Stop claiming a bank check that is never made.
+7. Enforce absent-not-zero everywhere.
+8. Correct every false absence reason at its source: Bolt and Yango commission on Money by platform (income_sql.js chooseBasis), 'no satellite lock' on Live and Map, 'revenue channel unreadable' on Unbooked journeys, 'no cost feed', 'every figure typed by a person' on Charging, 'Uber sends no online hours' on Top performers, 'not in this data' on Receivables, and the retired Bolt row as the stalest feed.
+9. Fix the operations vocabulary: Bookings (all) vs Trips Completed; Completion, Cancellation and Driver Cancellation Rate % on accepted bookings; Offers declined per platform; Active Drivers and Active Cars always with their window; one headcount (Drivers on the books) and one car denominator (Cars in service), with a reconciliation line wherever pages differ.
+10. On Target and Month target, name the two plans: 'Plan as set' (sums to the month target; variance measured against it) and 'Catch-up target' (with the bridge between them).
+11. Restructure the menu: Finance split into Statements, Cash & Receivables, Driver balances, Reconciliation & audit, and Record (all forms, one per act).
+12. Apply one display-name map and remove code from the UI: raw payment and outcome codes, Uber statement field names, database and file names, provider and endpoint identifiers, and statistics notation.
+13. Make the date window honest.
+14. Separate estimates from measurements visually and in words.
+15. Make every table and tile readable at a glance.
+
+**Not built.** These are findings and mockups only; nothing in the product changed for this audit. The audit ran just
+before TIPS went live (15:50 UTC), so its tips findings are already addressed.
+
 ## Pass log
 
 ### Pass 1 — 25 Aug 2026, infrastructure

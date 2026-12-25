@@ -5,9 +5,9 @@
    register where the operator works it; the contract adds a 00 band, charts
    drawn from what the page already fetched, and a † band. Each page is
    checked for the contract's shape, its figures against the answer the page
-   itself received, its absences with their true reasons, and the old skin
-   still building the old page (byte for byte is
-   test/arkiv_classic_frozen.test.mjs's job).
+   itself received, and its absences with their true reasons. (The checks
+   that the old skin still built the old page went with the Classic screen,
+   removed 2026-12-25, and test/arkiv_classic_frozen.test.mjs with them.)
 
    Its own file, not test/arkiv_money.test.mjs, so a revert proof on one
    ledger page runs this and not every Money page. ONLY=<page> narrows it.
@@ -36,9 +36,8 @@ if (want('import-sheet')) {
   await page.waitForTimeout(1200);
   check('…and the line goes the moment a file is chosen', !(await page.$('[data-panel="import-review"] .import-idle')));
   await ctx.close();
-  const c = await open('classic', 'import-sheet');
-  check('old skin: no such line', !(await c.page.$('.import-idle')));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #opening ════════════════════════════════════════════════════════════ */
@@ -83,11 +82,8 @@ if (want('opening')) {
     && /nothing on the advance or deduction books/.test(s.abs[1].why) && s.abs[2].fig === 'Per row', JSON.stringify(s.abs));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
-  const c = await open('classic', 'opening');
-  const head = await c.page.evaluate(() => [...document.querySelectorAll('#view thead th')].map((t) => t.textContent.trim()));
-  check('old skin: no 00 band, and the grid without the ceiling column', !(await c.page.$('#view .cband'))
-    && !head.includes('Cash ceiling, less card'), JSON.stringify(head));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #salary ═════════════════════════════════════════════════════════════ */
@@ -128,10 +124,8 @@ if (want('salary')) {
     s.abs.length === 4 && s.abs[0].none && s.abs[0].fig === 'None, ever' && s.abs[2].fig === 'Not derivable', JSON.stringify(s.abs));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
-  const c = await open('classic', 'salary');
-  const head = await c.page.evaluate(() => [...document.querySelectorAll('#view thead th')].map((t) => t.textContent.trim()));
-  check('old skin: no 00 band, and its column still reads "Generated"', !(await c.page.$('#view .cband')) && head.includes('Generated'), JSON.stringify(head));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #advances ═══════════════════════════════════════════════════════════ */
@@ -185,10 +179,8 @@ if (want('advances')) {
     /none stored/.test(ns.na['The lending line'] || '') && ns.abs[3].fig === 'Never set' && /no threshold has been stored/.test(ns.abs[3].why),
     JSON.stringify([ns.na, ns.abs[3]]));
   await nl.ctx.close();
-  const c = await open('classic', 'advances');
-  const head = await c.page.evaluate(() => [...document.querySelectorAll('[data-panel="advances"] thead th')].map((t) => t.textContent.trim()));
-  check('old skin: no 00 band, no ceiling column', !(await c.page.$('#view .cband')) && !head.includes('Cash ceiling, less card'), JSON.stringify(head));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #charging ═══════════════════════════════════════════════════════════ */
@@ -255,10 +247,8 @@ if (want('charging')) {
     /hb-outline/.test(eSides[2] || '') && (await txt(e.page, '[data-panel="charging-wallets"]')).includes('has not been read yet')
     && !/AED 0\.00/.test(await txt(e.page, '[data-panel="charging-wallets"]')), JSON.stringify(eSides));
   await e.ctx.close();
-  const c = await open('classic', 'charging');
-  check('old skin: its tile panel and its gap panel', !!(await c.page.$('[data-panel="charging"] .kpis'))
-    && !!(await c.page.$('[data-panel="charging-gap"]')) && !(await c.page.$('#view .cband')));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #policy ═════════════════════════════════════════════════════════════ */
@@ -292,7 +282,7 @@ if (want('policy')) {
     === JSON.stringify(['A stored line', 'What each person owes', 'Cash held', 'Who may move this line']), JSON.stringify(s.abs));
   await ctx.close();
   /* Nothing ever stored: the line is ABSENT with the route's words, and the
-     history's note says the form is ABOVE it (the old skin says "below"). */
+     history's note says the form is ABOVE it (the old skin said "below"). */
   const e = await open('arkiv', 'policy', { fixtures: { '/api/ledger/policy': (_q, real) => ({ ...real, current: null, history: [],
     absent_reason: 'no threshold has ever been stored for this fleet' }) } });
   const es = await shape(e.page);
@@ -301,9 +291,8 @@ if (want('policy')) {
     es.na['The line in force'] === 'no threshold has ever been stored for this fleet' && es.abs[0].fig === 'None, ever', JSON.stringify([es.na, es.abs[0]]));
   check('…and the history says the first line is recorded ABOVE it — where the form is', /recorded above starts this history/.test(hist), hist);
   await e.ctx.close();
-  const c = await open('classic', 'policy');
-  check('old skin: Where it stands is still its own panel, no 00 band', !!(await c.page.$('[data-panel="policy"] .kpis')) && !(await c.page.$('#view .cband')));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 /* ══ #deposits ═══════════════════════════════════════════════════════════ */
@@ -345,10 +334,8 @@ if (want('deposits')) {
   check('concentration says how many drivers carry half', /carry half the ceiling/.test(r.conc), r.conc);
   check('the † band names the window: this page is the whole record', s.abs.length === 4 && s.abs[3].fig === 'The whole record', JSON.stringify(s.abs));
   await ctx.close();
-  const c = await open('classic', 'deposits');
-  const head = await c.page.evaluate(() => [...document.querySelectorAll('[data-panel="deposit-list"] thead th')].map((t) => t.textContent.trim()));
-  check('old skin: no 00 band, the table as it was', !(await c.page.$('#view .cband')) && !head.includes('Last cash fare'), JSON.stringify(head));
-  await c.ctx.close();
+  /* The Classic screen was removed (2026-12-25): its old-skin check went
+     with it — no browser can reach that page now. */
 }
 
 await done();

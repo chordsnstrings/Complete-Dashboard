@@ -43,6 +43,7 @@ import { entryForm } from './entry_form.js';
 import { loadPeople } from './deposit_core.js';
 import { canOpenView } from './access.js';
 import { statementState } from './earnglance.js';
+import { T } from './terms.js';
 
 const BOOK_LABEL = { advance: 'Advances', cash: 'Cash', deduction: 'Deductions', pay: 'Pay' };
 
@@ -146,7 +147,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   ];
   whereP.body.append(el('p', 'cap', d.earned == null
     ? `What this driver earned over ${windowLabel()} is not measured: ${esc(d.earned_absent_reason || '')}`
-    : `Earned <b class="num">${esc(aed(d.earned))}</b> over ${esc(windowLabel())}, after every platform’s fee`
+    : `${T.NET_REVENUE} <b class="num">${esc(aed(d.earned))}</b> over ${esc(windowLabel())}, after every platform’s ${T.PLATFORM_COMMISSION}`
       + (d.cash_advanced ? `, and <b class="num">${esc(aed(d.cash_advanced))}</b> of cash advanced to them` : '')
       + '. This is where all of it is now.'));
   whereP.body.append(moneyTiles(tiles, Object.fromEntries(tiles.filter((t) => t.value === '—').map((t) => [t.label, t.sub]))));
@@ -154,7 +155,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
     whereP.body.append(el('p', 'cap', `Check: in the bank <b class="num">${esc(aed(pl.bank.value))}</b> + office `
       + `<b class="num">${esc(aed(pl.office.value || 0))}</b> + with the driver <b class="num">${esc(aed(pl.driver.value))}</b> + owed `
       + `<b class="num">${esc(aed(pl.owed_platforms.value || 0))}</b> + hotels <b class="num">${esc(aed(pl.owed_hotels.value || 0))}</b>`
-      + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> earned`
+      + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> ${T.NET_REVENUE}`
       + (d.cash_advanced ? ` + <b class="num">${esc(aed(d.cash_advanced))}</b> cash advanced.` : '.')));
   }
   if (pl.bank?.uber_share_note) whereP.body.append(el('p', 'cap', esc(pl.bank.uber_share_note) + '.'));
@@ -173,14 +174,14 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   };
   const sumOf = (f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
   const table = [
-    line('Riders paid', (r) => r.riders_paid, sumOf((r) => r.riders_paid)),
-    line('Less the platform’s fee or commission', (r) => r.fee, rows.some((r) => r.fee == null) ? null : sumOf((r) => r.fee)),
+    line(T.GROSS_REVENUE, (r) => r.riders_paid, sumOf((r) => r.riders_paid)),
+    line(`Less ${T.PLATFORM_COMMISSION}`, (r) => r.fee, rows.some((r) => r.fee == null) ? null : sumOf((r) => r.fee)),
     /* Tips and tolls, each its own line (the operator, 2026-12-24); a
        platform that files neither (the hotel) reads —, and "at least" marks
        a line read in part. The reasons are under the table. */
-    line('Plus tips', (r) => r.tips, rows.every((r) => r.tips == null) ? null : sumOf((r) => r.tips)),
-    line('Plus tolls (Salik)', (r) => r.tolls, rows.every((r) => r.tolls == null) ? null : sumOf((r) => r.tolls)),
-    line('Earned', (r) => r.earned, d.earned),
+    line(`Plus ${T.TIPS}`, (r) => r.tips, rows.every((r) => r.tips == null) ? null : sumOf((r) => r.tips)),
+    line(`Plus ${T.TOLLS}`, (r) => r.tolls, rows.every((r) => r.tolls == null) ? null : sumOf((r) => r.tolls)),
+    line(T.NET_REVENUE, (r) => r.earned, d.earned),
     line('Paid into the bank by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
     line('Cash the driver collected', (r) => r.cash, pl.driver?.collected),
     line('… plus cash advanced to them', () => undefined, pl.driver?.advanced),

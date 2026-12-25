@@ -17,8 +17,16 @@
       attribute before the stylesheets, writes the <link> after app.css as a
       render-blocking (parser-inserted) sheet, and is remembered; ?skin=classic
       and ?skin=auto undo it. sw.js precaches the file.
-   4. No DOM change: no module reads the skin, and the shared components render
-      byte-identical markup under both skins. Every shell id is still there.
+      SINCE 2026-12-25 THERE IS NO SWITCH. The operator: "Remove classic
+      screen". The pre-paint script stamps Arkiv for everyone, reads no ?skin,
+      stores nothing and forgets a Classic choice a browser stored under
+      either build's key; section 3 now holds exactly that. The <link> is
+      still written after app.css as a render-blocking sheet, and sw.js still
+      precaches it.
+   4. No DOM change: no module reads the skin. Every shell id is still there.
+      (The shared components rendered byte-identical markup under both skins;
+      with one skin left there is nothing to compare, and the components are
+      measured under Arkiv in section 5.)
    5. The restyle, measured: the ruled panel with its counter, the tile whose
       digits stay ink, ONE warning rule (hollow dot = warning, solid =
       critical, no amber — ruling 1), notes, the verdict band, tables, tabs,
@@ -139,21 +147,23 @@ check('each channel segment takes its label ink from --on-c-<channel>', onSeg.le
 /* ══ 3. the switch ════════════════════════════════════════════════════════ */
 console.log('\n3 · the switch in index.html and the service worker');
 const prePaint = html.slice(html.indexOf('<script>'), html.indexOf('</script>'));
-check('the pre-paint script reads ?skin', /get\('skin'\)/.test(prePaint));
-/* Each build remembers its own choice (the operator's ruling of 2026-09-24,
-   "make the redesign default for phone"): the desktop under fleet.skin as
-   before, the phone under fleet.skin.phone, so a "classic" stored during the
-   preview cannot keep the old phone. */
-check('…remembers it under a key per build: fleet.skin (desktop), fleet.skin.phone (phone)',
-  /var skinKey = phone \? 'fleet\.skin\.phone' : 'fleet\.skin';/.test(prePaint)
-  && /localStorage\.setItem\(skinKey, sk\)/.test(prePaint) && /localStorage\.removeItem\(skinKey\)/.test(prePaint));
-/* The operator, 2026-09-28: "let's do arkiv as the default, and let users
-   switch to classic" — both builds, where the phone alone was the default. */
-check('…with no choice, both builds are the Arkiv skin',
-  /if \(sk !== 'arkiv' && sk !== 'classic'\) sk = 'arkiv';/.test(prePaint));
-check('…decided AFTER which build this is, which the default depends on',
-  prePaint.indexOf("r.dataset.ui = phone ? 'phone' : 'desktop';") > 0
-  && prePaint.indexOf("r.dataset.ui = phone ? 'phone' : 'desktop';") < prePaint.indexOf('var skinKey'));
+/* The Classic screen was removed (2026-12-25, the operator: "Remove classic
+   screen"). These checks held the switch: ?skin= read, remembered under a key
+   per build (fleet.skin on the desktop, fleet.skin.phone on the phone, the
+   ruling of 2026-09-24), Arkiv only when nothing was chosen (2026-09-28), and
+   that default decided after which build this is, because it depended on it.
+   Now there is nothing to choose, so they hold the opposite, in the same
+   place: no ?skin read, nothing stored, a stored choice forgotten under BOTH
+   keys, and the stamp unconditional — the same for either build, so the
+   ordering check had nothing left to order and is gone. Read in the code,
+   not the comments, which still explain what the switch was. */
+const prePaintCode = prePaint.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+check('the pre-paint script no longer reads ?skin', !/get\('skin'\)/.test(prePaintCode) && !/skin=/.test(prePaintCode));
+check('…and stores no choice, under either key', !/setItem\([^)]*skin/.test(prePaintCode) && !/skinKey/.test(prePaintCode));
+check('…it forgets one stored before, under both keys: fleet.skin (desktop), fleet.skin.phone (phone)',
+  /localStorage\.removeItem\('fleet\.skin'\)/.test(prePaintCode) && /localStorage\.removeItem\('fleet\.skin\.phone'\)/.test(prePaintCode));
+check('…so every build is the Arkiv skin: the stamp is unconditional and no "classic" is left in the script',
+  !/classic/i.test(prePaintCode) && /[;}]\s*\n\s*r\.dataset\.skin = 'arkiv';/.test(prePaintCode));
 check('…and stamps data-skin on <html>', /dataset\.skin = 'arkiv'/.test(prePaint));
 const appAt = html.indexOf('href="/app.css"');
 const arkAt = html.indexOf('/arkiv.css');
@@ -176,11 +186,11 @@ walk('');
 /* Code, not prose: tokens.js and ui.js both EXPLAIN the attribute in their
    comments, and a sentence about the skin is not a module branching on it. */
 const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
-/* access.js is the one exception, and it changes no markup: it STORES a
-   signed-in person's chosen look (fleet.skin, the key the pre-paint script
-   reads) so the choice follows them to any browser, and reports whether this
-   page is already in it. Nothing it does draws differently per skin. */
-const readers = modules.filter((f) => f !== 'access.js' && /dataset\.skin|data-skin|fleet\.skin/.test(code(read(f))));
+/* access.js was the one exception: it STORED a signed-in person's chosen
+   look (fleet.skin) so the choice followed them to any browser. That went
+   with the account page's Look switch when the Classic screen was removed
+   (2026-12-25), so no module is excused any more. */
+const readers = modules.filter((f) => /dataset\.skin|data-skin|fleet\.skin/.test(code(read(f))));
 check(`no module reads the skin (${modules.length} scanned)`, modules.length > 50 && readers.length === 0, readers.join(' '));
 const SHELL_IDS = ['nav', 'sectabs', 'authBanner', 'filters', 'fRange', 'fRangeLabel', 'fGrain', 'fPlatform',
   'fFleet', 'refreshBtn', 'zenBtn', 'tzNote', 'themeBtn', 'settingsLink', 'freshness', 'todayNow', 'crumb',
@@ -217,14 +227,18 @@ console.log('\n3 · the switch, in a browser');
   check('with no choice made, the Arkiv skin is on', plain.skin === 'arkiv', plain.skin);
   check('…and arkiv.css is requested', asked.includes('/arkiv.css'), asked.filter((p) => /css/.test(p)).join(' '));
 
+  /* An old ?skin=arkiv link (bookmarks hold them) is a different URL, so a
+     real load; the parameter is no longer read and changes nothing. */
   await page.goto(`${base}/?ui=desktop&skin=arkiv#overview`, { waitUntil: 'domcontentloaded' });
   const on = await page.evaluate(() => ({ skin: document.documentElement.dataset.skin || null,
     stored: localStorage.getItem('fleet.skin'),
     links: [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href')) }));
-  check('?skin=arkiv stamps the attribute by DOMContentLoaded', on.skin === 'arkiv', on.skin);
+  check('the attribute is stamped by DOMContentLoaded', on.skin === 'arkiv', on.skin);
   check('…with the arkiv.css <link> the last stylesheet in the document', on.links[on.links.length - 1] === '/arkiv.css'
     && on.links.indexOf('/app.css') >= 0, on.links.join(' '));
-  check('…and remembers the choice', on.stored === 'arkiv', on.stored);
+  /* Was "…and remembers the choice" (fleet.skin === 'arkiv'). There is no
+     choice since 2026-12-25, so nothing is written. */
+  check('…and nothing is stored: there is no choice left to remember', on.stored === null, on.stored);
   /* The sheets themselves after 'load', which waits for every stylesheet: at
      DOMContentLoaded a sheet still in flight is not yet in document.styleSheets,
      and a check read there passes or fails on the network's timing. */
@@ -240,13 +254,23 @@ console.log('\n3 · the switch, in a browser');
   await page.goto(`${base}/?ui=desktop#drivers`, { waitUntil: 'domcontentloaded' });
   check('a later visit with no parameter keeps the skin',
     await page.evaluate(() => document.documentElement.dataset.skin) === 'arkiv');
+  /* Was "?skin=classic takes it off, and says so in storage" and "?skin=auto
+     forgets the choice". The Classic screen was removed (2026-12-25): the
+     parameter is not read, and what has to hold instead is that a browser
+     which chose Classic before that date — its choice still in storage — is
+     given Arkiv on its next load and the choice is gone. */
   await page.goto(`${base}/?ui=desktop&skin=classic#drivers`, { waitUntil: 'domcontentloaded' });
   const cl = await page.evaluate(() => ({ skin: document.documentElement.dataset.skin || null,
     stored: localStorage.getItem('fleet.skin'), n: document.querySelectorAll('link[href="/arkiv.css"]').length }));
-  check('?skin=classic takes it off, and says so in storage', cl.skin === null && cl.stored === 'classic' && cl.n === 0,
+  check('?skin=classic is not read: the Arkiv skin, its sheet, and nothing stored', cl.skin === 'arkiv' && cl.stored === null && cl.n === 1,
     JSON.stringify(cl));
-  await page.goto(`${base}/?ui=desktop&skin=auto#drivers`, { waitUntil: 'domcontentloaded' });
-  check('?skin=auto forgets the choice', await page.evaluate(() => localStorage.getItem('fleet.skin')) === null);
+  await page.evaluate(() => { localStorage.setItem('fleet.skin', 'classic'); localStorage.setItem('fleet.skin.phone', 'classic'); });
+  await page.goto(`${base}/?ui=desktop#overview`, { waitUntil: 'domcontentloaded' });
+  const was = await page.evaluate(() => ({ skin: document.documentElement.dataset.skin || null,
+    desk: localStorage.getItem('fleet.skin'), phone: localStorage.getItem('fleet.skin.phone'),
+    n: document.querySelectorAll('link[href="/arkiv.css"]').length }));
+  check('a Classic choice stored before the removal is forgotten on the next load — both keys — and the page is Arkiv',
+    was.skin === 'arkiv' && was.n === 1 && was.desk === null && was.phone === null, JSON.stringify(was));
   await ctx.close();
 }
 
@@ -256,7 +280,12 @@ console.log('\n3 · the switch, in a browser');
    keeps the old skin. A "classic" stored under the desktop's key — which is
    what every phone that tried ?skin=classic during the preview holds — does
    not keep the old phone; ?skin=classic on the phone still does, remembered
-   for the phone alone. */
+   for the phone alone.
+   Since 2026-12-25 (the Classic screen removed) nothing keeps the old phone
+   or the old desktop: a "classic" under either key is forgotten, and
+   ?skin=classic is not read on either build. A reload, not a goto to the
+   same address: a goto that changes only the hash is a same-document
+   navigation, and the pre-paint script would never run again. */
 {
   const ctx = await fresh({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
@@ -268,28 +297,29 @@ console.log('\n3 · the switch, in a browser');
   const d = await read();
   check('phone, nothing stored: the Arkiv skin and its phone sheet', d.ui === 'phone' && d.skin === 'arkiv' && d.arkivM
     && d.phone === null, JSON.stringify(d));
-  await page.evaluate(() => localStorage.setItem('fleet.skin', 'classic'));
-  await page.goto(`${base}/?ui=phone#today`, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => { localStorage.setItem('fleet.skin', 'classic'); localStorage.setItem('fleet.skin.phone', 'classic'); });
+  await page.reload({ waitUntil: 'domcontentloaded' });
   const legacy = await read();
-  check('…a "classic" stored under the desktop key during the preview does not keep the old phone',
-    legacy.skin === 'arkiv' && legacy.desk === 'classic', JSON.stringify(legacy));
+  check('…a "classic" stored under either key — the desktop\'s from the preview, the phone\'s from the old switch — is forgotten, and the phone is Arkiv',
+    legacy.skin === 'arkiv' && legacy.arkivM && legacy.desk === null && legacy.phone === null, JSON.stringify(legacy));
   await page.goto(`${base}/?ui=phone&skin=classic#today`, { waitUntil: 'domcontentloaded' });
-  await page.goto(`${base}/?ui=phone#today`, { waitUntil: 'domcontentloaded' });
   const cl = await read();
-  check('…?skin=classic on the phone is honoured and remembered, under the phone key',
-    cl.skin === null && !cl.arkivM && cl.phone === 'classic', JSON.stringify(cl));
+  check('…?skin=classic on the phone is not read: Arkiv, its phone sheet, nothing stored',
+    cl.skin === 'arkiv' && cl.arkivM && cl.phone === null, JSON.stringify(cl));
   await page.goto(`${base}/?ui=phone&skin=auto#today`, { waitUntil: 'domcontentloaded' });
   const auto = await read();
-  check('…?skin=auto on the phone forgets it, and the default is the redesign again',
+  check('…nor is ?skin=auto: the redesign, nothing stored',
     auto.skin === 'arkiv' && auto.phone === null, JSON.stringify(auto));
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${base}/?ui=desktop#drivers`, { waitUntil: 'domcontentloaded' });
   const desk = await read();
   check('the desktop, nothing stored: the Arkiv skin too (operator, 2026-09-28)', desk.ui === 'desktop' && desk.skin === 'arkiv', JSON.stringify(desk));
+  /* Was "…and a desktop reader who chose Classic keeps it". */
+  await page.evaluate(() => localStorage.setItem('fleet.skin', 'classic'));
   await page.goto(`${base}/?ui=desktop&skin=classic#drivers`, { waitUntil: 'domcontentloaded' });
-  await page.goto(`${base}/?ui=desktop#drivers`, { waitUntil: 'domcontentloaded' });
   const deskClassic = await read();
-  check('…and a desktop reader who chose Classic keeps it', deskClassic.skin === null && deskClassic.desk === 'classic', JSON.stringify(deskClassic));
+  check('…and a desktop reader who had chosen Classic is given Arkiv, the choice forgotten', deskClassic.skin === 'arkiv'
+    && deskClassic.desk === null, JSON.stringify(deskClassic));
   await ctx.close();
 }
 
@@ -365,18 +395,11 @@ const RENDER = async () => {
   return host.outerHTML;
 };
 
-console.log('\n4 · the same markup under both skins');
-const markup = {};
-for (const skin of ['classic', 'arkiv']) {
-  const ctx = await fresh();
-  const page = await ctx.newPage();
-  await page.goto(`${base}/?ui=desktop&skin=${skin}#settings`, { waitUntil: 'load' });
-  markup[skin] = await page.evaluate(RENDER);
-  await ctx.close();
-}
-check('panel, tiles, notes, pills, verdict, table, tabs, buttons and the dominance bar render identically',
-  markup.classic.length > 2000 && markup.classic === markup.arkiv,
-  `${markup.classic.length} vs ${markup.arkiv.length}`);
+/* "4 · the same markup under both skins" rendered these components under
+   ?skin=classic and under Arkiv and compared the markup byte for byte. The
+   Classic screen was removed (2026-12-25): ?skin=classic draws Arkiv, so the
+   comparison was Arkiv against itself and proved nothing. It is gone; the
+   same components are rendered and measured under Arkiv in section 5. */
 
 console.log('\n5 · the restyle, measured');
 {
@@ -573,7 +596,9 @@ for (const [label, scheme, theme] of [['OS dark', 'dark', null], ['chosen dark',
    tokens measured 4.24:1 (up, light), 3.94:1 (up, dark) and 3.99:1 (down,
    dark) — 11-16px at weight 600, below 4.5:1 with no large-text exemption
    (reskin review, 2026-09-23). Under the skin the figure is ink and only the
-   arrow is toned; the old skin draws exactly what it did. */
+   arrow is toned. (The old skin drew the whole chip in the semantic colour
+   and was checked here too; that half went with the Classic screen,
+   2026-12-25.) */
 console.log('\n7b · the rating chip reads at 4.5:1, light and dark');
 {
   const CHIPS = () => {
@@ -589,7 +614,7 @@ console.log('\n7b · the rating chip reads at 4.5:1, light and dark');
       downG: getComputedStyle(document.querySelector('#rtchips .rt-down .rt-g')).color };
   };
   for (const [label, scheme, theme, skin] of [['arkiv light', 'light', null, 'arkiv'], ['arkiv OS dark', 'dark', null, 'arkiv'],
-    ['arkiv chosen dark', 'light', 'dark', 'arkiv'], ['old skin light', 'light', null, 'classic']]) {
+    ['arkiv chosen dark', 'light', 'dark', 'arkiv']]) {
     const ctx = await fresh({ colorScheme: scheme });
     const page = await ctx.newPage();
     if (theme) await page.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch (e) {} }, theme);
@@ -598,15 +623,10 @@ console.log('\n7b · the rating chip reads at 4.5:1, light and dark');
     await page.waitForFunction((t) => !t || document.documentElement.getAttribute('data-theme') === t, theme);
     const r = await page.evaluate(CHIPS);
     const ratio = (x) => T.contrast(hexOf(x.fg), hexOf(x.bg));
-    if (skin === 'arkiv') {
-      check(`${label}: the chip's figure clears 4.5:1 on its wash (up ${ratio(r.up).toFixed(2)}, down ${ratio(r.down).toFixed(2)})`,
-        ratio(r.up) >= 4.5 && ratio(r.down) >= 4.5, JSON.stringify(r));
-      check(`${label}: …the arrow keeps the direction's colour`, r.upG !== r.up.fg && r.downG !== r.down.fg
-        && r.upG !== r.downG, JSON.stringify(r));
-    } else {
-      check('the old skin: the whole chip, arrow included, is still drawn in the semantic colour',
-        r.upG === r.up.fg && r.downG === r.down.fg && r.up.fg !== r.down.fg, JSON.stringify(r));
-    }
+    check(`${label}: the chip's figure clears 4.5:1 on its wash (up ${ratio(r.up).toFixed(2)}, down ${ratio(r.down).toFixed(2)})`,
+      ratio(r.up) >= 4.5 && ratio(r.down) >= 4.5, JSON.stringify(r));
+    check(`${label}: …the arrow keeps the direction's colour`, r.upG !== r.up.fg && r.downG !== r.down.fg
+      && r.upG !== r.downG, JSON.stringify(r));
     await ctx.close();
   }
   check('driver.js puts the arrow in its own span, so a skin can colour it apart from the figure',

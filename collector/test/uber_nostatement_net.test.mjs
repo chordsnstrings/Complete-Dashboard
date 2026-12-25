@@ -209,7 +209,10 @@ check('\u2026and the tiles\u2019 words follow it: "in fares (Uber\u2019s less Ub
 const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
 const bare = /\$\{money\(n?\(?[a-z]\.accounted_fares\)?\)\} in fares/;
 check('every Net earnings / Accounted sub-line takes the word from inFaresWord, none says a bare "in fares"',
-  [appSrc, daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x))
+  /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
+     from the Income Statement and no longer captions the mixed-basis halves —
+     but it still may not print a bare "in fares". */
+  [daySrc, revSrc, vehSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc)
     && (vehSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 2
     && /is metered fares from \$\{andList\(onFares\)\}`\s*\n(\s*\/\*[^]*?\*\/\s*\n)?\s*\+ \(t\.accounted_fares_uber_fee != null/.test(appSrc)
     && (vehSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 2

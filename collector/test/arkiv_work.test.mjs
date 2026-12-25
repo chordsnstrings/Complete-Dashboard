@@ -3,8 +3,14 @@
    docs/UI-REDESIGN-PLAN.md §4 (Work), the operator's rulings (§1) and the
    house principle. For every converted page: the contract's shape under the
    skin, its figures against the answers the page itself received, its
-   absences with their true reasons, and the old skin still building the old
-   page (byte for byte is test/arkiv_classic_frozen.test.mjs's job).
+   absences with their true reasons.
+   It also held the old skin still building the old page (byte for byte was
+   test/arkiv_classic_frozen.test.mjs's job). The Classic screen was removed
+   on 2026-12-25 (the operator: "Remove classic screen"): index.html stamps
+   Arkiv for everyone and no longer reads ?skin, so each page's "old skin:"
+   block asserted a page no reader can reach. They are deleted where they
+   stood; the one that was about the words rather than the skin (#optimise's
+   upside, CAL-T3) now reads the Arkiv page.
    ONLY=<page> narrows a run.
 
    Synthetic data only: the mock, and fixtures built here. */
@@ -39,14 +45,9 @@ if (want('demand')) {
   console.log('\n#demand');
   const HEADS = ['At a glance', 'Every hour of every weekday', 'The shape of a day', 'The shape of a week',
     'A weekend day is a different day', 'Daily volume', 'Trips against weather and holidays', '† What this page does not know'];
-  {
-    const { ctx, page } = await open('classic', 'demand');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      heads: [...document.querySelectorAll('#view .panel > h3')].map((h) => h.textContent.trim()) }));
-    check('old skin: the old page — no 00 band, the hourly curve beside the daily volume',
-      !r.band && r.heads[0] === 'Hourly demand curve' && r.heads.includes('Busiest hours of the week'), JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "old skin: the old page — no 00 band, the hourly curve…"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'demand');
     const s = await shape(page);
@@ -128,15 +129,9 @@ if (want('demand')) {
 /* ══ #trips ═══════════════════════════════════════════════════════════════ */
 if (want('trips')) {
   console.log('\n#trips');
-  {
-    const { ctx, page } = await open('classic', 'trips');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      tiles: [...document.querySelectorAll('#view .kpis .kpi .l')].map((l) => l.textContent.trim()),
-      th: [...document.querySelectorAll('#view thead th')].map((t) => t.textContent.trim()) }));
-    check('old skin: the old page — its three tiles, its nine columns, no booking link',
-      !r.band && r.tiles.length === 3 && !r.th.includes('Booking') && r.th.length === 9, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "old skin: the old page — its three tiles, its nine columns…"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'trips');
     const s = await shape(page);
@@ -185,13 +180,9 @@ if (want('supply')) {
     return { b0: b0 ? [b0.backgroundColor, b0.opacity] : null, glyph: after ? after.content : null,
       none: none ? [none.backgroundImage, none.boxShadow] : null };
   });
-  {
-    const { ctx, page } = await open('classic', 'supply', { fixtures: { '/api/supply/balance': zero } });
-    const g = await gridStyle(page);
-    check('old skin: "sold nothing" is still the critical fill and "no availability" still a hatch',
-      g.b0 && g.b0[1] !== '1' && g.glyph === 'none' && /gradient/.test(g.none?.[0] || ''), JSON.stringify(g));
-    await ctx.close();
-  }
+  /* "old skin: sold nothing is still the critical fill…" — deleted: the
+     Classic screen was removed (2026-12-25), and ?skin=classic draws the
+     Arkiv page checked below. */
   {
     const { ctx, page } = await open('arkiv', 'supply', { fixtures: { '/api/supply/balance': zero } });
     const g = await gridStyle(page);
@@ -250,12 +241,8 @@ if (want('supply')) {
 /* ══ #platforms (share, tiers, funnel) ════════════════════════════════════ */
 if (want('platforms')) {
   console.log('\n#platforms');
-  for (const tab of ['platforms', 'platforms/tiers', 'platforms/funnel']) {
-    const { ctx, page } = await open('classic', tab);
-    const band = await page.$('#view .cband');
-    check(`old skin: ${tab} has no 00 band`, !band);
-    await ctx.close();
-  }
+  /* "old skin: <tab> has no 00 band", for the three tabs — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'platforms');
     const s = await shape(page);
@@ -319,11 +306,9 @@ if (want('platforms')) {
 /* ══ #corridors ═══════════════════════════════════════════════════════════ */
 if (want('corridors')) {
   console.log('\n#corridors');
-  {
-    const { ctx, page } = await open('classic', 'corridors');
-    check('old skin: no 00 band', !(await page.$('#view .cband')));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'corridors');
     const s = await shape(page);
@@ -375,13 +360,9 @@ if (want('corridors')) {
 /* ══ #causes ══════════════════════════════════════════════════════════════ */
 if (want('causes')) {
   console.log('\n#causes');
-  {
-    const { ctx, page } = await open('classic', 'causes');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      fold: !!document.querySelector('#view details.causes-fold'), journeys: /journeys on FMS/.test(document.querySelector('#view')?.textContent || '') }));
-    check('old skin: no 00 band, no fold, FMS cards still say trips', !r.band && !r.fold && !r.journeys, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band, no fold, FMS cards still say trips"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'causes');
     const s = await shape(page);
@@ -420,11 +401,9 @@ if (want('causes')) {
 /* ══ #forecast ════════════════════════════════════════════════════════════ */
 if (want('forecast')) {
   console.log('\n#forecast');
-  {
-    const { ctx, page } = await open('classic', 'forecast');
-    check('old skin: no 00 band', !(await page.$('#view .cband')));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'forecast');
     const s = await shape(page);
@@ -457,20 +436,9 @@ if (want('forecast')) {
 /* ══ #optimise ════════════════════════════════════════════════════════════ */
 if (want('optimise')) {
   console.log('\n#optimise');
-  {
-    const { ctx, page } = await open('classic', 'optimise');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'),
-      warn: [...document.querySelectorAll('#view .note.warn')].some((n) => /charging stations/.test(n.textContent)) }));
-    check('old skin: no 00 band; the charger note is still a warning box', !r.band && r.warn, JSON.stringify(r));
-    /* CAL-T3 review (2026-12-17): the upside's denominator is the feed's own
-       channel's bookings, and the sentence says which. REVERSION: the
-       job_platforms clause removed from optimise.js -> "…on the N this view
-       covers", no channel, and this fails. */
-    const txt = await page.evaluate(() => document.querySelector('#view').textContent);
-    check('old skin: the upside names whose bookings it is counted on', /on the [\d,]+ Uber bookings this view covers/.test(txt),
-      (txt.match(/on the [^)]{0,40}this view covers/) || ['(no upside sentence)'])[0]);
-    await ctx.close();
-  }
+  /* "old skin: no 00 band; the charger note is still a warning box"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'optimise');
     const s = await shape(page);
@@ -491,6 +459,15 @@ if (want('optimise')) {
     check('the scatter has a dot per worst place-hour sent', dots === (O.waits || []).filter((r) => r.handovers != null && r.median_wait_min != null).length, String(dots));
     const warn = await page.evaluate(() => [...document.querySelectorAll('#view .note.warn')].some((n) => /charging stations/.test(n.textContent)));
     check('the charger note is a caption now — a basis, not a defect', !warn);
+    /* CAL-T3 review (2026-12-17): the upside's denominator is the feed's own
+       channel's bookings, and the sentence says which. REVERSION: the
+       job_platforms clause removed from optimise.js -> "…on the N this view
+       covers", no channel, and this fails. (Read off the old skin until the
+       Classic screen was removed, 2026-12-25; the sentence is the same
+       module's, so it is read here.) */
+    const upTxt = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('the upside names whose bookings it is counted on', /on the [\d,]+ Uber bookings this view covers/.test(upTxt),
+      (upTxt.match(/on the [^)]{0,40}this view covers/) || ['(no upside sentence)'])[0]);
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     check('† slots not sent are the waits the endpoint held back', ab['Slots not sent']?.fig === String(Math.max(0, (O.totals?.waits || 0) - (O.waits || []).length)), JSON.stringify(ab['Slots not sent']));
     check('no tile wears a tone', (await toned(page)).length === 0);
@@ -506,11 +483,9 @@ if (want('optimise')) {
 /* ══ #capacity ════════════════════════════════════════════════════════════ */
 if (want('capacity')) {
   console.log('\n#capacity');
-  {
-    const { ctx, page } = await open('classic', 'capacity');
-    check('old skin: no 00 band', !(await page.$('#view .cband')));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'capacity');
     const s = await shape(page);
@@ -561,12 +536,9 @@ if (want('capacity')) {
 /* ══ #day ═════════════════════════════════════════════════════════════════ */
 if (want('day')) {
   console.log('\n#day');
-  {
-    const { ctx, page } = await open('classic', 'day/2026-08-14');
-    const r = await page.evaluate(() => ({ band: !!document.querySelector('#view .cband'), rings: document.querySelectorAll('#view svg.donut').length }));
-    check('old skin: no 00 band, the channel and tier rings', !r.band && r.rings >= 1, JSON.stringify(r));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band, the channel and tier rings"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'day/2026-08-14');
     const s = await shape(page);
@@ -593,12 +565,9 @@ if (want('day')) {
 /* ══ #slot ════════════════════════════════════════════════════════════════ */
 if (want('slot')) {
   console.log('\n#slot');
-  {
-    const { ctx, page } = await open('classic', 'slot/2/19');
-    const cap = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((p) => /across the week/.test(p.querySelector('h3')?.textContent || ''))?.textContent || '');
-    check('old skin: no 00 band; the week still compared on raw counts', !(await page.$('#view .cband')) && !/Per occurrence/.test(cap));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band; the week still compared on raw counts"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'slot/2/19');
     const s = await shape(page);
@@ -629,11 +598,9 @@ if (want('slot')) {
 /* ══ #trip ════════════════════════════════════════════════════════════════ */
 if (want('trip')) {
   console.log('\n#trip');
-  {
-    const { ctx, page } = await open('classic', 'trip/hotel/h-mock-1');
-    check('old skin: no 00 band', !(await page.$('#view .cband')));
-    await ctx.close();
-  }
+  /* "old skin: no 00 band"
+     — deleted: the Classic screen was removed (2026-12-25), and
+     ?skin=classic draws the Arkiv page checked below. */
   {
     const { ctx, page, answer } = await open('arkiv', 'trip/hotel/h-mock-1');
     const s = await shape(page);

@@ -166,7 +166,7 @@ export const VIEW_SUBJECT = Object.freeze({
   action: 'ID', advances: 'CASH', analyst: 'REV', 'analyst/rules': 'ID', cancellations: 'ID', capacity: 'BK',
   causes: 'BK', charging: 'CASH', cohort: 'ID', 'cohort/settlement-cash': 'CASH', compare: 'BK', compliance: 'ID',
   corporate: 'REV', 'corporate/approach': 'LOC', 'corporate/guests': 'PAX', corridors: 'LOC', coverage: 'SYS',
-  day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
+  day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', income: 'REV', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unexplained trips names a likely culprit. */
@@ -468,30 +468,6 @@ export async function signOut() {
   try { await post('/api/auth/logout', {}, { retry: false }); } catch { /* signed out either way */ }
   forgetKept();
   location.assign('/signin?why=signedout');
-}
-
-/* The look a signed-in person chose, or the browser's own choice. */
-export async function setLook(look) {
-  try { localStorage.setItem(document.documentElement.dataset.ui === 'phone' ? 'fleet.skin.phone' : 'fleet.skin', look); } catch { /* blocked */ }
-  if (who.signedIn && who.kind === 'user') { try { await post('/api/auth/prefs', { look }); } catch { /* the local choice stands */ } }
-}
-
-/* Is this page already in the look the signed-in person chose? If not, the
-   choice is stored where the pre-paint script reads it and the answer is
-   false — the caller reloads once, so the page paints in the chosen look. */
-export function inChosenLook() {
-  const look = who.user?.prefs?.look;
-  if (look !== 'arkiv' && look !== 'classic') return true;
-  /* An address that names a look (?skin=classic) wins for this load. Without
-     this the page stored the account's look and reloaded, the pre-paint
-     script read ?skin= again and stored it back, and the page reloaded for
-     ever — measured at 21 reloads in 6 seconds (Access pages' test). */
-  const asked = new URLSearchParams(location.search).get('skin');
-  if (asked === 'arkiv' || asked === 'classic') return true;
-  const now = document.documentElement.dataset.skin === 'arkiv' ? 'arkiv' : 'classic';
-  if (look === now) return true;
-  try { localStorage.setItem(document.documentElement.dataset.ui === 'phone' ? 'fleet.skin.phone' : 'fleet.skin', look); } catch { return true; }
-  return false;
 }
 
 export const roleNames = () => (who.roles || []).map((r) => ROLE[r]?.name || r);

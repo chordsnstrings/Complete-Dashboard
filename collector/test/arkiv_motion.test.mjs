@@ -12,8 +12,9 @@
        is the 1ms reveal of the boot sheet's words, which is not motion.
    2 · THE SWITCH. Off under automation unless asked for, so every screenshot
        and every other browser test in this suite sees the still page it was
-       written against; on when asked (?motion=on, remembered); never on the
-       Classic skin (held byte-frozen). motion.css goes in BEFORE arkiv.css —
+       written against; on when asked (?motion=on, remembered). (It was also
+       held off the Classic skin until the Classic screen was removed on
+       2026-12-25; every page is Arkiv now.) motion.css goes in BEFORE arkiv.css —
        the skin must stay the last stylesheet — and never on the phone build,
        which since 2026-11-12 takes the same switch for its own layer
        (m/motion-m.css; test/phone_focus_motion.test.mjs).
@@ -153,10 +154,8 @@ console.log('\n3 · the switch, in a browser');
     on.links.at(-1) === '/arkiv.css' && on.links.indexOf('/motion.css') > on.links.indexOf('/app.css'), on.links.join(' '));
   await page.goto(`${base}/?ui=desktop#overview`, { waitUntil: 'domcontentloaded' });
   check('a later visit keeps it', await page.evaluate(() => document.documentElement.dataset.motion) === 'on');
-  await page.goto(`${base}/?ui=desktop&skin=classic#overview`, { waitUntil: 'domcontentloaded' });
-  const cl = await page.evaluate(() => ({ m: document.documentElement.dataset.motion || null,
-    n: document.querySelectorAll('link[href="/motion.css"]').length }));
-  check('never on the Classic skin', cl.m === null && cl.n === 0, JSON.stringify(cl));
+  /* The Classic screen was removed (2026-12-25): index.html no longer reads
+     ?skin=, so "never on the Classic skin" has no skin left to load. */
   await page.goto(`${base}/?ui=phone&skin=arkiv#overview`, { waitUntil: 'domcontentloaded' });
   const ph = await page.evaluate(() => ({ m: document.documentElement.dataset.motion || null,
     n: document.querySelectorAll('link[href="/motion.css"]').length,

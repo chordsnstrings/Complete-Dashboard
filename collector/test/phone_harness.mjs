@@ -91,7 +91,7 @@ export async function launch() { return launchChromium(); }
 /* One phone page. `answer(key, route)` may be passed to record instead of
    replay (bin/phone-fixture.mjs); otherwise the fixture answers. */
 export async function phonePage(browser, {
-  skin = 'classic', theme = 'light', width = 390, height = 844, fixture = null,
+  skin = 'arkiv', theme = 'light', width = 390, height = 844, fixture = null,
   root = PUB, answer = null, at = null, hold = {}, frozen = true,
 } = {}) {
   const ctx = await browser.newContext({

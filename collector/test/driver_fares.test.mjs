@@ -176,8 +176,9 @@ const earn = await tiles(`#driver/${RIDE}/earnings?${W}`);
    fare line, AED 1,200.00, which is the fact this file exists to keep on the
    page. REVERSION: drop the statementFares clause from the absent Riders
    paid in earnglance.js and the second check fails. */
-const booked = find(earn, /^Riders paid$/i);
-check('the Earnings tab\u2019s Riders paid is not a figure the bookings do not carry',
+/* Riders paid became Gross Revenue (REV1, api/public/terms.js, 2026-12-25). */
+const booked = find(earn, /^Gross Revenue$/i);
+check('the Earnings tab\u2019s Gross Revenue is not a figure the bookings do not carry',
   booked && !/^AED/.test(booked.v) && !/^(—|\u2014)$/.test(booked.v), JSON.stringify(booked));
 check('…and still says the platform\u2019s statement reports the fare, AED 1,200.00',
   /own statement reports AED 1,200\.00 of fares over 1 period/.test(booked?.s || ''), (booked?.s || '').slice(0, 300));
