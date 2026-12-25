@@ -62,6 +62,7 @@ import { HAS_FARE_SQL, UBER_FEE_SQL, COMPLETED_SQL } from './income_sql.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { dubaiToday } from '../src/card_notes.js';
 import { makeWhereStatement } from './where_money_routes.js';
+import { personNames } from './person_names.js';
 
 /* ── fils ───────────────────────────────────────────────────────────────── */
 export const fils = (aed) => Math.round((Number(aed) || 0) * 100);
@@ -271,7 +272,8 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
   const cars = fold((a) => a.plate || null, 'car');
   for (const r of drivers.rows) {
     const pid = r.key.startsWith('p:') ? r.key.slice(2) : null;
-    if (pid && names.get(pid)) r.name = names.get(pid).length >= String(r.name || '').length ? names.get(pid) : r.name;
+    /* One name per person, on every page (api/person_names.js). */
+    if (pid && names.get(pid)) r.name = names.get(pid);
   }
   return { fleet: { fils: top.earned == null ? null : fils(top.earned), absent_reason: top.earned == null ? (top.earned_absent_reason || 'not measured for these dates') : null, top },
     drivers, cars, atoms, unmeasured, keyOf };
@@ -347,7 +349,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
           AND ($3::text IS NULL OR l.fleet_id = $3)
         GROUP BY 1, 2, 3, 4`, [from, tripTo, fleet]) : none,
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`),
-    q(`SELECT id::text AS id, full_name FROM driver WHERE full_name IS NOT NULL`),
+    personNames(q),
   ]);
   const K = (x) => [x.platform, x.fleet_id, x.day, x.acct || '', x.plate || ''].join('|');
   const offBy = new Map(off.map((x) => [K(x), num(x.off)]));
@@ -355,7 +357,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
     person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
   const line = (pl) => (x) => ({ platform: pl, fleet: x.fleet_id, day: x.day, acct: x.acct, plate: x.plate || null,
     person_key: x.person_key, name: x.name, tips: num(x.tips), tolls: num(x.tolls) });
-  return assembleSplit({ top, cells, keyOf: personKeyer(spine), names: new Map(people.map((d) => [d.id, d.full_name])),
+  return assembleSplit({ top, cells, keyOf: personKeyer(spine), names: people.byId,
     lines: [...uberLines.map(line('uber')), ...boltLines.map(line('bolt')), ...yangoLines.map(line('yango'))],
     vatDays: vat.map((v) => ({ fleet: v.fleet_id, day: v.day, taxes: num(v.taxes) })) });
 }

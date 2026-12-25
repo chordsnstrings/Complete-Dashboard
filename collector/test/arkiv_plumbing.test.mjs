@@ -226,12 +226,13 @@ await (async () => {
     await ctx.close();
   }
   {
-    const { ctx, page } = await open('arkiv', 'drivers');
-    const ch = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => /Platform performance records/.test(x.querySelector('h3')?.textContent || ''));
-      return p ? [...p.querySelectorAll('tbody tr')].map((t) => t.dataset.ch || '') : null;
-    });
-    check('#drivers §06 performance records: each record names its platform', ch && ch.length > 0 && ch.every(Boolean), JSON.stringify(ch));
+    /* Only statements that cover a day another one covers are listed now, so
+       one is given to the page: 2,400 on it, 1,600 of it counted. */
+    const { ctx, page } = await open('arkiv', 'drivers', { fixtures: { '/api/drivers/performance': { totals: { total: 2, people: 1, earnings: '3600.00', payout_days: 9, platforms: ['uber'] }, rows: [
+      { platform: 'uber', driver_name: 'Test Driver One', driver_ext_id: 'drv-0', period_start: '2026-08-14', period_end: '2026-08-20', trips: 44, earnings: 2400, counted: 1600 },
+      { platform: 'uber', driver_name: 'Test Driver One', driver_ext_id: 'drv-0', period_start: '2026-08-12', period_end: '2026-08-15', trips: 20, earnings: 2000, counted: 2000 }] } } });
+    const ch = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-payouts"] tbody tr')].map((t) => t.dataset.ch || ''));
+    check('#drivers payout statements: the one that overlaps is listed, and it names its platform', ch.length === 1 && ch.every(Boolean), JSON.stringify(ch));
     await ctx.close();
   }
 

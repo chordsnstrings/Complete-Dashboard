@@ -37,61 +37,61 @@ if (want('drivers')) {
   {
     const { ctx, page, answer } = await open('arkiv', 'drivers');
     const s = await shape(page);
-    const rows = answer('/api/drivers/directory')?.rows || answer('/api/drivers/directory') || [];
-    const R = Array.isArray(rows) ? rows : [];
+    const R = answer('/api/drivers/directory') || [];
+    const S = answer('/api/money/split/drivers');
+    const n = (v) => (+v).toLocaleString('en-US');
     const active = R.filter((r) => r.active_in_window).length;
     const idle = R.filter((r) => !r.active_in_window && r.ever_driven).length;
     const never = R.filter((r) => !r.ever_driven).length;
-    const f = await vfig(page);
-    const n = (v) => (+v).toLocaleString('en-US');
-    check('00: the verdict, then the tiles — on the books, drove, did not, never have — from the directory\'s own rows',
-      s.vdctIn00 && s.values['On the books'] === n(R.length) && (s.values.Drove ?? n(active)) === n(active)
-      && s.values['Did not drive'] === n(idle) && s.values['Never have'] === n(never), JSON.stringify([s.values, R.length]));
-    check('ruling 7: no tile repeats the verdict\'s figure', !Object.values(s.values).includes(f), JSON.stringify([f, s.values]));
+    check('the tiles count the directory\'s own rows: Drove, On the books, Idle, Never driven',
+      s.values.Drove === n(active) && s.values['On the books'] === n(R.length) && s.values.Idle === n(idle) && s.values['Never driven'] === n(never), JSON.stringify([s.values, R.length]));
+    check('…and the Net Revenue tile is what the split places on drivers', s.values['Net Revenue of the drivers'] === aedOf(S.placed), JSON.stringify([s.values, S.placed]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const order = await page.evaluate(() => {
-      const bar = document.querySelector('#view .toolbar #dq')?.closest('.toolbar');
-      const next = bar?.nextElementSibling;
-      return { next: next?.querySelector('h3')?.textContent || '', busiest: document.querySelectorAll('[data-panel="drivers-busiest"] .dircard').length };
+    /* ALL DRIVERS + NOT PLACED = THE FLEET, on the page (MASTER-PLAN stage 2,
+       "Done when"). Read off the rendered statement, in fils. */
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-money"] tr')].map((r) => [...r.children].map((c) => c.textContent.trim())));
+    const fils = (t) => Math.round(Number(String(t).replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
+    const line = (name) => fils(st.find((r) => r[0] === name)?.[1]);
+    check('the statement: the drivers plus "Not placed on any driver" make the fleet\'s Net Revenue', line('Net Revenue of the drivers') + line('Not placed on any driver') === line('Net Revenue')
+      && line('Net Revenue') === Math.round(S.fleet.net_revenue * 100), JSON.stringify(st));
+    check('…and Gross Revenue, commission, tips and tolls make the drivers\' figure',
+      line('Gross Revenue') + line('Less Platform Commission') + line('Plus Tips') + line('Plus Tolls (Salik)') === line('Net Revenue of the drivers'), JSON.stringify(st));
+    const t = await page.evaluate(() => {
+      const p = document.querySelector('[data-panel="drivers-list"]');
+      const heads = [...p.querySelectorAll('thead th')].map((x) => x.textContent.replace(/[▲▼↑↓\s]+$/, '').trim());
+      const at = heads.indexOf('Net Revenue (AED)');
+      return { heads, rows: [...p.querySelectorAll('tbody tr')].map((r) => ({ name: r.querySelector('.who')?.textContent.trim(), net: r.children[at]?.textContent.trim(), comp: r.children[4]?.textContent.trim() })),
+        foot: [...p.querySelectorAll('tfoot td, tfoot th')].map((x) => x.textContent.trim())[at], before: document.querySelector('#view .toolbar #dq')?.closest('.toolbar')?.nextElementSibling?.dataset.panel };
     });
-    check('the busiest six are §01, and the search box sits directly above the table it searches',
-      order.next === 'All drivers' && order.busiest === Math.min(6, active), JSON.stringify(order));
-    const cards = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-busiest"] .dircard')].map((c) => {
-      const b = c.querySelector('.dc-meta b').getBoundingClientRect(); const n = c.querySelector('.dc-n').getBoundingClientRect();
-      const nm = c.querySelector('.dc-meta b');
-      return { overlap: !(b.right <= n.left || n.right <= b.left || b.bottom <= n.top || n.bottom <= b.top), clipped: nm.scrollWidth > nm.clientWidth + 1 };
-    }));
-    check('§01: every name whole (no ellipsis — AUDIT\'s clipping at 133px), never under the count', cards.length > 0
-      && cards.every((c) => !c.overlap && !c.clipped), JSON.stringify(cards));
+    check('the table: ten columns, each one figure under one name, the search box directly above it', t.heads.length === 10 && t.before === 'drivers-list'
+      && !t.heads.some((h) => /^(Money|Paid|Fares|Standing)$/.test(h)), JSON.stringify(t.heads));
+    const nets = t.rows.map((r) => r.net).filter((x) => x !== '—');
+    check('…ranked on Net Revenue, and its total row is the same figure as the statement', nets.length > 1 && nets.every((x, i) => i === 0 || fils(nets[i - 1]) >= fils(x))
+      && fils(t.foot) === line('Net Revenue of the drivers') && nets.reduce((a, x) => a + fils(x), 0) === fils(t.foot), JSON.stringify([nets, t.foot]));
+    check('…a completion below the target says the target, in words', t.rows.some((r) => /^9\d% \(target 95%\)$/.test(r.comp)), JSON.stringify(t.rows.map((r) => r.comp)));
+    const L = await page.evaluate(() => document.querySelector('#pageAnswer')?.textContent || '');
+    check('a licence date in the past is "on file", never "cannot legally drive"', /licence on file has expired/i.test(L) && !/legally/i.test(JSON.stringify(s)), L.slice(0, 300));
+    const cross = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-cross"] thead th')].map((x) => x.textContent.trim()));
+    const CH = { 'Uber trips': 'uber', 'Bolt trips': 'bolt', 'Yango trips': 'yango', 'Hotel trips': 'hotel' };
+    const ch = cross.map((h) => CH[h.replace(/[▲▼↑↓\s]+$/, '')]).filter(Boolean);
+    check('more than one platform: the columns say "trips" and stand in the fixed channel order', ch.length > 1 && ch.every((k, i) => i === 0 || ORDER.indexOf(ch[i - 1]) < ORDER.indexOf(k)), JSON.stringify(cross));
+    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
+    const noDate = R.filter((r) => !r.licence_expires).length;
+    check('† the licence-date gap is counted from the rows', s.abs.length === 3
+      && (noDate ? ab['Licence date']?.fig === `${n(noDate)} of ${n(R.length)}` : ab['Licence date']?.none), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    /* THE SAME DRIVERS AND THE SAME FIGURE as the ranking, for one window. */
+    const ledger = await (await fetch(`${new URL(page.url()).origin}/api/economics/drivers?net=1`)).json();
+    const by = new Map((ledger.rows || []).map((r) => [r.driver_name, r.money]));
+    check('each driver\'s Net Revenue here is the figure the ranking ranks on, under the same name',
+      t.rows.filter((r) => r.net !== '—').every((r) => by.has(r.name) && Math.round(by.get(r.name) * 100) === fils(r.net)), JSON.stringify(t.rows.slice(0, 3)));
+    await page.click('#dmore'); await page.waitForTimeout(200);
+    const wide = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-list"] thead th')].map((x) => x.textContent.replace(/[▲▼↑↓\s]+$/, '').trim()));
+    check('More columns adds the rest, each with its own name', wide.length > 18 && ['Main car', 'Days worked', 'Accounts held', 'Settled by platform (AED)', 'Rating'].every((h) => wide.includes(h)), JSON.stringify(wide));
     const chipRows = await page.evaluate(() => [...document.querySelectorAll('#view tr')].map((tr) =>
       [...tr.querySelectorAll('.pchip')].map((c) => c.querySelector('.sw')?.className.match(/ch-(\w+)/)?.[1] || '')).filter((a) => a.length > 1));
     const anyChip = await page.evaluate(() => document.querySelectorAll('#view td .pchip .sw').length);
-    check('platforms: a swatch and an ink label, in the fixed channel order', anyChip > 0
+    check('accounts held: a swatch and an ink label, in the fixed channel order', anyChip > 0
       && chipRows.every((a) => a.every((k, i) => i === 0 || ORDER.indexOf(a[i - 1]) <= ORDER.indexOf(k))), JSON.stringify(chipRows.slice(0, 3)));
-    const comp = await page.evaluate(() => {
-      const cells = [...document.querySelectorAll('#view table')].find((t) => /Completion/.test(t.querySelector('thead')?.textContent || ''));
-      return { coloured: document.querySelectorAll('#view td[class*="v-"]').length,
-        gaps: cells ? [...cells.querySelectorAll('td .dlt-of')].map((x) => x.textContent) : [] };
-    });
-    const below = R.filter((r) => r.completion_pct != null && +r.completion_pct < 95).length;
-    check('completion is a gap to 95% with glyph and sign, never a coloured cell', comp.coloured === 0
-      && (below === 0 || (comp.gaps.length > 0 && comp.gaps.every((g) => g === 'to 95%'))), JSON.stringify(comp));
-    const conc = await txtOf(page, '[data-panel="drivers-conc"]');
-    const tr = R.map((r) => +r.trips || 0).filter((x) => x > 0).sort((a, b) => b - a);
-    const tot = tr.reduce((a, x) => a + x, 0);
-    const top10 = tr.length >= 10 ? (tr.slice(0, 10).reduce((a, x) => a + x, 0) / tot * 100).toFixed(1) : null;
-    check('§04 how the work concentrates, computed from the directory rows', !!conc
-      && (top10 == null || conc.includes(`the top 10 ran ${top10.replace(/\.0$/, '')}%`) || conc.includes(`the top 10 ran ${top10}%`)), conc.slice(-200));
-    const cross = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /Cross-platform/.test(x.querySelector('h3')?.textContent || ''));
-      return p ? [...p.querySelectorAll('thead th')].map((t) => t.textContent.trim()) : []; });
-    const CH = { Uber: 'uber', Bolt: 'bolt', Yango: 'yango', Hotel: 'hotel' };
-    const ch = cross.map((h) => CH[h.replace(/[▲▼↑↓\s]+$/, '')]).filter(Boolean);
-    check('§05 cross-platform columns in the fixed channel order', ch.every((k, i) => i === 0 || ORDER.indexOf(ch[i - 1]) < ORDER.indexOf(k)), JSON.stringify(cross));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const noDate = R.filter((r) => !r.licence_expires).length;
-    check('† four cells, the licence-date gap counted from the rows', s.abs.length === 4
-      && (noDate ? ab['People with no licence date at all']?.fig === `${n(noDate)} of ${n(R.length)}` : ab['People with no licence date at all']?.none),
-      JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
     check('the colophon names the window and the roster', /on the books/.test(s.colophon), s.colophon);
     await ctx.close();
   }
@@ -688,11 +688,11 @@ if (want('performer')) {
     const E = answer('/api/economics/drivers');
     const me = (E.rows || []).find((r) => r.driver_ext_id === 'drv-0' || (r.ids || []).includes('drv-0'));
     const earners = (E.rows || []).filter((r) => Number(r.money) > 0);
-    check('00: the week\'s money the hero, from the economics row the ranking reads', s.hero === 'Money' && !!me && s.values.Money === aedOf(me.money), JSON.stringify([s.values.Money, me?.money]));
+    check('00: the week\'s money the hero, from the economics row the ranking reads', s.hero === 'Net Revenue' && !!me && s.values['Net Revenue'] === aedOf(me.money), JSON.stringify([s.values, me?.money]));
     const d = await txtOf(page, '#view .kpis.glance .is-hero .t-d');
-    check('…set against the mean of everybody who earned that week, worded', d.includes(`the mean of the ${earners.length} who earned`), d);
+    check('…set against the mean of everybody who earned that week, worded', d.includes(`the average of the ${earners.length} who brought in revenue`), d);
     check('the five live tiles kept with their figures, the three rates beside them', s.values.Bookings === (+p.bookings).toLocaleString('en-US')
-      && ['Days worked', 'Carrying someone', 'Of time on the road', 'Waiting between jobs', 'Per day worked', 'Per measured hour', 'Per booking'].every((l) => l in s.values || l in s.na),
+      && ['Days worked', 'Carrying someone', 'Of time on the road', 'Waiting between jobs', 'Net Revenue per day worked', 'Net Revenue per hour online', 'Net Revenue per trip'].every((l) => l in s.values || l in s.na),
       JSON.stringify(Object.keys(s.values)));
     const t = await page.evaluate(() => { const panel = [...document.querySelectorAll('#view .panel')].find((x) => /day by day/.test(x.querySelector('h3')?.textContent || ''));
       return panel ? [...panel.querySelectorAll('thead th')].map((th) => th.textContent.trim()) : []; });
@@ -958,78 +958,39 @@ if (want('roster')) {
 /* ══ #top-performers and #low-performers ══════════════════════════════════ */
 if (want('performers')) {
   console.log('\n#top-performers, #low-performers');
-  const rankOf = (d, top) => {
-    const rows = (d.rows || []).filter((r) => (r.days_worked || 0) > 0);
-    const money = rows.some((r) => (r.money || 0) > 0);
-    const rate = (r) => (r.days_worked ? (money ? (r.money || 0) : (r.bookings || 0)) / r.days_worked : null);
-    const ranked = rows.filter((r) => (r.days_worked || 0) >= 4 && (r.bookings || 0) >= 15 && rate(r) != null)
-      .sort((a, b) => (top ? rate(b) - rate(a) : rate(a) - rate(b)));
-    return { rows, money, rate, ranked };
-  };
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
-  /* #low-performers no longer ranks a week (2026-10-19): it is everyone below
-     their target over a period (./lowperf.js), checked in its own block
-     below. The ranking checks hold for #top-performers, which still draws it. */
-  for (const band of ['top']) {
-    const top = band === 'top';
-    const hash = `${band}-performers`;
-    const { ctx, page, answer } = await open('arkiv', hash);
+  {
+    const { ctx, page, answers } = await open('arkiv', 'top-performers');
     await page.waitForFunction(() => document.querySelector('#view .cband .dlt-of'), null, { timeout: 15000 }).catch(() => {});
     const s = await shape(page);
-    const d = answer('/api/economics/drivers');
-    const { rows, rate, ranked } = rankOf(d, top);
+    const asked = answers.filter((a) => a.path === '/api/economics/drivers');
+    check('#top: every read of the ledger asks for Net Revenue', asked.length > 0 && asked.every((a) => a.query.net === '1'), JSON.stringify(asked.map((a) => a.query)));
+    const d = asked[0].body;
+    const rows = (d.rows || []).filter((r) => (r.days_worked || 0) > 0);
+    const ranked = rows.filter((r) => r.days_worked >= 4 && r.bookings >= 15 && r.aed_per_day_worked != null).sort((x, y) => y.aed_per_day_worked - x.aed_per_day_worked);
     const n = (v) => (+v || 0).toLocaleString('en-US');
-    const order = await page.evaluate(() => { const v = document.querySelector('#view'); const kids = [...v.children];
-      return { stack: kids.findIndex((k) => k.classList.contains('stack')), band: kids.findIndex((k) => k.classList.contains('cband')) }; });
-    check(`#${hash}: the week control first, then 00`, order.stack >= 0 && order.stack < order.band, JSON.stringify(order));
-    const f = await vfig(page);
-    check(`#${hash}: the verdict in the band; ruling 7 folds the ${top ? 'Best' : 'Lowest'} per day tile into it`, s.vdctIn00
-      && !Object.values(s.values).includes(f) && !((top ? 'Best per day' : 'Lowest per day') in s.values), JSON.stringify([f, s.values]));
-    check(`#${hash}: People ranked off the rows with the page's own gate and basis`, s.values['People ranked'] === n(ranked.length), JSON.stringify([s.values, ranked.length]));
-    if (top) {
-      const seven = rows.filter((r) => Number(r.days_worked) >= 7).length;
-      check('#top: "Worked all seven days — N of M" (new)', s.values['Worked all seven days'] === `${n(seven)} of ${n(rows.length)}`, JSON.stringify(s.values));
-    } else {
-      const bk = rows.map((r) => Number(r.bookings) || 0).sort((a, b) => a - b); const qn = Math.ceil(bk.length / 4); const tot = bk.reduce((a, x) => a + x, 0);
-      check('#low: the bottom quarter\'s share of the week\'s bookings (new)', s.values['The bottom quarter’s share'] === `${((bk.slice(0, qn).reduce((a, x) => a + x, 0) / tot) * 100).toFixed(1)}%`, JSON.stringify(s.values));
-    }
-    check(`#${hash}: no tone, no bare dash; an absent tile says why in words`, (await toned(page)).length === 0 && !s.bare.length
+    check('#top: the hero is the best driver’s Net Revenue per day worked, as the ledger gives it',
+      s.hero === 'Best: Net Revenue per day worked' && s.values[s.hero] === aedOf(ranked[0].aed_per_day_worked), JSON.stringify([s.hero, s.values]));
+    check('#top: who is ranked, who worked all seven days, and the hours online that Uber does send', s.values['Drivers ranked'] === `${n(ranked.length)} of ${n(rows.length)}`
+      && s.values['Worked all 7 days'] === `${n(rows.filter((r) => r.days_worked >= 7).length)} of ${n(rows.length)}`
+      && s.values['Hours online (Uber)'] === `${n(d.totals.measured_hours_online)} h` && s.values['Net Revenue per hour online'] === aedOf(d.totals.aed_per_measured_hour), JSON.stringify(s.values));
+    check('#top: no tone, no bare dash; an absent tile says why in words', (await toned(page)).length === 0 && !s.bare.length
       && Object.values(s.na).every((w) => w.length > 20), JSON.stringify(s.na));
-    const dl = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt-of')).map((k) => k.querySelector('.l')?.textContent.trim()));
-    check(`#${hash}: the week before arrives as a worded delta on People ranked`, dl.includes('People ranked'), JSON.stringify(dl));
+    const dl = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt-of'))
+      .map((k) => [k.querySelector('.l')?.textContent.trim(), k.querySelector('.dlt').className]));
+    check('#top: the week before arrives as a worded change; a count of people is never red or "worse"', dl.some(([l]) => l === 'Drivers ranked')
+      && dl.every(([l, c]) => /^Fleet average/.test(l) || /dlt-neutral/.test(c)), JSON.stringify(dl));
     const hero = await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-hero"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.fill').getAttribute('style')]));
-    check(`#${hash}: the ${top ? 'top' : 'bottom'} twelve as bars, in rank order, channel-coloured only for a one-channel week`,
-      hero.length === Math.min(12, ranked.length) && hero.every(([k], i) => k === (ranked[i].driver_name || '(unnamed)'))
-      && hero.every(([, c], i) => ((ranked[i].platforms || []).length === 1 ? c.includes(`--c-${String(ranked[i].platforms[0]).toLowerCase()})`) : c.includes('--mk-fill)'))),
-      JSON.stringify(hero.slice(0, 4)));
-    const chips = await page.evaluate((t) => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === t);
-      const th = p ? [...p.querySelectorAll('thead th')].map((x) => x.textContent.replace(/[▲▼↑↓]/g, '').trim()) : [];
-      const tr = p?.querySelector('tbody tr'); const cell = (l) => tr?.children[th.indexOf(l)];
-      return tr ? { pills: ['Fleet', 'Platforms'].reduce((a, l) => a + (cell(l)?.querySelectorAll('.pill').length || 0), 0), sw: cell('Platforms')?.querySelectorAll('.pchip .sw').length || 0 } : null; }, top ? 'Ranked highest' : 'Ranked lowest');
-    check(`#${hash}: the table kept; fleet as text, platforms a swatch and an ink label — no pill in either`, chips && chips.sw > 0 && chips.pills === 0, JSON.stringify(chips));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const t = d.totals || {};
-    check(`#${hash}: † carries the coverage and hours notes as the API wrote them`, (!d.coverage?.note || ab['What the week covers']?.why === d.coverage.note)
-      && (!t.hours_note || ab['Hours online']?.why === t.hours_note), JSON.stringify(s.abs.map((a) => a.label)));
-    if (top) {
-      const tr = rows.map((r) => Number(r.bookings) || 0).filter((x) => x > 0);
-      const cap = await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-shape"] p.cap')].pop()?.textContent || '');
-      const curve = await page.evaluate(() => !!document.querySelector('[data-panel="perf-shape"] svg path'));
-      check('#top: how the work concentrates — the curve, the totals from the rows, the even fleet in words', curve && /an even week would give the top 20|ran/.test(cap)
-        && cap.startsWith(`${tr.length} ${tr.length === 1 ? 'person' : 'people'} ran ${n(tr.reduce((a, x) => a + x, 0))} bookings`), cap);
-    } else {
-      const days = await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-shape"] .hb')].map((h) => [h.querySelector('.v').textContent.trim(), h.querySelector('.fill').getAttribute('style')]));
-      check('#low: days worked 1–7, the columns under the gate set apart in grey', days.length === 7
-        && days.every(([v, c], i) => v === String(rows.filter((r) => Number(r.days_worked) === i + 1).length) && (i + 1 < 4 ? c.includes('--grey)') : c.includes('--mk-fill)'))), JSON.stringify(days));
-      const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="perf-comp"] svg circle.sc-dot').length);
-      check('#low: completion against bookings, drawn only from 30 bookings', dots === ranked.filter((r) => (r.bookings || 0) >= 30 && r.completion_pct != null).length, String(dots));
-      const ch = await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-chan"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.trim()]));
-      check('#low: which channels the week came from, people per channel', ch.length > 0 && ch.every(([, v]) => +v > 0), JSON.stringify(ch));
-      const loose = await page.evaluate(() => [...document.querySelectorAll('#view .note')].some((x) => /It cannot tell a person who worked/.test(x.textContent)));
-      check('#low: the warning moved into † word for word, not also loose', /It cannot tell a person who worked and did little from one who was on leave/.test(ab['Why somebody did little']?.why || '') && !loose);
-    }
+    check('#top: the top twelve as bars in rank order, all in one color', hero.length === Math.min(12, ranked.length) && hero.every(([k, c], i) => k === ranked[i].driver_name && c.includes('--mk-fill)')), JSON.stringify(hero.slice(0, 4)));
+    const T = await page.evaluate(() => { const p = document.querySelector('[data-panel="perf-list"]'); const h = [...p.querySelectorAll('thead th')].map((x) => x.textContent.replace(/[▲▼↑↓\s]+$/, '').trim());
+      return { h, names: [...p.querySelectorAll('tbody tr .who')].map((x) => x.textContent.trim()), body: document.querySelector('#view').textContent }; });
+    check('#top: ten columns, one money; no payout/fare/both tag and no "Net earnings" anywhere', T.h.length === 10 && T.h.filter((x) => /AED/.test(x)).length === 3
+      && !/Net earnings|payout|Standing/.test(T.body), JSON.stringify(T.h));
+    /* The ranking, the people under it and what is on nobody make the fleet. */
+    const cap = await txtOf(page, '[data-panel="perf-out"] p.cap:last-of-type');
+    const nums = [...cap.matchAll(/−?AED [\d,.]+\d/g)].map((m) => Number(m[0].replace(/[^\d.−]/g, '').replace('−', '-')));
+    check('#top: ranked + not ranked + not placed = the fleet’s Net Revenue, written out', nums.length >= 4 && Math.abs(nums.slice(0, -1).reduce((x, y) => x + y, 0) - nums.at(-1)) < 0.015
+      && nums.at(-1) === d.totals.fleet_net_revenue, cap);
+    check('#top: the page says whether the week has settled', /Every day of this week has settled|not settled|not known/.test(await txtOf(page, '#view .cband')), '');
     await ctx.close();
   }
   /* #low-performers, rebuilt (2026-10-19): everyone below their share of the

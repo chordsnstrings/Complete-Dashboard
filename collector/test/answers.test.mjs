@@ -131,15 +131,40 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     /no pace to carry/.test(run('month-target', { month_name: 'May', summary: { month_target: 5 }, days: [{ state: 'today' }], trajectory: {} }).absent || ''));
 }
 
+/* ── #top-performers ── */
+{
+  const week = { monday: '2026-12-14', n: 51, span: '14–20 Dec 2026', text: 'Week 51: 14–20 Dec 2026' };
+  const base = { week, money: true, top: { name: 'Test Driver One', rate: 'AED 644.62' }, perDay: 'AED 320.22', change: -30.51, prevWeek: '7–13 Dec 2026', open: [], ranked: 90, rest: 16 };
+  const r = run('top-performers', base);
+  check('#top-performers: who, how much, over which dates, and the fleet beside it',
+    r.text === 'Test Driver One brought in the most in the week of 14–20 Dec 2026: AED 644.62 Net Revenue per day worked. The fleet average was AED 320.22, 30.5% below 7–13 Dec 2026.', r.text);
+  check('…a week that has not settled is the first thing to act on', /^2 days of this week have not settled/.test(run('top-performers', { ...base, open: ['2026-12-19', '2026-12-20'] }).acts[0].text));
+  check('…a settled one is not mentioned there', !r.acts.some((a) => /settled/.test(a.text)), J(r.acts));
+  const work = run('top-performers', { ...base, money: false, hidden: true, top: { name: 'Test Driver One', rate: '15.3' }, perDay: '7.2', change: null });
+  check('…money withheld from the role is said as that, not as a week with no fares', /money is not shown to your role/.test(work.basis) && /15\.3 bookings per day worked/.test(work.text), J(work));
+  check('…no whole week → absent', run('top-performers', { none: true }).absent === 'No whole week is on record yet.');
+}
+
 /* ── #drivers ── */
 {
-  const r = run('drivers', { total: 330, active: 115, idle: 139, never: 76, expired: 144, notFilled: 151, pendingPairs: 47 });
-  check('#drivers: on the books, drove, did not, never have, expired',
-    r.text === '330 drivers on the books: 115 drove this month, 139 did not and 76 never have; 144 hold an expired licence.', r.text);
+  const r = run('drivers', { total: 330, active: 115, idle: 139, never: 76, completed: 3200, net: 121000.5, expired: 144, expiredDrove: 40,
+    shared: { n: 61, date: '1 Jan 2026' }, notFilled: 151, pendingPairs: 47 });
+  check('#drivers: who drove, what they brought in, who is idle, who never drove',
+    r.text === '115 of 330 drivers drove this month and brought in 3,200 completed trips and AED 121,000.50 Net Revenue. 139 are idle and 76 have never driven.', r.text);
   check('…acts: Compliance, the HR roster, the pairs awaiting review',
     J(r.acts.map((a) => a.href)) === J(['#compliance', '#hr-roster', '#same-person']), J(r.acts));
-  check('#drivers: no directory → absent', run('drivers', {}).absent === 'The driver directory did not load.');
-  check('#drivers: an empty directory → absent with why, not "0 drivers"', /holds nobody/.test(run('drivers', { total: 0 }).absent || ''));
+  /* It read "144 drivers cannot legally drive". The file may be what is out of
+     date: 40 of them drove, and 61 share one date. */
+  check('…a licence reads as expired ON FILE, with how many of them drove and the date many share — never "cannot legally drive"',
+    r.acts[0].text === 'The licence on file has expired for 144 drivers, and 40 of them drove. 61 share one date, 1 Jan 2026: check the register first'
+      && !/legally/.test(J(r)), r.acts[0].text);
+  check('…the basis in plain words', r.basis === 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.', r.basis);
+  const noMoney = run('drivers', { total: 330, active: 115, idle: 139, never: 76, completed: 3200, net: null });
+  check('…money that could not be measured is left out of the line, not said as zero',
+    /brought in 3,200 completed trips\. 139/.test(noMoney.text) && !/AED/.test(noMoney.text), noMoney.text);
+  check('…nobody has a category yet → it is on the list to do', run('drivers', { total: 330, active: 1, unset: 330 }).acts.some((a) => a.href === '#driver-category'));
+  check('#drivers: no directory → absent', run('drivers', {}).absent === 'The list of drivers did not load.');
+  check('#drivers: an empty directory → absent with why, not "0 drivers"', /no driver on the list/.test(run('drivers', { total: 0 }).absent || ''));
   const clean = run('drivers', { total: 3, active: 3, idle: 0, never: 0 });
   check('…nothing fired → "none" says what was checked', !clean.acts.length && /^Nothing to act on: /.test(clean.none), J(clean));
 }
@@ -385,7 +410,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('#drivers, bookings withheld: who drove is said to be withheld — never "0 drove … 330 never have"',
     noBK.text === '330 drivers on the books; who drove this month is not shown to your role.' && !/\b0 drove|never have/.test(noBK.text), noBK.text);
   check('…licence dates withheld: no licence is judged, and the basis says why', !noBK.acts.length
-    && /licence dates are not shown to your role, so no licence is judged here\.$/.test(noBK.basis), J(noBK));
+    && /Licence dates are not shown to your role, so no licence is judged here\.$/.test(noBK.basis), J(noBK));
   check('…and with nothing checkable there is no "Nothing to act on" at all', noBK.none == null, J(noBK.none));
   const masked = run('drivers', { total: 5, active: 5, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 },
     { ...ctx, withheld: new Map([['DOC', 'M']]) });
@@ -393,7 +418,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     masked.none === 'Nothing to act on: no pair of records awaits review.' && !/licence/.test(masked.text), J(masked));
   const unknownPairs = run('drivers', { total: 3, active: 3, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: null });
   check('#drivers: the pair backlog not (yet) counted — refused below MRG, failed, or in flight — is not "no pair awaits review"',
-    unknownPairs.none === 'Nothing to act on: no licence has expired and every driver has a licence date.', unknownPairs.none);
+    unknownPairs.none === 'Nothing to act on: no licence on file has expired and every driver has a licence date.', unknownPairs.none);
   const zeroPairs = run('drivers', { total: 3, active: 3, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 });
   check('…a COUNTED zero is', /and no pair of records awaits review\.$/.test(zeroPairs.none || ''), zeroPairs.none);
   check('…one pair "awaits", not "await"', /^1 pair of records awaits review/.test(run('drivers', { total: 3, active: 3, pendingPairs: 1 }).acts[0]?.text || ''));
@@ -498,8 +523,8 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
   const noPct = run('payouts', { d: { scope: 'record', payouts: [{ amount: 10 }], coverage: [] }, rec: { totals: {}, rows: [{ paid_on: '2026-10-19', delta: 5, delta_pct: null }] } });
   check('…and a share the server did not send is left out, not printed as 0.00%', !/0\.00%|\(\)/.test(noPct.text) && /above our figure\.$/.test(noPct.text), noPct.text);
   check('a page with no rule draws nothing (null)', answerFor('settings', {}) === null);
-  check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week'].map(winPhrase))
-    === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week']));
+  check('winPhrase: headings become phrases', J(['This month', 'Last 30 days', 'August 2026', 'Yesterday', 'Last week', '14 Dec 2026 – 20 Dec 2026'].map(winPhrase))
+    === J(['this month', 'in the last 30 days', 'in August 2026', 'yesterday', 'last week', 'from 14 Dec 2026 to 20 Dec 2026']));
   check('scopeWords names the chips', scopeWords({}) === 'every platform, both fleets' && /^Bolt only/.test(scopeWords({ platform: 'bolt' })));
   check('num: "" and null are not zero', num('') === null && num(null) === null && num('0') === 0);
 }
@@ -507,10 +532,10 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live', 'sources'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
+  'topearners.js': ['top-performers'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);
@@ -544,10 +569,10 @@ for (const f of ['answers.js', 'answerline.js']) {
 const answersJs = src('answers.js').replace(/\/\*[\s\S]*?\*\//g, '');
 check('answer() hands every rule what this render withheld (access.js withheldNow → ctx.withheld)',
   /import \{ withheldNow \} from '\.\/access\.js'/.test(answersJs) && /withheld: withheldNow\(\)/.test(answersJs));
-const driverJs = src('driver.js');
-check('driver.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
-  /pendingPairs: pairsCount \}/.test(driverJs) && /pairsCount = c\.pending != null && Number\.isFinite\(Number\(c\.pending\)\) \? Number\(c\.pending\) : null;[\s\S]{0,300}answerDrivers\(\);/.test(driverJs)
-    && !/if \(pendingPairs\) answerDrivers\(\)/.test(driverJs));
+const driverJs = src('drivers.js');
+check('drivers.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
+  /let pairs = null;/.test(driverJs) && /pendingPairs: pairs,/.test(driverJs)
+    && /c\.pending == null \|\| !Number\.isFinite\(Number\(c\.pending\)\)\) return;\s*pairs = Number\(c\.pending\); say\(\);/.test(driverJs));
 check('V.compliance keeps each call’s failure and hands it to the rule (vErr, dErr)',
   /api\('\/api\/compliance\/vehicles'\)\.catch\(\(e\) => \(\{ rows: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
     && /api\('\/api\/compliance\/drivers'\)\.catch\(\(e\) => \(\{ drivers: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
@@ -597,7 +622,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(where|income|target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
+const VIEWS = /^#(where|income|target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|top-performers|performance|driver-category|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);
@@ -716,7 +741,7 @@ for (const r of ['drivers', 'payouts', 'low-performers']) {
   check('#drivers in Chromium, bookings and licence dates withheld: "who drove … is not shown to your role" — never "0 drove"',
     /on the books; who drove .* is not shown to your role\./.test(x.line) && !/\b0 drove|never have/.test(x.line), J(x));
   check('…no licence judged, no pair claimed: no action and no "Nothing to act on"', !x.acts.length && !x.none
-    && /licence dates are not shown to your role/.test(x.basis), J(x));
+    && /licence dates are not shown to your role/i.test(x.basis), J(x));
   await c.close();
 }
 /* The Classic screen was removed (2026-12-25): index.html stamps the Arkiv

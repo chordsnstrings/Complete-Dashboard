@@ -88,10 +88,10 @@ console.log('\n0 · history.js, in Node');
 }
 
 await start();
-const lastMon = mondayOf(shiftDay(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date()), -7));
 const PAGES = [
   { hash: 'online-time', tiles: [['Late', 'late']], hero: 'Late', primary: '/api/online-time' },
-  { hash: `performer/drv-0/${lastMon}`, tiles: [['Money', 'money']], hero: 'Money', primary: '/api/economics/drivers' },
+  /* #performer's weekly line left the page with the mixed money it was drawn
+     from (2026-12-25, performers.js performerGlance). */
   { hash: 'deposits', tiles: [['Ceiling on cash outstanding', 'cash_ceiling'], ['Drivers carrying a ceiling', 'cash_carriers']],
     hero: 'Ceiling on cash outstanding', primary: '/api/ledger/entries' },
   { hash: 'cancellations', tiles: [['Cancellations', 'cancelled']], hero: 'Dropped a job', primary: '/api/cancellations' },

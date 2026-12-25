@@ -466,6 +466,9 @@ console.log('\n10. a shared memo inside a scope (api/performance_routes.js)');
       versions.push(s ? s.fleets.join(',') : null);
       return [{ c: s && olderInScope ? '2026-11-12T05:00:00Z' : '2026-11-12T06:00:00Z', r: '2026-11-12T06:00:00Z' }];
     }
+    /* The people's names (api/person_names.js) are read beside the periods,
+       in the same scope; what is counted here is the period query. */
+    if (/driver_lifetime/.test(String(text))) return [];
     periods.push(s ? s.fleets.join(',') : null);
     return [];
   };

@@ -35,6 +35,7 @@ import {
 } from './performance_sql.js';
 import { OFFER_CHANNELS } from './cancellation_sql.js';
 import { dubaiIso } from '../src/util.js';
+import { personNames } from './person_names.js';
 import { currentFleetScope, outsideFleetScope } from '../src/fleet_scope.js';
 
 /* Thirteen weeks is a quarter and a bit — long enough to hold four baseline
@@ -274,7 +275,9 @@ async function load(q, { grain, show, fleet }) {
     const params = [w.from, w.to];
     let where = 'n.local_day BETWEEN $1::date AND $2::date';
     if (fleet) { params.push(fleet); where += ` AND n.fleet_id = $${params.length}`; }
-    const rows = await q(periodsSql({ grain, where }), params);
+    /* One name per person, on every page (api/person_names.js). */
+    const [read, names] = await Promise.all([q(periodsSql({ grain, where }), params), personNames(q)]);
+    const rows = read.map((r) => ({ ...r, driver_name: names.ofAccount(r.driver_ext_id) || r.driver_name }));
     const ctx = shape(rows, { grain, show, today: w.today });
     CTX.set(key, { version, ctx });
     /* Anything for a version the data has moved past can never be read again,

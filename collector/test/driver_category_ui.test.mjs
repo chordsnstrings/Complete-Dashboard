@@ -171,6 +171,7 @@ console.log('\n3. the address filters, and a name opens the history');
 console.log('\n4. the Drivers list and the driver page');
 {
   const v = await open('drivers');
+  await v.page.click('#dmore'); await v.page.waitForTimeout(200);
   const head = await text(v.page, '[data-panel] table thead');
   const allHeads = await v.page.locator('th').allInnerTexts();
   check('the Drivers list has a Category column', allHeads.some((x) => /^Category/i.test(x.trim())), allHeads.join('|').slice(0, 300) + head);
@@ -213,6 +214,7 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   check('…and a tier filter (two people are Tier A, one by override)', /^2 /.test(n.trim()), n);
   await v.close();
   const d = await open('drivers');
+  await d.page.click('#dmore'); await d.page.waitForTimeout(200);
   const dh = await d.page.locator('th').allInnerTexts();
   await d.page.selectOption('#dtierf', 'C');
   check('the Drivers list has a Tier column and a tier filter', dh.some((h) => /^Tier, /i.test(h.trim())) && /^1 /.test((await text(d.page, '#dn')).trim()),

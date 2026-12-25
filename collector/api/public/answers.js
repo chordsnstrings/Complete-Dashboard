@@ -100,13 +100,15 @@ const noneOf = (checked) => {
 };
 
 /* The window, as a phrase inside a sentence: "this month", "in the last 30
-   days", "in August 2026", "in 3 Aug 2026 – 19 Aug 2026" (data.js windowLabel
+   days", "in August 2026", "from 3 Aug 2026 to 19 Aug 2026" (data.js windowLabel
    is written as a heading). */
 export function winPhrase(label) {
   const s = String(label || '').trim();
   if (!s) return '';
   if (/^(Today|Yesterday|This |Last (week|month)$)/.test(s)) return s[0].toLowerCase() + s.slice(1);
   if (/^Last \d/.test(s)) return `in the ${s[0].toLowerCase()}${s.slice(1)}`;
+  const span = s.match(/^(\d.*\d) – (\d.*\d)$/);
+  if (span) return `from ${span[1]} to ${span[2]}`;
   return `in ${s}`;
 }
 
@@ -317,15 +319,16 @@ export const RULES = {
         pacing && r.per_day >= s.per_day_left ? 'the recent days carry the month to its target' : null]) };
   },
 
-  /* #drivers — "Who is on the books, who is working, and who may not?"
-     data (the directory's own counts, driver.js renderDriverDirectory):
-     { total, active, idle, never, expired, notFilled, pendingPairs } */
+  /* #drivers — "Who drove, and what did each earn?"
+     data (drivers.js renderDriverDirectory, the directory's own counts and the
+     split's own total): { total, active, idle, never, completed, net, expired,
+     expiredDrove, shared: {n, date}, notFilled, pendingPairs, unset } */
   drivers(d = {}, ctx) {
     const total = num(d.total);
-    if (total == null) return absent('The driver directory did not load.');
-    if (!total) return absent('The driver directory holds nobody for this reader.');
+    if (total == null) return absent('The list of drivers did not load.');
+    if (!total) return absent('There is no driver on the list for this reader.');
     /* WHAT THE PAGE'S COUNTS ARE, FOR A READER WHO DOES NOT SEE EVERYTHING.
-       The directory's counts are .filter() over the rows (driver.js): drove =
+       The directory's counts are .filter() over the rows (drivers.js): drove =
        `active_in_window`, never = `!ever_driven`, expired = a negative
        `licence_days_left`. Those fields are BK and DOC (api/access/
        manifest.json), and the server sends a withheld one as null — so for a
@@ -348,25 +351,61 @@ export const RULES = {
        without MRG (refused) or when it fails: then the backlog is unknown,
        which is not "no pair awaits review". */
     const pending = num(d.pendingPairs);
+    /* Null for a reader without money, and where the split could not be
+       measured: then the line is about people and trips only. */
+    const net = num(d.net), done = num(d.completed);
+    const brought = active && !noBK ? [done == null ? null : C(done, 'completed trip'), net == null ? null : `${M(net)} Net Revenue`].filter(Boolean).join(' and ') : '';
     const text = noBK
       ? `${C(total, 'driver')} on the books; who drove ${winPhrase(ctx.win)} is not shown to your role.`
-      : `${C(total, 'driver')} on the books: ${F(active)} drove ${winPhrase(ctx.win)}, `
-        + `${F(idle)} did not and ${F(never)} never have`
-        + (expired ? `; ${C(expired, 'holds an expired licence', 'hold an expired licence')}.` : '.');
+      : `${F(active)} of ${C(total, 'driver')} drove ${winPhrase(ctx.win)}${brought ? ` and brought in ${brought}` : ''}. `
+        + `${F(idle)} ${idle === 1 ? 'is' : 'are'} idle and ${F(never)} ${never === 1 ? 'has' : 'have'} never driven.`;
     const acts = [];
-    if (expired) acts.push(act(`${C(expired, 'driver')} cannot legally drive: the licence has expired — check them`, ctx.href('compliance')));
-    if (notFilled) {
-      acts.push(act(`${C(notFilled, 'driver')} ${notFilled === 1 ? 'has' : 'have'} no real licence date on file — `
-        + 'whether they may drive cannot be judged', ctx.href('hr-roster')));
+    /* A STATEMENT ABOUT THE FILE, NOT ABOUT THE LAW. This read "146 drivers
+       cannot legally drive: the licence has expired". 61 of the 146 carry one
+       shared date, 1 Jan 2026, and 40 of the 146 drove that same week
+       (production, 14–20 Dec 2026): the file may be what is out of date. */
+    if (expired) {
+      const drove = noBK ? 0 : num(d.expiredDrove) || 0;
+      acts.push(act(`The licence on file has expired for ${C(expired, 'driver')}${drove ? `, and ${F(drove)} of them drove` : ''}. `
+        + (d.shared?.n ? `${F(d.shared.n)} share one date, ${d.shared.date}: check the register first` : 'Check them'), ctx.href('compliance')));
     }
-    if (pending) acts.push(act(`${C(pending, 'pair')} of records ${pending === 1 ? 'awaits' : 'await'} review — one person may be counted twice`, ctx.href('same-person')));
+    if (notFilled) {
+      acts.push(act(`${C(notFilled, 'driver')} ${notFilled === 1 ? 'has' : 'have'} no real licence date on file, `
+        + 'so whether they may drive cannot be judged', ctx.href('hr-roster')));
+    }
+    if (pending) acts.push(act(`${C(pending, 'pair')} of records ${pending === 1 ? 'awaits' : 'await'} review: one person may be counted twice`, ctx.href('same-person')));
+    if (num(d.unset)) acts.push(act(`No category is set for ${C(d.unset, 'driver')}`, ctx.href('driver-category')));
     return { text,
-      basis: 'Basis: one row per person in the driver directory (reviewed merges only); licence dates from the '
-        + 'roster, a placeholder date shared by half the roster excluded'
-        + (noDOC ? '; licence dates are not shown to your role, so no licence is judged here.' : '.'),
+      basis: 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.'
+        + (noDOC ? ' Licence dates are not shown to your role, so no licence is judged here.' : ''),
       acts,
-      none: noneOf([noDOC || expired ? null : 'no licence has expired', noDOC || notFilled ? null : 'every driver has a licence date',
+      none: noneOf([noDOC || expired ? null : 'no licence on file has expired', noDOC || notFilled ? null : 'every driver has a licence date',
         pending === 0 ? 'no pair of records awaits review' : null]) };
+  },
+
+  /* #top-performers — "Who brought in the most in the last whole week?"
+     data (topearners.js): { week: {n, span, text}, latest, money, hidden,
+     top: {name, rate}, perDay, change (%), prevWeek, open: [days] or null,
+     ranked, rest }, or { none } where no whole week is on record. */
+  'top-performers'(d = {}, ctx) {
+    if (d.none) return absent('No whole week is on record yet.');
+    if (!d.week) return absent('The week could not be read.');
+    const unit = d.money ? 'Net Revenue per day worked' : 'bookings per day worked';
+    const act$ = [];
+    const when = `the week of ${d.week.span}`;
+    const chg = num(d.change);
+    const move = chg == null || !d.prevWeek ? '' : Math.abs(chg) < 0.05 ? `, the same as in ${d.prevWeek}`
+      : `, ${fmt(Math.abs(chg), 1)}% ${chg > 0 ? 'above' : 'below'} ${d.prevWeek}`;
+    const text = !d.top ? `Nobody worked enough of ${when} to be ranked.`
+      : `${d.top.name} ${d.money ? 'brought in the most' : 'took the most bookings'} in ${when}: ${d.top.rate} ${unit}.`
+        + (d.perDay ? ` The fleet average was ${d.perDay}${move}.` : '');
+    if (d.open?.length) act$.push(act(`${C(d.open.length, 'day')} of this week ${d.open.length === 1 ? 'has' : 'have'} not settled, so these figures can still change`, ctx.href('coverage')));
+    if (num(d.rest)) act$.push(act(`${C(d.rest, 'driver')} worked too little of the week to be ranked: see why`, ctx.href('top-performers', d.week.monday), 'perf-out'));
+    act$.push(act('See who is below target', ctx.href('low-performers')));
+    return { text,
+      basis: d.money ? 'Basis: each driver’s Net Revenue from Monday to Sunday over the days they worked, the same figure as on Drivers. Ranking needs 4 days and 15 bookings.'
+        : `Basis: bookings from Monday to Sunday over the days worked, because ${d.hidden ? 'money is not shown to your role' : 'no fare is on record for this week'}. Ranking needs 4 days and 15 bookings.`,
+      acts: act$ };
   },
 
   /* #vehicles — "Which cars are not working?"

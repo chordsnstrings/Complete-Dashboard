@@ -62,6 +62,7 @@ import { alertCoverage, alertRate, alertRateReason, drivingCount,
    already import it. */
 import { isoDay } from '../src/sources/ledger.js';
 import { personKeyer, makeNetSplit } from './net_split.js';
+import { personNames } from './person_names.js';
 import { assetsOnNet, driversOnNet } from './net_ledgers.js';
 
 /* A day as this product writes days everywhere else. */
@@ -963,7 +964,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
         .map((x) => [x.k, x])
       : []);
 
-    const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine] = await Promise.all([
+    const [pay, stmt, avail, work, who, custody, tele, held, coverage, spine, names] = await Promise.all([
+
       /* What each account was actually paid, at day grain with the overlapping
          report windows already resolved — never driver_performance directly,
          where one driver's twenty-eight weeks were held as sixty-seven rows.
@@ -1270,6 +1272,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
          builds is an account that has to be looked up in it. */
       q(`SELECT external_id, driver_id::text AS person
            FROM driver_platform_id WHERE detached_at IS NULL`),
+      /* One name per person, the Drivers page's (api/person_names.js). */
+      personNames(q),
     ]);
 
     /* The register's name fold, kept for ONE job only: keying a standing row
@@ -1579,7 +1583,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
         driver_ext_id: r.ids[0] || r.driver_ext_id || null,
         /* The person this row is, as /api/money/split/drivers keys it. */
         key: r.key,
-        driver_name: r.driver_name,
+        driver_name: (r.key.startsWith('p:') && names.of(r.key.slice(2))) || r.driver_name,
         ids: r.ids,
         accounts: r.ids.length,
         platforms: [...r.platforms].sort(),

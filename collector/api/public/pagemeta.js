@@ -88,6 +88,26 @@ export const UNIT_TABS = [
 export const isWeek = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '')
   && new Date(`${v}T12:00:00Z`).getUTCDay() === 1;
 
+/* ONE NAME FOR A WEEK. Three pages named the same seven days three ways: "Dec
+   14, 2026 - Dec 20, 2026", "Thu 17 - Wed 23 Dec" and "last week". A week here
+   is Monday to Sunday, numbered as calendars number it (ISO 8601: week 1 holds
+   the year's first Thursday), and written "Week 51: 14–20 Dec 2026". */
+/** { n, monday, span, text } for the week starting on this Monday, or null. */
+export function weekName(monday) {
+  if (!isWeek(monday)) return null;
+  const a = new Date(`${monday}T12:00:00Z`);
+  const at = (days) => new Date(a.getTime() + days * 864e5);
+  const thu = at(3), sun = at(6);
+  const jan1 = new Date(Date.UTC(thu.getUTCFullYear(), 0, 1, 12));
+  const n = 1 + Math.floor((thu - jan1) / (7 * 864e5));
+  const f = (d, o) => d.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+  const mon = (d) => f(d, { month: 'short' }).replace('Sept', 'Sep');
+  const left = a.getUTCFullYear() !== sun.getUTCFullYear() ? `${a.getUTCDate()} ${mon(a)} ${a.getUTCFullYear()} – `
+    : a.getUTCMonth() !== sun.getUTCMonth() ? `${a.getUTCDate()} ${mon(a)} – ` : `${a.getUTCDate()}–`;
+  const span = `${left}${sun.getUTCDate()} ${mon(sun)} ${sun.getUTCFullYear()}`;
+  return { n, monday, span, text: `Week ${n}: ${span}` };
+}
+
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const isMonth = (m) => MONTH_RE.test(String(m || ''));
 

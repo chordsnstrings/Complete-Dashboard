@@ -238,9 +238,6 @@ const EXEMPT = {
     + '#vehicles now read — the directory already returns plate and trips for every vehicle, and asking '
     + 'the same question twice cost 12s of a 44s cold load at a 365-day window. Kept as a route because '
     + 'it is an address somebody may have bookmarked',
-  '/api/money/split/drivers': 'the fleet\u2019s Net Revenue split over people, by window or (daily=1) by day. '
-    + 'The pages read the same rows joined onto the driver ledger, at /api/economics/drivers?net=1; this is '
-    + 'the bare split the driver pages of MASTER-PLAN stage 2 read by day. Delete this entry when one does',
 };
 
 check('routes were found to check', routes.length > 40, String(routes.length));

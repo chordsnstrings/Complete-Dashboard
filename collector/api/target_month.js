@@ -58,6 +58,7 @@ import {
   classRows, loadClasses, driverShares,
 } from './revenue_target.js';
 import { personKeyStored } from './custody_sql.js';
+import { personNames } from './person_names.js';
 import { dubaiDay } from './window.js';
 import { Workbook } from '../src/xlsx_write.js';
 import { monthWeights, minimumWords } from './target_weights.js';
@@ -83,7 +84,7 @@ const tripsWords = (v) => minimumWords(v.trips_min, v.trips_summary?.weights);
     included: it is money the fleet earned through them. */
 export async function loadDriverDays(q, from, to) {
   const pk = personKeyStored('t');
-  const [days, who] = await Promise.all([
+  const [days, who, names] = await Promise.all([
     q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day, ${pk} AS pk,
               count(*) FILTER (WHERE n.outcome = 'completed')::int AS trips,
               coalesce(round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2), 0)::float AS gross
@@ -98,13 +99,15 @@ export async function loadDriverDays(q, from, to) {
          FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
         WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking AND n.driver_name IS NOT NULL
         GROUP BY 1`, [from, to]),
+    personNames(q),
   ]);
   const byDay = new Map();
   for (const r of days) {
     if (!byDay.has(r.day)) byDay.set(r.day, new Map());
     byDay.get(r.day).set(r.pk, { trips: Number(r.trips) || 0, gross: Number(r.gross) || 0 });
   }
-  return { byDay, who: new Map(who.map((w) => [w.pk, w])) };
+  /* One name per person, on every page (api/person_names.js). */
+  return { byDay, who: new Map(who.map((w) => [w.pk, { ...w, name: names.ofAccount(w.driver_ext_id) || w.name }])) };
 }
 
 /* ── a driver's target, day by day ───────────────────────────────────────── */

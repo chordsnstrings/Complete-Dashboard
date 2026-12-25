@@ -1066,6 +1066,11 @@
 :root[data-skin="arkiv"] .pchip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink)}
 :root[data-skin="arkiv"] .pchip.dim{color:var(--grey)}
 :root[data-skin="arkiv"] .lic-d{display:block;margin-top:2px}
+/* A person's name in a wide table: on one line where there is room for it. With
+   every column on, the Drivers table squeezed names to one word a line, six
+   lines a row. Only above 820px: on a phone the name column is the frozen one
+   and must leave room for the figures beside it. */
+@media (min-width:821px){:root[data-skin="arkiv"] td .rkw{display:flex;align-items:baseline;min-width:25ch;max-width:36ch}}
 /* #roster's table (plan §4): driver names wrapped to four lines at 1440 in a
    column squeezed by seventeen others; a floor on its width keeps a name to
    one or two. The frame scrolls sideways inside itself at a phone width. */

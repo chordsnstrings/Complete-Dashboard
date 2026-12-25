@@ -2193,9 +2193,12 @@ export const swatch = (name) => {
    value that could not be measured prints "not measured", or the caller's
    `na` — the true reason, in full ("not compared: …") — never an arrow,
    never a zero. `d` is the decimals printed, and a change
-   that rounds to nothing at that precision is "no change", not a green +0.0. */
+   that rounds to nothing at that precision is "no change", not a green +0.0.
+
+   `neutral` is for a COUNT that is neither good nor bad: three fewer people
+   ranked was drawn red with the word "worse". It is grey, and says up or down. */
 export function delta(value, { invert = false, unit = '', of = '', kind = 'change', d = 1,
-  na = null } = {}) {
+  na = null, neutral = false } = {}) {
   if (kind !== 'change' && !of) {
     throw new TypeError(`delta(): a ${kind} in the delta slot must name what it is measured against `
       + '(ruling 4: always worded, never a bare arrow)');
@@ -2205,7 +2208,7 @@ export function delta(value, { invert = false, unit = '', of = '', kind = 'chang
     return `<span class="dlt dlt-na">${esc(na || 'not measured')}</span>`;
   }
   const r = Number(n.toFixed(d));
-  const sem = semanticOf(r === 0 ? 0 : r, { invert });
+  const sem = neutral && r !== 0 ? { word: r > 0 ? 'up' : 'down' } : semanticOf(r === 0 ? 0 : r, { invert });
   const cls = sem.word === 'better' ? 'positive' : sem.word === 'worse' ? 'negative' : 'neutral';
   const glyph = r > 0 ? '▲' : r < 0 ? '▼' : '–';
   const sign = r > 0 ? '+' : r < 0 ? '−' : '';

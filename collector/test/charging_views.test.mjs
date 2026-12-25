@@ -43,26 +43,30 @@ const walletCells = (page) => page.evaluate(() => {
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#drivers — ${skin}`);
   const { ctx, page } = await open(skin, 'drivers');
+  check('ten columns to begin with: the wallet waits under More columns', (await walletCells(page)) === null
+    && await page.locator('[data-panel="drivers-list"] thead th').count() === 10);
+  await page.click('#dmore'); await page.waitForTimeout(200);
   const cells = await walletCells(page);
   const of = (name) => cells?.find((c) => c.row.includes(name));
-  check('the directory carries a Charging wallet column', Array.isArray(cells) && cells.length > 0, String(cells));
-  check('a linked wallet shows its balance', of('Ahmed Tarig Mohamed')?.cell === 'AED 182.40', JSON.stringify(of('Ahmed Tarig Mohamed')));
-  check('one below zero is marked, with what it means', of('Muhammad Ashraf Bakhsh')?.cell === '−AED 36.75' && of('Muhammad Ashraf Bakhsh').bad
+  check('More columns brings the Charging wallet balance', Array.isArray(cells) && cells.length > 0, String(cells));
+  check('a linked wallet shows its balance', of('Ahmed Tarig Mohamed')?.cell === '182.40', JSON.stringify(of('Ahmed Tarig Mohamed')));
+  check('one below zero is marked, with what it means', of('Muhammad Ashraf Bakhsh')?.cell === '−36.75' && of('Muhammad Ashraf Bakhsh').bad
     && /owing PowerDrive/.test(of('Muhammad Ashraf Bakhsh').title), JSON.stringify(of('Muhammad Ashraf Bakhsh')));
-  check('a fleet-wallet driver shows what is left of the company limit, tagged', of('Najeeb Ullah Khan')?.cell === 'AED 912.30 · fleet',
+  check('a fleet-wallet driver shows what is left of the company limit, tagged', of('Najeeb Ullah Khan')?.cell === '912.30 · fleet',
     JSON.stringify(of('Najeeb Ullah Khan')));
   const none = cells?.filter((c) => c.cell === '—') || [];
   check('a person with no linked wallet reads a dash with the reason — never AED 0',
-    none.length > 0 && none.every((c) => /no PowerDrive charging wallet is linked to this person/.test(c.title))
-    && !cells.some((c) => c.cell === 'AED 0.00'), JSON.stringify(none.slice(0, 2)));
+    none.length > 0 && none.every((c) => /no PowerDrive charging wallet is linked to this person|not placed on a person/.test(c.title))
+    && !cells.some((c) => c.cell === '0.00'), JSON.stringify(none.slice(0, 2)));
   /* REVERSION (run 2026-11-03): the column's render returning money(0) for
-     a person with no wallet -> this check fails (rows read AED 0.00). */
+     a person with no wallet -> this check fails (rows read 0.00). */
   await ctx.close();
 }
 {
   console.log('\n#drivers — PowerDrive not read yet');
   const unread = 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).';
   const { ctx, page } = await open('arkiv', 'drivers', { fixtures: { '/api/charging/wallets': (_q, real) => ({ ...real, customers: 0, why: unread, rows: [] }) } });
+  await page.click('#dmore'); await page.waitForTimeout(200);
   const cells = await walletCells(page);
   const body = await txt(page, '#view');
   check('the column takes itself off the table, and the reason the route gave is printed in its place',

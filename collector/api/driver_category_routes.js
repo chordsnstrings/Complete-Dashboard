@@ -59,6 +59,7 @@ import {
   TIERS, REASON_TEXT, SETS_IN_FORCE_SQL, computeTiers, lastMonthOf, monthStart, finalFrom, parseMonth, addMonths,
   REJUDGE_MONTHS, SAME_PLATFORM,
 } from '../src/driver_tiers.js';
+import { personNames } from './person_names.js';
 
 /* LAST MONTH'S TIER, for the list, the history and every badge: the computed
    row and the latest override (FIX-STATUS TIER). An override with no tier
@@ -202,6 +203,9 @@ const LIST_SQL = `
    ORDER BY lower(coalesce(d.full_name, '')), d.id`;
 
 const num = (v) => (v == null ? null : Number(v));
+/** The person's one name (api/person_names.js), and the list in its order. */
+const named = (rows, names) => rows.map((r) => ({ ...r, name: names.of(r.person_id) || r.name }))
+  .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()) || a.person_id - b.person_id);
 
 /** One SQL row → the row the page reads, flags gathered under `flags`. */
 export function shapeRow(r, month = null) {
@@ -318,7 +322,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
   app.get('/api/driver-category', wrap(async (req, res) => {
     const today = dubaiToday();
     const last = lastMonthOf(today);
-    const rows = (await q(LIST_SQL, [today, last])).map((r) => shapeRow(r, last));
+    const rows = named((await q(LIST_SQL, [today, last])).map((r) => shapeRow(r, last)), await personNames(q));
     /* WHAT THIS READER SEES HERE, lifts included. The HR officer holds no
        bookings and no cash anywhere else, but sees both on this route (the
        manifest's liftForRoles), and the page cannot work that out from the
@@ -368,7 +372,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
         LEFT JOIN tm ON tm.person_id = me.person_id
         LEFT JOIN ov ON ov.person_id = me.person_id`, [id, last]);
     res.json({
-      person_id: id, name: p.full_name || null, today,
+      person_id: id, name: (await personNames(q)).of(id) || p.full_name || null, today,
       current: out.find((r) => r.is_current) || null,
       next: out.find((r) => r.is_next) || null,
       new_since: cur?.new_since || null, day91: cur?.day91 || null,
@@ -529,7 +533,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
         LEFT JOIN ov ON ov.person_id = tm.person_id
        WHERE tm.month = $1::date
        ORDER BY lower(coalesce(d.full_name, '')), d.id`, [m]);
-    const out = rows.map((r) => ({
+    const out = named(rows.map((r) => ({
       person_id: Number(r.person_id), name: r.name || null, fleet_id: r.fleet_id || null,
       category: r.category || null, subcategory: r.subcategory || null,
       revenue: r.revenue == null ? null : Number(r.revenue),
@@ -543,7 +547,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       threshold: r.threshold_set_id == null ? null : { id: Number(r.threshold_set_id), a_from: r.a_from, b_from: r.b_from },
       ...tierOf(r, m),
       computed_at: r.computed_at ? new Date(r.computed_at).toISOString() : null,
-    }));
+    })), await personNames(q));
     /* No counts here: a one-fleet reader's rows are narrowed by the gate, and
        counts made over every fleet would sit beside rows that do not add up to
        them (the review of 2026-12-17). The page counts what it was given. */
