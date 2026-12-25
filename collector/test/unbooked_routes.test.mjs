@@ -197,7 +197,6 @@ console.log('\n9. undoing, and a closed month');
   check('the figure is back', (await recoveredReceived(q, { from: day(9), to: today })).amount === 150);
   check('the same money can be recorded again after an undo', (await post('money', { case_id: C[4], amount: '160', way: 'bank', bank_ref: 'REF-1', received_on: day(1), dry_run: false }, 'hossam')).status === 200);
   /* The month lock belongs to the company costs module; its table is read when it is there. */
-  await q(`CREATE TABLE period_lock_event (id bigserial PRIMARY KEY, month date NOT NULL, action text NOT NULL, by_whom text NOT NULL, at timestamptz NOT NULL DEFAULT now(), why text)`);
   await step(C[5], 'ask'); await step(C[5], 'answer', { answer: 'paid' }); await step(C[5], 'agree', { amount: '80', way: 'bank' });
   const pay = { case_id: C[5], amount: '80', way: 'bank', bank_ref: 'REF-2', received_on: today, dry_run: false };
   await q(`INSERT INTO period_lock_event (month, action, by_whom) VALUES (date_trunc('month', $1::date), 'closed', 'shohaib')`, [today]);
