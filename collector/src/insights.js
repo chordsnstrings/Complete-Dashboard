@@ -333,7 +333,7 @@ async function dormantVehicles() {
      under egari made at least 7 Ecosine cars that worked 22–30 of 30 days
      read "no signal for 34–46 days"; and it counted the Uber collector's
      driver-status rows — no coordinates — as signal and printed them as a
-     "last position": L26153 has never had a GPS fix. The fleet is the
+     "last position": one car has never had a GPS fix. The fleet is the
      newest fix's; a signal is any tracker fix, and a car's last POSITION is
      only a fix that had one. */
   /* ONE INDEXED PROBE PER PLATE, NOT A SORT OF THE TABLE (2026-11-25).
