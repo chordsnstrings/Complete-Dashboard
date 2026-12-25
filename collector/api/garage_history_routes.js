@@ -35,6 +35,7 @@ import { fingerprint } from '../src/salik_statement.js';
 import { readTable, proposeColumns, historyFields, readInvoices, readLog, HISTORY_KINDS, MAX_HISTORY, NO_CAR } from '../src/garage_history.js';
 import { closedMonthRefusal, monthOf } from './period_lock.js';
 import { sayWho } from './cost_statement.js';
+import { garageDay } from './garage_sql.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -275,7 +276,7 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
       if (i.undone_at) clash('That load was already undone.');
       const K = HISTORY_KINDS[i.kind];
       if (i.kind === 'invoices' && (await tq(`SELECT 1 FROM garage_import WHERE kind = 'log' AND undone_at IS NULL`)).length) clash('Undo the team\u2019s log first: some of its jobs are written on these invoices.');
-      const months = await tq(`SELECT DISTINCT ${D(`date_trunc('month', coalesce(n.invoice_date, (v.in_at AT TIME ZONE 'Asia/Dubai')::date))`)} AS m FROM garage_visit v JOIN garage_invoice n ON n.visit_id = v.id
+      const months = await tq(`SELECT DISTINCT ${D(`date_trunc('month', coalesce(n.invoice_date, ${garageDay('v.in_at')}))`)} AS m FROM garage_visit v JOIN garage_invoice n ON n.visit_id = v.id
           WHERE v.import_id = $1 AND v.voided_at IS NULL AND n.voided_at IS NULL ORDER BY 1`, [i.id]);
       for (const { m } of months) { const shut = await closedMonthRefusal(tq, [m]); if (shut) clash(shut.replace('nothing dated in it can be added', 'these invoices cannot be taken out of it')); }
       /* Every row of a load was written in one moment; anything later was

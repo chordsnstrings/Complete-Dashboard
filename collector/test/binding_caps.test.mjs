@@ -80,14 +80,15 @@ const days = handlers.find((h) => h.route === '/api/map/days');
 check('/api/map/days still reports total, shown and truncated on every row',
   days && /total: t\?\.n/.test(days.body) && /truncated:/.test(days.body));
 
-const app = readFileSync('api/public/app.js', 'utf8');
-check('and the day picker now READS them — the API disclosed this all along '
-  + 'and the page that renders it did not',
-  /rows\[0\]\?\.truncated/.test(app),
-  'fillDays ignores the truncation the endpoint reports');
-check('the note it prints names both numbers, so "no day for this vehicle" and '
-  + '"this vehicle was never tracked" stay different sentences',
-  /No day for this vehicle is in the picker/.test(app));
+/* The picker was the whole fleet's newest 400 car-days with a note that said
+   what was cut. Since 2026-12-25 it asks for one car's days and nothing else:
+   one car has at most one row a day, so no answer can reach the cap. */
+const ask = /`\/api\/map\/days\?plate=\$\{encodeURIComponent\(plate\)\}&days=(\d+)`/.exec(readFileSync('api/public/rightnow.js', 'utf8'));
+const lim = days && Math.max(...[...days.body.matchAll(/LIMIT (\d+)/g)].map((m) => +m[1]));
+check('and the day picker asks for one car, over fewer days than the cap holds rows',
+  !!ask && +ask[1] < lim, `${ask?.[1]} days against a cap of ${lim}`);
+check('…and nothing in the front end asks for the days of the whole fleet',
+  !readdirSync('api/public').filter((f) => f.endsWith('.js')).some((f) => /[`']\/api\/map\/days(?!\?plate=)[`'?]/.test(readFileSync(`api/public/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/VOLATILE = \[[^\]]*\]/, ''))));
 
 console.log('\nbinding caps: the aggregating consumers');
 

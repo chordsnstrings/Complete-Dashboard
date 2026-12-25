@@ -21,6 +21,7 @@
      · MAX_PLAUSIBLE_KMH out of map/days          1 check of section 3
      · WATCHED_PLATES_SQL out of /api/kpis        1 check of section 4
      · and out of /api/driver/quality             1 check of section 4
+     · by-vehicle ordered by every alert          1 check of section 4
      · the week's own coverage out of the weekly  1 check of section 5
      · the watched cars out of the weekly         1 check of section 5
      · the day out of safetyLimits' WHERE         1 check of section 5 */
@@ -135,6 +136,16 @@ for (const [p, km] of [['K1', 100], ['K2', 100], ['K3', 100]]) {
   check('and what was left out comes back beside it: 2 cars, 150 km', +k.alert_km_unwatched === 150 && k.alert_cars_unwatched === 2 && k.alert_cars_watched === 2, J([k.alert_km_unwatched, k.alert_cars_unwatched, k.alert_cars_watched]));
   const dq = await get(`/api/driver/quality?id=d1&from=${A}&to=${A}`);
   check('the driver page\'s fleet figure is the same figure', dq.fleet_alerts_per_100km === 2.5 && dq.fleet_alert_km === 200, J([dq.fleet_alerts_per_100km, dq.fleet_alert_km]));
+}
+{
+  /* K5's box lost its power twenty times and its driver braked hard once: it is
+     not the car with the most driving alerts. */
+  for (let i = 0; i < 20; i++) await alert(`k5${i}`, 'K5', A, 'Main Power Lost');
+  await alert('k5b', 'K5', A);
+  const v = await get(`/api/alerts/by-vehicle?from=${A}&to=${A}`);
+  const k = Object.fromEntries((v.rows || []).map((r) => [r.plate, r]));
+  check('by car: driving alerts and tracker faults are two counts, and add up', k.K5?.driving_alerts === 1 && k.K5?.device_alerts === 20 && v.rows.every((r) => r.driving_alerts + r.device_alerts === r.alerts), J(v.rows));
+  check('…and a box that loses its power is not first on a list of hard driving', v.rows[0]?.plate === 'K1', J(v.rows.map((r) => r.plate)));
 }
 
 console.log('\n5 · week by week');

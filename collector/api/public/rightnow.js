@@ -45,7 +45,7 @@ async function readCars() {
   const cars = carsOf(await api('/api/live'));
   const r = await rosterP;
   const aside = r?.failed ? `Whether any tracker plate was set aside could not be read: ${r.failed}` : asideSay(r);
-  return { cars, k: countsOf(cars), aside };
+  return { cars, k: countsOf(cars), aside, asideLost: !!r?.failed };
 }
 
 /* ── the figures both tabs share ──────────────────────────────────────────── */
@@ -91,13 +91,14 @@ async function theList(root) {
     answer(root, 'live', { err: e }); return;
   }
   if (!alive(gen)) return;
-  const { cars, k, aside } = d;
+  const { cars, k, aside, asideLost } = d;
   answer(root, 'live', { k, down: feedsDown(cars) });
   feedLines(B.vHost, cars);
   glance(B.tilesHost, bandTiles(tilesFor(k)).tiles);
   B.band.querySelector('.sechd').append(el('div', 'sechd-note', `${timeStr(new Date())} Dubai, refreshed every minute`));
   p.body.innerHTML = '';
-  if (aside) p.body.append(note(aside, 'warn'));
+  /* Plates the tracker retired are a plain fact; a list that could not be read is a warning. */
+  if (aside) p.body.append(asideLost ? note(aside, 'warn') : mustRead(esc(aside)));
   if (!cars.length) { p.body.append(note('Positions appear once a tracker feed, CABMAN or FMS, has credentials saved in Settings.')); pageFoot({ basis: null, colophon: ['Fleet right now'] }, root); return; }
   carsTable(p.body, cars);
   p.body.append(mustRead(`Positions come from the FMS and CABMAN trackers, and driver status from Uber. Each feed is read every few minutes. Moving means above ${MOVING_KMH} km/h.`));
