@@ -1108,7 +1108,7 @@ async function tabOverview(root, id, prof) {
     ...standingLines(prof),
     rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rider rating', na: 'no platform has sent a rating for this driver' },
     chargingLine(pd, prof, href('driver', addressOf(prof, id), 'money')),
-    { label: 'Trips on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
+    { label: 'Bookings on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
       ? `${sourceLabel(k.rating_platform || 'uber')}\u2019s own count is ${fmt(k.platform_lifetime_trips)}, from before FleetMirror too` : 'cancelled bookings included' },
   ]));
 

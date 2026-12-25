@@ -114,14 +114,14 @@ async function renderOne(root, param, { tab = null } = {}) {
   const r = d.result; const n = lastWord(d.month_name);
   if (!r) { lead(vHost, { claim: `No pay is worked out for ${d.name} in ${d.month_name}.`, sub: d.absent_reason }); tilesHost.remove(); months(); return title; }
   const g = r.range; const nx = r.next;
-  lead(vHost, r.not_paid ? { claim: `${d.name} is an investor, so the company pays him nothing.`, sub: 'He keeps his fares and owes a fixed amount a month.' } : r.pay == null ? { claim: `His pay for ${d.month_name} is missing.`, sub: r.waits.map((w) => w.text).join('. ') || null }
+  lead(vHost, r.not_paid ? { claim: `${d.name} is an investor, so the company pays him nothing.`, sub: 'He keeps his fares and owes a fixed amount a month.' } : r.pay == null ? { claim: `His pay for ${d.month_name} is missing.`, sub: r.waits.map((w) => `${w.text.replace(/[.]$/, '')}.`).join(' ') || null }
     : { claim: d.over ? `${d.name} earned ${near(r.pay)} in ${d.month_name}.` : `If ${n} ended today, ${d.name} would get ${near(r.pay)}.`,
       sub: d.over ? (d.recorded == null ? 'Not paid yet: no pay run holds it.' : `Recorded as paid: ${aed(d.recorded)}.`) : [g ? `By month end it is likely to be ${span(g.low.pay, g.high.pay)}.` : null, nx?.trips ? `${countOf(nx.trips, 'more trip', 'more trips')} ${nx.trips === 1 ? 'reaches' : 'reach'} ${pct(nx.pct)}, worth ${near(nx.worth)} more.` : null].filter(Boolean).join(' ') || null });
   /* A driver with no category has no plan, so he has no salary and owes no
      monthly amount either: he used to be shown an investor's tile, "What he
      owes a month: not typed yet". */
   glance(tilesHost, d.plan !== 'company' ? [
-    d.plan === 'none' ? { key: 'd1-pay', label: T.DRIVER_PAY, value: null, na: 'no category is set, so no pay plan applies' } : { key: 'd1-pay', label: d.plan === 'hotel' ? 'Basic salary' : 'What he owes a month', value: (d.plan === 'hotel' ? r.salary : r.fee) == null ? null : near(d.plan === 'hotel' ? r.salary : r.fee), na: (d.plan === 'hotel' ? r.salary : r.fee) == null ? 'not typed yet' : null, sub: d.plan_label },
+    d.plan === 'none' ? { key: 'd1-pay', label: T.DRIVER_PAY, value: null, na: /marked Cancelled/.test(r.waits.map((w) => w.text).join()) ? 'he is marked Cancelled, so no pay plan applies' : 'no category is set, so no pay plan applies' } : { key: 'd1-pay', label: d.plan === 'hotel' ? 'Basic salary' : 'What he owes a month', value: (d.plan === 'hotel' ? r.salary : r.fee) == null ? null : near(d.plan === 'hotel' ? r.salary : r.fee), na: (d.plan === 'hotel' ? r.salary : r.fee) == null ? 'not typed yet' : null, sub: d.plan_label },
     { key: 'd1-net', label: `${T.NET_REVENUE} he brought in`, value: near(r.net_revenue), sub: countOf(r.trips, 'trip') },
   ] : [
     { key: 'd1-base', label: d.over ? 'His base' : 'His base so far', value: r.base == null ? null : near(r.base), na: r.base == null ? r.waits[0]?.text || 'missing' : null, sub: `${countOf(r.trips, 'trip')} on ${countOf(r.days_worked, 'day')}` },
