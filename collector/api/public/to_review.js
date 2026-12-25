@@ -409,7 +409,7 @@ async function renderSetup(root) {
   if (!d.places.length) pl.body.append(note('No place is known yet. Add the yard and the staff housing first: a trip home is not a paid trip.', 'warn'));
   else {
     const pt = tableFrom(d.places, [
-      { label: 'Place', key: 'name', render: (x) => `<b>${esc(x.name)}</b><div class="dim">${esc(PLACE_LABEL[x.kind] || x.kind)}</div>` },
+      { label: 'Known place', key: 'name', render: (x) => `<b>${esc(x.name)}</b><div class="dim">${esc(PLACE_LABEL[x.kind] || x.kind)}</div>` },
       { label: 'Around it', key: 'radius_m', num: true, render: (x) => `${fmt(x.radius_m)} m` },
       { label: 'Pin', key: 'lat', render: (x) => (x.lat == null || levelOf('LOC') !== 'F' ? '<span class="g-none">not shown to your role</span>' : `<a href="https://www.google.com/maps?q=${esc(x.lat)},${esc(x.lng)}" target="_blank" rel="noopener">See it on the map</a>`) },
       ...(mayDecide() ? [{ label: 'Action', render: (x) => (String(x.id).startsWith('p') ? `<button class="btn g-act" type="button" data-gone="${esc(x.id)}">Remove</button>` : `<a class="btn g-act" href="${esc(href('garage'))}">Garage page</a>`) }] : []),

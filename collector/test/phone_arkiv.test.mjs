@@ -76,7 +76,8 @@ console.log('\n1 · the sheet: scoped, hex-free, on the scale, and loaded for th
   for (const m of body.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
     for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
   }
-  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX));
+  /* :where(…) is the same scope at no weight, as in arkiv_skin.test.mjs. */
+  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX) && !s.startsWith(`:where(${PREFIX}) `));
   check(`every selector is scoped to ${PREFIX} (${selectors.length})`, selectors.length > 0 && unscoped.length === 0,
     unscoped.slice(0, 6).join(' | '));
   check('no @import', !/@import/i.test(mk));
