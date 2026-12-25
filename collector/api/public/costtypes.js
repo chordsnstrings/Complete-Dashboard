@@ -10,7 +10,7 @@ import { read, aed, sendCost, mustRead, whoName, checkLine, cap1, plainDays } fr
 import { acts, onAct, small, redrawer } from './company_ui.js';
 
 const maySet = () => canDo('cost.policy');
-const YN = [{ code: 'yes', label: 'Yes' }, { code: 'no', label: 'No' }];
+const YN = [['yes', 'Yes'], ['no', 'No']].map(([code, label]) => ({ code, label }));
 const yn = (v) => (v ? 'yes' : 'no');
 const WHAT = { added: 'Added', label: 'Name', note: 'Note', owner: 'Who looks after it', due_day: 'Day it is due', needs_proof: 'Picture needed', has_vat: 'VAT', second_person: 'Second person', cadence: 'How often', active: 'In use' };
 const said = (what, v, d) => (v == null ? 'nothing' : ['needs_proof', 'has_vat', 'active'].includes(what) ? (v === 'true' ? 'yes' : 'no') : what === 'second_person' ? (v === 'always' ? 'always' : 'above the limit') : what === 'cadence' ? d.comes.find((c) => c.code === v)?.label || v : v);

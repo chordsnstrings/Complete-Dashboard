@@ -110,4 +110,4 @@ async function renderDoubtful(root) {
   pageFoot({ basis: 'Deciding charges nobody by itself. A driver\u2019s tolls, less his refunds, come off his pay when a second person approves the pay run.', colophon: [d.month_name, 'Dubai time'] }, root);
 }
 const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const monthsBack = (now) => { const [y, m] = now.split('-').map(Number); return Array.from({ length: 12 }, (_, i) => { const x = new Date(Date.UTC(y, m - 1 - i, 1)); return { month: x.toISOString().slice(0, 10), name: `${NAMES[x.getUTCMonth()]} ${x.getUTCFullYear()}` }; }); };
+const monthsBack = (now) => Array.from({ length: 12 }, (_, i) => { const x = new Date(`${now.slice(0, 7)}-01T12:00:00Z`); x.setUTCMonth(x.getUTCMonth() - i); return { month: x.toISOString().slice(0, 10), name: `${NAMES[x.getUTCMonth()]} ${x.getUTCFullYear()}` }; });

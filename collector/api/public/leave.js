@@ -16,7 +16,7 @@ import { again, askedMonth, begin, closedPage, lead, monthPick, none } from './p
 const mayLeave = () => canDo('drivers.categorise');
 /* The months to look at: six back and three ahead, because leave is planned. */
 const around = (now) => { const [y, m] = now.split('-').map(Number); const N = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  return Array.from({ length: 10 }, (_, i) => { const d = new Date(Date.UTC(y, m - 1 + 3 - i, 1)); return { month: d.toISOString().slice(0, 10), name: `${N[d.getUTCMonth()]} ${d.getUTCFullYear()}` }; }); };
+  return Array.from({ length: 10 }, (_, i) => { const d = new Date(`${y}-${String(m).padStart(2, '0')}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 3 - i); return { month: d.toISOString().slice(0, 10), name: `${N[d.getUTCMonth()]} ${d.getUTCFullYear()}` }; }); };
 
 export async function renderLeave(root) {
   const m = askedMonth(); const at = await begin(root, `/api/pay/leave${m ? `?month=${m}` : ''}`, 'The leave list'); if (!at) return;

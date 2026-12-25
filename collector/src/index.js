@@ -588,11 +588,12 @@ async function main() {
     cron.schedule('55 22 * * *', carDays);
     /* A car is its VIN, whatever plate it carries (src/car_file.js): new cars
        and changed plates, brought up to date once an hour and two minutes
-       after the worker starts. A few hundred small rows. */
+       after the worker starts. A few hundred small rows. At 27 past: 7, 22,
+       37 and 52 belong to Uber's live money (test/uber_transactions). */
     const carFile = () => carFileTick(pgTx(pool), log)
       .catch((e) => log.error('scheduler', 'car file', { err: String(e) }));
     setTimeout(carFile, 2 * 60_000);
-    cron.schedule('37 * * * *', carFile);
+    cron.schedule('27 * * * *', carFile);
     /* Honour on-demand runs queued from the Settings page.
        One job at a time, claimed atomically. The previous version read a
        single source_state key, so two requests arriving close together meant

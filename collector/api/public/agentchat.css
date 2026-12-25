@@ -127,4 +127,9 @@
 @media (max-width:520px){
   :root:not([data-ui="phone"]) .asst-panel{ right:8px; left:8px; width:auto; bottom:84px; height:calc(100vh - 100px); }
 }
+/* On the phone the button stands in the header (agentchat.js `dock`), square
+   like the two beside it, and never over a figure. */
+:root[data-skin="arkiv"][data-ui="phone"] .asst-fab.asst-docked{position:relative;right:auto;bottom:auto;width:44px;height:44px;
+  border-radius:0;border:1px solid var(--hair);background:var(--paper);color:var(--ink);box-shadow:none}
+:root[data-skin="arkiv"][data-ui="phone"] .asst-docked svg{width:22px;height:22px}
 @media print{ .asst-fab, .asst-panel{ display:none !important; } }

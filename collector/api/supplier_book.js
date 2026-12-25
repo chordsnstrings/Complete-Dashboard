@@ -154,9 +154,9 @@ export function supplierBook(app, kit) {
     const open = bills.filter((b) => b.left > 0); const sum = (list, f = 'left') => round(list.reduce((a, b) => a + (b[f] || 0), 0));
     const waiting = bills.filter((b) => b.state === 'waiting'); const group = (list) => ({ amount: sum(list), bills: list.length });
     const order = { late: 0, due: 1, no_date: 2, waiting: 3, no_amount: 4 };
-    return { today: now, week_end: week, owed: round(payees.reduce((a, p) => a + p.balance, 0)), left: sum(open), ahead: round(payees.reduce((a, p) => a + p.ahead, 0)), open_bills: open.length,
+    return { today: now, week_end: week, owed: sum(payees, 'balance'), left: sum(open), ahead: sum(payees, 'ahead'), open_bills: open.length,
       late: group(open.filter((b) => b.state === 'late')), week: group(open.filter((b) => b.state === 'due' && b.due_on <= week)), later: group(open.filter((b) => b.state === 'due' && b.due_on > week)), no_date: group(open.filter((b) => b.state === 'no_date')),
-      waiting: { amount: sum(waiting, 'amount'), bills: waiting.length }, paying: { amount: round(payees.reduce((a, p) => a + p.paying, 0)), payments: payees.reduce((a, p) => a + p.waiting_payments, 0) },
+      waiting: { amount: sum(waiting, 'amount'), bills: waiting.length }, paying: { amount: sum(payees, 'paying'), payments: payees.reduce((a, p) => a + p.waiting_payments, 0) },
       borne_by_others: bills.filter((b) => b.state === 'not_ours').length,
       bills: bills.filter((b) => b.state in order).sort((a, b) => order[a.state] - order[b.state] || String(a.due_on || '9').localeCompare(String(b.due_on || '9')) || a.supplier.localeCompare(b.supplier)),
       payees: payees.filter((p) => p.billed || p.paid || p.waiting_bills || p.waiting_payments), checked, payments: await paymentsOf(q, { from: addDays(now, -90) }), payments_from: addDays(now, -90),

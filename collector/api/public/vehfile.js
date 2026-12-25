@@ -14,6 +14,7 @@
    as a profit. */
 import { el, esc, panel, note, tableFrom, foldRows, countOf, statement, entity, fmt } from './ui.js';
 import { href } from './data.js';
+import { dubaiDay } from './tz.js';
 import { gapBars } from './charts.js';
 import { T, DEF } from './terms.js';
 import { read } from './garage_ui.js';
@@ -134,7 +135,7 @@ export function historyPanel(host, f, span) {
 
 /** The page's first line: is it working, with whom, and what did it make. */
 export function firstLine({ prof, st, f, when }) {
-  const last = prof.last_booking_ever ? String(prof.last_booking_ever) : null; const h = f?.handovers?.[0] || null; const day = last ? new Date(Date.parse(last) + 4 * 3600e3).toISOString().slice(0, 10) : null;
+  const last = prof.last_booking_ever ? String(prof.last_booking_ever) : null; const h = f?.handovers?.[0] || null; const day = last ? dubaiDay(new Date(last)) : null;
   const who = prof.current_driver?.driver_name || null; const now = today();
   const l = [f?.end ? `${f.end.label} on ${dayY(f.end.on)}.` : f?.papers && !f.papers.may_work ? `Cannot legally work today: ${f.papers.stops.map(low).join(' and ')} ${f.papers.stops.length === 1 ? 'has' : 'have'} run out.` : '',
     f?.end ? '' : day === now ? `Working today${who ? ` with ${who}` : ''}.` : day ? `Last booking on ${dayY(day)}${who ? `, with ${who}` : ''}.` : 'No booking on record.',

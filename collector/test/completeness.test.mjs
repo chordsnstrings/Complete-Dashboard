@@ -120,6 +120,14 @@ const startsAny = (r, list) => list.some((p) => r.startsWith(p));
 /* Individual lists, exempted by exact path with the reason. A prefix rule is
    too blunt for these: the rest of the same endpoint is still checked. */
 const EXEMPT_LIST = new Set([
+  /* A car's own papers: its registration, insurance and permit. They expire
+     whoever drives it. The row does carry the last driver (last_driver,
+     last_driver_ext_id), which this fixture leaves empty for these cars. */
+  '/api/cars/papers.cars',
+  /* Plates that took bookings and are no car of ours: Profit per car lists
+     them so its rows come to the fleet's Net Revenue. Each is a number of
+     bookings on a plate, and nobody has said whose car it is. */
+  '/api/cars/profit.other_plates',
   /* The shape of the day, grouped by event type: one row is "38 harsh brakes
      across 4 vehicles", which has no single driver by construction. The
      actionable version is alertsByVehicle beside it, which does name one, and

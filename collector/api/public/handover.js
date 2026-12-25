@@ -64,9 +64,11 @@ function photoField(form0, label, key) {
 }
 /* A signature is drawn with a finger and kept as a picture in the same store
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */
+/* Pixels of the kept picture, not a colour of the page: white in every theme. */
+const SIGN_PAPER = 'rgb(255,255,255)';
 function signField(form0, label, key) {
   const w = field(form0, label, { key, hint: 'Sign with a finger or the mouse.' }); const c = el('canvas', 'ho-sign'); c.width = 600; c.height = 180; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${label}: draw here`); w.bind(c);
-  const g = c.getContext('2d'); let on = false; let any = false; let sha = null; const wipe = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); any = false; sha = null; }; wipe();
+  const g = c.getContext('2d'); let on = false; let any = false; let sha = null; const wipe = () => { g.fillStyle = SIGN_PAPER; g.fillRect(0, 0, c.width, c.height); any = false; sha = null; }; wipe();
   const at = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
   c.addEventListener('pointerdown', (e) => { on = true; c.setPointerCapture?.(e.pointerId); g.strokeStyle = '#111'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(...at(e)); e.preventDefault(); });
   c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; sha = null; });
@@ -114,7 +116,7 @@ async function one(root, id) {
   verdict(vHost, { claim: `${h.sentence}, car ${h.plate}, on ${start}. ${gone ? `Taken back by ${whoName(h.undone_by)}: ${h.undone_why}.` : `${h.signed ? 'Both have signed.' : `${signWords(h)}.`}`}` });
   tilesHost.innerHTML = '';
   glance(tilesHost, [{ key: 'h-km', label: 'Km on the car', ...(h.km == null ? { na: 'not written down' } : { value: fmt(Math.round(h.km)) }), sub: h.driven != null ? `${fmt(h.driven)} km since the handover before` : h.before ? 'the one before has no kilometres' : 'the first handover of this car', hero: true },
-    { key: 'h-bat', label: 'Battery', ...(h.battery == null ? { na: 'not written down' } : { value: `${h.battery}%` }), sub: 'as the car showed it' }, { key: 'h-place', label: 'Place', value: h.place || '\u2014', sub: h.place ? 'where it changed hands' : 'not written down' },
+    { key: 'h-bat', label: 'Battery', ...(h.battery == null ? { na: 'not written down' } : { value: `${h.battery}%` }), sub: 'as the car showed it' }, { key: 'h-place', label: 'Where', value: h.place || '\u2014', sub: h.place ? 'where it changed hands' : 'not written down' },
     { key: 'h-new', label: 'New marks', value: fmt(h.new_marks), sub: h.undecided ? `${fmt(h.undecided)} to decide` : h.new_marks ? 'all decided' : 'none' }]);
   const G = panel('Who and when', null, 'handover-who'); root.append(G.panel);
   G.body.append(tableFrom([['Car', entity('vehicle', h.plate, h.plate)], ['From', person(h.from_person, h.from_name)], ['To', person(h.to_person, h.to_name)], ['Date and time', esc(start)], ['Place', esc(h.place || 'not written down')], ['Written down by', `${esc(whoName(h.entered_by))} on ${esc(dayY(h.entered_on))}`], ...(h.note ? [['Note', esc(h.note)]] : [])].map(([k, v]) => ({ k, v })), [{ label: 'What', key: 'k' }, { label: 'Answer', key: 'v', render: (r) => r.v }]));

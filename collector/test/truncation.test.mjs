@@ -73,6 +73,12 @@ const SAYS_SO = /^(total|totals|people|shown|truncated|population|history|fleet_
    deliberately, and each says so here rather than being silently tolerated by a
    looser rule that would let a real truncation through with it. */
 const NOT_A_TRUNCATION = new Set([
+  /* The columns the car sheet can hold (api/car_sheet SHEET_FIELDS), a list in
+     the source beside some other query's LIMIT 24. Guarded below. */
+  '/api/cars/form.columns',
+  /* The month being read and the eleven before it, made by generate_series
+     and cut by nothing. Guarded below. */
+  '/api/salik.months',
   // The twelve days either side of the one being viewed. A window, not a page.
   '/api/day.versus_neighbours.series',
   /* The twelve months AHEAD, hand-written in src/dubai_tourism.js as a Map
@@ -160,6 +166,11 @@ for (const route of declaredRoutes()) {
   check('the weeks of the driving-alert rate are the number asked for, not a page of them', nine.weeks?.length === 9 && twenty.weeks?.length === 20, `${nine.weeks?.length}, ${twenty.weeks?.length}`);
   const { RULES } = await import('../api/public/unbooked_model.js');
   const { body: setup } = await get('/api/unbooked/setup');
+  const { SHEET_FIELDS } = await import('../src/car_sheet.js');
+  const { body: form } = await get('/api/cars/form');
+  check('every column of the car sheet is returned, not a page of them', (form?.columns || []).length === SHEET_FIELDS.length && form.columns.every((c, i) => c.key === SHEET_FIELDS[i].key), `${form?.columns?.length} of ${SHEET_FIELDS.length}`);
+  const { body: salik } = await get('/api/salik'); const ms = (salik?.months || []).map((m) => m.month);
+  check('the months of the Salik page run back one by one, a year of them', ms.length === 12 && ms.every((m, i) => !i || new Date(`${m}T12:00:00Z`).getUTCMonth() === (new Date(`${ms[i - 1]}T12:00:00Z`).getUTCMonth() + 11) % 12), ms.join(' '));
   check('the rules of the unauthorized-trip cases are all returned, not a page of them',
     Object.isFrozen(RULES) && (setup?.rules || []).length === RULES.length, `${setup?.rules?.length} of ${RULES.length}`);
 }

@@ -53,6 +53,8 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 
 /* Measured 2026-11-12, both readers. What each mixed in from the other fleet. */
 const KNOWN = {
+  '/api/cars/papers': 'a car\'s papers and last driver are read wherever they were filed, and the other fleet\'s tracker account files some of them',
+  '/api/playbook': 'its papers action reads the same car papers (api/papers.js)',
   '/api/compare': 'the collectors list names the other fleet\'s collectors',
   '/api/compliance/drivers': 'rows_with_a_date counts the other fleet\'s accounts',
   '/api/drivers/directory': 'a person\'s state, licence and rating are read from their accounts in the other fleet',

@@ -674,9 +674,6 @@
    "Revenue per car and driver" does not fit beside three buttons at 360 px. */
 :root[data-skin="arkiv"][data-ui="phone"] .m-chat{flex:none;display:flex}
 :root[data-skin="arkiv"][data-ui="phone"] .m-chat:empty{display:none}
-:root[data-skin="arkiv"][data-ui="phone"] .asst-fab.asst-docked{position:relative;right:auto;bottom:auto;width:44px;height:44px;
-  border-radius:0;border:1px solid var(--hair);background:var(--paper);color:var(--ink);box-shadow:none}
-:root[data-skin="arkiv"][data-ui="phone"] .asst-docked svg{width:22px;height:22px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-head h1{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
   -webkit-line-clamp:2;overflow:hidden}
 :root[data-skin="arkiv"][data-ui="phone"] .m-head{gap:8px}
