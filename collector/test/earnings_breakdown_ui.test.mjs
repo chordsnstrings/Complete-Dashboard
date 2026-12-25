@@ -115,7 +115,7 @@ const mixed = { from: '2026-11-30', to: '2026-12-17', person_id: 403, bolt: null
     wk('2026-12-07', '2026-12-13', { gross: 1000, fees: 250, net: 750, cash: 50, owed_after_cash: 700,
       why: 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report' }),
     wk('2026-12-14', '2026-12-20', { whole: false, days_in: 4, net: 87.44, cash: 10, itemised: false, owed_after_cash: 77.44,
-      why: 'only 4 of this week\u2019s 7 days are in the window: the statement\u2019s share of it is here, its payout rows are dated in the window that holds the rest of the week' }),
+      why: 'only 4 of this week\u2019s 7 days are in these dates: the statement\u2019s share of it is here, its payout rows are dated outside these dates, with the rest of the week' }),
   ], gross: 3000, fees: 750, net: 2337.44, cash: 160, tips: null, salik: null, paid: 0, fee_pct: 25,
   unitemised_weeks: [{ week_start: '2026-12-14', week_end: '2026-12-20', net: 87.44 }], whole_weeks: 2, cut_weeks: 1 },
   yango: { rides: 2, fares: 100, fees_n: 1, fees: 5, earned: 105 },
