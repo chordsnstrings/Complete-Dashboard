@@ -273,7 +273,6 @@ export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
        solid green for good), carried as a class m/arkiv-m.css draws \u2014 an
        inline colour would outrank the sheet and paint the digits. */
     if (tone) r.classList.add(`t-${tone}`);
-    else if (tone) b.style.color = `var(--${tone})`;
     v.append(b);
   }
   if (note) v.append(el('span', null, esc(note)));

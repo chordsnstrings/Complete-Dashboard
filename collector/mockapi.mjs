@@ -1533,7 +1533,7 @@ app.get('/api/driver/kpis', (req, r) => {
   r.json({
     trips, days_worked: d.length, km: Math.round(d.reduce((a, x) => a + x.km, 0)),
     // avg() skips NULLs on the real endpoint, so avg_km has its own denominator.
-    avg_km: 11.4, trips_with_distance: trips,
+    avg_km: 11.4,
     revenue: Math.round(d.reduce((a, x) => a + x.revenue, 0)), avg_fare: 34.2,
     completion_pct: 96.4 - i * 0.4, cancel_pct: 3.1 + i * 0.3, avg_minutes: 17.4,
     /* The numerators beside the rates, and the denominators the money and
@@ -5107,7 +5107,7 @@ app.get('/api/corporate/leakage', (req, r) => {
     external_id: `bk-${i}`, requested_at: new Date(Date.now() - i * 72e5).toISOString(),
     ended_at: new Date(Date.now() - i * 72e5 + 18e5).toISOString(), driver_name: drivers[i % drivers.length],
     driver_ext_id: `drv-${i % drivers.length}`, plate: plates[i % plates.length],
-    property: hotels[i % hotels.length].name, partner_id: 'h-palm', partner_id: hotels[i % hotels.length].id,
+    property: hotels[i % hotels.length].name, partner_id: hotels[i % hotels.length].id,
     product: ['pick_and_drop', 'hourly', 'drop_off'][i % 3], payment_type: 'room-charge',
     settlement_class: 'on_account', price: 120 - i * 4, cost: null, distance_km: 3 + i,
     deadhead_km: 12 - i * 0.4, hours: null, room_no: String(1100 + i), trip_purpose: null,

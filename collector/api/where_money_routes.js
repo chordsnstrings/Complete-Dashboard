@@ -97,7 +97,6 @@ const onDay = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d)) ? DMY(d) : String(d))
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /** '2026-12-07' as the pages write a day: 7 Dec 2026. */
-const dayWords = (d) => new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N = (v) => (v == null || v === '' ? null : Number(v));
 const sum = (xs, f = (x) => x) => r2(xs.reduce((a, x) => a + (Number(f(x)) || 0), 0));

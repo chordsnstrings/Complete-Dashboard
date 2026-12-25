@@ -728,7 +728,7 @@ async function jobsTable(host, gen) {
        a phone. Its number has a column of its own; "62analyst" was the number
        and the name in one cell. */
     { label: 'Run', key: 'mode', render: (r) => esc(runName(r.mode)) },
-    { label: '#', key: 'id', num: true, sortValue: (r) => +r.id, render: (r) => esc(String(r.id)) },
+    { label: 'Run number', key: 'id', num: true, sortValue: (r) => +r.id, render: (r) => esc(String(r.id)) },
     { label: 'Result', key: 'status', render: (r) => pill(RESULT[r.status] || r.status, r.status === 'failed' ? 'bad' : null) },
     { label: 'Asked by', key: 'requested_by', render: (r) => (r.requested_by ? esc(WHO[r.requested_by] || r.requested_by)
       : '<span class="ent-off">not recorded</span>') },

@@ -174,7 +174,7 @@ check('and "drove" counts every channel, not only Uber',
   const app = readFileSync('api/public/app.js', 'utf8');
   const sub = (app.match(/id: 'online-time'[^}]*?sub: '([^']+)'/) || [])[1] || '';
   check('the view description says the page reads more than Uber',
-    /another channel/.test(sub), sub);
+    /Where Uber has no online time, a booking before it counts/.test(sub), sub);
 }
 
 /* ── the grey caption must add up to the grey figure ─────────────────────

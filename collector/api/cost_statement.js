@@ -64,6 +64,7 @@
 import { dubaiToday } from '../src/card_notes.js';
 import { garageCarsSql, garageDay } from './garage_sql.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
+import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
