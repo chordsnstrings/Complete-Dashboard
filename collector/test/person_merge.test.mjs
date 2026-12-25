@@ -108,6 +108,12 @@ await q(`INSERT INTO charging_link (yc_user_id, person_id, tier, decided_by) VAL
 await q(`WITH e AS (INSERT INTO cost_entry (category, belongs_to, fleet_id, person_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, description, needs_second, second_why, entered_by)
            VALUES ('training','person','ecosine',2,'2026-09-10','2026-09-10','2026-09-10','2026-09-10','2026-09-10',10,0,10,'made up',false,'test','ahsan') RETURNING id)
          INSERT INTO cost_share (entry_id, fleet_id, bearer, amount, person_id, reason) SELECT id, 'ecosine', 'driver', 10, 2, 'test' FROM e`);
+/* His accident, the part of it he was asked to pay and his accident visit to a
+   garage (src/accident_links.js). REVERSION (run 2026-12-25): the call out of
+   person_merge_routes.js → the merge fails on the foreign key. */
+await q(`WITH a AS (INSERT INTO accident (fleet_id, plate, happened_at, person_id, fault, recorded_by) VALUES ('ecosine','T10001',now(),2,'at_fault','ahsan') RETURNING id)
+         INSERT INTO accident_share (accident_id, fleet_id, person_id, amount, why, asked_by) SELECT id, 'ecosine', 2, 100, 'made up', 'ahsan' FROM a`);
+await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, driver_id, fault, opened_by) VALUES ('T10001','accident','body','repair',now(),2,'at_fault','ahsan')`);
 const done = await post({ keep: 1, drop: 2, by: 'ahsan',
   why: 'same phone and the same car on 119 days', dry_run: false });
 const pd = await q(`SELECT person_id::text AS p, tier FROM charging_link WHERE yc_user_id = 'yc-merge'`);
@@ -117,6 +123,8 @@ check('a PowerDrive decision about the dropped person moves to the survivor insi
    this check fails (the refusal left on person 2, who is gone). */
 check('a cost against the dropped person, and their part of it, move to the survivor',
   (await q(`SELECT e.person_id::int AS a, s.person_id::int AS b FROM cost_entry e JOIN cost_share s ON s.entry_id = e.id`)).every((r) => r.a === 1 && r.b === 1));
+check('his accident, his part of it and his accident visit move to the survivor',
+  (await q(`SELECT (SELECT person_id FROM accident)::int AS a, (SELECT person_id FROM accident_share)::int AS s, (SELECT driver_id FROM garage_visit)::int AS v`)).every((r) => r.a === 1 && r.s === 1 && r.v === 1));
 check('the merge reports what it moved', done.body.moved_entries === 2
   && done.body.moved_amount === 300, JSON.stringify(done.body).slice(0, 200));
 

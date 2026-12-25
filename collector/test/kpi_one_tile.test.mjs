@@ -75,8 +75,8 @@ const handRolled = [['app.js', app], ['driver.js', driver], ['vehicle.js', vehic
 check('no page writes tile markup of its own', handRolled.length === 0, handRolled.join(', '));
 /* The last tiles app.js drew went with Papers due and the map, which have files
    of their own since 2026-12-25. */
-const moved = ['papersdue.js', 'fleetmap.js'].map((f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8')).join('');
-check('the tiles all come from ui.js', /kpiTile|kpiRow/.test(app + moved) && !/class="kpi[ "]/.test(moved), '');
+const moved = ['papersdue.js', 'rightnow.js', 'safety.js'].map((f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8')).join('');
+check('the tiles all come from ui.js', /kpiTile|kpiRow|bandTiles/.test(app + moved) && !/class="kpi[ "]/.test(moved), '');
 
 /* kpiRow is the row; kpiTile is the tile. The row must not grow a second
    implementation of the tile inside it. */

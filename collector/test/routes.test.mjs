@@ -74,7 +74,7 @@ const menuTxt = readFileSync('api/public/menu.js', 'utf8');
 
 check('no blanket svg sizing rule', !/^svg\{[^}]*width:100%/m.test(cssTxt));
 check('chart svg rule excludes the map panel', /\.panel:not\(\.mapwrap\) svg/.test(cssTxt));
-check('map panel carries the opt-out class', /panel mapwrap/.test(readFileSync('api/public/fleetmap.js', 'utf8')));
+check('map panel carries the opt-out class', /panel mapwrap/.test(readFileSync('api/public/rightnow.js', 'utf8')));
 /* Leaflet moved out of index.html and into map.js, where it is fetched the
    first time a map is drawn — see test/assets.test.mjs, which is where the
    lazy-load half is checked. What has not changed is that it is served from
@@ -90,7 +90,17 @@ check('nav css targets the real markup (a, .ic, .lb)',
   /#nav a\{/.test(cssTxt) && /#nav a \.ic\{/.test(cssTxt));
 check('…and renderNav emits a label element rather than a bare text node',
   /<span class="lb">/.test(jsTxt));
-check('map view is registered', /id: 'map'/.test(menuTxt));
+/* The map has been a tab of Fleet right now since 2026-12-25; its old address
+   is a link people sent each other, so it opens the same thing. */
+{
+  globalThis.location ||= { hash: '' };
+  const { parseHash } = await import('../api/public/data.js');
+  const p = (h) => { const r = parseHash(h.slice(1)); return [r.view, r.param, r.sub, r.day || null].join('|'); };
+  check('the map is a tab of Fleet right now', /id: 'map', label: 'Map'/.test(readFileSync('api/public/pagemeta.js', 'utf8')) && !/id: 'map'/.test(jsTxt));
+  check('#map opens it', p('#map') === 'live|map||', p('#map'));
+  check('#map/replay/<plate>?day= opens that car and that day', p('#map/replay/T10001?day=2026-08-21') === 'live|day|T10001|2026-08-21', p('#map/replay/T10001?day=2026-08-21'));
+  check('#map/replay alone opens the picker', p('#map/replay') === 'live|day||', p('#map/replay'));
+}
 
 /* ── the driver detail pages ──────────────────────────────────────────────
    Their routes are registered by driverRoutes(app, …) rather than inline, so

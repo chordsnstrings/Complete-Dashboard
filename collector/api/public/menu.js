@@ -126,15 +126,15 @@ export const VIEWS = [
      Under People: each row is a message to a person. */
   { id: 'messages', label: 'SMS log', ic: '✉', sec: 'Drivers', sub: 'Every text sent to a driver, and every one held back with its reason', at: ['messages.js', 'renderMessages'] },
   /* ── Fleet ───────────────────────────────────────────────────────────── */
-  { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Live vehicle positions, refreshed by CABMAN every 5 minutes' },
-  { id: 'map', label: 'Map and replay', ic: '◍', sec: 'Fleet', twin: 'live', sub: 'Where every vehicle is now, and where it went on any given day', at: ['fleetmap.js', 'renderMap'] },
+  { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Positions from the FMS and CABMAN trackers and Uber’s driver status, checked every few minutes', at: ['rightnow.js', 'renderRightNow'] },
   { id: 'vehicles', label: 'Cars', ic: '▤', sec: 'Fleet', sub: 'How much each car is used, and how much money it brings in', at: ['vehicles.js', 'renderVehicles'] },
   /* The garage (docs/GARAGE-PLAN.md) and Tesla's own record of our cars. */
   { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back', at: ['offroad.js', 'renderOffRoad'] },
   { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice', at: ['garage.js', 'renderGarage'] },
+  { id: 'accidents', label: 'Accidents', ic: '⚠', sec: 'Fleet', sub: 'What happened, who pays, and whether the insurer has paid', at: ['accidents.js', 'renderAccidents'] },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them', at: ['carhealth.js', 'renderCarHealth'] },
   { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Driver licences and vehicle papers, and when each one expires', at: ['papersdue.js', 'renderPapersDue'] },
-  { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults' },
+  { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults', at: ['safety.js', 'renderSafety'] },
   /* Asked for as "a tab on fleet with the vehicles numbers active on uber but
      not receiving any seat sensor or FMS data and which one's receiving". One
      row per car Uber lists as active, green or red per feed, and who to ring.
@@ -234,7 +234,7 @@ export const SUB_PAGES = {
    VIEWS id — so the next view added cannot repeat it. */
 export const DRILL_SECTION = {
   driver: 'Drivers', performer: 'Drivers', cohort: 'Drivers', watchlist: 'Drivers',
-  vehicle: 'Fleet', 'garage-visit': 'Fleet', segment: 'Unauthorized trips',
+  vehicle: 'Fleet', 'garage-visit': 'Fleet', accident: 'Fleet', segment: 'Unauthorized trips',
   property: 'Finance',
   day: 'Operations', slot: 'Operations', trip: 'Operations',
   action: 'Today',
@@ -267,14 +267,14 @@ export const DRILL_AT = {
   cohort: ['cohort.js', 'renderCohort'], property: ['corporate.js', 'renderProperty'],
   day: ['day.js', 'renderDay'], slot: ['slot.js', 'renderSlot'], trip: ['trip.js', 'renderTrip'],
   segment: ['segments.js', 'renderSegment'], action: ['action.js', 'renderAction'],
-  'garage-visit': ['garagevisit.js', 'renderGarageVisit'],
+  'garage-visit': ['garagevisit.js', 'renderGarageVisit'], accident: ['accidents.js', 'renderAccident'],
   account: ['account.js', 'accountPage'], access: ['accessadmin.js', 'accessPage'],
   approvals: ['approvals.js', 'approvalsPage'], 'fleet-names': ['fleetsadmin.js', 'fleetsPage'],
 };
 /* What a page reached from a link is called where nothing better is known. */
 export const DRILL_LABEL = { driver: 'Driver', vehicle: 'Car', performer: 'One driver’s week', watchlist: 'Watch list',
   cohort: 'The list behind the figure', property: 'Hotel or company', day: 'One day', slot: 'One hour of the week',
-  trip: 'One booking', segment: 'One unauthorized trip', action: 'One finding', 'garage-visit': 'Garage visit',
+  trip: 'One booking', segment: 'One unauthorized trip', action: 'One finding', 'garage-visit': 'Garage visit', accident: 'Accident',
   account: 'My account', access: 'Access', approvals: 'Approvals', 'fleet-names': 'Fleet names' };
 export const rowOf = (id) => VIEWS.find((v) => v.id === id) || null;
 /** The module and function that draw a page, or null where none is named. */

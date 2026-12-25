@@ -1512,7 +1512,7 @@ export function targetPanel(host, ctx) {
   const draw = () => {
     const c = d.context;
     facts.replaceChildren(h('ul', { class: 'acx-list' },
-      h('li', null, h('b', null, `${c.cars_7_days} cars`), ` earned in the 7 days to yesterday; ${c.cars_yesterday} earned yesterday.`),
+      h('li', null, h('b', null, `${c.cars_7_days} cars`), ` earned in the 7 days to yesterday${c.cars_off ? `, with ${c.cars_off} more off the road today and not counted` : ''}; ${c.cars_yesterday} earned yesterday.`),
       h('li', null, h('b', null, `${c.active_drivers} active drivers`), ` (a completed trip in the last 8 days); about ${Math.round(c.drivers_a_day)} drive on a day.`),
       c.last_month.fares != null ? h('li', null, h('b', null, c.last_month.month_name), `: ${money(c.last_month.fares)} gross over ${c.last_month.cars} cars`
         + (c.last_month.avg_fare ? `, AED ${two(c.last_month.avg_fare)} a trip.` : '.')) : null));
@@ -1590,7 +1590,7 @@ export function targetPanel(host, ctx) {
   });
   p.body.append(...[
     h('p', { class: 'acx-p' }, 'One target for both fleets — gross fares, before any platform commission — set as what a car of each make, model and year '
-      + 'should earn on an AVERAGE day. A day’s target is every car counted that day (it earned in the 7 days before) at its class’s figure × the '
+      + 'should earn on an AVERAGE day. A day’s target is every car counted that day (it earned in the 7 days before and is not in a garage or out of service) at its class’s figure × the '
       + 'weekday’s weight, learned from the fleet’s own last 8 weeks: a Sunday asks less than a Thursday. A save applies from today and carries into every month '
       + 'after it until the next save; the days already gone keep the target they were judged against. A class left empty is asked the figure for '
       + 'every other car, which also covers any car with no make or model on file. A day under target is caught up over the days left; a driver’s share of a '

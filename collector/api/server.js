@@ -151,6 +151,9 @@ import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
 import { costRoutes } from './cost_routes.js';
+import { accidentRoutes } from './accident_routes.js';
+import { safetyRoutes } from './safety_routes.js';
+import { garageHistoryRoutes } from './garage_history_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -453,7 +456,8 @@ function logPlan(text, params, ms) {
    which executes every route rather than grepping for it. */
 import { moneyGrainSql } from './money_grain_sql.js';
 import { custodyOverWindow, custodyCountOverWindow, vehicleLatest, peopleCount, peopleCountStored, personKeyStored, NAMED, JOIN_TRIP, personFold, custodyRefs, custodyNames } from './custody_sql.js';
-import { TELEMETRY_PLATES, LATEST_FIX, REAL_FIX, ROSTER_KEEP } from './telemetry_sql.js';
+import { TELEMETRY_PLATES, LATEST_FIX, REAL_FIX, ROSTER_KEEP, NEWEST_TRACKER, NEWEST_POSITION, NEWEST_PLATFORM_STATUS,
+  MAX_PLAUSIBLE_KMH } from './telemetry_sql.js';
 /* The tracker roster's read side (FIXLIST C18): which CABMAN plates the
    collector has set aside, and the sentence a page prints about it. Also in
    test/mount.mjs's injected list — the harness evaluates this file's routes
@@ -464,7 +468,7 @@ import { spanGaps, lastWholeDay } from './coverage_gaps.js';
    safety rate reads it from here, so the fleet headline and the per-vehicle
    and per-driver tables cannot disagree about which days they measured. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount, deviceCount,
-  DRIVING_EVENT_SQL, DEVICE_FAULT_SQL } from './alert_coverage_sql.js';
+  DRIVING_EVENT_SQL, DEVICE_FAULT_SQL, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
 import { makeWrap } from './wrap.js';
 /* Moved to api/wrap.js so the late-failure branch can be exercised by a test
    rather than reasoned about — see the comment there. */
@@ -917,8 +921,18 @@ app.get('/api/kpis', wrap(async (req, res) => {
      join carries one: a day array is not a range the planner can use to narrow
      trip_norm, and the bounded predicate beside it is. */
   const [ak] = await q(
-    `SELECT round(sum(n.distance_km)
-              FILTER (WHERE n.is_booking AND n.has_distance)::numeric,0) alert_km,
+    /* And only in the cars the feed watched (WATCHED_PLATES_SQL, 2026-12-25):
+       a car with no tracker of that kind cannot raise an alert, so its
+       kilometres made the fleet look safer than it is. What was left out comes
+       back beside the figure, so a page can name it. */
+    `WITH watched AS MATERIALIZED ${WATCHED_PLATES_SQL('$5')}
+     SELECT round(sum(n.distance_km) FILTER (WHERE n.is_booking AND n.has_distance
+              AND n.plate IN (SELECT plate FROM watched))::numeric,0) alert_km,
+            round(sum(n.distance_km) FILTER (WHERE n.is_booking AND n.has_distance
+              AND (n.plate IS NULL OR n.plate NOT IN (SELECT plate FROM watched)))::numeric,0) alert_km_unwatched,
+            count(DISTINCT n.plate) FILTER (WHERE n.is_booking AND n.has_distance
+              AND n.plate NOT IN (SELECT plate FROM watched))::int alert_cars_unwatched,
+            (SELECT count(*)::int FROM watched) alert_cars_watched,
             count(*) FILTER (WHERE n.is_booking)::int alert_window_trips
      FROM trip_norm n ${JOIN_TRIP}
      WHERE ${W('n')} AND n.local_day = ANY($5::date[])`, [...p, cov.days]);
@@ -2351,7 +2365,21 @@ app.get('/api/live', wrap(async (_, res) => res.json(await q(
              asked "where is L19262" and must not answer with a decimal pair;
              the map ignores it. Withheld with lat/lng from a role without
              locations — the manifest's LOC paths name it. */
-          ${placeAt('s.lat', 's.lng')} AS place
+          ${placeAt('s.lat', 's.lng')} AS place,
+          /* The three facts apart, each with its own age (NEWEST_* in
+             api/telemetry_sql.js). The columns above stay the newest row of
+             any source, as every other reader expects. */
+          CASE WHEN g.plate IS NULL THEN NULL ELSE jsonb_build_object('source', g.source, 'lat', g.lat, 'lng', g.lng,
+            'at', g.captured_at, 'age_min', round(extract(epoch FROM now() - g.captured_at) / 60)::int,
+            'speed', g.speed, 'place', ${placeAt('g.lat', 'g.lng')}) END AS position,
+          CASE WHEN k.plate IS NULL THEN NULL ELSE jsonb_build_object('source', k.source, 'status', k.status,
+            'at', k.captured_at, 'age_min', round(extract(epoch FROM now() - k.captured_at) / 60)::int,
+            'checked_min', round(extract(epoch FROM now() - k.polled_at) / 60)::int,
+            'lock', ${REAL_FIX('k.')}, 'speed', k.speed, 'odometer', k.odometer, 'ac_on', k.ac_on,
+            'seat_occupied', CASE WHEN k.source = 'fms' THEN (k.seat_count >= 1) ELSE k.seat_occupied END,
+            'seat_count', k.seat_count) END AS tracker,
+          CASE WHEN u.plate IS NULL THEN NULL ELSE jsonb_build_object('source', u.source, 'status', u.status,
+            'at', u.captured_at, 'age_min', round(extract(epoch FROM now() - u.captured_at) / 60)::int) END AS platform_status
    /* The newest FIX, not the newest poll.
       ─────────────────────────────────────────────────────────────────────
       CABMAN returns the last known position of every vehicle on every cycle,
@@ -2369,6 +2397,9 @@ app.get('/api/live', wrap(async (_, res) => res.json(await q(
       One plate at a time through the index — see api/telemetry_sql.js. */
    FROM plates p
    CROSS JOIN LATERAL ${LATEST_FIX('p.plate', ROSTER_KEEP('t.'))} s
+   LEFT JOIN LATERAL ${NEWEST_TRACKER('p.plate', ROSTER_KEEP('t.'))} k ON true
+   LEFT JOIN LATERAL ${NEWEST_POSITION('p.plate', ROSTER_KEEP('t.'))} g ON true
+   LEFT JOIN LATERAL ${NEWEST_PLATFORM_STATUS('p.plate')} u ON true
    LEFT JOIN vehicle_current_driver cd ON cd.plate = s.plate
    WHERE p.plate IS NOT NULL
    ORDER BY s.plate`, [excludedPlates(await fleetRoster(q))]))));
@@ -2408,7 +2439,10 @@ app.get('/api/map/days', wrap(async (req, res) => {
        SELECT (t.captured_at AT TIME ZONE 'Asia/Dubai')::date AS day,
               t.plate, t.fleet_id, count(*)::int fixes,
               min(t.captured_at) first_fix, max(t.captured_at) last_fix,
-              round(max(t.speed)::numeric,0) max_speed,
+              /* An implausible reading is a fault, not a speed (MAX_PLAUSIBLE_KMH):
+                 left out, and counted beside, so the page can say so. */
+              round(max(t.speed) FILTER (WHERE t.speed <= ${MAX_PLAUSIBLE_KMH})::numeric,0) max_speed,
+              count(*) FILTER (WHERE t.speed > ${MAX_PLAUSIBLE_KMH})::int speed_excluded,
               sum((t.seat_occupied)::int)::int occupied_fixes
        FROM telemetry_snapshot t
        /* A position, not a 0,0 "no satellite lock" (FIXLIST V11,
@@ -2468,10 +2502,48 @@ app.get('/api/map/journey', wrap(async (req, res) => {
   const fixes = await q(
     `SELECT captured_at, lat, lng, speed, status, seat_occupied, seat_count, source, ignition
      FROM telemetry_snapshot
-     WHERE plate=$1 AND lat IS NOT NULL
+     /* REAL_FIX, as /api/map/days lists the day (FIXLIST V11): this read
+        only asked for a latitude, so a 0,0 row (no satellite lock) broke the
+        day's route in two and put a point off the coast of Africa. */
+     WHERE plate=$1 AND ${REAL_FIX()}
        AND captured_at >= ($2::date)::timestamptz - interval '4 hours'
        AND captured_at <  ($2::date + 1)::timestamptz - interval '4 hours'
      ORDER BY captured_at`, [plate, day]);
+  /* WHAT THE CAR WAS DOING, NOT ONLY WHETHER A SEAT WAS TAKEN (UI audit S7B,
+     2026-12-25). The route was one solid line and one dashed one: passenger, or
+     not. The question the day is opened for is whether the passenger was on a
+     booking. The answer is not worked out again here: a journey with a
+     passenger already has a verdict (occupancy_segment, the Unauthorized trips
+     pages), and a booking has its own start and end. `job` on each point:
+       booking     a passenger, and a platform has the booking
+       no_booking  a passenger, and the verdict is that nobody booked it
+       undecided   a passenger, and no verdict is on record yet
+       to_pickup   an empty seat during a booking: on the way to the rider
+       empty       an empty seat and no booking
+       booking_unread  a booking in progress, and no seat reading
+       unread      no seat reading and no booking */
+  const rides = await q(
+    `SELECT started_at, ended_at, verdict FROM occupancy_segment
+      WHERE plate=$1 AND started_at < ($2::date + 1)::timestamptz - interval '4 hours'
+        AND coalesce(ended_at, started_at) >= ($2::date)::timestamptz - interval '4 hours'`, [plate, day]);
+  const jobs = await q(
+    `SELECT requested_at, ended_at FROM trip_norm
+      WHERE plate=$1 AND is_booking AND outcome = 'completed' AND ended_at IS NOT NULL
+        AND requested_at < ($2::date + 1)::timestamptz - interval '4 hours'
+        AND ended_at >= ($2::date)::timestamptz - interval '4 hours'
+        AND ended_at - requested_at < interval '12 hours'`, [plate, day]);
+  const spans = (rows, a, b) => rows.map((r) => [+new Date(r[a]), +new Date(r[b] ?? r[a]), r.verdict]);
+  const rideSpans = spans(rides, 'started_at', 'ended_at'), jobSpans = spans(jobs, 'requested_at', 'ended_at');
+  const jobOf = (t, occ) => {
+    const at = +new Date(t);
+    const booked = jobSpans.some(([a, b]) => at >= a && at <= b);
+    if (occ === null) return booked ? 'booking_unread' : 'unread';
+    if (occ === false) return booked ? 'to_pickup' : 'empty';
+    const v = rideSpans.filter(([a, b]) => at >= a && at <= b).map((x) => x[2]);
+    if (v.some((x) => x === 'authorized' || x === 'partial')) return 'booking';
+    if (v.includes('unauthorized')) return 'no_booking';
+    return booked ? 'booking' : 'undecided';
+  };
   /* A fix's seat reading, from whichever provider sent it: CABMAN DT's
      occupied/empty, or FMS's live passenger count read as occupied at 1 or
      more (the operator's ruling of 2026-09-23). NULL when the fix carries no
@@ -2504,8 +2576,9 @@ app.get('/api/map/journey', wrap(async (req, res) => {
     const occ = occOf(f);
     if (!cur || gapMin > GAP_MIN) { cur = { points: [], occupied: occ }; segments.push(cur); }
     cur.points.push({ t: f.captured_at, lat: f.lat, lng: f.lng, speed: f.speed,
-                      status: f.status, occupied: occ, source: f.source });
+                      status: f.status, occupied: occ, source: f.source, job: jobOf(f.captured_at, occ) });
   }
+  const speeds = fixes.map((f) => Number(f.speed)).filter((v) => Number.isFinite(v));
   /* WITH A PASSENGER, PER PROVIDER — measured along each provider's own fixes.
      ─────────────────────────────────────────────────────────────────────────
      A NULL seat reading is NOT an empty seat. When FMS carried no seat reading
@@ -2555,6 +2628,11 @@ app.get('/api/map/journey', wrap(async (req, res) => {
     driver: drv?.driver_name || null, driver_id: drv?.driver_ext_id || null,
     driver_trips: drv?.trips ?? null,
     distance_km: Math.round(km * 10) / 10,
+    /* The distance is a floor: straight lines between reports, and none at all
+       across a gap. The page says so with the count of gaps. */
+    gaps: Math.max(0, segments.length - 1), gap_min: GAP_MIN,
+    top_speed: speeds.length ? Math.max(0, ...speeds.filter((v) => v <= MAX_PLAUSIBLE_KMH)) : null,
+    speed_excluded: speeds.filter((v) => v > MAX_PLAUSIBLE_KMH).length, max_plausible_kmh: MAX_PLAUSIBLE_KMH,
     moving_km: Math.round(movingKm * 10) / 10,
     // null, not 0, when no fix on this day reported occupancy at all — and
     // null when two providers each measured it, for the reason stated below.
@@ -2691,6 +2769,11 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
      )
      SELECT j.plate,
             sum(j.n)::int alerts,
+            /* The box losing its own power is not driving: the two are counted
+               apart here as they already were by driver, so a car with a failing
+               tracker is not first on a list of hard driving (S7B, 2026-12-25). */
+            ${drivingCount('j.alert_type', 'j.n')} AS driving_alerts,
+            ${deviceCount('j.alert_type', 'j.n')} AS device_alerts,
             sum((j.alert_type ILIKE '%brake%')::int * j.n)::int harsh_brake,
             sum((j.alert_type ILIKE '%accel%')::int * j.n)::int harsh_accel,
             sum((j.alert_type ILIKE '%turn%')::int * j.n)::int sharp_turn,
@@ -2708,7 +2791,7 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
             max(t.driver_ext_id) AS top_driver_id,
             max(t.n)::int AS top_driver_alerts
      FROM joined j LEFT JOIN top t ON t.plate = j.plate
-     GROUP BY j.plate ORDER BY alerts DESC, j.plate LIMIT 100`, [from, to, fleet]);
+     GROUP BY j.plate ORDER BY driving_alerts DESC, alerts DESC, j.plate LIMIT 100`, [from, to, fleet]);
   /* The page's "Vehicles involved" tile was the length of this list. The fleet
      runs about 130 vehicles against a cap of 100 — under the cap today, over it
      on any month where most of the fleet triggers something, and the tile would
@@ -7891,6 +7974,11 @@ garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The cost book, the monthly totals, the Salik statement, what is missing and
    the closed months (api/cost_routes.js). */
 costRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+/* Accidents and insurance claims, on the cost book's own writing functions. */
+accidentRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* The fleet's driving alerts, week by week (api/safety_routes.js). */
+safetyRoutes(app, { q, wrap });
+garageHistoryRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

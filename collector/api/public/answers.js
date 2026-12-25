@@ -756,34 +756,39 @@ export const RULES = {
   },
 
   /* #live — "Where is every car, and which ones have gone quiet?"
-     data: { rows: /api/live, fixed: the page's count of rows with a usable fix }
-     — or { err } when the call failed, worded as the page words it. */
-  live({ rows, fixed = null, err = null } = {}, ctx) {
-    if (err || !Array.isArray(rows)) return absent(failed('The live feed', err));
-    if (!rows.length) return absent('No feed reports a position for any car right now.');
-    const fresh = rows.filter((r) => !r.stale).length;
-    const stale = rows.length - fresh;
-    const silent = rows.filter((r) => num(r.fix_age_min) != null && r.fix_age_min >= 1440).length;
-    /* Moving NOW: a speed read off a fix under 30 minutes old. The page's
-       Moving tile counts every row's last speed, so a car silent for a week
-       that was doing 40 when it went quiet is "moving" there (found on the
-       preview, 2026-11-12: "0 of 5 reported … 5 moving"; AUDIT ANS). A
-       sentence that says "right now" may not inherit that. */
-    const moving = rows.filter((r) => !r.stale && num(r.speed) > 3).length;
-    const noFix = num(fixed) == null ? null : rows.length - fixed;
-    const quiet = !silent ? '' : silent === stale ? (stale === 1 ? ' and silent over a day' : ', all silent over a day')
-      : `, ${F(silent)} of them silent over a day`;
-    const text = `${F(fresh)} of ${C(rows.length, 'car')} reported within 30 minutes`
-      + (fresh ? `, ${F(moving)} of them moving` : '')
-      + `; ${stale ? `${F(stale)} ${stale === 1 ? 'is' : 'are'} stale${quiet}` : 'none is stale'}.`;
+     data: { k: live_model.js countsOf(), down: feedsDown() } — or { err } when
+     the call failed, worded as the page words it. The sentence is the model's
+     own (k.say), so the line above the page and the figures in it are one
+     count: they read 26 and 27 cars moving until 2026-12-25. */
+  live({ k, down = [], err = null } = {}, ctx) {
+    if (err || !k) return absent(failed('The live feed', err));
+    if (!k.cars) return absent('No feed reports any car right now.');
+    const quiet = Math.max(0, k.silent - down.reduce((s, f) => s + f.n, 0));
+    const acts = down.map((f) => act(`${sourceLabel(f.source)} sent nothing from any of its ${C(f.n, 'car')} for ${f.ageSaid}: ${f.checked != null && f.checked < 120 ? 'ask the provider' : 'check the connection'}, not the cars`, ctx.href('sources')));
+    if (quiet) acts.push(act(`${C(quiet, 'car')} whose tracker has been silent for over a day: ring the drivers`, ctx.href('feeds')));
+    if (k.stale) acts.push(act(`${C(k.stale, 'car')} with a position over 30 minutes old`, ctx.href('live'), 'live-cars'));
+    if (k.noTracker) acts.push(act(`${C(k.noTracker, 'car')} with Uber\u2019s status only and no tracker, so no place on the map`, ctx.href('feeds')));
+    return { text: k.say,
+      basis: 'Basis: each car\u2019s own tracker, FMS or CABMAN. Moving means above 3 km/h in a report under 30 minutes old.',
+      acts, none: 'Nothing to act on: every tracker reported in the last 30 minutes.' };
+  },
+
+  /* #safety — "How hard is the fleet driving, and whom do I talk to?"
+     data: { S: safety_model.js safetyOf() } or { err }. */
+  safety({ S, err = null } = {}, ctx) {
+    if (err || !S) return absent(failed('The driving alerts', err));
+    if (!S.drivingN) return absent('No driving alert is on record in these dates.');
+    const above = S.rated.length ? ` ${S.coach.length ? `${C(S.coach.length, 'rated driver')} ${S.coach.length === 1 ? 'runs' : 'run'} above ${F(S.coachAt)}` : `No rated driver runs above ${F(S.coachAt)}`}` : '';
+    const makes = S.topMakes || '';
+    const top = S.top ? `${above ? ', and ' : ' '}${above ? makes : cap1(makes)} ${Math.round(S.topShare)}% of all alerts` : '';
+    const text = S.rate != null ? `The fleet raised ${F(S.rate, 1)} driving alerts per 100 km ${winPhrase(ctx.win)}.${above}${top}.`
+      : `The fleet raised ${F(S.drivingN)} driving alerts ${winPhrase(ctx.win)}, and no rate can be given: ${S.rateWhy || 'the alert feed covered no day'}.`;
     const acts = [];
-    if (silent) acts.push(act(`${C(silent, 'car')} silent over a day — the tracker, not the car, is the first suspect`, ctx.href('live'), 'live-fresh'));
-    if (stale) acts.push(act(`${C(stale, 'car')} with a stale fix — sort the table by fix age to bring them together`, ctx.href('live'), 'Live vehicles'));
-    if (noFix) acts.push(act(`${C(noFix, 'car')} ${noFix === 1 ? 'reports' : 'report'} no usable fix — counted, never placed on a map`, ctx.href('live'), 'Live vehicles'));
-    return { text,
-      basis: 'Basis: the latest position from every feed that reports one; stale means no fix in 30 minutes, '
-        + 'moving means above 3 km/h at a fix that is not stale.',
-      acts, none: 'Nothing to act on: every car reported in the last 30 minutes with a usable fix.' };
+    if (S.coach.length) acts.push(act(`Coach the ${C(S.coach.length, 'driver')} above ${F(S.coachAt)} alerts per 100 km`, ctx.href('safety'), 'saf-coach'));
+    if (S.caution) acts.push(act(`Ask FMS where it sets the line for ${S.topSaid}: ${Math.round(S.topShare)}% of all alerts`, ctx.href('safety', 'events')));
+    if (S.nobodyN) acts.push(act(`${C(S.nobodyN, 'alert')} ${S.nobodyN === 1 ? 'has' : 'have'} no driver on record: see which cars, and write down who had them`, ctx.href('safety', 'vehicles')));
+    return { text, basis: `Basis: driving alerts per 100 booked km, in cars the alert feed watched, on days it covered (${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}). Tracker faults are not in it.`,
+      acts, none: 'Nothing to act on: no rated driver is above the line, and every alert has a driver.' };
   },
 
   /* #sources — "Is every source still being read?"

@@ -23,7 +23,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   inFaresWord } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { dubaiDay, dayMonth } from './tz.js';
-import { makeMap, fitTo, renderJourney } from './map.js';
+import { makeMap, fitTo, renderJourney, dayLegend } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
    has loaded (app.js PAGE_OF). */
 import { VEHICLE_TABS } from './pagemeta.js';
@@ -699,6 +699,7 @@ async function tabMovement(root, plate) {
     stat.innerHTML = '';
     if (!j.fixes) { stat.append(note(`No GPS fixes stored for ${plate} on ${day}.`)); return showParking(); }
     layer = renderJourney(map, j);
+    stat.append(el('div', '', dayLegend(j)));   // the line says passenger, booking or empty (map.js)
     // Headed with the day, because these four tiles are one date and the four
     // panels below them are the whole window.
     stat.append(el('p', 'cap', `Everything in these four tiles is ${dateStr(`${day}T12:00:00`)} alone.`));
@@ -1397,7 +1398,9 @@ async function targetLine(host, plate) {
     + (r.uses_other ? ` <span class="mf-dim">${esc(r.class ? '(the every-other-car figure: its class has none of its own)' : '(the every-other-car figure)')}</span>` : '')];
   if (r.today_rate != null) {
     parts.push(r.counted_today ? `${esc(wd)}s ask ${esc(money(r.today_rate))}`
-      : `${esc(`not counted today — it has not earned in the 7 days before, so today asks nothing of it`)}`);
+      : esc(r.off_today === 'garage' ? 'not counted today: a garage has it, so today asks nothing of it'
+        : r.off_today === 'out' ? 'not counted today: it is out of service, so today asks nothing of it'
+          : 'not counted today: it has not earned in the 7 days before, so today asks nothing of it'));
   }
   const tt = r.totals;
   if (tt) {

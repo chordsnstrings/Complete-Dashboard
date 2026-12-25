@@ -176,7 +176,7 @@ export async function teslaCars(q, { fleet = null, plate = null, now = new Date(
     q('SELECT vin, type, name, state, until_day::text AS until_day, until_km, ended_at FROM tesla_warranty WHERE vin = ANY($1::text[]) ORDER BY type', [vins]),
     plates.length ? q(`SELECT DISTINCT ON (v.plate, open) v.plate, v.id, v.state, v.expected_back::text AS expected_back, v.back_at, g.name AS garage, (v.back_at IS NULL) AS open
              FROM garage_visit v LEFT JOIN garage g ON g.id = v.garage_id
-            WHERE v.plate = ANY($1::text[]) AND v.voided_at IS NULL AND v.state <> 'written_off' ORDER BY v.plate, open, coalesce(v.back_at, v.in_at) DESC`, [plates]) : [],
+            WHERE v.plate = ANY($1::text[]) AND v.voided_at IS NULL AND v.import_id IS NULL AND v.state <> 'written_off' ORDER BY v.plate, open, coalesce(v.back_at, v.in_at) DESC`, [plates]) : [],
     plates.length ? q(`SELECT plate, driver_name, driver_ext_id FROM vehicle_current_driver WHERE plate = ANY($1::text[]) AND as_of >= $2::date`, [plates, addDays(dubaiDay(now), -DRIVER_DAYS)]) : [],
     hard.length || low.length ? q(`SELECT 'hard' AS what, r.vin, min(r.read_at) AS since FROM tesla_reading r WHERE r.vin = ANY($1::text[]) AND ${HARD('r')}
               AND r.read_at > coalesce((SELECT max(z.read_at) FROM tesla_reading z WHERE z.vin = r.vin AND NOT ${HARD('z')} AND ${MEASURED('z')}), '-infinity'::timestamptz) GROUP BY r.vin

@@ -115,7 +115,8 @@ console.log('\nevery makeMap() call awaits it');
    right tool here precisely because it cannot be fooled by the page happening
    to work in whatever fixture a browser test loads. */
 check('makeMap is async', /export async function makeMap/.test(mapJs));
-const callers = ['app.js', 'fleetmap.js', 'driver.js', 'vehicle.js'];   // the map page left app.js on 2026-12-25
+/* The page of its own maps left app.js for rightnow.js on 2026-12-25. */
+const callers = ['app.js', 'rightnow.js', 'driver.js', 'vehicle.js'];
 let sites = 0;
 for (const f of callers) {
   const src = readFileSync(join(PUB, f), 'utf8');
@@ -123,10 +124,10 @@ for (const f of callers) {
     // The definition and the import line are not call sites.
     if (!/\bmakeMap\s*\(/.test(line) || /function makeMap/.test(line)) continue;
     sites++;
-    check(`${f}: ${line.trim()}`, /await\s+makeMap\s*\(/.test(line), '— missing await');
+    check(`${f}: ${line.trim()}`, /await\s+(?:\w+\.)?makeMap\s*\(/.test(line), '— missing await');
   }
 }
-check('all three map views were checked', sites === 3, `found ${sites}`);
+check('all four map views were checked', sites === 4, `found ${sites}`);
 
 console.log('\nresponses are compressed');
 

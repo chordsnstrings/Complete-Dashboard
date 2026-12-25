@@ -45,6 +45,13 @@ export const DRIVER_TABS = [
   { id: 'unauthorized', label: 'Unauthorized trips', ic: '◌' },
 ];
 
+/* Fleet right now's own tabs (rightnow.js). */
+export const RIGHT_NOW_TABS = [
+  { id: 'list', label: 'List', ic: '▤' },
+  { id: 'map', label: 'Map', ic: '◍' },
+  { id: 'day', label: 'One car\u2019s day', ic: '◷' },
+];
+
 /* The Garage page's own tabs (garage.js). */
 export const GARAGE_TABS = [
   { id: 'visits', label: 'Visits', ic: '⚒' },
@@ -52,6 +59,7 @@ export const GARAGE_TABS = [
   { id: 'costs', label: 'Costs', ic: '◈' },
   { id: 'garages', label: 'Garages', ic: '⌂' },
   { id: 'people', label: 'Who is responsible', ic: '◧' },
+  { id: 'history', label: 'Old records', ic: '▤' },
 ];
 
 export const VEHICLE_TABS = [
@@ -62,6 +70,7 @@ export const VEHICLE_TABS = [
   { id: 'earnings', label: 'Earnings', ic: '◈' },
   { id: 'safety', label: 'Safety', ic: '△' },
   { id: 'garage', label: 'Garage', ic: '⚒' },
+  { id: 'accidents', label: 'Accidents', ic: '⚠' },
   { id: 'compliance', label: 'Compliance', ic: '❑' },
   { id: 'trips', label: 'Trips', ic: '▤' },
 ];

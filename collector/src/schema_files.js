@@ -523,6 +523,11 @@ export const SCHEMA_FILES = [
      received, known places, the rules, and a book of its own in the driver's
      account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
   'schema_v161.sql',
+  /* Accidents: who drove, the paper, the claim and its money; and the day from
+     which a car off the road leaves that day's target (GARAGE-PLAN ruling 13). */
+  'schema_v169.sql',
+  /* The garage's old invoices and the team's log, loaded once as history. */
+  'schema_v170.sql',
   /* Company money: what is owed to suppliers and paid, what is expected every
      month, the bank's own statements and what each line is, and the month
      close with its second person and its frozen figures (docs/MASTER-PLAN.md

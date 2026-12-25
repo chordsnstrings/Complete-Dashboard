@@ -122,6 +122,22 @@
  },
  {
   "method": "GET",
+  "path": "/api/alerts/weekly",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/safety_routes.js (2026-12-25): the fleet's driving alerts per 100 booked km, one row a week, over the cars the alert feed watched that week. Counts and distances of the whole fleet, no driver and no plate, so VEH like /api/alerts/summary."
+ },
+ {
+  "method": "GET",
   "path": "/api/analyst/brief",
   "subject": "REV",
   "carries": [
@@ -4874,7 +4890,10 @@
     "paths": [
      "[].lat",
      "[].lng",
-     "[].place"
+     "[].place",
+     "[].position.lat",
+     "[].position.lng",
+     "[].position.place"
     ]
    },
    {
@@ -4892,7 +4911,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
  },
  {
   "method": "GET",
@@ -4961,6 +4980,7 @@
   "subject": "LOC",
   "carries": [
    "BK",
+   "COND",
    "ID",
    "LOC",
    "VEH"
@@ -4977,7 +4997,14 @@
    {
     "class": "BK",
     "paths": [
-     "driver_trips"
+     "driver_trips",
+     "segments[].points[].job"
+    ]
+   },
+   {
+    "class": "COND",
+    "paths": [
+     "segments[].points[].job"
     ]
    },
    {
@@ -5002,7 +5029,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:2042-2065: {plate, day, fixes, segments[{points[{t,lat,lng,speed,status,occupied,source}], occupied}], driver, driver_id, driver_trips, distance_km, moving_km, occupied_km, occupancy_measured_km, occupancy_reported_fixes, occupancy_reported, occupancy_source, occupancy_by_source[{source,label,occupied_km,measured_km,reported_fixes}], occupancy_note, first_fix, last_fix}. driver/drive"
+  "notes": "api/server.js:2042-2065: {plate, day, fixes, segments[{points[{t,lat,lng,speed,status,occupied,source}], occupied}], driver, driver_id, driver_trips, distance_km, moving_km, occupied_km, occupancy_measured_km, occupancy_reported_fixes, occupancy_reported, occupancy_source, occupancy_by_source[{source,label,occupied_km,measured_km,reported_fixes}], occupancy_note, first_fix, last_fix; since 2026-12-25 also gaps, gap_min, top_speed, speed_excluded, max_plausible_kmh, and points[].job (booking | no_booking | undecided | to_pickup | empty | booking_unread | unread: BK, and COND because no_booking is a verdict)}. driver/drive"
  },
  {
   "method": "GET",
@@ -9606,6 +9633,12 @@
      "target.cars",
      "saves[].cars",
      "context.cars_7_days",
+     "context.cars_off",
+     "days[].cars_off",
+     "yesterday.cars_off",
+     "off_road.today",
+     "off_road.car_days",
+     "off_road.late_car_days",
      "context.cars_yesterday",
      "context.last_month.cars",
      "fleets[].cars_week",
@@ -10922,6 +10955,7 @@
     "paths": [
      "totals.cost",
      "rows[].cost",
+     "rows[].history.log_amount",
      "rows[].who_pays"
     ]
    },
@@ -10965,6 +10999,8 @@
      "events[].who_pays",
      "tesla.last_service.cost",
      "visit.cost",
+     "visit.history.log_amount",
+     "earlier[].history.log_amount",
      "visit.who_pays",
      "earlier[].cost",
      "earlier[].who_pays"
@@ -11157,6 +11193,54 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Returns the file’s BYTES, which a JSON shaper cannot filter, so the handler refuses by kind: an invoice needs GAR in full and a police report ID in full (403 withheld); a job card, a photograph and anything else are VEH."
+ },
+ {
+  "method": "GET",
+  "path": "/api/garage/history",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). What was loaded from the old invoices and the team's log: file, count, total, what was left out, who loaded and who undid it. Both fleets: a load is of both."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/history",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). Loads the old garage invoices or the team's log (the file is the raw body; ?about= is JSON: the kind, the columns, the documents a person named, the count and total they should come to). A check unless dry_run is false. Refused unless the count and the total are equal to what was typed, when one is already loaded, or when a month is closed. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. Refuses a caller held to one fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/garage/history/undo",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/garage_history_routes.js (docs/GARAGE-PLAN.md). Takes a whole load back out: every visit, invoice and line it made is cancelled, with a reason. A check unless dry_run is false. Refused in a closed month and when somebody added work to one of them. Nothing is deleted."
  },
  {
   "method": "GET",
@@ -11378,6 +11462,8 @@
      "repeats[].first.cost",
      "repeats[].again.cost",
      "visits[].cost",
+     "visits[].history.log_amount",
+     "now.visit.history.log_amount",
      "visits[].who_pays",
      "now.visit.cost",
      "now.visit.who_pays"
@@ -11402,6 +11488,272 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). One car: where it stands, its visits, its cost and its days off the road."
+ },
+ {
+  "method": "GET",
+  "path": "/api/accidents",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "rows[].repair",
+     "rows[].paid_by_others",
+     "rows[].who_bears",
+     "rows[].money",
+     "rows[].visits[].cost",
+     "rows[].visits[].who_pays",
+     "rows[].claim.asked",
+     "rows[].claim.agreed",
+     "rows[].claim.received",
+     "rows[].claim.waiting",
+     "rows[].claim.owed",
+     "rows[].driver_share.amount",
+     "totals.owed",
+     "totals.asked_open",
+     "totals.received_year",
+     "totals.waiting"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].driver",
+     "rows[].person_id",
+     "rows[].driver_share.name",
+     "rows[].driver_share.person_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/accident_routes.js (docs/COMPANY-SYSTEM-PLAN.md C6). Every accident with its claim, its garage visits and what is missing, and the accident visits nobody recorded the accident of. Amounts are GAR, who drove is ID; `todo` sentences carry neither."
+ },
+ {
+  "method": "GET",
+  "path": "/api/accidents/one",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "accident.repair",
+     "accident.paid_by_others",
+     "accident.who_bears",
+     "accident.money",
+     "accident.visits[].cost",
+     "accident.visits[].who_pays",
+     "accident.claim.asked",
+     "accident.claim.agreed",
+     "accident.claim.received",
+     "accident.claim.waiting",
+     "accident.claim.owed",
+     "accident.driver_share.amount",
+     "events[].amounts",
+     "shares[].amount",
+     "second_person_above"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "accident.driver",
+     "accident.person_id",
+     "accident.driver_share.name",
+     "accident.driver_share.person_id",
+     "events[].driver",
+     "shares[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/accident_routes.js. One accident with its history, papers (the list only) and the garage visits it could be joined to. A driver that changed is in events[].driver and an amount in events[].amounts, never in was/now."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/record",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/update",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/void",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/accident_routes.js. Cancels an accident with a reason; refused while money stands on it. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/visit",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/accident_routes.js. Joins a garage visit to the accident, or takes it off. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/claim",
+  "subject": "GAR",
+  "carries": [
+   "GAR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/accident_routes.js. Opens or changes the insurance claim: asked, agreed, refused. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/received",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/accident_routes.js. Records money the insurer paid, as one cost_entry below zero on that car, by the cost book's own rules (second person, closed month, picture). One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/share",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "notes": "api/accident_routes.js. Asks that the driver pays a part. Writes nothing on his account. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/share/decide",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "driver.charge",
+  "notes": "api/accident_routes.js. A named person other than the one who asked decides. Charging writes one line on the driver's account and one below zero on the car, together. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "POST",
+  "path": "/api/accidents/attachment",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "auditRead": true,
+  "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+ },
+ {
+  "method": "GET",
+  "path": "/api/accidents/attachment",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/accident_routes.js. Returns the file's BYTES, which a JSON shaper cannot filter, so the handler refuses by kind: a police report needs ID in full and a claim paper GAR in full (403 withheld)."
  },
  {
   "method": "GET",

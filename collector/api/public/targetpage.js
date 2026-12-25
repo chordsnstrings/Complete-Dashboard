@@ -112,6 +112,14 @@ export function monthFiguresHtml(t) {
       : dim(wb?.why || 'Every day is asked the same: this month’s target was set before targets were shared by weekday.'),
     ts && ts.weighted ? `${b(weekdayMinimums(t.trips_min, ts.weights))} ${dim('trips a driver')}`
       : dim(ts?.weights_basis?.why || 'the same every day'));
+    /* A car in a garage or out of service is not one of the day's cars
+       (GARAGE-PLAN ruling 13, api/off_road.js). */
+    const off = t.off_road;
+    if (off) {
+      row('Cars off the road', `${off.today == null ? b(countOf(off.car_days, 'car-day')) : `${b(`${countOf(off.today, 'car')} today`)} ${dim(`and ${countOf(off.car_days, 'car-day')} so far this month`)}`} ${
+        dim(`in a garage or out of service, so not asked for a share. Counted this way since ${dm(off.from)}.${off.late_car_days
+          ? ` ${countOf(off.late_car_days, 'car-day')} recorded after the month ended ${off.late_car_days === 1 ? 'is' : 'are'} not in it: a finished month keeps its target.` : ''}`)}`, '—');
+    }
     row('Done so far', `${b(money(s.earned))} ${dim(`of ${money(s.planned)} planned to yesterday`)}`,
       ts && ts.trips != null ? `${b(fmt(ts.trips))} ${dim(`of ${fmt(ts.needed)} needed to yesterday`)}` : '—');
     row('Ahead or behind', b(sign(s.ahead, money), s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under')),

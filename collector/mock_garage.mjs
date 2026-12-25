@@ -63,7 +63,7 @@ export function mountGarageMocks(app) {
 
   /* ── visits, lines, invoices, files, changes ──────────────────────────── */
   const visit = (o) => ({ garage_id: null, reason: null, expected_back: null, back_at: null, driver_id: null, fault: null, police_report: null, insurer: null,
-    surveyed_on: null, approved_on: null, who_pays: null, km_in: null, km_in_from: null, km_out: null, km_out_from: null, tesla_visit_id: null, opened_by: 'hossam', voided: null, ...o, opened_at: o.opened_at || o.in_at });
+    surveyed_on: null, approved_on: null, who_pays: null, km_in: null, km_in_from: null, km_out: null, km_out_from: null, tesla_visit_id: null, opened_by: 'hossam', voided: null, accident_id: null, history: null, ...o, opened_at: o.opened_at || o.in_at });
   const visits = [
     visit({ id: 101, plate: plate(2), kind: 'maintenance', work_type: 'brakes', reason: 'Noise from the front when braking.', garage_id: 1, state: 'repair', in_at: at(-3, '11:30'), expected_back: day(1), km_in: 84210, km_in_from: 'tracker', who_pays: 'company' }),
     visit({ id: 102, plate: plate(8), kind: 'maintenance', work_type: 'electrical', garage_id: 2, state: 'parts', in_at: at(-11, '09:15'), expected_back: day(-2), reason: 'The main battery relay is on order.', km_in: 121880, km_in_from: 'typed' }),
@@ -152,7 +152,7 @@ export function mountGarageMocks(app) {
     const c = carOf(v.plate); const end = v.back_at ? dubaiDay(v.back_at) : today();
     const late = isOpen(v) && v.expected_back ? Math.max(0, daysFrom(v.expected_back, today())) : 0;
     const { garage_id, ...rest } = v;
-    return { ...c, ...rest, garage_id, garage: gname(garage_id), days: Math.max(0, daysFrom(dubaiDay(v.in_at), end)), days_late: late,
+    return { ...c, ...rest, garage_id, garage: gname(garage_id), days: v.history && v.back_at === v.in_at ? null : Math.max(0, daysFrom(dubaiDay(v.in_at), end)), days_late: late,
       driver: v.driver_id ? drivers[v.driver_id] || `Driver ${v.driver_id - 99}` : null, responsible: responsible(v.plate), ...(cost ? { cost: costOf(v.id) } : {}), repeat_of: repeatOf(v) };
   };
   const openVisit = (p) => visits.find((v) => v.plate === p && isOpen(v)) || null;
@@ -223,7 +223,7 @@ export function mountGarageMocks(app) {
   app.get('/api/garage/off-road', (_, r) => r.json(offRoad()));
   app.get('/api/garage/visits', (req, r) => {
     const { state = 'all', plate: p, from, to } = req.query;
-    const rows = visits.filter((v) => (state === 'open' ? isOpen(v) : state === 'closed' ? !v.voided && !isOpen(v) : true) /* a cancelled one is under all only */ && (!p || v.plate === p)
+    const rows = visits.filter((v) => (state === 'open' ? isOpen(v) : state === 'closed' ? !v.voided && !v.history && !isOpen(v) : state === 'history' ? !v.voided && v.history : true) /* a cancelled one is under all only */ && (!p || v.plate === p)
       && (!from || dubaiDay(v.in_at) >= from) && (!to || dubaiDay(v.in_at) <= to)).sort((a, b) => (a.in_at < b.in_at ? 1 : -1)).map((v) => shape(v));
     const live = rows.filter((v) => !v.voided);
     r.json({ rows, totals: { open: live.filter(isOpen).length, closed: live.filter((v) => !isOpen(v)).length, late: live.filter((v) => v.days_late > 0).length, cost: sumCost(live)?.total ?? null } });
@@ -264,7 +264,7 @@ export function mountGarageMocks(app) {
     const group = (keyOf, rows = list) => [...rows.reduce((m, v) => m.set(keyOf(v), [...(m.get(keyOf(v)) || []), v]), new Map())];
     const ls = list.flatMap((v) => linesOf(v.id)); const all = sumCost(list); const amount = (l) => l.parts + l.labour + l.vat;
     r.json({ from, to, total: all?.total ?? null, vat: all?.vat ?? null, visits: list.length,
-      by_car: group((v) => v.plate).map(([p, vs]) => ({ plate: p, visits: vs.length, days_off: vs.reduce((s, v) => s + shape(v).days, 0), ...(sumCost(vs) || { net: null, vat: null, total: null }) })),
+      by_car: group((v) => v.plate).map(([p, vs]) => ({ plate: p, visits: vs.length, days_off: vs.every((v) => shape(v).days == null) ? null : vs.reduce((s, v) => s + (shape(v).days || 0), 0), ...(sumCost(vs) || { net: null, vat: null, total: null }) })),
       by_type: group((l) => l.work_type, ls).map(([w, x]) => ({ work_type: w, lines: x.length, total: r2(x.reduce((s, l) => s + amount(l), 0)) })),
       by_garage: group((v) => v.garage_id).map(([g, vs]) => ({ garage_id: g, garage: gname(g), visits: vs.length, total: sumCost(vs)?.total ?? null })),
       by_payer: group((v) => v.who_pays).map(([w, vs]) => ({ who_pays: w, total: sumCost(vs)?.total ?? null })),
@@ -383,4 +383,6 @@ export function mountGarageMocks(app) {
   post('/api/garage/out/end', (b, r) => { const o = outOf(b.plate); if (!o) return no(r, `${b.plate} is not marked out of service.`, 404); const to = b.to_day || day(-1);
     if (to < o.from_day) return no(r, 'The last day cannot be before the first.'); o.to_day = to; return r.json({ ok: true }); });
   post('/api/garage/suggestion', (b, r) => { if (!b.key) return no(r, 'Which question is this an answer to?'); if (!['done', 'dismissed'].includes(b.answer)) return no(r, 'An answer is done or dismissed.'); [b.key, ...(b.also || [])].forEach((k) => answered.add(k)); return r.json({ ok: true }); });
+  /* For the accidents (mock_accidents.mjs): one set of visits and costs. */
+  return { visits, costOf, gname, carOf, drivers, garages, invoices, lines, events, base: visit, next };
 }

@@ -13567,3 +13567,44 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   Income Statement, Where the money is and the split always agree with each other for the same dates.
 - **PGlite answers a whole request before the next one is read.** A test of what two requests share needs a turn of
   the event loop before each statement.
+
+### Traps learned 2026-12-25 — the garage, accidents and the old records (Stage 8)
+
+- **The team's log writes the day first and its spreadsheet reads the month first.** From row 288 on, 37 date cells of
+  the exported .xlsx are stored month-first (11/08/2026 is held as 8 November) and 211 are right; nothing in a cell says
+  which. A CSV keeps the date as it is written, so the reader refuses a sheet that holds both kinds and asks for the CSV
+  (`readLog` in `src/garage_history.js`).
+- **Two neighbouring rows that look the same are not always one job.** Of four such pairs in the real log, three are one
+  job (rows 53, 109, 126) and one is two (289 and 290). The page shows them and a person ticks.
+- **The log has 12 rows with no car, not 11, and one month's total (row 255):** 373 − 13 − 3 = 357 jobs, the plan's count.
+- **"It still counts" and "it is an open visit" are two questions.** Five queries asked `voided_at IS NULL` and meant "our
+  own record of today": work done twice, the garage's usual stay, a car's state by day, Tesla's unanswered warnings and
+  the suggestions. Each now leaves out `import_id IS NOT NULL`; the cost queries keep it, because an old invoice is a cost.
+- **A list joined to the car list loses the cars that left it.** Garage › Costs was `JOIN`ed and the Income Statement
+  `LEFT JOIN`ed, so an invoice of a car no longer listed was in one total and not in the other.
+
+### Where the cars are, and the driving alerts — measured on production 2026-12-25 (Stage 7, GET only)
+
+- **`/api/live` is a list of what each feed said last, not a list of positions.** 136 rows: FMS 75, Uber 40, CABMAN 21.
+  Uber's rows never carry a position (0 of 40): the feed gives a driver's status. The page called them "no satellite
+  lock"; one tracker had none, and it wrote 0,0. The answer took the NEWEST row of each car, so an Uber status written
+  a minute after a tracker's report also hid that car's place. Each row now carries `position`, `tracker` and
+  `platform_status`, each with its own age, and `api/public/live_model.js` alone counts them.
+- **A feed that is down looks like many silent cars.** All 21 CABMAN cars were silent, and nobody had read the feed for
+  20,789 minutes (14 days). `checked_min` (when WE last read it) tells our side from theirs: over an hour, look at the
+  connection and not at the cars.
+- **A tracker sends speeds no car reaches** (about 300 km/h, for one report). Above 200 km/h is left out of the top speed
+  and counted beside it (`max_plausible_kmh`). Distance is the straight lines between reports, so it is "at least", and
+  a gap of over 20 minutes is said and is nobody's trip.
+- **Uber's status is indexed by plate now** (`telemetry_uber_status_idx`, schema v170): the newest per car read every row
+  of the feed before.
+- **The alert feed watches only some cars, and a fleet rate over every car is too low.** In 30 days, 138,922 driving
+  alerts came from 74 cars that drove 227,053 booked km on the covered days; 36 more drove 63,080 km that the feed
+  never saw. Over all of them the rate read 47.9 per 100 km, over the watched ones 61.2. The rates of a driver and of a
+  car use booked km too (6,335 = 6,335 for one driver and the only car he drove), so all three now share one base.
+- **Sharp turns are 70% of the driving alerts** (97,941 of 138,922; harsh braking 38,545, harsh acceleration 1,769, over
+  speed 667). One kind that large says the box's limit is low before it says the drivers are bad: ask FMS for it.
+  "Main power lost" (4,856) is the box losing power and is no driving alert.
+- **Traps.** `api/server.js /api/alerts/by-driver` answers people with no km (`per_100km` null) beside rated ones: a rate
+  under 200 km is a dash with its reason, never a worst driver. A chart whose bars are weeks must say
+  `bucketNoun: 'weeks'`, or its caption calls them days.

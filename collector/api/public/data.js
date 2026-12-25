@@ -558,7 +558,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'driver-category',
   /* The garage pages and Tesla health are about cars as they stand now, and
      Garage › Costs chooses its own months on the page. */
-  'off-road', 'garage', 'garage-visit', 'car-health',
+  'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health',
   /* The cases of unauthorized trips are a list of what waits now; the money
      page chooses its month, and both choose their fleet, on the page. */
   'to-review', 'money-recovered', 'recovered-trip',
@@ -601,7 +601,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      fleet emptied the page: no check is made for one fleet) and the range
      chose which nights' checks to list, not what they measured. */
   'analyst',
-  'compliance', 'forecast', 'retention', 'capacity', 'map', 'segment', 'trip',
+  'compliance', 'forecast', 'retention', 'capacity', 'segment', 'trip',
   /* #feeds is every car Uber lists as active NOW, judged on readings in the
      last day. /api/vehicles/feeds takes no window, no platform (it is Uber's
      list by construction) and no fleet — the table carries the fleet as a
@@ -682,7 +682,11 @@ export function parseHash(h = location.hash.slice(1)) {
   const qi = h.indexOf('?');
   const path = qi >= 0 ? h.slice(0, qi) : h;
   const search = new URLSearchParams(qi >= 0 ? h.slice(qi + 1) : '');
-  const [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  let [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  /* #map and #map/replay/<plate>?day= were their own page until 2026-12-25,
+     and the replay was the link people sent each other. They open the same
+     thing on Fleet right now (rightnow.js), on the desktop and the phone. */
+  if (view === 'map') [view, param, sub] = ['live', param === 'replay' ? 'day' : 'map', param === 'replay' ? sub : null];
   return {
     view: view || null, param: param || null, sub: sub || null,
     // Only values the app actually offers. A hand-edited `days=9999` would
@@ -896,21 +900,6 @@ export async function sendOnce(path, opts = {}) {
     throw new LostAnswer(LOST);
   } finally { waiting.delete(id); }
 }
-
-/* WHAT A TRACKER FIX MEANS, said once for the live page, the map and Driving
-   safety. In app.js until 2026-12-25, when the map became a page of its own
-   (fleetmap.js). */
-
-/* A tracker reporting 0,0 has no satellite lock; it is not in the Gulf of
-   Guinea. map.js already excludes those from the framing — the same test
-   belongs to anything that COUNTS a fix. */
-export const hasFix = (r) => r.lat != null && r.lng != null
-  && Number.isFinite(+r.lat) && Number.isFinite(+r.lng)
-  && !(Math.abs(+r.lat) < 0.5 && Math.abs(+r.lng) < 0.5);
-
-/* /api/live flags a fix stale at FIX_FRESH — thirty minutes. Kept here so the
-   tiles that count that flag can name the rule that produced it. */
-export const FIX_FRESH_MIN = 30;
 
 /* THE PLATES THE TRACKER HAS STOPPED LISTING, said where they stopped
    counting (FIXLIST C18, wired 2026-11-12).

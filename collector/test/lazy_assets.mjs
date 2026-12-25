@@ -7,7 +7,7 @@
 
    test/assets.test.mjs guards the same thing by reading the source, which is
    fast and runs in CI. This proves the behaviour the source is supposed to
-   produce: that Leaflet really is fetched on the three views that draw a map,
+   produce: that Leaflet really is fetched on the views that draw a map,
    really is not fetched on the ones that do not, and that the map still works
    when it arrives late. Source-reading cannot tell you the last one.
 
@@ -19,8 +19,10 @@
 import { launchChromium } from './browser.mjs';
 
 const BASE = process.env.SMOKE_BASE || 'http://localhost:8099';
-const MAPLESS = ['overview', 'vehicles', 'finance', 'roster'];
-const MAPPED = ['map', 'vehicle/L45235/movement', 'driver/drv-0/territory'];
+/* 'live' is the list since 2026-12-25: its map is a tab, so the list must not
+   pay for Leaflet; 'map' is the old address of that tab. */
+const MAPLESS = ['overview', 'vehicles', 'finance', 'roster', 'live'];
+const MAPPED = ['live/map', 'map', 'vehicle/L45235/movement', 'driver/drv-0/territory'];
 
 const browser = await launchChromium();
 

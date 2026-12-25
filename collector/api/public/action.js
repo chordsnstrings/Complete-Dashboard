@@ -1,7 +1,7 @@
 /* ONE FINDING, AS A PAGE (#action/<code>/<entity>).
    ─────────────────────────────────────────────────────────────────────
    Moved out of app.js on 2026-12-25 with not one line of the page changed, so
-   that the phone can draw it (see fleetmap.js). */
+   that the phone can draw it (menu.js `at`). */
 import { fmt, hbars } from './charts.js';
 import { alive, api, currentGen, href, state } from './data.js';
 import { peopleCards, peopleResolved } from './people.js';

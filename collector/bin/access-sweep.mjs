@@ -104,7 +104,7 @@ const VIEW_IDS = [...appSrc.slice(appSrc.indexOf('const VIEWS = ['), appSrc.inde
   .matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1]);
 const EXTRA = ['account', 'access', 'access/teams', 'access/roles', 'access/requests', 'access/audit', 'access/settings',
   'approvals', 'fleet-names', 'settings', 'coverage', 'providers', 'identity', 'same-person', 'hr-roster', 'policy',
-  'deposits', 'advances', 'salary', 'opening', 'charging', 'import-sheet', 'feeds', 'map', 'live', 'segments', 'unauthorized',
+  'deposits', 'advances', 'salary', 'opening', 'charging', 'import-sheet', 'feeds', 'live', 'segments', 'unauthorized',
   'platforms/tiers', 'platforms/funnel', 'settlement/cash', 'settlement/receivables', 'corporate/guests',
   'corporate/properties', 'corporate/leakage', 'unit/assets', 'unit/drivers', 'roster/pipeline', 'roster/idle', 'roster/blocked',
   'analyst/rules', 'insights/severity/critical', 'safety/vehicles', 'safety/events'];

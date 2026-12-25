@@ -218,7 +218,7 @@ console.log('\n4. alerts: counted before they are joined');
   check('by driver and in the KPIs: driving events and device faults add up to every event', d.body.rows.reduce((a, x) => a + x.driving_alerts, 0) === total.n - total.device
     && d.body.rows.reduce((a, x) => a + x.device_alerts, 0) === total.device && JSON.stringify(k.body).includes(`"alerts":${total.n - total.device}`), `${JSON.stringify(total)} ${JSON.stringify(d.body.rows).slice(0, 300)}`);
   const all = [...v.log, ...d.log, ...k.log].filter((x) => /FROM alert\b/.test(x.s) && /ILIKE|~\*/.test(x.s));
-  check('events are counted per car, day and kind before a name or a pattern is asked of them', all.length >= 3 && all.every((x) => /count\(\*\) AS n\s+FROM alert|count\(\*\) AS n FROM alert/.test(x.s)), JSON.stringify(all.map((x) => x.s.slice(0, 120))));
+  check('events are counted per car, day and kind before a name or a pattern is asked of them', all.length >= 3 && all.every((x) => /count\(\*\) AS n\s+FROM alert|count\(\*\) AS n FROM alert/.test(x.s)), JSON.stringify(all.filter((x) => !/count\(\*\) AS n\s+FROM alert/.test(x.s)).map((x) => x.s.slice(0, 300))));
 }
 
 console.log('\n5. who holds cash: the statements once');

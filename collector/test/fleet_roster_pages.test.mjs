@@ -17,8 +17,10 @@
    day there is one.
 
    REVERSION, proved 2026-11-12 by copying each file, removing the lines and
-   restoring it byte for byte: the #live note (app.js), the #map legend line
-   (app.js), the #safety verdict clause (app.js), and the register's tiles and
+   restoring it byte for byte (the first three again on 2026-12-25, when the
+   pages were rebuilt and the words became "retired plates hidden": asideSay()
+   answering null -> five checks fail): the #live line, the #live/map line, the
+   #safety line, and the register's tiles and
    tracker cell (vehicle.js) — each makes its section here fail. And from the
    review (2026-11-12): the search handler's count, which counted every row
    so the first keystroke put the set-aside plates back — reverted, the two
@@ -43,18 +45,18 @@ const UNKNOWN = { ...ROSTER, n: 0, held: 0, known: false, state: 'none', plates:
   why: 'the tracker roster has not been written yet, so nothing has been set aside' };
 const text = (page, sel = '#view') => page.evaluate((s) => (document.querySelector(s)?.innerText || '')
   .replace(/\s+/g, ' '), sel);
-/* A note carrying `needle` that a reader can SEE: in the DOM, laid out (not
+/* A line carrying `needle` that a reader can SEE: in the DOM, laid out (not
    inside a fold the focus pass collapsed), its first words on the face. */
-const seenNote = (page, needle) => page.evaluate((n) => [...document.querySelectorAll('#view .note')]
+const seenLine = (page, needle) => page.evaluate((n) => [...document.querySelectorAll('#view .note, #view p')]
   .some((x) => x.textContent.includes(n) && x.offsetParent !== null && x.getClientRects().length > 0), needle);
 
 console.log('\n#live');
 {
   const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/fleet/roster': ROSTER } });
-  check('the server’s sentence is on the page, where a reader can see it',
-    await seenNote(page, '132 plates set aside: the tracker has stopped listing them'));
+  check('the count and the server’s own reason are on the page, where a reader can see them',
+    await seenLine(page, '132 retired plates hidden: the tracker has stopped listing them'));
   check('above the table it is about', await page.evaluate(() => {
-    const n = [...document.querySelectorAll('#view .note')].find((x) => /132 plates set aside/.test(x.textContent));
+    const n = [...document.querySelectorAll('#view .note, #view p')].find((x) => /132 retired plates hidden/.test(x.textContent));
     const tbl = document.querySelector('#view table');
     return !!(n && tbl && (n.compareDocumentPosition(tbl) & Node.DOCUMENT_POSITION_FOLLOWING));
   }));
@@ -63,7 +65,7 @@ console.log('\n#live');
 {
   const { ctx, page } = await open('arkiv', 'live');
   const t = await text(page);
-  check('nothing is said when the roster set nothing aside (the mock’s answer)', !/set aside|tracker roster/.test(t));
+  check('nothing is said when the roster set nothing aside (the mock’s answer)', !/set aside|retired plate|tracker roster/.test(t));
   await ctx.close();
 }
 {
@@ -72,19 +74,11 @@ console.log('\n#live');
     (await text(page)).includes('The tracker roster has not been written yet'));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'live', { fixtures: { '/api/fleet/roster': ROSTER } });
-  check('the old skin says it too, the day there is something to say',
-    (await text(page)).includes('132 plates set aside'));
-  await ctx.close();
-}
 
-console.log('\n#map');
+console.log('\n#live/map');
 {
-  const { ctx, page } = await open('arkiv', 'map', { fixtures: { '/api/fleet/roster': ROSTER } });
-  const t = await page.evaluate(() => [...document.querySelectorAll('#view .legend, #view [class*="legend"]')]
-    .map((x) => x.textContent).join(' '));
-  check('the legend says which plates are not drawn, and why', t.includes('132 plates set aside'), t.slice(0, 300));
+  const { ctx, page } = await open('arkiv', 'live/map', { fixtures: { '/api/fleet/roster': ROSTER } });
+  check('under the map, which plates are not drawn, and why', await seenLine(page, '132 retired plates hidden: the tracker has stopped listing them'));
   await ctx.close();
 }
 
@@ -137,13 +131,13 @@ console.log('\n#safety');
     '/api/kpis': (_, real) => ({ ...real, tracked_vehicles: 136, tracked_set_aside: 132,
       fleet_roster: { ...ROSTER, n: 132 } }),
   } });
-  check('a note says what the tracked count the rate divides by left out',
-    await seenNote(page, 'Tracked vehicles: 132 plates set aside'));
+  check('a line says what the tracked count beside "Cars with an alert" left out',
+    await seenLine(page, 'Tracked cars: 132 retired plates hidden'));
   await ctx.close();
 }
 {
   const { ctx, page } = await open('arkiv', 'safety');
-  check('and nothing when the mock’s roster set nothing aside', !(await text(page)).includes('set aside'));
+  check('and nothing when the mock’s roster set nothing aside', !/set aside|retired plate/.test(await text(page)));
   await ctx.close();
 }
 

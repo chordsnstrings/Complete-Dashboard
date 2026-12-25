@@ -87,8 +87,23 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
    is new.
    - 2026-12-25 (Stage 4): the unauthorized list asks for each ride once
      (`once=1`), as the count above it does. The answer is the same list
-     without the second record of a ride, and `seen_by` naming the sensor. */
-function withAsksSince(fx) {
+     without the second record of a ride, and `seen_by` naming the sensor.
+   - 2026-12-25 (Stage 7): Driving safety asks who to coach and the last
+     twelve weeks. Neither was recorded: made-up people and figures, in the
+     routes' own shape. */
+const SAFETY_SINCE = {
+  '/api/alerts/by-driver?period=month&grain=auto': { rows: [
+    ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],
+  ].map(([driver_name, n, alert_km, per_100km], i) => ({ driver_name, driver_ext_id: `test-${i + 1}`, alerts: n, driving_alerts: n, device_alerts: 0, booked_km: alert_km, alert_km, per_100km })), totals: { drivers: 4 } },
+  '/api/alerts/weekly?weeks=12': { weeks: [], limits: { rate_floor_km: 200, coach_above: 100, from: '2026-01-01', starting: true } },
+};
+function withSafety(fx) {
+  if (!fx?.answers) return fx;
+  const made = Object.entries(SAFETY_SINCE).filter(([k]) => !fx.answers[k]).map(([k, v]) => [k, { status: 200, type: 'application/json', body: JSON.stringify(v) }]);
+  return { ...fx, answers: { ...fx.answers, ...Object.fromEntries(made) } };
+}
+function withAsksSince(recorded) {
+  const fx = withSafety(recorded);
   const was = '/api/unauthorized/list?period=month&grain=auto';
   const now = '/api/unauthorized/list?period=month&once=1&grain=auto';
   const a = fx?.answers?.[was];

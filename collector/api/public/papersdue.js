@@ -1,7 +1,7 @@
 /* PAPERS DUE (#compliance): licences and vehicle papers, and when each expires.
    ─────────────────────────────────────────────────────────────────────
    Moved out of app.js on 2026-12-25 with not one line of the page changed, so
-   that the phone can draw it (see fleetmap.js). */
+   that the phone can draw it (menu.js `at`). */
 import { fleetLabel } from './access.js';
 import { empty, fmt, gapBars, hbars } from './charts.js';
 import { api } from './data.js';

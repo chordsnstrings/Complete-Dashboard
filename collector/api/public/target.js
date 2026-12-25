@@ -148,7 +148,7 @@ export function classesHtml(t) {
     + `<th scope="col">Daily target per car</th>${hasT ? '<th scope="col">Today, plan as set</th>' : ''}${hasY ? '<th scope="col">Yesterday, of plan</th>' : ''}`
     + `<th scope="col">${s.days_left === 0 ? 'Gross Revenue' : 'Month so far'}, of plan</th>` + '<th scope="col">Whole month</th></tr></thead>'
     + `<tbody>${body}${looseRow}${total}</tbody></table></div>`
-    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
+    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before${t.off_road?.today ? `, less ${plural(t.off_road.today, 'car')} off the road today` : ''}; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
 }
 
 /** The words: { title, scope, meta, cells[{label, value, tone, subs[{text,tone}], bar}], strip[], absent }. */

@@ -55,6 +55,7 @@ import { identityLinks, linkedIds, clearIdentityLinkCache } from '../api/identit
 import { followPersonFold } from './charging_links.js';
 import { followCategoryFold } from './driver_category.js';
 import { followCaseFold } from './unbooked_cases.js';
+import { followAccidentFold } from './accident_links.js';
 
 /* Every account this fleet knows of, from the three tables that file one.
    trip is included because 302 accounts appear ONLY there — a driver who took
@@ -159,6 +160,8 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
        SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
        UNION
        SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM accident_share WHERE person_id = ANY($1::bigint[])
      ) x`, [persons]);
   if (withMoney > 0) {
     return { folded: 0, persons: persons.length, needs_merge: true,
@@ -179,6 +182,8 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
   await followCategoryFold(q, survivor, gone);
   /* …and the unauthorized-trip cases that name him (src/unbooked_cases.js). */
   await followCaseFold(q, survivor, gone);
+  /* …and his accidents and accident visits (src/accident_links.js). */
+  await followAccidentFold(q, survivor, gone);
   await q(`DELETE FROM driver WHERE id = ANY($1::bigint[])`, [gone]);
   return { folded: gone.length, persons: persons.length, survivor,
     accounts: mapped.length };
@@ -296,6 +301,9 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
            SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
            UNION
            SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
+           /* …and the part of an accident he was asked to pay. */
+           UNION
+           SELECT person_id FROM accident_share WHERE person_id = ANY($1::bigint[])
          ) x`, [persons]);
       if (withMoney === 0) {
         const survivor = persons[0];
@@ -310,6 +318,8 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
         await followCategoryFold(q, survivor, gone);
         /* …and the unauthorized-trip cases that name him. */
         await followCaseFold(q, survivor, gone);
+        /* …and his accidents and accident visits. */
+        await followAccidentFold(q, survivor, gone);
         /* Safe to remove: it now holds no account and has never held an
            entry, both just checked. A person row nothing references is a
            duplicate of the survivor, and leaving it would put the count this

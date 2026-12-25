@@ -106,6 +106,12 @@ const TOTALS = Object.freeze(['payroll_total', 'salik_total']);
 const SALIK_FILES = ['text/csv', 'application/vnd.ms-excel', 'application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 const statementBody = express.raw({ type: SALIK_FILES, limit: MAX_STATEMENT });
 
+/* The cost book's own writing functions, for the one other place that writes a
+   cost: an accident's insurance money and a driver's part of it
+   (api/accident_routes.js). Shared so the closed month, the second person and
+   the picture are one set of rules. Filled when the routes are mounted. */
+export const costTools = {};
+
 export function costRoutes(app, { q, wrap, tx, F, W }) {
   const fleetOf = (req) => { const f = req.query.fleet; return typeof f === 'string' && f.trim() ? f.trim() : null; };
   const actor = (req, by) => {
@@ -334,6 +340,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     await oneAtATime(tq);
     const type = await typeOf(tq, b.category);
     if (type.source === 'feed') no(`${type.label} is collected by the app (${type.source_note}), so it is not typed here. Typed as well, it would count twice.`);
+    if (['insurance_received', 'accident_driver_share'].includes(type.code)) no(`${type.label} is recorded on the accident. Typed here as well, it would count twice.`, { record_at: 'accidents' });
     if (type.source === 'garage') no(`${type.label} is recorded on the garage visit, with the garage\u2019s invoice. Typed here as well, it would count twice.`, { record_at: 'garage' });
     if (type.source === 'total') no(`${type.label} is recorded on Payroll and Salik totals.`, { record_at: 'monthly-totals' });
     const today = dubaiIso();
@@ -521,7 +528,14 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       const l = await chargeDriver(tq, { person: s.person_id, amount: s.amount, type: 'deduction_waived', on: dubaiIso(), by, ip, note: `Given back: cost ${rev.reverses_id} was undone. ${rev.reversal_why}`, ref: `cost:${rev.id}`, sha: null });
       await tq(`UPDATE cost_share SET ledger_entry_id = $2 WHERE id = $1`, [s.id, l.id]);
     }
+    /* A driver's part of an accident is a line of its own (sql/schema_v169.sql):
+       undone here, he gets it back the same way. */
+    for (const s of await tq(`SELECT s.id, s.accident_id, s.amount::float AS amount, s.person_id FROM accident_money m JOIN accident_share s ON s.id = m.share_id WHERE m.cost_entry_id = $1 AND s.given_back_id IS NULL`, [rev.reverses_id])) {
+      const l = await chargeDriver(tq, { person: s.person_id, amount: s.amount, type: 'deduction_waived', on: dubaiIso(), by, ip, note: `Given back: his part of an accident was undone. ${rev.reversal_why}`, ref: `accident:${s.accident_id}`, sha: null });
+      await tq(`UPDATE accident_share SET given_back_id = $2 WHERE id = $1`, [s.id, l.id]);
+    }
   };
+  Object.assign(costTools, { typeOf, oneAtATime, second, proof, bookDays, insert, chargeDriver });
 
   app.post('/api/costs/approve', write(async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
@@ -587,7 +601,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
-      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of minus ${aed(e.g)}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
+      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
   }));
 
   /* ── a driver's part: a named person decides ───────────────────────── */
