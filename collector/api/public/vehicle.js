@@ -1401,8 +1401,8 @@ async function targetLine(host, plate) {
   const tt = r.totals;
   if (tt) {
     const ok = tt.earned >= tt.plan - 0.005;
-    parts.push(`last ${esc(countOf(tt.days, 'settled day'))}: <b class="num ${ok ? 'tg-over' : 'tg-under'}">${ok ? '▲' : '▼'} ${esc(money(tt.earned))}</b> ${ok ? 'met the target of' : 'under the target of'} ${esc(money(tt.plan))}`
-      + `${tt.pct != null ? ` (${esc(fmt(tt.pct, 1))}%)` : ''}, at or over target on ${esc(countOf(tt.over, 'day'))}`);
+    parts.push(`last ${esc(countOf(tt.days, 'settled day'))}: <b class="num ${ok ? 'tg-over' : 'tg-under'}">${ok ? '▲' : '▼'} ${esc(money(tt.earned))}</b> of ${esc(money(tt.plan))}`
+      + `${tt.pct != null ? ` (${esc(fmt(tt.pct, 1))}%)` : ''}, ${ok ? 'on target' : 'under target'}; at or over it on ${esc(countOf(tt.over, 'day'))}`);
   } else parts.push(esc('no settled day in the last 7 asked anything of it yet'));
   host.innerHTML = `${parts.join(' · ')} · <a class="lnk" href="${href('target')}">Target page</a>`;
 }
