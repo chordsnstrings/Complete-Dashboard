@@ -140,7 +140,7 @@ let many;
   const { ctx, page } = await open('arkiv', 'same-person', { fixtures: {
     '/api/charging/review': (_q, real) => ({ ...real, review: many(real.review, 25) }) } });
   await page.waitForSelector('[data-panel="sp-charging-review"] .foldbtn', { timeout: 20000 });
-  const seen = () => page.evaluate(() => [...document.querySelectorAll('[data-panel="sp-charging-review"] li')].filter((e) => !e.hidden).length);
+  const seen = () => page.evaluate(() => [...document.querySelectorAll('[data-panel="sp-charging-review"] .pd-review tbody tr')].filter((e) => !e.hidden).length);
   const first = await seen(), words = await page.textContent('[data-panel="sp-charging-review"] .foldbtn');
   await page.click('[data-panel="sp-charging-review"] .foldbtn');
   check('the queue of wallets to confirm folds too, and opens whole on a click', first === 10 && /Show the other 15 suggestions/.test(words) && await seen() === 25, JSON.stringify([first, words]));

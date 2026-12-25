@@ -121,8 +121,13 @@ export function decide(b, view, foot) {
      and the answer to a button a person just pressed (.depverdict). Check the
      month on Monthly payroll folded "2 of 2 rows would be recorded, totalling
      AED 7,700.00. Nothing has been written": the page looked as if nothing
-     had happened (2026-12-25, test/ledger_ui.test.mjs). */
-  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
+     had happened (2026-12-25, test/ledger_ui.test.mjs).
+     And the account pages: a role, what a role is not shown, how to send an
+     invitation and "saved" were folded, so "Your roles" and "Not shown" were
+     headings with nothing under them (found 2026-12-25 by
+     test/access_pages.test.mjs). A <dd> is the answer to its <dt>, so none
+     is folded on any page. */
+  if (b.closest('dd, .acx-list, .acx-link, .acx-msg, .acx-flash, .err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';
