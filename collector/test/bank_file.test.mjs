@@ -5,16 +5,20 @@
    and numbers only: every account here is of a bank that does not exist, or is
    the one printed in the guide as an example.
 
-   REVERSIONS (each run 2026-12-25, failed as named, then put back):
+   REVERSIONS (each run 2026-12-26 against this file, failed as named, put back):
      iban.js, the mod-97 line out                     → a wrong digit goes to the bank
      bank_layout.js, `v < 0` out of amount            → a minus in the file
      bank_layout.js, the total check out              → a file that is not the run
-     bank_file_routes.js, the approved check out      → a file of a run nobody approved
-     bank_file_routes.js, `out.refused` ignored for one → a man left out in silence
-     bank_file_routes.js, the reason for file 2 out   → a second file unexplained
-     bank_file_routes.js, `accepted` let back in      → a man paid twice
-     bank_file_routes.js, seal() out                  → accounts readable in the store
+     bank_layout.js, one refusal let through          → a man left out in silence
      bank_layout.js, an unreadable line skipped       → half an answer kept
+     bank_file_routes.js, the approved check out      → a run nobody approved
+     bank_file_routes.js, the reason for file 2 out   → a second file unexplained
+     bank_file_routes.js, "was it sent" out           → a second file, both sent
+     bank_file_routes.js, `accepted` let back in      → a man paid twice
+     bank_file_routes.js, seal() out                  → the store itself refuses it
+     bank_file_routes.js, "everybody" with answers    → a rejection wiped
+     pay_run_routes.js, the rejected let in           → paid, and the bank sent it back
+     pay_run_routes.js, undo of an accepted line      → a man paid twice
      fold.js, the new tables out                      → his papers on a person who is gone */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
@@ -130,6 +134,7 @@ console.log('\n5. a second file, and what the bank said');
   const a = await save('/api/pay/bank-file/answers', { file_id: F1.body.id, answered_on: today, list: `number;status;reason\r\n${NO[1]};rejected;Account closed\r\n${ACC[2]};accepted;` });
   check('loaded from the bank\u2019s list, by worker number or account', a.status === 200 && a.body.accepted === 1 && a.body.rejected === 1 && a.body.not_answered === 1 && a.body.rejects[0].name === 'Test Driver One' && a.body.rejects[0].why === 'Account closed', a.body);
   const p2 = await get(`/api/pay/bank-file?run=${RUN}`); check('the page says who was rejected and why', p2.rejected === 1 && p2.people.find((x) => x.name === 'Test Driver One').said.why === 'Account closed' && !p2.people.some((x) => x.name === 'Test Driver Two') && close(p2.sums.accepted, 3700.25), p2.sums);
+  const others = await post('/api/pay/bank-file/answers', { file_id: F1.body.id, answered_on: today, all_accepted: true }); check('"everybody else" is the one with no answer, and not the one rejected', others.status === 200 && others.body.accepted === 1, others.body);
   const paid = await post('/api/pay/run/paid', { run_id: RUN, all: true, paid_on: today, ref: 'TT-1' }); check('recording the payment of the whole run leaves out whom the bank rejected, by name', paid.status === 200 && paid.body.drivers === 2 && close(paid.body.amount, TOTAL - 3000.10) && /because the bank rejected him: Test Driver One/.test(paid.body.sentence), paid.body);
   const onRun = (await get(`/api/pay/run?month=${M}`)).runs[0].people.find((x) => x.name === 'Test Driver One'); check('the pay run itself shows what the bank said', onRun.bank?.answer === 'rejected' && onRun.bank.why === 'Account closed', onRun.bank);
   const u2 = await post('/api/pay/run/undo', { id: L2, why: 'Wrong salary' }); const u3 = await post('/api/pay/run/undo', { id: L3, why: 'Wrong days' }); const u1 = await post('/api/pay/run/undo', { id: L1, why: 'Wrong trips' });

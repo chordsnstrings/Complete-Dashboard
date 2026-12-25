@@ -4,21 +4,20 @@
    api/service_routes.js, api/service_cost.js. The sums are worked by hand here
    from the text of the law. Made-up people and made-up numbers only.
 
-   REVERSIONS (each run 2026-12-25, failed as named, then put back): see the
-   list at the end of this comment, one line each.
+   REVERSIONS (each run 2026-12-26 against this file, failed as named, put back):
      service.js, `- unpaid` out of serviceDays        → unpaid days earn him money
-     service.js, `under ? 0 :` out                    → paid before a whole year
-     service.js, the `cap` out of Math.min            → more than two years' wage
+     service.js, `under ? 0 :` out                    → owed before a whole year
+     service.js, the cap out of Math.min              → more than two years' wage
      service.js, the `leave_left` answer out          → a balance nobody knows
-     service_routes.js, `found` counted in the cost   → years of service in one month
-     service_routes.js, the in-order check out        → a month over a gap
-     service_routes.js, `settled` out of the line     → a payment that costs twice
+     service_routes.js, `found` left out              → years of service in one month
+     service_routes.js, the in-order check out        → a month recorded twice
+     service_routes.js, `settled` as nothing          → a payment that costs twice
      work_routes.js, the other-person check out       → one worker number, two men
-     work_routes.js, the check-digit test out         → a wrong account is kept
+     work_routes.js, the check of the number out      → a wrong account is kept
      pay_gate.js, bankGate made to call payGate       → accounts open with pay
      service_cost.js, the first-month test out        → every month asked for it
-     engine.js, the leave_pay wait out                → a guess at a day's pay
-     pay_run_routes.js, `nothing` left in the run     → nobody can be approved */
+     engine.js, the leave_pay wait out                → nobody waits for the answer
+     pay_run_routes.js, `nothing` left in the run     → a line of zero in the run */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
