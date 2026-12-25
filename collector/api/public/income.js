@@ -123,8 +123,10 @@ export async function renderIncome(root) {
       why: inv.fees?.value == null ? inv.fees?.absent_reason : inv.fees.note, kind: 'line' }] : []),
     ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`,
       why: l.value == null ? l.absent_reason : (l.note || ''), kind: 'line' })),
-    ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
-      why: DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
+    /* The fee is in this sum when somebody is an investor, so the line and its
+       reason say so; without one both are the words they always were. */
+    ...(d.after_charging ? [{ line: d.investors ? `${T.NET_REVENUE} and ${T.INVESTOR_FEES.toLowerCase()}, after charging cost` : T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
+      why: d.investors ? 'Net Revenue plus the investor fees, less the charging cost: the part that can be measured today.' : DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
     { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
       why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
   ];

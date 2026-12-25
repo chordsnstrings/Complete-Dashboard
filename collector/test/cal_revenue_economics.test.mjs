@@ -343,8 +343,8 @@ const p2 = (ED.rows || []).find((r) => (r.ids || []).includes('u-p2')) || {};
 check('a person with only zero payout rows is on the people ledger under No trip, not earning',
   p2.band === 'idle', String(p2.band));
 const econSrc = readFileSync(new URL('../api/public/economics.js', import.meta.url), 'utf8');
-check('…and #unit never says the ledger\'s people "were paid" — it says they had a payout row',
-  !/who drove or were paid/.test(econSrc) && (econSrc.match(/who drove or had a platform payout row/g) || []).length === 2);
+check('…and #unit never says the ledger\'s people "were paid" — it says they were in a payout file, in both places',
+  !/who drove or were paid|(?:and|or) (?:was|were) paid/.test(econSrc) && /was in a payout file for them/.test(econSrc) && /who drove or were in a payout file/.test(econSrc));
 /* R3: the Overview prints no change on this money any more (overview.js,
    2026-12-25), so there is no caption to name its basis; the answer still
    carries it for whoever asks. */

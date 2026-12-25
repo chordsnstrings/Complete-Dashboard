@@ -287,7 +287,7 @@ console.log('\na driver who has a record');
     JSON.stringify(proof.map((p) => p.title)));
   const view = await page.evaluate(() => document.getElementById('view').textContent);
   check('the page says entries are never edited, and what a correction is instead',
-    /a correction is a reversing entry/.test(view), view.slice(-400));
+    /An entry is never edited\. A wrong one is corrected by a second entry that names it/.test(view), view.slice(-400));
 
   const doc = await page.evaluate(() => document.documentElement.scrollWidth);
   check('the page does not slide sideways', doc <= 1280, String(doc));
@@ -311,6 +311,50 @@ console.log('\nan empty statement is not measured, never AED 0.00 (WTM1b finding
   const w = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
   check('Where their money is says not measured, with the reason', /is not measured: /.test(w), w.slice(0, 300));
   check('…and prints no Earned AED 0.00', !/(Earned|Net Revenue)\s+AED\s*0\.00/i.test(w) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
+  await ctx.close();
+}
+
+/* A WRONG ENTRY IS CORRECTED BY A SECOND ONE (docs/MASTER-PLAN.md stage 2,
+   api/public/correct_entry.js; the sums are in test/ledger_correction.test.mjs).
+   PROVED BY REVERTING, 2026-12-25: with the "Wrong?" column taken out of the
+   register no entry can be opened and the section stops; with `commit: true` sent by the Check button
+   the "writes nothing" check fails; with correctionMark answering nothing the
+   last one fails. */
+console.log('\na wrong entry is corrected by a second entry');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const sent = [];
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().includes('/api/ledger/entry')) sent.push(JSON.parse(q.postData())); });
+  let done = false;
+  await page.route('**/api/driver/register*', async (r) => {
+    const res = await r.fetch(); const b = await res.json();
+    if (done) for (const l of b.lines || []) if (l.entry_id === 9001) l.corrected_by = 92;
+    return r.fulfill({ response: res, json: b });
+  });
+  await page.goto(`${base}/#driver/U-TARIQ/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-correct]', { timeout: 20000 });
+  const rows = () => page.$$eval('[data-panel="driver-money-register"] tbody tr', (r) => r.map((x) => ({ t: x.innerText.replace(/\s+/g, ' '), id: x.querySelector('[data-correct]')?.dataset.correct || null })));
+  const before = await rows();
+  check('the three recorded entries can be corrected, and no trip or fee can', JSON.stringify(before.filter((x) => x.id).map((x) => x.id)) === '["9001","9002","9003"]' && before.length > 3, JSON.stringify(before));
+  await page.click('[data-correct="9001"]');
+  const form = page.locator('#correct-entry');
+  check('the form names the entry and asks for no amount and no date', /Entry 9001: Cash handed in of AED 150\.00/.test(await form.innerText()) && (await form.locator('input').count()) === 1);
+  const btn = (t) => form.locator('button', { hasText: t });
+  await btn('Check it').click();
+  check('it does not go on without a name, and sends nothing', /Say who is recording this/.test(await form.innerText()) && sent.length === 0);
+  await form.locator('.depchip').first().click();
+  await form.locator('input').fill('Entered twice');
+  await btn('Check it').click();
+  await form.locator('.depsentence').waitFor({ timeout: 10000 });
+  check('Check says what would happen and writes nothing', sent.length === 1 && sent[0].reverses_id === 9001 && sent[0].dry_run !== false && sent[0].note === 'Entered twice'
+    && /Nothing has been recorded yet/.test(await form.innerText()), JSON.stringify(sent));
+  done = true;
+  await btn('Record the correction').click();
+  await page.waitForFunction(() => /corrected by entry 92/.test(document.getElementById('view').textContent), null, { timeout: 20000 }).catch(() => {});
+  const after = await rows();
+  check('Record writes it, and the wrong entry stays in the list, marked and no longer correctable', sent.length === 2 && sent[1].dry_run === false && sent[1].reverses_id === 9001
+    && after.length === before.length && after.some((x) => /corrected by entry 92/i.test(x.t) && !x.id) && !after.some((x) => x.id === '9001'), JSON.stringify([sent[1], after]));
   await ctx.close();
 }
 
