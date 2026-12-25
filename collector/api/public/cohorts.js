@@ -197,20 +197,18 @@ export const COHORTS = {
      same rows. */
   'retention-stopped': {
     kind: 'driver', source: '/api/retention', pick: 'stopped_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Stopped last month',
-    question: 'Who worked the month before last and took no booking last month?',
-    why: 'A leaver the fleet may not have recorded as one. Some are still holding a car, '
-      + 'and some have a licence the fleet is still renewing.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'Leavers, last complete month',
+    question: 'Who drove the month before and took no booking in the last complete month?',
+    why: 'Call them and ask why. No platform records the reason.',
     test: () => true,
   },
   'retention-started': {
     kind: 'driver', source: '/api/retention', pick: 'started_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Started last month',
-    question: 'Who took their first booking anywhere last month?',
-    why: 'The recruits whose first month decides whether they stay. What each of them was '
-      + 'given to drive, and how much of their time was idle, is what predicts it.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'New drivers, last complete month',
+    question: 'Who took a first booking ever, on any platform, in the last complete month?',
+    why: 'New drivers, so somebody can check how their first weeks went.',
     test: () => true,
   },
 

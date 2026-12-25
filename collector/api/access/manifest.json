@@ -6035,7 +6035,9 @@
      "stopped_last_month[].name",
      "stopped_last_month[].driver_ext_id",
      "started_last_month[].name",
-     "started_last_month[].driver_ext_id"
+     "started_last_month[].driver_ext_id",
+     "stopped_last_month[].possible_duplicate_of",
+     "started_last_month[].possible_duplicate_of"
     ]
    }
   ],

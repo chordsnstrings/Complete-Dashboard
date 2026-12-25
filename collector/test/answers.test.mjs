@@ -349,8 +349,10 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const ret = { ok: true, last_complete_month: '2026-10', flow: [{ active: 120, joined: 9, returning: 2, left: 14, net: -3 }],
     stopped_last_month: [1, 2, 3], started_last_month: [1] };
   const t = run('retention', ret);
-  check('#retention: the last complete month — arrived, stopped, earning, the net move',
-    t.text === 'In October 2026, 11 drivers arrived and 14 stopped: 120 earning, −3 on the month before.', t.text);
+  check('#retention: active, then new, returning and left in the page\'s own three words',
+    t.text === 'In October 2026 the fleet had 120 active drivers, 3 fewer than the month before: 11 came in (9 new, 2 returning) and 14 left.', t.text);
+  check('#retention: a record that may be a driver already counted sends the reader to Same person',
+    run('retention', { ...ret, started_last_month: [{ possible_duplicate_of: { name: 'Test Driver Two' } }] }).acts.some((a) => a.href === '#same-person' && /^1 record may be/.test(a.text)));
   check('…acts: who stopped, who started → their cohorts', J(t.acts.map((a) => a.href)) === J(['#cohort/retention-stopped', '#cohort/retention-started']));
   check('#retention: not enough history → the server’s reason', run('retention', { ok: false, reason: 'Two months of history are needed.' }).absent === 'Two months of history are needed.');
 

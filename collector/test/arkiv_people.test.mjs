@@ -1175,53 +1175,72 @@ if (want('performance')) {
 /* ══ #retention ═══════════════════════════════════════════════════════════ */
 if (want('retention')) {
   console.log('\n#retention');
-  const MON = (iso) => new Date(`${iso}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const MON = (iso) => new Date(`${iso}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .replace('Sept ', 'Sep ');   // en-GB spells one month with four letters; the page never does
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
+  /* Rewritten by the side stage of the same day (api/public/retention.js): one
+     addition, three words. PROVED by taking out: the bridge's leavers line —
+     "adds up" fails; the opening month's exclusion from the chart — "starts
+     after the opening month" fails; defaultSort back to oldest first —
+     "newest month first" fails. */
   {
     const { ctx, page, answer } = await open('arkiv', 'retention');
     const s = await shape(page);
     const d = answer('/api/retention');
     const F = d.flow || [];
-    const last = F[F.length - 1] || {};
-    const prev = F[F.length - 2] || null;
+    const last = F.at(-1) || {}, prev = F.at(-2);
     const n = (v) => (+v || 0).toLocaleString('en-US');
-    const vt = await txtOf(page, '#view .cband .vdct');
-    check('00: the verdict in the band, its month written as a month, never the raw ISO', s.vdctIn00 && !/\b\d{4}-\d{2}\b/.test(vt), vt.slice(0, 160));
-    const earnL = `Earning in ${MON(d.last_complete_month)}`;
-    check('the tiles: Earning the hero, off flow[]; stopped and started off the lists', s.hero === earnL && s.values[earnL] === n(last.active)
-      && s.values['Stopped that month'] === n(d.stopped_last_month.length) && s.values['Started that month'] === n(d.started_last_month.length), JSON.stringify([s.hero, s.values]));
-    const peak = F.reduce((a, f) => ((+f.active || 0) > (+a.active || 0) ? f : a), F[0]);
-    check('Earning names its peak (new)', peak.m === last.m ? /peak of the record/.test(s.subs[earnL]) : s.subs[earnL] === `against the peak of ${n(peak.active)} in ${MON(peak.m)}`, s.subs[earnL]);
-    const dl = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt'))
-      .map((k) => [k.querySelector('.l')?.textContent.trim(), [k.querySelector('.dlt-v')?.textContent.trim(), k.querySelector('.dlt').className]])));
     const sg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${n(Math.abs(v))}`;
-    const dStop = prev ? d.stopped_last_month.length - (+prev.left || 0) : null;
-    check('deltas against the month before (new): Earning by the net, Stopped with more read as worse', (last.net == null || dl[earnL]?.[0] === sg(+last.net))
-      && (dStop == null || (dl['Stopped that month']?.[0] === sg(dStop) && (dStop <= 0 || /negative/.test(dl['Stopped that month'][1])))), JSON.stringify([dl, dStop]));
+    const M = MON(d.last_complete_month), P = MON(prev.m);
+    const tbl = (key) => page.evaluate((k) => { const p = document.querySelector(`[data-panel="${k}"]`); if (!p) return null;
+      const rows = (q) => [...p.querySelectorAll(q)].map((tr) => [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+      return { title: p.querySelector('h3')?.textContent, head: rows('thead tr').map((h) => h.map((x) => x.replace(/[↑↓]/g, '').trim())), body: rows('tbody tr'), foot: rows('tfoot tr'),
+        dlt: p.querySelectorAll('td .dlt').length, dup: p.querySelectorAll('[data-dup]').length, text: p.textContent.replace(/\s+/g, ' '), links: [...p.querySelectorAll('a')].map((x) => x.getAttribute('href')) }; }, key);
+    const vt = await txtOf(page, '#view .cband .vdct');
+    check('00: how many came in and left, its month written as a month, never 2026-11', s.vdctIn00 && vt.includes(`${n(last.joined + last.returning)} driver`) && !/\b\d{4}-\d{2}\b/.test(vt), vt.slice(0, 200));
+    const band = await txtOf(page, '#view .cband');
+    check('the header names the months counted and the one that is not', band.includes(`Months ${MON(F[0].m)} – ${M} · ${MON(d.current_month_excluded)} in progress, not counted`), band.slice(0, 160));
+    const L = `Active drivers (${M})`;
+    const real = d.cohorts.filter((c) => !c.is_left_censored);
+    const rec = real.reduce((x, c) => x + c.size, 0), kept = real.reduce((x, c) => x + c.still_active, 0);
+    check('the tiles: active, new, returning and leavers, off flow[]', s.hero === L && s.values[L] === n(last.active) && s.values['New drivers'] === n(last.joined)
+      && s.values['Returning drivers'] === n(last.returning) && s.values.Leavers === n(last.left), JSON.stringify(s.values));
+    check('…the leaver rate over the month before, and retention since a named month', s.values['Monthly leaver rate'] === `${((last.left / prev.active) * 100).toFixed(1)}%`
+      && s.values[`New-driver retention since ${MON(real[0].cohort)}`] === `${Math.round((kept / rec) * 100)}%`, JSON.stringify(s.values));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    check('order: 00 → headcount → joining and leaving → cohorts → stopped / started → †', s.heads[1] === 'Drivers earning, month by month'
-      && s.heads[2] === 'Drivers joining and leaving each month' && /^How long each month/.test(s.heads[3]) && /^Stopped in /.test(s.heads[4]) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
-    const flow = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Drivers joining and leaving each month');
-      return { dashed: p ? p.querySelectorAll('svg path[stroke-dasharray]').length : -1, fills: p ? [...new Set([...p.querySelectorAll('svg rect[data-rise]')].map((r) => r.getAttribute('fill')))] : [],
-        pills: p ? p.querySelectorAll('td .pill').length : -1, dlt: p ? p.querySelectorAll('td .dlt').length : 0, fold: !!p?.querySelector('.fold, [data-fold], details') }; });
-    check('the flow: no headcount line on a second scale, achromatic fills, New/Stopped signed words — never pills', flow.dashed === 0
-      && flow.fills.every((f) => /--ink|--grey/.test(f)) && flow.pills === 0 && flow.dlt > 0, JSON.stringify(flow));
-    const hc = await page.evaluate(() => [...document.querySelectorAll('[data-panel="ret-headcount"] p.cap')].pop()?.textContent || '');
-    const lo = F.reduce((a, f) => ((+f.active || 0) < (+a.active || 0) ? f : a), F[0]);
-    check('the headcount its own chart, the peak and the low named', hc === `The peak was ${n(peak.active)} in ${MON(peak.m)}; the low ${n(lo.active)} in ${MON(lo.m)}.`, hc);
-    const grid = await page.evaluate(() => [...document.querySelectorAll('#view td.num[style]')].map((t) => t.getAttribute('style')).filter((x) => /color-mix/.test(x)));
-    check('the cohort grid in the achromatic ramp, its exact % kept', grid.length > 0 && grid.every((g) => /--ink/.test(g) && !/--b400/.test(g)), JSON.stringify(grid.slice(0, 2)));
+    const br = await tbl('ret-bridge');
+    const v = br.body.map((x) => +x[1].replace(/[(),]/g, ''));
+    check('the bridge adds up: active before + new + returning − leavers = active now', br.body.length === 5 && v[0] === prev.active && v[4] === last.active && v[0] + v[1] + v[2] - v[3] === v[4], JSON.stringify(br.body));
+    const gone = await tbl('ret-leavers'), fresh = await tbl('ret-new');
+    check('leavers and new drivers: the lists hold as many as the bridge says, with totals', gone.title === `Leavers, ${M}` && fresh.title === `New drivers, ${M}`
+      && gone.body.length === last.left && fresh.body.length === last.joined && gone.foot[0][1] === n(d.stopped_last_month.reduce((x, r) => x + r.lifetime_bookings, 0)), JSON.stringify([gone.body.length, gone.foot, fresh.body.length]));
+    check('…the platforms are named, not explained away', gone.head[0].includes('Platforms') && gone.body.every((r) => /Uber|Bolt|Yango|Hotel/.test(r.at(-1))) && !/rollup|has not run/.test(gone.text), JSON.stringify(gone.body[0]));
+    const dups = d.stopped_last_month.filter((r) => r.possible_duplicate_of).length;
+    check('…a possible second record is marked under the name, counted, and linked to Same person', gone.dup === dups && (!dups || (gone.text.includes(`${dups} of these`) && gone.links.includes('#same-person') || gone.links.some((h) => /same-person/.test(h)))), JSON.stringify([gone.dup, dups, gone.links]));
+    const flow = await page.evaluate(() => { const p = document.querySelector('[data-panel="ret-flow"]');
+      return { fills: Object.fromEntries([...p.querySelectorAll('svg rect[data-move]')].map((x) => [x.dataset.move, x.getAttribute('fill')])),
+        legend: [...p.querySelectorAll('.legend span')].map((x) => x.textContent.trim()),
+        x: [...p.querySelectorAll('svg text[text-anchor="middle"]')].filter((t) => /\d{4}$/.test(t.textContent)).map((t) => { const b = t.getBoundingClientRect(); return [t.textContent, b.left, b.right]; }) }; });
+    check('the chart: three colors, each named with where it sits', new Set(Object.values(flow.fills)).size === 3 && JSON.stringify(flow.legend) === JSON.stringify(['New (above the line)', 'Returning (above the line)', 'Leavers (below the line)']), JSON.stringify(flow));
+    check('…starts after the opening month, ends on the last one, and no two month labels touch', !flow.x.some((l) => l[0] === MON(F[0].m)) && flow.x.at(-1)[0] === M
+      && flow.x.every((l, i) => !i || l[1] >= flow.x[i - 1][2]), JSON.stringify(flow.x));
+    const mt = await tbl('ret-flow');
+    check('the monthly table: newest month first, plain counts with no better or worse', mt.body[0][0] === M && mt.body.at(-1)[0] === `${MON(F[0].m)} opening headcount` && mt.dlt === 0
+      && mt.body[0].slice(1).join() === [n(last.active), n(last.joined), n(last.returning), n(last.left), `${((last.left / prev.active) * 100).toFixed(1)}%`, sg(last.net)].join(), JSON.stringify(mt.body[0]));
+    check('…the opening month is not hiring: no New, and out of the total', mt.body.at(-1)[2] === '—' && mt.foot[0][2] === n(F.slice(1).reduce((x, f) => x + f.joined, 0)), JSON.stringify([mt.body.at(-1), mt.foot]));
+    const co = await tbl('ret-cohorts');
+    check('the intake grid: months after first booking, 1 on, and how many are still active', co.head[0].includes('Months after first booking') && co.head[0].includes(`Still active in ${M}`) && co.head[1][0] === '1'
+      && co.body[1][2].startsWith(n(d.cohorts[1].still_active)), JSON.stringify([co.head, co.body[1]]));
+    const grid = await page.evaluate(() => [...document.querySelectorAll('#view td.num[style]')].map((x) => x.getAttribute('style')).filter((x) => /color-mix/.test(x)));
+    check('…its shading in ink, its exact % kept', grid.length > 0 && grid.every((g) => /--ink/.test(g)), JSON.stringify(grid.slice(0, 2)));
+    check('how it is counted is said once, under the grid', co.text.includes(`How this is counted: ${d.caveat.slice(0, 60)}`));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const ids = d.stopped_last_month.map((r) => r.driver_ext_id).filter(Boolean);
-    const dup = ids.length - new Set(ids).size;
-    check('†: why anybody left (true reason, not the definition of active), leavers listed twice counted, the excluded month, tenure',
-      /No feed this product reads files a reason/.test(ab['Why anybody left']?.why || '') && !/counts as active/.test(ab['Why anybody left']?.why || '')
-      && (dup ? ab['Leavers listed twice'].fig === `${dup} of ${ids.length}` : ab['Leavers listed twice']?.none)
-      && (!d.current_month_excluded || ab['The month in progress']?.fig === MON(d.current_month_excluded)), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const caveat = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((x) => /^How long each month/.test(x.querySelector('h3')?.textContent || ''))?.textContent || '');
-    check('the definition of active stays under the cohort grid', caveat.includes(d.caveat.slice(0, 60)));
+    check('not known: why anybody left, the month in progress, the tenure that is not finished', /No platform says why/.test(ab['Reason for leaving']?.why || '')
+      && ab['The month in progress']?.fig === MON(d.current_month_excluded) && ab['Tenure of drivers still active']?.fig === `${d.tenure.median_months_so_far_stayers}+ months`, JSON.stringify(s.abs));
+    const words = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no word on the page that only this codebase knows', !/rollup|\bchannel|genuinely|driver-months|\bearning\b|\bstopped\b|\barrived\b/i.test(words), (words.match(/rollup|\bchannel|genuinely|driver-months|\bearning\b|\bstopped\b|\barrived\b/i) || [])[0]);
     await ctx.close();
   }
   {

@@ -27,6 +27,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dateStr
   UBER_FARE_WHY, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, statement } from './ui.js';
 import { q, href, state, windowLabel } from './data.js';
 import { T, DEF } from './terms.js';
+import { maybeSamePerson } from './name_twin.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -83,23 +84,8 @@ export const categoryLabel = (r) => (r.category === 'in_pipeline'
    it against, and nothing is merged: showing one person twice is recoverable
    and merging two people is not. Pairs already confirmed on the Same person
    page are one line before they reach here (api/roster_people.js). */
-const nameWords = (n) => String(n || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
 export const hasDriven = (p) => (p.trips || 0) > 0 || (p.lifetime_trips || 0) > 0;
-/* Same first word, and one name's words a subset of the other's. The first
-   word is the guard that keeps "Ali Nawaz Muhammad Nawaz" away from every
-   other Muhammad on the roster: a given name leads in every form this fleet's
-   providers file, and without it the rule matches on surnames alone. */
-export const twinFor = (r, drove) => {
-  const a = nameWords(r.name);
-  if (a.length < 2) return null;
-  const as = new Set(a);
-  return drove.find((o) => {
-    const b = nameWords(o.name);
-    if (b.length < 2 || b[0] !== a[0] || o.name === r.name) return false;
-    const bs = new Set(b);
-    return [...as].every((w) => bs.has(w)) || [...bs].every((w) => as.has(w));
-  }) || null;
-};
+export const twinFor = (r, drove) => drove.find((o) => maybeSamePerson(r.name, o.name)) || null;
 
 /* What an absent date means, in the person's own terms.
      null lifetime    we collect no bookings for any platform they are on, so we

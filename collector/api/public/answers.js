@@ -820,24 +820,27 @@ export const RULES = {
   /* #retention — "Did the count fall because people left or because nobody joined?"
      data: /api/retention */
   retention(d, ctx) {
-    if (!d) return absent('The retention record did not load.');
-    if (!d.ok) return absent(d.reason || 'Not enough history to follow a cohort.');
+    if (!d) return absent('The record of who joined and who left did not load.');
+    if (!d.ok) return absent(d.reason || 'Not enough history to follow who joins and who leaves.');
     const f = (d.flow || [])[(d.flow || []).length - 1];
     if (!f || num(f.active) == null) return absent('No complete month is on record yet.');
     const month = d.last_complete_month ? periodLabel(d.last_complete_month) : 'the last complete month';
-    const joined = (num(f.joined) || 0) + (num(f.returning) || 0);
-    const left = num(f.left) || 0;
+    const fresh = num(f.joined) || 0, back = num(f.returning) || 0, left = num(f.left) || 0;
     const net = num(f.net);
-    const text = `In ${month}, ${F(joined)} ${plural(joined, 'driver')} arrived and ${F(left)} stopped: ${F(f.active)} earning`
-      + (net == null ? '.' : net === 0 ? ', level with the month before.' : `, ${net > 0 ? '+' : '−'}${F(abs(net))} on the month before.`);
+    /* One set of words: new, returning, left (retention.js MOVE). */
+    const text = `In ${month} the fleet had ${C(f.active, 'active driver')}`
+      + (net == null ? '.' : `, ${net === 0 ? 'the same as' : `${F(abs(net))} ${net > 0 ? 'more' : 'fewer'} than`} the month before: `
+        + `${F(fresh + back)} came in (${F(fresh)} new, ${F(back)} returning) and ${F(left)} left.`);
     const stopped = (d.stopped_last_month || []).length;
     const started = (d.started_last_month || []).length;
+    const look = [...(d.stopped_last_month || []), ...(d.started_last_month || [])].filter((r) => r.possible_duplicate_of).length;
     const acts = [];
-    if (stopped) acts.push(act(`${C(stopped, 'driver')} worked the month before and stopped — ask why`, ctx.href('cohort', 'retention-stopped')));
-    if (started) acts.push(act(`${C(started, 'driver')} took a first booking — keep them`, ctx.href('cohort', 'retention-started')));
+    if (stopped) acts.push(act(`${C(stopped, 'driver')} left in ${month}: call them and ask why`, ctx.href('cohort', 'retention-stopped')));
+    if (started) acts.push(act(`${C(started, 'new driver')} in ${month}: see how they are doing`, ctx.href('cohort', 'retention-started')));
+    if (look) acts.push(act(`${C(look, 'record')} may be a driver already counted: check`, ctx.href('same-person')));
     return { text,
-      basis: 'Basis: the month each driver first and last took a booking on any channel; the month in progress is left out.',
-      acts, none: 'Nothing to act on: nobody stopped and nobody started in the last complete month.' };
+      basis: 'Basis: drivers with at least one booking in the month, on any platform. The month in progress is not counted.',
+      acts, none: 'Nothing to act on: nobody left and nobody joined in the last complete month.' };
   },
 
   /* #revenue — "Which channels report money, and which do not?"

@@ -8649,7 +8649,7 @@ app.get('/api/retention', (_, r) => {
   const months = MONTH_KEYS.slice(0, 12);   // the month in progress is excluded
   const sizes = { '2025-08': 80, '2025-09': 26, '2025-10': 14, '2025-11': 9,
     '2025-12': 5, '2026-01': 6, '2026-02': 4, '2026-03': 3, '2026-04': 2,
-    '2026-05': 2, '2026-06': 1, '2026-07': 7 };
+    '2026-05': 2, '2026-06': 1, '2026-07': 2 };
   const cohorts = months.map((m, ci) => {
     const size = sizes[m] || 1;
     const horizon = months.length - ci;
@@ -8666,8 +8666,11 @@ app.get('/api/retention', (_, r) => {
     const active = TREND[i]?.drivers ?? 0;
     const joined = sizes[m] || 0;
     const prev = i ? (TREND[i - 1]?.drivers ?? 0) : 0;
-    const returning = i && active > prev ? Math.max(0, active - prev - joined) : (i ? 2 : 0);
-    const left = i ? Math.max(0, prev + joined + returning - active) : 0;
+    /* The last month's leavers and new drivers are the two lists below (5 and
+       2): the page prints both beside the flow and they must be one count. */
+    const isLast = i === months.length - 1;
+    const left = isLast ? 5 : i ? Math.max(0, prev + joined + 2 - active) : 0;
+    const returning = i ? active - prev - joined + left : 0;
     return { m, active, joined, returning, left, net: i ? active - prev : null };
   });
   r.json({
@@ -8675,16 +8678,18 @@ app.get('/api/retention', (_, r) => {
     cohorts, flow, last_complete_month: months[months.length - 1],
     stopped_last_month: drivers.slice(0, 5).map((name, i) => ({
       name, driver_ext_id: `drv-${i}`, months_active: 9 - i,
+      platforms: i % 2 ? ['uber'] : ['bolt', 'uber'],
+      possible_duplicate_of: i === 4 ? { name: `${name} Example`, driver_ext_id: 'drv-7' } : null,
       first_month: '2025-09', last_month: '2026-06', lifetime_bookings: 640 - i * 130 })),
     started_last_month: drivers.slice(5, 7).map((name, i) => ({
-      name, driver_ext_id: `drv-${5 + i}`, bookings: 41 - i * 12 })),
+      name, driver_ext_id: `drv-${5 + i}`, bookings: 41 - i * 12, platforms: ['uber'], possible_duplicate_of: null })),
     tenure: { median_months_leavers: 3, median_months_so_far_stayers: 7, leavers: 121, stayers: 86,
-      note: 'Tenure for people still working is a lower bound — they have not finished. Averaging the two '
-        + 'together counts an unfinished span as a finished one, so they are reported apart.' },
+      note: 'For drivers still working this is a lower bound: they have not finished. The two are kept apart '
+        + 'because one average of both would count an unfinished run as a finished one.' },
     people_total: 207,
-    caveat: 'A driver counts as active in a month when they took at least one booking in it. Platform '
-      + '"active" status is deliberately not used: a platform can keep somebody nominally active for a year '
-      + 'after their last trip, and on this fleet it does.',
+    records_total: 214, people_basis: null,
+    caveat: 'A driver is active in a month when they took at least one booking in it. A platform’s own '
+      + '"active" is not used: it can stay on for a year after the last trip.',
   });
 });
 
