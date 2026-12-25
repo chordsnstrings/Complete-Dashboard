@@ -347,6 +347,15 @@ check('no target: each panel says why, and the days still list their trips',
   page.monthTiles(bare).length === 0 && /No target is set/.test(page.daysHtml(bare))
   && /<table class="mt-t mt-days">/.test(page.daysHtml(bare)) && /No target is set/.test(page.pathHtml(bare))
   && /data-by="trips" aria-pressed="true"/.test(page.driversHtml(bare, 'money')));
+{
+  const d0 = page.daysHtml(bare); const r0 = page.driversHtml(bare, 'trips');
+  check('no target: no plan or target columns of dashes, and every row the same width; with a target they are all there',
+    !/Plan as set<\/th>|Variance to plan|% of plan|Catch-up target/.test(d0) && /<th scope="col">Gross Revenue<\/th>/.test(d0)
+    && !/<th scope="col">Target<\/th>|Short by|% of target/.test(r0) && /Trips short/.test(r0)
+    && new Set(cells(d0)).size === 1 && new Set(cells(r0)).size === 1
+    && /Plan as set<\/th>/.test(page.daysTable(fixtureView)) && new Set(cells(page.daysTable(fixtureView))).size === 1
+    && /Short by/.test(dm) && new Set(cells(dm)).size === 1, j([cells(d0), cells(r0), cells(page.daysTable(fixtureView)), cells(dm)]));
+}
 check('nothing undefined, NaN or null anywhere on the page',
   ![mh, ...[mt, st].flatMap((o) => Object.values(o).flatMap((t) => [t.label, t.value, t.sub].filter((x) => x != null))), chart, dh, ph, dm, dt, page.noteHtml(fixtureView), page.noteHtml(bare), page.daysHtml(bare), page.driversHtml(bare)].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 check('the address of another month’s file', page.workbookUrl('2026-09') === '/api/export/target-month.xlsx?month=2026-09'

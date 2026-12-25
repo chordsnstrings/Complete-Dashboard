@@ -1,8 +1,8 @@
 # Fleet dashboard — read this before you touch anything
 
-A live analytics dashboard over the Ecosine and Egari fleets. Seven upstream
+A live analytics dashboard over the Ecosine and Egari fleets. Eight upstream
 providers (Uber, a hotel corporate channel, Yango, Bolt, FMS/InfoTrack
-telematics, CABMAN, PowerDrive charging), one Postgres, one collector worker,
+telematics, CABMAN, PowerDrive charging, Tesla), one Postgres, one collector worker,
 one read API, one static front end. Everything of consequence lives under `collector/`.
 
 This file exists because the same questions were being re-measured every
@@ -25,7 +25,7 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/docs/WHERE-THE-MONEY-PLAN.md` | "Where the money is": the plan for the fleet money page, the driver Money and Earnings tabs and recording hand-ins — what was measured first, the phases, and the operator's open decisions (D1–D7). |
 | `collector/docs/MASTER-PLAN.md` | **The one build order**, joining the company system, the UI overhaul and the garage: stages 1–10 plus a side stage, every one of the 83 audited screens (873 issues) assigned to a stage once, the menu, the operator's questions 1–10. Where the plans below disagree on order, this one wins. A PLAN: nothing is built until the operator approves it. |
 | `collector/docs/COMPANY-SYSTEM-PLAN.md` | One app that runs the whole company: every cost attributed to a driver, vehicle management, live driver salary with the operator's share bands, how each input is kept right, phases C0–C9 and the open questions (P1–P13, decisions 1–11). A PLAN: nothing is built until the operator approves it. |
-| `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime. Ruled by the operator, not built; phase C6 of the company plan. |
+| `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime, the operator's rulings. Built 2026-12-25 (FIX-STATUS GAR); its first lines say what is still to build. |
 | `collector/docs/REVAMP-PLAN.md` | The revamp: one vocabulary (api/public/terms.js), one number per idea, the Income Statement; phases R1–R9 and the operator's decisions RD1–RD6. Read before renaming any figure. |
 | `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |

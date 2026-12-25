@@ -295,8 +295,12 @@ const dayKey = (labels) => '<p class="hp-key"><span class="hk hk-done-over"></sp
   + '<span class="hk hk-done-now"></span>today<span class="hk hk-need"></span>plan as set'
   + (labels ? '<span class="hk"></span>labels: AED thousands' : '') + '</p>';
 
-/** The days in figures: target, gross, over or missed, trips. */
+/** The days in figures: target, gross, over or missed, trips.
+    A month with no target set has no plan to print: its four plan columns
+    were a dash in each of August's 31 rows (production, 2026-12-25). The
+    line above the table says no target is set; the columns are left out. */
 export function daysTable(v) {
+  const plan = v.summary != null;
   const wh = v._withheld || {};
   const s = v.summary;
   const tripsHidden = wh.BK != null && v.days.every((d) => d.trips == null);
@@ -323,9 +327,9 @@ export function daysTable(v) {
       : d.trips_verdict === 'over' ? `<span class="tg-over">▲ ${d.trips_diff ? `${esc(n0(d.trips_diff))} over` : 'met'}</span>`
         : d.trips_verdict === 'under' ? `<span class="tg-under">▼ ${esc(n0(-d.trips_diff))} under</span>`
           : d.trips_verdict === 'unsettled' ? '<span class="mt-dim">not settled</span>' : '<span class="mt-dim">—</span>';
-    return `<tr${cls}><th scope="row" class="l">${day}</th><td>${esc(aed(d.plan))}</td><td>${gross}</td>`
-      + `<td>${gapCell}</td><td>${p ? esc(pc(p.pct)) : '<span class="mt-dim">—</span>'}</td>`
-      + `<td><span class="mt-dim">${esc(aed(d.needed))}</span></td>`
+    return `<tr${cls}><th scope="row" class="l">${day}</th>${plan ? `<td>${esc(aed(d.plan))}</td>` : ''}<td>${gross}</td>`
+      + (plan ? `<td>${gapCell}</td><td>${p ? esc(pc(p.pct)) : '<span class="mt-dim">—</span>'}</td>`
+        + `<td><span class="mt-dim">${esc(aed(d.needed))}</span></td>` : '')
       + `<td>${trips}</td><td class="l">${tv}</td></tr>`;
   }).join('');
   const past = v.days.filter((d) => d.state === 'past');
@@ -335,8 +339,9 @@ export function daysTable(v) {
       + `<td>${s.planned ? esc(pc((100 * s.earned) / s.planned)) : '—'}</td><td><span class="mt-dim">does not add up</span></td>`
       + `<td>${tripsHidden || !v.trips_summary ? '—' : `${esc(n0(v.trips_summary.trips))} <span class="mt-dim">/ ${esc(n0(v.trips_summary.needed))}</span>`}</td><td></td></tr></tfoot>`
     : '';
-  return '<div class="tablewrap"><table class="mt-t mt-days"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Plan as set</th>'
-    + '<th scope="col">Gross Revenue</th><th scope="col">Variance to plan</th><th scope="col">% of plan</th><th scope="col">Catch-up target</th>'
+  return '<div class="tablewrap"><table class="mt-t mt-days"><thead><tr><th scope="col" class="l">Day</th>'
+    + `${plan ? '<th scope="col">Plan as set</th>' : ''}<th scope="col">Gross Revenue</th>`
+    + (plan ? '<th scope="col">Variance to plan</th><th scope="col">% of plan</th><th scope="col">Catch-up target</th>' : '')
     + `<th scope="col">Trips / needed</th><th scope="col" class="l">Against the minimum</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`;
 }
 
@@ -522,12 +527,15 @@ export function driversHtml(v, by = 'money') {
   if (wh.FLEET) notes.push(`${countOf(Number(wh.FLEET), 'driver')} of a fleet your role does not see ${Number(wh.FLEET) === 1 ? 'is' : 'are'} not listed.`);
   if (wh.ID != null) notes.push(said('ID', wh.ID));
   if (wh.EARN != null && moneyKnown) notes.push(said('EARN', wh.EARN));
+  /* The same three columns, for the same reason (daysTable). */
+  const goal = v.summary != null || list.some((r) => r.gross_target != null);
   const table = !list.length
     ? `<p class="tg-absent">${esc(by === 'trips' ? (tKnown ? `Every active driver reached ${tripsMinWord(v, dr.min)} trips for each counted day they were active.` : 'Trips are not measured for your role.')
       : (moneyKnown ? 'Every active driver reached their money target.' : (dr.money_why || 'Money targets are not measured for your role.')))}</p>`
     : '<div class="tablewrap"><table class="mt-t mt-drv"><thead><tr><th scope="col">#</th><th scope="col" class="l">Driver</th>'
-      + '<th scope="col" class="l">Fleet</th><th scope="col">Days in target window</th><th scope="col">Days driven</th><th scope="col">Gross Revenue</th><th scope="col">Target</th>'
-      + '<th scope="col">Short by</th><th scope="col">% of target</th><th scope="col">Trips / target</th><th scope="col">Trips short</th></tr></thead><tbody>'
+      + '<th scope="col" class="l">Fleet</th><th scope="col">Days in target window</th><th scope="col">Days driven</th><th scope="col">Gross Revenue</th>'
+      + (goal ? '<th scope="col">Target</th><th scope="col">Short by</th><th scope="col">% of target</th>' : '')
+      + '<th scope="col">Trips / target</th><th scope="col">Trips short</th></tr></thead><tbody>'
       + list.map((r, i) => {
         const who = r.name ? (r.driver_ext_id ? `<a href="${esc(href('driver', r.driver_ext_id))}">${esc(r.name)}</a>` : esc(r.name))
           : '<span class="mt-dim">(withheld)</span>';
@@ -535,9 +543,9 @@ export function driversHtml(v, by = 'money') {
         return `<tr><td class="mt-dim">${i + 1}</td><th scope="row" class="l">${who}${plat ? ` <span class="mt-dim">· ${esc(plat)}</span>` : ''}</th>`
           + `<td class="l">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}</td>`
           + `<td>${esc(n0(r.days_active))}</td><td>${esc(n0(r.days_driven))}</td>`
-          + `<td>${esc(aed(r.gross))}</td><td>${esc(aed(r.gross_target))}</td>`
-          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
-          + `<td>${esc(pc(r.gross_pct))}</td>`
+          + `<td>${esc(aed(r.gross))}</td>`
+          + (goal ? `<td>${esc(aed(r.gross_target))}</td><td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
+            + `<td>${esc(pc(r.gross_pct))}</td>` : '')
           + `<td>${esc(n0(r.trips))} <span class="mt-dim">/ ${esc(n0(r.trips_target))}</span></td>`
           + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))} short</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;
       }).join('')
