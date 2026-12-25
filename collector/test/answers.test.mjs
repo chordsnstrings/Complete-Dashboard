@@ -167,7 +167,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#unauthorized: journeys with no booking, km, revenue forgone',
     r.text === '699 of 16,881 journeys examined this month had no booking behind them: 10,591 km, an estimated AED 48,612.69 of lost revenue.', r.text);
   check('…acts: the unverifiable journeys (the list of exactly those), the ranked cars, the seat sensors',
-    r.acts.length === 3 && /^106 journeys could not be judged; each says why/.test(r.acts[0].text) && r.acts[0].href === '#segments/verdict/unverifiable'
+    r.acts.length === 3 && /^106 journeys could not be compared with every booking; each says why/.test(r.acts[0].text) && r.acts[0].href === '#segments/verdict/unverifiable'
       && r.acts[2].to === 'Seat sensor health', J(r.acts));
   const nov = run('unauthorized', { sum: { totals: { segments: 10, unauthorized: 3, unauth_km: 20 }, value: { forgone_aed: null, basis: 'No fare rate is set.' } } });
   check('…no rate → revenue forgone named as not valued, with the server’s reason — never AED 0.00',

@@ -117,7 +117,7 @@ export const RATE_SQL = `
    readable numbers. "An estimate, not a cash cost": it is what those
    kilometres would have earned, never money paid out and never a debt. */
 const whole = (n) => Math.round(Number(n)).toLocaleString('en-US');
-export const rateBasis = (rate, rk, over = 'over this window') => `Valued at AED ${rate}/km, the fleet’s average ${over}: `
+export const rateBasis = (rate, rk, over = 'over this window') => `Valued at AED ${Number(rate).toFixed(2)}/km, the fleet’s average ${over}: `
   + `${whole(rk.rate_trips)} bookings carrying both a fare and a distance (${whole(rk.rate_km)} km). An estimate, not a cash cost.`;
 export const NO_RATE = (over = 'this window') => `no booking in ${over} carries both a fare and a distance, so there is no rate to value it at`;
 export const forgone = (distanceKm, rate) => (

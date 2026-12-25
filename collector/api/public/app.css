@@ -3388,6 +3388,11 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
     clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
   }
   .tcards tbody{display:block}
+  /* A total row under cards is a card too: without this it shrank to its words
+     and stood at the left edge, half the width (2026-12-25, every page with a
+     total under cards; the garage and car pages had said it for themselves). */
+  .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
+  .tcards .tsbox .tscroll table tfoot td:not(.cardlead){border-top:0}
   .tcards tbody tr{
     display:block;margin:0 0 10px;padding:11px 13px 9px;
     background:var(--surface);border:1px solid var(--rule);
@@ -3784,6 +3789,9 @@ a.btn{text-decoration:none;display:inline-block}
 
 /* ── unauthorized trips as cases (unbooked.js, recovered.js) ─────────────
    Built from the garage's form pieces; only what those do not have is here. */
+/* A button that cannot be pressed yet looks like it: "Save" was drawn exactly
+   as when it works, before "Preview" had been pressed. */
+.depactions .btn:disabled { opacity: .42; cursor: not-allowed; }
 .ub-fleets,.ub-months{margin:4px 0 0}
 a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .ub-say{margin:0}

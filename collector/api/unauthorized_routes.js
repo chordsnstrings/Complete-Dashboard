@@ -629,7 +629,12 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
     const sideBySource = (tiers) => Object.fromEntries(OCC_SOURCES.map((s) => [s,
       tally.filter((t) => tiers.includes(t.key)).reduce((a, t) => a + (t[s] || 0), 0)]));
 
-    const plates = held.map((h) => h.plate);
+    /* AND THE CARS OF THE JOURNEYS LINKED TO THEM. The fleet's rule names the
+       driver of the last Uber trip, which can have ended days before the
+       period: he then has no car-day in it, and the tab said "this driver had
+       no car in this period, so there was nothing to watch" above a list of
+       his journeys (review, 2026-12-25). */
+    const plates = [...new Set([...held.map((h) => h.plate), ...rows.map((r) => r.plate)])].filter(Boolean);
 
     const [coverage, { rate, basis }, historyFrom] = await Promise.all([
       coverageOf(from, to, fleet, plates), rateOf(from, to, fleet), statusHistoryFrom(),

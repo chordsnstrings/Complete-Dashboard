@@ -6509,7 +6509,7 @@ app.get('/api/segment', (req, r) => {
        two can be compared rather than read as a contradiction. */
     value: { forgone_aed: seg.distance_km == null ? null : +(seg.distance_km * UN_RATE).toFixed(2),
       aed_per_km: UN_RATE, km: seg.distance_km,
-      basis: `Valued at AED ${UN_RATE}/km, the fleet’s average in August 2026: 12,567 `
+      basis: `Valued at AED ${UN_RATE.toFixed(2)}/km, the fleet’s average in August 2026: 12,567 `
         + 'bookings carrying both a fare and a distance (161,900 km). An estimate, not a cash cost.' },
     profile: { fixes: track.length, moving_fixes: 10, moving_pct: 71,
       max_speed: 82, median_speed: 44, observed: seg.max_gap_min <= 11 },
@@ -7416,7 +7416,7 @@ const UN_VERDICTS = [
    and a figure whose rate is unstated is what this product spent a month
    removing from its money pages. */
 const UN_RATE = 4.6;
-const UN_BASIS = `Valued at AED ${UN_RATE}/km, the fleet’s average over this window: 4,428 `
+const UN_BASIS = `Valued at AED ${UN_RATE.toFixed(2)}/km, the fleet’s average over this window: 4,428 `
   + 'bookings carrying both a fare and a distance (60,214 km). An estimate, not a cash cost.';
 
 /* The call list. All FOUR states are present on purpose: a fixture that only
@@ -7864,7 +7864,7 @@ app.get('/api/driver/unauthorized', (req, r) => {
   /* One person's slice of the same rows. Every rung is present here too: the
      tab's two panels split on whether the row names ONE person or several, and
      a fixture that carried only the first would never render the second. */
-  const mine = AT_ROWS.filter((x, i) => i % 3 === 0);
+  const mine = AT_ROWS.filter((x, i) => i % 3 === 0 || x.attribution_tier === 'ambiguous');
   const att = mine.filter((x) => x.attribution_tier !== 'ambiguous'
     && x.attribution_tier !== 'unknown');
   const cand = mine.filter((x) => x.attribution_tier === 'ambiguous');
@@ -7886,7 +7886,8 @@ app.get('/api/driver/unauthorized', (req, r) => {
         + 'drove.',
     },
     also_a_candidate: {
-      rows: cand, total: cand.length, shown: cand.length,
+      /* a ride once, as the server counts it (counts_once) */
+      rows: cand, total: cand.filter((x) => x.counts_once).length, shown: cand.length,
       by_source: Object.fromEntries(['cabman', 'fms_live', 'fms_trip']
         .map((k) => [k, cand.filter((x) => x.source === k).length])),
       heading: 'Cars this person held on a day an unexplained journey happened',
@@ -7922,7 +7923,9 @@ app.get('/api/driver/unauthorized', (req, r) => {
 /* {rows, total, segments, shown, truncated} — the "Vehicles involved" tile
    reads `total`, not the length of the list, which is the worst hundred. */
 app.get('/api/unauthorized/by-vehicle', (_, r) => r.json({
-  total: 23, segments: 61, shown: plates.length, truncated: true,
+  /* cars that had one, and only those (the server's HAVING): the same 21 rides
+     the summary counts. It said 23 cars above a page of 21 journeys. */
+  total: 6, segments: 21, shown: 6, truncated: false,
   by_source: {
     cabman: { label: 'CABMAN DT', segments: 180, unauthorized: 38, unauth_km: 410 },
     fms_live: { label: 'FMS live seat count', segments: 0, unauthorized: null, unauth_km: null,
@@ -7930,7 +7933,7 @@ app.get('/api/unauthorized/by-vehicle', (_, r) => r.json({
     fms_trip: { label: 'FMS trip seat count', segments: 95, unauthorized: 25, unauth_km: 260 },
   },
   dedupe_rule: MOCK_DEDUPE_RULE,
-  rows: plates.map((p, i) => ({
+  rows: plates.slice(0, 6).map((p, i) => ({
     plate: p, unauthorized: Math.max(0, 6 - i), authorized: 20 + i,
     sensor_suspect: i % 3, unauth_km: Math.max(0, 70 - i * 11),
     unauthorized_by_source: { cabman: i % 3 ? Math.max(0, 6 - i) : 0, fms_live: 0,

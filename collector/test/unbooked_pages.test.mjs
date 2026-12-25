@@ -20,6 +20,11 @@
      recovered.js stale() not disabling Save → "a change makes the check void";
      recovered.js check.onclick sending dry_run false → "the check saves
        nothing";
+     app.css, the .depactions .btn:disabled rule out → "a Save that cannot be
+       pressed looks like it";
+     app.css, the .tcards tfoot rule out → "the total under cards is as wide";
+     to_review.js reviewLine(), the choose_one sentence out → "a trip that waits
+       for a choice is named in the first line";
      mock_unbooked.mjs, `!x.c.choose_one` out of conf → "in no total here" (the
        real one is held by test/unbooked_routes.test.mjs, section 10). */
 import { launchChromium } from './browser.mjs';
@@ -33,6 +38,9 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 console.log('\n§0 the sentences');
 check('before the start day the page says when cases begin', /No case opens for a trip before January 1, 2027/.test(reviewLine({ started: false, start_day: '2027-01-01', counts: {} })));
 check('nothing waiting is said plainly', reviewLine({ started: true, counts: { open: 0 } }) === 'No trip is waiting for a decision.');
+check('an agreed trip that is also on a booking is in the first line, as it is under To decide',
+  reviewLine({ started: true, counts: { open: 9, oldest_days: 6, choose_one: 1 } }) === '9 trips are waiting. The oldest has waited 6 days. 1 agreed trip is also on a booking: choose one.'
+  && reviewLine({ started: true, counts: { open: 0, choose_one: 2 } }) === '2 agreed trips are also on a booking: choose one.');
 check('one trip is one trip', reviewLine({ started: true, counts: { open: 1, oldest_days: 0.4 } }) === '1 trip is waiting. The oldest has waited less than a day.');
 check('a month before the start says so', /before January 1, 2027, so December has none/.test(monthLine({ month: '2026-12', before_start: true, start_day: '2027-01-01', money: {}, journeys: {} })));
 check('a month with nothing agreed never says AED 0.00', !/AED/.test(monthLine({ month: '2027-01', money: { agreed: 0 }, journeys: { found: 3, open: 2 } })));
@@ -109,6 +117,7 @@ v = await open('recovered-trip/411', { until: '[data-panel="rt-form"]' }); t = a
 check('the form opens on the case in its address, with what is still to come', /still to come for December|still to come for/.test(t) && (await v.page.$eval('[data-panel="rt-form"] input[inputmode="decimal"]', (i) => i.value)) === '55.00', t.slice(0, 200));
 const btns = '[data-panel="rt-form"] .depactions .btn'; const state = async () => v.page.$eval(`${btns}.primary`, (b) => b.disabled);
 check('Save is off until it is checked', await state());
+check('a Save that cannot be pressed looks like it, beside the word every form uses', await v.page.$eval(`${btns}.primary`, (b) => Number(getComputedStyle(b).opacity) < 0.6) && (await v.page.$eval(`${btns}:not(.primary)`, (b) => b.textContent)) === 'Preview');
 await press(v, `${btns}:not(.primary)`); check('a cash receipt needs its photo and a name', /Add a photo of the receipt/.test(await v.text()) && /Say who/.test(await v.text()) && !v.sent.length);
 await v.page.selectOption('[data-panel="rt-form"] select >> nth=1', 'from_pay'); await press(v, '[data-panel="rt-form"] [data-by="ahsan"]'); await press(v, `${btns}:not(.primary)`); check('from his pay needs his agreement', /Say that he has agreed/.test(await v.text()) && !v.sent.length);
 await press(v, '[data-panel="rt-form"] [data-code="yes"]'); await v.page.fill('[data-panel="rt-form"] input[inputmode="decimal"]', '30'); const before = await api('/api/unbooked/case?id=411'); await press(v, `${btns}:not(.primary)`); t = await v.text();
@@ -146,6 +155,8 @@ for (const [w, ui, theme] of [[390, 'desktop', 'light'], [820, 'desktop', 'dark'
   for (const h of ['to-review', 'to-review/408', 'to-review/411', 'to-review/setup', 'recovered-trip', 'money-recovered']) { await v.go(h); const over = await v.page.evaluate(() => document.documentElement.scrollWidth - innerWidth); const n = await v.page.$$eval('.panel', (p) => p.length); if (over > 1 || !n) bad.push([h, over, n]); }
   check(`${w}px, ${ui}, ${theme}: every page is drawn and nothing runs off the side`, !bad.length && !v.errs.length, [bad, v.errs]); await v.ctx.close();
 }
+v = await open('recovered-trip', { width: 390, until: '[data-panel="rt-list"] tfoot' });
+{ const w2 = await v.page.$eval('[data-panel="rt-list"] table', (x) => [x.querySelector('tbody tr').getBoundingClientRect().width, x.querySelector('tfoot tr').getBoundingClientRect().width].map(Math.round)); check('the total under cards is as wide as the cards', Math.abs(w2[0] - w2[1]) < 3, w2); } await v.ctx.close();
 v = await open('more', { width: 390, ui: 'phone', until: 'a[href^="#to-review"]' }); check('the phone’s More lists the three', (await v.page.$$('a[href^="#recovered-trip"], a[href^="#money-recovered"]')).length === 2); await v.ctx.close();
 
 await browser.close(); srv.close();

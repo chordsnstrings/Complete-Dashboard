@@ -1282,7 +1282,12 @@ async function unauthorized(deck, ctx) {
      which qualifies the statement, moves directly under it; every row carries
      the mark of the provider that saw it; and the list says it was cut. */
   const v = Object.fromEntries((sum.byVerdict || []).map((r) => [r.verdict, r]));
-  const statement = lede(deck, {
+  /* No journey recorded is missing evidence. "0 unauthorized trips" in the
+     green of a good result stood here over a period no sensor had watched
+     (review, 2026-12-25); the desktop page's words are used. */
+  const examined = (sum.byVerdict || []).reduce((a, r) => a + (+r.n || 0), 0);
+  const statement = lede(deck, !examined ? { claim: 'No seat sensor recorded a journey in this period',
+    sub: 'This is missing evidence. It does not mean that every journey was booked.', tone: null } : {
     claim: `${countOf(v.unauthorized?.n || 0, 'unauthorized trip')}`,
     sub: 'The seat was occupied, the car moved, and no platform has a booking.',
     tone: (v.unauthorized?.n || 0) > 0 ? 'bad' : 'good',
@@ -1297,7 +1302,7 @@ async function unauthorized(deck, ctx) {
      relates them: the figures above count a ride once across CABMAN DT, FMS's
      live seat count and FMS's journeys, and the providers' own counts can add
      up to more. A provider with nothing reads "no evidence", never 0. */
-  if (sum.by_source) {
+  if (examined && sum.by_source) {
     const per = ['cabman', 'fms_live', 'fms_trip'].map((k) => {
       const e = sum.by_source[k] || {};
       return `${e.label || k} ${e.unauthorized == null ? 'nothing recorded' : fmt(e.unauthorized)}`;
@@ -1310,7 +1315,7 @@ async function unauthorized(deck, ctx) {
      phone. Three sources reach back three different distances, so the
      sentence names each provider's days. */
   const cov = sum.coverage;
-  if (cov && cov.complete === false) {
+  if (examined && cov && cov.complete === false) {
     const c2 = el('div', 'm-stale');
     const per = cov.by_source
       ? ` (${['cabman', 'fms_live', 'fms_trip'].map((k) => `${cov.by_source[k]?.label || k} `

@@ -281,14 +281,18 @@ export async function renderSegments(root, kind, value) {
       sub: totalAll ? `${countOf(totalAll, 'journey')} ${plural(totalAll, 'was', 'were')} examined.`
         : 'This is missing evidence. It does not mean that every journey was booked.' });
   vd.querySelector('.vdct-sub')?.setAttribute('data-fx', 'keep');
+  const noSeat = 'no seat sensor recorded a journey in this period';
   /* Four tiles (audit #6): ten stood here, two of them the same count. */
   glance(AKB.tilesHost, bandTiles([
-    { label: 'Unauthorized trips', value: fmt(count), sub: `of ${countOf(totalAll, 'journey')} examined, each counted once`, hero: true },
-    km == null ? { label: 'Distance with passenger, no booking', na: 'no distance was measured on these journeys' }
+    /* No journey recorded is missing evidence, never "0 of 0" (review, on an
+       empty period, 2026-12-25). */
+    !totalAll ? { label: 'Unauthorized trips', na: noSeat, hero: true }
+      : { label: 'Unauthorized trips', value: fmt(count), sub: `of ${countOf(totalAll, 'journey')} examined, each counted once`, hero: true },
+    km == null ? { label: 'Distance with passenger, no booking', na: count ? 'no distance was measured on these journeys' : totalAll ? 'there is no unauthorized trip in this period' : noSeat }
       : { label: 'Distance with passenger, no booking', value: `${fmt(km)} km`, sub: 'under those trips' },
     lost.aed == null ? { label: 'Estimated lost revenue', na: att ? lost.basis : 'the service that values the journeys did not answer' }
       : { label: 'Estimated lost revenue', value: money(lost.aed), sub: lost.basis },
-    att ? { label: 'No single driver', value: fmt(noOne), sub: `${fmt(+dist.ambiguous || 0)} with several possible drivers, ${fmt(+dist.unknown || 0)} with none on record` }
+    !totalAll ? { label: 'No single driver', na: noSeat } : att ? { label: 'No single driver', value: fmt(noOne), sub: `${fmt(+dist.ambiguous || 0)} with several possible drivers, ${fmt(+dist.unknown || 0)} with none on record` }
       : { label: 'No single driver', na: 'the likely drivers did not load' },
   ]).tiles);
 
@@ -317,8 +321,9 @@ export async function renderSegments(root, kind, value) {
 
   /* What the counts rest on, in two lines: examined, judged blind (the same
      sentence as the summary page, from the same count), and which sensor
-     wrote what. */
-  {
+     wrote what. Nothing recorded: the headline says so once, and "0 records of
+     these 0 journeys" above five lines of 0 said it six times more. */
+  if (totalAll) {
     const c = el('p', 'cap'); c.dataset.fx = 'keep';
     const days = d.facets.day || [];
     const src = Object.fromEntries((d.facets.source || []).map((x) => [x.key, x]));
@@ -331,7 +336,7 @@ export async function renderSegments(root, kind, value) {
     root.append(c);
   }
 
-  if (att) {
+  if (att && totalAll) {
     levelTable(root, att, { kind, value, tier, who });
     whoPanel(root, d.rows, { kind, value, tier }, !!d.truncated || !!att.truncated);
   }
@@ -456,8 +461,8 @@ function segAbsence(root, att, d) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Who was really driving', fig: null, none: 'Not recorded',
-      why: 'Nobody booked these journeys, so no record names the driver. Every name here is an inference.' },
-    ...(att ? [{ label: 'Trips with no single driver', hl: !!none, fig: none ? fmt(none) : null, none: 'None',
+      why: 'Nobody books an unauthorized trip, so no record names its driver. Every name here is an inference.' },
+    ...(att && +dist.segments ? [{ label: 'Trips with no single driver', hl: !!none, fig: none ? fmt(none) : null, none: 'None',
       why: `Several possible drivers, and nothing tells them apart: ${fmt(dist.ambiguous || 0)}. No driver on record: ${fmt(dist.unknown || 0)}.` }] : []),
     { label: 'Why the car carried somebody', fig: null, none: 'Not recorded',
       why: 'The sensors record that a seat was taken, not who sat in it or why.' },

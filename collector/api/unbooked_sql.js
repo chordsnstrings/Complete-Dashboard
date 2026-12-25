@@ -121,11 +121,22 @@ export async function monthScore(q, { from, to, fleet = null, rules, now = Date.
               coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'received')), 0)::numeric(14,2) AS received,
               coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off')), 0)::numeric(14,2) AS written_off
          FROM ${CASE_FROM} WHERE c.status = 'confirmed' AND NOT c.choose_one AND ${IN('c')} GROUP BY 1 ORDER BY 4 DESC, 2`, P),
-    q(`SELECT count(DISTINCT plate)::int AS cars, count(*)::int AS car_days, count(DISTINCT day)::int AS days FROM unbooked_watch WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR fleet_id = $3)`, P),
+    /* The car-days that journeys were sorted on: seat readings are counted from
+       the first pass, cases only from the start day. December 2026 read "0.0
+       journeys with no booking for every 100 days a car was watched" while the
+       Unauthorized page counted them by the hundred (review, 2026-12-25). */
+    q(`SELECT count(DISTINCT plate)::int AS cars, count(*)::int AS car_days, count(DISTINCT day)::int AS days,
+              count(*) FILTER (WHERE day >= $4::date)::int AS sorted_days, (SELECT min(day)::text FROM unbooked_watch) AS counted_from,
+              /* The journeys of the same days: one before the first counted reading is over no watched day. */
+              (SELECT count(*)::int FROM unbooked_case c WHERE ${IN('c')} AND ${DUBAI_DAY('c.started_at')} >= (SELECT min(day) FROM unbooked_watch))
+                + (SELECT count(*)::int FROM unbooked_set_aside w WHERE ${IN('w')} AND ${DUBAI_DAY('w.started_at')} >= (SELECT min(day) FROM unbooked_watch)) AS found
+         FROM unbooked_watch WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR fleet_id = $3)`, [...P, rules.start_day]),
     q(`SELECT s AS source, count(DISTINCT plate)::int AS cars, max(day)::text AS last_day FROM unbooked_watch, unnest(sources) s
         WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR fleet_id = $3) GROUP BY 1 ORDER BY 1`, P),
     q(`SELECT t.plate, max(t.fleet_id) AS fleet_id, count(*)::int AS bookings FROM trip_norm t
-        WHERE t.is_booking AND t.local_day BETWEEN $1::date AND $2::date AND t.plate IS NOT NULL AND t.plate <> '' AND ($3::text IS NULL OR t.fleet_id = $3)
+        /* From the first day a reading was counted: a car whose last booking was
+           before it may have sent readings nobody counted. */
+        WHERE t.is_booking AND t.local_day BETWEEN greatest($1::date, (SELECT min(day) FROM unbooked_watch)) AND $2::date AND t.plate IS NOT NULL AND t.plate <> '' AND ($3::text IS NULL OR t.fleet_id = $3)
           AND NOT EXISTS (SELECT 1 FROM unbooked_watch w WHERE w.plate = t.plate AND w.day BETWEEN $1::date AND $2::date)
         GROUP BY 1 ORDER BY 3 DESC, 1`, P),
     recoveredReceived(q, { from, to, fleet }),
@@ -152,7 +163,8 @@ export async function monthScore(q, { from, to, fleet = null, rules, now = Date.
       return { driver_id: n(r.person_id), driver: r.name, confirmed: r.confirmed, agreed: m.agreed, received: m.received, written_off: m.written_off, still: m.still };
     }),
     watched: { cars: watch.cars, car_days: watch.car_days, days: watch.days,
-      per_100_car_days: watch.car_days ? Math.round(10000 * found / watch.car_days) / 100 : null,
+      per_100_car_days: watch.sorted_days ? Math.round(10000 * watch.found / watch.sorted_days) / 100 : null,
+      counted_from: watch.counted_from && watch.counted_from > from && watch.counted_from <= to ? watch.counted_from : null,
       by_source: bySource, not_watched: unwatched },
   };
 }

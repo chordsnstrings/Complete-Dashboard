@@ -57,8 +57,11 @@ const TABS = [['review', 'To review'], ['waiting', 'Waiting for the driver'], ['
 export function reviewLine(d) {
   const c = d.counts;
   if (!d.started) return `No case opens for a trip before ${longDay(d.start_day)}, so nothing is waiting.`;
-  if (!c.open) return 'No trip is waiting for a decision.';
-  return `${countOf(c.open, 'trip')} ${plural(c.open, 'is', 'are')} waiting. The oldest has waited ${c.oldest_days < 1 ? 'less than a day' : countOf(c.oldest_days, 'day')}.`;
+  /* An agreed trip a booking was found for is under To decide too. Left out of
+     this line, the page said 9 were waiting above tiles of 5, 2 and 3. */
+  const two = c.choose_one ? `${countOf(c.choose_one, 'agreed trip')} ${plural(c.choose_one, 'is', 'are')} also on a booking: choose one.` : '';
+  if (!c.open) return two || 'No trip is waiting for a decision.';
+  return `${countOf(c.open, 'trip')} ${plural(c.open, 'is', 'are')} waiting. The oldest has waited ${c.oldest_days < 1 ? 'less than a day' : countOf(c.oldest_days, 'day')}.${two && ` ${two}`}`;
 }
 const lateWords = (n, days) => (n ? `${fmt(n)} ${plural(n, 'has', 'have')} waited more than ${countOf(days, 'day')}` : null);
 

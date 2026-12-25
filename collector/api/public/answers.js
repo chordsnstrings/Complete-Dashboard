@@ -437,12 +437,15 @@ export const RULES = {
         + (human ? `; ${F(human)} still ${human === 1 ? 'waits' : 'wait'} on a person.` : '.');
     }
     const acts = [];
-    /* The destination lists exactly what the act counts: verdict
+    /* "Could not be judged" until the review of 2026-12-25: the page's own
+       statement has three Not judged lines, 15 journeys in all, and the journeys
+       with a gap in the tracker data are not in this list of 6.
+       The destination lists exactly what the act counts: verdict
        'unverifiable'. (needs_a_human is the summary's low-confidence count,
        a different set with no list of its own, so it stays in the sentence.) */
     const unver = num(t.unverifiable) || 0;
     if (unver) {
-      acts.push(act(`${C(unver, 'journey')} could not be judged; each says why. Look at ${unver === 1 ? 'it' : 'them'}`,
+      acts.push(act(`${C(unver, 'journey')} could not be compared with every booking; each says why. Look at ${unver === 1 ? 'it' : 'them'}`,
         ctx.href('segments', 'verdict', 'unverifiable')));
     }
     if (num(vehicles)) acts.push(act(`${C(vehicles, 'car')} had an unauthorized trip; the most are listed first`, ctx.href('unauthorized'), 'Cars with unauthorized trips'));
@@ -456,9 +459,13 @@ export const RULES = {
         ctx.href('unauthorized'), 'Seat sensor health'));
     }
     return { text,
-      basis: `Basis: every journey a seat sensor recorded in this period (${scopeWords(ctx)}), compared with the bookings `
-        + 'of every platform. A journey the tracker did not see whole is not judged.',
-      acts, none: 'Nothing to act on: every journey could be judged, and every seat sensor works.' };
+      /* The fleet only: the counts never follow the platform chip, because a
+         trip with no booking belongs to no platform, and "(Bolt only)" stood
+         above the whole fleet's count (review, 2026-12-25). */
+      basis: `Basis: every journey a seat sensor recorded in this period (${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}), compared with the bookings `
+        + 'of every platform. A journey the tracker did not see whole is not judged.'
+        + (ctx.platform ? ` The ${sourceLabel(ctx.platform)} filter does not change this page: a trip with no booking belongs to no platform.` : ''),
+      acts, none: `Nothing to act on: every journey could be judged${num(dead) == null ? '' : ', and every seat sensor works'}.` };
   },
 
   /* #payouts — "Did the money that arrived match what we say was earned?"

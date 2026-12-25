@@ -59,7 +59,7 @@ export async function renderRecoveredTrip(root, param = null) {
   const ok = choice(f, 'Has he agreed to it?', [{ code: 'yes', label: 'Yes, he agreed that it comes out of his pay' }], { key: 'agreed' });
   const n = input(f, 'Note (you may leave it empty)', { key: 'note' }); whoField(f);
   const says = el('div', 'depverdict'); says.setAttribute('role', 'status');
-  const row = el('div', 'depactions'); const check = el('button', 'btn', 'Check it'); const save = el('button', 'btn primary', 'Save'); check.type = 'button'; save.type = 'button'; save.disabled = true;
+  const row = el('div', 'depactions'); const check = el('button', 'btn', 'Preview'); const save = el('button', 'btn primary', 'Save'); check.type = 'button'; save.type = 'button'; save.disabled = true;
   row.append(check, save); f.append(says, row);
   const stale = () => { save.disabled = true; says.innerHTML = ''; again = false; };
   let again = false; let sha = null;
@@ -114,10 +114,15 @@ function photoField(f) {
 }
 
 /* ═══ Unauthorized trips › Money recovered ══════════════════════════════════ */
+/* A month before the start day has no sorted trip. That is not a month with no
+   unauthorized trip, so it is never drawn as a column of zeros: December 2026
+   said "Journeys with no booking 0" beside an Unauthorized page counting them
+   (review, 2026-12-25). */
+const noneSorted = (d) => !!d.before_start && !d.journeys?.found;
 /* The first line: received of agreed, and what is open. */
 export function monthLine(d) {
   const m = d.money; const name = monthName(d.month, false);
-  if (d.before_start) return `No case opens for a trip before ${longDay(d.start_day)}, so ${name} has none.`;
+  if (noneSorted(d)) return `No case opens for a trip before ${longDay(d.start_day)}, so ${name} has none.`;
   if (!d.journeys.found) return `${name}: no journey without a booking has been counted yet.`;
   const open = d.journeys.open ? ` ${countOf(d.journeys.open, 'case')} ${plural(d.journeys.open, 'is', 'are')} still open.` : ' No case is open.';
   return m.agreed ? `${name}: ${aed(m.received)} recovered of ${aed(m.agreed)} agreed.${open}` : `${name}: no amount is agreed yet.${open}`;
@@ -136,12 +141,13 @@ export async function renderMoneyRecovered(root, param = null) {
   const redraw = () => renderMoneyRecovered(root, param);
   const m = d.money; const j = d.journeys; const fa = d.false_alarms;
   verdict(vHost, { claim: monthLine(d) });
-  const none = 'no amount is agreed for this month’s trips yet';
+  const early = noneSorted(d) ? `cases open for trips from ${longDay(d.start_day)}` : null;
+  const none = early || 'no amount is agreed for this month’s trips yet';
   glance(tilesHost, [
     { key: 'mr-received', label: 'Recovered', value: m.agreed ? aed(m.received) : null, na: m.agreed ? null : none, sub: m.agreed ? `${m.received_pct}% of what was agreed` : null },
     { key: 'mr-still', label: 'Still to come', value: m.agreed ? aed(m.still) : null, na: m.agreed ? null : none, sub: m.agreed ? 'agreed, not received yet' : null },
     { key: 'mr-off', label: 'Written off', value: m.agreed ? aed(m.written_off) : null, na: m.agreed ? null : none, sub: m.agreed ? (m.written_off_cases ? `${countOf(m.written_off_cases, 'case')}, each with a reason` : 'none') : null },
-    { key: 'mr-false', label: 'False alarms', value: fa.pct == null ? null : `${fmt(fa.pct, fa.pct % 1 ? 1 : 0)}%`, na: fa.pct == null ? 'no case of this month has been decided yet' : null,
+    { key: 'mr-false', label: 'False alarms', value: fa.pct == null ? null : `${fmt(fa.pct, fa.pct % 1 ? 1 : 0)}%`, na: fa.pct == null ? early || 'no case of this month has been decided yet' : null,
       sub: fa.pct == null ? null : `${fmt(fa.refused)} of ${fmt(fa.answered)} decided. ${fa.pct > fa.limit_pct ? 'Over' : 'Under'} the ${fmt(fa.limit_pct)}% limit` },
   ]);
   const nav = el('div', 'depchips ub-months'); nav.setAttribute('role', 'group'); nav.setAttribute('aria-label', 'Month'); const link = (x, label) => { const a = el('a', 'depchip', esc(label)); a.href = href('money-recovered', x); return a; };
@@ -149,9 +155,14 @@ export async function renderMoneyRecovered(root, param = null) {
   const chips = fleetChips(redraw); if (chips) root.append(chips);
   if (fa.pct != null && fa.pct > fa.limit_pct) root.append(note(`More than ${fmt(fa.limit_pct)}% of the decided cases were not paid trips. The rules are too hard on drivers: change them under To review, Places and rules, before more are asked.`, 'warn'));
 
-  const s = panel('Where every trip went', `Trips of ${monthName(month)}. Every line is about the same trips, so it adds up.`, 'mr-where'); root.append(s.panel);
+  const s = panel('Where every trip went', early ? `Trips of ${monthName(month)}` : `Trips of ${monthName(month)}${d.start_day > d.from && d.start_day <= d.to ? ` from ${dayStr(d.start_day)}, the day cases start` : ''}. Every line is about the same trips, so it adds up.`, 'mr-where'); root.append(s.panel);
+  if (early) {
+    const x = note('', null); x.dataset.fx = 'keep';
+    x.innerHTML = `The trips of ${esc(monthName(month))} were not sorted into cases, because no case opens for a trip before ${esc(longDay(d.start_day))}. They are counted on <a class="lnk" href="${esc(href('unauthorized'))}">Unauthorized trips</a>.`;
+    s.body.append(x);
+  }
   const weak = j.found - d.cases.opened; const booked = d.cases.opened - j.refused - j.confirmed - j.open;
-  s.body.append(statement([
+  if (!early) s.body.append(statement([
     { label: 'Journeys with no booking', value: fmt(j.found) },
     { label: 'Set aside: too weak to ask anybody about', value: minus(weak), note: weak > j.set_aside ? `${fmt(weak - j.set_aside)} of them matched a booking later` : null },
     { kind: 'subtotal', label: 'Cases opened', value: fmt(d.cases.opened) },
@@ -182,11 +193,12 @@ export async function renderMoneyRecovered(root, param = null) {
   const li = lookLines(L); if (li.length) { const ul = el('ul', 'mr-look'); for (const x of li) { const y = el('li', null, x); y.dataset.fx = 'keep'; ul.append(y); } lp.body.append(ul); } else lp.body.append(note('No car, driver or place stands out.', 'ok'));
 
   const w = d.watched; const wp = panel('Cars we could watch', 'A car with no working seat sensor finds nothing, whatever happened in it.', 'mr-watched'); root.append(wp.panel);
-  const wl = el('p', null, w.cars ? `${esc(countOf(w.cars, 'car'))} sent a seat reading in ${esc(monthName(month))}: <b>${esc(fmt(w.per_100_car_days, 1))}</b> journeys with no booking for every 100 days a car was watched.` : 'No seat reading has been counted for this month, so nothing can be given for each car watched.'); wl.dataset.fx = 'keep'; wp.body.append(wl);
+  const wl = el('p', null, w.cars ? `${esc(countOf(w.cars, 'car'))} sent a seat reading in ${esc(monthName(month))}${w.counted_from ? `, counted from ${esc(dayStr(w.counted_from))}` : ''}${w.per_100_car_days == null ? '.'
+    : `: <b>${esc(fmt(w.per_100_car_days, 1))}</b> journeys with no booking for every 100 days a car was watched.`}` : 'No seat reading has been counted for this month, so nothing can be given for each car watched.'); wl.dataset.fx = 'keep'; wp.body.append(wl);
   if (w.by_source.length) wp.body.append(tableFrom(w.by_source, [{ label: 'Sensor', key: 'source', render: (r) => esc(segSourceLabel(r)) }, { label: 'Cars', key: 'cars', num: true, render: (r) => fmt(r.cars) },
     { label: 'Last reading in the month', key: 'last_day', render: (r) => (r.last_day < d.to ? `<span class="g-bad">${esc(dayStr(r.last_day))}, nothing since</span>` : esc(dayStr(r.last_day))) }], { compact: true }));
   if (w.not_watched.length) {
-    wp.body.append(el('p', 'cap', `${esc(countOf(w.not_watched.length, 'car'))} took bookings in this month and sent no seat reading. Nobody watches them:`));
+    wp.body.append(el('p', 'cap', `${esc(countOf(w.not_watched.length, 'car'))} took bookings ${w.counted_from ? `from ${esc(dayStr(w.counted_from))}` : 'in this month'} and sent no seat reading. Nobody watches ${plural(w.not_watched.length, 'it', 'them')}:`));
     const box = el('div', 'mr-cars'); for (const x of w.not_watched) box.append(el('span', null, `${entity('vehicle', x.plate, x.plate)} <span class="dim">${esc(countOf(x.bookings, 'booking'))}</span>`)); wp.body.append(box); foldChildren(wp.body, box, { shown: 24, noun: 'car', key: 'mr-cars' });
   }
   pageFoot({ basis: 'Money counts only when it is received. Estimates are in no total. Every limit is a rule with a start day, under To review, Places and rules.',

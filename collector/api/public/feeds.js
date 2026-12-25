@@ -289,22 +289,26 @@ export async function renderFeeds(root) {
   }
 
   const AKB = glanceBand(root, `Readings to ${dtStr(d.as_of)}. Sending means at least one reading in the last ${hours} hours`);
+  /* No car on Uber's list is not "every car sent something": with nothing to
+     look at, the three counts of what arrived are absent, with that reason
+     (reviewed on an empty database, 2026-12-25). */
+  const noCar = 'Uber’s list marks no car as active, so there is no car to look at';
   glance(AKB.tilesHost, bandTiles([
-    { label: 'No data at all', value: fmt(nd.vehicles ?? 0), key: 'none-no', hero: true,
+    !total ? { label: 'No data at all', na: noCar, key: 'none-no', hero: true } : { label: 'No data at all', value: fmt(nd.vehicles ?? 0), key: 'none-no', hero: true,
       sub: nd.vehicles ? `${countOf(nd.vehicles, 'car')} (${ndFleets.join(', ')})${nd.never ? `, including ${fmt(nd.never)} that ${plural(nd.never, 'has', 'have')} never sent anything` : ''}`
         : `every car sent something in ${hours} hours` },
     { label: 'Active on Uber', value: fmt(total), key: 'active',
       sub: inService ? `of ${countOf(inService.cars, 'car')} in service` : 'on Uber’s own list' },
-    { label: 'Sending FMS data', value: fmt(t.fms?.receiving ?? 0), key: 'fms-yes',
+    !total ? { label: 'Sending FMS data', na: noCar, key: 'fms-yes' } : { label: 'Sending FMS data', value: fmt(t.fms?.receiving ?? 0), key: 'fms-yes',
       sub: feeds.fms?.down ? 'the FMS feed is down' : `${fmt(t.fms?.not_receiving ?? 0)} not. Seat count: ${fmt(t.fms_seat?.receiving ?? 0)}, ${fmt(t.fms_seat?.not_receiving ?? 0)} not` },
-    { label: 'Sending CABMAN data', value: fmt(t.seat?.receiving ?? 0), key: 'seat-yes',
+    !total ? { label: 'Sending CABMAN data', na: noCar, key: 'seat-yes' } : { label: 'Sending CABMAN data', value: fmt(t.seat?.receiving ?? 0), key: 'seat-yes',
       sub: feeds.seat?.down ? `feed down since ${dtStr(feeds.seat.last_at)}`
         : noAccount.length ? `${fmt((t.seat?.not_receiving ?? 0) - noAccount.length)} not, ${fmt(noAccount.length)} with no account` : `${fmt(t.seat?.not_receiving ?? 0)} not` },
   ]).tiles);
 
   const fleets = Object.entries(t.fleets || {}).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`);
   const p = panel(`${countOf(rows.length, 'car')} active on Uber`,
-    `${fleets.join(', ')}. Cars with data missing come first.`, 'feeds');
+    fleets.length ? `${fleets.join(', ')}. Cars with data missing come first.` : 'No car to list yet', 'feeds');
   root.append(p.panel);
   if (!rows.length) {
     p.body.append(note('Uber’s list marks no car as active. Either the list has not been read yet, or Uber has no active car on it. '
@@ -333,7 +337,7 @@ export async function renderFeeds(root) {
     phoneClicks(p.body, rows);
   }
   const off = d.off_list || [];
-  if (inService) {
+  if (inService && (rows.length || off.length)) {
     const c = el('p', 'cap'); c.dataset.fx = 'keep'; c.dataset.panel = 'feeds-off-list';
     c.innerHTML = off.length
       ? `${esc(countOf(off.length, 'car'))} in service ${plural(off.length, 'is', 'are')} not on this list, because Uber does not have ${plural(off.length, 'it', 'them')} as active: ${

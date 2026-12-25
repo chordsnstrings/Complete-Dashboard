@@ -92,7 +92,7 @@ export async function renderUnauthorized(root) {
 
   headline(AKB, { sum, t, n, examined, daily, sensors, S });
   wait.remove();
-  answer(root, 'unauthorized', { sum, vehicles: byVeh.total ?? vehRows.length, stuck: S.stuck, dead: S.dead });
+  answer(root, 'unauthorized', { sum, vehicles: byVeh.total ?? vehRows.length, stuck: S.read ? S.stuck : null, dead: S.read ? S.dead : null });
 
   drawStatement(st.body, sum, t, n, examined);
   coverageNote(st.panel, sum.coverage);
@@ -156,12 +156,20 @@ function headline(AKB, { sum, t, n, examined, daily, sensors, S }) {
   glance(AKB.tilesHost, bandTiles([
     lost.aed == null ? { label: 'Estimated lost revenue', na: lost.basis, hero: true }
       : { label: 'Estimated lost revenue', value: money(lost.aed), sub: lost.basis, hero: true },
-    t.unauth_km == null ? { label: 'Distance with passenger, no booking', na: 'no distance was measured on these journeys' }
+    /* The true reason, of three: "no distance was measured on these journeys"
+       was said of a period that had no journeys (reviewed on an empty
+       database, 2026-12-25). */
+    t.unauth_km == null ? { label: 'Distance with passenger, no booking', na: n ? 'no distance was measured on these journeys'
+      : examined ? 'there is no unauthorized trip in this period' : 'no seat sensor recorded a journey in this period' }
       : { label: 'Distance with passenger, no booking', value: `${fmt(+t.unauth_km)} km`, sub: 'under those trips' },
     m == null ? { label: 'Last 7 days', na: 'no day in this period has seat sensor data' }
+      /* One day has no average, and "24 Dec – 24 Dec" is one date. */
+      : last.length === 1 ? { label: 'Last day with data', value: fmt(m), sub: `${dayStr(last[0].d)}. Fewer than 7 earlier days to compare with` }
       : { label: `Last ${countOf(last.length, 'day')}`, value: `${fmt(m, 1)} a day`,
         sub: `${pm != null ? `previous 7 days: ${fmt(pm, 1)} a day` : 'fewer than 7 earlier days to compare with'}. Days with seat sensor data, ${span}` },
-    { label: 'Seat sensor faults', value: fmt(S.dead + S.stuck),
+    /* Nothing was read, so nothing was judged: "0 faults" here was a clean
+       record nobody had measured. */
+    !S.read ? { label: 'Seat sensor faults', na: 'no seat reading was on record in this period' } : { label: 'Seat sensor faults', value: fmt(S.dead + S.stuck),
       sub: `${countOf(S.stuck, 'sensor')} that ${plural(S.stuck, 'says', 'say')} “passenger” almost always, ${fmt(S.dead)} that never ${plural(S.dead, 'does', 'do')}. See Seat sensor health below` },
   ]).tiles);
 }
@@ -217,7 +225,9 @@ const NOT_JUDGED = {
 function coverageNote(after, cov) {
   if (!cov || cov.complete || cov.days_in_window == null) return;
   const missing = cov.days_in_window - cov.days_with_data;
-  const w = note(`Seat sensors recorded journeys on ${fmt(cov.days_with_data)} of the ${countOf(cov.days_in_window, 'day')} in this period. `
+  /* "On 0 of the 25 days. On the other 25" is two sentences about one fact. */
+  const w = note(!cov.days_with_data ? `No seat sensor recorded a journey on any day of this period, so nothing in its ${countOf(cov.days_in_window, 'day')} could be judged.`
+    : `Seat sensors recorded journeys on ${fmt(cov.days_with_data)} of the ${countOf(cov.days_in_window, 'day')} in this period. `
     + `On the other ${fmt(missing)} nothing could be judged, so these counts are for the days with data.`, 'warn');
   w.dataset.fx = 'keep'; w.dataset.panel = 'un-coverage';
   after.after(w);
@@ -322,7 +332,7 @@ function readSensors(sensors) {
   const trip = rows.filter((r) => r.source === 'fms_trip');
   const isStuck = (r) => r.state === 'always reads a passenger';
   const dead = cab.filter((r) => r.state === 'never triggers').length + live.filter((r) => r.dead).length + trip.filter((r) => r.dead).length;
-  return { cab, live, trip, dead, stuck: [...cab, ...live].filter(isStuck).length };
+  return { cab, live, trip, dead, stuck: [...cab, ...live].filter(isStuck).length, read: cab.length + live.length + trip.length };
 }
 /* The state in words. "ok" is said as what it means, and the two faults are
    told apart: one invents passengers and the other hides them. */
@@ -384,11 +394,12 @@ function absences(root, { t, cov, rows, daily, sum }) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     quiet ? { label: 'What the CABMAN cars did', hl: true, fig: null, none: quiet.since ? `Not measured since ${dateStr(quiet.since)}` : 'Not measured',
-      why: 'CABMAN recorded no journey after that day. A car with only a CABMAN sensor has no evidence either way.' } : null,
+      why: `CABMAN recorded no journey ${quiet.since ? 'after that day' : 'in this period'}. A car with only a CABMAN sensor has no evidence either way.` } : null,
     { label: 'Days with no seat sensor data', fig: dark ? `${fmt(dark)} of ${fmt(cov.days_in_window)}` : null, none: dark === 0 ? 'None' : 'Not stated',
       why: dark ? 'No seat sensor recorded a journey on these days, so nothing on them could be judged.'
         : dark === 0 ? 'A seat sensor recorded a journey on every day of this period.' : 'The service did not say which days it covers.' },
-    { label: 'Trips with no driver on record', fig: noDriver ? `${fmt(noDriver)} of ${fmt(rows.length)}` : null, none: 'None',
+    /* No trip, no line: "for every trip listed here" was said over an empty list. */
+    !rows.length ? null : { label: 'Trips with no driver on record', fig: noDriver ? `${fmt(noDriver)} of ${fmt(rows.length)}` : null, none: 'None',
       why: noDriver ? 'No booking names who had the car that day.' : 'For every trip listed here, a booking names who had the car that day.' },
     { label: 'Why the car carried somebody', fig: null, none: 'Not recorded', why: 'The sensors record that a seat was taken, not who sat in it or why.' },
   ].filter(Boolean));
