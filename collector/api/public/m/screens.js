@@ -19,7 +19,8 @@ import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search,
    the desktop gives for an unpriced booking is the sentence the phone gives. */
 import { secHead, absenceBand, UBER_FARE_WHY, swatch, inFaresWord } from '../ui.js';
 /* The driver money tiles left ../ui.js for the desktop first screen's sake (FIX-STATUS LAZY10). */
-import { moneyInTile, faresTile, cashOnHandTile, bankDepositTile } from '../moneytiles.js';
+import { readDriverMoney } from '../drivermoney.js';
+import { moneyTile } from '../earnglance.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
@@ -1942,6 +1943,7 @@ async function driver(deck, ctx) {
        why the rate is sometimes not measurable at all. */
     qAll('/api/driver/quality', { id }).catch(() => { lost.add('quality'); return null; }),
   ]);
+  const D = profile && kpis ? await readDriverMoney(id, profile).catch(() => null) : null;
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   if (!profile) { failed(deck, new Error('Nothing in the record matches this id.')); return; }
@@ -2033,19 +2035,14 @@ async function driver(deck, ctx) {
     failed(deck, new Error('This driver’s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
     { label: 'Bookings', value: fmt(k.trips), sub: k.days_worked ? `${countOfDays(k.days_worked)} worked` : null },
-    /* NOT k.revenue. Uber's trip export carries no fare column, so `revenue` is
-       null for most of this fleet however much they earned — and this tile
-       printed a dash for a driver with 48 bookings, AED 22,925 paid out and
-       AED 27,761 of statement fares sitting in the very response it had
-       already fetched. The desktop had the chooser and the phone did not; it
-       is in ui.js now and both call it. */
-    why(moneyInTile(k)),
-    /* The same two cards as the desktop, from the same helpers, because the
-       one thing this pair must never do is disagree about a person's money on
-       two screens. */
-    why(cashOnHandTile(k)),
-    why(bankDepositTile(k)),
-    why(faresTile(k)),
+    /* THE SAME MONEY AS HIS PAGE ON THE COMPUTER (Stage 5, 2026-12-25): Net
+       Revenue, Gross Revenue and the cash he holds, read by the one reader
+       every tab uses (drivermoney.js). The four tiles that stood here added
+       the stored day record another way, so one driver had "Net earnings" on
+       the phone and another Net Revenue on his own page. A read that failed
+       says so in each tile. */
+    ...(D ? ['net', 'gross', 'cash'].map((x) => moneyTile(D.M.figs[x]))
+      : [T.NET_REVENUE, T.GROSS_REVENUE, T.CASH_DRIVER].map((label) => ({ label, value: '\u2014', na: 'the money statement could not be read just now' }))),
     { label: 'Completed', value: k.completion_pct != null ? `${n(k.completion_pct)}%` : '\u2014',
       sub: k.not_completed != null ? `${fmt(k.not_completed)} did not` : null,
       /* …and no warning dot on it: n(null) is below 80, so the old tile

@@ -83,7 +83,7 @@ export async function renderDriverTrips(root, id) {
   if (n) {
     const band = glanceBand(root, windowLabel());
     const { shown, absent } = splitAbsent([
-      known ? { label: 'Trips Completed', hero: true, who: false, value: fmt(k.completed), sub: `of ${countOf(n, 'booking')}` } : { label: 'Trips Completed', na: gone },
+      known && !k.outcome_n ? { label: 'Trips Completed', na: 'no platform here says how a booking ended' } : known ? { label: 'Trips Completed', hero: true, who: false, value: fmt(k.completed), sub: `of ${countOf(n, 'booking')}` } : { label: 'Trips Completed', na: gone },
       known && k.revenue != null && Number(k.priced_trips) > 0 ? { label: T.GROSS_REVENUE, value: money(k.revenue), sub: `${fmt(k.priced_trips)} of ${countOf(n, 'booking')} with a fare` }
         : { label: T.GROSS_REVENUE, na: known ? (k.revenue == null && Number(k.priced_trips) > 0 ? 'amounts are not shown to your role' : 'no booking in these dates carries a fare yet') : gone },
       known && Number(k.trips_with_distance) > 0 ? { label: 'Distance', value: `${fmt(k.km)} km`, sub: Number(k.trips_with_distance) < n ? `${fmt(k.trips_with_distance)} of ${countOf(n, 'booking')} measured` : 'every booking measured' }
@@ -143,7 +143,7 @@ function list(host, S) {
        is the rows found, which are then all loaded. */
     const foot = term ? { requested_at: 'This search', platform: countOf(shown.length, 'booking'), distance_km: fmt(add((r) => r.distance_km)), outcome: `${fmt(shown.filter((r) => r.outcome === 'completed').length)} completed`,
       price: shown.some((r) => r.price != null) ? money(add((r) => (r.has_fare ? r.price : 0))) : DASH }
-      : k ? { requested_at: 'All these dates', platform: countOf(S.n, 'booking'), distance_km: k.km == null ? DASH : fmt(k.km), outcome: `${fmt(k.completed)} completed`, price: k.revenue == null ? DASH : money(k.revenue) } : null;
+      : k ? { requested_at: 'All these dates', platform: countOf(S.n, 'booking'), distance_km: k.km == null ? DASH : fmt(k.km), outcome: k.outcome_n ? `${fmt(k.completed)} completed` : DASH, price: k.revenue == null ? DASH : money(k.revenue) } : null;
     table.append(tableFrom(shown.map((r) => ({ ...r, minutes: minutesOf(r) })), [
       { label: 'Requested', key: 'requested_at', render: (r) => tripTime(r.plate, r.requested_at) },
       { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },

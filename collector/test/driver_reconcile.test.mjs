@@ -187,9 +187,12 @@ check('…and a day the channel actually filed says one',
   daily.find((r) => String(r.day).startsWith('2026-08-02'))?.money_period_days === 1);
 {
   const src = readFileSync('api/public/driver.js', 'utf8');
-  check('and the cell marks an allocated figure rather than printing it plain',
-    /const n = r\.money_period_days;/.test(src) && /divided across its days/.test(src)
-    && /n == null \? 'grain\?'/.test(src),
+  /* Since Stage 5 (2026-12-25) the day table prints the day's own fares, Gross
+     Revenue, and never a share of a weekly statement: Net Revenue is the
+     statement's, over the dates, on Earnings. */
+  const table = src.slice(src.indexOf("label: 'First\\u2013last trip'"), src.indexOf("label: 'First\\u2013last trip'") + 4000);
+  check('and no day cell prints a share of a week as if it were the day\u2019s',
+    /key: 'revenue'/.test(table) && !/money_period_days|key: 'money'/.test(table),
     'a weekly total in a daily cell is indistinguishable from seven measurements, '
     + 'and an unrecorded window is neither measured nor spread');
 }
@@ -267,9 +270,11 @@ console.log('\na lag is not a discrepancy, and the page can tell them apart');
   check('…and the reduce that finds it survives a string timestamp',
     !/\(a, r\) => \(r\.computed_at > a \?/.test(readFileSync('api/driver_routes.js', 'utf8')),
     'a null-seeded > comparison against a string is false, so the answer is always null');
-  const ui = readFileSync('api/public/driver.js', 'utf8');
-  check('and the page prints it beside the live figures it can disagree with',
-    /Written at \$\{dtStr\(t\.computed_at\)\}/.test(ui));
+  /* The Activity tab printed that record beside the live figures, two sets of
+     hours for one driver. It reads /api/driver/kpis alone now (Stage 5), so
+     there is no second set to date. */
+  const ui = readFileSync('api/public/driver.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  check('and the page prints one set of hours, not the stored record beside it', !/driver\/days/.test(ui) && /k\.hours_online/.test(ui));
 }
 
 console.log('\none money column the whole roster can be ranked by');

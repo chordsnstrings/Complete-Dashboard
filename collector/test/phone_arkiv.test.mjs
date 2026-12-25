@@ -1427,15 +1427,26 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const DK = '/api/driver/kpis?period=month&id=drv-0&grain=auto';
   const DQ = '/api/driver/quality?period=month&id=drv-0&grain=auto';
   const DS = '/api/driver/standing?period=month&id=drv-0&grain=auto';
-  /* The four money tiles left ui.js for ./moneytiles.js (FIX-STATUS LAZY10). */
-  const H = { ...(await import('../api/public/ui.js')), ...(await import('../api/public/moneytiles.js')) };
+  const H = await import('../api/public/ui.js');
   const k = ans(DK);
+  /* His money is the statement his own page prints (Stage 5, 2026-12-25), read
+     by the same reader: a person, and a statement made by the route's own sum.
+     REVERSION: put moneyInTile(k) and its three neighbours back in m/screens.js
+     and "the money tiles" fails: they were a second sum of the same dates. */
+  const DP = '/api/driver/profile?period=month&id=drv-0&grain=auto', DM = '/api/driver/money-statement?period=month&person=401&grain=auto';
+  const { assembleDriver } = await import('../api/where_money_routes.js');
+  const S = assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16', cashDays: [{ day: '2026-09-02', trips: 3, cash: 210.5 }],
+    uberDays: [{ fleet: 'ecosine', day: '2026-09-02', fares: 1200, fee: -300.4, cash: 210.5, tips: 12, salik: 8, payout: 709.1, payout_rows: 1 }] });
+  const json = (body) => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+  const DX = '/api/driver/mix?period=month&id=drv-0&grain=auto';
+  const base418 = { ...fixture, answers: { ...fixture.answers, [DP]: json({ ...ans(DP), person_id: 401 }), [DM]: json({ person_id: 401, ...S }),
+    [DX]: json({ distance: [], product: [], status: [], platform: [], payment: [{ label: 'cash', n: 3, revenue: 210.5 }, { label: 'card', n: 9, revenue: 989.5 }] }) } };
   const st = ans(DS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({
     l: s.querySelector('.l').textContent, n: s.querySelector('.n').textContent,
     absent: s.querySelector('.n').hasAttribute('data-absent'), na: s.querySelector('.n').classList.contains('t-na'),
     cls: s.className, dot: getComputedStyle(s.querySelector('.l'), '::before').content })));
-  const p = await phonePage(browser, { skin: 'arkiv', fixture });
+  const p = await phonePage(browser, { skin: 'arkiv', fixture: base418 });
   await p.open('driver/drv-0');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => {
@@ -1461,15 +1472,16 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   check(`Bookings is the hero, ${f0(k.trips)} as /api/driver/kpis answers`, hero && hero.l === 'Bookings' && hero.n === f0(k.trips),
     JSON.stringify(hero));
-  const want = [H.moneyInTile(k), H.cashOnHandTile(k), H.bankDepositTile(k), H.faresTile(k)];
-  check('the money tiles print what the desktop’s own helpers make of the same answer',
-    want.every((w) => t.find((x) => x.l === w.label)?.n === w.value), JSON.stringify(t.map((x) => [x.l, x.n])));
+  const at = (l) => t.find((x) => x.l === l)?.n || '';
+  check('the money tiles are the statement’s: Net Revenue, Gross Revenue and the cash he holds, and no second sum beside them',
+    at('Net Revenue') === `AED ${S.earned.toFixed(2)}` && at('Gross Revenue') === 'AED 1,200.00' && /AED 210\.50$/.test(at('Cash held by driver'))
+      && !t.some((x) => ['Net earnings', 'Cash on hand', 'Bank deposit', 'Fares'].includes(x.l)), JSON.stringify(t.map((x) => [x.l, x.n])));
   await p.close();
 
   /* A window with nothing to measure: the figures NULL, the rate unmeasured. */
   const k2 = { ...k, km: null, avg_km: null, completion_pct: null, not_completed: null, revenue: null, statement_fares: null };
   const q2 = { ...ans(DQ), alerts_per_100km: null, alerts_per_100km_absent: 'A synthetic reason the rate is not measured.' };
-  const absentFx = { ...fixture, answers: { ...fixture.answers,
+  const absentFx = { ...base418, answers: { ...base418.answers, [DM]: json({ person_id: 401, ...assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16' }) }),
     [DK]: { status: 200, type: 'application/json', body: JSON.stringify(k2) },
     [DQ]: { status: 200, type: 'application/json', body: JSON.stringify(q2) } } };
   const a = await phonePage(browser, { skin: 'arkiv', fixture: absentFx });
@@ -1477,8 +1489,8 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const ta = await tilesOf(a.page);
   const said = await a.page.evaluate(() => document.querySelector('.m-deck').textContent);
   const by = (l) => ta.find((x) => x.l === l) || {};
-  check('Fares with nothing priced prints the helper’s own reason in the value slot',
-    by('Fares').na && by('Fares').n === H.faresTile(k2).sub, JSON.stringify(by('Fares')));
+  check('Gross Revenue with nothing on the statement is absent with its reason in the value slot',
+    by('Gross Revenue').na && by('Gross Revenue').n.length > 12 && !/AED 0/.test(by('Gross Revenue').n), JSON.stringify(by('Gross Revenue')));
   check('Distance with no distance is absent with its reason — never "— km"',
     by('Distance').na && by('Distance').n === H.avgKmSub(k2) && !/— km/.test(said), JSON.stringify(by('Distance')));
   check('Completed with no outcome says so, and carries no warning dot (absent is not bad news)',
@@ -1487,7 +1499,7 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   check('Per 100 km unmeasured prints the server’s reason, not the words "not measured"',
     by('Per 100 km').na && by('Per 100 km').n === q2.alerts_per_100km_absent, JSON.stringify(by('Per 100 km')));
   check('…and every one of them is marked absent, so nothing can highlight it',
-    ['Fares', 'Distance', 'Completed', 'Per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
+    ['Gross Revenue', 'Distance', 'Completed', 'Per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
   await a.close();
   /* "(the old phone still prints "— km" …)", and below it the old phone's
      failed-read sentence and its harsh-driving bar (4.19), were checks on the

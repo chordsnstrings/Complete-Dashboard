@@ -222,7 +222,7 @@ check('an unresolvable person-day is counted as failed and written with its reas
   JSON.stringify({ failedBuild, frow }));
 const fv = (await get(`/api/driver/movement?id=${K}&from=${D2}&to=${D2}`)).body;
 check('…and the range view says the day could not be built, not that he did not work',
-  /could not be built/.test(fv.coverage.absent || '') && !/no booking and no working status/.test(fv.coverage.absent || ''), JSON.stringify(fv.coverage));
+  /could not be worked out/.test(fv.coverage.absent || '') && !/no booking and no working status/.test(fv.coverage.absent || ''), JSON.stringify(fv.coverage));
 
 /* The writes are one transaction: a failure part-way leaves the old day whole. */
 const pgTx = async (fn) => { await q('BEGIN'); try { const r = await fn(q); await q('COMMIT'); return r; } catch (e) { await q('ROLLBACK'); throw e; } };

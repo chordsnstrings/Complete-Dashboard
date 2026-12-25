@@ -154,7 +154,7 @@ console.log('\nnull means unasked, never unrated');
 check('the schema says so',
   /never that the driver is unrated/.test(sql));
 check('the tile says so',
-  /not yet collected for this driver/.test(ui));
+  /no platform has sent a rating for this driver/.test(ui) && !/unrated/.test(ui.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('the roster column names the two channels and why each is empty',
   /Uber publishes a rating and is \\n?\s*\+? ?'?asked once a day/.test(ui)
   || /Uber publishes a rating and is/.test(ui));

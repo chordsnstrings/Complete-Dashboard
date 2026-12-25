@@ -987,7 +987,7 @@ function identityCard(p) {
   esc(sourceLabel(p.rating_platform))}</span></span>` : ''}
       </div>
       ${accountPills ? `<div class="idsub">${accountPills}</div>` : ''}
-      ${pid != null && !pAccounts.length
+      ${pid != null && !pAccounts.length && !accounts
     ? '<p class="cap">This person holds no platform account, so there is no work to measure. '
       + 'Money can still be recorded for them.</p>' : ''}
       ${pid == null && p.person_absent_reason
@@ -1240,7 +1240,7 @@ async function tabActivity(root, id, prof) {
   const worked = +k.trips > 0;
   const none = 'no booking in these dates';
   const w = prof.window || {};
-  const inDates = w.from && w.to ? Math.round((Date.parse(`${w.to}T12:00:00Z`) - Date.parse(`${w.from}T12:00:00Z`)) / 864e5) + 1 : 0;
+  const daysAsked = w.from && w.to ? Math.round((Date.parse(`${w.to}T12:00:00Z`) - Date.parse(`${w.from}T12:00:00Z`)) / 864e5) + 1 : 0;
   const onTrip = k.hours_on_job_all_days ?? k.hours_on_job;
   const noOnline = k.hours_online_absent || 'no platform this driver works on reports when a driver is online';
   AKB.vHost.innerHTML = '';
@@ -1248,7 +1248,7 @@ async function tabActivity(root, id, prof) {
     : { claim: `${countOf(+k.days_worked, 'day')} worked${onTrip == null ? '' : `, ${fmt(onTrip, 1)} hours of them on a trip`}`,
       sub: k.hours_online == null ? null : `${fmt(k.hours_online, 1)} hours online over ${countOf(+k.hours_days, 'day')} with a reading.` });
   const { shown, absent } = splitAbsent([
-    worked ? { label: 'Days worked', hero: true, who: false, value: fmt(k.days_worked), sub: inDates >= k.days_worked ? `of ${countOf(inDates, 'day')}` : 'days with a booking' } : { label: 'Days worked', na: none },
+    worked ? { label: 'Days worked', hero: true, who: false, value: fmt(k.days_worked), sub: daysAsked >= k.days_worked ? `of ${countOf(daysAsked, 'day')}` : 'days with a booking' } : { label: 'Days worked', na: none },
     k.outcome_n ? { label: 'Trips Completed', value: fmt(k.completed), sub: `of ${countOf(+(k.bookings ?? k.trips), 'booking')}${cx.total ? ` \u00b7 ${cx.words}` : ''}` }
       : { label: 'Trips Completed', na: worked ? 'no platform here says how a booking ended' : none },
     onTrip == null ? { label: OPS.HOURS_ON_TRIP, na: worked ? 'no trip carries both a request and a drop-off time' : none }
@@ -1457,11 +1457,17 @@ async function tabEarnings(root, id, prof) {
   ]);
   if (shown.length) glance(AKB.tilesHost, shown);
   /* Worked, and no figure anywhere: said once, above everything. */
-  if (worked && k.day_money == null && k.statement_fares == null && k.revenue == null && !(e.periods || []).length && !statementCarriesMoney(S, prof, ctx)) {
+  if (worked && k.day_money == null && k.statement_fares == null && k.revenue == null && !(e.periods || []).length
+    && e.fare == null && e.statement_cash == null && !statementCarriesMoney(S, prof, ctx)) {
     root.prepend(note(`${countOf(bookingsN, 'booking')} in these dates and no money on any of them: no fare, no statement and no payout has arrived. Every amount below is missing, not zero.`));
   }
 
   drawIncome(inc.body, M);
+  /* An account on no person has no statement of ours, and Uber's own daily one
+     may still say what it earned: said here, or the page would deny it. */
+  if (F.net.na && Number(e.fare)) {
+    inc.body.append(say(`Uber\u2019s own daily statements cover ${countOf(+e.statement_days, 'day')} of these dates: ${money(e.fare)} after its commission${Number(e.statement_cash) ? `, ${money(e.statement_cash)} of it already taken in cash` : ''}.`));
+  }
   drawWhere(now.body, M);
   if (M.where && prof?.person_id != null) {
     const p = el('p', 'cap'); p.innerHTML = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'money')}">Cash position, day by day</a>`; now.body.append(p);
@@ -1519,9 +1525,9 @@ async function tabEarnings(root, id, prof) {
   const parts = uberLines((e.components || []).filter((c) => c.amount != null));
   if (!parts.lines.length || (e.components || []).every((c) => !Number(c.amount))) {
     comp.panel.remove();
-    if (bookingsN && M.rows.some((r) => r.platform === 'uber' && Number(r.riders_paid))) {
+    if ((e.components || []).length || (bookingsN && M.rows.some((r) => r.platform === 'uber' && Number(r.riders_paid)))) {
       absent.push({ label: 'What Uber\u2019s pay was made of', why: (e.components || []).length
-        ? 'Uber\u2019s report for these dates puts no amount on any of its lines' : 'Uber sends the parts once a week has closed, and no week inside these dates has one yet' });
+        ? ((e.components || []).some((c) => c.amount != null) ? 'Uber\u2019s report for these dates has AED 0.00 on every line it names' : 'Uber\u2019s report for these dates puts no amount on any of its lines') : 'Uber sends the parts once a week has closed, and no week inside these dates has one yet' });
     }
   } else {
     comp.body.innerHTML = '';
@@ -1566,7 +1572,7 @@ function drawPeriods(per, e, k, absent) {
     ...(has('cash_earnings') ? [{ label: 'Cash already taken', key: 'cash_earnings', num: true, render: (r) => amount(r, r.cash_earnings, 'the report does not split out the cash') }] : []),
     ...(has('rating') ? [{ label: 'Rider rating', key: 'rating', num: true, render: (r) => (r.rating ? Number(r.rating).toFixed(2) : '\u2014') }] : []),
   ], { sortable: true, sortId: 'periods', cards: true, cardLead: 'period_start', defaultSort: { key: 'period_start', dir: 'desc' },
-    foot: rows.length > 1 ? { platform: 'Total', trips: fmt(rows.reduce((a, r) => a + (+r.trips || 0), 0)),
+    foot: rows.length > 1 ? { platform: 'Total', trips: rows.some((r) => r.trips != null) ? fmt(rows.reduce((a, r) => a + (+r.trips || 0), 0)) : '\u2014',
       earnings: '', counted: counted.length ? `<b>${esc(money(counted.reduce((a, r) => a + Number(r.counted), 0)))}</b>` : '\u2014', _s: '' } : null }));
   per.body.append(el('p', 'cap', 'Reports can overlap, so only \u201cIn these dates\u201d is added up. It is what the platform paid after its commission, not the Net Revenue above.'));
   if (e.running_week?.days) {
@@ -1631,7 +1637,7 @@ async function tabQuality(root, id, prof) {
       : { label: 'Acceptance Rate', value: pct(k.acceptance_rate * 100), sub: 'the platform\u2019s own figure' },
     blind ? { label: 'Harsh events', na: blind }
       : { label: 'Harsh events', value: fmt(harsh.drivingN), sub: !harsh.classified && harsh.total ? 'this feed does not mark tracker faults, so some may be among them' : qy.alert_km ? `over ${fmt(qy.alert_km)} km` : 'braking, acceleration, cornering and speed' },
-    blind || !rate.measured ? { label: 'Harsh events per 100 km', na: blind || rate.title || 'nothing says how far these cars drove while the tracker was reporting' }
+    blind || !rate.measured ? { label: 'Harsh events per 100 km', na: blind || String(rate.title || '').replace(/^Not measured\. /, '') || 'nothing says how far these cars drove while the tracker was reporting' }
       : { label: 'Harsh events per 100 km', value: rate.text, sub: base == null ? 'the fleet\u2019s own rate is not known' : `fleet ${fmt(base, 1)}${times == null ? '' : times >= 1.05 ? ` \u00b7 ${fmt(times, 1)} times the fleet` : times <= 0.95 ? ` \u00b7 ${pct((1 - times) * 100)} below the fleet` : ' \u00b7 level with the fleet'}` },
   ]);
   AKB.vHost.innerHTML = '';
@@ -1757,7 +1763,6 @@ export function emptyWindowNote(prof, tab) {
      fault, and saying "no trip" about it would be a guess. */
   if (!span || span.trips == null || +span.trips > 0) return null;
   const { evTrips, lastEver, accounts } = personRecord(prof);
-  const win = windowLabel();
   const tail = EMPTY_WINDOW_TAIL[tab] ? ` ${EMPTY_WINDOW_TAIL[tab]}` : '';
   /* Never worked anywhere is a different fact from quiet in this window, and
      the reader's next step differs: widen the dates, or look at the accounts. */
@@ -1767,7 +1772,7 @@ export function emptyWindowNote(prof, tab) {
   const t = lastEver ? Date.parse(lastEver) : NaN;
   const ago = Number.isFinite(t) ? Math.floor((Date.now() - t) / 864e5) : null;
   const when = lastEver ? `The last was on ${dateStr(lastEver)}${ago != null && ago > 0 ? `, ${countOf(ago, 'day')} ago` : ''}` : 'No booking on record carries a date';
-  return `No booking of this driver falls in ${win}. ${when}${evTrips ? `, of ${countOf(evTrips, 'booking')} on record` : ''}. Choose wider dates to see the work.${tail}`;
+  return `No booking of this driver ${inDates()}. ${when}${evTrips ? `, of ${countOf(evTrips, 'booking')} on record` : ''}. Choose wider dates to see the work.${tail}`;
 }
 
 const TABS = { overview: tabOverview, activity: tabActivity, territory: renderDriverPlaces,
