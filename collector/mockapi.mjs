@@ -9799,7 +9799,10 @@ app.get('/api/airport', (req, r) => {
     const ud = apAddDays(today, -k);
     if (ud < apAddDays(from, -1) || ud > day) continue;
     for (const ap of ['OMDB', 'OMDW']) {
-      const list = AP_FIX[ap];
+      /* One day in the window whose list came in thin, as 7–9 December 2026
+         did on production (111, 90 and 77 landings against a usual 430): one
+         flight in five, so the page has a day to mark incomplete. */
+      const list = k === 12 ? AP_FIX[ap].filter((_, i) => i % 5 === 0) : AP_FIX[ap];
       coverage.push({ airport: ap, utc_day: ud, status: 'collected', landings: list.length });
       const shift = Date.parse(`${ud}T00:00:00Z`) / 1000 - AP_BASE;
       for (const f of list) {
@@ -9835,11 +9838,13 @@ app.get('/api/airport', (req, r) => {
     for (let h = 0; h < 24; h++) {
       const prev = h ? lAt(d, h - 1) : lAt(apAddDays(d, -1), 23);
       const pu = Math.floor(prev / 6);
-      if (pu) bookings.push({ d, h, platform: 'uber', pu: 'OMDB', dr: null, n: Math.ceil(pu * 0.6), done: Math.ceil(pu * 0.5), noaddr: 0 });
-      if (pu > 1) bookings.push({ d, h, platform: 'hotel', pu: 'OMDB', dr: null, n: Math.floor(pu * 0.4), done: Math.floor(pu * 0.4), noaddr: 0 });
-      bookings.push({ d, h, platform: 'bolt', pu: null, dr: 'OMDB', n: 1 + (h % 3 === 0 ? 1 : 0), done: 1, noaddr: 0 });
-      bookings.push({ d, h, platform: 'uber', pu: null, dr: h % 5 === 0 ? 'OMDW' : null, n: 18 + (h % 7), done: 15, noaddr: 0 });
-      bookings.push({ d, h, platform: 'yango', pu: null, dr: null, n: 3, done: 2, noaddr: 1 });
+      if (pu) bookings.push({ d, h, platform: 'uber', pu: 'OMDB', dr: null, n: Math.ceil(pu * 0.6), done: Math.ceil(pu * 0.5), noaddr: 0,
+        revenue: Math.ceil(pu * 0.5) * 71.5, priced: Math.ceil(pu * 0.5) });
+      if (pu > 1) bookings.push({ d, h, platform: 'hotel', pu: 'OMDB', dr: null, n: Math.floor(pu * 0.4), done: Math.floor(pu * 0.4), noaddr: 0,
+        revenue: Math.floor(pu * 0.4) * 118, priced: Math.floor(pu * 0.4) });
+      bookings.push({ d, h, platform: 'bolt', pu: null, dr: 'OMDB', n: 1 + (h % 3 === 0 ? 1 : 0), done: 1, noaddr: 0, revenue: 59, priced: 1 });
+      bookings.push({ d, h, platform: 'uber', pu: null, dr: h % 5 === 0 ? 'OMDW' : null, n: 18 + (h % 7), done: 15, noaddr: 0, revenue: 15 * 62.5, priced: 15 });
+      bookings.push({ d, h, platform: 'yango', pu: null, dr: null, n: 3, done: 2, noaddr: 1, revenue: 2 * 51, priced: 2 });
     }
   }
   const rows = (m) => [...m].map(([origin, n]) => ({ origin, n }));

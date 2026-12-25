@@ -21,14 +21,25 @@
         client configured", the chart says so, the impact says why it is not
         measured — and no 0 is printed as a landing count.
      5. The phone shell opens #airport without a script error.
+     7. The answer first (audit of 2026-12-25): the link in words, the day row
+        that prints today's estimate, the day whose list looks incomplete, the
+        money, the wait, and the time on an answer this browser already held.
 
    REVERSIONS (each made on 2026-11-16, each failed the checks named):
      · airport.js drawing the live bars without colorFor/projected → "today's
        live hours are drawn hatched" (no bar is marked projected).
      · the hours table printing `fmt(h.n)` for an absent hour (no reason) →
        "an hour the watch half-missed says why on hover".
-     · the hero tile taking `fmt(Lg.total)` with no reason when absent →
-       "no client: the hero is absent with the reason". */
+     · the landings tile taking `fmt(Lg.total)` with no reason when absent →
+       "no client: the landings are absent with the reason".
+   And on 2026-12-25, for section 7:
+     · `landings_est: null` in the route → "today's row prints the estimate";
+     · LOW_DAY_SHARE = 0 → "a day whose list looks incomplete is marked";
+     · `status.textContent = ''` in place of WAIT(days) → "a wait says what
+       it is doing";
+     · the `held` line taken out → "an answer this browser holds is drawn at
+       once, with its time";
+     · the verdict's sub left to focus.js → "what it means is on the face". */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { airportShape, addDays } from '../api/airport_routes.js';
@@ -51,7 +62,7 @@ const open = async (route, { width = 1280, theme = 'light', skin = 'arkiv', stub
     colorScheme: theme, reducedMotion: 'reduce' });
   const page = await c.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-  if (stub) await page.route('**/api/airport?*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stub) }));
+  if (stub) await page.route(/\/api\/airport(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stub) }));
   await page.goto(`${base}/?ui=${ui}&skin=${skin}#${route}`, { waitUntil: 'load' });
   if (ui === 'desktop') {
     await page.waitForFunction(() => {
@@ -85,6 +96,14 @@ const READ = () => {
     /* On the face of the page, not folded under ⓘ by focus.js. */
     shown: ['.ap-lead', '.ap-caveat'].map((q) => { const e = P('ap-impact')?.querySelector(q); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none'; }),
     impactRows: P('ap-impact') ? P('ap-impact').querySelectorAll('tbody tr').length : 0,
+    impactText: txt(P('ap-impact')),
+    dayRows: P('ap-days') ? P('ap-days').querySelectorAll('tbody tr').length : 0,
+    daysText: txt(P('ap-days')),
+    firstDay: txt(P('ap-days')?.querySelector('tbody tr')),
+    dayFoot: txt(P('ap-days')?.querySelector('tfoot')),
+    marks: P('ap-days') ? [...P('ap-days').querySelectorAll('.pill[title]')].map((e) => `${txt(e)}|${e.title}`) : [],
+    claim: txt(document.querySelector('.vdct-claim')), meaning: txt(document.querySelector('.vdct-sub')),
+    meaningShown: (() => { const e = document.querySelector('.vdct-sub'); return !!e && e.getClientRects().length > 0; })(),
     origins: P('ap-origins') ? P('ap-origins').querySelectorAll('tbody tr').length : 0,
     originsText: txt(P('ap-origins')),
     platforms: txt(P('ap-platforms')),
@@ -98,16 +117,16 @@ console.log('\n1 · yesterday at 1280, Arkiv light');
 {
   const o = await open(`airport/${yday}`);
   const x = await o.page.evaluate(READ);
-  check('00 at a glance: the landings first, with a figure', /landings at dxb/i.test(x.glance[0] || '') && /\d{3}/.test(x.glance[0] || ''), J(x.glance));
-  check('…airport pickups with their share, drop-offs, the relationship, pickups per 10 landings',
-    x.glance.length >= 5 && x.glance.some((g) => /airport pickups/i.test(g) && /%/.test(g)) && x.glance.some((g) => /r 0\.\d\d/.test(g))
-      && x.glance.some((g) => /per 10 landings/i.test(g)), J(x.glance));
+  check('00 at a glance: the airport pickups first, the landings beside them', /airport pickups/i.test(x.glance[0] || '') && x.glance.some((g) => /landings at dxb/i.test(g) && /\d{3}/.test(g)), J(x.glance));
+  check('…pickups with their share, drop-offs, the link in words with its number, and the money',
+    x.glance.length === 5 && x.glance.some((g) => /airport pickups/i.test(g) && /%/.test(g)) && x.glance.some((g) => /strong 0\.\d\d on a scale from −1 to 1/i.test(g))
+      && x.glance.some((g) => /gross revenue from airport pickups AED [\d,]+\.\d\d/i.test(g)), J(x.glance));
   check('two hour-by-hour charts, landings over pickups', x.charts >= 2, String(x.charts));
-  check('the hours table, every hour of a past day, on the OpenSky list', x.hoursRows === 24 && /OpenSky list/.test(x.hoursText), `${x.hoursRows}`);
-  check('the impact: a lead line with the lag, r and pickups per 10 landings', /later|same hour/.test(x.lead) && /r 0\.\d\d/.test(x.lead) && /per 10 landings/i.test(x.lead), x.lead);
-  check('…the caveat that correlation is not causation, its reasoning on hover', /not causation/i.test(x.caveat) && /time of day/.test(x.caveatFull), x.caveat);
+  check('the hours table, every hour of a past day, all final', x.hoursRows === 24 && (x.hoursText.match(/:00Final/g) || x.hoursText.match(/Final\d/g) || []).length >= 20, `${x.hoursRows}`);
+  check('the impact: a lead line with the closest hour, and pickups per 10 landings in the table', /after the landings|same hour/.test(x.lead) && !/\br 0/.test(x.lead) && /per 10 landings/i.test(x.impactText), x.lead);
+  check('…the caveat that one does not cause the other, its reasoning on hover', /does not mean one causes/i.test(x.caveat) && /time of day/.test(x.caveatFull), x.caveat);
   check('…both on the face of the page, not folded under ⓘ', x.shown.every(Boolean), J(x.shown));
-  check('…four lags and the days of the window', x.impactRows >= 4 + 7, String(x.impactRows));
+  check('…four lags and the days of the window', x.impactRows === 4 && x.dayRows === 28, `${x.impactRows}/${x.dayRows}`);
   check('the origins, named, with the unknown counted apart', x.origins >= 5 && /have no origin/.test(x.originsText), x.originsText.slice(0, 120));
   check('the platforms, with the address rule printed', /Airport Rd/.test(x.platforms) && /uber/i.test(x.platforms));
   check('† names coverage, passengers, today’s estimates and the address rule', x.absence.length === 4
@@ -126,7 +145,7 @@ for (const [label, opts] of [['390 light', { width: 390 }], ['390 dark', { width
   const o = await open(`airport/${yday}`, opts);
   const x = await o.page.evaluate(READ);
   check(`${label}: drawn (charts, hours, impact), no horizontal overflow, nothing thrown`,
-    x.charts >= 2 && x.hoursRows === 24 && /not causation/i.test(x.caveat) && x.overflow <= 0 && !o.errs.length,
+    x.charts >= 2 && x.hoursRows === 24 && /does not mean one causes/i.test(x.caveat) && x.overflow <= 0 && !o.errs.length,
     J({ charts: x.charts, rows: x.hoursRows, overflow: x.overflow, errs: o.errs }));
   await o.page.screenshot({ path: `${process.env.SHOT_DIR || '/tmp'}/airport-${label.replace(/\s+/g, '-')}.png`, fullPage: true }).catch(() => {});
   await o.c.close();
@@ -148,10 +167,11 @@ console.log('\n3 · today at a fixed clock (14:30 Dubai): live estimates, labell
     runs: { live: { status: 'ok', finished_at: '2026-11-16T10:30:00Z' } } });
   const o = await open(`airport/${D}`, { stub: fixed });
   const x = await o.page.evaluate(READ);
-  check('today’s live hours wear “live estimate” in the hours table', /live estimate/.test(x.hoursText), x.hoursText.slice(0, 160));
-  check('today’s live hours are drawn hatched (marked projected)', x.projected > 0 && /live estimates/.test(x.chartText), `${x.projected}`);
+  check('today’s live hours read “Estimated” in the hours table', (x.hoursText.match(/Estimated/g) || []).length >= 10, x.hoursText.slice(0, 160));
+  check('today’s live hours are drawn hatched (marked projected)', x.projected > 0 && /Estimated \(est\.\)/.test(x.chartText), `${x.projected}`);
   check('an hour the watch half-missed says why on hover', x.absentTitles.some((t) => /9 of 30 polls/.test(t) && /not published yet/.test(t)), J(x.absentTitles));
-  check('the hero says how many hours are measured so far', /so far/.test(x.glance[0] || '') && /live estimate/.test(x.glance[0] || ''), x.glance[0]);
+  const seen = x.glance.find((g) => /landings at/i.test(g)) || '';
+  check('the landings tile says it is an estimate and how many hours are measured', /\(est\.\)/.test(seen) && /14 of 15 hours measured/.test(seen), seen);
   check('the impact is not measured, and says why', /^Not measured/.test(x.lead) && /only 0 of these 28 days/.test(x.lead), x.lead);
   check('nothing thrown', !o.errs.length, o.errs.join(' | '));
   await o.c.close();
@@ -165,10 +185,11 @@ console.log('\n4 · no client, nothing collected');
     runs: { arrivals: { status: 'error', error: NO, finished_at: '2026-11-16T10:00:00Z' }, live: { status: 'error', error: NO } } });
   const o = await open('airport/2026-11-10', { stub: none });
   const x = await o.page.evaluate(READ);
-  check('no client: the hero is absent with the reason, and no count', /no hour of this day has a landing figure/i.test(x.glance[0] || '')
-    && /no OpenSky client configured/.test(x.glance[0] || '') && !/\d/.test((x.glance[0] || '').split(':')[0]), x.glance[0]);
+  const none0 = x.glance.find((g) => /landings at/i.test(g)) || '';
+  check('no client: the landings are absent with the reason, and no count', /no hour of this day has a landing figure/i.test(none0)
+    && /no OpenSky client configured/.test(none0) && !/\d/.test(none0.split(':')[0]), none0);
   check('…the landings chart says so instead of drawing zeros', /no OpenSky client configured/.test(x.chartText), x.chartText.slice(0, 200));
-  check('…every hour in the table is “not measured”, with the reason on hover', x.hoursRows === 24 && x.absentTitles.filter((t) => /no OpenSky client configured/.test(t)).length >= 24,
+  check('…every hour in the table is “Not measured”, with the reason on hover', x.hoursRows === 24 && x.absentTitles.filter((t) => /no OpenSky client configured/.test(t)).length >= 24,
     String(x.absentTitles.length));
   check('…and the impact says why it is not measured', /^Not measured/.test(x.lead), x.lead);
   check('nothing thrown', !o.errs.length, o.errs.join(' | '));
@@ -196,7 +217,8 @@ console.log('\n5 · whose bookings, how strong, and reasons as written');
   const x = await o.page.evaluate(READ);
   const headCap = await o.page.evaluate(() => document.querySelector('[data-panel="ap-head"] p.cap')?.textContent || '');
   check('a one-fleet answer says whose bookings it counts, and never “both fleets”', /Egari/.test(headCap) && !/both fleets/i.test(headCap), headCap);
-  check('a weak r is not called a relationship: “weakly follow”, never a bare “follow”', /^Pickups weakly follow landings in the same hour/.test(x.lead), x.lead);
+  check('a very weak link is not called a relationship, and says what to do', /^Pickups hardly follow the landings\. Closest in the same hour/.test(x.lead)
+    && /do not predict our airport pickups/i.test(x.meaning) && x.glance.some((g) => /very weak 0\.12/i.test(g)), `${x.lead} | ${x.meaning}`);
   check('nothing thrown', !o.errs.length, o.errs.join(' | '));
   await o.c.close();
   const both = await open(`airport/${yday}`);
@@ -225,6 +247,47 @@ console.log('\n6 · the phone shell');
   const o = await open(`airport/${yday}`, { ui: 'phone', width: 390 });
   check('the phone shell opens #airport without a script error', !o.errs.length, o.errs.join(' | '));
   await o.c.close();
+}
+
+console.log('\n7 · the answer first, one day one count, the money and the wait');
+{
+  const o = await open(`airport/${dubaiToday}`);
+  const x = await o.page.evaluate(READ);
+  check('the first line answers the page: pickups, their share, and the landings', /airport pickups?, [\d.]+% of [\d,]+ bookings, against about [\d,]+ landings at DXB/.test(x.claim), x.claim);
+  check('…and what it means is on the face, not under ⓘ', x.meaningShown && x.meaning.length > 30, x.meaning);
+  const tile = (x.glance.find((g) => /landings at/i.test(g)) || '').match(/([\d,]+) \(est\.\)/)?.[1];
+  check('today’s row prints the estimate the tile prints, never a dash', !!tile && x.firstDay.includes(`${tile} (est.)`), `${tile} | ${x.firstDay}`);
+  check('a day whose list looks incomplete is marked with the reason, and named as left out',
+    x.marks.some((m) => /^incomplete\|/.test(m) && /usual day/.test(m) && /left out of the comparison/.test(m)) && /Landings incomplete:/.test(x.daysText), J(x.marks));
+  check('the days carry a total row and the pickups’ Gross Revenue', /28 days/.test(x.dayFoot) && /complete days/.test(x.dayFoot) && /AED/.test(x.dayFoot), x.dayFoot);
+  check('what an airport trip is worth, against the fleet’s', /Revenue per airport trip: AED [\d.]+ over these 28 days, against AED [\d.]+/.test(x.daysText), x.daysText.slice(0, 200));
+  check('no statistics notation on the page', !/Correlation \(r\)|\br 0\.\d|Hours compared/.test(x.view), '');
+  await o.c.close();
+
+  /* The wait, and the last answer of the visit. The answer is held back by
+     the test, so what the page says meanwhile can be read. */
+  const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', timezoneId: 'Asia/Dubai', reducedMotion: 'reduce' });
+  const page = await c.newPage();
+  let hold = true; const held = [];
+  await page.route(/\/api\/airport(\?|$)/, async (r) => { if (hold) held.push(r); else await r.continue(); });
+  await page.goto(`${base}/?ui=desktop#airport`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-panel="ap-head"] [role="status"]', { state: 'attached' });
+  await page.waitForTimeout(300);
+  const wait = await page.evaluate(() => document.querySelector('[data-panel="ap-head"] [role="status"]').textContent);
+  check('a wait says what it is doing and how long it can take', /Comparing 28 days of landings/.test(wait) && /up to a minute/.test(wait), wait);
+  check('…and the default view is asked for at the address the server keeps ready', /\/api\/airport$/.test(new URL(held[0]?.request().url() || 'http://x/none').pathname + new URL(held[0]?.request().url() || 'http://x/none').search), held[0]?.request().url());
+  hold = false; for (const r of held.splice(0)) await r.continue();
+  await page.waitForSelector('[data-panel="ap-days"] tbody tr');
+  await page.evaluate(() => { location.hash = '#causes'; });
+  await page.waitForTimeout(400);
+  hold = true;
+  await page.evaluate(() => { location.hash = '#airport'; });
+  await page.waitForTimeout(700);
+  const again = await page.evaluate(() => ({ rows: document.querySelectorAll('[data-panel="ap-days"] tbody tr').length,
+    said: document.querySelector('[data-panel="ap-head"] [role="status"]')?.textContent || '' }));
+  check('an answer this browser holds is drawn at once, with its time', again.rows === 28 && /^Figures of \d/.test(again.said), J(again));
+  hold = false; for (const r of held.splice(0)) await r.continue().catch(() => {});
+  await c.close();
 }
 
 await browser.close();

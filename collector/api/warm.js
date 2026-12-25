@@ -116,6 +116,11 @@ const BARE_PATHS = [
      reported as "blank-page — no kpi, table, chart or panel", because the page
      gave up before the answer arrived. */
   '/api/reconcile',
+  /* Airport's default view: today, DXB, 28 days, which api/airport_routes.js
+     takes as its own defaults and api/public/airport.js therefore asks for
+     bare. 45 s cold when the audit opened it on 2026-12-25; the page asks
+     again by name if this answer is about another day. */
+  '/api/airport',
 ];
 
 // The windows the UI opens with. 30 is the default; 7 and 90 are one click away.
