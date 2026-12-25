@@ -213,7 +213,7 @@ console.log('\nThe day page: each unbooked journey says what a person can act on
   await p.page.waitForTimeout(900);            // the focus pass's debounce, so its marks are on
   const rows = await p.page.evaluate(() => [...document.querySelectorAll('.dday-job.dday-unb')].map((j) => {
     const when = j.querySelector('.dday-when').getBoundingClientRect(), row = j.getBoundingClientRect();
-    const forgone = [...j.querySelectorAll('.dday-facts span')].find((s) => /fares forgone/.test(s.textContent));
+    const forgone = [...j.querySelectorAll('.dday-facts span')].find((s) => /est\. lost revenue/.test(s.textContent));
     return {
       s: Number(j.dataset.s), text: j.textContent.replace(/\s+/g, ' '),
       facts: [...j.querySelectorAll('.dday-facts')].map((f) => ({ seen: f.checkVisibility(), text: f.textContent.replace(/\s+/g, ' ').trim() })),
@@ -232,13 +232,13 @@ console.log('\nThe day page: each unbooked journey says what a person can act on
   check('two unbooked rows on the day, at 10:00 and 15:00', rows.length === 2 && b.s === 600 && c.s === 900, JSON.stringify(rows.map((r) => r.s)));
   check('ride B: "2 aboard by seat count", "nearest booking 1h 35m away · Uber" — a booking that ran, said as nothing more',
     /\b2 aboard by seat count/.test(b.text) && /nearest booking 1h 35m away · Uber/.test(b.text) && !/never ran/.test(b.text), b.text);
-  check('…the money names its basis in words — "AED 42.75 fares forgone at this day’s AED 4.5/km", the rate as the route states it — and in full as its title',
-    /AED 42\.75 fares forgone at this day’s AED 4\.5\/km/.test(b.text) && b.forgoneTitle === RATE_BASIS, `${b.forgoneTitle} · ${b.text}`);
+  check('…the money names its basis in words — "AED 42.75 est. lost revenue at this day’s AED 4.5/km", the rate as the route states it — and in full as its title',
+    /AED 42\.75 est\. lost revenue at this day’s AED 4\.5\/km/.test(b.text) && b.forgoneTitle === RATE_BASIS, `${b.forgoneTitle} · ${b.text}`);
   check('…and the rung it rests on, beside the pill', /named beside it/i.test(b.facts[1]?.text || '')
     && /named by one reading, one of several by the other/.test(b.facts[1]?.text || ''), JSON.stringify(b.facts));
   check('ride C (CABMAN, no rate that day, no booking near it): each absent WITH its reason, and no zero stands in',
     /aboard not counted — CABMAN DT gives no seat count/.test(c.text)
-      && /fares forgone not valued — no booking that day carries both a fare and a distance/.test(c.text)
+      && /lost revenue not estimated: no booking that day carries both a fare and a distance/.test(c.text)
       && /no booking on Bolt, Hotel, Uber, Yango touched this car near it/.test(c.text)
       && !/AED 0\b/.test(c.text) && !/\b0 aboard/.test(c.text), c.text);
   check('…and a candidate carries the pill alone, no rung that names them', /one of several/i.test(c.facts[1]?.text || '') && !/\bby (the|time|day-custody)\b/.test(c.facts[1]?.text || ''), JSON.stringify(c.facts));

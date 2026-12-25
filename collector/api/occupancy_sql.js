@@ -97,6 +97,17 @@ export const occCountsOnce = (o) => `NOT EXISTS (
                                      ELSE ${o}.started_at - interval '9 hours' END
        AND coalesce(r_once.ended_at, r_once.started_at) >= ${o}.started_at)`;
 
+/* Every provider that recorded the ride a row stands for, itself included:
+   the same overlap and the same verdict as occCountsOnce, so a list that shows
+   each ride once can still name every record behind it. */
+export const occSeenBy = (o) => `(SELECT array_agg(DISTINCT r_seen.source ORDER BY r_seen.source) FROM occupancy_segment r_seen
+     WHERE r_seen.plate = ${o}.plate AND r_seen.verdict IS NOT DISTINCT FROM ${o}.verdict
+       AND r_seen.started_at <= coalesce(${o}.ended_at, ${o}.started_at)
+       AND r_seen.started_at >= CASE WHEN ${o}.verdict = 'sensor_suspect'
+                                     THEN '-infinity'::timestamptz
+                                     ELSE ${o}.started_at - interval '9 hours' END
+       AND coalesce(r_seen.ended_at, r_seen.started_at) >= ${o}.started_at)`;
+
 export const OCC_DEDUPE_RULE = 'Combined figures count a ride once. Where segments from '
   + 'different providers on the same car overlap in time and reached the same verdict, they '
   + 'are one ride: it is counted once, by the first of them in the order FMS trip seat count, '

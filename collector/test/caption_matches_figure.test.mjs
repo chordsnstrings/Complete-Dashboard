@@ -186,51 +186,36 @@ const tiles = async () => {
   return JSON.parse(prev);
 };
 
-/* ── 1. #unauthorized says one thing about `partial`, and it is the dictionary's ── */
+/* ── 1. #unauthorized says one thing about `partial`, and it is the dictionary's ──
+   The page was rewritten on 2026-12-25 (Stage 4): the 71 stood in the headline
+   AND in a tile, which is how they came to disagree. They are one line of the
+   statement now, and the rule is the same: the words beside the 71 are the
+   dictionary's (api/public/unauthorized_words.js VERDICT.partial), with the
+   kilometres under them, and never "a booking covers part of it". */
 console.log('\n#unauthorized describes its 71 partials the way the verdict dictionary does');
-await open('#unauthorized',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Inconclusive/.test(l.textContent)));
+await open('#unauthorized', () => !!document.querySelector('[data-panel="un-statement"] table.stmt'));
 const unTiles = await tiles();
-const headline = await page.evaluate(() =>
-  (document.querySelector('.vdct .vdct-sub')?.textContent || '').replace(/\s+/g, ' ').trim());
-
-check('the headline mentions the 71 partials at all', /71/.test(headline), headline.slice(0, 300));
-check('it no longer calls them partial MATCHES',
-  !/partial match/i.test(headline), headline.slice(0, 400));
-check('…nor claims a booking covered part of the movement',
-  !/booking covers some of the movement/i.test(headline), headline.slice(0, 400));
-check('it names the reason the dictionary and the reconciler both give',
-  /telemetry gap fall|gap fall inside the interval/i.test(headline)
-  && /cannot claim to have observed the whole/i.test(headline), headline.slice(0, 400));
-check('…and says outright that no booking was compared against them',
-  /no booking was compared against them/i.test(headline), headline.slice(0, 400));
-check('it states their km beside the 154 the headline gives',
-  /2,227 km/.test(headline) && /against the 154 above/.test(headline), headline.slice(0, 400));
-
-const inconclusive = unTiles.find((k) => k.label === 'Inconclusive');
-check('the KPI tile still carries the same 71', inconclusive && inconclusive.value === '71',
-  JSON.stringify(inconclusive));
-check('…and the two now agree rather than contradicting each other',
-  /telemetry/i.test(headline) && /telemetry/i.test(inconclusive?.sub || ''),
-  `tile "${inconclusive?.sub}"`);
+const lines = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-statement"] table.stmt tr')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+const partial = lines.filter((l) => /(^|\D)71(\D|$)/.test(l));
+const wholePage = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('the 71 partials are on the page once, as one line of the statement', partial.length === 1 && /^Less: Not judged: gap in tracker data/.test(partial[0]), JSON.stringify(lines));
+check('nowhere are they called partial MATCHES', !/partial match/i.test(wholePage));
+check('…nor does anything claim a booking covered part of the movement', !/booking covers some of the movement/i.test(wholePage));
+check('the line gives the reason the dictionary and the reconciler both give', /tracker went quiet during the journey, so part of it was not seen/.test(partial[0] || ''), partial[0]);
+check('…and says outright that they are not judged, rather than that a booking was compared', /Not judged/.test(partial[0] || '') && !/booking/i.test(partial[0] || ''), partial[0]);
+check('it states their km, beside the 154 of the unauthorized trips', /2,227 km/.test(partial[0] || '') && unTiles.some((k) => k.value === '154 km'), JSON.stringify([partial, unTiles]));
+check('no tile repeats them, so nothing can contradict the line', !unTiles.some((k) => /(^|\D)71(\D|$)/.test(`${k.value} ${k.sub}`)), JSON.stringify(unTiles));
 
 /* ── 2. the sensor tile counts the fault it can see AND the one it cannot ── */
-console.log('\n…and the seat-pad tile names the dead pads its own table is flagging');
-const suspect = unTiles.find((k) => /stuck/.test(k.value) || k.label === 'Sensor suspect'
-  || /pad/i.test(k.label));
-check('there is a seat-pad tile', !!suspect, unTiles.map((k) => k.label).join(' | '));
-check('it no longer reads a bare 0 under "likely hardware"',
-  !(suspect?.value === '0' && /likely hardware/i.test(suspect?.sub || '')),
-  `${suspect?.value} — ${suspect?.sub}`);
-check('it carries the stuck-segment count, which is 0 in this window',
-  /(^|\D)0(\D|$)/.test(suspect?.value || ''), `value "${suspect?.value}"`);
-check(`…and the ${DEAD_PADS} dead pads beside it`,
-  new RegExp(`(^|\\D)${DEAD_PADS}(\\D|$)`).test(suspect?.value || ''), `value "${suspect?.value}"`);
-check('…and explains why a dead pad can never raise the stuck count',
-  /never (fires|reported)/i.test(suspect?.sub || '') && /no interval to exclude/i.test(suspect?.sub || ''),
-  `sub "${suspect?.sub}"`);
-const flaggedRows = await page.evaluate(() => [...document.querySelectorAll('table tbody tr')]
-  .filter((tr) => /never triggers/i.test(tr.textContent)).length);
+console.log('\n…and the seat-sensor tile names the dead sensors its own table is flagging');
+const suspect = unTiles.find((k) => k.label === 'Seat sensor faults');
+check('there is a seat-sensor tile', !!suspect, unTiles.map((k) => k.label).join(' | '));
+check('it does not read 0 over a table of dead sensors', suspect?.value === String(DEAD_PADS), `${suspect?.value}: ${suspect?.sub}`);
+check('the two faults are told apart: always "passenger", and never',
+  new RegExp(`(^|\\D)0 sensors that say “passenger” almost always, ${DEAD_PADS} that never do`).test(suspect?.sub || ''), `sub "${suspect?.sub}"`);
+check('…and it says where they are listed', /See Seat sensor health below/.test(suspect?.sub || ''), `sub "${suspect?.sub}"`);
+const flaggedRows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-health"] table tbody tr')]
+  .filter((tr) => /never says “passenger”/i.test(tr.textContent)).length);
 check('…and that count is the one the table below actually flags',
   flaggedRows === DEAD_PADS, `table flags ${flaggedRows}, tile says ${DEAD_PADS}`);
 

@@ -191,14 +191,14 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const sum = { totals: { segments: 16881, unauthorized: 699, unauth_km: 10591, needs_a_human: 221, unverifiable: 106 }, value: { forgone_aed: 48612.69 } };
   const r = run('unauthorized', { sum, vehicles: 83, stuck: 12, dead: 9 });
   check('#unauthorized: journeys with no booking, km, revenue forgone',
-    r.text === '699 of 16,881 journeys examined this month had no booking behind them: 10,591 km, AED 48,612.69 revenue forgone.', r.text);
+    r.text === '699 of 16,881 journeys examined this month had no booking behind them: 10,591 km, an estimated AED 48,612.69 of lost revenue.', r.text);
   check('…acts: the unverifiable journeys (the list of exactly those), the ranked cars, the seat sensors',
-    r.acts.length === 3 && /^106 journeys could not be verified/.test(r.acts[0].text) && r.acts[0].href === '#segments/verdict/unverifiable'
-      && r.acts[2].to === 'Seat-sensor health', J(r.acts));
+    r.acts.length === 3 && /^106 journeys could not be compared with every booking; each says why/.test(r.acts[0].text) && r.acts[0].href === '#segments/verdict/unverifiable'
+      && r.acts[2].to === 'Seat sensor health', J(r.acts));
   const nov = run('unauthorized', { sum: { totals: { segments: 10, unauthorized: 3, unauth_km: 20 }, value: { forgone_aed: null, basis: 'No fare rate is set.' } } });
   check('…no rate → revenue forgone named as not valued, with the server’s reason — never AED 0.00',
-    /revenue forgone is not valued: No fare rate is set\.$/.test(nov.text) && !/AED 0\.00/.test(nov.text), nov.text);
-  check('#unauthorized: no journey examined → absent', /No telematics journey was examined this month/.test(run('unauthorized', { sum: { totals: { segments: 0 } } }).absent || ''));
+    /lost revenue is not estimated: No fare rate is set\.$/.test(nov.text) && !/AED 0\.00/.test(nov.text), nov.text);
+  check('#unauthorized: no journey examined → absent', /No seat sensor recorded a journey this month/.test(run('unauthorized', { sum: { totals: { segments: 0 } } }).absent || ''));
   check('#unauthorized: no summary → absent', run('unauthorized', {}).absent === 'The unauthorized-trip summary did not load.');
 }
 
@@ -600,17 +600,17 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   const hidden = run('unauthorized', { sum: { totals: { segments: 10, unauthorized: 3, unauth_km: 20 },
     value: { forgone_aed: null, aed_per_km: null, basis: null }, _withheld: { REV: '' } } });
   check('#unauthorized, revenue withheld: "not shown to your role" — not the server’s no-rate reason borrowed as a fallback',
-    /; revenue forgone is not shown to your role\.$/.test(hidden.text) && !/no rate/.test(hidden.text), hidden.text);
+    /; the estimated lost revenue is not shown to your role\.$/.test(hidden.text) && !/no rate/.test(hidden.text), hidden.text);
   check('#unauthorized: a summary with no `segments` count is not "no journey was examined"',
     /does not say how many journeys were examined/.test(run('unauthorized', { sum: { totals: { unauthorized: 23 } } }).absent || ''));
   check('…nor one with no `unauthorized` count "none found without a booking"',
     /does not say how many journeys had no booking/.test(run('unauthorized', { sum: { totals: { segments: 50 } } }).absent || ''));
   check('…one waiting journey "waits"', /; 1 still waits on a person\.$/.test(run('unauthorized', { sum: { totals: { segments: 9, unauthorized: 0, needs_a_human: 1 } } }).text || ''));
-  /* sensor_suspect counts occupancy READINGS, the dead count SENSORS: the
-     page's tile captions the two units; the action must name them. */
-  const seat = run('unauthorized', { sum: { totals: { segments: 9, unauthorized: 1 } }, stuck: 23, dead: 1 }).acts.find((a) => a.to === 'Seat-sensor health');
-  check('#unauthorized: the seat action names its two units — readings stuck on, sensors that never read — never "23 stuck" as sensors',
-    seat?.text === '23 seat readings excluded as stuck on, 1 seat sensor that never reads a passenger — every count on this page leans on them', seat?.text);
+  /* Both counts are SENSORS now (2026-12-25): one kind nearly always reads a
+     passenger, the other never does. */
+  const seat = run('unauthorized', { sum: { totals: { segments: 9, unauthorized: 1 } }, stuck: 23, dead: 1 }).acts.find((a) => a.to === 'Seat sensor health');
+  check('#unauthorized: the seat action names both faults in words',
+    seat?.text === '23 seat sensors almost always say “passenger” and 1 never does; every count on this page depends on them', seat?.text);
 
   /* #payouts: the comparison failed, so nothing is checked — and the first
      version printed "Nothing to act on: every transfer is checked" under it. */

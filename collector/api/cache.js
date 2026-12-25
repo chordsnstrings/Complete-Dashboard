@@ -83,7 +83,12 @@ export const VERSION_SQL =
              category moves nothing. */
           (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
                   (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
-                    WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i`;
+                    WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i,
+          /* u: a decision about an unauthorized trip moves the recovered trips
+             on the Income Statement without an entry in the ledger — choosing
+             the trip or the booking lets its money count, or stops it. Every
+             decision writes one history line, and none is ever removed. */
+          (SELECT coalesce(max(id), 0)::text FROM unbooked_case_event) AS u`;
 
 /* Bounded by bytes, not by entry count.
    400 entries was the first guess and it was wrong in both directions: the
@@ -161,6 +166,9 @@ export const NEVER = ['/api/costs/', '/api/auth/', '/api/access/', '/api/fleets'
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the unauthorized trips people decide about (api/unbooked_routes.js):
+     every page of them is read again straight after a save. */
+  '/api/unbooked/',
   /* …and PowerDrive's wallets (api/charging_routes.js, 2026-11-03), whose
      "Wallets to confirm" queue is answered by a click on the Charging page —
      the same failure, a confirmed pair redrawn as still waiting. The four
@@ -414,10 +422,10 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
     try {
       const { rows } = await pool.query(VERSION_SQL);
       const iso = (v) => (v?.toISOString ? v.toISOString() : String(v ?? '-'));
-      /* Every input, d and i included: d was read and never used until
+      /* Every input, d, i and u included: d was read and never used until
          2026-12-25, so a salary typed on Monthly payroll left the Income
          Statement on its old answer until the next collection run. */
-      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}|${rows[0]?.d ?? '-'}|${rows[0]?.i ?? '-'}`;
+      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}|${rows[0]?.d ?? '-'}|${rows[0]?.i ?? '-'}|${rows[0]?.u ?? '-'}`;
     } catch {
       /* If we cannot tell whether the data moved, assume it did. Serving a
          known-good answer would be faster and might be wrong, and no cache is

@@ -145,8 +145,7 @@ check('the remainder is named rather than dropped',
   check('the desktop tile leads with the count too, so the two shells agree',
     /label: 'Trips Completed',[^\n]*value: fmt\(k\.completed_trips\)/.test(readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8')));
   check('…and carries the same split',
-    /cancelled_by_rider/.test(desk) && /cancelled_by_driver/.test(desk)
-      && /declined_offers/.test(desk));
+    ['cancelled_by_rider', 'cancelled_by_driver', 'declined_offers'].every((f) => strip('api/public/overview.js').includes(f)));
 }
 
 /* ── the mock must be able to produce the shape the endpoint produces ───── */

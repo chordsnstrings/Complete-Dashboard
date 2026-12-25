@@ -37,13 +37,12 @@ export const DRIVER_TABS = [
      record. It sits at the end because it is read after the record, against
      the record.
 
-     Labelled "Unexplained trips" and not "Unauthorized": api/public/app.js
-     setHeader() prints `${tab.label} — every platform this person works on,
-     combined` as the page subtitle, and a label of "Unauthorized" makes that
-     sentence read as a verdict on the PERSON rather than on the journeys. The
-     journeys are unexplained; nobody on this page has been found to have done
-     anything. */
-  { id: 'unauthorized', label: 'Unexplained trips', ic: '◌' },
+     Labelled "Unauthorized trips", the operator's own name for them and the
+     one name on every page (the audit of 2026-12-24 found "Unexplained trips"
+     here, "Unauthorized trips" in the menu and "who drove" on the phone). The
+     name is about the journeys and never about the person, so the page says in
+     its first line that a link is a rule and not proof. */
+  { id: 'unauthorized', label: 'Unauthorized trips', ic: '◌' },
 ];
 
 /* The Garage page's own tabs (garage.js). */

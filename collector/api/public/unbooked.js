@@ -3,7 +3,7 @@
    The operator, 2026-10-14: "unauthorized trips should show on activity tab
    and daily pages". /api/driver/unauthorized already answers which unbooked
    journeys a person is named beside and which they are one of several
-   candidates for (api/unauthorized_routes.js); the Unexplained trips tab lists
+   candidates for (api/unauthorized_routes.js); the Unauthorized trips tab lists
    them. This turns that answer into marks the Activity tab and the day page
    can lay on the same clock as the person's jobs.
 
@@ -70,7 +70,7 @@ export const clockOf = (ms) => dubaiClock(new Date(ms)).hhmm;
    its time and distance are that reading's. Every other reading is attached
    to the counted one on the same car it overlaps most, and only lends the
    ride its strength: a ride is NAMED if any reading of it names this person.
-   Built this way the rides here are the rides the Unexplained trips tab
+   Built this way the rides here are the rides the Unauthorized trips tab
    counts, and a ride its readings disagree about is said, not resolved. */
 export function ridesOf(res) {
   if (!readable(res)) return null;

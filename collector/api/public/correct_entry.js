@@ -15,7 +15,7 @@ import { submitEntry, recorders, defaultRecorder, recorderLabel, aed } from './d
 /** May this register line be corrected? An entry that counts, that nobody has
     corrected, and that is not itself a correction. */
 export const canCorrect = (l) => Boolean(l && l.ledger && l.entry_id && !l.verification
-  && l.reverses_id == null && l.corrected_by == null);
+  && l.reverses_id == null && l.corrected_by == null && l.book !== 'unbooked');
 
 /** What a corrected entry, or the entry that corrects one, says beside itself. */
 export const correctionMark = (l) => (l?.corrected_by != null

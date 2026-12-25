@@ -23,6 +23,7 @@ export const T = Object.freeze({
   NET_REVENUE_ALL: 'Net Revenue, all drivers',
   INVESTOR_REVENUE: 'Investor drivers’ revenue',
   INVESTOR_FEES: 'Investor fees',
+  RECOVERED_TRIPS: 'Recovered trips',
   COST_OF_REVENUE: 'Cost of Revenue',
   CHARGING_COST: 'Charging cost',
   DRIVER_PAY: 'Driver pay',
@@ -61,6 +62,8 @@ export const T = Object.freeze({
   // ── rates ─────────────────────────────────────────────────────────────
   REVENUE_PER_TRIP: 'Revenue per Trip',
   REVENUE_PER_KM: 'Revenue per km',
+  // ── unauthorized trips ────────────────────────────────────────────────
+  LOST_REVENUE: 'Estimated lost revenue',
 });
 
 export const DEF = Object.freeze({
@@ -74,20 +77,21 @@ export const DEF = Object.freeze({
   [T.NET_REVENUE_ALL]: 'Net Revenue from every driver’s trips, investor drivers included.',
   [T.INVESTOR_REVENUE]: 'Net Revenue from the trips of investor drivers. They keep it, so it is not the company’s.',
   [T.INVESTOR_FEES]: 'The fixed amount each investor driver owes the company for these dates, paid or not.',
+  [T.RECOVERED_TRIPS]: 'Money received for unauthorized trips, in the month it arrived. No platform took a commission.',
   [T.COST_OF_REVENUE]: 'The direct cost of running the trips that FleetMirror holds: charging, driver pay, Salik the fleet pays.',
   [T.CHARGING_COST]: 'PowerDrive charging sessions, including the VAT paid on them (it goes to the government and is not reclaimed).',
   [T.DRIVER_PAY]: 'What the drivers were paid: one total a fleet and month, or one entry a driver on Monthly payroll. Never the two added.',
   [T.SALIK_PAID]: 'Salik tolls the fleet itself pays: the crossings on its statements, or one total a fleet and month.',
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',
-  [T.GROSS_PROFIT]: 'Net Revenue less Cost of Revenue.',
-  [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue.',
+  [T.GROSS_PROFIT]: 'Net Revenue and Recovered trips, less Cost of Revenue.',
+  [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue and Recovered trips.',
   [T.OPERATING_COSTS]: 'What the company spends beyond running the trips: cars, drivers’ papers, card and bank fees, the office. Every cost with its VAT.',
   [T.CAR_COSTS]: 'Insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
   [T.EMPLOYMENT_COSTS]: 'Visas, permits, medical insurance, housing and training: what a driver costs besides pay.',
   [T.FEE_COSTS]: 'What the bank keeps on card payments, from its own daily report, and its other charges.',
   [T.OFFICE_COSTS]: 'Rent, office staff, telephone, software and the rest of the office.',
   [T.OPERATING_PROFIT]: 'Gross Profit less Operating Costs. Shown once every line is in and the month is closed.',
-  [T.OPERATING_MARGIN]: 'Operating Profit as a share of Net Revenue.',
+  [T.OPERATING_MARGIN]: 'Operating Profit as a share of Net Revenue and Recovered trips.',
   [T.CASH_DRIVERS]: 'Cash fares drivers took, less what they handed in and what was paid by card.',
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
@@ -105,6 +109,7 @@ export const DEF = Object.freeze({
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
   [T.REVENUE_PER_TRIP]: 'Gross Revenue divided by the bookings that carry a fare.',
   [T.REVENUE_PER_KM]: 'Gross Revenue divided by the kilometers of the trips that report both a fare and a distance.',
+  [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
 });
 
 /* THE ONE SENTENCE ABOUT THE BANK. FleetMirror has no bank feed, so no page

@@ -63,11 +63,14 @@ const ins = (o) => {
            VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})`, keys.map((k) => row[k])];
 };
 
-/* ── the registry seeded, and seeded into four books ─────────────────────── */
+/* ── the registry seeded, and seeded into its books ─────────────────────── */
 const books = (await db.query(
   `SELECT book, count(*)::int n FROM ledger_type GROUP BY book ORDER BY book`)).rows;
-check('the type registry seeded into exactly the four books',
-  books.map((b) => b.book).join(',') === 'advance,cash,deduction,pay', JSON.stringify(books));
+/* The fifth book (sql/schema_v161.sql) holds money received for unauthorized
+   trips. It is a book of its own so that no balance reads it: the four below
+   are what a driver owes or is owed. */
+check('the type registry seeded into exactly the four balances, and recovered trips apart',
+  books.map((b) => b.book).join(',') === 'advance,cash,deduction,pay,unbooked', JSON.stringify(books));
 const [{ n: nTypes }] = (await db.query(`SELECT count(*)::int n FROM ledger_type`)).rows;
 check('every seeded type carries a note a human can read',
   (await db.query(`SELECT count(*)::int n FROM ledger_type WHERE btrim(note) = ''`)).rows[0].n === 0,
@@ -82,7 +85,7 @@ check('every seeded type carries a note a human can read',
 const noProof = (await db.query(
   `SELECT code FROM ledger_type WHERE NOT needs_proof AND code NOT LIKE 'correction%' ORDER BY code`)).rows.map((r) => r.code);
 check('only the types that CANNOT have a receipt are exempt from one',
-  noProof.join(',') === 'cash_opening,commission,deduction_waived,incentive,opening_balance,salary,salik,writeoff',
+  noProof.join(',') === 'cash_opening,commission,deduction_waived,incentive,opening_balance,salary,salik,unbooked_fare_undo,writeoff',
   noProof.join(','));
 
 /* ── THE SIGN CONVENTION, ASSERTED OVER THE WHOLE REGISTRY ───────────────
@@ -100,9 +103,9 @@ check('only the types that CANNOT have a receipt are exempt from one',
    boot. A rule stated in prose and applied by hand eighteen times is a rule
    that will be wrong once. */
 const owed = ['cash_advance', 'salary_advance', 'charging_advance', 'opening_balance',
-  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out'];
+  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out', 'unbooked_fare_undo'];
 const owing = ['repayment', 'writeoff', 'refund', 'cash_deposit', 'deduction_waived',
-  'salary', 'commission', 'incentive', 'reimbursement'];
+  'salary', 'commission', 'incentive', 'reimbursement', 'unbooked_fare'];
 const dir = Object.fromEntries((await db.query(
   `SELECT code, direction FROM ledger_type`)).rows.map((r) => [r.code, r.direction]));
 check('every type that INCREASES what the driver owes is +1',
@@ -120,6 +123,9 @@ check('a correction in every book, both ways, each with the direction its name s
 check('the lists name every type in the registry, so a new one cannot slip past',
   owed.length + owing.length + fixes.length === Object.keys(dir).length,
   `${owed.length + owing.length + fixes.length} named vs ${Object.keys(dir).length} in the registry`);
+
+check('nobody can pick the recovered-trip types on a ledger form',
+  (await db.query(`SELECT count(*)::int n FROM ledger_type WHERE book = 'unbooked' AND active`)).rows[0].n === 0);
 
 /* ── a correct row ───────────────────────────────────────────────────────── */
 check('a cash advance inserts, positive, in the advance book',

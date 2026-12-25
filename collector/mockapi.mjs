@@ -11,6 +11,8 @@ import { mountCostMocks } from './mock_costs.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
+import { mountUnbookedMocks } from './mock_unbooked.mjs';
+import { stuckRule, stuckReason } from './api/seat_sensor_sql.js';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -2806,6 +2808,9 @@ app.get('/api/vehicles/feeds', (_, r) => {
     accounts: { seat: ['ecosine'], fms_seat: ['ecosine', 'egari'], fms: ['ecosine', 'egari'] },
     totals: { vehicles: rows.length, fleets: { ecosine: 4, egari: 2 },
       seat: tally('seat'), fms_seat: tally('fms_seat'), fms: tally('fms') },
+    feeds: Object.fromEntries(['seat', 'fms_seat', 'fms'].map((f) => [f, { down: false, last_at: rows.map((x) => x[`${f}_at`]).filter(Boolean).sort().at(-1) }])),
+    in_service: { cars: rows.length + 1, listed: rows.length, days: 30 },
+    off_list: [{ plate: 'Q10012', fleet_id: 'ecosine', bookings: 9 }],
     rows,
   });
 });
@@ -4959,6 +4964,9 @@ const costBook = mountCostMocks(app);
 /* The Income Statement (REV1): the same top as Where the money is below,
    the costs a fleet in this shape holds — charging measured, driver pay and
    Salik paid absent with their reasons. */
+/* Unauthorized trips as cases and money (mock_unbooked.mjs); the Income
+   Statement and Where the money is read its received money, as on production. */
+const unbooked = mountUnbookedMocks(app);
 app.get('/api/finance/income-statement', (req, r) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
@@ -4981,7 +4989,7 @@ app.get('/api/finance/income-statement', (req, r) => {
         note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
     driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll and no monthly total is in, so what the drivers were paid is not known' },
     salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror for these dates: no statement and no monthly total is in' },
-  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, ops: book.ops }), ...windowed });
+  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, ops: book.ops, recovered: unbooked.recovered(from, to, { platform: req.query.platform || null }) }), ...windowed });
 });
 app.get('/api/money/where', (req, r) => {
   const today = dubaiDay(Date.now());
@@ -4996,6 +5004,7 @@ app.get('/api/money/where', (req, r) => {
   out.cash_held = answer;
   out.flags = wmFlags(out, { today, staleDays: req.query.stale_days, handinsEver: 0 });
   out.flags_note = wmFlagsNote(from, today, req.query.stale_days);
+  out.recovered_trips = unbooked.recovered(from, to, { platform: req.query.platform || null });
   r.json(out);
 });
 app.get('/api/driver/money-statement', (req, r) => {
@@ -6352,6 +6361,17 @@ const SEG_AREAS = ['Deira', 'Business Bay', 'Al Barsha First', 'Dubai Marina',
    represents (counts_once false), so the ride-once sums are exercised. */
 const SEG_SRC = (i) => (i % 3 ? 'cabman' : i % 2 ? 'fms_live' : 'fms_trip');
 const SEG_SRC_LABEL = { cabman: 'CABMAN DT', fms_live: 'FMS live seat count', fms_trip: 'FMS trip seat count' };
+const SEG_WHY = {
+  unauthorized: (i) => (i % 2 ? 'no booking of any kind on this plate in the window, across uber, yango, bolt, hotel'
+    : `no completed booking overlaps; nearest is uber n-${i}, ${20 + (i % 200)} min before`),
+  authorized: (i) => `matched uber trip t-${i}`,
+  sensor_suspect: () => 'the seat reading is not physically plausible — treated as a hardware fault, not a journey',
+  partial: () => 'the journey is cut off by the edge of available telemetry',
+  unverifiable: (i) => (i % 4 ? 'the journey runs past the edge of available telemetry, so its true extent is unknown'
+    : 'no bookings collected from bolt in this window, so a booking there cannot be ruled out'),
+};
+/* The records behind one ride: a few FMS journeys are also FMS's live count. */
+const segSeenBy = (x) => (x.source === 'fms_trip' && x.passengers === 1 ? ['fms_live', 'fms_trip'] : [x.source]);
 const mkSeg = (i) => ({
   source: SEG_SRC(i), source_label: SEG_SRC_LABEL[SEG_SRC(i)],
   passengers: SEG_SRC(i) === 'fms_trip' ? 1 + (i % 3) : null,
@@ -6367,8 +6387,8 @@ const mkSeg = (i) => ({
   matched_platform: i % SEG_VERDICTS.length === 1 ? 'uber' : null,
   matched_trip_id: i % SEG_VERDICTS.length === 1 ? `t-${i}` : null,
   low_confidence: i % 7 === 0, unavailable_sources: i % 7 === 0 ? 'bolt, yango' : null,
-  verdict_reason: i % 9 === 0 ? null
-    : `no booking within 15 min on any of 5 channels; nearest was ${20 + (i % 200)} min away`,
+  /* The matcher's own sentences (src/reconcile.js judgeSegment). */
+  verdict_reason: i % 9 === 0 ? null : SEG_WHY[SEG_VERDICTS[i % SEG_VERDICTS.length]](i),
   nearest_platform: 'uber', nearest_trip_id: `n-${i}`, nearest_gap_min: 20 + (i % 200),
   channels_checked: 'uber, yango, bolt, hotel, fms', boundary_gap_min: i % 11,
   start_lat: rnd(25.05, 25.3), start_lng: rnd(55.1, 55.42),
@@ -6395,12 +6415,12 @@ const mkSeg = (i) => ({
         { name: drivers[(i + 1) % drivers.length], id: `drv-${(i + 1) % drivers.length}` }]
       : [{ name: drivers[i % drivers.length], id: `drv-${i % drivers.length}` }],
 });
-const ALL_SEGS = Array.from({ length: 64 }, (_, i) => mkSeg(i)).map((x) => (x.source === 'fms_trip'
+const ALL_SEGS = Array.from({ length: 64 }, (_, i) => mkSeg(i)).map((x) => ({ ...x, seen_by: segSeenBy(x) })).map((x) => (x.source === 'fms_trip'
   ? { ...x, top_speed: null, fixes: null, max_gap_min: null, ignition_ratio: null, boundary_gap_min: null }
   : x));
 
 app.get('/api/segments', (req, r) => {
-  let rows = ALL_SEGS;
+  let rows = req.query.once === '1' ? ALL_SEGS.filter((x) => x.counts_once) : ALL_SEGS;
   if (req.query.verdict) rows = rows.filter((x) => x.verdict === req.query.verdict);
   if (req.query.plate) rows = rows.filter((x) => x.plate === req.query.plate);
   if (req.query.day) rows = rows.filter((x) => x.local_day === req.query.day);
@@ -6442,15 +6462,11 @@ app.get('/api/segments', (req, r) => {
          109 filters of which 20 could be shown, and the rows were
          "matched uber trip fa66c89c-…" and four separate
          "telemetry clock is {2339,2903,2439,2438} min behind wall time". */
-      reason: [
-        { key: 'no booking within N min on any of N channels', n: 21, verdict: 'unauthorized',
-          max_skew_min: null, skewed: 0 },
-        { key: 'matched a uber booking N min away', n: 14, verdict: 'authorized',
-          max_skew_min: null, skewed: 0 },
-        { key: 'telemetry clock is N min behind wall time', n: 4, verdict: 'unverifiable',
-          max_skew_min: 2903, skewed: 4 },
-        { key: '(no reason recorded)', n: 7, verdict: 'partial', max_skew_min: null, skewed: 0 },
-      ],
+      reason: (() => { const m = new Map();
+        ALL_SEGS.forEach((x) => { const key = (x.verdict_reason || '(no reason recorded)').replace(/trip t-\d+/, 'trip <trip id>').replace(/\d+/g, 'N');
+          const c = m.get(key) || { key, n: 0, segments: 0, verdict: x.verdict, max_skew_min: null, skewed: 0 };
+          c.segments += 1; if (x.counts_once) c.n += 1; m.set(key, c); });
+        return [...m.values()].sort((a, b) => b.n - a.n); })(),
       source: srcFacet,
     },
     dedupe_rule: MOCK_DEDUPE_RULE,
@@ -6696,9 +6712,8 @@ app.get('/api/segment', (req, r) => {
        two can be compared rather than read as a contradiction. */
     value: { forgone_aed: seg.distance_km == null ? null : +(seg.distance_km * UN_RATE).toFixed(2),
       aed_per_km: UN_RATE, km: seg.distance_km,
-      basis: `AED ${UN_RATE}/km — the fleet\u2019s own rate in August 2026, over 12,567 `
-        + 'bookings carrying both a fare and a distance (161,900 km). '
-        + 'Revenue forgone, not a cash cost.' },
+      basis: `Valued at AED ${UN_RATE.toFixed(2)}/km, the fleet’s average in August 2026: 12,567 `
+        + 'bookings carrying both a fare and a distance (161,900 km). An estimate, not a cash cost.' },
     profile: { fixes: track.length, moving_fixes: 10, moving_pct: 71,
       max_speed: 82, median_speed: 44, observed: seg.max_gap_min <= 11 },
     // Deliberately at the same offset, so the clock-skew warning renders.
@@ -7599,8 +7614,8 @@ const UN_VERDICTS = [
    and a figure whose rate is unstated is what this product spent a month
    removing from its money pages. */
 const UN_RATE = 4.6;
-const UN_BASIS = `the fleet\u2019s own rate over this window — AED ${UN_RATE}/km across 4,428 `
-  + 'bookings carrying both a fare and a distance (60,214 km). Revenue forgone, not a cash cost.';
+const UN_BASIS = `Valued at AED ${UN_RATE.toFixed(2)}/km, the fleet’s average over this window: 4,428 `
+  + 'bookings carrying both a fare and a distance (60,214 km). An estimate, not a cash cost.';
 
 /* The call list. All FOUR states are present on purpose: a fixture that only
    holds green and red cannot show that the page refuses to judge a row it has
@@ -7806,14 +7821,18 @@ app.get('/api/unauthorized/summary', (_, r) => {
       unauthorized: by.unauthorized, authorized: by.authorized,
       unverifiable: by.unverifiable, pending: 0, partial: by.partial,
       sensor_suspect: by.sensor_suspect, stationary: by.stationary,
+      segments: UN_VERDICTS.reduce((a, v) => a + v.n, 0), needs_a_human: 6,
       unauth_km: 268, low_confidence: 6,
     },
     /* The same kilometres in the unit an operator escalates on, with the rate
        stated beside them. 268 km x AED 4.60. */
     value: { forgone_aed: +(268 * UN_RATE).toFixed(2), aed_per_km: UN_RATE, km: 268,
-      basis: `AED ${UN_RATE}/km — the fleet\u2019s own rate over this window, across 4,428 `
-        + 'bookings carrying both a fare and a distance (60,214 km). '
-        + 'Revenue forgone, not a cash cost.' },
+      basis: UN_BASIS },
+    /* Why a journey could not be judged, as the matcher wrote it, a ride once. */
+    not_judged: [
+      { reason: 'the journey runs past the edge of available telemetry, so its true extent is unknown', n: 5 },
+      { reason: 'no bookings collected from bolt in this window, so a booking there cannot be ruled out', n: 1 },
+    ],
   });
 });
 
@@ -8004,14 +8023,16 @@ app.get('/api/unauthorized/attributed', (req, r) => {
   const tier = AT_TIERS.includes(String(req.query.tier)) ? String(req.query.tier) : null;
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const all = tier ? AT_ROWS.filter((x) => x.attribution_tier === tier) : AT_ROWS;
+  const all = AT_ROWS.filter((x) => (!tier || x.attribution_tier === tier) && (req.query.once !== '1' || x.counts_once));
   const rows = all.slice(offset, offset + limit);
   /* The distribution is over the WINDOW, never over the current filter — a
      tier count that changes when you pick a tier tells a reader nothing about
      what else is there, and the page's headline band reads it. */
-  const count = (k) => AT_ROWS.filter((x) => x.attribution_tier === k).length;
-  const km = (k) => +AT_ROWS.filter((x) => x.attribution_tier === k)
+  const once = AT_ROWS.filter((x) => x.counts_once);
+  const count = (k) => once.filter((x) => x.attribution_tier === k).length;
+  const km = (k) => +once.filter((x) => x.attribution_tier === k)
     .reduce((a, x) => a + (x.distance_km || 0), 0).toFixed(1);
+  const kmAll = +once.reduce((a, x) => a + (x.distance_km || 0), 0).toFixed(1);
   r.json({
     rows, total: all.length, shown: rows.length, offset, limit,
     rides: all.filter((x) => x.counts_once).length,
@@ -8023,15 +8044,15 @@ app.get('/api/unauthorized/attributed', (req, r) => {
     distribution: {
       bracketed: count('bracketed'), last_trip: count('last_trip'),
       sole_custodian: count('sole_custodian'), ambiguous: count('ambiguous'),
-      unknown: count('unknown'), segments: AT_ROWS.length,
-      by_tier: AT_TIERS.map((k) => ({ key: k, n: count(k), km: km(k) })),
+      unknown: count('unknown'), segments: once.length,
+      by_tier: AT_TIERS.map((k) => ({ key: k, n: count(k), km: km(k), forgone_aed: +(km(k) * UN_RATE).toFixed(2) })),
     },
     tier_means: AT_MEANS,
     bracket: AT_BRACKET,
     last_trip: AT_LAST_TRIP,
     status_feed: AT_STATUS_FEED,
     coverage: AT_COVERAGE,
-    value: { aed_per_km: UN_RATE, basis: UN_BASIS },
+    value: { aed_per_km: UN_RATE, basis: UN_BASIS, km: kmAll, forgone_aed: +(kmAll * UN_RATE).toFixed(2) },
     note: AT_CONTRACT,
   });
 });
@@ -8040,7 +8061,7 @@ app.get('/api/driver/unauthorized', (req, r) => {
   /* One person's slice of the same rows. Every rung is present here too: the
      tab's two panels split on whether the row names ONE person or several, and
      a fixture that carried only the first would never render the second. */
-  const mine = AT_ROWS.filter((x, i) => i % 3 === 0);
+  const mine = AT_ROWS.filter((x, i) => i % 3 === 0 || x.attribution_tier === 'ambiguous');
   const att = mine.filter((x) => x.attribution_tier !== 'ambiguous'
     && x.attribution_tier !== 'unknown');
   const cand = mine.filter((x) => x.attribution_tier === 'ambiguous');
@@ -8062,7 +8083,8 @@ app.get('/api/driver/unauthorized', (req, r) => {
         + 'drove.',
     },
     also_a_candidate: {
-      rows: cand, total: cand.length, shown: cand.length,
+      /* a ride once, as the server counts it (counts_once) */
+      rows: cand, total: cand.filter((x) => x.counts_once).length, shown: cand.length,
       by_source: Object.fromEntries(['cabman', 'fms_live', 'fms_trip']
         .map((k) => [k, cand.filter((x) => x.source === k).length])),
       heading: 'Cars this person held on a day an unexplained journey happened',
@@ -8098,7 +8120,9 @@ app.get('/api/driver/unauthorized', (req, r) => {
 /* {rows, total, segments, shown, truncated} — the "Vehicles involved" tile
    reads `total`, not the length of the list, which is the worst hundred. */
 app.get('/api/unauthorized/by-vehicle', (_, r) => r.json({
-  total: 23, segments: 61, shown: plates.length, truncated: true,
+  /* cars that had one, and only those (the server's HAVING): the same 21 rides
+     the summary counts. It said 23 cars above a page of 21 journeys. */
+  total: 6, segments: 21, shown: 6, truncated: false,
   by_source: {
     cabman: { label: 'CABMAN DT', segments: 180, unauthorized: 38, unauth_km: 410 },
     fms_live: { label: 'FMS live seat count', segments: 0, unauthorized: null, unauth_km: null,
@@ -8106,7 +8130,7 @@ app.get('/api/unauthorized/by-vehicle', (_, r) => r.json({
     fms_trip: { label: 'FMS trip seat count', segments: 95, unauthorized: 25, unauth_km: 260 },
   },
   dedupe_rule: MOCK_DEDUPE_RULE,
-  rows: plates.map((p, i) => ({
+  rows: plates.slice(0, 6).map((p, i) => ({
     plate: p, unauthorized: Math.max(0, 6 - i), authorized: 20 + i,
     sensor_suspect: i % 3, unauth_km: Math.max(0, 70 - i * 11),
     unauthorized_by_source: { cabman: i % 3 ? Math.max(0, 6 - i) : 0, fms_live: 0,
@@ -8164,11 +8188,14 @@ app.get('/api/sensor-health', (_, r) => {
       reason: `CABMAN DT pad over ${row.total_fixes} fixes.` };
   });
   /* FMS's two sources, one dead of each, so both tables and both rules render. */
+  /* The first car's count is stuck at "passenger": the third way a sensor lies. */
   const fmsLive = plates.slice(0, 4).map((p, i) => ({
     plate: p, source: 'fms_live', source_label: 'FMS live seat count',
-    counted_fixes: 60 + i, occupied_fixes: i === 1 ? 0 : 20 + i, bookings: 8 + i, judgeable: true,
-    state: i === 1 ? 'never reports a passenger' : 'ok', dead: i === 1,
-    reason: i === 1 ? 'FMS reported a live seat count on 61 fixes and the car carried 9 booking(s), '
+    counted_fixes: i === 0 ? 5543 : 60 + i, occupied_fixes: i === 0 ? 5526 : i === 1 ? 0 : 20 + i, bookings: 8 + i, judgeable: true,
+    state: i === 0 ? 'always reads a passenger' : i === 1 ? 'never reports a passenger' : 'ok', dead: i === 1,
+    ...(i === 0 ? { unauthorized: 4 } : {}),
+    reason: i === 0 ? stuckReason(5526, 5543, 'The FMS seat count')
+      : i === 1 ? 'FMS reported a live seat count on 61 fixes and the car carried 9 booking(s), '
       + 'but the count never once reached 1.' : 'FMS’s live seat count read 1 or more.' }));
   const fmsTrip = plates.slice(0, 5).map((p, i) => ({
     plate: p, source: 'fms_trip', source_label: 'FMS trip seat count',
@@ -8181,6 +8208,7 @@ app.get('/api/sensor-health', (_, r) => {
   const total = rows.length + 118 + fmsLive.length + fmsTrip.length;
   r.json({ rows: [...rows, ...fmsLive, ...fmsTrip], total,
     shown: rows.length + fmsLive.length + fmsTrip.length, truncated: true,
+    in_doubt: { cars: 1, journeys: 4, rule: stuckRule(90), pct: 90 },
     by_source: {
       cabman: { label: 'CABMAN DT', total: rows.length + 118, shown: rows.length, truncated: true,
         dead: rows.filter((x) => x.dead).length, rule: 'dead when at least 20 fixes and none of them occupied' },

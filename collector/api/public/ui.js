@@ -869,21 +869,27 @@ export const custody = (r, { title = null, hrefFor = null } = {}) => {
 /* How an unexplained journey's driver was named (api/unauthorized_routes.js
    attribution tiers). Used by ./segments.js and the phone's Today. */
 export const TIER_LABEL = {
-  bracketed: 'Named by time',
-  last_trip: 'Last Uber trip on the car',
-  sole_custodian: 'Only custodian that day',
-  ambiguous: 'More than one candidate',
-  unknown: 'Nobody can be named',
+  bracketed: 'Proven by trip times',
+  last_trip: 'Last driver on the car (fleet rule)',
+  sole_custodian: 'Only driver of the car that day',
+  ambiguous: 'Several possible drivers',
+  unknown: 'No driver on record',
 };
+/* How strong each is, in a word a reader sees beside every name (audit of
+   2026-12-24): a name from the driver's own trip times, a name from the
+   operator's rule and a name from who had the car that day were drawn with
+   the same weight. */
+export const TIER_STRENGTH = { bracketed: 'Proven', last_trip: 'Rule', sole_custodian: 'Inferred' };
 /* Room for four words in a table cell, and the cell has a name beside it. */
-export const TIER_SHORT = { bracketed: 'by time', last_trip: 'last trip on the car',
-  sole_custodian: 'only custodian', ambiguous: 'one of several', unknown: 'nobody' };
+export const TIER_SHORT = { bracketed: 'by trip times', last_trip: 'last on the car',
+  sole_custodian: 'only driver that day', ambiguous: 'one of several', unknown: 'nobody' };
 
 export const custodyText = (r, { max = 1 } = {}) => {
   const refs = r?.driver_refs || (r?.drivers
     ? String(r.drivers).split(',').map((x) => ({ name: x.trim() })) : []);
   const names = refs.map((d) => d && d.name).filter(Boolean);
-  if (!names.length) return 'custodian unknown';
+  /* Never "no driver": the car moved, so somebody drove it. */
+  if (!names.length) return 'driver not known';
   /* A handover day names two people and a phone row has space for one. The
      count is kept rather than dropped, because "+1" is the difference between
      one person to ring and a question about which of two. */

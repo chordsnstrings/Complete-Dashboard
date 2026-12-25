@@ -50,7 +50,7 @@ const PATHS = [
      cached at all — a statement cancelled at the two-minute pool timeout
      returns a 500, and api/cache.js stores only 200s. */
   '/api/economics/assets', '/api/economics/drivers',
-  '/api/forecast', '/api/retention', '/api/capacity',
+  '/api/forecast', '/api/capacity',
   '/api/playbook', '/api/revenue',
   '/api/alerts/by-driver', '/api/alerts/by-vehicle',
   /* Also in BARE_PATHS, and deliberately in both: Data sources asks for the
@@ -80,6 +80,9 @@ const PATHS = [
    page during a backfill waited on the live query until the platform's gateway
    gave up. Warm what is asked for, not what is convenient to loop over. */
 const BARE_PATHS = [
+  /* Asked bare since the cohort page stopped following the reader's dates
+     (2026-12-25): the windowed keys were warmed and nobody asked for them. */
+  '/api/retention',
   '/api/trend/monthly', '/api/insights',
   '/api/compliance/drivers', '/api/coverage',
   /* Better or worse, at both grains. It belongs in THIS list rather than the

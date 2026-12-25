@@ -518,7 +518,7 @@ export const RULES = {
     const segs = num(t.segments);
     const w = winPhrase(ctx.win);
     if (segs == null) return absent('The summary does not say how many journeys were examined, so no share of them can be stated.');
-    if (!segs) return absent(`No telematics journey was examined ${w}, so nothing can be said about movement without a booking.`);
+    if (!segs) return absent(`No seat sensor recorded a journey ${w}, so nothing can be said about movement without a booking.`);
     const un = num(t.unauthorized);
     if (un == null) return absent('The summary does not say how many journeys had no booking behind them.');
     const km = num(t.unauth_km);
@@ -535,40 +535,43 @@ export const RULES = {
     if (un) {
       text = `${F(un)} of ${C(segs, 'journey')} examined ${w} had no booking behind ${un === 1 ? 'it' : 'them'}`
         + (km != null ? `: ${F(km)} km` : '')
-        + (forgone != null ? `, ${M(forgone)} revenue forgone.`
-          : valueHidden ? '; revenue forgone is not shown to your role.'
-            : `; revenue forgone is not valued: ${String(sum.value?.basis || 'there is no rate to value the distance at').replace(/\.$/, '')}.`);
+        + (forgone != null ? `, an estimated ${M(forgone)} of lost revenue.`
+          : valueHidden ? '; the estimated lost revenue is not shown to your role.'
+            : `; the lost revenue is not estimated: ${String(sum.value?.basis || 'there is no rate to value the distance at').replace(/\.$/, '')}.`);
     } else {
       text = `None of the ${C(segs, 'journey')} examined ${w} was found without a booking`
         + (human ? `; ${F(human)} still ${human === 1 ? 'waits' : 'wait'} on a person.` : '.');
     }
     const acts = [];
-    /* The destination lists exactly what the act counts: verdict
+    /* "Could not be judged" until the review of 2026-12-25: the page's own
+       statement has three Not judged lines, 15 journeys in all, and the journeys
+       with a gap in the tracker data are not in this list of 6.
+       The destination lists exactly what the act counts: verdict
        'unverifiable'. (needs_a_human is the summary's low-confidence count,
        a different set with no list of its own, so it stays in the sentence.) */
     const unver = num(t.unverifiable) || 0;
     if (unver) {
-      acts.push(act(`${C(unver, 'journey')} could not be verified: a revenue channel was unreadable at the time — review ${unver === 1 ? 'it' : 'them'}`,
+      acts.push(act(`${C(unver, 'journey')} could not be compared with every booking; each says why. Look at ${unver === 1 ? 'it' : 'them'}`,
         ctx.href('segments', 'verdict', 'unverifiable')));
     }
-    if (num(vehicles)) acts.push(act(`${C(vehicles, 'car')} carried an unexplained journey — the worst are ranked`, ctx.href('unauthorized'), 'Vehicles with unexplained trips'));
-    /* Two units, named as two units. `stuck` is the summary's sensor_suspect —
-       occupancy READINGS excluded as implausible (a pad stuck on); `dead` is
-       the page's count of SENSORS that never read a passenger. The page's
-       tile captions the difference (app.js "Seat-pad faults"); the first
-       version of this action dropped the caption and read "Seat sensors: 23
-       stuck, 0 dead", which counts 23 readings as 23 sensors (review,
-       2026-11-12; production's 23 is intervals). */
+    if (num(vehicles)) acts.push(act(`${C(vehicles, 'car')} had an unauthorized trip; the most are listed first`, ctx.href('unauthorized'), 'Cars with unauthorized trips'));
+    /* Both are SENSORS: `stuck` reads "passenger" on nearly every reading,
+       `dead` on none (api/seat_sensor_sql.js). Until 2026-12-25 `stuck` was the
+       summary's count of implausible JOURNEYS, and the sentence had to say so
+       (review, 2026-11-12); the page now counts the sensors themselves. */
     if (num(dead) || num(stuck)) {
       const st = num(stuck) || 0, dd = num(dead) || 0;
-      acts.push(act(`${F(st)} seat ${plural(st, 'reading')} excluded as stuck on, ${F(dd)} seat ${plural(dd, 'sensor')} `
-        + `that never ${dd === 1 ? 'reads' : 'read'} a passenger — every count on this page leans on them`,
-        ctx.href('unauthorized'), 'Seat-sensor health'));
+      acts.push(act(`${C(st, 'seat sensor')} almost always ${st === 1 ? 'says' : 'say'} “passenger” and ${F(dd)} never ${dd === 1 ? 'does' : 'do'}; every count on this page depends on them`,
+        ctx.href('unauthorized'), 'Seat sensor health'));
     }
     return { text,
-      basis: `Basis: every telematics journey in the window (${scopeWords(ctx)}), matched against the bookings `
-        + 'of every channel; a journey cut by a telemetry gap is not judged.',
-      acts, none: 'Nothing to act on: every journey could be checked against the channels, and every seat sensor reads.' };
+      /* The fleet only: the counts never follow the platform chip, because a
+         trip with no booking belongs to no platform, and "(Bolt only)" stood
+         above the whole fleet's count (review, 2026-12-25). */
+      basis: `Basis: every journey a seat sensor recorded in this period (${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}), compared with the bookings `
+        + 'of every platform. A journey the tracker did not see whole is not judged.'
+        + (ctx.platform ? ` The ${sourceLabel(ctx.platform)} filter does not change this page: a trip with no booking belongs to no platform.` : ''),
+      acts, none: `Nothing to act on: every journey could be judged${num(dead) == null ? '' : ', and every seat sensor works'}.` };
   },
 
   /* #payouts — "What did the platforms report paying us, and does it agree

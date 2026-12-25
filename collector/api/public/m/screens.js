@@ -31,7 +31,7 @@ import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorder
    copied, so 'fms' is "FMS telematics" on both screens and 13:00Z is 17:00 on
    both: timeStr and dtStr pass timeZone: TZ, which is what makes the phone's
    collector-health times equal the ones on the desktop page beside them. */
-import { sourceLabel, segSourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
+import { sourceLabel, timeStr, dtStr, custodyText, standingNote, dialable,
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth } from '../tz.js';
@@ -47,6 +47,7 @@ import { focusSwitch } from './focus-m.js';
 import { T, OPS, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
+import { verdictLabel, seenBy } from '../unauthorized_words.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
 
@@ -59,7 +60,7 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'missing', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
@@ -68,7 +69,7 @@ export const TABS = [
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
     owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
-    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'insights', 'compliance',
+    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
       'optimise', 'trips', 'provenance', 'identity'] },
 ];
@@ -107,6 +108,9 @@ export function titleFor(view, param) {
     'garage-visit': ['Garage visit', 'What is done, what it costs'],
     garage: ['Garage', 'Visits, costs, work done twice'],
     'car-health': ['Tesla health', 'As each Tesla reports it'],
+    'to-review': [/^\d+$/.test(param || '') ? 'One trip' : 'To review', 'Trips with no booking'],
+    'money-recovered': ['Money recovered', 'By the month of the trip'],
+    'recovered-trip': ['Recovered trip', 'Agreed, not received yet'],
     more: ['More', 'Everything else'],
     trips: ['Every booking', WINDOW_NOTE()],
     live: ['Fleet right now', 'Positions now'],
@@ -303,7 +307,7 @@ const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00:00Z`) - 864e5).to
 function namedBy(r) {
   const names = (r.attribution_candidates || []).map((x) => x && x.name).filter(Boolean);
   const tier = r.attribution_tier;
-  if (tier === 'unknown' || !names.length) return 'nobody can be named';
+  if (tier === 'unknown' || !names.length) return 'no driver on record';
   /* A last trip days old is a weaker naming; said in the few words a phone
      row has room for ("that trip 21 days before" was cut by its ellipsis). */
   const gap = Number(r.attribution_last_trip_gap_min);
@@ -312,7 +316,7 @@ function namedBy(r) {
     : `${r.attribution_responsible || names[0]} · ${rule}`;
 }
 function unauthWhoCard(u, why) {
-  const c = card('Unexplained journeys — who drove', 'yesterday and today · both fleets · seat occupied, car moved, no booking on any channel');
+  const c = card('Unauthorized trips and the likely driver', 'yesterday and today · both fleets · seat occupied, car moved, no booking on any platform');
   c.card.classList.add('m-who');
   if (!u) {
     c.body.append(el('p', 'tg-absent', esc(`Could not be read${why ? `: ${why}` : '.'}`)));
@@ -320,7 +324,7 @@ function unauthWhoCard(u, why) {
   }
   const once = (u.rows || []).filter((r) => r.counts_once !== false);
   if (!once.length) {
-    c.body.append(el('p', 'm-cap', 'None since yesterday: every journey with a seat occupied had a booking on some channel.'));
+    c.body.append(el('p', 'm-cap', 'None since yesterday: every journey with a passenger that could be judged had a booking.'));
     return c.card;
   }
   const lost = once.reduce((a, r) => a + (Number(r.forgone_aed) || 0), 0);
@@ -335,20 +339,20 @@ function unauthWhoCard(u, why) {
   }
   const top = [...tally.values()].sort((a, b) => b.n - a.n || b.km - a.km).slice(0, 5);
   c.body.append(el('p', 'm-cap', esc(`${fmt(u.rides ?? once.length)} ${(u.rides ?? once.length) === 1 ? 'journey' : 'journeys'}`
-    + ` · about ${money(lost)} of fares at the fleet’s rate${u.truncated ? ' (the most recent shown)' : ''}`)));
+    + ` · est. lost revenue ${money(lost)}${u.truncated ? ' (the most recent shown)' : ''}`)));
   if (top.length) {
-    c.body.append(el('p', 'm-cap', '<b>Named most</b> · journeys each'));
+    c.body.append(el('p', 'm-cap', '<b>Linked most often</b> · journeys each'));
     rows(c.body, top.map((t) => row({ title: t.name, sub: `${fmt(t.km, 1)} km`, value: `${fmt(t.n)}`, to: href('driver', t.id) })));
   }
-  c.body.append(el('p', 'm-cap', '<b>Latest</b> · fare forgone at the fleet’s rate'));
+  c.body.append(el('p', 'm-cap', '<b>Latest</b> · est. lost revenue at the fleet’s rate'));
   rows(c.body, once.slice(0, 8).map((r) => row({
     title: `${r.plate || '—'} · ${dtStr(r.started_at)} · ${fmt(r.distance_km, 1)} km`,
     sub: namedBy(r),
     value: r.forgone_aed != null ? money(r.forgone_aed) : '—',
     to: href('vehicle', r.plate),
   })));
-  c.body.append(el('p', 'm-cap', 'Each name is an inference from who held or last drove the car, never a trip record.'));
-  rows(c.body, [row({ title: 'Every unexplained journey', sub: 'the rule behind each name, and its evidence', to: href('unauthorized') })]);
+  c.body.append(el('p', 'm-cap', 'Each name comes from a rule about who had the car. It is not proof of who drove.'));
+  rows(c.body, [row({ title: 'Every unauthorized trip', sub: 'the rule behind each name, and its evidence', to: href('unauthorized') })]);
   return c.card;
 }
 
@@ -407,9 +411,9 @@ async function today(deck, ctx) {
     const x = await targetHoursLive().catch(() => null);
     if (x && ctx.alive()) hc.fill(x);
   }, REFRESH_MS);
-  const whoSlot = card('Unexplained journeys — who drove', 'yesterday and today · both fleets');
+  const whoSlot = card('Unauthorized trips and the likely driver', 'yesterday and today · both fleets');
   whoSlot.card.classList.add('m-who');
-  whoSlot.body.append(el('p', 'm-cap', 'Reading who drove the journeys no booking explains…'));
+  whoSlot.body.append(el('p', 'm-cap', 'Reading the unauthorized trips…'));
   deck.append(whoSlot.card);
   whoP.then((u) => { if (ctx.alive()) whoSlot.card.replaceWith(unauthWhoCard(u?.err ? null : u, u?.err)); });
 
@@ -1293,24 +1297,30 @@ async function unauthorized(deck, ctx) {
   skeleton(deck, 3);
   const [sum, listRaw] = await Promise.all([
     q('/api/unauthorized/summary').catch(() => null),
-    q('/api/unauthorized/list').catch(() => []),
+    /* Each ride once, as the figure above the list counts it. */
+    q('/api/unauthorized/list', { once: 1 }).catch(() => []),
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!sum) { failed(deck, new Error('Unauthorized movement could not be fetched.')); return; }
+  if (!sum) { failed(deck, new Error('The unauthorized trips could not be fetched.')); return; }
   /* THE REDESIGN, only under the token: 00 heads the statement; the tiles
      stay the verdict breakdown with no hero (ruling 7 — the statement's
      figure is the headline and is not made a second one); the coverage note,
      which qualifies the statement, moves directly under it; every row carries
      the mark of the provider that saw it; and the list says it was cut. */
   const v = Object.fromEntries((sum.byVerdict || []).map((r) => [r.verdict, r]));
-  const statement = lede(deck, {
-    claim: `${fmt(v.unauthorized?.n || 0)} trips with nobody's name on them`,
-    sub: 'The seat was occupied and the vehicle moved, but no channel recorded a booking.',
+  /* No journey recorded is missing evidence. "0 unauthorized trips" in the
+     green of a good result stood here over a period no sensor had watched
+     (review, 2026-12-25); the desktop page's words are used. */
+  const examined = (sum.byVerdict || []).reduce((a, r) => a + (+r.n || 0), 0);
+  const statement = lede(deck, !examined ? { claim: 'No seat sensor recorded a journey in this period',
+    sub: 'This is missing evidence. It does not mean that every journey was booked.', tone: null } : {
+    claim: `${countOf(v.unauthorized?.n || 0, 'unauthorized trip')}`,
+    sub: 'The seat was occupied, the car moved, and no platform has a booking.',
     tone: (v.unauthorized?.n || 0) > 0 ? 'bad' : 'good',
   });
   stats(deck, ['unauthorized', 'partial', 'authorized', 'sensor_suspect'].map((key) => v[key] && ({
-    label: key.replace('_', ' '),
+    label: verdictLabel(key),
     value: fmt(v[key].n),
     sub: `${fmt(v[key].km)} km`,
     tone: key === 'unauthorized' ? 'bad' : key === 'authorized' ? 'good' : null,
@@ -1319,12 +1329,12 @@ async function unauthorized(deck, ctx) {
      relates them: the figures above count a ride once across CABMAN DT, FMS's
      live seat count and FMS's journeys, and the providers' own counts can add
      up to more. A provider with nothing reads "no evidence", never 0. */
-  if (sum.by_source) {
+  if (examined && sum.by_source) {
     const per = ['cabman', 'fms_live', 'fms_trip'].map((k) => {
       const e = sum.by_source[k] || {};
-      return `${e.label || k} ${e.unauthorized == null ? 'no evidence' : fmt(e.unauthorized)}`;
+      return `${e.label || k} ${e.unauthorized == null ? 'nothing recorded' : fmt(e.unauthorized)}`;
     }).join(' · ');
-    deck.append(el('p', 'm-cap', `Unexplained by provider: ${per}. ${sum.dedupe_rule || ''}`));
+    deck.append(el('p', 'm-cap', `By sensor: ${per}. A ride two sensors saw is counted once in the figures above.`));
   }
   /* The window asked for is not the window answered: only the days a
      seat-sensor provider watched can be judged. Saying "21 trips in 30 days"
@@ -1332,13 +1342,13 @@ async function unauthorized(deck, ctx) {
      phone. Three sources reach back three different distances, so the
      sentence names each provider's days. */
   const cov = sum.coverage;
-  if (cov && cov.complete === false) {
+  if (examined && cov && cov.complete === false) {
     const c2 = el('div', 'm-stale');
     const per = cov.by_source
       ? ` (${['cabman', 'fms_live', 'fms_trip'].map((k) => `${cov.by_source[k]?.label || k} `
         + `${cov.by_source[k]?.days_with_data || 0}`).join(', ')})` : '';
-    c2.textContent = `Only ${cov.days_with_data} of the ${cov.days_in_window} days in this `
-      + `window carry seat evidence from a provider${per}, so this is over those days.`;
+    c2.textContent = `A seat sensor watched only ${cov.days_with_data} of the ${cov.days_in_window} days in this `
+      + `period${per}. The count is over those days.`;
     deck.append(c2);
     /* Directly under the claim it qualifies: read after the tiles, "21
        trips" had already been read as 21 in thirty days. */
@@ -1347,14 +1357,14 @@ async function unauthorized(deck, ctx) {
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const items = unwrap(listRaw).rows;
   if (items.length) {
-    deck.append(el('p', 'm-sec', 'Every one of them'));
+    deck.append(el('p', 'm-sec', 'The latest unauthorized trips'));
     const segRows = rows(deck, items.slice(0, 40).map((r) => row({
       title: r.plate || '—',
       /* custodyText, not r.driver_name — a field /api/segments has never
          returned, so every row said "no driver" including the ones naming two
          people. See its definition in ../ui.js for what the words mean. */
       /* With its provider: a ride two providers saw is two rows here. */
-      sub: `${custodyText(r)}${r.started_at ? ` · ${dayStr(r.started_at)}` : ''} · ${segSourceLabel(r)}`,
+      sub: `${custodyText(r)}${r.started_at ? ` · ${dayStr(r.started_at)}` : ''} · ${seenBy(r).text}`,
       value: r.distance_km != null ? `${n(r.distance_km)}` : '',
       note: r.distance_km != null ? 'km' : '',
       to: href('vehicle', r.plate),
@@ -1368,7 +1378,7 @@ async function unauthorized(deck, ctx) {
        stops at 300 (api/server.js) — under a heading reading "Every one of
        them". cut() says which forty, of how many. */
     cut(deck, { rows: items.slice(0, 40), total: items.length, truncated: items.length > 40 },
-      items.length >= 300 ? 'rows the list returns (it stops at 300)' : 'rows the list returns', 'most recent');
+      items.length >= 300 ? 'journeys (this list stops at 300)' : 'journeys', 'most recent');
   }
 }
 
@@ -1542,6 +1552,9 @@ async function more(deck) {
     row({ title: 'Driving safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
     row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
+    row({ title: 'To review', sub: 'each of those trips, until it is decided', value: '›', to: href('to-review') }),
+    row({ title: 'Recovered trip', sub: 'take the money that was agreed', value: '›', to: href('recovered-trip') }),
+    row({ title: 'Money recovered', sub: 'by month', value: '›', to: href('money-recovered') }),
     row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }),
     /* A bill is photographed with the phone in the hand, and What is missing
        links to the other Record pages (Stage 3, 2026-12-25). */
@@ -3228,6 +3241,11 @@ const recordCost = ownPage(async () => (await import('../recordcost.js')).render
 const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
 const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
 const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
+/* An unauthorized trip as a case, the money for it and the month's result
+   (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
+const toReview = ownPage(async () => (await import('../to_review.js')).renderToReview);
+const moneyRecovered = ownPage(async () => (await import('../recovered.js')).renderMoneyRecovered);
+const recoveredTrip = ownPage(async () => (await import('../recovered.js')).renderRecoveredTrip);
 const teslaHealth = ownPage(async () => (await import('../carhealth.js')).renderCarHealth);
 
 export const SCREENS = {
@@ -3244,6 +3262,9 @@ export const SCREENS = {
   garage: garagePage,
   'car-health': teslaHealth,
   'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
+  'to-review': toReview,
+  'money-recovered': moneyRecovered,
+  'recovered-trip': recoveredTrip,
   /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
      (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
      renders the real module. Decided in render() rather than here, because a

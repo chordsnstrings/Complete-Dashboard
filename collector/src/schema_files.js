@@ -519,4 +519,8 @@ export const SCHEMA_FILES = [
   /* An opening cash count of 0 is a count, not a blank: the two checks that
      refused an amount of nought now allow it for that one entry type. */
   'schema_v160.sql',
+  /* Unauthorized trips that become money: cases, their history, what was
+     received, known places, the rules, and a book of its own in the driver's
+     account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  'schema_v161.sql',
 ];

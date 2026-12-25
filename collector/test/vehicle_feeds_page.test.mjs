@@ -60,18 +60,19 @@ check('no date, platform or fleet control sits above a page they would not gover
 
 console.log('\nthe count at the top');
 const tile = (k) => page.$eval(`[data-kpi="${k}"] .n`, (e) => e.textContent.trim()).catch(() => null);
-check('seat sensor: 2 receiving, 4 not', (await tile('seat-yes')) === '2' && (await tile('seat-no')) === '4',
-  `${await tile('seat-yes')} / ${await tile('seat-no')}`);
-check('FMS seat sensor: 3 receiving, 3 not', (await tile('fms-seat-yes')) === '3' && (await tile('fms-seat-no')) === '3',
-  `${await tile('fms-seat-yes')} / ${await tile('fms-seat-no')}`);
-check('FMS data: 2 receiving, 4 not', (await tile('fms-yes')) === '2' && (await tile('fms-no')) === '4',
-  `${await tile('fms-yes')} / ${await tile('fms-no')}`);
+/* FOUR TILES (the audit of 2026-12-24): seven tiles held three numbers, each
+   beside its own complement. The complement is in the line under it. */
+const sub = (k) => page.$eval(`[data-kpi="${k}"] .s`, (e) => e.textContent.trim()).catch(() => '');
+check('four tiles, not seven', (await page.$$('#view .cband [data-kpi]')).length === 4, String((await page.$$('#view .cband [data-kpi]')).length));
+check('CABMAN: 2 sending, 2 not, 2 with no account', (await tile('seat-yes')) === '2' && /^2 not, 2 with no account$/.test(await sub('seat-yes')), await sub('seat-yes'));
+check('FMS: 2 sending, 4 not; its seat count 3 and 3', (await tile('fms-yes')) === '2' && /^4 not\. Seat count: 3, 3 not$/.test(await sub('fms-yes')), await sub('fms-yes'));
+check('active on Uber, out of the cars in service', (await tile('active')) === '6' && /^of 7 cars in service$/.test(await sub('active')), await sub('active'));
 check('receiving no data at all, whether CABMAN or FMS: 2', (await tile('none-no')) === '2', String(await tile('none-no')));
 const noneSub = await page.$eval('[data-kpi="none-no"] .s', (e) => e.textContent).catch(() => '');
-check('…with the fleets and how many never sent anything', /1 never sent anything/.test(noneSub), noneSub);
-const seatNoSub = await page.$eval('[data-kpi="seat-no"] .s', (e) => e.textContent).catch(() => '');
-check('the CABMAN count says how many of its reds are the missing CABMAN account',
-  /2 of them on Egari, which has no CABMAN account/.test(seatNoSub), seatNoSub);
+check('…with the fleets and how many never sent anything', /2 cars \(2 Ecosine\), including 1 that has never sent anything/.test(noneSub), noneSub);
+const offList = await page.$eval('[data-panel="feeds-off-list"]', (e) => ({ t: e.textContent, a: [...e.querySelectorAll('a')].map((x) => x.getAttribute('href')) })).catch(() => null);
+check('a car in service that Uber does not list as active is named under the table, and opens',
+  /^1 car in service is not on this list, because Uber does not have it as active: Q10012\./.test(offList?.t || '') && /#vehicle\/Q10012/.test(offList?.a[0] || ''), JSON.stringify(offList));
 
 console.log('\nthe table');
 /* A chip is "neg" when it wears the negative token, "pos" the positive —
@@ -88,11 +89,13 @@ const rows = await page.$$eval('[data-panel="feeds"] tbody tr', (trs) => trs.map
     plate: (td[0]?.innerText || '').split('\n')[0].trim(),
     mark: (td[0]?.innerText || '').split('\n').slice(1).join(' ').trim(),
     plateHref: td[0]?.querySelector('a')?.getAttribute('href') || null,
-    seat: td[2]?.querySelector('.pill')?.className || '',
+    /* The columns run FMS position, FMS seat count, CABMAN seat unit; the
+       arrays below keep the old order: CABMAN, FMS seat count, FMS. */
+    seat: td[4]?.querySelector('.pill')?.className || '',
     fmsSeat: td[3]?.querySelector('.pill')?.className || '',
-    fms: td[4]?.querySelector('.pill')?.className || '',
-    neg: [neg(td[2]), neg(td[3]), neg(td[4])],
-    pos: [pos(td[2]), pos(td[3]), pos(td[4])],
+    fms: td[2]?.querySelector('.pill')?.className || '',
+    neg: [neg(td[4]), neg(td[3]), neg(td[2])],
+    pos: [pos(td[4]), pos(td[3]), pos(td[2])],
     drivers: [...(td[5]?.querySelectorAll('a') || [])].map((a) => a.getAttribute('href')),
     tel: [...(td[6]?.querySelectorAll('a[href^="tel:"]') || [])].map((a) => a.getAttribute('href')),
   };
@@ -101,54 +104,57 @@ const by = (plate) => rows.find((r) => r.plate === plate);
 check('one row per car, every car the route returned', rows.length === 6, String(rows.length));
 check('the columns are the ones asked for',
   JSON.stringify(await page.$$eval('[data-panel="feeds"] thead th', (th) => th.map((t) => t.textContent.replace(/[↑↓]/g, '').trim())))
-  === '["Vehicle","Fleet","Seat sensor — CABMAN","Seat sensor — FMS","FMS data","Driver","Phone"]');
+  === '["Car","Fleet","FMS position (24 h)","FMS seat count (24 h)","CABMAN seat unit (24 h)","Driver","Phone"]');
 /* FMS and CABMAN are two separate seat-sensor providers (the operator,
-   2026-09-23): each gets its own column, and every feed cell names where its
-   reading came from. */
-check('every seat-sensor and FMS cell names its provider',
-  rows.every((r) => /from CABMAN DT/.test(r.text[2]) && /from FMS \(InfoTrack\), seat count/.test(r.text[3])
-    && /from FMS \(InfoTrack\), live/.test(r.text[4])), JSON.stringify(rows.map((r) => r.text.slice(2, 5))));
+   2026-09-23): each gets its own column. The heading names the source and the
+   hours it is judged over, so a cell is a state and a time (audit #3, #7):
+   the source in every cell made each row four lines tall. */
+check('a feed cell is a state and the time of the last reading, nothing else',
+  rows.every((r) => r.text.slice(2, 5).every((t) => /^(SENDING \d+ \w+ \d\d:\d\d|NO DATA IN 24 H \d+ \w+ \d\d:\d\d|NEVER SENT|NO ACCOUNT)$/i.test(t))),
+  JSON.stringify(rows.map((r) => r.text.slice(2, 5))));
 {
   const r = by('Q10001');
-  check('receiving is an outline chip in the positive colour (green), in no negative colour, AND says "receiving"',
+  check('receiving is an outline chip in the positive colour (green), in no negative colour, AND says "Sending"',
     [r?.seat, r?.fmsSeat, r?.fms].every((c) => c === 'pill') && r.neg.every((x) => !x) && r.pos.every(Boolean)
-    && /^receiving/i.test(r.text[2]) && /^receiving/i.test(r.text[3]) && /^receiving/i.test(r.text[4]),
+    && r.text.slice(2, 5).every((t) => /^sending/i.test(t)),
     JSON.stringify(r));
-  check('…with when it was last received',
-    /last reading/.test(r?.text[2]) && /last reading/.test(r?.text[3]) && /last reading/.test(r?.text[4]));
   check('the plate opens the vehicle page', /^#vehicle\/Q10001(\?|$)/.test(r?.plateHref || ''), String(r?.plateHref));
   check('the driver opens the driver page', /^#driver\/drv-5(\?|$)/.test(r?.drivers?.[0] || ''), JSON.stringify(r?.drivers));
-  check('the phone is a number a handset will dial', r?.tel?.[0] === 'tel:+9995550101', JSON.stringify(r?.tel));
-  check('…and the driver cell says the name came from Uber’s assignment',
-    /Test Driver Alpha/.test(r?.text[5]) && /assigned to this car in Uber/.test(r?.text[5]), r?.text[5]);
+  /* THE NUMBER IS SHOWN WHEN IT IS ASKED FOR (audit #8): nobody's phone is on
+     the wall, and one press shows one car's. */
+  check('no phone number is on the page before anybody asks', rows.every((x) => !x.tel.length)
+    && !/\+?999\s?555/.test(await page.$eval('[data-panel="feeds"]', (e) => e.innerText)), JSON.stringify(rows.map((x) => x.tel)));
+  await page.click('button[data-phone="Q10001"]');
+  const tel = await page.$$eval('[data-panel="feeds"] a[href^="tel:"]', (a) => a.map((x) => x.getAttribute('href')));
+  check('…and one press shows one car’s, a number a handset will dial', JSON.stringify(tel) === '["tel:+9995550101"]', JSON.stringify(tel));
+  check('the driver is named', /Test Driver Alpha/.test(r?.text[5]), r?.text[5]);
 }
 {
   const r = by('Q10003');
-  check('not receiving is in the negative colour AND says "not receiving"',
+  check('not receiving is in the negative colour AND says it never sent',
     r?.neg.every(Boolean) && r.pos.every((x) => !x)
-    && /not receiving/i.test(r.text[2]) && /not receiving/i.test(r.text[3]) && /not receiving/i.test(r.text[4]),
+    && r.text.slice(2, 5).every((t) => /^never sent$/i.test(t)),
     JSON.stringify(r));
-  check('…and why, where the time cannot say it', /no CABMAN seat-sensor reading on record for this car/.test(r?.text[2])
-    && /no FMS seat-count reading on record for this car/.test(r?.text[3]), JSON.stringify(r?.text.slice(2, 4)));
+  check('…and the route’s reason is on the chip', /no CABMAN seat-sensor reading on record for this car/.test(await page.$eval('[data-panel="feeds"] tbody tr td:nth-child(5) .pill', (e) => e.title)));
   check('a car nobody is known to drive says so in both driver columns',
     /no driver known/.test(r?.text[5]) && /no driver known/.test(r?.text[6]), JSON.stringify(r?.text));
 }
 {
   const r = by('Q20001');
-  check('an Egari car is red on CABMAN with the true reason: CABMAN, not the seat sensor',
-    r?.neg[0] && /no CABMAN account for Egari/.test(r?.text[2])
-    && !/no seat-sensor account/.test(r?.text[2]), r?.text[2]);
+  check('an Egari car says "No account" for CABMAN, and it is no fault of the car, so it is not red',
+    !r?.neg[0] && !r?.pos[0] && /^no account$/i.test(r?.text[4]), r?.text[4]);
   check('…while its FMS seat sensor, which Egari does have, is receiving on its own readings, in no negative colour',
-    !r?.neg[1] && r?.pos[1] && !r?.pos[0] && /^receiving/i.test(r?.text[3]), r?.text[3]);
-  check('…and nothing in that cell reads as a fault in the car', !/device|broken|fault/i.test(r?.text[2] || ''));
+    !r?.neg[1] && r?.pos[1] && !r?.pos[0] && /^sending/i.test(r?.text[3]), r?.text[3]);
+  check('…and nothing in that cell reads as a fault in the car', !/device|broken|fault/i.test(r?.text[4] || ''));
   check('two assigned drivers are both named and both openable', r?.drivers?.length === 2, JSON.stringify(r?.drivers));
+  await page.click('button[data-phone="Q20001"]');
+  const both = await page.$$eval('[data-panel="feeds"] tbody tr', (t) => t.find((x) => /Q20001/.test(x.innerText)).lastElementChild.innerText.replace(/\s+/g, ' '));
   check('…each phone told apart by its owner\u2019s name, and the missing one said to be missing',
-    /Test Driver Echo: \+9995550201/.test(r?.text[6])
-    && /Test Driver Foxtrot: no phone on file/.test(r?.text[6]), r?.text[6]);
+    /Test Driver Echo: \+9995550201/.test(both) && /Test Driver Foxtrot: no phone on file/.test(both), both);
 }
 {
   const r = by('Q10002');
-  check('a silent feed shows when it was last heard from', /last reading/.test(r?.text[2]), r?.text[2]);
+  check('a silent feed shows when it was last heard from', /^no data in 24 h \d+ \w+ \d\d:\d\d$/i.test(r?.text[4]), r?.text[4]);
   check('a custody driver says which day they drove it', /drove it most on/.test(r?.text[5]), r?.text[5]);
 }
 check('the cars missing a feed come first, as the route ordered them',
@@ -169,16 +175,16 @@ const colours = await page.evaluate(() => {
   document.body.append(probe);
   const resolve = (v) => { probe.style.color = v; return getComputedStyle(probe).color; };
   const chips = [...document.querySelectorAll('[data-panel="feeds"] tbody .pill')];
-  const ok = chips.find((c) => c.textContent.trim() === 'receiving');
-  const bad = chips.find((c) => c.textContent.trim() === 'not receiving');
+  const ok = chips.find((c) => c.textContent.trim() === 'Sending');
+  const bad = chips.find((c) => c.textContent.trim() === 'Never sent');
   return {
     ok: ok && getComputedStyle(ok).color, bad: bad && getComputedStyle(bad).color,
     neg: resolve(root.getPropertyValue('--sem-neg').trim()),
     pos: resolve(root.getPropertyValue('--sem-pos').trim()),
   };
 });
-check('"not receiving" is --sem-neg', !!colours.bad && colours.bad === colours.neg, JSON.stringify(colours));
-check('"receiving" is --sem-pos, green, as the operator asked', !!colours.ok && colours.ok === colours.pos && colours.ok !== colours.neg, JSON.stringify(colours));
+check('"Never sent" is --sem-neg', !!colours.bad && colours.bad === colours.neg, JSON.stringify(colours));
+check('"Sending" is --sem-pos, green, as the operator asked', !!colours.ok && colours.ok === colours.pos && colours.ok !== colours.neg, JSON.stringify(colours));
 
 console.log('\nthe rules, one line each');
 /* textContent, not innerText: on the Arkiv page the rules line is folded
@@ -186,11 +192,12 @@ console.log('\nthe rules, one line each');
    innerText skips what is not displayed. */
 const body = await page.evaluate(() => document.getElementById('view').textContent);
 for (const [k, re] of [
-  ['active on Uber', /Active on Uber: Uber’s own vehicle list marks the car ACTIVE/],
-  ['the CABMAN seat-sensor source', /Seat sensor — CABMAN: CABMAN DT's seat sensor, sampled every 5 minutes\. It holds an account for Ecosine only\./],
-  ['the FMS seat-sensor source', /Seat sensor — FMS: the seat count FMS reports live \(every 2 minutes\) or on each trip \(every 30 minutes\), whichever is newer, for Ecosine and Egari\./],
-  ['FMS', /FMS data: InfoTrack's live telematics, with an account for Ecosine and Egari\./],
-  ['the window', /Receiving: a reading in the last 24 hours\./],
+  ['active on Uber', /Active on Uber: Uber’s own list marks the car as active/],
+  ['the CABMAN seat-sensor source', /CABMAN seat unit: the CABMAN seat pad, read every 5 minutes\. We hold an account for Ecosine\./],
+  ['the FMS seat-sensor source', /FMS seat count: the passenger count FMS reports live \(every 2 minutes\) or on each trip \(every 30 minutes\), whichever is newer, for Ecosine and Egari\./],
+  ['FMS', /FMS position: the live position from FMS \(InfoTrack\), with an account for Ecosine and Egari\./],
+  ['the window', /Sending: at least one reading in the last 24 hours\./],
+  ['how it differs from Fleet right now', /it calls a position old after 30 minutes\./],
   ['the matching', /Matched by: the plate/],
   ['the driver and phone', /Driver: whoever Uber assigns to the car/],
 ]) check(`states ${k}`, re.test(body));
@@ -220,50 +227,85 @@ const cab = await page.evaluate(() => {
     text: pn?.innerText || '',
   };
 });
-check('a panel of its own, under the table above, named for what it holds', /CABMAN — seat sensor and movement, last 7 days/.test(cab.title) || /CABMAN — seat sensor and movement, last 7 days/.test(cab.text),
+check('a panel of its own, under the table above, named for what it holds', /CABMAN seat units, last 7 days/.test(cab.title),
   cab.title);
-check('six columns: the car, its unit, its movement, its seat, the seat against bookings, and what it shows',
-  JSON.stringify(cab.heads.map((h) => h.replace(/\s+/g, ' '))) === JSON.stringify(['Vehicle', 'CABMAN unit', 'Movement, 7 days', 'Seat sensor', 'Seat against bookings', 'What it shows']),
+check('six columns: the car, the diagnosis beside it, its unit, its movement, its seat, the seat against bookings',
+  JSON.stringify(cab.heads.map((h) => h.replace(/\s+/g, ' '))) === JSON.stringify(['Car', 'Diagnosis', 'Last reading (24 h)', 'Movement, 7 days', 'Seat readings', 'Against bookings, 7 days']),
   JSON.stringify(cab.heads));
 check('a row per car on CABMAN’s list, in the route’s order: the cars to look at first',
   JSON.stringify(cab.rows.map((x) => x.plate)) === JSON.stringify(want.rows.map((x) => x.plate)), JSON.stringify(cab.rows.map((x) => x.plate)));
 const chipOf = (plate) => (cab.rows.find((x) => x.plate === plate)?.chips || []).map((c) => c[0]);
 /* The CABMAN verdicts follow the same contract: a bad verdict is an outline
-   chip in --sem-neg, a good one ("pad working", a unit "receiving") in
-   --sem-pos (2026-12-25), a neutral one ("too few to judge") in neither. */
+   chip in --sem-neg, a good one ("Works", a unit "Sending") in
+   --sem-pos (2026-12-25), a neutral one ("Too few bookings to judge") in neither. */
 check('every verdict carries its word, and the bad ones the verdict red: unit silent, not moving with the car, reads nobody, misses passengers',
-  chipOf('Q10006').includes('unit silent') && chipOf('Q20001').includes('not moving with the car')
-  && chipOf('Q10002').includes('pad reads nobody') && chipOf('Q10003').includes('pad misses passengers')
-  && chipOf('Q10001').includes('pad working')
-  && cab.rows.find((x) => x.plate === 'Q10002').chips.some(([w, c]) => w === 'pad reads nobody' && /--sem-neg/.test(c))
-  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'pad working' && !/--sem-neg/.test(c) && /--sem-pos/.test(c))
-  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'receiving' && /--sem-pos/.test(c))
-  && cab.rows.find((x) => x.plate === 'Q10005').chips.some(([w, c]) => w === 'too few to judge' && !/--sem-(pos|neg)/.test(c)),
+  chipOf('Q10006').includes('Unit gone') && chipOf('Q20001').includes('Not moving with the car')
+  && chipOf('Q10002').includes('Never says “passenger”') && chipOf('Q10003').includes('Misses passengers')
+  && chipOf('Q10001').includes('Works')
+  && cab.rows.find((x) => x.plate === 'Q10002').chips.some(([w, c]) => w === 'Never says “passenger”' && /--sem-neg/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'Works' && !/--sem-neg/.test(c) && /--sem-pos/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10001').chips.some(([w, c]) => w === 'Sending' && /--sem-pos/.test(c))
+  && cab.rows.find((x) => x.plate === 'Q10005').chips.some(([w, c]) => w === 'Too few bookings to judge' && !/--sem-(pos|neg)/.test(c)),
   JSON.stringify(cab.rows.map((x) => [x.plate, x.chips])));
 const rowOf = (plate) => cab.rows.find((x) => x.plate === plate)?.text || '';
 check('a working pad: the seat occupied during 40 of 40 bookings, with the kilometres it drove and the share with a passenger',
-  /occupied during 40 of 40 bookings \(100%\)/.test(rowOf('Q10001')) && /30 km/.test(rowOf('Q10001'))
-  && /30 km with the seat occupied \(100% of km\)/.test(rowOf('Q10001')), rowOf('Q10001'));
+  /“passenger” in 40 of 40 bookings \(100%\)/.test(rowOf('Q10001')) && /30 km/.test(rowOf('Q10001'))
+  && /30 km with a passenger \(100% of the km\)/.test(rowOf('Q10001')), rowOf('Q10001'));
 check('a pad reading nobody says so in the route’s words', /never read occupied during any of 40 bookings — the pad is not reporting passengers/i.test(rowOf('Q10002')),
   rowOf('Q10002'));
-check('a silent unit names its last reading and the bookings the car did without it',
-  /not receiving/i.test(rowOf('Q10006')) && /last reading/.test(rowOf('Q10006')) && /while the car completed 5 bookings in the last 7 days/.test(rowOf('Q10006')),
+check('a unit silent while the others go on is called gone, with its month, what to do, and the bookings the car did without it',
+  /no data in 24 h/i.test(rowOf('Q10006')) && /Unit not seen since [A-Z][a-z]{2} \d{4}: replace or remove it\./.test(rowOf('Q10006')) && /5 bookings, none with a seat reading/.test(rowOf('Q10006')),
   rowOf('Q10006'));
 check('a unit that never moved says "did not move", not a distance', /did not move/.test(rowOf('Q20001')), rowOf('Q20001'));
 check('under the table: the plates CABMAN stopped listing, counted, and whether any was ours',
   /Not in the table: 3 plates CABMAN has stopped listing/.test(cab.text) && /Not one of them ever had a booking with either fleet/.test(cab.text),
   cab.text.slice(-900));
 check('and the rules it judges by: movement on CABMAN’s own readings, the trip flag no second witness, the booking span, the thresholds',
-  /Movement: CABMAN’s own readings that carry a position, never another tracker’s/.test(cab.text) && /Engaged, is the same pad’s state/.test(cab.text)
-  && /2 minutes before the booking was requested — never before the previous booking’s drop-off — to 2 minutes after drop-off/.test(cab.text)
-  && /working at 80% or more/.test(cab.text) && /2 km and 10 minutes or more/.test(cab.text) && /covering 70% of it/.test(cab.text)
-  && /its seat is judged from its start to its close — at least about 2 minutes a km/.test(cab.text) && /never judged for standing still/.test(cab.text) && /A day is 24 hours counted back from now/.test(cab.text),
+  /Movement: from CABMAN’s own positions, never another tracker’s/.test(cab.text) && /Engaged, is the same pad, so it is not a second witness/.test(cab.text)
+  && /2 minutes before it was requested, but never before the last booking ended, to 2 minutes after it ended/.test(cab.text)
+  && /works at 80% or more/.test(cab.text) && /2 km and 10 minutes or more/.test(cab.text) && /covering 70% of it/.test(cab.text)
+  && /its seat is judged from its start to its close, at least about 2 minutes a km/.test(cab.text) && /never judged for standing still/.test(cab.text) && /A day is 24 hours counted back from now/.test(cab.text),
   cab.text.slice(-900));
 check('a unit that said nothing through its bookings is a red verdict of its own, not "nothing to check against"',
-  chipOf('Q10009').includes('not reporting during bookings') && /4 bookings in 7 days and no seat reading fell inside any of them/.test(rowOf('Q10009')),
+  chipOf('Q10009').includes('Quiet during bookings') && /4 bookings in 7 days and no seat reading fell inside any of them/.test(rowOf('Q10009')),
   rowOf('Q10009'));
 check('the headline names both totals: the bookings completed and those with a seat reading inside',
-  /of \d+ completed bookings, \d+ had a seat reading inside, and the seat read occupied during \d+ of those/.test(cab.text), cab.text.slice(0, 400));
+  /Of \d+ completed bookings, \d+ had a seat reading, and the seat said “passenger” in \d+ of those/.test(cab.text), cab.text.slice(0, 400));
+/* ── ONE FEED DOWN IS ONE FACT (audit #1) ──────────────────────────────────
+   On 24 December every one of 126 rows said "nothing from CABMAN" while the
+   table under them called 52 units silent: one failed connection read out as
+   178 faults. The same page with the CABMAN feed down: a red line at the top
+   says it once, no car's CABMAN cell is red, and no unit is judged, except the
+   one that stopped long before the others.
+   REVERSION, run 2026-12-25: with feedCell()'s feed_dark branch taken out,
+   "no car is marked for it" fails; with diagnosis()'s ctx.down branch taken
+   out, "no unit is judged on it" fails; with the banner loop taken out, "said
+   once, at the top" fails. */
+console.log('\none feed down is one fact');
+{
+  const f = await (await fetch(`${base}/api/vehicles/feeds`)).json(); const c = structuredClone(want);
+  const at = new Date(Date.now() - 14 * 864e5).toISOString(); const old = new Date(Date.now() - 800 * 864e5).toISOString();
+  for (const r of f.rows) if (r.seat_state !== 'no_account' && r.seat_state !== 'never') Object.assign(r, { seat_receiving: false, seat_at: at, seat_state: 'feed_dark', seat_reason: 'nothing from CABMAN for any Ecosine car' });
+  f.feeds.seat = { down: true, last_at: at }; f.totals.seat = { receiving: 0, not_receiving: 6 };
+  c.rows.forEach((r, i) => Object.assign(r, { verdict: 'silent', receiving: false, last_at: i ? at : old, km: null, seat_readings: 0 }));
+  const p2 = await ctx.newPage();
+  await p2.route((u) => u.pathname === '/api/vehicles/feeds', (r) => r.fulfill({ json: f }));
+  await p2.route((u) => u.pathname === '/api/vehicles/feeds/cabman', (r) => r.fulfill({ json: c }));
+  await p2.goto(`${base}/#feeds`, { waitUntil: 'networkidle' });
+  await p2.waitForSelector('[data-panel="feeds-cabman"] table', { timeout: 20000 });
+  const got = await p2.evaluate(() => ({
+    banner: [...document.querySelectorAll('[data-panel^="feeds-down"]')].map((x) => [x.innerText, x.querySelector('a')?.getAttribute('href')]),
+    red: [...document.querySelectorAll('[data-panel="feeds"] tbody tr')].map((t) => t.children[4]?.querySelector('.pill')).filter((x) => x && /--sem-neg/.test(x.getAttribute('style')) && x.textContent !== 'Never sent').length,
+    down: [...document.querySelectorAll('[data-panel="feeds"] tbody tr')].filter((t) => /Feed down/i.test(t.children[4]?.textContent)).length,
+    units: [...document.querySelectorAll('[data-panel="feeds-cabman"] tbody tr')].map((t) => t.children[1].innerText.replace(/\s+/g, ' ')),
+  }));
+  check('said once, at the top, with the time it stopped and the page that fixes it',
+    got.banner.length === 1 && /^CABMAN: no seat readings from any car since \d+ \w+ \d\d:\d\d\./.test(got.banner[0][0]) && /^#sources/.test(got.banner[0][1] || ''), JSON.stringify(got.banner));
+  check('no car is marked for it: the cell says the feed is down, and is not red', got.red === 0 && got.down === 3, JSON.stringify([got.red, got.down]));
+  check('no unit is judged on it, except the one that stopped long before the others',
+    /^UNIT GONE Unit not seen since/i.test(got.units[0]) && got.units.slice(1).every((x) => /^NOT JUDGED$/i.test(x)), JSON.stringify(got.units));
+  await p2.close();
+}
 check('still no page error with both tables drawn', errs.length === 0, errs.join(' | '));
 
 await browser.close();

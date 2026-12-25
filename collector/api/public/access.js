@@ -169,7 +169,7 @@ export const VIEW_SUBJECT = Object.freeze({
   day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', income: 'REV', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
-     places, Trips is bookings, Unexplained trips names a likely culprit. */
+     places, Trips is bookings, Unauthorized trips names a likely driver. */
   'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE',
   'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
@@ -192,6 +192,11 @@ export const VIEW_SUBJECT = Object.freeze({
      against their share of the target — earnings, so EARN; names follow ID. */
   watchlist: 'EARN', trips: 'BK', unauthorized: 'COND', unit: 'REV', 'unit/assets': 'VEH',
   'unit/drivers': 'ID', vehicle: 'VEH', 'vehicle/drivers': 'ID', 'vehicle/earnings': 'REV',
+  /* An unauthorized trip followed as a case (2026-12-25): the list is
+     about conduct, as #unauthorized is; the month is money received; taking it
+     is the cash desk's. Each page's subject is its route's own subject
+     (api/access/manifest.json). */
+  'to-review': 'COND', 'money-recovered': 'REV', 'recovered-trip': 'CASH',
   'vehicle/movement': 'LOC', 'vehicle/safety': 'COND', 'vehicle/trips': 'BK', vehicles: 'VEH',
   /* Flights landing and the fleet's airport trips (2026-11-16): bookings
      counted by hour — /api/airport answers totals only, no names. */

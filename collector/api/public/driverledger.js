@@ -45,7 +45,7 @@ import { canOpenView } from './access.js';
 import { statementState } from './earnglance.js';
 import { T } from './terms.js';
 
-const BOOK_LABEL = { advance: 'Advances', cash: 'Cash', deduction: 'Deductions', pay: 'Pay' };
+const BOOK_LABEL = { advance: 'Advances', cash: 'Cash', deduction: 'Deductions', pay: 'Pay', unbooked: 'Recovered trips' };
 
 
 /* FOUR proof states, in one cell, said in words on hover rather than encoded

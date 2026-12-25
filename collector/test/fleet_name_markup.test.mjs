@@ -52,7 +52,8 @@ check('the HR roster escapes the fleet names it writes into HTML', uses.length >
 check('…and the two it does not are tiles\' sub-lines, which the tile escapes',
   /sub: fleets \}/.test(hr) && /t-sub' : ''\}">\$\{esc\(k\.sub\)\}/.test(src('ui.js')));
 check('…and the employee id beside it', /esc\(d\.employee_id\)/.test(hr));
-check('the Overview\'s fleet caption escapes the names', /esc\(fleetNames\(' vs '\)\)/.test(src('app.js')));
+/* The caption moved to the masthead with the page header (2026-12-25). */
+check('the masthead\'s fleet caption escapes the names', /esc\(fleetNames\(\)\)/.test(src('shell.js')) && !/[^(]fleetNames\(/.test(src('app.js').replace(/^import.*$/gm, '')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

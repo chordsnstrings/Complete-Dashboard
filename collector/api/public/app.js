@@ -9,8 +9,7 @@ import { $, el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, enti
   sourceLabel, sourceToken, tierLabel, plural, countOf, UBER_FARE, sentence,
   verdict, foldRows, sourceLine, andList,
   markTallTables, kpiTile, kpiTiles, fitKpis, UBER_FARE_WHY, glance, secHead, absenceBand, pageFoot, clearPageFoot, swatch, notRepeated,
-  glanceBand, bandTiles,
-  SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine , FEED_BRINGS } from './ui.js';
+  glanceBand, bandTiles, FEED_BRINGS } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, dayMonth, monthYear } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
@@ -185,6 +184,7 @@ const VIEWS = [
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for' },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there' },
   { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue' },
+  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet' },
@@ -231,6 +231,10 @@ const VIEWS = [
   { id: 'feeds', label: 'Tracker data', ic: '◌', sec: 'Fleet', sub: 'Which cars active on Uber are sending seat-sensor and FMS data, and which are not, with each driver and their phone' },
   /* ── Unauthorized trips ──────────────────────────────────────────────── */
   { id: 'unauthorized', label: 'Unauthorized trips', ic: '⚠', sec: 'Unauthorized trips', sub: 'Trips where the seat sensor saw a rider but no platform has a booking' },
+  /* Each such trip followed until a person has decided it, and the money that
+     comes back (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  { id: 'to-review', label: 'To review', ic: '☑', sec: 'Unauthorized trips', sub: 'Each trip with no booking, followed until somebody has decided what it was' },
+  { id: 'money-recovered', label: 'Money recovered', ic: '⊕', sec: 'Unauthorized trips', sub: 'What drivers paid back for trips with no booking, and where every one of those trips went' },
   /* THE LIST ITSELF, WITH AN ADDRESS. Asked for as "another tab of all
      unauthorized trips" — and until now there was no way to ask for one. The
      page above folds its segment list to eight of N and has no tab bar;
@@ -241,7 +245,7 @@ const VIEWS = [
      which rung, and how much of the list cannot be narrowed to one person at
      all. DRILL_PAGE already mapped `segments` into this section, so the strip
      lit correctly before this row existed and still does. */
-  { id: 'segments', label: 'Full list', ic: '≣', sec: 'Unauthorized trips', sub: 'Every unexplained journey in the fleet, with who the evidence can name beside it, how firmly, and how many cannot be narrowed to one person' },
+  { id: 'segments', label: 'Full list', ic: '≣', sec: 'Unauthorized trips', sub: 'Every trip that carried a passenger nobody booked, with the likely driver and how sure we are' },
   /* ── Operations ──────────────────────────────────────────────────────── */
   { id: 'overview', label: 'Fleet activity', ic: '◱', sec: 'Operations', sub: 'How many trips the fleet ran, on which platforms, and how they ended' },
   /* The record itself, browsable. Every other page here aggregates it; this
@@ -553,30 +557,22 @@ function setHeader(detail) {
       esc(named ? `${DOW_LONG[dow]} ${hourStr(hour)}` : state.param || '')}</b>`;
     crumb.style.display = 'flex';
   } else if (state.view === 'segments' || state.view === 'segment') {
-    /* THE THREE LABELS FOLLOW WHAT THE ADDRESS NOW MEANS.
-       ─────────────────────────────────────────────────────────────────────
-       This branch was written when #segments meant verdict=all, and it was not
-       updated when the bare address became the fleet-wide unauthorized list.
-       The rail row registered above calls it "All unauthorized trips"; the h1
-       said "Occupancy segments", the sub-line said "Every interval the seat
-       sensor called occupied, and how each one resolved", and the breadcrumb
-       tail said "all segments" — three labels describing a different page from
-       the one on screen, over a body that says "Showing every unexplained
-       journey". The breadcrumb was also the only thing in the product calling
-       a ten-row unauthorized list "all segments". */
+    /* The title, the sub-line and the last word of the path all say the page's
+       own name. The path ended in the address's own code, "unauthorized" in
+       lower case (audit of 2026-12-24); before that it said "all segments" over
+       a list of ten. A filtered list says what it is filtered to. */
     const one = state.view === 'segment';
     const everything = state.param === 'verdict' && state.sub === 'all';
-    $('#viewTitle').textContent = one ? (state.param || 'Occupancy segment')
-      : everything ? 'Occupancy segments' : 'Full list';
+    $('#viewTitle').textContent = one ? (state.param || 'One journey')
+      : everything ? 'Every journey' : 'Full list';
     $('#viewSub').textContent = one
-      ? 'One interval the seat sensor called occupied, and everything around it'
+      ? 'One journey the seat sensor recorded, and everything around it'
       : everything
-        ? 'Every interval the seat sensor called occupied, and how each one resolved'
-        : 'Every journey the seat sensor recorded that no booking explains, and who the '
-          + 'evidence names — every name on it an inference, with the rule that produced it';
+        ? 'Every journey a seat sensor recorded, and how each one was classified'
+        : VIEWS.find((x) => x.id === 'segments').sub;
     crumb.innerHTML = `<a href="${href('unauthorized')}">Unauthorized trips</a><span>/</span>`
-      + `<b>${esc(one ? state.param || ''
-        : [state.param, state.sub].filter(Boolean).join(' ') || 'unauthorized')}</b>`;
+      + (one ? `<a href="${href('segments')}">Full list</a><span>/</span><b>${esc(state.param || '')}</b>`
+        : `<b>${everything ? 'Every journey' : `Full list${['plate', 'driver', 'day'].includes(state.param) ? `: ${esc(state.sub || '')}` : ''}`}</b>`);
     crumb.style.display = 'flex';
   } else if (['account', 'access', 'approvals', 'fleet-names'].includes(state.view)) {
     /* The masthead pages have no VIEWS row, so without this branch they fell
@@ -615,6 +611,11 @@ function setHeader(detail) {
     crumb.innerHTML = c
       ? `<a href="${href(c.from)}">${esc(c.fromLabel)}</a><span>/</span><b>${esc(c.label)}</b>`
       : `<b>Who exactly?</b>`;
+    crumb.style.display = 'flex';
+  } else if (state.view === 'to-review' && /^\d+$/.test(state.param || '')) {
+    $('#viewTitle').textContent = 'One trip to review';
+    $('#viewSub').textContent = 'What the app saw, what the driver said, and what was decided';
+    crumb.innerHTML = `<a href="${href('to-review')}">${esc(viewLabel('to-review'))}</a><span>/</span><b>Case ${esc(state.param)}</b>`;
     crumb.style.display = 'flex';
   } else if (state.view === 'garage-visit') {
     /* No entry in VIEWS: without this branch one visit was titled "Today". */
@@ -748,7 +749,10 @@ const PAGE_OF = {
   'month-target': './targetmonth.js',
   'online-hours': './onlinehours.js',
   'online-time': './onlinetime.js',
+  'money-recovered': './recovered.js',
+  'recovered-trip': './recovered.js',
   'same-person': './sameperson.js',
+  'to-review': './to_review.js',
   'top-performers': './topearners.js',
   advance: './advance.js',
   advances: './advances.js',
@@ -809,7 +813,7 @@ const PAGE_OF = {
   target: './targetpage.js',
   trip: './trip.js',
   trips: './trips.js',
-  unauthorized: './segments.js',
+  unauthorized: './unauthorized.js',
   unit: './economics.js',
   vehicle: './vehicle.js',
   vehicles: './vehicles.js',
@@ -1280,6 +1284,10 @@ V['off-road'] = async (root) => (await page('off-road')).renderOffRoad(root);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+/* #to-review/<case>, #to-review/<list> and #to-review/setup. */
+V['to-review'] = async (root) => (await page('to-review')).renderToReview(root, state.param);
+V['money-recovered'] = async (root) => (await page('money-recovered')).renderMoneyRecovered(root, state.param);
+V['recovered-trip'] = async (root) => (await page('recovered-trip')).renderRecoveredTrip(root, state.param);
 V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
 V.payouts = async (root) => (await page('payouts')).renderPayouts(root, state.param);
@@ -1792,478 +1800,7 @@ function safetyAbsence(host, { unattributed, byDrv, KM }) {
   pageFoot({ colophon: [windowLabel(), 'the FMS/InfoTrack alert feed'] }, host);
 }
 
-V.unauthorized = async (root) => {
-  const { segmentTable, withAttribution } = await page('unauthorized');
-  /* Under the page contract (plan §4 #unauthorized): the verdict as the 00
-     statement with the tiles — the one printing its figure folded into it by
-     name (ruling 7), untoned, a mean a day over the last seven days against
-     the seven before (down is better), Revenue forgone exact and ABSENT with
-     the endpoint's own reason when there is no rate; the unexplained per day
-     on its OWN axis (every interval seen beside it flattened the unexplained
-     to the baseline), days the sensor did not collect as outlines; what the
-     matcher decided as ranked bars that still open #segments/verdict; the
-     vehicles with km beside the count; then, new, off the rows this page
-     already holds — the nearest booking by channel, when they start, where
-     they start, how long and how far; the flagged table and the seat-sensor
-     health tables unchanged; a † band. */
-  const AKB = glanceBand(root, windowLabel());
-  const vuHost = AKB.vHost;
-  const kh = el('div', 'kpis'); (AKB.tilesHost).append(kh);
-  const g = el('div', 'grid g23'); root.append(g);
-  const trend = panel('Unexplained trips per day', 'Journeys with no booking behind them, on their own axis'); g.append(trend.panel);
-  const verdicts = panel('What the matcher decided', 'Every trip the seat sensor saw, and what explains it'); g.append(verdicts.panel);
-  const veh = panel('Vehicles with unexplained trips', 'Ranked by count — click to inspect'); root.append(veh.panel);
-  const list = panel('Flagged segments', 'Click a row for the full evidence trail'); root.append(list.panel);
-  const health = panel('Seat-sensor health', 'A dead or stuck pad makes the numbers above unreliable'); root.append(health.panel);
-  [kh, trend.body, verdicts.body, veh.body, list.body, health.body].forEach(loading);
-
-  const gen = currentGen();
-  /* Under the contract only: the attribution ladder, for the rung and the
-     name beside "Driver that day" in the flagged table. NOT awaited with the
-     rest: on production it answered in 29–32 s against a page that otherwise
-     draws in five, and the first draft that put it in this Promise.all held
-     the whole page for 129 s. The table draws on custody at once and gains
-     the column when the ladder lands. Caught — a table with no attribution
-     is the table as it was, and says so. */
-  const attP = qAll('/api/unauthorized/attributed', { verdict: 'unauthorized', limit: 500 }).catch(() => null);
-  const [sum, daily, byVeh, rows, sensors] = await Promise.all([
-    q('/api/unauthorized/summary'), q('/api/unauthorized/daily'), q('/api/unauthorized/by-vehicle'),
-    q('/api/unauthorized/list', { verdict: 'unauthorized' }), q('/api/sensor-health'),
-  ]);
-  /* The reader has navigated. Everything below writes into panels that are no
-     longer on the page — including root.insertBefore, which throws "not a
-     child of this node" and whose catch replaces the whole view with an error
-     box that only a reload clears. */
-  if (!alive(gen)) return;
-  // {rows, total, shown, truncated} — tolerant of the old bare array.
-  const vehRows = byVeh.rows || (Array.isArray(byVeh) ? byVeh : []);
-  const t = sum.totals || {};
-
-  /* Verified against /api/unauthorized/summary on production before writing
-     the sentence: totals carries unauthorized, authorized, unverifiable,
-     pending, partial, stationary, segments, unauth_km, needs_a_human. */
-  {
-    const unauth = +t.unauthorized || 0;
-    const human = +t.needs_a_human || 0;
-    const segs = +t.segments || 0;
-    const km = +t.unauth_km || 0;
-    /* `partial` is NOT a partial match. This sentence said it was, twelve
-       pixels above a tile reading "INCONCLUSIVE 71 — telemetry gaps — cannot
-       judge" built from the identical field, so one number carried two
-       incompatible meanings on one screen. The dictionary the product ships
-       settles it (api/public/segments.js VERDICT_MEANS.partial: "A telemetry
-       gap falls inside this window, so we cannot claim to have observed the
-       whole interval"), and so does the reconciler: src/reconcile.js
-       NON_CANDIDATE_REASON.partial is "the journey is cut off by the edge of
-       available telemetry", and classifySegment() returns `partial` BEFORE
-       findMatch() is ever called — so no booking was compared against these at
-       all, let alone one that covered part of the movement.
-       And their distance belongs beside the headline's: production
-       /api/unauthorized/summary?days=2 on 2026-09-02 answers unauth_km 154
-       against 2,227 km under the 71 partials, so the km the page led with was
-       6% of the km it could not account for. */
-    const partialN = +t.partial || 0;
-    const partialRow = (sum.byVerdict || []).find((v) => v.verdict === 'partial');
-    const partialKm = partialRow && partialRow.km != null && Number.isFinite(+partialRow.km)
-      ? +partialRow.km : null;
-    verdict(vuHost, {
-      claim: unauth
-        ? `${countOf(unauth, 'journey')} moved a car with no booking behind it`
-        : segs ? 'Every journey in this window has a booking behind it'
-          : 'No telematics journey in this window',
-      figure: unauth ? fmt(unauth) : fmt(+t.authorized || 0),
-      unit: unauth ? 'unauthorized' : 'accounted for',
-      tone: unauth ? 'bad' : null,
-      meta: segs ? `${fmt(segs)} journeys examined` : null,
-      sub: `${fmt(km)} km ran under those journeys.`
-        + (human ? ` ${fmt(human)} more ${plural(human, 'journey')} cannot be decided by the `
-          + 'data alone and are waiting on a person.' : '')
-        + (partialN ? ` A further ${fmt(partialN)} ${plural(partialN, 'journey')}`
-          + (partialKm == null ? '' : ` carrying ${fmt(partialKm)} km, against the ${fmt(km)} above,`)
-          + ' had a telemetry gap fall inside the interval, so we cannot claim to have observed the '
-          + 'whole of it — no booking was compared against them either way.' : ''),
-      recommend: unauth
-        ? 'Each one opens its own segment page with the trace and the bookings it was compared against.'
-        : null,
-    });
-  }
-  const segTotal = (sum.byVerdict || []).reduce((a, r) => a + (+r.n || 0), 0);
-
-  /* The seat-pad verdicts are computed HERE rather than beside the table at the
-     bottom of this page, because the KPI row has to say what the table says.
-     ─────────────────────────────────────────────────────────────────────────
-     "NEVER TRIGGERS" needs enough fixes to be a claim. A plate with 0 occupied
-     of 2 fixes was tagged red beside one with 0 of 213 — the second is a
-     finding and the first is two samples. */
-  const FIX_FLOOR = 20;
-  /* {rows, total, shown, truncated} — tolerant of the old bare array, the same
-     read /api/unauthorized/by-vehicle already gets a few lines above. */
-  const sensorRows = sensors.rows || (Array.isArray(sensors) ? sensors : []);
-  /* PER PROVIDER. /api/sensor-health returns CABMAN DT's pads, FMS's live
-     seat counts and FMS's journey seat counts, each row naming its source; a
-     row with no source is CABMAN's (the shape before FMS was a seat sensor).
-     CABMAN's rule is unchanged and still computed here: at least FIX_FLOOR
-     fixes and none occupied is a dead pad. The two FMS rules are the server's,
-     carried on the row as `state`, `dead` and `reason`, because "dead" means
-     something different for a count that never reads 0 on a journey. */
-  const cabRows = sensorRows.filter((r) => !r.source || r.source === 'cabman');
-  const fmsLiveRows = sensorRows.filter((r) => r.source === 'fms_live');
-  const fmsTripRows = sensorRows.filter((r) => r.source === 'fms_trip');
-  const sensorTotal = sensors.by_source?.cabman?.total ?? (sensors.by_source ? cabRows.length
-    : (sensors.total ?? sensorRows.length));
-  const flagged = cabRows.map((s2) => ({ ...s2,
-    ratio: s2.total_fixes ? +(s2.occupied_fixes / s2.total_fixes * 100).toFixed(1) : null,
-    verdict: s2.sensor_suspect_segments > 0 ? 'suspect'
-      : s2.occupied_fixes > 0 ? 'ok'
-        : s2.total_fixes >= FIX_FLOOR ? 'never triggers' : 'too few fixes to judge' }));
-  const deadPads = flagged.filter((f) => f.verdict === 'never triggers').length;
-  const deadLive = fmsLiveRows.filter((r) => r.dead).length;
-  const deadTrip = fmsTripRows.filter((r) => r.dead).length;
-  answer(root, 'unauthorized', { sum, vehicles: vehRows.length,
-    stuck: +t.sensor_suspect || 0, dead: deadPads + deadLive + deadTrip });
-  /* Five tiles accounted for 299 of 382 segments. `stationary` and
-     `unverifiable` were in the donut beside them and had no tile, so the
-     numbers on the page did not add up to the page — and `needs_a_human`, a
-     field NAMED for an operator action, was displayed nowhere at all. */
-  const UN_TILES = [
-    /* A ride once across providers — see sum.dedupe_rule, printed under the
-       per-provider table below. */
-    ['Unexplained trips', fmt(t.unauthorized || 0),
-      segTotal ? `of ${fmt(segTotal)} occupancy intervals, a ride counted once across providers — no booking on any channel`
-        : 'no booking on any channel'],
-    /* A null distance is not zero km. The tile printed a confident "0 km" for
-       segments whose distance was never measured. */
-    ['Unexplained km', t.unauth_km == null ? '—' : fmt(t.unauth_km) + ' km',
-      t.unauth_km == null ? 'no distance was measured on these segments' : 'distance carried off-book'],
-    /* THE SAME DISTANCE, IN THE UNIT PEOPLE ESCALATE ON.
-       ─────────────────────────────────────────────────────────────────────
-       A kilometre count is a statistic and nobody takes one to a conversation.
-       The endpoint now prices it at the window's own revenue-per-km — the same
-       definition /api/kpis publishes, over bookings carrying BOTH a fare and a
-       distance — and the sub-line states that rate, because a money figure
-       whose rate is unstated is what this product spent a month removing from
-       its money pages.
-
-       Forgone, not cost: these are kilometres that could have been sold and
-       were not. The fuel and wear behind them is a different, smaller number
-       nothing here measures, and calling this a cost would be the kind of
-       reason-that-is-not-the-true-one the house rule forbids. */
-    ['Revenue forgone', sum.value?.forgone_aed == null ? '—' : money(sum.value.forgone_aed),
-      sum.value?.basis || 'no rate to value the unexplained distance at'],
-    ['Matched to a booking', fmt(t.authorized || 0), 'legitimate, reconciled'],
-    ['Occupied but stationary', fmt(t.stationary || 0), 'seat occupied, the vehicle never really moved'],
-    /* Two counts, because one of them can never see the fault the tile is
-       captioned for. `sensor_suspect` counts occupancy SEGMENTS whose reading
-       was implausible — a pad stuck ON. A DEAD pad emits no occupancy segment
-       at all, so it can never be counted here: on production
-       /api/unauthorized/summary?days=2 (2026-09-02) sensor_suspect is 0 while
-       /api/sensor-health over the same window puts 12 of 33 trackers on "never
-       triggers". "0 — excluded, likely hardware" sat directly above that table.
-       The units differ — segments against trackers — so both are named.
-       data-count marks the figure countUp() may animate; see countUp(). */
-    ['Seat-pad faults',
-      `<span data-count>${fmt(t.sensor_suspect || 0)}</span> stuck · ${fmt(deadPads + deadLive + deadTrip)} dead`,
-      `${fmt(t.sensor_suspect || 0)} occupancy ${plural(+t.sensor_suspect || 0, 'interval')} read as `
-        + `implausible and excluded; ${fmt(deadPads)} of ${fmt(flagged.length)} CABMAN DT `
-        + `${plural(flagged.length, 'tracker')} below never reported an occupied seat — a dead pad `
-        + 'produces no interval to exclude'
-        + (fmsLiveRows.length ? `; ${fmt(deadLive)} of ${fmt(fmsLiveRows.length)} FMS live seat counts `
-          + 'never read 1 on a car that carried bookings' : '')
-        + (fmsTripRows.length ? `; ${fmt(deadTrip)} of ${fmt(fmsTripRows.length)} FMS-tracked cars `
-          + 'carried bookings with no FMS journey seat count' : '')],
-    ['Inconclusive', fmt(t.partial || 0), 'telemetry gaps — cannot judge'],
-    ['Could not be verified', fmt(t.unverifiable || 0), 'a revenue channel was unreadable at the time'],
-    ['Needs a human', fmt(t.needs_a_human ?? ((t.unverifiable || 0) + (t.partial || 0))),
-      'segments no rule can settle — somebody has to look'],
-  /* Same one-line rule kpiRow() applies, measured on the TEXT so a value
-     carrying markup is judged by what the reader sees. Without it .kpi .n's
-     white-space:nowrap clips "0 stuck · 12 dead" at the card edge — the tile
-     is overflow:hidden, so a cut figure gets not even an ellipsis. */
-  ];
-  kh.remove();
-  unauthGlanceFleet(AKB, UN_TILES, t, sum, daily);
-
-  /* EACH PROVIDER'S OWN FIGURES, BESIDE THE COMBINED ONES ABOVE.
-     ─────────────────────────────────────────────────────────────────────────
-     Two seat-sensor providers and three sources since 2026-09-23: CABMAN DT,
-     FMS's live seat count and FMS's journeys. The tiles above count a ride
-     once across them; this table counts every segment each provider produced,
-     and the sentence under it is the rule that relates the two — without it a
-     reader who adds the providers up gets more than the tile and has no way to
-     find out why. A provider with nothing here reads "no evidence", with its
-     true reason as the title, never 0. */
-  if (sum.by_source) {
-    const bp = panel('By seat-sensor provider',
-      'Each provider’s own figures — every segment it produced, before a ride is counted once');
-    root.insertBefore(bp.panel, g);
-    const srcRows = SEG_SOURCES.map((s) => ({ source: s, ...(sum.by_source[s] || {}) }));
-    const none = (r) => `<span class="ent-off" title="${esc(r.absent || 'no segment from this provider')}">no evidence</span>`;
-    bp.body.append(tableFrom(srcRows, [
-      { label: 'Provider', key: 'source', render: (r) => esc(r.label || SEG_SOURCE_LABEL[r.source]) },
-      { label: 'Segments', key: 'segments', num: true, render: (r) => (r.segments ? fmt(r.segments) : none(r)) },
-      { label: 'Unexplained', key: 'unauthorized', num: true,
-        render: (r) => (r.unauthorized == null ? none(r) : fmt(r.unauthorized)) },
-      { label: 'Unexplained km', key: 'unauth_km', num: true,
-        render: (r) => (r.unauthorized == null ? none(r) : r.unauth_km == null ? '—' : `${fmt(r.unauth_km)} km`) },
-      { label: 'Matched to a booking', key: 'authorized', num: true,
-        render: (r) => (r.authorized == null ? none(r) : fmt(r.authorized)) },
-      { label: 'Days with evidence', key: 'days_with_data', num: true,
-        render: (r) => (r.days_with_data == null ? none(r)
-          : `${fmt(r.days_with_data)}${r.first_day ? ` <span class="dim">${esc(dateStr(r.first_day))} – ${esc(dateStr(r.last_day))}</span>` : ''}`) },
-    ], { compact: true }));
-    if (sum.dedupe_rule) bp.body.append(el('p', 'cap', sum.dedupe_rule));
-  }
-
-  /* What the figures above actually cover.
-     When CABMAN was the only seat sensor its evidence spanned about three
-     days, and the page reported "0 unexplained trips" over a thirty-day
-     window on that basis — right about three days, presented as an answer
-     about thirty. Three sources now reach back three different distances, so
-     the note names each provider's days. */
-  const cov = sum.coverage;
-  if (cov && !cov.complete) {
-    const w = el('div', 'panel');
-    const per = cov.by_source
-      ? ` By provider: ${SEG_SOURCES.map((s) => `${esc(SEG_SOURCE_LABEL[s])} ${fmt(cov.by_source[s]?.days_with_data || 0)}`
-        + ` ${plural(cov.by_source[s]?.days_with_data || 0, 'day')}`).join(', ')}.`
-      : '';
-    w.innerHTML = `<div class="note warn">Seat-occupancy evidence covers `
-      + `<b>${fmt(cov.days_with_data)} of the ${fmt(cov.days_in_window)} days</b> in this window.${per} `
-      + `The other ${fmt(cov.days_in_window - cov.days_with_data)} have no seat evidence from any provider, so nothing `
-      + `on them could be judged either way — the figures below describe the days that do, not the range you picked. `
-      + 'CABMAN DT’s pad and FMS’s live seat count are polls with no history behind them; FMS journeys '
-      + 'reach back about two years but are judged only over the windows the reconciler has run.</div>';
-    root.insertBefore(w, g);
-  }
-
-  if (t.low_confidence) {
-    const w = el('div', 'panel');
-    w.innerHTML = `<div class="note err">⚠ ${countOf(t.low_confidence, 'flagged segment')} `
-      + `${plural(t.low_confidence, 'was', 'were')} assessed while a revenue channel was unavailable `
-      + '— a booking may exist that we could not read. Fix the source in Settings before acting on '
-      + 'these.</div>';
-    root.insertBefore(w, g);
-  }
-
-  /* Every click here used to open a modal. A flag against a named driver is
-     the most serious claim this product makes, and it needs an address you can
-     paste into a message — so each of these now navigates to a page. */
-  /* The unexplained count against every occupancy interval seen that day.
-     This plotted `unauthorized` alone under a title promising "unauthorized vs
-     booked", and unauthorized is zero on every day — so a page holding 136
-     segments drew an empty chart on an axis of 0 to 1, and read as "we looked
-     and there is nothing". The truth is that 68 of those 136 could not be
-     judged at all, which is a different statement entirely.
-
-     gapBars rather than barChart, because a day with no seat-occupancy data and
-     a day where the sensor saw nobody are different facts and only one of them
-     is a zero. */
-  {
-    /* Into boxes of their own (a chart drawn into a host not laid out yet
-       redraws and clears it), so the panels' loading skeletons go first —
-       left in place, they sat under the charts for good. */
-    trend.body.innerHTML = ''; verdicts.body.innerHTML = '';
-    const tb = el('div'); trend.body.append(tb);
-    gapBars(tb, daily, { x: 'd', y: 'unauthorized', color: '--mk-fill', label: 'unexplained',
-      gapLabel: 'no seat-occupancy data',
-      onClick: (d) => { location.hash = href('segments', 'day', dayKey(d.d)); } });
-    const seen = daily.reduce((a, d) => a + (+d.segments || 0), 0);
-    trend.body.append(el('p', 'cap', `${fmt(daily.reduce((a, d) => a + (+d.unauthorized || 0), 0))} unexplained of the `
-      + `${fmt(seen)} occupancy intervals seen over these days, each counted once across providers. An outline is a day with `
-      + 'no seat-occupancy data. Click a day for its segments.'));
-    const vb = el('div'); verdicts.body.append(vb);
-    hbars(vb, (sum.byVerdict || []).map((r) => ({ label: String(r.verdict).replace(/_/g, ' '), n: +r.n || 0, v: r.verdict })),
-      { signed: false, color: '--mk-fill', onClick: (d) => { location.hash = href('segments', 'verdict', d.v); } });
-  }
-
-  veh.body.innerHTML = '';
-  // Show who was driving, not just which plate — a flag against a car nobody can
-  // name is not something anyone can act on.
-  if (vehRows.length) {
-    hbars(veh.body, vehRows.slice(0, 12).map((r) => ({
-      label: r.drivers ? `${r.plate} · ${r.drivers}` : `${r.plate} · driver unknown`,
-      plate: r.plate, n: r.unauthorized, km: r.unauth_km })), { signed: false, color: '--mk-fill', shareOf: (d) => (d.km != null ? `${fmt(d.km)} km` : 'no distance'),
-        onClick: (d) => { location.hash = href('segments', 'plate', d.plate || d.label); } });
-    const vcap = el('p', 'cap');
-    vcap.innerHTML = esc(byVeh.total > 12
-      ? `The 12 worst of ${fmt(byVeh.total)} vehicles with an unexplained trip in this range.`
-      : 'Every vehicle with an unexplained trip in this range.')
-      + ' Each bar counts a ride once across providers.'
-      + (byVeh.by_source ? ` Unexplained segments by provider: ${bySourceLine(byVeh.by_source, 'unauthorized')}.` : '');
-    veh.body.append(vcap);
-  } else empty(veh.body, 'No unexplained trips detected in this range');
-
-  /* The evidence table lives in segments.js now. This page and that one were
-     two implementations of the same table and had drifted: this one printed a
-     hardcoded English sentence keyed on the verdict, with no entry for
-     `unverifiable` or `pending`, so eight of fifty-two segments opened a blank
-     "Why this verdict". Every row is a link to that segment's own page. */
-  list.body.innerHTML = '';
-  /* 33 flagged segments render 6,505px — each row carries an evidence trail,
-     which is right for the ones being examined and wrong for all of them at
-     once. */
-  const tHost = el('div'); const tCap = el('p', 'cap');
-  list.body.append(tHost, tCap);
-  const drawFlagged = (rs, opts) => { tHost.innerHTML = ''; foldRows(tHost, segmentTable(rs, opts), { shown: 8, total: rows.length, noun: 'segment', key: 'unauth-seg' }); };
-  drawFlagged(rows, {});
-  if (rows.length) {
-    tCap.textContent = 'Who the evidence names is still loading — until it lands, the table carries day-grain custody: who held the car that day, not a narrowed name.';
-    attP.then((attRaw) => {
-      if (!alive(gen)) return;
-      const wa = withAttribution(rows, attRaw);
-      if (wa.att) { drawFlagged(wa.rows, { withCustody: true }); tCap.remove(); }
-      else tCap.textContent = 'Who the evidence names could not be loaded for this window, so the table carries day-grain custody alone — the driver who held the car that day, not a narrowed name.';
-    });
-  } else tCap.remove();
-  unauthFleetMarks(root, list.panel, rows, +t.unauthorized || 0);
-
-  health.body.innerHTML = '';
-  /* One table per provider, because each provider's "dead" is a different
-     test and a single column of states would read them as one. CABMAN DT's
-     table is the one this panel always had. */
-  health.body.append(el('p', 'cap', 'CABMAN DT — seat pad, dead when it reports at least '
-    + `${FIX_FLOOR} fixes and never an occupied seat.`));
-  health.body.append(tableFrom(flagged, [
-    { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-    { label: 'Occupied fixes', key: 'occupied_fixes', num: true },
-    { label: 'Total fixes', key: 'total_fixes', num: true },
-    { label: 'Occupied %', key: 'ratio', num: true,
-      render: (r) => (r.ratio == null
-        ? '<span class="ent-off" title="no fix at all from this tracker in this window">—</span>'
-        : `${r.ratio}%`) },
-    { label: 'Sensor', key: 'verdict',
-      render: (r) => `<span class="pill" title="${
-        r.verdict === 'too few fixes to judge'
-          ? `only ${fmt(r.total_fixes)} fix(es) — under ${FIX_FLOOR} nothing can be concluded`
-          : 'over this window'}">${esc(r.verdict)}</span>` },
-  ], { sortable: true, sortId: 'sensors', defaultSort: { key: 'total_fixes', dir: 'desc' },
-    /* The endpoint returns the hundred furthest from a plausible occupancy
-       band. Sorting this table re-orders those hundred and does not reach the
-       rest, which is the thing a reader has no way to know from the arrows. */
-    capped: sensorTotal > flagged.length
-      ? `all ${fmt(sensorTotal)} trackers that reported`
-      : null }));
-  const unjudged = flagged.filter((r) => r.verdict === 'too few fixes to judge').length;
-  health.body.append(el('p', 'cap',
-    (sensorTotal > flagged.length
-      ? `Showing ${fmt(flagged.length)} of ${fmt(sensorTotal)} CABMAN DT trackers that reported in this window, `
-        + 'the furthest from a plausible occupancy band first'
-      : `${countOf(flagged.length, 'CABMAN DT tracker')} reported at all in this window`)
-    + (unjudged
-      ? `, ${fmt(unjudged)} of them with fewer than ${FIX_FLOOR} fixes — those are shown as unjudged `
-        + 'rather than as sensors that never fire.'
-      : '.')
-    + ' A dead pad and a pad on a car that did not move look identical in a ratio; only the fix count '
-    + 'separates them.'));
-
-  const fmsTable = (rows, label, cols, rule, capWord) => {
-    health.body.append(el('p', 'cap', `${label} — ${rule}.`));
-    if (!rows.length) {
-      health.body.append(note(`No FMS-tracked car carried a ${capWord} in this window.`));
-      return;
-    }
-    health.body.append(tableFrom(rows, [
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-      ...cols,
-      { label: 'Bookings', key: 'bookings', num: true },
-      { label: 'Sensor', key: 'state',
-        render: (r) => `<span class="pill" title="${esc(r.reason || '')}">${esc(r.state)}</span>` },
-    ], { sortable: true, sortId: `sensors-${capWord.replace(/\W+/g, '-')}` }));
-  };
-  if (sensors.by_source) {
-    fmsTable(fmsLiveRows, SEG_SOURCE_LABEL.fms_live, [
-      { label: 'Fixes reading 1+', key: 'occupied_fixes', num: true },
-      { label: 'Fixes with a count', key: 'counted_fixes', num: true },
-    ], sensors.by_source.fms_live?.rule || 'dead when the car carried bookings and the count never reached 1',
-    'live seat count');
-    fmsTable(fmsTripRows, SEG_SOURCE_LABEL.fms_trip, [
-      { label: 'Journeys with a seat count', key: 'journeys', num: true },
-      { label: 'Live fixes', key: 'live_fixes', num: true },
-    ], sensors.by_source.fms_trip?.rule || 'dead when the car carried bookings and FMS filed no journey seat count',
-    'live FMS fix');
-  }
-  unauthFleetAbsence(root, { t, cov: sum.coverage, rows,
-    examined: t.segments != null ? +t.segments : (sum.byVerdict || []).reduce((a, r) => a + (+r.n || 0), 0) });
-};
-
-/* ── #unauthorized under the page contract ───────────────────────────────── */
-function unauthGlanceFleet(AKB, UN_TILES, t, sum, daily) {
-  const vf = AKB.vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
-  const figLabel = (+t.unauthorized || 0) ? 'Unexplained trips' : 'Matched to a booking';
-  /* The mean over the last seven days that have seat data, against the seven
-     such days before them; fewer unexplained is the better direction. */
-  const withData = daily.filter((d) => !d.uncollected);
-  const mean = (a) => (a.length ? a.reduce((x, d) => x + (+d.unauthorized || 0), 0) / a.length : null);
-  const last7 = withData.slice(-7), prev7 = withData.slice(-14, -7);
-  const m = mean(last7), pm = prev7.length === 7 ? mean(prev7) : null;
-  const meanTile = m == null ? { label: 'Mean a day', na: 'no day in this window carries seat-occupancy data' }
-    : { label: 'Mean a day', value: fmt(m, 1), sub: `unexplained, over the last ${countOf(last7.length, 'day')} with seat data`,
-      ...(pm != null ? { delta: { value: m - pm, kind: 'change', invert: true, d: 1, of: 'on the seven days before' } } : {}) };
-  const by = Object.fromEntries(UN_TILES.map(([l, v, d]) => [l, { label: l, html: v, value: v, sub: d }]));
-  const plain = (l) => { const x = by[l]; return x && !/</.test(x.value) ? { label: x.label, value: x.value, sub: x.sub } : x; };
-  const fold = (l) => !(l === figLabel && by[l]?.value === vf);
-  const forg = sum.value?.forgone_aed == null
-    ? { label: 'Revenue forgone', na: sum.value?.basis || 'no rate to value the unexplained distance at' }
-    : { ...plain('Revenue forgone') };
-  const km = t.unauth_km == null ? { label: 'Unexplained km', na: 'no distance was measured on these segments' } : plain('Unexplained km');
-  const row = [plain('Unexplained trips'), km, forg, meanTile, plain('Inconclusive'),
-    plain('Matched to a booking'), plain('Occupied but stationary'), by['Seat-pad faults'], plain('Could not be verified'), plain('Needs a human')]
-    .filter((x) => x && (x.na || fold(x.label)));
-  glance(AKB.tilesHost, bandTiles(row).tiles);
-}
-/* Four marks off the flagged rows this page already fetched. */
-function unauthFleetMarks(root, after, rows, total) {
-  const g1 = el('div', 'grid g2'); const g2 = el('div', 'grid g2');
-  after.after(g1); g1.after(g2);
-  /* /api/unauthorized/list stops at 300 rows, newest first. When the window
-     holds more, the four marks below are of the newest 300 and say so. */
-  if (total > rows.length) g1.before(el('p', 'cap', `The four charts below are drawn from the ${fmt(rows.length)} newest of the ${fmt(total)} unexplained journeys — the list this page reads stops at ${fmt(rows.length)}.`));
-  const near = panel('The nearest booking, by channel', 'For each unexplained journey, the channel of the closest booking on that plate', 'un-near');
-  const hours = panel('When they happen', 'Unexplained journeys by the Dubai hour they started', 'un-hours');
-  const where = panel('Where they start', 'The named area each journey started in', 'un-where');
-  const size = panel('How long, how far', 'One dot per journey: minutes against kilometres', 'un-size');
-  g1.append(near.panel, hours.panel); g2.append(where.panel, size.panel);
-  if (!rows.length) { [near, hours, where, size].forEach((p) => p.body.append(note('No unexplained journey in this window.'))); return; }
-  const nb = new Map();
-  rows.forEach((r) => { const k = r.nearest_platform || ''; nb.set(k, (nb.get(k) || 0) + 1); });
-  const none = nb.get('') || 0; nb.delete('');
-  const b1 = el('div'); near.body.append(b1);
-  if (nb.size) hbars(b1, [...nb.entries()].sort((a, b) => b[1] - a[1]).map(([p, k]) => ({ label: sourceLabel(p), n: k, plat: p })),
-    { signed: false, colorFor: (x) => sourceToken(x.plat) || '--mk-fill' });
-  const gaps = rows.map((r) => +r.nearest_gap_min).filter(Number.isFinite).sort((a, b) => a - b);
-  near.body.append(el('p', 'cap', (none ? `${countOf(none, 'journey')} had no booking at all on that plate to measure against. ` : '')
-    + (gaps.length ? `The median gap to the nearest booking was ${fmt(gaps[Math.floor(gaps.length / 2)])} minutes.` : '')));
-  const hb = el('div'); hours.body.append(hb);
-  const byH = Array.from({ length: 24 }, () => 0);
-  rows.forEach((r) => { if (!r.started_at) return; const h = +new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: TZ }).format(new Date(r.started_at)); if (Number.isFinite(h)) byH[h]++; });
-  barChart(hb, byH.map((k, h) => ({ h: String(h).padStart(2, '0'), n: k })), { x: 'h', y: 'n', label: 'journeys', color: '--mk-fill' });
-  const areas = new Map(); let noArea = 0;
-  rows.forEach((r) => { const a = r.start_place?.area; if (a) areas.set(a, (areas.get(a) || 0) + 1); else noArea++; });
-  const wb = el('div'); where.body.append(wb);
-  if (areas.size) hbars(wb, [...areas.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, k]) => ({ label, n: k })), { signed: false, color: '--mk-fill' });
-  where.body.append(el('p', 'cap', noArea ? `${countOf(noArea, 'journey')} started where no area is named — never drawn as a place.` : 'Every journey started in a named area.'));
-  const dots = rows.filter((r) => +r.duration_min > 0 && +r.distance_km > 0).map((r) => ({ ...r, duration_min: +r.duration_min, distance_km: +r.distance_km, lab: `${r.plate} ${timeStr(r.started_at)}` }));
-  const sb = el('div'); size.body.append(sb);
-  if (dots.length) scatter(sb, dots, { x: 'duration_min', y: 'distance_km', label: 'lab', xLabel: 'minutes', yLabel: 'km',
-    xFmt: (v) => fmt(v), yFmt: (v) => fmt(v), onClick: (r) => { location.hash = href('segment', r.plate, r.started_at); } });
-  else sb.append(note('No journey carries both a duration and a distance.'));
-}
-function unauthFleetAbsence(root, { t, cov, rows, examined }) {
-  const dark = cov && cov.days_in_window != null && cov.days_with_data != null ? cov.days_in_window - cov.days_with_data : null;
-  const noDriver = rows.filter((r) => !r.drivers || (Array.isArray(r.drivers) && !r.drivers.length)).length;
-  const absHost = el('div'); root.append(absHost);
-  absenceBand(absHost, [
-    { label: 'Days with no seat data', hl: !!dark, fig: dark ? `${fmt(dark)} of ${fmt(cov.days_in_window)}` : null, none: dark === 0 ? 'None' : 'Not stated',
-      why: dark ? 'No seat-occupancy provider filed anything on these days, so nothing on them could be judged either way.'
-        : dark === 0 ? 'Every day in this window carries seat evidence from at least one provider.' : 'The endpoint did not say which days it covered.' },
-    { label: 'Journeys nobody could judge', fig: +t.partial ? fmt(t.partial) : null, none: 'None',
-      why: 'A telemetry gap falls inside each of these, so the whole journey was never observed and no booking was compared against it.' },
-    { label: 'Journeys with no driver on record', fig: noDriver ? `${fmt(noDriver)} of ${fmt(rows.length)}` : null, none: 'None',
-      why: noDriver ? 'No custody record names who held the car that day.' : 'Every unexplained journey has somebody on the custody record that day.' },
-    { label: 'Why the car moved', fig: null, none: 'Not recorded', why: 'Nothing this product reads records the purpose of a journey — only that a seat was occupied and no booking covered it.' },
-  ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(examined)} journeys examined`] }, root);
-}
+V.unauthorized = async (root) => (await page('unauthorized')).renderUnauthorized(root);
 
 /* A tracker reporting 0,0 has no satellite lock; it is not in the Gulf of
    Guinea. map.js already excludes those from the framing — the same test

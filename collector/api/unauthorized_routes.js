@@ -43,7 +43,7 @@
       attaches forgone_aed with a rate_basis sentence on every row rather than
       in a wrapper, and these rows do it the same way and from the same
       RATE_SQL — a second convention for the same figure is two figures. */
-import { placeEnds, RATE_SQL, forgone } from './place_sql.js';
+import { placeEnds, RATE_SQL, forgone, rateBasis, NO_RATE } from './place_sql.js';
 import {
   attributionJoin, statusJoin, nearestJoin, statusNote, personKeysForDriver,
   ATTRIBUTION_COLS, TIERS, TIER_MEANS, BRACKET_CAP_MIN, BRACKET_PLATFORMS,
@@ -64,7 +64,7 @@ import { driverScope } from './driver_routes.js';
 import { RECONCILER_VERDICTS } from './segment_routes.js';
 import { first } from './window.js';
 import { occCountsOnce, occSourceLabel, occCoverageBySource, occCoverageClause,
-  OCC_DEDUPE_RULE, OCC_NO_EVIDENCE_WHY, OCC_SOURCES } from './occupancy_sql.js';
+  OCC_DEDUPE_RULE, OCC_NO_EVIDENCE_WHY, OCC_SOURCES, occSeenBy } from './occupancy_sql.js';
 
 /* The segment's own columns. A deliberate subset of what
    api/segment_routes.js SEG_COLS selects: everything a row needs in order to
@@ -212,12 +212,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
        AND ($3::text IS NULL OR fleet_id = $3)`, [from, to, fleet]);
     const rate = rk?.aed_per_km == null ? null : Number(rk.aed_per_km);
     return { rate,
-      basis: rate == null
-        ? 'no booking in this window carries both a fare and a distance, so there is no rate '
-          + 'to value this at'
-        : `the fleet’s own rate over this window — AED ${rate}/km across ${rk.rate_trips} `
-          + `bookings carrying both a fare and a distance (${rk.rate_km} km). `
-          + 'Revenue forgone, not a cash cost.' };
+      basis: rate == null ? NO_RATE() : rateBasis(rate, rk) };
   };
 
   /* How far back Uber's own status feed reaches. Asked once per request rather
@@ -284,20 +279,30 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
      figures a page quotes, so they count a ride once (occCountsOnce), with
      `segments` and `by_source` beside them saying what is behind the count. */
   const ONCE = occCountsOnce('o');
-  const attributedStatements = (limit = 200, offset = 0) => ({
-    ROWS_SQL: `SELECT ${SEG_COLS}, ${ATTRIBUTION_COLS}, st.statuses AS candidate_statuses,
+  /* `once` lists each ride once, by the record that stands for it, with
+     `seen_by` naming every provider that recorded it. The audit of 2026-12-24
+     found a headline of 915 journeys above a list of 1,137 rows that no reader
+     could reconcile. Without it the list is every record, as it always was:
+     each provider's own start, end and distance (ruling 4, 2026-09-23). */
+  const attributedStatements = (limit = 200, offset = 0, once = false) => ({
+    ROWS_SQL: `SELECT ${SEG_COLS}, ${ATTRIBUTION_COLS}, st.statuses AS candidate_statuses, ${occSeenBy('o')} AS seen_by,
                 nb.nearest_booking
            FROM occupancy_segment o
            ${attributionJoin('o')}
            ${statusJoin('o')}
            ${nearestJoin('o')}
-          WHERE ${ATTR_WHERE} AND ($5::text IS NULL OR att.tier = $5)
+          WHERE ${ATTR_WHERE} AND ($5::text IS NULL OR att.tier = $5) ${once ? `AND ${ONCE}` : ''}
           ORDER BY o.started_at DESC, o.source LIMIT ${limit} OFFSET ${offset}`,
     COUNT_SQL: `SELECT count(*)::int n, count(*) FILTER (WHERE ${ONCE})::int rides
            FROM occupancy_segment o ${attributionJoin('o')}
           WHERE ${ATTR_WHERE} AND ($5::text IS NULL OR att.tier = $5)`,
     /* Four parameters, not five — see the note at the call site. */
+    /* `km_exact` is what the money is worked out on: the summary page rounded
+       its kilometres to a whole number first and the list added five rounded
+       parts, so one figure read AED 69,503.61 on one page and AED 69,502.26 on
+       the other. */
     DIST_SQL: `SELECT att.tier AS key, count(*) FILTER (WHERE ${ONCE})::int n,
+                sum(o.distance_km) FILTER (WHERE ${ONCE}) AS km_exact,
                 round(sum(o.distance_km) FILTER (WHERE ${ONCE})::numeric, 1) AS km,
                 count(*)::int AS segments
            FROM occupancy_segment o ${attributionJoin('o')}
@@ -367,7 +372,8 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
     const limit = Math.min(500, Math.max(1, Number(first(req.query.limit)) || 200));
     const offset = Math.max(0, Number(first(req.query.offset)) || 0);
     const p = [from, to, fleet, verdict, tier];
-    const { ROWS_SQL, COUNT_SQL } = attributedStatements(limit, offset);
+    const once = String(first(req.query.once) || '') === '1';
+    const { ROWS_SQL, COUNT_SQL } = attributedStatements(limit, offset, once);
 
     const [rows, [tot], dist, coverage, { rate, basis }, historyFrom, srcRows] = await Promise.all([
       q(ROWS_SQL, p),
@@ -392,9 +398,10 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
 
     const byTier = Object.fromEntries(dist.map((d) => [d.key, d.n]));
     const srcN = Object.fromEntries(srcRows.map((r) => [r.source, r.segments]));
+    const kmAll = dist.some((d) => d.km_exact != null) ? dist.reduce((a, d) => a + Number(d.km_exact || 0), 0) : null;
     res.json({
       rows: rows.map((r) => dress(r, rate, basis, historyFrom)),
-      total: tot?.n ?? rows.length,
+      total: (once ? tot?.rides : tot?.n) ?? rows.length,
       /* The same list counted as rides, a ride once across providers, and the
          rows each provider contributed. */
       rides: tot?.rides ?? null,
@@ -403,7 +410,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
       shown: rows.length,
       offset,
       limit,
-      truncated: offset + rows.length < (tot?.n ?? rows.length),
+      truncated: offset + rows.length < ((once ? tot?.rides : tot?.n) ?? rows.length),
       filter: { verdict, tier, fleet, verdict_rejected: rejected },
       /* Every tier, whether or not it occurred, so a category dropping to zero
          is visible rather than absent — the same rule the verdict totals on
@@ -415,7 +422,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
         ambiguous: byTier.ambiguous || 0,
         unknown: byTier.unknown || 0,
         segments: dist.reduce((a, d) => a + d.n, 0),
-        by_tier: dist,
+        by_tier: dist.map(({ km_exact: exact, ...d }) => ({ ...d, forgone_aed: forgone(exact, rate) })),
       },
       tier_means: TIER_MEANS,
       bracket: {
@@ -473,7 +480,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
           + 'It promotes nobody to a tier and names nobody the ladder did not already name.',
       },
       coverage,
-      value: { aed_per_km: rate, basis },
+      value: { aed_per_km: rate, basis, km: kmAll == null ? null : Math.round(kmAll * 10) / 10, forgone_aed: forgone(kmAll, rate) },
       note: ATTRIBUTION_CONTRACT,
     });
   }));
@@ -555,7 +562,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
             AND ($4 = 'all' OR o.verdict = $4)
             AND ($5::text IS NULL OR o.fleet_id = $5)
             AND ${MY_PLATES})
-       SELECT ${SEG_COLS}, ${ATTRIBUTION_COLS}, st.statuses AS candidate_statuses,
+       SELECT ${SEG_COLS}, ${ATTRIBUTION_COLS}, st.statuses AS candidate_statuses, ${occSeenBy('o')} AS seen_by,
               nb.nearest_booking
          FROM segs o
          ${attributionJoin('o')}
@@ -622,7 +629,12 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
     const sideBySource = (tiers) => Object.fromEntries(OCC_SOURCES.map((s) => [s,
       tally.filter((t) => tiers.includes(t.key)).reduce((a, t) => a + (t[s] || 0), 0)]));
 
-    const plates = held.map((h) => h.plate);
+    /* AND THE CARS OF THE JOURNEYS LINKED TO THEM. The fleet's rule names the
+       driver of the last Uber trip, which can have ended days before the
+       period: he then has no car-day in it, and the tab said "this driver had
+       no car in this period, so there was nothing to watch" above a list of
+       his journeys (review, 2026-12-25). */
+    const plates = [...new Set([...held.map((h) => h.plate), ...rows.map((r) => r.plate)])].filter(Boolean);
 
     const [coverage, { rate, basis }, historyFrom] = await Promise.all([
       coverageOf(from, to, fleet, plates), rateOf(from, to, fleet), statusHistoryFrom(),

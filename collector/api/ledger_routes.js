@@ -848,6 +848,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
            month: a closed one is reopened first, like any other entry. */
         const shut = await closedMonthRefusal(tq, [e.day]);
         if (shut) return { refused: [shut] };
+        /* Money for an unauthorized trip belongs to a case, and is undone there
+           (api/unbooked_routes.js), where the case hears of it too. */
+        if (e.book === 'unbooked') return { refused: [`entry ${id} is money for an unauthorized trip. Undo it on the trip’s own page, Recovered trip.`] };
         const size = Math.abs(Number(e.amount));
         if (amount != null && Math.abs(amount - size) >= 0.005) {
           return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };

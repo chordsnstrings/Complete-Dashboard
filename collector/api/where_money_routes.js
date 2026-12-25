@@ -86,6 +86,7 @@ import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
+import { recoveredReceived, recoveredToCome } from './unbooked_sql.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -940,7 +941,7 @@ const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l
 /** `investors` is api/investor.js investorBlock: null while nobody is marked
     Investor, and then this answer is, key for key, what it was before
     investors existed. */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null }) {
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -965,7 +966,9 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const net = !investors || all == null ? all : investors.net_revenue == null ? null : r2(all - investors.net_revenue);
   const why = all != null && net == null ? investors.net_revenue_absent_reason : top.earned_absent_reason;
   const fees = Number(investors?.fees?.value) || 0;
-  const income = net == null ? null : r2(net + fees);
+  /* Money received for unauthorized trips is revenue the platforms never saw:
+     beside Net Revenue, in Gross Profit, and in no platform's column. */
+  const income = net == null ? null : r2(net + fees + (Number(recovered?.value) || 0));
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
   /* A line that is only part of its cost is no more a basis for a profit than
      one that is absent, and is named as such. */
@@ -997,7 +1000,8 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     net_revenue: net, net_revenue_absent_reason: net == null ? (why || 'not measured for these dates') : null,
     net_revenue_open: net == null ? null : netOpen,
     ...(investors ? { investors: { people: investors.people, net_revenue_all_drivers: all, net_revenue: investors.net_revenue,
-      by_platform: investors.by_platform, fees: investors.fees, net_revenue_and_fees: income } } : {}),
+      by_platform: investors.by_platform, fees: investors.fees, net_revenue_and_fees: net == null ? null : r2(net + fees) } } : {}),
+    recovered_trips: recovered,
     cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
     /* What CAN be measured below Net Revenue while Salik and driver pay are
        not in: Net Revenue less the charging cost, named for what it is. */
@@ -1014,6 +1018,21 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
          is one they add up to the line above this figure, not to this figure. */
       + (investors ? ' The places there hold investor drivers’ money as well, so they add up to Net Revenue, all drivers.' : '') },
   };
+}
+
+/* RECOVERED TRIPS, the line under Net Revenue (docs/COMPANY-SYSTEM-PLAN.md
+   section 5A.7, MASTER-PLAN section 2). Money received for unauthorized trips,
+   in the month it arrived, with no commission — api/unbooked_sql.js is the one
+   place it is added up. It is its own line and in no platform's column, so
+   Gross Revenue and Net Revenue stay what they are on every other page. Money
+   agreed and not yet here is said in words and is in no total. */
+export async function recoveredLine(q, { from, to, platform = null, fleet = null }) {
+  if (platform) return { value: null, absent_reason: 'a recovered trip was booked on no platform, so it is in no platform’s figures' };
+  const [r, due] = await Promise.all([recoveredReceived(q, { from, to, fleet }), recoveredToCome(q, { fleet })]);
+  const held = r.held ? ` AED ${r.held.toLocaleString('en-US', { minimumFractionDigits: 2 })} more is left out: a booking was found for the same trip and nobody has chosen one yet.` : '';
+  if (r.amount == null) return { value: null, absent_reason: 'no money has been recorded for an unauthorized trip yet', to_come: due.still, to_come_trips: due.trips };
+  return { value: r.amount, trips: r.trips, held: r.held, to_come: due.still, to_come_trips: due.trips,
+    note: `${cnt(r.trips, 'trip')} paid for in these dates, with no commission.${due.still > 0 ? ` Agreed and not received yet, on any date: AED ${due.still.toLocaleString('en-US', { minimumFractionDigits: 2 })}, which is not revenue.` : ''}${held}` };
 }
 
 /* Who a driver-route request is about: a person id, or an account that
@@ -1198,7 +1217,12 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
   app.get('/api/money/where', wrap(async (req, res) => {
     const p = range(req);
-    const [w, investors] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days }), investorBlock(q, netSplit, p)]);
+    const [from, to, platform, fleet] = p;
+    const [w, investors, recovered] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days }), investorBlock(q, netSplit, p),
+      recoveredLine(q, { from, to, platform, fleet })]);
+    /* Beside the statement and in none of its sums: money for unauthorized
+       trips is its own line on the Income Statement (recoveredLine). */
+    w.recovered_trips = recovered;
     /* Investors' money is in every place below — with drivers, owed by a
        platform, in the bank — so the check stays on every driver's Net
        Revenue, and the company's part is named beside it. */
@@ -1283,13 +1307,14 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     const [from, to, platform, fleet] = p;
     const by = ['month', 'fleet'].includes(String(req.query.by)) ? String(req.query.by) : null;
     const investors = await investorBlock(q, netSplit, p);
-    const [w, costs] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by })]);
+    const [w, costs, recovered] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by }),
+      recoveredLine(q, { from, to, platform, fleet })]);
     /* What is missing is named here by type, fleet and month. The cars and the
        entries behind it are on What is missing, which has its own class. */
     const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
     const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
-    res.json({ ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors }),
+    res.json({ ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered }),
       by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
       ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) });
   }));

@@ -1779,7 +1779,7 @@ console.log('\nthe value of the distance carries the rate that priced it');
   const r = rowAt('L45243', '2026-08-24T05:33');
   check('with no priced booking in the window, the value is absent rather than zero',
     r.forgone_aed === null && r.aed_per_km === null, String(r.forgone_aed));
-  check('…and the row says why', /no rate to value this at/.test(r.rate_basis), r.rate_basis);
+  check('…and the row says why', /there is no rate to value it at/.test(r.rate_basis), r.rate_basis);
 }
 
 console.log('\nUber’s status feed corroborates and never attributes');

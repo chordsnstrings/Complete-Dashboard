@@ -8123,6 +8123,7 @@
      "rows[].forgone_aed",
      "rows[].aed_per_km",
      "rows[].rate_basis",
+     "distribution.by_tier[].forgone_aed",
      "value"
     ]
    }
@@ -8132,7 +8133,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/unauthorized_routes.js:358-479. Body {rows[], total, rides, by_source, dedupe_rule, shown, offset, limit, truncated, filter{verdict,tier,fleet,verdict_rejected}, distribution{bracketed,last_trip,sole_custodian,ambiguous,unknown,segments,by_tier[]}, tier_means, bracket{}, last_trip{}, status_feed{history_from,role}, coverage{...}, value{aed_per_km,basis}, note} (:395-478). Each row = SEG_COLS ("
+  "notes": "api/unauthorized_routes.js:358-479. ?once=1 lists each ride once, rows[].seen_by naming every provider that recorded it. Body {rows[], total, rides, by_source, dedupe_rule, shown, offset, limit, truncated, filter{verdict,tier,fleet,verdict_rejected}, distribution{bracketed,last_trip,sole_custodian,ambiguous,unknown,segments,by_tier[]}, tier_means, bracket{}, last_trip{}, status_feed{history_from,role}, coverage{...}, value{aed_per_km,basis}, note} (:395-478). Each row = SEG_COLS ("
  },
  {
   "method": "GET",
@@ -8838,7 +8839,8 @@
   ],
   "fleet": "narrow",
   "fleetRows": [
-   "rows"
+   "rows",
+   "off_list"
   ],
   "fleetKey": "fleet_id",
   "cap": null,
@@ -11812,5 +11814,371 @@
   "cap": null,
   "public": true,
   "notes": "api/tesla_keeper_routes.js. The same one job, proved the same way, brings back Tesla's access token: {access_token, expires_in} -> {ok, until}. Writes TESLA_ACCESS_TOKEN, TESLA_ACCESS_EXPIRES and source_state tesla/keeper. It never repeats the token."
+ },
+ {
+  "method": "GET",
+  "path": "/api/unbooked/cases",
+  "subject": "COND",
+  "carries": [
+   "ACCUSE",
+   "BK",
+   "CASH",
+   "COND",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ACCUSE",
+    "paths": [
+     "rows[].driver",
+     "rows[].driver_id",
+     "rows[].named_by",
+     "rows[].answer"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].driver",
+     "rows[].driver_id"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "rows[].agreed",
+     "rows[].received",
+     "rows[].written_off",
+     "rows[].still"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "rows[].from",
+     "rows[].to"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].booking"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate",
+     "sensor_holds[].plate"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). Unauthorized trips as cases: ?show=review|waiting|decide|agreed|closed|all. counts{} are over every open case, never the page of rows. Who a case names is ACCUSE as on /api/unauthorized/attributed; what was agreed and received is CASH."
+ },
+ {
+  "method": "GET",
+  "path": "/api/unbooked/case",
+  "subject": "COND",
+  "carries": [
+   "ACCUSE",
+   "BK",
+   "CASH",
+   "COND",
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ACCUSE",
+    "paths": [
+     "driver",
+     "driver_id",
+     "named_by",
+     "answer",
+     "answer_note",
+     "evidence.driver",
+     "events[].note",
+     "events[].detail"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "driver",
+     "driver_id",
+     "evidence.driver",
+     "events[].note",
+     "events[].detail"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "agreed",
+     "agreed_way",
+     "received",
+     "written_off",
+     "still",
+     "money",
+     "events[].detail"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "from",
+     "to",
+     "evidence.start",
+     "evidence.end"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "booking",
+     "booking_now",
+     "evidence.nearest"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "plate"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One case: the evidence as it was when the case opened, the estimate (never a charge), its history and its money."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/case/step",
+  "subject": "COND",
+  "carries": [
+   "COND"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One decision: look, name, ask, answer, agree, refuse, reopen, choose. One transaction with its unbooked_case_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. `ask` with how=text queues an SMS only while the rule ask_by_text is on; it is off until somebody turns it on."
+ },
+ {
+  "method": "GET",
+  "path": "/api/unbooked/to-receive",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].driver",
+     "rows[].driver_id"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). What the cash desk needs to take the money: agreed cases with something still to come. Says what was agreed and by whom, and nothing of the evidence."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/money",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "REV"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "effect.recovered_before",
+     "effect.recovered_after"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). Records money received on an agreed case, or writes the rest off. dry_run defaults to true: the same transaction, rolled back. One unbooked_money row and one driver_ledger row in the book `unbooked`, which no balance reads. Refused when a booking covers the trip, when the month is closed, and above the rule second_person_aed for the person who agreed it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/money/undo",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). Undoes one entry with a second one, on the first one's own day (today when that month is closed). dry_run defaults to true."
+ },
+ {
+  "method": "GET",
+  "path": "/api/unbooked/month",
+  "subject": "REV",
+  "carries": [
+   "ACCUSE",
+   "CASH",
+   "ID",
+   "LOC",
+   "REV",
+   "VEH"
+  ],
+  "grain": "aggregate",
+  "fields": [
+   {
+    "class": "ACCUSE",
+    "paths": [
+     "by_driver",
+     "look_first.drivers"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "by_driver",
+     "look_first.drivers"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "by_driver"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "look_first.places"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "watched.not_watched",
+     "look_first.cars"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One month of unauthorized trips, and it adds up: journeys = explained + set aside + refused + agreed + still open. `arrived` is the money received in the month, the Income Statement's own figure (api/unbooked_sql.js recoveredReceived)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/unbooked/setup",
+  "subject": "SYS",
+  "carries": [
+   "LOC",
+   "SYS"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "places[].lat",
+     "places[].lng"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). The known places (with every garage's pin) and the rules, each with the day it starts and who set it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/place",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). Adds or retires a known place. Nothing is deleted."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/rule",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.policy",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). A new dated value for one rule; the old one stays on record."
+ },
+ {
+  "method": "POST",
+  "path": "/api/unbooked/sensor",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). The seat sensor of a stopped car has been checked: it opens cases again."
  }
 ]

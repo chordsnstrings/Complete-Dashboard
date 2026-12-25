@@ -74,6 +74,11 @@ export const ROUTES = [
   'insights', 'action/idle_vehicle/L45235', 'action/nope/-',
   'analyst', 'analyst/refuted', 'analyst/immaterial', 'analyst/unsupported', 'analyst/rules',
   'compliance', 'unauthorized',
+  /* Unauthorized trips as cases (Stage 4, 2026-12-25): the list, a case that
+     is waiting, one a booking closed, the places and
+     rules; the money form; and a month with money and a month without. */
+  'to-review', 'to-review/402', 'to-review/418', 'to-review/setup',
+  'recovered-trip', 'money-recovered', 'money-recovered/2025-01', 'driver/drv-0/unauthorized',
   // Segments and slots: the pages that replaced the eleven modals. Every filter
   // kind is a route, including one nobody would type, because a facet chip can
   // produce any of them.
