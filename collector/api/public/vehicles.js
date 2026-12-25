@@ -229,6 +229,9 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
   bar.innerHTML = `<input id="vdq" type="search" placeholder="Search by plate, VIN, make, model or driver…">
     <span class="chips" role="group" aria-label="Which columns">${VIEWS.map(([k, l]) => `<button type="button" class="chip" data-v="${k}">${l}</button>`).join('')}</span>
     <span class="cap" id="vdn"></span>`;
+  /* The body is emptied on every search, so the bar stands before it; the
+     toolbar's own 2px left it touching the table (test/spacing.test.mjs). */
+  bar.style.marginBottom = '12px';
   p.panel.insertBefore(bar, p.body);
   const car = { label: 'Car', key: 'plate', render: (r) => `${entity('vehicle', r.plate, r.plate)}<br><span class="dim">${esc(names(r))}</span>` };
   const driver = { label: 'Last driver', key: 'current_driver', sortValue: (r) => (r.current_driver || '').toLowerCase() || null,
