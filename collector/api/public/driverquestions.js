@@ -137,7 +137,7 @@ async function theLanguages(root) {
     if (!mayRules()) p.body.append(note('Showing a language to drivers needs another permission.'));
     else {
       const f = el('div', 'depform g-form'); p.body.append(f);
-      if (l.shown && !l.stale.length) { const h = el('div'); reasonForm(h, { title: `Hide ${l.english} from drivers`, hint: 'Drivers who used it see English.', save: 'Hide it', cancel: () => redraw(), done: redraw, send: (x) => sendCost('/api/driver-page/language', { ...x, lang: l.code, shown: false }) }); whoField(h); f.replaceWith(h); }
+      if (l.shown && !l.stale.length) { const h = el('div'); const x0 = reasonForm(h, { title: `Hide ${l.english} from drivers`, hint: 'Drivers who used it see English.', save: 'Hide it', cancel: () => redraw(), done: redraw, send: (x) => sendCost('/api/driver-page/language', { ...x, lang: l.code, shown: false }) }); whoField(x0.who); f.replaceWith(h); }
       else {
         const who = input(f, `Who read the ${l.english} words`, { key: `who-${l.code}`, hint: 'The name of the person. It is kept with the words he read.' }); const r = choice(f, `Has he read every sentence below?`, [{ code: 'yes', label: 'Yes, all of them, and they are right' }, { code: 'no', label: 'Not yet' }], { key: `read-${l.code}` }); whoField(f);
         checkLine(f, { check: 'See what it will do', save: `Show ${l.english} to drivers`, missing: () => [who.value.trim().length < 2 ? 'Type the name of the person who read it.' : null, r.value === 'yes' ? null : 'It can be shown when every sentence has been read.'].filter(Boolean),

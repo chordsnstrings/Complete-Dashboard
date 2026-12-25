@@ -44,6 +44,7 @@ export function mountDriverPage(app, { pg, q, tx, wrap, newCode = () => CODE, se
   const fake = send || (async (m) => { sent.push(m); return { ok: true, messageId: `practice-${sent.length}`, sender: 'PRACTICE' }; });
   const door = driverDoor({ db: { query: (t, p) => pg.query(t, p) }, tx, send: fake, log, newCode });
   if (access) { app.use(access.identify); app.use(door.stand); app.use(access.gate); } else app.use(door.stand);
+  app.use('/me', door.page);
   meRoutes(app, { q, wrap, tx });
   driverPageRoutes(app, { q, wrap, tx });
   return { door, sent };

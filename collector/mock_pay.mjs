@@ -94,5 +94,7 @@ export function mountPayMocks(app, { people = [] } = {}) {
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
   app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);
+  /* The page itself is not there while it is off, as on the real server. */
+  app.use((req, res, next) => (/^\/me(\/|$)/.test(req.path) ? real(req, res, next) : next()));
   app.post(/^\/api\/(pay|salik|fines|me|driver-page|driver-questions)(\/|$)/, real);
 }
