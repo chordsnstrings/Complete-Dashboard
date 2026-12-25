@@ -113,7 +113,7 @@ function advances(host, book, prof) {
       { label: 'Net owed', value: money(a.net_owed), kind: 'sub' }]),
     { label: T.CASH_DRIVER, value: `${book.cash?.at_most ? 'at most ' : ''}${money(a.cash_held || 0)}`,
       note: start?.basis === 'count' ? `since the count on ${dateStr(start.on)}` : start?.on ? `cash since ${dateStr(start.on)}: no opening count` : 'over the last 30 days: no opening count' },
-    a.net_revenue == null ? { label: `${T.NET_REVENUE}, last 90 days`, na: a.net_revenue_absent_reason } : { label: `${T.NET_REVENUE}, last 90 days`, value: money(a.net_revenue), note: 'before tips, tolls and refunds' },
+    a.net_revenue == null ? { label: `${T.NET_REVENUE}, last 90 days`, na: a.net_revenue_absent_reason } : { label: `${T.NET_REVENUE}, last 90 days`, value: money(a.net_revenue), note: 'the same Net Revenue as above, over 90 days' },
     a.exposure_pct == null ? { label: 'Exposure', na: a.exposure_absent_reason, kind: 'total' }
       : { label: 'Exposure', value: `${a.exposure_pct}%`, kind: 'total', note: !lim ? 'no advance limit is set' : a.status === 'over' ? `over the ${lim.pct}% limit` : `within the ${lim.pct}% limit` },
   ]));

@@ -1069,7 +1069,7 @@ const makeDaily = (seed) => {
     const trips = 6 + Math.round(rnd(0, 9));
     const first = 6.5 + (seed % 3) + rnd(-0.6, 0.9);
     const km = trips * rnd(7, 16);
-    const online = +rnd(8, 12).toFixed(2), onTrip = +rnd(4, 8).toFixed(2);
+    const online = +rnd(8, 12).toFixed(2), onTrip = +rnd(4, 8).toFixed(2), span = +rnd(8, 12).toFixed(2);
     out.push({
       day: dayISO(b), trips, completed: trips - (b % 5 === 0 ? 1 : 0),
       cancelled: b % 5 === 0 ? 1 : 0,
@@ -1079,8 +1079,8 @@ const makeDaily = (seed) => {
       km: +km.toFixed(1), revenue: +(km * rnd(2.1, 3.4)).toFixed(2),
       first_trip_at: `${dayISO(b)}T0${Math.floor(first)}:00:00Z`,
       last_trip_at: `${dayISO(b)}T18:00:00Z`,
-      first_hour: +first.toFixed(2), last_hour: +(first + rnd(8, 12)).toFixed(2),
-      span_h: +rnd(8, 12).toFixed(2), plates: plates[seed % plates.length],
+      first_hour: +first.toFixed(2), last_hour: +(first + span).toFixed(2), span_h: span,
+      last_end_hour: +(first + span + 0.4).toFixed(2), first_to_last_h: +(span + 0.4).toFixed(2), plates: plates[seed % plates.length],
       platforms: 'uber', hours_online: online,
       /* The basis, because the endpoint reports one per day: the platform's own
          daily figure where a channel files one, and the availability feed's
@@ -1965,9 +1965,8 @@ app.get('/api/status/driver', (req, r) => {
   if (!status) {
     return r.json({ day, driver_ext_id: req.query.id, uber_ids: [], status: null,
       status_word: null, status_at: null, observed_at: null, observed_age_min: null, stale: true,
-      absent: 'Uber has not reported a status for this driver. Only Uber publishes one to this '
-        + 'fleet, so a driver who works the hotel channel, Bolt or Yango has none by '
-        + 'construction — it is not a driver who is offline.',
+      absent: 'Uber has sent no status for this driver. Only Uber sends one, so this does not mean '
+        + 'the driver is offline.',
       stale_why: null,
       today: { online_since: null, online_since_local: null, online_minutes: 0,
         on_trip_minutes: 0, waiting_minutes: 0, spans: [],

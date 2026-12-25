@@ -1399,8 +1399,8 @@ export function heatmap(host, rows, opts = {}) {
     const leg = document.createElement('div'); leg.className = 'legend';
     leg.innerHTML = `<span><i class="sw" style="background:var(--surface-2);border:1px solid var(--rule)"></i>none</span>`
       + `<span class="dim">0</span>${buckets}`
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${valueFmt(max)}), so the colours are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${valueFmt(max)}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   } else if (legend) {
     /* One strip, the steps abutting, labelled at its two ends; the outline
@@ -1422,8 +1422,8 @@ export function heatmap(host, rows, opts = {}) {
       + `<span class="hm-end">${esc(valueFmt(max))}</span></span>`
       + (zeros ? `<span><i class="sw hm-zero"></i>none, measured</span>` : '')
       + (unseen && outline ? `<span><i class="sw hm-none"></i>${esc(gapLabel || 'nothing recorded')}</span>` : '')
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${esc(valueFmt(max))}), so the shades are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${esc(valueFmt(max))}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   }
 }

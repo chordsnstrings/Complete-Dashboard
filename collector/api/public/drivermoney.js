@@ -13,7 +13,7 @@
    reads as four noughts (the UI audit, driver-overview 10, driver-activity 7).
    It is said once, in the band, grouped by its reason. */
 import { el, esc, money, note, statement, absenceBand, tableFrom } from './ui.js';
-import { qAll } from './data.js';
+import { qAll, windowLabel } from './data.js';
 import { driverMoney } from './earnglance.js';
 import { paidBy } from './bookingwords.js';
 import { platformTable, fromWhere, basisList, platformName } from './finlines.js';
@@ -39,6 +39,15 @@ const CASH_LIKE = /(^|[^a-z])cash([^a-z]|$)|pos-driver/i;
 /* A sentence that is a panel's whole content is never folded behind the note
    mark: focus.js folds a line of more than fifteen words, and a panel whose
    one line is folded reads as an empty panel. */
+/* The chosen dates inside a sentence. Lower-casing the whole label printed
+   "No pickup can be placed in 1 dec 2026 \u2013 24 dec 2026": only its first
+   word is a common one, and only when it is a word. */
+export const inDates = () => {
+  const w = windowLabel();
+  if (/^\d/.test(w)) return / \u2013 /.test(w) ? `from ${w.replace(' \u2013 ', ' to ')}` : `on ${w}`;
+  const low = w.charAt(0).toLowerCase() + w.slice(1);
+  return /^(today|yesterday)/.test(low) ? low : `in ${low}`;
+};
 export const say = (text, tone) => { const n = note(text, tone); n.dataset.fx = 'keep'; return n; };
 
 export async function readDriverMoney(id, prof) {

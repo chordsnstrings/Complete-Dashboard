@@ -23,7 +23,7 @@
    (/api/driver/movement and /movement/track). */
 import { hbars, stackedBar } from './charts.js';
 import { el, esc, panel, loading, tableFrom, money, pct, fmt, countOf, note, glance, glanceBand, verdict, pageFoot, UBER_FARE, UBER_FARE_WHY } from './ui.js';
-import { say } from './drivermoney.js';
+import { say, inDates } from './drivermoney.js';
 import { qAll, href, windowLabel, windowNote } from './data.js';
 import { T, OPS } from './terms.js';
 import { dayMonth } from './tz.js';
@@ -189,7 +189,7 @@ export async function renderDriverPlaces(root, id, prof) {
   const dim = seen.length && daysWorked > seen.length;
   verdict(KB.vHost, {
     claim: top ? `${2 * top.n >= pickups ? 'Works mostly from' : 'Picks up most often in'} ${top.area}: ${fmt(top.n)} of ${countOf(pickups, 'pickup')}`
-      : `No pickup can be placed in ${windowLabel().toLowerCase()}`,
+      : `No pickup can be placed ${inDates()}`,
     tone: dim || (mv && !seen.length) ? 'warn' : null,
   });
   /* The days nobody measured are said in the open, never behind a note mark:

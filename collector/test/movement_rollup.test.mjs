@@ -193,7 +193,7 @@ await q(`DELETE FROM source_state WHERE source = 'movement_rollup' AND key = $1`
 await q(`DELETE FROM driver_move_day WHERE person_id = $1 AND day = $2::date`, [PID, D]);
 const mid = (await get(`/api/driver/movement?id=${K}&from=${D}&to=${D}`)).body;
 check('read mid-pass, before his row and before the day is complete: "not built yet", never "no booking"',
-  /not been built yet/.test(mid.coverage.absent || '') && !/no booking/.test(mid.coverage.absent || ''), JSON.stringify(mid.coverage));
+  /not worked out yet/.test(mid.coverage.absent || '') && !/no booking/.test(mid.coverage.absent || ''), JSON.stringify(mid.coverage));
 await buildDay(q, { day: D, now: Date.parse(`${D}T23:30:00+04:00`) + 86400000 });
 const [doneRow] = await q(`SELECT value FROM source_state WHERE source = 'movement_rollup' AND key = $1`, [`day:${D}`]);
 check('…and a completed pass records the day as built', !!doneRow?.value);

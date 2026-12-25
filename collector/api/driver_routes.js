@@ -2466,6 +2466,12 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               extract(epoch from (min(requested_at AT TIME ZONE 'Asia/Dubai')::time))/3600 first_hour,
               extract(epoch from (max(requested_at AT TIME ZONE 'Asia/Dubai')::time))/3600 last_hour,
               round((extract(epoch from (max(requested_at)-min(requested_at)))/3600)::numeric,2) span_h,
+              /* To the END of the last one. The Activity table printed "10:00 to
+                 14:00, 4 h" from the two requests above a strip of the same day
+                 saying 10:00 to 14:30: the strip, the gap between trips and
+                 driver_day all end at the drop-off. */
+              extract(epoch from (max(greatest(requested_at, ended_at) AT TIME ZONE 'Asia/Dubai')::time))/3600 last_end_hour,
+              round((extract(epoch from (max(greatest(requested_at, ended_at))-min(requested_at)))/3600)::numeric,2) first_to_last_h,
               string_agg(DISTINCT plate, ',') plates,
               string_agg(DISTINCT platform, ',') platforms
        FROM trip_norm WHERE ${TW} GROUP BY 1),
@@ -2562,7 +2568,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
             coalesce(t.cancelled, 0) AS cancelled,
             coalesce(t.outcome_n, 0) AS outcome_n,
             t.km, t.revenue, t.first_trip_at, t.last_trip_at,
-            t.first_hour, t.last_hour, t.span_h, t.plates, t.platforms,
+            t.first_hour, t.last_hour, t.span_h, t.last_end_hour, t.first_to_last_h, t.plates, t.platforms,
             CASE WHEN h.hours_online IS NOT NULL THEN round(h.hours_online::numeric,2)
                  ELSE round(k.online_min::numeric/60,2) END AS hours_online,
             /* NULL, never 0, where availability was never collected: Uber is
@@ -3547,7 +3553,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        HAVING sum(c.stopped_min) >= 10
         ORDER BY sum(c.stopped_min) DESC LIMIT 120`, [who.id, p[0], p[1]]);
     const idleAbsent = who.id == null ? who.why
-      : idle.length ? null : 'the car was not seen stopped for ten minutes or more in any one place during this driver\u2019s own hours in this window, or the movement for these days has not been built yet';
+      : idle.length ? null : 'the car was not seen stopped for ten minutes or more in any one place during this driver\u2019s own hours in this window, or the movement for these days is not worked out yet';
     /* The denominator the map is drawn over. One cluster on a map beside a
        table of 139 pickups across 25 areas is not a contradiction — most of
        this fleet's channels report no coordinate at all — but the page could
@@ -3672,8 +3678,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const failedDays = days.filter((r) => r.failed);
     const unexamined = [
       coverage.days_before_floor ? `${nDays(coverage.days_before_floor)} of this window ${coverage.days_before_floor === 1 ? 'is' : 'are'} before ${MOVEMENT_FLOOR_DAY}, when live collection began` : null,
-      coverage.days_not_built ? `${nDays(coverage.days_not_built)} ${coverage.days_not_built === 1 ? 'has' : 'have'} not been built yet (it is built back from today, about seventy days a night)` : null,
-      failedDays.length ? `${nDays(failedDays.length)} could not be built — ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}` : null,
+      coverage.days_not_built ? `${nDays(coverage.days_not_built)} ${coverage.days_not_built === 1 ? 'is' : 'are'} not worked out yet (it is done back from today, about seventy days a night)` : null,
+      failedDays.length ? `${nDays(failedDays.length)} could not be worked out: ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}` : null,
       /* Today is rebuilt every hour, so a day with no row for this person may
          only mean the last pass came before their first booking or status. */
       from <= today && today <= to && done.has(today) && !days.some((r) => r.day === today)
@@ -3786,13 +3792,13 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const silent = days.filter((x) => x.absent && !x.failed);
     const failedDays = days.filter((x) => x.failed);
     const absent = routes.length || stops.length ? null
-      : failedDays.length && !silent.length ? `${failedDays.length === 1 ? 'the day' : `${failedDays.length} days`} could not be built — ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}`
+      : failedDays.length && !silent.length ? `${failedDays.length === 1 ? 'the day' : `${failedDays.length} days`} could not be worked out: ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}`
       : silent.length ? `the tracker reported no position in this driver’s hours on ${silent.length === 1 ? 'the one day' : `all ${silent.length} days`} built — ${silent[0].absent}`
         /* Today is rebuilt every hour, older days overnight — said as such
            (on production 2026-11-24, today read "rebuilt by the nightly
            backfill" for the minute before its hourly pass). */
         : preGranular.length ? `${preGranular.length === 1 ? 'one day was' : `${preGranular.length} days were`} built before the granular view and ${preGranular.length === 1 ? 'is' : 'are'} rebuilt by the movement rollup — today within the hour, older days overnight`
-          : 'no day in this window has been built with a car of theirs and a tracker reporting — see Where the time went for why';
+          : 'no day of these dates has a car of theirs with a tracker reporting: Hours in the car says why';
     res.json({
       from, to, absent, days, stops, drives, parking: parkingSpots(stops), routes,
       pre_granular_days: preGranular, not_drawn_days: trimmed.notDrawn,

@@ -200,9 +200,8 @@ export function statusRoutes(app, { q, wrap }) {
           ? 'Uber lists this driver but has reported no status for them — their record carries '
             + 'no status entry at all. That is not a driver who is offline; it is a driver Uber '
             + 'is telling us nothing about.'
-          : 'Uber has not reported a status for this driver. Only Uber publishes one to this '
-            + 'fleet, so a driver who works the hotel channel, Bolt or Yango has none by '
-            + 'construction — it is not a driver who is offline.',
+          : 'Uber has sent no status for this driver. Only Uber sends one, so this does not mean '
+            + 'the driver is offline.',
       stale_why: stale && known
         ? `The live feed last answered ${ageMin == null ? 'we do not know when'
             : `${ageMin} minute${ageMin === 1 ? '' : 's'} ago`}`

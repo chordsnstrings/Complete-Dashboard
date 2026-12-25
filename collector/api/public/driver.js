@@ -23,7 +23,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   alertRateFigure, splitAlerts, standingNote,
   tierLabel, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, verdict, statement, legendHtml, pageFoot, sourceToken, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
-import { say, readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
+import { say, inDates, readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
 import { T, OPS } from './terms.js';
 /* personAddr/personIdOf/rewriteParam: the person id as an address, and the
    in-place rewrite that leaves the reader holding the canonical one. See the
@@ -112,6 +112,9 @@ const unitFor = (m) => {
    drivers he is ahead of. The bar stays, in ink and grey on a tie, because a
    tie is not a rank: colour here has never meant good or bad. */
 const AHEAD = { completion: 'Better than', cancel: 'Better than' };
+/* The two ends in words, as on the Record tab: the first of 60 read "More
+   than 100%" and the last "Better than 0%". */
+const ENDS = { completion: ['Best', 'Lowest'], cancel: ['Best', 'Highest'] };
 function compareTable(host, metrics) {
   host.innerHTML = '';
   const figOf = (m, v) => { const u = unitFor(m); return u === 'AED' ? money(v) : `${fmt(v, 1)}${u === '%' ? '%' : u ? ` ${u}` : ''}`; };
@@ -126,7 +129,7 @@ function compareTable(host, metrics) {
       const why = sn.tied ? `${fmt(m.tied)} of the ${fmt(m.population)} compared hold this same value, so the place is a tie and not a rank.`
         : m.key === 'cancel' ? `${p}% of the drivers compared cancel more often.` : `${p}% of the drivers compared are below this.`;
       return `<span class="cmp-c" title="${esc(why)}"><span class="cmp-t"><i style="width:${p}%;background:var(${fill})"></i></span>`
-        + `<span>${sn.tied ? 'tied' : `${AHEAD[m.key] || 'More than'} ${p}%`}</span></span>`;
+        + `<span>${sn.tied ? 'tied' : p === 100 || p === 0 ? `${(ENDS[m.key] || ['Most', 'Least'])[p ? 0 : 1]} of ${fmt(m.population)}` : `${AHEAD[m.key] || 'More than'} ${p}%`}</span></span>`;
     } },
   ], { compact: true, cards: true, cardLead: 'label' }));
 }
@@ -220,7 +223,7 @@ function startScatter(host, days) {
      12:16, ±9.4 h". Three hours between the quarters is where it stops being
      a habit. */
   const words = qb - qa > 3 ? `No regular start time: the first trip ranges from ${hourStr(sorted[0])} to ${hourStr(sorted.at(-1))}.`
-    : `Usually starts between ${hourStr(qa)} and ${hourStr(qb)}; the middle day at ${hourStr(sorted[Math.floor(sorted.length / 2)])}.`;
+    : hourStr(qa) === hourStr(qb) ? `Usually starts at ${hourStr(qa)}.` : `Usually starts between ${hourStr(qa)} and ${hourStr(qb)}; the middle day at ${hourStr(sorted[Math.floor(sorted.length / 2)])}.`;
   host.prepend(el('p', 'cap', words));
   host.append(el('p', 'cap', `Each dot is one working day (${countOf(pts.length, 'day')}). The shaded band holds the middle half of them.`));
 }
@@ -606,7 +609,9 @@ function hhmm(min) {
      A SINGLE READING IS NOT A FLAT LINE. One point draws no sparkline and says
      "first reading". Flat and unmeasured must not look the same. */
 function ratingTrend(k) {
-  const v = Number(k.rating);
+  /* Number(null) is 0: a driver nobody has rated read "Rider rating 0.00" on
+     Quality and on Overview, over the real routes (driver_tabs_agree). */
+  const v = k.rating == null ? NaN : Number(k.rating);
   if (!Number.isFinite(v)) return null;
   const c = k.rating_change;
   const pts = (k.rating_series || []).filter((r) => Number.isFinite(+r.rating));
@@ -1055,7 +1060,7 @@ async function tabOverview(root, id, prof) {
   AKB.vHost.innerHTML = '';
   const done = k.outcome_n ? +k.completed : null;
   verdict(AKB.vHost, !worked
-    ? { claim: `No booking in ${windowLabel().toLowerCase()}`, sub: F.cash.v ? `${T.CASH_DRIVER}: ${F.cash.text} (${F.cash.note}).` : null }
+    ? { claim: `No booking ${inDates()}`, sub: F.cash.v ? `${T.CASH_DRIVER}: ${F.cash.text} (${F.cash.note}).` : null }
     : { claim: `${done == null ? countOf(bookingsN, 'booking') : countOf(done, 'trip')} over ${countOf(+k.days_worked, 'day')}${
       F.net.na ? `, and ${T.NET_REVENUE} is not measured` : ' brought in this Net Revenue'}`,
     figure: F.net.na ? null : F.net.text, unit: F.net.na ? null : T.NET_REVENUE,
@@ -1131,7 +1136,7 @@ async function tabOverview(root, id, prof) {
      on screen said so (a car last held in June sat above the one held today). */
   veh.body.innerHTML = '';
   const heldRows = [...(prof.vehicles || [])].sort((a, b) => String(b.last_day || '').localeCompare(String(a.last_day || '')));
-  if (!heldRows.length) veh.body.append(say('No booking of this driver names a car, so no car can be placed here. That is not the same as a driver who never had one.'));
+  if (!heldRows.length) veh.body.append(say(+prof.span?.vehicles ? `Bookings of these dates name ${countOf(+prof.span.vehicles, 'car')}, but the record of who held which car is not worked out for this driver yet.` : 'No booking of this driver names a car, so no car can be placed here. That is not the same as a driver who never had one.'));
   else {
     const all = foldRowsNote(heldRows, 8);
     veh.body.append(tableFrom(heldRows.slice(0, 8), [
@@ -1192,7 +1197,7 @@ const foldRowsNote = (rows, n) => (rows.length > n ? `The ${fmt(n)} most recent 
    that IS withheld is said to be (driver-overview 1: "None withheld" was
    printed under a card that showed the numbers). */
 const nothingWithheld = (prof) => ((prof.identity_withheld || []).length
-  ? [{ label: 'Licence and ID numbers', why: prof.identity_withheld_reason || 'withheld for your role' }] : []);
+  ? [{ label: 'Licence and ID numbers', why: 'kept private: only the expiry dates are shown here' }] : []);
 
 
 
@@ -1239,7 +1244,7 @@ async function tabActivity(root, id, prof) {
   const onTrip = k.hours_on_job_all_days ?? k.hours_on_job;
   const noOnline = k.hours_online_absent || 'no platform this driver works on reports when a driver is online';
   AKB.vHost.innerHTML = '';
-  verdict(AKB.vHost, !worked ? { claim: `No booking in ${windowLabel().toLowerCase()}` }
+  verdict(AKB.vHost, !worked ? { claim: `No booking ${inDates()}` }
     : { claim: `${countOf(+k.days_worked, 'day')} worked${onTrip == null ? '' : `, ${fmt(onTrip, 1)} hours of them on a trip`}`,
       sub: k.hours_online == null ? null : `${fmt(k.hours_online, 1)} hours online over ${countOf(+k.hours_days, 'day')} with a reading.` });
   const { shown, absent } = splitAbsent([
@@ -1330,7 +1335,7 @@ function dayTable(host, daily, worked) {
   host.append(tableFrom(rows, [
     { label: 'Day', key: 'day', render: (r) => entity('day', String(r.day).slice(0, 10), dayStr(r.day)) },
     { label: 'First\u2013last trip', key: 'first_hour', render: (r) => (r.first_hour == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day carries a time')
-      : `${hourStr(r.first_hour)}\u2013${r.last_hour == null ? '?' : hourStr(r.last_hour)}${r.span_h ? ` <span class="dim" title="from the first request to the last drop-off">${fmt(r.span_h, 1)} h</span>` : ''}`) },
+      : `${hourStr(r.first_hour)}\u2013${r.last_end_hour == null ? '?' : hourStr(r.last_end_hour)}${r.first_to_last_h ? ` <span class="dim" title="from the first request to the last drop-off">${fmt(r.first_to_last_h, 1)} h</span>` : ''}`) },
     { label: 'Trips Completed', key: 'completed', num: true, render: (r) => (idle(r) ? dash('no booking this day') : r.outcome_n ? fmt(r.completed) : dash(`${countOf(+r.trips, 'booking')}: the platform does not say how they ended`)) },
     ...(t.off ? [{ label: 'Not completed', key: 'cancelled', num: true, render: (r) => (off(r) == null ? dash('no outcome reported') : off(r) ? fmt(off(r)) : '0') }] : []),
     { label: 'Km', key: 'km', num: true, render: (r) => (r.km == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day reports a distance') : fmt(r.km)) },
@@ -1631,7 +1636,7 @@ async function tabQuality(root, id, prof) {
   ]);
   AKB.vHost.innerHTML = '';
   verdict(AKB.vHost, k.completion_pct == null
-    ? { claim: worked ? `How the ${countOf(+(k.bookings ?? k.trips), 'booking')} ended is not known` : `No booking in ${windowLabel().toLowerCase()}`,
+    ? { claim: worked ? `How the ${countOf(+(k.bookings ?? k.trips), 'booking')} ended is not known` : `No booking ${inDates()}`,
       sub: worked ? 'No platform here says whether a booking was completed or cancelled.' : 'Nothing here can be measured. That is not a clean record.' }
     : { claim: `${+k.not_completed ? `${pct(k.completion_pct, 1)} of bookings completed` : `Every one of ${countOf(known, 'booking')} completed`}, ${vsTarget(k.completion_pct)}` });
   if (shown.length) glance(AKB.tilesHost, shown);

@@ -172,8 +172,11 @@ export function coverageWords(cov) {
   if (!cov) return 'What the seat sensor watched could not be read.';
   if (!cov.days_in_window) return '';
   if (!cov.days_with_data) {
-    return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held'} in this window, `
-      + 'so an unbooked journey could not have been seen — no mark here means nothing was watched, not nothing happened.';
+    /* A person with no car on record got "No seat-sensor reading exists for no
+       car at all — the trip record shows … in this window in this window". */
+    if (/^no car at all/.test(cov.scope || '')) return 'No car is on record as this driver\u2019s in these dates, so no seat sensor could be looked up. No mark here means nothing was watched, not that nothing happened.';
+    return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held'} in these dates, `
+      + 'so an unbooked journey could not have been seen. No mark here means nothing was watched, not that nothing happened.';
   }
   return `The seat sensor watched ${cov.days_with_data} of ${cov.days_in_window} days `
     + `of ${cov.scope || 'the cars this person held'}`
