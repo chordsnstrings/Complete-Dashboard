@@ -301,94 +301,83 @@ if (want('payouts')) {
   }
 }
 
-/* ══ #reconcile and #reconcile/<month> ═══════════════════════════════════ */
+/* ══ #reconcile and #reconcile/<month> ═══════════════════════════════════
+   REWRITTEN 2026-12-25: the page is Payout check, in the order Expected,
+   Paid, Variance, and every month that cannot be checked is counted once. */
 if (want('reconcile')) {
   console.log('\n#reconcile');
-  const HEADS = ['At a glance', 'What the statement expects, and what the bank paid, month by month', 'Is the gap closing?',
-    'What the expectation is built from', 'Every month on record', 'Month by month', 'What each statement said',
-    '† What this page does not know'];
+  const HEAD = (m) => ['At a glance', `${m}: expected against paid`, 'Month by month', 'Expected and paid, month by month', 'Is the variance closing?',
+    'What is held for each month', 'Platform statements, by pay period', '† What this page does not know'];
   const ML = (m) => { const [y, mm] = String(m).split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mm - 1]} ${y}`; };
-  const pct1 = (v) => `${Math.abs(v).toFixed(1)}%`;
-  /* The Classic screen was removed (2026-12-25): its five tiles with the
-     Gap are no longer reachable; Compared over and Trips are held to the
-     reconcile answer's totals instead. */
+  const plus = (n) => `${n > 0 ? '+' : ''}${aed(n)}`;
+  const comparable = (r) => r.delta != null && r.delta_pct != null && !r.statement_partial && !r.period_cut;
+  const tableOf = (page, key) => page.evaluate((k) => { const t = document.querySelector(`[data-panel="${k}"] table:not(.stmt)`);
+    const tx = (x) => x.textContent.replace(/\s+/g, ' ').trim();
+    return { heads: [...t.querySelectorAll('thead th')].map(tx), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map(tx)), foot: [...t.querySelectorAll('tfoot tr:last-child > *')].map(tx) }; }, key);
   {
     const { ctx, page, answer } = await open('arkiv', 'reconcile');
     const s = await shape(page);
     const D = answer('/api/reconcile'), t = D.totals;
-    check('the section order is the plan\'s: 00, expected against paid, the trend | what it is built from, every month, the two tables, †',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('the verdict (headlineVerdict, unchanged) is 00\'s statement', s.vdctIn00);
-    const line = await page.evaluate(() => { const l = document.querySelector('#view .cband .rc-gapline');
-      return l ? { txt: l.textContent.replace(/\s+/g, ' ').trim(), pill: l.querySelector('.pill')?.className || '' } : null; });
-    check('the gap\'s judgement opens the band through deltaPill (the review: the salik floor and the partial/cut rules carried)',
-      line && /Bank paid over statement/.test(line.txt) && /\bpill\b/.test(line.pill)
-      && line.txt.includes(aed(t.bank_covered)) && line.txt.includes(aed(t.expected_covered)), JSON.stringify(line));
-    check('no tile repeats the verdict\'s figure (ruling 7: bank over statement is the verdict\'s)',
-      !Object.values(s.values).includes(aed(t.delta)), JSON.stringify(s.values));
-    /* Comparable by the endpoint's rule, not by "has a delta". */
-    const cmp = D.rows.filter((r) => r.delta != null && r.delta_pct != null && !r.statement_partial && !r.period_cut);
-    const last = cmp[cmp.length - 1], prev = cmp[cmp.length - 2];
-    check('the mock holds a month with a delta that the endpoint leaves out (so the rule below is exercised)',
-      D.rows.some((r) => r.delta != null && (r.statement_partial || r.period_cut)));
-    const heroL = `The gap in ${ML(last.m)}`;
-    check('the hero is the gap in the latest comparable month, signed, from the rows',
-      s.hero === heroL && s.values[heroL] === `${last.delta_pct > 0 ? '+' : last.delta_pct < 0 ? '−' : ''}${pct1(last.delta_pct)}`, JSON.stringify([s.hero, s.values]));
-    const dl = (await deltaOf(page, heroL)) || "";
-    const move = Math.abs(last.delta_pct) - Math.abs(prev.delta_pct);
-    check('…its change is in points against the month before, and a narrowing gap reads as better',
-      dl.includes(`${move < 0 ? '−' : '+'}${Math.abs(move).toFixed(1)}`) && dl.includes(`against ${ML(prev.m)}`)
-      && (move < 0 ? /better/.test(dl) : /worse/.test(dl)), dl);
-    const bl = `Bank paid in ${ML(last.m)}`;
-    check('Bank paid in the latest month is its bank side, its change in words and never toned',
-      s.values[bl] === aed(last.bank_covered) && /neither better nor worse/.test(s.subs[bl]) && !(await deltaOf(page, bl)), JSON.stringify([s.values[bl], s.subs[bl]]));
-    check('Compared over and Trips are the answer\'s matched driver-days and trips',
-      +t.matched_pairs > 0 && t.trips != null
-      && s.values['Compared over'] === Number(t.matched_pairs).toLocaleString('en-US')
-      && s.values.Trips === Number(t.trips).toLocaleString('en-US'), JSON.stringify([s.values, t.matched_pairs, t.trips]));
-    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    const cap1 = await txtOf(page, '[data-panel="recon-pair"]');
-    check('Expected payout and Bank payout are not dropped: both totals and their coverage are 01\'s caption line',
-      cap1.includes(`Expected payout ${aed(t.expected_payout)}`) && cap1.includes(`bank payout ${aed(t.bank_payout)}`), cap1.slice(-400));
-    const trend = await page.evaluate(() => document.querySelectorAll('[data-panel="recon-trend"] .hb').length);
-    check('02: one bar per comparable month', trend === cmp.length, `${trend} vs ${cmp.length}`);
-    const all = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-all"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
-    const drawn = D.rows.filter((r) => r.bank_payout != null);
-    check('04: every month with a money row drawn, a month the window cuts hatched and only those',
-      all.length === drawn.length && all.every((f, i) => /^url\(/.test(f) === !!drawn[i].period_cut), JSON.stringify({ all: all.length, drawn: drawn.length }));
+    const cmp = D.rows.filter(comparable), last = cmp[cmp.length - 1];
+    check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(HEAD(ML(last.m))), JSON.stringify(s.heads));
+    const v = await txtOf(page, '#view .cband .vdct');
+    check('the first line: how many months can be checked, and the variance over exactly those', s.vdctIn00 && v.includes(`${cmp.length} months of ${D.rows.length} can be checked`)
+      && v.includes(plus(t.delta)) && v.includes(`${ML(cmp[0].m)} to ${ML(last.m)}`), v);
+    check('the mock holds a month with both sides that is not checked (so the rule is exercised)', D.rows.some((r) => r.delta != null && !comparable(r)));
+    check('the hero is the variance of the newest month that can be checked', s.hero === `Payout variance, ${ML(last.m)}` && s.values[s.hero] === plus(last.delta), JSON.stringify([s.hero, s.values]));
+    check('expected and paid are the endpoint’s own halves of that variance', s.values['Expected payout'] === aed(t.expected_covered) && s.values['Payout per Uber report'] === aed(t.bank_covered), JSON.stringify(s.values));
+    check('driver-days are those of the checked months alone', s.values['Driver-days compared'] === cmp.reduce((a, r) => a + r.matched_pairs, 0).toLocaleString('en-US'), s.values['Driver-days compared']);
+    const left = `${D.rows.length - cmp.length} of ${D.rows.length}`;
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const noCmp = D.rows.filter((r) => r.delta == null).length;
-    check('† months that cannot be compared are counted from the rows', ab['Months that cannot be compared']?.fig === `${noCmp} of ${D.rows.length}`,
-      JSON.stringify(ab['Months that cannot be compared']));
-    check('† the statement horizon is the endpoint\'s own, not a hard-coded one',
-      ab['The statement horizon']?.fig === `${D.statement_horizon.days} days` && ab['The statement horizon'].why.includes('Nothing before'), JSON.stringify(ab['The statement horizon']));
-    check('the timing note is kept word for word', /A gap between bank and expected is usually timing, not theft/.test(await txtOf(page, '#view')));
+    check('ONE count of the months that cannot be checked, on the tile and in the † band', s.values['Months that cannot be checked'] === left && ab['Months that cannot be checked']?.fig === left, JSON.stringify([s.values, ab]));
+    check('Trips is not a tile here, and nothing is called a bank payout', !('Trips' in s.values) && !/bank (paid|payout)|banked|wired/i.test(await txtOf(page, '#view')));
+    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
+    const T1 = await tableOf(page, 'recon-table');
+    check('the table reads Month, Expected, Paid, Variance, Variance %, Status', JSON.stringify(T1.heads) === JSON.stringify(['Month', 'Expected payout', 'Payout per Uber report', 'Payout variance', 'Variance %', 'Status']), JSON.stringify(T1.heads));
+    const partial = D.rows.find((r) => r.statement_partial);
+    const pr = T1.rows.find((r) => r[0] === ML(partial.m));
+    check('a month whose statement is not whole shows a dash and the reason, never a small number', pr && pr.slice(1, 5).every((c) => c === '—') && /^Not checkable: /.test(pr[5]), JSON.stringify(pr));
+    check('…and the foot is the checked months, at the endpoint’s totals', T1.foot.includes(aed(t.expected_covered)) && T1.foot.includes(aed(t.bank_covered)) && T1.foot.includes(plus(t.delta)), JSON.stringify(T1.foot));
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-statement"] table.stmt tr')].map((r) => [...r.children].map((x) => x.textContent.trim())));
+    const num = (x) => Number(String(x).split(' (')[0].replace('−', '-').replace(/[^\d.-]/g, ''));
+    const L = (l) => st.find((r) => r[0] === l) || [];
+    check('the statement goes from fares to Expected Payout to the variance', num(L('Expected payout')[1]) === last.expected_payout && num(L('Payout variance')[1]) === last.delta, JSON.stringify(st));
+    const items = ['Refunds and adjustments Uber paid back', 'VAT on Uber’s fee', 'Not explained'].map((l) => num(L(l)[1]));
+    check('…and what the variance is made of adds up to it', Math.abs(items.reduce((a, b) => a + b, 0) - last.delta) < 0.01, JSON.stringify(items));
+    check('…and it says no bank statement is read', L('Bank statement')[1] === '—' && /not read by FleetMirror/.test(L('Bank statement')[2]), JSON.stringify(L('Bank statement')));
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-pair"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
+    const both = D.rows.filter((r) => r.bank_covered != null && r.expected_covered != null);
+    check('the chart draws only months with both sides, and hatches those that cannot be checked', marks.length === both.length && marks.every((f, i) => /^url\(/.test(f) === !comparable(both[i])), JSON.stringify([marks.length, both.length]));
+    check('…with the † explained beside it', /† not checkable:/.test(await txtOf(page, '[data-panel="recon-pair"]')));
+    check('the trend has one bar per checked month', await page.evaluate(() => document.querySelectorAll('[data-panel="recon-trend"] .hb').length) === cmp.length);
+    const H = await tableOf(page, 'recon-held');
+    check('nothing held is dropped: every month’s fares, tips, Salik, cash and payout, with the totals', H.rows.length === D.rows.length && H.foot.includes(aed(t.ontrip_net)) && H.foot.includes(aed(t.bank_payout)) && H.foot.includes(aed(t.expected_payout))
+      && H.foot.includes(Number(t.trips).toLocaleString('en-US')), JSON.stringify(H.foot));
+    check('† the statement horizon is the endpoint’s own', ab['How far back Uber’s statement goes']?.fig === `${D.statement_horizon.days} days`, JSON.stringify(ab));
+    check('no date is a database date and no fleet is in lower case', !/\d{4}-\d{2}-\d{2}|\b(ecosine|egari)\b/.test(await txtOf(page, '#view')));
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'reconcile/2026-08');
     const s = await shape(page);
     const D = answer('/api/reconcile');
-    check('#reconcile/<month>: 00, chart 01 at day grain, the day table and the statements unchanged, † — no month charts',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'What the statement expects, and what the bank paid, day by day',
-        'Aug 2026, day by day', 'What each statement said', '† What this page does not know']), JSON.stringify(s.heads));
-    check('…its tiles name days as days, not ISO keys', !Object.keys(s.values).some((l) => /\d{4}-\d{2}-\d{2}/.test(l)), JSON.stringify(Object.keys(s.values)));
+    check('#reconcile/<month>: the same page by day, with no month trend', s.heads[0] === 'At a glance' && s.heads.includes('Day by day') && !s.heads.includes('Is the variance closing?')
+      && s.heads.includes('What is held for each day'), JSON.stringify(s.heads));
+    check('…its tiles name days as days, not database keys', !Object.keys(s.values).some((l) => /\d{4}-\d{2}-\d{2}/.test(l)), JSON.stringify(Object.keys(s.values)));
     const runs = (() => { let e = 0; const same = (a, b) => a != null && b != null && +a === +b;
       for (let i = 1; i < D.rows.length; i++) if (same(D.rows[i].expected_payout, D.rows[i - 1].expected_payout) || same(D.rows[i].bank_payout, D.rows[i - 1].bank_payout)) e++; return e; })();
     const cap = await txtOf(page, '[data-panel="recon-pair"]');
-    check('…and where a weekly report is spread across its days, 01 says plateaus are the grain (captioned, not hatched)',
-      runs ? /Plateaus are the grain/.test(cap) : !/Plateaus/.test(cap), `${runs} ${cap.slice(-200)}`);
+    check('…and a week’s report cut into days says so', runs ? /one weekly report cut into days/.test(cap) : !/cut into days/.test(cap), `${runs} ${cap.slice(-200)}`);
     await ctx.close();
   }
   {
     const none = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, delta: null, delta_pct: null })),
-      totals: { ...real.totals, delta: null, reconciled_rows: 0, matched_pairs: 0 } });
+      totals: { ...real.totals, delta: null, delta_pct: null, expected_covered: null, bank_covered: null, reconciled_rows: 0, matched_pairs: 0 } });
     const { ctx, page } = await open('arkiv', 'reconcile', { fixtures: { '/api/reconcile': none } });
     const s = await shape(page);
-    check('nothing comparable: the gap, the bank side and Compared over are ABSENT with that reason, never a nought',
-      /no month here has both sides describing the same driver-days/.test(s.na['The gap'] || '')
-      && /no month here can be compared/.test(s.na['Bank paid'] || '') && /no driver-day is described by both sides/.test(s.na['Compared over'] || ''),
-      JSON.stringify(s.na));
+    check('nothing comparable: every tile is ABSENT with the reason, never a nought', ['Payout variance', 'Expected payout', 'Payout per Uber report', 'Driver-days compared']
+      .every((l) => /no month here can be checked/.test(s.na[l] || '')), JSON.stringify(s.na));
+    check('…and the first line says nothing can be checked', /Nothing here can be checked/.test(await txtOf(page, '#view .cband .vdct')));
     await ctx.close();
   }
   {

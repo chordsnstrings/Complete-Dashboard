@@ -216,9 +216,9 @@ check('/api/earnings/tips: the running week is not a tip rate (fleet tips absent
 /* The Overview's Tips tile on such a window led with "no tip data collected
    yet" before naming the running week — the tips WERE collected and are left
    out on purpose (CAL-M1b review). */
-check('…and the Overview Tips tile does not call the running week "no tip data collected yet"',
-  /\(tipAll\?\.running_week \|\| \[\]\)\.length \? 'no filed statement in this range' : 'no tip data collected yet'/
-    .test(readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8')));
+check('…and the Finance page’s tips table does not call the running week "not collected" (finance.js since 2026-12-25)',
+  /running_week \|\| \[\]\)\.length \? 'Uber has filed no weekly statement inside these dates yet/
+    .test(readFileSync(new URL('../api/public/finance.js', import.meta.url), 'utf8')));
 
 const CE = await get(`/api/settlement/cash-exposure?${OPEN}`);
 const cr = (CE.drivers || []).find((r) => r.driver_ext_id === ID) || {};
@@ -257,20 +257,17 @@ check('/api/reconcile: a running-week day sets no tail against the bank (no on-t
    side is "a weekly report spread evenly across its days" — true of the
    tail before CAL-M1b, false once the endpoint leaves it out. */
 {
-  const { deltaPill } = await import('../api/public/reconcile.js');
+  const { statusOf } = await import('../api/public/reconcile.js');
   const RCM = await get('/api/reconcile');
   const mr = (RCM.rows || []).find((r) => r.m === month) || {};
-  const pillOf = deltaPill({ ...mr, delta: mr.delta ?? 10, delta_pct: mr.delta_pct ?? 1, period_cut: true });
+  const st = statusOf({ ...mr, delta: mr.delta ?? 10, delta_pct: mr.delta_pct ?? 1, period_cut: true });
   check('/api/reconcile month row carries the running week (running_days, running_why)',
     mr.running_days > 0 && /has not filed a statement for this week/.test(mr.running_why || ''),
     JSON.stringify({ r: mr.running_days, w: mr.running_why }));
-  check('…and its pill says the week is left out and not compared, not "spread evenly across its days"',
-    /left out of the expected side and are not compared/.test(pillOf) && !/spread evenly/.test(pillOf), pillOf);
-  const plain = deltaPill({ delta: 10, delta_pct: 1, period_cut: true, running_days: 0 });
-  check('…while an open period with no running week keeps its own sentence', /spread evenly/.test(plain), plain);
-  check('…and the "left out" list under the trend chart gives the same reason for that month',
-    /r\.running_days \? 'the Uber week in it is not filed yet'/.test(
-      readFileSync(new URL('../api/public/reconcile.js', import.meta.url), 'utf8')));
+  check('…and its status says the week is left out and not compared, not that it is an average',
+    /an Uber week is not filed yet/.test(st.word) && /left out of both sides and are not compared/.test(st.why) && !/average/.test(st.why), JSON.stringify(st));
+  const plain = statusOf({ delta: 10, delta_pct: 1, period_cut: true, running_days: 0 });
+  check('…while an open period with no running week keeps its own sentence', /average and not a measurement/.test(plain.why), JSON.stringify(plain));
 }
 
 /* Over the closed week AND the running one, so the person has a row. */

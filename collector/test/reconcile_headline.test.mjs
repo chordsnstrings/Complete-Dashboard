@@ -152,28 +152,15 @@ console.log('\nthe banner is the endpoint’s arithmetic, not its own');
     r2(TOTALS.bank_covered - TOTALS.expected_covered) === v.gap,
     `${TOTALS.bank_covered - TOTALS.expected_covered} vs ${v.gap}`);
 
-  /* Absent with a reason: excluding two months is right, dropping them in
-     silence is the same failure pointing the other way. */
-  check('the two excluded months are named in the sub-line',
-    v.excluded === TOTALS.not_comparable_rows && /2 months/.test(v.sub),
-    `${v.excluded} · ${v.sub}`);
-  for (const why of TOTALS.not_comparable_reasons) {
-    check(`…with the reason "${why.slice(0, 34)}…" stated`, v.sub.includes(why), v.sub);
-  }
-
-  /* ── one paragraph, one claim about what "both sides" buys you ───────────
-     The sub-line used to say "only where both exist is there anything to
-     compare" and then, a clause later, that two months carry both sides and
-     still cannot be compared. Both sentences are defensible and together they
-     read as a contradiction. The property is that the paragraph states the
-     both-sides requirement ONCE, and states it as a requirement rather than
-     as a guarantee — so the sufficiency phrasing must be gone while the
-     excluded months are still named. */
-  check('the both-sides rule is stated as a requirement, not as a guarantee',
-    !/anything to compare/.test(v.sub) && /needs both sides/.test(v.sub), v.sub);
-  check('…and it is stated once, so the excluded clause does not contradict it',
-    v.sub.split('both side').length - 1 === 2
-    && /A further 2 months/.test(v.sub), v.sub);
+  /* Absent with a reason: every month that is not checked is counted once,
+     with why. The page of 2026-12-24 gave three counts (23, 17 and 6). */
+  const left = ROWS.length - TOTALS.reconciled_rows;
+  check('the months that cannot be checked are the rest of the months, counted once',
+    v.left === left && v.sub.includes(`The other ${left} cannot be checked`), `${v.left} · ${v.sub}`);
+  check('…and the reasons add up to that count', Object.values(v.counts).reduce((a, n) => a + n, 0) === left, JSON.stringify(v.counts));
+  check('…the two the endpoint left out among them', v.excluded === TOTALS.not_comparable_rows
+    && (v.counts.partial || 0) + (v.counts.open || 0) >= TOTALS.not_comparable_rows, JSON.stringify([v.excluded, v.counts]));
+  check('the span is the months checked, not the months on record', !/months on record/.test(v.meta || '') && Boolean(v.span) && v.meta.includes(v.span), String(v.meta));
 }
 
 /* ── a payload where nothing can be compared ──────────────────────────────
@@ -187,7 +174,7 @@ console.log('\nnothing comparable is said, not scored as agreement');
       not_comparable_rows: 0, not_comparable_reasons: [] } }, null);
   check('the gap is absent rather than 0', v.gap === null, String(v.gap));
   check('and the band does not read as agreement',
-    v.tone === 'warn' && !/more wired than owed/.test(v.unit), `${v.tone} ${v.unit}`);
+    v.tone === 'warn' && !/paid (above|below) expected/.test(v.unit), `${v.tone} ${v.unit}`);
   check('…nor does it claim any period was reconciled',
     v.comparable === 0 && /Nothing/.test(v.claim), v.claim);
 }
@@ -211,9 +198,8 @@ console.log('\nnothing comparable, and the excluded periods still named');
   check('the gap is absent and no period is claimed reconciled',
     v.gap === null && v.comparable === 0 && /Nothing/.test(v.claim),
     `${v.gap} · ${v.claim}`);
-  check('the excluded months are still counted and named',
-    v.excluded === TOTALS.not_comparable_rows && /2 months/.test(v.sub)
-    && TOTALS.not_comparable_reasons.every((w) => v.sub.includes(w)), v.sub);
+  check('every month is still counted and named', v.left === ROWS.length && /^All 24 cannot be checked: /.test(v.sub)
+    && v.why.length >= 2, v.sub);
   check('nothing is described as further than a comparison that did not happen',
     !/further/i.test(v.sub), v.sub);
   check('…and no reason points the reader at a figure the band never printed',
@@ -274,10 +260,8 @@ console.log('\nthe days that have not happened yet are named, not dropped');
 
   check('the accrual rows are read off the endpoint, not inferred',
     v.accrued === DAY_TOTALS.accrual_rows, String(v.accrued));
-  check('…and counted in the sub-line, in the grain’s own unit',
-    /25 days/.test(v.sub) && !/25 months/.test(v.sub), v.sub);
-  check('…with the reason stated rather than left as a silent drop',
-    /not happened yet/.test(v.sub) && /forward projection/.test(v.sub), v.sub);
+  check('…and counted in the sub-line, in the grain’s own unit, with the reason',
+    /25 days not happened yet/.test(v.sub) && !/25 months/.test(v.sub), v.sub);
   /* The whole point of the fix, as arithmetic a reader can do on the band
      alone: five reconciled, none excluded as not comparable, twenty-five not
      yet happened, thirty rows. Nothing is dropped without being named. */
@@ -302,14 +286,8 @@ console.log('\nthe sentence agrees with its own counts at day grain');
   }, '2026-08');
   check('one comparable day is called a day, not a month',
     /1 day of 30/.test(v.claim), v.claim);
-  check('one excluded day too, in the singular',
-    /A further 1 day carries both sides/.test(v.sub), v.sub);
-  check('a negative gap is described as less wired than owed',
-    v.gap === -250.5 && v.unit === 'less wired than owed', `${v.gap} ${v.unit}`);
-  /* One reason, so the tail cannot say "neither" — the endpoint sends one
-     entry per distinct cause and a month can have only one. */
-  check('…and a single reason is written in the singular',
-    /which is not a discrepancy/.test(v.sub) && !/none of which/.test(v.sub), v.sub);
+  check('a negative variance is described as paid below expected, with its sign',
+    v.gap === -250.5 && v.unit === 'paid below expected' && v.figure.startsWith('−'), `${v.gap} ${v.unit} ${v.figure}`);
   check('…and a settled month says nothing about days that have not happened',
     v.accrued === 0 && !/not happened yet/.test(v.sub), v.sub);
 }
@@ -322,8 +300,7 @@ console.log('\nan older payload degrades quietly');
 {
   const v = headlineVerdict({ rows: ROWS,
     totals: { reconciled_rows: 6, delta: 117617.20 } }, null);
-  check('no excluded clause is written when the endpoint sends no count',
-    v.excluded === 0 && !/A further/.test(v.sub), v.sub);
+  check('no excluded count is invented when the endpoint sends none', v.excluded === 0, v.sub);
   check('and no accrual clause either',
     v.accrued === 0 && !/not happened yet/.test(v.sub), v.sub);
   check('and the gap still comes from delta', v.gap === 117617.20, String(v.gap));

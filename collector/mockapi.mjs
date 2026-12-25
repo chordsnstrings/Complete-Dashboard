@@ -4552,6 +4552,7 @@ app.get('/api/reconcile', (req, r) => {
       : round2(bankCovered - expectedCovered);
     return { platform: req.query.platform || '*', accrual: false, ...row,
       expected_payout: expected, expected_covered: expectedCovered, bank_covered: bankCovered,
+      payout_platforms: row.bank_payout == null ? [] : (row.payout_platforms || [req.query.platform || 'uber']),
       matched_pairs: matched, matched_drivers: row.matched_drivers || 0,
       /* CAL-M1b: days whose only statement is the running week's REST tail. */
       running_days: row.running_days || 0, running_why: row.running_why || null,
@@ -4592,13 +4593,20 @@ app.get('/api/reconcile', (req, r) => {
       const xs = rows.map((x) => x[k]).filter((v) => v != null);
       return xs.length ? round2(xs.reduce((a, b) => a + b, 0)) : null;
     };
-    const rec = rows.filter((x) => x.delta != null);
+    /* The real endpoint's rule: a partial or an open period has both halves
+       and is not compared. This mock added them back until 2026-12-25. */
+    const rec = rows.filter((x) => x.delta != null && !x.statement_partial && !x.period_cut);
+    const left = rows.filter((x) => x.delta != null && !rec.includes(x));
+    const over = (k) => (rec.length ? round2(rec.reduce((a, x) => a + (x[k] || 0), 0)) : null);
     const recExpected = rec.reduce((a, x) => a + x.expected_covered, 0);
     const delta = rec.length ? round2(rec.reduce((a, x) => a + x.delta, 0)) : null;
     return { trips: sum('trips'), ontrip_net: sum('ontrip_net'), tips: sum('tips'),
       salik: sum('salik'), cash_collected: sum('cash_collected'),
       expected_payout: sum('expected_payout'), bank_payout: sum('bank_payout'),
-      expected_covered: sum('expected_covered'), bank_covered: sum('bank_covered'),
+      expected_covered: over('expected_covered'), bank_covered: over('bank_covered'),
+      not_comparable_rows: left.length, accrual_rows: 0,
+      not_comparable_reasons: [...new Set(left.map((x) => (x.statement_partial ? 'part of the month is outside Uber’s statement window'
+        : 'the month is still inside an open report period')))],
       matched_pairs: rows.reduce((a, x) => a + (x.matched_pairs || 0), 0),
       reconciled_rows: rec.length, delta,
       delta_pct: delta != null && recExpected ? Math.round((delta / Math.abs(recExpected)) * 1000) / 10 : null };

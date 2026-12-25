@@ -306,13 +306,12 @@ console.log('\nthe page cannot offer a control the endpoint does not honour');
     && !/NO_PLATFORM_FLEET = \[[^\]]*'reconcile'/.test(dataSrc));
   check('and the page asks for nothing but month, platform and fleet',
     !/\bfrom=|\bdays=|state\.days/.test(uiSrc));
-  check('the gap is presented as the difference of two named figures',
-    /banked against/.test(uiSrc) && /expected_covered/.test(uiSrc));
+  check('the variance is presented as the difference of two named figures',
+    /T\.EXPECTED_PAYOUT/.test(uiSrc) && /T\.PAYOUT_REPORT/.test(uiSrc) && /expected_covered/.test(uiSrc));
   check('a row with no shared driver-day says so rather than showing a zero',
     /no driver-day on both sides/.test(uiSrc));
-  check('and the note tells the truth about how far the on-trip side reaches',
-    /current payment period/i.test(uiSrc) && !/last six months/.test(uiSrc),
-    'the surface serves the current period, not six months');
+  check('and the page says how far back the statement goes from the endpoint, never a fixed six months',
+    /statement_horizon/.test(uiSrc) && !/last six months/.test(uiSrc));
 }
 
 /* ── days that have not happened, and a percentage over nearly nothing ────
@@ -614,10 +613,11 @@ console.log('\nthe repeat caption counts either side, not both');
 
   const uiSrc2 = readFileSync('api/public/reconcile.js', 'utf8');
   check('and the sentence names which side repeated, since they can differ',
-    /on the expected side/.test(uiSrc2) && /on the bank side/.test(uiSrc2));
-  check('the page prints the report window beside the money it qualifies',
-    /bank_period_days/.test(uiSrc2) && /expected_period_days/.test(uiSrc2)
-    && /reports mixed/.test(uiSrc2));
+    /on the expected side/.test(uiSrc2) && /on the paid side/.test(uiSrc2));
+  /* "1- and 7-day reports mixed" left the cells on 2026-12-25 (reconcile 4):
+     the day table says once that a day is a seventh of its week. */
+  check('the day table says a day is a share of a weekly statement',
+    /each day here is a seventh of its week/.test(uiSrc2));
 }
 
 /* ── a colour that never varies is not a colour ──────────────────────────
@@ -634,51 +634,25 @@ console.log('\nthe repeat caption counts either side, not both');
 
    Asserted on the RULE, in the module, rather than through a browser: the
    tone is a pure function of the row and testing it needs no DOM. */
-console.log('\nthe gap is not coloured as a fault inside the floor the page documents');
+console.log('\nthe status is a word, and says large only where the missing Salik cannot explain it');
 {
-  const mod = await import('../api/public/reconcile.js');
-  const cls = (html) => (String(html).match(/class="pill([^"]*)"/) || [, ''])[1].trim();
-  const title = (html) => (String(html).match(/title="([^"]*)"/) || [, ''])[1];
-  const col = { render: mod.deltaPill };
-  {
-    const row = (delta_pct, salik) => ({ delta: 1000, delta_pct, salik, statement_partial: false });
-    check('a month with no salik at the top of the documented floor is not red',
-      cls(col.render(row(14.2, null))) === 'warn', cls(col.render(row(14.2, null))));
-    check('…and one just past it is',
-      cls(col.render(row(21.2, null))) === 'bad', cls(col.render(row(21.2, null))));
-    check('…and the amber one says why it is amber',
-      /floor at 12-14%/.test(title(col.render(row(14.2, null)))),
-      title(col.render(row(14.2, null))));
-    /* The floor is a consequence of salik being unseen. A month that HAS a
-       salik figure has no such excuse and is judged as before. */
-    check('a month that reports salik is judged at the ordinary thresholds',
-      cls(col.render(row(14.2, 1441))) === 'bad', cls(col.render(row(14.2, 1441))));
-    check('…and a month that agrees closely is still green either way',
-      cls(col.render(row(0.7, null))) === 'ok' && cls(col.render(row(0.7, 1441))) === 'ok',
-      `${cls(col.render(row(0.7, null)))} / ${cls(col.render(row(0.7, 1441)))}`);
-    /* An open report period is the other reason a delta is not a discrepancy:
-       one side is a weekly report spread evenly and the other has measured the
-       days that happened, so cutting both at today compares an average against
-       a measurement. Production 2026-09-02 read +111.2% on driver-days where
-       both sides describe the same 229 people. */
-    check('a month still inside an open report period is grey, not red',
-      cls(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: true })) === 'dim',
-      cls(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: true })));
-    check('…and says the two halves were cut where only one has a measurement',
-      /average against a measurement/.test(
-        title(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: true }))),
-      title(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: true })));
-    check('…while a closed month with the same size is still judged',
-      cls(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: false })) === 'bad',
-      cls(col.render({ delta: 16431, delta_pct: 111.2, salik: 1262, period_cut: false })));
-    /* And the horizon marking still wins: a month the provider will no longer
-       answer about is grey whatever its size, floor or no floor. */
-    check('a partial month stays grey rather than taking a floor colour',
-      cls(col.render({ delta: 1000, delta_pct: 81.4, salik: null, statement_partial: true,
-        days_in_horizon: 7, days_total: 28 })) === 'dim',
-      cls(col.render({ delta: 1000, delta_pct: 81.4, salik: null, statement_partial: true,
-        days_in_horizon: 7, days_total: 28 })));
-  }
+  /* The color went on 2026-12-25: the Status column says it in words, from
+     one function (statusOf). The thresholds and the order of the reasons are
+     the ones the pill had. */
+  const { statusOf } = await import('../api/public/reconcile.js');
+  const row = (delta_pct, salik, over = {}) => ({ delta: 1000, delta_pct, salik, ontrip_net: 5000, bank_payout: 6000, statement_partial: false, ...over });
+  const w = (r) => statusOf(r).word;
+  check('a month with no Salik line at the top of the documented floor is not called large', w(row(14.2, null)) === 'Checked', w(row(14.2, null)));
+  check('…and one just past it is', w(row(21.2, null)) === 'Checked: large variance', w(row(21.2, null)));
+  check('…and the first says the Salik is inside its variance', /no Salik line/.test(statusOf(row(14.2, null)).why), statusOf(row(14.2, null)).why);
+  check('a month that reports Salik is judged at the lower limit', w(row(14.2, 1441)) === 'Checked: large variance', w(row(14.2, 1441)));
+  check('…and a month that agrees closely is Checked either way', w(row(0.7, null)) === 'Checked' && w(row(0.7, 1441)) === 'Checked');
+  const open = row(111.2, 1262, { period_cut: true });
+  check('a month still inside an open report period is Open, not checked', !statusOf(open).checked && /^Open/.test(w(open)), w(open));
+  check('…and says why one side is an average', /average and not a measurement/.test(statusOf(open).why), statusOf(open).why);
+  check('…while a closed month with the same size is judged', w(row(111.2, 1262)) === 'Checked: large variance');
+  const part = row(81.4, null, { statement_partial: true, days_in_horizon: 7, days_total: 28 });
+  check('a partial month is not checkable whatever its size', !statusOf(part).checked && /part of the statement is missing/.test(w(part)), w(part));
 }
 
 /* ── the accrued slice is counted in days, like the column beside it ──────

@@ -204,7 +204,13 @@ function uberPanel(p, comp, k) {
 function tipsPanel(p, tipRows, inc) {
   p.body.innerHTML = '';
   const list = Array.isArray(tipRows) ? tipRows : tipRows?.rows || [];
-  if (!list.length) { p.body.append(note('No tip by driver has been collected for these dates. Uber files a driver’s tips on its weekly statement.')); return; }
+  /* Tips collected in a week Uber has not filed are left out on purpose, and
+     that is not the same absence as none collected (CAL-M1b review). */
+  if (!list.length) {
+    p.body.append(note((tipRows?.totals?.running_week || []).length ? 'Uber has filed no weekly statement inside these dates yet, so no tip by driver is counted.'
+      : 'No tip by driver has been collected for these dates. Uber files a driver’s tips on its weekly statement.'));
+    return;
+  }
   const all = tipRows?.totals || null;
   const floor = tipRows?.fare_floor ?? 300;
   const ranked = [...list].sort((a, b) => (Number(b.tips) || 0) - (Number(a.tips) || 0)).slice(0, 10);
