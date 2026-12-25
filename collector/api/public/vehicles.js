@@ -54,6 +54,7 @@ export async function renderVehicles(root) {
   const perKm = panel(`${T.NET_REVENUE} per booked km: the twelve lowest cars`, 'Cars with 100 booked km or more.', 'veh-perkm');
   pair(dots, perKm);
   const tbl = panel('Every car in service', 'Click a column to rank by it. Click a row to open the car.', 'veh-list');
+  tbl.panel.classList.add('wide-list');
   root.append(tbl.panel);
   const ho = panel('Idle time between drivers', 'How long a car stood still between one driver’s last drop-off and the next driver’s first pickup.', 'veh-handover');
   root.append(ho.panel);
@@ -184,9 +185,13 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
   const missing = sum((S.rows || []).filter((r) => !known.has(r.plate)), (r) => r.net_revenue);
   const c = chargingOn(ch, known, { platform: null });
   const onNone = ch?.totals?.cost != null && !c.na ? ch.totals.cost - c.spent : 0;
+  /* platform_commission already holds the VAT on it (splitRow). The note added
+     vat_on_commission to it again, so on a made-up month the cars' commission
+     read AED 17,557.44 beside a fleet's of 17,537.10; and it named neither tips
+     nor tolls, so nobody could add the line up to its own figure. */
   host.append(statement([
     { label: `${T.NET_REVENUE} of the cars in service`, ...(off ? { na: off } : { value: money(sum(cars, (r) => r.net_revenue)) }),
-      note: off ? '' : `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission) + g((x) => x.vat_on_commission)))} with its VAT` },
+      note: off ? '' : `${countOf(paid.length, 'car')}. ${T.GROSS_REVENUE} ${money(g((x) => x.gross_revenue))}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(g((x) => x.platform_commission)))} with its VAT, plus ${money(g((x) => (x.tips || 0) + (x.tolls || 0)))} of tips and tolls` },
     ...(noVin && !off ? [{ label: 'On plates with no VIN', value: money(noVin), note: 'listed in Register clean-up' }] : []),
     ...(Math.abs(missing) >= 0.01 && !off ? [{ label: 'On plates not on the register', value: money(missing), note: 'a trip names them and no register does' }] : []),
     { label: 'Revenue not linked to a car', ...(off ? { na: off } : { value: money(np.net_revenue) }), note: 'line by line on Revenue per car and driver' },
@@ -240,16 +245,19 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
   p.panel.insertBefore(bar, p.body);
   const car = { label: 'Car', key: 'plate', render: (r) => `${entity('vehicle', r.plate, r.plate)}<br><span class="dim">${esc(names(r))}</span>` };
   const driver = { label: 'Last driver', key: 'current_driver', sortValue: (r) => (r.current_driver || '').toLowerCase() || null,
-    render: (r) => custodyAsOf(r.current_driver ? { name: r.current_driver, id: r.current_driver_id, day: r.current_driver_as_of || r.driver_as_of } : null) };
+    render: (r) => `<span class="wl-name">${custodyAsOf(r.current_driver ? { name: r.current_driver, id: r.current_driver_id, day: r.current_driver_as_of || r.driver_as_of } : null)}</span>` };
   const last = { label: 'Last booking', key: 'last_trip', sortValue: (r) => { const t = r.last_trip || r.last_trip_ever; return t ? Date.parse(t) : null; },
     render: (r) => (r.last_trip || r.last_trip_ever ? dateStr(r.last_trip || r.last_trip_ever) : absent('no booking on this car in the whole record')) };
   const v = (key, why, d = null) => (r) => (r[key] == null ? absent(typeof why === 'function' ? why(r) : why) : d == null ? amt(r[key]) : fmt(r[key], d));
   const chWhy = !ch ? 'the charging record did not load' : ch.why || null;
   const COLS = {
-    revenue: [car, driver,
+    /* The figure the list is ranked on stands beside the car: fifth, it was off
+       the screen at 390 px and the order could not be read. */
+    revenue: [car,
+      { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
+      driver,
       { label: 'Trips', key: 'trips_done', num: true, render: (r) => fmt(r.trips_done) },
       { label: 'Booked km', key: 'booked_km', num: true, render: v('booked_km', 'no trip on this car carries a distance', 0) },
-      { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross_revenue', num: true, render: v('gross_revenue', (r) => r.net_why) },
       { label: 'Per booked km (AED)', key: 'net_per_km', num: true, render: v('net_per_km', (r) => (r.gross_revenue > 0 && r.net_revenue == null ? r.net_why : 'no revenue, or no booked distance')) },
       { label: `${T.CHARGING_COST} (AED)`, key: 'charging', num: true, absent: chWhy || 'no PowerDrive charge was put on any of these cars',

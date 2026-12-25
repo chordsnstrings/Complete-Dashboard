@@ -27,7 +27,7 @@ import { whereaboutsBody, dayStartMs, LOOK_AROUND_H, localStamp } from './wherea
 import { parseOvernightQuery, nightWindow, carNights, overnightNight, overnightBody,
   POPULATION_DAYS } from './overnight.js';
 import { dubaiIso } from '../src/util.js';
-import { personNames } from './person_names.js';
+import { personNames, PERSON_SPINE } from './person_names.js';
 /* The alerts-per-distance rule, shared with the fleet headline, both economics
    ledgers and the driver page. See api/alert_coverage_sql.js. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
@@ -742,9 +742,15 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        only a gap where the PERSON changes is counted, so two consecutive
        stints of the same driver never produce one. */
     const GAPS = `
-      WITH stint AS (
+      WITH ${PERSON_SPINE},
+      stint AS (
         SELECT plate,
-               coalesce(nullif(person_key, ''), driver_ext_id) AS person,
+               /* One person by the spine first (PERSON_SPINE): a driver who
+                  took a job on his Uber account and the next on his Bolt one
+                  was a change of driver here while the register had not joined
+                  the two, and the hours between his own jobs were the car's
+                  hours between drivers. */
+               coalesce(spine.person, nullif(person_key, ''), driver_ext_id) AS person,
                max(driver_name) AS driver_name,
                /* The provider id, kept beside the folded key: the fold is what
                   decides two records are one human, and the id is what a link
@@ -753,7 +759,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
                min(driver_ext_id) AS person_id,
                min(first_trip_at) AS s,
                max(coalesce(last_end_at, last_trip_at)) AS e
-          FROM vehicle_driver_day
+          FROM vehicle_driver_day LEFT JOIN spine ON spine.external_id = driver_ext_id
          WHERE day BETWEEN $1::date AND $2::date
            AND first_trip_at IS NOT NULL
            AND ($3::text IS NULL OR platform = $3)

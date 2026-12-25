@@ -28,6 +28,18 @@ export const fuller = (a, b) => {
 };
 const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
+/** WHO IS ONE PERSON, for a query that folds in SQL: a CTE `spine` of
+    (external_id, person), to be read as
+    coalesce(spine.person, the register's stored person_key, the account).
+    The rule is personKeyer's (api/net_split.js), the one Drivers, Revenue per
+    car and driver and Top earners fold on. An account filed to two persons is
+    held by neither. */
+export const PERSON_SPINE = `spine AS (
+      SELECT external_id, 'p:' || min(driver_id) AS person
+        FROM driver_platform_id
+       WHERE detached_at IS NULL AND external_id IS NOT NULL
+       GROUP BY external_id HAVING count(DISTINCT driver_id) = 1)`;
+
 /** { ok, byId: Map, of(personId), ofAccount(extId) }: the name, or null where nobody filed one. */
 export async function personNames(q) {
   let rows = [];

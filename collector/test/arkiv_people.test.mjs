@@ -1192,7 +1192,8 @@ if (want('performers')) {
      at its edge. Proved by taking the narrow rules for .lp-t out of app.css
      (the share of target ends at 446 px), and by putting Per
      day back behind Days in economics.js (482 and 410). */
-  for (const [r, cell] of [['low-performers', '.lp-t tbody tr[data-pk] td b'], ['unit', '[data-key="aed_per_earning_day"]'], ['unit', '[data-key="aed_per_day_worked"]']]) {
+  for (const [r, cell] of [['low-performers', '.lp-t tbody tr[data-pk] td b'], ['unit', '[data-key="aed_per_earning_day"]'], ['unit', '[data-key="aed_per_day_worked"]'],
+    ['vehicles', '[data-panel="veh-list"] [data-key="net_revenue"]'], ['unit/assets', '.wide-list [data-key="money"]'], ['unit/drivers', '.wide-list [data-key="money"]']]) {
     const { ctx, page } = await open('arkiv', r, { width: 390 });
     await page.waitForSelector(cell, { timeout: 15000 }).catch(() => {});
     const at = await page.evaluate((c) => [...document.querySelectorAll(c)].map((e) => Math.round(e.getBoundingClientRect().right)), cell);
@@ -1222,6 +1223,15 @@ if (want('performers')) {
       check(`#${r} with one platform not measured: the reason, never a nought and never another reason`, t.toLowerCase().includes(WHY.slice(0, 40).toLowerCase()) && claims.length === 0, claims.slice(0, 4).join(' | ') || t.slice(0, 200));
       await ctx.close();
     }
+  }
+  /* The driver's name in the two full lists: it stood on three lines and more
+     at 1500 px, because every heading beside it took one. Proved by taking the
+     .wide-list rules out of app.css. */
+  for (const r of ['unit/assets', 'unit/drivers']) {
+    const { ctx, page } = await open('arkiv', r, { width: 1500 });
+    const h = await page.evaluate(() => [...document.querySelectorAll('.wide-list tbody .wl-name a')].map((a) => [a.getClientRects().length, a.textContent.length]));
+    check(`#${r} at 1500: a driver's name is on one line, two when it is long`, h.length > 0 && h.every(([n, len]) => n <= (len > 17 ? 2 : 1)), JSON.stringify(h.filter(([n]) => n > 1).slice(0, 6)));
+    await ctx.close();
   }
   for (const r of ['top-performers', 'low-performers', 'watchlist/1']) {
     const { ctx, page } = await open('arkiv', r, { width: 390 });

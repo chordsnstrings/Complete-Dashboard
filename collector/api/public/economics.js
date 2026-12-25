@@ -559,6 +559,7 @@ async function assetsTab(root) {
   root.append(sc.panel);
   const bar = el('div', 'toolbar'); root.append(bar);
   const tblP = panel('Every car', 'Click a column to rank by it. Click a row to open the car.');
+  tblP.panel.classList.add('wide-list');
   root.append(tblP.panel);
   [sc.body, tblP.body].forEach((b) => loading(b));
   const A = await q('/api/economics/assets');
@@ -583,10 +584,11 @@ async function assetsTab(root) {
   }
   const cols = [
     { label: 'Car', key: 'plate', render: (r) => `${carCell(r)}<br><span class="dim">${esc([r.year, r.make, r.model].filter(Boolean).join(' '))}</span>` },
+    /* Beside the car: behind Fleet and Driver it was cut off at 390 px. */
+    { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: orWhy('money', (r) => r.money_absent_reason || 'not measured') },
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? pill(sourceLabel(r.fleet_id), 'plat')
       : absent(r.not_on_this_fleet ? 'registered to the other fleet; it took this fleet’s trips' : 'no source names a fleet for this car')) },
-    { label: 'Driver', key: 'current_driver', render: (r) => (r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)) },
-    { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: orWhy('money', (r) => r.money_absent_reason || 'not measured') },
+    { label: 'Driver', key: 'current_driver', render: (r) => `<span class="wl-name">${r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)}</span>` },
     { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: orWhy('aed_per_earning_day', rowWhy('no paid trip on this car in these dates')) },
     { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: orWhy('aed_per_km', rowWhy('no revenue, or no trip carrying a distance')) },
     { label: 'Per trip (AED)', key: 'aed_per_trip', num: true, render: orWhy('aed_per_trip', rowWhy('no completed trip on this car in these dates')) },
@@ -616,6 +618,7 @@ async function driversTab(root) {
   const { cov, tiles } = band00(root);
   const bar = el('div', 'toolbar'); root.append(bar);
   const tblP = panel('Every driver', 'Click a column to rank by it. Click a row to open the driver.');
+  tblP.panel.classList.add('wide-list');
   root.append(tblP.panel);
   loading(tblP.body);
   const D = await q('/api/economics/drivers');
@@ -636,8 +639,8 @@ async function driversTab(root) {
   ]);
   pageFoot({ colophon: [windowLabel(), countOf(D.rows.length, 'driver'), t.money == null ? `${T.NET_REVENUE} not measured` : `${money(t.money)} on drivers`] }, root);
   const cols = [
-    { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name)
-      + (r.accounts > 1 ? ` <span class="dim">${fmt(r.accounts)} accounts</span>` : '') },
+    { label: 'Driver', key: 'driver_name', render: (r) => `<span class="wl-name">${entity('driver', r.driver_ext_id, r.driver_name)
+    }${r.accounts > 1 ? ` <span class="dim">${fmt(r.accounts)} accounts</span>` : ''}</span>` },
     { label: 'Platforms', key: 'platforms', nosort: true, render: (r) => ((r.platforms || []).length
       ? (r.platforms || []).map((p) => chanChip(p)).join(' ') : absent('no platform record for this driver in these dates')) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: orWhy('money', (r) => r.money_absent_reason || 'not measured') },

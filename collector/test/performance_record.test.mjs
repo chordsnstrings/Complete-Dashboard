@@ -414,6 +414,22 @@ check('an id nothing has ever seen is a 404, not an empty success',
   m2.server.close();
 }
 
+/* ── one person on the spine only ─────────────────────────────────────────
+   Two accounts the register has not joined and the person spine has. Proved by
+   taking `s.person` out of periodsSql: two rows, and two days where he worked
+   one (production, 14 to 20 December 2026: 108 drivers here, 106 elsewhere). */
+{
+  await q(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','SPINE-U',901,'human'), ('bolt','SPINE-B',901,'human')`);
+  await trip('uber', 'SPINE-U', 'completed', plus(W[5], 0), 3, 40);
+  await trip('bolt', 'SPINE-B', 'finished', plus(W[5], 0), 2, 30);
+  const f = (await get('/api/performance/fleet?grain=week&periods=9')).body;
+  const list = JSON.stringify(f).match(/"driver_ext_id":"SPINE-[UB]"/g) || [];
+  const both = await Promise.all(['SPINE-U', 'SPINE-B'].map(async (id) => at((await get(`/api/performance/driver?id=${id}&grain=week&periods=9`)).body, W[5])));
+  check('two accounts of one person on the spine are one row of the week', new Set(list).size === 1, JSON.stringify([...new Set(list)]));
+  check('…and either account opens the same whole record: five trips on one day', both.every((r) => r?.completed === 5 && r.active_days === 1), JSON.stringify(both.map((r) => [r?.completed, r?.active_days])));
+}
+
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

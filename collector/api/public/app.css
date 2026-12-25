@@ -3079,6 +3079,13 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-t .lp-meta,.lp-weeks .lp-meta,.lp-t thead th{white-space:normal}
 .lp-t tbody th.l{max-width:19ch}
 .lp-t .lp-bar{min-width:52px}}
+/* Every car and Every driver: thirteen to sixteen columns. The headings took
+   one line each and the room came out of the driver's name, which stood on
+   three to five lines at 1500 px and made every row that tall. The headings
+   wrap, the name keeps the width of a name. */
+.wide-list thead th,.wide-list thead th.num{white-space:normal;vertical-align:bottom}
+.wide-list .wl-name{display:inline-block;min-width:17ch}
+@media (max-width:760px){.wide-list .wl-name{min-width:12ch}}
 .lp-t tr.lp-band th{padding-top:14px;border-top:1.5px solid var(--ink);color:var(--ink)}
 .lp-bar{display:block;height:3px;margin-top:3px;background:var(--rule)}
 .lp-bar i{display:block;height:3px;background:var(--critical)}

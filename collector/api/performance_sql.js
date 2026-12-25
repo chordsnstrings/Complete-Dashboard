@@ -1,4 +1,5 @@
 import { JOIN_TRIP } from './custody_sql.js';
+import { PERSON_SPINE } from './person_names.js';
 import { DECLINED_SQL, DROPPED_SQL, CANCEL_CASE } from './cancellation_sql.js';
 
 /* ONE PERSON, ONE PERIOD, AND WHETHER THEY GOT BETTER OR WORSE.
@@ -143,14 +144,22 @@ export const RATE_GATES = { show: 30, rank: 100 };
 export function periodsSql({ grain = 'week', where = 'TRUE' } = {}) {
   const g = PERF_GRAINS[grain] || PERF_GRAINS.week;
   return `
-    WITH day AS (
+    WITH ${PERSON_SPINE},
+    day AS (
       /* One row per person per Dubai day. The fold happens HERE, before any
          day is counted, because a person working two platform accounts on one
          day has two sets of rows and counting those as two days is the defect
          api/economics_routes.js records at :1015 — thirteen days worked inside
          a seven-day window, which put one man on the best-earning and the
          worst-earning list at the same time. */
-      SELECT coalesce(nullif(t.person_key, ''), n.driver_ext_id)          AS person_key,
+      /* ONE PERSON IS ONE ROW, by the spine first (PERSON_SPINE). This page
+         folded on the register's stored key alone, so a person whose accounts
+         were joined on the spine only was two rows, each with half his week.
+         Production, 14 to 20 December 2026: 108 "drivers" here against 106 on
+         Drivers and Revenue per car and driver, two people standing in more
+         than one row, each part judged against a normal made of the same part
+         of their work. */
+      SELECT coalesce(s.person, nullif(t.person_key, ''), n.driver_ext_id) AS person_key,
              n.local_day,
              date_trunc('${g.trunc}', n.local_day)::date                  AS period,
              count(*)::int                                                AS bookings,
@@ -178,6 +187,7 @@ export function periodsSql({ grain = 'week', where = 'TRUE' } = {}) {
              min(n.driver_ext_id)                                         AS driver_ext_id
         FROM trip_norm n
         ${JOIN_TRIP}
+        LEFT JOIN spine s ON s.external_id = n.driver_ext_id
        WHERE n.is_booking AND ${where}
        GROUP BY 1, 2, 3),
     /* THE PLATFORM LIST IS AGGREGATED ON ITS OWN, AND THAT IS NOT A STYLE
