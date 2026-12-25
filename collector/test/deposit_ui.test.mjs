@@ -251,15 +251,15 @@ console.log('\nthe phone bundle');
   await page.click('.m-pick');
   const picked = await page.$eval('.m-picked', (e) => e.textContent);
   check('picking a driver says a deposit is against the person, not an account',
-    /whichever one it is entered against/i.test(picked), picked);
+    /One hand-in covers his \d+ platform accounts\./.test(picked), picked);
 
   /* A supervisor first: without one the form's FIRST complaint is about the
      name, not the photograph, which is correct behaviour and was the test
      asserting the wrong step. */
   await page.click('.m-supervisors .m-chip');
   await page.fill('.m-amount', '400');
-  await page.fill('.m-noteinput', 'handed in at the depot');
-  await page.click('.m-btn:not(.primary)');
+  await page.fill('.m-form input[type=text].m-noteinput', 'handed in at the depot');
+  await page.click('.m-form .m-btn:not(.primary)');
   await page.waitForFunction(() => {
     const e = document.querySelector('.m-fieldnote.bad');
     return e && e.textContent.length > 0;

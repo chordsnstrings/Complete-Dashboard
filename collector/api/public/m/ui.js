@@ -167,8 +167,11 @@ export const lede = (host, { claim, sub, tone, name, photo }) => {
   return d;
 };
 
-export const stat = ({ label, value, sub, tone, href, long, na }) => {
+export const stat = ({ label, value, sub, tone, href, long, na, key }) => {
   const s = el(href ? 'a' : 'div', `m-stat${tone ? ` ${tone}` : ''}`);
+  /* Which figure this is, where two tiles of one screen carry one name
+     (today's Bookings and the month's): the tests read it. */
+  if (key) s.dataset.key = key;
   if (href) s.href = href;
   s.append(el('span', 'l', esc(label)));
   /* THE REASON IN THE VALUE SLOT, under the redesign (SPEC §5, the desktop's
@@ -425,8 +428,8 @@ export const rowMark = (rowEl, name) => {
    are ours and the picker is the phone's: the box lies over the words, seen
    through, so a tap opens it and a screen reader still finds a date field. */
 export function dayField(input) {
-  const host = el('span', `${input.className} m-day`);
-  const words = el('span', 'm-day-t');
+  const host = el('span', `${input.className} m-datefield`);
+  const words = el('span', 'm-datefield-t');
   const say = () => {
     const d = input.value ? new Date(`${input.value}T12:00:00Z`) : null;
     words.textContent = d ? dayMonth(d, { weekday: true, year: true }) : 'Choose a day';

@@ -416,7 +416,7 @@ async function today(deck, ctx) {
     redraw();
   }, REFRESH_MS);
 
-  const rest = el('div', 'm-then');
+  const rest = el('div', 'm-then m-stack');
   deck.append(rest);
   skeleton(rest, 3);
   const [k, daily, status, unauth, tgt, inc] = await restP;
@@ -703,7 +703,11 @@ async function moneyScreen(deck, ctx) {
       { label: 'Revenue per Trip', key: 'per-trip', value: n(k.avg_fare) != null ? money(n(k.avg_fare)) : '—',
         sub: 'Gross Revenue ÷ priced bookings', na: n(k.avg_fare) == null ? 'no booking here carries a price' : null },
       /* From the server, over the trips reporting BOTH a fare and a distance:
-         dividing by every trip's distance gave 0.42 (2026-09). */
+         dividing by every trip's distance gave 0.42 (2026-09).
+         How many are priced has a history: 875 of 12,410 bookings had a fare
+         when Uber filed none a trip; its weekly payments report has priced them
+         since (89.8% of August by 2026-09-08), so the newest week is the one
+         still to come. */
       { label: 'Revenue per km', key: 'per-km', value: n(k.revenue_per_km) != null ? money(n(k.revenue_per_km), 'AED', 2) : '—',
         sub: n(k.priced_measured_trips) ? `over ${fmt(k.priced_measured_trips)} trips with both` : null,
         na: !n(k.priced_measured_trips) ? 'no trip has both a price and a distance' : null },
@@ -792,7 +796,7 @@ async function moneyScreen(deck, ctx) {
    its trips and its km whatever the order. */
 const span = (S) => (S?.from && S?.to ? `${dayStr(`${S.from}T12:00:00`)} to ${dayStr(`${S.to}T12:00:00`)}` : windowLabel());
 const listBar = (deck) => {
-  const bar = el('div', 'm-listbar'), list = el('div', 'm-list');
+  const bar = el('div', 'm-listbar'), list = el('div', 'm-list m-stack');
   deck.append(bar, list);
   skeleton(list, 5);
   return { bar, list };
@@ -808,7 +812,8 @@ async function people(deck, ctx) {
   ]);
   if (!ctx.alive()) return;
   if (dir._err) { list.innerHTML = ''; failed(list, dir._err); return; }
-  const all = mod.joinSplit(unwrap(dir).rows.map((r) => ({ ...r })), S);
+  const book = unwrap(dir);
+  const all = mod.joinSplit(book.rows.map((r) => ({ ...r })), S);
   const active = all.filter((r) => r.active_in_window);
   const idle = all.filter((r) => !r.active_in_window);
   /* The claim is the count and what it counts; "People who drove · 120 people"
@@ -846,6 +851,7 @@ async function people(deck, ctx) {
       else empty(list, 'No driver took a booking in these dates', WIDEN());
     }
     if (!term && idle.length) list.append(el('p', 'm-cap', esc(`${countOf(idle.length, 'more driver')} on the books took no booking in these dates. Search finds them too.`)));
+    cut(list, book, 'drivers on the books', 'shown');
   };
   search(bar, 'Search drivers', (v) => { term = v; draw(); });
   seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }, { id: 'km', label: 'Distance' }],
@@ -891,7 +897,8 @@ async function fleet(deck, ctx) {
   if (dirRaw._err) { list.innerHTML = ''; failed(list, dirRaw._err); return; }
   const paid = new Map((S.rows || []).map((r) => [r.plate, r]));
   const pos = new Map((live || []).map((l) => [l.plate, l]));
-  const all = unwrap(dirRaw).rows.map((r) => {
+  const book = unwrap(dirRaw);
+  const all = book.rows.map((r) => {
     const m = paid.get(r.plate) || {};
     return { ...r, gross: m.gross_revenue ?? null, done: S._err ? null : m.trips ?? 0, booked_km: m.km ?? null, now: carNow(pos.get(r.plate), r),
       why: S._err ? null : m.net_revenue_absent_reason || 'no paid trip in these dates' };
@@ -941,6 +948,7 @@ async function fleet(deck, ctx) {
     if (!rest.length) return;
     off.append(secHead(null, 'Cars that took no booking', `${fmt(idle.length)} of ${countOf(cars.length, 'car')} \u00b7 longest first`));
     rows(off, rest.map(idleRow));
+    cut(list, book, 'cars on the books', 'shown');
   };
   search(bar, 'Search plates or drivers', (v) => { term = v; draw(); });
   seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'km', label: 'Distance' }], sort, (id) => { sort = id; draw(); });
@@ -1836,6 +1844,7 @@ async function vehicle(deck, ctx) {
   /* The two are over the same dates or they are not subtracted: the charging
      read answers for a bounded number of days (`capped`). */
   const sameDates = !cd?.capped && (!S?.from || cd?.from === S.from);
+  const after = net == null || cost == null ? null : Math.round((net - cost) * 100) / 100;
   if (lost.has('kpis')) {
     failed(deck, new Error('This car\u2019s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
@@ -1850,7 +1859,7 @@ async function vehicle(deck, ctx) {
       sub: cost == null ? null : ct.charges ? `${chCount(ct.charges, 'charge')}, ${fmt(ct.kwh)} kWh, VAT included` : 'no PowerDrive charge in these dates' },
     net == null || cost == null || !sameDates
       ? { label: T.AFTER_CHARGING, key: 'v-after', value: '\u2014', na: net == null ? moneyWhy : cost == null ? chgWhy : `the charging record covers ${dayStr(`${cd.from}T12:00:00`)} to ${dayStr(`${cd.to}T12:00:00`)} only` }
-      : { label: T.AFTER_CHARGING, key: 'v-after', value: `${ct.cost_unknown ? 'at most ' : ''}${money(Math.round((net - cost) * 100) / 100)}`, sub: 'the two figures above, one less the other', long: true },
+      : { label: T.AFTER_CHARGING, key: 'v-after', value: `${ct.cost_unknown ? 'at most ' : ''}${money(after)}`, sub: 'the two figures above, one less the other', long: true },
     /* /api/vehicle/kpis spells the denominator measured_trips rather than
        trips_with_distance and avgKmSub reads both. */
     k.km == null
@@ -1863,7 +1872,7 @@ async function vehicle(deck, ctx) {
      newest fix that carried a real position, and the last booking on any
      channel, unwindowed. Each absent one says why. */
   rows(deck, [
-    t ? { title: 'Tracker', value: t.stale ? 'No signal' : 'Reporting', sub: `${String(t.source || 'tracker').toUpperCase()} \u00b7 last signal ${at(t.last_fix)}`, tone: t.stale ? 'warn' : null }
+    t ? { title: 'Tracker', value: t.stale ? 'No signal' : { moving: 'Moving', standing: 'Parked' }[t.tracker_state] || 'Reporting', sub: `${String(t.source || 'tracker').toUpperCase()} \u00b7 last signal ${at(t.last_fix)}`, tone: t.stale ? 'warn' : null }
       : { title: 'Tracker', value: 'none', sub: 'no CABMAN or FMS tracker has ever reported this car', tone: 'warn' },
     w ? { title: 'Last seen', value: w.place?.area || 'unnamed area',
       sub: `${at(w.at)} \u00b7 ${ago(w.at)}${w.place?.area ? '' : ' \u00b7 no trip has named this spot'}` }
@@ -2048,7 +2057,7 @@ function carCharging(deck, cd) {
     ...cd.worked_only.map((w) => ({ ...w, worked_only: true, charges: 0 }))].sort((a, b) => (a.day < b.day ? 1 : -1));
   if (!days.length) {
     rows(deck, [row({ title: 'No PowerDrive charge', value: '—',
-      sub: `${cd.from} to ${cd.to}: it may charge elsewhere, or by a driver whose wallet is not linked` })]);
+      sub: `${dayStr(`${cd.from}T12:00:00`)} to ${dayStr(`${cd.to}T12:00:00`)}: it may charge elsewhere, or by a driver whose wallet is not linked`, wrap: true })]);
     return;
   }
   rows(deck, days.slice(0, 10).map((r) => (r.worked_only
@@ -2056,7 +2065,7 @@ function carCharging(deck, cd) {
     : row({ title: chDay(r.day),
       sub: [`${fmt(r.kwh)} kWh`, r.cost == null ? (hid('CASH') ? null : 'no amount stated') : money(r.cost),
         plugIn(r)].filter(Boolean).join(' · '),
-      value: fmt(r.charges), note: r.charges === 1 ? 'charge' : 'charges', tone: r.soc_low ? 'warn' : null }))));
+      value: fmt(r.charges), note: r.charges === 1 ? 'charge' : 'charges', tone: r.soc_low ? 'warn' : null, wrap: true }))));
   if (days.length > 10) {
     const p = el('p', 'm-cap', esc(`The 10 most recent of ${fmt(days.length)} days. Every day is under Full overview below.`));
     p.style.cssText = 'margin:8px 2px 0';
@@ -2945,7 +2954,7 @@ async function deposits(deck, ctx) {
     chosen = p;
     hits.innerHTML = ''; input.value = '';
     chosenLine.style.display = '';
-    chosenLine.innerHTML = `<strong>${esc(p.name)}</strong><span>${esc(holdsLine(p))}</span>${p.on_the_ledger ? '' : '<span>This is the first entry for this driver.</span>'}`;
+    chosenLine.innerHTML = `<strong>${esc(p.name)}</strong><span>${esc(holdsLine(p))}</span>${p.accounts > 1 ? `<span>One hand-in covers his ${fmt(p.accounts)} platform accounts.</span>` : ''}${p.on_the_ledger ? '' : '<span>This is the first entry for this driver.</span>'}`;
     say('');
   }
   /** A row of the list, or the address's own driver: him, and what he holds. */

@@ -21,7 +21,8 @@
 
    PROVED by taking the change out: without the frame in m/app.js every page
    with no phone screen fails "built for a bigger screen"; without section 24
-   of m/arkiv-m.css seven checks of width, text and tap size fail. */
+   of m/arkiv-m.css seven checks of width, text and tap size fail; with the
+   date field's class back to .m-day, Today is crushed at every width. */
 import { readFileSync, existsSync } from 'node:fs';
 import { launchChromium } from './browser.mjs';
 import { app } from '../mockapi.mjs';
@@ -81,7 +82,7 @@ const browser = await launchChromium();
    by its label. */
 const measure = (page, W) => page.evaluate((w) => {
   const deck = document.querySelector('.m-deck');
-  const out = { wide: [], small: [], thumb: [], text: deck.innerText, title: document.querySelector('.m-head h1')?.innerText || '' };
+  const out = { wide: [], small: [], thumb: [], thin: [], text: deck.innerText, title: document.querySelector('.m-head h1')?.innerText || '' };
   const vis = (e) => { const s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return false;
     const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const boxed = (e) => { for (let p = e.parentElement; p && p !== deck; p = p.parentElement) {
@@ -105,6 +106,14 @@ const measure = (page, W) => page.evaluate((w) => {
       const inText = e.matches('a') && getComputedStyle(e).display === 'inline' && [...(e.parentElement?.childNodes || [])].some((n) => n.nodeType === 3 && n.data.trim().length > 3);
       if (h < 43.5 && !inText) out.thumb.push(`${Math.round(h)}px ${name(e)}`);
     }
+  }
+  /* A page can fit the screen and still be crushed: two parts of the phone
+     once shared the class .m-day, and Today's tiles stood 30 px wide with one
+     letter a line while every check above passed (2026-12-25). */
+  for (const e of deck.querySelectorAll('.m-stat, .m-lede, .m-stats, .m-rows, .m-card')) {
+    if (!vis(e) || e.closest('.m-fallback')) continue;
+    const q = e.getBoundingClientRect().width;
+    if (q < w * (e.matches('.m-stat') ? 0.25 : 0.7)) out.thin.push(`${Math.round(q)}px ${name(e)}`);
   }
   if (deck.scrollWidth > w) {
     const far = [...deck.querySelectorAll('*')].map((e) => [e, e.getBoundingClientRect().right]).filter(([e, r]) => r > w && vis(e)).sort((a, b) => b[1] - a[1])[0];
@@ -150,7 +159,7 @@ const report = (label, got) => {
   const list = (k) => Object.entries(got).filter(([, r]) => r[k].length).map(([id, r]) => `#${id}: ${[...new Set(r[k])].slice(0, 3).join(' | ')}`);
   const n = Object.keys(got).length;
   for (const [k, words] of [['wide', 'nothing is wider than the screen'], ['small', 'no text is under 12 px'],
-    ['thumb', 'nothing to tap is under 44 px'], ['errs', 'nothing is thrown or logged']]) check(`${label}: ${words} (${n} pages)`, !list(k).length, list(k).join('\n      '));
+    ['thumb', 'nothing to tap is under 44 px'], ['thin', 'no figure, statement or list is crushed'], ['errs', 'nothing is thrown or logged']]) check(`${label}: ${words} (${n} pages)`, !list(k).length, list(k).join('\n      '));
 };
 
 console.log('\nevery entry of the menu, opened on a phone');

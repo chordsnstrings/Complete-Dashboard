@@ -232,14 +232,13 @@ check('no JS errors', dk.errs.length === 0, dk.errs.join(' ; '));
    would silently assert the same thing §2 does. */
 console.log('\nthe PWA has a payouts screen of its own, not the fallback');
 {
-  const { SCREENS, TABS, titleFor } = await import('../api/public/m/screens.js');
+  const { SCREENS, tabOf, titleFor } = await import('../api/public/m/screens.js');
   check('the phone bundle registers a payouts screen',
     typeof SCREENS.payouts === 'function', String(typeof SCREENS.payouts));
   /* Without this it renders and is unreachable — the router would find it only
      from a typed address. */
   check('…and the Money tab owns the route, so the tab bar lights up on it',
-    (TABS.find((t) => t.id === 'money')?.owns || []).includes('payouts'),
-    JSON.stringify(TABS.find((t) => t.id === 'money')?.owns));
+    tabOf('payouts')?.id === 'money', String(tabOf('payouts')?.id));
   /* A header reading "payouts" is the router's word for the page. And not
      "Payouts": everywhere else in this product a payout is a DRIVER's payout,
      and this screen is the wire that reached the company's bank. */
@@ -293,8 +292,10 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
     `${m.shell} / coarse=${m.coarse}`);
   check('it no longer refuses the screen', !/Built for a bigger screen/.test(m.text),
     'the fallback is still rendering');
-  check('…it leads with the last wire and what it was compared against',
-    /Uber’s payout report for the week it settles says/.test(m.text), m.text.slice(0, 120));
+  /* The whole last payout DAY since 2026-12-25, and Uber's part of it against
+     Uber's own payout report. */
+  check('…it leads with the last payout day and what Uber’s part was compared against',
+    /The last payout day: \d+ settlements? from /.test(m.lede) && /received, AED [\d,.]+ expected, a difference of/.test(m.lede) && /Expected is Uber’s payout report/.test(m.text), m.lede);
   /* THE FILS. The claim is a difference of 217.57 against 111,179.66, and
      money() rounds to whole dirhams unless asked not to — rounded, the
      difference survives and the check a reader could do by hand does not. */
@@ -311,7 +312,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
      than one per row — the desktop printed fifty identical notes before the
      route learned to name the kind. */
   check('…and says why a transfer could not be compared, without a zero',
-    /cannot be compared, and that is not a difference of zero/.test(m.text),
+    /cannot be checked: /.test(m.text) && /That is not a difference of zero\./.test(m.text),
     'the absence sentence is missing');
   check('no JS errors', errs.length === 0, errs.join(' ; '));
 
@@ -331,7 +332,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
   {
     const src = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8');
     check('…and the register passes cut() the order it really used',
-      /'transfers', 'most recent'/.test(src), 'cut() is left on its default');
+      /'settlements', 'most recent'/.test(src), 'cut() is left on its default');
   }
   /* "every one a Mon" is a shorthand of the finding; the finding is that every
      transfer on record landed on a Monday. */
