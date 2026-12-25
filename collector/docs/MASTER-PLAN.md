@@ -1,6 +1,6 @@
 # The master plan: one app that runs the company, in one new design
 
-Written 2026-12-25. **A plan. Stage 1 is built; nothing after it is, except where it says so.**
+Written 2026-12-25. **Stage 1 is live. On 25 December the operator said: "start working on all stages, autonomously without my presence. plan it accordingly." Section 9 is that plan: the order, what is assumed, and what still waits for the operator.**
 
 The operator asked: "create a comprehensive plan including company system plan and the UI overhaul". This document joins them into **one build order**. It decides what is built and when. The detail stays in the documents it joins:
 
@@ -115,7 +115,7 @@ Your word stays: the audit suggested "Unbooked journeys", but you say **Unauthor
 Each stage ends the same way: tests that fail when the change is undone, the notes updated, a deploy after your approval, and every page of it checked on the live app at desktop, tablet and phone width, in light and dark.
 
 ### Stage 1 — The frame and Today
-*6 screens · 75 issues (19 serious)* · **Built 25 December, not yet deployed**
+*6 screens · 75 issues (19 serious)* · **Live since 25 December**
 
 **Built**
 - The new menu, with old links still working.
@@ -296,7 +296,7 @@ Each stage ends the same way: tests that fail when the change is undone, the not
 ### Stage 8 — The garage
 *new pages only*
 
-**Brought forward on 25 December, at your word, with the free Tesla data beside it:** garages, visits, itemised work, invoices, costs, repeat work, who is responsible, and the Off the road board are built and wait for deployment (FIX-STATUS TES and GAR). Not yet: the old invoices as history, accidents and claims as their own page, and a garaged car leaving the day's target.
+**Brought forward on 25 December, at your word, with the free Tesla data beside it:** garages, visits, itemised work, invoices, costs, repeat work, who is responsible, and the Off the road board are live since 25 December, 10:24 UTC (FIX-STATUS TES and GAR). Not yet: the old invoices as history, accidents and claims as their own page, and a garaged car leaving the day's target.
 **Built:** the garage plan as you ruled it in October: garages, visits, itemised work, the daily "off the road" board, repeat work, accidents and claims. The 239 invoices already cleaned (AED 423,841.96) are loaded as history.
 **From you:** the garages in use, the person responsible for each car, the price lists.
 **Done when:** the loaded history equals the invoices to the fils; a car marked in the garage that takes a booking raises a flag; a car in the garage leaves that day's target.
@@ -399,3 +399,54 @@ Only what changes the build. The first stops stage 1; the rest can follow.
 | A long report overloads the small server | One did on 25 December. Large files are now built in pieces, and that fix is live |
 | Too much at once | One stage at a time, each useful alone. The side stage never delays a money stage |
 | A feed dies, as CABMAN has | One clear line on every page that depends on it, and no figure quietly turns to zero |
+
+---
+
+## 9. Building it without the operator present
+
+The operator, 25 December: "OK let's do one thing: start working on all stages, autonomously without my presence. plan it accordingly."
+
+### 9.1 The order
+
+Stages that do not touch the same screens are built at the same time, each in its own copy of the code. Then they are joined, reviewed by somebody who did not write them, tested as a whole, and put up as one pull request per wave.
+
+| Wave | Stages | Why together | Waits for |
+|---|---|---|---|
+| **A** | 2, and the whole Side stage | The side pages need only the frame from stage 1 | nothing |
+| **B** | 3 and 4 | Both add a line to the Income Statement; different screens | A: Net Revenue per driver and car |
+| **C** | 5 and 7 | Driver costs and car costs. Different pages, one cost book | B: the cost book |
+| **D** | 6, the rest of 8, 9 and 10 | The phone shows what C built; the company money closes the statement | C |
+| **E** | The UI audit again, on everything | Proves which of the 873 issues are gone | D |
+
+**Each wave ends the same way:** every issue of its screens marked closed or named with its reason; every new test seen to fail without its change; the whole test suite once, browser included; the notes updated; a pull request with green checks.
+
+### 9.2 What is assumed until the operator answers
+
+Every assumption is a **setting or a dated entry, never fixed in the program**, so an answer changes a value and not the code. Each page that uses one says so in one line.
+
+| Question | Assumed | Where it can be changed |
+|---|---|---|
+| 2 Investors | They keep their fares and bear the running costs; the monthly amount is the company's income. **Nobody is marked an investor by the app, so no figure moves until a person marks one** | Driver category; the investor's monthly amount |
+| 3 Extra charging | Comes off the base when it is used | Pay rules |
+| 4 Start | 1 January 2027, December as a trial. A hotel driver's basic salary is missing until typed in | Pay rules |
+| 5 Tips, hotel jobs | The driver keeps his tips; hotel jobs count, after any commission | Pay rules |
+| 6 Unauthorized trips | A supervisor reviews, the cash desk takes the money; a driver earns his share on a recovered trip, as "base + recovered black trips" says | Settings |
+| 7 Fines | The driver pays only after a named person decides | The decision on each fine |
+| 8 Payday | What is final on the 1st, the rest on the 5th | Pay rules |
+| 10 Accountant | A monthly file; the legal books stay outside | Company money |
+| Second person | Above AED 1,000 for a cost; always for pay and for a charge to a driver | Settings |
+| Papers | Kept 7 years when they support a cost or pay | Settings |
+| Mockups of new pages | Built as drawn on the canvas; approval comes with the finished page | the pull request |
+
+### 9.3 What waits, whatever is built
+
+- **A deploy.** Nothing after PR 104 goes to the live app without the operator's word.
+- **Real names with pay, the driver's own page, IDs, bank details.** Built and tested with made-up drivers. They stay switched off until sign-in is on. The security work itself stays postponed, as the operator ruled.
+- **Real totals.** The first payroll and Salik totals, the spreadsheet of cars, the overheads, the bank file. The app shows them as missing until they come.
+
+### 9.4 Progress
+
+| Wave | State |
+|---|---|
+| A | Started 25 December, 10:25 UTC. Five builders: stage 2, and four for the side pages |
+| B to E | Not started |

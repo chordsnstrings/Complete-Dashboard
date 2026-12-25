@@ -3670,4 +3670,4 @@ drawn in 2.6 s on the second.
 #corporate/guests "Purpose", a driver's Territory "Nights", #reconcile "Of which cash"); 14 pages at 1500 px where a
 panel takes more than 4.5 s on a cold look. The six 404s are made-up ids the route list asks for.
 
-The phone screens (`UI=phone`, 390 px) were still being walked when this was written.
+The phone screens (`UI=phone`, 390 px, 145 pages) finished at 10:17 UTC with none broken. Seven car pages colour the target line without an arrow or a word. Two pages read as "blank" only because Fleet activity takes about 6 seconds to fill in on the live server (about 3 with PR 104). Three 404s were the audit's own made-up addresses. A driver's "Nights" table on Territory is mostly empty for a driver who parks in few places.

@@ -9275,7 +9275,7 @@ HR date before the platform's, and Compliance the other way round.
 
 ## TES – Tesla data live, with the range (2026-12-25)
 
-**Built and tested (PR 104). NOT DEPLOYED.** The operator: "let's plug in the data that we have at the moment and we can
+**DEPLOYED `baff321` (PR 104), 2026-12-25 10:24 UTC.** The operator: "let's plug in the data that we have at the moment and we can
 utilize these for vehicle maintenance as well", then "can we also predict the range from the battery?"
 
 - **Free reads only.** One network function with a list of the free addresses. The car is never woken and nothing is
@@ -9297,7 +9297,7 @@ region setting could send the token to another address, and the job's second try
 
 ## GAR – The garage (2026-12-25)
 
-**Built and tested (PR 104). NOT DEPLOYED.** GARAGE-PLAN's rulings, brought forward from stage 8 so the Tesla warnings
+**DEPLOYED `baff321` (PR 104), 2026-12-25 10:24 UTC.** GARAGE-PLAN's rulings, brought forward from stage 8 so the Tesla warnings
 have somewhere to go.
 
 - **Off the road** (`#off-road`): every car that is not working, why, since when, expected back, who is responsible, and
