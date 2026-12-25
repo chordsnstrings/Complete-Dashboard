@@ -60,7 +60,7 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'suppliers', 'bank-match', 'month-close', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
@@ -166,7 +166,10 @@ export function titleFor(view, param) {
     'monthly-totals': ['Payroll and Salik totals', 'The two figures Gross Profit waits for'],
     'salik-statement': ['Salik statement', 'Load it as a file'],
     'record-cost': ['Cost or supplier bill', 'What we spent, with its proof'],
-    missing: ['What is missing', 'And closing the month'],
+    missing: ['What is missing', 'And whose job it is'],
+    suppliers: ['Suppliers', 'What we owe, and what is late'],
+    'bank-match': ['Bank match', 'Every bank line, and what it is'],
+    'month-close': ['Month close', 'What is left before the month is final'],
     'import-sheet': ['Import a sheet', 'Balances from a spreadsheet'],
     policy: ['Advance limit', 'The most a driver may owe, as a share of Net Revenue'],
     /* Flights landing and the fleet's airport trips (2026-11-16): a desktop
@@ -1560,6 +1563,9 @@ async function more(deck) {
        links to the other Record pages (Stage 3, 2026-12-25). */
     row({ title: 'Cost or supplier bill', sub: 'record what we spent, with its picture', value: '›', to: href('record-cost') }),
     row({ title: 'What is missing', sub: 'what has not arrived this month', value: '›', to: href('missing') }),
+    row({ title: 'Suppliers', sub: 'what we owe, and what is late', value: '›', to: href('suppliers') }),
+    row({ title: 'Bank match', sub: 'every bank line, and what it is', value: '›', to: href('bank-match') }),
+    row({ title: 'Month close', sub: 'what is left before a month is final', value: '›', to: href('month-close') }),
     row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);
@@ -3243,6 +3249,10 @@ const recordCost = ownPage(async () => (await import('../recordcost.js')).render
 const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
 const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
 const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
+/* Company money (docs/MASTER-PLAN.md Stage 9), the same way. */
+const suppliersPage = ownPage(async () => (await import('../suppliers.js')).renderSuppliers);
+const bankMatch = ownPage(async () => (await import('../bankmatch.js')).renderBankMatch);
+const monthClosePage = ownPage(async () => (await import('../monthclose.js')).renderMonthClose);
 /* An unauthorized trip as a case, the money for it and the month's result
    (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
 const toReview = ownPage(async () => (await import('../to_review.js')).renderToReview);
@@ -3264,6 +3274,7 @@ export const SCREENS = {
   garage: garagePage,
   'car-health': teslaHealth,
   'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
+  suppliers: suppliersPage, 'bank-match': bankMatch, 'month-close': monthClosePage,
   'to-review': toReview,
   'money-recovered': moneyRecovered,
   'recovered-trip': recoveredTrip,

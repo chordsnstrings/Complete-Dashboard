@@ -574,7 +574,7 @@ async function operatingLines(ctx) {
         if (x.state === 'set_aside') { aside += 1; continue; }
         if (x.state !== 'missing' || ctx.closed.has(x.month)) continue;
         if (ctx.setAside(t.code, x.month)) { aside += 1; continue; }
-        missing.push({ kind: 'overhead', category: t.code, month: x.month, overhead_id: x.overhead.id, supplier: x.overhead.supplier, text: overheadMissing(x) });
+        missing.push({ kind: 'overhead', category: t.code, month: x.month, overhead_id: x.overhead.id, name: x.overhead.label, supplier: x.overhead.supplier, supplier_id: x.overhead.supplier_id, text: overheadMissing(x) });
       }
       if (t.expected_for === 'company' && !fleet) {
         const have = await q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)

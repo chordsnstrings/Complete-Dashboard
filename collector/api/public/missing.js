@@ -4,7 +4,7 @@
    statement's own (api/cost_statement.js): the page cannot say a month is
    finished while the Income Statement says a line is incomplete. A gap closes
    by an entry, or by a named person writing why it does not apply. When
-   nothing is left the month can be closed, and then takes no more entries.
+   nothing is left the month can be closed, on Month close.
 
    WHERE THIS LEAVES THE MOCKUP. "Send each person their list" would send
    messages; nothing here sends anything, so the list is copied instead. And
@@ -27,16 +27,16 @@ export function missingLine(d) {
   if (d.closed) return `${name} is closed.`;
   if (g) return `${say(g)} ${plural(g, 'thing stands', 'things stand')} between you and ${name}\u2019s ${T.GROSS_PROFIT}.`;
   if (o) return `${name}\u2019s ${T.GROSS_PROFIT} has everything it needs. ${say(o)} ${plural(o, 'thing is', 'things are')} missing for ${T.OPERATING_PROFIT}.`;
-  return d.finished ? `Nothing is missing for ${name}. It can be closed.` : `Nothing is missing for ${name} so far.`;
+  return d.finished ? `Nothing is missing for ${name}.` : `Nothing is missing for ${name} so far.`;
 }
 /* Where "Record it" goes, with the form already on the right month. */
 export function recordHref(i) {
   if (!i.record || i.by_app) return null;
-  if (i.record === 'record-cost') return href('record-cost', null, null, i.kind === 'second_person' ? { month: i.month } : { type: i.category, month: i.month, f: i.fleet_id, plate: i.plates?.length === 1 ? i.plates[0] : null });
+  if (i.record === 'record-cost') return href('record-cost', null, null, i.kind === 'second_person' ? { month: i.month } : { type: i.category, month: i.month, f: i.fleet_id, plate: i.plates?.length === 1 ? i.plates[0] : null, ...(i.overhead_id ? { line: i.overhead_id, name: i.name || null, supplier: i.supplier_id || null } : {}) });
   if (i.record === 'salary') return href('salary');
   return href(i.record, null, null, { month: i.month, f: i.fleet_id });
 }
-const setKey = (i) => [i.kind, i.category, i.fleet_id, i.entry_id, i.statement_id].join('|');
+const setKey = (i) => [i.kind, i.category, i.fleet_id, i.entry_id, i.statement_id, i.overhead_id].join('|');
 
 export async function renderMissing(root) {
   root.innerHTML = '';
@@ -63,15 +63,15 @@ export async function renderMissing(root) {
 
   const aside = (host, i, cancel) => {
     const one = i.kind === 'cars' && i.plates?.length > 1;
-    const R = reasonForm(host, { title: `${i.label} for ${d.month_name}${i.fleet_name ? `, ${i.fleet_name}` : ''} does not apply`, label: 'Why it does not apply', hint: 'It then stops counting as missing. The reason is kept with your name.', save: 'Set it aside', done: redraw, cancel,
-      send: (x) => sendCost('/api/costs/set-aside', { ...x, category: i.category, month: i.month, fleet_id: i.fleet_id, plate: which?.value || (i.plates?.length === 1 ? i.plates[0] : null) }) });
+    const R = reasonForm(host, { title: `${i.name || i.label} for ${d.month_name}${i.fleet_name ? `, ${i.fleet_name}` : ''} does not apply`, label: 'Why it does not apply', hint: 'It then stops counting as missing. The reason is kept with your name.', save: 'Set it aside', done: redraw, cancel,
+      send: (x) => sendCost('/api/costs/set-aside', { ...x, category: i.category, month: i.month, fleet_id: i.fleet_id, overhead_id: i.overhead_id || null, plate: which?.value || (i.plates?.length === 1 ? i.plates[0] : null) }) });
     let which = null;
     if (one) { which = select(R.who, 'For', [{ code: '', label: `All ${i.plates.length} cars without it` }, ...i.plates.map((p) => ({ code: p, label: p }))], { key: 'aside-plate' }); }
     whoField(R.who);
   };
   const table = (rows) => {
     const t = tableFrom(rows, [
-      { label: 'What is missing', key: 'text', render: (i) => `<b>${esc(shortLabel(i.label))}${i.fleet_name ? `, ${esc(i.fleet_name)}` : ''}</b><div class="dim" data-fx="keep">${i.kind === 'none' ? '' : esc(plainDays(cap1(i.text)))}${i.plates?.length ? `. ${i.plates.slice(0, 6).map((p) => entity('vehicle', p, p)).join(', ')}${i.plates.length > 6 ? ` and ${i.plates.length - 6} more` : ''}` : ''}</div>` },
+      { label: 'What is missing', key: 'text', render: (i) => `<b>${esc(i.name || shortLabel(i.label))}${i.fleet_name ? `, ${esc(i.fleet_name)}` : ''}</b><div class="dim" data-fx="keep">${i.kind === 'none' ? '' : esc(plainDays(cap1(i.text)))}${i.plates?.length ? `. ${i.plates.slice(0, 6).map((p) => entity('vehicle', p, p)).join(', ')}${i.plates.length > 6 ? ` and ${i.plates.length - 6} more` : ''}` : ''}</div>` },
       { label: 'How much is in', key: 'have', render: (i) => esc(i.have) },
       { label: 'Whose job', key: 'owner', render: (i) => esc(i.owner) },
       { label: 'Due', key: 'due', render: (i) => (i.kind === 'not_finished' && !d.finished ? 'when the days are over' : !i.due ? '<span class="g-none">when PowerDrive sends it</span>' : `<span class="g-nw">${esc(dayStr(i.due))}</span>${i.due < now ? `<div class="g-bad">${esc(countOf(between(i.due, now), 'day'))} late</div>` : ''}`) },
@@ -119,30 +119,19 @@ export async function renderMissing(root) {
   const under = el('div', 'g-under');
   if (!d.set_aside.length) p3.body.append(note('Nothing is set aside for this month.'));
   else {
-    const ul = el('ul', 'c-checks'); const label = (a) => [...d.gross, ...d.operating].find((i) => i.category === a.category)?.label || a.label || a.category;
+    const ul = el('ul', 'c-checks'); const label = (a) => a.label || [...d.gross, ...d.operating].find((i) => i.category === a.category)?.label || a.category;
     ul.innerHTML = d.set_aside.map((a) => `<li data-fx="keep"><b>${esc(label(a))}${a.plate ? `, ${esc(a.plate)}` : ''}${a.fleet_name ? `, ${esc(a.fleet_name)}` : ''}</b>: \u201c${esc(a.why)}\u201d, ${esc(whoName(a.by))} on ${esc(dayStr(a.on))}${mayRecordCost() && !d.closed ? ` <button type="button" class="btn g-act" data-undo="${a.id}">Put it back</button>` : ''}</li>`).join('');
     ul.onclick = (ev) => { const b = ev.target.closest('button[data-undo]'); if (!b) return; under.innerHTML = ''; const R = reasonForm(under, { title: 'Put it back on the list', save: 'Put it back', done: redraw, cancel: () => { under.innerHTML = ''; }, send: (x) => sendCost('/api/costs/set-aside', { ...x, undo: b.dataset.undo }) }); whoField(R.who); };
     p3.body.append(ul, under);
   }
 
+  /* CLOSING MOVED TO ITS OWN PAGE (Stage 9, monthclose.js). It takes two people
+     and more checks than the costs on this list: what the app collected, the
+     garage, the bank. This panel says where it stands and goes there. */
   const p4 = panel(`Close ${d.month_name}`, null, 'missing-close'); root.append(p4.panel);
-  p4.body.append(mustRead('A closed month takes no more entries: no cost, hand-in, pay, hotel payment or garage line. A platform can still correct its own figures.'));
   p4.body.append(note(d.closed ? `${d.month_name} is closed: ${whoName(d.closed.by)} closed it on ${dayStr(d.closed.on)}.` : d.close_why, d.closed || d.can_close ? 'ok' : undefined));
-  const shutHost = el('div', 'g-under');
-  if (d.can_close && canDo('period.close')) {
-    const b = el('button', 'btn primary g-add', esc(`Close ${d.month_name}`)); b.type = 'button';
-    b.onclick = () => { shutHost.innerHTML = ''; const f = el('div', 'depform g-form'); shutHost.append(f); f.append(el('p', 'g-formhead', esc(`Close ${d.month_name}? ${d.set_aside.length ? `${countOf(d.set_aside.length, 'thing')} ${plural(d.set_aside.length, 'was', 'were')} set aside with a reason.` : 'Nothing was set aside.'}`))); whoField(f);
-      const says = el('div', 'depverdict'); const go = el('button', 'btn primary', 'Yes, close it'); go.type = 'button'; const row = el('div', 'depactions'); row.append(go); f.append(says, row);
-      go.onclick = async () => { says.innerHTML = ''; if (!recorder()) { says.append(note('Say who is closing it.', 'warn')); return; } go.disabled = true; const o = await sendCost('/api/costs/month/close', { month: d.month, by: recorder(), dry_run: false }); if (!f.isConnected) return; go.disabled = false; if (!o.ok) { says.append(note(plainDays(o.error), 'err')); return; } redraw(o); }; };
-    p4.body.append(b);
-  }
-  if (d.closed && canDo('period.reopen')) {
-    const b = el('button', 'btn g-add', esc(`Reopen ${d.month_name}`)); b.type = 'button';
-    b.onclick = () => { shutHost.innerHTML = ''; const R = reasonForm(shutHost, { title: `Reopen ${d.month_name}`, save: 'Reopen it', done: redraw, cancel: () => { shutHost.innerHTML = ''; }, send: (x) => sendCost('/api/costs/month/reopen', { ...x, month: d.month }) }); whoField(R.who); };
-    p4.body.append(b);
-  }
-  p4.body.append(shutHost);
-  if (d.history.length) { const ul = el('ul', 'c-checks'); ul.innerHTML = d.history.map((h) => `<li data-fx="keep">${h.action === 'closed' ? 'Closed' : 'Reopened'} by ${esc(whoName(h.by))} on ${esc(dayStr(h.at.slice(0, 10)))} at ${esc(h.at.slice(11))}${h.why ? `: ${esc(h.why)}` : ''}${h.set_aside ? `, with ${esc(countOf(h.set_aside, 'thing'))} set aside` : ''}</li>`).join(''); p4.body.append(ul); }
+  p4.body.append(mustRead('A closed month takes no more entries: no cost, hand-in, pay, hotel payment or garage line. A platform can still correct its own figures.'));
+  p4.body.append(mustRead(`<a class="btn g-add" href="${esc(href('month-close', d.month))}">Open the month close for ${esc(d.month_name)}</a>`));
 
   const p5 = panel('The figures these rules use', 'A change is dated, and the old figure is kept.', 'missing-settings'); root.append(p5.panel);
   const sHost = el('div', 'g-under');

@@ -86,8 +86,9 @@ export function proofField(form, { need = true, hint = null } = {}) {
    `ask` sends the change ({ dry_run } decides which) and answers { ok, … };
    `show` draws what the check said; `done` runs after a save. A question the
    server asks (a likely duplicate, a closed month) becomes a button whose
-   answer goes with the next check. */
-export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null }) {
+   answer goes with the next check; a form with questions of its own names them
+   in `asks`: { what the server calls it: [the button, what goes back] }. */
+export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null, asks = {} }) {
   const box = el('div', 'g-wide c-check'); box.setAttribute('role', 'status');
   const row = el('div', 'depactions');
   const b1 = el('button', 'btn primary', esc(check)); b1.type = 'button'; const b2 = el('button', 'btn primary', esc(save)); b2.type = 'button'; b2.hidden = true;
@@ -105,9 +106,9 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
     busy = false; b1.disabled = false; b2.disabled = false; box.innerHTML = '';
     if (!out.ok) {
       b2.hidden = true; b1.hidden = false;
-      box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer ? 'warn' : 'err'));
+      box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer || Object.keys(asks).some((k) => out[k]) ? 'warn' : 'err'));
       const answer = (label, more) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; b.onclick = () => { extra = { ...extra, ...more }; run(true); }; box.append(b); };
-      if (out.ask_duplicate) answer('Yes, it is a second bill', { allow_duplicate: true });
+      for (const [flag, [label, more]] of Object.entries({ ask_duplicate: ['Yes, it is a second bill', { allow_duplicate: true }], ...asks })) if (out[flag]) answer(label, more);
       if (out.late_offer) answer(`Put it into ${monthName(out.open_month)}`, { late: true });
       if (out.record_at) box.append(el('p', null, `<a class="lnk" href="${href(out.record_at)}">Open the right page</a>`));
       return;

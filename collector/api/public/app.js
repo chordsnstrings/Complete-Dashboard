@@ -174,6 +174,8 @@ const VIEWS = [
      reconciliation because it is what reconciliation is done AGAINST. */
   { id: 'receipts', label: 'Provider statements', ic: '⑉', sec: 'Finance', grp: 'Checks', sub: 'Every amount a provider sent us: the dates it covers, what it is, and whether it is counted' },
   { id: 'provenance', label: 'Audit trail', ic: '⌗', sec: 'Finance', grp: 'Checks', sub: 'How Net Revenue is built, feed by feed' },
+  { id: 'bank-match', label: 'Bank match', ic: '⇋', sec: 'Finance', grp: 'Checks', sub: 'Every line on the bank statement, and what it is' },
+  { id: 'month-close', label: 'Month close', ic: '⊠', sec: 'Finance', grp: 'Checks', sub: 'What still has to be done before a month is final, and the accountant’s file' },
   /* ── Record ──────────────────────────────────────────────────────────── */
   { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds' },
   { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'Record money a driver now owes the fleet, or has paid back' },
@@ -188,7 +190,7 @@ const VIEWS = [
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet' },
-  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, whose job it is, and closing the month' },
+  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, and whose job it is' },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in' },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked' },
@@ -273,6 +275,7 @@ const VIEWS = [
   { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'Whose passport, Emirates ID, licence, visa or RTA driver permit has expired by HR’s dates, and the upload of a new HR export' },
   { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Platform records joined into one driver, and the evidence for each' },
   { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs of records only a person can settle: one driver, or two' },
+  { id: 'suppliers', label: 'Suppliers', ic: '⊡', sec: 'Records and set-up', sub: 'What the company owes each supplier, what is late, and what is expected every month' },
   { id: 'sources', label: 'Collection health', ic: '⛁', sec: 'Records and set-up', sub: 'Whether each source is still collecting, and how far back it goes' },
   { id: 'coverage', label: 'Missing days', ic: '▦', sec: 'Records and set-up', sub: 'Which days each source collected, and which days are missing' },
   { id: 'providers', label: 'Provider fields', ic: '⌗', sec: 'Records and set-up', sub: 'What each provider sends, where we keep it, and what no page uses' },
@@ -801,6 +804,9 @@ const PAGE_OF = {
   salary: './salary.js',
   'monthly-totals': './monthlytotals.js',
   'salik-statement': './salikstatement.js',
+  suppliers: './suppliers.js',
+  'bank-match': './bankmatch.js',
+  'month-close': './monthclose.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -1319,6 +1325,10 @@ V['monthly-totals'] = async (root) => (await page('monthly-totals')).renderMonth
 V['salik-statement'] = async (root) => (await page('salik-statement')).renderSalikStatement(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);
+/* Company money (docs/MASTER-PLAN.md Stage 9). */
+V.suppliers = async (root) => (await page('suppliers')).renderSuppliers(root, state.param);
+V['bank-match'] = async (root) => (await page('bank-match')).renderBankMatch(root, state.param);
+V['month-close'] = async (root) => (await page('month-close')).renderMonthClose(root, state.param);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
 V['import-sheet'] = async (root) => (await page('import-sheet')).renderImport(root);
 V.policy = async (root) => (await page('policy')).renderPolicy(root);

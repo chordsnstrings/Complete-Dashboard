@@ -12,7 +12,7 @@
      · "Has reached the bank", "Transferred to the bank". No bank account was
        read. Every row is a platform's own payout record, so it is called a
        settlement the platform reports. Since Stage 9 a person can load the
-       bank's statement and match its lines (#bankmatch): the column "The bank"
+       bank's statement and match its lines (#bank-match): the column "The bank"
        then says "has it" for a matched line and for nothing else, and until a
        first statement is loaded the † band says that none is.
      · One number, one name. "Our figure" and "Earned in the month" were both
@@ -473,8 +473,8 @@ function absencePanel(root, { d, rec, ok, all }) {
   const host = el('div'); root.append(host);
   absenceBand(host, [
     d.bank_statements ? { label: 'Settlements the bank has', fig: `${fmt(all.filter((r) => r.bank?.has).length)} of ${fmt(all.length)}`, html: true,
-      why: `Only a settlement with a matched bank line counts. For ${fmt(all.filter((r) => r.bank && !r.bank.has && !r.bank.looked).length)} of them no bank statement is loaded. <a href="${href('bankmatch')}">Open Bank match</a>` }
-      : { label: T.BANK_STATEMENT, none: 'Not read', html: true, why: `No bank statement is loaded, so every settlement here is what a platform or the card company reports. <a href="${href('bankmatch')}">Load one on Bank match</a>` },
+      why: `Only a settlement with a matched bank line counts. For ${fmt(all.filter((r) => r.bank && !r.bank.has && !r.bank.looked).length)} of them no bank statement is loaded. <a href="${href('bank-match')}">Open Bank match</a>` }
+      : { label: T.BANK_STATEMENT, none: 'Not read', html: true, why: `No bank statement is loaded, so every settlement here is what a platform or the card company reports. <a href="${href('bank-match')}">Load one on Bank match</a>` },
     { label: 'Settlements that cannot be checked', fig: ok ? `${fmt(c.rows - c.n)} of ${fmt(c.rows)}` : null, none: 'Not loaded',
       why: ok ? ([...why.entries()].map(([k, n]) => `${fmt(n)}: ${k}`).join('; ') || 'Every settlement names its week and Uber’s payout report is held for it.') + (why.size ? '.' : '') : 'The comparison did not load.' },
     { label: 'Uber statement days not collected', fig: missing == null ? null : fmt(missing), none: ok ? 'Uber is filtered out' : 'Not loaded', html: true,
