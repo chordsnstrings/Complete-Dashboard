@@ -516,7 +516,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   if (!person) {
     rm.blank();
     rm.text('Bank payouts', 'bold');
-    rm.text('Listed by the day the money ARRIVED in the bank. An Uber wire pays for the Monday-to-Sunday week before it, shown beside it; '
+    rm.text('Listed by the day the platform says it PAID; no bank statement is read here. An Uber wire pays for the Monday-to-Sunday week before it, shown beside it; '
       + 'Bolt does not say which days a payout covers. So the payouts in a range are not the money earned in it — '
       + 'the last week of a range is paid after it ends.');
     for (const prov of PAYOUT_PROVIDERS.filter((x) => !platform || x.platform === platform)) {

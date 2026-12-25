@@ -112,9 +112,13 @@ export function decide(b, view, foot) {
   /* Never folded: an error; what a role may not see (access.js says so in
      its own words, and a fold would read as "no data"); an empty state
      (charts.js empty(): "Nothing to show", with the reason); the person's identity
-     card at the head of a driver page; and a line that only exists at the
-     width where it is true (.phone-only, e.g. "scroll the chart"). */
-  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, [role="alert"]')) return 'keep';
+     card at the head of a driver page; a line that only exists at the
+     width where it is true (.phone-only, e.g. "scroll the chart"); and the
+     answer to a button a person just pressed (.depverdict). Check the month
+     on Monthly payroll folded "2 of 2 rows would be recorded, totalling
+     AED 7,700.00. Nothing has been written": the page looked as if nothing
+     had happened (2026-12-25, test/ledger_ui.test.mjs). */
+  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .depverdict, .depsentence, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';
