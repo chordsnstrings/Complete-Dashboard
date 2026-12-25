@@ -206,7 +206,7 @@ function renderPreview(host, p) {
   const m = p.match || {};
   host.append(kpiRow([
     { key: 'hrp-rows', label: 'Rows read', value: fmt(p.rows_read),
-      sub: Object.entries(p.fleet_split || {}).map(([f, n]) => `${esc(fleetLabel(f) || f)} ${fmt(n)}`).join(' · ') },
+      sub: Object.entries(p.fleet_split || {}).map(([f, n]) => `${fleetLabel(f) || f} ${fmt(n)}`).join(' · ') },
     { key: 'hrp-id', label: 'Matched by platform id', value: fmt(m.by_platform_id), sub: 'the id HR typed' },
     { key: 'hrp-phone', label: 'Matched by phone', value: fmt(m.by_phone), sub: 'no id of theirs is held' },
     { key: 'hrp-none', label: 'Not matched', value: fmt(m.unmatched), sub: 'never matched by name' },

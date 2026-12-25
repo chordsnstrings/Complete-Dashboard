@@ -47,7 +47,7 @@ const STATUS = {
   never_started: 'Never driven',
   /* The audit's word for this one is "Onboarding". On production 3 of its 7
      people are inactive or refused, and calling a refused driver "onboarding"
-     sends somebody to the wrong conversation; see statusLabel(). */
+     sends somebody to the wrong conversation; see categoryLabel(). */
   in_pipeline: 'Onboarding or refused',
   blocked: 'Blocked',
   // No platform described this person in a word we recognise, so nothing is

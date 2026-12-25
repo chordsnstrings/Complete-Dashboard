@@ -339,17 +339,23 @@ check('…and is categorised as unobserved rather than as never having driven',
   const label = (row) => pg.evaluate(async (r) =>
     (await import('/roster.js')).categoryLabel(r), row);
 
-  check('somebody who has never driven and cannot earn is waiting to start',
-    await label({ category: 'in_pipeline', lifetime_trips: 0 }) === 'Not yet able to earn');
-  const returning = await label({ category: 'in_pipeline', lifetime_trips: 2779 });
+  /* The words changed on 2026-12-25 (side stage: "Not yet able to earn" read
+     as a promise of a first day), the distinction did not: "Onboarding" only
+     where a platform says so AND they have never driven. */
+  check('somebody a platform is still taking on, who has never driven, is onboarding',
+    await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['waitlist'] }) === 'Onboarding'
+      && await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['onboarding', 'rejected'] }) === 'Onboarding');
+  const returning = await label({ category: 'in_pipeline', lifetime_trips: 2779, states: ['waitlist'] });
   check('…and somebody with 2,779 trips behind them is not',
-    !/yet/i.test(returning), returning);
-  check('…they are described as unable to earn NOW, which is what the category means',
-    /cannot earn now/i.test(returning), returning);
+    !/yet|onboarding/i.test(returning), returning);
+  check('…they are described as not allowed to work, which is what the category means',
+    returning === 'Not allowed to work', returning);
+  check('…and nobody a platform refused is called onboarding',
+    await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['rejected'] }) === 'Not allowed to work');
   check('every other category is unchanged by the switch',
     await label({ category: 'never_started', lifetime_trips: 0 }) === 'Never driven'
     && await label({ category: 'working', lifetime_trips: 900 }) === 'Working'
-    && await label({ category: 'blocked', lifetime_trips: 0 }) === 'Stopped everywhere');
+    && await label({ category: 'blocked', lifetime_trips: 0 }) === 'Blocked');
   check('a category nobody defined falls back to its own name rather than blank',
     await label({ category: 'made_up', lifetime_trips: 0 }) === 'made_up');
 
