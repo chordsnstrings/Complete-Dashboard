@@ -61,7 +61,7 @@ export async function overheadMonths(q, months) {
     for (const o of here) {
       const e = found.get(o.id) || null; const skip = skips.find((s) => String(s.overhead_id) === String(o.id) && s.month === month) || null;
       out.push({ overhead: { ...o, id: Number(o.id), supplier_id: o.supplier_id ? Number(o.supplier_id) : null }, month,
-        state: e ? (e.waiting ? 'waiting' : 'in') : skip ? 'set_aside' : 'missing', entry: e ? { ...e, id: Number(e.id) } : null, skip });
+        state: e ? (e.waiting ? 'waiting' : 'in') : skip ? 'set_aside' : 'missing', entry: e ? { ...e, id: Number(e.id), tied: tied.has(String(e.id)) } : null, skip });
     }
   }
   return out;
@@ -86,7 +86,7 @@ export function overheadBook(app, kit) {
     const shut = Boolean(await q(`SELECT action FROM period_lock_event WHERE month = $1::date ORDER BY id DESC LIMIT 1`, [month]).then((r) => r[0]?.action === 'closed'));
     const lines = rows.map((x) => ({ id: x.overhead.id, category: x.overhead.category, type: x.overhead.type, label: x.overhead.label, supplier_id: x.overhead.supplier_id, supplier: x.overhead.supplier,
       expected: x.overhead.amount, starts_on: x.overhead.starts_on, ends_on: x.overhead.ends_on, note: x.overhead.note, owner: x.overhead.owner, entered_by: x.overhead.entered_by, entered_on: x.overhead.entered_on,
-      state: x.state, state_text: inWords[x.state], entry_id: x.entry?.id ?? null, invoice_number: x.entry?.invoice_number ?? null, billed: x.entry?.gross ?? null, covers_from: x.entry?.a ?? null, covers_to: x.entry?.b ?? null,
+      state: x.state, state_text: inWords[x.state], entry_id: x.entry?.id ?? null, tied: Boolean(x.entry?.tied), invoice_number: x.entry?.invoice_number ?? null, billed: x.entry?.gross ?? null, covers_from: x.entry?.a ?? null, covers_to: x.entry?.b ?? null,
       /* A bill for a year is not twelve times too dear: only a bill for this
          one month is set beside the month's figure. */
       difference: x.entry && x.overhead.amount != null && x.entry.a >= month && x.entry.b <= monthEnd(month) ? kit.r2(x.entry.gross - x.overhead.amount) : null,

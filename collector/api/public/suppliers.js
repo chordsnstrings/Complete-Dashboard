@@ -121,6 +121,14 @@ function lineForm(host, o, d, { done, cancel }) {
     ask: (x) => sendCost('/api/costs/overhead', { ...x, category: type.value, label: name.value.trim(), supplier_id: sup.value || null, amount: amount.value.trim() || null, starts_on: `${from.value}-01`, ends_on: to.value ? `${to.value}-01` : null }),
     show: (b, x) => { const p = el('p', 'depsentence', esc(plainDays(x.sentence))); p.dataset.fx = 'keep'; b.append(p); }, done });
 }
+/* A bill that was typed before the line was, or from a supplier the line does
+   not name, does not answer it by itself. */
+async function tieForm(host, l, o, { done, cancel }) {
+  loading(host); let d; try { d = await read(`/api/costs/entries?month=${o.month}`); } catch (e) { host.innerHTML = ''; host.append(note(e.message, 'err')); return; } if (!host.isConnected) return; host.innerHTML = '';
+  const got = d.entries.filter((e) => e.category === l.category && ['counts', 'waiting'].includes(e.state)); if (!got.length) { host.append(note(`No bill of the type “${l.type}” is recorded for ${o.month_name}. Record it.`)); return; }
+  const f = el('div', 'depform g-form'); host.append(f); const s = select(f, `Which one is ${l.label}?`, got.map((e) => ({ code: e.id, label: `${aed(e.gross)}, ${e.supplier || e.description || 'no supplier'}, ${dayStr(e.bill_date)}` })), { value: got[0].id, key: 'tie-entry' });
+  nameForm(f, { title: 'The cost itself does not change.', save: 'It is this one', done, cancel, send: (x) => sendCost('/api/costs/overhead/bill', { ...x, id: l.id, entry_id: Number(s.value) }) });
+}
 function overheadPanel(root, o, d, redraw) {
   const p = panel('What is expected every month', 'Rent, licences, software, the office staff as one total. Each is asked for until it is in.', 'overheads'); root.append(p.panel);
   monthPick(p.body, monthList({ ahead: 1 }), o.month, (m) => href('suppliers', null, null, { month: m }));
@@ -133,9 +141,11 @@ function overheadPanel(root, o, d, redraw) {
       { label: o.month_name, key: 'state', render: (l) => `${pill(OVER_STATE[l.state][0], OVER_STATE[l.state][1])}${small(esc(l.state === 'set_aside' ? `${whoName(l.skip_by)}: ${l.skip_why}` : l.entry_id ? [l.invoice_number ? `bill ${l.invoice_number}` : null, `for ${spanWords(l.covers_from, l.covers_to)}`].filter(Boolean).join(', ') : ''))}` },
       { label: 'Its bill', key: 'billed', num: true, render: (l) => (l.billed == null ? '<span class="g-none">none</span>' : `${esc(aed(l.billed))}${l.difference ? small(esc(`${aed(Math.abs(l.difference))} ${l.difference > 0 ? 'more' : 'less'} than expected`)) : ''}`) },
       { label: 'Runs', key: 'starts_on', render: (l) => esc(`from ${monthName(l.starts_on)}${l.ends_on ? ` to ${monthName(l.ends_on)}` : ''}`) },
-      { label: 'Action', render: (l) => (!mayRecordCost() || o.closed ? `<span class="g-none">${o.closed ? 'the month is closed' : 'view only'}</span>` : acts(l.id, [l.state === 'missing' ? ['skip', 'Set aside'] : null, l.state === 'set_aside' ? ['back', 'Put it back'] : null, l.ends_on ? null : ['end', 'It ends']], 'nothing to do', l.state === 'missing' ? linkBtn(href('record-cost', null, null, { type: l.category, month: o.month, line: l.id, name: l.label, supplier: l.supplier_id }), 'Record it', true) : '')) },
+      { label: 'Action', render: (l) => (!mayRecordCost() || o.closed ? `<span class="g-none">${o.closed ? 'the month is closed' : 'view only'}</span>` : acts(l.id, [l.state === 'missing' ? ['tie', 'It is already in'] : null, l.tied ? ['untie', 'Not this bill'] : null, l.state === 'missing' ? ['skip', 'Set aside'] : null, l.state === 'set_aside' ? ['back', 'Put it back'] : null, l.ends_on ? null : ['end', 'It ends']], 'nothing to do', l.state === 'missing' ? linkBtn(href('record-cost', null, null, { type: l.category, month: o.month, line: l.id, name: l.label, supplier: l.supplier_id }), 'Record it', true) : '')) },
     ], { cards: true, cardLead: 'label', foot: seen.length ? { expected: aed(seen.reduce((a, l) => a + l.expected, 0)), billed: `${o.in} of ${o.expected} in` } : null });
     onAct(t, o.lines, (l) => l.id, (what, l, host, cancel) => {
+      if (what === 'tie') { tieForm(host, l, o, { done: redraw, cancel }); return; }
+      if (what === 'untie') { const R = reasonForm(host, { title: `This bill is not for ${l.label}`, hint: 'The cost stays as it is. Only the line asks again.', save: 'Take it off the line', done: redraw, cancel, send: (x) => sendCost('/api/costs/overhead/bill', { ...x, undo: l.entry_id }) }); whoField(R.who); return; }
       if (what === 'end') { let m; const R = reasonForm(host, { title: `${l.label} ends`, label: 'Why it ends', save: 'Save the last month', done: redraw, cancel, send: (x) => sendCost('/api/costs/overhead/end', { ...x, id: l.id, last_month: m.value ? `${m.value}-01` : null }) }); m = input(R.who, 'The last month it is paid for', { type: 'month', value: o.month.slice(0, 7), key: 'last-month' }); whoField(R.who); return; }
       const R = reasonForm(host, what === 'skip' ? { title: `${l.label} does not apply in ${o.month_name}`, hint: 'It stops being asked for in this month only.', save: 'Set it aside', done: redraw, cancel, send: (x) => sendCost('/api/costs/set-aside', { ...x, overhead_id: l.id, month: o.month }) }
         : { title: `Ask for ${l.label} again`, save: 'Put it back', done: redraw, cancel, send: (x) => sendCost('/api/costs/set-aside', { ...x, undo: l.skip_id }) }); whoField(R.who);

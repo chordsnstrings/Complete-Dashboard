@@ -15,7 +15,7 @@ import { href, personAddr } from './data.js';
 import { canDo } from './access.js';
 import { T } from './terms.js';
 import { whoField, input, select, between, today } from './garage_ui.js';
-import { read, recorder, asked, aed, monthName, sendCost, mustRead, cap1, whoName, plainDays, shortLabel, reasonForm, mayRecordCost, mayCharge } from './cost_ui.js';
+import { read, asked, aed, sendCost, mustRead, cap1, whoName, plainDays, shortLabel, reasonForm, mayRecordCost, mayCharge } from './cost_ui.js';
 
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const say = (n) => WORDS[n] || String(n);
@@ -131,7 +131,7 @@ export async function renderMissing(root) {
   const p4 = panel(`Close ${d.month_name}`, null, 'missing-close'); root.append(p4.panel);
   p4.body.append(note(d.closed ? `${d.month_name} is closed: ${whoName(d.closed.by)} closed it on ${dayStr(d.closed.on)}.` : d.close_why, d.closed || d.can_close ? 'ok' : undefined));
   p4.body.append(mustRead('A closed month takes no more entries: no cost, hand-in, pay, hotel payment or garage line. A platform can still correct its own figures.'));
-  p4.body.append(mustRead(`<a class="btn g-add" href="${esc(href('month-close', d.month))}">Open the month close for ${esc(d.month_name)}</a>`));
+  p4.body.append(mustRead(`<a class="btn g-act" href="${esc(href('month-close', d.month.slice(0, 7)))}">Open Month close</a>`));
 
   const p5 = panel('The figures these rules use', 'A change is dated, and the old figure is kept.', 'missing-settings'); root.append(p5.panel);
   const sHost = el('div', 'g-under');

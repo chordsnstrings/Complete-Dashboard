@@ -105,6 +105,7 @@ export const DEF = Object.freeze({
   [T.CASH_FARES]: 'Fares riders paid the driver in cash, as each platform files them.',
   [T.UNRECONCILED]: 'Net Revenue less everything the places on this page account for. Every cause we can name has its own line.',
   [T.BANK_STATEMENT]: 'The bank’s own list of what came in and what went out. A person loads it on Bank match and says what each line is.',
+  [T.EBITDA]: 'Profit before loan interest, tax and what the cars lose in value. Not measured here: those are in the accountant’s legal books.',
   [T.EXPECTED_PAYOUT]: 'Uber’s net earnings plus tips and Salik refunds, less the cash its drivers took: what the payout should be.',
   [T.PAYOUT_REPORT]: 'What Uber’s daily report, driver by driver, says it paid out: after its commission and the cash the drivers kept.',
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',

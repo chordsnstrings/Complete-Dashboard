@@ -29,7 +29,7 @@
    company's, exactly as the Income Statement counts them (garageSql in
    api/cost_statement.js). */
 import { garageCarsSql } from './garage_sql.js';
-import { COUNTED, WAITING, UNDONE, sayWho } from './cost_statement.js';
+import { WAITING, UNDONE, sayWho } from './cost_statement.js';
 
 const daysTo = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 export const WAYS = Object.freeze([['bank', 'Bank transfer'], ['card', 'Company card'], ['cheque', 'Check'], ['cash', 'Cash']]);

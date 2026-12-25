@@ -109,7 +109,7 @@ const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Income and cash',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Advances',
-    'Settlements received', 'Payout check', 'Provider statements', 'Audit trail'],
+    'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
   Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Cost or supplier bill', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
@@ -117,7 +117,7 @@ const MENU = {
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
   Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
-  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
+  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Suppliers', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
 };
 check('the eight sections, in order', JSON.stringify(SECTIONS.map((s) => s.id)) === JSON.stringify(Object.keys(MENU)), JSON.stringify(SECTIONS.map((s) => s.id)));
 for (const [sec, want] of Object.entries(MENU)) {

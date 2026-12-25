@@ -82,7 +82,7 @@ export function mountCostMocks(app) {
   /* What a month still needs, from the rows above. */
   const missingOf = (m) => {
     const items = []; const add = (c, o) => { const t = T(c); const second = o.kind === 'second_person'; const cor = ['charging', 'driver_pay', 'salik_paid'].includes(t.line);
-      items.push({ profit: cor ? 'gross' : 'operating', line: t.line, category: c, label: t.label, month: m, fleet_id: null, fleet_name: o.fleet_id ? nameOf(o.fleet_id) : null, plate: null, count: 1, of: null, plates: null, entry_id: null, have: second ? 'Entered, not approved' : 'Nothing recorded', owner: second ? 'A second person' : t.owner,
+      items.push({ profit: cor ? 'gross' : 'operating', line: t.line, category: c, label: t.label, month: m, fleet_id: null, fleet_name: o.fleet_id ? nameOf(o.fleet_id) : null, plate: null, count: 1, of: null, plates: null, entry_id: null, overhead_id: null, name: null, supplier: null, supplier_id: null, have: second ? 'Entered, not approved' : 'Nothing recorded', owner: second ? 'A second person' : t.owner,
         due: o.kind === 'not_finished' ? null : due(c, m), by_app: ['charging', 'card_fees'].includes(c), record: second ? 'record-cost' : t.source === 'total' ? 'monthly-totals' : t.source === 'feed' ? null : 'record-cost', may_set_aside: !second && o.kind !== 'not_finished', ...o }); };
     if (monthEnd(m) >= now) add('charging', { kind: 'not_finished', text: `${monthName(m)} is not over yet`, have: 'the days so far' });
     for (const c of ['payroll_total', 'salik_total']) for (const f of FLEETS) {
@@ -140,7 +140,7 @@ export function mountCostMocks(app) {
       oldest_due: items.map((i) => i.due).filter(Boolean).sort()[0] || null, lines: ['charging', 'driver_pay', 'salik_paid', 'vehicle', 'employment', 'fees', 'office'].map((k) => lineOf(k, month, items)).map(({ key, value, state, state_text, missing_count }) => ({ key, value, state, state_text, missing_count })),
       set_aside: aside.filter((a) => a.month === month).map((a) => ({ ...a, fleet_name: a.fleet_id ? nameOf(a.fleet_id) : null })), to_decide: entries.filter((e) => e.state === 'counts' && e.service_from <= monthEnd(month) && e.service_to >= month).flatMap((e) => e.shares.filter((s) => s.bearer === 'driver' && !s.decision).map((s) => ({ id: s.id, amount: s.amount, reason: s.reason, person_id: s.person_id, name: s.name, entry_id: e.id, label: e.label, plate: e.plate, bill_date: e.bill_date, entered_by: e.entered_by, has_proof: Boolean(e.receipt_sha) }))),
       closed: shut ? { month, by: shut.by, on: now } : null, history: locks.filter((l) => l.month === month).map((l) => ({ ...l })).reverse(), can_close: finished && !shut && !blocking.length,
-      close_why: shut ? `${monthName(month)} is closed.` : !finished ? `${monthName(month)} is not over yet.` : blocking.length ? `${blocking.length} ${blocking.length === 1 ? 'thing is' : 'things are'} still missing. Record each one, or set it aside with a reason.` : 'Nothing is missing. It can be closed.',
+      close_why: shut ? `${monthName(month)} is closed.` : !finished ? `${monthName(month)} is not over yet.` : blocking.length ? `${blocking.length} ${blocking.length === 1 ? 'thing is' : 'things are'} still missing. Record each one, or set it aside with a reason.` : 'Nothing is missing here. Two people close the month, on Month close.',
       settings: settings.filter((s, i) => !settings.slice(i + 1).some((x) => x.key === s.key && x.fleet_id === s.fleet_id)), fleets: FLEETS });
   });
 

@@ -18,8 +18,7 @@
 
    PROVED BY TAKING THE CHANGE OUT (2026-12-25), each seen failing here:
    cost_ui.js clearing the check on a changed box; its duplicate button; the
-   canDo() gates of recordcost.js; the whole-month line of income.js; and the
-   close button's own condition in missing.js.
+   canDo() gates of recordcost.js; and the whole-month line of income.js.
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
@@ -144,7 +143,9 @@ console.log('what is missing, and closing the month');
   check('the sentence is about the month', new RegExp(`${monthName(M)}\u2019s Gross Profit has everything it needs`).test(await words(page, '#view')), (await words(page, '#view')).slice(0, 400));
   check('every gap is a row, with whose job it is', await page.locator(`${O} tbody tr`).count() === d.operating.length && d.operating.length > 0);
   check('Record it opens the form on that kind and that month', await page.locator(`${O} a[href*="record-cost?type=office_staff&month=${M}"]`).count() === 1, await page.locator(`${O} a.g-act`).first().getAttribute('href'));
-  check('no Close button while something is missing, and it says how much', !(await has(page, P('missing-close'), `Close ${monthName(M)}`)) && new RegExp(`${d.operating.length} things are still missing`).test(await words(page, P('missing-close'))), await words(page, P('missing-close')));
+  /* One person used to close the month here. It is closed on Month close now,
+     by two (Stage 9), and this page says where it stands and leads there. */
+  check('it says how much is missing, and leads to Month close', new RegExp(`${d.operating.length} things are still missing`).test(await words(page, P('missing-close'))) && !(await has(page, P('missing-close'), `Close ${monthName(M)}`)) && await page.locator(`${P('missing-close')} a[href*="month-close"]`).count() === 1, await words(page, P('missing-close')));
   await shot(page, 'missing');
   for (let k = 0; k < 12 && d.operating.length; k += 1) {
     await page.locator(O).getByRole('button', { name: 'Set aside', exact: true }).first().click(); const R = 'tr.g-formrow';
@@ -152,15 +153,18 @@ console.log('what is missing, and closing the month');
     await page.fill(`${R} ${box('why')}`, 'Not this month'); await page.locator(R).getByRole('button', { name: 'Ahsan', exact: true }).click(); await press(page, R, 'Set it aside'); d = await api(`/api/costs/missing?month=${M}`);
   }
   check('set aside: each is kept with its reason and the name', /“Not this month”, Ahsan on/.test(await words(page, P('missing-aside'))) && !d.operating.length, JSON.stringify(d.operating.map((o) => o.text)));
-  await press(page, P('missing-close'), `Close ${monthName(M)}`); await page.locator(P('missing-close')).getByRole('button', { name: 'Hossam', exact: true }).click(); await press(page, P('missing-close'), 'Yes, close it');
+  const post = (path, body, by) => fetch(`${base}/api/costs/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by, dry_run: false, ...body }) }).then((r) => r.json()); const mc = await open(`month-close/${M.slice(0, 7)}`);
+  for (const c of (await api(`/api/costs/month?month=${M}`)).checks.filter((x) => x.state === 'open' && x.may_leave)) await post('month/leave', { month: M, check: c.key, who: 'Test Person', why: 'made up' }, 'ahsan');
+  await mc.page.reload({ waitUntil: 'networkidle' }); await mc.page.waitForSelector(P('close-do')); await mc.page.waitForTimeout(400); const D = P('close-do'); await press(mc.page, D, `${monthName(M)} is ready to close`); await press(mc.page, D, 'Ahsan'); await press(mc.page, D, 'Yes, ask for it'); await press(mc.page, D, `Close ${monthName(M)}`); await press(mc.page, D, 'Hossam'); await press(mc.page, D, 'Yes, close it');
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector(P('missing-close')); await page.waitForTimeout(400);
   check('closed, and the page says by whom', /closed: Hossam closed it on/.test(await words(page, P('missing-close'))), await words(page, P('missing-close')));
   const op = await open(`income?from=${M}&to=${LAST}`); check('and Operating Profit is a figure', /Operating Profit AED [\d,]+\.\d\d Operating Margin/.test(await words(op.page, P('income-operating'))), await words(op.page, P('income-operating'))); await op.close();
   const c = await open('record-cost'); const F = P('record-cost'); await c.page.selectOption(box('category'), 'office_other'); await c.page.fill(box('bill_date'), LAST); await c.page.fill(box('net'), '50'); await c.page.fill(box('vat'), '0'); await c.page.fill(box('description'), 'Printer paper'); await c.page.fill(box('no-proof'), 'Lost'); await c.page.locator(F).getByRole('button', { name: 'Ahsan', exact: true }).click(); await press(c.page, F, 'See what it will do');
   check('a bill for a closed month is offered the next one', /is closed\./.test(await words(c.page, `${F} .c-check`)) && await has(c.page, F, `Put it into ${monthName(THIS)}`), await words(c.page, `${F} .c-check`)); await press(c.page, F, `Put it into ${monthName(THIS)}`);
   check('and is marked as belonging to the closed one', new RegExp(`marked as belonging to ${monthName(M)}`).test(await words(c.page, `${F} .c-check`))); await c.close();
-  await press(page, P('missing-close'), `Reopen ${monthName(M)}`); await press(page, P('missing-close'), 'Reopen it'); check('reopening asks why', /Say why, in a few words/.test(await words(page, P('missing-close'))));
-  await page.fill(`${P('missing-close')} ${box('why')}`, 'A late bill'); await press(page, P('missing-close'), 'Reopen it'); const h = await words(page, P('missing-close'));
-  check('reopened, with both events kept', /Reopened by Hossam/.test(h) && /A late bill/.test(h) && /Closed by Hossam/.test(h), h); await close();
+  await press(mc.page, D, `Reopen ${monthName(M)}`); await press(mc.page, D, 'Reopen it'); check('reopening asks why', /Say why, in a few words/.test(await words(mc.page, D)));
+  await mc.page.fill(`${D} ${box('why')}`, 'A late bill'); await mc.page.locator(D).getByRole('button', { name: 'Hossam', exact: true }).click(); await press(mc.page, D, 'Reopen it'); const h = await words(mc.page, P('close-history'));
+  check('reopened, with both events kept', /Reopened: Hossam/.test(h) && /A late bill/.test(h) && /Closed: Hossam/.test(h), h); await mc.close(); await close();
 }
 
 console.log('who may do what, and how wide it is');
