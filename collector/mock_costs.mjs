@@ -29,9 +29,10 @@ const FLEETS = [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari'
 const nameOf = (f) => FLEETS.find((x) => x.id === f)?.name || f;
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
-/* The registry's rows, out of the migration that makes them. */
-export function costTypes() {
-  const sql = readFileSync(join(HERE, 'sql', 'schema_v157.sql'), 'utf8');
+/* The registry's rows, out of the migrations that make them. */
+export const costTypes = () => [...typesIn('schema_v157.sql'), ...typesIn('schema_v167.sql')];
+function typesIn(file) {
+  const sql = readFileSync(join(HERE, 'sql', file), 'utf8');
   const block = /INSERT INTO cost_category \(([^)]+)\) VALUES([\s\S]*?)ON CONFLICT/.exec(sql);
   const cols = block[1].split(',').map((c) => c.trim());
   return [...block[2].matchAll(/^\s*\((.*)\),?\s*$/gm)].map((m) => {
@@ -79,7 +80,7 @@ export function mountCostMocks(app) {
   /* What a month still needs, from the rows above. */
   const missingOf = (m) => {
     const items = []; const add = (c, o) => { const t = T(c); const second = o.kind === 'second_person'; const cor = ['charging', 'driver_pay', 'salik_paid'].includes(t.line);
-      items.push({ profit: cor ? 'gross' : 'operating', line: t.line, category: c, label: t.label, month: m, fleet_id: null, fleet_name: o.fleet_id ? nameOf(o.fleet_id) : null, plate: null, count: 1, of: null, plates: null, entry_id: null, have: second ? 'Entered, not approved' : 'Nothing recorded', owner: second ? 'A second person' : t.owner,
+      items.push({ profit: cor ? 'gross' : 'operating', line: t.line, why: null, category: c, label: t.label, month: m, fleet_id: null, fleet_name: o.fleet_id ? nameOf(o.fleet_id) : null, plate: null, count: 1, of: null, plates: null, entry_id: null, have: second ? 'Entered, not approved' : 'Nothing recorded', owner: second ? 'A second person' : t.owner,
         due: o.kind === 'not_finished' ? null : due(c, m), by_app: ['charging', 'card_fees'].includes(c), record: second ? 'record-cost' : t.source === 'total' ? 'monthly-totals' : t.source === 'feed' ? null : 'record-cost', may_set_aside: !second && o.kind !== 'not_finished', ...o }); };
     if (monthEnd(m) >= now) add('charging', { kind: 'not_finished', text: `${monthName(m)} is not over yet`, have: 'the days so far' });
     for (const c of ['payroll_total', 'salik_total']) for (const f of FLEETS) {
@@ -92,6 +93,8 @@ export function mountCostMocks(app) {
       const gone = cars.map((x) => x.plate).filter((p) => !covered[c].has(p) && !setAside(c, m, cars.find((x) => x.plate === p).fleet_id, p) && !entries.some((e) => e.category === c && e.plate === p && e.state === 'counts'));
       if (gone.length) add(c, { kind: 'cars', count: gone.length, of: cars.length, plates: gone, have: `${cars.length - gone.length} of ${cars.length} cars`, text: `${gone.length} of ${cars.length} cars ${gone.length === 1 ? 'has' : 'have'} no ${T(c).label.toLowerCase()} covering ${monthName(m)}` });
     }
+    /* A car nobody has said how we hold (docs/MASTER-PLAN.md Stage 7). */
+    if (!setAside('car_depreciation', m, cars.find((x) => x.plate === 'X10003')?.fleet_id, 'X10003')) add('car_depreciation', { kind: 'cars', why: 'not_said', count: 1, of: cars.length, plates: ['X10003'], have: `${cars.length - 1} of ${cars.length} cars`, record: 'record-car', text: `1 of ${cars.length} cars has nothing recorded about how it is held in ${monthName(m)}` });
     for (const e of entries) if (e.state === 'waiting' && e.line !== 'driver_pay' && e.line !== 'salik_paid' && e.service_from <= monthEnd(m) && e.service_to >= m) add(e.category, { kind: 'second_person', entry_id: e.id, fleet_id: e.fleet_id, plate: e.plate, text: `${e.label} of ${aed(e.gross)}, entered by ${sayWho(e.entered_by)}, waits for a second person` });
     for (const c of ['office_rent', 'office_staff', 'office_telecom']) if (!setAside(c, m) && !has(c, m)) add(c, { kind: 'none', text: `${T(c).label} for ${monthName(m)} is not in` });
     for (const s of statements) if (s.status === 'waiting' && s.covers_from <= monthEnd(m) && s.covers_to >= m) add('salik_total', { kind: 'statement_second', label: 'Salik statement', fleet_id: s.fleet_id, statement_id: s.id, have: 'Loaded, not approved', owner: 'A second person', record: 'salik-statement', may_set_aside: false, text: `Salik statement "${s.file_name}" of ${aed(s.read_total)}, loaded by ${s.loaded_by}, waits for a second person` });

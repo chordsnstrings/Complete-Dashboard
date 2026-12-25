@@ -8756,15 +8756,16 @@ app.get('/api/playbook', (req, r) => {
     aed_modelled: rate && a.ceiling && /bookings/.test(a.ceiling_unit || '')
       ? Math.round(a.ceiling * rate) : null });
   const actions = [
+    /* The cars Papers due names, so this list and that page agree here too
+       (api/papers.js papersToRenew; 2026-12-25). */
     mk({ id: 'renew_documents', group: 'Protect', horizon: 'today',
-      due: 'Within 7 days', title: 'Renew documents on 8 cars',
-      why: '8 cars can no longer work legally once their documents lapse this week. 19 more have a document expiring within 45 days.',
-      basis: 'vehicle_document rows with an expiry date inside 45 days, counted in the database rather than '
-        + 'from a capped list, because this tile makes a claim about whether a car may legally drive.',
+      due: 'Today', title: 'Renew documents on 6 cars',
+      why: '2 cars cannot legally work today: a paper is past its date. 4 cars can no longer work legally once their documents lapse this week.',
+      basis: 'Every car paper that is past its date or runs out inside the warning, as the Papers due page reads them.',
       direction: 'protect',
-      size: 8, size_unit: 'cars', ceiling: 8 * median, ceiling_unit: 'bookings/month at stake',
+      size: 6, size_unit: 'cars', ceiling: 6 * median, ceiling_unit: 'bookings/month at stake',
       aed_measured: null, certainty: 'measured', effort: 'low', link: '#compliance',
-      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, doc_type: 'Vehicle Registration Form', expires_at: `2026-08-${25 + (i % 5)}`, days_left: 3 + i })) }),
+      detail: plates.slice(0, 6).map((p2, i) => ({ plate: p2, doc_type: 'Registration', expires_at: i < 2 ? null : new Date(Date.now() + (i + 1) * 864e5).toISOString().slice(0, 10), days_left: i < 2 ? null : i + 1, expired: i < 2, held_by: null })) }),
     mk({ id: 'collect_receivables', group: 'Collect', horizon: 'this week',
       title: 'Collect Accounts Receivable from 44 accounts',
       why: '458 bookings in this window settle on account or against salary rather than at the kerb. The '

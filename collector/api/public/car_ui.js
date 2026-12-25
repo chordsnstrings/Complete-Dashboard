@@ -16,6 +16,7 @@ import { sendCost, proofField, checkLine, checksList, reasonForm, personField, m
 
 export const mayHold = () => canDo('cost.record');
 export const mayPaper = () => canDo('garage.record');
+export const mayRule = () => canDo('cost.policy');
 export const mayExcept = () => canDo('finding.own');
 export const mayApproveCar = () => canDo('cost.approve');
 export const PAPER = { registration: 'Registration', insurance: 'Insurance', rta_permit: 'RTA permit' };

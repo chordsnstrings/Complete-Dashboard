@@ -780,6 +780,501 @@
  },
  {
   "method": "GET",
+  "path": "/api/cars/form",
+  "subject": "VEH",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "COST",
+    "paths": [
+     "cars[].price",
+     "settings"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). What the forms on Record, Car file and the handover form draw themselves with: every car on our list with how it is held and what is still missing, suppliers, the settings in force, the kinds, and the columns of the one spreadsheet."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/papers",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "cars[].last_driver",
+     "cars[].last_driver_ext_id",
+     "licence_exceptions"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/papers.js (docs/MASTER-PLAN.md Stage 7). Every paper of every car that is past its date, runs out inside the warning, or has no date, with who drove the car last. The one reading of papers: Compliance, the Action list and the car page use it. licence_exceptions carries person ids and no licence detail."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/profit",
+  "subject": "REV",
+  "carries": [
+   "COST",
+   "GAR",
+   "PAY",
+   "REV",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "cars[].revenue",
+     "cars[].by_day",
+     "cars[].kept_by_investors",
+     "income.net_revenue",
+     "income.net_revenue_open",
+     "income.investor_fees",
+     "income.recovered"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "cars[].lines",
+     "cars[].so_far",
+     "columns",
+     "other_plates",
+     "income.lines",
+     "income.gross_profit"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "cars[].lines",
+     "cars[].so_far",
+     "columns",
+     "other_plates",
+     "income.lines",
+     "income.operating_profit"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_statement.js (docs/MASTER-PLAN.md Stage 7). Each car as a small statement, the cost no car carries with its reason, and the company column of the Income Statement they add up to. The cost lines hold driver pay from Stage 5 on, so they follow PAY as the Income Statement’s own cost_of_revenue does."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/file",
+  "subject": "VEH",
+  "carries": [
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "COST",
+    "paths": [
+     "holdings[].price",
+     "holdings[].resale",
+     "holdings[].loss",
+     "now.price",
+     "now.resale",
+     "now.loss",
+     "contracts",
+     "end.price"
+    ]
+   },
+   {
+    "class": "ID",
+    "paths": [
+     "papers.last_driver",
+     "papers.last_driver_ext_id",
+     "handovers[].from_name",
+     "handovers[].to_name",
+     "handovers[].from_person",
+     "handovers[].to_person",
+     "handovers[].sentence",
+     "history[].more"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). One car’s whole file: its plates over time, how it is held, its contracts with every payment, its papers, its handovers and what happened to it. A plate not on our list answers known: false."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/statement",
+  "subject": "REV",
+  "carries": [
+   "COST",
+   "GAR",
+   "PAY",
+   "REV",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "REV",
+    "paths": [
+     "car.revenue",
+     "car.by_day",
+     "car.kept_by_investors"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "car.lines",
+     "car.so_far"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "car.lines",
+     "car.so_far"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_statement.js (docs/MASTER-PLAN.md Stage 7). One car’s own statement for the dates asked, from the same call as /api/cars/profit, so the two cannot differ."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/handovers",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].from_name",
+     "rows[].to_name",
+     "rows[].from_person",
+     "rows[].to_person",
+     "rows[].sentence"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). Handovers recorded, newest first: who gave which car to whom, when, km, battery and marks."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/handover",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "from_name",
+     "to_name",
+     "from_person",
+     "to_person",
+     "sentence",
+     "before.sentence",
+     "other_bookings"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). One handover with its marks, its photographs by fingerprint, the handover before it and the bookings other drivers had in the car since."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/car-sheet.xlsx",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). The template of the one spreadsheet of all cars: our cars, and the columns to fill. An .xlsx file, not JSON. It holds plates and names of cars and no figure."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/car-file.xlsx",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "GAR",
+   "ID",
+   "PAY",
+   "REV",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). One car’s whole file as an .xlsx: the statement, how it is held, contracts, papers, plates and history. A file, not JSON, so the shaper never sees inside it: its subject is company costs, the narrowest class it carries for a car."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/holding",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records how a car is held, its price and its own rule for losing value. A check unless dry_run is false; a price above the limit counts once a second person approves it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/contract",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records a lease or a loan with its plan of payments, which must add up to the contract. A check unless dry_run is false. It books no cost: each payment is recorded in the cost book."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/paper",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records a registration, an insurance or a permit with its dates and a picture. A check unless dry_run is false."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/exception",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Sets one expired paper or licence aside until a day, at most 90 days, with a reason and a name."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/plate",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records that a car changed its plate from a day. The car keeps one history."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/end",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records that a car was sold, handed back or written off on a day."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/setting",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Adds a dated setting of the car file: the years and the resale value for loss of value, the days of warning. The company’s, not a fleet’s."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/approve",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). The second person approves the price of one car or of one loaded list. Never the person who entered it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capBy": {
+   "field": "what",
+   "default": "cost.record",
+   "map": {
+    "holding": "cost.record",
+    "contract": "cost.record",
+    "end": "cost.record",
+    "paper": "garage.record",
+    "plate": "garage.record",
+    "handover": "garage.record",
+    "exception": "finding.own"
+   }
+  },
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Takes one typed row back with a reason. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/sheet",
+  "subject": "COST",
+  "carries": [
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Loads the one spreadsheet of all cars: read, map, check, save, every step in this call. Raw body up to 4 MB. Rows it cannot take are named one by one."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/handover",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). Records that a car passed from one person to another. A check unless dry_run is false. It is the strongest evidence of who had the car at a minute."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cars/handover/decide",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.assign",
+  "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). Says who bears one new mark on a car. Never the person who took the car over."
+ },
+ {
+  "method": "GET",
   "path": "/api/charging/driver",
   "subject": "CASH",
   "carries": [

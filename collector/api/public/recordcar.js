@@ -21,7 +21,7 @@ import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, g
 import { href } from './data.js';
 import { read, select, whoField, input } from './garage_ui.js';
 import { sendFile, sendCost, checkLine, mustRead, aed, plainDays, whoName, asked, heading, checksList } from './cost_ui.js';
-import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, openUnder, dayY, mayHold, mayPaper, mayApproveCar, digits, today } from './car_ui.js';
+import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, openUnder, dayY, mayHold, mayRule, mayPaper, mayApproveCar, digits, today } from './car_ui.js';
 import { recorder } from './garage_ui.js';
 
 const TABS = [{ id: 'one', label: 'One car' }, { id: 'sheet', label: 'All cars from a spreadsheet' }, { id: 'settings', label: 'Rules' }];
@@ -137,7 +137,7 @@ function settings(root, d, redraw) {
   for (const s of d.settings) {
     const P = panel(s.label, NOTE[s.key] || null, `rule-${s.key}`); root.append(P.panel);
     P.body.append(mustRead(s.now ? `Now ${fmt(s.now.value)}${s.unit === '%' ? '%' : ` ${esc(s.unit)}`}, ${s.now.set_by === 'starting value' ? 'a starting value nobody has confirmed yet' : `set by ${esc(whoName(s.now.set_by))} from ${esc(dayY(s.now.since))}`}.` : 'Not set yet. Until it is, the value a car loses cannot be worked out and no car we own shows a profit.', 'c-says'));
-    if (mayHold()) {
+    if (mayRule()) {
       const f = el('div', 'depform g-form g-grid'); P.body.append(f);
       const v = input(f, `New value (${s.unit}), from ${s.min} to ${s.max}`, { mode: 'decimal', key: 'value' }); const from = input(f, 'From which day', { type: 'date', key: 'from', value: today() }); const why = input(f, 'Why', { key: 'why', wide: true }); whoField(f);
       checkLine(f, { check: 'See what it will do', save: 'Save the rule', missing: () => [digits(v.value) == null ? 'Type the new value.' : null, why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean),

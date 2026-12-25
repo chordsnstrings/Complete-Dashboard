@@ -144,6 +144,10 @@ console.log('what is missing, and closing the month');
   check('the sentence is about the month', new RegExp(`${monthName(M)}\u2019s Gross Profit has everything it needs`).test(await words(page, '#view')), (await words(page, '#view')).slice(0, 400));
   check('every gap is a row, with whose job it is', await page.locator(`${O} tbody tr`).count() === d.operating.length && d.operating.length > 0);
   check('Record it opens the form on that kind and that month', await page.locator(`${O} a[href*="record-cost?type=office_staff&month=${M}"]`).count() === 1, await page.locator(`${O} a.g-act`).first().getAttribute('href'));
+  /* A gap about how a car is held is closed on Record > Car file, on that car
+     (Stage 7). REVERSION (run): without missing.js's record-car lines the
+     button carries the month and no plate, and this fails. */
+  check('how a car is held: Record it opens that car\'s own form', await page.locator(`${O} a[href*="record-car?plate=X10003&do=holding"]`).count() === 1, await page.locator(`${O} a[href*="record-car"]`).first().getAttribute('href').catch(() => 'none'));
   check('no Close button while something is missing, and it says how much', !(await has(page, P('missing-close'), `Close ${monthName(M)}`)) && new RegExp(`${d.operating.length} things are still missing`).test(await words(page, P('missing-close'))), await words(page, P('missing-close')));
   await shot(page, 'missing');
   for (let k = 0; k < 12 && d.operating.length; k += 1) {

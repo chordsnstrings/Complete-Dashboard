@@ -34,9 +34,18 @@ export function recordHref(i) {
   if (!i.record || i.by_app) return null;
   if (i.record === 'record-cost') return href('record-cost', null, null, i.kind === 'second_person' ? { month: i.month } : { type: i.category, month: i.month, f: i.fleet_id, plate: i.plates?.length === 1 ? i.plates[0] : null });
   if (i.record === 'salary') return href('salary');
+  /* How a car is held, its price, its contract (docs/MASTER-PLAN.md Stage 7).
+     One car opens its form; many open the list of the cars still to say. A
+     lease payment is recorded on the car's own page, beside its contract. */
+  if (i.record === 'record-car') {
+    const one = i.plates?.length === 1 ? i.plates[0] : null;
+    if (i.why === 'no_rule') return href('record-car', 'settings');
+    if (i.why === 'lease_due' && one) return href('vehicle', one);
+    return href('record-car', null, null, one ? { plate: one, do: i.why === 'no_contract' ? 'contract' : 'holding' } : {});
+  }
   return href(i.record, null, null, { month: i.month, f: i.fleet_id });
 }
-const setKey = (i) => [i.kind, i.category, i.fleet_id, i.entry_id, i.statement_id].join('|');
+const setKey = (i) => [i.kind, i.why, i.category, i.fleet_id, i.entry_id, i.statement_id].join('|');
 
 export async function renderMissing(root) {
   root.innerHTML = '';
