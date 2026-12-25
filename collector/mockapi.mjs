@@ -2679,7 +2679,7 @@ app.get('/api/vehicles/directory', (_, r) => r.json(plates.map((pl, i) => ({
   alerts_per_100km: (i === 6 || i === 2) ? null
     : Math.round(((120 - i * 11) / Math.round((6100 - i * 420) * 0.73)) * 1000) / 10,
   alerts_per_100km_absent: i === 6
-    ? 'no distance was measured on the days the alert feed covered'
+    ? 'no distance was measured in a car the alert feed watched, on the days it covered'
     : i === 2
       ? 'not measured — all 87 alerts on this vehicle are the tracker reporting its own power '
         + 'loss, so nothing here measures driving'
@@ -9239,7 +9239,7 @@ app.get('/api/economics/drivers', (req, r) => {
       /* null, not 0: no custody row places this person in a car at all, which
          is a different absence from "the feed never saw their car". */
       telematics_journeys: null, device_alerts: 0,
-      alerts_per_100km_absent: 'no distance was measured on the days the alert feed covered',
+      alerts_per_100km_absent: 'no distance was measured in a car the alert feed watched, on the days it covered',
       state: 'active', platform_state: 'active', can_earn: true,
       licence_expires: '2026-06-01', licence_days_left: -81, last_trip: null,
       set_aside_fares: null, set_aside_fare_bookings: null, band: 'idle' },

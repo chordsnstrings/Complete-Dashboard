@@ -2974,11 +2974,13 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
                  numerator could have come from, and mixing them is what made
                  the fleet rate read 41.5 per 100 km at thirty days and 94.1 at
                  the same thirty days once the feed's 73-day hole was filled.
+                 And over the cars the feed watched, as the fleet's rate is.
                  See api/alert_coverage_sql.js. Bound as a parameter rather
                  than interpolated, because test/alerts_by_driver.test.mjs
                  evaluates this literal with new Function and only DAYWIN and
                  JOIN_TRIP are in scope there. */
-              sum(n.distance_km) FILTER (WHERE n.local_day = ANY($4::date[])) AS alert_km
+              sum(n.distance_km) FILTER (WHERE n.local_day = ANY($4::date[])
+                AND n.plate IN ${WATCHED_PLATES_SQL('$4')}) AS alert_km
        FROM trip_norm n ${JOIN_TRIP}
        WHERE t.person_key IN (SELECT person FROM shown WHERE person IS NOT NULL)
          AND ${DAYWIN('t.requested_at')}
