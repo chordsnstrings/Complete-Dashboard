@@ -6,7 +6,7 @@
    would do (the real save, rolled back), and Save stays off until it has
    answered. What is shared: who is recording, a field, the two buttons, and
    the table of what has been recorded. */
-import { el, esc, money, tableFrom, entity, dateStr, note, glance, notRepeated, secHead } from './ui.js';
+import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead } from './ui.js';
 import { recorders, defaultRecorder, recorderLabel, aed } from './deposit_core.js';
 import { correctionMark } from './correct_entry.js';
 
@@ -84,7 +84,7 @@ export function entriesTable(entries, { kinds = true, day = 'Date', signed = tru
     kinds ? { label: 'Kind', key: 'label', render: (e) => esc(e.label || e.type_code)
       + (e.entry_source === 'verification' ? ' <span class="pill warn" title="A test entry. No total counts it.">test entry</span>' : '') } : null,
     { label: 'Amount', key: 'amount', num: true, sortValue: (e) => Number(e.amount) || 0,
-      render: (e) => (signed ? `${Number(e.amount) > 0 ? '+' : ''}${esc(aed(e.amount))}` : esc(money(Math.abs(Number(e.amount) || 0)))) },
+      render: (e) => (signed ? esc(signedMoney(e.amount)) : esc(money(Math.abs(Number(e.amount) || 0)))) },
     { label: 'Receipt', key: 'receipt', render: proofCell },
     { label: 'Recorded by', key: 'entered_by', render: (e) => esc(recorderLabel(String(e.entered_by || '?'))) },
     /* An entry that was corrected stays in the list and says so; no total

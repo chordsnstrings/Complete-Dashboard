@@ -1352,9 +1352,18 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         return { kind: 'value', definition, period: p, filters, source: '/api/ledger/exposure',
           values: { on_the_ledger: 'no' }, kinds: { on_the_ledger: 'text' }, note: b.absent_reason };
       }
-      const pct = b.policy?.pct != null ? Number(b.policy.pct) : null;
+      /* EXPOSURE IS READ WHERE THE PAGES READ IT (2026-12-25). It was taken
+         from the balances route, which divides what is owed by everything the
+         driver ever earned; Advances, Advance limit and the driver page divide
+         by the Net Revenue of the last 90 days (api/driver_accounts.js). The
+         chat and the page named two percentages for one driver. */
+      const bk = await get('/api/ledger/advance-book');
+      const book = new Map((bk.body?.rows || []).map((x) => [Number(x.person_id), x]));
+      const over90 = bk.body?.period ? rangeLabel(bk.body.period.from, bk.body.period.to) : null;
+      const pct = bk.body?.limit?.pct != null ? Number(bk.body.limit.pct) : null;
+      const LINE = { over: 'over the line', within: 'within', no_limit: 'no limit set', not_measured: 'not measurable' };
       let rows = (b.people || []).map((x) => {
-        const o = x.owes || {};
+        const o = x.owes || {}; const e = book.get(Number(x.person_id));
         return { driver: x.name, driver_id: x.ext_id || null,
           advance_owed_aed: num(o.advance), deductions_owed_aed: num(o.deduction), cash_held_aed: num(o.cash),
           cash_taken_aed: num(o.cash_taken), cash_trips: num(o.cash_taken_trips), total_owed_aed: num(o.total),
@@ -1367,10 +1376,10 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
              2026-10-13); it is split into the two plain figures instead. */
           pay_owed_to_driver_aed: x.pay_book == null ? null : r2(Math.max(0, -Number(x.pay_book))),
           paid_beyond_recorded_pay_aed: x.pay_book == null || Number(x.pay_book) <= 0 ? null : r2(Number(x.pay_book)),
-          earned_aed: num(x.earned), exposure_pct: num(x.exposure_pct),
-          against_line: x.over_policy === true ? 'over the line' : x.over_policy === false ? 'within' : 'not measurable',
+          net_revenue_aed: num(e?.net_revenue), exposure_pct: num(e?.exposure_pct), against_line: LINE[e?.status] || 'not measurable',
           __reasons: [o.books_absent_reason, o.cash_absent_reason, o.cash_taken_means, o.total_absent_reason,
-            x.earned_absent_reason, x.exposure_absent_reason, o.cash_basis?.floor_reason].filter(Boolean) };
+            e ? e.net_revenue_absent_reason : 'Net Revenue and exposure could not be read just now', e?.exposure_absent_reason,
+            o.cash_basis?.floor_reason].filter(Boolean) };
       });
       if (!one) {
         rows = rows.filter((r) => r.advance_owed_aed != null || r.deductions_owed_aed != null || r.cash_held_aed != null
@@ -1383,24 +1392,23 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         col('deductions_owed_aed', 'Deductions owed', 'aed'), col('cash_held_aed', 'Cash held', 'aed'),
         col('cash_taken_aed', 'Cash taken (ceiling, less card from 1 Aug 2026)', 'aed'), col('cash_trips', 'Cash trips', 'int'),
         col('total_owed_aed', 'Total owed', 'aed'), col('pay_owed_to_driver_aed', 'Pay owed to driver', 'aed'),
-        col('earned_aed', 'Earned', 'aed'), col('exposure_pct', 'Exposure', 'pct'), col('against_line', 'Against the line', 'text'),
+        col('net_revenue_aed', 'Net Revenue, last 90 days', 'aed'), col('exposure_pct', 'Exposure', 'pct'), col('against_line', 'Against the line', 'text'),
         col('driver_id', 'Driver id', 'text')];
       const NOTE = 'advances and deductions owed are what the ledger records; cash held is known only where the accounts team stated an opening cash position; cash taken is every cash fare on record, less what card payments settled of the fares from 1 Aug 2026 where that is known (a row with no card figure says why) — a ceiling on what they could still hold, not a balance; pay owed to the driver is recorded salary, commission, incentives and reimbursements not yet paid out; an empty figure means nothing was recorded, never a balance of nought';
-      const earnedOver = p ? rangeLabel(p.from, p.to) : 'every date on record';
-      const WINDOWS = `every balance, cash taken and cash trips is everything recorded up to ${rangeLabel(asOf, asOf)} — NEVER only a period's, so never say "last week" or any period beside them; cash_trips_from/to are the dates of the first and last cash trip counted; only earned_aed is over ${earnedOver}`;
+      const WINDOWS = `every balance, cash taken and cash trips is everything recorded up to ${rangeLabel(asOf, asOf)} — NEVER only a period's, so never say "last week" or any period beside them; cash_trips_from/to are the dates of the first and last cash trip counted; net_revenue_aed and exposure_pct are over the last 90 days${over90 ? ` (${over90})` : ''}, whatever period was asked for`;
       if (one) {
         const r = rows[0] || {};
         const values = { advance_owed_aed: r.advance_owed_aed, deductions_owed_aed: r.deductions_owed_aed, cash_held_aed: r.cash_held_aed,
           cash_taken_aed: r.cash_taken_aed, cash_trips: r.cash_trips, cash_trips_from: r.cash_trips_from, cash_trips_to: r.cash_trips_to,
-          total_owed_aed: r.total_owed_aed, earned_over: earnedOver,
+          total_owed_aed: r.total_owed_aed, net_revenue_over: over90,
           pay_owed_to_driver_aed: r.pay_owed_to_driver_aed, paid_beyond_recorded_pay_aed: r.paid_beyond_recorded_pay_aed,
-          earned_aed: r.earned_aed, exposure_pct: r.exposure_pct,
+          net_revenue_aed: r.net_revenue_aed, exposure_pct: r.exposure_pct,
           lending_line_pct: pct, against_line: r.against_line };
         for (const k of Object.keys(values)) if (values[k] == null) delete values[k];
         return { kind: 'table', definition, period: p, filters, source: '/api/ledger/exposure', columns, rows, values,
           kinds: { advance_owed_aed: 'aed', deductions_owed_aed: 'aed', cash_held_aed: 'aed', cash_taken_aed: 'aed', cash_trips: 'int',
-            cash_trips_from: 'date', cash_trips_to: 'date', earned_over: 'text',
-            total_owed_aed: 'aed', pay_owed_to_driver_aed: 'aed', paid_beyond_recorded_pay_aed: 'aed', earned_aed: 'aed',
+            cash_trips_from: 'date', cash_trips_to: 'date', net_revenue_over: 'text',
+            total_owed_aed: 'aed', pay_owed_to_driver_aed: 'aed', paid_beyond_recorded_pay_aed: 'aed', net_revenue_aed: 'aed',
             exposure_pct: 'pct', lending_line_pct: 'pct', against_line: 'text' },
           note: [NOTE, WINDOWS, ...reasons.map((x) => String(x).slice(0, 260)), blankedNote(g, ['EARN', 'BK'])].filter(Boolean).join(' — ') };
       }

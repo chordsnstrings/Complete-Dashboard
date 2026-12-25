@@ -51,7 +51,7 @@
    "publishes, and none is held" (a gap to fix) is never written as "does not
    publish" (a fact about the platform). */
 import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, fmt, countOf, plural, dateStr, dayStr, dtStr, pill, pct,
-  signed, foldRows, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+  signedMoney as signedMoneyOf, signedPct as signedPctOf, foldRows, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { empty, gapBars } from './charts.js';
 import { qChan, currentGen, alive, href } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
@@ -81,11 +81,10 @@ export const REPORT_COL = `${T.PAYOUT_REPORT}, same days`;
 
 /* Every signed figure goes through signed(): the two-sign bug ("−+AED …") came
    from building the sign twice. */
-const signOf = (v) => (signed(v, { d: 2 }).match(/^[+\u2212]/) || [''])[0];
-export const signedMoney = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${money(Math.abs(Number(v)), 'AED', 2)}`);
+export const signedMoney = (v) => signedMoneyOf(v, 2);
 const signedN = (v) => signedMoney(v).replace('AED ', '');
 const N2 = (v) => M2(v).replace('AED ', '');
-export const signedPct = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${pct(Math.abs(Number(v)), 2)}`);
+export const signedPct = (v) => signedPctOf(v, 2);
 export const absent = (short, why) => `<span class="ent-off"${why ? ` title="${esc(why)}"` : ''}>${esc(short)}</span>`;
 export const periodRange = (a, b) => `${esc(dateStr(a))} – ${esc(dateStr(b))}`;
 

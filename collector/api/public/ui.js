@@ -1565,6 +1565,11 @@ export const signed = (v, { unit = '', d = 0 } = {}) => {
   const body = Math.abs(n).toFixed(d);
   return `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${fmt(Number(body), d)}${unit}`;
 };
+/* The same sign on an amount or a share. Payout check, Settlements and the
+   Record pages each built their own; the check that forbids it found two. */
+export const signOf = (v) => (signed(v, { d: 2 }).match(/^[+\u2212]/) || [''])[0];
+export const signedMoney = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${money(Math.abs(Number(v)), 'AED', d)}`);
+export const signedPct = (v, d = 1) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${pct(Math.abs(Number(v)), d)}`);
 /* An optional tone. Callers were already passing one — a rollup that failed
    and a rollup that is merely stale are different messages and were rendering
    identically, because the second argument was silently dropped. */

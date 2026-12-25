@@ -98,15 +98,14 @@ check('exactly one row carries a figure and the rest are dashes',
 check('the priced row is the earnings dataset', /earnings/i.test(priced[0]?.[0] || ''),
   JSON.stringify(priced));
 
-const cap = (c?.caps || []).find((x) => /money value/i.test(x)) || '';
+/* The sentence is short since 2026-12-25: it names the dataset that carries an
+   amount, and the dashes are in the column to be seen. */
+const cap = (c?.caps || []).find((x) => /^Only .* carr(y|ies) an amount/i.test(x)) || '';
 check('a caption under the table explains what a dash in Value is', !!cap,
   JSON.stringify(c?.caps));
 /* Named from the rows. A hard-coded sentence would still read correctly here
    and would be wrong the day a second feed starts reporting money. */
 check('…and it names the dataset that does carry money', /earnings/i.test(cap), cap);
-check('…and counts the ones that do not, rather than leaving it to be counted',
-  new RegExp(`empty on ${blank.length} of these ${c.rows.length} rows`).test(cap),
-  `${blank.length} blank of ${c?.rows.length} — ${cap}`);
 check('…and does not name a dataset that carries none',
   !/telemetry/i.test(cap), cap);
 
@@ -119,7 +118,7 @@ const c2 = await coverageTable('#sources?from=2026-08-01&to=2026-08-31&r=2');
 check('the Value column is gone', !(c2?.heads || []).some((h) => /^Value/.test(h)),
   JSON.stringify(c2?.heads));
 check('…and so is the sentence explaining it',
-  !(c2?.caps || []).some((x) => /money value/i.test(x)), JSON.stringify(c2?.caps));
+  !(c2?.caps || []).some((x) => /an amount/i.test(x)), JSON.stringify(c2?.caps));
 
 await browser.close();
 server.close();

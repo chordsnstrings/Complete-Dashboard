@@ -557,8 +557,9 @@ check('"how many are online" has a figure of its own: online now = waiting + on 
 const bal = await tool('ledger_balances', { driver_id: A, from: '2026-10-05', to: D });
 check('ledger balances are labelled "as of" the period\'s end, never with the period itself',
   /as of Sun 11 Oct 2026/.test(bal.definition) && !/Mon 5 Oct/.test(bal.definition), bal.definition);
-check('…only "earned" carries the period, and the note forbids a period beside a balance',
-  bal.values?.earned_over === 'Mon 5 Oct – Sun 11 Oct 2026' && /NEVER only a period's/.test(bal.note || ''),
+check('…Net Revenue and exposure carry the 90 days the Advances page uses, and the note forbids a period beside a balance',
+  / – /.test(bal.values?.net_revenue_over || '') && !/Mon 5 Oct/.test(bal.values.net_revenue_over) && bal.values?.earned_over === undefined
+    && /NEVER only a period's/.test(bal.note || '') && /last 90 days/.test(bal.note || ''),
   `${JSON.stringify(bal.values)} ${bal.note}`);
 
 const plain = plainAnswer([{ id: 'r1', kind: 'table', definition: 'Shift', values: { fares_aed: 208.39, logged_in_minutes: 511, total_km: 15 },

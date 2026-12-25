@@ -34,7 +34,7 @@
        discrepancy: it is named as not checkable, with the reason. */
 import { empty, gapBars, hbars } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, money, fmt, pct, countOf, plural, verdict, sourceLabel, dateStr, dayStr,
-  glance, glanceBand, bandTiles, absenceBand, pageFoot, statement, legendHtml, foldRows } from './ui.js';
+  glance, glanceBand, bandTiles, absenceBand, pageFoot, statement, legendHtml, foldRows, signedMoney as signed, signedPct } from './ui.js';
 import { qChan, href, state } from './data.js';
 import { T, NO_BANK_FEED } from './terms.js';
 import { platformName, fleetName } from './finlines.js';
@@ -45,8 +45,6 @@ const SALIK = 'Salik refunded';
 const DASH = '<span class="dim">—</span>';
 const cell = (v) => (v == null ? DASH : esc(money(v)));
 const sentence = (s) => { const t = String(s || ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
-const signed = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${money(v)}`);
-const signedPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${pct(Math.abs(v), 1)}`);
 
 /* Consecutive days with the same figure are one weekly report cut into days.
    `same` needs both values: two blank days repeat nothing, they are two
