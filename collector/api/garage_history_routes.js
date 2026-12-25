@@ -105,11 +105,13 @@ export function statedAgrees(kind, b, says, today, back) {
 /** What a load does, in words, for the check and for the save. */
 export function loadSays(kind, says, made, undatedDay, garagesAdded) {
   const K = HISTORY_KINDS[kind];
-  return { made: { ...made, garages: garagesAdded },
+  const { alike = [], ...counts } = made;
+  return { made: { ...counts, garages: garagesAdded }, alike,
     checks: [{ ok: true, text: `${many(says.kept, K.noun)} and ${aed(says.total)}, as you typed.` },
       { ok: true, text: `${many(says.documents - says.kept, K.unit)} of ${says.documents.toLocaleString('en-US')} left out, each by a rule shown above.` },
       ...(says.undated ? [{ ok: false, text: `${many(says.undated, K.noun)} with no date ${says.undated === 1 ? 'is' : 'are'} put on ${undatedDay} and marked "day not known".` }] : []),
       ...(says.no_car ? [{ ok: false, text: `${many(says.no_car, K.noun)} ${says.no_car === 1 ? 'names' : 'name'} no single car, so ${says.no_car === 1 ? 'it belongs' : 'they belong'} to no car and to no fleet.` }] : []),
+      ...(alike.length ? [{ ok: false, text: `${many(alike.length, 'invoice')} ${alike.length === 1 ? 'looks' : 'look'} like work somebody already typed: the same car and the same amount within a month. ${alike.slice(0, 5).map((a) => `${a.ref}, ${a.plate}, ${aed(a.total)}, is on visit ${a.visit_id}`).join('; ')}${alike.length > 5 ? ` and ${alike.length - 5} more` : ''}. If it is the same work, cancel what was typed first, or it counts twice.` }] : []),
       ...(garagesAdded ? [{ ok: false, text: `${many(garagesAdded, 'garage')} not on the list ${garagesAdded === 1 ? 'is' : 'are'} added. Check for the same garage spelled two ways.` }] : [])],
     sentence: kind === 'invoices'
       ? `${many(says.kept, 'invoice')} become ${many(made.visits, 'garage visit')}, marked as history. Each is a cost of the month it is dated in, so the Income Statement${says.from ? ` from ${says.from} to ${says.to}` : ''} goes up by ${aed(says.total)} of cost in all.`
@@ -218,6 +220,21 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
     const typed = new Map((await tq(`SELECT i.garage_id, lower(btrim(i.number)) AS number, i.visit_id FROM garage_invoice i JOIN garage_visit v ON v.id = i.visit_id WHERE i.voided_at IS NULL AND v.voided_at IS NULL`)).map((r) => [`${r.garage_id}|${squash(r.number)}`, Number(r.visit_id)]));
     const twice = kept.filter((k) => squash(k.number) && typed.has(`${G.of(k.garage)}|${squash(k.number)}`));
     if (twice.length) clash(`${many(twice.length, 'invoice')} ${twice.length === 1 ? 'is' : 'are'} already typed on a garage visit: ${twice.slice(0, 5).map((k) => `${k.number} of ${k.garage}`).join(', ')}. Cancel what was typed, or leave the file as it is and say so to whoever typed it.`, { visit_id: typed.get(`${G.of(twice[0].garage)}|${squash(twice[0].number)}`) });
+    /* The number finds only an invoice typed WITH its number, under the same
+       garage. Typed with no invoice, or under the garage's other spelling, the
+       same repair went in twice and nothing said so (the review of 2026-12-25).
+       The same car and amount within a month is not proof, so it is shown to
+       the person before the save and does not stop it. */
+    const by_ = new Map();
+    for (const r of await tq(`SELECT v.id, v.plate, ${D(`coalesce(max(i.invoice_date), ${garageDay('max(v.in_at)')})`)} AS day, sum(l.parts + l.labour + l.vat)::float AS total FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id
+        WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND v.import_id IS NULL GROUP BY v.id, v.plate, GROUPING SETS ((l.invoice_id), ()) HAVING sum(l.parts + l.labour + l.vat) > 0`)) {
+      const key = `${r.plate}|${Math.round(r.total * 100)}`; if (!by_.has(key)) by_.set(key, []); by_.get(key).push(r);
+    }
+    const alike = [];
+    for (const k of kept) {
+      const t = k.plate && (by_.get(`${k.plate}|${Math.round(k.total * 100)}`) || []).find((r) => !k.day || Math.abs(Date.parse(r.day) - Date.parse(k.day)) <= 31 * 864e5);
+      if (t) alike.push({ ref: k.ref, plate: k.plate, total: k.total, visit_id: Number(t.id), day: t.day });
+    }
     /* The same garage, car and day is one visit with more than one bill. */
     const visits = new Map(); let lines = 0; const used = new Set();
     for (const k of kept) { const key = k.plate && k.day ? `${squash(k.garage)}|${k.plate}|${k.day}` : `alone|${k.ref}`; if (!visits.has(key)) visits.set(key, []); visits.get(key).push(k); }
@@ -242,7 +259,7 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
     const [sum] = await tq(`SELECT coalesce(sum(l.parts + l.labour + l.vat), 0)::float AS total, count(DISTINCT l.invoice_id)::int AS invoices FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id WHERE v.import_id = $1`, [id]);
     const want = r2(kept.reduce((s, k) => s + k.total, 0));
     if (r2(sum.total) !== want || sum.invoices !== kept.length) throw new Error(`the history load wrote ${sum.invoices} invoices and ${sum.total}, not ${kept.length} and ${want}`);
-    return { visits: visits.size, invoices: kept.length, lines, joined: 0 };
+    return { visits: visits.size, invoices: kept.length, lines, joined: 0, alike };
   }
 
   async function writeLog(tq, { id, by, kept, G, dayOf }) {
@@ -280,9 +297,12 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
           WHERE v.import_id = $1 AND v.voided_at IS NULL AND n.voided_at IS NULL ORDER BY 1`, [i.id]);
       for (const { m } of months) { const shut = await closedMonthRefusal(tq, [m]); if (shut) clash(shut.replace('nothing dated in it can be added', 'these invoices cannot be taken out of it')); }
       /* Every row of a load was written in one moment; anything later was
-         added by hand, and would go with it. */
-      const hand = await tq(`SELECT DISTINCT v.id FROM garage_visit v WHERE v.import_id = $1 AND v.voided_at IS NULL AND (EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL AND l.added_at <> $2::timestamptz)
-          OR EXISTS (SELECT 1 FROM garage_invoice n WHERE n.visit_id = v.id AND n.voided_at IS NULL AND n.added_at <> $2::timestamptz) OR v.accident_id IS NOT NULL) ORDER BY v.id`, [i.id, i.loaded_at]);
+         added by hand, and would go with it. The moment is read in the
+         database, never sent back to it: the driver gives JavaScript a time in
+         milliseconds and a row holds microseconds, so every load looked added
+         to and none could be undone (test/garage_pg.test.mjs). */
+      const hand = await tq(`SELECT DISTINCT v.id FROM garage_visit v JOIN garage_import i ON i.id = v.import_id WHERE v.import_id = $1 AND v.voided_at IS NULL AND (EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL AND l.added_at <> i.loaded_at)
+          OR EXISTS (SELECT 1 FROM garage_invoice n WHERE n.visit_id = v.id AND n.voided_at IS NULL AND n.added_at <> i.loaded_at) OR v.accident_id IS NOT NULL) ORDER BY v.id`, [i.id]);
       if (hand.length) clash(`Work was added by hand to ${many(hand.length, 'of these visits', 'of these visits')} since (visit ${hand.slice(0, 5).map((h) => h.id).join(', ')}). Cancel what was added first, or it would be lost with the load.`, { visit_id: Number(hand[0].id) });
       const reason = `The load of "${i.file_name}" was undone: ${say}`;
       const gone = await tq(`UPDATE garage_visit SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE import_id = $1 AND voided_at IS NULL RETURNING id`, [i.id, by, reason]);

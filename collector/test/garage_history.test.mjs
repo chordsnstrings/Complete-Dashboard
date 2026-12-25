@@ -24,6 +24,8 @@
        passed, 1 failed; closed months not asked → 65 passed, 13 failed; work
        added by hand not looked for → 74 passed, 4 failed; the undo leaving the
        invoices → 76 passed, 2 failed;
+     garage_history_routes.js, typed work of the same car and amount not looked
+       for → 79 passed, 1 failed (the independent review);
      garage_sql.js, history among the repeats → 77 passed, 1 failed;
      garage_routes.js, costs joined to the car list → 77 passed, 1 failed. */
 import { PGlite } from '@electric-sql/pglite';
@@ -125,6 +127,16 @@ const typed = await post('/api/garage/invoice', { visit_id: mine.body.id, number
 const dup = await load(wb, { ...ok, dry_run: false });
 check('an invoice already typed for that garage stops the load', dup.status === 409 && /INV-1 of Made Up Garage/.test(dup.body.detail) && dup.body.visit_id === mine.body.id, dup.body);
 await post('/api/garage/visit/void', { id: mine.body.id, reason: 'Made up' });
+
+/* Typed with no invoice number, or under the garage's other spelling, nothing
+   but the car and the amount can say it is the same work. */
+const loose = await post('/api/garage/visit', { plate: 'T10001', kind: 'maintenance', work_type: 'brakes', in_at: '2026-03-05T09:00', back_at: '2026-03-05T15:00' });
+const bill = await post('/api/garage/line', { visit_id: loose.body.id, work_type: 'brakes', parts: 100, labour: 0, vat: 5 });
+const twin = await load(wb, ok); const warn = twin.body.checks?.find((c) => /already typed/.test(c.text));
+check('work typed without its invoice number is shown before the save: same car, same amount, within a month', twin.status === 200 && warn?.ok === false && warn.text.includes(`R0001, T10001, AED 105.00, is on visit ${loose.body.id}`) && /^1 invoice looks/.test(warn.text), twin.body);
+await q(`UPDATE garage_visit SET in_at = in_at + interval '70 days', back_at = back_at + interval '70 days' WHERE id = $1`, [loose.body.id]);
+check('two months apart it is not said to be the same', !(await load(wb, ok)).body.checks.some((c) => /already typed/.test(c.text)));
+await post('/api/garage/line/void', { id: bill.body.id, reason: 'Made up' }); await post('/api/garage/visit/void', { id: loose.body.id, reason: 'Made up' });
 
 console.log('5. loaded');
 const before = await get('/api/garage/costs?from=2026-03-01&to=2026-05-31');
