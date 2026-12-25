@@ -522,107 +522,104 @@ if (want('vehicle-trips')) {
   }
 }
 
-/* ══ #unauthorized ════════════════════════════════════════════════════════ */
+/* ══ #unauthorized ════════════════════════════════════════════════════════
+   Rewritten 2026-12-25 with the page (Stage 4, the audit of 2026-12-24: 13
+   issues). What it pins now: one name per idea, a statement that adds up, a
+   reason for every journey not judged, and no figure said twice.
+   REVERSIONS, run 2026-12-25: with drawStatement()'s "Not judged" lines taken
+   out, "the statement adds up" fails; with fourMarks()'s table put back on
+   bars, "where they start" fails. */
 if (want('unauthorized')) {
   console.log('\n#unauthorized');
   const H = 'unauthorized';
   const flagged = (page) => page.evaluate(() => {
-    const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Flagged segments');
+    const p = document.querySelector('[data-panel="un-list"]');
     const hs = [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim());
-    const vi = hs.findIndex((h) => h === 'Verdict');
-    return { heads: hs, cap: [...p.querySelectorAll('p.cap')].map((c) => c.textContent).join(' '),
-      verdicts: vi < 0 ? [] : [...p.querySelectorAll('tbody tr')].map((tr) => tr.children[vi]).filter(Boolean)
-        .map((c) => ({ t: c.textContent.trim(), cls: c.querySelector('.pill, .tag')?.className || null, neg: /--sem-neg/.test(c.innerHTML) })) };
+    return { heads: hs, cap: [...p.querySelectorAll('p.cap')].map((c) => c.textContent).join(' '), rows: p.querySelectorAll('tbody tr').length };
   });
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', H);
     const s = await shape(page);
     const sum = answer('/api/unauthorized/summary');
     const daily = answer('/api/unauthorized/daily');
-    const rows = answer('/api/unauthorized/list');
+    const rows = answer('/api/unauthorized/list').filter((r) => r.counts_once !== false);
     const t = sum.totals;
-    const f = await vfig(page);
-    check('00: the verdict is the statement, and the tile it prints is folded into it (ruling 7)', s.vdctIn00 && !Object.values(s.values).includes(f)
-      && !('Unexplained trips' in s.values), JSON.stringify([f, Object.keys(s.values)]));
-    check('the tiles, untoned: km, revenue forgone exact, the mean a day, inconclusive, then the second five', JSON.stringify(Object.keys(s.values)) === JSON.stringify(
-      ['Unexplained km', 'Revenue forgone', 'Mean a day', 'Inconclusive', 'Matched to a booking', 'Occupied but stationary', 'Seat-pad faults', 'Could not be verified', 'Needs a human'])
-      && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(Object.keys(s.values)));
-    check('figures are the endpoint\'s', s.values['Unexplained km'] === `${n(t.unauth_km)} km` && s.values['Revenue forgone'] === aedOf(sum.value.forgone_aed)
-      && s.values.Inconclusive === n(t.partial), JSON.stringify(s.values));
+    check('00: the verdict is the statement, and it answers the page\'s question', s.vdctIn00
+      && new RegExp(`${n(t.unauthorized)} journeys carried a passenger with no booking`).test(await txtOf(page, '#view .cband')), (await txtOf(page, '#view .cband')).slice(0, 200));
+    check('four tiles, untoned, the lost revenue first', JSON.stringify(Object.keys(s.values)) === JSON.stringify(
+      ['Estimated lost revenue', 'Distance with passenger, no booking', 'Last 7 days', 'Seat sensor faults'])
+      && s.hero === 'Estimated lost revenue' && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify([s.hero, Object.keys(s.values)]));
+    check('figures are the endpoint\'s', s.values['Distance with passenger, no booking'] === `${n(t.unauth_km)} km` && s.values['Estimated lost revenue'] === aedOf(sum.value.forgone_aed), JSON.stringify(s.values));
     const withData = daily.filter((d) => !d.uncollected);
     const mean = (a) => a.reduce((x, d) => x + (+d.unauthorized || 0), 0) / a.length;
     const m = mean(withData.slice(-7)), pm = mean(withData.slice(-14, -7));
-    const md = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].find((k) => k.querySelector('.l')?.textContent.trim() === 'Mean a day')?.querySelector('.t-d')?.className || '');
-    check('mean a day: the last seven days with seat data, against the seven before, fewer is better', Math.abs(parseFloat(s.values['Mean a day']) - m) < 0.05
-      && (m === pm || (m < pm ? /pos|better/.test(md + (await txtOf(page, '#view .cband'))) : /neg|worse/.test(md + (await txtOf(page, '#view .cband'))))), JSON.stringify([s.values['Mean a day'], m, pm]));
-    const trend = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Unexplained trips per day');
-      return { svg: p.querySelector('svg')?.outerHTML.match(/var\(--[a-z0-9-]+\)/g) || [], cap: [...p.querySelectorAll('p.cap')].map((c) => c.textContent).join(' ') }; });
-    const seen = daily.reduce((a, d) => a + (+d.segments || 0), 0);
-    check('unexplained a day on its own axis in the job token; every interval seen named in the caption, not drawn', trend.svg.includes('var(--mk-fill)')
-      && trend.cap.includes(`of the ${n(seen)} occupancy intervals seen`), JSON.stringify([trend.svg.slice(0, 4), trend.cap.slice(0, 120)]));
-    const verd = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'What the matcher decided');
-      return p ? [...p.querySelectorAll('.hb .fill')].map((x) => x.getAttribute('style')) : null; });
-    check('what the matcher decided: ranked bars in the job token, one per verdict', verd && verd.length === sum.byVerdict.length && verd.every((x) => /--mk-fill/.test(x)), JSON.stringify(verd));
-    const veh = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Vehicles with unexplained trips');
-      return [...p.querySelectorAll('.hb')].map((b) => ({ v: b.textContent.replace(/\s+/g, ' ').trim(), fill: b.querySelector('.fill')?.getAttribute('style') || '' })); });
-    check('vehicles: the job token, the kilometres beside the count', veh.length > 0 && veh.every((b) => /--mk-fill/.test(b.fill) && /(\d km|no distance)/.test(b.v)), JSON.stringify(veh.slice(0, 2)));
-    await page.waitForFunction(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Who the evidence names')), null, { timeout: 10000 }).catch(() => {});
+    check('the last seven days with seat data against the seven before, both numbers in words', s.values['Last 7 days'] === `${m.toFixed(1)} a day`
+      && (await txtOf(page, '#view .cband')).includes(`previous 7 days: ${pm.toFixed(1)} a day`), JSON.stringify([s.values['Last 7 days'], m, pm]));
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-statement"] table.stmt tr')].map((r) => ({ l: r.children[0].textContent.trim(), v: +r.children[1].textContent.replace(/,/g, ''), to: r.querySelector('td a')?.getAttribute('href') || null })));
+    const less = st.filter((r) => /^Less: /.test(r.l));
+    check('the statement adds up: examined, less each group, leaves the unauthorized trips', st[0]?.l === 'Journeys examined' && st[0].v === t.segments
+      && st.at(-1).l === 'Unauthorized trips' && st.at(-1).v === t.unauthorized && st[0].v - less.reduce((x, r) => x + r.v, 0) === st.at(-1).v, JSON.stringify(st));
+    check('…every group is a list one press away, and "not judged" says why, one line for each recorded reason', less.every((r) => /#segments\/verdict\//.test(r.to || ''))
+      && less.filter((r) => /^Less: Not judged: /.test(r.l)).length === 1 + sum.not_judged.length, JSON.stringify(less.map((r) => r.l)));
+    const trend = await page.evaluate(() => document.querySelector('[data-panel="un-days"] svg')?.outerHTML.match(/var\(--[a-z0-9-]+\)/g) || []);
+    check('unauthorized trips a day on their own axis, in the job token', trend.includes('var(--mk-fill)'), JSON.stringify(trend.slice(0, 4)));
+    const veh = await bars(page, 'un-cars');
+    check('cars: the job token, the kilometres beside the count', veh.length > 0 && veh.every((b) => /--mk-fill/.test(b.fill) && /(\d km|no distance)/.test(b.v)), JSON.stringify(veh.slice(0, 2)));
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-panel="un-list"] thead th')].some((h) => h.textContent.includes('Likely driver')), null, { timeout: 10000 }).catch(() => {});
     const fl = await flagged(page);
-    check('flagged segments: the rung and name BESIDE the day-grain custody column', fl.heads.includes('Who the evidence names') && fl.heads.includes('Driver that day')
-      && fl.heads.indexOf('Driver that day') === fl.heads.indexOf('Who the evidence names') + 1, JSON.stringify(fl.heads));
-    check('a verdict is an outline chip; "unauthorized" in the negative colour, as text', fl.verdicts.length > 0 && fl.verdicts.every((v) => v.cls === 'pill' && (v.t === 'unauthorized') === v.neg), JSON.stringify(fl.verdicts.slice(0, 2)));
+    check('the latest trips: the likely driver, why, and the value; every row is one kind, so no column says so', fl.heads.includes('Likely driver') && fl.heads.includes('Why') && fl.heads.includes('Est. lost revenue')
+      && !fl.heads.includes('Classified as') && !fl.heads.includes('Verdict'), JSON.stringify(fl.heads));
     const near = await bars(page, 'un-near');
     const plats = new Set(rows.filter((r) => r.nearest_platform).map((r) => r.nearest_platform));
-    check('the nearest booking by channel: a bar per channel, in its colour', near.length === plats.size && near.every((b) => /--c-/.test(b.fill)), JSON.stringify(near));
+    check('the nearest booking by platform: a bar for each, in its colour', near.length === plats.size && near.every((b) => /--c-/.test(b.fill)), JSON.stringify(near));
     const nearTxt = await txtOf(page, '[data-panel="un-near"]');
     const none = rows.filter((r) => !r.nearest_platform).length;
-    check('journeys with no booking at all on that plate are counted in words', !none || nearTxt.includes(`${n(none)} journey`), nearTxt.slice(-160));
+    check('trips with no booking near them on that car are counted in words', !none || nearTxt.includes(`${n(none)} trip`), nearTxt.slice(-160));
     const hrs = await page.evaluate(() => !!document.querySelector('[data-panel="un-hours"] svg'));
-    const where = await bars(page, 'un-where');
-    const areas = new Set(rows.map((r) => r.start_place?.area).filter(Boolean));
-    check('when they happen, drawn; where they start, a bar per named area (twelve at most)', hrs && where.length === Math.min(12, areas.size), JSON.stringify([hrs, where.length, areas.size]));
+    const where = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-where"] tbody tr')].map((r) => r.children.length));
+    const areas = new Set(rows.map((r) => r.start_place?.area).filter((a) => a && !/unnamed road/i.test(a)));
+    check('what time of day, drawn; where they start, the area and its count in two columns', hrs && where.length === Math.min(12, areas.size) && where.every((k) => k === 2), JSON.stringify([hrs, where.length, areas.size]));
     const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="un-size"] svg circle.sc-dot').length);
-    check('how long, how far: a dot per journey with both', dots === rows.filter((r) => +r.duration_min > 0 && +r.distance_km > 0).length, String(dots));
+    check('how long, how far: a dot per trip with both', dots === rows.filter((r) => +r.duration_min > 0 && +r.distance_km > 0).length, String(dots));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const cov = sum.coverage;
-    check('†: the days with no seat data, the journeys nobody could judge, no driver on record, why the car moved', ab['Days with no seat data']?.fig === `${n(cov.days_in_window - cov.days_with_data)} of ${n(cov.days_in_window)}`
-      && ab['Journeys nobody could judge']?.fig === n(t.partial) && !!ab['Journeys with no driver on record'] && ab['Why the car moved']?.fig === 'Not recorded', JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    check('†: the days with no seat data, the trips with no driver on record, why the car carried somebody', ab['Days with no seat sensor data']?.fig === `${n(cov.days_in_window - cov.days_with_data)} of ${n(cov.days_in_window)}`
+      && !!ab['Trips with no driver on record'] && ab['Why the car carried somebody']?.fig === 'Not recorded', JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
     check('the colophon counts every journey examined', new RegExp(`${n(sum.byVerdict.reduce((a, r) => a + r.n, 0))} journeys examined`).test(s.colophon), s.colophon);
-    check('the seat-sensor health tables kept', s.heads.includes('Seat-sensor health'), JSON.stringify(s.heads));
+    check('the seat sensor health tables kept', s.heads.includes('Seat sensor health') && s.heads.includes('What each seat sensor recorded'), JSON.stringify(s.heads));
+    /* Plain words: the matcher's own codes are never on the page. */
+    const said = await txtOf(page, '#view');
+    check('none of the matcher\'s own words is on the page', !/\b(segments?|rung|ladder|sensor_suspect|unverifiable|bracketed|forgone|reconciler)\b/i.test(said), (said.match(/.{30}\b(segments?|rung|ladder|sensor_suspect|unverifiable|bracketed|forgone|reconciler)\b.{30}/i) || [])[0]);
     const skel = await page.evaluate(() => [...document.querySelectorAll('#view .skel')].map((x) => x.closest('.panel')?.querySelector('h3')?.textContent || '?'));
     check('no loading skeleton left behind anywhere on the page', !skel.length, JSON.stringify(skel));
     await ctx.close();
   }
   {
-    /* The ladder unreadable and no rate (synthetic): the table stands on
-       custody alone and says why; revenue forgone absent with the basis. */
+    /* The likely drivers unreadable and no rate (synthetic): the table stands
+       on who had the car and says why; the lost revenue absent with its reason. */
     const noRate = (q, real) => ({ ...real, value: { forgone_aed: null, basis: 'no booking in this window carries both a fare and a distance, so there is no rate' } });
     const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/unauthorized/attributed': () => [], '/api/unauthorized/summary': noRate } });
     await page.waitForFunction(() => /could not be loaded/.test(document.querySelector('#view')?.textContent || ''), null, { timeout: 10000 }).catch(() => {});
     const s = await shape(page);
     const fl = await flagged(page);
-    check('attribution unreadable: the custody column alone, and the table says why', fl.heads.includes('Driver that day') && !fl.heads.includes('Who the evidence names')
+    check('likely drivers unreadable: who had the car that day, and the table says why', fl.heads.includes('Driver that day') && !fl.heads.includes('Likely driver')
       && /could not be loaded/.test(fl.cap), JSON.stringify([fl.heads, fl.cap.slice(0, 120)]));
-    check('revenue forgone absent with the endpoint\'s basis', s.na['Revenue forgone'] === 'no booking in this window carries both a fare and a distance, so there is no rate', JSON.stringify(s.na));
+    check('the lost revenue absent with the endpoint\'s reason', s.na['Estimated lost revenue'] === 'no booking in this window carries both a fare and a distance, so there is no rate', JSON.stringify(s.na));
     await ctx.close();
   }
   {
-    /* The ladder held (production answers it in ~30 s): the page is drawn
-       without it — every panel, the table on custody, a line saying the name
-       is still coming — and the column arrives when it lands. */
+    /* The likely drivers held (production answers them in ~30 s): the page is
+       drawn without them, a line says they are coming, and they arrive. */
     let release; const gate = new Promise((r) => { release = r; });
     const { ctx, page } = await open('arkiv', H, { hold: { url: '**/api/unauthorized/attributed**', gate } });
     const before = await flagged(page);
     const s = await shape(page);
-    check('the ladder held: the whole page drawn, the table on custody, a line saying the name is still loading', /^† /.test(s.heads.at(-1))
-      && before.heads.includes('Driver that day') && !before.heads.includes('Who the evidence names') && /still loading/.test(before.cap), JSON.stringify([before.heads.slice(0, 5), before.cap.slice(0, 80)]));
+    check('the likely drivers held: the whole page drawn, the table on who had the car, a line saying they are still loading', /^† /.test(s.heads.at(-1))
+      && before.heads.includes('Driver that day') && !before.heads.includes('Likely driver') && /still loading/.test(before.cap), JSON.stringify([before.heads.slice(0, 5), before.cap.slice(0, 80)]));
     release();
-    await page.waitForFunction(() => [...document.querySelectorAll('#view thead th')].some((h) => h.textContent.includes('Who the evidence names')), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-panel="un-list"] thead th')].some((h) => h.textContent.includes('Likely driver')), null, { timeout: 10000 }).catch(() => {});
     const after = await flagged(page);
-    check('…and when it lands the rung and name join the table, the loading line gone', after.heads.includes('Who the evidence names') && after.heads.includes('Driver that day') && !/still loading/.test(after.cap), JSON.stringify([after.heads.slice(0, 5), after.cap]));
+    check('…and when they land they join the table, the loading line gone', after.heads.includes('Likely driver') && !/still loading/.test(after.cap), JSON.stringify([after.heads.slice(0, 5), after.cap]));
     await ctx.close();
   }
   {
@@ -632,80 +629,64 @@ if (want('unauthorized')) {
   }
 }
 
-/* ══ #segments ════════════════════════════════════════════════════════════ */
+/* ══ #segments ════════════════════════════════════════════════════════════
+   Rewritten 2026-12-25 with the page (12 issues): five levels in one table,
+   where a row of chips and two bar charts said the same five numbers, and each
+   ride listed once, where the list was longer than the count above it.
+   REVERSION, run 2026-12-25: with `extra.once = 1` taken out of
+   renderSegments(), "the list asks for each ride once" fails. */
 if (want('segments')) {
   console.log('\n#segments');
   const H = 'segments';
   const TIERS = ['bracketed', 'last_trip', 'sole_custodian', 'ambiguous', 'unknown'];
   const FIRM = ['bracketed', 'last_trip', 'sole_custodian'];
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
+  const tableOf = (page, id) => page.evaluate((k) => { const p = document.querySelector(`[data-panel="${k}"]`);
+    return p ? { heads: [...p.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()),
+      rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim())),
+      foot: [...p.querySelectorAll('tfoot tr')].map((r) => [...r.children].map((c) => c.innerText.replace(/\s+/g, ' ').trim())),
+      text: p.textContent } : null; }, id);
   {
     const { ctx, page, answer } = await open('arkiv', H);
     const s = await shape(page);
     const att = answer('/api/unauthorized/attributed');
     const dist = att.distribution;
-    const km = dist.by_tier.reduce((a, t) => a + (+t.km || 0), 0);
-    check('00: the verdict is the statement; the tiles in the plan\'s order, the unexplained journeys the hero', s.vdctIn00 && s.hero === 'Unexplained journeys'
-      && JSON.stringify(Object.keys(s.values)) === JSON.stringify(['Unexplained journeys', 'Carried with no booking', 'Revenue forgone', 'Cannot be narrowed',
-        'People the ladder narrowed to', 'Segments in window', 'Unexplained', 'Matching this filter', 'Assessed blind', 'Narrowed to one person']), JSON.stringify(Object.keys(s.values)));
-    check('figures are the ladder\'s: journeys, the km under them, their worth at the stated rate', s.values['Unexplained journeys'] === n(dist.segments)
-      && s.values['Carried with no booking'] === `${km.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`
-      && s.values['Revenue forgone'] === aedOf(km * att.value.aed_per_km), JSON.stringify([s.values, km]));
+    check('00: the verdict is the statement; four tiles, the trips the hero', s.vdctIn00 && s.hero === 'Unauthorized trips'
+      && JSON.stringify(Object.keys(s.values)) === JSON.stringify(['Unauthorized trips', 'Distance with passenger, no booking', 'Estimated lost revenue', 'No single driver']), JSON.stringify(Object.keys(s.values)));
+    check('figures are the endpoint\'s: the trips, their distance, the one lost-revenue figure', s.values['Unauthorized trips'] === n(dist.segments)
+      && s.values['Distance with passenger, no booking'] === `${Math.round(att.value.km).toLocaleString('en-US')} km`
+      && s.values['Estimated lost revenue'] === aedOf(att.value.forgone_aed) && s.values['No single driver'] === n(dist.ambiguous + dist.unknown), JSON.stringify([s.values, att.value]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const r = await page.evaluate(() => ({ chips: [...document.querySelectorAll('#view a.chip')].map((a) => a.getAttribute('href')),
-      dt: [...document.querySelectorAll('#view dl.seg-rungs dt')].length, cards: [...document.querySelectorAll('#view .grid.g2 > .note')].length }));
-    check('the rung chips still filter; the definitions a compact list of five, not cards', r.chips.filter((h) => /tier=/.test(h)).length >= 5 && r.dt === 5 && r.cards === 0, JSON.stringify(r));
-    const rn = await bars(page, 'seg-rungs-n');
-    check('who the evidence can name: the five rungs in ladder order, solid where one name, grey where not', rn.length === 5
-      && rn.every((b, i) => b.v === n(dist[TIERS[i]] || 0) && (FIRM.includes(TIERS[i]) ? /--mk-fill/ : /--grey/).test(b.fill)), JSON.stringify(rn));
-    const rk = await bars(page, 'seg-rungs-km');
-    const byT = Object.fromEntries(dist.by_tier.map((t) => [t.key ?? t.tier, +t.km || 0]));
-    check('the same rungs in kilometres — each rung\'s own, and they sum to the band\'s km', rk.length === 5 && TIERS.some((k) => byT[k] > 0)
-      && rk.every((b, i) => parseFloat(b.v.replace(/,/g, '')) === Math.round((byT[TIERS[i]] || 0) * 10) / 10)
-      && Math.abs(rk.reduce((a, b) => a + parseFloat(b.v.replace(/,/g, '')), 0) - parseFloat(s.values['Carried with no booking'].replace(/,/g, ''))) < 0.5, JSON.stringify([rk, byT]));
-    const named = await bars(page, 'seg-named');
-    const firmRows = att.rows.filter((x) => FIRM.includes(x.attribution_tier) && x.counts_once !== false);
-    const keys = new Map();
-    firmRows.forEach((x) => (x.attribution_candidates || []).forEach((c) => { const k = c.key || c.id || c.name; keys.set(k, (keys.get(k) || 0) + 1); }));
-    check('who is named, and how often: a bar per person on a one-name rung, most first', named.length === Math.min(12, keys.size)
-      && named.every((b, i) => !i || parseFloat(named[i - 1].v.replace(/,/g, '')) >= parseFloat(b.v.replace(/,/g, ''))) && named.every((b) => / km/.test(b.v)), JSON.stringify([named.length, keys.size, named.slice(0, 2)]));
-    check('people the ladder narrowed to: the distinct keys on a one-name rung', s.values['People the ladder narrowed to'] === n(keys.size), JSON.stringify([s.values['People the ladder narrowed to'], keys.size]));
-    const decided = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'What we decided');
-      return p ? { hb: p.querySelectorAll('.hb').length, donut: !!p.querySelector('svg path.arc, svg .donut') } : null; });
-    check('what we decided: ranked bars, not a donut', decided && decided.hb > 0 && !decided.donut, JSON.stringify(decided));
-    const veh = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Vehicles with unexplained occupancy');
-      return p ? [...p.querySelectorAll('.hb .fill')].map((f) => f.getAttribute('style')) : []; });
-    check('vehicles in the job token', veh.length > 0 && veh.every((f) => /--mk-fill/.test(f)), JSON.stringify(veh.slice(0, 2)));
+    const lv = await tableOf(page, 'seg-levels');
+    const last = (lv.foot[0] || lv.rows.at(-1)).join(' | ');
+    check('how sure we are: the five levels in one table, strongest first, each with its strength, journeys and km', lv.rows.length >= 5
+      && TIERS.every((k, i) => lv.rows[i].some((c) => c === n(dist[k] || 0))) && /\bproven\b/i.test(lv.rows[0][1]) && /rule/i.test(lv.rows[1].join(' ')) && /inferred/i.test(lv.rows[2].join(' ')), JSON.stringify(lv.rows));
+    check('…and they add up to the headline', new RegExp(`\\b${n(dist.segments)}\\b`).test(last), last);
+    const links = await page.evaluate(() => [...document.querySelectorAll('[data-panel="seg-levels"] a')].map((a) => a.getAttribute('href')).filter((h) => /tier=/.test(h || '')).length);
+    check('each level that holds a trip filters the list', links === TIERS.filter((k) => dist[k]).length || links >= 5, String(links));
+    const who = await tableOf(page, 'seg-who');
+    const keys = new Set(); att.rows.filter((x) => x.counts_once !== false).forEach((x) => (x.attribution_candidates || []).forEach((c) => keys.add(c.key || c.id || c.name)));
+    check('the drivers named: one row each, one column for each level, never a sum of them; km and money on proven trips only', who.rows.length === Math.min(10, keys.size)
+      && who.heads.includes('Km, proven only') && who.heads.includes('Est. lost revenue, proven only') && !who.heads.some((h) => /total|all levels/i.test(h)), JSON.stringify([who.heads, who.rows.length, keys.size]));
+    check('how every journey was classified: ranked bars in the job token, not a donut', (await bars(page, 'seg-verdicts')).length > 0
+      && await page.evaluate(() => !document.querySelector('[data-panel="seg-verdicts"] svg path.arc')));
+    const veh = await bars(page, 'seg-cars');
+    check('cars in the job token', veh.length > 0 && veh.every((b) => /--mk-fill/.test(b.fill)), JSON.stringify(veh.slice(0, 2)));
+    const ask = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name).filter((u) => /\/api\/(segments|unauthorized\/attributed)\?/.test(u)));
+    check('the list asks for each ride once, and every record of every sensor is one press away (ruling 4)', ask.length >= 2 && ask.every((u) => /[?&]once=1/.test(u))
+      && await page.evaluate(() => [...document.querySelectorAll('#view a')].some((a) => /each=1/.test(a.getAttribute('href') || ''))), JSON.stringify(ask));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('†: whether any name drove, who drove the un-narrowed (their count), the fleet share (absent: plates held not reported), multi-spelling keys',
-      ab['Whether any name here drove']?.fig === 'Not recorded' && ab['Who drove the journeys the ladder cannot narrow']?.fig === n((dist.ambiguous || 0) + (dist.unknown || 0))
-      && ab['Share of the fleet']?.fig === 'Not measured' && !!ab['Whether a multi-spelling key is one person'], JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    check('†: who was really driving, the trips with no single driver, why the car carried somebody',
+      ab['Who was really driving']?.fig === 'Not recorded' && ab['Trips with no single driver']?.fig === n((dist.ambiguous || 0) + (dist.unknown || 0))
+      && ab['Why the car carried somebody']?.fig === 'Not recorded', JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    const said = await txtOf(page, '#view');
+    check('none of the matcher\'s own words is on the page', !/\b(segments?|rung|ladder|sensor_suspect|unverifiable|bracketed|custodian|forgone|reconciler)\b/i.test(said), (said.match(/.{30}\b(segments?|rung|ladder|sensor_suspect|unverifiable|bracketed|custodian|forgone|reconciler)\b.{30}/i) || [])[0]);
     await ctx.close();
   }
   {
-    /* The status-feed history begins mid-window and the fleet's plates are
-       known (synthetic): the evidence panel draws both, the † cell counts. */
-    let hf = null;
-    const withHist = (q, real) => {
-      const t = (real.rows || []).map((x) => Date.parse(x.started_at)).filter(Number.isFinite).sort((a, b) => a - b);
-      hf = new Date(t[Math.floor(t.length / 2)] || Date.now()).toISOString();
-      return { ...real, status_feed: { ...(real.status_feed || {}), history_from: hf }, coverage: { ...(real.coverage || {}), plates_held: 140 } };
-    };
-    const capped = (q, real) => ({ ...real, truncated: true, total: (real.rows || []).length + 50 });
-    const { ctx, page, answer } = await open('arkiv', H, { fixtures: { '/api/unauthorized/attributed': withHist, '/api/segments': capped } });
-    const d = answer('/api/segments');
-    const un = d.rows.filter((x) => x.verdict === 'unauthorized' && x.counts_once !== false);
-    const inside = un.filter((x) => Date.parse(x.started_at) >= Date.parse(hf)).length;
-    const ev = await bars(page, 'seg-evidence');
-    check('against the status-feed history: inside it and before it, counted as instants', ev.length >= 2 && ev[0].v === n(inside) && ev[1].v === n(un.length - inside), JSON.stringify([ev, inside, un.length]));
-    const evTxt = await txtOf(page, '[data-panel="seg-evidence"]');
-    check('…and when the list is capped the caption says "before it began" is a floor', d.truncated && /is a floor/.test(evTxt), JSON.stringify([d.truncated, evTxt.slice(-200)]));
+    const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/unauthorized/attributed': () => [] } });
     const s = await shape(page);
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const plates = new Set(d.rows.map((x) => x.plate).filter(Boolean)).size;
-    check('the fleet share, once the plates held are known', ab['Share of the fleet']?.fig === `${n(plates)} of 140`, JSON.stringify(ab['Share of the fleet']));
+    check('an unreadable answer about the drivers is said, and never "no trip"', s.na['No single driver'] === 'the likely drivers did not load'
+      && /The likely drivers could not be loaded/.test(await txtOf(page, '#view')) && s.values['Unauthorized trips'] !== '0', JSON.stringify([s.values, s.na]));
     await ctx.close();
   }
   {
@@ -719,59 +700,59 @@ if (want('segments')) {
 if (want('segment')) {
   console.log('\n#segment');
   const H = 'segment/L45235/2026-08-03T04:00:00.000Z';
-  /* The Classic screen was removed (2026-12-25): the old skin's page is no
-     longer reachable (index.html stamps Arkiv on every load), so its check
-     went with it. */
   {
     const { ctx, page, answer } = await open('arkiv', H);
     const s = await shape(page);
     const d = answer('/api/segment');
     const g = d.segment;
-    check('00: the verdict and the duration in the band\'s note, unchanged', (await txtOf(page, '#view .cband .sechd')).includes(`${g.verdict} · ${g.duration_min} min`), await txtOf(page, '#view .cband .sechd'));
-    check('the tiles: what it carried (the hero), the nearest booking, its worth, who held it, the telemetry', JSON.stringify(Object.keys({ ...s.values, ...s.na })) !== '{}'
-      && s.hero === (g.verdict === 'unauthorized' ? 'Carried with no booking' : 'Distance')
-      && ['To the nearest booking', 'Revenue forgone', 'Who held the car', 'Telemetry through the window'].every((l) => l in s.values || l in s.na), JSON.stringify([s.hero, s.values, s.na]));
-    check('figures are the endpoint\'s: km, the gap, the worth exact, the fixes', s.values[s.hero] === `${(+g.distance_km).toLocaleString('en-US', { maximumFractionDigits: 1 })} km`
-      && s.values['To the nearest booking'] === `${n(g.nearest_gap_min)} min` && s.values['Revenue forgone'] === aedOf(d.value.forgone_aed)
-      && s.values['Telemetry through the window'] === `${n(d.profile.fixes)} fixes`, JSON.stringify(s.values));
-    check('who held the car: "nobody is recorded" is an absence, never a name', g.drivers ? !s.na['Who held the car'] : /nobody is recorded holding this car that day/.test(s.na['Who held the car'] || ''), JSON.stringify([g.drivers, s.na]));
+    const hd = await txtOf(page, '#view .cband .sechd');
+    check('00: how it was classified and how long, in the band\'s note', hd.includes(g.verdict === 'unauthorized' ? 'Unauthorized' : '') && hd.includes(`${g.duration_min} min`), hd);
+    const D = g.verdict === 'unauthorized' ? 'Distance with passenger, no booking' : 'Distance';
+    check('the tiles: the distance (the hero), the nearest booking, its worth, who had the car, the tracker', s.hero === D
+      && ['To the nearest booking', 'Estimated lost revenue', 'Had the car that day', 'Tracker readings'].every((l) => l in s.values || l in s.na), JSON.stringify([s.hero, s.values, s.na]));
+    check('figures are the endpoint\'s: km, the gap, the worth exact, the readings', s.values[D] === `${(+g.distance_km).toLocaleString('en-US', { maximumFractionDigits: 1 })} km`
+      && s.values['To the nearest booking'] === `${n(g.nearest_gap_min)} min` && s.values['Estimated lost revenue'] === aedOf(d.value.forgone_aed)
+      && s.values['Tracker readings'] === n(d.profile.fixes), JSON.stringify(s.values));
+    check('who had the car: nobody on record is an absence, never a name', g.drivers ? !s.na['Had the car that day'] : /no driver is on record for this car that day/.test(s.na['Had the car that day'] || ''), JSON.stringify([g.drivers, s.na]));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
+    /* The one line the page is opened for: never folded away. */
+    const box = await page.evaluate(() => { const b = [...document.querySelectorAll('#view .note')].find((x) => /^Likely driver/.test(x.textContent.trim())); return b ? { t: b.innerText, a: b.querySelectorAll('a.ent').length } : null; });
+    check('the likely driver is on the page, unfolded, with the evidence in one line and the check in full under it', box && box.a >= 1 && /The check in full: /.test(box.t) && /inference and not a record/.test(box.t), JSON.stringify(box));
     const fx = await page.evaluate(() => { const p = document.querySelector('[data-panel="seg-fixes"]');
       return p ? { bars: [...p.querySelectorAll('.hb')].map((b) => ({ k: b.querySelector('.k')?.textContent.trim(), v: b.querySelector('.v')?.textContent.trim(), fill: b.querySelector('.fill')?.getAttribute('style') })),
         cap: [...p.querySelectorAll('p.cap')].at(-1)?.textContent || '' } : null; });
     const seat = d.track.filter((x) => x.seat_occupied != null || x.seat_count != null).length;
-    check('what the fixes are: with a seat reading and without (grey), which box wrote them, the largest jump', fx && fx.bars[0].v === n(seat) && fx.bars[1].v === n(d.track.length - seat)
+    check('what the readings hold: with a seat reading and without (grey), which tracker wrote them, the largest jump', fx && fx.bars[0].v === n(seat) && fx.bars[1].v === n(d.track.length - seat)
       && /--grey/.test(fx.bars[1].fill) && /Written by/.test(fx.cap) && /largest jump/.test(fx.cap), JSON.stringify(fx));
     const H4 = s.heads;
-    check('what the fixes are sits directly under the telemetry panel', H4.indexOf('What the fixes are') === H4.indexOf('Telemetry through the window') + 1, JSON.stringify(H4));
-    const ch = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Channels that wrote rows that day');
+    check('what the readings hold sits directly under what the tracker recorded', H4.indexOf('What those readings hold') === H4.indexOf('What the tracker recorded') + 1, JSON.stringify(H4));
+    const ch = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Bookings we collected that day, by platform');
       return p ? { hb: [...p.querySelectorAll('.hb')].map((b) => ({ v: b.querySelector('.v')?.textContent.trim(), fill: b.querySelector('.fill')?.getAttribute('style') })), chips: p.querySelectorAll('.chip').length } : null; });
-    check('channels that day: ranked bars in each channel\'s colour, not chips', ch && ch.chips === 0 && ch.hb.length === d.channels_that_day.length
+    check('platforms that day: ranked bars in each platform\'s colour, not chips', ch && ch.chips === 0 && ch.hb.length === d.channels_that_day.length
       && ch.hb.every((b, i) => !i || +ch.hb[i - 1].v.replace(/,/g, '') >= +b.v.replace(/,/g, '')) && ch.hb.every((b) => /--c-|--mk-fill/.test(b.fill)), JSON.stringify(ch));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     check('†: who was in the car, where it ended, what it was worth', ab['Who was in the car']?.fig === 'Not recorded' && !!ab['Where it ended'] && !!ab['What it was worth'], JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    check('the evidence tables kept', ['Why this verdict', 'Custody either side of this day'].every((h) => H4.includes(h)), JSON.stringify(H4));
+    check('the evidence tables kept', ['Why it was classified so', 'Who had this car around that day'].every((h) => H4.includes(h)), JSON.stringify(H4));
     await ctx.close();
   }
   {
-    /* The list's window rate differs from this page's month rate (synthetic):
+    /* The list's period rate differs from this page's month rate (synthetic):
        the † cell names BOTH valuations and says which is which. */
     const other = (q, real) => ({ ...real, rows: (real.rows || []).map((x) => (x.forgone_aed != null ? { ...x, forgone_aed: +(Number(x.forgone_aed) + 0.57).toFixed(2), aed_per_km: 4.52 } : x)) });
     const { ctx, page, answer } = await open('arkiv', H, { fixtures: { '/api/unauthorized/attributed': other } });
     const s = await shape(page);
     const d = answer('/api/segment');
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const w = ab['What it was worth'];
+    const w = Object.fromEntries(s.abs.map((a) => [a.label, a]))['What it was worth'];
     check('what it was worth: both valuations, this page\'s and the list\'s, each with its rate', w && w.fig === `${aedOf(d.value.forgone_aed)} or ${aedOf(d.value.forgone_aed + 0.57)}`
-      && /own month, on this page/.test(w.why) && /the window’s rate, on the list/.test(w.why), JSON.stringify(w));
+      && /on this page/.test(w.why) && /on the list/.test(w.why), JSON.stringify(w));
     await ctx.close();
   }
   {
-    /* A segment no custody record covers, no distance measured (synthetic). */
+    /* A journey with no driver on record and no distance measured (synthetic). */
     const bare = (q, real) => ({ ...real, segment: { ...real.segment, drivers: null, distance_km: null, nearest_gap_min: null } });
     const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/segment': bare } });
     const s = await shape(page);
-    check('no distance and no nearby booking: both absent with their reasons', /no distance was measured across this interval/.test(s.na[s.hero] || '')
+    check('no distance and no nearby booking: both absent with their reasons', /no distance was measured on this journey/.test(s.na[s.hero] || '')
       && /no booking on .* touched this car near the journey|no nearby booking was recorded/.test(s.na['To the nearest booking'] || ''), JSON.stringify(s.na));
     await ctx.close();
   }
@@ -940,27 +921,32 @@ if (want('feeds')) {
     const d = answer('/api/vehicles/feeds');
     const t = d.totals;
     /* The operator, 2026-10-06: "it should also show a number of vehicle
-       which is not receiving any data whether fms or cabman" — a seventh
-       count, and the hero: a car missing one feed still has another. */
-    check('00: the seven counts untoned, the cars receiving nothing at all the hero', Object.keys(s.values).length === 7
-      && s.hero === 'Receiving no data at all' && (await toned(page)).length === 0,
+       which is not receiving any data whether fms or cabman": that count is
+       still the hero. The two rows of seven tiles became four on 2026-12-25
+       (the audit's nine issues): "receiving" and "not receiving" were each
+       other's complement and stood twice, so the complement is a sub-line. */
+    check('00: four counts untoned, the cars sending nothing at all the hero', JSON.stringify(Object.keys(s.values)) === JSON.stringify(
+      ['No data at all', 'Active on Uber', 'Sending FMS data', 'Sending CABMAN data']) && s.hero === 'No data at all' && (await toned(page)).length === 0,
       JSON.stringify([s.hero, Object.keys(s.values)]));
     const dark = (d.rows || []).filter((r) => !r.seat_receiving && !r.fms_seat_receiving && !r.fms_receiving).length;
-    check('…and that count is the cars with no CABMAN, no FMS seat count and no FMS reading', s.values['Receiving no data at all'] === n(dark),
-      JSON.stringify([s.values['Receiving no data at all'], dark]));
-    const rowsL = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpis.glance')].map((g) => [...g.querySelectorAll(':scope > .kpi .l')].map((l) => l.textContent.trim())));
-    check('two rows, what is missing first: nothing at all, the three not receiving, then the three receiving (no hero there)', rowsL.length === 2
-      && rowsL[0][0] === 'Receiving no data at all' && rowsL[0].slice(1).every((l) => /not receiving/.test(l))
-      && rowsL[1].every((l) => !/not receiving|no data/.test(l)) && rowsL[0].length === 4 && rowsL[1].length === 3
-      && (await page.evaluate(() => document.querySelectorAll('#view .cband .kpi.is-hero').length)) === 1, JSON.stringify(rowsL));
-    check('the counts are the endpoint\'s', s.values['Seat sensor (CABMAN) receiving'] === n(t.seat.receiving) && s.values['FMS not receiving'] === n(t.fms.not_receiving), JSON.stringify(s.values));
+    check('…and that count is the cars with no CABMAN, no FMS seat count and no FMS reading', s.values['No data at all'] === n(dark),
+      JSON.stringify([s.values['No data at all'], dark]));
+    const band = await txtOf(page, '#view .cband');
+    check('the counts are the endpoint\'s, and the cars that do not send are in the sub-line', s.values['Sending CABMAN data'] === n(t.seat.receiving) && s.values['Sending FMS data'] === n(t.fms.receiving)
+      && band.includes(`${n(t.fms.not_receiving)} `), JSON.stringify([s.values, band.slice(0, 400)]));
+    check('Uber\'s list is said against the cars in service, never alone as "active"', new RegExp(`of ${n(d.in_service.cars)} cars in service`).test(band), band.slice(0, 400));
     const c = await chips(page);
-    check('a feed state is an outline chip; "not receiving" says so in the negative colour, as text', c.length > 0 && c.every((x) => x.cls === 'pill' && (x.t === 'not receiving') === x.neg), JSON.stringify(c.slice(0, 3)));
+    check('a feed state is an outline chip in words; a car that sends nothing says so in the negative colour, as text', c.length > 0
+      && c.every((x) => x.cls === 'pill' && (x.t === 'Never sent' || /^No data in/.test(x.t)) === x.neg), JSON.stringify([...new Set(c.map((x) => `${x.t}/${x.neg}`))]));
     check('the rules line is kept as the page\'s source', !!(await page.$('#view .srcline')), '');
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const noAcc = (d.rows || []).filter((r) => r.seat_state === 'no_account').length;
-    check('†: the fleets with no CABMAN account (their cars counted), the cars not on Uber\'s list', (noAcc ? ab['A CABMAN seat sensor on these fleets']?.fig === `${n(noAcc)} car${noAcc === 1 ? '' : 's'}` : ab['A CABMAN seat sensor on these fleets']?.none)
-      && ab['Cars not on Uber’s list']?.fig === 'Not shown', JSON.stringify(s.abs));
+    check('†: the cars CABMAN cannot see (counted), and why a car sends nothing', (noAcc ? ab['Cars CABMAN cannot see']?.fig === `${n(noAcc)} car${noAcc === 1 ? '' : 's'}` : !ab['Cars CABMAN cannot see'])
+      && ab['Why a car sends nothing']?.fig === 'Not recorded', JSON.stringify(s.abs));
+    /* The cars that work and are not on Uber's list were "not shown", with no
+       way to find out which: they are named now. */
+    const off = await page.evaluate(() => [...document.querySelectorAll('[data-panel="feeds-off-list"] a.ent')].map((a) => a.textContent.trim()));
+    check('the cars in service that are not on Uber\'s list are named', d.off_list.length ? d.off_list.every((r) => off.includes(r.plate)) : off.length === 0, JSON.stringify([d.off_list, off]));
     await ctx.close();
   }
   {

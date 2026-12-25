@@ -565,9 +565,9 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
   check('today against target: five cells; revenue and trips each with the day at 360px and the six hours around now',
     j(t.hours.map((h) => [h.title, h.cells, h.rows, h.chart])) === j([['Today against target', 5, 0, false],
       ['Revenue, hour by hour', 0, 6, true], ['Trips, hour by hour', 0, 6, true]]), j(t.hours));
-  check('who drove: the count and fares forgone, the people named most (each a link to the driver), the latest journeys (each to its car), and that every name is an inference',
-    t.whoCard && /journeys? · about AED [\d,.]+ of fares at the fleet’s rate/.test(t.whoCard.text) && /Named most · journeys each/.test(t.whoCard.text)
-      && t.whoCard.drivers >= 1 && t.whoCard.cars >= 1 && /Each name is an inference from who held or last drove the car, never a trip record\./.test(t.whoCard.text),
+  check('the likely driver: the count and the estimated lost revenue, the drivers linked most often (each a link to the driver), the latest journeys (each to its car), and that no name is proof',
+    t.whoCard && /journeys? · est\. lost revenue AED [\d,.]+/.test(t.whoCard.text) && /Linked most often · journeys each/.test(t.whoCard.text)
+      && t.whoCard.drivers >= 1 && t.whoCard.cars >= 1 && /Each name comes from a rule about who had the car\. It is not proof of who drove\./.test(t.whoCard.text),
     j(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 200) }));
   check('the livebar is unnumbered (an ink dot, not 01)', t.liveIdx === '""', t.liveIdx);
   check('…and says it does not follow the window or the channel in the bar above it',
@@ -867,7 +867,9 @@ console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a faile
 
 console.log('\n4.8 · Unauthorized: 00, the coverage note under the claim it qualifies, provider marks, a cut that says so');
 {
-  const key = '/api/unauthorized/list?period=month&grain=auto';
+  /* Each ride once, as the count above the list (2026-12-25): test/phone_harness.mjs
+     makes this answer from the recorded one. */
+  const key = '/api/unauthorized/list?period=month&once=1&grain=auto';
   const list = ans(key);
   const rowsIn = list.rows || list;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
@@ -893,7 +895,7 @@ console.log('\n4.8 · Unauthorized: 00, the coverage note under the claim it qua
   const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, more) });
   await q2.open('unauthorized');
   const cutLine = await q2.page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-cap')].map((x) => x.textContent).find((t) => /most recent/.test(t)));
-  check('fifty-five rows drawn as forty say which forty, of how many', cutLine === 'The 40 most recent of 55 rows the list returns.', String(cutLine));
+  check('fifty-five rows drawn as forty say which forty, of how many', cutLine === 'The 40 most recent of 55 journeys.', String(cutLine));
   await q2.close();
 }
 

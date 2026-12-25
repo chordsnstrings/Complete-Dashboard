@@ -588,16 +588,16 @@ if (want('driver-unauthorized')) {
     const U = answer('/api/driver/unauthorized');
     const first = await page.evaluate(() => { const b = document.querySelector('#view .cband'); const p = [...document.querySelectorAll('#view .panel')][0];
       return !!(b && p && (b.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)); });
-    check('00 above the panel, the tiles the endpoint\'s own counts, untoned', first && s.values['Named beside'] === (+U.attributed.total).toLocaleString('en-US')
+    check('00 above the panel, the tiles the endpoint\'s own counts, untoned', first && s.values['Journeys linked to this driver'] === (+U.attributed.total).toLocaleString('en-US')
       && (await toned(page)).length === 0, JSON.stringify(s.values));
     await ctx.close();
   }
   {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/unauthorized', { fixtures: { '/api/driver/unauthorized': blind } });
     const s = await shape(page);
-    const why = /nothing was looked at/;
+    const why = /so nothing was looked at$/;
     check('THE TRUTH FIX: nothing was looked at, so every tile is ABSENT with that reason — never five zeros and "AED 0 … AED 0"',
-      s.glance === 7 && Object.keys(s.na).length === 7 && Object.values(s.na).every((n) => why.test(n))
+      s.glance === 5 && Object.keys(s.na).length === 5 && Object.values(s.na).every((n) => why.test(n))
       && !(await txtOf(page, '#view .cband')).includes('AED 0'), JSON.stringify(s.na).slice(0, 200));
     await ctx.close();
   }

@@ -208,7 +208,7 @@ function whoPanel(root, rows, { kind, value, tier }, truncated) {
     { label: 'Km, proven only', key: 'km', num: true, render: (r) => (r.bracketed ? `${fmt(r.km, 1)} km` : '<span class="ent-off" title="no proven journey">—</span>') },
     { label: 'Est. lost revenue, proven only', key: 'aed', num: true,
       render: (r) => (r.aed ? money(r.aed) : `<span class="ent-off" title="${r.bracketed ? 'not valued' : 'no proven journey'}">—</span>`) },
-    { label: '', key: 'key', render: (r) => `<a class="lnk" href="${esc(href('segments', kind, value, { tier, who: r.key }))}">his journeys</a>` },
+    { label: '', key: 'key', render: (r) => `<a class="lnk" href="${esc(href('segments', kind, value, { tier, who: r.key }))}">open them</a>` },
   ], { compact: true, sortable: true, sortId: 'segwho', cards: true, defaultSort: { key: 'name', dir: 'asc' } });
   foldRows(p.body, t, { shown: 10, total: people.length, noun: 'driver', key: 'segwho' });
   if (truncated) {
@@ -276,7 +276,7 @@ export async function renderSegments(root, kind, value) {
       : `${countOf(count, 'unauthorized trip')}, and the likely drivers did not load`,
     sub: (att ? `${fmt(+dist.bracketed || 0)} are proven by the driver’s own trip times. ${fmt(+dist.last_trip || 0)} rest on the fleet’s rule, `
       + `and ${fmt(+dist.sole_custodian || 0)} on who had the car that day. ` : '')
-      + 'Nobody booked these journeys, so every name here is an inference and not a record.' }
+      + 'No platform has a booking for them, so every name here is an inference and not a record.' }
     : { claim: totalAll ? 'No unauthorized trip in this period' : 'No seat sensor recorded a journey in this period',
       sub: totalAll ? `${countOf(totalAll, 'journey')} ${plural(totalAll, 'was', 'were')} examined.`
         : 'This is missing evidence. It does not mean that every journey was booked.' });
@@ -685,9 +685,12 @@ export async function renderSegment(root, plate, at) {
             .join(att.attribution_tier === 'ambiguous'
               ? '<span class="dim"> or </span>' : ', ')
           : '<span class="ent-off">No driver on record</span>')
-        + `<br><span class="wrap">${esc(att.attribution_evidence || '')}</span>`
+        /* The measurement in one line first; the server's whole sentence is
+           the working behind it and stays on the page, below it. */
+        + `<br><span class="wrap">${esc(evidenceLine(att))}.</span>`
+        + (att.attribution_evidence ? `<br><span class="wrap dim">The check in full: ${esc(att.attribution_evidence)}</span>` : '')
         + (att.status_note ? `<br><span class="wrap dim">${esc(att.status_note)}</span>` : '')
-        + '<br><span class="dim">Nobody booked this journey, so the name is an inference and not a record. '
+        + '<br><span class="dim">This journey has no booking, so the name is an inference and not a record. '
         + 'You can check it against the car’s own bookings below.</span>'
       : 'The likely driver could not be loaded, so this page shows only who had the car that day. '
         + 'That is a failed request. It says nothing about anybody.';

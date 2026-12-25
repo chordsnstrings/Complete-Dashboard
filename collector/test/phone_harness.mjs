@@ -78,7 +78,25 @@ const TYPES = {
 export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) {
   if (!existsSync(file)) return null;
   const raw = file.endsWith('.gz') ? gunzipSync(readFileSync(file)).toString('utf8') : readFileSync(file, 'utf8');
-  return JSON.parse(raw);
+  return withAsksSince(JSON.parse(raw));
+}
+
+/* WHAT THE PHONE ASKS SINCE THE RECORDING. Recorded again, the file already
+   holds these and nothing here runs. Until then each is made FROM the
+   recorded answer to the question the screen used to ask, so no figure in it
+   is new.
+   - 2026-12-25 (Stage 4): the unauthorized list asks for each ride once
+     (`once=1`), as the count above it does. The answer is the same list
+     without the second record of a ride, and `seen_by` naming the sensor. */
+function withAsksSince(fx) {
+  const was = '/api/unauthorized/list?period=month&grain=auto';
+  const now = '/api/unauthorized/list?period=month&once=1&grain=auto';
+  const a = fx?.answers?.[was];
+  if (!a || fx.answers[now]) return fx;
+  const d = JSON.parse(a.body);
+  const once = (rows) => rows.filter((r) => r.counts_once !== false).map((r) => ({ ...r, seen_by: r.seen_by || [r.source] }));
+  const body = Array.isArray(d) ? once(d) : { ...d, rows: once(d.rows || []) };
+  return { ...fx, answers: { ...fx.answers, [now]: { ...a, body: JSON.stringify(body) } } };
 }
 
 /* The key a request is recorded under: path and query, exactly as the page
