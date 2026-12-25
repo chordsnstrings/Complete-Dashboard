@@ -12,6 +12,8 @@
        → 1 fails;
      - map.js renderLive(): the first view holding every car → 2 fail;
      - rightnow.js: the position's age left out of the list → 1 fails;
+     - rightnow.js: then() giving the bare word → 1 fails;
+     - rightnow.js: "Not reported" said whatever the cars carry → 1 fails;
      - rightnow.js: feedLines() saying nothing → 1 fails;
      - swr.js: the tracker list off NEVER → 1 fails: the page is drawn again and
        the map is back at its first view;
@@ -58,7 +60,7 @@ console.log('\n1 · the list');
   check('by feed: every car once, the total row the sum of the rows', num(f.foot.at(-1)) === live.length && f.heads.slice(1).every((_h, i) => f.rows.reduce((a, r) => a + num(r[i + 1]), 0) === num(f.foot[i + 1])), JSON.stringify(f));
   const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
   check('what the page does not know: where a silent car is, the cars with no position with their reasons, fuel', ab['Where a silent car is']?.fig === n(silent.length)
-    && ab['Cars with no position']?.fig === n(live.filter((r) => !r.position).length) && ab['Fuel or charge level']?.none, JSON.stringify(s.abs));
+    && ab['Cars with no position']?.fig === n(live.filter((r) => !r.position).length) && ab['Fuel or charge level']?.fig === n(live.filter((r) => r.fuel_level == null).length), JSON.stringify(s.abs));
   check('no word of the old page is left', !/Engaged \(|Not reporting|usable fix|plates set aside|ONTRIP|OFFLINE/.test(await txt(page, '#view')));
   await ctx.close();
 }
@@ -69,6 +71,17 @@ console.log('\n1 · the list');
   const c = answer('/api/live').filter((r) => r.tracker?.source === 'cabman').length;
   const said = await page.evaluate(() => [...document.querySelectorAll('#view .note.err')].filter((x) => x.offsetParent !== null).map((x) => x.textContent.replace(/\s+/g, ' ')).join(' '));
   check('a feed silent in every car is said in red, with how many cars and which side stopped', said.includes(`CABMAN: no position from any of its ${c} cars since`) && /check the connection, not the cars/.test(said), said);
+  const t = await table(page, 'live-cars'); const at = (h) => t.heads.indexOf(h); const mine = new Map(answer('/api/live').map((r) => [r.plate, r]));
+  const old = (r) => mine.get(r[0].slice(0, 6))?.tracker?.source === 'cabman'; const says = (r) => ['Speed', 'Passenger on board', 'A/C', 'Tracker says'].map((h) => r[at(h)]);
+  check('what a silent tracker last said is dated, never read as now; a car that reports is not', t.rows.filter(old).length === c && t.rows.filter(old).every((r) => says(r).every((v) => /last report$|^not read$|^\u2014$/.test(v)))
+    && t.rows.some((r) => /km\/h$/.test(r[at('Speed')])), JSON.stringify(t.rows.map(says)));
+  await ctx.close();
+}
+{
+  const none = (q, real) => real.map((r) => ({ ...r, fuel_level: null }));
+  const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/live': none } });
+  const a = (await shape(page)).abs.find((x) => x.label === 'Fuel or charge level');
+  check('no level from any car: not reported, and why', a?.none && a.fig === 'Not reported' && /FMS sends zero for every car/.test(a.why), JSON.stringify(a));
   await ctx.close();
 }
 

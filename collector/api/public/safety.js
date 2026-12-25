@@ -124,7 +124,7 @@ function drivers(host, S, page) {
   ], { sortable: true, sortId: 'safetydrv', defaultSort: { key: 'rate', dir: 'desc' }, capped: cut ? `all ${fmt(all)} drivers with an alert` : null,
     foot: S.nobody ? { driver_name: 'No driver on record that day', n: fmt(S.nobodyN), harsh_brake: fmt(S.nobody.harsh_brake), harsh_accel: fmt(S.nobody.harsh_accel), sharp_turn: fmt(S.nobody.sharp_turn), overspeed: fmt(S.nobody.overspeed), faults: S.nobody.device_alerts ? fmt(S.nobody.device_alerts) : '\u2014' } : null }));
   if (cut) t.body.append(mustRead(`The ${fmt(S.people.length)} with the most alerts of ${fmt(all)}. Sorting re-orders these and does not reach the rest.`));
-  t.body.append(mustRead(`A driver under ${fmt(S.floor)} booked km has no rate. Booked km is every trip he completed; the rate uses only the days the alert feed covered.`));
+  t.body.append(mustRead(`A driver under ${fmt(S.floor)} booked km has no rate. Booked km is every booking of his with a distance on record; the rate uses only the days the alert feed covered, in the cars it watched.`));
 }
 function mostOf(r) {
   const k = [['harsh_brake', 'harsh braking'], ['harsh_accel', 'harsh acceleration'], ['sharp_turn', 'sharp turns'], ['overspeed', 'speeding']].map(([f, w]) => [w, Number(r[f]) || 0]).sort((a, b) => b[1] - a[1])[0];

@@ -117,11 +117,12 @@ async function theList(root) {
   uberPanel(root, k);
   sendsPanel(root, cars);
 
-  const abs = el('div'); root.append(abs);
+  const abs = el('div'); root.append(abs); const filled = cars.filter((c) => c.fuel != null).length;
   absenceBand(abs, [
     { label: 'Where a silent car is', hl: k.silent > 0, fig: k.silent ? fmt(k.silent) : null, none: 'None silent', why: 'A car silent for over a day is shown where it last reported. Nothing says where it is now.' },
     { label: 'Cars with no position', fig: k.noPlace ? fmt(k.noPlace) : null, none: 'None', why: k.noPlace ? noPlaceSays(k) : 'Every car here has a position from its tracker.' },
-    { label: 'Fuel or charge level', fig: null, none: 'Not reported', why: 'FMS sends zero for every car, which is an empty reading and not an empty battery. CABMAN and Uber send none.' },
+    /* Said from the rows: the day a feed starts to send a level, the words that it sends none would be false. */
+    { label: 'Fuel or charge level', fig: filled ? `${fmt(k.cars - filled)}` : null, none: k.cars > filled ? 'Not reported' : 'None', why: filled ? 'Cars whose feed sent no level. A zero from FMS is an empty reading and not an empty battery.' : 'FMS sends zero for every car, which is an empty reading and not an empty battery. CABMAN and Uber send none.' },
     { label: 'A passenger on board', fig: null, none: 'Two feeds only', why: `${SEAT} can say so. Uber\u2019s rows carry driver status only (online, on a trip, offline): no position, no speed, no seat.` },
   ]);
   pageFoot({ basis: 'The newest reading of each car\u2019s own tracker, beside the newest status Uber gave its driver. Each carries its own age.', colophon: ['Fleet right now', countOf(k.cars, 'car'), 'Dubai time'] }, root);
@@ -138,6 +139,10 @@ const noPlaceSays = (k) => {
 
 function carsTable(host, cars) {
   const today = dubaiDay();
+  /* What an old report said is not what the car does now: on production every
+     CABMAN box had been silent for 14 days, and "60 km/h" and a passenger still
+     stood in their rows of a page called right now. The word stays, dated. */
+  const then = (c, html) => (c.fresh ? html : `${html}<div class="dim">at its last report</div>`);
   const stateCell = (c) => `<span class="lv-st" data-s="${c.state}">${esc(stateLabel(c.state))}</span>`;
   const t = tableFrom([...cars].sort(byState), [
     { label: 'Car', key: 'plate', render: (c) => `${entity('vehicle', c.plate, c.plate)}${c.fleet ? `<div class="dim">${esc(sourceLabel(c.fleet))}</div>` : ''}` },
@@ -153,22 +158,22 @@ function carsTable(host, cars) {
     { label: 'Uber status', key: 'uberWord', sortValue: (c) => c.uberWord || '', render: (c) => (!c.uberWord ? none('\u2014', 'Uber lists no driver in this car')
       : `${esc(c.uberWord)}${c.uberFresh ? '' : `<div class="dim">${esc(ageText(c.uberAge))} ago</div>`}`) },
     { label: 'Tracker says', key: '_t', sortValue: (c) => c.tracker?.status || '', render: (c) => (!c.tracker ? none('no tracker', noPlaceWhy(c))
-      : `${esc(c.tracker.status || 'no status')}<div class="dim">${esc(sourceLabel(c.source))}</div>`) },
-    { label: 'Speed', key: 'speed', num: true, render: (c) => (c.speed == null ? '\u2014' : `${fmt(c.speed)} km/h`) },
+      : `${esc(c.tracker.status || 'no status')}<div class="dim">${esc(sourceLabel(c.source))}${c.fresh ? '' : ', last report'}</div>`) },
+    { label: 'Speed', key: 'speed', num: true, render: (c) => (c.speed == null ? '\u2014' : then(c, `${fmt(c.speed)} km/h`)) },
     /* Named by the fleet's own trips (api/place_sql.js). Ground no trip has
        named stays unnamed, with the reason, rather than borrow a neighbor. */
     { label: 'Area', key: '_area', sortValue: (c) => c.position?.place?.area || '', render: (c) => (!c.position ? none('\u2014', noPlaceWhy(c)) : c.position.place?.area ? esc(c.position.place.area)
       : none('not named', 'no trip in the fleet\u2019s history has named this half-kilometre cell')) },
     { label: 'Passenger on board', key: 'seat', sortValue: (c) => (c.seat == null ? -1 : +c.seat), render: (c) => (c.seat == null ? none('not read', `this report carries no reading from ${SEAT}`)
-      : `<span title="${esc(`${sourceLabel(c.source)}${c.seatCount != null ? `: ${c.seatCount}` : ''}`)}">${c.seat ? '<b>Yes</b>' : 'No'}</span>`) },
+      : `<span title="${esc(`${sourceLabel(c.source)}${c.seatCount != null ? `: ${c.seatCount}` : ''}`)}">${then(c, !c.seat ? 'No' : c.fresh ? '<b>Yes</b>' : 'Yes')}</span>`) },
     /* When WE last asked, beside when the tracker last saw it. An old position
        with a recent check means the feed still lists the car and says nothing
        new; both old means our reading of it stopped. */
     { label: 'Last checked', key: 'checked', num: true, render: (c) => (c.checked == null ? none('\u2014')
       : `<span title="${esc(c.checked >= 60 ? 'Nobody has read this feed for over an hour. That is our side, not the car.' : c.age - c.checked >= 1440 ? 'The feed was read a moment ago and gave a report over a day old.' : 'When this feed was last read')}">${esc(ageText(c.checked))}</span>`) },
     { label: 'Odometer', key: 'odometer', num: true, render: (c) => (c.odometer ? `${fmt(c.odometer)} km` : none('\u2014', 'this feed does not report an odometer')) },
-    { label: 'Charge', key: 'fuel', num: true, absent: 'no feed sends a fuel or charge level', render: (c) => (c.fuel == null ? '\u2014' : `${fmt(c.fuel)}%`) },
-    { label: 'A/C', key: 'ac', render: (c) => (c.ac == null ? none('\u2014', 'not reported by this feed') : c.ac ? 'on' : 'off') },
+    { label: 'Charge', key: 'fuel', num: true, absent: cars.some((c) => c.fuel != null) ? 'only some cars\u2019 feeds send a level' : 'no feed sends a fuel or charge level', render: (c) => (c.fuel == null ? '\u2014' : `${fmt(c.fuel)}%`) },
+    { label: 'A/C', key: 'ac', render: (c) => (c.ac == null ? none('\u2014', 'not reported by this feed') : then(c, c.ac ? 'on' : 'off')) },
     { label: 'Its day', key: '_d', render: (c) => (c.position ? `<a class="lnk" href="${href('live', 'day', c.plate)}">route</a>` : none('\u2014', noPlaceWhy(c))) },
   ], { sortable: true, sortId: 'live', onRow: (c) => { location.hash = href('vehicle', c.plate, 'movement'); } });
   foldRows(host, t, { shown: 12, total: cars.length, noun: 'car', key: 'live' });
