@@ -14,12 +14,15 @@
    assembleSplit, section 2 fails on every window (the refunds and the VAT of a
    day without a trip are missing); with toFils replaced by rounding each
    value, "a third of a fils" fails; with personKeyer reading the account only,
-   "two accounts of one person are one row" fails. */
+   "two accounts of one person are one row" fails; with the cars the register
+   leaves out no longer added by assetsOnNet, "a car the register leaves out"
+   fails; with `no_fare` not summed, "a completed trip with no fare" fails. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { YANGO_FEE_GROUPS } from '../src/driver_tiers.js';
 import { toFils, shareFils, assembleSplit, personKeyer } from '../api/net_split.js';
+import { assetsOnNet } from '../api/net_ledgers.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -158,6 +161,17 @@ console.log('\n3. the car and driver ledgers, asked with net=1');
     const b = (await get(`/api/economics/assets?${W3}&net=1&_=2`)).body;
     check('a completed trip with no fare is counted and named', b.totals.no_fare_trips === n0 + 1 && b.totals.trips === a.totals.trips
       && b.rows.find((r) => r.plate === 'A11111').no_fare_trips === 1, `${n0} ${b.totals.no_fare_trips}`);
+  }
+  {
+    /* A fleet filter lists the fleet's own registered cars. One registered to
+       the other fleet that took this fleet's trips must still be a row, or the
+       rows stop adding up to the total under them. */
+    const two = assembleSplit({ top: { earned: 90, by_platform: [{ platform: 'hotel', riders_paid: 90, fee: 0, earned: 90 }] },
+      cells: ['T-ONE', 'T-TWO'].map((plate, i) => ({ platform: 'hotel', fleet: 'ecosine', day: '2026-12-08', acct: `H-${i}`, plate, bookings: 1, trips: 1, km: 5, fares: i ? 30 : 60, off: 0 })) });
+    const led = assetsOnNet({ window_days: 3, rows: [{ plate: 'T-ONE', idle_days: 2, days_moved: 1 }], totals: {} }, two);
+    const extra = led.rows.find((r) => r.plate === 'T-TWO');
+    check('a car the register leaves out of the fleet is still a row, says so, and the rows add up to the total',
+      extra?.money === 30 && extra.not_on_this_fleet === true && led.rows.reduce((x, r) => x + r.money, 0) === 90 && led.totals.money === 90, JSON.stringify(led.rows));
   }
   check('no mixed-basis column rides under a net answer', !('payouts' in car) && !('fares' in car) && !('payouts' in a.totals) && a.basis === 'net_revenue');
   const plain = (await get(`/api/economics/assets?${W3}`)).body;

@@ -42,9 +42,9 @@ if (want('vehicles')) {
      cars in a panel of their own.
      PROVED BY REVERTING: with the tile summing the directory's old `payout`
      the money check fails; with carsOnly `cars = rows` the fleet size, the
-     total row and the statement fail; with `stale` for the silent rule the
-     tracker tile fails; with three values back in the Car cell the one-value
-     check fails. */
+     total row and the statement fail; with the km beside the bookings in one
+     cell the one-value check fails. (The 24-hour rule for a silent tracker is
+     proved in test/cohorts.test.mjs: no car of the mock tells the two apart.) */
   {
     const { ctx, page, answer } = await open('arkiv', 'vehicles');
     const s = await shape(page);
