@@ -50,6 +50,7 @@
    The register returns its lines and reports both balances as null with the
    reason, rather than starting from an assumed nought. */
 import { personParam } from './driver_routes.js';
+import { canonAreaSql } from '../src/area_alias.js';
 import { cashHeld } from './cash_held.js';
 import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js';
 
@@ -362,7 +363,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
               t.requested_at AS at,
               t.platform, t.external_id AS ref, t.plate,
               coalesce(t.dropoff_addr, t.pickup_addr) AS detail,
-              place_area(coalesce(t.dropoff_addr, t.pickup_addr)) AS area,
+              ${canonAreaSql('place_area(coalesce(t.dropoff_addr, t.pickup_addr))')} AS area,
               t.payment_type, t.outcome,
               t.price AS fare, t.cash_amount, t.cash_basis,
               NULL::numeric AS amount, NULL::text AS type_code, NULL::text AS book,

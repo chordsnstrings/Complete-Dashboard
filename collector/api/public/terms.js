@@ -147,6 +147,7 @@ export const OPS = Object.freeze({
   CAR_WAIT: 'Car wait between trips',
   MEDIAN_WAIT: 'Median wait between trips',
   NO_AREA: 'Area not recorded',
+  UNNAMED_AREA: 'Unnamed area',
 });
 export const OPS_DEF = Object.freeze({
   [OPS.UTILIZATION]: 'Hours on a trip as a share of the hours drivers were online on Uber. A trip runs from the request to the drop-off.',
@@ -155,6 +156,7 @@ export const OPS_DEF = Object.freeze({
   [OPS.PER_ONLINE_HOUR]: 'Uber bookings, cancelled ones included, divided by the hours drivers were online on Uber.',
   [OPS.DRIVER_WAIT]: 'From a drop-off to the next request on the same driver account, all platforms. Gaps of 6 hours or more are left out: the shift had ended.',
   [OPS.CAR_WAIT]: 'From a drop-off to the same car\u2019s next request, all platforms. Gaps over 4 hours are left out: the shift had ended.',
+  [OPS.UNNAMED_AREA]: 'The tracker placed the car, and no trip address has ever named that ground.',
   [OPS.MEDIAN_WAIT]: 'Half of the waits were shorter than this and half were longer.',
 });
 /* The server marks a drop-off whose address names no area "(unrecorded)". */

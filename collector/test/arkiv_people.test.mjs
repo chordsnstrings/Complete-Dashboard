@@ -249,7 +249,7 @@ if (want('driver-territory')) {
   console.log('\n#driver/territory');
   const marks = (page) => page.evaluate(() => {
     /* 2026-11-24: the granular view — "Where they move and park". */
-    const p = [...document.querySelectorAll('#view .panel')].find((x) => /Where they move and park/.test(x.querySelector('h3')?.textContent || ''));
+    const p = [...document.querySelectorAll('#view .panel')].find((x) => /where they drive and park/.test(x.querySelector('h3')?.textContent || ''));
     const paths = p ? [...p.querySelectorAll('path.leaflet-interactive')] : [];
     return { sub: p?.querySelector('p.cap, .sub')?.textContent || p?.textContent.slice(0, 200) || '',
       still: paths.filter((x) => x.classList.contains('terr-still')).map((x) => ({ fill: x.getAttribute('fill'), dash: x.getAttribute('stroke-dasharray') })),
@@ -269,12 +269,12 @@ if (want('driver-territory')) {
     check('a place the car sat still is MEASURED: a filled mark, never the hollow ring kept for "not measured"',
       m.still.length === (T.parking || []).length && m.still.length > 0 && m.still.every((x) => x.fill && x.fill !== 'none' && !x.dash)
       && m.hollowDashed === 0, JSON.stringify(m).slice(0, 300));
-    check('…and the subtitle says what the map shows: the car\'s own route and every stop', /own route and every stop/.test(m.sub) && !/Hollow/.test(m.sub), m.sub.slice(0, 160));
+    check('…and the subtitle says what the map shows: the car\'s own route', /own route in order/.test(m.sub) && !/Hollow/.test(m.sub), m.sub.slice(0, 160));
     const key = await page.evaluate(() => { const i = document.querySelector('#view .legend .terr-still-key'); return i ? getComputedStyle(i).borderStyle + ' ' + getComputedStyle(i).backgroundColor : null; });
     check('…and so does the key under the map: a filled grey swatch, not the dashed ring', !!key && !/dashed/.test(key) && !/rgba\(0, 0, 0, 0\)/.test(key), String(key));
     const s = await shape(page);
     check('the areas table and the distance bars kept; the colophon names the clusters', /Busiest pickup areas/.test(s.heads.join('|'))
-      && /Trip distance mix/.test(s.heads.join('|')) && /pickup cluster/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
+      && /Trip distance/.test(s.heads.join('|')) && /pickup cluster/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
     await ctx.close();
   }
   {

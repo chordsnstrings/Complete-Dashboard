@@ -78,6 +78,7 @@ import { personNames } from './person_names.js';
    channels, one phone number. Consulted AFTER the register, so a human's
    decision always wins — see api/identity_links.js. */
 import { identityLinks, linkedKey, linkedName, linkedIds, linkedByName } from './identity_links.js';
+import { canonAreaSql } from '../src/area_alias.js';
 
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -3718,7 +3719,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     }
     const P = [who.id, from, to];
     const segs = await q(
-      `SELECT to_char(day, 'YYYY-MM-DD') AS day, seq, kind, s_min, e_min, minutes, plate, source, lat, lng, area,
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, seq, kind, s_min, e_min, minutes, plate, source, lat, lng, ${canonAreaSql('area')} AS area,
               to_lat, to_lng, to_area, km::float AS km, km_with_passenger::float AS km_with_passenger, passenger,
               passenger_min, wait_min, ontrip_min, offline_min, inferred
          FROM driver_move_segment WHERE person_id = $1 AND day BETWEEN $2::date AND $3::date

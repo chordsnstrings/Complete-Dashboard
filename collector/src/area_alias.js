@@ -66,7 +66,7 @@ export const GROUPS = [
   ['Al Satwa', ['al satwa', 'satwa', 'السطوة']],
   ['Al Karama', ['al karama', 'karama', 'الكرامة']],
   ['Mankhool', ['mankhool', 'al mankhool', 'المنخول']],
-  ['Al Jafiliya', ['al jafiliya', 'al jafilia', 'jafiliya', 'الجافلية']],
+  ['Al Jafiliya', ['al jafiliya', 'al jafilia', 'jafiliya', 'al jaffiliya', 'al jaffiliyah', 'al jafiliyah', 'jaffiliya', 'الجافلية']],
   ["Al Bada'", ["al bada'", 'al bada', 'البدع']],
   ['Al Safa', ['al safa', 'الصفا']],
   ['Umm Suqeim', ['umm suqeim', 'أم سقيم']],

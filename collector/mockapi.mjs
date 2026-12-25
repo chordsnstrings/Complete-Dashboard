@@ -2272,36 +2272,45 @@ app.post('/api/same-person/decide', (req, r) => {
 
 app.get('/api/driver/territory', (req, r) => {
   const seed = idIndex(req.query.id);
+  /* Over the driver's own bookings, so the pickups here are the bookings the
+     other tabs count (Stage 5, 2026-12-25: this answered 317 pickups beside
+     an Overview of 279 bookings). Eight areas by weight, the first taking
+     what rounding leaves. */
+  const D = dailyFor(req.query.id);
+  const N = D.reduce((a, d) => a + d.trips, 0), C = D.reduce((a, d) => a + d.completed, 0);
+  const share = (total, i) => Math.floor(total * [0, 0.17, 0.15, 0.13, 0.11, 0.09, 0.08, 0.06][i]);
+  const parted = (total) => { const xs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => share(total, i)); xs[0] = total - xs.reduce((a, b) => a + b, 0); return xs; };
+  const pick = parted(N - 5), drop = parted(C - 3);
   const spots = [['Dubai Marina - Marina Walk', 25.077, 55.140], ['Downtown Dubai - Burj Park', 25.195, 55.274],
     ['Dubai International Airport - Terminal 3', 25.248, 55.353], ['Business Bay - Bay Square', 25.185, 55.271],
     ['Deira - Al Rigga', 25.266, 55.320], ['Jumeirah - Beach Road', 25.213, 55.245],
     ['Al Barsha - Mall of the Emirates', 25.118, 55.200], ['JLT - Cluster D', 25.070, 55.142]];
   r.json({
-    pickups: spots.map(([addr, lat, lng], i) => ({ lat, lng, n: Math.round((60 - i * 6) * (1 + (seed % 3) * .2)),
+    pickups: spots.map(([addr, lat, lng], i) => ({ lat, lng, n: Math.max(1, Math.round(pick[i] * 0.31)),
       addr, avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2) })),
     dropoffs: spots.slice().reverse().map(([addr, lat, lng], i) => ({ lat: lat + .01, lng: lng + .012, n: 40 - i * 4, addr })),
     /* PLC (2026-11-16): each area says how its pickups were placed, and what
        the ladder could not place is a row named by its reason — never
        "(unparsed)". `placement` is the caption's totals over every pickup. */
-    areas: [...spots.map(([addr], i) => ({ area: addr.split(' - ')[0], n: Math.round(60 - i * 6),
+    areas: [...spots.map(([addr], i) => ({ area: addr.split(' - ')[0], n: pick[i],
       avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2),
-      by_basis: i === 0 ? { address: 49, address_name: 7, tracker: 4 }
-        : i === 3 ? { address: 38, tracker: 4 } : { address: Math.round(60 - i * 6) } })),
+      by_basis: i === 0 ? { address: pick[0] - 11, address_name: 7, tracker: 4 }
+        : i === 3 ? { address: pick[3] - 4, tracker: 4 } : { address: pick[i] } })),
     { area: null, reason: 'no_address+no_fix', unplaced: true, n: 5, avg_km: 9.4, avg_fare: 31.5,
       label: 'Not placed — no address, and no tracker fix within 5 minutes' }],
-    placement: { total: 317, placed: 312, tracker_window_min: 5,
-      by_basis: [{ basis: 'address', label: 'from the address', n: 297 },
+    placement: { total: N, placed: N - 5, tracker_window_min: 5,
+      by_basis: [{ basis: 'address', label: 'from the address', n: N - 20 },
         { basis: 'address_name', label: 'named from the address text', n: 7 },
         { basis: 'tracker', label: "placed by the car's tracker at the request time", n: 8 }],
       unplaced: [{ reason: 'no_address+no_fix', label: 'no address, and no tracker fix within 5 minutes', n: 5 }] },
     /* Drop-offs the same way, over completed bookings (PLC, 2026-11-16). */
-    dropoff_areas: [...spots.slice().reverse().map(([addr], i) => ({ area: addr.split(' - ')[0], n: Math.round(52 - i * 5),
+    dropoff_areas: [...spots.slice().reverse().map(([addr], i) => ({ area: addr.split(' - ')[0], n: drop[i],
       avg_km: +rnd(6, 22).toFixed(1), avg_fare: +rnd(22, 88).toFixed(2),
-      by_basis: i === 1 ? { address: 40, tracker: 7 } : { address: Math.round(52 - i * 5) } })),
+      by_basis: i === 1 ? { address: drop[1] - 7, tracker: 7 } : { address: drop[i] } })),
     { area: null, reason: 'no_address+no_fix', unplaced: true, n: 3, avg_km: 11.2, avg_fare: 36,
       label: 'Not placed — no address, and no tracker fix within 5 minutes' }],
-    dropoff_placement: { total: 264, placed: 261, tracker_window_min: 5,
-      by_basis: [{ basis: 'address', label: 'from the address', n: 254 },
+    dropoff_placement: { total: C, placed: C - 3, tracker_window_min: 5,
+      by_basis: [{ basis: 'address', label: 'from the address', n: C - 10 },
         { basis: 'tracker', label: "placed by the car's tracker at the drop-off time", n: 7 }],
       unplaced: [{ reason: 'no_address+no_fix', label: 'no address, and no tracker fix within 5 minutes', n: 3 }] },
     /* Waiting spots from the movement rollup (2026-11-24): minutes in the
@@ -2313,8 +2322,7 @@ app.get('/api/driver/territory', (req, r) => {
     /* One cluster on a map beside a table of 139 pickups across 25 areas is not
        a contradiction — most channels report no coordinate — but the page could
        not say so, and its "no positioned trips" note fired only at zero. */
-    coverage: { bookings: 420 - seed * 37, positioned: Math.round((420 - seed * 37) * 0.31),
-      addressed: Math.round((420 - seed * 37) * 0.62), positioned_pct: 31,
+    coverage: { bookings: N, positioned: Math.round(N * 0.31), addressed: Math.round(N * 0.62), positioned_pct: 31,
       unpositioned_platforms: ['uber'] },
   });
 });
@@ -2337,33 +2345,43 @@ app.get('/api/driver/movement', (req, r) => {
         km: +(12 + k * 2.5).toFixed(1), km_with_passenger: +(6 + k).toFixed(1), fixes: 40 + k * 8, days: 4 + (k % 3) });
     }
   });
-  const days = Array.from({ length: 10 }, (_, i) => {
-    const day = new Date(Date.UTC(2026, 10, 12 + i)).toISOString().slice(0, 10);
+  /* The driver's own worked days (they were ten fixed days of November beside
+     tabs that end today), and a tracker that went quiet three working days
+     ago: those days were worked and driven, and nobody measured them. */
+  const D = dailyFor(req.query.id);
+  const days = D.map((d, i) => {
+    const day = d.day;
+    if (i >= D.length - 3) {
+      return { day, plates: ['L46174'], sources: [], online_min: 540, ontrip_min: 240, seen_min: 0, unseen_online_min: 540, stopped_min: 0,
+        parked_quiet_min: 0, moving_empty_min: 0, moving_seat_unknown_min: 0, with_passenger_min: 0, wait_min: 0, parked_offline_min: 0, km: 0,
+        km_with_passenger: 0, fixes: 0, pickups: d.trips, pickups_placed: Math.max(0, d.trips - 1), dropoffs: d.completed, dropoffs_placed: d.completed,
+        absent: 'the tracker reported no position in their hours', partial: i === D.length - 1, failed: false };
+    }
     return { day, plates: ['L46174'], sources: ['cabman'], online_min: 540 + i * 10, ontrip_min: 240, seen_min: 500 + i * 8,
       unseen_online_min: 40 + (i % 3) * 10, stopped_min: 260, parked_quiet_min: i % 2 ? 66 : 0, moving_empty_min: 120,
       moving_seat_unknown_min: 10, with_passenger_min: 210, wait_min: 150 + seed * 3, parked_offline_min: 40,
-      km: 210 + i * 4, km_with_passenger: 120 + i * 2, fixes: 1400, pickups: 14, pickups_placed: 12, dropoffs: 14, dropoffs_placed: 13,
-      absent: null, partial: i === 9, failed: false };
+      km: +(d.km * 1.6).toFixed(1), km_with_passenger: d.km, fixes: 1400, pickups: d.trips, pickups_placed: Math.max(0, d.trips - 1), dropoffs: d.completed, dropoffs_placed: d.completed,
+      absent: null, partial: false, failed: false };
   });
   const sum = (k) => days.reduce((a, d) => a + d[k], 0);
   const points = [];
   places.slice(0, 6).forEach(([, lat, lng], i) => {
     for (let k = 0; k < 8 - i; k += 1) {
       points.push({ kind: 'pickup', platform: 'uber', lat: +(lat + k * 0.002).toFixed(5), lng: +(lng - k * 0.002).toFixed(5),
-        basis: k % 4 ? 'uber_stage' : 'seat', gap_s: k % 4 ? 20 + k * 10 : null, at: `2026-11-1${k % 9}T0${k % 9}:15:00Z`, day: days[k % 10].day });
+        basis: k % 4 ? 'uber_stage' : 'seat', gap_s: k % 4 ? 20 + k * 10 : null, at: `${days[k % days.length].day}T0${k % 9}:15:00Z`, day: days[k % days.length].day });
       points.push({ kind: 'dropoff', platform: k % 3 ? 'uber' : 'hotel', lat: +(lat + 0.01 + k * 0.002).toFixed(5), lng: +(lng + 0.012).toFixed(5),
-        basis: k % 3 ? 'uber_stage' : 'booking', gap_s: k % 3 ? 35 : null, at: null, day: days[k % 10].day });
+        basis: k % 3 ? 'uber_stage' : 'booking', gap_s: k % 3 ? 35 : null, at: null, day: days[k % days.length].day });
     }
   });
   r.json({
-    coverage: { from: req.query.from || '2026-11-12', to: req.query.to || '2026-11-21', floor: '2026-08-21', built_from: '2026-09-01',
-      built_to: '2026-11-21', built_at: '2026-11-21T10:47:00Z', days_in_window: 10, days_before_floor: 0, days_not_built: 0, days_after_today: 0, absent: null },
+    coverage: { from: req.query.from || dayISO(DAYS), to: req.query.to || dayISO(0), floor: '2026-08-21', built_from: '2026-09-01',
+      built_to: dayISO(0), built_at: new Date().toISOString(), days_in_window: DAYS + 1, days_before_floor: 0, days_not_built: 0, days_after_today: 0, absent: null },
     totals: Object.fromEntries(['online_min', 'ontrip_min', 'seen_min', 'unseen_online_min', 'stopped_min', 'parked_quiet_min',
       'moving_empty_min', 'moving_seat_unknown_min', 'with_passenger_min', 'wait_min', 'parked_offline_min', 'fixes', 'pickups',
       'pickups_placed', 'dropoffs', 'dropoffs_placed'].map((k) => [k, sum(k)])
-      .concat([['km', Math.round(sum('km') * 10) / 10], ['km_with_passenger', Math.round(sum('km_with_passenger') * 10) / 10], ['days', 10], ['days_moving', 10], ['days_failed', 0]])),
-    points_summary: { pickups: 140, pickups_placed: 120, pickups_by: { uber_stage: 90, seat: 30 },
-      dropoffs: 140, dropoffs_placed: 130, dropoffs_by: { uber_stage: 87, booking: 43 } },
+      .concat([['km', Math.round(sum('km') * 10) / 10], ['km_with_passenger', Math.round(sum('km_with_passenger') * 10) / 10], ['days', days.length], ['days_moving', days.filter((d) => d.fixes).length], ['days_failed', 0]])),
+    points_summary: { pickups: sum('pickups'), pickups_placed: sum('pickups_placed'), pickups_by: { uber_stage: 90, seat: 30 },
+      dropoffs: sum('dropoffs'), dropoffs_placed: sum('dropoffs_placed'), dropoffs_by: { uber_stage: 87, booking: 43 } },
     cells,
     areas: places.map(([area], i) => ({ area, stopped_min: 900 - i * 120, wait_min: 700 - i * 100, stopped_ontrip_min: 40, parked_offline_min: 160 - i * 20,
       moving_empty_min: 200, moving_seat_unknown_min: 20,
@@ -2381,8 +2399,10 @@ app.get('/api/driver/movement/track', (req, r) => {
   const P = [['Dubai International Airport', 25.2532, 55.3657], ['Al Garhoud', 25.2410, 55.3480], ['Deira', 25.2660, 55.3200],
     ['Business Bay', 25.1850, 55.2710], ['Downtown Dubai', 25.1960, 55.2760], ['Dubai Marina', 25.0780, 55.1390]];
   const days = []; const stops = []; const drives = []; const routes = [];
+  const worked = dailyFor(req.query.id).map((d) => d.day);
+  const read = worked.slice(0, -3).slice(-7), quiet = worked.slice(-3); // the tracker went quiet three working days ago
   for (let i = 0; i < 7; i += 1) {
-    const day = new Date(Date.UTC(2026, 10, 15 + i)).toISOString().slice(0, 10);
+    const day = read[i];
     let m = 420 + i * 5; let seq = 0; let kmDay = 0; let stopped = 0;
     const order = [0, 1, 3, 4, 2, 0].map((k) => P[(k + i) % P.length]);
     order.forEach(([area, lat, lng], k) => {
@@ -2406,11 +2426,17 @@ app.get('/api/driver/movement/track', (req, r) => {
       }
     });
     days.push({ day, stops: order.length, drives: order.length - 1, silences: i === 3 ? 1 : 0, km: +kmDay.toFixed(1), stopped_min: stopped,
-      first_min: 420 + i * 5, last_min: m, plates: ['L46174'] });
+      first_min: 420 + i * 5, last_min: m, plates: ['L46174'], pieces: order.length - 1 });
   }
+  quiet.forEach((day) => days.push({ day, stops: 0, drives: 0, silences: 0, km: 0, stopped_min: 0, first_min: null, last_min: null, plates: ['L46174'], pieces: 0,
+    absent: 'the tracker reported no position in their hours' }));
   const parking = P.map(([area, lat, lng], k) => ({ lat, lng, area, visits: 7 - k, days: 7 - k, first_day: days[0].day, last_day: days[6].day,
     minutes: 420 - k * 50, wait_min: 300 - k * 40, ontrip_min: 20, offline_min: 100 - k * 10, nights: k === 5 ? 3 : 0,
     usual_from_min: 420 + k * 60, usual_to_min: 470 + k * 60, inferred_visits: k === 0 ? 3 : 0 }));
+  /* A second spot in one area, 400 metres from the first: the table is by
+     area, and an area with two spots is one row. */
+  parking.push({ ...parking[1], lat: 25.2446, lng: 55.3505, visits: 2, days: 2, minutes: 95, wait_min: 40, ontrip_min: 5, offline_min: 50, nights: 0,
+    usual_from_min: 780, usual_to_min: 825, inferred_visits: 0 });
   r.json({ from: req.query.from || days[0].day, to: req.query.to || days[6].day, absent: null, days, stops, drives, parking, routes,
     fixes_read: 980, fixes_capped: false,
     basis: 'The path is the tracker’s own fixes inside the hours the car was the driver’s, one tracker per car.' });

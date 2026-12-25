@@ -207,7 +207,7 @@ function drawNight(out, body) {
     has('unknown') && 'Not known: the tracker was silent for most of the night, or the car moved while it was.',
     has('moving') && 'On the move: it drove, or stood in more than one place, for most of the night.',
     has('no_tracker') && 'No tracker: none has ever reported this car.',
-    has('parked') && 'Unnamed ground: parked where the fleet has never driven near, so the place has no name.',
+    has('parked') && 'Unnamed area: parked where the fleet has never driven near, so the place has no name.',
   ].filter(Boolean);
   if (legend.length) out.append(keep(el('p', 'cap ovn-legend', esc(legend.join(' ')))));
   if (off.length) {
