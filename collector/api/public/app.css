@@ -2339,6 +2339,9 @@ a.insight-row:hover{border-color:var(--accent)}
    The sticky heading marks the top; this marks the other edge. */
 .panel .tscroll{border:none;border-radius:0;box-shadow:none}
 .panel .tscroll.tall{border-bottom:1px solid var(--rule)}
+/* The total of a search stays in sight while its hundred rows scroll (#trips). */
+[data-panel="trips-list"] .tscroll tfoot td{position:sticky;bottom:0;z-index:1;background:var(--surface);white-space:nowrap}
+[data-panel="trips-list"] .tscroll tfoot td:first-child{z-index:3}
 .tblock{min-width:0}
 .tblock > .tsbox{position:relative;min-width:0}
 .tblock > .tsbox > .tscroll{margin-bottom:0}

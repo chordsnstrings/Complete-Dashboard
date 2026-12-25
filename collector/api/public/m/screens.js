@@ -44,6 +44,8 @@ import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../target
 import { GREY } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
+import { T } from '../terms.js';
+import { outcomeWord } from '../bookingwords.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 
 export const TABS = [
@@ -1437,15 +1439,16 @@ async function tripsScreen(deck, ctx) {
     host.append(secHead('00', 'At a glance', WINDOW_NOTE()));
 
     lede(host, {
-      claim: `${fmt(d.total)} ${kind === 'telematics' ? 'telematics journeys' : 'bookings'}`
+      claim: `${fmt(d.total)} ${kind === 'telematics' ? 'tracker journeys' : kind === 'all' ? 'bookings and tracker journeys' : 'bookings'}`
         + (term ? ` matching “${term}”` : ''),
-      sub: kind === 'bookings'
-        ? 'Newest first. The telematics journeys behind them are the same cars, counted again.'
-        : kind === 'telematics' ? 'What the trackers saw. These are movement, not work.'
-          : 'Bookings and tracker journeys together.',
+      /* The total of the search, as on the desktop's last row: "how much did
+         this car take" is asked standing next to the car. */
+      sub: kind === 'telematics' ? 'What the trackers saw: cars moving, not bookings.'
+        : d.total && d.completed != null ? `${fmt(d.completed)} became trips${d.revenue != null ? `; ${T.GROSS_REVENUE} ${money(d.revenue)}` : ''}. Newest first.`
+          : 'Newest first.',
     });
     if (!d.rows.length) {
-      empty(host, term ? 'Nothing matches that' : 'No trip in this window',
+      empty(host, term ? 'Nothing matches that' : 'No booking in these dates',
         term ? 'Try a plate, part of a name, or a community.' : '');
       return;
     }
@@ -1456,7 +1459,10 @@ async function tripsScreen(deck, ctx) {
        every card an ellipsis three words in. */
     const tripRows = rows(host, d.rows.map((r) => row({
       title: r.driver_name || r.driver_ext_id || 'Unnamed driver',
-      sub: (r.has_fare ? `${money(r.price, r.currency || 'AED')} · ` : '')
+      /* How it ended, first and in words: "cancelled" alone did not say by
+         whom, and an offer a Bolt driver did not take is not a cancellation. */
+      sub: (r.outcome === 'not_completed' ? `${outcomeWord(r.status, r.outcome)} · ` : '')
+        + (r.has_fare ? `${money(r.price, r.currency || 'AED')} · ` : '')
         + `${r.plate || 'no vehicle'} · ${AREA(r.pickup_addr) || '—'} → ${AREA(r.dropoff_addr) || '—'}`,
       /* Was a local `clock` helper: ui.js's options object copied a fifth
          time with 'Asia/Dubai' written out by hand. It was CORRECT — the one
@@ -1464,8 +1470,7 @@ async function tripsScreen(deck, ctx) {
          from the constant that decides it, and timeStr is the same formatter
          (2-digit, h23, timeZone: TZ) the other three now go through. */
       value: timeStr(r.requested_at),
-      note: `${dayStr(r.requested_at)} · ${sourceLabel(r.platform)}`
-        + (r.outcome === 'not_completed' ? ' · cancelled' : ''),
+      note: `${dayStr(r.requested_at)} · ${sourceLabel(r.platform)}`,
       tone: r.outcome === 'not_completed' ? 'critical' : null,
       to: r.plate ? href('vehicle', r.plate) : (r.driver_ext_id ? href('driver', r.driver_ext_id) : null),
     })));
@@ -1487,10 +1492,13 @@ async function tripsScreen(deck, ctx) {
     mk('Older ›', d.truncated, offset + 40);
     host.append(nav);
     host.append(el('p', 'm-cap',
-      `${fmt(d.offset + 1)}–${fmt(d.offset + d.shown)} of ${fmt(d.total)}`
-      + (kind !== 'telematics' && d.priced < d.shown
-        ? ` · ${fmt(d.shown - d.priced)} of these carry no fare, because the channel publishes none`
-        : '')));
+      `${fmt(d.offset + 1)}–${fmt(d.offset + d.shown)} of ${fmt(d.total)}`));
+    /* Counted over the rows on this screen. It took the window's count of
+       fares from the page's count of rows, two different sets, and gave "the
+       channel publishes none" as the reason, which is not true of any channel:
+       Uber sends its fares hours after the trip. */
+    const waiting = d.rows.filter((r) => !r.has_fare && r.outcome === 'completed' && r.platform === 'uber').length;
+    if (waiting) host.append(el('p', 'm-cap', `${fmt(waiting)} of these ${waiting === 1 ? 'trips waits' : 'trips wait'} for a fare: Uber sends it hours after the trip.`));
   }
   await draw();
 }

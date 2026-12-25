@@ -6110,8 +6110,11 @@ app.get('/api/drivers/leaderboard', (_, r) => r.json({
     completion_pct: 96 - i })) }));
 app.get('/api/mix/detail', (req, r) => {
   if (req.query.by === 'payment') {
+    /* 1,881 in the groups and 162 with no payment type: 2,043, /api/kpis's own
+       bookings. It said 402 and 'fms'; the route counts bookings only, and its
+       parts add up to its total. */
     return r.json({ dimension: 'payment', per_platform: false, total_trips: 2043,
-      unlabelled_trips: 402, unlabelled_platforms: ['fms'],
+      unlabelled_trips: 162, unlabelled_priced_n: 0, unlabelled_revenue: null, unlabelled_platforms: ['uber'],
       groups: [
         { platform: null, label: 'braintree', n: 620, revenue: null, priced_n: 0 },
         { platform: null, label: 'apple_pay', n: 402, revenue: null, priced_n: 0 },
@@ -6673,14 +6676,18 @@ app.get('/api/trips/list', (req, r) => {
       pickup_addr: `Shop ${i} - ${AREAS[i % 5]} - Dubai - UAE`,
       dropoff_addr: `Villa ${i} - ${AREAS[(i + 2) % 5]} - Dubai - UAE`,
       distance_km: Math.round((4 + (i % 23)) * 10) / 10,
-      duration_s: 900 + (i % 40) * 30,
-      status: booking ? (i % 9 === 4 ? 'rider_cancelled' : 'completed') : 'completed',
-      outcome: booking && i % 9 === 4 ? 'not_completed' : 'completed',
-      product: hotel ? 'pick_and_drop' : 'UberX',
-      payment_type: hotel ? 'on_account' : 'card',
+      /* No channel sends a ride's duration: null on every production booking. */
+      duration_s: null,
+      /* The codes the providers send, not the words a page makes of them: the
+         mock said "card" and "on_account", which no provider writes, so a page
+         printing "braintree" and "driver_did_not_respond" passed on it. */
+      status: !booking ? 'completed' : i === 1 ? 'started' : i % 9 === 4 ? (i % 2 ? 'driver_cancelled' : 'rider_cancelled') : 'completed',
+      outcome: !booking ? null : i === 1 ? 'other' : i % 9 === 4 ? 'not_completed' : 'completed',
+      product: !booking ? null : hotel ? 'pick_and_drop' : 'UberX',
+      payment_type: !booking ? null : hotel ? (i % 55 === 0 ? 'foc-complimentary' : 'room-charge') : ['braintree', 'offline', 'cash', 'apple_pay'][i % 4],
       price: hotel ? 60 + (i % 90) : null,
       currency: 'AED',
-      has_fare: hotel,
+      has_fare: hotel && i % 55 !== 0,
       is_booking: booking,
       /* Whether the provider's own payments record shows money against this
          trip. A cancellation carrying one WAS billed and must never be
@@ -6707,8 +6714,8 @@ app.get('/api/trips/list', (req, r) => {
     rows: page, total: rows.length, shown: page.length, offset, limit,
     truncated: offset + page.length < rows.length,
     window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
-    /* THREE reasons a fare cell is empty, and they are not the same fact: a
-       cancellation with no payments record charged nothing and never will; a
+    /* The reasons a fare cell is empty, and they are not the same fact: a
+       cancellation with no payments record charged nothing; a
        cancellation the provider DID bill for is money we have not recovered
        yet; and a completed ride without one is a week the payments walk has
        not reached, or a ride given away.
@@ -6718,18 +6725,23 @@ app.get('/api/trips/list', (req, r) => {
        the window, and so did this fixture, which is how a fixture stops being
        able to catch anything. */
     completed: rows.filter((r) => r.outcome === 'completed').length,
-    unpriced_cancelled: rows.filter((r) => !r.has_fare && r.outcome !== 'completed'
+    unpriced_cancelled: rows.filter((r) => !r.has_fare && r.outcome === 'not_completed'
       && !r.charged_off_trip).length,
-    unpriced_but_charged: rows.filter((r) => !r.has_fare && r.outcome !== 'completed'
+    unpriced_but_charged: rows.filter((r) => !r.has_fare && r.outcome === 'not_completed'
       && r.charged_off_trip).length,
     unpriced_completed: rows.filter((r) => !r.has_fare && r.outcome === 'completed').length,
+    unpriced_complimentary: rows.filter((r) => !r.has_fare && r.outcome === 'completed'
+      && r.payment_type === 'foc-complimentary').length,
+    unpriced_open: rows.filter((r) => !r.has_fare && !['completed', 'not_completed'].includes(r.outcome)).length,
     derived_fares: rows.filter((r) => r.fare_derived).length,
     priced: rows.filter((x) => x.has_fare).length,
-    note: 'One row per booking. A price appears only where the channel publishes one. '
-      + 'A cancelled ride with no payments record charged nothing and never will. '
-      + 'A cancelled ride the provider DID bill for shows here as unpriced_but_charged — the fare '
-      + 'column is not populated on a cancellation fee, so its value is recovered from the earnings '
-      + 'and the service fee on the same row and flagged fare_derived.',
+    /* The totals of the search, as the server sends them since 2026-12-25. */
+    revenue: rows.some((x) => x.has_fare) ? +rows.filter((x) => x.has_fare).reduce((s, x) => s + x.price, 0).toFixed(2) : null,
+    km: +rows.reduce((s, x) => s + (x.distance_km || 0), 0).toFixed(1),
+    km_n: rows.filter((x) => x.distance_km != null).length,
+    notes: ['\u2014 means there is no fare. Uber sends its fares hours after the trip, in a separate payments report.',
+      'A cancelled booking that has a fare was charged a cancellation fee.',
+      'A complimentary ride has no fare, because nobody paid for it.'],
   });
 });
 

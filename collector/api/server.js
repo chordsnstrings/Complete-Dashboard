@@ -1340,7 +1340,16 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     q(`SELECT count(*)::int n,
               count(*) FILTER (WHERE has_fare)::int priced,
               count(*) FILTER (WHERE outcome = 'completed')::int completed,
-              count(*) FILTER (WHERE NOT has_fare AND outcome <> 'completed'
+              /* THE TOTALS OF WHAT WAS SEARCHED FOR (audit 2026-12-25, trips
+                 5). A search for a driver or a car answered a list and no
+                 total, so "how much did this car take" meant adding a
+                 hundred rows by hand. Money and distance by the same two
+                 rules every other page uses (has_fare, has_distance), so the
+                 unsearched list ties to /api/kpis. */
+              sum(price) FILTER (WHERE has_fare)::float AS revenue,
+              sum(distance_km) FILTER (WHERE has_distance)::float AS km,
+              count(*) FILTER (WHERE has_distance)::int km_n,
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'not_completed'
                                  AND NOT (raw ? 'uber_payments'
                                    AND coalesce((raw->'uber_payments'->>'earnings')::numeric,0) <> 0)
                               )::int unpriced_cancelled,
@@ -1350,11 +1359,22 @@ app.get('/api/trips/list', wrap(async (req, res) => {
                  8 in the trailing thirty days and 27 in May 2026 alone, worth
                  AED 15.00 to AED 90.00 each. They were counted as "cancelled
                  and charged nothing" and the note below said so in words. */
-              count(*) FILTER (WHERE NOT has_fare AND outcome <> 'completed'
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'not_completed'
                                  AND raw ? 'uber_payments'
                                  AND coalesce((raw->'uber_payments'->>'earnings')::numeric,0) <> 0
                               )::int unpriced_but_charged,
               count(*) FILTER (WHERE NOT has_fare AND outcome = 'completed')::int unpriced_completed,
+              /* Two groups that were counted under somebody else's name
+                 (2026-12-25). A free ride is completed and will never have a
+                 fare: 6 of the 7 bookings the page called "completed, fare
+                 not filed yet" were the hotel's complimentary rides. And a
+                 trip still under way, or a split fare, was "cancelled, never
+                 charged" because the test was "anything but completed". */
+              count(*) FILTER (WHERE NOT has_fare AND outcome = 'completed'
+                                 AND lower(coalesce(payment_type, '')) IN ('foc-complimentary', 'foc', 'complimentary')
+                              )::int unpriced_complimentary,
+              count(*) FILTER (WHERE NOT has_fare
+                                 AND coalesce(outcome, '') NOT IN ('completed', 'not_completed'))::int unpriced_open,
               count(*) FILTER (WHERE (raw->'uber_payments'->>'fare_derived')::bool)::int derived_fares
          FROM trip_norm WHERE ${where}`, args),
   ]);
@@ -1382,7 +1402,12 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     unpriced_cancelled: t?.unpriced_cancelled ?? 0,
     unpriced_but_charged: t?.unpriced_but_charged ?? 0,
     unpriced_completed: t?.unpriced_completed ?? 0,
+    unpriced_complimentary: t?.unpriced_complimentary ?? 0,
+    unpriced_open: t?.unpriced_open ?? 0,
     derived_fares: t?.derived_fares ?? 0,
+    revenue: t?.revenue == null ? null : +Number(t.revenue).toFixed(2),
+    km: t?.km == null ? null : +Number(t.km).toFixed(1),
+    km_n: t?.km_n ?? 0,
     /* THREE REASONS, NOT TWO, AND THE THIRD IS THE ONE THAT WAS A LIE.
        ─────────────────────────────────────────────────────────────────────
        This note asserted that a cancelled ride with no fare "charged nothing
@@ -1398,14 +1423,17 @@ app.get('/api/trips/list', wrap(async (req, res) => {
        fix that fills those fares in (src/sources/uber.js deriveFare) means the
        count should fall to zero as each week is re-walked. While it is not
        zero, the number is published rather than the reassurance. */
-    note: 'One row per booking. A price appears only where the channel publishes one. '
-      + 'A cancelled ride with no payments record charged nothing and never will. '
-      + 'A cancelled ride the provider DID bill for shows here as unpriced_but_charged — the fare '
-      + 'column is not populated on a cancellation fee, so its value is recovered from the earnings '
-      + 'and the service fee on the same row and flagged fare_derived. '
-      + 'A completed ride with no fare is either a week the provider’s separate payments report has '
-      + 'not been collected for yet — Uber files its fares there rather than on the trip — or a ride '
-      + 'given away, which carries a price the has_fare rule excludes.',
+    /* In a reader's words since 2026-12-25 (the audit, trips 1): it said
+       "unpriced_but_charged", "fare_derived" and "the has_fare rule" on the
+       screen. The page prints these lines one under the other; the reason for
+       ONE row is on that row's own cell. Not "Uber's weekly report": the
+       report covers a week, and it is read every hour (src/run.js
+       fareRefresh), so a fare is hours behind its trip and not days. */
+    notes: [
+      '\u2014 means there is no fare. Uber sends its fares hours after the trip, in a separate payments report.',
+      'A cancelled booking that has a fare was charged a cancellation fee.',
+      'A complimentary ride has no fare, because nobody paid for it.',
+    ],
   });
 }));
 
@@ -1804,6 +1832,11 @@ app.get('/api/mix/detail', wrap(async (req, res) => {
     per_platform: dim.per_platform,
     total_trips: total,
     unlabelled_trips: unlabelled.reduce((a, r) => a + r.n, 0),
+    /* What they earned, so that a table of the groups with one row for these
+       ties to Gross Revenue (the audit, trips 6: the counts were two short). */
+    unlabelled_priced_n: unlabelled.reduce((a, r) => a + r.priced_n, 0),
+    unlabelled_revenue: unlabelled.some((r) => r.priced_n)
+      ? +unlabelled.reduce((a, r) => a + (+r.revenue || 0), 0).toFixed(2) : null,
     unlabelled_platforms: [...new Set(unlabelled.map((r) => r.platform))],
     groups: labelled.map((r) => ({
       platform: r.platform, label: r.label, n: r.n,

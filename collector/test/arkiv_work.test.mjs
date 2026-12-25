@@ -136,25 +136,39 @@ if (want('trips')) {
     const { ctx, page, answer } = await open('arkiv', 'trips');
     const s = await shape(page);
     const L = answer('/api/trips/list'), K = answer('/api/kpis');
-    check('00 leads, the table directly under it (the plan\'s departure: operators come to find a job), then the charts and †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings', 'Whether the booking carries a price', 'How the fare settles',
-        'Every booking, a day at a time', 'How much of a day gets cancelled', '† What this page does not know']), JSON.stringify(s.heads));
-    check('Carrying a fare is the hero, the list answer\'s window count', s.hero === 'Carrying a fare' && s.values['Carrying a fare'] === (+L.priced).toLocaleString('en-US'), JSON.stringify(s.values));
-    check('Bookings, Completed and Cancelled are /api/kpis\'s, the cancellations split by who',
-      s.values.Bookings === (+K.trips).toLocaleString('en-US') && s.values.Completed === `${(+K.completion_pct).toFixed(1)}%`
-      && s.subs.Cancelled.includes(`${(+K.cancelled_by_rider).toLocaleString('en-US')} by the rider`), JSON.stringify([s.values, s.subs.Cancelled]));
-    check('Mean fare is the kpis mean over priced bookings', s.values['Mean fare'] === aed(K.avg_fare), s.values['Mean fare']);
-    check('how long a ride took is ABSENT with the true reason', /request to end is not ride time/.test(s.na['How long a ride took'] || ''), JSON.stringify(s.na));
-    const t = await page.evaluate(() => ({ th: [...document.querySelectorAll('[data-panel="trips-list"] thead th')].map((x) => x.textContent.trim()),
-      links: [...document.querySelectorAll('[data-panel="trips-list"] tbody a[href^="#trip/"]')].length,
-      toned: document.querySelectorAll('[data-panel="trips-list"] .tag.ok, [data-panel="trips-list"] .tag.bad').length }));
+    const f0 = (v) => (+v).toLocaleString('en-US');
+    /* Rewritten 2026-12-25 with the page (the audit, trips 0 to 11): it leads
+       with the bookings and the money, not with a count of fares. Proved by
+       taking the Bolt offers out of trips.js cancelledBy: the parts fail. */
+    check('00 leads, the table directly under it (the plan\'s departure: operators come to find a job), then who ended them, the fares, the money, the days and †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings, newest first', 'Cancellations, by who ended the booking', 'Fare status',
+        'Gross Revenue by payment method, and where that money sits', 'Bookings by day', 'Cancellation Rate % by day', '† What this page does not know']), JSON.stringify(s.heads));
+    check('Bookings is the hero, and it, Trips Completed, the rate and the money are /api/kpis\'s', s.hero === 'Bookings' && s.values.Bookings === f0(K.trips)
+      && s.values['Trips Completed'] === f0(K.completed_trips) && s.values['Cancellation Rate'] === `${(+K.cancel_pct).toFixed(1)}%`
+      && s.values['Gross Revenue'] === aed(K.revenue) && s.values['Revenue per Trip'] === aed(K.avg_fare), JSON.stringify(s.values));
+    check('drivers and cars are two figures, each with what "active" means', s.values['Active Drivers'] === f0(K.drivers) && s.values['Active Cars'] === f0(K.vehicles)
+      && /in these dates/.test(s.subs['Active Drivers']), JSON.stringify(s.subs));
+    check('the count of fares is still here, from the list\'s own answer', s.values['Bookings with a fare'] === f0(L.priced), s.values['Bookings with a fare']);
+    check('how long a ride took is ABSENT with the true reason', /no channel sends it/.test(s.na['Ride duration'] || ''), JSON.stringify(s.na));
+    const t = await page.evaluate(() => { const rows = (k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.cells].map((c) => c.innerText.trim()));
+      return { th: [...document.querySelectorAll('[data-panel="trips-list"] thead th')].map((x) => x.textContent.trim()),
+        links: [...document.querySelectorAll('[data-panel="trips-list"] tbody a[href^="#trip/"]')].length,
+        toned: document.querySelectorAll('[data-panel="trips-list"] .tag.ok, [data-panel="trips-list"] .tag.bad').length,
+        ended: rows('trips-ended'), endedTotal: document.querySelector('[data-panel="trips-ended"] tfoot')?.innerText.replace(/\s+/g, ' ') || '',
+        fare: rows('trips-price') }; });
     const bookable = L.rows.filter((r) => r.external_id && r.is_booking !== false).length;
-    check('the nine columns kept, Tier, Payment and a link to the booking page added on every booking row',
-      ['When', 'Channel', 'Driver', 'Vehicle', 'From', 'To', 'Km', 'Outcome', 'Fare', 'Tier', 'Payment', 'Booking'].every((h) => t.th.includes(h))
-      && t.links === bookable, JSON.stringify(t));
+    check('every column kept, the fleet in its own, and the booking page behind every booking row',
+      ['When', 'Channel', 'Fleet', 'Driver', 'Car', 'From', 'To', 'Km', 'Outcome', 'Fare (gross)', 'Car type', 'Paid by'].every((h) => t.th.includes(h))
+      && t.links === bookable, JSON.stringify(t.th));
     check('outcome tags lose their green/red fills', t.toned === 0, String(t.toned));
-    const ab = s.abs.find((a) => a.label === 'How long a ride took');
-    check('† ride time counts the rows with no duration', ab?.none && /duration_s is empty/.test(ab.why), JSON.stringify(ab));
+    const n = (x) => Number(String(x).replace(/,/g, ''));
+    check('the ways a booking was cancelled add up to the total beside them, Bolt\'s untaken offers included',
+      t.ended.reduce((a, r) => a + n(r[1]), 0) === +K.cancelled_trips && t.ended.some((r) => /Offer not taken/.test(r[0]) && n(r[1]) === +K.declined_offers)
+      && t.endedTotal.includes(f0(K.cancelled_trips)), JSON.stringify([t.ended, t.endedTotal]));
+    check('the fare status adds up to the bookings, and a part of a part is indented and left out of the sum',
+      t.fare.filter((r) => !/^of which/.test(r[0])).reduce((a, r) => a + n(r[1]), 0) === +L.total && t.fare.some((r) => /^of which taken from the driver statement/.test(r[0]) && r[2] === ''), JSON.stringify(t.fare));
+    const ab = s.abs.find((a) => a.label === 'Ride duration');
+    check('† ride time says why it is missing, with no database word in it', ab?.none && /No channel sends it/.test(ab.why) && !/duration_s/.test(ab.why), JSON.stringify(ab));
     /* The search still narrows the table and says so beside it. */
     await page.fill('[data-panel="trips-list"] input[type=search]', 'zzzz-no-such-thing');
     await page.waitForTimeout(1500);

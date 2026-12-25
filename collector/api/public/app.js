@@ -426,7 +426,7 @@ const VIEWS = [
   /* The record itself, browsable. Every other page here aggregates it; this
      one lists it, which is what an operator wants when they remember a job
      and not a statistic. */
-  { id: 'trips', label: 'Every booking', ic: '≣', sec: 'Operations', sub: 'One row per booking, searchable' },
+  { id: 'trips', label: 'Every booking', ic: '≣', sec: 'Operations', sub: 'One row per booking, completed or not, newest first' },
   { id: 'platforms', label: 'Platforms', ic: '◨', sec: 'Operations', sub: 'Uber, Bolt, Yango and the hotel channel side by side: bookings, money, completion and offers accepted' },
   { id: 'demand', label: 'When bookings come in', ic: '◷', sec: 'Operations', sub: 'When trips happen, by day, hour and weekday' },
   /* The other half of the market, and the only page in the product that

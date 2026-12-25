@@ -4788,6 +4788,7 @@
    {
     "class": "REV",
     "paths": [
+     "unlabelled_revenue",
      "groups[].revenue",
      "groups[].revenue_per_trip",
      "groups[].revenue_per_km"
@@ -7609,13 +7610,15 @@
    {
     "class": "REV",
     "paths": [
-     "rows[].price"
+     "rows[].price",
+     "revenue"
     ]
    },
    {
     "class": "EARN",
     "paths": [
-     "rows[].price"
+     "rows[].price",
+     "revenue"
     ]
    }
   ],
@@ -7632,7 +7635,7 @@
     "VEH"
    ]
   },
-  "notes": "api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
+  "notes": "revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
  },
  {
   "method": "GET",

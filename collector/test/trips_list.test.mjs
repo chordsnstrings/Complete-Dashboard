@@ -20,7 +20,19 @@
    make the browser half of this file pass only while "today" happened to sit
    inside the seeded month; the front end has no way to be told a window other
    than the one a reader could pick, so the data is placed where a reader's
-   own picks will find it. */
+   own picks will find it.
+
+   Rebuilt 2026-12-25 with the page (the audit, trips 0 to 11). Taken out to
+   prove the new checks, one at a time and put back:
+     · `revenue`/`km` without the search in their WHERE (sum over the window)
+       → "the total is the search's" fails;
+     · unpriced_complimentary returned as 0 → "a free ride is not a fare on its
+       way" and the page's own count fail;
+     · unpriced_cancelled back to "anything but completed" → "a trip still
+       under way is not a cancellation" fails;
+     · LINE_OF without 'braintree' → the payment table's rows fail;
+     · the unlabelled bookings left out of payLines → "the payment table is
+       every booking" fails. */
 import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { applySchema } from './schema.mjs';
@@ -109,7 +121,9 @@ check('carries the channel on the row', base.rows.every((r) => !!r.platform));
 check('carries the fleet on the row', base.rows.every((r) => !!r.fleet_id));
 check('says how many of THIS page carry a fare', base.priced === base.rows.filter((r) => r.has_fare).length,
   `priced ${base.priced}`);
-check('explains the empty fare column once', /no fare column|publishes one/i.test(base.note || ''));
+check('explains an empty fare in a reader\u2019s words, one line each', Array.isArray(base.notes) && base.notes.length === 3
+  && base.notes.every((x) => x.length < 120 && !/_|has_fare|column/.test(x)), JSON.stringify(base.notes));
+check('…and does not call the wait a week: the payments are read every hour', /hours after the trip/.test(base.notes[0]) && !/weekly/i.test(base.notes.join(' ')));
 check('echoes the window it answered for',
   base.window?.from === OLD_FROM && base.window?.to === OLD_TO, JSON.stringify(base.window));
 
@@ -160,6 +174,14 @@ check('a search that matches nothing says so, and does not fall back to everythi
 check('search still respects the window and the kind',
   (await list('&q=deira')).total === 40, String((await list('&q=deira')).total));
 
+/* The total under the table is the total of what was searched for, over every
+   page of it. Ten hotel rides at AED 150 in the counted window, 10 km each. */
+check('the total is the search\u2019s own: the money and the distance of everything it matches', byName.revenue === 1500 && byName.km === 100
+  && byName.completed === 10, JSON.stringify([byName.revenue, byName.km, byName.completed]));
+check('\u2026and not of the page it returned', (await list('&q=hotel hand&limit=2')).revenue === 1500);
+check('a search with no fare in it has no total, which is not AED 0', (await list('&q=u1&limit=2')).revenue === null || (await list('&q=L1')).revenue === null,
+  String((await list('&q=L1')).revenue));
+
 console.log('\noutcome and channel');
 check('completed excludes the cancellations', (await list('&outcome=completed')).total === 40,
   String((await list('&outcome=completed')).total));
@@ -206,9 +228,10 @@ const fmtNum = (v) => Number(v).toLocaleString('en-US');
 const read = () => page.evaluate(() => ({
   tiles: [...document.querySelectorAll('#view .kpi')].map((k) => k.innerText.replace(/\n/g, ' | ')),
   hero: document.querySelector('#view .cband .kpi.is-hero')?.innerText.replace(/\n/g, ' | ') || '',
+  foot: document.querySelector('#view [data-panel="trips-list"] tfoot')?.innerText.replace(/\s+/g, ' ') || '',
   count: document.querySelector('#view .trips-count')?.textContent || '',
-  rows: document.querySelectorAll('#view table tbody tr').length,
-  channels: [...new Set([...document.querySelectorAll('#view table tbody tr')]
+  rows: document.querySelectorAll('#view [data-panel="trips-list"] tbody tr').length,
+  channels: [...new Set([...document.querySelectorAll('#view [data-panel="trips-list"] tbody tr')]
     .map((r) => (r.children[1]?.innerText || '').split('·')[0].trim()))],
   text: document.querySelector('#view').innerText,
 }));
@@ -217,17 +240,18 @@ check('the page rendered without throwing', errs.length === 0, errs.join(' | '))
 check('the route has more than one page to give', api.truncated === true && api.total > 100, `total ${api.total}`);
 check('the page drew a row per trip on the page', v.rows === api.shown, `${v.rows} vs ${api.shown}`);
 check('the count shows the WINDOW total, not the page',
-  v.count.startsWith(`In this window: ${fmtNum(api.total)} — `), `${v.count} — api total ${api.total}`);
+  v.count.startsWith(`In these dates: ${fmtNum(api.total)} bookings`), `${v.count} — api total ${api.total}`);
 check('the same line says what the page holds, and which rows',
-  v.count.includes(`on this page rows 1–${fmtNum(api.shown)}`), v.count);
+  v.count.includes(`Rows 1\u2013${fmtNum(api.shown)} are on this page`), v.count);
 check('the channel is on the row, not only in a chip above', v.channels.length > 1, v.channels.join(','));
 check('a fare shows where the channel publishes one', /AED\s*150/.test(v.text));
-check('and a dash where it does not', (v.text.match(/—/g) || []).length > 5);
-check('the page agrees with the route about how many carry a fare — in the line and in 00\'s hero',
-  v.count.includes(` · ${fmtNum(api.priced)} carrying a fare`)
-  && /^carrying a fare$/i.test(v.hero.split(' | ')[0]) && v.hero.split(' | ')[1] === fmtNum(api.priced),
-  `${v.count} / ${v.hero} — api priced ${api.priced}`);
-check('the CSV of the same rows is offered', /Download every trip/i.test(v.text));
+check('and where it does not, the row says what it is waiting for', /awaiting Uber/.test(v.text) && /no charge/.test(v.text));
+check('no provider code is on the screen: rider_cancelled is \u201cCancelled by rider\u201d', /Cancelled by rider/.test(v.text) && !/rider_cancelled|unpriced_|fare_derived|has_fare|duration_s/.test(v.text));
+check('the page leads with the bookings, not with a count of fares', /^bookings$/i.test(v.hero.split(' | ')[0]) && v.hero.split(' | ')[1] === fmtNum(api.total), v.hero);
+check('the page agrees with the route about how many carry a fare', v.tiles.some((x) => x.startsWith(`Bookings with a fare | ${fmtNum(api.priced)} |`)), v.tiles.join(' // '));
+check('the last row is the total of these dates: bookings, completed, km, Gross Revenue', v.foot.includes(`${fmtNum(api.total)} bookings`)
+  && v.foot.includes(`${fmtNum(api.completed)} completed`) && v.foot.includes(fmtNum(Math.round(api.km))) && v.foot.includes(`AED ${fmtNum(api.revenue)}`), `${v.foot} — api ${api.revenue}`);
+check('the CSV of the same rows is offered', /Download every booking/i.test(v.text));
 
 /* Search, driven through the real box. */
 /* A term that matches SOME of the window. Matching none would let every
@@ -240,40 +264,47 @@ check('the search term matches part of the window, not none of it and not all',
   searched.total > 0 && searched.total < api.total, `${searched.total} of ${api.total}`);
 check('typing in the box filters the table', s.rows === searched.shown && s.rows < v.rows,
   `${s.rows} vs ${searched.shown}`);
-check('and the count follows the search', s.count.includes(`: ${fmtNum(searched.total)} — `), s.count);
+check('and the count follows the search', s.count.includes(`: ${fmtNum(searched.total)} booking`), s.count);
 check('and says it is a search, not the window', /^Matching this search: /.test(s.count), s.count);
+check('and the total row is the search\u2019s', /This search/.test(s.foot) && s.foot.includes(`${fmtNum(searched.total)} booking`)
+  && s.foot.includes(`${fmtNum(searched.completed)} completed`), s.foot);
 
 await page.fill('#view input[type=search]', '');
 await page.waitForTimeout(900);
 
 /* Paging, driven through the real buttons. */
-const first = await page.evaluate(() => document.querySelector('#view table tbody tr')?.innerText || '');
+const first = await page.evaluate(() => document.querySelector('#view [data-panel="trips-list"] tbody tr')?.innerText || '');
 await page.evaluate(() => [...document.querySelectorAll('#view button')]
   .find((b) => b.textContent.trim() === 'Older')?.click());
 await page.waitForTimeout(1200);
 const o = await read();
-const firstAfter = await page.evaluate(() => document.querySelector('#view table tbody tr')?.innerText || '');
+const firstAfter = await page.evaluate(() => document.querySelector('#view [data-panel="trips-list"] tbody tr')?.innerText || '');
 check('Older moves to different rows', firstAfter !== first && firstAfter.length > 0, firstAfter.slice(0, 40));
 check('the second page is what the route says it is', o.rows === api2.shown, `${o.rows} vs ${api2.shown}`);
-check('and says which rows they are', /on this page rows 101–/.test(o.count), o.count);
+check('and says which rows they are', /Rows 101\u2013/.test(o.count), o.count);
 check('and the total is still the window, not what is left',
-  o.count.startsWith(`In this window: ${fmtNum(api.total)} — `), o.count);
+  o.count.startsWith(`In these dates: ${fmtNum(api.total)} bookings`), o.count);
+/* The whole row opens the booking, and the outcome word is a link for a
+   keyboard. The time still opens the car's replay of that day. */
+const doors = await page.evaluate(() => { const tr = document.querySelector('#view [data-panel="trips-list"] tbody tr');
+  return { trip: tr.querySelectorAll('a[href^="#trip/"]').length, click: tr.hasAttribute('data-click') }; });
+check('a row is a door to its booking, by click and by keyboard', doors.trip === 1 && doors.click, JSON.stringify(doors));
 await page.evaluate(() => [...document.querySelectorAll('#view button')]
   .find((b) => b.textContent.trim() === 'Newer')?.click());
 await page.waitForTimeout(1200);
-const backAgain = await page.evaluate(() => document.querySelector('#view table tbody tr')?.innerText || '');
+const backAgain = await page.evaluate(() => document.querySelector('#view [data-panel="trips-list"] tbody tr')?.innerText || '');
 check('Newer comes back to where it started', backAgain === first, backAgain.slice(0, 40));
 
 /* Telematics is a different population and the page must say so rather than
    quietly adding twelve thousand journeys to the booking count. */
-await page.selectOption('#view select', { label: 'Telematics journeys' }).catch(() => {});
+await page.selectOption('#view select', { label: 'Tracker journeys (GPS, not bookings)' }).catch(() => {});
 await page.waitForTimeout(1000);
 const t = await read();
 const apiT = (await get('/api/trips/list?days=7&kind=telematics&limit=100')).body;
-check('the kind selector changes the population', t.count.startsWith(`In this window: ${fmtNum(apiT.total)} — `),
+check('the kind selector changes the population', t.count.startsWith(`In these dates: ${fmtNum(apiT.total)} tracker journey`),
   `${t.count} — api ${apiT.total}`);
 check('and the page names it, so a journey is never read as a booking',
-  /telematics journeys, which are not bookings/.test(t.count) && /Telematics/i.test(t.text), t.count);
+  /tracker journeys/.test(t.count) && /GPS, not bookings/.test(t.text), t.count);
 
 /* ── and on the phone, which is where the question gets asked ─────────── */
 /* "What happened on that job" is asked standing next to the car. The desktop's
@@ -393,9 +424,46 @@ check('and says what it is showing', /matching/i.test(ms.text), ms.text.slice(0,
     && all.rows.find((r) => r.external_id === 'fee-1')?.charged_off_trip === true
     && all.rows.find((r) => r.external_id === 'free-1')?.charged_off_trip === false);
   check('the note no longer promises that an unpriced cancellation charged nothing',
-    !/charged nothing has no fare and never will/.test(all.note)
-    && /no payments record charged nothing/.test(all.note)
-    && /unpriced_but_charged/.test(all.note), all.note.slice(0, 160));
+    !/never will/.test(all.notes.join(' ')) && /was charged a cancellation fee/.test(all.notes.join(' ')), all.notes.join(' '));
+
+  /* A FREE RIDE IS NOT A FARE ON ITS WAY, AND A TRIP UNDER WAY IS NOT A
+     CANCELLATION. On production on 2026-12-25 "Completed, fare not filed yet"
+     was 7, and 6 of them were complimentary hotel rides that will never have
+     a fare. */
+  const odd = DAY(320);
+  await trip({ platform: 'hotel', plate: 'L9', drv: 'h9', name: 'Free Ride', at: `${odd}T08:00:00+04`, from: 'A - Deira', to: 'B - Deira' });
+  await q(`UPDATE trip SET payment_type = 'foc-complimentary' WHERE driver_name = 'Free Ride'`);
+  await trip({ platform: 'uber', plate: 'L9', drv: 'u9', name: 'Waiting Ride', at: `${odd}T09:00:00+04`, from: 'A - Deira', to: 'B - Deira' });
+  await q(`UPDATE trip SET payment_type = 'braintree' WHERE driver_name = 'Waiting Ride'`);
+  await trip({ platform: 'hotel', plate: 'L9', drv: 'h9', name: 'Open Ride', at: `${odd}T10:00:00+04`, from: 'A - Deira', to: 'B - Deira', status: 'started' });
+  await trip({ platform: 'uber', plate: 'L9', drv: 'u9', name: 'Gone Ride', at: `${odd}T11:00:00+04`, from: 'A - Deira', to: 'B - Deira', status: 'rider_cancelled' });
+  await trip({ platform: 'uber', plate: 'L9', drv: 'u9', name: 'Paid Ride', at: `${odd}T12:00:00+04`, from: 'A - Deira', to: 'B - Deira', price: 40 });
+  await q(`UPDATE trip SET payment_type = 'cash' WHERE driver_name = 'Paid Ride'`);
+  const o9 = (await get(`/api/trips/list?from=${odd}&to=${odd}`)).body;
+  check('a free ride is not a fare on its way', o9.unpriced_completed === 2 && o9.unpriced_complimentary === 1, JSON.stringify([o9.unpriced_completed, o9.unpriced_complimentary]));
+  check('a trip still under way is not a cancellation', o9.unpriced_cancelled === 1 && o9.unpriced_open === 1, JSON.stringify([o9.unpriced_cancelled, o9.unpriced_open]));
+  check('the parts of the fare status add up to the bookings', o9.priced + o9.unpriced_cancelled + o9.unpriced_but_charged + o9.unpriced_completed + o9.unpriced_open === o9.total, JSON.stringify(o9));
+
+  /* The payment table: every booking on one line, and the money ties. */
+  const md = (await get(`/api/mix/detail?by=payment&from=${odd}&to=${odd}`)).body;
+  const { payLines, paidBy, outcomeWord } = await import('../api/public/bookingwords.js');
+  const pl = payLines(md);
+  check('the payment table is every booking, the ones with no payment type included', pl.total.n === o9.total && pl.rows.find((r) => r.key === 'none')?.n === 2,
+    JSON.stringify(pl.rows.map((r) => [r.key, r.n])));
+  check('\u2026and its money is the list\u2019s own Gross Revenue', pl.total.revenue === o9.revenue && o9.revenue === 40, `${pl.total.revenue} ${o9.revenue}`);
+  check('a card in the app is owed by the platform, cash is with the driver', /Accounts Receivable: Platforms/.test(pl.rows.find((r) => r.key === 'card')?.where || '')
+    && /Cash held by Drivers/.test(pl.rows.find((r) => r.key === 'cash')?.where || ''), JSON.stringify(pl.rows));
+  check('what Uber does not explain is not explained here', /To be confirmed/.test(payLines({ groups: [{ label: 'offline', n: 1 }] }).rows[0].where)
+    && payLines({ groups: [{ label: 'zz_new', n: 1 }] }).rows[0].key === 'other');
+  /* Every code production held between April 2025 and December 2026. */
+  const STATUS = ['completed', 'rider_cancelled', 'finished', 'client_cancelled', 'driver_did_not_respond', 'driver_cancelled', 'driver_rejected', 'complete',
+    'driver_cancelled_after_accept', 'optional_ride_driver_did_not_respond', 'cancelled', 'optional_ride_driver_rejected', 'client_did_not_show', 'fare_split',
+    'offer_rejected', 'driver_booking', 'started', 'payment_booking_failed', 'delivery_failed', 'driving_with_client'];
+  const PAY = ['braintree', 'apple_pay', 'offline', 'cash', 'in_app', 'derivative', 'paypal', 'zaakpay', 'digital', 'google_pay', 'pos-driver', 'cashless', 'cash-driver',
+    'room-charge', 'kcp_pg', 'posted-for-salary', 'hotel-charge', 'cash-supervisor', 'pos-supervisor', 'business', 'foc-complimentary', 'alipay2', 'default', 'stored_value', 'upi'];
+  check('no code of either kind reaches the reader with an underscore or a hyphen in it',
+    STATUS.every((s) => !/_/.test(outcomeWord(s))) && PAY.every((c) => !/_|kcp|braintree|zaakpay|foc-|pos-/i.test(paidBy('uber', c))),
+    JSON.stringify([STATUS.map((s) => outcomeWord(s)), PAY.map((c) => paidBy('uber', c))]));
 
   /* THE COUNTS ARE THE WINDOW'S, NOT THE PAGE'S. `total` was a count(*) over
      the window while every figure beside it was a filter over the LIMIT/OFFSET
@@ -414,15 +482,13 @@ check('and says what it is showing', /matching/i.test(ms.text), ms.text.slice(0,
 
 /* The figure and its caption must describe the SAME population. `priced` moved
    from the page to the window when the summary was fixed, and this caption did
-   not move with it — caught on the production mirror rendering "5,156" above
+   not move with it: caught on the production mirror rendering "5,156" above
    "of the 100 rows on this page". */
 {
   const src = readFileSync('api/public/trips.js', 'utf8');
-  const tile = (src.match(/label: 'Carrying a fare'[\s\S]{0,220}?\},/) || [''])[0];
+  const tile = (src.match(/label: 'Bookings with a fare'[^\n]*/) || [''])[0];
   check('the fare tile is captioned with the population it actually counts',
-    /d\.priced/.test(tile) && /in this window/.test(tile)
-    && !/rows on this page/.test(tile),
-    tile.replace(/\s+/g, ' ').slice(0, 160));
+    /d\.priced/.test(tile) && /d\.total/.test(tile) && !/d\.shown/.test(tile), tile.slice(0, 160));
 }
 
 await browser.close();
