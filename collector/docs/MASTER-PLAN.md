@@ -440,7 +440,7 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 
 ### 9.3 What waits, whatever is built
 
-- **A deploy.** Nothing after PR 104 goes to the live app without the operator's word.
+- **The deploy.** The operator, 25 December, evening: "Let's complete everything and go for update". So nothing after PR 104 goes live until every stage is built and green; then it goes live once, as a whole, outside Dubai's working hours.
 - **Real names with pay, the driver's own page, IDs, bank details.** Built and tested with made-up drivers. They stay switched off until sign-in is on. The security work itself stays postponed, as the operator ruled.
 - **Real totals.** The first payroll and Salik totals, the spreadsheet of cars, the overheads, the bank file. The app shows them as missing until they come.
 
