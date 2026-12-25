@@ -45,6 +45,11 @@ await fetch(`${R}/api/garage/attachment?visit=${now.id}&kind=photo&name=a.pdf&by
 await post('/api/garage/person', { plate: P[2], person: 'Keeper A' }); await post('/api/garage/out', { plate: P[3], reason: 'papers', from_day: addDays(today(), -1) });
 const crash = await post('/api/garage/visit', { plate: P[4], kind: 'accident', work_type: 'body', fault: 'undecided', driver_id: drv, in_at: at(1) });
 await post('/api/garage/visit/void', { id: crash.id, reason: 'Opened twice' });
+/* One accident with everything on it (api/accident_routes.js). */
+const acc = await post('/api/accidents/record', { plate: P[1], happened_at: `${addDays(today(), -10)}T10:00`, place: 'A road', fault: 'at_fault', person_id: drv, police_report: 'P-1' });
+const body = await post('/api/garage/visit', { plate: P[1], kind: 'accident', work_type: 'body', garage_id: g.id, in_at: at(9), accident_id: acc.id }); await post('/api/garage/line', { visit_id: body.id, work_type: 'body', description: 'Door', parts: 1000, labour: 200, vat: 60 });
+await post('/api/accidents/claim', { id: acc.id, insurer: 'Insurer A', whose: 'ours', asked: '1000', agreed: '900' }); await post('/api/accidents/received', { id: acc.id, amount: '400', on: today(), reference: 'R1', no_proof_why: 'made up' }); await post('/api/accidents/share', { id: acc.id, amount: '100', why: 'made up' });
+await fetch(`${R}/api/accidents/attachment?accident=${acc.id}&kind=photo&name=a.pdf&by=ahsan`, { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: Buffer.from('%PDF-1.4 another made up file') });
 
 /* Every key at every depth, a list's rows folded into one, null where only null
    was seen: a null says nothing of what is inside it, so it is not compared. */
@@ -56,6 +61,7 @@ function keysOf(v, path = '', out = new Map()) {
 const PAIRS = [
   ['/api/garage/off-road'], ['/api/garage/visits?state=all'], [`/api/garage/visit?id=${now.id}`, '/api/garage/visit?id=101'], [`/api/garage/visit?id=${now.id}`, '/api/garage/visit?id=90'], [`/api/garage/visit?id=${crash.id}`, '/api/garage/visit?id=95'],
   ['/api/garage/garages'], ['/api/garage/people'], ['/api/garage/repeats?days=90'], ['/api/garage/costs'], [`/api/garage/car?plate=${P[2]}`, '/api/garage/car?plate=X10002'],
+  ['/api/accidents'], [`/api/accidents/one?id=${acc.id}`, '/api/accidents/one?id=1'],
   ['/api/tesla/fleet'], [`/api/tesla/car?plate=${P[0]}`, '/api/tesla/car?plate=X10014'],
 ];
 for (const [a, b = a] of PAIRS) {

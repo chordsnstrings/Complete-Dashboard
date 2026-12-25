@@ -131,7 +131,7 @@ export const garageVisitsSql = (where = 'true') => `
          v.driver_id, d.full_name AS driver, v.fault, v.police_report, v.insurer,
          ${ymd('v.surveyed_on')} AS surveyed_on, ${ymd('v.approved_on')} AS approved_on, v.who_pays,
          v.km_in, v.km_in_from, v.km_out, v.km_out_from, o.person AS responsible, v.tesla_visit_id,
-         v.opened_by, v.opened_at, v.voided_at, v.voided_by, v.void_reason,
+         v.opened_by, v.opened_at, v.voided_at, v.voided_by, v.void_reason, v.accident_id, v.import_id, v.import_ref, v.log_amount,
          k.net, k.vat, k.total, k.lines
     FROM garage_visit v
     LEFT JOIN c ON c.plate = v.plate
@@ -302,6 +302,11 @@ export function garageVisit(r, pairs = []) {
     km_in: n(r.km_in), km_in_from: r.km_in_from, km_out: n(r.km_out), km_out_from: r.km_out_from,
     responsible: r.responsible ?? null, tesla_visit_id: r.tesla_visit_id, opened_by: r.opened_by, opened_at: r.opened_at,
     voided: r.voided_at ? { at: r.voided_at, by: r.voided_by, reason: r.void_reason } : null,
+    /* The accident it belongs to (sql/schema_v169.sql). */
+    accident_id: n(r.accident_id),
+    /* Loaded from the old invoices or the team's log, not recorded as it
+       happened (sql/schema_v170.sql): its times are the paper's. */
+    history: r.import_id == null ? null : { ref: r.import_ref ?? null, amount: n(r.log_amount) },
     cost: r.lines ? { net: n(r.net), vat: n(r.vat), total: n(r.total), lines: r.lines } : null,
     repeat_of: best && !r.voided_at ? { visit_id: Number(best.p.first_id), days_ago: best.p.days_between,
       garage: best.p.first_garage, work_type: best.p.work_type,

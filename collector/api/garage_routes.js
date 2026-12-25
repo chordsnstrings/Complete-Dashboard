@@ -271,6 +271,30 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (kind === 'accident' && !(has(out, 'fault') ? out.fault : cur.fault)) no('Say who was at fault. Choose “Not decided yet” if nobody knows.');
     return out;
   };
+  /* THE ACCIDENT HOLDS THEM. Who drove, the report and the insurer of a visit
+     joined to an accident are changed there, and written here by it. */
+  const ON_ACCIDENT = 'This visit belongs to an accident. Who was driving, the police report and the insurer are changed on the accident, and the visit follows.';
+  const accidentOf = async (tq, id, car, kind) => {
+    const [a] = await tq(`SELECT a.id, a.plate, a.person_id, a.fault, a.police_report, a.voided_at, c.insurer FROM accident a LEFT JOIN accident_claim c ON c.accident_id = a.id AND c.voided_at IS NULL
+        WHERE a.id = $1::bigint FOR UPDATE OF a`, [rowId(id, 'That accident')]);
+    if (!a) missing('There is no such accident.');
+    if (a.voided_at) clash('That accident was cancelled.');
+    if (a.plate !== car.plate) clash('That accident is another car’s.');
+    if (kind !== 'accident') no('A visit for an accident is an accident visit, not maintenance.');
+    return a;
+  };
+  /* MONEY THAT CAME BACK COUNTS ONCE. "The insurer pays" takes a repair out of
+     the company's cost; money the insurer already sent the company lowers that
+     cost too. Both together would count one repair twice (and the same for a
+     driver's part, api/accident_routes.js). */
+  const notTwice = async (tq, v, who) => {
+    const [m] = await tq(`SELECT coalesce(sum(-e.gross), 0)::float AS came FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id
+        WHERE m.accident_id = $1 AND m.kind = $2 AND e.refused_by IS NULL AND NOT ${UNDONE('e')}`, [v.accident_id, who]);
+    if (!m.came) return;
+    const [o] = await tq(`SELECT coalesce(sum(l.parts + l.labour + l.vat), 0)::float AS cost FROM garage_line l JOIN garage_visit x ON x.id = l.visit_id
+        WHERE x.accident_id = $1 AND x.id <> $2 AND x.voided_at IS NULL AND l.voided_at IS NULL AND x.who_pays IS DISTINCT FROM 'insurer' AND x.who_pays IS DISTINCT FROM 'driver' AND x.who_pays IS DISTINCT FROM 'warranty'`, [v.accident_id, v.id]);
+    if (m.came > o.cost + 0.004) clash(`Money from the ${who} is already recorded on this accident, and it lowers the company’s cost. If the ${who} pays the garage as well, the repair would leave the cost twice. Undo that money on the accident first.`, { accident_id: Number(v.accident_id) });
+  };
   const workType = (v, kind) => {
     const c = String(v ?? '').trim();
     if (!WORK_TYPE[c]) no('Choose the kind of work from the list.');
@@ -425,9 +449,12 @@ export function garageRoutes(app, { q, wrap, tx }) {
        Law Art. 41, GARAGE-PLAN); maintenance starts in repair. */
     const state = backAt ? 'back' : blank(b.state) ? (kind === 'accident' ? 'waiting' : 'repair') : String(b.state);
     if (!backAt && !VISIT_STATE[state]?.open) no('A new visit starts waiting, in repair, waiting for parts, or ready.');
-    const crash = await accidentFields(tq, b, kind);
+    /* A visit opened from an accident takes who drove, the report and the
+       insurer from it: they are one fact, kept there (api/accident_routes.js). */
+    const acc = blank(b.accident_id) ? null : await accidentOf(tq, b.accident_id, car, kind);
+    const crash = acc ? { fault: acc.fault, police_report: acc.police_report, insurer: acc.insurer } : await accidentFields(tq, b, kind);
     const garage = blank(b.garage_id) ? null : await garageOf(tq, b.garage_id, { retiredOk: Boolean(backAt) });
-    const driver = blank(b.driver_id) ? null : await driverOf(tq, b.driver_id);
+    const driver = acc ? acc.person_id : blank(b.driver_id) ? null : await driverOf(tq, b.driver_id);
     const payer = blank(b.who_pays) ? null : code(PAYERS, b.who_pays, 'Who pays');
     const reason = text(b.reason, { max: 1000, what: 'The reason' });
     await hold(tq, car.plate);
@@ -447,11 +474,12 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const seenOut = backAt && typedOut == null ? await odometer(tq, car.plate, backAt) : null;
     const [v] = await tq(
       `INSERT INTO garage_visit (plate, kind, garage_id, work_type, reason, state, in_at, expected_back, back_at, driver_id, fault, police_report,
-             insurer, who_pays, km_in, km_in_from, km_out, km_out_from, tesla_visit_id, opened_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8::date,$9::timestamptz,$10,$11,$12,$13,$14,$15::numeric,$16,$17::numeric,$18,$19,$20) RETURNING id`,
+             insurer, who_pays, km_in, km_in_from, km_out, km_out_from, tesla_visit_id, opened_by, accident_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8::date,$9::timestamptz,$10,$11,$12,$13,$14,$15::numeric,$16,$17::numeric,$18,$19,$20,$21) RETURNING id`,
       [car.plate, kind, garage?.id ?? null, type, reason, state, inAt, expected, backAt, driver, crash.fault ?? null, crash.police_report ?? null,
         crash.insurer ?? null, payer, typedKm ?? seenKm, typedKm != null ? 'typed' : seenKm != null ? 'tracker' : null,
-        typedOut ?? seenOut, typedOut != null ? 'typed' : seenOut != null ? 'tracker' : null, teslaId, by]);
+        typedOut ?? seenOut, typedOut != null ? 'typed' : seenOut != null ? 'tracker' : null, teslaId, by, acc?.id ?? null]);
+    if (acc) await tq(`INSERT INTO accident_event (accident_id, by_whom, what, now_is) VALUES ($1,$2,'visit',$3)`, [acc.id, by, `Garage visit ${v.id}`]);
     await note(tq, v.id, by, 'opened', { field: 'state', now: state, say: backAt ? 'Recorded after it came back' : null });
     if (!blank(b.suggestion_key)) await answerSuggestion(tq, { key: b.suggestion_key, plate: car.plate, answer: 'done', by, visit: v.id });
     return { id: Number(v.id) };
@@ -472,6 +500,11 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (has(b, 'reason')) change('reason', v.reason, text(b.reason, { max: 1000, what: 'The reason' }));
     const crash = await accidentFields(tq, b, v.kind, v);
     for (const k of Object.keys(crash)) change(k, v[k], crash[k]);
+    if (v.accident_id != null) {
+      if (has(b, 'driver_id') && String(b.driver_id ?? '') !== String(v.driver_id ?? '')) clash(ON_ACCIDENT, { accident_id: Number(v.accident_id) });
+      if (['fault', 'police_report', 'insurer'].some((k) => k in set)) clash(ON_ACCIDENT, { accident_id: Number(v.accident_id) });
+      if (has(b, 'who_pays') && ['insurer', 'driver'].includes(String(b.who_pays)) && b.who_pays !== v.who_pays) await notTwice(tq, v, String(b.who_pays));
+    }
     if (has(b, 'who_pays')) change('who_pays', v.who_pays, blank(b.who_pays) ? null : code(PAYERS, b.who_pays, 'Who pays'));
     /* Who pays decides whether its lines are the company's cost. */
     if ('who_pays' in set) for (const l of await tq(`SELECT DISTINCT invoice_id FROM garage_line WHERE visit_id = $1 AND voided_at IS NULL`, [v.id])) await monthOpen(tq, v, l.invoice_id);

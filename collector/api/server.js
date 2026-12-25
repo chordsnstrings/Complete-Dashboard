@@ -151,6 +151,7 @@ import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
 import { costRoutes } from './cost_routes.js';
+import { accidentRoutes } from './accident_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
@@ -7859,6 +7860,8 @@ garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The cost book, the monthly totals, the Salik statement, what is missing and
    the closed months (api/cost_routes.js). */
 costRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* Accidents and insurance claims, on the cost book's own writing functions. */
+accidentRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

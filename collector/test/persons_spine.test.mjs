@@ -126,8 +126,16 @@ await q(`INSERT INTO driver_identity_link
    VALUES ('Y-1','yango','Imran Shah','B-1','bolt','Imran Shah Akbar',
            'imran shah akbar','shared_phone','same number on both records',
            now(),'haseeb')`);
+/* An accident and an accident visit to a garage that name the record about to
+   go (src/accident_links.js). REVERSION (run 2026-12-25): followAccidentFold
+   out of src/persons.js → the sweep itself fails on the foreign key. */
+const [dup] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE external_id = 'Y-1'`);
+await q(`INSERT INTO accident (fleet_id, plate, happened_at, person_id, fault, recorded_by) VALUES ('ecosine','T10001',now(),$1,'undecided','ahsan')`, [dup.id]);
+await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, driver_id, fault, opened_by) VALUES ('T10001','accident','body','repair',now(),$1,'undecided','ahsan')`, [dup.id]);
 clearIdentityLinkCache();
 const t4 = await refreshPersons(db);
+check('his accident and his accident visit follow him',
+  (await q(`SELECT (SELECT person_id FROM accident)::int AS a, (SELECT driver_id FROM garage_visit)::int AS v`)).every((r) => r.a === Number(imran.id) && r.v === Number(imran.id)));
 check('a link confirmed later folds that account onto the existing person',
   (await acctsOf(imran.id)).includes('Y-1'), JSON.stringify(await acctsOf(imran.id)));
 check('and the duplicate person row goes, so the count is right',
@@ -165,6 +173,16 @@ check('it is counted as needing an authorised merge instead',
   t5.needs_merge === 1, String(t5.needs_merge));
 check('and the entry has not moved',
   (await q(`SELECT person_id FROM driver_ledger`))[0].person_id == lone.id);
+
+/* A PART OF AN ACCIDENT HE WAS ASKED TO PAY HOLDS HIM TOO (sql/schema_v169.sql).
+   REVERSION (run 2026-12-25): accident_share out of src/persons.js's money
+   test → the sweep folds them by itself and this fails. */
+await q(`DELETE FROM driver_ledger`);
+await q(`INSERT INTO accident_share (accident_id, fleet_id, person_id, amount, why, asked_by) SELECT id, 'ecosine', $1, 100, 'made up', 'ahsan' FROM accident`, [lone.id]);
+clearIdentityLinkCache();
+const t5b = await refreshPersons(db).catch((e) => ({ threw: String(e.message) }));
+check('a person asked to pay a part of an accident is not folded either', await people() === nowN && t5b.folded === 0 && t5b.needs_merge === 1, JSON.stringify(t5b));
+await q(`DELETE FROM accident_share`);
 
 /* A COST PUT AGAINST A PERSON HOLDS THEM TOO (sql/schema_v157.sql): a foreign
    key would refuse the DELETE, and one refusal aborts the whole sweep.

@@ -63,7 +63,7 @@ export function mountGarageMocks(app) {
 
   /* ── visits, lines, invoices, files, changes ──────────────────────────── */
   const visit = (o) => ({ garage_id: null, reason: null, expected_back: null, back_at: null, driver_id: null, fault: null, police_report: null, insurer: null,
-    surveyed_on: null, approved_on: null, who_pays: null, km_in: null, km_in_from: null, km_out: null, km_out_from: null, tesla_visit_id: null, opened_by: 'hossam', voided: null, ...o, opened_at: o.opened_at || o.in_at });
+    surveyed_on: null, approved_on: null, who_pays: null, km_in: null, km_in_from: null, km_out: null, km_out_from: null, tesla_visit_id: null, opened_by: 'hossam', voided: null, accident_id: null, history: null, ...o, opened_at: o.opened_at || o.in_at });
   const visits = [
     visit({ id: 101, plate: plate(2), kind: 'maintenance', work_type: 'brakes', reason: 'Noise from the front when braking.', garage_id: 1, state: 'repair', in_at: at(-3, '11:30'), expected_back: day(1), km_in: 84210, km_in_from: 'tracker', who_pays: 'company' }),
     visit({ id: 102, plate: plate(8), kind: 'maintenance', work_type: 'electrical', garage_id: 2, state: 'parts', in_at: at(-11, '09:15'), expected_back: day(-2), reason: 'The main battery relay is on order.', km_in: 121880, km_in_from: 'typed' }),
@@ -383,4 +383,6 @@ export function mountGarageMocks(app) {
   post('/api/garage/out/end', (b, r) => { const o = outOf(b.plate); if (!o) return no(r, `${b.plate} is not marked out of service.`, 404); const to = b.to_day || day(-1);
     if (to < o.from_day) return no(r, 'The last day cannot be before the first.'); o.to_day = to; return r.json({ ok: true }); });
   post('/api/garage/suggestion', (b, r) => { if (!b.key) return no(r, 'Which question is this an answer to?'); if (!['done', 'dismissed'].includes(b.answer)) return no(r, 'An answer is done or dismissed.'); [b.key, ...(b.also || [])].forEach((k) => answered.add(k)); return r.json({ ok: true }); });
+  /* For the accidents (mock_accidents.mjs): one set of visits and costs. */
+  return { visits, costOf, gname, carOf, drivers };
 }
