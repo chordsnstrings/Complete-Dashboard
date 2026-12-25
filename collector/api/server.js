@@ -7858,7 +7858,7 @@ netSplitRoutes(app, { q, wrap, range, F, W });
 garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The cost book, the monthly totals, the Salik statement, what is missing and
    the closed months (api/cost_routes.js). */
-costRoutes(app, { q, wrap, tx: pgTx(pool) });
+costRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

@@ -41,6 +41,13 @@ import { outsideFleetScope } from '../src/fleet_scope.js';
 import { closedMonths, closedMonthRefusal, holdOpen, holdToClose, closedSentence, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { costStatement, costSetting, sayWho, fleetNames, COUNTED, WAITING, UNDONE, OWN_PART } from './cost_statement.js';
 import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELDS } from '../src/salik_statement.js';
+/* Company money (docs/MASTER-PLAN.md Stage 9): four books that read this one
+   and write beside it. They are mounted at the end of costRoutes with the same
+   tools, so a check, a save and a refusal work the same everywhere. */
+import { supplierBook, bookDue, paidOn } from './supplier_book.js';
+import { overheadBook, tieOverhead } from './overheads.js';
+import { bankBook } from './bank_book.js';
+import { monthClose } from './month_close.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -83,6 +90,15 @@ const UNIQUE = {
   statement_import_file_uq: 'That same file was loaded before.',
   expected_exception_uq: 'That is already set aside.',
   toll_crossing_uq: 'Somebody loaded the same crossings a moment ago. Check the list of statements.',
+  overhead_bill_uq: 'That cost already answers a line. One bill answers one line.',
+  overhead_skip_uq: 'That is already set aside.',
+  bank_account_name_uq: 'There is already an account with that name.',
+  bank_account_print_uq: 'That account number is already on the list.',
+  bank_statement_file_uq: 'That same file was loaded before.',
+  bank_match_line_uq: 'That bank line is already matched. Undo that match first.',
+  bank_match_target_uq: 'That is already matched to another bank line. One line, one match.',
+  period_close_ask_uq: 'Somebody already asked for this month to be closed.',
+  period_check_exception_uq: 'That check is already left open with a reason.',
 };
 /* Two invoice numbers that differ only in spaces, dashes and strokes. */
 export const SAME_NUMBER = (a, b) => `(regexp_replace(lower(${a}), '[^a-z0-9]', '', 'g') = regexp_replace(lower(${b}), '[^a-z0-9]', '', 'g') AND regexp_replace(${a}, '[^A-Za-z0-9]', '', 'g') <> '')`;
@@ -90,7 +106,7 @@ const TOTALS = Object.freeze(['payroll_total', 'salik_total']);
 const SALIK_FILES = ['text/csv', 'application/vnd.ms-excel', 'application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 const statementBody = express.raw({ type: SALIK_FILES, limit: MAX_STATEMENT });
 
-export function costRoutes(app, { q, wrap, tx }) {
+export function costRoutes(app, { q, wrap, tx, F, W }) {
   const fleetOf = (req) => { const f = req.query.fleet; return typeof f === 'string' && f.trim() ? f.trim() : null; };
   const actor = (req, by) => {
     const signed = signedInActor(req);
@@ -269,6 +285,10 @@ export function costRoutes(app, { q, wrap, tx }) {
     return { counted: r2(r.counted), waiting: r2(r.waiting) };
   };
 
+  /* The tools the books of Stage 9 are handed (imports at the top). */
+  const kit = { q, wrap, tx, F, W, read, write, run, answer, no, missing, clash, text, reason, day, aMonth, id, money, blank, aed, f2, r2, addDays, today: dubaiIso, actor,
+    typeOf, second, proof, supplierOf, oneAtATime, everyFleet: (fleet) => everyFleet(fleet), missingOf: (rq, month, fleet) => missingOf(rq, month, fleet), closedMonthRefusal, monthOf };
+
   /* ── what a form needs to draw itself ──────────────────────────────── */
   app.get('/api/costs/form', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
@@ -386,6 +406,9 @@ export function costRoutes(app, { q, wrap, tx }) {
     const entryId = await insert(tq, { category: type.code, belongs_to: who.to, fleet_id: who.fleet, plate: who.plate, person_id: who.person, bill_date: billed, service_from: from, service_to: to,
       book_from: book.from, book_to: book.to, late_for: book.late, net, vat, gross, supplier_id: supplier?.id, invoice_number: invoice, description, receipt_sha: pic.sha, no_proof_why: pic.why,
       needs_second: need.needs, second_why: need.why, entered_by: by, ip }, shares);
+    /* When it must be paid, and the expected line it answers (Stage 9). */
+    const dueOn = await bookDue(kit, tq, { entry_id: entryId, billed, due_on: b.due_on, supplier, by });
+    const answers = blank(b.overhead_id) ? null : await tieOverhead(kit, tq, { overhead_id: b.overhead_id, entry_id: entryId, by });
     const after = await typeInMonth(tq, type.code, month, who.fleet);
     const driver = shares.find((s) => s.bearer === 'driver');
     const added = r2(after.counted + after.waiting - before.counted - before.waiting);
@@ -393,10 +416,11 @@ export function costRoutes(app, { q, wrap, tx }) {
     return {
       id: dry ? null : entryId, category: type.code, label: type.label, for: who.name, fleet_id: who.fleet, net, vat, gross, needs_second: need.needs, checks,
       shares: shares.map((s) => ({ bearer: s.bearer, amount: s.amount, person_id: s.person?.id ?? null, name: s.person?.name ?? null })),
-      effect: { month, before: before.counted, after: r2(before.counted + added), added, spread },
+      effect: { month, before: before.counted, after: r2(before.counted + added), added, spread }, due_on: dueOn, answers: answers?.label ?? null,
       sentence: `${aed(gross)} with VAT for ${who.name}: ${type.label.toLowerCase()}${supplier ? ` from ${supplier.name}` : ''}, bill of ${billed}. `
         + (spread ? `It is spread by day over ${book.from} to ${book.to}: ${aed(added)} of it falls in ${monthName(month)}. ` : '')
         + `${type.label} for ${monthName(month)} goes from ${aed(before.counted)} to ${aed(before.counted + added)}${need.needs ? ', once a second person approves it' : ''}.`
+        + (dueOn ? ` It is due on ${dueOn}.` : '') + (answers ? ` It answers ${answers.label}.` : '')
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
   }));
@@ -556,6 +580,9 @@ export function costRoutes(app, { q, wrap, tx }) {
     const [r] = await tq(`SELECT id FROM cost_entry WHERE reverses_id = $1 AND refused_by IS NULL`, [e.id]);
     if (r) clash('It is already undone, or waiting for a second person to undo it.');
     if (e.needs_second && !e.approved_by) clash('It still waits for a second person, so it counts in nothing. Turn it down instead.', { waiting: true });
+    /* A bill the supplier was paid for cannot vanish from under the payment. */
+    const paid = await paidOn(tq, e.id);
+    if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
       sentence: `${e.label} of ${aed(e.g)} is undone by a second line of minus ${aed(e.g)}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
@@ -767,7 +794,7 @@ export function costRoutes(app, { q, wrap, tx }) {
       const t = types.get(m.category);
       const second1 = m.kind === 'second_person';
       items.push({ profit, line: l.key, kind: m.kind, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
-        plates: m.plates || null, entry_id: m.entry_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
+        plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, supplier: m.supplier ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
         by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
         may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers'].includes(m.kind) });
@@ -813,6 +840,24 @@ export function costRoutes(app, { q, wrap, tx }) {
   }));
 
   app.post('/api/costs/set-aside', write(async (tq, b, by, { fleet }) => {
+    /* A line a person wrote down to expect (api/overheads.js) is set aside by
+       that line, not by its type: one of two rents may not apply this month. */
+    if (/^o\d{1,15}$/.test(String(b.undo ?? '')) || !blank(b.overhead_id)) {
+      everyFleet(fleet);
+      if (!blank(b.undo)) {
+        const [x] = await tq(`SELECT id, to_char(month, 'YYYY-MM-DD') AS month FROM overhead_skip WHERE id = $1::bigint AND undone_at IS NULL FOR UPDATE`, [String(b.undo).slice(1)]);
+        if (!x) missing('There is no such line.');
+        const shut = await closedMonthRefusal(tq, [x.month]); if (shut) clash(shut);
+        await tq(`UPDATE overhead_skip SET undone_at = now(), undone_by = $2, undone_why = $3 WHERE id = $1`, [x.id, by, reason(b.why)]);
+        return { id: `o${x.id}`, sentence: 'It is on the list of what is missing again.' };
+      }
+      const month = aMonth(b.month); const why = reason(b.why, 'Say why it does not apply, in a few words. It is kept with your name.');
+      const [o] = await tq(`SELECT id, label FROM overhead WHERE id = $1::bigint AND starts_on <= $2::date AND (ends_on IS NULL OR ends_on >= $2::date)`, [id(b.overhead_id, 'That line'), month]);
+      if (!o) missing('That line is not expected in that month.');
+      const shut = await closedMonthRefusal(tq, [month]); if (shut) clash(shut);
+      const [row] = await tq(`INSERT INTO overhead_skip (overhead_id, month, why, set_by) VALUES ($1, $2::date, $3, $4) RETURNING id`, [o.id, month, why, by]);
+      return { id: `o${row.id}`, sentence: `${o.label} for ${monthName(month)} is set aside: ${why}` };
+    }
     if (!blank(b.undo)) {
       const [x] = await tq(`SELECT id, category, to_char(month, 'YYYY-MM-DD') AS month, fleet_id, undone_at FROM expected_exception WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id(b.undo, 'That line'), fleet]);
       if (!x) missing('There is no such line.');
@@ -847,19 +892,8 @@ export function costRoutes(app, { q, wrap, tx }) {
 
   /* ── closing and reopening a month ─────────────────────────────────── */
   const everyFleet = (fleet) => { if (fleet) no('A month is closed or reopened for both fleets together. Choose every fleet.'); };
-  app.post('/api/costs/month/close', write(async (tq, b, by, { fleet }) => {
-    everyFleet(fleet);
-    await holdToClose(tq);
-    const month = aMonth(b.month);
-    const already = (await closedMonths(tq)).find((c) => c.month === month);
-    if (already) clash(closedSentence(already));
-    const m = await missingOf(tq, month, null);
-    if (!m.finished) no(`${monthName(month)} is not over yet. It can be closed from ${addDays(m.last, 1)}.`);
-    const gaps = m.items;
-    if (gaps.length) clash(`${gaps.length} ${gaps.length === 1 ? 'thing is' : 'things are'} still missing for ${monthName(month)}: ${gaps.slice(0, 3).map((g) => g.text).join('; ')}${gaps.length > 3 ? '; and more' : ''}. Record each one, or set it aside with a reason.`, { missing: gaps.length });
-    await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside) VALUES ($1::date, 'closed', $2, $3, $4)`, [month, by, text(b.why, 'The note'), m.st.set_aside.length]);
-    return { month, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason.` };
-  }));
+  /* Closing itself, with its checks, its second person and the figures as they
+     stood, is api/month_close.js. */
   app.post('/api/costs/month/reopen', write(async (tq, b, by, { fleet }) => {
     everyFleet(fleet);
     await holdToClose(tq);
@@ -892,4 +926,6 @@ export function costRoutes(app, { q, wrap, tx }) {
     const say = (v) => (key === 'second_person_above' ? aed(v) : String(v));
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
+
+  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit);
 }

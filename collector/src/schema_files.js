@@ -523,4 +523,9 @@ export const SCHEMA_FILES = [
      received, known places, the rules, and a book of its own in the driver's
      account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
   'schema_v161.sql',
+  /* Company money: what is owed to suppliers and paid, what is expected every
+     month, the bank's own statements and what each line is, and the month
+     close with its second person and its frozen figures (docs/MASTER-PLAN.md
+     Stage 9). */
+  'schema_v171.sql',
 ];
