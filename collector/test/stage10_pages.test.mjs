@@ -9,7 +9,18 @@
      · a number of his is typed once and never comes back to the page;
      · no bank file is offered while one driver would be left out of it, and a
        second file asks why;
-     · with pay by driver closed, no page names a driver. */
+     · with pay by driver closed, no page names a driver.
+
+   PROVED BY TAKING THE CHANGE OUT (2026-12-26), each seen failing here:
+   endofservice.js, lacks() saying nothing          → "missing" with no word of what
+   endofservice.js, the first month's own sentence  → AED 93,968.63 shown as nothing
+   leave.js, the open question off the rule         → "not decided" and no question
+   leave.js, what is missing under the number       → 17 px too wide at 390
+   bankfile.js, the file offered with the stops     → a button that can only refuse
+   bankfile.js, the year of the guide               → a layout nobody knows is old
+   payrun.js, the panel on a run nobody approved    → a bank file before approval
+   pay_gate.js made to answer shown                 → names on six pages
+   SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';
