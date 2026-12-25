@@ -87,7 +87,7 @@ export async function renderPayRun(root) {
   if (run.state !== 'waiting' && out.length && !live.some((r) => r.state === 'waiting')) prepare(root, d, redraw);
   runs(root, d, run); foot(root, d, run);
 }
-const foot = (root, d, run) => pageFoot({ basis: 'A run is worked out by the same rules and the same sum as Driver pay. Approving it writes one salary line a driver; nothing it wrote is ever edited, only undone by a second line.', colophon: [d.month_name, run ? `worked out by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}` : 'no run', d.tested ? 'the range was tried on finished months' : 'the range has not been tried on a finished month', 'Dubai time'] }, root);
+const foot = (root, d, run) => pageFoot({ basis: 'A run is worked out by the same rules and the same sum as Driver pay. Approving it writes one salary line a driver; nothing it wrote is ever edited, only undone by a second line.', colophon: [d.month_name, run ? `worked out by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}` : 'no run', 'Dubai time'] }, root);
 
 function steps(d, run, stopped) {
   const done = { waiting: 1, approved: 3, paid: 5, 'put aside': 1 }[run.state] + (run.state === 'approved' && run.paid.drivers ? 0.5 : 0);

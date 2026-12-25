@@ -106,8 +106,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const live = out.find((r) => r.state === 'waiting'); const over = monthEnd(month) < now;
     const shut = await closedMonthRefusal(q, [month]);
     const ver = versionFor(await ruleVersions(q), month); const trial = trialOf(month, ver?.rules);
-    const [tested] = await q(`SELECT count(*)::int AS n FROM pay_backtest`);
-    return { month, month_name: monthName(month), today: now, over, trial, runs: out, typed: { drivers: typed.length, amount: r2(typed.reduce((a, x) => a + x.amount, 0)) }, tested: tested.n > 0,
+    return { month, month_name: monthName(month), today: now, over, trial, runs: out, typed: { drivers: typed.length, amount: r2(typed.reduce((a, x) => a + x.amount, 0)) },
       months: (await q(`SELECT to_char(x, 'YYYY-MM-DD') AS m FROM generate_series(date_trunc('month', $1::date) - interval '11 months', date_trunc('month', $1::date), interval '1 month') x ORDER BY 1 DESC`, [now])).map((r) => ({ month: r.m, name: monthName(r.m) })),
       can_prepare: over && !live && !shut && !!ver, why_not: !ver ? `No approved pay rules cover ${monthName(month)}.` : !over ? `${monthName(month)} is not over yet. The run can be worked out from 1 ${monthName(nextMonth(month))}.` : shut || (live ? 'A run already waits.' : null) };
   }));
