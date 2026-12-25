@@ -46,7 +46,7 @@ const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue',
   'Drivers by revenue per day driven', 'Days earned against revenue per day, one dot per car', 'What the cars did',
   'What the drivers did', 'Utilization of online hours', 'Insured cars with no revenue', '† What this page does not know'];
 const UNIT_TILES = ['Revenue per Car-Day', 'Active Cars', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Revenue per km',
-  'Revenue per Trip', 'Revenue per Online Hour', 'Active Drivers', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
+  'Net Revenue per Trip', 'Revenue per Online Hour', 'Active Drivers', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
 const stmt = (page, key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] .stmt tr`)].map((tr) => ({ kind: tr.className.replace('st-', ''),
   label: tr.querySelector('th').textContent.trim(), value: tr.querySelector('td.num').textContent.trim(), note: tr.querySelector('.st-n').textContent.trim() })), key);
 const fil = (x) => Math.round(Number(String(x).replace('−', '-').replace(/[^0-9.-]/g, '')) * 100);
