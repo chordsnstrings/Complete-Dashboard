@@ -1782,7 +1782,8 @@
 :root[data-skin="arkiv"] .set-takes>summary,:root[data-skin="arkiv"] .set-admin>summary{cursor:pointer;font-size:var(--t5)}
 @media (max-width:700px){
 :root[data-skin="arkiv"] .setrow{grid-template-columns:minmax(0,1fr);gap:6px}
-:root[data-skin="arkiv"] :is([data-panel^="src-"],[data-panel="set-left"]) .hb .k{white-space:normal}
+:root[data-skin="arkiv"] [data-panel^="src-"] .hb .k,
+:root[data-skin="arkiv"] [data-panel="set-left"] .hb .k{white-space:normal}
 }
 /* Provider fields: one closed line per endpoint, its field table inside. */
 :root[data-skin="arkiv"] .pv-ep{border-top:1px solid var(--hair);padding:8px 0}

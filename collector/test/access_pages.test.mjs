@@ -346,7 +346,7 @@ await section('7', async () => {
   await go('access/requests');
   const card = page.locator(`[data-request="${r.j?.id}"]`);
   check('the request is listed with its reason', (await card.innerText().catch(() => '')).includes('Month-end revenue check'));
-  check('…and the tab counts it', /Requests · 1/.test(await page.locator('.tabs').innerText()));
+  check('…and the tab counts it', /Requests · 1/.test(await page.locator('#view .tabs').innerText()));
   await card.locator('.acx-grant select').selectOption('ANL');
   await card.locator('[data-acx="approve"]').click();
   const f = await waitFlash(/Approved/);

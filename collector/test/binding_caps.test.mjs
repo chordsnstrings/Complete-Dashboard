@@ -96,9 +96,10 @@ console.log('\nbinding caps: the aggregating consumers');
    with real lines, in test/finance_lines.test.mjs. */
 check('the fleet’s Uber lines are summed by one tree, from the top lines only',
   /tree\.total/.test(readFileSync('api/public/finlines.js', 'utf8')));
-check('the concentration sentence is computed over every plate, not the visible '
-  + 'slice — which is why its input must not be capped',
-  /computed over ALL vehicles/.test(app));
+/* On Revenue per car and driver since 2026-12-25 (economics.js); it was on Cars. */
+check('the concentration sentence is computed over every car that earned, not a '
+  + 'visible slice — which is why its input must not be capped',
+  /const ranked = A\.rows\.filter\([^\n]*\);[\s\S]{0,300}const curve = ranked\.map/.test(readFileSync('api/public/economics.js', 'utf8')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

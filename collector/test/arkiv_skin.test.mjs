@@ -771,6 +771,10 @@ console.log('\n6 · no sideways scroll at 390px');
     await page.goto(`${base}/?ui=desktop#${r}`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelectorAll('#view .panel').length > 0 && !document.querySelector('#view .skel'), null, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(500);
+    /* No page of the eight has had a warning long enough to fold since they
+       were rebuilt (2026-12-25), so one is put on each: the rule is what is
+       tested, not whether today's data has something to warn about. */
+    await page.evaluate(() => { const p = document.createElement('p'); p.className = 'note warn'; p.dataset.fx = 'flag'; p.textContent = 'A warning.'; document.documentElement.dataset.focus = 'on'; document.querySelector('#view').append(p); });
     const got = await page.evaluate(() => {
       const fields = [...document.querySelectorAll('#view input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), #view select, #view textarea')].filter((e) => e.offsetWidth);
       const flags = [...document.querySelectorAll('#view [data-fx="flag"]')];
