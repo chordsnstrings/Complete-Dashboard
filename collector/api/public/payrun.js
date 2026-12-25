@@ -107,8 +107,9 @@ function approve(host, d, run, n, redraw) {
   if (mayRecordCost()) opener(row, 'Put it aside', (f, back) => { f.className = ''; whoField(reasonForm(f, { title: 'Put this run aside', hint: 'Nothing was written, so nothing is undone. Work it out again when what is missing is in.', save: 'Put it aside', send: (x) => sendCost('/api/pay/run/drop', { ...x, id: run.id }), done: redraw, cancel: back }).who); }, false);
 }
 function payAll(host, run, redraw) {
-  if (!mayRecordCost()) return; const row = el('div', 'g-next'); host.append(row);
-  opener(row, 'Record the payment', (f, back) => { const left = run.people.filter((x) => x.state === 'approved'); const sum = left.reduce((a, x) => a + x.transfer, 0);
+  /* Whoever the bank rejected was not paid: the save leaves him out too. */
+  const left = run.people.filter((x) => x.state === 'approved' && x.bank?.answer !== 'rejected'); if (!mayRecordCost() || !left.length) return; const row = el('div', 'g-next'); host.append(row);
+  opener(row, 'Record the payment', (f, back) => { const sum = left.reduce((a, x) => a + x.transfer, 0);
     f.append(el('p', 'g-formhead', `${esc(countOf(left.length, 'driver'))} still to pay, ${esc(aed(sum))}. One payment for one driver is recorded on his line below.`)); const g = el('div', 'g-grid'); f.append(g);
     const on = input(g, 'Day it was paid', { type: 'date', value: today(), max: today(), key: 'paid_on' }); const ref = input(g, 'The bank\u2019s reference', { key: 'ref' }); whoField(f);
     checkLine(f, { check: 'See what it records', save: 'Record it', cancel: back, missing: () => [on.value ? null : 'Choose the day.', ref.value.trim() ? null : 'Type the bank\u2019s reference.'].filter(Boolean), ask: (m) => sendCost('/api/pay/run/paid', { ...m, run_id: run.id, all: true, paid_on: on.value, ref: ref.value.trim() }), show: say, done: redraw }); });
@@ -133,7 +134,7 @@ function everybody(root, d, run, rows, redraw) {
     { label: 'Share', key: 'pct', num: true, render: (x) => (x.pct == null ? none('salary') : pct(x.pct)) }, { label: 'Pay', key: 'pay', num: true, render: (x) => aed(x.pay) },
     { label: 'Tolls', key: 'tolls', num: true, render: (x) => (x.tolls ? aed(-x.tolls) : none('none')) }, { label: 'Fines, damage, advance', key: 'off', num: true, sortValue: (x) => x.deductions + x.advance, render: (x) => (x.deductions + x.advance ? aed(-(x.deductions + x.advance)) : none('none')) },
     { label: 'To transfer', key: 'transfer', num: true, render: (x) => aed(x.transfer) }, ...paidCols,
-    { label: 'Where it stands', key: 'state', render: (x) => `${esc(STATE[x.state])}${x.decided_by ? `<div class="dim" data-fx="keep">${esc(whoName(x.decided_by))}: ${esc(x.decided_why)}</div>` : ''}${x.paid_on ? `<div class="dim" data-fx="keep">${esc(dayStr(x.paid_on))}, ${esc(x.paid_ref)}</div>` : ''}` },
+    { label: 'Where it stands', key: 'state', render: (x) => `${esc(STATE[x.state])}${x.decided_by ? `<div class="dim" data-fx="keep">${esc(whoName(x.decided_by))}: ${esc(x.decided_why)}</div>` : ''}${x.paid_on ? `<div class="dim" data-fx="keep">${esc(dayStr(x.paid_on))}, ${esc(x.paid_ref)}</div>` : ''}${x.bank && !x.paid_on ? `<div class="dim" data-fx="keep">${esc(x.bank.answer === 'rejected' ? `the bank rejected it: ${x.bank.why}` : x.bank.answer ? 'the bank accepted it' : `in bank file ${x.bank.file_no}, no answer yet`)}</div>` : ''}` },
     ...(run.state === 'waiting' ? [] : [{ label: 'Action', render: acts }]),
   ], { cards: true, cardLead: 'name', sortable: true, sortId: 'pay-run', foot: { pay: aed(sum('pay')), tolls: aed(-sum('tolls')), off: aed(-(sum('deductions') + sum('advance'))), transfer: aed(sum('transfer')) } });
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const x = rows.find((y) => String(y.id) === b.dataset.id);
