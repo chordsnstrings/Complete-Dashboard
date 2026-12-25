@@ -244,12 +244,21 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
 
 /* ── #supply ── */
 {
-  const bal = { covered: true, totals: { online_h: 22061, idle_h: 14595, idle_pct: 66, jobs_per_online_h: 0.81 },
-    cells: [{ dow: 2, h: 3, online_h: 10, jobs_per_online_h: 0.14, occurrences: 2 }] };
-  const r = run('supply', { bal, areas: { areas: [{ area: 'Marina' }] } });
-  check('#supply: idle driver-hours, the share, what an online hour sells',
-    r.text === 'This month, 14,595 of 22,061 online driver-hours carried nobody (66%); an online hour sold 0.81 jobs.', r.text);
-  check('…the worst-selling hour is an act, sized in jobs', /^Tue 03:00 sells 0\.14 jobs an online hour against 0\.81 — at the average, about 13 more jobs/.test(r.acts[0]?.text || ''), J(r.acts));
+  /* Rewritten with the page (side stage, 2026-12-25): the line leads on the
+     share ON A TRIP and says whose online time it is; an act says what to do
+     and what it is worth. REVERSION (run that day, the rule of baff321 back):
+     the first three checks fail. */
+  const bal = { covered: true, totals: { online_h: 20000, on_job_h: 5000, idle_h: 15000, idle_pct: 75, jobs_per_online_h: 0.81 },
+    cells: [{ dow: 2, h: 3, online_h: 10, jobs_per_online_h: 0.14, occurrences: 2 }, { dow: 4, h: 15, online_h: 50, jobs_per_online_h: 1.2, occurrences: 4 },
+      { dow: 3, h: 4, online_h: 2, jobs_per_online_h: 0.01, occurrences: 4 }] };
+  const W = (area, waits, median_wait_min, waiting_h) => ({ area, waits, median_wait_min, waiting_h });
+  const r = run('supply', { bal, areas: { areas: [W('(unrecorded)', 900, 90, 900), W('Marina', 400, 21, 300), W('Deira', 200, 42, 200)] } });
+  check('#supply: the share of online time on a trip, on Uber, and the idle hours',
+    r.text === 'This month, drivers online on Uber were on a trip for 25.0% of their online hours. 15,000 of 20,000 hours were idle.', r.text);
+  check('…the weakest hour is an act: where from, where to, and its size (an hour with two drivers in it is not one)',
+    /^Move drivers from Tuesday 03:00 \(0\.14 bookings per online hour\) to Thursday 15:00 \(1\.20\)\. At the average of 0\.81, that one hour is worth about 13 more bookings/.test(r.acts[0]?.text || ''), J(r.acts));
+  check('…the longest median wait among the areas with the most waiting is the second, and the unnamed area is no place to check',
+    /^Check the waits in Deira: half are longer than 42 minutes \(200 waits\)/.test(r.acts[1]?.text || '') && r.acts[2]?.href?.startsWith('#optimise'), J(r.acts));
   for (const [why, want] of [['no-feed', /no availability feed/], ['not-yet', /in the future/], ['no-span', /no shift closes/], [undefined, /last 31 days/]]) {
     check(`#supply: not covered (${why || 'outside the window'}) → absent with that reason`, want.test(run('supply', { bal: { covered: false, uncovered: { reason: why } } }).absent || ''));
   }
@@ -260,7 +269,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
      in the window (every channel, both fleets)." and both checks fail. */
   const jb = run('supply', { bal: { ...bal, job_platforms: ['uber'] } }).basis || '';
   check('#supply: the basis names the channel the job half is counted over, not "every channel"',
-    /bookings on Uber — the channel that feed carries/.test(jb) && !/every channel/.test(jb), jb);
+    /bookings on Uber — the platform that reports online time/.test(jb) && !/every channel/.test(jb), jb);
   const jbf = run('supply', { bal: { ...bal, job_platforms: ['uber'] } }, { ...ctx, fleet: 'egari' }).basis || '';
   check('…and keeps the fleet chip\'s scope', /\(Egari only\)/.test(jbf), jbf);
 }
@@ -579,7 +588,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
+const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);

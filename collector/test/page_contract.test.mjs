@@ -223,10 +223,12 @@ console.log('\n4 · a render the reader has left cannot write into the page they
   await settle(page);
   release();
   await page.waitForTimeout(1500);
+  /* The phrase is one only #supply prints: it was a sentence of the page
+     rebuilt on 2026-12-25, and a retired phrase makes `leaked` vacuous. */
   const r = await page.evaluate(() => ({
-    leaked: /the two of them against each other/.test(document.querySelector('#view').textContent),
+    leaked: /How this is measured/.test(document.querySelector('#view').textContent),
     oldDetached: window.__oldView && !window.__oldView.isConnected,
-    oldGotIt: window.__oldView && /the two of them against each other/.test(window.__oldView.textContent),
+    oldGotIt: window.__oldView && /How this is measured/.test(window.__oldView.textContent),
     one: document.querySelectorAll('#view').length,
   }));
   check('#supply, answered after the reader moved to #settings, writes nothing into #settings', before && !r.leaked, JSON.stringify(r));

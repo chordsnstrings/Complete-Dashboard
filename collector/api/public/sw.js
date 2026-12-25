@@ -145,6 +145,10 @@ const SHELL_FILES = [
   /* data.js imports ./retention_note.js too (2026-11-12): the line a page
      prints when its window reaches data the retention pass has thinned. */
   '/retention_note.js',
+  /* m/screens.js imports the product's words from ../terms.js and the ranked
+     hours of the week from ../hourrates.js for Where cars wait (side stage,
+     2026-12-25). */
+  '/terms.js', '/hourrates.js',
   /* The phone redesign's control bar names the window and the controls a
      screen ignores in the desktop shell's own words, so m/app.js imports
      ../shell.js — a module the phone never reached before. */

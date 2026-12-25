@@ -1045,7 +1045,7 @@ console.log('\n4.12 · Credentials: the paste in the redesign’s forms, reasons
   await s.close();
 }
 
-console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch and its ranked hours');
+console.log('\n4.13 · Where cars wait: 00, the median wait the hero, the Where/When switch and its two lists');
 {
   const opt = ans('/api/optimise?period=month&grain=auto');
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
@@ -1056,12 +1056,17 @@ console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch 
     three: !!document.querySelector('.m-stats.three'),
     cards: [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent),
   }));
-  check('00 heads the statement, then the tiles, then the When/Where switch and its sections',
+  check('00 heads the statement, then the tiles, then the Where/When switch and its sections',
     JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'div']), o.join(' → '));
-  check(`the hero is Idle hours, ${f0(opt.idle_h_between_jobs)} h as /api/optimise answered, two columns under it`,
-    m.hero === `Idle hours|${f0(opt.idle_h_between_jobs)} h` && !m.three, JSON.stringify(m));
-  check('When: the hours worth being out for, and the ones that do not pay',
-    m.cards.join(' | ') === 'Worth being out for | Hours that do not pay for themselves', m.cards.join(' | '));
+  /* The desktop page's names and its lead (side stage, 2026-12-25).
+     REVERSION: the screen of baff321 -> "Idle hours" leads, and both fail. */
+  check(`the hero is the median wait, ${opt.median_wait_overall} min as /api/optimise answered, two columns under it`,
+    m.hero === `Median wait between trips|${opt.median_wait_overall} min` && !m.three, JSON.stringify(m));
+  check('Where comes first: the longest waits', m.cards.join(' | ') === 'Longest waits, by area and hour', m.cards.join(' | '));
+  await p.page.evaluate(() => [...document.querySelectorAll('.m-deck button')].find((b) => b.textContent.trim() === 'When').click());
+  await p.settle();
+  const two = await p.page.evaluate(() => [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent).join(' | '));
+  check('When: the best hours to be online, and the weakest', two === 'Best hours to be online | Weakest hours with drivers online', two);
   await p.close();
 }
 

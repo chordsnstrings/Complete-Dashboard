@@ -59,3 +59,36 @@ export const DEF = Object.freeze({
    together. */
 export const RETIRED = Object.freeze(['Riders paid', 'Platform fees', 'Earned', 'Net earnings', 'Accounted for',
   'Tips, tolls and adjustments', 'Plus tips and tolls', 'Fee or commission']);
+
+/* ── THE OPERATIONS WORDS (side stage, 2026-12-25) ─────────────────────────
+   Online time, Where cars wait and the phone's screen say the same six things
+   and had eleven names for them: "Waiting between jobs" on one page and "Idle,
+   between jobs" on the next were 13,874.7 and 5,811 hours, two measures under
+   one name. A name here says what is counted. Two of them are not the audit's
+   words, because the audit's would be untrue:
+     · BOOKINGS per online hour, not trips: the server counts every Uber
+       booking, the cancelled ones too (api/supply_routes.js);
+     · hours ON A TRIP, not "with a passenger": the time runs from the request
+       to the drop-off, so the drive to the rider is inside it. */
+export const OPS = Object.freeze({
+  UTILIZATION: 'Utilization',
+  IDLE_TIME: 'Idle Time',
+  ONLINE_HOURS: 'Online Hours',
+  HOURS_ON_TRIP: 'Hours on a trip',
+  PER_ONLINE_HOUR: 'Bookings per Online Hour',
+  DRIVER_WAIT: 'Driver wait between trips',
+  CAR_WAIT: 'Car wait between trips',
+  MEDIAN_WAIT: 'Median wait between trips',
+  NO_AREA: 'Area not recorded',
+});
+export const OPS_DEF = Object.freeze({
+  [OPS.UTILIZATION]: 'Hours on a trip as a share of the hours drivers were online on Uber. A trip runs from the request to the drop-off.',
+  [OPS.IDLE_TIME]: 'Hours online on Uber with no Uber trip under way.',
+  [OPS.ONLINE_HOURS]: 'Hours drivers were online, from Uber\u2019s record of when each driver goes on and off.',
+  [OPS.PER_ONLINE_HOUR]: 'Uber bookings, cancelled ones included, divided by the hours drivers were online on Uber.',
+  [OPS.DRIVER_WAIT]: 'From a drop-off to the next request on the same driver account, all platforms. Gaps of 6 hours or more are left out: the shift had ended.',
+  [OPS.CAR_WAIT]: 'From a drop-off to the same car\u2019s next request, all platforms. Gaps over 4 hours are left out: the shift had ended.',
+  [OPS.MEDIAN_WAIT]: 'Half of the waits were shorter than this and half were longer.',
+});
+/* The server marks a drop-off whose address names no area "(unrecorded)". */
+export const areaName = (a) => (a == null || a === '' || /^\(?unrecorded\)?$/i.test(String(a).trim()) ? OPS.NO_AREA : String(a));

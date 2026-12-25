@@ -600,18 +600,20 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
            in exactly the boundary case the caption exists for. */
         narrower_than_window: dubaiIso(span.from_at) > String(p[0]).slice(0, 10),
       } : null,
-      basis: 'Online hours are split across the hours they were actually online in, not attributed '
-        + 'to the hour a shift started; time on a job is split the same way, so idle is a '
-        + 'subtraction over identical slots. Every per-hour figure is PER OCCURRENCE of that '
-        + 'weekday — a 30-day window holds five of two weekdays and four of the rest, and summing '
-        + 'raw hours makes those two look 25% busier for reasons that are the calendar’s.'
+      /* In the words of the page that prints it (side stage, 2026-12-25). It
+         said "attributed", "identical slots" and "PER OCCURRENCE". */
+      basis: 'A shift is shared out over the hours it was worked in, not counted in the hour it '
+        + 'began, and a trip is shared out the same way, so idle time is one less the other, hour '
+        + 'by hour. A figure for one hour is for one typical day of that weekday: 30 days hold five '
+        + 'of two weekdays and four of the others, and adding them up would make those two look '
+        + 'busier for the calendar’s reasons.'
         /* The job half's basis, said on the page (CAL-T3): which channels the
            time on a job and the jobs are counted over, read from the feed. */
         + (feedPlatforms.length
-          ? ` Time on a job and the jobs are ${feedPlatforms.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' and ')}`
-            + `’s bookings only — the ${feedPlatforms.length === 1 ? 'channel that reports' : 'channels that report'} when a driver is online. A booking on `
-            + 'another channel is not subtracted from these online hours, so a driver who takes one '
-            + 'while still logged in here counts as idle for that time.'
+          ? ` Time on a trip and the bookings are ${feedPlatforms.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' and ')}`
+            + `’s bookings only — the ${feedPlatforms.length === 1 ? 'platform that reports' : 'platforms that report'} when a driver is online. A booking on `
+            + 'another platform is not taken off these online hours, so a driver who takes one '
+            + 'while still online here counts as idle for that time.'
           : ''),
     });
   }));
@@ -788,12 +790,25 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
                 extract(epoch FROM (next_s - e)) / 60 AS wait_min
            FROM chain
           WHERE next_s IS NOT NULL AND next_s > e AND area IS NOT NULL
-            AND next_s - e <= interval '4 hours')
-       SELECT area, dow, h, count(*)::int AS handovers,
-              round(percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_min)::numeric, 0) AS median_wait_min,
-              round(sum(wait_min)::numeric / 60, 1) AS idle_h
-         FROM gaps GROUP BY 1, 2, 3 HAVING count(*) >= 3
-         ORDER BY sum(wait_min) DESC`, p);
+            AND next_s - e <= interval '4 hours'),
+       slot AS (
+         SELECT area, dow, h, count(*)::int AS handovers,
+                round(percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_min)::numeric, 0) AS median_wait_min,
+                round(sum(wait_min)::numeric / 60, 1) AS idle_h,
+                sum(wait_min) AS idle_min
+           FROM gaps GROUP BY 1, 2, 3 HAVING count(*) >= 3)
+       SELECT s.area, s.dow, s.h, s.handovers, s.median_wait_min, s.idle_h,
+              /* THE MEDIAN OF THE WAITS, NOT A MEAN OF MEDIANS (side stage,
+                 2026-12-25). median_wait_overall was each area-and-hour's own
+                 median averaged by how many waits it held. That is a mean, and
+                 no wait need be shorter than it for half of them: the page
+                 calls the figure "Median wait", which says half are. Computed
+                 here over the same waits the hours are summed over (the slots
+                 with three or more), so the figure and its label agree. */
+              (SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY g.wait_min)::numeric, 0)
+                 FROM gaps g JOIN slot k ON k.area = g.area AND k.dow = g.dow AND k.h = g.h) AS median_all
+         FROM slot s
+        ORDER BY s.idle_min DESC`, p);
 
     const sites = chargingSites();
     const waits = chains.map((r) => ({
@@ -812,7 +827,15 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
     const totalHandovers = waits.reduce((a, x) => a + x.handovers, 0);
 
     const totalPickups = slots.reduce((a, x) => a + x.pickups, 0);
-    const totalGap = moves.reduce((a, x) => a + Math.max(0, x.gap), 0);
+    /* EVERY AREA AND HOUR THAT RAN SHORT, NOT THE FORTY LISTED (side stage,
+       2026-12-25). This summed `moves`, which is cut to its 40 worst rows,
+       and divided by the bookings of every area and hour: a numerator from 40
+       rows over a denominator from 3,354. Production, 26 Nov to 25 Dec 2026:
+       775 of 13,448 (5.8%) where the same definition over every row is 5,925
+       (44.1%). The page printed the 5.8% as "bookings where no car waited".
+       Still a count of bookings beyond the cars that finished there in the
+       hour before, so it says nothing of a car that had stood there longer. */
+    const totalGap = slots.reduce((a, x) => a + Math.max(0, x.gap), 0);
     res.json({
       window: [p[0], p[1]],
       areas_seen: new Set(slots.map((x) => x.area)).size,
@@ -836,9 +859,7 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
       idle_h_at_charging_sites: Math.round(chargeIdle * 10) / 10,
       idle_h_charging_pct: totalIdle ? Math.round((chargeIdle / totalIdle) * 1000) / 10 : null,
       handovers: totalHandovers,
-      median_wait_overall: waits.length
-        ? Math.round(waits.reduce((a, x) => a + (x.median_wait_min || 0) * x.handovers, 0)
-          / Math.max(1, totalHandovers)) : null,
+      median_wait_overall: chains.length ? num(chains[0].median_all) : null,
       /* Ranked by idle hours, which is the quantity a rota can actually
          reduce — a long median in a place with three handovers is a story
          about three cars. */
@@ -907,11 +928,10 @@ export function supplyRoutes(app, { q, wrap, range, FB }) {
         ORDER BY sum(wait_min) DESC`, p);
     res.json({
       areas: rows,
-      basis: 'Measured from a dropoff to that driver’s next request, so it is the wait a driver '
-        + 'actually experiences after finishing in an area. The area is where the last job LEFT '
-        + 'them, which is a proxy for where they waited — a tracker fix carries a position and no '
-        + 'area, and there is no geocoder here to give it one. Gaps over six hours are excluded as '
-        + 'shift ends rather than waits, and an area needs five waits to appear.',
+      basis: 'From a drop-off to the next request on the same driver account. The area is where '
+        + 'the last trip ended, which stands in for where the driver waited: no feed says where '
+        + 'he stood. Gaps of six hours or more are left out, because the shift had ended, and an '
+        + 'area needs five waits to be listed.',
     });
   }));
 }

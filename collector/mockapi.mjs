@@ -4036,7 +4036,8 @@ app.get('/api/optimise', (req, r) => {
   }
   waits.sort((a, b) => b.idle_h - a.idle_h);
   const placed = slots.reduce((a, s) => a + s.pickups, 0);
-  const gap = moves.reduce((a, s) => a + Math.max(0, s.gap), 0);
+  /* Over every area and hour, as the route counts it (not the 40 listed). */
+  const gap = slots.reduce((a, s) => a + Math.max(0, s.gap), 0);
   r.json({
     window: [req.query.from || '2026-07-30', req.query.to || '2026-08-29'],
     areas_seen: AREAS.length, slots_seen: slots.length,

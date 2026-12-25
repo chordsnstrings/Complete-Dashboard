@@ -206,5 +206,43 @@ check('…while a place-hour where nothing carries a price reports no fare at al
   d.moves.every((m) => m.avg_fare == null || m.priced_pickups > 0),
   JSON.stringify(d.moves.filter((m) => m.avg_fare != null && !(m.priced_pickups > 0)).slice(0, 2)));
 
+/* ── two figures over every row, not over the rows shown (side stage, 2026-12-25)
+   ─────────────────────────────────────────────────────────────────────────
+   In October 2026, which nothing above touches.
+     · empty_arrivals summed `moves`, which is cut to 40 rows, over the
+       bookings of every area and hour. Fifty areas here each start four
+       bookings at 10:00 on one Monday with no car landing first: 200 of 200.
+     · median_wait_overall was a mean of each area-and-hour's median. Two
+       drop-off areas on a Tuesday: waits of 10, 10, 10 and of 20, 60, 200.
+       The medians are 10 and 60, their mean 35; half the six waits are
+       shorter than 15.
+   REVERSION (run 2026-12-25): `moves.reduce` back -> 160 of 200, fails; the
+   mean of medians back -> 35, fails. */
+{
+  let k = 0;
+  const raw = (plate, start, end, from, to) => q(
+    `INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name,
+                       requested_at, ended_at, pickup_addr, dropoff_addr, distance_km, status, price, raw)
+     VALUES ('uber', $1, 'ecosine', $2, 'dx', 'Test Driver One', $3::timestamptz, $4::timestamptz, $5, $6, 8, 'completed', 40, '{}'::jsonb)`,
+    [`side${++k}`, plate, start, end, `Shop 1 - ${from} - Dubai - UAE`, `Villa 2 - ${to} - Dubai - UAE`]);
+  const at = (d, h, m) => new Date(Date.UTC(2026, 9, d, h - 4, m)).toISOString();
+  for (let a = 0; a < 50; a++) {
+    /* Each drop-off is in an area of its own, so no short area has a car landing. */
+    for (let i = 0; i < 4; i++) await raw(`S${a}`, at(5, 10, i), at(5, 10, i + 30), `Test Area ${String(a).padStart(2, '0')}`, `Far Area ${a}-${i}`);
+  }
+  const m = (await get('/api/optimise?from=2026-10-05&to=2026-10-05')).body;
+  check('bookings beyond the cars that landed are counted over every area and hour, not the forty listed',
+    m.moves.length === 40 && m.totals.moves === 50 && m.empty_arrivals === 200 && m.empty_arrival_pct === 100,
+    JSON.stringify([m.moves.length, m.totals.moves, m.empty_arrivals, m.placed_bookings, m.empty_arrival_pct]));
+  const pairs = [['P', 10], ['P', 10], ['P', 10], ['Q', 20], ['Q', 60], ['Q', 200]];
+  for (const [i, [area, wait]] of pairs.entries()) {
+    await raw(`W${i}`, at(13, 8, 0), at(13, 9, 0), 'Test Start', `Test Drop ${area}`);
+    await raw(`W${i}`, at(13, 9, wait), at(13, 9, wait + 5), 'Test Start', 'Test End');
+  }
+  const w = (await get('/api/optimise?from=2026-10-13&to=2026-10-13')).body;
+  check('the median wait is the middle of the waits themselves, not a mean of each area\'s median',
+    w.handovers === 6 && w.median_wait_overall === 15, JSON.stringify([w.handovers, w.median_wait_overall, w.waits]));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

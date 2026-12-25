@@ -1,49 +1,94 @@
-/* Where to put the cars, and when.
+/* Where cars wait, and what to move.
    ─────────────────────────────────────────────────────────────────────────
-   Every other page here reports what happened. This one exists to be acted
-   on before the next shift, against one objective the operator stated
-   plainly: the most trips for the least downtime.
+   Every other page here reports what happened. This one exists to be acted on
+   before the next shift, against one objective the operator stated plainly:
+   the most trips for the least downtime.
 
-   The number that makes it worth a page: measured over the drivers this fleet
-   has availability data for, four hours in five of paid online time are idle.
-   That is not a rounding error to be optimised at the margin — it is the
-   business.
+   Rebuilt in the side stage (2026-12-25) from the audit's mockup, because the
+   page measured everything and told nobody what to do. Its order now:
+
+     00  the median wait, the hours waited, the ones near a charger, the best
+         and the weakest hour, the bookings with no car freed nearby
+     01  the longest waits, by area and hour
+     02  free cars against bookings, by area — two labelled columns and a word,
+         where "Ink runs short; grey piles up" had left it to the colour
+     03  suggested moves: this hour, from here to there
+     04  the two tables the moves are read from
+     05  drop-offs by weekday and hour, and how often against how long
+     †   what the page cannot say
+
+   WHEN to be online is #supply's question ("Online time"). This page drew the
+   same heat map until 2026-12-25; it keeps the best and the weakest hour, off
+   the same rule (hourrates.js), and links to the map.
 
    Two measurements, and the page is careful which it leads with.
 
-     The CAR's own gap — the minutes between one drop-off and that vehicle's
-     next pick-up — is name-proof. It follows a plate, so it does not care
-     what the two addresses were called.
+     The CAR's own wait — the minutes between one drop-off and that car's next
+     request — is name-proof. It follows a plate, so it does not care what the
+     two addresses were called.
 
-     The AREA arithmetic — bookings starting where no car had landed — is
-     easier to act on and is wrong in a specific way this page has to say out
-     loud: Terminal 3 is written both "Dubai Int'l Airport" and "Al Garhoud",
-     so the ranking put one at the top of the shortfalls and the other at the
-     top of the surpluses. It is shown second, with the warning attached.
+     The AREA arithmetic — bookings starting where no car had just finished —
+     is easier to act on and is wrong in a specific way this page has to say
+     out loud: Terminal 3 is written both "Dubai Int'l Airport" and "Al
+     Garhoud", so one ranks as short of cars and the other as full of them. The
+     pair is marked in its rows, and no move is suggested between the two.
 
-   The AI layer proposes the reading; the numbers stay the numbers. Nothing on
-   this page is generated — the sentences are composed from the same figures
-   the tables show, so a reader can check any claim against the row under it. */
+   Nothing on this page is generated: the sentences are composed from the same
+   figures the tables show, so a reader can check any claim against the row
+   under it. */
 import { el, esc, panel, loading, tableFrom, note, verdict, plural, countOf,
-  sourceLine, sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
-import { fmt, empty, heatmap, hbars, scatter } from './charts.js';
+  sourceLine, sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
+import { fmt, empty, heatmap, scatter } from './charts.js';
 import { q, href, windowLabel, state } from './data.js';
+import { OPS, areaName } from './terms.js';
+import { hourEnds, medianGain } from './hourrates.js';
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const D3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
 const when = (r) => `${D3[r.dow]} ${hh(r.h)}`;
-const num = (v) => (v == null ? null : Number(v));
+/* A sort key for "Day and hour": Mon 09:00 before Mon 10:00 before Tue. */
+const whenKey = (r) => r.dow * 24 + r.h;
 
-/* The fleet's own median, not a target from outside it. A slot below it is
-   under-performing against the same fleet on a different day, which is the
-   only benchmark this data can support. */
-const median = (xs) => {
-  const s = [...xs].sort((a, b) => a - b);
-  if (!s.length) return null;
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
+/* Which other names an area goes by. charging_aliases is the one list the
+   server holds of a place written more than one way: the airport's charger is
+   addressed as "Al Garhoud" and as "Dubai Int'l Airport". */
+export function twinsOf(aliases) {
+  const m = new Map();
+  for (const a of aliases || []) for (const w of a.written || []) m.set(String(w).toLowerCase(), a.written.filter((x) => x !== w));
+  return (area) => m.get(String(area).toLowerCase()) || [];
+}
+
+/* THE MOVES: in one hour of one weekday, the area with cars to spare and the
+   area short of them, the pair that can move the most cars first. Per
+   occurrence, because that is what a dispatcher sends: "4 cars", not "18 over
+   the month". Each area gives or takes once an hour, two names of one place
+   are never paired, and less than one whole car a time is not a move. Distance
+   is not known (no feed gives an area a position), and the page says so beside
+   the list. */
+export function suggestMoves(slots, twins, { most = 6 } = {}) {
+  const per = (r) => Math.abs(r.gap) / Math.max(1, r.occurrences || 1);
+  const short = slots.filter((r) => r.gap > 0 && r.pickups >= 4 && per(r) >= 1);
+  const spare = slots.filter((r) => r.gap < 0 && r.arrivals >= 4 && per(r) >= 1);
+  const pairs = [];
+  for (const to of short) {
+    for (const from of spare) {
+      if (from.dow !== to.dow || from.h !== to.h
+        || twins(to.area).some((t) => t.toLowerCase() === String(from.area).toLowerCase())) continue;
+      pairs.push({ to, from, cars: Math.min(per(from), per(to)) });
+    }
+  }
+  pairs.sort((a, b) => b.cars - a.cars || per(b.to) - per(a.to));
+  const used = new Set();
+  const out = [];
+  for (const x of pairs) {
+    if (out.length >= most) break;
+    if (used.has(x.to) || used.has(x.from)) continue;
+    used.add(x.to); used.add(x.from);
+    out.push({ dow: x.to.dow, h: x.to.h, from: x.from.area, spare: per(x.from), to: x.to.area, short: per(x.to), cars: Math.floor(x.cars) });
+  }
+  return out;
+}
 
 /* THE FOOTER, TRUE OF EVERY FIGURE ABOVE IT (FIX-STATUS SIB3, 2026-12-17).
    ─────────────────────────────────────────────────────────────────────────
@@ -64,16 +109,16 @@ function optimiseFoot(opt, bal, chip) {
   const jp = (bal && bal.job_platforms) || [];
   const own = jp.length > 0 && !(chip && jp.length === 1 && jp[0] === String(chip).toLowerCase());
   const narrow = bal && bal.measured && bal.measured.narrower_than_window;
-  return 'Every figure on this page is over the window and channels selected above'
+  return 'Every figure on this page is over the window and platforms selected above'
     + (own
-      ? `, except what is measured against drivers\u2019 online hours \u2014 the idle share, the online and on-job hours, `
-        + 'the jobs per online hour and the upside sized on them \u2014 which are over '
-        + `${jp.map(sourceLabel).join(' and ')} alone, the ${jp.length === 1 ? 'channel that reports' : 'channels that report'} `
+      ? `, except what is measured against drivers\u2019 online hours (the idle share, the best and the weakest hour `
+        + 'and the bookings gained at the median rate), which are over '
+        + `${jp.map(sourceLabel).join(' and ')} alone, the ${jp.length === 1 ? 'platform that reports' : 'platforms that report'} `
         + `when a driver is online, and ${jp.length === 1 ? 'its' : 'their'} bookings`
         + (narrow ? `, over the ${countOf(bal.measured.days, 'day')} that feed covers` : '')
       : '')
     + '. '
-    + `${countOf(opt.areas_seen || 0, 'area')} and ${countOf(opt.slots_seen || 0, 'place-hour')} were read.`;
+    + `${countOf(opt.areas_seen || 0, 'area')} were read, in ${countOf(opt.slots_seen || 0, 'pair')} of an area and an hour.`;
 }
 
 export async function renderOptimise(root) {
@@ -86,317 +131,273 @@ export async function renderOptimise(root) {
   ]);
   root.innerHTML = '';
   if (opt?.error) { root.append(note(`Could not compute this: ${opt.error}`, 'err')); return; }
-  /* Under the page contract (plan §4 optimise): the verdict and the tiles in
-     a 00 band (idle between jobs the hero, the rest untoned, the placeable
-     bookings no car waited for beside them); the rate heatmap; the waiting
-     table; where cars pile up and run out; when a car comes free; the no-car
-     table; where cars arrive and no job starts (the surplus the endpoint has
-     sent and nothing drew); the waiting against the handovers; a † band. The
-     charger warning becomes a caption — it is a basis, not a defect. */
   const AKB = glanceBand(root, windowLabel());
 
-  /* A cell of /api/supply/balance is PER OCCURRENCE of its weekday — that is
-     what makes a Tuesday comparable to a Thursday in a 30-day window that
-     holds five of one and four of the other. It is emphatically NOT the
-     window's total: summing the 168 cells gives roughly one week of hours,
-     and this page used to print that sum as "online hours measured" and size
-     its upside against it, understating both by about four times. The
-     ranking and the heatmap keep the per-occurrence rate; every ABSOLUTE
-     figure below comes from the route's own totals, or is rebuilt by
-     multiplying each cell back out by its occurrences. */
-  const cells = (bal?.cells || []).filter((c) => Number(c.online_h) > 5);
-  const occ = (c) => Number(c.occurrences || 1);
-  const T = bal?.totals || null;
-  const onlineH = T ? Number(T.online_h)
-    : cells.reduce((a, c) => a + Number(c.online_h || 0) * occ(c), 0);
-  const jobH = T ? Number(T.on_job_h)
-    : cells.reduce((a, c) => a + Number(c.on_job_h || 0) * occ(c), 0);
-  const idleH = T && T.idle_h != null ? Number(T.idle_h) : onlineH - jobH;
-  const idlePct = T && T.idle_pct != null ? Math.round(Number(T.idle_pct))
-    : (onlineH ? Math.round((idleH / onlineH) * 100) : null);
-  const rates = cells.map((c) => Number(c.jobs_per_online_h));
-  const med = median(rates);
-  const best = [...cells].sort((a, b) => b.jobs_per_online_h - a.jobs_per_online_h)[0];
-  const worst = [...cells].filter((c) => c.online_h > 20)
-    .sort((a, b) => a.jobs_per_online_h - b.jobs_per_online_h)[0];
+  /* A cell of /api/supply/balance is PER OCCURRENCE of its weekday, so every
+     absolute figure comes from the route's own totals or is multiplied back
+     out by its occurrences (hourrates.js). */
+  const T = bal?.covered ? bal.totals : null;
+  const { best, worst } = hourEnds(bal?.cells);
+  const gain = medianGain(bal?.cells);
+  const jobsSeen = T ? Number(T.jobs) : 0;
+  const med = opt.median_wait_overall;
+  const top0 = (opt.waits || [])[0];
+  const feed = (bal?.job_platforms || []).map(sourceLabel).join(' and ') || 'Uber';
 
-  /* The ceiling, stated the only way it can be honestly stated: every slot
-     below the fleet's own median, lifted to that median, on the online hours
-     that were ALREADY being paid for. No new drivers, no new cars, no
-     assumption that demand is infinite — just the fleet matching itself. */
-  const below = cells.filter((c) => c.jobs_per_online_h < med);
-  const upside = below.reduce((a, c) => a + (med - c.jobs_per_online_h) * Number(c.online_h) * occ(c), 0);
-  const belowOnlineH = below.reduce((a, c) => a + Number(c.online_h) * occ(c), 0);
-  const jobsSeen = T ? Number(T.jobs) : cells.reduce((a, c) => a + Number(c.jobs || 0) * occ(c), 0);
-
-  /* Only claim a spread when both ends of it exist. With one weekday-hour of
-     availability there is no "worst with real supply", and the sentence used
-     to render as "turns — — the same fleet, —× apart". */
-  const spread = best && worst
-    ? `The best hour of the week turns ${Number(best.jobs_per_online_h).toFixed(2)} jobs out of `
-      + `each online hour and the worst with real supply turns `
-      + `${Number(worst.jobs_per_online_h).toFixed(2)} — the same fleet, `
-      + `${(best.jobs_per_online_h / worst.jobs_per_online_h).toFixed(1)}× apart.`
-    : best
-      ? `The best hour of the week turns ${Number(best.jobs_per_online_h).toFixed(2)} jobs out of `
-        + 'each online hour; too few hours carry enough supply to name a worst one against it.'
-      : 'No weekday-hour carries enough online time to rank.';
-
-  const optVerdict = {
-    claim: idlePct ? `${idlePct}% of the hours this fleet pays for are idle`
-      : 'Availability is not being collected yet',
-    figure: opt.median_wait_overall != null ? `${opt.median_wait_overall} min` : '—',
-    unit: 'between one job and the next',
-    tone: idlePct >= 70 ? 'warn' : null,
-    /* Over the days availability actually covers, which on a wide range is a
-       fraction of it. Both halves of this rate come from the endpoint clamped
-       to that span; saying so is what stops "widen the range" reading as
-       "the fleet got busier". */
-    meta: `${fmt(Math.round(onlineH))} online hours measured`
-      + (bal.measured && bal.measured.narrower_than_window
-        ? ` over ${countOf(bal.measured.days, 'day')}, not the whole range` : ''),
-    sub: idlePct
-      ? `${fmt(Math.round(jobH))} of ${fmt(Math.round(onlineH))} online hours were spent on a job. `
-        + spread
-      : 'The driver availability collector has written nothing for this window, so idle time '
-        + 'cannot be separated from time off.',
-    recommend: upside > 0
-      ? `Bringing every below-median hour up to the fleet's OWN median is `
-        /* "a month" was hardcoded while the arithmetic runs over whatever
-           window is selected — on a 7-day range it promised a month of trips
-           from a week of evidence. */
-        + `${fmt(Math.round(upside))} more ${plural(Math.round(upside), 'trip')} over this window `
-        + `(${Math.round((upside / Math.max(1, jobsSeen)) * 100)}% on the ${fmt(Math.round(jobsSeen))} `
+  /* The headline was "73% of the hours this fleet pays for are idle": the cost
+     of an online hour is not recorded, so nobody knows which hours are paid
+     for, and the 73% is #supply's figure. This page's own is the median wait. */
+  verdict(AKB.vHost, {
+    claim: med != null
+      ? `After a drop-off, a car waits more than ${med} minutes for its next request half of the time`
+      : 'No car took two bookings within four hours in this window, so there is no wait to measure',
+    sub: [top0 ? `The most hours are lost at ${areaName(top0.area)} on ${DOW[top0.dow]} at ${hh(top0.h)}: ${fmt(top0.idle_h)} hours over ${countOf(top0.handovers, 'wait')}.` : null,
+      T && T.idle_pct != null ? `On ${feed}, ${fmt(T.idle_pct)}% of online hours were idle.` : null].filter(Boolean).join(' ') || null,
+    recommend: gain.bookings >= 1 && jobsSeen
+      ? `if every hour below the median rate had reached it, the same online hours would have brought about ${fmt(Math.round(gain.bookings))} more `
+        + `${plural(Math.round(gain.bookings), 'booking')} in this window (${Math.round((gain.bookings / jobsSeen) * 100)}% on the ${fmt(Math.round(jobsSeen))} `
         /* Which channel's bookings those are (CAL-T3): the route counts the
            availability feed's own channels, not every channel this page's
            footer speaks of (review, 2026-12-17). */
-        + `${(bal?.job_platforms || []).length ? `${bal.job_platforms.map(sourceLabel).join(' and ')} bookings ` : ''}`
-        + 'this view covers) on hours already being paid for — no extra driver, no extra car.'
+        + `${feed} bookings counted against online time). No extra driver and no extra car.`
       : null,
-  };
-  verdict(AKB.vHost, optVerdict);
+  });
 
-  const OPT_TILES = [
-    { label: 'Idle, between jobs', value: `${fmt(opt.idle_h_between_jobs)} h`,
-      sub: `over ${fmt(opt.handovers)} handovers`, tone: 'warn' },
-    /* Shown next to the idle figure, not subtracted from it: this is a name
-       match on an address, so it is an upper bound on charging, and netting
-       it off silently would turn a caveat into a claim. */
-    { label: 'Of that, where a charger is', value: opt.idle_h_at_charging_sites != null
-      ? `${fmt(opt.idle_h_at_charging_sites)} h` : '—',
-      sub: opt.idle_h_charging_pct != null
-        ? `${opt.idle_h_charging_pct}% — may be refuelling, not waiting` : null },
-    { label: 'Median wait', value: opt.median_wait_overall != null ? `${opt.median_wait_overall} min` : '—',
-      sub: 'drop-off to next pick-up' },
-    { label: 'Best hour of the week', value: best ? Number(best.jobs_per_online_h).toFixed(2) : '—',
-      sub: best ? `${when(best)} · jobs per online hour` : null, tone: 'good' },
-    { label: 'Worst with real supply', value: worst ? Number(worst.jobs_per_online_h).toFixed(2) : '—',
-      sub: worst ? `${when(worst)} · ${fmt(Math.round(worst.idle_h))} idle hours` : null, tone: 'bad' },
-    { label: 'The gap to itself', value: upside ? `+${fmt(Math.round(upside))}` : '—',
-      sub: 'trips a month at the fleet median' },
-  ];
-  glance(AKB.tilesHost, bandTiles([...OPT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x)),
-    opt.placed_bookings ? { label: 'Bookings where no car waited', value: `${opt.empty_arrival_pct}%`,
-      sub: `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} placeable bookings began where no car had finished in the hour before — a floor` }
-      : { label: 'Bookings where no car waited', na: 'no booking in this window can be placed in an area' },
-  ], { figure: optVerdict.figure, reasons: {
-    'Of that, where a charger is': 'no charging site is named in this window\u2019s areas',
-    'Best hour of the week': 'no weekday-hour carries enough online time to rank',
-    'Worst with real supply': 'no weekday-hour has twenty online hours behind it',
-    'The gap to itself': 'no hour sits below the fleet\u2019s own median',
+  const mean = opt.handovers ? Math.round((opt.idle_h_between_jobs * 60) / opt.handovers) : null;
+  glance(AKB.tilesHost, bandTiles([
+    { label: OPS.MEDIAN_WAIT, hero: true, value: med != null ? `${med} min` : '\u2014', sub: `${countOf(opt.handovers || 0, 'wait')}, counted per car` },
+    { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014',
+      sub: mean != null ? `average ${mean} min, gaps up to 4 h` : null },
+    { label: 'Waits near a charger, at most', value: opt.idle_h_at_charging_sites != null && (opt.charging_sites || []).length
+      ? `${fmt(opt.idle_h_at_charging_sites)} h` : '\u2014',
+      sub: opt.idle_h_charging_pct != null ? `${opt.idle_h_charging_pct}%, matched by address; may be charging` : null },
+    { label: 'Best hour', value: best ? when(best) : '\u2014',
+      sub: best ? `${Number(best.jobs_per_online_h).toFixed(2)} bookings per online hour` : null },
+    { label: 'Weakest hour with drivers online', value: worst ? when(worst) : '\u2014',
+      sub: worst ? `${Number(worst.jobs_per_online_h).toFixed(2)}, with ${fmt(Math.round(worst.idle_h))} idle hours each time` : null },
+    { label: 'Bookings gained at the median rate', value: gain.bookings >= 1 ? `+${fmt(Math.round(gain.bookings))}` : '\u2014',
+      sub: `over ${countOf(gain.below, 'weaker hour')} of the week` },
+    opt.placed_bookings ? { label: 'Bookings with no car just freed nearby', value: `${opt.empty_arrival_pct}%`,
+      sub: `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} with a known area` }
+      : { label: 'Bookings with no car just freed nearby', na: 'no booking in this window has an area' },
+  ], { reasons: {
+    [OPS.MEDIAN_WAIT]: 'no car took two bookings within four hours in this window',
+    [OPS.CAR_WAIT]: 'no car took two bookings within four hours in this window',
+    'Waits near a charger, at most': 'no charging site is named in this window\u2019s areas',
+    'Best hour': 'no hour has enough online time to rank',
+    'Weakest hour with drivers online': 'no hour has enough online time to rank',
+    'Bookings gained at the median rate': 'no hour sits below the fleet\u2019s own median',
   } }).tiles);
+  const whenLine = el('p', 'cap');
+  whenLine.dataset.fx = 'keep';
+  whenLine.innerHTML = `<a class="lnk" href="${href('supply')}">Online time</a> shows every hour of the week, and the wait per driver account. `
+    + 'That wait counts gaps under 6 hours and drop-offs with no area, so it is the larger figure.';
+  AKB.band.append(whenLine);
 
-  /* When to be out. The heatmap the rota is written against — jobs won per
-     online hour, so a cell is a RATE and a thin Tuesday does not out-rank a
-     busy one just for being busy. */
-  const hm = panel('Best hours to be online',
-    'Jobs won per hour online, by weekday and hour. The stronger the shade, the better the hour to be working. '
-    + 'A rate, not a count — an hour with two drivers and one job beats an hour with twenty and five.');
-  root.append(hm.panel);
-  if (cells.length) {
-    /* The heatmap keys on `trips`, which is what every other caller feeds it.
-       The value here is a RATE, so it carries its own unit and formatter
-       rather than being rounded into a count that would read as "0 jobs". */
-    /* A rate with no online hours under it is ABSENT, not nought:
-       Number(null) made it 0, and the tooltip said "0.00 jobs per online hour"
-       for an hour nobody was online (supply_routes.js: null when on = 0). */
-    heatmap(hm.body, cells.map((c) => ({ dow: c.dow, h: c.h,
-      trips: c.jobs_per_online_h == null ? null : Number(c.jobs_per_online_h) })),
-      { unit: 'jobs per online hour', gapLabel: 'nobody was online in this hour, so there is no rate',
-        valueFmt: (v) => v.toFixed(2),
-        onClick: (c) => { location.hash = href('slot', String(c.dow), String(c.h)); } });
-    hm.body.append(el('p', 'cap',
-      `Fleet median ${med != null ? med.toFixed(2) : '—'} jobs an online hour. `
-      + `${countOf(below.length, 'weekday-hour')} sit below it, holding `
-      + `${fmt(Math.round(belowOnlineH))} online hours between them. `
-      + 'Click a cell for who was working it.'));
-  } else empty(hm.body, 'No availability has been collected for this window.');
+  waitTable(root, opt);
+  areaTable(root, opt);
+  movesTable(root, opt);
+  areaDetail(root, opt);
+  hourAndSpread(root, opt);
+  optimiseAbsence(root, opt);
 
-  /* Where the downtime is. The name-proof measurement leads. */
-  const w = panel('Where the waiting happens',
-    'Each vehicle followed from one drop-off to its next pick-up. This counts a CAR, not an '
-    + 'address, so two providers writing the same place two different ways cannot distort it. '
-    + 'Gaps over four hours are a shift ending, not a wait, and are excluded.');
-  root.append(w.panel);
-  /* Said before the ranking, not after it. A reader who acts on the top rows
-     without knowing a charger stands in two of them would move the cars away
-     from the only place this largely-electric fleet can refuel. */
-  if ((opt.charging_sites || []).length) {
-    const noteOrCap = (txt) => el('p', 'cap', esc(txt));
-    const alias = (opt.charging_aliases || [])
-      .map((a) => `${a.site} is written ${a.written.map((n) => `“${n}”`).join(' and ')}`)
-      .join('; ');
-    w.body.append(noteOrCap(`${opt.charging_sites.join(' and ')} hold charging stations, so idle `
-      + 'time in those rows mixes waiting for work with plugging in — '
-      + `${opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} hours ` : ''}`
-      + `${opt.idle_h_charging_pct != null ? `(${opt.idle_h_charging_pct}% of all the waiting) ` : ''}`
-      + 'sit in an area with one. That is an upper bound: this matches the area '
-      + 'written in the address, not a plug event, so it says a charger was '
-      + `nearby and never that the car was on it.${alias ? ` ${alias}, and rows `
-        + 'under either name are attributed to that one site.' : ''} `
-      + 'Do not reposition out of a flagged row without checking the charge '
-      + 'plan first.', 'warn'));
-  }
-  const waits = (opt.waits || []).map((r) => ({ ...r, _when: when(r) }));
-  if (waits.length) {
-    /* One slice, counted and shown. The note used to total a different number
-       of rows than the table printed, which is exactly the kind of arithmetic
-       a reader checks first. */
-    const top = waits.slice(0, 20);
-    const topIdle = top.reduce((a, r) => a + Number(r.idle_h || 0), 0);
-    w.body.append(note(`The ${countOf(top.length, 'place-hour')} below hold `
-      + `${fmt(Math.round(topIdle))} of the fleet's `
-      + `${fmt(opt.idle_h_between_jobs)} idle hours — ${Math.round((topIdle / Math.max(1, opt.idle_h_between_jobs)) * 100)}% `
-      + `of all the waiting, in ${top.length} cells of a 168-cell week.`
-      + (opt.totals?.waits > top.length
-        ? ` ${countOf(opt.totals.waits, 'place-hour')} had a measurable wait; these are the worst.`
-        : '')));
-    w.body.append(tableFrom(top, [
-      { label: 'When', key: '_when' },
-      /* `render` is written straight into the cell, so it is HTML — the area
-         name has to be escaped by hand here. */
-      { label: 'Where the car was left', key: 'area',
-        render: (r) => (r.charging_site
-          ? `${esc(r.area)} <span class="tag">${r.charging_site === r.area
-            ? 'charger' : `charger · ${esc(r.charging_site)}`}</span>`
-          : esc(r.area)) },
-      { label: 'Idle hours', key: 'idle_h', num: true, render: (r) => fmt(r.idle_h) },
-      { label: 'Handovers', key: 'handovers', num: true, render: (r) => fmt(r.handovers) },
-      { label: 'Median wait', key: 'median_wait_min', num: true,
-        render: (r) => `${fmt(r.median_wait_min)} min` },
-    ], { compact: true }));
-  } else empty(w.body, 'No vehicle completed two bookings in this window.');
-
-  /* The area arithmetic, second, with its flaw stated before the table. */
-  optimiseMiddle(root, opt);
-  const m = panel('Jobs that started where no car was waiting',
-    'Bookings beginning in an area, against cars that finished a trip there in the hour before.');
-  root.append(m.panel);
-  m.body.append(note('Read this one carefully. An area here is text parsed out of an address, and '
-    + 'two providers write one place two ways — Terminal 3 is addressed both as Dubai Int’l '
-    + 'Airport and as Al Garhoud, which is why they can appear as a shortfall and a surplus at the '
-    + 'same hour. The table above does not have that problem; this one is the easier read, not the '
-    + 'sounder one.', 'warn'));
-  const moves = (opt.moves || []).map((r) => ({ ...r, _when: when(r) }));
-  if (moves.length) {
-    m.body.append(tableFrom(moves.slice(0, 15), [
-      { label: 'When', key: '_when' },
-      { label: 'Area', key: 'area' },
-      { label: 'Bookings', key: 'pickups', num: true, render: (r) => fmt(r.pickups) },
-      { label: 'Cars already there', key: 'arrivals', num: true, render: (r) => fmt(r.arrivals) },
-      { label: 'Short by, each time', key: 'gap_per_occurrence', num: true,
-        render: (r) => fmt(r.gap_per_occurrence) },
-      /* The base, not just the rate. "AED 0" over a place-hour where two of
-         fifteen bookings carry a price is a different statement from "AED 0"
-         over fifteen that all do, and the column cannot be read without it. */
-      { label: 'Average fare', key: 'avg_fare', num: true,
-        absent: 'no booking in any of these areas reports a fare',
-        render: (r) => (r.avg_fare == null
-          ? '<span class="dim">no price reported</span>'
-          : money(r.avg_fare)
-            + (Number.isFinite(+r.priced_pickups)
-              ? `<span class="dim"> · ${fmt(r.priced_pickups)} of ${fmt(r.pickups)}</span>` : '')) },
-    ], { compact: true }));
-    m.body.append(el('p', 'cap',
-      `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} placeable bookings `
-      + `(${opt.empty_arrival_pct}%) began where no car had finished a trip in the hour before. `
-      + 'Arrivals are an upper bound on cars present, so that share is a floor.'
-      + (opt.totals?.moves > 15
-        ? ` ${countOf(opt.totals.moves, 'place-hour')} ran short of a car; the fifteen worst are above.`
-        : '')));
-  } else empty(m.body, 'No area produced enough bookings to rank.');
-
-  optimiseAfter(root, opt);
   root.append(el('p', 'cap', optimiseFoot(opt, bal, state.platform)));
   /* Which feeds these numbers came from. An audit of production found this
      page naming no source at all — and on a fleet that is 93% one channel,
      a reader has no way to tell whether an area ranking covers the business
      or covers Uber. */
   const src = sourceLine(plats, {
-    note: 'Availability is the driver timeline; the waits follow each vehicle through its own '
-      + 'bookings, so a channel that reports no trips contributes no waits either',
+    note: 'Online time is Uber\u2019s record of each driver; the waits follow each car through its own '
+      + 'bookings, so a platform that reports no trips contributes no waits either',
   });
   if (src) root.append(src);
-  pageFoot({ colophon: [windowLabel(), `${fmt(opt.slots_seen || 0)} place-hours`] }, root);
+  pageFoot({ colophon: [windowLabel(), countOf(opt.areas_seen || 0, 'area')] }, root);
 }
 
-/* ── #optimise under the page contract ─────────────────────────────────────
-   Everything below reads /api/optimise as it already arrives: slots[] (every
-   place-hour — 2,586 on production this month), waits[] (the 40 worst of
-   totals.waits), surplus[] (the 20 worst of totals.surplus). */
-function optimiseMiddle(root, opt) {
-  const slots = opt.slots || [];
-  const g = el('div', 'grid g2'); root.append(g);
-  const pile = panel('Where cars pile up, and run out', 'Bookings started in an area less cars that finished there, over every place-hour. Ink runs short; grey piles up.', 'opt-pile');
-  const free = panel('When a car comes free', 'Drop-offs by weekday and hour, over every place-hour.', 'opt-free');
-  g.append(pile.panel, free.panel);
-  const byArea = new Map();
-  slots.forEach((r) => byArea.set(r.area, (byArea.get(r.area) || 0) + (+r.pickups || 0) - (+r.arrivals || 0)));
-  const ranked = [...byArea.entries()].filter(([a, n]) => n && !/unrecorded/i.test(String(a))).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 14);
-  if (!ranked.length) empty(pile.body, 'No area has more bookings than arrivals, or more arrivals than bookings, in this window.');
-  else {
-    hbars(pile.body, ranked.sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })),
-      { signed: true, color: '--mk-fill', negColor: '--mk-neg', legend: [['--mk-fill', 'more bookings than cars'], ['--mk-neg', 'more cars than bookings']] });
-    pile.body.append(el('p', 'cap', esc(`The 14 areas furthest from even, of ${fmt(byArea.size)}. An area is address text, and one place written two ways is two areas here.`)));
+/* ── 01 · the longest waits ────────────────────────────────────────────────
+   Where the downtime is, measured on the car. The charger is marked in the
+   row: a reader who acts on the top rows without knowing a charger stands in
+   two of them would move cars away from the only place this largely electric
+   fleet can refuel. */
+function waitTable(root, opt) {
+  const w = panel('Longest waits, by area and hour',
+    'Each car followed from a drop-off to its next request.', 'opt-waits');
+  root.append(w.panel);
+  const top = (opt.waits || []).slice(0, 20);
+  if (!top.length) { empty(w.body, 'No car took two bookings within four hours in this window.'); return; }
+  foldRows(w.body, tableFrom(top.map((r) => ({ ...r, _when: whenKey(r) })), [
+    { label: 'Day and hour', key: '_when', render: (r) => esc(when(r)) },
+    { label: 'Area of the drop-off', key: 'area',
+      render: (r) => `${esc(areaName(r.area))}${r.charging_site ? ' <span class="tag">near a charger</span>' : ''}` },
+    { label: 'Hours waited', key: 'idle_h', num: true, render: (r) => `${fmt(r.idle_h)} h` },
+    { label: 'Waits', key: 'handovers', num: true, render: (r) => fmt(r.handovers) },
+    { label: 'Median wait', key: 'median_wait_min', num: true, render: (r) => `${fmt(r.median_wait_min)} min` },
+  ], { compact: true, sortable: true, sortId: 'optwaits', defaultSort: { key: 'idle_h', dir: 'desc' } }), { shown: 10, total: top.length, noun: 'row', key: 'opt-waits' });
+  /* One slice, counted and shown: the line totals the rows printed. */
+  const hours = top.reduce((a, r) => a + Number(r.idle_h || 0), 0);
+  w.body.append(el('p', 'cap', esc(`These ${countOf(top.length, 'row')} hold ${fmt(Math.round(hours))} of the ${fmt(opt.idle_h_between_jobs)} hours waited `
+    + `(${Math.round((hours / Math.max(1, opt.idle_h_between_jobs)) * 100)}%).`
+    + (opt.totals?.waits > top.length ? ` ${fmt(opt.totals.waits - top.length)} more areas and hours had shorter waits.` : ''))));
+  if ((opt.charging_sites || []).length) {
+    const alias = (opt.charging_aliases || []).map((a) => `${a.site} is written ${a.written.map((n) => `\u201c${n}\u201d`).join(' and ')}`).join('; ');
+    w.body.append(el('p', 'cap', esc(`\u201cNear a charger\u201d means the address names an area with a charging site (${opt.charging_sites.join(' and ')}). `
+      + 'It does not show that the car was plugged in, so some of that time is charging and not waiting. '
+      + `Check the charging plan before moving cars out of those rows.${alias ? ` ${alias}.` : ''}`)));
   }
-  const cells = new Map();
-  slots.forEach((r) => { const k = `${r.dow}|${r.h}`; cells.set(k, (cells.get(k) || 0) + (+r.arrivals || 0)); });
-  if (!cells.size) empty(free.body, 'No drop-off in this window carries an area and an hour.');
-  else heatmap(free.body, [...cells.entries()].map(([k, n]) => { const [dow, h] = k.split('|').map(Number); return { dow, h, trips: n }; }),
-    { unit: 'drop-offs', onClick: (c) => { location.hash = href('slot', String(c.dow), String(c.h)); } });
 }
-function optimiseAfter(root, opt) {
-  const sp = panel('Where cars arrive and no job starts', `The ${fmt((opt.surplus || []).length)} place-hours with the most cars left idle, of ${fmt(opt.totals?.surplus || 0)} with more arrivals than bookings.`, 'opt-surplus');
-  root.append(sp.panel);
-  const sur = (opt.surplus || []).map((r) => ({ ...r, _when: `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][r.dow]} ${String(r.h).padStart(2, '0')}:00` }));
-  if (!sur.length) empty(sp.body, 'No place-hour in this window had more cars arrive than jobs start.');
+
+/* ── 02 · free cars against bookings, by area ──────────────────────────────
+   Bookings that started in the area less cars that finished there. It was one
+   signed bar per area whose side was told by its shade alone; two columns now,
+   one filled per row, and the reading in words. The fourteen areas furthest
+   from even, as before. */
+function areaTable(root, opt) {
+  const p = panel('Free cars against bookings, by area', 'Bookings that started in an area, against cars that finished a trip there.', 'opt-pile');
+  root.append(p.panel);
+  const twins = twinsOf(opt.charging_aliases);
+  const by = new Map();
+  (opt.slots || []).forEach((r) => {
+    const c = by.get(r.area) || { area: r.area, pickups: 0, arrivals: 0 };
+    c.pickups += +r.pickups || 0; c.arrivals += +r.arrivals || 0; by.set(r.area, c);
+  });
+  const rows = [...by.values()].map((r) => ({ ...r, net: r.pickups - r.arrivals }))
+    .filter((r) => r.net && areaName(r.area) !== OPS.NO_AREA)
+    .sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 14).sort((a, b) => b.net - a.net)
+    .map((r) => ({ ...r, short: r.net > 0 ? r.net : null, spare: r.net < 0 ? -r.net : null, twin: twins(r.area) }));
+  if (!rows.length) { empty(p.body, 'Every area had as many cars finish as bookings start in this window.'); return; }
+  p.body.append(tableFrom(rows, [
+    { label: 'Area', key: 'area' },
+    { label: 'Bookings started', key: 'pickups', num: true, render: (r) => fmt(r.pickups) },
+    { label: 'Cars freed', key: 'arrivals', num: true, render: (r) => fmt(r.arrivals) },
+    { label: 'More bookings than cars', key: 'short', num: true, render: (r) => (r.short == null ? '' : fmt(r.short)) },
+    { label: 'More cars than bookings', key: 'spare', num: true, render: (r) => (r.spare == null ? '' : fmt(r.spare)) },
+    { label: 'Reading', key: 'net', render: (r) => `${r.net > 0 ? 'short of cars' : 'cars to spare'}${
+      r.twin.length ? `; partly the same place as ${esc(r.twin.join(', '))}` : ''}` },
+  ], { compact: true, sortable: true, sortId: 'optpile' }));
+  p.body.append(el('p', 'cap', esc(`The ${rows.length} areas furthest from even, of ${fmt(by.size)}. An area is a name read from the address, so one place written two ways is two rows here.`)));
+}
+
+/* ── 03 · suggested moves ────────────────────────────────────────────────── */
+function movesTable(root, opt) {
+  const p = panel('Suggested moves', 'Same weekday, same hour: from the area with cars to spare to the area short of them.', 'opt-moves');
+  root.append(p.panel);
+  const twins = twinsOf(opt.charging_aliases);
+  const moves = suggestMoves(opt.slots || [], twins);
+  if (!moves.length) empty(p.body, 'No hour had one area at least a car short and another with a car to spare.');
   else {
-    sp.body.append(tableFrom(sur, [
-      { label: 'When', key: '_when' },
-      { label: 'Area', key: 'area' },
-      { label: 'Pick-ups', key: 'pickups', num: true, render: (r) => fmt(r.pickups) },
-      { label: 'Arrivals', key: 'arrivals', num: true, render: (r) => fmt(r.arrivals) },
-      { label: 'Idle, each time', key: 'idle_per_occurrence', num: true, render: (r) => fmt(r.idle_per_occurrence, 1) },
-      { label: 'Average fare', key: 'avg_fare', num: true, absent: 'no booking in these place-hours reports a fare',
-        render: (r) => (r.avg_fare == null ? '<span class="dim">no price reported</span>'
-          : `${money(r.avg_fare)}<span class="dim"> · ${fmt(r.priced_pickups)} of ${fmt(r.pickups)}</span>`) },
-    ], { compact: true }));
+    const one = (v) => fmt(v, v < 10 ? 1 : 0);
+    p.body.append(tableFrom(moves.map((r) => ({ ...r, _when: whenKey(r) })), [
+      { label: 'Day and hour', key: '_when', render: (r) => esc(when(r)) },
+      { label: 'Move from', key: 'from' },
+      { label: 'Cars to spare', key: 'spare', num: true, render: (r) => one(r.spare) },
+      { label: 'Move to', key: 'to' },
+      { label: 'Cars short', key: 'short', num: true, render: (r) => one(r.short) },
+      { label: 'Cars to move', key: 'cars', num: true, render: (r) => fmt(r.cars) },
+    ], { compact: true, sortable: true, sortId: 'optmoves' }));
+    p.body.append(el('p', 'cap', 'Cars are per occurrence: one Thursday, not the whole window. The distance between two areas is not known here, so check it before sending a car.'));
   }
-  const wp = panel('Is the waiting where the work is', `The ${fmt((opt.waits || []).length)} worst place-hours of ${fmt(opt.totals?.waits || 0)}: handovers against the median wait.`, 'opt-scatter');
-  root.append(wp.panel);
+  /* Two rows of the waiting table that are advice rather than a move: the
+     longest median near a charger, and the longest away from one. */
+  const W = (opt.waits || []).slice(0, 20).filter((r) => r.median_wait_min != null).sort((a, b) => b.median_wait_min - a.median_wait_min);
+  const at = W.find((r) => r.charging_site), off = W.find((r) => !r.charging_site);
+  const say = (r, tail) => `${areaName(r.area)}, ${DOW[r.dow]} ${hh(r.h)}: half of the ${countOf(r.handovers, 'wait')} are longer than ${fmt(r.median_wait_min)} minutes. ${tail}`;
+  const list = [at && say(at, 'A charger is nearby: check whether the cars were charging before moving them.'),
+    off && say(off, 'Avoid leaving cars there at that hour.')].filter(Boolean);
+  if (list.length) {
+    const ul = el('ul', 'sp-list');
+    list.forEach((t) => { const li = el('li', 'cap', esc(t)); li.dataset.fx = 'keep'; ul.append(li); });
+    p.body.append(ul);
+  }
+}
+
+/* ── 04 · the two tables the moves are read from ───────────────────────────
+   "AED 42.90 · 48 of 50" packed a rate and its coverage into one cell. The
+   rate has its own column now, and how many of the bookings carry a fare is
+   the column beside it: a cover told only on hover is not told on a phone. */
+const fareCols = () => [
+  { label: 'Revenue per Trip', key: 'avg_fare', num: true, absent: 'no booking in any of these areas and hours reports a fare',
+    render: (r) => (r.avg_fare == null ? '<span class="dim">no fare reported</span>' : money(r.avg_fare)) },
+  { label: 'With a fare', key: 'priced_pickups', num: true, render: (r) => fmt(Number(r.priced_pickups) || 0) },
+];
+function areaDetail(root, opt) {
+  const m = panel('Bookings with no car just freed nearby',
+    'Bookings in an area, against cars that finished a trip there in the hour before.', 'opt-short');
+  root.append(m.panel);
+  const moves = (opt.moves || []).slice(0, 15).map((r) => ({ ...r, _when: whenKey(r) }));
+  if (moves.length) {
+    foldRows(m.body, tableFrom(moves, [
+      { label: 'Day and hour', key: '_when', render: (r) => esc(when(r)) },
+      { label: 'Area', key: 'area' },
+      { label: 'Bookings', key: 'pickups', num: true, render: (r) => fmt(r.pickups) },
+      { label: 'Cars freed in the hour before', key: 'arrivals', num: true, render: (r) => fmt(r.arrivals) },
+      { label: 'Cars short, each time', key: 'gap_per_occurrence', num: true, render: (r) => fmt(r.gap_per_occurrence, 1) },
+      ...fareCols(),
+    ], { compact: true, sortable: true, sortId: 'optshort' }), { shown: 8, total: moves.length, noun: 'row', key: 'opt-short' });
+    m.body.append(el('p', 'cap', esc(`${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} bookings with a known area (${opt.empty_arrival_pct}%) `
+      + 'were more than the cars freed there in the hour before. A car that had stood there longer than an hour is not counted, so some of them did have a car nearby. '
+      + (opt.totals?.moves > moves.length ? `${countOf(opt.totals.moves, 'area and hour', 'areas and hours')} ran short; the ${moves.length} worst are listed.` : ''))));
+  } else empty(m.body, 'No area and hour had four bookings and too few cars.');
+
+  const sp = panel('Free cars with no booking', 'Cars that finished a trip in an area, against bookings there in the next hour.', 'opt-surplus');
+  root.append(sp.panel);
+  const sur = (opt.surplus || []).map((r) => ({ ...r, _when: whenKey(r) }));
+  if (!sur.length) { empty(sp.body, 'No area and hour in this window had more cars freed than bookings.'); return; }
+  foldRows(sp.body, tableFrom(sur, [
+    { label: 'Day and hour', key: '_when', render: (r) => esc(when(r)) },
+    { label: 'Area', key: 'area' },
+    { label: 'Bookings', key: 'pickups', num: true, render: (r) => fmt(r.pickups) },
+    { label: 'Cars freed in the hour before', key: 'arrivals', num: true, render: (r) => fmt(r.arrivals) },
+    { label: 'Cars to spare, each time', key: 'idle_per_occurrence', num: true, render: (r) => fmt(r.idle_per_occurrence, 1) },
+    ...fareCols(),
+  ], { compact: true, sortable: true, sortId: 'optsurplus' }), { shown: 8, total: sur.length, noun: 'row', key: 'opt-surplus' });
+  sp.body.append(el('p', 'cap', esc(`The ${sur.length} with the most cars to spare, of ${fmt(opt.totals?.surplus || 0)} areas and hours with more cars freed than bookings.`)));
+}
+
+/* ── 05 · when cars come free, and how often against how long ──────────────
+   ONE HOUR EARLIER THAN IT WAS DRAWN (side stage, 2026-12-25). A slot's
+   arrivals are the cars that finished in the hour BEFORE it — the route shifts
+   them forward so a 16:30 drop-off can meet a 17:00 booking — and this map
+   summed them under the slot's own hour with the title "Drop-offs by weekday
+   and hour". Every drop-off was shown an hour late, and a click opened the
+   wrong hour. Moved back here, across midnight and across the week's end. */
+export function dropoffHours(slots) {
+  const cells = new Map();
+  for (const r of slots || []) {
+    const at = (r.dow * 24 + r.h + 167) % 168;
+    cells.set(at, (cells.get(at) || 0) + (+r.arrivals || 0));
+  }
+  return [...cells.entries()].map(([k, n]) => ({ dow: Math.floor(k / 24), h: k % 24, trips: n }));
+}
+function hourAndSpread(root, opt) {
+  const g = el('div', 'grid g2'); root.append(g);
+  const free = panel('Drop-offs by weekday and hour', 'When cars come free. Darker means more drop-offs.', 'opt-free');
+  const wp = panel('How often cars wait, and how long', 'One dot per area and hour. High and to the right is the most time lost.', 'opt-scatter');
+  g.append(free.panel, wp.panel);
+  const cells = dropoffHours(opt.slots);
+  if (!cells.length) empty(free.body, 'No drop-off in this window has an area and an hour.');
+  else {
+    heatmap(free.body, cells, { unit: 'drop-offs', onClick: (c) => { location.hash = href('slot', String(c.dow), String(c.h)); } });
+    free.body.append(el('p', 'cap', 'Areas and hours with fewer than three bookings and drop-offs together are left out.'));
+  }
   const W = (opt.waits || []).filter((r) => r.handovers != null && r.median_wait_min != null);
-  if (!W.length) empty(wp.body, 'No vehicle completed two bookings in this window.');
-  else scatter(wp.body, W.map((r) => ({ name: `${r.area} · ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][r.dow]} ${String(r.h).padStart(2, '0')}:00`,
-    x: +r.handovers, y: +r.median_wait_min })), { x: 'x', y: 'y', label: 'name', xLabel: 'handovers', yLabel: 'median wait (min)' });
+  if (!W.length) empty(wp.body, 'No car took two bookings within four hours in this window.');
+  else {
+    scatter(wp.body, W.map((r) => ({ name: `${areaName(r.area)}, ${when(r)}`, x: +r.handovers, y: +r.median_wait_min })),
+      { x: 'x', y: 'y', label: 'name', xLabel: 'waits', yLabel: 'median wait (min)' });
+    wp.body.append(el('p', 'cap', esc(`The ${W.length} areas and hours with the most hours waited, of ${fmt(opt.totals?.waits || 0)}.`)));
+  }
+}
+function optimiseAbsence(root, opt) {
   const absHost = el('div'); root.append(absHost);
+  const left = Math.max(0, (opt.totals?.waits || 0) - (opt.waits || []).length);
   absenceBand(absHost, [
     { label: 'Why a car waited', hl: true, fig: null, none: 'Not measured',
-      why: 'No feed says whether a waiting car was offered a job and refused it, was never offered one, or was off shift.' },
-    { label: 'Charging', fig: opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} h, at most` : 'None named',
-      why: 'A name match on the address, not a plug event: it says a charger was nearby, never that the car was on it.' },
-    { label: 'Places', fig: 'Names, not shapes',
-      why: 'An area is text parsed from an address; two providers can write one place two ways.' },
-    { label: 'Slots not sent', fig: fmt(Math.max(0, (opt.totals?.waits || 0) - (opt.waits || []).length)),
-      why: `The endpoint sends the ${fmt((opt.waits || []).length)} worst waits of ${fmt(opt.totals?.waits || 0)}; the waiting table and the scatter are those.` },
+      why: 'No feed says whether a waiting car was offered a trip and refused it, was never offered one, or was off shift.' },
+    { label: 'Charging', fig: (opt.charging_sites || []).length && opt.idle_h_at_charging_sites != null ? `${fmt(opt.idle_h_at_charging_sites)} h, at most` : 'None named',
+      why: 'Matched on the address, not on a plug: it says a charger was nearby, never that the car was on it.' },
+    { label: 'Areas', fig: null, none: 'Names, not shapes',
+      why: 'An area is a name read from an address, and two platforms can write one place two ways.' },
+    { label: 'Shorter waits', fig: left ? `${fmt(left)} not listed` : 'All listed',
+      why: `The ${fmt((opt.waits || []).length)} areas and hours with the most hours waited are sent to this page, of ${fmt(opt.totals?.waits || 0)}; the totals above count them all.` },
   ]);
 }

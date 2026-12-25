@@ -263,7 +263,7 @@ const live = (file, name) => new Function('ctx', `with (ctx) { return (${sliceFn
   const uber = foot(opt, { job_platforms: ['uber'], measured: null }, 'uber');
   const bolt = foot(opt, { job_platforms: [], measured: null }, 'bolt');
   check('under the feed\'s own chip, or a chip with no feed, there is no exception to state',
-    !/except/.test(uber) && !/except/.test(bolt) && /3 areas and 40 place-hours were read/.test(uber), j([uber, bolt]));
+    !/except/.test(uber) && !/except/.test(bolt) && /3 areas were read, in 40 pairs of an area and an hour/.test(uber), j([uber, bolt]));
 }
 
 /* ══ SIB4 ══════════════════════════════════════════════════════════════════ */
