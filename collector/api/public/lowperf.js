@@ -238,7 +238,7 @@ export function headHtml(v) {
     cell('below', 'Below target', S.scoped ? n0(n) : `${n0(n)} of ${n0(t.population)}`, [
       `${countOf(v.counted_days, 'day')} counted${S.hotel ? ` · ${countOf(S.hotel, 'hotel driver')} not counted` : ''}`]),
     cell('half', 'Under half of target', n0(band('lt50')), [
-      `${n0(band('lt80'))} half to 80% · ${n0(band('lt100'))} at 80% or more`], band('lt50') ? 'under' : null),
+      `${n0(band('lt80'))} half to 80% · ${n0(band('lt100'))} at 80% or more`]),
     cell('rest', 'On-target drivers', rest?.pct == null ? '—' : pc(rest.pct), [
       rest ? `${countOf(rest.people, 'driver')} on or over target` : null,
       'of their own targets, the same days']),
@@ -308,12 +308,14 @@ const COLS = (v) => {
   const cashB = cash.reduce((s, r) => s + r.bookings, 0);
   const hasH = rows.some((r) => r.online_h != null);
   return [
-    { h: `% of ${TARGET}`, cell: (r) => `<b class="tg-under">${esc(pc(r.gross_pct))}</b><span class="lp-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, r.gross_pct || 0))}%"></i></span>`, foot: esc(pc(S.pct)) },
+    /* Everybody on this list is below target, so red on every row said
+       nothing the list's own name had not, and said it in colour alone. */
+    { h: `% of ${TARGET}`, cell: (r) => `<b>${esc(pc(r.gross_pct))}</b><span class="lp-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, r.gross_pct || 0))}%"></i></span>`, foot: esc(pc(S.pct)) },
     { h: `${ACHIEVED} (AED)`, cell: (r) => f(r.gross), foot: f(S.achieved) },
     { h: `${TARGET} (AED)`, cell: (r) => f(r.gross_target), foot: f(S.target) },
-    { h: 'Shortfall (AED)', cell: (r) => (r.gross_short ? `<span class="tg-under">${esc(fils(r.gross_short))}</span>` : f(r.gross_short)), foot: f(S.short) },
+    { h: 'Shortfall (AED)', cell: (r) => f(r.gross_short), foot: f(S.short) },
     { h: 'Days available', t: 'Counted days with a completed trip in the 8 days up to them: each asks its share', cell: (r) => n(r.days_active), foot: n(sum('days_active')) },
-    { h: 'Days worked', t: 'Available days with a completed trip', cell: (r) => (r.days_off ? `<b class="tg-under">${n(r.days_driven)}</b>` : n(r.days_driven)), foot: n(sum('days_driven')) },
+    { h: 'Days worked', t: 'Available days with a completed trip', cell: (r) => n(r.days_driven), foot: n(sum('days_driven')) },
     ...wk.map((w, i) => ({ h: `${w.label}, %`, t: `% of ${TARGET} in this week${w.provisional ? `. Provisional: ${w.provisional}` : ''}`, sub: w.provisional ? 'provisional' : null,
       cell: (r) => (r.weeks?.[i]?.pct == null ? dash : esc(pc(r.weeks[i].pct))), foot: S.scoped ? dash : esc(pc(Y?.weeks?.[i]?.pct)) })),
     { h: 'Own change last week', t: 'Points of target, the last week against the one before', cell: (r) => trendCell(r.trend),
@@ -431,7 +433,7 @@ export function rowAverages(r, metric = 'fares') {
 }
 /** Under the fares averages, each as a share of the target a day. */
 const avgPct = (r, metric) => (metric !== 'fares' ? ['', ''] : [r.avg_active_pct, r.avg_driven_pct]
-  .map((x) => (x == null ? '' : `<small class="${x < 100 ? 'tg-under' : ''}">${esc(fmt(Math.round(x)))}%</small>`)));
+  .map((x) => (x == null ? '' : `<small>${esc(fmt(Math.round(x)))}%</small>`)));
 const dayHref = (r, day) => (r.driver_ext_id ? href('driver', r.driver_ext_id, 'day', { on: day }) : null);
 export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
   const rows = v.rows || [];
@@ -565,7 +567,7 @@ export function hoursStrip(rowsOf) {
 export function weekdayBars(list, rest = null) {
   return '<div class="tablewrap"><table class="mt-t lp-wd"><thead><tr><th scope="col" class="l"></th>'
     + list.map((w) => `<th scope="col">${esc(w.label)}</th>`).join('') + '</tr></thead><tbody>'
-    + `<tr><th scope="row" class="l">${esc(rest ? 'Below target' : '% of target')}</th>${list.map((w) => `<td>${w.pct == null ? '—' : `<b class="${w.pct < 50 ? 'tg-under' : ''}">${esc(fmt(Math.round(w.pct)))}%</b>`}${w.days != null ? `<span class="lp-meta">${esc(countOf(w.days, 'day'))}</span>` : ''}</td>`).join('')}</tr>`
+    + `<tr><th scope="row" class="l">${esc(rest ? 'Below target' : '% of target')}</th>${list.map((w) => `<td>${w.pct == null ? '—' : `<b>${esc(fmt(Math.round(w.pct)))}%</b>`}${w.days != null ? `<span class="lp-meta">${esc(countOf(w.days, 'day'))}</span>` : ''}</td>`).join('')}</tr>`
     + (rest ? `<tr><th scope="row" class="l">On-target drivers</th>${rest.map((w) => `<td>${w.pct == null ? '—' : `${esc(fmt(Math.round(w.pct)))}%`}</td>`).join('')}</tr>` : '')
     + '</tbody></table></div>';
 }

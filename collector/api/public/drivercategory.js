@@ -225,11 +225,10 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   const flagsP = panel('Checks', 'What needs a person\u2019s attention. Click one to list the people.', 'dcat-flags');
   const editP = panel('Set a category', null, 'dcat-edit');
   const histP = panel('History', null, 'dcat-history');
-  histP.panel.hidden = true;
   const tblP = panel('Drivers by category', null, 'dcat-people');
   const meanP = panel('What each category means', 'And how the driver is paid.', 'dcat-means');
   const setupAt = el('div');
-  root.append(setupAt, tilesP.panel, flagsP.panel, editP.panel, histP.panel, tblP.panel, meanP.panel);
+  root.append(setupAt, tilesP.panel, flagsP.panel, editP.panel, tblP.panel, meanP.panel);
   loading(tilesP.body); loading(tblP.body);
 
   const [data, th] = await Promise.all([
@@ -431,7 +430,7 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   let histSeq = 0;
   const openHistory = async (id) => {
     const mine = ++histSeq;
-    histP.panel.hidden = false;
+    if (!histP.panel.isConnected) tblP.panel.before(histP.panel);
     histP.body.innerHTML = ''; loading(histP.body);
     histP.panel.querySelector('h3').textContent = `History \u2014 ${byId.get(id)?.name || `p${id}`}`;
     try {

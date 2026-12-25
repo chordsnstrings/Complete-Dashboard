@@ -569,7 +569,7 @@ check('a rate needs three days driven: two days say nothing about an hour, a tri
 const ref = pg.gridHtml(G);
 check('the grid ends each row in both averages, and carries the day’s asked, their average and everyone else’s under the head',
   /Average per day available/.test(ref) && /Average per day worked/.test(ref) && /Below target, average, AED/.test(ref) && /On-target drivers, average, AED/.test(ref)
-  && /Target per driver, AED/.test(ref) && />106\.67<small class="tg-under">56%<\/small>/.test(ref), ref.slice(ref.indexOf('Driver X'), ref.indexOf('Driver X') + 2600).slice(-500));
+  && /Target per driver, AED/.test(ref) && />106\.67<small>56%<\/small>/.test(ref), ref.slice(ref.indexOf('Driver X'), ref.indexOf('Driver X') + 2600).slice(-500));
 const refStart = pg.gridHtml(G, { metric: 'start' });
 check('the cell switch: the first request in the cells and the rows under the head, never fares against a start time', />10:00</.test(refStart)
   && /On-target drivers, average, start<\/th><td[^>]*>07:00</.test(refStart) && !/Target per driver/.test(refStart) && !/average, AED/.test(refStart), refStart.slice(0, 400));
