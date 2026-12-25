@@ -37,7 +37,10 @@ check('one trip is one trip', reviewLine({ started: true, counts: { open: 1, old
 check('a month before the start says so', /before January 1, 2027, so December has none/.test(monthLine({ month: '2026-12', before_start: true, start_day: '2027-01-01', money: {}, journeys: {} })));
 check('a month with nothing agreed never says AED 0.00', !/AED/.test(monthLine({ month: '2027-01', money: { agreed: 0 }, journeys: { found: 3, open: 2 } })));
 check('hours nobody measured are said, not divided', /hours online are not known/.test(lookLines({ drivers: [{ driver: 'Driver 1', trips: 2, per_100_hours: null }] })[0]));
-check('a name rests on its own minutes', whyNamed({ evidence: { driver: { tier: 'last_trip', last_trip_min: 131 } } }) === 'He had the last booking on this car, 131 minutes before it');
+check('a name rests on its own minutes', whyNamed({ evidence: { driver: { tier: 'last_trip', last_trip_min: 131 } } }) === 'He had the last Uber trip on this car. It ended 2 hours before this one');
+/* The rule reaches back three weeks. Before the review of 2026-12-25 the page
+   said "31,000 minutes", and "booking" where only Uber's trips are read. */
+check('a gap of days is said in days, never in thousands of minutes', whyNamed({ evidence: { driver: { tier: 'last_trip', last_trip_min: 7200 } } }) === 'He had the last Uber trip on this car. It ended 5 days before this one');
 check('one that a person gave is not claimed for the app', /A person named him/.test(whyNamed({ person_how: 'person', evidence: { driver: { tier: 'bracketed', before_min: 1, after_min: 1 } } })));
 check('the sensors are named once each', sensorWords({ sources: ['fms_live', 'fms_live', 'fms_trip'] }).split(' and ').length === 2);
 check('a closed case has no next step', stepsOf({ status: 'refused', step: 'answered', opened_at: '2027-01-05T10:00:00Z' }).every((s) => !s.now));

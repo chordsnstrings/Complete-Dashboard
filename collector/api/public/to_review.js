@@ -161,12 +161,17 @@ export function stepsOf(c) {
     return { ...p, done, now: !closed && i === at + 1, at: under[p.code] || null };
   });
 }
-/* Why this driver, in one sentence with its minutes. */
+/* The rule reaches back three weeks, and "31,000 minutes" is not a time
+   anybody can read: minutes to two hours, hours to two days, then days. */
+const gapWords = (min) => (min < 120 ? countOf(Math.round(min), 'minute') : min < 2880 ? countOf(Math.round(min / 60), 'hour') : countOf(Math.round(min / 1440), 'day'));
+/* Why this driver, in one sentence with its minutes. "Uber", because that is
+   the one platform the rule reads: another man may have driven the car for
+   Bolt or a hotel since, and "the last booking" said nobody had. */
 export function whyNamed(c) {
   const d = c.evidence?.driver || {};
   if (c.person_how === 'person') return 'A person named him. The reason is under What was done';
-  if (d.tier === 'bracketed' && d.before_min != null && d.after_min != null) return `His booking before it ended ${countOf(Math.round(d.before_min), 'minute')} earlier, and his next began ${countOf(Math.round(d.after_min), 'minute')} after`;
-  if (d.tier === 'last_trip' && d.last_trip_min != null) return `He had the last booking on this car, ${countOf(Math.round(d.last_trip_min), 'minute')} before it`;
+  if (d.tier === 'bracketed' && d.before_min != null && d.after_min != null) return `His booking before it ended ${gapWords(d.before_min)} earlier, and his next began ${gapWords(d.after_min)} after`;
+  if (d.tier === 'last_trip' && d.last_trip_min != null) return `He had the last Uber trip on this car. It ended ${gapWords(d.last_trip_min)} before this one`;
   return NAMED_BY[d.tier] || NAMED_BY.unknown;
 }
 /* Which sensor saw it: each of the three is a seat reading. */
@@ -219,8 +224,9 @@ async function renderCase(root, id) {
     { label: 'Where', value: where(c), note: c.from && c.to ? null : 'no booking of ours names that place' },
     { label: 'Distance', value: c.km == null ? null : `${fmt(c.km, 1)} km`, na: c.km == null ? 'not measured' : null },
     { label: 'Which sensor', value: sensorWords(e) },
-    { label: 'Nearest booking', value: e.nearest?.minutes == null ? 'None that day on this car' : `${countOf(Math.abs(Math.round(e.nearest.minutes)), 'minute')} away, on ${sourceLabel(e.nearest.platform)}` },
+    { label: 'Nearest booking', value: e.nearest?.minutes == null ? 'None that day on this car' : `${gapWords(Math.abs(e.nearest.minutes))} away, on ${sourceLabel(e.nearest.platform)}` },
     { label: c.driver ? `Why ${c.driver} is named` : 'The driver', value: whyNamed(c) },
+    (e.driver?.later_that_day || []).length ? { label: 'Also on this car that day', value: e.driver.later_that_day.join(', '), note: 'Their booking came later the same day.' } : null,
     { label: 'Evidence', value: GRADE[c.grade]?.label, note: (e.failed || []).length ? `${TESTS[e.failed[0]]}.` : GRADE[c.grade]?.says },
     { total: true, label: 'What such a trip usually pays', value: est(c), na: est(c) ? null : NO_EST, note: est(c) ? `${cap(estWhy(c))}. Never charged by itself.` : null },
   ]));
@@ -245,6 +251,7 @@ export function eventWords(x) {
     asked: d.how === 'text' ? 'The driver was sent a text' : 'The driver was asked', answered: `He answered: ${ANSWER_LABEL[d.answer] || ''}`,
     agreed: `${d.amount == null ? 'An amount' : aed(d.amount)} agreed${d.way ? `, ${(WAY_LABEL[d.way] || '').toLowerCase()}` : ''}`, refused: `Closed: ${REFUSED_LABEL[d.why] || 'not a paid trip'}`,
     reopened: 'Opened again', explained: `Closed: a booking was found on ${sourceLabel(d.platform)}`, choose_one: `A booking was found on ${sourceLabel(d.platform)} for a trip already agreed`,
+    booking_gone: `Open again: the booking on ${sourceLabel(d.platform)} was cancelled or no longer covers this trip`,
     booking_noted: `A booking was found on ${sourceLabel(d.platform)}`, kept_trip: 'Chosen: the booking is another trip', kept_booking: 'Chosen: it was the booking',
     received: `${d.amount == null ? 'Money' : aed(d.amount)} received`, written_off: `${d.amount == null ? 'Money' : aed(d.amount)} written off`, undone: `${d.amount == null ? 'An entry' : aed(d.amount)} undone` }[x.what] || 'A change';
 }

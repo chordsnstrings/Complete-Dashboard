@@ -130,7 +130,7 @@ export function unbookedRoutes(app, { q, wrap, tx }) {
      A booking a person already said is another trip does not count. */
   const notBooked = async (tq, c) => {
     const b = await bookingFor(tq, c);
-    if (!b || (c.chosen_at && b.id === c.booking_id && b.platform === c.booking_platform)) return;
+    if (!b) return;
     clash(`A booking on ${PLATFORM[b.platform] || b.platform} now covers this trip, so its fare is already in our figures. Nothing is added twice. The case closes by itself at the next check, within the hour.`, { booking: b });
   };
   const one = async (qq, id, fleet) => {
@@ -189,7 +189,7 @@ export function unbookedRoutes(app, { q, wrap, tx }) {
       ...row, step: stepOf(r, row.still), evidence: r.evidence, reviewed_at: r.reviewed_at, reviewed_by: r.reviewed_by, asked_by: r.asked_by,
       answered_at: r.answered_at, answer_note: r.answer_note, decided_by: r.decided_by, agreed_way: r.agreed_way, person_how: r.person_how,
       verdict_now: !now.length || now.some((x) => x.verdict === 'unauthorized') ? null : now[0].verdict,
-      booking_now: near && !(r.chosen_at && near.id === r.booking_id) ? near : null,
+      booking_now: near,
       events: events.map((e) => ({ ...e, id: Number(e.id) })),
       money: rows.map((m) => ({ ...m, id: Number(m.id), amount: Number(m.amount), reverses_id: m.reverses_id == null ? null : Number(m.reverses_id) })), rules,
     };
@@ -293,7 +293,7 @@ export function unbookedRoutes(app, { q, wrap, tx }) {
       if (c.choose_one) clash('A booking was found for this trip. Choose the trip or the booking first.');
       await tq(`UPDATE unbooked_case SET status = 'reviewed', refused_why = NULL, agreed_aed = NULL, agreed_way = NULL, decided_at = NULL, decided_by = NULL,
                   chosen_at = CASE WHEN booking_id IS NULL THEN chosen_at ELSE now() END, chosen_by = CASE WHEN booking_id IS NULL THEN chosen_by ELSE $2 END WHERE id = $1`, [c.id, who]);
-      await event(tq, c.id, who, 'reopened', { from: c.status, to: 'reviewed', note: why, detail: { agreed: c.agreed_aed == null ? null : Number(c.agreed_aed), refused_why: c.refused_why } });
+      await event(tq, c.id, who, 'reopened', { from: c.status, to: 'reviewed', note: why, detail: { agreed: c.agreed_aed == null ? null : Number(c.agreed_aed), refused_why: c.refused_why, ...(c.booking_id ? { platform: c.booking_platform, booking: c.booking_id } : {}) } });
       return 'Open again. It is back in the list to review.';
     },
     /* An agreed trip and a booking claim the same journey. */

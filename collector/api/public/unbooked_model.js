@@ -76,7 +76,7 @@ export const PLACE_LABEL = label(PLACE_KINDS);
 /* How the driver came to be named, in the words the pages use everywhere. */
 export const NAMED_BY = Object.freeze({
   bracketed: 'His booked trips are just before and just after it on this car',
-  last_trip: 'He drove this car last before it',
+  last_trip: 'He had the last Uber trip on this car before it',
   sole_custodian: 'He was the only driver on this car that day',
   ambiguous: 'Several drivers are possible',
   unknown: 'No driver is on record for this car that day',
@@ -98,6 +98,7 @@ export const TESTS = Object.freeze({
   no_seat: 'No seat sensor saw a passenger. FMS writes at least one passenger on every journey, so its count proves nothing',
   day_only: 'The driver is known only from who had the car that day',
   no_driver: 'No driver is on record for this car that day',
+  other_driver: 'Another driver had a booking on this car later that day, so the car may have changed hands before this trip',
   not_collected: 'A platform this car works on had not sent its bookings for that day',
 });
 
@@ -177,13 +178,14 @@ export function gradeJourney(j, rules) {
   if (j.nearest_gap_min != null && Math.abs(Number(j.nearest_gap_min)) < rules.near_min) weak.push('near_booking');
   if (j.known_start || j.known_end) weak.push('known_place');
   if (j.clock_skew_min != null) weak.push('clock');
-  if (j.tier === 'ambiguous') weak.push('several_drivers');
+  if (j.tier === 'ambiguous' || j.other_between) weak.push('several_drivers');
   if (j.cabman_only && j.two_trackers) weak.push('two_trackers');
   if (j.sensor_held) weak.push('sensor_fault');
   const failed = [];
   if (!j.seat_seen) failed.push('no_seat');
   if (j.tier === 'sole_custodian') failed.push('day_only');
   if (j.tier === 'unknown') failed.push('no_driver');
+  if (j.other_after) failed.push('other_driver');
   if (j.not_collected) failed.push('not_collected');
   if (!weak.length && failed.length > 1) weak.push('several_tests');
   return { grade: weak.length ? 'weak' : failed.length ? 'possible' : 'strong', weak, failed };
