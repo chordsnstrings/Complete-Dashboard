@@ -107,12 +107,12 @@ export async function monthScore(q, { from, to, fleet = null, rules, now = Date.
               count(*) FILTER (WHERE c.status IN ('found','reviewed','asked','answered'))::int AS open,
               count(*) FILTER (WHERE c.choose_one)::int AS choose_one, count(*) FILTER (WHERE c.grade = 'strong')::int AS strong,
               min(c.opened_at) FILTER (WHERE c.status IN ('found','reviewed','asked','answered')) AS oldest_open,
-              sum(c.agreed_aed)::numeric(14,2) AS agreed,
-              sum(c.est_low) FILTER (WHERE c.status = 'confirmed')::numeric(14,2) AS est_low, sum(c.est_high) FILTER (WHERE c.status = 'confirmed')::numeric(14,2) AS est_high,
-              count(*) FILTER (WHERE c.status = 'confirmed' AND c.est_low IS NULL)::int AS no_est,
-              coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'received')) FILTER (WHERE c.status = 'confirmed'), 0)::numeric(14,2) AS received,
-              coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off')) FILTER (WHERE c.status = 'confirmed'), 0)::numeric(14,2) AS written_off,
-              count(*) FILTER (WHERE c.status = 'confirmed' AND (SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off') > 0)::int AS written_off_cases
+              sum(c.agreed_aed) FILTER (WHERE NOT c.choose_one)::numeric(14,2) AS agreed, sum(c.agreed_aed) FILTER (WHERE c.choose_one)::numeric(14,2) AS held_agreed,
+              sum(c.est_low) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one)::numeric(14,2) AS est_low, sum(c.est_high) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one)::numeric(14,2) AS est_high,
+              count(*) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one AND c.est_low IS NULL)::int AS no_est,
+              coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'received')) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one), 0)::numeric(14,2) AS received,
+              coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off')) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one), 0)::numeric(14,2) AS written_off,
+              count(*) FILTER (WHERE c.status = 'confirmed' AND NOT c.choose_one AND (SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off') > 0)::int AS written_off_cases
          FROM unbooked_case c WHERE ${IN('c')}`, P),
     q(`SELECT c.refused_why AS why, count(*)::int AS n FROM unbooked_case c WHERE c.status = 'refused' AND ${IN('c')} GROUP BY 1 ORDER BY 2 DESC, 1`, P),
     q(`SELECT count(*)::int AS n, count(*) FILTER (WHERE w.explained_at IS NOT NULL)::int AS explained FROM unbooked_set_aside w WHERE ${IN('w')}`, P),
@@ -120,7 +120,7 @@ export async function monthScore(q, { from, to, fleet = null, rules, now = Date.
     q(`SELECT c.person_id, max(coalesce(d.full_name, c.person_name)) AS name, count(*)::int AS confirmed, sum(c.agreed_aed)::numeric(14,2) AS agreed,
               coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'received')), 0)::numeric(14,2) AS received,
               coalesce(sum((SELECT sum(m.amount) FROM unbooked_money m WHERE m.case_id = c.id AND m.kind = 'written_off')), 0)::numeric(14,2) AS written_off
-         FROM ${CASE_FROM} WHERE c.status = 'confirmed' AND ${IN('c')} GROUP BY 1 ORDER BY 4 DESC, 2`, P),
+         FROM ${CASE_FROM} WHERE c.status = 'confirmed' AND NOT c.choose_one AND ${IN('c')} GROUP BY 1 ORDER BY 4 DESC, 2`, P),
     q(`SELECT count(DISTINCT plate)::int AS cars, count(*)::int AS car_days, count(DISTINCT day)::int AS days FROM unbooked_watch WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR fleet_id = $3)`, P),
     q(`SELECT s AS source, count(DISTINCT plate)::int AS cars, max(day)::text AS last_day FROM unbooked_watch, unnest(sources) s
         WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR fleet_id = $3) GROUP BY 1 ORDER BY 1`, P),
@@ -141,7 +141,9 @@ export async function monthScore(q, { from, to, fleet = null, rules, now = Date.
       oldest_open_days: c.oldest_open ? days(c.oldest_open, now) : null },
     refused_by: pick(refused, 'why'), set_aside_by: pick(weakWhy, 'why'),
     false_alarms: { refused: c.refused, answered, pct: answered ? Math.round(1000 * c.refused / answered) / 10 : null, limit_pct: rules.false_alarm_pct },
-    money: { ...money, written_off_cases: c.written_off_cases, est_low: n(c.est_low), est_high: n(c.est_high), no_estimate: c.no_est,
+    /* A trip that also has a booking is in no total here either, until
+       somebody has chosen: the same rule as the Income Statement's line. */
+    money: { ...money, trips: c.confirmed - c.choose_one, waiting_for_a_choice: { trips: c.choose_one, agreed: Number(c.held_agreed ?? 0) }, written_off_cases: c.written_off_cases, est_low: n(c.est_low), est_high: n(c.est_high), no_estimate: c.no_est,
       received_pct: money.agreed > 0 ? Math.round(100 * money.received / money.agreed) : null },
     /* What the Income Statement of this month carries. */
     arrived: { amount: received.amount, trips: received.trips, held: received.held, ever: received.ever },

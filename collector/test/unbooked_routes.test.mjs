@@ -1,6 +1,19 @@
 /* WHAT PEOPLE DO WITH A CASE, AND THE MONEY (api/unbooked_routes.js,
    api/unbooked_sql.js), over the real schema and the real handlers.
-   ───────────────────────────────────────────────────────────────────────── */
+   ─────────────────────────────────────────────────────────────────────────
+   REVERSIONS (each run on 2026-12-25, each failed as named, then put back):
+     unbooked_sql.js, `WHERE NOT c.choose_one` out of the amount → "its money
+       leaves the figure until somebody chooses";
+     unbooked_sql.js, `m.kind = 'received'` out of it → a write-off lowers it;
+     unbooked_routes.js, the second_person_aed test out → "the one who agreed
+       it does not take the money";
+     unbooked_routes.js, monthClosed() answering null → "a closed month";
+     unbooked_routes.js, notBooked() out of `agree` → "agreeing is refused the
+       moment a booking covers the trip";
+     unbooked_routes.js, the `blocked` test out of `agree` → "no amount, no
+       second question";
+     unbooked_routes.js, the ask_by_text test out → "asking by text is off";
+     unbooked_routes.js, `rollback: dry` → false → "a preview leaves nothing". */
 import { kit, checker } from './unbooked_kit.mjs';
 import { mountAll } from './mount.mjs';
 import { unbookedCasesRun } from '../src/unbooked_cases.js';
@@ -202,6 +215,10 @@ console.log('\n10. a booking turns up');
   await run();
   const r = await recoveredReceived(q, { from: day(9), to: today });
   check('its money leaves the figure until somebody chooses: the trip is not in twice', r.amount === 240 && r.held === 150, r);
+  const mm = (await get(`/api/unbooked/month?month=${day(3).slice(0, 7)}`)).body;
+  check('nor is it in the month’s totals, and the page can say what is left out', mm.money.waiting_for_a_choice.trips === 1 && mm.money.waiting_for_a_choice.agreed > 0
+    && !mm.by_driver.some((d) => d.agreed > mm.money.agreed) && Math.round(mm.by_driver.reduce((a, d) => a + d.agreed, 0) * 100) === Math.round(mm.money.agreed * 100)
+    && mm.money.trips === mm.journeys.confirmed - 1 && mm.journeys.adds_up, mm.money);
   const list = (await get('/api/unbooked/cases?show=decide')).body;
   check('it is in the list to decide', list.rows.some((x) => x.id === C[0] && x.choose_one) && list.counts.choose_one === 1, list.counts);
   check('no more money can be taken on it', (await post('money', { ...cash, case_id: C[0], amount: '1' })).status === 409);

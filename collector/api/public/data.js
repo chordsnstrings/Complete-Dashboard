@@ -543,6 +543,9 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* The garage pages and Tesla health are about cars as they stand now, and
      Garage › Costs chooses its own months on the page. */
   'off-road', 'garage', 'garage-visit', 'car-health',
+  /* The cases of unauthorized trips are a list of what waits now; the money
+     page chooses its month, and both choose their fleet, on the page. */
+  'to-review', 'money-recovered', 'recovered-trip',
   /* #deposits records one handover at a time and lists who is carrying cash.
      Neither is a windowed question: a cash position is a POSITION, and a fleet
      or channel chip would narrow the worklist while the form beside it wrote

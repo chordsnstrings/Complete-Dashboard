@@ -1,6 +1,16 @@
 /* THE CASES: which journeys become one, what they are opened on, and what a
    later pass may and may not do to them (src/unbooked_cases.js).
-   ───────────────────────────────────────────────────────────────────────── */
+   ─────────────────────────────────────────────────────────────────────────
+   The rules proved: nothing before the start day; a case is opened once, on a
+   frozen copy, and outlives the matcher deleting and writing its table again;
+   a booking that turns up closes it by itself, but never undoes an amount a
+   person agreed; nobody is texted.
+
+   REVERSIONS (each run on 2026-12-25, each failed as named, then put back), in
+   src/unbooked_cases.js:
+     explainCases() matching nothing → "the case closes by itself" fails;
+     explainCases() closing an agreed case → "an agreed amount stays agreed";
+     the start_day test out of unbookedCasesRun() → "before the start day". */
 import { kit, checker, dubaiDay } from './unbooked_kit.mjs';
 import { unbookedCasesRun, estimateFare, followCaseFold, placeNear } from '../src/unbooked_cases.js';
 import { gradeJourney, rulesOn, checkRule, moneyOf, RULES } from '../api/public/unbooked_model.js';

@@ -365,6 +365,7 @@ const VIEWS = [
   { id: 'advances', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'What each driver owes against what they generate, the line they are kept within, and the form that records a new advance, a repayment or a deduction' },
   { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One entry per driver per month, all in — what payroll decided, recorded here rather than derived' },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'What each driver was holding on the day it was counted — the one figure this ledger cannot derive, and the one that turns an exposure from not-measurable into a number' },
+  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance' },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
   { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'History from a spreadsheet — read on this machine, matched against the roster locally, and written only against people a person chose' },
@@ -410,6 +411,10 @@ const VIEWS = [
   { id: 'feeds', label: 'Tracker data', ic: '◌', sec: 'Fleet', sub: 'Which cars active on Uber are sending seat-sensor and FMS data, and which are not, with each driver and their phone' },
   /* ── Unauthorized trips ──────────────────────────────────────────────── */
   { id: 'unauthorized', label: 'Unauthorized trips', ic: '⚠', sec: 'Unauthorized trips', sub: 'Trips where the seat sensor saw a rider but no platform has a booking' },
+  /* Each such trip followed until a person has decided it, and the money that
+     comes back (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  { id: 'to-review', label: 'To review', ic: '☑', sec: 'Unauthorized trips', sub: 'Each trip with no booking, followed until somebody has decided what it was' },
+  { id: 'money-recovered', label: 'Money recovered', ic: '⊕', sec: 'Unauthorized trips', sub: 'What drivers paid back for trips with no booking, and where every one of those trips went' },
   /* THE LIST ITSELF, WITH AN ADDRESS. Asked for as "another tab of all
      unauthorized trips" — and until now there was no way to ask for one. The
      page above folds its segment list to eight of N and has no tab bar;
@@ -795,6 +800,11 @@ function setHeader(detail) {
       ? `<a href="${href(c.from)}">${esc(c.fromLabel)}</a><span>/</span><b>${esc(c.label)}</b>`
       : `<b>Who exactly?</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'to-review' && /^\d+$/.test(state.param || '')) {
+    $('#viewTitle').textContent = 'One trip to review';
+    $('#viewSub').textContent = 'What the app saw, what the driver said, and what was decided';
+    crumb.innerHTML = `<a href="${href('to-review')}">${esc(viewLabel('to-review'))}</a><span>/</span><b>Case ${esc(state.param)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'garage-visit') {
     /* No entry in VIEWS: without this branch one visit was titled "Today". */
     const name = detail?.title || 'Garage visit';
@@ -926,7 +936,10 @@ const PAGE_OF = {
   'month-target': './targetmonth.js',
   'online-hours': './onlinehours.js',
   'online-time': './onlinetime.js',
+  'money-recovered': './recovered.js',
+  'recovered-trip': './recovered.js',
   'same-person': './sameperson.js',
+  'to-review': './unbooked.js',
   'top-performers': './performers.js',
   advances: './advances.js',
   airport: './airport.js',
@@ -2268,6 +2281,10 @@ V['off-road'] = async (root) => (await page('off-road')).renderOffRoad(root);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+/* #to-review/<case>, #to-review/<list> and #to-review/setup. */
+V['to-review'] = async (root) => (await page('to-review')).renderToReview(root, state.param);
+V['money-recovered'] = async (root) => (await page('money-recovered')).renderMoneyRecovered(root, state.param);
+V['recovered-trip'] = async (root) => (await page('recovered-trip')).renderRecoveredTrip(root, state.param);
 V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
 V.payouts = async (root) => (await page('payouts')).renderPayouts(root);

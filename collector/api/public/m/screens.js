@@ -55,7 +55,7 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'salary', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'salary', 'opening', 'import-sheet', 'policy', 'recovered-trip'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
@@ -64,7 +64,7 @@ export const TABS = [
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
     owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
-    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'insights', 'compliance',
+    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
       'optimise', 'trips', 'provenance', 'identity'] },
 ];
@@ -100,6 +100,9 @@ export function titleFor(view, param) {
     'garage-visit': ['Garage visit', 'What is done, what it costs'],
     garage: ['Garage', 'Visits, costs, work done twice'],
     'car-health': ['Tesla health', 'As each Tesla reports it'],
+    'to-review': [/^\d+$/.test(param || '') ? 'One trip' : 'To review', 'Trips with no booking'],
+    'money-recovered': ['Money recovered', 'By the month of the trip'],
+    'recovered-trip': ['Recovered trip', 'Agreed, not received yet'],
     more: ['More', 'Everything else'],
     trips: ['Every booking', WINDOW_NOTE()],
     live: ['Fleet right now', 'Positions now'],
@@ -1517,6 +1520,9 @@ async function more(deck) {
     row({ title: 'Driving safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
     row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
+    row({ title: 'To review', sub: 'each of those trips, until it is decided', value: '›', to: href('to-review') }),
+    row({ title: 'Recovered trip', sub: 'take the money that was agreed', value: '›', to: href('recovered-trip') }),
+    row({ title: 'Money recovered', sub: 'by month', value: '›', to: href('money-recovered') }),
     row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }),
     row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
@@ -3263,6 +3269,11 @@ const ownPage = (load) => async (deck, ctx) => {
 const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
 const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
 const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);
+/* An unauthorized trip as a case, the money for it and the month's result
+   (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
+const toReview = ownPage(async () => (await import('../unbooked.js')).renderToReview);
+const moneyRecovered = ownPage(async () => (await import('../recovered.js')).renderMoneyRecovered);
+const recoveredTrip = ownPage(async () => (await import('../recovered.js')).renderRecoveredTrip);
 const teslaHealth = ownPage(async () => (await import('../carhealth.js')).renderCarHealth);
 
 export const SCREENS = {
@@ -3278,6 +3289,9 @@ export const SCREENS = {
   'garage-visit': garageVisit,
   garage: garagePage,
   'car-health': teslaHealth,
+  'to-review': toReview,
+  'money-recovered': moneyRecovered,
+  'recovered-trip': recoveredTrip,
   /* A driver or vehicle with no sub-page gets the phone screen; a sub-page
      (`#driver/x/earnings`) is a desktop tab and goes to the fallback, which
      renders the real module. Decided in render() rather than here, because a

@@ -3781,3 +3781,22 @@ a.btn{text-decoration:none;display:inline-block}
   .tcards tr.g-formrow>td{display:block;padding:0}
   .tcards .g-acts{justify-content:flex-end}
 }
+
+/* ── unauthorized trips as cases (unbooked.js, recovered.js) ─────────────
+   Built from the garage's form pieces; only what those do not have is here. */
+.ub-fleets,.ub-months{margin:4px 0 0}
+a.depchip{text-decoration:none;display:inline-flex;align-items:center}
+.ub-say{margin:0}
+.ub-facts{margin:0;max-width:920px}
+.ub-facts>div{display:grid;grid-template-columns:230px minmax(0,1fr);gap:2px 20px;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--t6);line-height:1.5}
+.ub-facts>div:first-child{border-top:0}
+.ub-facts dt{color:var(--grey-strong)}
+.ub-facts dd{margin:0}
+.ub-facts dd .dim{display:block;font-size:var(--t5)}
+.ub-facts .ub-total{border-top-color:var(--ink)}
+.ub-facts .ub-total dt,.ub-facts .ub-total dd{font-weight:600;color:var(--ink)}
+.ub-facts .ub-total .dim{font-weight:400}
+@media (max-width:560px){.ub-facts>div{grid-template-columns:minmax(0,1fr)}}
+.mr-why{margin-top:14px}
+.mr-look{margin:0;padding-left:18px;line-height:1.7;font-size:var(--t6)}
+.mr-cars{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 16px;font-size:var(--t6)}

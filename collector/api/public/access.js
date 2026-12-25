@@ -192,6 +192,11 @@ export const VIEW_SUBJECT = Object.freeze({
      against their share of the target — earnings, so EARN; names follow ID. */
   watchlist: 'EARN', trips: 'BK', unauthorized: 'COND', unit: 'REV', 'unit/assets': 'VEH',
   'unit/drivers': 'ID', vehicle: 'VEH', 'vehicle/drivers': 'ID', 'vehicle/earnings': 'REV',
+  /* An unauthorized trip followed as a case (2026-12-25): the list is
+     about conduct, as #unauthorized is; the month is money received; taking it
+     is the cash desk's. Each page's subject is its route's own subject
+     (api/access/manifest.json). */
+  'to-review': 'COND', 'money-recovered': 'REV', 'recovered-trip': 'CASH',
   'vehicle/movement': 'LOC', 'vehicle/safety': 'COND', 'vehicle/trips': 'BK', vehicles: 'VEH',
   /* Flights landing and the fleet's airport trips (2026-11-16): bookings
      counted by hour — /api/airport answers totals only, no names. */

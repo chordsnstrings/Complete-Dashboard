@@ -6,6 +6,7 @@ import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBod
 import express from 'express';
 import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
+import { mountUnbookedMocks } from './mock_unbooked.mjs';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
 import { foldGrain, grainOf, previousWindow, PERIODS, dubaiDay } from './api/window.js';
@@ -4811,6 +4812,9 @@ const WM_PEOPLE = ['Driver A', 'Driver B', 'Driver C', 'Driver D', 'Driver E', '
 /* The Income Statement (REV1): the same top as Where the money is below,
    the costs a fleet in this shape holds — charging measured, driver pay and
    Salik paid absent with their reasons. */
+/* Unauthorized trips as cases and money (mock_unbooked.mjs); the Income
+   Statement and Where the money is read its received money, as on production. */
+const unbooked = mountUnbookedMocks(app);
 app.get('/api/finance/income-statement', (req, r) => {
   const today = dubaiDay(Date.now());
   const to = req.query.to || today;
@@ -4823,7 +4827,7 @@ app.get('/api/finance/income-statement', (req, r) => {
         note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
     driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' },
     salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' },
-  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null }));
+  }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, recovered: unbooked.recovered(from, to, { platform: req.query.platform || null }) }));
 });
 app.get('/api/money/where', (req, r) => {
   const today = dubaiDay(Date.now());
@@ -4839,6 +4843,7 @@ app.get('/api/money/where', (req, r) => {
       with_driver: 2280 - 220 * i, oldest_open_day: wmAddDays(from, Math.min(i, 5)), cash_trips: 40 - 3 * i })) };
   out.flags = wmFlags(out, { today, staleDays: req.query.stale_days, handinsEver: 0 });
   out.flags_note = wmFlagsNote(from, today, req.query.stale_days);
+  out.recovered_trips = unbooked.recovered(from, to, { platform: req.query.platform || null });
   r.json(out);
 });
 app.get('/api/driver/money-statement', (req, r) => {
