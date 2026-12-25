@@ -142,7 +142,7 @@ export function findCar(plate, rows) {
     plate: r.plate, fleet: r.fleet_id || null, make: r.make || null, model: r.model || null,
     current_driver: r.current_driver || null, last_trip: r.last_trip || null,
   }));
-  if (!hits.length) return { verdict: 'none', candidates: [], why: `no car on the Vehicles page has the plate "${plate}"` };
+  if (!hits.length) return { verdict: 'none', candidates: [], why: `no car on the Cars page has the plate "${plate}"` };
   return { verdict: hits.length === 1 ? (exact.length ? 'exact' : 'likely') : 'ambiguous', candidates: hits,
     why: hits.length === 1 ? (exact.length ? 'one car has exactly this plate' : `one plate ends in ${digits}`)
       : `${hits.length} plates end in ${digits} — ask which one` };

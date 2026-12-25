@@ -156,8 +156,8 @@ if (want('advances')) {
        every run after (found 2026-11-25 — CI skips browser files). */
     s.hero === 'Cash fares in drivers’ hands, less card' && s.values[s.hero] === aed(sum)
     && s.subs[s.hero].startsWith('a ceiling, not a balance') && s.subs[s.hero].includes(`${carriers.length} of ${n} carry one`), JSON.stringify([s.values, s.subs[s.hero]]));
-  check('the lending line is a tile that opens #policy, its figure the one in force', s.hrefs['The lending line'] === '#policy'
-    && s.values['The lending line'] === `${exp.policy.pct}%`, JSON.stringify(s.hrefs));
+  check('the lending line is a tile that opens #policy, its figure the one in force', s.hrefs['Advance limit'] === '#policy'
+    && s.values['Advance limit'] === `${exp.policy.pct}%`, JSON.stringify(s.hrefs));
   check('the owes table keeps its rows and gains the ceiling beside Cash held',
     r.rows === ex.length && r.head.indexOf('Cash ceiling, less card') === r.head.indexOf('Cash held') + 1, JSON.stringify(r.head));
   const both = ex.filter((p) => p.owes?.cash_taken != null && p.earned != null).length;
@@ -176,7 +176,7 @@ if (want('advances')) {
     policy_absent_reason: 'no threshold has been stored, so no exposure can be judged.' }) } });
   const ns = await shape(nl.page);
   check('with no line stored, the tile is ABSENT with where it is set, and the † cell says never set',
-    /none stored/.test(ns.na['The lending line'] || '') && ns.abs[3].fig === 'Never set' && /no threshold has been stored/.test(ns.abs[3].why),
+    /none stored/.test(ns.na['Advance limit'] || '') && ns.abs[3].fig === 'Never set' && /no threshold has been stored/.test(ns.abs[3].why),
     JSON.stringify([ns.na, ns.abs[3]]));
   await nl.ctx.close();
   /* The Classic screen was removed (2026-12-25): its old-skin check went
@@ -201,8 +201,8 @@ if (want('charging')) {
   /* PowerDrive's panels sit straight under the 00 band (2026-11-03): the
      wallets, the review queue, charging by car, and since 2026-12-14 every
      car's charging day by day (CCD) — then the register. */
-  check('the order: 00, the four PowerDrive panels, Record one, Who has had what, Every entry, both sides, † — the gap panel became the band',
-    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Charging wallets — PowerDrive', 'Wallets to confirm', 'Charging by car — PowerDrive',
+  check('the order: 00, yesterday, the four PowerDrive panels, Record one, Who has had what, Every entry, both sides, † — the gap panel became the band',
+    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Charging yesterday', 'Charging wallets — PowerDrive', 'Wallets to confirm', 'Charging by car — PowerDrive',
       'Charging by car, day by day — PowerDrive', 'Record one', 'Who has had what', 'Every entry, most recent first',
       'Both sides of this reconciliation', '† What this page does not know']) && !r.gapPanel, JSON.stringify(s.heads));
   check('the window claimed is the window the register ANSWERED — here the whole record, said so in the head, the hero and a caption',

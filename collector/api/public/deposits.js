@@ -22,8 +22,7 @@
    is a worklist: who is carrying the most, what has already been recorded
    today, and a form that stays open so the next receipt in the pile does not
    cost a page load. Same core, different question. */
-import { el, esc, panel, note, loading, tableFrom, entity,
-  contract, glance, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
 import { cardMachineFleet } from './card_panel.js';
 import { fmt, areaChart } from './charts.js';
 import { api } from './data.js';
@@ -54,20 +53,19 @@ export async function renderDeposits(root) {
      exactly as it is, the twenty largest ceilings, the table (its default
      order and card mode kept, now sortable), the distributions and the †
      band. One extra GET: the handovers on record. */
-  const ak = contract();
-  const AK = ak ? ledgerBand() : null;
-  const top = ak ? panel('Who is carrying the most', 'The cash-fare ceiling — every cash fare on record in a driver’s hand, less what '
+  const AK = ledgerBand();
+  const top = panel('Who is carrying the most', 'The cash-fare ceiling — every cash fare on record in a driver’s hand, less what '
     + 'card payments settled of the fares from 1 Aug 2026 where that is known (each row says when it is not) — never a balance. '
-    + 'The twenty largest; the drivers with none as one count.', 'deposit-top') : null;
-  const after = ak ? el('div') : null;
-  const handP = ak ? api('/api/ledger/entries?type_code=cash_deposit').catch(() => null) : null;
+    + 'The twenty largest; the drivers with none as one count.', 'deposit-top');
+  const after = el('div');
+  const handP = api('/api/ledger/entries?type_code=cash_deposit').catch(() => null);
   /* The ceiling and its carriers, cut at each of the last twelve weeks' ends
      (api/history_routes.js) — the one request this page adds, made beside the
      handover count and only under the contract. No window and no chips: the
      page's subject is the whole record, and the endpoint's default span is
      the line's. A failure is remembered as one, so the tile can say the line
      did not load rather than that there is no history. */
-  const histP = ak ? api('/api/history?page=deposits').catch(historyFailed) : null;
+  const histP = api('/api/history?page=deposits').catch(historyFailed);
   /* Card-machine payments (FIX-STATUS CARD-1): the money a driver took on a
      card machine rather than in notes. From 1 Aug 2026 what card paid of the
      cash fares is taken off the ceiling above (CARD-3b). Placed before the
@@ -75,8 +73,7 @@ export async function renderDeposits(root) {
      unseen because the browser suites do not run in CI). */
   const cardP = panel('Card machine payments — Network International', 'What drivers took on card machines rather than in cash, '
     + 'from the sheet the team keeps. From 1 Aug 2026, what card paid of the cash fares is taken off the ceiling above.', 'deposit-card');
-  if (ak) { root.append(AK.band, head.panel, top.panel, listPanel.panel, cardP.panel, after); loading(AK.tiles); }
-  else root.append(head.panel, listPanel.panel, cardP.panel);
+  root.append(AK.band, head.panel, top.panel, listPanel.panel, cardP.panel, after); loading(AK.tiles);
   loading(listPanel.body);
   loading(cardP.body);
   cardMachineFleet(cardP.body).catch((e) => { cardP.body.innerHTML = ''; cardP.body.append(note(`The card payments could not be drawn: ${e.message}`, 'bad')); });
@@ -91,7 +88,7 @@ export async function renderDeposits(root) {
     listPanel.body.innerHTML = '';
     if (!d.ok) { listPanel.body.append(note(esc(d.error), 'bad')); return; }
     const people = (d.people || []).filter((p) => p.name);
-    if (ak) depositsContract(AK, top, after, root, people, d, await handP, await histP);
+    depositsContract(AK, top, after, root, people, d, await handP, await histP);
 
     if (!head.body.querySelector('.depform')) {
       entryForm(head.body, { types: TYPES, people, settlesVia: 'cash', onSaved: refresh });
@@ -138,12 +135,12 @@ export async function renderDeposits(root) {
         render: (p) => esc(aed(p.owes?.advance) || '—') },
       /* Under the contract: what cash fares put in the driver's hand, and
          when the last one did — the ceiling beside the position, never it. */
-      ...(ak ? [ceilingCol(), lastCashCol()] : []),
+      ...([ceilingCol(), lastCashCol()]),
       { label: 'Exposure', key: 'exposure_pct', num: true,
         render: (p) => (p.exposure_pct == null
           ? `<span class="dash" title="${esc(p.exposure_absent_reason || '')}">—</span>`
           : `${p.exposure_pct}%`) },
-    ], { cards: true, cardLead: 'name', ...(ak ? { sortable: true, sortId: 'deposits' } : {}) }));
+    ], { cards: true, cardLead: 'name', sortable: true, sortId: 'deposits' }));
   }
 
   await refresh();

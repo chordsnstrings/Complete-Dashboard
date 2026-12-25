@@ -9,9 +9,6 @@
    they are computed here ONCE — six copies of "sum the cash ceilings" is how
    two pages come to disagree about the same number.
 
-   Nothing here is read by the old skin: each page calls it only under
-   contract().
-
    ── THE CEILING IS NOT A BALANCE ─────────────────────────────────────────
    owes.cash_taken is every cash fare on record put into a driver's hand (the
    route's own words: "a CEILING on what they could still be holding, not a

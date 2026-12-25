@@ -25,6 +25,7 @@ import { launchChromium } from './browser.mjs';
 
 const { check, start, open, done, errors } = harness('Reaching the per-car charging');
 await start();
+const { dayMonth } = await import('../api/public/tz.js');
 
 /* ── desktop ────────────────────────────────────────────────────────────── */
 {
@@ -44,19 +45,17 @@ await start();
    checks fail (in both skins, then). */
 
 {
-  console.log('\nFleet activity — yesterday\'s charging (the redesign)');
-  const { ctx, page, answer } = await open('arkiv', 'overview');
-  await page.waitForSelector('[data-panel="ov-charging"] .kpi', { timeout: 20000 }).catch(() => {});
-  const a = answer('/api/charging/car-days');
-  const t = await page.evaluate(() => (document.querySelector('[data-panel="ov-charging"]')?.textContent || '').replace(/\s+/g, ' '));
-  const go = await page.$eval('[data-panel="ov-charging"] a', (e) => e.getAttribute('href')).catch(() => null);
+  console.log('\nCharging — yesterday\'s charging');
+  const { ctx, page, answer } = await open('arkiv', 'charging');
+  await page.waitForSelector('[data-panel="charging-yesterday"] .kpi', { timeout: 20000 }).catch(() => {});
+  const a = answer('/api/charging/car-days', (q) => q.from && q.from === q.to);
+  const t = await page.evaluate(() => (document.querySelector('[data-panel="charging-yesterday"]')?.textContent || '').replace(/\s+/g, ' '));
   check('the panel reads one day — yesterday — from the Charging page\'s own route', a && a.from === a.to && a.days.length === 1,
     JSON.stringify(a && [a.from, a.to]));
   check('…its figures are that answer\'s: cars charged, worked with no PowerDrive charge, charges on no car',
-    a && new RegExp(`Cars charged, ${a.from}\\s*${a.totals.cars_charged}`).test(t)
+    a && new RegExp(`Cars charged, ${dayMonth(a.from)}\\s*${a.totals.cars_charged}`).test(t)
     && new RegExp(`Worked, no PowerDrive charge\\s*${a.totals.cars_worked_never_charged}`).test(t)
     && new RegExp(`On no car\\s*${a.totals.off_car}`).test(t), t.slice(0, 500));
-  check('…and it links to the grid', /^#charging(\?|$)/.test(go || ''), String(go));
   await ctx.close();
 }
 /* Found on production 2026-12-14, the day 61 wallets were confirmed: "On no
@@ -64,10 +63,10 @@ await start();
    9 (1 no trip, 8 waiting to be put on cars) were not said. Every reason,
    each with its count, so they add up to the figure. */
 {
-  const { ctx, page } = await open('arkiv', 'overview', { fixtures: {
+  const { ctx, page } = await open('arkiv', 'charging', { fixtures: {
     '/api/charging/car-days': (_q, real) => ({ ...real, totals: { ...real.totals, off_car: 15, off_car_reasons: { no_link: 6, no_trip: 1, not_yet: 8 } } }) } });
-  await page.waitForSelector('[data-panel="ov-charging"] .kpi', { timeout: 20000 }).catch(() => {});
-  const t = await page.evaluate(() => (document.querySelector('[data-panel="ov-charging"]')?.textContent || '').replace(/\s+/g, ' '));
+  await page.waitForSelector('[data-panel="charging-yesterday"] .kpi', { timeout: 20000 }).catch(() => {});
+  const t = await page.evaluate(() => (document.querySelector('[data-panel="charging-yesterday"]')?.textContent || '').replace(/\s+/g, ' '));
   check('…the charges on no car give every reason with its count, so they add up',
     /On no car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
   await ctx.close();

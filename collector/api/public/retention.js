@@ -7,9 +7,9 @@
    exists to separate them, which a headcount cannot do and a cohort can. */
 
 import { empty, fmt, areaChart } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, entity,
-  countOf, plural, sourceLabel, signed, verdict, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, delta, foldRows } from './ui.js';
-import { q, href } from './data.js';
+import { el, esc, panel, loading, tableFrom, entity,
+  countOf, sourceLabel, signed, verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot, delta, foldRows } from './ui.js';
+import { q } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -26,20 +26,18 @@ const MONTH = (m) => {
    Four categorical series, so the categorical palette: new, returning, left,
    and the headcount they add up to drawn as a line across them. No dual axis —
    every series here is a count of people. */
-function flowChart(host, flow, { ak = false } = {}) {
+function flowChart(host, flow) {
   host.innerHTML = '';
   /* Under the page contract the headcount is its own chart (SPEC §4 forbids
      the dual axis this one drew), and the flow is achromatic: arrivals an
      ink/grey pair above the line, departures ink below it — position, not a
      semantic fill, says which way a person went. */
-  const C = ak ? { j: '--ink', r: '--grey', l: '--ink' } : { j: '--s1', r: '--s4', l: '--s2' };
+  const C = { j: '--ink', r: '--grey', l: '--ink' };
   if (!flow.length) return empty(host);
   const W = 900, H = 260, P = { l: 46, r: 14, t: 18, b: 40 };
   const up = flow.map((f) => (f.joined || 0) + (f.returning || 0));
   const down = flow.map((f) => f.left || 0);
-  const act = flow.map((f) => f.active || 0);
   const maxFlow = Math.max(1, ...up, ...down);
-  const maxAct = Math.max(1, ...act);
   const iw = W - P.l - P.r, ih = H - P.t - P.b;
   const mid = P.t + ih / 2;
   const step = iw / flow.length, bw = Math.min(step * 0.5, 34);
@@ -69,13 +67,6 @@ function flowChart(host, flow, { ak = false } = {}) {
   // The headcount, overlaid — scaled to its own range and labelled as such,
   // because a second axis would invite reading the two against each other.
   const lx = (i) => P.l + step * i + step / 2;
-  const ly = (v) => P.t + 4 + (1 - v / maxAct) * (ih - 8);
-  if (!ak) out.push(`<path d="${act.map((v, i) => `${i ? 'L' : 'M'} ${lx(i).toFixed(1)} ${ly(v).toFixed(1)}`).join(' ')}"
-    fill="none" stroke="var(--grey)" stroke-width="1.5" stroke-dasharray="4,3" data-draw/>`);
-  if (!ak) act.forEach((v, i) => {
-    out.push(`<circle cx="${lx(i).toFixed(1)}" cy="${ly(v).toFixed(1)}" r="7" fill="transparent">`
-      + `<title>${esc(MONTH(flow[i].m))} — ${fmt(v)} drivers earning</title></circle>`);
-  });
   out.push(`<line x1="${P.l}" x2="${W - P.r}" y1="${mid}" y2="${mid}" stroke="var(--rule-strong)"/>`);
   const every = Math.max(1, Math.ceil(flow.length / 12));
   flow.forEach((f, i) => {
@@ -84,19 +75,11 @@ function flowChart(host, flow, { ak = false } = {}) {
   });
   out.push('</svg>');
   host.innerHTML = out.join('');
-  if (ak) {
-    host.append(el('div', 'legend', `
-      <span><i class="sw" style="background:var(--ink)"></i>genuinely new (above the line)</span>
-      <span><i class="sw" style="background:var(--grey)"></i>returning after a gap (above)</span>
-      <span><i class="sw" style="background:var(--ink)"></i>stopped (below the line)</span>`));
-    return;
-  }
   host.append(el('div', 'legend', `
-    <span><i class="sw" style="background:var(--s1)"></i>genuinely new</span>
-    <span><i class="sw" style="background:var(--s4)"></i>returning after a gap</span>
-    <span><i class="sw" style="background:var(--s2)"></i>stopped</span>
-    <span><i class="sw" style="background:var(--grey)"></i>drivers earning (dashed, its own scale — a
-      headcount and a flow are different quantities and do not share an axis)</span>`));
+    <span><i class="sw" style="background:var(--ink)"></i>genuinely new (above the line)</span>
+    <span><i class="sw" style="background:var(--grey)"></i>returning after a gap (above)</span>
+    <span><i class="sw" style="background:var(--ink)"></i>stopped (below the line)</span>`));
+  return;
 }
 
 export async function renderRetention(root) {
@@ -117,8 +100,7 @@ export async function renderRetention(root) {
      no dual axis), the flow table's New/Stopped as signed words, not pills;
      the cohort grid in the achromatic ramp with its exact percentages; the
      Stopped and Started tables unchanged; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
 
   /* Fields read off /api/retention on production before the sentence was
      written: flow carries {m, active, joined, returning, left, net} per month
@@ -148,10 +130,10 @@ export async function renderRetention(root) {
       claim = `${fmt(f.active)} drivers active`;
       figure = fmt(f.active); unit = 'active';
     }
-    verdict(ak ? AKB.vHost : root, {
+    verdict(AKB.vHost, {
       claim, figure, unit, tone, recommend,
-      meta: d.last_complete_month ? `to ${ak ? MONTH(d.last_complete_month) : d.last_complete_month}` : null,
-      sub: `${fmt(joined)} arrived and ${fmt(left)} stopped in ${ak ? MONTH(f.m) : f.m}.`
+      meta: d.last_complete_month ? `to ${MONTH(d.last_complete_month)}` : null,
+      sub: `${fmt(joined)} arrived and ${fmt(left)} stopped in ${MONTH(f.m)}.`
         + (d.current_month_excluded
           ? ' The month in progress is left out — a partial month always looks like a collapse.'
           : ''),
@@ -198,24 +180,22 @@ export async function renderRetention(root) {
             + 'in and counting' : '')
         + (d.people_total ? ` · ${fmt(d.people_total)} people on record` : '') },
   ];
-  if (ak) {
-    const vf = AKB.vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
-    /* Against the month before, from flow[] — the month before's own
-       leavers and new joiners; more people stopping is the worse direction.
-       And the headcount against its peak, named. */
-    const prevF = d.flow[d.flow.length - 2] || null;
-    const peak = d.flow.reduce((a, f) => ((+f.active || 0) > (+a.active || 0) ? f : a), d.flow[0] || {});
-    const DL = {
-      0: flowLast.net != null ? { value: +flowLast.net, kind: 'change', d: 0, of: 'on the month before' } : null,
-      1: prevF ? { value: d.stopped_last_month.length - (+prevF.left || 0), kind: 'change', d: 0, invert: true, of: `on ${MONTH(prevF.m)}` } : null,
-      2: prevF ? { value: d.started_last_month.length - (+prevF.joined || 0), kind: 'change', d: 0, of: `on ${MONTH(prevF.m)}` } : null,
-    };
-    RET_TILES[0] = { ...RET_TILES[0], hero: true,
-      sub: peak && peak.m && peak.m !== flowLast.m ? `against the peak of ${fmt(peak.active)} in ${MONTH(peak.m)}` : 'the peak of the record' };
-    glance(AKB.tilesHost, bandTiles(RET_TILES.map((x, i) => (DL[i] ? { ...x, delta: DL[i] } : x)), { figure: vf,
-      reasons: { 'Recruits still working': 'nobody has joined since the record began', 'Typical run before stopping': 'nobody has stopped yet' } }).tiles);
-    retHeadcount(root, d.flow);
-  } else root.append(kpiRow(RET_TILES));
+  const vf = AKB.vHost.querySelector('.vdct-fig > b')?.textContent.trim() || null;
+  /* Against the month before, from flow[] — the month before's own
+     leavers and new joiners; more people stopping is the worse direction.
+     And the headcount against its peak, named. */
+  const prevF = d.flow[d.flow.length - 2] || null;
+  const peak = d.flow.reduce((a, f) => ((+f.active || 0) > (+a.active || 0) ? f : a), d.flow[0] || {});
+  const DL = {
+    0: flowLast.net != null ? { value: +flowLast.net, kind: 'change', d: 0, of: 'on the month before' } : null,
+    1: prevF ? { value: d.stopped_last_month.length - (+prevF.left || 0), kind: 'change', d: 0, invert: true, of: `on ${MONTH(prevF.m)}` } : null,
+    2: prevF ? { value: d.started_last_month.length - (+prevF.joined || 0), kind: 'change', d: 0, of: `on ${MONTH(prevF.m)}` } : null,
+  };
+  RET_TILES[0] = { ...RET_TILES[0], hero: true,
+    sub: peak && peak.m && peak.m !== flowLast.m ? `against the peak of ${fmt(peak.active)} in ${MONTH(peak.m)}` : 'the peak of the record' };
+  glance(AKB.tilesHost, bandTiles(RET_TILES.map((x, i) => (DL[i] ? { ...x, delta: DL[i] } : x)), { figure: vf,
+    reasons: { 'Recruits still working': 'nobody has joined since the record began', 'Typical run before stopping': 'nobody has stopped yet' } }).tiles);
+  retHeadcount(root, d.flow);
 
   /* The question the headcount cannot answer, answered — over the months where
      arriving MEANS something.
@@ -236,7 +216,7 @@ export async function renderRetention(root) {
   const outflow = flow.reduce((a, f) => a + (f.left || 0), 0);
   let flowNote = null;
   if (inflow || outflow) {
-    (ak ? (x) => { flowNote = x; } : (x) => root.append(x))(el(ak ? 'p' : 'div', ak ? 'cap' : 'note',
+    ((x) => { flowNote = x; })(el('p', 'cap',
       `Across ${countOf(flow.length, 'month')}, ${fmt(inflow)} driver-months arrived (${fmt(joined)} `
       + `genuinely new, ${fmt(returning)} returning after a gap) and ${fmt(outflow)} left. `
       + (outflow > inflow
@@ -263,23 +243,22 @@ export async function renderRetention(root) {
      returning and left sat in the same payload and appeared only as a table.
      A diverging bar puts arrivals above the line and departures below it, so
      the month where the two cross is visible rather than arithmetic. */
-  flowChart(fb, d.flow, { ak });
+  flowChart(fb, d.flow);
   if (flowNote) fb.append(flowNote);
   const flowTbl = tableFrom(d.flow, [
     { label: 'Month', key: 'm', render: (r) => MONTH(r.m) },
     { label: 'Earning', key: 'active', num: true },
     { label: 'New', key: 'joined', num: true,
-      render: (r) => (r.joined ? (ak ? delta(r.joined, { d: 0 }) : `<span class="pill ok">+${r.joined}</span>`) : '—') },
+      render: (r) => (r.joined ? (delta(r.joined, { d: 0 })) : '—') },
     { label: 'Returned', key: 'returning', num: true,
       render: (r) => (r.returning ? `+${r.returning}` : '—') },
     { label: 'Stopped', key: 'left', num: true,
-      render: (r) => (r.left ? (ak ? delta(-r.left, { d: 0 }) : `<span class="pill bad">−${r.left}</span>`) : '—') },
+      render: (r) => (r.left ? (delta(-r.left, { d: 0 })) : '—') },
     { label: 'Net', key: 'net', num: true,
       render: (r) => (r.net == null ? '—' : esc(signed(r.net))) },
   ], { compact: true, sortable: true, sortId: 'flow', defaultSort: { key: 'm', dir: 'asc' } });
   /* The chart's table twin, folded under the contract. */
-  if (ak) foldRows(fb, flowTbl, { shown: 6, total: d.flow.length, noun: 'month', key: 'ret-flow' });
-  else fb.append(flowTbl);
+  foldRows(fb, flowTbl, { shown: 6, total: d.flow.length, noun: 'month', key: 'ret-flow' });
 
   /* ── the cohort table ─────────────────────────────────────────────────── */
   const { panel: cp, body: cb } = panel('How long each month’s new drivers stayed',
@@ -314,10 +293,7 @@ export async function renderRetention(root) {
       const a = 0.08 + 0.62 * (r.pct / 100);
       /* Under the contract the achromatic ramp: --b400 is Uber's identity
          blue, and a cohort is not Uber. Paper text on the darker half. */
-      tds.push(ak
-        ? `<td class="num" style="background:color-mix(in srgb, var(--ink) ${Math.round(a * 100)}%, transparent);${a > 0.45 ? 'color:var(--paper)' : ''}"
-        title="${esc(MONTH(r.m))}: ${r.n} of ${c.size}">${r.pct}%</td>`
-        : `<td class="num" style="background:color-mix(in srgb, var(--b400) ${Math.round(a * 100)}%, transparent)"
+      tds.push(`<td class="num" style="background:color-mix(in srgb, var(--ink) ${Math.round(a * 100)}%, transparent);${a > 0.45 ? 'color:var(--paper)' : ''}"
         title="${esc(MONTH(r.m))}: ${r.n} of ${c.size}">${r.pct}%</td>`);
     }
     return `<tr>
@@ -400,13 +376,7 @@ export async function renderRetention(root) {
     }
   }
 
-  if (ak) { retAbsence(root, d, t); return; }
-  root.append(note(`Tenure: people who have stopped ran a median of ${t.median_months_leavers ?? '—'} months; `
-    + `people still working are ${t.median_months_so_far_stayers ?? '—'} months in and counting. ${t.note} `
-    + (d.current_month_excluded
-      ? `${MONTH(d.current_month_excluded)} is excluded from every figure on this page — the record stops `
-        + 'inside it, and a driver who has not worked yet this week has not left.'
-      : '')));
+  retAbsence(root, d, t); return;
 }
 
 /* ── #retention under the page contract ──────────────────────────────────── */

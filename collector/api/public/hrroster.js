@@ -20,7 +20,7 @@
    with no date is "missing", with the reason, and sorts last; it is never
    "ok" and never "expired". */
 import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, sourceLabel,
-  dateStr, fmt, foldRows, countOf, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip } from './ui.js';
+  dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip } from './ui.js';
 import { api, state, href } from './data.js';
 import { fleetLabel, fleetList, allFleetsLabel, closedBlock } from './access.js';
 
@@ -42,7 +42,7 @@ const dateFromName = (n) => (/active-drivers-(\d{4}-\d{2}-\d{2})\.xlsx$/i.exec(S
 /* One document, as a cell: when, how soon, whether a number is held. */
 function docCell(d) {
   if (!d) return '<span class="ent-off">—</span>';
-  const [label, tone] = STATUS[d.status] || ['—', 'dim'];
+  const [label] = STATUS[d.status] || ['—'];
   const when = d.expires ? esc(dateStr(d.expires))
     : `<span class="ent-off" title="${esc(d.absent_reason || '')}">no date</span>`;
   const days = d.days_left == null ? ''
@@ -51,10 +51,8 @@ function docCell(d) {
      negative colour, due within HR's 90 days in ink at weight (the rule
      #compliance applies to HR's statuses), the rest grey — a document's date
      is a level, and only a lapse is a fact. */
-  const tag = contract()
-    ? (d.status === 'expired' ? ' <span style="color:var(--sem-neg)">expired</span>'
-      : /^d(30|45|90)$/.test(d.status || '') ? ` <b>${label}</b>` : ` <span class="dim"${d.status === 'missing' ? ` title="${esc(d.absent_reason || '')}"` : ''}>${label}</span>`)
-    : ` <span class="tag ${tone}"${d.status === 'missing' ? ` title="${esc(d.absent_reason || '')}"` : ''}>${label}</span>`;
+  const tag = d.status === 'expired' ? ' <span style="color:var(--sem-neg)">expired</span>'
+      : /^d(30|45|90)$/.test(d.status || '') ? ` <b>${label}</b>` : ` <span class="dim"${d.status === 'missing' ? ` title="${esc(d.absent_reason || '')}"` : ''}>${label}</span>`;
   /* A blank in the latest export is not the document vanishing: this is the
      last date HR filed, and it says which export it came from. */
   const carried = d.expires_from_export
@@ -72,7 +70,7 @@ function whoCell(p) {
   const target = p.person_id != null ? `p${p.person_id}`
     : (p.accounts.length === 1 ? p.accounts[0].ext_id : null);
   return (target ? entity('driver', target, p.name || p.employee_id) : esc(p.name || '—'))
-    + (p.person_ids.length > 1 ? `<div class="dim" title="HR files these accounts under one employee; this product holds them as ${p.person_ids.length} people — see Same person?">${p.person_ids.length} people here</div>` : '');
+    + (p.person_ids.length > 1 ? `<div class="dim" title="HR files these accounts under one employee; this product holds them as ${p.person_ids.length} people — see Possible duplicates">${p.person_ids.length} people here</div>` : '');
 }
 
 /* Each matched account opens the existing driver page — by person where the
@@ -110,11 +108,8 @@ function rosterTable(people) {
         ? `<span class="tag dim" title="HR’s own compliance label, as their export files it — not this product’s verdict">HR: ${esc(p.hr_compliance_status)}</span>`
         : '<span class="ent-off" title="HR’s export carries no compliance status for this person">—</span>') },
     { label: 'On HR’s list', key: 'on_list', sortValue: (p) => (p.on_list ? 1 : 0),
-      render: (p) => (contract()
-        ? (p.on_list ? '<span class="pill">on the list</span>'
-          : `<span class="pill" title="on the ${esc(dateStr(p.last_export_date))} export and not on the next one">off the HR list since ${esc(dateStr(p.off_list_since))}</span>`)
-        : p.on_list ? '<span class="tag ok">on the list</span>'
-        : `<span class="tag warn" title="on the ${esc(dateStr(p.last_export_date))} export and not on the next one">off the HR list since ${esc(dateStr(p.off_list_since))}</span>`) },
+      render: (p) => (p.on_list ? '<span class="pill">on the list</span>'
+          : `<span class="pill" title="on the ${esc(dateStr(p.last_export_date))} export and not on the next one">off the HR list since ${esc(dateStr(p.off_list_since))}</span>`) },
   ], { sortable: true, sortId: 'hr-roster', defaultSort: { key: 'doc_licence', dir: 'asc' } });
 }
 
@@ -169,7 +164,7 @@ function renderPreview(host, p) {
 
   if ((p.contradictions || []).length) {
     const cp = panel('Where HR contradicts a link already held',
-      'Each will also show on Same person?, beside the link or the proposal it concerns', 'hr-preview-contra');
+      'Each will also show on Possible duplicates, beside the link or the proposal it concerns', 'hr-preview-contra');
     const ul = el('ul', 'hr-refusals');
     p.contradictions.forEach((c) => ul.append(el('li', null, esc(c.evidence))));
     cp.body.append(ul);
@@ -177,7 +172,7 @@ function renderPreview(host, p) {
   }
   if ((p.proposals?.list || []).length) {
     const pp = panel('Same-person proposals this file makes',
-      'Platform ids HR files under one employee. They go to the Same person? queue under basis hr_roster; nothing is merged', 'hr-preview-props');
+      'Platform ids HR files under one employee. They go to the Possible duplicates queue under basis hr_roster; nothing is merged', 'hr-preview-props');
     pp.body.append(tableFrom(p.proposals.list, [
       { label: 'Employee', key: 'employee_id', render: (x) => `${esc(fleetLabel(x.fleet_id) || x.fleet_id)} <span class="mono">${esc(x.employee_id)}</span>` },
       { label: 'Name', key: 'name' },
@@ -223,8 +218,7 @@ export async function renderHrRoster(root) {
      unchanged with its document states as words, the import form and the
      upload history unchanged, and a † band for what this page will not show
      (document numbers) and what HR did not file. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
   const head = el('div'); root.append(head); loading(head);
   const rosterP = panel('The roster', 'One row per person on the latest HR export, and the people a newer export dropped', 'hr-roster');
   const importP = panel('Bring in an HR export', 'The HR system’s active-drivers workbook, exactly as it exports it. See what it would do first; nothing is written until you commit.', 'hr-import');
@@ -344,7 +338,7 @@ export async function renderHrRoster(root) {
          upload history count every fleet) is an answer with a reason, not a
          read that failed. */
       if (e?.name === 'WithheldError') head.append(closedBlock({ view: 'hr-roster', title: 'This is not shown to your role', detail: e.message }));
-      else head.append(note(`The HR roster could not be read: ${String(e && e.message ? e.message : e)}`, 'warn'));
+      else head.append(note(`The HR documents could not be read: ${String(e && e.message ? e.message : e)}`, 'warn'));
       rosterP.body.innerHTML = ''; histP.body.innerHTML = '';
       return;
     }
@@ -352,7 +346,7 @@ export async function renderHrRoster(root) {
     if (!v.latest) {
       /* ABSENT WITH THE REASON — no tiles, no zeros (and under the contract
          no empty 00 band either). */
-      if (ak) AKB.band.remove();
+      AKB.band.remove();
       head.append(note(v.absent_reason, 'warn'));
       rosterP.body.innerHTML = '';
       rosterP.body.append(el('p', 'cap', 'Bring in the HR system’s export below; the roster appears here once one is committed.'));
@@ -371,10 +365,8 @@ export async function renderHrRoster(root) {
       { key: 'hr-off-list', label: 'Off the HR list', value: fmt(t.off_list),
         sub: 'dropped by a newer export — kept, not deleted' },
     ];
-    if (ak) {
-      AKB.tilesHost.innerHTML = '';
-      glance(AKB.tilesHost, bandTiles(HR_TILES.map((x) => (x.key === 'hr-expiring' ? { ...x, hero: true } : x))).tiles);
-    } else head.append(kpiRow(HR_TILES));
+    AKB.tilesHost.innerHTML = '';
+    glance(AKB.tilesHost, bandTiles(HR_TILES.map((x) => (x.key === 'hr-expiring' ? { ...x, hero: true } : x))).tiles);
     head.append(el('p', 'cap', `From HR’s export of ${dateStr(v.latest.export_date)}, uploaded by ${v.latest.uploaded_by}. `
       + `Expiry is counted against today in Dubai, ${dateStr(v.today)}. Document numbers are held and never shown here.`));
 
@@ -437,7 +429,7 @@ export async function renderHrRoster(root) {
       { label: 'File', key: 'filename', render: (u) => esc(u.filename || '—') },
     ], { compact: true }));
     histP.body.append(el('p', 'cap', `${countOf(v.uploads.length, 'export')} on file. The same file twice is refused; an older export uploaded late is kept as history and does not change who is on the list.`));
-    if (ak) hrAbsence(root, v);
+    hrAbsence(root, v);
   };
   await draw();
 }

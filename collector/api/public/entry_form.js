@@ -23,7 +23,7 @@
    first — the button is disabled until the server has said what would happen. */
 import { el, esc, note, loading } from './ui.js';
 import { dubaiDay } from './tz.js';
-import { compress, putReceipt, submitEntry, SUPERVISORS, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
+import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
 
 /* The supervisor sticks for the session, across every screen that uses this

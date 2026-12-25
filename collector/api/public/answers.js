@@ -61,11 +61,12 @@
    recomputing it, so the answer and the page cannot disagree. Where the logic
    is shared and pure (verdicts.js fleetVerdict, cohorts.js membersOf) the rule
    calls the same function the page calls. */
-import { fmt, money, countOf, plural, pct, dayStr, dateStr, dtStr, sourceLabel, contract } from './ui.js';
+import { fmt, money, countOf, plural, pct, dayStr, dateStr, dtStr, sourceLabel } from './ui.js';
 import { href, windowLabel, dayLabel, periodLabel, state } from './data.js';
 import { fleetVerdict, revenueVerdict } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { mountAnswer, ACTS_MAX } from './answerline.js';
+import { dayVsPlan, daysVsPlan } from './target.js';
 /* What this render's answers withheld from the reader (x-fm-withheld,
    gathered by data.js api()). answerline.js already loads access.js, so this
    adds no module to the page. */
@@ -114,7 +115,7 @@ export function winPhrase(label) {
    chips (data.js q / qChan); a page that asks qAll() or bare api() covers
    every channel whatever the chips say, and its basis says so instead. */
 export function scopeWords(ctx = {}) {
-  return `${ctx.platform ? `${sourceLabel(ctx.platform)} only` : 'every channel'}, `
+  return `${ctx.platform ? `${sourceLabel(ctx.platform)} only` : 'every platform'}, `
     + `${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}`;
 }
 
@@ -156,26 +157,31 @@ export const RULES = {
       + 'a past day is called over or under once it has settled.';
     let text;
     if (s.met) {
-      text = `${month}’s target is met: ${M(s.earned)} earned against ${M(s.month_target)}.`;
+      text = `${month}’s target is met: ${M(s.earned)} Gross Revenue against ${M(s.month_target)}.`;
     } else if (!past.length) {
       if (num(s.today_needs) == null) return absent(`Nothing of ${month} has finished yet, and today’s share could not be read.`);
-      text = `${month} has just begun: today asks ${M(s.today_needs)} in gross fares, and nothing is judged until tomorrow.`;
+      text = `${month} has just begun: today’s target is ${M(s.today_needs)} Gross Revenue, and nothing is judged until tomorrow.`;
     } else {
       if (num(s.ahead) == null) return absent(`${month}’s plan to date could not be read.`);
-      const unsettled = num(s.unsettled) || 0;
-      text = `${month} so far: both fleets ${M(abs(s.ahead))} ${s.ahead >= 0 ? 'ahead of' : 'behind'} plan in gross fares, `
-        + `${F(num(s.under) || 0)} of ${C(past.length, 'day')} under`
-        + (unsettled ? ` and ${F(unsettled)} not settled yet` : '')
-        + (num(s.today_needs) != null ? `; today asks ${M(s.today_needs)}.` : '.');
+      const unsettled = num(s.unsettled) || 0, judged = daysVsPlan(days);
+      /* Where the month lands first, then why (the audit: "too many figures
+         before the point"). */
+      const pct = num(s.pace_pct);
+      text = (num(s.month_end_pace) != null && pct != null ? `${month} is on course for ${M(s.month_end_pace)} Gross Revenue, ${F(pct, 1)}% of its target. ` : '')
+        + `So far it is ${M(abs(s.ahead))} ${s.ahead >= 0 ? 'ahead of' : 'behind'} the plan as set, `
+        /* The days are judged one by one from the plan each was given; an
+           answer that carries no plan per day judges none, and says nothing. */
+        + (judged.gone ? `with ${F(judged.under)} of ${C(judged.gone, 'day')} under` : `over ${C(past.length, 'day')}`)
+        + (unsettled ? ` and ${F(unsettled)} not settled yet.` : '.');
     }
     const acts = [];
     const R = h && !h._err ? h.revenue || {} : null;
     const P = h && !h._err ? h.trips || {} : null;
     const trips = (v) => C(Math.round(v), 'trip');
     if (R && !R.absent && num(R.ahead) != null && R.ahead < 0 && !s.met) {
-      acts.push(act(`Right now ${R.estimate ? '≈ ' : ''}${M(-R.ahead)}`
+      acts.push(act(`Right now ${M(-R.ahead)}${R.estimate ? ' (est.)' : ''}`
         + (P && !P.absent && num(P.ahead) != null && P.ahead < 0 ? ` and ${trips(-P.ahead)}` : '')
-        + ` behind the usual day at ${h.clock}`, ctx.href('target'), 'tp-today'));
+        + ` behind today’s target pace at ${h.clock}`, ctx.href('target'), 'tp-today'));
     }
     const th = R && !R.absent ? R.this_hour || null : null;
     const need = th ? num(th.catch_up ?? th.need) : null;
@@ -183,11 +189,12 @@ export const RULES = {
       const pth = P && !P.absent ? P.this_hour || null : null;
       const pneed = pth ? num(pth.catch_up ?? pth.need) : null;
       acts.push(act(`This hour (${th.label}) must bring ${M(need)}`
-        + (pneed != null && pneed > 0 ? ` and ${trips(pneed)}` : '') + ' to land the day', ctx.href('target'), 'tp-rev'));
+        + (pneed != null && pneed > 0 ? ` and ${trips(pneed)}` : '') + ' to stay on today’s target', ctx.href('target'), 'tp-rev'));
     }
     const y = t.yesterday;
-    if (y && y.verdict === 'under' && num(y.diff) != null && y.day) {
-      acts.push(act(`Yesterday, ${y.label}, came in ${M(-y.diff)} under its target — open the day`, ctx.href('day', y.day)));
+    const yp = dayVsPlan(y);
+    if (yp && yp.verdict === 'under' && y.day) {
+      acts.push(act(`Yesterday, ${y.label}, came in ${M(-yp.diff)} under the plan as set — open the day`, ctx.href('day', y.day)));
     }
     if (y && num(y.drove) && num(y.reached) != null && y.drove > y.reached) {
       acts.push(act(`${F(y.drove - y.reached)} of the ${F(y.drove)} who drove yesterday did under `
@@ -199,8 +206,8 @@ export const RULES = {
        yesterday judged OVER — not one still unsettled, nor none at all. */
     return { text, basis, acts,
       none: noneOf([s.met ? 'the month’s target is met' : null,
-        R && !R.absent && num(R.ahead) != null && R.ahead >= 0 ? 'today is not behind the usual day' : null,
-        y && y.verdict === 'over' ? 'yesterday met its target' : null]) };
+        R && !R.absent && num(R.ahead) != null && R.ahead >= 0 ? 'today is not behind its target pace' : null,
+        yp && yp.verdict === 'over' ? 'yesterday met its plan' : null]) };
   },
 
   /* #overview — "How much work did the fleet do, and where did it come from?"
@@ -219,13 +226,13 @@ export const RULES = {
     const ch = num(cmp?.change_pct?.trips);
     const prev = cmp?.previous ? `${dayLabel(cmp.previous.from)} – ${dayLabel(cmp.previous.to)}` : null;
     let text = `${F(trips)} ${plural(trips, 'booking')} ${winPhrase(ctx.win)}`
-      + (v.days ? `, ${F(v.perDay)} a day` : '');
+      + (v.wholeDays ? `, ${F(v.perDay)} a complete day` : '');
     if (ch != null && prev) {
       text += Math.round(ch * 10) === 0 ? `: level with ${prev}` : `: ${F(abs(ch), 1)}% ${ch > 0 ? 'more' : 'fewer'} than ${prev}`;
     }
     /* Under a channel chip every booking is that channel's: "Uber is 100% of
        the work" would be true and say nothing. */
-    text += v.lead && v.leadPct && !ctx.platform ? `. ${sourceLabel(v.lead.label)} is ${v.leadPct}% of the work.` : '.';
+    text += v.lead && v.leadPct && !ctx.platform ? `. ${sourceLabel(v.lead.label)} carried ${v.leadPct}% of them.` : '.';
     const acts = [];
     if (v.uncollected) {
       acts.push(act(`${F(v.uncollected)} of ${C(v.days, 'day')} were never collected — drawn absent, not zero; see which source failed`,
@@ -239,8 +246,7 @@ export const RULES = {
       acts.push(act(`${F(cancel, 1)}% of bookings did not complete — the acceptance funnel says whose failure each was`, ctx.href('platforms')));
     }
     return { text,
-      basis: `Basis: bookings from the booking table — ${scopeWords(ctx)} — in the window; `
-        + 'the change is per driver-day, against the same number of days just before.',
+      basis: `Basis: every booking taken, cancelled ones included — ${scopeWords(ctx)}.${ch != null && prev ? ' The change is against the same number of days just before.' : ''}`,
       /* The cancellation clause only where the share was sent: a window with
          no booking answers cancel_pct null, and "fewer than 15% failed" is
          then a claim about nothing (review, 2026-11-12). */
@@ -266,12 +272,13 @@ export const RULES = {
     let text;
     if (s.days_left === 0 && past.length) {
       const end = num(s.earned) - num(s.month_target);
-      text = `${month} ended ${end >= 0 ? 'on target' : 'short of target'}: ${M(s.earned)} earned, `
+      text = `${month} ended ${end >= 0 ? 'on target' : 'short of target'}: ${M(s.earned)} Gross Revenue, `
         + `${P((100 * s.earned) / s.month_target, 1)} of the ${M(s.month_target)} target; `
-        + `${F(s.over)} of ${C(s.days_gone, 'day')} on target.`;
+        + `${F(daysVsPlan(days).over)} of ${C(s.days_gone, 'day')} on plan.`;
     } else if (tj.avg && num(tj.avg.month_end) != null) {
-      text = `At the pace so far, ${month} ends at ${M(tj.avg.month_end)} in gross fares: `
-        + `${P(tj.avg.pct, 1)} of the ${M(s.month_target)} target.`;
+      const times = tj.recent && num(tj.recent.per_day) > 0 && num(s.per_day_left) != null && s.days_left > 0 ? s.per_day_left / tj.recent.per_day : null;
+      text = `${month} will end at about ${M(tj.avg.month_end)} Gross Revenue, ${P(tj.avg.pct, 1)} of its target.`
+        + (times != null && times >= 1.05 ? ` Reaching it needs ${F(times, 1)} times the recent daily run-rate.` : '');
     } else {
       return absent(`Nothing of ${month} has finished yet, so there is no pace to carry to the month’s end.`, { basis });
     }
@@ -286,7 +293,7 @@ export const RULES = {
     const tOff = noBK ? 0 : rows.filter((r) => r.trips_on === false).length;
     const verb = (n) => (n === 1 ? 'is' : 'are');
     if (mOff) {
-      acts.push(act(`${F(mOff)} of ${C(rows.length, 'active driver')} ${verb(mOff)} behind their money target — the furthest first`,
+      acts.push(act(`${F(mOff)} of ${C(rows.length, 'active driver')} ${verb(mOff)} behind their Gross Revenue target — the furthest first`,
         ctx.href('month-target'), 'mt-drivers'));
     }
     if (tOff) {
@@ -581,8 +588,8 @@ export const RULES = {
         ctx.href('compare', a, b), 'cmp-fresh'));
     }
     return { text,
-      basis: partial ? `Basis: both days cut at the same Dubai minute, ${p.cut_label}; bookings on the channels and fleets chosen above.`
-        : 'Basis: both days in full; bookings on the channels and fleets chosen above.',
+      basis: partial ? `Basis: both days cut at the same Dubai minute, ${p.cut_label}; bookings on the platforms and fleets chosen above.`
+        : 'Basis: both days in full; bookings on the platforms and fleets chosen above.',
       acts, none: noneOf([!stopped ? 'nobody who drove the day before is missing' : null,
         (p.collectors || []).length && !stale ? 'every source collected in the last day' : null]) };
   },
@@ -912,7 +919,6 @@ export function answerFor(page, data, ctx = {}) {
    Under the old skin it returns at once (Classic is byte-frozen); a render the
    reader has left draws nothing (answerline.js mountAnswer). */
 export function answer(view, page, data) {
-  if (!contract()) return null;
   return mountAnswer(view, answerFor(page, data, { win: windowLabel(), platform: state.platform || null,
     fleet: state.fleet || null, href, now: new Date(), withheld: withheldNow() }));
 }

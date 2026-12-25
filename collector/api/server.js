@@ -5055,9 +5055,13 @@ app.get('/api/insights', wrap(async (req, res) => {
      about a window at all, and dropping it would silently shorten the list. */
   const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : null;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : null;
-  const rows = await q(insightListSql(INSIGHT_LIMIT), [sev, cat, code, entity, fleet, from, to]);
-  const truncated = rows.length > INSIGHT_LIMIT;
-  const served = rows.slice(0, INSIGHT_LIMIT).map(({ still_found, cleared, ...r }) => r);
+  /* The Findings page asks for all of them (?limit=1000): it showed 200 of 274
+     and nothing on the page could reach the other 74. Everybody else keeps the
+     200 they were written for. */
+  const limit = Math.min(1000, Math.max(1, Math.floor(Number(req.query.limit)) || INSIGHT_LIMIT));
+  const rows = await q(insightListSql(limit), [sev, cat, code, entity, fleet, from, to]);
+  const truncated = rows.length > limit;
+  const served = rows.slice(0, limit).map(({ still_found, cleared, ...r }) => r);
   /* Resolve the ids a finding carries into the people they name.
      ─────────────────────────────────────────────────────────────────────────
      `refs` has been stored, served and ignored since sql/schema_v31.sql. The
@@ -5089,7 +5093,7 @@ app.get('/api/insights', wrap(async (req, res) => {
   }
   res.json({
     insights: served,
-    truncated, limit: INSIGHT_LIMIT,
+    truncated, limit,
     /* How many findings the rules have stopped emitting since they last wrote
        them. Returned rather than silently dropped: a to-do list that shortens
        overnight should be able to say why it did. */

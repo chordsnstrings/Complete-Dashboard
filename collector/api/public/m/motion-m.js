@@ -48,14 +48,12 @@
    of the screen while data.js has the screen's requests out (data-busy on
    <html>, set only while data-motion is on).
 
-   INERT unless index.html stamped data-motion="on" — the Arkiv skin, not
-   under automation (navigator.webdriver) unless asked — and only on the
-   redesigned phone (m/ui.js phoneContract()). Every class is checked against
+   INERT unless index.html stamped data-motion="on" — not under
+   automation (navigator.webdriver) unless asked. Every class is checked against
    prefers-reduced-motion before it goes on. Nothing here changes a figure, a
    word, a link or the layout: it adds and removes its own fx-* classes and the
    one busy element, and each class comes off when its movement is over. It
    never redraws anything and never asks the server for anything. */
-import { phoneContract } from './ui.js';
 
 const on = () => typeof document !== 'undefined' && document.documentElement.dataset.motion === 'on';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -96,7 +94,7 @@ function flash(el, cls, ms) {
     whether the layer is on: false while data-motion is off, and m/app.js then
     goes on exactly as before. */
 export function startMotionM(deck) {
-  if (started || !deck || !on() || !phoneContract()) return false;
+  if (started || !deck || !on()) return false;
   started = true;
   deckEl = deck;
   const busy = document.createElement('div');

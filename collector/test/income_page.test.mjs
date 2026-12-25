@@ -41,7 +41,8 @@ console.log('\nthe page under Arkiv');
     [...document.querySelectorAll('a')].some((a) => /#income/.test(a.getAttribute('href') || '') && /finance/i.test(a.textContent))), '');
   check('Net Revenue is the hero, at the API’s figure', txt.includes(aed(d.net_revenue)) && /Net Revenue/.test(txt), String(d.net_revenue));
   check('…and it is Where the money is’s figure for the same dates', Math.abs(d.net_revenue - where.top.earned) < 0.005, `${d.net_revenue} vs ${where.top.earned}`);
-  const stmt = await page.$eval('[data-panel="income-statement"]', (e) => e.innerText);
+  /* The table, not the panel: its title names both ends of the statement. */
+  const stmt = await page.$eval('[data-panel="income-statement"] table', (e) => e.innerText);
   check('the statement runs Gross Revenue → Platform Commission → Tips → Tolls (Salik) → Net Revenue, in that order',
     ['Gross Revenue', 'Less Platform Commission', 'Plus Tips', 'Plus Tolls (Salik)', 'Net Revenue'].map((l) => stmt.indexOf(l)).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1])),
     stmt.slice(0, 400));

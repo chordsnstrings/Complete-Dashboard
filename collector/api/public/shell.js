@@ -113,18 +113,20 @@ export function buildShell() {
     + '<div class="mast-r"><div id="mastWin" class="mast-win"></div>'
     + '<div id="mastWinSub" class="mast-win-sub"></div></div>';
 
-  /* The rail becomes the section row: the same #nav renderNav() fills, then
-     Set up (the same #settingsLink, href="#settings" untouched, relabelled),
-     then freshness in the right-hand slot — the mockup's static channel list
-     there was an unmeasured claim, and this is a measured one. #nav and Set up
-     share one scroller, so a narrow window scrolls them as one row. */
+  /* ONE LINE: the wordmark, the eight sections, the account (docs/MASTER-PLAN.md
+     stage 1). The masthead, the section row and the freshness line were three
+     rows, and with the page strip, the banner, the controls and the today strip
+     the chrome stood 323px tall at 1440 before a page began — the audit's
+     first complaint about every page. #nav is the same element renderNav()
+     fills, moved; Set up is a page of Records and set-up now, so its own link
+     goes; freshness stands at the end of the control bar, beside the clock. */
   const sec = el('div', 'secrow');
   sec.id = 'secRow';
   const links = el('div', 'secrow-links');
-  const setup = $('#settingsLink');
-  links.append($('#nav'), setup);
-  sec.append(links, $('#freshness'));
-  if (setup) setup.textContent = 'Set up';
+  $('#settingsLink')?.remove();
+  links.append($('#nav'));
+  sec.append(links);
+  mast.insertBefore(sec, mast.querySelector('.mast-r'));
 
   /* The six controls leave the topbar and become the sticky control bar,
      with the theme cycle joining them (plan §3 CONTROL BAR). #filters keeps
@@ -137,11 +139,13 @@ export function buildShell() {
   const theme = $('#themeBtn');
   if (theme) filters.insertBefore(theme, tz || null);
   filters.insertBefore(applies, tz || null);
+  const fresh = $('#freshness');
+  if (fresh) filters.append(fresh);
 
   /* The order, top to bottom. prepend() MOVES nodes that are already in the
      document, so #view and #pageFoot, which are not named here, stay where
      they are: after all of these. */
-  main.prepend(mast, sec, $('#sectabs'), $('#authBanner'), filters, $('#todayNow'), topbar);
+  main.prepend(mast, $('#sectabs'), $('#authBanner'), filters, $('#todayNow'), topbar);
 
   /* Last, because arkiv.css keeps #app invisible until this class is on it:
      the stylesheet can arrive a frame before this module does, and the old
@@ -277,12 +281,8 @@ export function shellFrame() {
   if (sub) { sub.textContent = w.sub; sub.hidden = !w.sub; }
   const a = $('#fApplies');
   if (a) { a.textContent = appliesSentence(); a.hidden = !a.textContent; }
-  /* Set up is lit on #settings, which is in no section, so nothing else in
-     the row is. */
-  $('#settingsLink')?.classList.toggle('on', state.view === 'settings');
   /* In a window too narrow for either row, the lit item can sit past the
-     edge of its scroller — measured at 390px: Set up, lit on #settings, was
-     off the right of the section row, so the row named no place at all.
+     edge of its scroller, so the row would name no place at all.
      Each row is scrolled (sideways only; the page does not move) so its lit
      item is in view. */
   reveal($('#secRow .secrow-links'), $('#secRow .on'));

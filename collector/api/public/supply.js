@@ -15,7 +15,7 @@
      WHERE how long the wait is after a dropoff in each area — the
            repositioning question, in the only geography this data has */
 import { el, esc, panel, loading, note, tableFrom, fmt, empty, verdict, foldRows,
-  plural, countOf, dayStr, sourceLabel, contract, glance, secHead, absenceBand, pageFoot } from './ui.js';
+  plural, countOf, dayStr, sourceLabel, glance, secHead, absenceBand, pageFoot } from './ui.js';
 import { gapBars } from './charts.js';
 import { q, href, windowLabel } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
@@ -100,19 +100,18 @@ export async function renderSupply(root) {
      (its measure and its bins unchanged; arkiv.css recolours it); a typical
      week hour by hour; what an online hour buys; the area table unchanged;
      a † band; the links and the srcline as the colophon. */
-  const ak = contract();
-  const band = ak ? el('section', 'cband') : null;
-  if (ak) { band.append(secHead('00', 'At a glance', windowLabel())); root.append(band); }
-  const vHost = el('div'); (ak ? band : root).append(vHost);
-  const tilesHost = ak ? el('div') : null;
-  if (ak) band.append(tilesHost);
+  const band = el('section', 'cband');
+  band.append(secHead('00', 'At a glance', windowLabel())); root.append(band);
+  const vHost = el('div'); (band).append(vHost);
+  const tilesHost = el('div');
+  band.append(tilesHost);
   const gridP = panel('Which hours sell the drivers you are paying for',
     'Jobs per online hour. Two slots with ten jobs are the same colour on a demand heatmap and '
-    + 'opposite problems here — one had four drivers online and one had forty.', ak ? 'supply-grid' : undefined);
+    + 'opposite problems here — one had four drivers online and one had forty.', 'supply-grid');
   root.append(gridP.panel);
-  const weekP = ak ? panel('A typical week, hour by hour', 'Online hours in each hour of the day across a typical week — bars — and the part of them with a rider in the car — the line.', 'supply-week') : null;
-  const buyP = ak ? panel('What an online hour actually buys', 'Jobs per hundred online hours in each hour of the day, against the window\u2019s own mean.', 'supply-buys') : null;
-  if (ak) { const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g); }
+  const weekP = panel('A typical week, hour by hour', 'Online hours in each hour of the day across a typical week — bars — and the part of them with a rider in the car — the line.', 'supply-week');
+  const buyP = panel('What an online hour actually buys', 'Jobs per hundred online hours in each hour of the day, against the window\u2019s own mean.', 'supply-buys');
+  const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g);
   const areaP = panel('Where the waiting happens',
     'How long a driver waits after finishing a job in each area, before their next request.');
   root.append(areaP.panel);
@@ -291,7 +290,7 @@ export async function renderSupply(root) {
   gridP.body.innerHTML = '';
   balanceGrid(gridP.body, bal.cells);
   gridP.body.append(el('p', 'cap', esc(bal.basis)));
-  if (ak) supplyContract({ bal, areas, tilesHost, weekP, buyP });
+  supplyContract({ bal, areas, tilesHost, weekP, buyP });
 
   areaP.body.innerHTML = '';
   if (!areas.areas?.length) {
@@ -311,14 +310,14 @@ export async function renderSupply(root) {
     areaP.body.append(el('p', 'cap', esc(areas.basis)));
   }
 
-  if (ak) supplyAbsence(root, bal, areas);
+  supplyAbsence(root, bal, areas);
   const links = el('p', 'cap');
   links.innerHTML = `<a class="lnk" href="${href('demand')}">Demand</a> shows when the work arrives; `
-    + `<a class="lnk" href="${href('capacity')}">Rota gaps</a> sizes the hours that need more people. `
+    + `<a class="lnk" href="${href('capacity')}">Driver cover</a> sizes the hours that need more people. `
     + 'This page is the two of them against each other.'
-    + (ak ? ` <a class="lnk" href="${href('optimise')}">Optimise</a> ranks the idle per car.` : '');
+    + (` <a class="lnk" href="${href('optimise')}">Optimise</a> ranks the idle per car.`);
   root.append(links);
-  if (ak) pageFoot({ colophon: [windowLabel(), bal.covered ? `${fmt(bal.totals.online_h)} online hours` : 'no availability collected'] }, root);
+  pageFoot({ colophon: [windowLabel(), bal.covered ? `${fmt(bal.totals.online_h)} online hours` : 'no availability collected'] }, root);
 }
 
 /* ── #supply under the page contract ───────────────────────────────────────

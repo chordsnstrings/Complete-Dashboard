@@ -22,8 +22,7 @@
    exposure is refused rather than shown low. Those people are the first thing
    on this page, because a screen that quietly dropped them would look complete
    while the drivers most likely to be over the line were the ones missing. */
-import { el, esc, panel, note, loading, tableFrom, entity,
-  contract, glance, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
 import { fmt, scatter } from './charts.js';
 import { api, href } from './data.js';
 import { ledgerBand, ceiling, ceilingWho, ceilingCol, ceilingRanked, firstReason,
@@ -67,9 +66,8 @@ export async function renderAdvances(root) {
   /* Under the page contract (plan §4 #advances): 00 first; the owes table,
      the form and the register where they were; then the cash-against-
      generated scatter, the ranked ceiling and the † band. */
-  const ak = contract();
-  const AK = ak ? ledgerBand() : null;
-  if (ak) { root.append(AK.band); loading(AK.tiles); }
+  const AK = ledgerBand();
+  root.append(AK.band); loading(AK.tiles);
   const head = panel('What each driver owes', null, 'advances');
   root.append(head.panel);
   loading(head.body);
@@ -77,8 +75,8 @@ export async function renderAdvances(root) {
   const formPanel = panel('Record an entry', null, 'advance-form');
   const listPanel = panel('The register', null, 'advance-register');
   root.append(formPanel.panel, listPanel.panel);
-  const after = ak ? el('div') : null;
-  if (ak) root.append(after);
+  const after = el('div');
+  root.append(after);
 
   async function refresh() {
     /* THE OFFER AND THE FIGURES ARE DIFFERENT QUESTIONS — loadPeople() folds
@@ -97,7 +95,7 @@ export async function renderAdvances(root) {
 
     const people = (ex.people || []).filter((p) => p.name);
     const pol = ex.policy;
-    if (ak) advancesContract(AK, after, root, people, ex);
+    advancesContract(AK, after, root, people, ex);
     head.body.append(el('p', 'cap', pol
       ? `The line is ${pol.pct}% of what a driver generates, in force since ${esc(pol.effective_from)}`
         + `${pol.set_by ? `, set by ${esc(pol.set_by)}` : ''}. Over it an override is needed and `
@@ -165,7 +163,7 @@ export async function renderAdvances(root) {
           : `<span class="dash" title="${esc(p.owes?.cash_absent_reason || '')}">—</span>`) },
       /* Beside Cash held under the contract: what cash fares put in the
          driver's hand — a ceiling on what Cash held could be, never it. */
-      ...(ak ? [ceilingCol()] : []),
+      ...([ceilingCol()]),
       { label: 'Generated', key: 'earned', num: true,
         render: (p) => (p.earned != null ? esc(aed(p.earned))
           : `<span class="dash" title="${esc(p.earned_absent_reason || '')}">—</span>`) },
@@ -248,9 +246,9 @@ function advancesContract(AK, after, root, people, ex) {
       sub: books ? 'with at least one advance row' : 'nobody has an advance row — a balance nobody wrote down, not nought' },
     { label: 'Exposure measurable', value: `${fmt(measurable)} of ${fmt(n)}`,
       sub: 'judged per person by the route, never as a fleet ratio' },
-    pol ? { label: 'The lending line', value: `${pol.pct}%`, to: href('policy'),
+    pol ? { label: 'Advance limit', value: `${pol.pct}%`, to: href('policy'),
       sub: `of what a driver generates, in force since ${pol.effective_from}` }
-      : { label: 'The lending line', na: 'none stored — it is set on The lending line', to: href('policy') },
+      : { label: 'Advance limit', na: 'none stored — it is set on Advance limit', to: href('policy') },
     gen.length ? { label: 'Generated', value: aed(gen.reduce((a, p) => a + (+p.earned || 0), 0)),
       /* What it counts, from the API (CAL-C3: it was Uber's payout report
          alone, and hotel, Bolt and Yango work read as nought). */
@@ -260,7 +258,7 @@ function advancesContract(AK, after, root, people, ex) {
 
   after.innerHTML = '';
   const g = el('div', 'grid g2'); after.append(g);
-  const sc = panel('Cash taken against what each driver generated', 'One dot per person with both. No lending line is drawn: exposure is judged per person on the server.', 'advances-scatter');
+  const sc = panel('Cash taken against what each driver generated', 'One dot per person with both. No advance limit is drawn: exposure is judged per person on the server.', 'advances-scatter');
   const rk = panel('Who has taken the most cash in fares', 'The ceiling, ranked — cash fares less what card settled of them from 1 Aug 2026 — the thirty largest, and the drivers with none as one count.', 'advances-ceiling');
   g.append(sc.panel, rk.panel);
   const both = people.filter((p) => p.owes?.cash_taken != null && p.earned != null);

@@ -25,7 +25,7 @@
    is "unnamed ground", with why; a role that may not see bookings is told the
    quiet stretches are left as the tracker left them, never handed fewer
    minutes as if that were the whole answer. */
-import { el, esc, panel, loading, tableFrom, kpiRow, note, contract, glanceBand, glance, verdict,
+import { el, esc, panel, loading, tableFrom, note, glanceBand, glance, verdict,
   absenceBand, pageFoot, sourceLabel, dayStr } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive } from './data.js';
 import { dubaiDay } from './tz.js';
@@ -61,7 +61,6 @@ const sinceTime = (iso) => new Date(Date.parse(iso) + 4 * 3600e3).toISOString().
 
 export async function tabWhereabouts(root, plate) {
   const gen = currentGen();
-  const ak = contract();
   const today = dubaiDay();
   const asked = parseHash().day;
   const day = asked && asked <= today ? asked : today;
@@ -131,14 +130,9 @@ export async function tabWhereabouts(root, plate) {
     + `${pct(c.inferred_pct)} inferred, ${pct(c.unknown_pct)} unknown.`;
   const sub = d.running ? `The day is still running: ${dur(d.minutes)} of it so far, to ${d.to}.`
     : 'Every minute of the Dubai day, 00:00 to 24:00.';
-  if (ak) {
-    const g = glanceBand(body);
-    verdict(g.vHost, { claim, sub });
-    glance(g.tilesHost, tiles);
-  } else {
-    body.append(el('p', 'cap', esc(`${claim} ${sub}`)));
-    body.append(kpiRow(tiles));
-  }
+  const g = glanceBand(body);
+  verdict(g.vHost, { claim, sub });
+  glance(g.tilesHost, tiles);
 
   /* ── 01 · the strip ────────────────────────────────────────────────────── */
   const stripP = panel('The day, midnight to midnight',
@@ -246,12 +240,7 @@ export async function tabWhereabouts(root, plate) {
       why: 'An area is the fleet’s own name for a half-kilometre cell — the area its bookings’ drop-off addresses give it, else the name its FMS trips give it; not a street address. '
         + 'Ground the fleet never drove near has no name and is left unnamed rather than guessed.' },
   ];
-  if (ak) absenceBand(body, cells);
-  else {
-    const p = panel('What this page does not know', 'The true reason for each');
-    body.append(p.panel);
-    cells.forEach((x) => p.body.append(el('p', 'cap', `<b>${esc(x.label)}: ${esc(x.fig || x.none)}.</b> ${esc(x.why)}`)));
-  }
+  absenceBand(body, cells);
   /* What it was built from, in the page itself: the footer's basis slot is
      the shell's source line on this page, as on the other vehicle tabs. */
   body.append(el('p', 'cap whr-basis', esc(`Built from this car's own tracker fixes (CABMAN or FMS — never both mixed), `

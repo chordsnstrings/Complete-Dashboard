@@ -20,12 +20,12 @@
    measured over two days on production — so a lateness mark built on it would
    be systematically too kind, and a page that quietly did that would send
    nobody the calls it is for. */
-import { el, esc, panel, loading, tableFrom, kpiRow, entity, pill, sourceLabel, timeStr,
-  dialable, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, dayStr } from './ui.js';
+import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr,
+  dialable, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, dayStr } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
-import { api, qAll, href } from './data.js';
+import { api, qAll } from './data.js';
 /* ./history.js is NOT imported here statically, on purpose. m/screens.js
    imports this module (for GREY), so everything it imports statically is on
    the phone's offline path and must be in sw.js's SHELL_FILES
@@ -88,8 +88,7 @@ export async function renderOnlineTime(root) {
      list keeps its seven columns, its order and its sort, with the online
      cell a worded gap instead of a pink pill; two new sections from the same
      rows; a † band. Everything is redrawn with the rest on every change. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
   const head = panel('The day, and the time you expect them to start',
     'Both apply to every number and every colour below');
   root.append(head.panel);
@@ -170,10 +169,10 @@ export async function renderOnlineTime(root) {
   const list = panel('Every driver',
     'Latest first, so the call list is the top of this table');
   root.append(list.panel);
-  const wait = ak ? panel('Online to a first job', 'How long after coming online each person\u2019s first booking came, on this day', 'ot-wait') : null;
-  const chan = ak ? panel('Could work it, and drove it', 'Per channel: people with a portal on it, and people who took a booking on it this day', 'ot-chan') : null;
-  const absHost = ak ? el('div') : null;
-  if (ak) root.append(wait.panel, chan.panel, absHost);
+  const wait = panel('Online to a first job', 'How long after coming online each person\u2019s first booking came, on this day', 'ot-wait');
+  const chan = panel('Could work it, and drove it', 'Per channel: people with a portal on it, and people who took a booking on it this day', 'ot-chan');
+  const absHost = el('div');
+  root.append(wait.panel, chan.panel, absHost);
 
   let gen = 0;
   const draw = async () => {
@@ -187,10 +186,8 @@ export async function renderOnlineTime(root) {
        error, so the tile says the line did not load rather than that there
        is none — or, when the access gate refused it, says that (history.js
        historyFailed, written out here because that module loads lazily). */
-    const histP = ak
-      ? api(`/api/history?page=online-time&from=${lineFrom(day)}&to=${encodeURIComponent(day)}`
-        + `&start=${encodeURIComponent(start)}`).catch((error) => ({ failed: true, error }))
-      : null;
+    const histP = api(`/api/history?page=online-time&from=${lineFrom(day)}&to=${encodeURIComponent(day)}`
+        + `&start=${encodeURIComponent(start)}`).catch((error) => ({ failed: true, error }));
     let d;
     try {
       d = await api(`/api/online-time?day=${encodeURIComponent(day)}&start=${encodeURIComponent(start)}`);
@@ -272,7 +269,7 @@ export async function renderOnlineTime(root) {
           + ((t.worked ?? t.drove) > t.drove
             ? ` · ${fmt((t.worked ?? t.drove) - t.drove)} of them on another channel only` : '') },
     ];
-    if (ak) {
+    {
       /* Awaited with the day's own answer, the way #performer awaits its
          economics row: the two requests run side by side, and the history
          reads a few small roll-up tables where /api/online-time reads the
@@ -301,7 +298,7 @@ export async function renderOnlineTime(root) {
         { reasons: { Late: d.start_why || 'no start time to judge against', 'On time': d.start_why || 'no start time to judge against' } }).tiles);
       otWait(wait.body, d.rows); otChannels(chan.body, d.rows);
       absHost.innerHTML = ''; otAbsence(absHost, { ...d, day }, root);
-    } else tiles.append(kpiRow(OT_TILES));
+    }
 
     if (t.not_asked) {
       /* This said the state "does not fix itself: the roster sweep has no
@@ -338,7 +335,7 @@ export async function renderOnlineTime(root) {
          product here, and burying it would leave a reader guessing which of the
          four it is. */
       { label: 'Online', key: 'online_minute', num: true,
-        render: (r) => (ak && r.online_local
+        render: (r) => (r.online_local
           /* The gap in words, with glyph and sign (L3), in place of the pink
              "+234m" pill; an on-time row carries no colour at all. */
           ? `<span title="${esc(r.online_why)}">${esc(r.online_local)}</span>`
@@ -387,8 +384,7 @@ export async function renderOnlineTime(root) {
           ? `<span title="${esc(`${r.where.area} — ${r.where_why}`)}">${esc(r.where.area)}</span>`
           : `<span class="ent-off" title="${esc(r.where_why || 'no online moment to place')}">—</span>`) },
       { label: 'Portals', key: 'portals',
-        render: (r) => (ak ? chips(r.portals)
-          : (r.portals || []).map((x) => pill(sourceLabel(x), 'plat')).join(' ')) },
+        render: (r) => (chips(r.portals)) },
     ], { sortable: true, sortId: 'online-time',
       defaultSort: { key: 'online_minute', dir: 'desc' } }));
 

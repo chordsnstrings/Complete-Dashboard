@@ -353,7 +353,7 @@ export function cardRoutes(app, { q, wrap }) {
       ? `on the HR export, under ${r.hr_people} driver records — fold those records into one person (Same person page) and it places itself`
       : r.basis === 'link_stranded'
         ? `it was linked to a driver record that no longer exists${r.on_hr ? ', and the HR export matches it to no driver either' : ''} — link it again`
-        : r.on_hr ? 'on the HR export, but that employee is matched to no driver record — match them on the HR roster page, or link it here'
+        : r.on_hr ? 'on the HR export, but that employee is matched to no driver record — match them on the HR documents page, or link it here'
           : 'not on the HR export — upload a newer export, or link it to a driver here');
     return res.json({ ...s,
       rows: rows.map((r) => ({

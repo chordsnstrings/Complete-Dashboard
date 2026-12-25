@@ -218,7 +218,7 @@ if (want('driver-day')) {
     const want = [...new Set((D.fixes || []).map((x) => x.area).filter(Boolean))];
     check('where the tracker saw the car: one bar per named area, a fix with none never drawn as a place',
       (D.fixes || []).length ? areas.length === Math.min(12, want.length) : true, JSON.stringify([areas, want]));
-    check('† four cells, the colophon names the day', s.abs.length === 4 && /20 Sept/.test(s.colophon), JSON.stringify([s.abs.map((a) => a.label), s.colophon]));
+    check('† four cells, the colophon names the day', s.abs.length === 4 && /20 Sep(?!t)/.test(s.colophon), JSON.stringify([s.abs.map((a) => a.label), s.colophon]));
     await ctx.close();
   }
   {

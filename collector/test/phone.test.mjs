@@ -556,7 +556,7 @@ check('…and no money figure on this screen is Math.round-ed into a whole',
    differently. */
 const mapp = readFileSync(`${PUB}/m/app.js`, 'utf8');
 check('the phone stamps a source line on its screens',
-  /async function stampSource/.test(mapp));
+  /async function akFoot/.test(mapp) && /line = sourceLine\(plats/.test(mapp));
 check('…using the desktop’s helper rather than its own',
   /sourceLine/.test(mapp) && /from '\.\.\/ui\.js'/.test(mapp));
 check('…unfiltered where the screen is unfiltered',

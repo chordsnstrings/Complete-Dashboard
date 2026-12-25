@@ -44,8 +44,10 @@ console.log('\napp.js: the fleet headlines');
   /* The header strip's 'net earnings' cell is R4's, with the phone's Today
      cell (test/today_band.test.mjs holds the two shells to one module). */
   check('no "Net earnings" label left in app.js (the strip cell is R4’s)', !/['"`]Net earnings['"`]/.test(src));
-  check('Fleet activity and Money in and out say Net Revenue', /\['Net Revenue',/.test(src) && /label: 'Net Revenue'/.test(src));
-  check('…and read it from the Income Statement', (src.match(/\/api\/finance\/income-statement/g) || []).length >= 4);
+  /* Fleet activity moved to its own file on 2026-12-25; it imports the names. */
+  const ov = code('overview.js');
+  check('Fleet activity, Money in and out and the strip say Net Revenue', /T\.NET_REVENUE/.test(ov) && /label: 'Net Revenue'/.test(src) && /'Net Revenue \(est\.\)'/.test(src));
+  check('…and read it from the Income Statement', /\/api\/finance\/income-statement/.test(ov) && (src.match(/\/api\/finance\/income-statement/g) || []).length >= 2);
   check('the mixed-basis figure that must survive is named for what it is', /label: 'Mixed-basis revenue'/.test(src));
 }
 

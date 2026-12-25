@@ -599,8 +599,7 @@ const PINS = async () => {
 {
   const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
   check('the #live legend draws the stale swatch the way the map draws the pin',
-    /const hollowStale = markForm\(\)\.stale === 'hollow';/.test(appSrc)
-      && /\['--grey', 'Stale fix', hollowStale\]/.test(appSrc));
+    /box-shadow:inset 0 0 0 2px var\(--abs-outline\)"><\/i>Stale fix/.test(appSrc));
 }
 
 /* ── 6 · heatmap ───────────────────────────────────────────────────────── */
@@ -858,12 +857,12 @@ const capOf = async (page, route, re) => {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${skin} pages: ${String(e.message).slice(0, 160)}`));
   const word = 'outlined';
-  /* Under the skin #overview is built to the page contract (reskin STEP 3):
-     its hero chart is "Bookings per day", whose caption names the same
-     treatment. */
-  const ov = await capOf(page, `skin=${skin}#overview`, /^Bookings per/);
-  check(`${skin}: #overview says a day nobody collected is ${word}`,
-    new RegExp(`nobody collected is ${word}, not zero`).test(ov || ''), ov);
+  /* The Overview says it in the chart's own legend since 2026-12-25, and only
+     when a day in the window has nothing collected: the mark is in the picture
+     or it is not in the key. */
+  const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
+  check(`${skin}: #overview's legend names a day nobody collected, when there is one`,
+    /daily\.some\(\(d\) => d\.uncollected\) \? \['lg-now', `Nothing was collected in this \$\{per\}: not zero`\] : null/.test(ovSrc));
   const dm = await capOf(page, `skin=${skin}#demand`, /^Daily volume/);
   check(`${skin}: #demand says the same`, new RegExp(`collected is ${word} rather than drawn as zero`).test(dm || ''), dm);
   const cz = await capOf(page, `skin=${skin}#causes`, /^Trips per month/);

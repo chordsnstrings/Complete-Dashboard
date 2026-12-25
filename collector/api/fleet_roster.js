@@ -234,3 +234,32 @@ export function exclusionNote(roster, { removed = null } = {}) {
     truncated: held > 200,
   };
 }
+
+/* Of the plates the roster excludes, the ones NOTHING else knows — a Map from
+   plate to 'departed' or 'pending'. The roster does not say a car has left the
+   fleet (a car whose tracker was moved can still earn on Uber), so a plate is
+   set aside only when the roster's word is the only word: no booking or FMS
+   journey ever, no other feed's fix, no document, no channel's vehicle record
+   and no custody day (FIXLIST C18). It was written inside
+   /api/vehicles/directory; it lives here since 2026-12-25 because the Action
+   list has to leave out exactly the cars the Cars page leaves out — it was
+   telling the operator to "put 168 vehicles back to work" on a fleet where 132
+   of those 168 are plates the tracker has stopped listing. An unknown roster
+   sets nothing aside. */
+export async function setAsidePlates(q, roster) {
+  const out = new Map();
+  const ex = excludedPlates(roster);
+  if (!ex || !ex.length) return out;
+  for (const r of await q(
+    `SELECT p.plate FROM unnest($1::text[]) AS p(plate)
+      WHERE NOT EXISTS (SELECT 1 FROM trip x WHERE x.plate = p.plate)
+        AND NOT EXISTS (SELECT 1 FROM telemetry_snapshot t
+                         WHERE t.plate = p.plate AND t.source <> 'cabman')
+        AND NOT EXISTS (SELECT 1 FROM vehicle_document d WHERE d.plate = p.plate)
+        AND NOT EXISTS (SELECT 1 FROM vehicle v WHERE v.plate = p.plate)
+        AND NOT EXISTS (SELECT 1 FROM vehicle_profile vp WHERE vp.plate = p.plate)
+        AND NOT EXISTS (SELECT 1 FROM vehicle_driver_day vd WHERE vd.plate = p.plate)`, [ex])) {
+    out.set(r.plate, roster.departed.has(r.plate) ? 'departed' : 'pending');
+  }
+  return out;
+}

@@ -471,7 +471,7 @@ check('a role without booking counts: every trip figure withheld, and the trips 
 /* ── 11. one Action-list query ─────────────────────────────────────────── */
 const server = readFileSync('api/server.js', 'utf8');
 check('the Action list route and the workbook read one query (api/insights_sql.js)',
-  /insightListSql\(INSIGHT_LIMIT\)/.test(server) && !/`WITH run AS \(/.test(server.slice(server.indexOf("app.get('/api/insights'"), server.indexOf("app.get('/api/insights/summary'"))));
+  /insightListSql\(limit\)/.test(server) && !/`WITH run AS \(/.test(server.slice(server.indexOf("app.get('/api/insights'"), server.indexOf("app.get('/api/insights/summary'"))));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 api.server.close();

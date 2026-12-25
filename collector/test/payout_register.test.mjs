@@ -367,7 +367,7 @@ console.log('\nthe response says outright that this is not reconciliation’s fi
 {
   const r = await get('/api/finance/payouts?from=2026-09-01&to=2026-09-30');
   check('the note names the page it would otherwise be read as contradicting',
-    /Bank reconciliation/i.test(r.body.note || ''), r.body.note);
+    /Payout check/i.test(r.body.note || ''), r.body.note);
   /* THIS ASSERTION USED TO READ /7\.1%/ AND IT HAD STOPPED CHECKING ANYTHING.
      ─────────────────────────────────────────────────────────────────────────
      THE DEFECT. The note's measured difference is now 0.20%: the old 7.1%

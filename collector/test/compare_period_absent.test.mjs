@@ -57,14 +57,15 @@ console.log('\n1 · the endpoint');
 
 console.log('\n2 · the page names the side that is empty');
 {
-  const app = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
-  const body = app.slice(app.indexOf('const emptySide = '), app.indexOf('const completionDelta'));
+  /* The Overview moved to its own file on 2026-12-25 (overview.js). */
+  const app = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
+  const body = app.slice(app.indexOf('const emptySide = '), app.indexOf('const rate = '));
   check('an empty window is named as the window',
-    /a == null\s*\?\s*`not compared: this window holds no \$\{noun\} to compare`/.test(body), body.slice(0, 200));
+    /a == null \? 'not compared: this window holds nothing to compare'/.test(body), body.slice(0, 200));
   check('…an empty span before as the span before',
-    /b == null \? `not compared: \$\{prevLabel\} holds no \$\{noun\} to compare against`/.test(body));
+    /b == null \? `not compared: \$\{against\} holds nothing to compare against`/.test(body));
   check('dl() hands both sides to it rather than blaming the span before',
-    /na: emptySide\(num\(cmp\.now\?\.\[key\]\), num\(cmp\.before\?\.\[key\]\), 'figure'\)/.test(body));
+    /na: emptySide\(num\(cmp\.now\?\.\[key\]\), num\(cmp\.before\?\.\[key\]\)\)/.test(body));
 }
 
 server?.close?.();

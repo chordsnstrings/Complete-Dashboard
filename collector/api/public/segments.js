@@ -15,15 +15,11 @@
    booking this car and this driver had within the hour, judge for yourself". */
 
 import { empty, fmt, areaChart, hbars, donut } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill,
-         dtStr, timeStr, dayStr, dateStr, money, custody, verdict, foldRows,
+import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill, timeStr, dayStr, dateStr, money, custody, verdict, foldRows,
          sourceLabel, countOf, plural, asList, noneChosen,
          trackerState, trackerSpeed, stillNote, UBER_FARE_WHY,
-         segSourceLabel, bySourceLine, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_SHORT } from './ui.js';
-import { q, qAll, api, href, state, unfiltered } from './data.js';
-
-const VERDICT_TONE = { unauthorized: 'bad', authorized: 'ok', sensor_suspect: 'warn',
-  partial: 'warn', stationary: null, unverifiable: 'warn', pending: null };
+         segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_SHORT } from './ui.js';
+import { q, qAll, api, href, state } from './data.js';
 
 const VERDICT_MEANS = {
   unauthorized: 'The seat sensor reported a passenger, the vehicle covered real distance, and no booking on any collected channel overlaps this window.',
@@ -38,9 +34,7 @@ const VERDICT_MEANS = {
 /* Under the page contract a verdict is an outline chip, and only
    "unauthorized" keeps the negative token — as text, never as a fill (plan
    §4 #unauthorized; every table this file builds reads it). */
-const vTag = (v) => (contract()
-  ? `<span class="pill"${v === 'unauthorized' ? ' style="color:var(--sem-neg)"' : ''}>${esc(v || '—')}</span>`
-  : `<span class="tag ${VERDICT_TONE[v] || 'dim'}">${esc(v || '—')}</span>`);
+const vTag = (v) => (`<span class="pill"${v === 'unauthorized' ? ' style="color:var(--sem-neg)"' : ''}>${esc(v || '—')}</span>`);
 
 /* ═══ WHO WAS DRIVING, WHEN NOTHING BOOKED THE JOURNEY ══════════════════════
    Asked for in these words: "we can get the unauthorized trips on the time and
@@ -364,25 +358,14 @@ function tierChips(root, att, { kind, value, tier, who }) {
      has to hover to find out what "sole custodian" claims is a reader who will
      read it as "the driver", which is the misreading this whole surface is
      built to prevent. */
-  if (contract()) {
-    /* The same five definitions, as a compact list rather than five cards;
-       the rung named in mono small caps, never colour-coded. */
-    const dl = el('dl', 'seg-rungs');
-    TIER_ORDER.forEach((k) => {
-      dl.append(el('dt', null, `${esc(TIER_LABEL[k])} <span class="dim">${fmt(dist[k] || 0)} in this window</span>`));
-      dl.append(el('dd', null, esc(means[k] || '')));
-    });
-    p.body.append(dl);
-  } else {
-  const dl = el('div', 'grid g2');
+  /* The same five definitions, as a compact list rather than five cards;
+     the rung named in mono small caps, never colour-coded. */
+  const dl = el('dl', 'seg-rungs');
   TIER_ORDER.forEach((k) => {
-    const box = el('div', 'note' + (TIER_TONE[k] === 'warn' ? ' warn' : ''));
-    box.innerHTML = `<b>${esc(TIER_LABEL[k])}</b> — <span class="dim">${fmt(dist[k] || 0)} in `
-      + `this window</span><br>${esc(means[k] || '')}`;
-    dl.append(box);
+    dl.append(el('dt', null, `${esc(TIER_LABEL[k])} <span class="dim">${fmt(dist[k] || 0)} in this window</span>`));
+    dl.append(el('dd', null, esc(means[k] || '')));
   });
   p.body.append(dl);
-  }
   if (att.bracket?.rule) {
     p.body.append(el('p', 'cap',
       `${att.bracket.rule} The cap is ${fmt(att.bracket.cap_min)} minutes and the channel is `
@@ -617,8 +600,7 @@ export async function renderSegments(root, kind, value) {
      journey at all; What we decided as ranked bars that still filter; the
      vehicle bars in the job token; a † band. The per-person table, the
      reasons, the day strip and the list are unchanged. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
   const attTiles = att ? attributionBand(root, att, d.rows, AKB) : null;
   /* ABSENT WITH A REASON, and the reason is about US. An attribution that
      could not be read is not an attribution that found nothing, and the
@@ -705,7 +687,7 @@ export async function renderSegments(root, kind, value) {
         : 'a revenue channel was unreadable when these were judged',
       tone: d.low_confidence ? 'warn' : null },
   ];
-  if (ak) {
+  {
     const keys = new Set(d.rows.filter((r) => isFirm(r.attribution_tier) && r.counts_once !== false)
       .flatMap((r) => asList(r.attribution_candidate_keys)));
     const people = att ? { label: 'People the ladder narrowed to', value: fmt(keys.size),
@@ -723,7 +705,7 @@ export async function renderSegments(root, kind, value) {
       A['Worth of the distance'] && { ...A['Worth of the distance'], label: 'Revenue forgone' }, A['Cannot be narrowed'], people,
       S['Segments in window'], S.Unexplained, S['Matching this filter'], S['Assessed blind'], A['Narrowed to one person']];
     glance(AKB.tilesHost, bandTiles(all).tiles);
-  } else root.append(kpiRow(SEG_TILES));
+  }
 
   /* The clock guard, said out loud.
      ─────────────────────────────────────────────────────────────────────────
@@ -799,11 +781,11 @@ export async function renderSegments(root, kind, value) {
      car. */
   if (att) {
     tierChips(root, att, { kind, value, tier, who });
-    if (ak) segRungs(root, att);
+    segRungs(root, att);
     root.append(note(att.note, 'warn'));
     whoPanel(root, d.rows, { kind, value, tier, who }, !!d.truncated || !!att.truncated);
-    if (ak) segNamed(root, d.rows);
-    if (ak) segEvidence(root, att, d.rows, d);
+    segNamed(root, d.rows);
+    segEvidence(root, att, d.rows, d);
   }
 
   const g = el('div', 'grid g3'); root.append(g);
@@ -813,7 +795,7 @@ export async function renderSegments(root, kind, value) {
   g.append(vp.panel);
   if (vf.length) {
     const form = donut(vp.body, vf.map((r) => ({ label: r.key, n: r.n })), {
-      ...(ak ? { as: 'bars' } : {}),
+      as: 'bars',
       onClick: (s) => { location.hash = href('segments', 'verdict', s.label); } });
     /* Under the Arkiv skin a ring whose slices cannot be told apart is drawn
        as bars (charts.js ringDistinct); the caption follows the form drawn. */
@@ -832,7 +814,7 @@ export async function renderSegments(root, kind, value) {
   const plates = (d.facets.plate || []).filter((r) => r.unauthorized > 0);
   if (plates.length) {
     hbars(pp.body, plates.slice(0, 12).map((r) => ({ label: r.key, n: r.unauthorized })),
-      { color: ak ? '--mk-fill' : '--s8', ...(ak ? { signed: false } : {}), onClick: (s) => { location.hash = href('segments', 'plate', s.label); } });
+      { color: '--mk-fill', signed: false, onClick: (s) => { location.hash = href('segments', 'plate', s.label); } });
     /* The facet list is capped at the 40 busiest plates, so this count is over
        what came back. A truncated facet is not a shorter menu — the vehicle
        you are looking for is simply absent from it — so the page says how many
@@ -993,7 +975,7 @@ export async function renderSegments(root, kind, value) {
   if (att && att.coverage?.days_with_data === 0 && att.coverage?.note) {
     root.append(note(att.coverage.note, 'warn'));
   }
-  if (ak) segAbsence(root, att, d);
+  segAbsence(root, att, d);
 }
 
 /* ── #segments under the page contract ───────────────────────────────────── */
@@ -1351,34 +1333,7 @@ export async function renderSegment(root, plate, at) {
      tables are unchanged; their tags are outline chips. New: what the fixes
      are (with a seat reading or none, which box wrote each, the largest jump
      between two), the channels that day as ranked bars, a † band. */
-  const ak = contract();
-  if (ak) segmentBand(root, s, d);
-  else root.append(kpiRow([
-    { label: 'Verdict', value: s.verdict || '—', tone: VERDICT_TONE[s.verdict] || null,
-      sub: s.matched_platform ? `matched on ${s.matched_platform}` : 'no booking matched' },
-    { label: 'Duration', value: (s.duration_min ?? '—') + ' min', sub: `${timeStr(s.started_at)} → ${timeStr(s.ended_at)}` },
-    /* Null is not zero, here as everywhere else in this file: `?? 0` printed
-       "0 km" over a journey whose distance nobody measured, which is a claim
-       that the vehicle did not move — the opposite of what an unexplained
-       occupancy means. */
-    { label: 'Distance', value: s.distance_km == null ? '—' : `${fmt(s.distance_km, 1)} km`,
-      sub: s.distance_km == null ? 'no distance was measured across this interval'
-        : d.profile.max_speed != null ? `peak ${Math.round(d.profile.max_speed)} km/h` : 'no speed recorded' },
-    /* WHAT IT WAS WORTH. The operator's own words for why this tile exists:
-       "how much (average AED/km multiplied by distance) that costed the
-       company for being unauthorized". The product is worth having; the word
-       cost is not right for it, so the tile says forgone and the sub-line
-       names the rate and the population behind it. */
-    { label: 'Revenue forgone', tone: d.value?.forgone_aed ? 'bad' : null,
-      value: d.value?.forgone_aed == null ? '—' : money(d.value.forgone_aed),
-      sub: d.value?.basis || 'not valued' },
-    { label: 'Observed', value: s.source === 'fms_trip' ? 'whole journey'
-      : d.profile.observed === null ? '—' : d.profile.observed ? 'fully' : 'with a gap',
-      sub: s.source === 'fms_trip'
-        ? 'an FMS journey is the provider’s own record of the trip, start to end — it has no sampling gap'
-        : s.max_gap_min != null ? `largest gap ${s.max_gap_min} min` : 'gap not recorded',
-      tone: d.profile.observed === false && s.source !== 'fms_trip' ? 'warn' : null },
-  ]));
+  segmentBand(root, s, d);
 
   /* WHERE IT WENT, stated before the evidence rather than left on a map the
      reader has to scroll to. Both ends named out of the fleet's own gazetteer
@@ -1501,7 +1456,7 @@ export async function renderSegment(root, plate, at) {
       { label: 'Requested', key: 'requested_at', render: (r) => timeStr(r.requested_at) },
       { label: 'Offset', key: 'gap_min', num: true, render: (r) => (r.gap_min > 0 ? '+' : '') + r.gap_min + ' min' },
       { label: 'Outcome', key: 'outcome', render: (r) => (r.outcome
-        ? (ak ? pill(r.outcome) : `<span class="tag ${r.outcome === 'completed' ? 'ok' : 'warn'}">${esc(r.outcome)}</span>`)
+        ? (pill(r.outcome))
         : `<span class="tag dim">${esc(r.status || '—')}</span>`) },
       { label: 'Fare', key: 'price', num: true,
         absent: `none of the bookings around this interval carries a fare — ${UBER_FARE_WHY}`,
@@ -1561,10 +1516,10 @@ export async function renderSegment(root, plate, at) {
   if (d.track.length) {
     /* Its own box under the contract only: the old skin draws straight into
        the panel body, as it always did (the golden holds its bytes). */
-    const sp = ak ? el('div') : tp.body;
-    if (ak) tp.body.append(sp);
+    const sp = el('div');
+    tp.body.append(sp);
     areaChart(sp, d.track.map((r) => ({ t: timeStr(r.captured_at), speed: +r.speed || 0 })),
-      { x: 't', y: 'speed', color: ak ? '--mk-fill' : '--s8' });
+      { x: 't', y: 'speed', color: '--mk-fill' });
     tp.body.append(tableFrom(d.track.slice(0, 60), [
       { label: 'Time', key: 'captured_at', render: (r) => timeStr(r.captured_at) },
       trackerState, trackerSpeed,
@@ -1575,12 +1530,12 @@ export async function renderSegment(root, plate, at) {
         if (r.source === 'fms') {
           return r.seat_count == null
             ? '<span class="tag dim" title="FMS’s live seat count was not reported on this fix">not reported</span>'
-            : Number(r.seat_count) >= 1 ? (ak ? pill(`occupied · ${fmt(r.seat_count)}`) : `<span class="tag ok">occupied · ${fmt(r.seat_count)}</span>`)
+            : Number(r.seat_count) >= 1 ? (pill(`occupied · ${fmt(r.seat_count)}`))
               : '<span class="tag">empty · 0</span>';
         }
         return r.seat_occupied == null
           ? '<span class="tag dim">not reported</span>'
-          : r.seat_occupied ? (ak ? pill('occupied') : '<span class="tag ok">occupied</span>') : '<span class="tag">empty</span>';
+          : r.seat_occupied ? (pill('occupied')) : '<span class="tag">empty</span>';
       } },
       { label: 'Ignition', key: 'ignition', render: (r) => (r.ignition == null ? '—' : r.ignition ? 'on' : 'off') },
       { label: 'Lat', key: 'lat', num: true }, { label: 'Lng', key: 'lng', num: true },
@@ -1588,7 +1543,7 @@ export async function renderSegment(root, plate, at) {
     const sn = stillNote(d.track.slice(0, 60));
     if (sn) tp.body.append(sn);
     if (d.track.length > 60) tp.body.append(el('p', 'cap', `First 60 of ${fmt(d.track.length)} fixes.`));
-    if (ak) segmentFixes(root, tp.panel, d.track);
+    segmentFixes(root, tp.panel, d.track);
   } else {
     empty(tp.body, 'No fixes are stored for this window — which means the segment itself was built from data we no longer hold');
   }
@@ -1617,18 +1572,15 @@ export async function renderSegment(root, plate, at) {
     const ch = panel('Channels that wrote rows that day',
       'A verdict of “no booking anywhere” means nothing if a channel was not collecting');
     root.append(ch.panel);
-    if (ak) {
-      const cb = el('div'); ch.body.append(cb);
-      hbars(cb, [...d.channels_that_day].sort((a, b) => b.rows_that_day - a.rows_that_day)
-        .map((r) => ({ label: sourceLabel(r.platform), n: +r.rows_that_day || 0, plat: r.platform })),
-      { signed: false, colorFor: (x) => sourceToken(x.plat) || '--mk-fill' });
-    } else ch.body.append(el('div', 'chips', d.channels_that_day.map((r) =>
-      `<span class="chip">${esc(r.platform)} <b>${fmt(r.rows_that_day)}</b></span>`).join('')));
+    const cb = el('div'); ch.body.append(cb);
+    hbars(cb, [...d.channels_that_day].sort((a, b) => b.rows_that_day - a.rows_that_day)
+      .map((r) => ({ label: sourceLabel(r.platform), n: +r.rows_that_day || 0, plat: r.platform })),
+    { signed: false, colorFor: (x) => sourceToken(x.plat) || '--mk-fill' });
     ch.body.append(el('p', 'cap',
       'Counts are fleet-wide for that calendar day, not for this vehicle — a channel with zero rows fleet-wide '
       + 'was not collecting, and could not have supplied the missing booking.'));
   }
-  if (ak) segmentAbsence(root, s, d, att);
+  segmentAbsence(root, s, d, att);
 }
 
 /* ── #segment under the page contract ────────────────────────────────────── */

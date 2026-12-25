@@ -58,8 +58,9 @@ const mjs = ['m/app.js', 'm/ui.js', 'm/screens.js'].map((f) => [f, code(read(f))
 check('no phone module reads the skin attribute',
   mjs.every(([, s]) => !/dataset\.skin|data-skin|fleet\.skin/.test(s)),
   mjs.filter(([, s]) => /dataset\.skin|data-skin|fleet\.skin/.test(s)).map(([f]) => f).join(' '));
-check('m/ui.js phoneContract() reads --pg-phone and nothing else',
-  /export function phoneContract\(\)[\s\S]{0,420}getPropertyValue\('--pg-phone'\)\)\.trim\(\) === '1'/.test(read('m/ui.js')));
+/* phoneContract() chose between two phones. The Classic one was removed on
+   2026-12-25, so there is nothing to choose and nothing may ask. */
+check('no phone module chooses between two phones any more', mjs.every(([, s]) => !/phoneContract\(/.test(s)));
 
 console.log('\n1 · the sheet: scoped, hex-free, on the scale, and loaded for the phone under the skin only');
 {
@@ -151,7 +152,6 @@ console.log('\n1 · the sheet, in a browser');
   check('…applied after arkiv.css', a.sheets.indexOf('/m/arkiv-m.css') > a.sheets.indexOf('/arkiv.css')
     && a.sheets.indexOf('/arkiv.css') > a.sheets.indexOf('/app.css'), a.sheets.join(' '));
   check('--pg-phone reads 1', a.token === '1', a.token);
-  check('phoneContract() says so', await on.page.evaluate(() => import('/m/ui.js').then((m) => m.phoneContract())));
   await on.close();
   /* Render-blocking, measured by holding the sheet back: a parser-inserted
      sheet holds the first paint until it lands, and one a script appended
@@ -566,7 +566,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
     j(t.hours.map((h) => [h.title, h.cells, h.rows, h.chart])) === j([['Today against target', 5, 0, false],
       ['Revenue, hour by hour', 0, 6, true], ['Trips, hour by hour', 0, 6, true]]), j(t.hours));
   check('who drove: the count and fares forgone, the people named most (each a link to the driver), the latest journeys (each to its car), and that every name is an inference',
-    t.whoCard && /journeys? · ≈ AED [\d,.]+ of fares at the fleet’s rate/.test(t.whoCard.text) && /Named most · journeys each/.test(t.whoCard.text)
+    t.whoCard && /journeys? · about AED [\d,.]+ of fares at the fleet’s rate/.test(t.whoCard.text) && /Named most · journeys each/.test(t.whoCard.text)
       && t.whoCard.drivers >= 1 && t.whoCard.cars >= 1 && /Each name is an inference from who held or last drove the car, never a trip record\./.test(t.whoCard.text),
     j(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 200) }));
   check('the livebar is unnumbered (an ink dot, not 01)', t.liveIdx === '""', t.liveIdx);
@@ -575,7 +575,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
   check('Latest booking is one of its figures, the minute /api/day answered',
     !!lastAt && t.latest === timeStr(lastAt), `${t.latest} / ${lastAt}`);
   check('…and Trip value carries the strip’s own emphasis, a 3px rule', t.tripDeco === '3px', t.tripDeco);
-  check('00 · At a glance, over the window the control bar names', /^00 At a glance This month$/i.test(t.head || ''), t.head);
+  check('At a glance, over the window the control bar names', /^(00 )?At a glance This month$/i.test(t.head || ''), t.head);
   check(`the hero is the window’s bookings, ${f0(KP.trips)} as /api/kpis answered, highlighted`,
     t.hero && t.hero.label === 'Bookings' && t.hero.value === f0(KP.trips) && t.hero.hl, JSON.stringify(t.hero));
   const unpriced = t.cells.find((c) => c.label === 'Bookings not yet priced');
@@ -593,18 +593,13 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
     KP.other_outcome ? !!t.cells.find((c) => c.label === 'Outcome not mapped') : !t.cells.find((c) => c.label === 'Outcome not mapped'));
   check('two highlights on the screen — the hero and the figure that sizes the gap — within SPEC L4’s three',
     t.hls === 2, String(t.hls));
-  /* The same reasons as the desktop #overview, word for word: the phone
-     cannot import app.js, so the phone repeats them, and this is what keeps
-     the two from drifting. */
-  const appJs = read('app.js');
+  /* The same reason as the desktop's overview, from the one constant both
+     import. The rest of the phone's sentences are its own: the desktop's were
+     shortened on 2026-12-25 and the phone keeps its wording until its stage. */
+  const ovJs = read('overview.js');
   const scr = read('m/screens.js');
-  for (const s of ['bookings carry a price, and Gross Revenue is over those alone. ',
-    ', so the newest Uber bookings are priced only after it; a booking cancelled ',
-    'without a fee has no price to carry.',
-    'The channel filed these bookings with no distance on them. The Distance tile\'s mean is over the ',
-    'that carry one, never over all ', ' name no plate, so they ', 'can appear on no per-car page.']) {
-    check(`the phone’s reason is the desktop’s: "${s.trim().slice(0, 48)}…"`, appJs.includes(s) && scr.includes(s));
-  }
+  check('the phone’s reason for an unpriced booking is the desktop’s, from the one constant',
+    /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(ovJs) && /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(scr));
   await p.close();
 }
 
@@ -668,7 +663,7 @@ console.log('\n4.2 · Money: 00 at a glance, the day line, how fares settle, by 
   check('…the phone keeps the sentence true of its own tile until it moves (RD6)',
     read('m/screens.js').includes('files a week at a time, so Net earnings has no day-by-day figure.'));
   check('…and the desktop’s cell is Net Revenue’s, from the Income Statement',
-    read('app.js').includes("label: 'Net Revenue, day by day'") && /Net Revenue comes from the Income Statement/.test(read('app.js')));
+    /label: `\$\{T\.NET_REVENUE\}, day by day`/.test(read('overview.js')) && /weekly payout statements/.test(read('overview.js')));
   await p.close();
   /* The recording holds no booking without a settlement route, so the one
      cell that depends on one is asked of a copy of it that does. */
@@ -1170,7 +1165,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const ph = await phonePage(browser, { skin: 'arkiv', fixture });
   await ph.open('online-time');
   const card = await ph.page.evaluate(() => {
-    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online by hour');
+    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online hours');
     return c && { spark: !!c.querySelector('svg'), rows: Object.fromEntries([...c.querySelectorAll('.m-row')]
       .map((r) => [r.querySelector('.k b')?.textContent, { v: r.querySelector('.v b')?.textContent, href: r.getAttribute('href') }])) };
   });
@@ -1215,8 +1210,8 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
   check('00 heads the last wire’s statement and the register’s tiles; † closes the screen before the footer',
     o[0] === 'head:At a glance' && o[1] === 'statement' && o[2] === 'glance' && o[o.length - 2] === 'absence' && o[o.length - 1] === 'foot',
     o.join(' → '));
-  check(`the hero is To the bank, ${moneyOf(total)} (every transfer summed), at the hero’s long step`,
-    m.hero === `To the bank|${moneyOf(total)}|true`, m.hero);
+  check(`the hero is Settlements received, ${moneyOf(total)} (every transfer summed), at the hero’s long step`,
+    m.hero === `Settlements received|${moneyOf(total)}|true`, m.hero);
   check('every transfer carries its channel’s mark', m.marks.length > 0
     && reg.payouts.slice(0, 25).every((r, i) => m.marks[i] === channelKey(String(r.platform || ''))), JSON.stringify(m.marks));
   check('every platform carries its swatch', m.sw.length === reg.coverage.length

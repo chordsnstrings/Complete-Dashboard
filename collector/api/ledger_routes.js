@@ -1862,8 +1862,11 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
         + 'below 1 is almost always a fraction sent where a percentage was meant: 0.35 would '
         + 'store a line of a third of one percent, under which every driver in the fleet is '
         + 'over it.');
-    } else if (pct < 1) {
-      refused.push(`pct is ${pct}. That is a valid percentage but an implausible lending line, `
+    } else if (pct < 1 && b.allow_implausible !== true) {
+      /* Asked for here, not taken back later by matching the sentence: the
+         sentence was reworded once ("lending line" to "advance limit",
+         2026-12-25) and the override silently stopped working. */
+      refused.push(`pct is ${pct}. That is a valid percentage but an implausible advance limit, `
         + 'and it is the exact shape of 0.35 sent where 35 was meant — under it every driver in '
         + 'the fleet reads as over the line. If it is genuinely intended, send it as '
         + `${pct} with allow_implausible: true.`);
@@ -1895,12 +1898,6 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
         + 'for the user group that will own this line, but nothing reads a non-global scope — '
         + 'so a row written under one would be a policy in force over nobody, silently. '
         + 'Refused rather than accepted and ignored.');
-    }
-
-    if (pct < 1 && b.allow_implausible === true && Number.isFinite(pct) && pct > 0) {
-      /* The operator has said they meant it. Drop only THAT refusal. */
-      const i = refused.findIndex((x) => /implausible lending line/.test(x));
-      if (i >= 0) refused.splice(i, 1);
     }
 
     if (refused.length) return res.status(400).json({ ok: false, dry_run: dryRun, refused });

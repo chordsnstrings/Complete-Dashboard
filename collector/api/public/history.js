@@ -36,6 +36,7 @@
    the pages pass in what they fetched, so this is testable in Node and costs
    nothing to load. */
 import { withheldSentence } from './access_model.js';
+import { dayMonth } from './tz.js';
 
 const NOUN = { day: 'day', week: 'week' };
 const LEAD = { day: 'No daily line.', week: 'No weekly line.' };
@@ -45,8 +46,7 @@ const sentence = (s) => {
   const c = t[0].toUpperCase() + t.slice(1);
   return /[.!?…]$/.test(c) ? c : `${c}.`;
 };
-const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB',
-  { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const day = (d) => dayMonth(`${d}T12:00:00Z`);
 
 /* The reasons behind a series' gaps, most common first, with their counts. */
 export function gapReasons(series) {

@@ -45,11 +45,11 @@
    the total reports "flat" about that. Every year-on-year row carries both
    halves and says which one moved the number. */
 
-import { empty, fmt, barChart, scatter, drawnAs, gapBars } from './charts.js';
+import { fmt, barChart, scatter, drawnAs, gapBars } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, dayStr, dateStr,
   countOf, plural, sourceLabel, signed, verdict } from './ui.js';
 import { q, href, hrefFilter, state } from './data.js';
-import { contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 
 const MONTH = (m) => {
   const [y, mm] = String(m).slice(0, 7).split('-');
@@ -104,8 +104,7 @@ export async function renderForecast(root) {
      a point; the month so far against its forecast, the fit, the months
      fitted; 01 the year ahead with every forecast month hatched and the
      other method as a line; the rest of the page unchanged; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, `next: ${MONTH(d.next_month || d.forecast[0].m)}`) : null;
+  const AKB = glanceBand(root, `next: ${MONTH(d.next_month || d.forecast[0].m)}`);
   const next = d.forecast[0];
   const ip = d.in_progress;
   const sdy = d.same_days_year_ago;
@@ -136,7 +135,7 @@ export async function renderForecast(root) {
     const hi = sNext ? Math.max(sNext.point, next.point) : next.point;
 
     if (split) {
-      verdict(ak ? AKB.vHost : root, {
+      verdict(AKB.vHost, {
         claim: `${MONTH(next.m)} is somewhere between ${fmt(lo)} and ${fmt(hi)} bookings, `
           + 'depending on which method you believe',
         figure: `${fmt(Math.round((hi - lo) / Math.max(1, lo) * 100))}%`,
@@ -157,7 +156,7 @@ export async function renderForecast(root) {
           + 'committing to either point.',
       });
     } else {
-      verdict(ak ? AKB.vHost : root, {
+      verdict(AKB.vHost, {
         claim: weak && !sNext
           ? `${MONTH(next.m)} is a guess, not a forecast`
           : `${MONTH(next.m)} lands near ${fmt(sNext ? sNext.point : next.point)} bookings`,
@@ -221,8 +220,7 @@ export async function renderForecast(root) {
         + `${d.year_ahead.forecast_months} forecast, ${12 - d.year_ahead.forecast_months} extrapolated`,
       tone: 'warn' } : null,
   ];
-  if (ak) forecastGlance(AKB, FC_TILES, { d, next, sNext, ip });
-  else root.append(kpiRow(FC_TILES));
+  forecastGlance(AKB, FC_TILES, { d, next, sNext, ip });
 
   if (!d.beats_flat) {
     root.append(el('div', 'note err',
@@ -840,7 +838,7 @@ export async function renderForecast(root) {
   }
 
   root.append(note(d.revenue_note));
-  if (ak) forecastAbsence(root, d);
+  forecastAbsence(root, d);
   root.append(el('p', 'cap',
     `Method. Two forecasts are shown and neither is presented as the answer. The straight line is ordinary `
     + `least squares over ${d.n} whole months since the last regime change, with a 95% prediction interval `

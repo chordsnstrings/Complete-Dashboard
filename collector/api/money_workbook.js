@@ -503,7 +503,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   rm.text(tot.handIns
     ? `${tot.handIns} hand-in${tot.handIns === 1 ? ' is' : 's are'} recorded in FleetMirror for these dates and subtracted.`
     : 'No cash hand-in is recorded in FleetMirror for these dates, so “To hand in” is all the cash taken. '
-      + 'Record each hand-in on Money → Cash handed in; the next download subtracts it.');
+      + 'Record each hand-in on Record → Cash hand-in; the next download subtracts it.');
   rm.text(`Cash a driver took before ${from} is not in these figures. Choose earlier dates to include it.`);
   if (platform) rm.text(`Only ${plat(platform)} trips are counted. A hand-in is not per platform, so every hand-in in these dates is subtracted in full.`);
   for (const [p, n] of Object.entries(unpricedBy).sort()) {
@@ -678,7 +678,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     hi.row([l.day, h('ID', nameOf(l.who)), l.label, h('CASH', r2(Math.abs(Number(l.amount)))), l.entered_by || '',
       l.note || '', l.has_receipt ? 'photo held' : 'none', l.id]);
   }
-  if (!ledgerRows.length) hi.text('Nothing recorded in these dates. Hand-ins are recorded on Money → Cash handed in.', 'dim');
+  if (!ledgerRows.length) hi.text('Nothing recorded in these dates. Hand-ins are recorded on Record → Cash hand-in.', 'dim');
 
   if (!person) {
     /* ── Drivers: the Drivers page, row for row ──────────────────────────

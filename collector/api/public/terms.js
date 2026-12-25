@@ -27,6 +27,11 @@ export const T = Object.freeze({
   GROSS_PROFIT: 'Gross Profit',
   GROSS_MARGIN: 'Gross Margin',
   INCOME_STATEMENT: 'Income Statement',
+  // ── where the money is ────────────────────────────────────────────────
+  CASH_DRIVERS: 'Cash held by Drivers',
+  CASH_OFFICE: 'Cash on Hand (office)',
+  AR_PLATFORMS: 'Accounts Receivable: Platforms',
+  AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
 });
 
 export const DEF = Object.freeze({
@@ -38,11 +43,15 @@ export const DEF = Object.freeze({
   [T.NET_REVENUE]: 'Gross Revenue less Platform Commission, plus Tips, Tolls and Refunds: what the fleet keeps from the trips.',
   [T.COST_OF_REVENUE]: 'The direct cost of running the trips that FleetMirror holds: charging, driver pay, Salik the fleet pays.',
   [T.CHARGING_COST]: 'PowerDrive charging sessions, including the VAT paid on them (it goes to the government and is not reclaimed).',
-  [T.DRIVER_PAY]: 'Salary recorded on Salary for these dates.',
+  [T.DRIVER_PAY]: 'Salary recorded on Monthly payroll for these dates.',
   [T.SALIK_PAID]: 'Salik tolls the fleet itself pays.',
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',
   [T.GROSS_PROFIT]: 'Net Revenue less Cost of Revenue.',
   [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue.',
+  [T.CASH_DRIVERS]: 'Cash fares drivers took, less what they handed in and what was paid by card.',
+  [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
+  [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
+  [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',
 });
 
 /* Retired money labels: a page that has moved to this list must not show

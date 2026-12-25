@@ -1005,11 +1005,11 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
       SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
     const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
     out.driver_pay = !Number(s?.ever)
-      ? { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' }
-      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Salary' }
+      ? { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll, so what the drivers were paid is not known' }
+      : !Number(s?.n) ? { value: null, absent_reason: 'no salary is recorded for these dates on Monthly payroll' }
         : { value: r2(-(Number(s.amount) || 0)), entries: Number(s.n), drivers: Number(w?.drove) || 0, recorded_for: Number(w?.in_payroll) || 0,
           ...(short ? { at_least: true, incomplete: true } : {}),
-          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Salary`
+          note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
             + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
   }
   out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };

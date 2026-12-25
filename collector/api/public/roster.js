@@ -17,9 +17,8 @@
    employment incorrectly. */
 
 import { donut, hbars, empty, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, entity,
-  dayStr, dateStr, dtStr, money, pct, sourceLabel, countOf, plural, verdict, foldRows,
-  UBER_FARE_WHY, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken } from './ui.js';
+import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dateStr, dtStr, money, pct, sourceLabel, countOf, plural, verdict, foldRows,
+  UBER_FARE_WHY, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken } from './ui.js';
 import { q, href, state, windowLabel } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
@@ -104,15 +103,14 @@ export async function renderRoster(root) {
      person last took a booking (new); platforms per person; the table and its
      sort, fold and twin column unchanged, standings as ink chips; a † band.
      Each tab adds what the plan gives it. */
-  const ak = contract();
-  if (tab === 'states') return rosterStates(host, ak);
+  if (tab === 'states') return rosterStates(host);
 
   loading(host);
   const d = await q('/api/roster');
   host.innerHTML = '';
   answer(root, 'roster', d);
   const t = d.totals;
-  const AKB = ak ? glanceBand(host, windowLabel()) : null;
+  const AKB = glanceBand(host, windowLabel());
   /* Which TILE the verdict's figure is, by name. notRepeated() folds the
      first tile whose value equals the figure, and on this page several can
      share one — on the mock "1" is the idle count, the never-driven count and
@@ -145,7 +143,7 @@ export async function renderRoster(root) {
       figure = fmt(t.working); unit = 'working';
     }
     rosterFigLabel = blocked ? 'Stopped everywhere' : pct >= 40 ? null : 'Drove in this window';
-    verdict(ak ? AKB.vHost : host, {
+    verdict(AKB.vHost, {
       claim, figure, unit, tone, recommend,
       /* Whichever set the claim counted, that is the set the link opens. */
       cohort: blocked ? 'roster-blocked' : pct >= 40 ? 'roster-idle' : null,
@@ -204,8 +202,7 @@ export async function renderRoster(root) {
       sub: 'earns nothing, still depreciates, insures and parks',
       cohort: t.holding_vehicle_while_blocked ? 'roster-blocked-holding' : null },
   ];
-  if (ak) glance(AKB.tilesHost, bandTiles(ROSTER_TILES.filter((x) => !x || x.label !== rosterFigLabel)).tiles);
-  else host.append(kpiRow(ROSTER_TILES));
+  glance(AKB.tilesHost, bandTiles(ROSTER_TILES.filter((x) => !x || x.label !== rosterFigLabel)).tiles);
 
   if (!d.people.length) {
     host.append(note('No provider has reported a roster yet. The standing comes from the live pollers '
@@ -266,27 +263,26 @@ const FILTER = {
     /* Its own box under the contract: the bar is drawn before the panel is on
        the page, redraws itself once it is laid out, and a redraw clears its
        host — the counts appended beside it were wiped with it. */
-    const b1c = ak ? el('div') : b1;
-    if (ak) b1.append(b1c);
+    const b1c = el('div');
+    b1.append(b1c);
     donut(b1c, counts, {
-      ...(ak ? { as: 'bar100' } : {}),
+      as: 'bar100',
       clickable: (x) => !!SLICE_TO[keyOf(x.label)],
       onClick: (x) => { const to = SLICE_TO[keyOf(x.label)]; if (to) location.hash = href(...to); },
     });
-    b1.append(el('p', 'cap', ak ? `${counts.map((x) => `${x.label} ${fmt(x.n)}`).join(' · ')}. Every segment opens the people behind it.`
-      : 'Every slice opens the people behind it.'));
+    b1.append(el('p', 'cap', `${counts.map((x) => `${x.label} ${fmt(x.n)}`).join(' · ')}. Every segment opens the people behind it.`));
     g.append(p1);
-    if (ak) rosterRecency(host, d.people);
+    rosterRecency(host, d.people);
     const { panel: p2, body: b2 } = panel('How many platforms each person works',
       'One person with three platform accounts is one person. The fold is by name, which is the only key that spans providers.');
     const byAcc = {};
     d.people.forEach((x) => { const n = (x.platforms || []).length || 1; byAcc[n] = (byAcc[n] || 0) + 1; });
     hbars(b2, Object.entries(byAcc).map(([k, n]) => ({ label: `${k} platform${k === '1' ? '' : 's'}`, n })),
-      ak ? { signed: false, color: '--mk-fill' } : undefined);
+      { signed: false, color: '--mk-fill' });
     g.append(p2);
   }
-  if (ak && tab === 'pipeline') rosterPipeline(host, people.filter(FILTER.pipeline));
-  if (ak && tab === 'idle') rosterDormant(host, people.filter(FILTER.idle));
+  if (tab === 'pipeline') rosterPipeline(host, people.filter(FILTER.pipeline));
+  if (tab === 'idle') rosterDormant(host, people.filter(FILTER.idle));
 
   if (!shown.length) {
     host.append(note(tab === 'idle'
@@ -327,7 +323,7 @@ const FILTER = {
       + 'their custody is depreciating, insured and parked.'],
   };
   const [rTitle, rSub] = TITLE[tab] || TITLE.all;
-  const rp = panel(`${rTitle} — ${countOf(shown.length, 'person', 'people')}`, rSub, ak ? 'roster-table' : undefined);
+  const rp = panel(`${rTitle} — ${countOf(shown.length, 'person', 'people')}`, rSub, 'roster-table');
   host.append(rp.panel);
   const rosterTable = tableFrom(shown, [
     /* The roster exists to find the people who are not earning. A row you
@@ -344,7 +340,7 @@ const FILTER = {
          start sends them to the wrong conversation. */
       /* Under the contract a standing is an ink chip — it is a state, not
          a warning. */
-      render: (r) => pill(categoryLabel(r), ak ? null : CAT[r.category]?.tone) },
+      render: (r) => pill(categoryLabel(r), null) },
     { label: 'Platforms', key: 'platforms',
       render: (r) => `${(r.platforms || []).map(sourceLabel).join(', ')}${r.accounts > (r.platforms || []).length
         ? ` <small class="dim">${r.accounts} accounts</small>` : ''}` },
@@ -488,17 +484,10 @@ const FILTER = {
         + (plates.length > 12 ? ` <span class="dim">and ${fmt(plates.length - 12)} more</span>` : '')
         + '. A car assigned to somebody who is not allowed to drive it earns nothing and still '
         + 'depreciates, insures and parks. A ×2 is two stopped drivers on one vehicle, not a duplicate.';
-      if (ak) holdHtml = { n: holding.length, html: n.innerHTML };
-      else host.append(n);
+      holdHtml = { n: holding.length, html: n.innerHTML };
     }
   }
-  if (tab === 'idle' && !ak) {
-    host.append(note('These people are permitted to work on at least one platform and took no booking '
-      + 'in this window. Widen the range above before acting on it — a driver on leave and a driver '
-      + 'who has quietly stopped look identical inside seven days.'));
-  }
-  if (ak) { rosterAbsence(host, d, shown, tab, holdHtml); return; }
-  host.append(note(d.caveat));
+  rosterAbsence(host, d, shown, tab, holdHtml); return;
 }
 
 /* ── #roster under the page contract ─────────────────────────────────────── */
@@ -561,11 +550,11 @@ function rosterAbsence(host, d, shown, tab, holdHtml = null) {
   pageFoot({ colophon: [windowLabel(), `${fmt((d.totals || {}).people)} on the books`] }, host);
 }
 
-async function rosterStates(host, ak = false) {
+async function rosterStates(host) {
   loading(host);
   const d = await q('/api/roster/states');
   host.innerHTML = '';
-  const AKB = ak ? glanceBand(host, null) : null;
+  const AKB = glanceBand(host, null);
   const STATE_TILES = [
     /* Rows, not people: a person with an account on two channels is two rows,
        and the roster page above this one counts people. The two numbers differ
@@ -582,10 +571,8 @@ async function rosterStates(host, ak = false) {
     { label: 'Providers reporting no state', value: fmt((d.no_state_reported || []).length),
       sub: (d.no_state_reported || []).map((r) => sourceLabel(r.platform)).join(', ') || 'none' },
   ];
-  if (ak) {
-    glance(AKB.tilesHost, bandTiles(STATE_TILES, { reasons: { 'Oldest observation': 'no roster row carries an observation time', 'Newest observation': 'no roster row carries an observation time' } }).tiles);
-    statesMultiples(host, d.by_state || []);
-  } else host.append(kpiRow(STATE_TILES));
+  glance(AKB.tilesHost, bandTiles(STATE_TILES, { reasons: { 'Oldest observation': 'no roster row carries an observation time', 'Newest observation': 'no roster row carries an observation time' } }).tiles);
+  statesMultiples(host, d.by_state || []);
   if ((d.unrecognised_words || []).length) {
     const { panel: p, body } = panel('Words we could not match',
       'The provider sent a word and we have no mapping for it. These are kept as written rather than '
@@ -620,7 +607,7 @@ async function rosterStates(host, ak = false) {
     { label: 'With a vehicle attached', key: 'with_vehicle', num: true,
       render: (r) => `${fmt(r.with_vehicle)} <small class="dim">${pct((r.with_vehicle / r.n) * 100, 0)}</small>` },
   ]));
-  if (ak) pageFoot({ colophon: ['roster standings', `${fmt(d.rows)} rows`] }, host);
+  pageFoot({ colophon: ['roster standings', `${fmt(d.rows)} rows`] }, host);
 }
 
 /* Standings per platform as small multiples — one channel per plot, bars in

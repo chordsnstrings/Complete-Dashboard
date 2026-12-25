@@ -27,11 +27,11 @@
    left somewhere that has a charger". It can never say "this car charged", let
    alone who was in it. Putting it beside a money figure would turn a caveat
    into a claim, so it is named here as the thing it is not. */
-import { el, esc, panel, note, loading, tableFrom, kpiRow, entity, empty,
-  contract, glance, absenceBand, pageFoot, dtStr, foldRows } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, kpiRow, entity, empty, glance, absenceBand, pageFoot, dtStr, foldRows } from './ui.js';
 import { fmt } from './charts.js';
 import { ledgerBand, formBars } from './ledger_ak.js';
-import { qAll, windowLabel, href, personAddr } from './data.js';
+import { qAll, windowLabel, href, personAddr, currentGen } from './data.js';
+import { dayMonth, dubaiDay } from './tz.js';
 import { entryForm } from './entry_form.js';
 import { aed, loadPeople } from './deposit_core.js';
 import { readReview, drawReview } from './charging_review.js';
@@ -163,7 +163,7 @@ function drawCars(host, s) {
    so they are never read as a car's zero. A battery reading of 0 is the
    chargers' "did not read the car" (measured 2026-12-14) and reads "no
    reading", never 0%. */
-const dayWord = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const dayWord = (d) => dayMonth(`${d}T12:00:00Z`, { weekday: true });
 const dayHead = (d) => { const t = new Date(`${d}T12:00:00Z`); return `${'SMTWTFS'[t.getUTCDay()]} ${t.getUTCDate()}`; };
 const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
 const socWord = (r) => (r.soc_known ? `lowest battery at plug-in ${fmt(r.soc_min)}%${r.soc_low ? ` (${plural(r.soc_low, 'charge')} under 20%)` : ''}`
@@ -275,11 +275,52 @@ function drawCarDays(host, d) {
     + `${t.no_energy ? `${plural(t.no_energy, 'try', 'tries')} delivered no energy and ${t.no_energy === 1 ? 'is' : 'are'} not counted. ` : ''}`
     + 'Only PowerDrive’s network is seen.')));
 }
+/* YESTERDAY, a fixed day and not the window, so it names its date (the
+   operator, 2026-12-14). It stood on Fleet activity until 2026-12-25, between
+   the bookings and their chart; the figures are this page's. Drawn on its
+   own, so a refusal or a failure costs this panel only. */
+async function chargingYesterday(host, gen) {
+  const y = dubaiDay(new Date(Date.now() - 864e5));
+  let d;
+  try { d = await qAll('/api/charging/car-days', { from: y, to: y }); } catch (e) {
+    if (gen !== currentGen()) return;
+    host.innerHTML = '';
+    host.append(note(e?.name === 'WithheldError' ? `Charging is not shown to your role: ${e.message}` : `Charging could not be read: ${e.message}`,
+      e?.name === 'WithheldError' ? null : 'bad'));
+    return;
+  }
+  if (gen !== currentGen()) return;
+  host.innerHTML = '';
+  if (d?.why) { host.append(note(d.why, 'warn')); return; }
+  const t = d?.totals;
+  if (!t) { host.append(note('Charging could not be read: the answer was not the shape this page reads.', 'bad')); return; }
+  host.append(kpiRow([
+    { label: `Cars charged, ${dayMonth(y)}`, value: fmt(t.cars_charged), sub: `${fmt(t.charges)} charges, ${fmt(t.kwh)} kWh` },
+    { label: 'Worked, no PowerDrive charge', value: fmt(t.cars_worked_never_charged),
+      sub: `of ${fmt(t.cars_worked)} cars that took bookings \u2014 charged elsewhere, or by a driver whose wallet is not linked` },
+    { label: 'Under 20% at plug-in', value: t.soc_known ? fmt(t.soc_low) : '\u2014',
+      sub: t.soc_known ? `of ${fmt(t.soc_known)} ${t.soc_known === 1 ? 'charge' : 'charges'} with a battery reading` : 'no charge carried a battery reading' },
+    { label: 'On no car', value: t.off_car == null ? '\u2014' : fmt(t.off_car),
+      /* Every reason with its count, so they add up to the figure (on
+         production, 15 read "6 by a customer linked to none of our drivers"
+         while 8 more were waiting to be put on cars). */
+      sub: t.off_car_reasons ? [
+        t.off_car_reasons.no_link ? `${fmt(t.off_car_reasons.no_link)} by a customer linked to none of our drivers` : null,
+        t.off_car_reasons.no_trip ? `${fmt(t.off_car_reasons.no_trip)} by a driver who drove no car within 12 hours` : null,
+        t.off_car_reasons.not_yet ? `${fmt(t.off_car_reasons.not_yet)} not yet worked out` : null,
+      ].filter(Boolean).join(', ') : '' },
+  ]));
+}
+
 async function powerDrive(root, before) {
+  const yes = panel('Charging yesterday', null, 'charging-yesterday');
+  root.insertBefore(yes.panel, before); loading(yes.body);
+  chargingYesterday(yes.body, currentGen());
   const wal = panel('Charging wallets — PowerDrive', null, 'charging-wallets');
   const rev = panel('Wallets to confirm', null, 'charging-review');
   const cars = panel('Charging by car — PowerDrive', null, 'charging-cars');
   const byDay = panel('Charging by car, day by day — PowerDrive', null, 'charging-car-days');
+  [yes, wal, cars, byDay].forEach((x) => { x.panel.dataset.feed = 'yocharge'; });
   for (const p of [wal, rev, cars, byDay]) { root.insertBefore(p.panel, before); loading(p.body); }
   const read = async () => {
     const [w, rv, s, cd] = await Promise.all([
@@ -318,19 +359,16 @@ export async function renderCharging(root) {
   const formPanel = panel('Record one', null, 'charging-form');
   const whoPanel = panel('Who has had what', null, 'charging-people');
   const regPanel = panel('Every entry, most recent first', null, 'charging-register');
-  const gapPanel = panel('What none of this is checked against', null, 'charging-gap');
   /* Under the page contract (plan §4 #charging): 00 in place of the tile
      panel; Record one, Who has had what and Every entry where they were;
      then both sides of the reconciliation, and the gap panel becomes the †
      band — every bullet's full text and the Supply link kept. */
-  const ak = contract();
-  const AK = ak ? ledgerBand(windowLabel()) : null;
-  const both = ak ? panel('Both sides of this reconciliation', 'The people a charging advance can be recorded against, '
-    + 'the ones who have one, and the charging sessions to check them against.', 'charging-sides') : null;
-  const absHost = ak ? el('div') : null;
-  if (ak) root.append(AK.band, formPanel.panel, whoPanel.panel, regPanel.panel, both.panel, absHost);
-  else root.append(head.panel, formPanel.panel, whoPanel.panel, regPanel.panel, gapPanel.panel);
-  loading(ak ? AK.tiles : head.body);
+  const AK = ledgerBand(windowLabel());
+  const both = panel('Both sides of this reconciliation', 'The people a charging advance can be recorded against, '
+    + 'the ones who have one, and the charging sessions to check them against.', 'charging-sides');
+  const absHost = el('div');
+  root.append(AK.band, formPanel.panel, whoPanel.panel, regPanel.panel, both.panel, absHost);
+  loading(AK.tiles);
   /* PowerDrive straight under the page's own summary (the 00 band, or the
      old skin's tiles): the wallets and the cars, then the hand-kept register
      and its form. */
@@ -360,44 +398,15 @@ export async function renderCharging(root) {
     regPanel.body.innerHTML = '';
 
     if (!reg) {
-      (ak ? AK.tiles : head.body).append(note('The charging register could not be read.', 'bad'));
+      (AK.tiles).append(note('The charging register could not be read.', 'bad'));
       return;
     }
 
-    const t = reg.totals;
     const people = reg.by_person || [];
-    if (ak) chargingContract(AK, both, reg, dir, await pdP);
-    else head.body.append(kpiRow([
-      /* ABSENT, NOT NOUGHT. This fell back to the literal 'AED 0.00' when
-         totals.advance came back null — and null is what /api/ledger/entries
-         sends when no charging row exists in the window at all (a sum over
-         no rows), not a sum of rows that came to nought. The register is
-         written by hand and checked against no meter, so an empty window
-         means nobody recorded a charging advance in these dates. It does not
-         mean the fleet advanced nothing, and a bold "AED 0.00" said it did.
-         The value is now a dash and the sub-line says why. */
-      { label: `Advanced in ${windowLabel()}`, value: aed(t.advance) || '—',
-        sub: t.advance == null
-          ? 'nothing has been recorded for charging in these dates — the register is kept by '
-            + 'hand, so this is no record, not a measured nought'
-          : 'recorded by hand, and checked against no meter — see the last panel' },
-      { label: 'Drivers', value: String(people.length),
-        sub: people.length ? 'who have had a charging advance in this window'
-          : 'nobody has had one in this window' },
-      { label: 'Entries', value: String(t.rows),
-        sub: t.verification_rows
-          ? `${t.verification_rows} of them a verification row, excluded from the figures`
-          : 'each with a photograph of its proof' },
-    ]));
+    chargingContract(AK, both, reg, dir, await pdP);
     /* The window governs BOTH halves of this page, which is the honest case —
        unlike a balance, "what have we advanced for charging" is a question
        about a span. Said rather than assumed. */
-    if (!ak) {
-      head.body.append(el('p', 'cap', `Both figures above and both tables below are over `
-        + `${esc(windowLabel())}. Unlike a driver's balance, what a fleet has advanced for `
-        + 'charging is a question about a span of dates, so the window is the right control for '
-        + 'it and changing it changes everything on this page.'));
-    }
 
     /* ── the form, mounted once ─────────────────────────────────────────── */
     if (!formPanel.body.querySelector('.depform')) {
@@ -424,8 +433,7 @@ export async function renderCharging(root) {
     if (!people.length) {
       /* Under the contract: over the dates the register ANSWERED, not the
          ones the control bar asked for (they differed — S5). */
-      empty(whoPanel.body, ak ? `No charging advance has been recorded over ${spanOf(reg)}.`
-        : `No charging advance has been recorded in ${windowLabel()}.`);
+      empty(whoPanel.body, `No charging advance has been recorded over ${spanOf(reg)}.`);
     } else {
       whoPanel.body.append(tableFrom(people, [
         { label: 'Driver', key: 'person_name',
@@ -469,46 +477,7 @@ export async function renderCharging(root) {
 
   await refresh();
   const pd = await pdP;
-  if (ak) { chargingGap(absHost, root, pd); return; }
-
-  /* ── the panel this page exists for ─────────────────────────────────── */
-  gapPanel.body.append(note(meterSentence(pd), 'warn'));
-
-  gapPanel.body.append(el('p', 'cap', 'What would have to happen, and what still would not:'));
-  /* ul.bul — the class app.css actually styles (2372-2374), and the one
-     #performance and #driver/record use for exactly this shape of list. An
-     invented class name renders as an unstyled browser default, which reads as
-     a page somebody forgot rather than one that is saying something. */
-  const ul = el('ul', 'bul');
-  const li = (h) => { const x = el('li'); x.innerHTML = h; return x; };
-  ul.append(
-    li('<b>Charging off PowerDrive\u2019s network exists upstream too.</b> Tesla serves past sessions at '
-      + '<code>/api/1/dx/charging/history</code>, and energy with pricing at '
-      + '<code>/api/1/dx/charging/sessions</code> — the second to business fleet owners only, '
-      + 'which this fleet is. So that gap is access, not availability.'),
-    li('<b>The token cannot be renewed from this server.</b> The stored one expired on '
-      + '2026-09-10, and Tesla’s auth edge answers this platform’s egress with an HTML 403 '
-      + 'before OAuth sees the request. Measured. It has to be minted from a machine Tesla '
-      + 'answers, with <code>bin/tesla-token.mjs</code>.'),
-    li('<b>And billing gates it before any of that.</b> Tesla’s default spend limit is $0 and '
-      + 'is raised only after a payment method is added — and the UAE is not on Tesla’s '
-      + 'payment-supported country list. Every response below a 500 is billable, refusals '
-      + 'included.'),
-    li('<b>Even ingested, it would be partial.</b> In the operator’s own words, drivers charge '
-      + 'outside our network as well — so a reconciliation would cover our chargers and quietly '
-      + 'call everything else unexplained.'),
-    li('<b>Even complete, it would not settle who owes it.</b> A charger meters a VEHICLE and an '
-      + 'advance is owed by a PERSON. The custody record is the only bridge between the two, and '
-      + 'it is an inference from time and plate rather than ground truth.'),
-  );
-  gapPanel.body.append(ul);
-
-  gapPanel.body.append(note('The idle hours reported at charging sites on '
-    + `<a class="lnk" href="${href('supply')}">Supply</a> are NOT evidence of charging, and must `
-    + 'not be read as a check on this page. That figure matches the AREA NAME a car was left in '
-    + 'against a list of areas that contain a charger. It can say a car was left somewhere with '
-    + 'a charger. It cannot say the car charged, and it says nothing at all about who was in it.',
-  'warn'));
+  chargingGap(absHost, root, pd); return;
 }
 
 /* ── #charging under the page contract ─────────────────────────────────────

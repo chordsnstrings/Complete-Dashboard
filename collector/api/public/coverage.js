@@ -11,8 +11,8 @@
    across a hole here is wrong, and the honest thing to do is show the hole. */
 
 import { empty, fmt, gapBars, hbars, scatter } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, dayStr, dateStr,
-  sourceLabel, countOf, plural, verdict, pill, contract, glance, glanceBand, bandTiles,
+import { el, esc, panel, loading, tableFrom, note, entity, dayStr, dateStr,
+  sourceLabel, countOf, plural, verdict, pill, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, kpiTiles, sourceToken } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { q, api, state, href, currentGen, alive, qChan } from './data.js';
@@ -60,8 +60,7 @@ export async function renderCoverage(root) {
      trips with no earnings; how many days each dataset has a reading on;
      every per-source calendar and gap table unchanged but for their words
      (outline chips) and today drawn unfinished; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, 'over the whole record · the window beside it') : null;
+  const AKB = glanceBand(root, 'over the whole record · the window beside it');
 
   const holed = c.sources.filter((s) => s.missing_days > 0);
   const winHoled = win ? win.sources.filter((s) => s.missing_days > 0) : [];
@@ -77,7 +76,7 @@ export async function renderCoverage(root) {
     const missing = c.sources.reduce((a, x) => a + (+x.missing_days || 0), 0);
     const worst = [...holed].sort((a, b) => b.missing_days - a.missing_days)[0];
     const missingFromUber = (ver && ver.trips_uber_has_that_we_never_stored) || 0;
-    verdict(ak ? AKB.vHost : root, {
+    verdict(AKB.vHost, {
       claim: missing
         ? `${fmt(missing)} ${plural(missing, 'day')} ${missing === 1 ? 'is' : 'are'} missing from the record`
         : 'Every source has a row for every day it has been collecting',
@@ -125,7 +124,7 @@ export async function renderCoverage(root) {
         sub: 'the windowed calendar could not be read' },
     { label: 'Rows on record', value: fmt(c.sources.reduce((a, s) => a + s.total_rows, 0)) },
   ];
-  if (ak) {
+  {
     /* The verdict's figure is the sources with a hole: that tile folds into
        it by name. The missing days lead. */
     const t = bandTiles(COV_TILES.filter((x) => x.label !== 'Sources with a hole')
@@ -133,7 +132,7 @@ export async function renderCoverage(root) {
     { reasons: { [`Missing days in the last ${fmt(state.days)} days`]: 'the windowed calendar could not be read' } }).tiles;
     glance(AKB.tilesHost, t);
     coverageWindow(root, win);
-  } else root.append(kpiRow(COV_TILES));
+  }
 
   /* ── the only figure on this page that is not our own opinion of ourselves ──
      Everything above counts rows in our tables. It is a real check — it found
@@ -220,7 +219,7 @@ export async function renderCoverage(root) {
           sub: ver.errored_windows ? `${fmt(ver.errored_windows)} could not be asked` : 'of those checked',
           tone: ver.disagreeing_windows ? 'critical' : 'good' },
       ];
-      if (ak) {
+      {
         /* Untoned, no hero (the 00 band has the page's one), an unmeasured
            agreement ABSENT with its reason. */
         const row = el('div', 'kpis glance');
@@ -228,14 +227,14 @@ export async function renderCoverage(root) {
           .map((x) => ({ ...x, glance: true, hero: false })));
         vb.append(row);
         coverageScatter(vb, rows);
-      } else vb.append(kpiRow(VER_TILES));
+      }
       vb.append(tableFrom(rows, [
         { label: 'Window', key: 'window_from',
           /* Weeks are tagged, because a week window sits INSIDE a month
              window: a reader seeing two rows for overlapping ranges and no
              mark would read them as two independent checks and add them. */
           render: (r) => `${dateStr(r.window_from)} → ${dateStr(r.window_to)}`
-            + (r.kind === 'week' ? (ak ? ` ${pill('week')}` : ' <span class="tag dim">week</span>') : '') },
+            + (r.kind === 'week' ? (` ${pill('week')}`) : '') },
         { label: 'Fleet', key: 'fleet_id', render: (r) => esc(sourceLabel(r.fleet_id)) },
         { label: 'Uber says', key: 'uber_rows', num: true, render: (r) => fmt(r.uber_rows) },
         { label: 'We hold', key: 'our_rows', num: true, render: (r) => fmt(r.our_rows) },
@@ -307,7 +306,7 @@ export async function renderCoverage(root) {
     }
   }
 
-  if (ak) coverageOursOnly(root, (ver && ver.windows) || []);
+  coverageOursOnly(root, (ver && ver.windows) || []);
   /* ── the hole that is not a collection failure ──────────────────────────
      Everything else on this page is a gap somebody can close by re-running a
      collector. This one nobody can: Uber's earnings API serves roughly the last
@@ -344,7 +343,7 @@ export async function renderCoverage(root) {
       + 'over a range that reaches into them is measuring a shorter period than it appears to.'));
     root.append(mp);
   }
-  if (ak) coverageDatasets(root, c, cov);
+  coverageDatasets(root, c, cov);
 
   /* ── the distinction that changes what you do about a hole ──────────────
      A gap in one source is a collection failure and the fix is to re-run the
@@ -406,7 +405,7 @@ export async function renderCoverage(root) {
         const d = seen.get(key);
         /* Today is unfinished: drawn hatched under the contract, so a short
            day still being collected is not read as a thin one. */
-        const cell = el('i', d ? (ak && key === dubaiDay() ? 'c today' : 'c') : 'c gap');
+        const cell = el('i', d ? (key === dubaiDay() ? 'c today' : 'c') : 'c gap');
         if (d) {
           // Intensity is against this source's OWN median: a tracker polling
           // 130 vehicles every five minutes and a daily report pull are not
@@ -444,15 +443,11 @@ export async function renderCoverage(root) {
         /* Under the contract each answer is an ink outline chip: it is the
            reason a day is absent, and absence is never a semantic hue
            (L5.9) — "a request inside it failed" included. */
-        { label: 'Was it asked for?', key: 'verdict', render: (g) => (ak ? pill({
+        { label: 'Was it asked for?', key: 'verdict', render: (g) => (pill({
           asked_and_empty: 'asked — provider returned nothing',
           window_failed: 'a request inside it failed',
           never_asked: 'not fully requested',
-        }[g.verdict] || 'unknown') : {
-          asked_and_empty: '<span class="tag ok">asked — provider returned nothing</span>',
-          window_failed: '<span class="tag bad">a request inside it failed</span>',
-          never_asked: '<span class="tag warn">not fully requested</span>',
-        }[g.verdict] || '<span class="tag dim">unknown</span>') },
+        }[g.verdict] || 'unknown')) },
         /* A partly-requested gap and an entirely unrequested one are both
            "not fully requested" — you cannot conclude anything from a hole
            with unasked days in it — but the difference is between "start the
@@ -474,7 +469,7 @@ export async function renderCoverage(root) {
         + 'not our bug — it is the date this source started reporting, and re-running the collector '
         + 'will not change it.');
       if (failedDays) lines.push(`${fmt(failedDays)} fall inside a window whose request FAILED. `
-        + 'Those are worth re-running, and the reason is on the Data sources page.');
+        + 'Those are worth re-running, and the reason is on the Collection health page.');
       if (neverDays) lines.push(`${countOf(neverDays, 'day has', 'days have')} no record of ever being `
         + 'requested — either the backfill has not reached them or it was cut short before it did.');
       if (lines.length) body.append(el('p', 'cap', lines.join(' ')));
@@ -511,7 +506,7 @@ export async function renderCoverage(root) {
   root.append(note('A gap is only counted between a source’s own first and last day. A source that '
     + 'started collecting in March is not missing January — it has no history there, which is a '
     + 'different statement and belongs in a different sentence.'));
-  if (ak) coverageAbsence(root, c, cov, ver);
+  coverageAbsence(root, c, cov, ver);
 }
 
 /* ── #coverage under the page contract ───────────────────────────────────── */

@@ -101,7 +101,7 @@ const blank = (raw) => raw
   check('a 12:40Z collector run is 16:40, not 08:40',
     ui.timeStr('2026-09-02T12:40:13.916Z') === '16:40', ui.timeStr('2026-09-02T12:40:13.916Z'));
   check('a 23:10Z analyst pass is on the NEXT Dubai day',
-    /Sep\s*2\b/.test(ui.dtStr('2026-09-01T23:10:13.470Z'))
+    /\b2 Sep\b/.test(ui.dtStr('2026-09-01T23:10:13.470Z'))
     && /03:10/.test(ui.dtStr('2026-09-01T23:10:13.470Z')),
     ui.dtStr('2026-09-01T23:10:13.470Z'));
   /* And every screen that shows a run/fix time must be able to reach them:

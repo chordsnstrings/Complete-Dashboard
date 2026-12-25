@@ -494,4 +494,8 @@ export const SCHEMA_FILES = [
      they settle, and the sms_outbox kind for a hand-in receipt (D5, off by
      default) (docs/WHERE-THE-MONEY-PLAN.md; FIX-STATUS WTM2). */
   'schema_v147.sql',
+  /* Each charging wallet's balance, first and last reading of the day: the
+     record "extra charging" needs from 1 January 2027 (COMPANY-SYSTEM-PLAN
+     section 5.3). */
+  'schema_v148.sql',
 ];

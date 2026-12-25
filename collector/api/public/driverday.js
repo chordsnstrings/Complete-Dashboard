@@ -12,8 +12,8 @@
    The gaps are computed here, once, from the jobs — the server deliberately
    returns fixes rather than per-gap rollups so the same arithmetic is not done
    in two places that can drift apart. */
-import { el, esc, note, panel, loading, fmt, empty, pill, money, dayStr, entity, sourceLabel,
-  tierLabel, verdict, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { el, esc, note, panel, loading, fmt, empty, pill, money, dayStr, sourceLabel,
+  tierLabel, verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { hbars } from './charts.js';
 import { api, href } from './data.js';
 import { dubaiDay } from './tz.js';
@@ -290,7 +290,7 @@ export async function renderDriverDay(root, id, day) {
     drawBand(root, { d, trips, online, status, mv, wh });
     await renderMovement(root, { d, status, trips, wh });
     overnightPanel(root, { day, trips, mv, wh });
-    if (contract()) { dayAreas(root, fixes, wh); dayAbsence(root, { trips, fixes, day, mv, wh }); }
+    dayAreas(root, fixes, wh); dayAbsence(root, { trips, fixes, day, mv, wh });
     unbookedP.then((res) => unbookedOnDay(root, { res, day, list: null }));
     return;
   }
@@ -325,8 +325,7 @@ export async function renderDriverDay(root, id, day) {
      the driver's own calendar month, one extra request; the timeline and
      every job and gap kept, restyled only (the review's correction); where
      the tracker saw the car, by area; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, dayStr(`${day}T12:00:00`)) : null;
+  const AKB = glanceBand(root, dayStr(`${day}T12:00:00`));
   /* ── the verdict ───────────────────────────────────────────────────────── */
   {
     /* A figure that cannot be measured renders ABSENT WITH ITS REASON — never
@@ -337,7 +336,7 @@ export async function renderDriverDay(root, id, day) {
     const claim = share.basis === 'online'
       ? `${dur(onJob)} carrying someone, ${dur(share.idleMin)} online and waiting`
       : `${dur(onJob)} carrying someone across ${trips.length} ${trips.length === 1 ? 'job' : 'jobs'}`;
-    verdict(ak ? AKB.vHost : root, {
+    verdict(AKB.vHost, {
       claim,
       figure: refused ? '—'
         : share.basis === 'online' ? `${share.pct}%` : `${Math.round((onJob / span) * 100)}%`,
@@ -358,7 +357,7 @@ export async function renderDriverDay(root, id, day) {
     });
   }
 
-  if (ak) dayGlance(AKB, { id, day, trips, onJob, share, medianGap, km });
+  dayGlance(AKB, { id, day, trips, onJob, share, medianGap, km });
   /* ── the day as one band, then where the car went ─────────────────────── */
   drawBand(root, { d, trips, online, status, mv, wh });
   await renderMovement(root, { d, status, trips, wh });
@@ -508,7 +507,7 @@ export async function renderDriverDay(root, id, day) {
     list.append(item);
   }
   listP.body.append(list);
-  if (ak) { dayAreas(root, fixes, wh); dayAbsence(root, { trips, fixes, day, mv, wh }); }
+  dayAreas(root, fixes, wh); dayAbsence(root, { trips, fixes, day, mv, wh });
   unbookedP.then((res) => unbookedOnDay(root, { res, day, list }));
 }
 
@@ -864,13 +863,12 @@ function quietDay(root, { d, day, status, online, mv, wh = {} }) {
   /* A distance needs positions: a car on record whose tracker sent nothing
      has no distance, not a distance of nought (review, 2026-10-13). */
   const measured = !mv.absent && (t.fixes || 0) >= 2;
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, dayStr(`${day}T12:00:00`)) : null;
+  const AKB = glanceBand(root, dayStr(`${day}T12:00:00`));
   const onlineMin = liveMin || logMin;
   const claim = wh.trips
     ? 'Bookings are not shown to your role'
     : d.today ? 'No booking from today has reached us yet' : 'No booking on this day';
-  verdict(ak ? AKB.vHost : root, {
+  verdict(AKB.vHost, {
     claim: onlineMin ? `${claim} — ${dur(onlineMin)} online` : claim,
     figure: onlineMin ? dur(onlineMin) : '—',
     unit: liveMin ? 'online per Uber’s live feed' : logMin ? 'online per Uber’s log-in record' : 'no online record',
@@ -894,25 +892,23 @@ function quietDay(root, { d, day, status, online, mv, wh = {} }) {
           : `Uber’s log-in record holds ${dur(logMin)} for the day`) : null,
     ].filter(Boolean).join('. ') + '.',
   });
-  if (ak) {
-    const carNa = wh.veh ? withheldSentence('VEH')
-      : wh.predates ? 'this answer predates the car’s movement record — reload'
-        : mv.absent || 'no car is on record as his';
-    glance(AKB.tilesHost, bandTiles([
-      { label: 'Online', value: onlineMin ? dur(onlineMin) : null, hero: true,
-        na: onlineMin ? null : 'Uber has no online record for this day',
-        sub: liveMin ? 'Uber’s live feed' : 'Uber’s log-in record' },
-      { label: 'On a trip', value: onTrip ? dur(onTrip) : null,
-        na: onTrip ? null : (status.length ? 'no trip on Uber’s live feed' : 'Uber’s live feed has nothing for this day'),
-        sub: 'Uber’s live feed — ahead of the bookings' },
-      windows.length && measured && !wh.veh
-        ? { label: 'The car moved', value: `${fmt(t.km, 1)} km`, sub: `${windows.map((w) => w.plate).filter(Boolean).join(', ')} · tracker` }
-        : { label: 'The car moved', na: carNa },
-      !wh.veh && measured && t.seat_reported
-        ? { label: 'With a passenger', value: `${fmt(t.km_with_passenger, 1)} km`, sub: `${dur(t.with_passenger_min)} by the tracker’s seat reading` }
-        : { label: 'With a passenger', na: wh.veh || !measured ? carNa : 'this car’s tracker sends no seat reading' },
-    ]).tiles);
-  }
+  const carNa = wh.veh ? withheldSentence('VEH')
+    : wh.predates ? 'this answer predates the car’s movement record — reload'
+      : mv.absent || 'no car is on record as his';
+  glance(AKB.tilesHost, bandTiles([
+    { label: 'Online', value: onlineMin ? dur(onlineMin) : null, hero: true,
+      na: onlineMin ? null : 'Uber has no online record for this day',
+      sub: liveMin ? 'Uber’s live feed' : 'Uber’s log-in record' },
+    { label: 'On a trip', value: onTrip ? dur(onTrip) : null,
+      na: onTrip ? null : (status.length ? 'no trip on Uber’s live feed' : 'Uber’s live feed has nothing for this day'),
+      sub: 'Uber’s live feed — ahead of the bookings' },
+    windows.length && measured && !wh.veh
+      ? { label: 'The car moved', value: `${fmt(t.km, 1)} km`, sub: `${windows.map((w) => w.plate).filter(Boolean).join(', ')} · tracker` }
+      : { label: 'The car moved', na: carNa },
+    !wh.veh && measured && t.seat_reported
+      ? { label: 'With a passenger', value: `${fmt(t.km_with_passenger, 1)} km`, sub: `${dur(t.with_passenger_min)} by the tracker’s seat reading` }
+      : { label: 'With a passenger', na: wh.veh || !measured ? carNa : 'this car’s tracker sends no seat reading' },
+  ]).tiles);
 }
 
 /* A channel's colour at one state of its ramp, with the old skin's identity

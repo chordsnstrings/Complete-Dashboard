@@ -26,17 +26,17 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 const src = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
 
 /* ── what the file declares ──────────────────────────────────────────────── */
-const SECTIONS = [...src.matchAll(/\{ id: '([A-Z][a-z]+)', ic: '[^']*', to: '([a-z-]+)' \}/g)]
+const SECTIONS = [...src.matchAll(/\{ id: '([A-Z][a-z -]+)', ic: '[^']*', to: '([a-z-]+)' \}/g)]
   .map((m) => ({ id: m[1], to: m[2] }));
 const VIEWS = [...src.matchAll(
-  /\{ id: '([a-z-]+)', label: '([^']*)', ic: '[^']*', sec: '([A-Z][a-z]+)'(?:, sub: '([^']*)')?/g)]
-  .map((m) => ({ id: m[1], label: m[2], sec: m[3], sub: m[4] || null }));
+  /\{ id: '([a-z-]+)', label: '([^']*)', ic: '[^']*', sec: '([A-Z][a-z -]+)'(?:, grp: '([^']*)')?(?:, twin: '([^']*)')?(?:,\s*sub: '([^']*)')?/g)]
+  .map((m) => ({ id: m[1], label: m[2], sec: m[3], grp: m[4] || null, twin: m[5] || null, sub: m[6] || null }));
 /* Every V.<name> handler, which is the real list of addresses the router can
    reach — VIEWS is only the ones that also want a rail row. */
 const HANDLERS = [...new Set([...src.matchAll(/^V\.([a-zA-Z]+) = /gm)].map((m) => m[1]))];
 const drillBlock = src.match(/const DRILL_SECTION = \{([\s\S]*?)\};/);
 const DRILL = drillBlock
-  ? Object.fromEntries([...drillBlock[1].matchAll(/([a-z]+): '([A-Z][a-z]+)'/g)].map((m) => [m[1], m[2]]))
+  ? Object.fromEntries([...drillBlock[1].matchAll(/'?([a-z-]+)'?: '([A-Z][a-z -]+)'/g)].map((m) => [m[1], m[2]]))
   : {};
 
 /* A RANGE, not a literal count — and the range is the invariant, which the
@@ -87,7 +87,7 @@ console.log('\nand every address the router can reach lights something');
 /* Settings, Your account, Access, Approvals and the fleet names sit OUTSIDE
    the rail's sections: they are reached from the masthead (the account box,
    the settings cog), belong to no section, and highlight none. */
-const IGNORE = new Set(['notfound', 'settings', 'account', 'access', 'approvals', 'fleet-names']);
+const IGNORE = new Set(['notfound', 'account', 'fleetnames']);
 const orphans = HANDLERS.filter((h) => !IGNORE.has(h)
   && !VIEWS.some((v) => v.id === h) && !DRILL[h]);
 check('no V handler is missing from both VIEWS and DRILL_SECTION',
@@ -98,12 +98,59 @@ const badDrill = Object.entries(DRILL).filter(([, sec]) => !names.has(sec));
 check('and every drill-down points at a section that exists',
   badDrill.length === 0, JSON.stringify(badDrill));
 
-console.log('\nSettings left the rail rather than being a group of one');
-check('it is not in any section', !VIEWS.some((v) => v.id === 'settings'),
-  JSON.stringify(VIEWS.filter((v) => v.id === 'settings')));
-const html = readFileSync(new URL('../api/public/index.html', import.meta.url), 'utf8');
-check('…and is reachable from the footer instead',
-  /id="settingsLink"[^>]*href="#settings"/.test(html));
+/* THE MENU THE OPERATOR APPROVED, 2026-12-25 (docs/MASTER-PLAN.md section 4),
+   held page by page: what is in each section and in what order. A page added
+   by a later stage is added here in the same commit. REVERSION: move any page
+   to another section, or rename one, and this names it. */
+console.log('\nthe approved menu');
+const MENU = {
+  Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
+  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Money in and out',
+    'Where the money is', 'How riders pay', 'Hotels and companies', 'Advance limit',
+    'Settlements received', 'Payout check', 'Provider statements', 'Audit trail'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Opening cash balances', 'Import a sheet'],
+  Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
+    'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
+  Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Papers due', 'Driving safety', 'Tracker data'],
+  'Unauthorized trips': ['Unauthorized trips', 'Full list'],
+  Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
+    'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
+  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
+};
+check('the eight sections, in order', JSON.stringify(SECTIONS.map((s) => s.id)) === JSON.stringify(Object.keys(MENU)), JSON.stringify(SECTIONS.map((s) => s.id)));
+for (const [sec, want] of Object.entries(MENU)) {
+  const got = VIEWS.filter((v) => v.sec === sec).map((v) => v.label);
+  check(`${sec}: its pages, in order`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+}
+check('Finance keeps its three groups together', JSON.stringify([...new Set(VIEWS.filter((v) => v.sec === 'Finance').map((v) => v.grp))])
+  === JSON.stringify(['Statements', 'Cash and balances', 'Checks']));
+check('cash held by drivers and what hotels owe have places of their own',
+  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers' \}, \{ param: 'receivables', label: 'Hotels owed' \}\]/.test(src));
+const twins = VIEWS.filter((v) => v.twin);
+check('three pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
+  === JSON.stringify([['insights', 'playbook'], ['map', 'live'], ['same-person', 'identity']])
+  && twins.every((v) => VIEWS.find((x) => x.id === v.twin)?.sec === v.sec), JSON.stringify(twins.map((v) => [v.id, v.twin])));
+check('no two pages share a name', new Set(VIEWS.map((v) => v.label)).size === VIEWS.length);
+
+/* A page is called by one name everywhere. The names it had before are still
+   in comments, which record history; on screen, in the Excel files and in the
+   agent's answers they send a reader to a page that is not in the menu. */
+console.log('\nno sentence sends a reader to a page by a name it no longer has');
+{
+  const RETIRED = ['To-do list', 'Money per car and driver', 'Money by platform', 'Corporate & hotels', 'Bring a sheet in', 'Starting balances',
+    'The lending line', 'What landed, and when', 'Payouts to the bank', 'Bank reconciliation', 'Cash and unpaid', 'Why trips changed', 'Rota gaps',
+    'Better or worse', 'One person, two records', 'Map & replay', 'All unauthorized trips', 'Data sources', 'What each API offers', 'Collection gaps',
+    'Money → ', 'People → ', 'Work → ', 'Sources → ', 'Set up → '];
+  /* Comments out, strings left: block comments, then line comments that are
+     not inside a URL. */
+  const bare = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+  const hits = [];
+  for (const dir of ['../api/public/', '../api/public/m/', '../api/', '../src/']) for (const f of readdirSync(new URL(dir, import.meta.url)).filter((x) => x.endsWith('.js') && x !== 'identity_map.js')) {
+    const t = bare(readFileSync(new URL(dir + f, import.meta.url), 'utf8'));
+    for (const r of RETIRED) if (t.includes(r)) hits.push(`${dir.replace('../', '')}${f}: ${r}`);
+  }
+  check('every page is named as the menu names it', hits.length === 0, hits.join(' · '));
+}
 
 /* ── the shell says the page's name; the page must not say it again ─────────
    The rail's own register already prints each view's label as the <h1> and its

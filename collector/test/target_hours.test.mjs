@@ -267,12 +267,12 @@ check('the hour now is in ink and marked, with what the rest of it must bring; t
 check('the summary leads with the day so far: ▼ 9 trips behind, and what is left', /<b class="tg-under">▼ 9 trips behind<\/b>/.test(ph)
   && /Left for today: 29 trips\./.test(ph), ph.slice(0, 300));
 const rh = hoursHtml(R, h, { isMoney: true });
-check('today\'s revenue is marked ≈, and the basis says it is the live strip\'s estimate', /≈ AED 3,550\.00 done/.test(rh)
+check('today\'s revenue is marked (est.), and the basis says it is the live strip\'s estimate', /AED 3,550\.00 \(est\.\) done/.test(rh)
   && /the live strip’s estimate/.test(rh), rh.slice(0, 260));
 const th = todayHtml(h);
 check('today: the target, done, left, right now and this hour — "more by 20:00", what the rest of the hour must bring',
   (th.match(/class="tg-cell[ "]/g) || []).length === 5 && /AED 5,000\.00/.test(th) && /AED 1,450\.00 more by 20:00|AED 0\.00 more by 20:00/.test(th)
-  && /class="tg-cell tg-under"><span class="tg-l">Right now, 19:30<\/span><b class="tg-v">▼ ≈ AED 450\.00 behind<\/b>/.test(th), th.slice(0, 400));
+  && /class="tg-cell tg-under"><span class="tg-l">Right now, 19:30<\/span><b class="tg-v">▼ AED 450\.00 \(est\.\) behind<\/b>/.test(th), th.slice(0, 400));
 check('no target: the revenue panel says why, never a zero', /^<p class="tg-absent">No target is set for October 2026/.test(hoursHtml(bare.revenue, bare, { isMoney: true })));
 const mf = monthFiguresHtml(m);
 check('the month in figures: what every day left must bring, the average day, where the month lands, and each fleet',
@@ -286,9 +286,9 @@ check('the month in figures: what every day left must bring, the average day, wh
    money_precise caught the hand-rounded string on 2026-10-27 (FIX-STATUS
    DRVH6). */
 const rr = Object.fromEntries(rowsOf(rh).map((r) => [r.h, r]));
-check('revenue: Drivers and Per driver columns, today beside the usual — 10 usually 10, ≈ AED 150.00 usually AED 150.00',
-  /<th scope="col">Drivers<\/th><th scope="col">Per driver<\/th>/.test(rh)
-  && /<td>10 <span class="hp-dim">usually 10<\/span><\/td><td>≈ AED 150\.00 <span class="hp-dim">usually AED 150\.00<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
+check('revenue: Drivers and Per driver columns, today beside the usual — 10 usually 10, AED 150.00 under a column headed (est.), usually AED 150.00',
+  /<th scope="col">Drivers<\/th><th scope="col">Per driver \(est\.\)<\/th><th scope="col">Fares pending<\/th>/.test(rh)
+  && /<td>10 <span class="hp-dim">usually 10<\/span><\/td><td>AED 150\.00 <span class="hp-dim">usually AED 150\.00<\/span><\/td><td><span class="hp-dim">—<\/span><\/td><td class="hp-st">/.test(rr['08:00'].html), rr['08:00'].html);
 check('…an hour to come has only the usual, and an hour nobody works is a dash, not AED 0',
   /<td><span class="hp-dim">usually 10<\/span><\/td><td><span class="hp-dim">usually AED 100\.00<\/span><\/td>/.test(rr['22:00'].html)
   && /<td><span class="hp-dim">—<\/span><\/td><td><span class="hp-dim">—<\/span><\/td>/.test(rr['12:00'].html), rr['22:00'].html + ' | ' + rr['12:00'].html);
@@ -296,7 +296,7 @@ check('the chart names its two rows and prints the usual under each hour worked 
   /class="hc hc-ppl"/.test(rh) && />drivers<\/text>/.test(rh) && />AED each<\/text>/.test(rh)
   && /<text class="hc-p" x="[\d.]+" y="[\d.]+" text-anchor="middle">250\.00<\/text>/.test(rh), (rh.match(/<text class="hc-p"[^>]*>[^<]*<\/text>/g) || []).slice(0, 4).join(''));
 check('the summary says who is at work this hour, and that a usual day has nobody in it',
-  /At work in it so far: 1 driver, ≈ AED 50\.00 each; a usual day has nobody at work in it\./.test(rh), rh.slice(0, 700));
+  /At work in it so far: 1 driver, AED 50\.00 \(est\.\) each; a usual day has nobody at work in it\./.test(rh), rh.slice(0, 700));
 check('the trips panel carries none of it', !/Per driver|hc-ppl|At work in it/.test(ph));
 check('nothing undefined, NaN or null anywhere on the page', ![ph, rh, th, mf].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 check('read by the clock, the basis says why', /fewer than the 7 needed, so the day is read by the clock/.test(ph), ph.slice(-500));
@@ -382,7 +382,7 @@ check('the page: the hour just gone reads "on pace so far … still arriving", n
   && /class="hc-h hc-arriving"/.test(lh), lr['18:00'].html);
 const lt = todayHtml(lag);
 check('today: right now is 550 ahead, against what the usual day had reported by 19:00',
-  /Right now, 19:00<\/span><b class="tg-v">▲ ≈ AED 550\.00 ahead<\/b>/.test(lt) && /the usual day had AED 3,000\.00 reported by now/.test(lt), lt.slice(0, 600));
+  /Right now, 19:00<\/span><b class="tg-v">▲ AED 550\.00 \(est\.\) ahead<\/b>/.test(lt) && /today’s target pace is AED 3,000\.00 by now/.test(lt), lt.slice(0, 600));
 check('nothing undefined, NaN or null on the lagged page', ![lh, lt].some((x) => /undefined|NaN|\bnull\b|\[object Object\]/.test(x)));
 await q(`DELETE FROM collection_run`);
 
@@ -432,8 +432,8 @@ check('an hour with a fare not in yet: its drivers, no figure each, and how many
   && at(op, 8).per_driver === 150 && at(op, 8).fares_pending === 0 && at(op, 20).fares_pending === null,
   j([at(op, 18).drivers, at(op, 18).per_driver, at(op, 18).fares_pending, at(op, 8).per_driver, at(op, 20).fares_pending]));
 const oh = Object.fromEntries(rowsOf(hoursHtml(op, openH, { isMoney: true })).map((r) => [r.h, r]));
-check('…and the page says "1 fare not in yet" in its place, beside the usual',
-  /<td><span class="hp-dim">1 fare not in yet<\/span> <span class="hp-dim">usually AED 250\.00<\/span><\/td>/.test(oh['18:00'].html), oh['18:00'].html);
+check('…and the page counts it under Fares pending, with no figure per driver beside the usual',
+  /<td><span class="hp-dim">—<\/span> <span class="hp-dim">usually AED 250\.00<\/span><\/td><td>1<\/td>/.test(oh['18:00'].html), oh['18:00'].html);
 await q(`DELETE FROM trip WHERE external_id = 'p4'`);
 
 console.log(`\n${pass} passed, ${fail} failed`);

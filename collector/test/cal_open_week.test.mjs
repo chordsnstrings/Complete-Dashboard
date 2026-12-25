@@ -304,9 +304,11 @@ check('the running week is driver_day\u2019s own trip money (255), not trips + d
   JSON.stringify({ m: CP.now?.money, d: CP.now?.open_week_delta, t: CP.now?.open_week_trip_days }));
 check('…against the three closed days before it at 75 (225): +13.3%, not a doubling',
   near(CP.before?.money, 225) && CP.change_pct?.money === 13.3, `${CP.before?.money} → ${CP.change_pct?.money}%`);
-const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
-check('…and the Overview caption says which basis the change is on for those days',
-  /cmp\.now\?\.open_week_trip_days \|\| cmp\.before\?\.open_week_trip_days/.test(appSrc));
+/* The Overview has no money tile with a change on this basis any more
+   (2026-12-25): Net Revenue there is the Income Statement's, uncompared, and
+   the changes it prints are bookings and fares. So it has no basis to name. */
+const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
+check('…and the Overview prints no change on that money', !/dl\('money'\)|change_pct\??\.money/.test(ovSrc));
 
 /* ── the arithmetic, without a database ─────────────────────────────────── */
 console.log('the fill module');

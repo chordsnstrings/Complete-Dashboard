@@ -17,8 +17,8 @@
    under the table, from the API, and only when such a cancellation is actually
    in the window — a caveat about data nobody is looking at teaches people to
    skip caveats. */
-import { el, esc, panel, loading, note, kpiRow, tableFrom, pill, fmt, entity,
-  dialable, sourceLabel, sourceToken, pct, countOf, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, note, tableFrom, pill, fmt, entity,
+  dialable, sourceLabel, sourceToken, pct, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { hbars, barChart, donut } from './charts.js';
 /* q(), NOT api() + filterQuery(). filterQuery builds the query string for a
    LINK — it deliberately omits the window on views that hide the range
@@ -67,7 +67,7 @@ const droppedDetail = (r) => {
    were shown, which is what an em-dash here would let a reader conclude about
    a named person. */
 const declinedCell = (r) => {
-  if (r.declined && contract()) {
+  if (r.declined) {
     return `<span title="${esc('Offered and either declined or left unanswered. Bolt broadcasts an offer '
       + 'to several drivers at once, so one ride can be declined by several people, '
       + 'and nobody was left waiting by it.')}"${r.declined >= 20 ? ' style="font-weight:600"' : ''}>${fmt(r.declined)}</span>`;
@@ -103,7 +103,7 @@ export async function renderCancellations(root) {
      both fleets whatever the chips say — and a line narrowed by them would
      disagree with its own figure. docs/COVERAGE.md records the route's
      defect; when the route honours the chips this becomes q(). */
-  const histP = contract() ? qAll('/api/history', { page: 'cancellations' }).catch(historyFailed) : null;
+  const histP = qAll('/api/history', { page: 'cancellations' }).catch(historyFailed);
   let d;
   try {
     d = await q('/api/cancellations');
@@ -124,7 +124,6 @@ export async function renderCancellations(root) {
      † band holding the API's unattributed sentence, the offers note and the
      ratings, text unchanged. Counts lose their red/amber pill fills — a count
      is not a direction — and carry weight at the old thresholds instead. */
-  const ak = contract();
   const rows0 = d.rows || [];
   const CANC_TILES = [
     { label: 'Cancellations', value: fmt(t.cancelled), sub: 'in this window' },
@@ -145,7 +144,7 @@ export async function renderCancellations(root) {
     { label: 'Nobody said who', value: fmt(t.unattributed || 0),
       sub: t.unattributed ? 'the channel does not report it' : 'every channel named the actor' },
   ];
-  if (ak) {
+  {
     const hist = histP ? await histP : null;
     const AKB = glanceBand(root, windowLabel());
     const bk = rows0.reduce((a, r) => a + (Number(r.bookings) || 0), 0);
@@ -158,7 +157,7 @@ export async function renderCancellations(root) {
           ...(bk ? { sub: `${pct((Number(t.cancelled) / bk) * 100, 1)} of the ${fmt(bk)} bookings these ${countOf(rows0.length, 'driver')} took` } : {}) }
         : x))).tiles);
     cancHero(root, d, t, rows0);
-  } else root.append(kpiRow(CANC_TILES));
+  }
 
   const p = panel('Cancellations by driver',
     'Ordered by the jobs somebody was left waiting for. Every column sorts.');
@@ -243,7 +242,7 @@ export async function renderCancellations(root) {
        then ended it, and somebody was waiting for it. */
     { label: 'Dropped a job', key: 'dropped', num: true,
       absent: 'A blank here is a driver who ended no job they had already accepted.',
-      render: (r) => (r.dropped && ak
+      render: (r) => (r.dropped
         ? `<span title="${esc(droppedDetail(r) || '')}"${r.dropped >= 5 ? ' style="font-weight:600"' : ''}>${fmt(r.dropped)}</span>`
         : r.dropped
         ? pill(fmt(r.dropped), r.dropped >= 5 ? 'err' : 'warn', droppedDetail(r) || undefined)
@@ -275,7 +274,6 @@ export async function renderCancellations(root) {
        up at all. */
   ], { sortable: true, defaultSort: { key: 'dropped', dir: 'desc' } }));
 
-  if (d.unattributed_why && !ak) p.body.append(note(d.unattributed_why));
   /* Printed WHENEVER the offers column has anything in it, because the column
      is the part of this page most easily misread: the two numbers beside each
      other invite a reader to add them, and they do not add to anything an
@@ -291,23 +289,10 @@ export async function renderCancellations(root) {
       + 'waiting, while abandoning a job that was accepted does. Added together they rank '
       + 'a driver by which app they are on.';
   })() : null;
-  if (t.declined && !ak) {
-    const ch = (d.offer_channels || []).map(sourceLabel).join(' and ') || 'no channel';
-    p.body.append(note(
-      `${fmt(t.declined)} of these are offers a driver declined or left unanswered, and `
-      + `${ch} is the only channel that files them — `
-      + `${fmt(d.offer_channel_drivers)} of the ${fmt(rows.length)} drivers here worked it in `
-      + 'this window. They are shown apart from dropped jobs rather than added to them: '
-      + 'an offer is broadcast to several drivers at once and refusing one leaves nobody '
-      + 'waiting, while abandoning a job that was accepted does. Added together they rank '
-      + 'a driver by which app they are on.'));
-  }
   root.append(p.panel);
-  if (ak) {
-    cancByRank(root, rows);
-    cancByGroup(root, rows);
-    cancAbsence(root, d, rows, offersNote);
-  }
+  cancByRank(root, rows);
+  cancByGroup(root, rows);
+  cancAbsence(root, d, rows, offersNote);
 }
 
 /* ── cancellations under the page contract ───────────────────────────────── */

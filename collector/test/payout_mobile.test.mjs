@@ -242,7 +242,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
      and this screen is the wire that reached the company's bank. */
   const t = titleFor('payouts');
   check('…and it is named for the reader, not for the router',
-    t.title === 'To the bank' && !/bigger screen/.test(t.sub), JSON.stringify(t));
+    t.title === 'Settlements received' && !/bigger screen/.test(t.sub), JSON.stringify(t));
 
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
   const p = await ctx.newPage();

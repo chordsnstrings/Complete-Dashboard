@@ -95,10 +95,10 @@ console.log('\n§1 the links');
      the wait returns the text it matched, and the check reads that. */
   const matched = await page.waitForFunction(() => {
     const t = document.querySelector('#view')?.innerText || '';
-    return (/addressed as/.test(t) || (/19 Sept/i.test(t) && /Where the car went/i.test(t))) ? t : false;
+    return (/addressed as/.test(t) || (/19 Sep\b/i.test(t) && /Where the car went/i.test(t))) ? t : false;
   }, null, { timeout: 60000 }).catch(() => null);
   const after = matched ? await matched.jsonValue() : await page.evaluate(() => (document.querySelector('#view')?.innerText || ''));
-  check('…and following one opens that day, not the "addressed as" note', !/addressed as/.test(after) && /19 Sept/i.test(after) && /Where the car went/i.test(after), after.slice(0, 200));
+  check('…and following one opens that day, not the "addressed as" note', !/addressed as/.test(after) && /19 Sep\b/i.test(after) && /Where the car went/i.test(after), after.slice(0, 200));
   await ctx.close();
 }
 {

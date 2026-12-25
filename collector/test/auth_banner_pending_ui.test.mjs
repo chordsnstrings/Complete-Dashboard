@@ -113,7 +113,7 @@ console.log('\nbeside a credential that really is refused');
   await page.waitForSelector('#authBanner.stopped', { timeout: 15000 });
   const b = await banner(page);
   check('the banner stays red for the refusal', /\bstopped\b/.test(b.cls), b.cls);
-  check('…leads with the refusal, not the pending one', /stopped working/.test(b.head), b.head);
+  check('…leads with the refusal, not the pending one', /^Uber \(Egari\): no data since /.test(b.head), b.head);
   check('…lists the refused credential first and the pending one after it',
     b.items.length === 2 && /UBER_WEB_COOKIE_EGARI/.test(b.items[0]) && /FMS_PASSWORD/.test(b.items[1]),
     b.items.join(' | '));

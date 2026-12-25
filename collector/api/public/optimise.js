@@ -24,8 +24,8 @@
    The AI layer proposes the reading; the numbers stay the numbers. Nothing on
    this page is generated — the sentences are composed from the same figures
    the tables show, so a reader can check any claim against the row under it. */
-import { el, esc, panel, loading, tableFrom, kpiRow, note, verdict, pill, plural, countOf,
-  sourceLine, sourceLabel, money, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, verdict, plural, countOf,
+  sourceLine, sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, heatmap, hbars, scatter } from './charts.js';
 import { q, href, windowLabel, state } from './data.js';
 
@@ -93,8 +93,7 @@ export async function renderOptimise(root) {
      table; where cars arrive and no job starts (the surplus the endpoint has
      sent and nothing drew); the waiting against the handovers; a † band. The
      charger warning becomes a caption — it is a basis, not a defect. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
+  const AKB = glanceBand(root, windowLabel());
 
   /* A cell of /api/supply/balance is PER OCCURRENCE of its weekday — that is
      what makes a Tuesday comparable to a Thursday in a 30-day window that
@@ -175,7 +174,7 @@ export async function renderOptimise(root) {
         + 'this view covers) on hours already being paid for — no extra driver, no extra car.'
       : null,
   };
-  verdict(ak ? AKB.vHost : root, optVerdict);
+  verdict(AKB.vHost, optVerdict);
 
   const OPT_TILES = [
     { label: 'Idle, between jobs', value: `${fmt(opt.idle_h_between_jobs)} h`,
@@ -196,18 +195,16 @@ export async function renderOptimise(root) {
     { label: 'The gap to itself', value: upside ? `+${fmt(Math.round(upside))}` : '—',
       sub: 'trips a month at the fleet median' },
   ];
-  if (ak) {
-    glance(AKB.tilesHost, bandTiles([...OPT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x)),
-      opt.placed_bookings ? { label: 'Bookings where no car waited', value: `${opt.empty_arrival_pct}%`,
-        sub: `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} placeable bookings began where no car had finished in the hour before — a floor` }
-        : { label: 'Bookings where no car waited', na: 'no booking in this window can be placed in an area' },
-    ], { figure: optVerdict.figure, reasons: {
-      'Of that, where a charger is': 'no charging site is named in this window\u2019s areas',
-      'Best hour of the week': 'no weekday-hour carries enough online time to rank',
-      'Worst with real supply': 'no weekday-hour has twenty online hours behind it',
-      'The gap to itself': 'no hour sits below the fleet\u2019s own median',
-    } }).tiles);
-  } else root.append(kpiRow(OPT_TILES));
+  glance(AKB.tilesHost, bandTiles([...OPT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x)),
+    opt.placed_bookings ? { label: 'Bookings where no car waited', value: `${opt.empty_arrival_pct}%`,
+      sub: `${fmt(opt.empty_arrivals)} of ${fmt(opt.placed_bookings)} placeable bookings began where no car had finished in the hour before — a floor` }
+      : { label: 'Bookings where no car waited', na: 'no booking in this window can be placed in an area' },
+  ], { figure: optVerdict.figure, reasons: {
+    'Of that, where a charger is': 'no charging site is named in this window\u2019s areas',
+    'Best hour of the week': 'no weekday-hour carries enough online time to rank',
+    'Worst with real supply': 'no weekday-hour has twenty online hours behind it',
+    'The gap to itself': 'no hour sits below the fleet\u2019s own median',
+  } }).tiles);
 
   /* When to be out. The heatmap the rota is written against — jobs won per
      online hour, so a cell is a RATE and a thin Tuesday does not out-rank a
@@ -245,7 +242,7 @@ export async function renderOptimise(root) {
      without knowing a charger stands in two of them would move the cars away
      from the only place this largely-electric fleet can refuel. */
   if ((opt.charging_sites || []).length) {
-    const noteOrCap = ak ? (txt) => el('p', 'cap', esc(txt)) : (txt, cls) => note(txt, cls);
+    const noteOrCap = (txt) => el('p', 'cap', esc(txt));
     const alias = (opt.charging_aliases || [])
       .map((a) => `${a.site} is written ${a.written.map((n) => `“${n}”`).join(' and ')}`)
       .join('; ');
@@ -291,7 +288,7 @@ export async function renderOptimise(root) {
   } else empty(w.body, 'No vehicle completed two bookings in this window.');
 
   /* The area arithmetic, second, with its flaw stated before the table. */
-  if (ak) optimiseMiddle(root, opt);
+  optimiseMiddle(root, opt);
   const m = panel('Jobs that started where no car was waiting',
     'Bookings beginning in an area, against cars that finished a trip there in the hour before.');
   root.append(m.panel);
@@ -329,7 +326,7 @@ export async function renderOptimise(root) {
         : '')));
   } else empty(m.body, 'No area produced enough bookings to rank.');
 
-  if (ak) optimiseAfter(root, opt);
+  optimiseAfter(root, opt);
   root.append(el('p', 'cap', optimiseFoot(opt, bal, state.platform)));
   /* Which feeds these numbers came from. An audit of production found this
      page naming no source at all — and on a fleet that is 93% one channel,
@@ -340,7 +337,7 @@ export async function renderOptimise(root) {
       + 'bookings, so a channel that reports no trips contributes no waits either',
   });
   if (src) root.append(src);
-  if (ak) pageFoot({ colophon: [windowLabel(), `${fmt(opt.slots_seen || 0)} place-hours`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(opt.slots_seen || 0)} place-hours`] }, root);
 }
 
 /* ── #optimise under the page contract ─────────────────────────────────────

@@ -7,11 +7,10 @@
    THAT — by its number, never by re-sending rows a second time. The preparer
    can withdraw it; a committer can decline it, saying why. */
 import { getJson, post, who, closedBlock } from './access.js';
-import { esc, el, panel, contract, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { dtStr, esc, el, panel, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
-import { TZ } from './tz.js';
 
-const when = (v) => (v ? new Date(v).toLocaleString('en-GB', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const when = (v) => (v ? dtStr(v) : '—');
 
 function detail(p) {
   const b = p.payload || {};
@@ -44,20 +43,8 @@ export async function approvalsPage(root) {
     }
     const open = data.proposals.filter((p) => p.status === 'open');
     const done = data.proposals.filter((p) => p.status !== 'open');
-    const ak = contract();
     let list, doneBox;
-    if (ak) ({ list, doneBox } = contractFrame(host, open, done));
-    else {
-      host.innerHTML = `
-      <p class="ap-lede">Changes one person prepared that a second person must commit. What is committed is exactly what was stored when it was prepared.</p>
-      <h3>Waiting (${open.length})</h3>
-      ${open.length ? '' : '<p class="ac-msg">Nothing is waiting for a second person.</p>'}
-      <div class="ap-list"></div>
-      <h3>Decided in the last 30 days (${done.length})</h3>
-      <div class="ap-done"></div>`;
-      list = host.querySelector('.ap-list');
-      doneBox = host.querySelector('.ap-done');
-    }
+    ({ list, doneBox } = contractFrame(host, open, done));
     for (const p of open) {
       const card = document.createElement('section');
       card.className = 'ap-card';
@@ -93,16 +80,14 @@ export async function approvalsPage(root) {
     doneBox.innerHTML = done.length ? `<table class="ap-rows"><thead><tr><th>What</th><th>Prepared</th><th>Outcome</th><th>By</th></tr></thead><tbody>
       ${done.map((p) => `<tr><td>${esc(p.summary)}</td><td>${esc(when(p.prepared_at))}</td><td>${esc(p.status)}</td><td>${esc(p.decided_email || '—')}</td></tr>`).join('')}</tbody></table>`
       : '<p class="ac-msg">None.</p>';
-    if (ak) contractTail(host, data.proposals, open, done);
+    contractTail(host, data.proposals, open, done);
   };
   await draw();
   return { title: 'Approvals', sub: who.signedIn ? 'Changes waiting for a second person' : '' };
 }
 
 /* ── the page contract (HANDOFF §4.5) ─────────────────────────────────────
-   #approvals made no contract() call: under Arkiv it drew two bare <h3>s
-   carrying their counts in brackets, no 00 band, no †, no colophon. Under
-   the contract the counts lead as 00 (what is waiting the hero — the one
+   The counts lead as 00 (what is waiting the hero — the one
    question this page answers), the two lists become numbered sections
    (panel(); arkiv.css numbers them), and † says what the server does not
    send. Every figure is a count of what /api/access/proposals returned —

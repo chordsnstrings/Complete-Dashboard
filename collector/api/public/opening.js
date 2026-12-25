@@ -28,13 +28,11 @@
    ordinary thing — so each row carries its own date, pre-filled from the top
    and editable. Getting that wrong by a day silently moves which trips count
    as collected since. */
-import { el, esc, panel, note, loading, tableFrom, entity,
-  contract, glance, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
-import { api } from './data.js';
 import { ledgerBand, ceiling, ceilingWho, ceilingCol, monthBars, runningBars, exposureBars,
   firstReason, daysSince, booksRecorded } from './ledger_ak.js';
-import { submitEntry, SUPERVISORS, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
+import { submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
   personRef } from './deposit_core.js';
 import { dubaiDay } from './tz.js';
 
@@ -45,15 +43,14 @@ export async function renderOpening(root) {
   /* Under the page contract (plan §4 #opening) a 00 band of ONE row goes
      first, so the form still starts above the fold at 1440; the form and the
      grid are unchanged; the charts and the † band follow the grid. */
-  const ak = contract();
-  const AK = ak ? ledgerBand() : null;
+  const AK = ledgerBand();
   const head = panel('State a starting balance', 'What each driver was holding on the day it '
     + 'was counted. Everything after that date is counted from here — so this is the figure '
     + 'that turns an exposure from “not measurable” into a number.', 'opening');
   const gridPanel = panel('Every driver', null, 'opening-grid');
-  root.append(...(ak ? [AK.band] : []), head.panel, gridPanel.panel);
+  root.append(...([AK.band]), head.panel, gridPanel.panel);
   loading(gridPanel.body);
-  if (ak) loading(AK.tiles);
+  loading(AK.tiles);
 
   /* THE ROSTER, not the people who already have a ledger row. This screen's
      whole job is to state the FIRST figure for somebody, so reading a list of
@@ -67,7 +64,7 @@ export async function renderOpening(root) {
   }
   const people = (d.people || []).filter((p) => p.name);
   if (!d.exposure_ok) head.body.append(note(esc(d.exposure_absent_reason), 'warn'));
-  if (ak) openingGlance(AK, people);
+  openingGlance(AK, people);
 
   const bar = el('div', 'depform');
   const dW = el('div', 'depfield');
@@ -121,7 +118,7 @@ export async function renderOpening(root) {
             + 'cash is unknown and their exposure is refused rather than shown low">—</span>') },
       /* Under the contract the person counting sees who holds cash: every
          cash fare on record, a ceiling and not a balance (plan §4). */
-      ...(ak ? [ceilingCol()] : []),
+      ...([ceilingCol()]),
       /* KEYED ON THE ROW, NOT ON person_id. Half this list is roster accounts
          nobody has recorded against yet, and their person_id is null by
          design — so data-person="null" would collide every one of them onto a
@@ -200,7 +197,7 @@ export async function renderOpening(root) {
   checkBtn.onclick = () => run(false);
   saveBtn.onclick = () => { saveBtn.disabled = true; run(true); };
   draw();
-  if (ak) openingAfter(root, people);
+  openingAfter(root, people);
   gridPanel.body.addEventListener('input', (e) => {
     if (e.target.classList.contains('opendate')) e.target.dataset.touched = '1';
   });

@@ -17,8 +17,8 @@
    the model's word. */
 
 import { empty, fmt, hbars, barChart } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, pct, dtStr, dayStr, countOf,
-  sentence, sourceLabel, sourceToken, swatch, contract, glance, secHead, absenceBand, pageFoot, money } from './ui.js';
+import { el, esc, panel, loading, tableFrom, tabBar, note, pill, pct, dtStr, dayStr, countOf,
+  sentence, sourceLabel, sourceToken, swatch, glance, secHead, absenceBand, pageFoot, money } from './ui.js';
 import { q, api, href, state, currentGen, alive, windowLabel } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
@@ -99,7 +99,7 @@ function emptyStates(host, d) {
       + 'it is not a scheduling delay.', 'warn'));
     const link = el('p', 'cap');
     link.innerHTML = `The model is called from the COLLECTOR, not from this page. `
-      + `<a class="lnk" href="${href('sources')}">Data sources</a> shows what that process `
+      + `<a class="lnk" href="${href('sources')}">Collection health</a> shows what that process `
       + `can reach, and <a class="lnk" href="${href('insights')}">the action list</a> is the `
       + 'rule-based findings, which need no model at all and are running.';
     host.append(link);
@@ -195,106 +195,7 @@ function findingCard(f, { neutral = false } = {}) {
    skin's (analystClassic) and the page contract (analystContract, below),
    sharing the tiles, the empty states and the card. */
 export async function renderAnalyst(root) {
-  return contract() ? analystContract(root) : analystClassic(root);
-}
-
-async function analystClassic(root) {
-  const tab = ANALYST_TABS.some((t) => t.id === state.param) ? state.param : 'confirmed';
-  root.innerHTML = '';
-  root.append(tabBar(ANALYST_TABS, tab, (id) => href('analyst', id === 'confirmed' ? null : id)));
-  const host = el('div', 'stack'); root.append(host);
-  if (tab === 'rules') return analystRules(host);
-
-  loading(host);
-  const d = await q('/api/analyst/findings', { verdict: tab });
-
-  /* Running a pass is a button, not a credential. The analyst reads what this
-     API already serves and writes only its own findings, so it is not gated —
-     see the note on POST /api/analyst/run. The page needs it because the
-     alternative is waiting for a nightly cron to find out whether a fix
-     worked. */
-  host.innerHTML = '';
-  host.append(kpiRow(analystTiles(d)));
-
-  if (!d.findings.length) { emptyStates(host, d); return; }
-
-  d.findings.forEach((f) => host.append(findingCard(f)));
-
-  if (tab === 'refuted') {
-    host.append(note('These are claims the model made that the data contradicts. They are kept rather '
-      + 'than hidden: how often a model is wrong about this fleet is itself worth knowing, and it is the '
-      + 'only honest basis for deciding how much weight to give the tab next door.'));
-  }
-}
-
-async function analystRules(host) {
-  loading(host);
-  const r = await api('/api/analyst/rules');
-  host.innerHTML = '';
-  host.append(note(r.note));
-  const m = r.materiality;
-  host.append(kpiRow([
-    { label: 'Minimum records in a segment', value: fmt(m.minSegmentN),
-      sub: 'below this the estimate is noise' },
-    { label: 'Minimum difference', value: pct(m.minRelEffect * 100, 0),
-      sub: 'against the rest of the fleet' },
-    { label: 'Significance threshold', value: `p < ${m.maxP}`,
-      sub: 'where a test applies at all' },
-  ]));
-  const { panel: p1, body: b1 } = panel('Numbers the model can check',
-    'A claim about anything not on this list cannot be checked, so it is never shown as a finding.');
-  b1.append(tableFrom(r.metrics, [
-    { label: 'Metric', key: 'label' },
-    { label: 'Key', key: 'metric', render: (x) => `<code>${esc(x.metric)}</code>` },
-    { label: 'Kind', key: 'kind' },
-    { label: 'Unit', key: 'unit' },
-    { label: 'Defined over', key: 'defined_over', render: (x) => `<code>${esc(x.defined_over)}</code>` },
-  ]));
-  host.append(p1);
-  const { panel: p2, body: b2 } = panel('Groups the model can compare',
-    'The model names one of these and one value of it. It never writes a query.');
-  b2.innerHTML = `<div class="chips">${r.dimensions.map((d) => `<span class="chip">${esc(d)}</span>`).join('')}</div>`;
-  host.append(p2);
-  /* The list the model actually chose from, this window.
-     ─────────────────────────────────────────────────────────────────────────
-     "What can be sliced" names the twelve dimensions in the abstract. This is
-     what each of them CONTAINED when the brief was built — and it is the
-     difference between a reader thinking the analyst ignored their worst
-     vehicle and seeing that the vehicle cleared the floor and was offered. */
-  const { panel: pc, body: bc } = panel('What the model could pick from, this window',
-    'Every segment with at least the minimum records behind it, and where each metric is defined '
-    + 'at all. A metric carried by one platform alone has no complement to compare against, so a '
-    + 'claim about that platform cannot be settled and is never shown.');
-  loading(bc);
-  host.append(pc);
-  q('/api/analyst/brief').then((brief) => {
-    bc.innerHTML = '';
-    const cand = brief?.candidates || {};
-    const cov = brief?.metric_coverage || {};
-    if (!Object.keys(cand).length) { empty(bc, 'No window to build a brief from'); return; }
-    bc.append(tableFrom(Object.entries(cov).map(([metric, v]) => ({
-      metric, rows: v.rows, unit: v.unit, platforms: (v.platforms || []).join(', ') })), [
-      { label: 'Metric', key: 'metric', render: (x) => `<code>${esc(x.metric)}</code>` },
-      { label: 'Rows it is defined on', key: 'rows', num: true },
-      { label: 'Carried by', key: 'platforms',
-        render: (x) => (x.platforms.split(', ').length === 1
-          ? `${esc(x.platforms)} <span class="dim">— one platform, so no complement</span>`
-          : esc(x.platforms)) },
-    ]));
-    for (const [dim, rows] of Object.entries(cand)) {
-      const line = el('p', 'cap');
-      line.innerHTML = `<b>${esc(dim)}</b> — ` + rows
-        .map((x) => `${esc(x.segment)} <span class="dim">${fmt(x.n)}</span>`).join(' · ');
-      bc.append(line);
-    }
-  }).catch(() => { bc.innerHTML = ''; empty(bc, 'Could not read the brief'); });
-
-  const { panel: p3, body: b3 } = panel('Minimum absolute difference, by unit', null);
-  b3.append(tableFrom(Object.entries(m.minAbsEffect).map(([unit, v]) => ({ unit, v })), [
-    { label: 'Unit', key: 'unit' },
-    { label: 'A difference smaller than this is not a finding', key: 'v', num: true },
-  ]));
-  host.append(p3);
+  return analystContract(root);
 }
 
 /* ── #analyst under the page contract (plan §4, the five analyst entries,

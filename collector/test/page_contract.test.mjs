@@ -48,21 +48,13 @@ const ui = await import('../api/public/ui.js');
 const appJs = read('app.js'), uiJs = read('ui.js'), css = read('app.css'), ark = read('arkiv.css');
 const html = read('index.html');
 
-/* ══ 0 · the contract is a token ══════════════════════════════════════════ */
-console.log('\n0 · which page is built is a token each skin declares');
-const oldRoot = strip(css).slice(strip(css).indexOf(':root{'), strip(css).indexOf('@media (prefers-color-scheme: dark)'));
-check('the old skin declares --pg-contract:0 in its :root', /--pg-contract:0;/.test(oldRoot));
-check('arkiv.css declares --pg-contract:1 under the skin', /:root\[data-skin="arkiv"\]\{--pg-contract:1\}/.test(ark));
-/* contract() moved to pagemeta.js on 2026-11-12 (the sign-in page asks it and
-   loads no ui.js); ui.js re-exports it, so every caller is unchanged. */
-const metaJs = read('pagemeta.js');
-check('contract() reads the token, and the module never reads the skin',
-  /getPropertyValue\('--pg-contract'\)/.test(metaJs) && !/dataset\.skin|data-skin|fleet\.skin/.test(strip(metaJs))
-  && !/dataset\.skin|data-skin|fleet\.skin/.test(strip(uiJs)));
-check('…ui.js re-exports that one function, and keeps no second copy',
-  /import \{ contract, PRINCIPLE \} from '\.\/pagemeta\.js';/.test(uiJs) && /export \{ contract, PRINCIPLE \};/.test(uiJs)
-  && !/getPropertyValue\('--pg-contract'\)/.test(uiJs) && ui.contract === (await import('../api/public/pagemeta.js')).contract);
-check('with no stylesheet (node, a detached document) the answer is the old skin', ui.contract() === false);
+/* ══ 0 · one page, not two ═════════════════════════════════════════════════ */
+/* contract() chose between two builds of every page by a token each skin
+   declared. The Classic screen was removed on 2026-12-25 (the operator:
+   "Remove classic screen"), so there is one build and nothing may ask. */
+console.log('\n0 · there is one build of a page');
+check('no module asks which page to build', !/\bcontract\(\)/.test(strip(appJs)) && !/\bcontract\(\)/.test(strip(uiJs)) && ui.contract === undefined);
+check('no module reads the skin attribute to decide what to draw', !/dataset\.skin|fleet\.skin/.test(strip(uiJs)) && !/dataset\.skin|fleet\.skin/.test(strip(read('pagemeta.js'))));
 
 /* ══ 1 · the delta ════════════════════════════════════════════════════════ */
 console.log('\n1 · delta(): meaning picks the colour, arithmetic the arrow');
@@ -282,9 +274,9 @@ console.log('\n4b · a render the reader has left cannot write into the shell’
   });
   check('pageFoot() refuses a host that is no longer in the document, even one with id="view"',
     d.detached === null && !/stale/.test(d.footer), JSON.stringify(d));
-  check('overviewContract asks whether the reader is still there before it draws',
-    /async function overviewContract\(root\) \{\s*const gen = currentGen\(\);/.test(appJs)
-      && /q\('\/api\/compare\/period'\)[\s\S]{0,800}\]\);\s*\/\*(?:(?!\*\/)[\s\S]){0,800}\*\/\s*if \(!alive\(gen\)\) return;/.test(appJs));
+  const ovJs = read('overview.js');
+  check('the overview asks whether the reader is still there before it draws',
+    /const gen = currentGen\(\);/.test(ovJs) && /\]\);\s*(?:\/\*[\s\S]*?\*\/\s*)?if \(!alive\(gen\)\) return;/.test(ovJs));
   await ctx.close();
 }
 
@@ -389,8 +381,9 @@ const hex = (rgb) => '#' + (rgb.match(/\d+/g) || []).slice(0, 3).map((n) => Numb
     r.absCells === 3 && r.absNone === 'No series' && JSON.stringify(r.absHl) === '[true,false,false]',
     JSON.stringify(r));
   check('…its figures in ink-2, never a semantic hue (L5.9)', hex(r.absFigColor) === r.ink2.toUpperCase(), r.absFigColor);
-  check('secHead(null) takes the next number from the counter the panel titles use',
-    /counter\(arkiv-sec, decimal-leading-zero\)/.test(r.secAuto) && /arkiv-sec 1/.test(r.secInc), `${r.secAuto} · ${r.secInc}`);
+  /* No section is numbered since 2026-12-25 (REVAMP-PLAN R7): secHead(null)
+     prints its name alone. */
+  check('secHead(null) prints no number', r.secAuto === 'none', `${r.secAuto} · ${r.secInc}`);
   /* Once more on an empty page: the sized figure takes the band's one
      highlight, and a cell marked `hl` with no figure never does. */
   const r2 = await page.evaluate(async () => {
@@ -627,89 +620,59 @@ console.log('\n6 · tableFrom: paired headers');
   await ctx.close();
 }
 
-/* ── 7 · #overview, the pilot ────────────────────────────────────────────── */
-console.log('\n7 · #overview: the contract under the skin, today\'s page under the old one');
+/* ── 7 · #overview ───────────────────────────────────────────────────────── */
+/* Rebuilt on 2026-12-25 (overview.js, MASTER-PLAN stage 1): one set of names,
+   every percentage with its count, no chart whose figures a table beside it
+   already gives. */
+console.log('\n7 · #overview: the contract on the page it was first written for');
 const OVR = () => {
   const view = document.querySelector('#view');
   return {
     heads: [...view.querySelectorAll('.panel>h3, .sechd-name')].map((h) => h.textContent),
     first: view.firstElementChild?.className,
-    glance: view.querySelectorAll('.kpis.glance > .kpi').length,
+    keys: [...view.querySelectorAll('.kpis.glance > .kpi')].map((k) => k.dataset.kpi),
     hero: view.querySelector('.kpis.glance .is-hero .l')?.textContent,
     vdctIn00: !!view.querySelector('.cband > div > .vdct'),
-    kpis: view.querySelectorAll('.kpis > .kpi').length,
-    labels: [...view.querySelectorAll('.kpis > .kpi .l')].map((l) => l.textContent),
-    deltas: [...view.querySelectorAll('.kpis.glance .t-d .dlt')].map((d) => d.className.replace('dlt ', '')),
-    sparks: view.querySelectorAll('.kpis.glance .t-s svg').length,
-    noSpark: view.querySelector('.kpis.glance .t-s-na')?.textContent || '',
-    hl: document.querySelectorAll('#view .hl, #pageFoot .hl').length,
+    deltas: [...view.querySelectorAll('.kpis.glance .dlt')].map((d) => `${d.className}|${d.textContent}`),
+    cap: [...view.querySelectorAll('.cap')].map((c) => c.textContent).join(' '),
     abs: view.querySelectorAll('.absband .absb-cell').length,
-    donutRing: view.querySelectorAll('svg.donut').length,
-    step: !!view.querySelector('.gb-step'), stepLabel: view.querySelector('.gb-step-lab')?.textContent,
-    tiersDrawn: view.querySelector('[data-panel="ov-tiers"] .hbars')?.children.length ?? null,
+    donutRing: view.querySelectorAll('svg.donut').length, step: !!view.querySelector('.gb-step'),
     swatches: view.querySelectorAll('[data-panel="ov-drivers"] tbody .sw').length,
-    perTier: /per km/i.test(view.textContent) && /AED per km per tier|What a kilometre is worth/i.test(view.textContent),
+    perTier: /AED per km per tier|What a kilometre is worth/i.test(view.textContent),
     zero: [...view.querySelectorAll('.kpi .n')].map((n) => n.textContent.trim()).filter((t) => t === '—' || t === '0'),
+    undef: /undefined|NaN/.test(view.innerText),
   };
 };
-{
-  const { ctx, page } = await open('arkiv', { hash: 'overview?period=month' });
-  await settle(page); await page.waitForTimeout(1500);
-  const r = await page.evaluate(OVR);
-  check('the section order is the plan\'s: 00, the hero chart, cancellations, channel, outcome, tiers, settle, drivers, †',
-    JSON.stringify(r.heads) === JSON.stringify(['At a glance', 'Bookings per day', 'Cancellations a day',
-      'Which channel the work came through', 'How every booking ended', 'What the fleet drove', 'How fares settle',
-      'Top drivers', '† What this page does not know']), JSON.stringify(r.heads));
-  check('00 leads the page, and the verdict is its statement (ruling 7)', r.first === 'cband' && r.vdctIn00, r.first);
-  /* REV1 (2026-12-25): the money tile is Net Revenue, from the Income
-     Statement; it carries no delta and no sparkline, because the comparison
-     and the daily line are on the mixed basis Net Revenue replaced. */
-  check('all seven tiles, Trips the hero — Net Revenue, Vehicles and Safety alerts kept (rule 1)',
-    r.glance === 7 && r.hero === 'Trips' && ['Net Revenue', 'Vehicles', 'Safety alerts'].every((l) => r.labels.includes(l)),
-    JSON.stringify(r.labels));
-  check('four deltas on a calendar period (none on Net Revenue), each a real delta', r.deltas.length === 4
-    && r.deltas.every((c) => /dlt-(positive|negative|neutral)/.test(c)), JSON.stringify(r.deltas));
-  check('four sparklines, and Net Revenue says why it has none', r.sparks === 4 && /the Income Statement is over the dates chosen/.test(r.noSpark), `${r.sparks} ${r.noSpark}`);
-  check('no tile prints a bare — or a 0', r.zero.length === 0, JSON.stringify(r.zero));
-  check('three highlights: the hero, the busiest day, the absence band\'s sized figure', r.hl === 3, String(r.hl));
-  check('the † band has its four cells', r.abs === 4, String(r.abs));
-  check('no donut ring is left on the page (ruling 6: both replaced by bars here)', r.donutRing === 0, String(r.donutRing));
-  check('telematics journeys are a step line with its direct label', r.step && r.stepLabel === 'FMS journeys', r.stepLabel);
-  check('the Top drivers table names each channel with its swatch', r.swatches > 0, String(r.swatches));
-  check('ruling 5: no per-tier AED per km', !r.perTier);
-  await ctx.close();
-}
-{
-  const { ctx, page } = await open('arkiv', { hash: 'overview?days=30' });
-  await settle(page); await page.waitForTimeout(1500);
-  const r = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance .dlt')]
-    .map((d) => `${d.className}|${d.textContent}`));
-  check('on a rolling window every delta is ABSENT with the page\'s reason, never an arrow',
-    r.length === 4 && r.every((x) => /dlt-na\|not compared: this page sets a calendar period/.test(x)), JSON.stringify(r));
-  await ctx.close();
-}
-{
-  const { ctx, page } = await open('arkiv', { hash: 'overview?period=month&platform=uber' });
+const overview = async (hash) => {
+  const { ctx, page } = await open('arkiv', { hash });
   const asked = [];
   page.on('request', (q) => { if (/\/api\/compare\/period/.test(q.url())) asked.push(q.url()); });
-  await page.evaluate(() => { location.hash = '#overview?period=month&platform=uber&_=1'; });
+  await page.evaluate((h) => { location.hash = `#${h}&_=1`; }, hash);
   await settle(page); await page.waitForTimeout(1500);
-  const r = await page.evaluate(() => ({
-    d: [...document.querySelectorAll('#view .kpis.glance .dlt')].map((d) => d.textContent),
-    step: !!document.querySelector('#view .gb-step'),
-    tripsSub: document.querySelector('#view .kpis.glance .is-hero .s')?.textContent || '',
-  }));
-  check('with a channel chosen the deltas say the comparison spans channels (compare/period answers 400)',
-    r.d.length === 4 && r.d.every((x) => /driver-day spans every channel/.test(x)), JSON.stringify(r.d));
-  check('…and the page does not ask for a comparison it knows will be refused', asked.length === 0, asked.join(' '));
-  check('…the trackers\' journeys are not drawn and the hero says why rather than "0 telematics journeys"',
-    !r.step && /not a channel's/.test(r.tripsSub) && !/\b0 telematics/.test(r.tripsSub), r.tripsSub);
+  const r = { ...await page.evaluate(OVR), asked: asked.length };
   await ctx.close();
+  return r;
+};
+{
+  const [m, roll, uber] = await Promise.all(['overview?period=month', 'overview?days=30', 'overview?period=month&platform=uber'].map(overview));
+  check('the sections: the figures, the money, the days, who brought the work, how it ended, how it was paid, what was driven, who drove, what is not known',
+    JSON.stringify(m.heads) === JSON.stringify(['At a glance', 'Revenue, this month', 'Bookings per day', 'Bookings by platform',
+      'How every booking ended', 'How riders paid', 'Bookings by service type', 'Top drivers', 'What is not known, and why']), JSON.stringify(m.heads));
+  check('00 leads the page, and the verdict is its statement (ruling 7)', m.first === 'cband' && m.vdctIn00, m.first);
+  check('eight tiles, Bookings the hero', m.keys.join(' ') === 'bookings completed cancel gross per-trip drivers cars harsh' && m.hero === 'Bookings', m.keys.join(' '));
+  check('on a calendar month the changes are real ones, and the page says what they are against', m.deltas.length >= 3
+    && m.deltas.every((d) => /dlt-(positive|negative|neutral|na)/.test(d)) && /Each change is against .+, the same number of days just before\./.test(m.cap), JSON.stringify(m.deltas));
+  check('on a rolling window there is no change to print, and the reason is on the page', roll.deltas.length === 0
+    && /Not compared: pick a calendar month to compare it with the days before\./.test(roll.cap) && roll.asked === 0, JSON.stringify([roll.deltas, roll.asked]));
+  check('with a platform chosen: not compared, said so, and not asked for (compare/period answers 400)', uber.deltas.length === 0
+    && /Not compared: clear the platform filter/.test(uber.cap) && uber.asked === 0, JSON.stringify([uber.deltas, uber.asked]));
+  check('…and the tracker’s trips, which no platform owns, are not drawn', m.step && !uber.step);
+  for (const [n, r] of [['month', m], ['30 days', roll], ['Uber', uber]]) {
+    check(`${n}: no tile prints a bare — or a 0, nothing undefined`, r.zero.length === 0 && !r.undef, JSON.stringify(r.zero));
+    check(`${n}: the last band has its four cells, no ring, no per-type AED per km, and a swatch per platform`,
+      r.abs === 4 && r.donutRing === 0 && !r.perTier && r.swatches > 0, JSON.stringify([r.abs, r.donutRing, r.swatches]));
+  }
 }
-/* "the old skin keeps today's page: its six panels in their order", "…a
-   kpiRow of seven — no glance, no † band" and "…its donuts are still rings"
-   — deleted: the Classic screen was removed (2026-12-25), and
-   ?skin=classic draws the contract held above. */
 check('no page error in any of it', errors.length === 0, errors.join(' | '));
 
 await browser.close();

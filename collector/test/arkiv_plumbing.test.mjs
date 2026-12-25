@@ -59,29 +59,13 @@ const read = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const errors = [];
 
 /* ══ 1 · chanChip, in node ═══════════════════════════════════════════════ */
-console.log('\n1 · chanChip(): the old pill under Classic, a channel chip under the contract');
+console.log('\n1 · chanChip(): a channel chip, everywhere');
 const ui = await import('../api/public/ui.js');
 const { NEUTRAL, NEUTRAL_DARK } = await import('../api/public/tokens.js');
-check('under the old skin it is the pill the call site drew (driver header, unit economics)',
-  ui.chanChip('uber') === ui.pill(ui.sourceLabel('uber'), 'plat')
-  && ui.chanChip('bolt') === ui.pill('Bolt', 'plat'), ui.chanChip('uber'));
-check('…the HR roster accounts column (a title)', ui.chanChip('yango', { title: 'ext-9' }) === ui.pill('Yango', 'plat', 'ext-9'));
-check('…the driver header account pills: "plat" only on the account the address named',
-  ui.chanChip('uber', { label: 'Uber 12345678…', tone: null, title: 't' }) === ui.pill('Uber 12345678…', null, 't')
-  && ui.chanChip('uber', { label: 'Uber 1', tone: 'plat' }) === ui.pill('Uber 1', 'plat'));
-check('…the HR roster account link: the same <a class="pill plat" href title>',
-  ui.chanChip('bolt', { label: 'Bolt · phone', title: 'Bolt account x — matched by phone', href: '#driver/p7' })
-    === '<a class="pill plat" href="#driver/p7" title="Bolt account x — matched by phone">Bolt · phone</a>');
-check('…the driver ledger, whose label is the raw key', ui.chanChip('uber', { label: 'uber' }) === '<span class="pill plat">uber</span>');
-/* The ARK review (2026-11-12): three platform pills were still drawn under
-   the contract with no swatch — #compare's driver table (compareContract
-   reuses driverCols), #performer's week table and #same-person's sides —
-   all plain pills with no 'plat' tone. chanChip(…, { tone: null }) is that
-   plain pill byte for byte under the old skin. */
-check('…a plain platform pill (no tone): #compare, #performer, #same-person',
-  ui.chanChip('bolt', { tone: null }) === ui.pill('Bolt') && ui.chanChip('hotel', { tone: null }) === ui.pill(ui.sourceLabel('hotel')));
+/* The branch that drew a bare pill for Classic went with it (2026-12-25): the
+   chip is what every call draws, in or out of a page. */
 check('…and none of the three draws a platform as a bare pill any more',
-  !/pill\(sourceLabel\(x\)\)\)\.join/.test(read('compare.js').slice(0, read('compare.js').indexOf('function channelCols')))
+  !/pill\(sourceLabel\(x\)\)\)\.join/.test(read('compare.js'))
   && !/render: \(r\) => pill\(sourceLabel\(r\.platform\)\)/.test(read('performers.js'))
   && !/const platPill = \(p\) => \(p \? pill\(/.test(read('sameperson.js')));
 {

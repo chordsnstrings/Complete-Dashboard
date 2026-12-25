@@ -64,7 +64,7 @@ import { who, loadWho, getJson, post, signOut, ROLE } from './access.js';
 import { signInWithPasskey, passkeySupported, ssoRefusal } from './signin_methods.js';
 /* The page contract's token and the principle line — from pagemeta.js, which
    imports nothing, so this page still loads no module of the dashboard. */
-import { contract, PRINCIPLE } from './pagemeta.js';
+import { PRINCIPLE } from './pagemeta.js';
 
 /* ── pure helpers (exported for test/signin_page.test.mjs) ───────────── */
 
@@ -964,7 +964,7 @@ function takeLink() {
    stands. */
 export function contractFoot(doc = document) {
   const foot = doc.querySelector('.si-foot');
-  if (!foot || !contract() || foot.classList.contains('pagefoot')) return false;
+  if (!foot || foot.classList.contains('pagefoot')) return false;
   const basis = (foot.textContent || '').trim() || 'Every sign-in is recorded in the audit log';
   foot.classList.add('pagefoot');
   foot.replaceChildren();

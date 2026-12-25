@@ -16,8 +16,8 @@
    actually settle it next to each other — the channels, the trip counts, the
    dates, the cars — and make both answers one click. A reviewer who has to go
    and look something up will not use this twice. */
-import { el, esc, panel, loading, note, kpiRow, entity, pill, sourceLabel,
-  dateStr, fmt, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldChildren, countOf, chanChip } from './ui.js';
+import { el, esc, panel, loading, note, entity, pill, sourceLabel,
+  dateStr, fmt, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldChildren, countOf, chanChip } from './ui.js';
 import { hbars } from './charts.js';
 import { api, href } from './data.js';
 import { fleetLabel } from './access.js';
@@ -188,8 +188,7 @@ export async function renderSamePerson(root) {
      and the verdicts that carry no reviewer. The card markup, both buttons,
      their wording and Put back in the queue are unchanged; a decided card
      says its verdict in words, not with a tinted background (arkiv.css). */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
   const head = el('div'); root.append(head); loading(head);
   const queue = panel('Waiting for an answer',
     'One name sits inside the other, and nothing else says whether that is one person');
@@ -220,26 +219,20 @@ export async function renderSamePerson(root) {
         value: fmt(d.decided.filter((p) => p.verdict === 'different').length),
         sub: 'never proposed again' },
     ];
-    if (ak) {
-      const same = d.decided.filter((p) => p.verdict === 'same');
-      /* EACH RECORD ONCE. One record sits in several pairs (a person with
-         three spellings is two pairs on one canonical record), and summing
-         both sides pair by pair counted it every time — 338,628 over 365
-         pairs on production when first drawn that way. */
-      const recs = new Map();
-      same.forEach((p) => [p.alias, p.canonical].forEach((x) => {
-        if (x?.driver_ext_id != null) recs.set(`${x.platform}\u0000${x.driver_ext_id}`, Number(x.trips) || 0);
-      }));
-      const folded = [...recs.values()].reduce((a, n) => a + n, 0);
-      AKB.tilesHost.innerHTML = '';
-      glance(AKB.tilesHost, bandTiles([{ ...SP_TILES[0], hero: true }, ...SP_TILES.slice(1),
-        { key: 'sp-folded', label: 'Trips on the records they join', value: fmt(folded),
-          sub: `across ${countOf(recs.size, 'record')} in the ${countOf(same.length, 'pair')} confirmed one person — each record counted once` }]).tiles);
-    } else head.append(kpiRow(SP_TILES));
-    if (!ak) {
-      head.append(note(d.why));
-      head.append(el('p', 'cap', d.refuted_note));
-    }
+    const same = d.decided.filter((p) => p.verdict === 'same');
+    /* EACH RECORD ONCE. One record sits in several pairs (a person with
+       three spellings is two pairs on one canonical record), and summing
+       both sides pair by pair counted it every time — 338,628 over 365
+       pairs on production when first drawn that way. */
+    const recs = new Map();
+    same.forEach((p) => [p.alias, p.canonical].forEach((x) => {
+      if (x?.driver_ext_id != null) recs.set(`${x.platform}\u0000${x.driver_ext_id}`, Number(x.trips) || 0);
+    }));
+    const folded = [...recs.values()].reduce((a, n) => a + n, 0);
+    AKB.tilesHost.innerHTML = '';
+    glance(AKB.tilesHost, bandTiles([{ ...SP_TILES[0], hero: true }, ...SP_TILES.slice(1),
+      { key: 'sp-folded', label: 'Trips on the records they join', value: fmt(folded),
+        sub: `across ${countOf(recs.size, 'record')} in the ${countOf(same.length, 'pair')} confirmed one person — each record counted once` }]).tiles);
     if (d.hr_note) head.append(el('p', 'cap', d.hr_note));
     /* Every contradiction HR's latest export makes with what is held — some
        concern a link that is not in this queue at all (a phone link, the
@@ -280,7 +273,7 @@ export async function renderSamePerson(root) {
     done.body.innerHTML = '';
     if (!d.decided.length) {
       done.body.append(note('No pair has been answered yet.'));
-    } else if (ak) {
+    } else {
       /* Folded to twelve in the order the API sends them (it carries no
          decision time, so "the most recent" is not a thing this page can
          know), with a filter by verdict; every card still built and still
@@ -304,10 +297,8 @@ export async function renderSamePerson(root) {
       });
       done.body.append(bar, list);
       paint();
-    } else {
-      d.decided.forEach((p) => done.body.append(pairCard(p, onDecide)));
     }
-    if (ak) samePersonTail(root, d);
+    samePersonTail(root, d);
   };
 
   await draw();

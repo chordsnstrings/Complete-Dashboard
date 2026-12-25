@@ -34,8 +34,7 @@
    that never has one because it records a decision or a period figure.
    Retention is twelve months and the entry is permanent, so collapsing those
    makes an expired photograph read as an entry nobody ever documented. */
-import { el, esc, panel, note, loading, tableFrom, kpiRow, empty, countOf,
-  contract, glance, bandTiles, pageFoot, dtStr, fmt, chanChip } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, countOf, glance, bandTiles, pageFoot, dtStr, fmt, chanChip } from './ui.js';
 import { api, qAll, windowLabel } from './data.js';
 import { aed } from './deposit_core.js';
 import { cardMachineDriver } from './card_panel.js';
@@ -75,7 +74,6 @@ function proofCell(e) {
    Arkiv absence cell) instead of a dash with the reason underneath, and no
    tile wears a tone. The old skin keeps its kpiRow. */
 function moneyTiles(tiles, reasons = {}) {
-  if (!contract()) return kpiRow(tiles);
   const g = el('div');
   glance(g, bandTiles(tiles, { reasons }).tiles);
   /* A row inside a panel, not the page's 00 band: no tile leads, and none
@@ -417,7 +415,7 @@ export async function renderDriverLedger(root, id, prof) {
     head.body.append(el('p', 'cap', 'That is not a balance of zero, and the difference matters: '
       + 'a driver with nothing recorded has had no advance this system knows of, which is not '
       + 'the same as one whose advances have all been repaid. Recording anything against them '
-      + '— on Advances, Cash handed in, Salary or Starting balances — opens their record.'));
+      + '— on Advance or deduction, Cash hand-in, Monthly payroll or Opening cash balances — opens their record.'));
     /* AND THE STATEMENT STILL RENDERS BELOW. This used to `return` here, which
        was right when the panel held only ledger entries and wrong the moment it
        became a statement: the statement is mostly TRIPS, and a driver with no
@@ -514,7 +512,7 @@ export async function renderDriverLedger(root, id, prof) {
      It drew the "Over <window>" panel until 2026-12-24; the statement at the
      top of the tab now says what moved over these dates. What is left is the
      colophon, which says which half of the tab the toolbar moves. */
-  if (contract()) pageFoot({ colophon: [windowLabel(), 'positions as of today, flows over the window'] }, root);
+  pageFoot({ colophon: [windowLabel(), 'positions as of today, flows over the window'] }, root);
   }
 
   /* ── the register ─────────────────────────────────────────────────────── */

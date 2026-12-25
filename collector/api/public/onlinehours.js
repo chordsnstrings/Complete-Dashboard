@@ -16,8 +16,7 @@
    and named "live" in every row they touch; the timeline replaces them within
    three hours. An hour that has not happened is empty, and a day nothing was
    recorded on says why. */
-import { el, esc, panel, tableFrom, kpiRow, entity, pill, timeStr, dayStr,
-  contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, countOf } from './ui.js';
+import { el, esc, panel, tableFrom, entity, pill, timeStr, dayStr, glance, glanceBand, bandTiles, absenceBand, pageFoot, countOf } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { barChart, empty, fmt, SEQ } from './charts.js';
 import { api, href } from './data.js';
@@ -40,8 +39,7 @@ export async function renderOnlineHours(root, param) {
   let day = /^\d{4}-\d{2}-\d{2}$/.test(String(param || '')) ? param : dubaiDay();
   let span = 14;
   let fleet = '';
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
 
   const head = panel('The day, and the fleet', 'Every figure below is this Dubai day, on Uber');
   root.append(head.panel);
@@ -97,10 +95,8 @@ export async function renderOnlineHours(root, param) {
       { label: 'Timeline reached', value: d.timeline_to ? timeStr(d.timeline_to) : '—',
         sub: d.timeline_to ? `${dayStr(d.timeline_to)}${anyLive ? ' · live feed after it' : ''}` : 'the timeline has not run' },
     ];
-    if (ak) {
-      AKB.tilesHost.innerHTML = '';
-      glance(AKB.tilesHost, bandTiles(TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x))).tiles);
-    } else { tiles.innerHTML = ''; tiles.append(kpiRow(TILES)); }
+    AKB.tilesHost.innerHTML = '';
+    glance(AKB.tilesHost, bandTiles(TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x))).tiles);
 
     chartP.body.innerHTML = '';
     if (d.absent_why && !past.some((h) => h.drivers)) {

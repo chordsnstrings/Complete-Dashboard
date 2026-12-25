@@ -342,7 +342,10 @@ async function dormantVehicles() {
     const days = Math.round((Date.now() - new Date(r.last_seen)) / 864e5);
     const gone = days >= GONE_DAYS;
     await put({
-      code: 'vehicle_dormant', severity: gone ? 'critical' : 'warning', category: 'data',
+      /* A car not working is Utilisation. It was filed under Data beside
+         the tracker faults, so the category said "a feed is dark" about 23 cars
+         the fleet has most likely retired. */
+      code: 'vehicle_dormant', severity: gone ? 'critical' : 'warning', category: 'utilisation',
       entity_type: 'vehicle', entity_id: r.plate, fleet_id: r.fleet_id,
       title: `${r.plate} has sent no signal for ${n_(days, 'day')}`,
       /* "usually means the vehicle left the fleet" is a hedge worth making at
@@ -429,43 +432,79 @@ async function licenceRisk() {
   // would send someone chasing drivers who are probably fine, and would burn the
   // credibility of every real expiry on this page. If one date dominates the
   // population, we raise a data-quality flag instead.
-  const [spread] = await q(
-    `SELECT count(*)::int total,
-            mode() WITHIN GROUP (ORDER BY licence_expires) AS common_date,
-            count(*) FILTER (WHERE licence_expires =
-              (SELECT mode() WITHIN GROUP (ORDER BY licence_expires) FROM driver_compliance
-               WHERE licence_expires IS NOT NULL))::int AS common_n
-     FROM driver_compliance WHERE licence_expires IS NOT NULL`);
-  const placeholderish = spread && spread.total >= 4 && spread.common_n / spread.total >= 0.5;
-  if (placeholderish) {
+  /* PER CHANNEL, AND THE FLAG NO LONGER STANDS IN FOR THE REAL ONES (2026-12-25).
+     ─────────────────────────────────────────────────────────────────────────
+     The share was measured across every dated licence, so when Yango began
+     filing real dates the hotel channel's default fell to 95 of 243 (39%),
+     under the floor, and the guard switched itself off. /api/compliance/drivers
+     was given a per-channel test for exactly this and its comment named this
+     file as the one that would go wrong; on production that morning 33 of the
+     100 licence findings carried the default date and each told somebody to
+     stand a driver down over a date nobody had ever entered.
+
+     And the list stopped at the 100 oldest dates. 90 real expiries plus the
+     default ones filled it, so a licence running out next week, the one a
+     person can still act on, was never raised at all. There is no cap now.
+
+     A real expiry is raised either way; what it asks for depends on whether the
+     driver is working. Of the 90 expired records, 6 belonged to somebody who
+     had driven in the last thirty days. Those are for today. The rest are most
+     likely people who left, and are filed as warnings that say when they last
+     drove. */
+  const defaults = await q(
+    `WITH dated AS (
+       SELECT platform, licence_expires, count(*)::int AS n,
+              sum(count(*)) OVER (PARTITION BY platform)::int AS total
+         FROM driver_compliance WHERE licence_expires IS NOT NULL GROUP BY 1, 2)
+     SELECT platform, to_char(licence_expires,'YYYY-MM-DD') AS day, n, total FROM dated
+      WHERE n >= 4 AND n::numeric / total >= 0.5
+      ORDER BY n DESC`);
+  if (defaults.length) {
+    const n = defaults.reduce((x, r) => x + r.n, 0);
+    const total = defaults.reduce((x, r) => x + r.total, 0);
     await put({
       code: 'licence_data_unreliable', severity: 'warning', category: 'data',
       entity_type: 'fleet', entity_id: 'all',
       title: `Licence expiry dates look like a default, not real records`,
-      detail: `${spread.common_n} of ${n_(spread.total, 'driver')} carry the identical expiry `
-        + `${isoDay(spread.common_date)}. That pattern is a system default rather than `
-        + `${n_(spread.common_n, 'genuine expiry', 'genuine expiries')}, so we are not raising `
+      detail: `${n} of ${n_(total, 'driver')} on ${defaults.map((r) => r.platform).join(' and ')} carry the identical expiry `
+        + `${defaults.map((r) => r.day).join(' or ')}. That pattern is a system default rather than `
+        + `${n_(n, 'genuine expiry', 'genuine expiries')}, so we are not raising `
         + 'individual compliance alerts against it.',
-      action: `Get real licence dates into the source system — until then this fleet has no working licence-expiry check at all, which is the actual risk.`,
-      impact_aed: null, metric: spread.common_n / spread.total,
+      action: `Get real licence dates into the source system. Until then nothing checks these drivers' licences, which is the actual problem here.`,
+      impact_aed: null, metric: n / total,
       window_start: null, window_end: null,
     });
-    return 1;
   }
 
   const rows = await q(
     /* licence_no is NOT selected. A column that is never read cannot be
-       written into a body by a later edit, which is how it got there. */
-    `SELECT platform, driver_ext_id, full_name, phone, licence_expires, fleet_id
-     FROM driver_compliance
-     WHERE licence_expires IS NOT NULL AND licence_expires < (now() + interval '45 days')
-     ORDER BY licence_expires ASC LIMIT 100`);
+       written into a body by a later edit, which is how it got there.
+       The last trip is the PERSON's, over every account the spine holds for
+       them: a driver suspended on the hotel channel and driving on Uber is
+       driving. An FMS journey is a tracker's, not a person's. */
+    `SELECT c.platform, c.driver_ext_id, c.full_name, c.licence_expires, c.fleet_id,
+            to_char(l.last_trip AT TIME ZONE 'Asia/Dubai','YYYY-MM-DD') AS last_trip,
+            coalesce(l.last_trip >= now() - interval '30 days', false) AS working
+       FROM driver_compliance c
+       LEFT JOIN LATERAL (
+         SELECT max(t.requested_at) AS last_trip FROM trip t
+          WHERE t.platform <> 'fms' AND t.driver_ext_id IN (
+            SELECT c.driver_ext_id
+            UNION SELECT b.external_id FROM driver_platform_id a
+                    JOIN driver_platform_id b ON b.driver_id = a.driver_id
+                   WHERE a.platform = c.platform AND a.external_id = c.driver_ext_id)) l ON true
+      WHERE c.licence_expires IS NOT NULL AND c.licence_expires < (now() + interval '45 days')
+      ORDER BY working DESC, c.licence_expires DESC`);
+  const isDefault = new Set(defaults.map((r) => `${r.platform}|${r.day}`));
+  let raised = 0;
   for (const r of rows) {
+    if (isDefault.has(`${r.platform}|${isoDay(r.licence_expires)}`)) continue;
     const exp = new Date(r.licence_expires);
     const gone = exp < new Date();
+    const drove = r.last_trip ? `Last drove ${r.last_trip}.` : 'No trip has ever been recorded for this driver.';
     await put({
       code: gone ? 'licence_expired' : 'licence_expiring',
-      severity: gone ? 'critical' : 'warning', category: 'compliance',
+      severity: gone && r.working ? 'critical' : 'warning', category: 'compliance',
       entity_type: 'driver', entity_id: r.driver_ext_id, fleet_id: r.fleet_id,
       title: `${r.full_name || r.driver_ext_id}'s licence ${gone ? 'has expired' : 'expires soon'} (${isoDay(r.licence_expires)})`,
       /* NOT the licence number.
@@ -482,15 +521,18 @@ async function licenceRisk() {
          date has passed; the platform says where to go and look, and the
          driver is already named in the title. Nothing an operator needs to act
          on this is lost. */
-      detail: `Licence on ${r.platform} — the number is held on the driver page. ${gone
+      detail: `${drove} Licence on ${r.platform} — the number is held on the driver page. ${gone
         ? 'Every trip driven on an expired licence is uninsured exposure for the company, not just the driver.'
         : 'Renewal windows in the UAE take days, not hours.'}`,
-      action: gone ? `Stand the driver down until renewal is evidenced.` : `Chase the renewal now and diarise a re-check.`,
+      action: !gone ? `Ask for the renewal now and check again before the date.`
+        : r.working ? `Stand the driver down until they show a renewed licence.`
+          : `Not driving now: ask for the renewed licence before they next take a car, or record that they have left.`,
       impact_aed: null, metric: Math.round((exp - new Date()) / 864e5),
       window_start: null, window_end: null,
     });
+    raised++;
   }
-  return rows.length;
+  return raised + (defaults.length ? 1 : 0);
 }
 
 /* ─────────────────── 4. Unsafe driving: harsh events per 100km ─────────────────── */
@@ -971,7 +1013,7 @@ async function vehicleDocuments() {
       entity_type: 'vehicle', entity_id: r.plate, fleet_id: r.fleet_id,
       title: gone
         ? `${r.plate}: ${r.doc_type} expired ${n_(Math.abs(days), 'day')} ago`
-        : `${r.plate}: ${r.doc_type} expires in ${n_(days, 'day')}`,
+        : `${r.plate}: ${r.doc_type} ${days === 0 ? 'expires today' : `expires in ${n_(days, 'day')}`}`,
       detail: `${r.make || ''} ${r.model || ''}`.trim()
         + ` — ${r.doc_type} valid until ${dubaiIso(r.expires_at)}.${who}`
         + (gone ? ' A vehicle working on expired documents is uninsured and un-hireable if stopped.'

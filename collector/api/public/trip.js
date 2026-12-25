@@ -13,9 +13,9 @@
    nine times what it was. So the two sit in one panel that says which is
    which, and neither is shown without the other's caveat. */
 import { empty, fmt, gapBars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill, money, pct,
-  dayStr, dtStr, timeStr, sourceLabel, tierLabel, countOf, plural, noneChosen,
-  trackerState, trackerSpeed, UBER_FARE_WHY, segSourceLabel, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, entity, pill, money, pct,
+  dayStr, dtStr, timeStr, sourceLabel, tierLabel, countOf, noneChosen,
+  trackerState, trackerSpeed, UBER_FARE_WHY, segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { api, href } from './data.js';
 
 const OUTCOME_TONE = { completed: 'ok', not_completed: 'warn' };
@@ -180,8 +180,7 @@ export async function renderTrip(root, platform, id) {
      reported (ABSENT where none did) — then the header facts line, the speed
      each tracker saw over the booking (per source: FMS and CABMAN must not
      interleave), the money table and every table below unchanged, a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, t.local_day ? dayStr(t.local_day) : null) : null;
+  const AKB = glanceBand(root, t.local_day ? dayStr(t.local_day) : null);
   const head = el('div', 'note');
   head.innerHTML = `<b>${esc(t.pickup_addr || coord(t.pickup_lat, t.pickup_lng) || 'pickup not reported')}</b>`
     + ' → '
@@ -221,15 +220,14 @@ export async function renderTrip(root, platform, id) {
           : `${sourceLabel(t.platform)} prices no trip — see the day’s payout below`),
       tone: t.price == null && !n.platform_prices_trips ? 'warn' : null },
   ];
-  if (ak) tripGlance(AKB, TRIP_TILES, d);
-  else root.append(kpiRow(TRIP_TILES));
+  tripGlance(AKB, TRIP_TILES, d);
 
   if (!t.is_booking) {
     root.append(note('This is a telematics journey, not a booking. The tracker recorded the vehicle '
       + 'moving; no channel sold it. It appears here because the same table holds both.', 'warn'));
   }
 
-  if (ak) tripSpeed(root, d);
+  tripSpeed(root, d);
   /* ── the money ────────────────────────────────────────────────────────── */
   const tm = d.trip_money;
   const mp = panel('What this trip earned',
@@ -654,7 +652,7 @@ export async function renderTrip(root, platform, id) {
   raw.innerHTML = '<summary>What the provider actually sent</summary>'
     + '<p class="cap">The record as it arrived, before this product mapped it into columns. '
     + 'Every figure above is derived from this; a field here with nowhere to go is what '
-    + '“What each API offers” is for.</p>';
+    + '“Provider fields” is for.</p>';
   /* The record below is now the record MINUS whatever api/redact.js refused to
      serve — on a hotel booking that is the embedded driver's bcrypt password,
      Emirates ID and Expo push token, which /api/trip handed to anonymous
@@ -680,6 +678,6 @@ export async function renderTrip(root, platform, id) {
     + `provider id <code>${esc(t.external_id)}</code> on ${esc(sourceLabel(t.platform))}`
     + (t.plate ? ` · <a href="${href('vehicle', t.plate, 'trips')}">this vehicle’s trips</a>` : '')
     + (t.driver_ext_id ? ` · <a href="${href('driver', t.driver_ext_id, 'trips')}">this driver’s trips</a>` : '')));
-  if (ak) tripAbsence(root, d);
+  tripAbsence(root, d);
   return d;
 }

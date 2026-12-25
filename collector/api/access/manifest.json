@@ -5224,6 +5224,7 @@
      "actions[].aed_modelled",
      "actions[].detail[].amount",
      "actions[].title",
+     "fleet.revenue_per_trip",
      "totals.aed_measured",
      "totals.aed_modelled",
      "totals.aed_modelled_at_risk"
@@ -5234,6 +5235,7 @@
     "paths": [
      "actions[].detail[].plate",
      "actions[].detail[].plates",
+     "actions[].detail[].doc_type",
      "actions[].detail[].expires_at",
      "actions[].detail[].days_left",
      "actions[].detail[].last_booking"

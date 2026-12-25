@@ -574,6 +574,29 @@ console.log('\n8. our drivers\' wallets, between the full reads');
   status = 200;
   const cred = (await q(`SELECT state FROM credential_state WHERE provider = 'yocharge' ORDER BY checked_at DESC NULLS LAST LIMIT 1`).catch(() => [{}]))[0];
   check('a refused key on the refresh says so on the banner, and the run is an error', !!refused.error && cred?.state === 'invalid', j([refused.error, cred]));
+  /* A BALANCE A DAY (sql/schema_v148.sql): the month's edges cannot be read
+     back later, so each reading files the day it was true on. REVERSIONS (run
+     2026-12-25): drop keepDays from collectWallets -> the first fails; drop
+     the ON CONFLICT's WHERE -> the late-arriving one fails; the run's day in
+     place of the reading's (now()::date) -> the Dubai-midnight one fails. */
+  const dayRow = async (id, d) => (await q(`SELECT first_balance::float AS f, last_balance::float AS l FROM charging_wallet_day WHERE yc_user_id = $1 AND day = $2`, [id, d]))[0];
+  const read = async (at, bal) => { USERS.find((u) => u.id === 'yA').wallets[0].balance = bal;
+    return yc.collectWallets({ db, now: new Date(at), fetchImpl: fakeFetch, sleep: noSleep, key: 'k', clientId: 't', host: 'https://pd.example', log: { info() {}, warn() {} } }); };
+  await read('2026-11-04T05:00:00Z', '200.00');
+  const later = await read('2026-11-04T14:00:00Z', '61.25');
+  const d4 = await dayRow('yA', '2026-11-04');
+  check('each wallet of ours has one row a day: the first reading and the last', d4?.f === 200 && d4?.l === 61.25 && later.wallet_days === (await yc.watchedUsers(q)).size, j([d4, later.wallet_days]));
+  await read('2026-11-04T19:30:00Z', '40.00');   // 23:30 Dubai
+  await read('2026-11-04T20:30:00Z', '240.00');  // 00:30 Dubai on the 5th
+  check('…by the Dubai day of the reading: 23:30 closes the 4th, 00:30 opens the 5th', (await dayRow('yA', '2026-11-04'))?.l === 40 && (await dayRow('yA', '2026-11-05'))?.f === 240,
+    j([await dayRow('yA', '2026-11-04'), await dayRow('yA', '2026-11-05')]));
+  await q(`UPDATE charging_user SET balance = 1, fetched_at = '2026-11-04T06:00:00Z' WHERE yc_user_id = 'yA'`);
+  await yc.keepWalletDays(q, ['yA']);
+  check('…an older reading never moves the day\u2019s last one back', (await dayRow('yA', '2026-11-04'))?.l === 40, j(await dayRow('yA', '2026-11-04')));
+  await q(`INSERT INTO charging_user (yc_user_id, name, balance, fetched_at) VALUES ('stranger', 'Not Ours', 77, now()) ON CONFLICT DO NOTHING`);
+  await read('2026-11-06T05:00:00Z', '10.00');
+  check('…and nobody else\u2019s balance is kept', !(await q(`SELECT 1 FROM charging_wallet_day WHERE yc_user_id = 'stranger'`)).length);
+  await q(`DELETE FROM charging_user WHERE yc_user_id = 'stranger'`);
   check('no key: nothing is asked', (await yc.collectWallets({ db, fetchImpl: () => { throw new Error('asked'); }, key: '', clientId: 't' })).skipped === 'YOCHARGE_API_KEY is not set');
 }
 /* ── 9. the schedules fire when they say ─────────────────────────────────── */

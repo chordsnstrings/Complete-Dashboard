@@ -22,8 +22,8 @@
      what the rule CANNOT SEE — 166 of 434 rows carry no phone on any record,
                                and a page listing sixty links without saying so
                                reads as "the roster is now clean" */
-import { el, esc, panel, loading, tableFrom, kpiRow, note, sourceLabel, countOf,
-  entity, dtStr, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, pill, swatch } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, sourceLabel, countOf,
+  entity, dtStr, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, pill } from './ui.js';
 import { fmt, empty, hbars, gapBars } from './charts.js';
 import { q, href } from './data.js';
 
@@ -56,7 +56,7 @@ export async function renderIdentity(root) {
   root.innerHTML = '';
   if (!d) {
     empty(root, 'The identity links could not be read',
-      'They are written by the collector on every roster pull; Collection gaps says when it last ran.');
+      'They are written by the collector on every roster pull; Missing days says when it last ran.');
     return;
   }
 
@@ -81,8 +81,7 @@ export async function renderIdentity(root) {
      joins; when each was first found; the pair table folded to twelve; the
      Overruled table unchanged; a † band holding the reach and applies notes
      and the confirmations that carry no name. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, null) : null;
+  const AKB = glanceBand(root, null);
   const ID_TILES = [
     { label: 'Records joined', value: fmt(links.length),
       sub: needed.length === links.length
@@ -110,7 +109,7 @@ export async function renderIdentity(root) {
         sub: 'kept below, because a rule that quietly drops a correction is a rule nobody can correct' }
       : null,
   ];
-  if (ak) {
+  {
     const count = (k) => links.filter((r) => (r.basis || 'shared_phone') === k).length;
     const names = links.filter(byName).length;
     const split = [
@@ -125,7 +124,7 @@ export async function renderIdentity(root) {
       sub: `${fmt(links.length - names)} on a number or an address, ${fmt(names)} on a name` };
     glance(AKB.tilesHost, bandTiles([recJoined, ...split, ...ID_TILES.slice(1)]).tiles);
     if (links.length) { identityBasis(root, links); identityPairs(root, links); identityFound(root, links); }
-  } else root.append(kpiRow(ID_TILES));
+  }
 
   if (!links.length) {
     const p0 = panel('No two records have been joined this way',
@@ -137,29 +136,21 @@ export async function renderIdentity(root) {
     /* The subtitle was the API's basis_note — "two records the roster gave the
        same phone number" — over a table most of whose rows are joined on a
        name. Under the contract it names what the rows rest on. */
-    const lp = panel(ak ? `${countOf(links.length, 'pair')} joined as one person` : `${countOf(links.length, 'pair')} the roster proved are one person`,
-      ak ? 'Each pair, and what joined it — a shared phone, a shared email, or the names themselves' : d.basis_note);
+    const lp = panel(`${countOf(links.length, 'pair')} joined as one person`,
+      'Each pair, and what joined it — a shared phone, a shared email, or the names themselves');
     const LINK_COLS = [
       { label: 'The person', key: 'canonical_name', render: pair },
       { label: 'Joined by', key: 'phone_tail',
-        render: (r) => (ak
-          ? ((r.basis || 'shared_phone') === 'shared_phone' ? pill(`phone ···${esc(r.phone_tail || '')}`) : pill(basisOf(r)))
-          : `<span class="tag">phone ···${esc(r.phone_tail || '')}</span>`) },
+        render: (r) => ((r.basis || 'shared_phone') === 'shared_phone' ? pill(`phone ···${esc(r.phone_tail || '')}`) : pill(basisOf(r))) },
       /* The sentence, in full. It is the column somebody argues with. */
       { label: 'Evidence', key: 'evidence',
         render: (r) => `<span class="dim">${esc(r.evidence)}</span>` },
       { label: 'Could the names have done it?', key: 'evidence',
-        render: (r) => (ak && byName(r)
+        render: (r) => (byName(r)
           ? pill('Yes — the name is the evidence')
-          : ak ? pill(/changes nothing/.test(r.evidence || '') ? 'Yes — already folded' : 'No')
-          : /changes nothing/.test(r.evidence || '')
-          ? '<span class="tag ok" title="the two names fold together, so the existing name rule already joined these">Yes — already folded</span>'
-          : '<span class="tag warn" title="the two channels file different names for this person, so nothing but the phone could have joined them">No</span>') },
+          : pill(/changes nothing/.test(r.evidence || '') ? 'Yes — already folded' : 'No')) },
       { label: 'Folds the totals too', key: 'promoted',
-        render: (r) => (ak ? pill(r.promoted ? 'Yes — in the stored key' : 'Pages only')
-          : r.promoted
-          ? '<span class="tag ok" title="this pair is in api/identity_map.js, so the stored person_key column carries it and every rollup in the product folds the two records">Yes — in the stored key</span>'
-          : '<span class="tag" title="this link folds the driver directory and the driver pages on the next request, but person_key is a stored column and still counts the two records apart">Pages only</span>') },
+        render: (r) => (pill(r.promoted ? 'Yes — in the stored key' : 'Pages only')) },
       { label: 'Checked by a person', key: 'confirmed_at',
         render: (r) => (r.confirmed_at
           ? `${dtStr(r.confirmed_at)}${r.confirmed_by ? `<span class="dim"> · ${esc(r.confirmed_by)}</span>` : ''}`
@@ -168,8 +159,7 @@ export async function renderIdentity(root) {
         render: (r) => entity('driver', r.canonical_ext_id, 'the person') },
     ];
     const tbl = tableFrom(links, LINK_COLS, { sortable: true, sortId: 'idlink' });
-    if (ak) foldRows(lp.body, tbl, { shown: 12, total: links.length, noun: 'pair', key: 'id-links' });
-    else lp.body.append(tbl);
+    foldRows(lp.body, tbl, { shown: 12, total: links.length, noun: 'pair', key: 'id-links' });
     root.append(lp.panel);
   }
 
@@ -193,11 +183,7 @@ export async function renderIdentity(root) {
   /* The two caveats that decide how far a reader may trust this. Printed, not
      implied — the second one in particular is the difference between a page
      figure and a finance figure. */
-  if (ak) identityAbsence(root, d, links);
-  else {
-    root.append(note(d.reach_note, cov.without_phone ? 'warn' : null));
-    root.append(note(d.applies_note));
-  }
+  identityAbsence(root, d, links);
   const links2 = el('p', 'cap');
   links2.innerHTML = 'The hand-checked merges this sits beside are in '
     + '<code>api/identity_map.js</code>, one pair at a time with the measurement that decided '

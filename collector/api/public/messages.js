@@ -19,8 +19,8 @@
    the API refuses anyone who is not signed in whatever the sign-in mode
    (api/sms_routes.js), and the manifest makes it a contact-details page: a
    role without contact details never opens it. */
-import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, pill, entity, dtStr, dayStr, countOf, andList,
-  sourceLabel, money, contract, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dtStr, dayStr, countOf, andList,
+  sourceLabel, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { fmt } from './charts.js';
 import { api, href } from './data.js';
 import { who, closedBlock, toSignIn } from './access.js';
@@ -146,18 +146,7 @@ async function renderLog(root, kind) {
     return null;
   }
   hold.replaceChildren();
-  const c = d.last7days || {};
-  const ak = contract();
-  if (ak) glance(glanceBand(hold, 'The last 7 days, counted in the outbox').tilesHost, contractTiles(d.last7days));
-  else hold.append(kpiRow([
-    { label: 'Texted to drivers', value: fmt(c.sent || 0), sub: 'last 7 days', tone: 'good' },
-    { label: 'Held back', value: fmt(c.held || 0), sub: 'each with its reason below' },
-    { label: 'Waiting for 07:00', value: fmt(c.queued || 0), sub: 'found at night' },
-    { label: 'Refused by the gateway', value: fmt(c.failed || 0), sub: 'last 7 days', tone: c.failed ? 'critical' : undefined },
-    /* The gateway's own figure, in its account's currency — which it does
-       not state and nobody has measured, so no currency is printed. */
-    { label: 'Gateway charge', value: c.cost ? Number(c.cost).toFixed(3) : 'none reported', sub: 'last 7 days, in the gateway account’s own currency' },
-  ]));
+  glance(glanceBand(hold, 'The last 7 days, counted in the outbox').tilesHost, contractTiles(d.last7days));
   const sw = d.switches || {};
   const off = [sw.sms_cash === 'off' && 'the cash reminder', sw.sms_trip === 'off' && 'the trip request',
     sw.sms_target === 'off' && 'the trip-goal texts'].filter(Boolean);
@@ -277,7 +266,7 @@ export async function renderMessages(root, param, sub) {
      and offers the way in, rather than an error. */
   if (!who.signedIn || who.kind !== 'user') {
     const box = el('section', 'access-closed');
-    box.innerHTML = `<p class="ac-eyebrow">Sign in to see this page</p><h2>Driver messages</h2>
+    box.innerHTML = `<p class="ac-eyebrow">Sign in to see this page</p><h2>SMS log</h2>
       <p class="ac-why">This page lists drivers’ mobile numbers and what was texted to each of them, so it opens only for someone signed in — whatever the sign-in setting.</p>
       <p><button type="button" class="chip on">Sign in</button></p>`;
     box.querySelector('button').addEventListener('click', () => toSignIn());
@@ -287,7 +276,6 @@ export async function renderMessages(root, param, sub) {
   const t = TABS.some((x) => x.id === param) ? param : 'log';
   const kind = sub;
   root.append(tabBar(TABS, t, (id) => href('messages', id === 'log' ? null : id)));
-  const ak = contract();
   let got = null;
   if (t === 'next') await renderNext(root);
   else got = await renderLog(root, KIND[kind] ? kind : '');
@@ -300,14 +288,10 @@ export async function renderMessages(root, param, sub) {
   /* Under the page contract the rules above stay this page's source line (as
      on #feeds: the shell would otherwise stamp "Built from Uber …", a count of
      bookings this page is not built from), then † and the colophon. */
-  if (ak) contractTail(root, t, got);
+  contractTail(root, t, got);
 }
 
 /* ── the page contract (HANDOFF §4.5) ─────────────────────────────────────
-   #messages made no contract() call, so under Arkiv it drew the old page: a
-   tile row with a GREEN fill on a count of texts sent (a tone on a level —
-   L3) and a "none reported" printed where the gateway's charge belongs, no
-   † band, no colophon. Under the contract:
      00  the five 7-day counts from the outbox (/api/sms/log last7days), the
          count of texts sent the hero; tones dropped; the gateway's charge
          ABSENT with its reason when the gateway reported none, never "0";

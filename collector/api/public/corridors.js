@@ -9,10 +9,9 @@
    place id — so this is evidence of a pattern, not a geofence. */
 
 import { hbars, scatter, empty, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, money, pct,
-  countOf, plural, sourceLabel, foldRows, verdict, UBER_FARE_WHY,
-  contract, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
-import { q, href, hrefFilter, state, currentGen, alive, windowLabel } from './data.js';
+import { el, esc, panel, loading, tableFrom, note, money, pct,
+  countOf, sourceLabel, foldRows, verdict, UBER_FARE_WHY, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { q, hrefFilter, state, currentGen, alive, windowLabel } from './data.js';
 
 /* How many bars and wave rows this page draws. One constant, used by the
    slices AND by the subtitles that describe them — the KPI row said
@@ -68,11 +67,10 @@ export async function renderCorridors(root) {
      busiest routes; 02 where the work starts and 03 how far a route runs
      against what it earns; 04 morning against evening and 05 work that never
      leaves its area; 06 the routes table, unchanged; a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = ak ? AKB.vHost : el('div'); if (!ak) root.append(kpiHost); loading(kpiHost);
-  const p0 = ak ? panel('The busiest routes between two areas', 'Named areas only, pickup area to a different drop-off area.', 'corr-routes') : null;
-  if (ak) { root.append(p0.panel); loading(p0.body); }
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = AKB.vHost;  loading(kpiHost);
+  const p0 = panel('The busiest routes between two areas', 'Named areas only, pickup area to a different drop-off area.', 'corr-routes');
+  root.append(p0.panel); loading(p0.body);
   /* `grid` alone is not a grid: app.css:537 sets display and gap and leaves
      the columns to `.g2`/`.g3`/`.g23`. Every other analytical view in the
      product passes one of those; this page and #corridors were the only two
@@ -89,16 +87,16 @@ export async function renderCorridors(root) {
   const g = el('div', 'grid g2'); root.append(g);
   const { panel: p1, body: b1 } = panel('Where jobs start', 'Pickup area, all channels combined.');
   g.append(p1); loading(b1);
-  const pScatter = ak ? panel('How far a route runs, and what it earns', 'One dot per route with a priced trip: its mean km against its mean fare.', 'corr-scatter') : null;
-  if (ak) { g.append(pScatter.panel); loading(pScatter.body); }
-  const g2 = ak ? el('div', 'grid g2') : null;
-  if (ak) root.append(g2);
+  const pScatter = panel('How far a route runs, and what it earns', 'One dot per route with a priced trip: its mean km against its mean fare.', 'corr-scatter');
+  g.append(pScatter.panel); loading(pScatter.body);
+  const g2 = el('div', 'grid g2');
+  root.append(g2);
   const { panel: p2, body: b2 } = panel('Morning areas and evening areas',
     'Each area against the 50/50 line. A bar reaching left is an area that mostly produces work before 09:00; '
     + 'right is an area that mostly produces it after 16:00.');
-  (ak ? g2 : g).append(p2); loading(b2);
-  const pSame = ak ? panel('Work that never leaves the area', 'Routes whose pickup and drop-off are the same area.', 'corr-same') : null;
-  if (ak) { g2.append(pSame.panel); loading(pSame.body); }
+  (g2).append(p2); loading(b2);
+  const pSame = panel('Work that never leaves the area', 'Routes whose pickup and drop-off are the same area.', 'corr-same');
+  g2.append(pSame.panel); loading(pSame.body);
   const { panel: p3, body: b3 } = panel('Common routes', 'Pickup area to drop-off area, seen at least three times.');
   root.append(p3); loading(b3);
 
@@ -266,7 +264,7 @@ export async function renderCorridors(root) {
           + 'the address text carried no community, so these are in none of the figures beside this one' }
       : null,
   ];
-  if (ak) {
+  {
     const same = c.corridors.filter((r) => r.from_area === r.to_area && r.from_area !== '(unrecorded)');
     const sent = c.corridors.reduce((a, r) => a + (+r.trips || 0), 0);
     const sameN = same.reduce((a, r) => a + (+r.trips || 0), 0);
@@ -275,11 +273,11 @@ export async function renderCorridors(root) {
         sub: `${pct((sameN / sent) * 100, 1)} of the trips on the ${fmt(c.corridors.length)} routes the server sent (seen three or more times)` }
         : { label: 'Never leaves the area', na: 'no route in this window was seen three or more times' },
     ], { figure: corrFigure, reasons: { 'Busiest pickup area': 'no pickup in this window resolves to a named area' } }).tiles);
-  } else kpiHost.append(kpiRow(CORR_TILES));
+  }
 
   /* An area is a place, and a place with a name is something a dispatcher
      wants to open — the whole page had zero anchors on it. */
-  hbars(b1, shownOrigins.map((o) => ({ label: o.area, n: o.trips })), { signed: false, ...(ak ? { color: '--mk-fill' } : {}) });
+  hbars(b1, shownOrigins.map((o) => ({ label: o.area, n: o.trips })), { signed: false, color: '--mk-fill' });
   if (unrecorded && unrecorded.trips) {
     /* The tile above prints this same bucket as a share of every pickup in the
        window; here it was a share of `totalOrigin + unrecorded`, the rows this
@@ -454,10 +452,8 @@ export async function renderCorridors(root) {
   if (caps.length) b3.append(el('p', 'cap', `${caps.join('. ')}.`));
 
   root.append(note(c.note));
-  if (ak) {
-    corridorsCharts(p0, pScatter, pSame, c);
-    corridorsAbsence(root, c, t, unrecorded, pickupsAll);
-  }
+  corridorsCharts(p0, pScatter, pSame, c);
+  corridorsAbsence(root, c, t, unrecorded, pickupsAll);
 }
 
 /* ── #corridors under the page contract ────────────────────────────────────

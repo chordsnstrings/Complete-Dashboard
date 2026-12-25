@@ -12,7 +12,7 @@
    by line and Gross Profit. A line that cannot be measured reads — with its
    true reason beside it, never AED 0.00; "at least" and "at most" are words.
    Every label is from ./terms.js. */
-import { el, esc, panel, loading, note, kpiRow, tableFrom, money, contract, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
+import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
 import { q, windowLabel, href } from './data.js';
 import { T, DEF } from './terms.js';
 
@@ -32,7 +32,6 @@ export async function renderIncome(root) {
     return;
   }
   root.innerHTML = '';
-  const ak = contract();
   const lines = d.cost_of_revenue?.lines || [];
   const line = (k) => lines.find((l) => l.key === k) || {};
   const gp = d.gross_profit || {};
@@ -55,12 +54,8 @@ export async function renderIncome(root) {
         sub: d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] },
   ];
   const reasons = Object.fromEntries(tiles.filter((t) => t.na).map((t) => [t.label, t.na]));
-  if (ak) {
-    const AKB = glanceBand(root, windowLabel());
-    glance(AKB.tilesHost, bandTiles(tiles, { reasons }).tiles);
-  } else {
-    root.append(kpiRow(tiles.map((t) => (t.value == null ? { ...t, value: '—', sub: t.na } : t))));
-  }
+  const AKB = glanceBand(root, windowLabel());
+  glance(AKB.tilesHost, bandTiles(tiles, { reasons }).tiles);
 
   /* ── 01 the statement, one column per platform and a total ───────── */
   const by = d.by_platform || [];

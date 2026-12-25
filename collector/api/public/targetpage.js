@@ -11,18 +11,19 @@
    target or not based on hourly income of the day and possibilities.
    Including number of trips. These are separate panels each."
 
-   So, top to bottom:
-     00  THE MONTH — revenue and trips, four cells each and the month day by
-         day in green and red (./target.js), then the month in figures: what
-         every day left must bring, the average day, where the month lands at
-         this pace, the best and worst day, each fleet's part.
-     01  TODAY — the day's target, what is done, what is left, whether the
-         day is ahead or behind right now, and what this hour must bring.
-     02  REVENUE, HOUR BY HOUR  ┐ separate panels, one under the other (side
-     03  TRIPS, HOUR BY HOUR    ┘ by side, the 24-row tables overflowed Classic
-         by 82 px at 1440): each hour's target against what that hour usually
-         does and what it did, on target or not, and what the hours left must
-         carry (/api/target/hours, api/target_hours.js).
+   So, top to bottom (re-ordered 2026-12-25, docs/MASTER-PLAN.md stage 1: the
+   audit found eight tiles, two strips and a 13-row table before "today"):
+     TODAY SO FAR  Gross Revenue, today's target, against its pace, what this
+                   hour needs, trips; and how the target is made up — the plan
+                   as set plus the catch-up, which were two unnamed "plans".
+     THE MONTH     where it lands, the target, so far, against the plan, what
+                   each day left must bring; the month day by day; and, folded,
+                   how the target is shared out, best and worst day, each fleet.
+     THE HOURS     revenue then trips, one under the other (side by side, the
+                   24-row tables overflowed by 82 px at 1440): each hour's
+                   target, what it usually does, what it did
+                   (/api/target/hours, api/target_hours.js).
+     BY CLASS      the plan as set, class by class.
 
    EVERYONE LIVE: the page asks again every minute and redraws in place, so
    every screen that has it open says the same thing. Today is judged at the
@@ -37,12 +38,15 @@
    STILL ARRIVING: its bar is grey, and its words say how it stands SO FAR
    against what the usual day had reported of it by now. Every coloured
    figure carries ▲ or ▼ and a word. Revenue today is an estimate until Uber
-   publishes the day's fares (hours behind the ride; fetched hourly), and is marked ≈. */
+   publishes the day's fares (hours behind the ride; fetched hourly), and is marked est.: in
+   the label of a tile, in the head of a column, after the amount in a
+   sentence — one mark for an estimate, never a sign to decode. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, contract } from './ui.js';
+import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, glance, statement, legendHtml } from './ui.js';
 import { fmt } from './charts.js';
-import { targetLive, targetView, targetHtml, classesHtml } from './target.js';
+import { targetLive, targetView, classesHtml, daysVsPlan } from './target.js';
 import { todayLive } from './today.js';
+import { dubaiClock, dubaiDay } from './tz.js';
 
 export const REFRESH_MS = 60000;
 
@@ -69,9 +73,9 @@ const hasPeople = (x) => !!x?.hours?.some((r) => r.usual_drivers != null);
 /* Today's gross per driver, or why there is none: an hour whose completed
    trips are not all priced (and not estimated) has a headcount and only part
    of its money, so it says what is missing rather than dividing. */
-const eachToday = (r, est) => (r.per_driver != null ? `${est ? '≈ ' : ''}${each(r.per_driver)}`
+const eachToday = (r, est) => (r.per_driver != null ? `${each(r.per_driver)}${est ? ' (est.)' : ''}`
   : r.fares_pending > 0 ? `${countOf(r.fares_pending, 'fare')} not in yet` : '—');
-const approx = (v, est) => (v == null ? '—' : `${est ? '≈ ' : ''}${money(v)}`);
+const approx = (v, est) => (v == null ? '—' : `${money(v)}${est ? ' (est.)' : ''}`);
 /* Weekday weights (index 0 Sunday) as the fleet reads a week, Monday first. */
 const WD3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -150,10 +154,10 @@ export function todayHtml(h) {
       !rOk ? R.absent : null]),
     cell('Done so far', rOk ? approx(R.done, est) : trips(P.done), [
       rOk && pOk ? trips(P.done) : null, cut,
-      est ? 'Revenue ≈ an estimate until Uber publishes the day’s fares (fetched every hour)' : null]),
+      est ? 'Revenue is an estimate until Uber publishes the day’s fares (fetched every hour)' : null]),
     cell('Left for today', rOk ? approx(R.left, est) : trips(P.left), [rOk && pOk ? trips(P.left) : null]),
-    cell(`Right now, ${h.clock}`, rOk ? sign(R.ahead, (v) => `${est ? '≈ ' : ''}${money(v)}`) : sign(P.ahead, trips), [
-      rOk ? { text: `the usual day had ${money(R.need_by_now)} reported by now` } : null,
+    cell(`Right now, ${h.clock}`, rOk ? sign(R.ahead, (v) => approx(v, est)) : sign(P.ahead, trips), [
+      rOk ? { text: `today’s target pace is ${money(R.need_by_now)} by now` } : null,
       pOk ? { text: `${sign(P.ahead, trips)} — ${trips(P.need_by_now)} due by now`, tone: tone(P.ahead) } : null],
     tone(rOk ? R.ahead : P.ahead)),
     (() => {
@@ -195,7 +199,7 @@ export function hourChart(x, { isMoney, W = 1300, every = 3 }) {
   x.hours.forEach((r, i) => {
     const bx = pl + step * i + (step - bw) / 2;
     const tip = `${r.label}: target ${f(r.need)}, usually ${f(r.usual)}`
-      + (r.done != null ? `, done ${isMoney && x.estimate ? '≈ ' : ''}${f(r.done)}` : '')
+      + (r.done != null ? `, done ${f(r.done)}${isMoney && x.estimate ? ' (est.)' : ''}` : '')
       + (r.state === 'arriving' ? ` so far — still arriving; the usual day had ${f(r.expect)} of it reported by now` : '')
       + (r.catch_up != null ? `, to land the day ${f(r.catch_up)}` : '')
       + (ppl ? `; drivers usually ${drivers(r.usual_drivers)}, ${each(r.usual_per_driver)} each`
@@ -243,10 +247,10 @@ export function statusHtml(r, plain) {
 /* The panel's first paragraph: the day so far, what is left, this hour. */
 function ledeHtml(x, h, { isMoney }) {
   const est = isMoney && x.estimate;
-  const f = isMoney ? (v) => `${est ? '≈ ' : ''}${money(v)}` : (v) => trips(v);
+  const f = isMoney ? (v) => approx(v, est) : (v) => trips(v);
   const plain = isMoney ? (v) => money(v) : (v) => trips(v);
   return `<p class="hp-lede"><b class="tg-${tone(x.ahead)}">${esc(sign(x.ahead, f))}</b> `
-    + `${esc(`at ${h.clock} — ${f(x.done)} done, ${plain(x.need_by_now)} due by now on the usual day.`)} `
+    + `${esc(`at ${h.clock} — ${f(x.done)} done, ${plain(x.need_by_now)} due by now to stay on today’s target.`)} `
     + `${esc(`Left for today: ${f(x.left)}.`)}`
     + (x.arriving ? ` ${esc(`${x.arriving === 1 ? 'The hour just gone is' : `${x.arriving} hours just gone are`} still arriving — a trip reaches us about half an hour after it is requested, so an hour is called under only once it has settled.`)}` : '')
     + (x.this_hour ? ` ${esc(`This hour, ${x.this_hour.label}: ${plain(x.this_hour.catch_up ?? x.this_hour.need)} in what is left of it to land the day (its target ${plain(x.this_hour.need)}).`)}` : '')
@@ -263,7 +267,7 @@ function ledeHtml(x, h, { isMoney }) {
 export function hoursNearHtml(x, h, { isMoney }) {
   if (!x || x.absent) return `<p class="tg-absent">${esc(x?.absent || 'Not measured.')}</p>`;
   const est = isMoney && x.estimate;
-  const f = isMoney ? (v) => `${est ? '≈ ' : ''}${money(v)}` : (v) => trips(v);
+  const f = isMoney ? (v) => approx(v, est) : (v) => trips(v);
   const plain = isMoney ? (v) => money(v) : (v) => trips(v);
   const cur = h.hour ?? 0;
   const near = x.hours.filter((r) => r.h >= cur - 3 && r.h <= cur + 2);
@@ -279,7 +283,6 @@ export function hoursNearHtml(x, h, { isMoney }) {
 export function hoursHtml(x, h, { isMoney }) {
   if (!x || x.absent) return `<p class="tg-absent">${esc(x?.absent || 'Not measured.')}</p>`;
   const est = isMoney && x.estimate;
-  const f = isMoney ? (v) => `${est ? '≈ ' : ''}${money(v)}` : (v) => trips(v);
   const plain = isMoney ? (v) => money(v) : (v) => trips(v);
   const head = ledeHtml(x, h, { isMoney });
   const key = '<p class="hp-key"><span class="hk hk-done-over"></span>done, on target'
@@ -295,19 +298,20 @@ export function hoursHtml(x, h, { isMoney }) {
   const peopleTds = (r) => {
     if (!ppl) return '';
     const none = !r.usual_drivers && !r.drivers;
-    const d = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(fmt(r.usual_drivers, 1))
-      : `${esc(fmt(r.drivers))} ${usually(fmt(r.usual_drivers, 1))}`;
+    /* A head count is a whole number to a reader, the usual one included. */
+    const d = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(fmt(Math.round(r.usual_drivers)))
+      : `${esc(fmt(r.drivers))} ${usually(fmt(Math.round(r.usual_drivers)))}`;
     const e = none ? '<span class="hp-dim">—</span>' : r.drivers == null ? usually(each(r.usual_per_driver))
-      : `${r.per_driver == null && r.fares_pending > 0 ? `<span class="hp-dim">${esc(eachToday(r, est))}</span>` : esc(eachToday(r, est))} ${usually(each(r.usual_per_driver))}`;
-    return `<td>${d}</td><td>${e}</td>`;
+      : `${r.per_driver == null ? '<span class="hp-dim">—</span>' : esc(eachToday(r, false))} ${usually(each(r.usual_per_driver))}`;
+    return `<td>${d}</td><td>${e}</td><td>${r.fares_pending > 0 ? esc(fmt(r.fares_pending)) : '<span class="hp-dim">—</span>'}</td>`;
   };
   const rows = x.hours.map((r) => {
     const status = statusHtml(r, plain);
     const quiet = !r.need && !r.done && !r.usual ? ' class="hp-quiet"' : (r.state === 'now' ? ' class="hp-cur"' : '');
     return `<tr${quiet}><th scope="row">${r.label}</th><td>${esc(plain(r.usual))}</td><td>${esc(plain(r.need))}</td>`
-      + `<td>${r.done == null ? '<span class="hp-dim">—</span>' : esc(f(r.done))}</td>${peopleTds(r)}<td class="hp-st">${status}</td>`
+      + `<td>${r.done == null ? '<span class="hp-dim">—</span>' : esc(plain(r.done))}</td>${peopleTds(r)}<td class="hp-st">${status}</td>`
       + `<td>${r.catch_up == null ? '<span class="hp-dim">—</span>' : esc(plain(r.catch_up))}</td>`
-      + `<td>${r.cum_done == null ? '<span class="hp-dim">—</span>' : esc(`${f(r.cum_done)} / ${plain(r.cum_need)}`)}</td></tr>`;
+      + `<td>${r.cum_done == null ? '<span class="hp-dim">—</span>' : esc(`${plain(r.cum_done)} / ${plain(r.cum_need)}`)}</td></tr>`;
   }).join('');
   const timing = x.timing?.why ? ` ${x.timing.why}`
     : x.timing?.days ? ` “Due by now” is what the usual day had reported by this time of day — a trip reaches us after it is over — over the ${countOf(x.timing.days, 'day')} collected live; an hour gone is still arriving while the usual day would add more of it within the hour.` : '';
@@ -317,43 +321,107 @@ export function hoursHtml(x, h, { isMoney }) {
     + '</p>';
   return `${head}${hourChart(x, { isMoney })}${key}`
     + `<div class="tablewrap"><table class="hp"><thead><tr><th scope="col">Hour</th><th scope="col">Usually</th><th scope="col">Target</th>`
-    + `<th scope="col">Done</th>${ppl ? '<th scope="col">Drivers</th><th scope="col">Per driver</th>' : ''}<th scope="col">On target?</th><th scope="col">To land the day</th><th scope="col">Running, done / target</th></tr></thead>`
+    + `<th scope="col">Done${est ? ' (est.)' : ''}</th>${ppl ? `<th scope="col">Drivers</th><th scope="col">Per driver${est ? ' (est.)' : ''}</th><th scope="col">Fares pending</th>` : ''}<th scope="col">On target?</th><th scope="col">To stay on today’s target</th><th scope="col">Cumulative: actual / target</th></tr></thead>`
     + `<tbody>${rows}</tbody></table></div>${basis}`;
 }
 
 /* ── the page ──────────────────────────────────────────────────────────── */
+const day3 = (d) => (d ? `${WD3[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${dm(d)}` : '');
+const sum = (a) => a.reduce((n, v) => n + (Number(v) || 0), 0);
+/** Where today's target comes from: the plan as set for the days left, plus
+    what the days gone fell short by, shared over them. Two plans for one day
+    sat on this page unnamed (AED 59,645.86 in the class table, 93,960.21 in
+    the tile above it — the audit, 2026-12-24); this is the bridge. */
+export function targetBridge(t) {
+  const s = t.summary;
+  const left = (t.days || []).filter((d) => d.state !== 'past');
+  if (!s || !left.length || left.some((d) => d.plan == null) || s.to_go == null) return null;
+  const planLeft = sum(left.map((d) => d.plan));
+  const today = left.find((d) => d.state === 'today') || null;
+  return { planLeft, catchUp: s.to_go - planLeft, todayPlan: today?.plan ?? null, todayNeeds: s.today_needs, days: left.length };
+}
+function bridgeEl(t) {
+  const s = t.summary; const x = targetBridge(t);
+  if (!x) return null;
+  const gone = (t.days || []).filter((d) => d.state === 'past');
+  const span = gone.length ? `, ${dm(gone[0].day)} to ${dm(gone[gone.length - 1].day)}` : '';
+  return statement([
+    { label: 'Month target', value: money(s.month_target), note: `set ${s.rates_set_day || t.target?.set_day ? `on ${dm(s.rates_set_day || t.target.set_day)} ` : ''}over ${countOf(s.cars_at_set ?? s.cars_now, 'car')}` },
+    { label: `Less Gross Revenue${span}`, value: money(-s.earned) },
+    { label: 'Still to bring in', value: money(s.to_go), kind: 'sub', note: `over ${countOf(x.days, 'day')}, today included` },
+    { label: 'Plan as set for those days', value: money(x.planLeft), kind: 'of' },
+    { label: x.catchUp >= 0 ? 'Catch-up on the days that fell short' : 'Less what the days gone brought over plan', value: money(x.catchUp), kind: 'of' },
+    { label: 'Today’s target', value: money(x.todayNeeds), kind: 'total',
+      note: x.todayPlan != null ? `plan as set ${money(x.todayPlan)}, ${x.catchUp >= 0 ? 'plus today’s share of the catch-up' : 'less today’s share of what is over plan'}` : 'today’s share of what is still to bring in' },
+  ]);
+}
+/** Today in five figures. The usual day's own takings by now are said beside
+    the target pace: the page used to call the target pace "the usual day". */
+function todayTiles(h, t) {
+  const R = h.revenue || {}, P = h.trips || {};
+  const rOk = !R.absent, pOk = !P.absent, est = rOk && R.estimate;
+  const x = t && !t._err ? targetBridge(t) : null;
+  const usual = rOk && R.target > 0 && R.need_by_now != null ? (sum(R.hours.map((r) => r.usual)) * R.need_by_now) / R.target : null;
+  const cut = h.cut_by === 'collection' ? `counted to ${h.clock}, the last collection` : `counted to ${h.clock}`;
+  const th = (rOk ? R : P).this_hour || {};
+  const end = (th.label || '').split('–')[1] || '';
+  return [
+    rOk ? { label: est ? 'Gross Revenue today (est.)' : 'Gross Revenue today', value: money(R.done), hero: true, key: 'tp-done',
+      sub: usual != null ? `a usual day has ${money(usual)} by now` : cut }
+      : { label: 'Gross Revenue today', na: R.absent, hero: true, key: 'tp-done' },
+    rOk ? { label: 'Today’s target', value: aed(R.target), sub: x?.todayPlan != null ? `plan as set ${money(x.todayPlan)}` : null, key: 'tp-target' } : null,
+    rOk ? { label: 'Against target pace', value: sign(R.ahead, (v) => money(v)), cls: tone(R.ahead),
+      sub: `the pace is ${money(R.need_by_now)} by now`, key: 'tp-pace' } : null,
+    rOk ? { label: `Needed by ${end || 'the hour'}`, value: aed(R.this_hour?.catch_up ?? R.this_hour?.need),
+      sub: `this hour usually brings ${money(R.this_hour?.usual)}`, key: 'tp-hour' } : null,
+    pOk ? { label: 'Trips today', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: `${sign(P.ahead, trips)} the pace`, key: 'tp-trips' }
+      : { label: 'Trips today', na: P.absent, key: 'tp-trips' },
+  ].filter(Boolean);
+}
+function monthTiles(t) {
+  const s = t.summary;
+  if (!s) return [];
+  const gone = (t.days || []).filter((d) => d.state === 'past');
+  const times = s.avg_day > 0 && s.per_day_left != null ? s.per_day_left / s.avg_day : null;
+  return [
+    s.month_end_pace != null ? { label: 'Month-end forecast', value: money(s.month_end_pace), hero: true, key: 'tm-end', sub: `${fmt(s.pace_pct, 1)}% of the target, at the average day so far` }
+      : { label: 'Month-end forecast', na: 'no day of the month has finished yet', hero: true, key: 'tm-end' },
+    { label: 'Month target', value: money(s.month_target), key: 'tm-target',
+      sub: s.cars_at_set != null && s.cars_at_set !== s.cars_now ? `set over ${countOf(s.cars_at_set, 'car')}; ${fmt(s.cars_now)} earning now` : `over ${countOf(s.cars_now, 'car')}` },
+    { label: 'Gross Revenue so far', value: money(s.earned), key: 'tm-done', sub: gone.length ? `to ${day3(gone[gone.length - 1].day)}` : 'nothing has finished yet' },
+    { label: 'Against the plan as set', value: sign(s.ahead, money), cls: tone(s.ahead), key: 'tm-var', sub: gone.length ? `${fmt(daysVsPlan(t.days).over)} of ${countOf(gone.length, 'day')} on plan` : null },
+    s.per_day_left != null ? { label: 'Needed a day from here', value: money(s.per_day_left), key: 'tm-need', sub: times == null ? null : Math.abs(times - 1) < 0.05 ? 'about the average day so far' : `${fmt(times, 1)}× the average day so far` } : null,
+  ].filter(Boolean);
+}
+/* The month day by day: a square a day, green or red once it has settled, with
+   the arrow in it so the colour is never alone, and its words on hover. */
+const STRIP = { over: '▲', under: '▼' };
+function stripHtml(view, name) {
+  if (!view || view.absent || !(view.strip || []).length) return view?.absent ? `<p class="tg-absent">${esc(view.absent)}</p>` : '';
+  return `<div class="tp-strip"><span class="tp-strip-l">${esc(name)}</span><div class="tg-strip" aria-label="${esc(name)}, day by day">${view.strip.map((d) => {
+    const tag = d.past ? 'a' : 'span';
+    return `<${tag} class="tg-d tg-${d.tone}"${d.past ? ` href="${esc(href('day', d.day))}"` : ''} title="${esc(d.title)}" aria-label="${esc(d.title)}">${d.n}<i aria-hidden="true">${STRIP[d.tone] || ''}</i></${tag}>`;
+  }).join('')}</div></div>`;
+}
+const STRIP_KEY = legendHtml([['lg-over', '▲ on plan'], ['lg-under', '▼ under'], ['lg-now', 'today'], ['lg-todo', 'to come, or not settled yet']]);
+/* Verdict colour on a tile's figure, with its arrow and word already in it. */
+const drawTiles = (host, tiles) => { glance(host, tiles.map(({ cls, ...x }) => x)); tiles.forEach((x) => { if (x.cls) host.querySelector(`[data-kpi="${x.key}"] .n`)?.classList.add(`tg-${x.cls}`); }); };
+
 /** The first page, into `root`, redrawn every REFRESH_MS while it is open. */
 export async function targetPage(root) {
   const gen = currentGen();
-  const ak = contract();
-  const note = el('span');
-  const month = el('div');
-  let todayBody;
-  if (ak) {
-    const band = el('section', 'cband tp-month');
-    band.append(secHead('00', 'The month', note), month);
-    root.append(band);
-  } else {
-    /* The note in the panel's own caption paragraph: a bare span between the
-       heading and the body sat 3px above it (test/spacing.test.mjs's rule,
-       measured on #target, which test/routes_list.mjs does not walk). */
-    const p = panel('The month', null, 'tp-month');
-    const cap = el('p', 'cap');
-    cap.append(note);
-    p.panel.querySelector('h3')?.after(cap);
-    p.body.append(month);
-    root.append(p.panel);
-  }
-  const cls = panel('By vehicle class', null, 'tp-classes');
-  root.append(cls.panel);
-  const today = panel('Today', null, 'tp-today');
-  todayBody = today.body;
-  /* One above the other, each the page's width: seven columns of money do
-     not fit half of it (at 1440 the two tables ran into each other). */
-  const rev = panel('Revenue, hour by hour', null, 'tp-rev');
+  const section = (name, key) => { const p = el('section', 'cband'); p.dataset.panel = key; const note = el('span'); p.append(secHead(null, name, note)); root.append(p); return { p, note }; };
+  /* Today first: what the team can still change. Then the month, then how the
+     target is made up, then the hours. */
+  const today = section('Today so far', 'tp-today');
+  const tToday = el('div'); const bridge = el('div'); today.p.append(tToday, bridge);
+  const mon = section('The month', 'tp-month');
+  const tMonth = el('div'); const strips = el('div'); const how = el('details', 'fold'); mon.p.append(tMonth, strips, how);
+  const rev = panel('Gross Revenue, hour by hour', null, 'tp-rev');
   const tri = panel('Trips, hour by hour', null, 'tp-trips');
-  root.append(today.panel, rev.panel, tri.panel);
-  [month, cls.body, todayBody, rev.body, tri.body].forEach((b) => loading(b));
+  const cls = panel('By vehicle class', null, 'tp-classes');
+  root.append(rev.panel, tri.panel, cls.panel);
+  [tToday, tMonth, cls.body, rev.body, tri.body].forEach((b) => loading(b));
 
   const draw = async () => {
     const [t, live, h] = await Promise.all([
@@ -362,22 +430,33 @@ export async function targetPage(root) {
       targetHoursLive().catch((e) => ({ _err: e })),
     ]);
     if (!alive(gen)) return false;
-    const asked = new Date(Date.now() + 4 * 3600e3).toISOString().slice(11, 16);
+    const asked = dubaiClock().hhmm;
+    today.note.textContent = `${day3(dubaiDay())} · both fleets${h._err ? '' : ` · ${h.cut_by === 'collection' ? `counted to ${h.clock}, the last collection` : `counted to ${h.clock}`}`} · updated ${asked}, again every minute`;
+    bridge.innerHTML = '';
     if (t._err) {
-      month.innerHTML = `<p class="tg-absent">${esc(`The month could not be read: ${t._err.message || 'no answer'}`)}</p>`;
-      cls.body.innerHTML = '';
+      tMonth.innerHTML = `<p class="tg-absent">${esc(`The month could not be read: ${t._err.message || 'no answer'}`)}</p>`;
+      strips.innerHTML = ''; how.hidden = true; cls.body.innerHTML = '';
     } else {
       cls.body.innerHTML = classesHtml(t);
       const vm = targetView(t, live);
-      month.innerHTML = (vm ? `<div class="targetnow tg-page">${targetHtml(vm, { link: (d) => href('day', d) })}</div>` : '')
-        + monthFiguresHtml(t);
-      note.textContent = `${t.month_name} · both fleets · gross fares before commission · updated ${asked}, again every minute`;
+      tMonth.innerHTML = '';
+      const tiles = monthTiles(t);
+      if (tiles.length) drawTiles(tMonth, tiles); else tMonth.innerHTML = `<p class="tg-absent">${esc(t.why || 'No target is set.')}</p>`;
+      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips') + STRIP_KEY}</div>`;
+      const more = monthFiguresHtml(t);
+      how.hidden = !more;
+      if (more) { const open = how.open; how.innerHTML = `<summary>How the target is shared out, best and worst day, and each fleet</summary>${more}`; how.open = open; }
+      mon.note.textContent = `${t.month_name} · Gross Revenue, before platform commission`;
+      const b = bridgeEl(t);
+      if (b && !t.summary?.met) bridge.append(el('h3', 'sub-h', 'How today’s target is made up'), b);
+      else if (t.summary?.met) bridge.append(el('p', 'cap', 'The month’s target is already met, so nothing more is asked of today.'));
     }
+    tToday.innerHTML = '';
     if (h._err) {
       const msg = `<p class="tg-absent">${esc(`Today could not be read: ${h._err.message || 'no answer'}`)}</p>`;
-      todayBody.innerHTML = msg; rev.body.innerHTML = msg; tri.body.innerHTML = '';
+      tToday.innerHTML = msg; rev.body.innerHTML = msg; tri.body.innerHTML = '';
     } else {
-      todayBody.innerHTML = `<div class="targetnow tg-page">${todayHtml(h)}</div>`;
+      drawTiles(tToday, todayTiles(h, t));
       rev.body.innerHTML = hoursHtml(h.revenue, h, { isMoney: true });
       tri.body.innerHTML = hoursHtml(h.trips, h, { isMoney: false });
     }

@@ -30,10 +30,7 @@
    handed in must still be the #view on the page, which an abandoned render's
    replaced node is not (app.js freshView).
 
-   ARKIV ONLY, AND DESKTOP ONLY. The Classic skin is held byte-frozen
-   (test/arkiv_classic_frozen; FOCUS5), so the component is never built there:
-   which skin is in force is a TOKEN (ui.js contract(), --pg-contract), never
-   the attribute (test/arkiv_skin §4). The phone build (/m/) is a separate
+   DESKTOP ONLY. The phone build (/m/) is a separate
    application with its own screens; it never reaches this file, and a page
    drawn inside the phone's fallback host is not inside #view, so nothing is
    drawn there either.
@@ -46,7 +43,7 @@
    reason — never as an empty line, never as a zero (the house principle,
    ui.js PRINCIPLE). It carries data-absent, so ui.js highlight() can never
    emphasise it. */
-import { el, esc, contract } from './ui.js';
+import { el, esc } from './ui.js';
 import { parseHash } from './data.js';
 import { gated, canOpenView } from './access.js';
 
@@ -172,7 +169,6 @@ function markShut(box) {
    page's #view (the phone's fallback). */
 export function mountAnswer(view, result) {
   if (typeof document === 'undefined' || !result) return null;
-  if (!contract()) return null;
   if (!view || !view.isConnected || view.id !== 'view') return null;
   /* The same answer again — #target and #month-target redraw every minute —
      leaves the box alone, so a reader tabbing through the actions keeps

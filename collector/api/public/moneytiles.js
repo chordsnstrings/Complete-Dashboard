@@ -8,7 +8,7 @@
    earnings tile (actualearnings.js) and the phone's screens (m/screens.js)
    call them, so they load with those modules and no other page pays for
    them. The phone imports this file statically, so sw.js precaches it. */
-import { sentence, countOf, money, pct, verdict } from './ui.js';
+import { countOf, money, pct } from './ui.js';
 import { fmt } from './charts.js';
 
 /* ── what a driver earned, and which record says so ───────────────────────

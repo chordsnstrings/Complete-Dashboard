@@ -31,8 +31,8 @@
    timing shows up as paired over/under days, a missing statement week as a
    run of dashes. */
 import { empty, gapBars, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, money, fmt, pct,
-  countOf, plural, verdict, sourceLabel, dateStr, dayStr, contract, glance, secHead, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, loading, tableFrom, note, pill, money, fmt, pct,
+  countOf, plural, verdict, sourceLabel, dateStr, dayStr, glance, secHead, absenceBand, pageFoot } from './ui.js';
 import { qChan, href, state } from './data.js';
 
 /* Why a money column can be empty for a whole year of months.
@@ -492,7 +492,6 @@ export async function renderReconcile(root, month) {
       : `${MONTH_LABEL(d.rows[0].m)} → ${MONTH_LABEL(d.rows[d.rows.length - 1].m)}`;
   const over = `over ${span}`;
 
-  const t = d.totals;
   /* Each of these two totals covers a different part of the window, and both
      tiles said "over Aug 2025 -> Aug 2026". Expected payout needs a collected
      payout BREAKDOWN and exists for one month of thirteen; Bank payout needs
@@ -520,34 +519,11 @@ export async function renderReconcile(root, month) {
      correction): 00 holds the verdict and the tiles; the gap's judgement
      (deltaPill — the salik floor, a partial statement, a cut period) is its
      opening line; charts 01–04 before the tables; the notes as a † band. */
-  const ak = contract();
-  const AKB = ak ? el('section', 'cband') : null;
-  if (ak) { AKB.append(secHead('00', 'At a glance', span)); host.append(AKB); }
-  verdict(ak ? AKB : host, headlineVerdict(d, month));
-  if (ak) reconcileGlance(AKB, d, month, over);
+  const AKB = el('section', 'cband');
+  AKB.append(secHead('00', 'At a glance', span)); host.append(AKB);
+  verdict(AKB, headlineVerdict(d, month));
+  reconcileGlance(AKB, d, month, over);
 
-  if (!ak) host.append(kpiRow([
-    { label: 'Trips', value: t.trips != null ? fmt(t.trips) : '—',
-      sub: `bookings ${over}` },
-    { label: 'Expected payout', value: t.expected_payout != null ? money(t.expected_payout) : '—',
-      sub: `on-trip net + tips + salik − cash, ${coverage(withExpected)}` },
-    { label: 'Bank payout', value: t.bank_payout != null ? money(t.bank_payout) : '—',
-      sub: `what the platforms report having paid, ${coverage(withBank)}` },
-    /* The two figures the gap is the difference of, and how much of the record
-       they cover. The Gap tile used to sit beside a bank total spanning every
-       month while measuring one — two scopes in one row of tiles, with nothing
-       on screen to tell them apart. */
-    { label: 'Compared over', value: t.matched_pairs ? fmt(t.matched_pairs) : '—',
-      sub: t.matched_pairs
-        ? `${plural(t.matched_pairs, 'driver-day')} both sides describe, in `
-          + `${countOf(t.reconciled_rows, month ? 'day' : 'month')}`
-        : 'no driver-day is described by both sides' },
-    { label: 'Gap', html: t.delta == null ? '<span class="dim">—</span>' : deltaPill(t),
-      sub: t.delta == null
-        ? 'nothing reconcilable: the two sides never describe the same driver on the same day'
-        : `${money(t.bank_covered)} banked against ${money(t.expected_covered)} expected, `
-          + 'on those driver-days alone' },
-  ]));
 
   const mp = month
     ? panel(`${MONTH_LABEL(month)}, day by day`,
@@ -566,7 +542,7 @@ export async function renderReconcile(root, month) {
   // Newest first for the monthly view — reconciliation starts from the latest
   // statement — and calendar order inside a month, which is how a month reads.
   const rows = month ? d.rows : [...d.rows].reverse();
-  if (ak) reconcileCharts(host, d, month, { coverage, withExpected, withBank });
+  reconcileCharts(host, d, month, { coverage, withExpected, withBank });
   mp.body.append(tableFrom(rows, COLS(keyCol),
     { sortable: true, sortId: month ? 'recon-days' : 'recon-months' }));
   /* Why consecutive days are byte-identical, and why this used to say so far
@@ -698,7 +674,7 @@ export async function renderReconcile(root, month) {
     + 'do. Uber’s reaches about 192 days — a rolling retention window that moves forward daily, '
     + 'so the oldest month on this table loses its statement a little at a time and can never '
     + 'get it back. Earlier months show “—”, which means unknowable, not zero.'));
-  if (ak) reconcileAbsence(host, d, month);
+  reconcileAbsence(host, d, month);
 }
 
 /* ── #reconcile under the page contract ────────────────────────────────────

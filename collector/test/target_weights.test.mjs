@@ -361,9 +361,9 @@ const tripsLine = (html) => (html.match(/Trips: [^<]*/) || [''])[0];
 const v11 = await monthView(q, { month: '2026-10', today: '2026-10-11', min: 12, now: at('2026-10-11') });
 const v18 = await monthView(q, { month: '2026-10', today: '2026-10-18', min: 12, now: at('2026-10-18') });
 check('the month page: 1–10 Oct counted as 12 a day; to the 17th, the weekday share from Sun 11 Oct only',
-  /per active driver; /.test(tripsLine(pageMod.monthHtml(v11))) && !/weekday/.test(tripsLine(pageMod.monthHtml(v11)))
-  && /each weekday its share from Sun 11 Oct, the same every day before/.test(tripsLine(pageMod.monthHtml(v18))),
-  j([tripsLine(pageMod.monthHtml(v11)), tripsLine(pageMod.monthHtml(v18))]));
+  /per active driver; /.test(tripsLine(pageMod.monthNotes(v11).join('\n'))) && !/weekday/.test(tripsLine(pageMod.monthNotes(v11).join('\n')))
+  && /each weekday its share from Sun 11 Oct, the same every day before/.test(tripsLine(pageMod.monthNotes(v18).join('\n'))),
+  j([tripsLine(pageMod.monthNotes(v11).join('\n')), tripsLine(pageMod.monthNotes(v18).join('\n'))]));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

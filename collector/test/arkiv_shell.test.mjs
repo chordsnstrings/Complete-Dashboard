@@ -124,7 +124,7 @@ const settle = async (page) => {
   await page.waitForTimeout(300);
 };
 const SHELL_IDS = ['nav', 'sectabs', 'authBanner', 'filters', 'fRange', 'fRangeLabel', 'fGrain', 'fPlatform',
-  'fFleet', 'refreshBtn', 'zenBtn', 'tzNote', 'themeBtn', 'settingsLink', 'freshness', 'todayNow', 'crumb',
+  'fFleet', 'refreshBtn', 'zenBtn', 'tzNote', 'themeBtn', 'freshness', 'todayNow', 'crumb',
   'viewTitle', 'viewSub', 'view', 'tt', 'm', 'pageFoot'];
 const SYNTH = (o) => ({ fleet_id: 'egari', surface: 'synthetic surface', last_ok_at: null,
   checked_at: '2026-09-23T08:30:00Z', last_ok_age_h: 3, run_age_h: 9, stall_limit_h: 6, still_collecting: true,
@@ -165,8 +165,7 @@ console.log('\n3 · the sheet, under the skin');
     return {
       order: [...main.children].map((n) => n.id || n.className.split(' ')[0]),
       ids: ids.map((id) => [id, document.querySelectorAll(`#${id}`).length]).filter(([, n]) => n !== 1),
-      secrow: [...document.querySelector('#secRow').querySelectorAll('#nav, #settingsLink, #freshness')].map((n) => n.id),
-      setup: { text: document.querySelector('#settingsLink').textContent, href: document.querySelector('#settingsLink').getAttribute('href') },
+      secrow: [...document.querySelector('#secRow').querySelectorAll('#nav, #freshness')].map((n) => n.id),
       ctl: [...document.querySelector('#filters').children].map((n) => n.id || n.className),
       sticky: pos('#filters'), top: getComputedStyle(document.querySelector('#filters')).top,
       titleSticky: pos('.topbar'), tabsSticky: pos('#sectabs'),
@@ -182,26 +181,25 @@ console.log('\n3 · the sheet, under the skin');
      title and the page, in a host of their own (answerline.js #pageAnswer) —
      #overview has a rule, so its box is in the order. Outside #view on
      purpose: the page contract pins #view's first child (page_contract §7). */
-  check('the order: masthead, section row, view row, banner, controls, strip, title, the answer, page, footer',
-    o.order.join(' ') === 'mast secRow sectabs authBanner filters todayNow topbar pageAnswer view pageFoot', o.order.join(' '));
+  check('the order: masthead with the sections on it, view row, banner, controls, strip, title, the answer, page, footer',
+    o.order.join(' ') === 'mast sectabs authBanner filters todayNow topbar pageAnswer view pageFoot', o.order.join(' '));
   check('every shell id is in the document exactly once, #fRangeLabel and #pageFoot included', o.ids.length === 0,
     JSON.stringify(o.ids));
-  check('the section row holds the sections, then Set up, then freshness',
-    o.secrow.join(' ') === 'nav settingsLink freshness', o.secrow.join(' '));
-  check('…Set up being the same link, relabelled', o.setup.text === 'Set up' && o.setup.href === '#settings',
-    JSON.stringify(o.setup));
+  /* Set up is the last section since the menu of MASTER-PLAN §4, not a link
+     of its own; freshness sits at the end of the controls. */
+  check('the section row holds the sections and nothing else', o.secrow.join(' ') === 'nav', o.secrow.join(' '));
   /* The Excel button and its refusal line joined the bar on 2026-09-28
      (app.js xlsxButton): the money workbook is "based on the range", so it
      sits with the range's own controls. */
   check('the control bar holds the six controls and the workbook, then the theme, the sentence and the clock note',
     // focusBtn (focus.js, 2026-10-22): the "ⓘ notes" switch sits beside the theme, the other per-reader choice.
-    o.ctl.join(' ') === 'fRange fGrain fPlatform fFleet refreshBtn xlsxBtn xlsxMsg zenBtn focusBtn themeBtn fApplies tzNote', o.ctl.join(' '));
+    o.ctl.join(' ') === 'fRange fGrain fPlatform fFleet refreshBtn xlsxBtn xlsxMsg zenBtn focusBtn themeBtn fApplies tzNote freshness', o.ctl.join(' '));
   check('…and it is the one thing that sticks', o.sticky === 'sticky' && o.top === '0px'
     && o.titleSticky === 'static' && o.tabsSticky === 'static', `${o.sticky} ${o.top} ${o.titleSticky} ${o.tabsSticky}`);
   check('the rail is gone and the sheet is shown', o.side === 'none' && o.vis === 'visible', `${o.side} ${o.vis}`);
   check('the wordmark is Fraunces, the one serif', /^"?Fraunces/.test(o.word), o.word);
   check('the window is named in the masthead', o.win === 'This month · Dubai time', o.win);
-  check('the page is titled and its section lit', o.title === 'Fleet activity' && o.on === 'Today', `${o.title} ${o.on}`);
+  check('the page is titled and its section lit', o.title === 'Fleet activity' && o.on === 'Operations', `${o.title} ${o.on}`);
 
   /* The moved controls still drive the page: the listeners were bound to the
      nodes, and the nodes moved. */
@@ -232,7 +230,6 @@ console.log('\n3 · the sheet, under the skin');
       applies: document.querySelector('#fApplies').textContent, hidden: document.querySelector('#fApplies').hidden,
       win: document.querySelector('#mastWin').textContent, sub: document.querySelector('#mastWinSub').textContent,
       subHidden: document.querySelector('#mastWinSub').hidden,
-      setupOn: document.querySelector('#settingsLink').classList.contains('on'),
       navOn: document.querySelector('#nav a.on .lb')?.textContent || null,
       grain: getComputedStyle(document.querySelector('#fGrain')).display,
       platform: getComputedStyle(document.querySelector('#fPlatform')).display,
@@ -246,15 +243,15 @@ console.log('\n3 · the sheet, under the skin');
   check('…and the masthead does not name a window the page is not using', pay.win === 'No window applies here · Dubai time'
     && pay.subHidden, JSON.stringify(pay));
   const set = await on('#settings');
-  check('#settings: all four named, Set up lit, no section lit', /^The date range, grouping, platform and fleet do not apply/.test(set.applies)
-    && set.setupOn && set.navOn === null, JSON.stringify(set));
+  check('#settings: all four named, and its section lit', /^The date range, grouping, platform and fleet do not apply/.test(set.applies)
+    && set.navOn === 'Records and set-up', JSON.stringify(set));
   const roll = await on('#overview?days=30');
   check('a rolling window: the sentence is gone, and the two days are printed',
     roll.hidden && roll.applies === '' && roll.win === 'Last 30 days · Dubai time' && !roll.subHidden
     /* The first month is left out when both days share it: on 2026-09-30 the
        30-day window is "1 – 30 Sep 2026", and the pattern that wanted a month
        on both sides failed on the one day a month that is true. */
-    && /^\d{1,2}( [A-Z][a-z]{2}( \d{4})?)? – \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(roll.sub) && !roll.setupOn, JSON.stringify(roll));
+    && /^\d{1,2}( [A-Z][a-z]{2}( \d{4})?)? – \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(roll.sub), JSON.stringify(roll));
 
   /* A new page starts at its top, title included. */
   await page.setViewportSize({ width: 390, height: 844 });
@@ -320,7 +317,7 @@ console.log('\n4 · the credential banner as a grid');
       cols: getComputedStyle(li[0]).gridTemplateColumns.split(' ').length,
       meta: e.querySelector('.ab-meta')?.textContent || '',
       link: e.querySelector('.ab-meta a')?.getAttribute('href'),
-      head: e.querySelector('.ab-head').textContent,
+      head: e.querySelector('.ab-head').textContent, why: e.querySelector('.ab-why')?.textContent || '',
     };
   });
   check('each row is four cells: who, key, what, when',
@@ -332,10 +329,13 @@ console.log('\n4 · the credential banner as a grid');
     && b.surface[1] === 'synthetic roster', JSON.stringify([b.key, b.surface]));
   check('what was said and when, in their own cells', /a synthetic reason/.test(b.what[0]) && /^last worked 3h ago$/.test(b.when[0]),
     JSON.stringify([b.what[0], b.when[0]]));
-  check('the errand sentence is unchanged', /^2 credentials stopped working/.test(b.head), b.head);
+  /* The bar names the feed and since when; what to do about it opens the
+     details (MASTER-PLAN stage 1, 2026-12-25). */
+  check('the line names each feed that is down, and since when', /^Uber \(Egari\): no data since .+; Bolt \(Ecosine\): no data since .+\. Out of date: bookings from Uber and bookings from Bolt\.$/.test(b.head), b.head);
+  check('…and the errand sentence, unchanged, opens the details', /^2 credentials stopped working/.test(b.why), b.why);
   check('"as of" is the LATEST checked_at of the rows shown, in Dubai time (08:30Z = 12:30)',
     /^as of (\d{1,2} [A-Z][a-z]{2} )?12:30 Dubai/.test(b.meta), b.meta);
-  check('…and the meta cell links to where credentials are fixed', b.link === '#settings' && /Set up → credentials/.test(b.meta),
+  check('…and the meta cell links to where credentials are fixed', b.link === '#settings' && /Settings → credentials/.test(b.meta),
     b.meta);
   /* No row carries a checked_at: no time is printed rather than the page's
      own minute — a clock reading "now" would claim a check nobody made. */
@@ -354,7 +354,7 @@ console.log('\n4 · the credential banner as a grid');
   check('pending: the quiet tone, never the stopped ground', /\bpending\b/.test(p.cls) && p.bg !== p.stopBg, JSON.stringify(p));
   check('…saying when it was saved, with its swatch', /^saved (\d{1,2} [A-Z][a-z]{2} )?12:30$/.test(p.when) && p.sw === 'sw ch-fms',
     JSON.stringify(p));
-  check('…and no "as of" when no row says when it was checked', !/as of/.test(p.meta) && /Set up → credentials/.test(p.meta),
+  check('…and no "as of" when no row says when it was checked', !/as of/.test(p.meta) && /Settings → credentials/.test(p.meta),
     p.meta);
   await ctx.close();
 }
@@ -365,41 +365,34 @@ console.log('\n5 · the livebar, and freshness on one line');
   const ctx = await fresh();
   const page = await ctx.newPage();
   await page.goto(`${base}/?ui=desktop&skin=arkiv#overview`, { waitUntil: 'load' });
-  await page.waitForSelector('#todayNow:not([hidden]) .lb-top', { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('#todayNow:not([hidden]) .lb-figs', { timeout: 15000 }).catch(() => {});
   await page.waitForSelector('#freshness .fr-sep', { timeout: 15000 }).catch(() => {});
   const l = await page.evaluate(() => {
     const h = document.querySelector('#todayNow');
-    const figs = [...h.querySelectorAll('.lb-figs > .tn-f')];
     const det = h.querySelector('details.lb-notes');
     return {
-      top: [...(h.querySelector('.lb-top')?.children || [])].map((n) => n.className),
-      scope: h.querySelector('.lb-scope')?.textContent || '',
-      figs: figs.map((f) => ({ v: !!f.querySelector('.lb-line > b'), l: f.querySelector('.lb-l')?.textContent })),
-      hl: h.querySelector('.lb-hl .lb-l')?.textContent || null,
-      hlRule: h.querySelector('.lb-hl b') ? getComputedStyle(h.querySelector('.lb-hl b')).borderBottomWidth : null,
-      hlBg: h.querySelector('.lb-hl b') ? getComputedStyle(h.querySelector('.lb-hl b')).backgroundColor : null,
-      open: det ? det.open : null, summary: det?.querySelector('summary')?.textContent || '',
+      lede: h.querySelector('.tn-now')?.textContent || '',
+      figs: [...h.querySelectorAll('.lb-figs > .tn-f')].map((f) => ({ v: f.querySelector('b')?.textContent || '', l: f.textContent.replace(f.querySelector('b')?.textContent || '', '').trim() })),
+      open: det ? det.open : null, summary: det?.querySelector('summary')?.getAttribute('aria-label') || '',
       notes: det ? [...det.querySelectorAll('.lb-note')].map((p) => p.textContent) : [],
-      title: h.title,
+      nested: document.querySelectorAll('#freshness a').length,
       fresh: document.querySelector('#freshness').innerHTML,
       freshLines: (() => { const e = document.querySelector('#freshness'); const c = getComputedStyle(e);
         return Math.round((e.getBoundingClientRect().height - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom))
           / parseFloat(c.lineHeight)); })(),
     };
   });
-  check('the lede, the scope caption and the links on the first line',
-    l.top.join(' ') === 'tn-now lb-scope tn-links', l.top.join(' '));
-  check('the scope is said on the face of the strip, not only in a title',
-    l.scope === 'Both fleets, every channel — this strip does not follow the filters above.', l.scope);
-  check('every figure is a cell: the value, and its label as an element', l.figs.length >= 5
-    && l.figs.every((f) => f.v && f.l), JSON.stringify(l.figs));
-  check('trip value carries the chrome emphasis — a rule, no wash', l.hl === 'gross revenue' && l.hlRule === '3px'
-    && /rgba\(0, 0, 0, 0\)|transparent/.test(l.hlBg), `${l.hl} ${l.hlRule} ${l.hlBg}`);
-  check('the notes that lived only in host.title are on the page, in a <details> that starts closed',
-    l.open === false && l.notes.length >= 1 && /^\d+ notes? on these figures$/.test(l.summary)
-    && l.notes.every((n) => l.title.includes(n)), JSON.stringify({ open: l.open, s: l.summary, n: l.notes }));
-  check('…and host.title is still built', /does not follow the filters above it/.test(l.title));
-  check('freshness is one line in three parts', !/<br>/.test(l.fresh) && (l.fresh.match(/fr-sep/g) || []).length === 2
+  /* Eight cells on two rows became four figures on one line (MASTER-PLAN
+     stage 1): how many trips, what they came to, what is left after the
+     platforms, and who is out. */
+  check('the strip says it is the whole fleet, and at what minute', /^Whole fleet today, \d\d:\d\d$/.test(l.lede), l.lede);
+  check('four figures, in this order: trips, Gross Revenue, Net Revenue, active drivers', l.figs.length === 4
+    && /^trips?$/.test(l.figs[0].l) && /^Gross Revenue/.test(l.figs[1].l) && /^Net Revenue/.test(l.figs[2].l) && /^active drivers?$/.test(l.figs[3].l)
+    && l.figs.every((f) => f.v), JSON.stringify(l.figs));
+  check('what the strip covers is a note that starts closed, and says it does not follow the filters', l.open === false && l.notes.length >= 1
+    && /does not follow the filters above it/.test(l.notes[0]), JSON.stringify({ open: l.open, s: l.summary, n: l.notes }));
+  check('the link to the feeds holds no second link', l.nested === 0);
+  check('freshness is one line in two parts', !/<br>/.test(l.fresh) && (l.fresh.match(/fr-sep/g) || []).length === 1
     && l.freshLines === 1, `${l.freshLines} lines ${l.fresh.slice(0, 120)}`);
   await ctx.close();
 }
@@ -449,13 +442,12 @@ console.log('\n7 · a 390px window');
   check('#overview, #settings and #payouts do not scroll sideways', Object.values(over).every((v) => v <= 0), JSON.stringify(over));
   const x = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
-    return { today: r('#nav a:first-child').left, setup: r('#settingsLink').left, first: document.querySelector('#nav a .lb').textContent,
+    return { today: r('#nav a:first-child').left, last: r('#nav a:last-child').left, first: document.querySelector('#nav a .lb').textContent,
       fresh: r('#freshness').top, links: r('.secrow-links').bottom,
       li: getComputedStyle(document.querySelector('#authBanner li')).gridTemplateColumns.split(' ').length };
   });
-  check('the sections come first and Set up after them (app.css gives the rail’s #nav order:3 here)',
-    x.first === 'Today' && x.today < x.setup, JSON.stringify(x));
-  check('freshness takes its own line under the links', x.fresh >= x.links - 1, JSON.stringify(x));
+  check('the sections come first, Today the first of them', x.first === 'Today' && x.today < x.last, JSON.stringify(x));
+  check('freshness is under the links, with the controls', x.fresh >= x.links - 1, JSON.stringify(x));
   check('the banner’s four cells stack inside each row', x.li === 1, JSON.stringify(x));
   /* The lit item is scrolled into its row, sideways: Set up on #settings,
      "Same person?" (the last page of People) in the view row. */
@@ -471,7 +463,7 @@ console.log('\n7 · a 390px window');
         y: window.scrollY };
     }, sel);
   };
-  const su = await seen('#settings', ['#secRow .secrow-links', '#settingsLink.on']);
+  const su = await seen('#settings', ['#secRow .secrow-links', '#nav a.on']);
   const sp = await seen('#same-person', ['#sectabs .tabs', '#sectabs .tabs a.on']);
   check('the lit section and the lit page are scrolled into their rows at 390px, and the page is not moved',
     su.overflows && su.inView && sp.overflows && sp.inView && su.y === 0 && sp.y === 0, JSON.stringify([su, sp]));

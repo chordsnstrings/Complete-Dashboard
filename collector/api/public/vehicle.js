@@ -19,11 +19,11 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   custodyAsOf, sourceLabel, plural, countOf, asList, UBER_FARE, UBER_FARE_WHY,
   noneChosen, verdict, foldRows,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
-  segSourceLabel, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
+  segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
   carFaresNetOfUberFee, inFaresWord } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { membersOf } from './cohorts.js';
-import { dubaiDay } from './tz.js';
+import { dubaiDay, dayMonth } from './tz.js';
 import { makeMap, fitTo, renderJourney } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
    has loaded (app.js PAGE_OF). */
@@ -135,7 +135,7 @@ const PD_BASIS = { session_plate: 'its own plate', only_car: 'the only car drive
    is not "charged nothing": the charge may be on another network, or by a
    driver whose wallet is not linked). A battery reading of 0 is the
    charger's "did not read the car" and reads "no reading" (CCD). */
-const cdDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const cdDay = (d) => dayMonth(`${d}T12:00:00Z`, { weekday: true });
 function vehChargingDays(host, d) {
   if (!d || d._err || !d.totals) {
     host.append(note(`This car's charging by day could not be read: ${d?._err?.message || 'the answer was not the shape this page reads'}`, 'warn'));
@@ -222,166 +222,7 @@ function vehCharging(root, plate) {
 }
 
 async function tabOverview(root, plate, prof) {
-  if (contract()) return tabOverviewAk(root, plate, prof);
-  const kpiHost = el('div'); root.append(kpiHost); loading(kpiHost);
-  const g1 = el('div', 'grid g23'); root.append(g1);
-  const vol = panel('Trips and idle days', 'A bar per day. Days with a tracker fix but no trip are the ones that cost money.'); g1.append(vol.panel);
-  const who = panel('Who has driven it', 'By trips in this window'); g1.append(who.panel);
-  const g2 = el('div', 'grid g3'); root.append(g2);
-  const prod = panel('Service type', 'Which service this car works'); g2.append(prod.panel);
-  const plat = panel('Platform', 'Where its work comes from'); g2.append(plat.panel);
-  const pay = panel('Payment', 'Card vs cash'); g2.append(pay.panel);
-  const rev = panel('Revenue by day', 'Booked fare value'); root.append(rev.panel);
-  vehCharging(root, plate);
-  [vol.body, who.body, prod.body, plat.body, pay.body, rev.body].forEach(loading);
-
-  const [k, daily, dd, mix] = await Promise.all([
-    qAll('/api/vehicle/kpis', { plate }), qAll('/api/vehicle/daily', { plate }),
-    qAll('/api/vehicle/drivers-detail', { plate }), qAll('/api/vehicle/mix', { plate }),
-  ]);
-
-  kpiHost.replaceWith(kpiRow([
-    /* Bookings, not bookings-plus-their-telematics-twins. This tile counted
-       both and captioned it "trips", so a vehicle whose tracker was reporting
-       looked like it did two to three times the work of one whose tracker was
-       not — a difference in what we collect, presented as a difference in how
-       hard the car worked. */
-    { label: 'Bookings', value: fmt(k.trips),
-      sub: `${fmt(k.days_earning ?? k.days_worked)} earning days`
-        + (k.telematics_journeys ? ` · ${fmt(k.telematics_journeys)} tracked journeys behind them` : '') },
-    { label: 'Distance', value: `${fmt(k.km)} km`,
-      sub: k.measured_trips
-        ? `avg ${fmt(k.avg_km, 1)} km over ${fmt(k.measured_trips)} measured bookings`
-        : 'no booking on this vehicle carries a usable distance' },
-    /* Revenue, with the share of bookings it was actually measured over.
-       This card read "AED 525 · AED 0.14 per km" against 277 bookings, and both
-       numbers are true of the eleven trips that carry a fare and of nothing
-       else. Uber's trip export has no fare column at all, so on a car that
-       works mostly Uber this figure covers a few per cent of its work — and
-       presented bare it reads as what the vehicle earned. The fleet page has
-       carried this caveat for a while; the vehicle page had not. */
-    /* Both halves. The card above showed fares alone, and this page is the one
-       somebody opens to ask what a car is worth: a vehicle working mostly Uber
-       led with the price of its handful of hotel bookings while the platform
-       paid for the rest of its work by the week. That money was already on the
-       page, three panels down, under "attributed". */
-    { label: 'Net earnings', value: k.accounted ? money(k.accounted) : '—',
-      sub: k.accounted
-        ? [k.accounted_statements ? `${money(k.accounted_statements)} in statement net` : null,
-          k.accounted_fares ? `${money(k.accounted_fares)} ${inFaresWord(k)}` : null,
-          k.accounted_payouts
-            ? `${money(k.accounted_payouts)} attributed from platform payouts` : null,
-        ].filter(Boolean).join(' · ')
-          + ` · ${(k.accounted_platforms || []).map(sourceLabel).join(', ')}`
-        : 'no fare and no payout reaches this vehicle in this range' },
-    { label: 'Fares', value: k.priced_trips ? money(k.accounted_fares) : '—',
-      sub: !k.priced_trips
-        ? 'no booking on this vehicle carries a fare'
-        : `${k.accounted_fares_uber_fee != null ? 'Uber\u2019s less Uber\u2019s own fee on each trip \u00b7 ' : ''}`
-          + `over ${fmt(k.priced_trips)} of ${fmt(k.trips)} bookings (${pct(100 * k.priced_trips / k.trips, 0)}) that report one`
-          + (k.revenue_per_km ? ` · ${money(k.revenue_per_km, 'AED', 2)} per km over those` : ''),
-      tone: k.priced_trips && k.trips && k.priced_trips / k.trips < 0.5 ? 'warn' : null },
-    { label: 'Utilisation', value: k.utilisation != null ? pct(k.utilisation * 100, 1) : '—',
-      sub: k.utilisation != null ? 'platform-reported, share of online time earning' : utilAbsent(k),
-      tone: k.utilisation == null ? null : k.utilisation >= 0.5 ? 'good' : k.utilisation >= 0.3 ? 'warn' : 'critical' },
-    /* Zero records is not zero idle days. A vehicle with nothing at all on it
-       in this window scored "Idle days 0" and was painted GREEN — the best
-       possible reading of a car we know nothing about. */
-    (() => {
-      const known = (k.fixes || 0) > 0 || (k.trips || 0) > 0;
-      if (!known) {
-        return { label: 'Idle days', value: '—',
-          sub: 'no booking and no tracker fix in this window — nothing to judge either way' };
-      }
-      return { label: 'Idle days', value: fmt(k.idle_days), sub: 'reported a position, earned nothing',
-        tone: k.idle_days === 0 ? 'good' : k.idle_days <= 3 ? 'warn' : 'critical' };
-    })(),
-    { label: 'Drivers', value: fmt(k.drivers), sub: `across ${countOf(k.platforms, 'platform')}` },
-    /* Completion, which the endpoint has always returned and this page never
-       drew. A car with a normal booking count and a poor completion rate is a
-       different problem from an idle one, and the vehicle page was the only
-       view of the fleet that could not tell them apart. Reported with its
-       numerator, so the rate can be checked against the trips it came from. */
-    { label: 'Completion', value: pct(k.completion_pct, 1),
-      sub: k.outcome_n
-        ? `${fmt(k.completed)} of ${fmt(k.outcome_n)} bookings whose platform reports an outcome`
-        : 'no platform on this vehicle reports an outcome',
-      tone: k.completion_pct == null ? null
-        : Number(k.completion_pct) >= 95 ? 'good' : Number(k.completion_pct) >= 85 ? 'warn' : 'critical' },
-    /* The rate, and the days it was measured over.
-       ─────────────────────────────────────────────────────────────────────
-       The sub-label read "N per 100 km" with nothing to say which days that
-       covered, and it covered whichever ones the alert feed happened to be
-       running for. On production 2026-09-02 the identical arithmetic made the
-       fleet figure fall from 69.7 at 16 days to 41.5 at 30 across the feed's
-       73-day hole, so a reader widening the range watched safety improve.
-       The window is on the tile now, and a window the feed was dark for reads
-       "not measured" rather than an em-dash the reader has to interpret. */
-    /* alertRateFigure, not fmt(v, 1). One alert over three thousand kilometres
-       is 0.033 per 100 km and prints as "0.0" at one decimal — the same false
-       clean sheet an unmeasured car used to show, arrived at from the other
-       side. It reads "<0.1" with the exact value in the tooltip. */
-    (() => {
-      const a = alertRateFigure(k);
-      return { label: 'Harsh events', value: fmt(k.alerts),
-        sub: a.measured
-          ? `${a.text} per 100 km`
-            + (k.alert_coverage?.basis ? ` · ${k.alert_coverage.basis}` : '')
-          : a.title,
-        tone: !a.measured ? null : a.value <= 5 ? 'good' : a.value <= 15 ? 'warn' : 'critical' };
-    })(),
-    { label: 'Last fix', value: k.hours_since_fix != null ? `${fmt(k.hours_since_fix, 1)}h ago` : '—', sub: `${fmt(k.fixes)} fixes in range`,
-      tone: k.hours_since_fix == null ? null : k.hours_since_fix < 1 ? 'good' : k.hours_since_fix < 24 ? 'warn' : 'critical' },
-  ]));
-
-  vol.body.innerHTML = '';
-  /* A day the endpoint omits is drawn as a HOLE, not as a touching bar.
-     18 rows over a 31-day window were drawn as 18 adjacent bars, so a car that
-     sat still from the 12th to the 18th looked like it worked every day at a
-     lower rate. gapBars exists for exactly this: absent days are hatched,
-     tracker journeys are drawn behind the bookings, and a car that moved
-     without earning is visible instead of being a footnote. */
-  const byDay = new Map(daily.map((d) => [String(d.day).slice(0, 10), d]));
-  const keys = daily.map((d) => String(d.day).slice(0, 10)).sort();
-  const series = [];
-  if (keys.length) {
-    for (let t = Date.parse(`${keys[0]}T12:00:00Z`); t <= Date.parse(`${keys[keys.length - 1]}T12:00:00Z`); t += 864e5) {
-      const key = dubaiDay(new Date(t));
-      const d = byDay.get(key);
-      series.push({ d: key, trips: d ? +d.trips || 0 : 0, fixes: d ? +d.fixes || 0 : 0,
-        uncollected: !d });
-    }
-  }
-  gapBars(vol.body, series, { x: 'd', y: 'trips', label: 'bookings', secondary: 'fixes',
-    secondaryLabel: 'tracker fixes', gapLabel: 'no record for this vehicle on this day',
-    onClick: (r) => { location.hash = href('day', r.d); } });
-  const idle = daily.filter((d) => !d.trips && d.fixes);
-  if (idle.length) {
-    const c = el('p', 'cap');
-    c.innerHTML = `${countOf(idle.length, 'day')} with a tracker fix and no booking on any platform: `
-      + idle.map((d) => `<a class="lnk" href="${href('day', String(d.day).slice(0, 10))}">${esc(dayStr(d.day))}</a>`).join(', ')
-      + '. That is the figure the Idle days tile counts.';
-    vol.body.append(c);
-  }
-
-  who.body.innerHTML = '';
-  if (!dd.totals.length) who.body.append(note('No custody records for this vehicle in this window.'));
-  else {
-    hbars(who.body, dd.totals.slice(0, 8).map((t) => ({ label: t.driver_name || t.driver_ext_id, n: t.trips })),
-      { label: 'label', value: 'n', seq: true,
-        onClick: (d) => { const t = dd.totals.find((x) => (x.driver_name || x.driver_ext_id) === d.label);
-          if (t) location.hash = href('driver', t.driver_ext_id); } });
-    who.body.append(el('p', 'cap', 'Click a driver to open their pages.'));
-  }
-
-  donut(prod.body, mix.product.slice(0, 6));
-  donut(plat.body, mix.platform.slice(0, 6));
-  donut(pay.body, mix.payment.slice(0, 6));
-
-  rev.body.innerHTML = '';
-  const withRev = daily.filter((d) => d.revenue != null && +d.revenue > 0);
-  if (!withRev.length) rev.body.append(note('No fare values on this vehicle’s trips in this window — the Uber trip export omits fares, so revenue only appears where the hotel or telematics feed supplied one.'));
-  else areaChart(rev.body, withRev.map((d) => ({ label: dayStr(d.day), v: +d.revenue })), { x: 'label', y: 'v', valueFmt: (v) => money(v) });
+  return tabOverviewAk(root, plate, prof);
 }
 
 /* ── tab: overview, under the page contract ──────────────────────────────── */
@@ -684,7 +525,7 @@ function vovAbsence(root, k, mv, dd) {
 /* Under the page contract (plan §4 #vehicle/drivers): restyled only — both
    custody tables, every column and sort kept; a platform is a swatch beside
    an ink label, never coloured text. */
-const chanCell = (p) => (contract() ? `<span class="pchip">${swatch(p)}${esc(sourceLabel(p))}</span>` : esc(sourceLabel(p)));
+const chanCell = (p) => (`<span class="pchip">${swatch(p)}${esc(sourceLabel(p))}</span>`);
 async function tabDrivers(root, plate) {
   const tot = panel('Who has held this car', 'Totals for this window. Click a name to open that driver.'); root.append(tot.panel);
   const tl = panel('Who held it, day by day', 'More than one row on a day means the car changed hands.'); root.append(tl.panel);
@@ -705,9 +546,8 @@ async function tabDrivers(root, plate) {
       { label: 'Accounts', key: 'driver_ids',
         render: (r) => ((r.driver_ids || []).length > 1
           ? `<span title="${esc((r.driver_ids || []).join(', '))}">${fmt(r.driver_ids.length)}`
-            + (contract() ? ` · ${(r.platforms || []).map(chanCell).join(' ')}</span>`
-              : ` <span class="dim">· ${esc((r.platforms || []).map(sourceLabel).join(', '))}</span></span>`)
-          : contract() && (r.platforms || []).length ? (r.platforms || []).map(chanCell).join(' ')
+            + (` · ${(r.platforms || []).map(chanCell).join(' ')}</span>`)
+          : (r.platforms || []).length ? (r.platforms || []).map(chanCell).join(' ')
             : `<span class="dim">${esc((r.platforms || []).map(sourceLabel).join(', ')) || '1'}</span>`) },
       { label: 'Days', key: 'days', num: true },
       { label: 'As primary', key: 'primary_days', num: true },
@@ -727,7 +567,7 @@ async function tabDrivers(root, plate) {
     { label: 'Day', key: 'day', render: (r) => dayStr(r.day) },
     { label: 'Driver', key: 'driver_name',
       render: (r) => entity('driver', r.driver_ext_id, r.driver_name || r.driver_ext_id) },
-    { label: 'Platform', key: 'platform', render: (r) => (contract() ? chanCell(r.platform) : sourceLabel(r.platform)) },
+    { label: 'Platform', key: 'platform', render: (r) => (chanCell(r.platform)) },
     { label: 'Trips', key: 'trips', num: true },
     { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
     { label: 'First', key: '_a', render: (r) => timeStr(r.first_trip_at) },
@@ -742,7 +582,7 @@ async function tabDrivers(root, plate) {
       `The 120 most recent of ${countOf(dd.days.length, 'day')} on which somebody held this `
       + 'vehicle. Sort by Day ascending to reach the earliest of them.'));
   }
-  if (contract()) pageFoot({ colophon: [windowLabel(), countOf(dd.totals.length, 'driver')] }, root);
+  pageFoot({ colophon: [windowLabel(), countOf(dd.totals.length, 'driver')] }, root);
 }
 
 /* ── tab: movement ───────────────────────────────────────────────────────── */
@@ -756,7 +596,6 @@ async function tabDrivers(root, plate) {
 const verdictChip = (v) => (v === 'unauthorized'
   ? `<span class="pill" style="color:var(--sem-neg)">${esc(v)}</span>` : pill(v || 'unknown'));
 async function tabMovement(root, plate) {
-  const ak = contract();
   const ctl = el('div', 'toolbar');
   ctl.innerHTML = `<label class="cap" for="vDay">Replay a day</label>
     <select id="vDay" class="btn"></select>
@@ -811,7 +650,7 @@ async function tabMovement(root, plate) {
       trackerState, trackerSpeed,
       { label: 'Seat', key: 'seat_occupied', render: (r) => (r.seat_occupied == null
         ? '<span class="tag dim">not reported</span>'
-        : r.seat_occupied ? (ak ? pill('occupied') : '<span class="tag ok">occupied</span>') : '<span class="tag">empty</span>') },
+        : r.seat_occupied ? (pill('occupied')) : '<span class="tag">empty</span>') },
       { label: 'Ignition', key: 'ignition', render: (r) => (r.ignition == null ? '—' : r.ignition ? 'on' : 'off') },
       /* Six decimals, not sixteen — the same precision the parked-cluster
          table three panels down uses, so two tables on one page stop printing
@@ -871,7 +710,6 @@ async function tabMovement(root, plate) {
        prints in the value slot only on a glance tile (kpiTile gates `na` on
        the flag), so the row is one — with no hero: it is not the 00 band. */
     const dayRow = (tiles) => {
-      if (!ak) return kpiRow(tiles);
       const row = el('div', 'kpis glance');
       row.innerHTML = kpiTiles(bandTiles(tiles.map((t) => (t.label === 'Driver' && !j.driver
         ? { label: 'Driver', na: 'no custody record names who held the car that day' } : t))).tiles
@@ -922,7 +760,7 @@ async function tabMovement(root, plate) {
     /* Each bar counts a ride once across providers (the server's rule, stated
        under the bars); each provider's own segment count follows. */
     hbars(verd.body, mv.by_verdict.map((v) => ({ label: v.verdict.replace(/_/g, ' '), n: v.n })),
-      ak ? { label: 'label', value: 'n', signed: false, color: '--mk-fill' } : { label: 'label', value: 'n', seq: true });
+      { label: 'label', value: 'n', signed: false, color: '--mk-fill' });
     const un = mv.by_verdict.find((v) => v.verdict === 'unauthorized');
     if (un) {
       const bs = un.by_source || {};
@@ -981,7 +819,7 @@ async function tabMovement(root, plate) {
         + 'it never saw a run of fixes with the seat occupied, and FMS filed no journey with a '
         + 'seat count here that the reconciler has judged.'
       : `No telemetry at all is stored for ${plate} in this window, and no FMS journey here has `
-        + 'been judged, so nothing could be built. Collection gaps says whether CABMAN DT and FMS '
+        + 'been judged, so nothing could be built. Missing days says whether CABMAN DT and FMS '
         + 'were running.');
   } else seg.body.append(tableFrom(segShown, [
     { label: 'Started', key: 'started_at',
@@ -995,8 +833,7 @@ async function tabMovement(root, plate) {
     { label: 'Minutes', key: 'duration_min', num: true },
     { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
     { label: 'Top speed', key: 'top_speed', num: true, render: (r) => (r.top_speed ? `${fmt(r.top_speed)} km/h` : '—') },
-    { label: 'Verdict', key: 'verdict', render: (r) => (ak ? verdictChip(r.verdict) : pill(r.verdict || 'unknown',
-      r.verdict === 'unauthorized' ? 'bad' : r.verdict === 'authorized' ? 'ok' : 'warn')) },
+    { label: 'Verdict', key: 'verdict', render: (r) => (verdictChip(r.verdict)) },
     /* The reason. Without it a verdict is an assertion, and this table was
        strictly poorer than the SAME rows on #segments, which has carried the
        reason and the unreadable-channel list since it was built. */
@@ -1012,7 +849,7 @@ async function tabMovement(root, plate) {
       render: (r) => {
         if (!r.low_confidence) return '<span class="tag dim">ok</span>';
         const out = asList(r.unavailable_sources).map(sourceLabel);
-        return `<span class="${ak ? 'pill' : 'tag warn'}" title="${esc(out.length
+        return `<span class="pill" title="${esc(out.length
           ? `unreadable when this was judged: ${out.join(', ')}`
           : 'a revenue channel was unreadable when this was judged')}">blind${
           out.length ? ` · ${esc(out.join(', '))}` : ''}</span>`;
@@ -1023,7 +860,7 @@ async function tabMovement(root, plate) {
     + `<a href="${href('segments', 'plate', plate)}">All of them, filterable by verdict</a>.`));
   else if (mv.segments.length) seg.body.append(el('p', 'cap',
     `<a href="${href('segments', 'plate', plate)}">The same periods with the verdict filter and the evidence trail</a>.`));
-  if (ak) pageFoot({ colophon: [windowLabel(), countOf(mv.days.length, 'replayable day')] }, root);
+  pageFoot({ colophon: [windowLabel(), countOf(mv.days.length, 'replayable day')] }, root);
 }
 
 /* ── tab: safety ─────────────────────────────────────────────────────────── */
@@ -1045,9 +882,8 @@ async function tabMovement(root, plate) {
    coverage is a level), exact money; a channel is a swatch and an ink label,
    never a pill; the two day-by-day charts stay two charts. */
 async function tabEarnings(root, plate) {
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   const g = el('div', 'grid g2'); root.append(g);
   const chP = panel('By channel', 'Fares are measured per trip; attributed pay is a share of a driver payout'); g.append(chP.panel);
   const drvP = panel('By driver', 'Whose payout, and how much of it this vehicle earned'); g.append(drvP.panel);
@@ -1077,18 +913,16 @@ async function tabEarnings(root, plate) {
       tone: t.fare_coverage_pct == null ? null : t.fare_coverage_pct >= 80 ? 'good' : t.fare_coverage_pct >= 30 ? 'warn' : 'critical' },
     { label: 'Drivers paid', value: fmt(e.attributed.length), sub: 'contributed pay to this asset' },
   ];
-  if (ak) {
-    kpiHost.remove();
-    /* "AED 0.00" is not a measurement when nothing was there to measure: no
-       payout overlapping this car, or no booking carrying a fare. Those two
-       tiles go ABSENT with the reason the tables below give in words. */
-    const why = {
-      'Attributed pay': !e.attributed.length && 'no driver payout overlaps this vehicle in this window — its channels price per trip, or the payouts for these dates are not collected yet',
-      'Measured fares': !t.priced_bookings && `none of its ${fmt(t.bookings)} bookings reports a fare`,
-      'Fare coverage': t.fare_coverage_pct == null && 'no booking on this vehicle reports a fare',
-    };
-    glance(AKB.tilesHost, bandTiles(EARN_TILES.map((x) => (why[x.label] ? { label: x.label, na: why[x.label], ...(x.label === 'Attributed pay' ? { hero: true } : {}) } : x))).tiles);
-  } else kpiHost.replaceWith(kpiRow(EARN_TILES));
+  kpiHost.remove();
+  /* "AED 0.00" is not a measurement when nothing was there to measure: no
+     payout overlapping this car, or no booking carrying a fare. Those two
+     tiles go ABSENT with the reason the tables below give in words. */
+  const why = {
+    'Attributed pay': !e.attributed.length && 'no driver payout overlaps this vehicle in this window — its channels price per trip, or the payouts for these dates are not collected yet',
+    'Measured fares': !t.priced_bookings && `none of its ${fmt(t.bookings)} bookings reports a fare`,
+    'Fare coverage': t.fare_coverage_pct == null && 'no booking on this vehicle reports a fare',
+  };
+  glance(AKB.tilesHost, bandTiles(EARN_TILES.map((x) => (why[x.label] ? { label: x.label, na: why[x.label], ...(x.label === 'Attributed pay' ? { hero: true } : {}) } : x))).tiles);
 
   /* The sentence that stops the two columns being read as one. Without it the
      smaller number looks like the answer and the larger like a duplicate. */
@@ -1102,7 +936,7 @@ async function tabEarnings(root, plate) {
   }));
   if (!byChannel.length) chP.body.append(note('No bookings for this vehicle in this window.'));
   else chP.body.append(tableFrom(byChannel, [
-    { label: 'Channel', key: 'platform', render: (r) => (ak ? `<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` : pill(sourceLabel(r.platform))) },
+    { label: 'Channel', key: 'platform', render: (r) => (`<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>`) },
     { label: 'Bookings', key: 'bookings', num: true },
     { label: 'Measured fares', key: 'fares', num: true,
       render: (r) => (r.fares != null ? money(r.fares) : '—') },
@@ -1120,7 +954,7 @@ async function tabEarnings(root, plate) {
   } else {
     drvP.body.append(tableFrom(e.attributed, [
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-      { label: 'Channel', key: 'platform', render: (r) => (ak ? `<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` : pill(sourceLabel(r.platform))) },
+      { label: 'Channel', key: 'platform', render: (r) => (`<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>`) },
       { label: 'Attributed', key: 'attributed', num: true, render: (r) => money(r.attributed) },
       /* Named for the period it counts. "Trips here 288" was the trip count of
          the whole PAYOUT PERIOD, not of the window — the Drivers tab said 171
@@ -1137,7 +971,7 @@ async function tabEarnings(root, plate) {
          so the share is the weakest kind of inference this page makes. Marking
          it is the difference between a number and a number you can act on. */
       { label: 'Basis', key: 'any_even_split',
-        render: (r) => pill(r.any_even_split ? 'even split' : 'by trips', ak ? null : r.any_even_split ? 'warn' : 'ok') },
+        render: (r) => pill(r.any_even_split ? 'even split' : 'by trips', null) },
     ], { compact: true, sortable: true, sortId: 'vattr', defaultSort: { key: 'attributed', dir: 'desc' } }));
     drvP.body.append(el('p', 'cap',
       'Attributed pay is a share of that driver’s payout for the period, split across the vehicles they '
@@ -1155,10 +989,10 @@ async function tabEarnings(root, plate) {
     const a = el('div'); const b = el('div');
     dayP.body.append(el('p', 'cap', 'Attributed pay — a share of driver payouts, by day'), a,
       el('p', 'cap', 'Measured fares — what riders paid on this vehicle’s own trips'), b);
-    areaChart(a, e.daily, { x: 'day', y: 'attributed', valueFmt: (v) => money(v), ...(ak ? { color: '--mk-fill' } : {}) });
-    barChart(b, e.daily, { x: 'day', y: 'fares', label: 'Measured fares', valueFmt: (v) => money(v), ...(ak ? { color: '--mk-fill' } : {}) });
+    areaChart(a, e.daily, { x: 'day', y: 'attributed', valueFmt: (v) => money(v), color: '--mk-fill' });
+    barChart(b, e.daily, { x: 'day', y: 'fares', label: 'Measured fares', valueFmt: (v) => money(v), color: '--mk-fill' });
   }
-  if (ak) pageFoot({ colophon: [windowLabel(), countOf(e.by_platform.length, 'channel')] }, root);
+  pageFoot({ colophon: [windowLabel(), countOf(e.by_platform.length, 'channel')] }, root);
 }
 
 /* Under the page contract (plan §4 #vehicle/safety): the tiles as the 00
@@ -1167,9 +1001,8 @@ async function tabEarnings(root, plate) {
    from that alert feed — with the tracker's own faults in ink, kept apart;
    the per-driver and recent-event tables unchanged. */
 async function tabSafety(root, plate) {
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, windowLabel());
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   const g = el('div', 'grid g2'); root.append(g);
   const types = panel('Event types', 'What the tracker flagged'); g.append(types.panel);
   const drv = panel('Which driver was holding it', 'The person who held the car on the day of the event'); g.append(drv.panel);
@@ -1178,7 +1011,7 @@ async function tabSafety(root, plate) {
   [types.body, drv.body, line.body, recent.body].forEach(loading);
 
   const [sf, k, fleetK] = await Promise.all([qAll('/api/vehicle/safety', { plate }), qAll('/api/vehicle/kpis', { plate }),
-    ak ? qAll('/api/kpis').catch(() => null) : null]);
+    qAll('/api/kpis').catch(() => null)]);
   /* Split, not summed. See ui.js:splitAlerts — the server marks which types are
      the tracker's own fault and this page must not count them as driving. */
   const ev = splitAlerts(sf.by_type || []);
@@ -1223,7 +1056,7 @@ async function tabSafety(root, plate) {
             : 'no harsh-driving event to attribute') };
     })(),
   ];
-  if (ak) {
+  {
     kpiHost.remove();
     const a = alertRateFigure(k);
     const fr = fleetK?.alerts_per_100km != null ? Number(fleetK.alerts_per_100km) : null;
@@ -1232,7 +1065,7 @@ async function tabSafety(root, plate) {
       if (!a.measured) return { label: x.label, na: a.title || 'not measured in this window' };
       return { ...x, hero: true, ...(fr != null ? { delta: { value: a.value - fr, kind: 'gap', invert: true, d: 1, of: `against the fleet's ${fmt(fr, 1)}` } } : {}) };
     })).tiles);
-  } else kpiHost.replaceWith(kpiRow(SAFE_TILES));
+  }
 
   types.body.innerHTML = '';
   if (!sf.by_type.length) types.body.append(note('No harsh-driving events for this vehicle in this window.'));
@@ -1242,8 +1075,7 @@ async function tabSafety(root, plate) {
        dying — the biggest thing on the page being the one thing nobody did. */
     hbars(types.body, sf.by_type.map((r) => ({
       label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: r.n, device: r.device === true,
-    })), ak ? { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.device ? '--ink' : (sourceToken('fms') || '--mk-fill')) }
-      : { label: 'label', value: 'n', seq: true });
+    })), { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.device ? '--ink' : (sourceToken('fms') || '--mk-fill')) });
     if (ev.deviceN) {
       types.body.append(el('p', 'cap',
         `${fmt(ev.deviceN)} of these ${fmt(ev.total)} events are the tracker reporting its own `
@@ -1326,7 +1158,7 @@ async function tabSafety(root, plate) {
 
   line.body.innerHTML = '';
   if (!sf.daily.length) empty(line.body, 'No events in this range');
-  else barChart(line.body, sf.daily.map((d) => ({ label: dayStr(d.day), alerts: d.alerts })), { x: 'label', y: 'alerts', color: ak ? (sourceToken('fms') || '--mk-fill') : '--s2' });
+  else barChart(line.body, sf.daily.map((d) => ({ label: dayStr(d.day), alerts: d.alerts })), { x: 'label', y: 'alerts', color: sourceToken('fms') || '--mk-fill' });
 
   recent.body.innerHTML = '';
   /* Columns that can never have a value are dropped rather than drawn as sixty
@@ -1356,7 +1188,7 @@ async function tabSafety(root, plate) {
       + (sf.recent.length >= 100 ? ', which is itself the newest 100' : ''));
   }
   if (caps.length) recent.body.append(el('p', 'cap', `${caps.join(' — ')}.`));
-  if (ak) pageFoot({ colophon: [windowLabel(), `${fmt(ev.total)} alerts`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(ev.total)} alerts`] }, root);
 }
 
 /* ── tab: compliance ─────────────────────────────────────────────────────── */
@@ -1367,7 +1199,6 @@ async function tabSafety(root, plate) {
    token) in an ink outline chip, the rest grey; the platform a swatch and
    an ink label, its status an outline chip. */
 async function tabCompliance(root, plate, prof) {
-  const ak = contract();
   const p = panel('Documents', 'Everything with an expiry date attached to this vehicle'); root.append(p.panel);
   const docs = prof.documents || [];
   p.body.innerHTML = '';
@@ -1376,14 +1207,13 @@ async function tabCompliance(root, plate, prof) {
   } else {
     p.body.append(tableFrom(docs, [
       { label: 'Document', key: 'doc_type' },
-      { label: 'Platform', key: 'platform', render: (r) => (ak ? chanCell(r.platform) : sourceLabel(r.platform)) },
-      { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', ak ? null : r.status === 'ACTIVE' ? 'ok' : 'warn') },
+      { label: 'Platform', key: 'platform', render: (r) => (chanCell(r.platform)) },
+      { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', null) },
       { label: 'Expires', key: 'expires_at', render: (r) => dayStr(r.expires_at) },
       { label: 'Days left', key: 'days_left', num: true, render: (r) => (r.days_left == null
-        ? (/^expired$/i.test(r.status || '') ? (ak ? '<span style="color:var(--sem-neg);white-space:nowrap">expired · no date</span>' : pill('expired · no date', 'bad')) : '—')
-        : ak ? (r.days_left < 0 ? `<span style="color:var(--sem-neg);white-space:nowrap">expired · −${fmt(Math.abs(r.days_left))} d</span>`
-          : r.days_left < 30 ? pill(`${fmt(r.days_left)} d`) : `<span class="dim">${fmt(r.days_left)} d</span>`)
-          : pill(r.days_left < 0 ? `expired ${Math.abs(r.days_left)}d ago` : `${r.days_left}d`, docTone(r.days_left))) },
+        ? (/^expired$/i.test(r.status || '') ? ('<span style="color:var(--sem-neg);white-space:nowrap">expired · no date</span>') : '—')
+        : (r.days_left < 0 ? `<span style="color:var(--sem-neg);white-space:nowrap">expired · −${fmt(Math.abs(r.days_left))} d</span>`
+          : r.days_left < 30 ? pill(`${fmt(r.days_left)} d`) : `<span class="dim">${fmt(r.days_left)} d</span>`)) },
     ], { sortable: true, sortId: 'vdocs2', defaultSort: { key: 'days_left', dir: 'asc' } }));
     const soon = docs.filter((d) => d.days_left != null && d.days_left < 30);
     if (soon.length) p.body.append(el('p', 'cap',
@@ -1424,7 +1254,7 @@ async function tabCompliance(root, plate, prof) {
     img.src = s.image_url;
     spec.body.append(img);
   }
-  if (ak) pageFoot({ colophon: ['documents and specification', countOf(docs.length, 'document')] }, root);
+  pageFoot({ colophon: ['documents and specification', countOf(docs.length, 'document')] }, root);
 }
 
 /* ── tab: trips ──────────────────────────────────────────────────────────── */
@@ -1432,7 +1262,6 @@ async function tabCompliance(root, plate, prof) {
    columns, newest-first order and the trip links kept; the platform a swatch
    and an ink label, the status an outline chip, fares exact. */
 async function tabTrips(root, plate) {
-  const ak = contract();
   const p = panel('Trip records', 'Every platform, newest first'); root.append(p.panel); loading(p.body);
   /* A page, not a ceiling — the twin of the driver trip ledger. The endpoint
      returns {rows, total, offset, truncated}, so the table can say how many of
@@ -1454,12 +1283,12 @@ async function tabTrips(root, plate) {
     { label: 'Driver', key: 'driver_name', render: (r) => (r.driver_ext_id
       ? `<a class="lnk" href="${href('driver', r.driver_ext_id)}">${esc(r.driver_name || r.driver_ext_id)}</a>`
       : esc(r.driver_name || '—')) },
-    { label: 'Platform', key: 'platform', render: (r) => (ak ? `<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` : sourceLabel(r.platform)) },
+    { label: 'Platform', key: 'platform', render: (r) => (`<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>`) },
     { label: 'From', key: 'pickup_addr' },
     { label: 'To', key: 'dropoff_addr' },
     { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
     { label: 'Product', key: 'product' },
-    { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', ak ? null : /cancel/i.test(r.status || '') ? 'warn' : 'ok') },
+    { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', null) },
     { label: 'Fare', key: 'price', num: true,
       absent: `${UBER_FARE_WHY}, and Uber is most of what this vehicle carries — until a week has `
         + 'been collected the money for those trips is in the weekly statement alone',
@@ -1500,7 +1329,7 @@ async function tabTrips(root, plate) {
   };
   count(rows.length);
   draw(rows);
-  if (ak) pageFoot({ colophon: [windowLabel(), `${fmt(total)} trip records`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(total)} trip records`] }, root);
   bar.querySelector('#vq').oninput = (e) => {
     const t = e.target.value.trim().toLowerCase();
     const list = t ? rows.filter((r) => JSON.stringify(r).toLowerCase().includes(t)) : rows;
@@ -1628,7 +1457,7 @@ async function handoverPanel(host) {
     /* One measure across named cars, so one hue: the bar length already
        carries the magnitude and six colours would imply six categories. */
     hbars(bars, top.map((r) => ({ label: r.plate, n: r.idle_h, plate: r.plate })), {
-      value: 'n', valueFmt: (v) => `${fmt(v, 1)} h`, signed: false, color: contract() ? '--mk-fill' : '--b500',
+      value: 'n', valueFmt: (v) => `${fmt(v, 1)} h`, signed: false, color: '--mk-fill',
       onClick: (d) => { location.hash = href('vehicle', d.plate); },
     });
   }
@@ -1710,18 +1539,15 @@ export async function renderVehicleDirectory(root) {
      returns per kilometre, above the idle-hours list and the search and the
      full table, both unchanged; after #vehicles' own spread and tier panels,
      booked against tracked distance and a † band. */
-  const ak = contract();
-  const AKB = ak ? glanceBand(root, windowLabel()) : null;
-  const vHost = ak ? AKB.vHost : el('div');
-  if (!ak) root.append(vHost);
+  const AKB = glanceBand(root, windowLabel());
+  const vHost = AKB.vHost;
   const bar = el('div', 'toolbar');
   bar.innerHTML = `<input id="vdq" type="search" placeholder="Search by plate, make, model or driver…">
     <span class="cap" id="vdn"></span>`;
-  if (!ak) root.append(bar);
-  const kpiHost = el('div'); (ak ? AKB.tilesHost : root).append(kpiHost); loading(kpiHost);
-  const moneyP = ak ? panel('Money against distance', 'One dot per car: the payout that reached it, against the kilometres it was booked for', 'veh-money') : null;
-  const perKmP = ak ? panel('What a kilometre returned', 'The twelve lowest-returning cars, over a floor of 100 booked km', 'veh-perkm') : null;
-  if (ak) { const g = el('div', 'grid g2'); g.append(moneyP.panel, perKmP.panel); root.append(g); loading(moneyP.body); loading(perKmP.body); }
+  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
+  const moneyP = panel('Money against distance', 'One dot per car: the payout that reached it, against the kilometres it was booked for', 'veh-money');
+  const perKmP = panel('What a kilometre returned', 'The twelve lowest-returning cars, over a floor of 100 booked km', 'veh-perkm');
+  const g = el('div', 'grid g2'); g.append(moneyP.panel, perKmP.panel); root.append(g); loading(moneyP.body); loading(perKmP.body);
   const hoP = panel('Idle hours between drivers',
     'Hours a car stood still between one driver dropping off and the next picking up'); root.append(hoP.panel);
   loading(hoP.body);
@@ -1743,7 +1569,7 @@ export async function renderVehicleDirectory(root) {
   });
   const tblP = panel('Every vehicle', 'Includes cars with no trips in this window. Those are the ones worth finding.');
   /* The search sits on the table it searches under the contract. */
-  if (ak) root.append(bar);
+  root.append(bar);
   root.append(tblP.panel);
   loading(tblP.body);
 
@@ -1754,14 +1580,14 @@ export async function renderVehicleDirectory(root) {
     /* Each car's PowerDrive charges in the window (CCD, 2026-12-14: a way
        into the per-car charging from the car list). The redesign only — the
        old skin's table is held byte for byte (arkiv_classic_frozen). */
-    ak ? qAll('/api/charging/sessions').catch((e) => ({ _err: e })) : Promise.resolve(null),
+    qAll('/api/charging/sessions').catch((e) => ({ _err: e })),
   ]);
   /* null on every row when PowerDrive could not be read (or is not this
      reader's): the column then takes itself off with that reason. 0 is a car
      PowerDrive was read for and put no charge on. */
   const pdOk = pd && !pd._err && !pd.why && Array.isArray(pd.vehicles);
   const pdOf = new Map(pdOk ? pd.vehicles.map((v) => [v.plate, v]) : []);
-  if (ak) for (const r of rows) r.pd_charges = pdOk ? (pdOf.get(r.plate)?.charges ?? 0) : null;
+  for (const r of rows) r.pd_charges = pdOk ? (pdOf.get(r.plate)?.charges ?? 0) : null;
   const pdWhy = !pd || pdOk ? null : pd._err ? (pd._err.name === 'WithheldError' ? 'PowerDrive charging is not shown to your role'
     : `PowerDrive charging could not be read: ${pd._err.message}`) : pd.why || 'PowerDrive charging could not be read';
   /* THE PLATES THE TRACKER HAS STOPPED LISTING, and nothing else knows
@@ -1941,11 +1767,9 @@ export async function renderVehicleDirectory(root) {
       tone: expiring === 0 ? 'good' : 'critical',
       cohort: expiring ? 'vehicles-docs-due' : null },
   ];
-  if (ak) {
-    kpiHost.remove();
-    vdirGlance(AKB, VDIR_TILES, rows);
-    vdirMoney(moneyP.body, perKmP.body, rows);
-  } else kpiHost.replaceWith(kpiRow(VDIR_TILES));
+  kpiHost.remove();
+  vdirGlance(AKB, VDIR_TILES, rows);
+  vdirMoney(moneyP.body, perKmP.body, rows);
   /* Bookings with no vehicle recorded appear on no vehicle page, so this table
      sums to fewer trips than the fleet does. Said plainly, because a reader who
      adds the column up and gets a different number to the overview has no way
@@ -2053,10 +1877,10 @@ export async function renderVehicleDirectory(root) {
           + (r.attributed != null && Math.abs(Number(r.attributed) - Number(r.payout)) >= 0.01
             ? `<span class="dim" title="every payout attributed to this vehicle is ${money(r.attributed)}; the difference is the pay of channels already counted on the fares beside this, which must not be added twice">&nbsp;*</span>`
             : '')) },
-    ...(ak ? [{ label: 'PowerDrive charges', key: 'pd_charges', num: true, absent: pdWhy,
+    ...([{ label: 'PowerDrive charges', key: 'pd_charges', num: true, absent: pdWhy,
       render: (r) => (r.pd_charges == null ? ''
         : r.pd_charges ? `<a href="${href('vehicle', r.plate)}" title="${esc(`${fmt(pdOf.get(r.plate)?.kwh)} kWh in this window \u2014 day by day on the car's page`)}">${fmt(r.pd_charges)}</a>`
-          : '<span class="ent-off" title="no PowerDrive charge put on this car in this window \u2014 it may charge elsewhere, or its drivers\u2019 wallets are not linked">\u2014</span>') }] : []),
+          : '<span class="ent-off" title="no PowerDrive charge put on this car in this window \u2014 it may charge elsewhere, or its drivers\u2019 wallets are not linked">\u2014</span>') }]),
     { label: 'Alerts', key: 'alerts', num: true },
     /* A count beside a Km column and no rate between them: a car doing 6,000km
        with 40 events and one doing 400km with 12 read as the first being
@@ -2111,13 +1935,13 @@ export async function renderVehicleDirectory(root) {
         /* Set aside by the tracker roster (FIXLIST C18): "quiet" would say the
            tracker went silent on a car we have, which is not what happened. */
         if (r.set_aside) {
-          return `<span title="${esc(`set aside: ${asideWhy}, and nothing else holds a record of this plate`)}">${pill('set aside', ak ? null : 'warn')}</span>`;
+          return `<span title="${esc(`set aside: ${asideWhy}, and nothing else holds a record of this plate`)}">${pill('set aside', null)}</span>`;
         }
-        if (!r.last_fix) return pill('none', ak ? null : 'warn');
+        if (!r.last_fix) return pill('none', null);
         /* status is the tracker's state in one vocabulary (moving / standing /
            quiet); the device's own word is a tooltip (FIXLIST V6). */
         const label = r.stale ? 'quiet' : (r.status || 'live');
-        return `<span title="${esc(`${(r.tracker_source || 'tracker').toUpperCase()} last said ${r.device_status || 'nothing'}`)}">${pill(label, ak ? null : r.stale ? 'warn' : 'ok')}</span>`
+        return `<span title="${esc(`${(r.tracker_source || 'tracker').toUpperCase()} last said ${r.device_status || 'nothing'}`)}">${pill(label, null)}</span>`
           + (r.fix_age_min != null ? `<span class="dim" title="minutes since the last fix"> ${fmt(r.fix_age_min)}m</span>` : '');
       } },
     { label: 'Documents', key: 'doc_days_left', num: true,
@@ -2126,9 +1950,8 @@ export async function renderVehicleDirectory(root) {
         /* Under the contract, as on #compliance: EXPIRED keeps the negative
            colour as text with its word, under 30 days is ink at weight, the
            rest grey — no fill. */
-        : ak ? (r.doc_days_left < 0 ? '<span style="color:var(--sem-neg);white-space:nowrap">expired</span>'
-          : r.doc_days_left < 30 ? `<b>${fmt(r.doc_days_left)}d</b>` : `<span class="dim">${fmt(r.doc_days_left)}d</span>`)
-        : pill(r.doc_days_left < 0 ? 'expired' : `${r.doc_days_left}d`, docTone(r.doc_days_left))) },
+        : (r.doc_days_left < 0 ? '<span style="color:var(--sem-neg);white-space:nowrap">expired</span>'
+          : r.doc_days_left < 30 ? `<b>${fmt(r.doc_days_left)}d</b>` : `<span class="dim">${fmt(r.doc_days_left)}d</span>`)) },
     /* "never" only when there is no booking on record at all (FIXLIST V4): a
        car whose last booking falls before this window shows that date. */
     { label: 'Last trip', key: 'last_trip',

@@ -228,6 +228,37 @@ export async function syncUsers({ q, ycGet, now = new Date(), sleep }) {
   return n;
 }
 
+/* ── 1b. each wallet's balance, kept by the day ───────────────────────────
+   charging_user is overwritten by every read, so a month-end balance could
+   never be read back (sql/schema_v148.sql says why one is needed). After a
+   read, today's row for each wallet of ours is opened with the balance just
+   read, or its last reading moved on; the first reading is never touched
+   again. The day is the READING's Dubai day, not the run's: a run that starts
+   at 23:58 files what it read before midnight under the day it was true. */
+export async function keepWalletDays(q, ids) {
+  const list = [...ids].map(String);
+  if (!list.length) return 0;
+  const [r] = await q(`WITH kept AS (
+      INSERT INTO charging_wallet_day (yc_user_id, day, first_balance, first_read_at, last_balance, last_read_at,
+                                       hold_amount, using_fleet_wallet, fleet_limit_used)
+      SELECT yc_user_id, (fetched_at AT TIME ZONE 'Asia/Dubai')::date, balance, fetched_at, balance, fetched_at,
+             hold_amount, using_fleet_wallet, fleet_limit_used
+        FROM charging_user WHERE yc_user_id = ANY($1::text[]) AND balance IS NOT NULL AND fetched_at IS NOT NULL
+      ON CONFLICT (yc_user_id, day) DO UPDATE SET last_balance = EXCLUDED.last_balance, last_read_at = EXCLUDED.last_read_at,
+             hold_amount = EXCLUDED.hold_amount, using_fleet_wallet = EXCLUDED.using_fleet_wallet, fleet_limit_used = EXCLUDED.fleet_limit_used
+        WHERE EXCLUDED.last_read_at > charging_wallet_day.last_read_at
+      RETURNING 1) SELECT count(*)::int AS n FROM kept`, [list]);
+  return r?.n || 0;
+}
+/* It must not undo the read it follows: a failure is said on the run. */
+async function keepDays(q, ids, out, log) {
+  try { out.wallet_days = await keepWalletDays(q, ids); } catch (e) {
+    out.wallet_days_error = `today's wallet balances were not kept: ${String(e.message || e).slice(0, 200)}`;
+    log.warn('yocharge', 'wallet days', { err: out.wallet_days_error });
+  }
+  return out.wallet_days_error || null;
+}
+
 /* ── 2. the link ────────────────────────────────────────────────────────── */
 const words = (s) => new Set(String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 1));
@@ -640,6 +671,7 @@ export async function collectWallets({ db, now = new Date(), fetchImpl = fetch, 
     /* Nothing is ours until a full read has run: say so, ask for nothing. */
     if (!watched.size) return { skipped: 'no customer is ours yet — the six-hourly full read has not run' };
     out.wallets = await refreshWallets({ q, ycGet, now, ids: watched, sleep });
+    const daysError = await keepDays(q, watched, out, log);
     await noteCredential(db, { provider: SOURCE, credential: 'YOCHARGE_API_KEY', state: 'ok', surface: 'wallets' });
     out.sessions = await syncSessions({ q, ycGet, now, watched, budget: 0, sleep });
     let attributionError = null;
@@ -647,8 +679,8 @@ export async function collectWallets({ db, now = new Date(), fetchImpl = fetch, 
       attributionError = `charges not yet put on cars: ${String(e.message || e).slice(0, 200)}`;
       log.warn('yocharge', 'attribution failed', { err: attributionError });
     }
-    await logRun({ source: SOURCE, fleet_id: null, mode: 'wallets', status: attributionError ? 'partial' : 'ok',
-      rows_written: out.wallets.refreshed + out.sessions.recent, error: attributionError }, db);
+    await logRun({ source: SOURCE, fleet_id: null, mode: 'wallets', status: attributionError || daysError ? 'partial' : 'ok',
+      rows_written: out.wallets.refreshed + out.sessions.recent, error: attributionError || daysError }, db);
     if (attributionError) out.attribution_error = attributionError;
     log.info('yocharge', 'wallets', out);
   } catch (e) {
@@ -682,6 +714,7 @@ export async function collect({ db, now = new Date(), fetchImpl = fetch, sleep, 
     await stateSet(q, 'customers_read', out.users);
     out.links = await linkUsers({ q, db, fleetGroups });
     const watched = await watchedUsers(q, fleetGroups);
+    const daysError = await keepDays(q, watched, out, log);
     out.dropped = await dropUnwatchedSessions(q, watched);
     out.pruned = await pruneStrangers(q, fleetGroups);
     pruned = true;
@@ -693,8 +726,8 @@ export async function collect({ db, now = new Date(), fetchImpl = fetch, sleep, 
       attributionError = `charges not yet put on cars: ${String(e.message || e).slice(0, 200)}`;
       log.warn('yocharge', 'attribution failed', { err: attributionError });
     }
-    await logRun({ source: SOURCE, fleet_id: null, mode: 'users+sessions', status: attributionError ? 'partial' : 'ok',
-      rows_written: out.users + out.sessions.recent + out.sessions.history, error: attributionError }, db);
+    await logRun({ source: SOURCE, fleet_id: null, mode: 'users+sessions', status: attributionError || daysError ? 'partial' : 'ok',
+      rows_written: out.users + out.sessions.recent + out.sessions.history, error: attributionError || daysError }, db);
     if (attributionError) out.attribution_error = attributionError;
     log.info('yocharge', 'run', { ...out, s: Math.round((Date.now() - started) / 1000) });
   } catch (e) {

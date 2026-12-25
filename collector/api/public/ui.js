@@ -4,14 +4,13 @@
    modals as the overview, and copying them would have let the two drift. */
 import { fmt, empty, spark } from './charts.js';
 import { href, params } from './data.js';
-import { TZ, TZ_LABEL, dubaiDay } from './tz.js';
+import { TZ, TZ_LABEL, dubaiDay, dayMonth } from './tz.js';
 import { CHANNEL_ORDER, channelKey, semanticOf } from './tokens.js';
 import { fleetLabel, isFleetId } from './access.js';
-/* The contract's token and the principle line live in pagemeta.js, which
-   imports nothing, so the sign-in page can ask the same question without
-   loading this module (see contract() there). Re-exported unchanged. */
-import { contract, PRINCIPLE } from './pagemeta.js';
-export { contract, PRINCIPLE };
+/* The principle line lives in pagemeta.js, which imports nothing, so the
+   sign-in page can print it without loading this module. */
+import { PRINCIPLE } from './pagemeta.js';
+export { PRINCIPLE };
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const el = (tag, cls, html) => {
@@ -247,9 +246,15 @@ function plainCell(c, r) {
    Under the old skin no attribute is written: the Classic DOM is frozen. */
 export function tableFrom(rows, cols, { compact = false, sortable = false,
   sortId = 't', defaultSort = null, capped = null, onRow = null,
-  cards = false, cardLead = null, pairs = null, rowMark = null } = {}) {
+  cards = false, cardLead = null, pairs = null, rowMark = null,
+  /* The total row: { <column key>: html }, one cell per column that has a
+     total (or a list of them: the rows shown, then the whole fleet). Drawn in the table's own <tfoot>, so it stays last under any sort
+     and lines up with its columns; the first column without one reads
+     "Total". Until 2026-12-25 a table with a total printed it as one more data
+     row (a sort moved it) or as a sentence underneath. */
+  foot = null } = {}) {
   if (!rows.length) { const d = el('div'); empty(d); return d; }
-  const markOf = typeof rowMark === 'function' && contract()
+  const markOf = typeof rowMark === 'function'
     ? (r) => { let n = null; try { n = rowMark(r); } catch { /* an unmarked row */ } return channelKey(String(n ?? '')); }
     : () => null;
   const trOpen = (r) => { const k = markOf(r); return k ? `<tr data-ch="${k}">` : '<tr>'; };
@@ -426,6 +431,14 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
       : (c.render ? c.render(r) : plainCell(c, r))}</td>`))
     .join('')}</tr>`).join('')}</tbody>`;
 
+  const tail = () => (!foot ? '' : `<tfoot>${[].concat(foot).filter(Boolean).map((f) => `<tr>${units.map((u, i) => {
+    const cell = (k) => (k.key in f ? f[k.key] : i === 0 ? (f.label || 'Total') : '');
+    const v = u.length === 2 ? `<span class="tdp-a">${cell(u[0])}</span><span class="tdp-b">${u[1].key in f ? f[u[1].key] : ''}</span>` : cell(u[0]);
+    const isLead = cards ? u.includes(lead) : i === 0;
+    return `<td class="${[u[0].num ? 'num' : '', cards && isLead ? 'cardlead' : '', v ? '' : 'foot-none'].filter(Boolean).join(' ')}"${
+      cards && !isLead ? ` data-label="${esc(u[0].label)}"` : ''}>${cards && !isLead ? `<span class="cardval">${v}</span>` : v}</td>`;
+  }).join('')}</tr>`).join('')}</tfoot>`);
+
   /* The caller's row-level handlers index into the array it passed, so the
      re-ordered array is written back onto the same reference rather than
      replaced — otherwise clicking row 1 of a re-sorted table opens row 1 of
@@ -433,7 +446,7 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
   const paint = () => {
     const list = order(rows.slice());
     rows.length = 0; rows.push(...list);
-    t.innerHTML = head() + body(rows);
+    t.innerHTML = head() + body(rows) + tail();
     /* Row handlers are re-bound on every paint and take the ROW, not an index
        into an array that has since been re-ordered. A table that opened the
        wrong driver after a sort would be worse than one that could not sort. */
@@ -953,16 +966,14 @@ export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null
                header's account pills wear it only on the account the
                address named), and `href` makes it the <a class="pill plat">
                the HR roster draws.
-   Under the old skin (contract() false) this IS that old pill — the Classic
-   skin is held byte-frozen (test/arkiv_classic_frozen.test.mjs). Under the
-   contract it is `pill plat chan` with the swatch first and data-ch naming
+   It is `pill plat chan` with the swatch first and data-ch naming
    the channel, and arkiv.css sizes the swatch for the chip. The phone gets it
    wherever it draws a desktop module (m/screens.js fallback() renders the
    driver and vehicle tabs, m/app.js PAGES the account, access and fleet-name
    pages): arkiv.css is loaded on both builds, so the token is the same. */
 export const chanChip = (key, { label = null, title = null, tone = 'plat', href: to = null } = {}) => {
   const text = label ?? sourceLabel(key);
-  const k = contract() ? channelKey(String(key ?? '')) : null;
+  const k = channelKey(String(key ?? ''));
   const cls = k ? 'pill plat chan' : `pill${tone ? ` ${tone}` : ''}`;
   const attrs = `${to ? ` href="${esc(to)}"` : ''}${title ? ` title="${esc(title)}"` : ''}${k ? ` data-ch="${k}"` : ''}`;
   const tag = to ? 'a' : 'span';
@@ -989,15 +1000,7 @@ const asDate = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
 };
-// The Dubai calendar year of an instant, and of right now.
-const yearOf = (d) => d.toLocaleDateString('en-CA', { year: 'numeric', timeZone: TZ });
-const thisYear = () => yearOf(new Date());
-
-export const dateStr = (v) => {
-  const d = asDate(v);
-  return d ? d.toLocaleDateString(undefined,
-    { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : '—';
-};
+export const dateStr = (v) => (asDate(v) ? dayMonth(asDate(v), { year: true }) : '—');
 /* Year-aware, because this product offers a twelve-month window.
    ─────────────────────────────────────────────────────────────────────────
    "21 Oct" and "21 Aug" sat side by side with nothing to say which year, so a
@@ -1006,18 +1009,7 @@ export const dateStr = (v) => {
    "Window Aug 25 – Aug 25" for a range covering an entire year. The year is
    added only when the date falls outside the current Dubai year, so the
    common case — a date inside the window you are looking at — stays short. */
-export const dayStr = (v) => {
-  const d = asDate(v);
-  if (!d) return '—';
-  // Both branches state the zone, rather than mutating one options object:
-  // every formatter in this file names timeZone inside its own call, which is
-  // what test/timezone.test.mjs reads to prove none is left on the viewer's
-  // clock. A zone set a line earlier is invisible to that check and to a
-  // reader skimming for it.
-  return yearOf(d) === thisYear()
-    ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: TZ })
-    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ });
-};
+export const dayStr = (v) => (asDate(v) ? dayMonth(asDate(v)) : '—');
 /* 24-hour, explicitly.
    ─────────────────────────────────────────────────────────────────────────
    Left to the viewer's locale this rendered "12:00 AM" on an en-US browser —
@@ -1088,6 +1080,18 @@ export const SOURCE_LABEL = {
   /* Flights landing at DXB and DWC from the OpenSky Network
      (src/sources/flights.js, 2026-11-16): its arrivals and live runs. */
   opensky: 'OpenSky flights',
+  /* The rest of the collectors: #compare and Data feeds printed their keys. */
+  uber_profile: 'Uber driver profiles', uber_timeline: 'Uber online hours', network_cards: 'Card machines (sheet)',
+  ni_reports: 'Card machines (bank reports)', ledger: 'Imported ledger', events: 'City events', external: 'Weather and calendar',
+};
+/* What each source brings, in the reader's words: the feed bar says what is
+   missing while one is down, and Today vs yesterday lists the late ones. */
+export const FEED_BRINGS = {
+  uber: 'bookings from Uber', bolt: 'bookings from Bolt', yango: 'bookings from Yango', hotel: 'hotel bookings',
+  fms: 'car positions and tracker trips', cabman: 'car positions and seat sensors', yocharge: 'charging sessions',
+  uber_fleet: 'Uber\u2019s statements', uber_transactions: 'Uber fares, trip by trip', uber_timeline: 'when Uber drivers were online',
+  uber_profile: 'Uber driver photos and details', network_cards: 'card-machine payments', ni_reports: 'the bank\u2019s card reports',
+  ledger: 'the imported statement ledger', events: 'city events', external: 'weather and calendar', opensky: 'flight arrivals',
 };
 /* One threshold for "how did this go", used by every surface that judges it.
    ─────────────────────────────────────────────────────────────────────────
@@ -1111,9 +1115,6 @@ export const completionTone = (v) => (v == null || v === '' || !Number.isFinite(
 
    The token is --c-<channel>, the Arkiv name, built from tokens.js's
    CHANNEL_ORDER so the six channels are listed in one place (SPEC L5.1).
-   The old skin aliases each --c-* to its own --ch-* (app.css :root), so this
-   paints exactly what --ch-* painted until the skin flips, and the generated
-   :root[data-skin="arkiv"] block repaints it after. Plan §3, STEP 0.
 
    Returns null for anything unmapped, and every caller falls through to the
    categorical palette on null — a channel nobody has assigned a colour is
@@ -2156,16 +2157,7 @@ export function splitAlerts(rows, { count = 'n' } = {}) {
    what this page does not know → the footer with the principle line. These
    are the pieces a page is built from; each is opt-in, and a page that has
    not been converted keeps kpiRow and its own order.
-
-   WHICH SKIN IS IN FORCE IS A TOKEN, NEVER THE ATTRIBUTE. STEP 2 set the
-   rule for the charts (charts.js markForm(): the form is a custom property
-   each skin declares) and test/arkiv_skin.test.mjs holds every module to it.
-   The contract is the same kind of decision — which DOM a page builds — so
-   it is asked the same way: app.css declares --pg-contract:0 for the old
-   skin, arkiv.css declares 1, and a page asks contract(). No stylesheet (a
-   test harness, a detached document) answers the old skin, which is what
-   production draws. contract() itself is in pagemeta.js (imported at the
-   head of this file and re-exported): the sign-in page asks it too. */
+ */
 
 /* A channel's swatch, for a word that names it. SPEC L5.6: text never wears a
    channel colour; the identity sits BESIDE the word. The .sw.ch-* rules are
@@ -2477,3 +2469,23 @@ export function clearPageFoot() {
   if (!f) return;
   f.querySelectorAll('.pf-basis, .pf-colophon').forEach((n) => { n.innerHTML = ''; });
 }
+
+/* ── A STATEMENT: lines that add up ───────────────────────────────────────
+   docs/REVAMP-PLAN.md R7. Three pages each drew their own "less this, plus
+   that, equals" table, so a total sat bold on one and plain on the next. One
+   component: `lines` are { label, value, note, kind }, kind 'sub' for a
+   subtotal, 'total' for the last line, 'of' for a part of the line above it
+   (indented, not added again). A value a page cannot measure is `na: why`:
+   the dash is drawn with the reason beside it, never a bare dash. */
+export function statement(lines, { caption = null } = {}) {
+  const t = el('table', 'stmt');
+  t.innerHTML = (caption ? `<caption>${esc(caption)}</caption>` : '')
+    + '<tbody>' + lines.filter(Boolean).map((l) => `<tr class="st-${l.kind || 'line'}"><th scope="row">${esc(l.label)}</th>`
+      + `<td class="num">${l.na ? '\u2014' : (l.html ?? esc(l.value))}</td><td class="st-n">${esc(l.na || l.note || '')}</td></tr>`).join('') + '</tbody>';
+  return t;
+}
+/* ── A LEGEND: what each mark means, in words ─────────────────────────────
+   Every chart whose colour or pattern says something carries one (the audit's
+   sixteenth cross-cutting finding). `items` are [swatch class, words]. */
+export const legendHtml = (items) => `<p class="legend lg">${items.filter(Boolean).map(([cls, words]) =>
+  `<span class="lg-i"><span class="lg-s ${esc(cls)}" aria-hidden="true"></span>${esc(words)}</span>`).join('')}</p>`;

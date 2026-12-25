@@ -8,13 +8,13 @@
    The first thing on the page is not a number. It is whether every source was
    collecting, because a quiet Tuesday and a Tuesday nobody fetched produce the
    same chart, and every figure below is computed over whatever landed. */
-import { TZ } from './tz.js';
+import { dayMonth } from './tz.js';
 
 import { barChart, donut, hbars, empty, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, kpiRow, note, pill, entity,
-  dayStr, dtStr, timeStr, money, pct, custody, sourceLabel, tierLabel, payRoute, signed,
-  UBER_FARE, segSourceLabel, sourceToken, contract, glance, glanceBand, bandTiles, absenceBand, pageFoot, inFaresWord } from './ui.js';
-import { api, href, state } from './data.js';
+import { el, esc, panel, loading, tableFrom, note, pill, entity,
+  dayStr, timeStr, money, pct, custody, sourceLabel, tierLabel, payRoute, signed,
+  UBER_FARE, segSourceLabel, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot, inFaresWord } from './ui.js';
+import { api, href } from './data.js';
 
 /* Why a fare column on this page can be almost entirely empty. Shared between
    the drivers table and the vehicles table, which have the same answer — and
@@ -45,8 +45,7 @@ export async function renderDay(root, day, onDetail) {
   // Previous / next, so a day can be walked rather than searched for.
   const nav = el('div', 'daynav');
   nav.innerHTML = `<a href="${href('day', shift(day, -1))}">← ${esc(dayStr(shift(day, -1)))}</a>
-    <b>${esc(new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined,
-      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }))}</b>
+    <b>${esc(dayMonth(`${day}T12:00:00Z`, { weekday: true, year: true }))}</b>
     <a href="${href('day', shift(day, 1))}">${esc(dayStr(shift(day, 1)))} →</a>`;
   root.append(nav);
 
@@ -61,7 +60,6 @@ export async function renderDay(root, day, onDetail) {
      channel ring as a 100% bar in channel colour and the tier ring as ranked
      bars; every panel, table and click-through kept; a † band built from the
      page's own per-source collection verdicts. */
-  const ak = contract();
   const h = d.headline;
   const vs = d.versus_neighbours;
   const DAY_TILES = [
@@ -142,13 +140,11 @@ export async function renderDay(root, day, onDetail) {
     { label: 'First / last booking', value: h.first_at ? `${timeStr(h.first_at)} – ${timeStr(h.last_at)}` : '—' ,
       sub: 'Dubai time — the working day this page describes'},
   ];
-  if (ak) {
-    const AKB = glanceBand(root, dayStr(day));
-    /* The fortnight change is the hero's delta, so it is not also its sub. */
-    glance(AKB.tilesHost, bandTiles(DAY_TILES.map((x, i) => (i === 0 ? { ...x, hero: true, sub: vs.delta_pct == null ? x.sub : null,
-      delta: vs.delta_pct == null ? null : { value: +vs.delta_pct, unit: '%', of: `on the fortnight median of ${fmt(vs.median_bookings)}`, d: 1 } } : x)),
-    { reasons: { 'First / last booking': 'no booking on this day carries a time' } }).tiles);
-  } else root.append(kpiRow(DAY_TILES));
+  const AKB = glanceBand(root, dayStr(day));
+  /* The fortnight change is the hero's delta, so it is not also its sub. */
+  glance(AKB.tilesHost, bandTiles(DAY_TILES.map((x, i) => (i === 0 ? { ...x, hero: true, sub: vs.delta_pct == null ? x.sub : null,
+    delta: vs.delta_pct == null ? null : { value: +vs.delta_pct, unit: '%', of: `on the fortnight median of ${fmt(vs.median_bookings)}`, d: 1 } } : x)),
+  { reasons: { 'First / last booking': 'no booking on this day carries a time' } }).tiles);
 
   if (!h.bookings && !h.telematics) {
     /* Before the record began is not "the fleet did not move". A date earlier
@@ -235,7 +231,7 @@ export async function renderDay(root, day, onDetail) {
   add('Which channel', null, (b) => {
     if (!d.platforms.length) return empty(b);
     donut(b, d.platforms.map((r) => ({ label: sourceLabel(r.platform), n: r.n, plat: r.platform })), {
-      ...(ak ? { as: 'bar100', colorFor: (x) => sourceToken(x.plat) } : {}),
+      as: 'bar100', colorFor: (x) => sourceToken(x.plat),
       onClick: (x) => { location.hash = href('platforms'); } });
   });
 
@@ -248,9 +244,7 @@ export async function renderDay(root, day, onDetail) {
   if (d.tiers.length) {
     /* tierLabel: the same raw enums that reached the #vehicles header row
        reach this legend — "drop_off" beside "Comfort". */
-    add('Uber product tier', null, (b) => (ak
-      ? hbars(b, [...d.tiers].sort((x, y) => y.n - x.n).map((r) => ({ label: tierLabel(r.tier), n: r.n })), { signed: false, color: '--mk-fill' })
-      : donut(b, d.tiers.map((r) => ({ label: tierLabel(r.tier), n: r.n })))));
+    add('Uber product tier', null, (b) => (hbars(b, [...d.tiers].sort((x, y) => y.n - x.n).map((r) => ({ label: tierLabel(r.tier), n: r.n })), { signed: false, color: '--mk-fill' })));
   }
   if (d.alerts.length) {
     add('Harsh-driving events', 'From the telematics layer, on this day only.', (b) => {
@@ -436,7 +430,7 @@ export async function renderDay(root, day, onDetail) {
     + 'flagged below three tenths of it or above three times it; between those the variation is '
     + 'ordinary. A high day is not necessarily wrong — it is worth knowing about.'));
   root.append(cp.panel);
-  if (ak) dayAbsence(root, d, day);
+  dayAbsence(root, d, day);
   return d;
 }
 
