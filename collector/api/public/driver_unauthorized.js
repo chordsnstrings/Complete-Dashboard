@@ -37,7 +37,7 @@ import { qAll, href, windowLabel } from './data.js';
 import { ridesOf } from './unbooked.js';
 import { evidenceLine, whyLine, placeText, seenBy, LEVEL_MEANS } from './unauthorized_words.js';
 
-const LINKED = ['bracketed', 'last_trip', 'sole_custodian'];
+const LINKED = ['handover', 'bracketed', 'last_trip', 'sole_custodian'];
 const day = (iso) => dayStr(`${String(iso).slice(0, 10)}T12:00:00`);
 const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] == null ? 0 : Number(r[k])), 0);
 
@@ -139,7 +139,7 @@ export async function tabUnauthorized(root, id, prof) {
     : `no seat sensor watched ${cars ? `the ${countOf(cars, 'car')} this driver had` : 'this driver’s cars'} in this period, so nothing was looked at`;
   const tiles = [
     { label: 'Journeys linked to this driver', key: 'unauth-attributed', value: fmt(att.total), hero: true,
-      sub: att.total ? [['bracketed', 'proven by trip times'], ['last_trip', 'last driver on the car'], ['sole_custodian', 'only driver of the car that day']]
+      sub: att.total ? [...(n('handover') ? [['handover', 'by a handover']] : []), ['bracketed', 'proven by trip times'], ['last_trip', 'last driver on the car'], ['sole_custodian', 'only driver of the car that day']]
         .map(([k, w]) => `${fmt(n(k))} ${w}`).join(' · ') : 'none in this period, on the days that were watched' },
     { label: 'Days the seat sensor watched', key: 'unauth-days', value: cov.days_with_data == null ? '—' : `${fmt(cov.days_with_data)} of ${fmt(cov.days_in_window)}`,
       sub: `${span ? `${span}, ` : ''}${cars ? countOf(cars, 'car') : 'this driver’s cars'}` },
@@ -158,7 +158,7 @@ export async function tabUnauthorized(root, id, prof) {
   if (nothing) p.body.append(note(`${why[0].toUpperCase()}${why.slice(1)}. This is not a clean record.`, 'warn'));
   else {
     p.body.append(statement([
-      ...LINKED.map((k) => ({ label: k === 'sole_custodian' ? `${TIER_LABEL[k]} (inferred)` : TIER_LABEL[k], value: fmt(n(k)), note: LEVEL_MEANS[k] })),
+      ...LINKED.filter((k) => k !== 'handover' || n(k)).map((k) => ({ label: k === 'sole_custodian' ? `${TIER_LABEL[k]} (inferred)` : TIER_LABEL[k], value: fmt(n(k)), note: LEVEL_MEANS[k] })),
       { kind: 'total', label: 'Journeys linked to this driver', value: fmt(att.total) },
       { kind: 'of', label: 'Shared with other drivers, not counted above', value: fmt(cand.total), note: LEVEL_MEANS.ambiguous },
     ]));

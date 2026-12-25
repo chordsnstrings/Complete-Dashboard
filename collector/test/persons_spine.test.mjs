@@ -127,7 +127,14 @@ await q(`INSERT INTO driver_identity_link
            'imran shah akbar','shared_phone','same number on both records',
            now(),'haseeb')`);
 clearIdentityLinkCache();
+/* A handover of a car to the record that is about to go follows it.
+   REVERSION (run 2026-12-25): followCarFold out of refreshPersons → the sweep
+   stops on the foreign key and every check below fails. */
+const [goes] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE external_id = 'Y-1' AND detached_at IS NULL`);
+await q(`INSERT INTO car (id, vin) VALUES (1, 'MADEUPVIN1')`);
+await q(`INSERT INTO car_handover (car_id, plate, at, to_person, unsigned_why, entered_by) VALUES (1,'T10001','2026-09-10 10:00+04',$1,'test','ahsan')`, [goes.id]);
 const t4 = await refreshPersons(db);
+check('a handover to the folded record names the person who stays', String((await q(`SELECT to_person FROM car_handover`))[0].to_person) === String(imran.id));
 check('a link confirmed later folds that account onto the existing person',
   (await acctsOf(imran.id)).includes('Y-1'), JSON.stringify(await acctsOf(imran.id)));
 check('and the duplicate person row goes, so the count is right',

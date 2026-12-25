@@ -32,6 +32,7 @@
 import { dubaiDay, dubaiClock } from './tz.js';
 
 export const RUNG = {
+  handover: 'the car was handed to them, and to nobody else before it',
   bracketed: 'named by time — their own Uber trips on the car either side of it',
   last_trip: 'the last Uber trip on the car before it was theirs (the operator’s rule)',
   sole_custodian: 'the only person on record holding the car that day',
@@ -45,13 +46,14 @@ export const RUNG = {
    car" dropped all three and read as a person doing the naming (the review,
    2026-11-11). */
 export const RUNG_SHORT = {
+  handover: 'by a recorded handover of the car',
   bracketed: 'by time — their own Uber trips either side of it',
   last_trip: 'by the last Uber trip on the car — the operator’s rule',
   sole_custodian: 'by day-custody alone — the only person on record with the car that day',
   ambiguous: 'one of several on record with the car that day',
 };
-const NAMED = new Set(['bracketed', 'last_trip', 'sole_custodian']);
-const STRENGTH = { bracketed: 3, last_trip: 2, sole_custodian: 1, ambiguous: 0 };
+const NAMED = new Set(['handover', 'bracketed', 'last_trip', 'sole_custodian']);
+const STRENGTH = { handover: 4, bracketed: 3, last_trip: 2, sole_custodian: 1, ambiguous: 0 };
 
 /* Is this a body the route actually answered? The tab's own test: the
    attributed list and the coverage must both be there. */

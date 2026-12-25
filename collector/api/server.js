@@ -6573,7 +6573,13 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     const lastEver = g.raws.map((r) => r.last_ever).filter(Boolean)
       .sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
     const trips = g.raws.reduce((n, r) => n + (Number(r.lifetime_trips) || 0), 0);
-    const sinceLast = g.raws.map((r) => Number(r.days_since_last_trip))
+    /* Number(null) is 0. A person matched to his bookings by name carries no
+       days at all, so the page said "0d ago" and "drove this week" beside
+       somebody whose last booking was a year old (13 people, UI audit
+       2026-12-20, compliance 1). No answer is null, never "today". Proved by
+       taking the null test out: test/papers_due.test.mjs, "no days is not
+       today", fails with 0. */
+    const sinceLast = g.raws.map((r) => (r.days_since_last_trip == null ? NaN : Number(r.days_since_last_trip)))
       .filter((n) => Number.isFinite(n)).sort((a, b) => a - b)[0] ?? null;
     const out = {
       person_id: g.person_id,

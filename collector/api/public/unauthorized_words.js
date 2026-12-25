@@ -90,8 +90,9 @@ export const inDoubt = (r, stuck) => stuck.size > 0
 export const platformsOf = (said) => String(said || '').split(',').map((x) => x.trim()).filter(Boolean).map(sourceLabel).join(', ');
 
 /* What each attribution level claims. The order is the strength. */
-export const LEVELS = ['bracketed', 'last_trip', 'sole_custodian', 'ambiguous', 'unknown'];
+export const LEVELS = ['handover', 'bracketed', 'last_trip', 'sole_custodian', 'ambiguous', 'unknown'];
 export const LEVEL_MEANS = Object.freeze({
+  handover: 'A handover of the car to this driver is written down before the journey, and none after it until the journey ended.',
   bracketed: 'The driver’s own Uber trips on that car end just before the journey and start just after it.',
   last_trip: 'Whoever finished the last Uber trip on the car before the journey. This is the fleet’s rule, not a measurement.',
   sole_custodian: 'The only driver with bookings on that car that day. He had the car; nothing shows that he was driving.',
@@ -99,7 +100,7 @@ export const LEVEL_MEANS = Object.freeze({
   unknown: 'No booking names a driver for that car that day.',
 });
 /* Which levels name one person. */
-export const ONE_NAME = ['bracketed', 'last_trip', 'sole_custodian'];
+export const ONE_NAME = ['handover', 'bracketed', 'last_trip', 'sole_custodian'];
 
 /* What the journeys were worth, or the true reason there is no figure. A
    reader without the right to money gets no figure AND no reason from the
@@ -124,6 +125,7 @@ const ago = (min) => { const m = Math.abs(Math.round(Number(min))); return m < 9
 export function evidenceLine(r) {
   const t = r.attribution_tier; const gap = r.attribution_last_trip_gap_min ?? r.attribution_last_uber_driver?.gap_min;
   const last = gap == null ? null : `last Uber trip on the car ${ago(gap)} earlier`;
+  if (t === 'handover') return r.attribution_candidate_count === 0 ? 'The car was back at the office' : 'The car was handed to him before the journey';
   if (t === 'bracketed') return r.bracket_before_min != null && r.bracket_after_min != null ? `Own trips ${ago(r.bracket_before_min)} before and ${ago(r.bracket_after_min)} after` : 'Own trips just before and just after';
   if (t === 'last_trip') return last ? last[0].toUpperCase() + last.slice(1) : 'Last Uber trip on the car';
   if (t === 'sole_custodian') return `Only driver of the car that day${last ? `, ${last}` : ''}`;

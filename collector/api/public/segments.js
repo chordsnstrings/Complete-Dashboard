@@ -141,7 +141,7 @@ function levelTable(root, att, { kind, value, tier, who }) {
   const p = panel('How sure we are who was driving',
     'Strongest first. Click a level to see only those journeys.', 'seg-levels');
   root.append(p.panel);
-  const rows = LEVELS.map((k) => ({ key: k, n: +(dist[k] || 0), km: by.get(k)?.km ?? null, aed: by.get(k)?.forgone_aed ?? null }));
+  const rows = LEVELS.filter((k) => k !== 'handover' || dist[k]).map((k) => ({ key: k, n: +(dist[k] || 0), km: by.get(k)?.km ?? null, aed: by.get(k)?.forgone_aed ?? null }));
   const go = (k) => href('segments', kind, value, { tier: k === tier ? null : k, who });
   const lost = lostRevenue(att.value, att._withheld?.REV != null);
   const km = rows.some((r) => r.km != null) ? rows.reduce((a, r) => a + (Number(r.km) || 0), 0) : null;
@@ -188,7 +188,7 @@ function whoPanel(root, rows, { kind, value, tier }, truncated) {
     (Array.isArray(r.attribution_candidates) ? r.attribution_candidates : []).forEach((c) => {
       const key = c.key || c.id || c.name;
       if (!key) return;
-      const cur = byKey.get(key) || { key, id: c.id, name: c.name, bracketed: 0, last_trip: 0, sole_custodian: 0, ambiguous: 0, km: 0, aed: 0 };
+      const cur = byKey.get(key) || { key, id: c.id, name: c.name, handover: 0, bracketed: 0, last_trip: 0, sole_custodian: 0, ambiguous: 0, km: 0, aed: 0 };
       cur[t] += 1;
       if (t === 'bracketed') { cur.km += Number(r.distance_km) || 0; cur.aed += Number(r.forgone_aed) || 0; }
       byKey.set(key, cur);
@@ -201,6 +201,7 @@ function whoPanel(root, rows, { kind, value, tier }, truncated) {
   const num = (n) => (n ? fmt(n) : '<span class="ent-off">0</span>');
   const t = tableFrom(people, [
     { label: 'Likely driver', key: 'name', render: (r) => entity('driver', r.id, r.name) },
+    ...(people.some((r) => r.handover) ? [{ label: 'Handover', key: 'handover', num: true, render: (r) => num(r.handover) }] : []),
     { label: 'Proven', key: 'bracketed', num: true, render: (r) => num(r.bracketed) },
     { label: 'Fleet rule', key: 'last_trip', num: true, render: (r) => num(r.last_trip) },
     { label: 'Only driver that day', key: 'sole_custodian', num: true, render: (r) => num(r.sole_custodian) },
@@ -274,7 +275,7 @@ export async function renderSegments(root, kind, value) {
   const vd = verdict(AKB.vHost, count
     ? { claim: att ? `${fmt(oneName)} of ${countOf(n, 'unauthorized trip')} ${plural(oneName, 'points', 'point')} to one driver`
       : `${countOf(count, 'unauthorized trip')}, and the likely drivers did not load`,
-    sub: (att ? `${fmt(+dist.bracketed || 0)} are proven by the driver’s own trip times. ${fmt(+dist.last_trip || 0)} rest on the fleet’s rule, `
+    sub: (att ? `${+dist.handover ? `${fmt(+dist.handover)} rest on a recorded handover of the car. ` : ''}${fmt(+dist.bracketed || 0)} are proven by the driver’s own trip times. ${fmt(+dist.last_trip || 0)} rest on the fleet’s rule, `
       + `and ${fmt(+dist.sole_custodian || 0)} on who had the car that day. ` : '')
       + 'No platform has a booking for them, so every name here is an inference and not a record.' }
     : { claim: totalAll ? 'No unauthorized trip in this period' : 'No seat sensor recorded a journey in this period',

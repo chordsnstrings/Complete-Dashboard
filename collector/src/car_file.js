@@ -150,3 +150,15 @@ export async function carFileTick(tx, log = null) {
   if (log && (r.added || r.plates || r.questions.length)) log.info('car_file', 'cars and plates brought up to date', { added: r.added, plates: r.plates, questions: r.questions.length });
   return r;
 }
+
+/** Two person records are one: the handovers and the licence exceptions follow
+    (sql/schema_v167.sql, v168). A handover between the two was a car given to
+    the man who had it, so it is taken back and says why. `gone`: the ids that
+    go away. */
+export async function followCarFold(q, keep, gone) {
+  await q(`UPDATE car_handover SET undone_by = 'the app', undone_at = clock_timestamp(), undone_why = 'Both drivers are one person, so the car did not change hands.'
+      WHERE undone_at IS NULL AND from_person = ANY($1::bigint[]) AND to_person = ANY($1::bigint[])`, [[keep, ...gone]]);
+  await q(`UPDATE car_handover SET from_person = $1 WHERE from_person = ANY($2::bigint[])`, [keep, gone]);
+  await q(`UPDATE car_handover SET to_person = $1 WHERE to_person = ANY($2::bigint[])`, [keep, gone]);
+  await q(`UPDATE paper_exception SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [keep, gone]);
+}

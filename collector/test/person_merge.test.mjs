@@ -108,6 +108,13 @@ await q(`INSERT INTO charging_link (yc_user_id, person_id, tier, decided_by) VAL
 await q(`WITH e AS (INSERT INTO cost_entry (category, belongs_to, fleet_id, person_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, description, needs_second, second_why, entered_by)
            VALUES ('training','person','ecosine',2,'2026-09-10','2026-09-10','2026-09-10','2026-09-10','2026-09-10',10,0,10,'made up',false,'test','ahsan') RETURNING id)
          INSERT INTO cost_share (entry_id, fleet_id, bearer, amount, person_id, reason) SELECT id, 'ecosine', 'driver', 10, 2, 'test' FROM e`);
+/* Handovers and a licence exception (sql/schema_v167.sql, v168).
+   REVERSION (run 2026-12-25): followCarFold out of person_merge_routes.js →
+   the merge itself fails on the foreign key. */
+await q(`INSERT INTO driver (id, full_name) VALUES (77, 'Test Driver Seven') ON CONFLICT DO NOTHING`);
+await q(`INSERT INTO car (id, vin) VALUES (1, 'MADEUPVIN1')`);
+await q(`INSERT INTO car_handover (car_id, plate, at, from_person, to_person, unsigned_why, entered_by) VALUES (1,'T10001','2026-09-10 10:00+04',2,77,'test','ahsan'), (1,'T10001','2026-09-11 10:00+04',1,2,'test','ahsan')`);
+await q(`INSERT INTO paper_exception (subject, person_id, kind, until_day, why, set_by) VALUES ('driver',2,'licence','2026-12-31','test','ahsan')`);
 const done = await post({ keep: 1, drop: 2, by: 'ahsan',
   why: 'same phone and the same car on 119 days', dry_run: false });
 const pd = await q(`SELECT person_id::text AS p, tier FROM charging_link WHERE yc_user_id = 'yc-merge'`);
@@ -117,6 +124,10 @@ check('a PowerDrive decision about the dropped person moves to the survivor insi
    this check fails (the refusal left on person 2, who is gone). */
 check('a cost against the dropped person, and their part of it, move to the survivor',
   (await q(`SELECT e.person_id::int AS a, s.person_id::int AS b FROM cost_entry e JOIN cost_share s ON s.entry_id = e.id`)).every((r) => r.a === 1 && r.b === 1));
+const hand = await q(`SELECT from_person::int AS a, to_person::int AS b, undone_at IS NOT NULL AS undone FROM car_handover ORDER BY id`);
+check('handovers follow, and one between the two records is taken back', hand[0].a === 1 && hand[0].b === 77 && !hand[0].undone && hand[1].a === 1 && hand[1].b === 1 && hand[1].undone, JSON.stringify(hand));
+check('and so does a licence exception', (await q(`SELECT person_id::int AS p FROM paper_exception`))[0].p === 1);
+await q(`DELETE FROM driver WHERE id = 77 AND NOT EXISTS (SELECT 1 FROM car_handover WHERE to_person = 77)`);
 check('the merge reports what it moved', done.body.moved_entries === 2
   && done.body.moved_amount === 300, JSON.stringify(done.body).slice(0, 200));
 

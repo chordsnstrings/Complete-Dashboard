@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS car_handover (
   entered_at   timestamptz NOT NULL DEFAULT now(),
   undone_by    text, undone_at timestamptz, undone_why text,
   CHECK (from_person IS NOT NULL OR to_person IS NOT NULL),
-  CHECK (from_person IS DISTINCT FROM to_person)
+  -- Two records found to be one person: the row is taken back, never lost.
+  CHECK (undone_at IS NOT NULL OR from_person IS DISTINCT FROM to_person)
 );
 CREATE INDEX IF NOT EXISTS car_handover_plate_idx ON car_handover (plate, at DESC) WHERE undone_at IS NULL;
 CREATE INDEX IF NOT EXISTS car_handover_car_idx ON car_handover (car_id, at DESC);

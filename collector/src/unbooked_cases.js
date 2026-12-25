@@ -277,7 +277,7 @@ async function setAside(q, { j, g }) {
 
 async function openCase(q, r, rules) {
   const { j, g, cands } = r;
-  const named = cands.length === 1 && ['bracketed', 'last_trip', 'sole_custodian'].includes(j.attribution_tier) ? cands[0] : null;
+  const named = cands.length === 1 && ['handover', 'bracketed', 'last_trip', 'sole_custodian'].includes(j.attribution_tier) ? cands[0] : null;
   const [who] = named ? await q(
     `SELECT a.driver_id::text AS id, d.full_name FROM driver_platform_id a JOIN driver d ON d.id = a.driver_id
       WHERE a.external_id = $1 AND a.detached_at IS NULL LIMIT 1`, [String(named.id || '')]) : [];

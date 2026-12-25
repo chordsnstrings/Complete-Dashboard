@@ -416,6 +416,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
          is visible rather than absent — the same rule the verdict totals on
          /api/unauthorized/summary follow. */
       distribution: {
+        handover: byTier.handover || 0,
         bracketed: byTier.bracketed || 0,
         last_trip: byTier.last_trip || 0,
         sole_custodian: byTier.sole_custodian || 0,
@@ -514,7 +515,11 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
       UNION
       SELECT v.plate FROM vehicle_driver_day v
        WHERE v.day BETWEEN $1::date - 24 AND $2::date + 2
-         AND (v.person_key IN (SELECT pkey FROM me) OR v.driver_ext_id IN (SELECT pkey FROM me)))`;
+         AND (v.person_key IN (SELECT pkey FROM me) OR v.driver_ext_id IN (SELECT pkey FROM me))
+      UNION
+      /* A car handed to him may never have carried a booking of his. */
+      SELECT h.plate FROM car_handover h JOIN driver_platform_id p ON p.driver_id = h.to_person AND p.detached_at IS NULL
+       WHERE h.undone_at IS NULL AND h.at < $2::date + interval '2 days' AND p.external_id IN (SELECT v2.driver_ext_id FROM vehicle_driver_day v2 WHERE v2.person_key IN (SELECT pkey FROM me) OR v2.driver_ext_id IN (SELECT pkey FROM me)))`;
   app.get('/api/driver/unauthorized', withDriver(async (req, res, d, p) => {
     const [from, to] = p;
     const { verdict, rejected } = verdictOf(req);
@@ -660,7 +665,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
        deployed — see the header on api/unauthorized_sql.js, which keeps the
        measured figures and the derived ones apart. */
     const attributed = dressed.filter(
-      (r) => r.attribution_tier === 'bracketed' || r.attribution_tier === 'last_trip'
+      (r) => r.attribution_tier === 'handover' || r.attribution_tier === 'bracketed' || r.attribution_tier === 'last_trip'
         || r.attribution_tier === 'sole_custodian');
     const candidate = dressed.filter((r) => r.attribution_tier === 'ambiguous');
 
@@ -669,19 +674,20 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
       attributed: {
         rows: attributed,
         /* Counted over the window, not over the 400 rows that came back. */
-        total: (byTier.bracketed || 0) + (byTier.last_trip || 0) + (byTier.sole_custodian || 0),
+        total: (byTier.handover || 0) + (byTier.bracketed || 0) + (byTier.last_trip || 0) + (byTier.sole_custodian || 0),
         shown: attributed.length,
         by_tier: {
+          handover: byTier.handover || 0,
           bracketed: byTier.bracketed || 0,
           last_trip: byTier.last_trip || 0,
           sole_custodian: byTier.sole_custodian || 0,
         },
-        by_source: sideBySource(['bracketed', 'last_trip', 'sole_custodian']),
+        by_source: sideBySource(['handover', 'bracketed', 'last_trip', 'sole_custodian']),
         /* WHICH RUNGS THIS LIST HOLDS, AS DATA RATHER THAN AS PROSE A RENDERER
            CANNOT SWITCH ON. A shell that groups or captions this list has the
            membership from the response instead of hard-coding it, which is
            what let the caption and the filter fall out of step below. */
-        tiers: ['bracketed', 'last_trip', 'sole_custodian'],
+        tiers: ['handover', 'bracketed', 'last_trip', 'sole_custodian'],
         heading: 'Unexplained journeys this person is named beside',
         means: 'One of three things: their own Uber trips on that car bracket the journey in '
           + 'time; theirs was the last Uber trip on that car before the journey started, which '
@@ -715,7 +721,7 @@ export function unauthorizedRoutes(app, { q, wrap, range, DAYWIN }) {
            already deliberately denied warn tone "unless the whole of it rests on
            a time measurement"; this says the count needs the same discipline. */
         total_basis: 'This total spans THREE RUNGS OF DIFFERENT STRENGTH and must not be '
-          + `quoted on its own. ${byTier.bracketed || 0} named by time (their own Uber trips `
+          + `quoted on its own. ${byTier.handover ? `${byTier.handover} by a recorded handover of the car; ` : ''}${byTier.bracketed || 0} named by time (their own Uber trips `
           + `sit either side of the journey), ${byTier.last_trip || 0} by the operator’s `
           + 'last-trip rule (the last Uber trip on that car before the journey was theirs, at '
           + `the stated age), ${byTier.sole_custodian || 0} by day-custody alone (they are the `

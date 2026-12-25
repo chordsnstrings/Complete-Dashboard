@@ -438,7 +438,7 @@ export async function cashDepositRun({ q, now = new Date(), send = sendSms, cfg 
    least two hours ago — the reconciler withholds a verdict for 120 minutes
    after a ride ends. Passed through the operator's STRICT filter; everything
    that fails it is held with its reason. */
-const OK_TIERS = new Set(['bracketed', 'last_trip', 'sole_custodian']);
+const OK_TIERS = new Set(['handover', 'bracketed', 'last_trip', 'sole_custodian']);
 /* THE TWO RULINGS OF 2026-09-29 (the operator, over a held row reading "The
    driver is named only by an Uber trip more than 24.9 hours before this
    journey"): "this is fine. We send to the last driver of the vehicle. But
