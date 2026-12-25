@@ -611,7 +611,7 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
    taken off NEVER - the last check fails. */
 {
   let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
-  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing', '/api/accidents', '/api/accidents/one'], (_q, res) => { n += 1; res.json({ n }); });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing', '/api/accidents', '/api/accidents/one', '/api/cars/file', '/api/cars/handovers'], (_q, res) => { n += 1; res.json({ n }); });
   const s4 = app4.listen(0); c4.setPort(s4.address().port);
   const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
   const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
@@ -628,10 +628,23 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
     ['a setting changed', `INSERT INTO cost_setting (key, value, effective_from, set_by, why) VALUES ('salik_accounts', 2, '2026-11-01', 'hossam', 'Two accounts')`],
     ['a Salik statement loaded', `INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
       VALUES ('salik', 'egari', 'T-1', '2026-11-01', '2026-11-30', 'test.csv', repeat('a', 64), '\\x00', '{}', 4, 4, 1, 1, 0, 'ok', 'haseeb')`],
+    /* The car file (docs/MASTER-PLAN.md Stage 7). REVERSION (run 2026-12-25):
+       the five car_ lines out of COST_SALT_SQL - each of the six fails. */
+    ['a price of a car', `WITH c AS (INSERT INTO car (vin, fleet_id) VALUES ('MADEUPVINCACHE1', 'egari') RETURNING id) INSERT INTO car_holding (car_id, fleet_id, held_as, from_day, price, needs_second, entered_by) SELECT id, 'egari', 'owned', '2026-01-01', 60000, true, 'haseeb' FROM c`],
+    ['a price approved', `UPDATE car_holding SET approved_by = 'ahsan', approved_at = now()`],
+    ['a contract', `WITH c AS (INSERT INTO car_contract (car_id, fleet_id, kind, signed_on, ends_on, total, entered_by) SELECT id, 'egari', 'loan', '2026-01-01', '2026-12-31', 12000, 'haseeb' FROM car RETURNING id) INSERT INTO car_instalment (contract_id, fleet_id, n, due_on, covers_from, covers_to, amount) SELECT id, 'egari', 1, '2026-01-01', '2026-01-01', '2026-12-31', 12000 FROM c`],
+    ['a plate', `INSERT INTO car_plate (car_id, plate, fleet_id, source, entered_by) SELECT id, 'T10001', 'egari', 'typed', 'haseeb' FROM car`],
+    ['a sale', `INSERT INTO car_end (car_id, fleet_id, kind, on_day, price, entered_by) SELECT id, 'egari', 'sold', '2026-11-20', 40000, 'haseeb' FROM car`],
+    ['the years a car is kept', `INSERT INTO car_setting (key, value, effective_from, set_by, why) VALUES ('depreciation_years', 5, '2026-01-01', 'hossam', 'Made up')`],
     ['a Salik statement taken out', `UPDATE statement_import SET status = 'withdrawn', ended_by = 'haseeb', ended_at = now(), why = 'Wrong file'`],
     ['a monthly office line', `INSERT INTO overhead (category, label, starts_on, entered_by) VALUES ('office_rent', 'Test rent', '2026-11-01', 'haseeb')`],
     ['a line set aside for a month', `INSERT INTO overhead_skip (overhead_id, month, why, set_by) SELECT id, '2026-11-01', 'Free month', 'haseeb' FROM overhead`],
     ['a line that ended', `UPDATE overhead SET ends_on = '2026-11-01', ended_by = 'haseeb', ended_at = now(), ended_why = 'Moved out'`],
+    /* Stage 5. REVERSION (run 2026-12-25): the `ts` and `fi` lines out of
+       COST_SALT_SQL - these three fail. */
+    ['a toll taken from pay', `INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note) SELECT 901, 'Test Driver One', 'test', code, direction, book, 12 * direction, '2026-11-30', 'haseeb', 'made up' FROM ledger_type WHERE code = 'salik'`],
+    ['a fine typed', `INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, step, strength, how, entered_by) VALUES ('Test Police', 'F-1', 'egari', 'T10001', '2026-11-10 10:00+04', 'made up', 600, 5, 'nobody', 'nobody had it', 'haseeb')`],
+    ['a fine decided', `UPDATE fine_notice SET decision = 'company', decided_by = 'ahsan', decided_at = now()`],
   ];
   for (const [what, sql] of changes) {
     const was = (await get4(I)).body.n; await db.query(sql); const r = await get4(I);
@@ -649,6 +662,8 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
   check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));
   /* REVERSION (run 2026-12-25): '/api/accidents' taken off NEVER - both fail. */
   for (const p of ['/api/accidents', '/api/accidents/one']) { const a = await get4(p); const b = await get4(p); check(`${p} is read again after every save`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
+  /* REVERSION (run 2026-12-25): '/api/cars/' taken off NEVER - fails. */
+  for (const p of ['/api/cars/file', '/api/cars/handovers']) { const a = await get4(p); const b = await get4(p); check(`${p} is read again after every save`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
   s4.close();
 }
 

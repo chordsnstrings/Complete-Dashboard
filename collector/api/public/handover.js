@@ -108,7 +108,7 @@ async function form(root) {
 /* ── one handover ───────────────────────────────────────────────────────── */
 async function one(root, id) {
   const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost); let h;
-  try { h = await read(`/api/cars/handover?id=${encodeURIComponent(id)}`); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(cap1(String(e.message)), 'err')); return null; }
+  try { h = await read(`/api/cars/handover?id=${encodeURIComponent(id)}`); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(cap1(String(e.message).replace(/^\d{3} [a-z_]+: /, '')), 'err')); const back = el('div', 'depactions'); back.innerHTML = `<a class="btn" href="${href('handover')}">All handovers</a>`; band.append(back); return null; }
   if (!root.isConnected) return null; const again = async (out) => { await renderHandover(root, id); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); } };
   const start = `${dayY(h.day)} at ${h.time}`; const gone = !!h.undone_by;
   verdict(vHost, { claim: `${h.sentence}, car ${h.plate}, on ${start}. ${gone ? `Taken back by ${whoName(h.undone_by)}: ${h.undone_why}.` : `${h.signed ? 'Both have signed.' : `${signWords(h)}.`}`}` });

@@ -39,9 +39,9 @@
    WHAT IS MISSING IS NAMED, car by car: nobody has said how the car is held;
    it is ours and has no price; its price waits for a second person; there is no rule for how long a car lasts; a
    lease payment fell due and is not in the cost book. None of them is nought. */
-import { garageCarsSql } from './garage_sql.js';
-import { notOursIn, readCars } from '../src/car_file.js';
+import { carOnSql, carsInMonthsSql, readCars } from '../src/car_file.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
+import { monthOf } from './period_lock.js';
 
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const N = (v) => (v == null ? null : Number(v));
@@ -119,26 +119,21 @@ export function lostIn(x, from, to) {
 /** What the car is still worth in the books at the end of a day, in fils. */
 export const worthOn = (x, day) => fils(x.price) - lostIn(x, x.from, day < x.from ? plus(x.from, -1) : day);
 
-/* The cars that are ours in a month: the car list, less the ones sold,
-   returned or written off before it, and the ones bought after it. */
-const inMonthSql = `SELECT to_char(m.month, 'YYYY-MM-DD') AS month, car.plate, car.fleet_id FROM (${garageCarsSql}) car CROSS JOIN unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)
-    WHERE ($4::text IS NULL OR car.fleet_id = $4) AND NOT ${notOursIn('car.plate', 'm.a', 'm.b')}
-      AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = car.plate AND v.state = 'written_off' AND v.voided_at IS NULL
-           AND (SELECT max((x.at AT TIME ZONE 'Asia/Dubai')::date) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
-    ORDER BY 1, 2`;
+/* The cars that are ours in each month, a row a car (src/car_file.js). */
+const inMonthSql = `SELECT to_char(o.month, 'YYYY-MM-DD') AS month, o.car_id::int AS car_id, o.plate, o.fleet_id FROM (${carsInMonthsSql}) o ORDER BY o.month, o.plate`;
 
 /* When each closed month was closed. */
 const closedAt = async (q) => new Map((await q(`SELECT to_char(month, 'YYYY-MM-DD') AS month, ${MS('at')} AS at FROM (SELECT DISTINCT ON (month) month, action, at FROM period_lock_event ORDER BY month, id DESC) x WHERE action = 'closed'`)).map((r) => [r.month, r.at]));
 
 /** The payments of every lease that cover some of these days, and whether the
     cost book holds one for the same days. A cost entry answers a payment when
-    it is a car_lease of that car (on whatever plate it had) that counts and
+    it is a car_lease on the plate that car had on its first day, that counts and
     whose days take in the payment's own. */
 export const leaseSql = `SELECT i.id::int AS id, c.id::int AS contract_id, c.car_id::int AS car_id, i.n, ${ymd('i.due_on')} AS due_on, ${ymd('i.covers_from')} AS a, ${ymd('i.covers_to')} AS b, i.amount::float AS amount,
         e.id::int AS cost_id, e.waiting, e.gross AS cost_gross, e.whole AS cost_whole
      FROM car_instalment i JOIN car_contract c ON c.id = i.contract_id AND c.undone_at IS NULL AND c.kind = 'lease'
-     LEFT JOIN LATERAL (SELECT e.id, (e.needs_second AND e.approved_by IS NULL) AS waiting, e.gross::float AS gross, (e.service_from = i.covers_from AND e.service_to = i.covers_to) AS whole FROM cost_entry e JOIN car_plate p ON p.plate = e.plate AND p.car_id = c.car_id AND p.undone_at IS NULL
-           WHERE e.category = 'car_lease' AND e.reverses_id IS NULL AND e.refused_by IS NULL
+     LEFT JOIN LATERAL (SELECT e.id, (e.needs_second AND e.approved_by IS NULL) AS waiting, e.gross::float AS gross, (e.service_from = i.covers_from AND e.service_to = i.covers_to) AS whole FROM cost_entry e
+           WHERE e.category = 'car_lease' AND ${carOnSql('e.plate', 'e.service_from')} = c.car_id AND e.reverses_id IS NULL AND e.refused_by IS NULL
              AND NOT EXISTS (SELECT 1 FROM cost_entry rv WHERE rv.reverses_id = e.id AND rv.refused_by IS NULL AND (NOT rv.needs_second OR rv.approved_by IS NOT NULL))
              AND e.service_from <= i.covers_from AND e.service_to >= i.covers_to
              /* What was paid at signing covers the whole contract, so its days take in every month's: it answers itself only. */
@@ -148,12 +143,13 @@ export const leaseSql = `SELECT i.id::int AS id, c.id::int AS contract_id, c.car
 
 /** The loss of value over a window, car by car, and what is missing.
     slices: monthSlices(from, to). Returns { value (fils), byPlate: Map(plate →
-    fils), missing: [{ kind, month, plates, fleets, text(n, of) }], cars }. */
+    fils), unknown: Map(car id → closed months whose books never knew it),
+    missing: [{ kind, month, plates, fleets, text(n, of) }], cars }. */
 export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) {
   const months = [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to)];
   const [{ cars, carNamed }, held, rules, endAt, inMonth, leases, shut] = await Promise.all([readCars(q), holdings(q), carSettings(q), endsOf(q),
     slices.length ? q(inMonthSql, [...months, fleet]) : [], slices.length ? q(leaseSql, [from, to]) : [], closedAt(q)]);
-  const byCar = new Map(); const byPlate = new Map(); let value = 0;
+  const byCar = new Map(); const byPlate = new Map(); const unknown = new Map(); let value = 0;
   /* The open days are one stretch; a closed month is its own, read as it stood. */
   const spans = [];
   for (const s of slices) {
@@ -174,14 +170,27 @@ export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) 
     }
     if (sum) { value += sum; byPlate.set(c.plate, sum); }
     byCar.set(c.id, sum);
+    /* A closed month whose books never knew what this car lost: how it is held
+       or its price came in after the closing. The company's figure stands, and
+       the car's own is NOT nought: it is not in that month's books, and says
+       so. It printed AED 0.00 "complete" beside a price of AED 120,000
+       (review, 2026-12-25; test/car_file_moves.test.mjs, "a closed month that never
+       knew the car"). */
+    const blind = spans.filter((s) => s.at != null).filter((s) => {
+      const l = (s.held.get(c.id) || []).filter((h) => h.from <= s.to && (!h.to || h.to >= s.from)); const x = s.ends.get(c.id);
+      const later = (held.get(c.id) || []).filter((h) => h.from <= s.to && (!h.to || h.to >= s.from));
+      if (x && x < s.from) return false;
+      return !l.length ? !later.length || later.some((h) => lossOf(h, rules)) : l.some((h) => lossOf(h, s.rules)?.missing);
+    }).map((s) => monthOf(s.from));
+    if (blind.length) unknown.set(c.id, blind);
   }
   /* What is not known, a month at a time, in the order a person would fix it. */
-  const missing = [];
+  const missing = []; const byId = new Map(cars.map((c) => [c.id, c]));
   const group = (kind, category, say) => {
     for (const s of slices) {
       const mine = inMonth.filter((x) => x.month === s.month); const gone = [];
-      for (const x of mine) { const c = carNamed(x.plate); if (c && c.plate === x.plate && say.test(c, s)) gone.push(x); }
-      if (gone.length) missing.push({ kind, category, month: s.month, count: gone.length, of: mine.length, plates: gone.map((x) => x.plate), fleets: gone.map((x) => x.fleet_id), text: say.words });
+      for (const x of mine) { const c = x.car_id == null ? carNamed(x.plate) : byId.get(x.car_id); if (c && say.test(c, s)) gone.push(x); }
+      if (gone.length) missing.push({ kind, category, month: s.month, count: gone.length, of: mine.length, plates: gone.map((x) => x.plate), fleets: gone.map((x) => x.fleet_id), car_ids: gone.map((x) => x.car_id), text: say.words });
     }
   };
   const heldIn = (c, s) => (c.id == null ? [] : (held.get(c.id) || []).filter((h) => h.from <= s.to && (!h.to || h.to >= s.from)));
@@ -190,9 +199,19 @@ export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) 
   group('price_waits', 'car_depreciation', { test: (c, s) => heldIn(c, s).some((h) => lossOf(h, rules)?.missing === 'price_waits'), words: 'a price that waits for a second person' });
   group('no_rule', 'car_depreciation', { test: (c, s) => heldIn(c, s).some((h) => lossOf(h, rules)?.missing === 'no_rule'), words: 'no rule for how long a car lasts and what it sells for' });
   const due = (c, s) => leases.filter((l) => l.car_id === c.id && l.a <= s.to && l.b >= s.from);
-  group('no_contract', 'car_lease', { test: (c, s) => heldIn(c, s).some((h) => h.held_as === 'leased') && !due(c, s).length, words: 'no lease contract that covers the month' });
+  /* EVERY DAY it was leased, not "some day of the month". A contract that ends
+     on the 15th covers half of the month; asked only whether one covers any of
+     it, the other half cost nothing, the line said "complete" and Car Profit
+     could be shown out of half a rent (review, 2026-12-25;
+     test/car_file_moves.test.mjs, "a contract that ends in the middle of a month"). */
+  const bare = (c, s) => heldIn(c, s).filter((h) => h.held_as === 'leased').some((h) => {
+    const last = [s.to, h.to, endAt(null).get(c.id)].filter(Boolean).sort()[0]; let d = h.from > s.from ? h.from : s.from;
+    for (const l of due(c, s).filter((x) => x.b >= d).sort((x, y) => (x.a < y.a ? -1 : 1))) { if (l.a > d) break; if (l.b >= d) d = plus(l.b, 1); }
+    return d <= last;
+  });
+  group('no_contract', 'car_lease', { test: bare, words: 'no lease contract that covers every day' });
   group('lease_due', 'car_lease', { test: (c, s) => due(c, s).some((l) => l.cost_id == null), words: 'a lease payment that is not in the cost book yet' });
-  return { value, byPlate, byCar, missing, cars, held, rules, leases };
+  return { value, byPlate, byCar, unknown, missing, cars, held, rules, leases };
 }
 /** The two kinds of car cost this file answers for in What is missing. */
 export const OWN_KINDS = Object.freeze(['car_depreciation', 'car_lease']);

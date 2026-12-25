@@ -205,6 +205,12 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      cached list would redraw the driver as Not yet set straight after the
      save. One read over 323 person records; live. Covers the history too. */
   '/api/driver-category',
+  /* EACH CAR'S FILE (api/car_routes.js, api/car_handover.js): a plate, a
+     contract, a paper or a handover saved on the page moves no version, so the
+     page's own redraw came back as it stood before the save (the review of
+     2026-12-25; the routes answer no-store, which this middleware does not
+     read). */
+  '/api/cars/',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows
@@ -344,7 +350,19 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
   (SELECT count(*)::text || '/' || count(ends_on)::text || '/' || coalesce(max(ends_on)::text, '-') FROM overhead) AS o,
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_bill) AS ob,
-  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os`;
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os,
+  /* The car file: a price and how a car is held make its loss of value, a
+     contract and a sale say which months ask for a bill, a plate says whose
+     car a bill is. */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_plate) AS cp,
+  (SELECT count(*)::text || '/' || count(undone_at)::text || '/' || count(approved_by)::text FROM car_holding) AS ch,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_contract) AS cc,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_end) AS ce,
+  (SELECT count(*)::text FROM car_setting) AS cs,
+  /* What the pay run took from drivers for tolls lessens the Salik line, and
+     a fine nobody has decided is on What is missing (Stage 5). */
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salik') AS ts,
+  (SELECT count(*)::text || '/' || count(decision)::text || '/' || count(withdrawn_at)::text FROM fine_notice) AS fi`;
 /* SETTLEMENTS RECEIVED says "the bank has it" for a matched bank line
    (api/bank_book.js). Whoever matches a line looks there next. */
 export const BANK_SALT_SQL = `SELECT

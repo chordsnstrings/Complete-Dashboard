@@ -131,7 +131,7 @@ export function exceptionForm(host, o) {
 export function plateForm(host, o) {
   const f = shell(host, o.title); const p = plateBox(f, o); const now = input(f, 'The new plate', { key: 'new_plate' }); const from = input(f, 'First day on it', { type: 'date', max: today(), key: 'from_day' }); const why = input(f, 'Why it changed', { key: 'why' }); whoField(f);
   checkLine(f, { check: 'See what it will do', save: 'Save the new plate', cancel: o.cancel, missing: () => [String(p.value).trim() ? null : 'Type the plate it has now.', now.value.trim() ? null : 'Type the new plate.', from.value ? null : 'Type the first day on it.', why.value.trim().length < 3 ? 'Say why it changed.' : null].filter(Boolean),
-    ask: (m) => sendCost('/api/cars/plate', { ...m, plate: p.value, new_plate: now.value.trim(), from_day: from.value, why: why.value.trim() }), show: (box, x) => box.append(mustRead(esc(plainDays(x.sentence)), 'c-says')), done: o.done });
+    ask: (m) => sendCost('/api/cars/plate', { ...m, plate: p.value, new_plate: now.value.trim(), from_day: from.value, why: why.value.trim() }), show: (box, x) => { box.append(mustRead(esc(plainDays(x.sentence)), 'c-says')); if (x.checks?.length) box.append(checksList(x.checks)); }, done: o.done });
   return f;
 }
 

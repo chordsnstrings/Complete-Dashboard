@@ -36,7 +36,7 @@ import { signedInActor } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
-import { garageCarsSql } from './garage_sql.js';
+import { carListSql, carOnSql } from '../src/car_file.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { closedMonths, closedMonthRefusal, holdOpen, holdToClose, closedSentence, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { costStatement, costSetting, sayWho, fleetNames, COUNTED, WAITING, UNDONE, OWN_PART } from './cost_statement.js';
@@ -214,7 +214,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (to === 'car') {
       const plate = blank(b.plate) ? null : normPlate(String(b.plate));
       if (!plate) no('Type the car\u2019s plate.');
-      const [c] = await tq(`SELECT plate, fleet_id FROM (${garageCarsSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
+      const [c] = await tq(`SELECT plate, fleet_id FROM (${carListSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
       if (!c) missing(`${plate} is not on our car list${fleet ? ' for your fleet' : ''}. Check the plate.`);
       if (!c.fleet_id) no(`${plate} has no fleet on the car list, so its cost cannot be put on one.`);
       return { to, fleet: c.fleet_id, plate: c.plate, person: null, name: `car ${c.plate}` };
@@ -302,9 +302,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const [types, suppliers, cars, closed, fleets] = await Promise.all([
       q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
       q(`SELECT id, name, kind, trn FROM supplier WHERE retired_at IS NULL ORDER BY lower(name)`),
-      q(`SELECT plate, fleet_id, make, model FROM (${garageCarsSql}) c WHERE ($1::text IS NULL OR fleet_id = $1) ORDER BY plate`, [fleet]),
+      q(`SELECT plate, fleet_id, make, model FROM (${carListSql}) c WHERE ($1::text IS NULL OR fleet_id = $1) ORDER BY plate`, [fleet]),
       closedMonths(q),
-      q(`SELECT DISTINCT fleet_id AS id FROM (${garageCarsSql}) c WHERE fleet_id IS NOT NULL AND ($1::text IS NULL OR fleet_id = $1) ORDER BY 1`, [fleet]),
+      q(`SELECT DISTINCT fleet_id AS id FROM (${carListSql}) c WHERE fleet_id IS NOT NULL AND ($1::text IS NULL OR fleet_id = $1) ORDER BY 1`, [fleet]),
     ]);
     const nameOf = await fleetNames(q);
     const [limit, years, accounts] = [await costSetting(q, 'second_person_above', today), await costSetting(q, 'proof_years', today), await costSetting(q, 'salik_accounts', today)];
@@ -321,7 +321,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const plate = normPlate(String(req.query.plate || '')); const on = day(req.query.day, 'The date');
     const fleet = fleetOf(req);
     if (!plate) no('Type the car\u2019s plate.');
-    const [c] = await q(`SELECT plate FROM (${garageCarsSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
+    const [c] = await q(`SELECT plate FROM (${carListSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
     if (!c) missing(`${plate} is not on our car list${fleet ? ' for your fleet' : ''}. Check the plate.`);
     const rows = await outsideFleetScope(() => q(`SELECT p.driver_id::text AS person_id, coalesce(d.full_name, max(t.driver_name)) AS name, count(*)::int AS bookings,
           to_char(min(t.requested_at) AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS first, to_char(max(t.requested_at) AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS last
@@ -330,10 +330,22 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        WHERE t.plate = $1 AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
          AND t.status = 'completed' AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
     const placed = rows.filter((r) => r.person_id);
+    /* A HANDOVER WRITTEN DOWN THAT DAY IS ASKED TOO (api/car_handover.js). A car
+       given on at 14:05 to a man who took no booking said "only one driver took
+       bookings on this car that day" and filled in the one before him, for a
+       bill he is asked to pay (review, 2026-12-25). Two names, one from each
+       record, is a question for a person. */
+    const given = await q(`SELECT to_char(h.at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS time, h.from_person::text AS a, f.full_name AS a_name, h.to_person::text AS z, t.full_name AS z_name
+        FROM car_handover h LEFT JOIN driver f ON f.id = h.from_person LEFT JOIN driver t ON t.id = h.to_person
+       WHERE h.car_id = ${carOnSql('$1', '$2::date')} AND h.undone_at IS NULL AND (h.at AT TIME ZONE 'Asia/Dubai')::date = $2::date ORDER BY h.at`, [plate, on]);
+    const names = new Set([...rows.map((r) => r.person_id || r.name), ...given.flatMap((h) => [h.a, h.z]).filter(Boolean)]);
+    const whose = (id, name) => (id ? name || `driver ${id}` : 'the office');
+    const said = given.map((h) => `A handover at ${h.time} gave it from ${whose(h.a, h.a_name)} to ${whose(h.z, h.z_name)}.`).join(' ');
+    const why = !rows.length ? `No booking on this car that day, so the bookings do not say who had it.`
+      : rows.length === 1 ? 'Only one driver took bookings on this car that day.' : `${rows.length} drivers took bookings on this car that day, so a person must choose.`;
     return { plate, day: on, drivers: rows.map((r) => ({ person_id: r.person_id ? Number(r.person_id) : null, name: r.name, bookings: r.bookings, first: r.first, last: r.last })),
-      suggestion: rows.length === 1 && placed.length === 1 ? Number(placed[0].person_id) : null,
-      why: !rows.length ? 'No booking on this car that day, so the bookings do not say who had it.'
-        : rows.length === 1 ? 'Only one driver took bookings on this car that day.' : `${rows.length} drivers took bookings on this car that day, so a person must choose.` };
+      suggestion: names.size === 1 && rows.length === 1 && placed.length === 1 ? Number(placed[0].person_id) : null,
+      why: [why, said, given.length && names.size > 1 && rows.length < 2 ? 'Choose by the time of the damage.' : ''].filter(Boolean).join(' ') };
   }));
 
   /* ── one cost ──────────────────────────────────────────────────────── */
@@ -402,12 +414,20 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        It shows: the VAT is then not 5% of that box. A bill can hold lines
        without VAT, so it is said and not refused. */
     if (vat > 0 && Math.abs(vat - net * 0.05) > 0.05) checks.push({ ok: false, text: `The VAT is ${(100 * vat / net).toFixed(1)}% of ${aed(net)}, and VAT is 5%. Check that ${aed(net)} is the amount before VAT.` });
+    /* A plate that moved. The cost goes to the car that carried it on the first
+       day it covers (api/car_statement.js), which need not be the car that
+       carries it today, so the person is told before he saves. */
+    if (who.plate) {
+      const [c] = await tq(`SELECT x.then_car, x.now_car, (SELECT p.plate FROM car_plate p WHERE p.car_id = x.then_car AND p.undone_at IS NULL ORDER BY p.to_day DESC NULLS FIRST, p.id DESC LIMIT 1) AS then_plate
+          FROM (SELECT ${carOnSql('$1', '$2::date')} AS then_car, ${carOnSql('$1', '$3::date')} AS now_car) x`, [who.plate, from, dubaiIso()]);
+      if (c?.then_car && c.now_car && String(c.then_car) !== String(c.now_car)) checks.push({ ok: false, text: `On ${from} the plate ${who.plate} was on another car${c.then_plate !== who.plate ? `, which carries ${c.then_plate} now` : ''}. This cost goes to that car, not to the one with ${who.plate} today.` });
+    }
     /* A LOAN'S INSTALMENT IS NOT A LEASE. The value a car of ours loses is
        already its cost (api/car_cost.js), so a payment typed as a lease on top
        of it counts the same car twice. */
     if (type.code === 'car_lease' && who.plate) {
-      const [h] = await tq(`SELECT h.held_as FROM car_holding h JOIN car_plate p ON p.car_id = h.car_id AND p.undone_at IS NULL AND p.plate = $1
-          WHERE h.undone_at IS NULL AND h.from_day <= $2::date ORDER BY h.from_day DESC, h.id DESC LIMIT 1`, [who.plate, from]);
+      const [h] = await tq(`SELECT h.held_as FROM car_holding h
+          WHERE h.car_id = ${carOnSql('$1', '$2::date')} AND h.undone_at IS NULL AND h.from_day <= $2::date ORDER BY h.from_day DESC, h.id DESC LIMIT 1`, [who.plate, from]);
       if (h && ['owned', 'financed'].includes(h.held_as)) checks.push({ ok: false, text: `The car file says ${who.plate} is ${h.held_as === 'owned' ? 'owned' : 'bought with a loan'}, so its cost is the value it loses. An instalment typed here as well would count twice.` });
     }
     const need = await second(tq, type, gross, billed);
@@ -909,7 +929,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     /* A reason about one car carries that car's fleet, so a reader of the other
        fleet is not shown it. */
     if (plate) {
-      const [c] = await tq(`SELECT fleet_id FROM (${garageCarsSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
+      const [c] = await tq(`SELECT fleet_id FROM (${carListSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
       if (!c) missing(`${plate} is not on our car list${fleet ? ' for your fleet' : ''}. Check the plate.`);
       f = c.fleet_id;
     }

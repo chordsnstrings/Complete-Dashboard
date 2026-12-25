@@ -15,7 +15,9 @@
      papers.js, `&& !(c.end && c.end.on < today)` out → a sold car is asked for
        its registration;
      papers.js, the sort by end date turned round → "last year's card typed in
-       does not stop a car whose card is good". */
+       does not stop a car whose card is good";
+     papers.js, `left < 0` made `left <= 0` → "the car may still work" on the
+       paper's last day (the review of 2026-12-25). */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -82,5 +84,22 @@ console.log('a car that left us');
   const s = await save('cars/end', { plate: 'T10004', kind: 'returned', on_day: plus(today, -2), why: 'Given back to the leasing company' });
   const p = await get('/api/cars/papers'); check('is asked for no paper, here or on the Action list', s.status === 200 && !p.cars.some((c) => c.plate === 'T10004') && !(await act()).detail.some((r) => r.plate === 'T10004'), [s.status, s.body, p.counts]);
 }
-await m.close?.();
+await console.log('the last day: a paper that runs out today still counts today');
+{
+  /* "Last day it is valid" is a day the car may work. One reading decides for
+     the page, the Action list and a driver's licence: a day off by one either
+     stops a good car or sends one out without cover. */
+  await save('cars/paper', { plate: 'T10003', kind: 'insurance', valid_to: today, no_proof_why: 'made up for a test' });
+  const p = await get('/api/cars/papers'); const c = p.cars.find((x) => x.plate === 'T10003');
+  check('the car may still work, and it is on the list to renew', c.papers.insurance.state === 'soon' && c.papers.insurance.days_left === 0 && c.may_work === true && !c.stops.length, c);
+  const a = await act(); const row = a.detail.find((r) => r.plate === 'T10003');
+  check('the Action list has it as this week\u2019s, not as past its date', row?.days_left === 0 && row.expired === false, row);
+  await q(`UPDATE driver_compliance SET licence_expires = $1 WHERE driver_ext_id = 'U-1'`, [today]);
+  const one = (await get('/api/compliance/drivers')).people.find((x) => x.name === 'Test Driver One');
+  check('a driver\u2019s licence is read the same way', one.licence_status !== 'expired' && one.licence_status !== 'unknown', one.licence_status);
+  await save('cars/paper', { plate: 'T10002', kind: 'insurance', valid_to: plus(today, -1), no_proof_why: 'made up for a test' });
+  const b = (await get('/api/cars/papers')).cars.find((x) => x.plate === 'T10002');
+  check('and the day after its last day it stops the car', b.papers.insurance.state === 'expired' && b.may_work === false, b);
+}
+m.close?.();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

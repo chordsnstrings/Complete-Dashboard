@@ -26,7 +26,7 @@
    an exception with following up a finding (api/access/manifest.json). */
 import express from 'express';
 import { costHands, Refusal, no, missing, clash, text, reason, day, money, id, blank, aed, addDays, r2 } from './cost_routes.js';
-import { readCars, syncCars } from '../src/car_file.js';
+import { readCars, syncCars, plateOn } from '../src/car_file.js';
 import { readTable, fingerprint, MAX_STATEMENT } from '../src/salik_statement.js';
 import { SHEET_FIELDS, proposeColumns, readCarRows } from '../src/car_sheet.js';
 import { Workbook } from '../src/xlsx_write.js';
@@ -37,6 +37,7 @@ import { HELD, carSettings, holdings, lossOf, worthOn, lostIn, leaseSql } from '
 import { makeCarStatement } from './car_statement.js';
 import { payGate } from './pay_gate.js';
 import { papersDue, licenceExceptions, PAPERS } from './papers.js';
+import { COUNTED, UNDONE } from './cost_statement.js';
 import { WORK_TYPE } from './public/garage_model.js';
 import { handoverRoutes, handoversOf } from './car_handover.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
@@ -219,7 +220,13 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     if (cur.to && from <= cur.to) no(`${c.plate} was on the car until ${cur.to}. The new plate must start after that.`);
     if (!cur.to) await tq(`UPDATE car_plate SET to_day = $2::date WHERE id = $1`, [cur.id, addDays(from, -1)]);
     await tq(`INSERT INTO car_plate (car_id, plate, fleet_id, from_day, source, why, entered_by) VALUES ($1,$2,$3,$4::date,'typed',$5,$6)`, [c.id, now, c.fleet_id, from, why, by]);
-    return { plate: now, sentence: `The car carries ${now} from ${from}. Before that it was ${c.plate}. Its history, costs and papers are one car\u2019s.` };
+    /* The company's figures of a closed month stay. Which car a booking or a
+       bill of that month sits on is read from the plates, so it does move, and
+       shutNote's "keeps its figures" would have been half true (review,
+       2026-12-25). */
+    const shut = (await closedMonths(tq)).filter((m) => monthEnd(m.month) >= from).map((m) => monthName(m.month));
+    const checks = shut.length ? [{ ok: false, text: `${shut.length === 1 ? `${shut[0]} is closed` : `${shut.length} closed months are after that day`}. The company\u2019s figures do not change, but what is on ${now} and on ${c.plate} in ${shut.length === 1 ? 'it' : 'them'} is put on this car.` }] : [];
+    return { plate: now, checks, sentence: `The car carries ${now} from ${from}. Before that it was ${c.plate}. Its history, costs and papers are one car\u2019s.` };
   }));
 
   /* ── the car leaves us ── */
@@ -236,11 +243,17 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     const pic = await proof(tq, { needs_proof: kind === 'sold', label: 'A sale' }, b, dry);
     const [row] = await tq(`INSERT INTO car_end (car_id, fleet_id, kind, on_day, price, to_whom, receipt_sha, no_proof_why, why, entered_by) VALUES ($1,$2,$3,$4::date,$5::numeric,$6,$7,$8,$9,$10) RETURNING id::int AS id`,
       [c.id, c.fleet_id, kind, on, price, text(b.to_whom, 'Who has it now', 120), pic.sha, pic.why, why, by]);
+    /* A year's premium does not stop with the car. "It costs nothing after that
+       day" was printed over a car whose insurance went on being spread, day by
+       day, on the months after the sale (review, 2026-12-25). */
+    const past = await tq(`SELECT k.label, e.gross::float AS gross, ${ymd('e.service_to')} AS to FROM cost_entry e JOIN cost_category k ON k.code = e.category
+        WHERE e.plate = ANY($1::text[]) AND e.service_to > $2::date AND e.service_from <= $2::date AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} ORDER BY e.service_to DESC, e.id LIMIT 6`, [c.plates.map((p) => p.plate), on]);
     const x = h ? lossOf(h, await carSettings(tq), on) : null; const worth = x && !x.missing ? worthOn(x, on) / 100 : null;
     const checks = [t.n ? { ok: false, text: `${some(t.n, 'booking is', 'bookings are')} on this plate after ${on}, the last on ${t.last}. Check the day.` } : { ok: true, text: 'No booking is on its plate after that day.' },
       ...(worth == null ? [] : [{ ok: true, text: `In the books it is worth ${aed(worth)} on ${on}${price == null ? '.' : `, so the sale is ${aed(Math.abs(price - worth))} ${price >= worth ? 'above' : 'below'} it. That difference is on no line of the Income Statement yet.`}` }]),
+      ...past.map((x) => ({ ok: false, text: `${x.label} of ${aed(x.gross)} covers days until ${x.to}, and those after ${on} still count as a cost. If money comes back, undo that bill and record what was kept.` })),
       ...(pic.why ? [{ ok: false, text: `No picture: ${pic.why}` }] : []), ...await shutNote(tq, on)];
-    return { id: dry ? null : row.id, worth, price, checks, sentence: `${c.plate}: ${ENDS[kind].toLowerCase()} on ${on}${price == null ? '' : ` for ${aed(price)}`}. It costs nothing after that day and is asked for no bill.` };
+    return { id: dry ? null : row.id, worth, price, checks, sentence: `${c.plate}: ${ENDS[kind].toLowerCase()} on ${on}${price == null ? '' : ` for ${aed(price)}`}. From the day after it loses no value and is asked for no bill.${past.length ? ` ${past.length === 1 ? 'One bill' : `${past.length} bills`} already recorded ${past.length === 1 ? 'runs' : 'run'} past that day and still ${past.length === 1 ? 'counts' : 'count'}.` : ''}` };
   }));
 
   /* ── the rules the page works by ── */
@@ -342,7 +355,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
                 AND NOT EXISTS (SELECT 1 FROM cost_entry x WHERE x.reverses_id = e.id AND x.refused_by IS NULL) LIMIT 1`, [c.plates.map((p) => p.plate), r.insurance_from, r.insurance_to, r2(r.premium + r.premium_vat)]);
             if (there) kept += 1;
             else {
-              const x = await hands.recordCost(tq, { category: 'car_insurance', belongs_to: 'car', plate: c.plate, bill_date: r.insurance_from < dubaiIso() ? r.insurance_from : dubaiIso(), service_from: r.insurance_from, service_to: r.insurance_to, net: r.premium, vat: r.premium_vat,
+              const x = await hands.recordCost(tq, { category: 'car_insurance', belongs_to: 'car', plate: plateOn(c, r.insurance_from), bill_date: r.insurance_from < dubaiIso() ? r.insurance_from : dubaiIso(), service_from: r.insurance_from, service_to: r.insurance_to, net: r.premium, vat: r.premium_vat,
                 supplier: r.insurer ? { name: r.insurer, kind: 'insurer' } : null, invoice_number: null, description: `Insurance${r.policy_no ? `, policy ${r.policy_no}` : ''}`, no_proof_why: why, late: true, allow_duplicate: true }, by, { dry: false, fleet, ip });
               mine.push({ id: x.id, waits: x.needs_second, gross: x.gross }); did.push('premium');
             }
@@ -417,7 +430,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       papersDue(q, { fleet, plate: c.plate }),
       q(`SELECT v.id::int AS id, v.plate, v.kind, v.reason, v.work_type, v.state, ${ymd(`(v.in_at AT TIME ZONE 'Asia/Dubai')`)} AS in_on, ${ymd(`(v.back_at AT TIME ZONE 'Asia/Dubai')`)} AS back_on, g.name AS garage FROM garage_visit v LEFT JOIN garage g ON g.id = v.garage_id
           WHERE v.plate = ANY($1::text[]) AND v.voided_at IS NULL ORDER BY v.in_at DESC LIMIT 200`, [c.plates.map((p) => p.plate)]),
-      handoversOf(q, { plates: c.plates.map((p) => p.plate) }),
+      handoversOf(q, { cars: [cid] }),
       q(`SELECT 'holding' AS what, ${ymd(`(undone_at AT TIME ZONE 'Asia/Dubai')`)} AS day, undone_by AS by, undone_why AS why FROM car_holding WHERE car_id = $1 AND undone_at IS NOT NULL
          UNION ALL SELECT 'contract', ${ymd(`(undone_at AT TIME ZONE 'Asia/Dubai')`)}, undone_by, undone_why FROM car_contract WHERE car_id = $1 AND undone_at IS NOT NULL
          UNION ALL SELECT 'paper', ${ymd(`(undone_at AT TIME ZONE 'Asia/Dubai')`)}, undone_by, undone_why FROM car_paper WHERE car_id = $1 AND undone_at IS NOT NULL
@@ -430,7 +443,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       return { id: h.id, held_as: h.held_as, name: h.name, owner: h.owner, from: h.from, to: h.to, price: h.price, life_years: h.life_years, resale: h.resale, receipt_sha: h.receipt_sha, no_proof_why: h.no_proof_why, note: h.note, waiting: h.waiting, second_why: h.waiting ? h.second_why : null, approved_by: h.approved_by, entered_by: h.entered_by, entered_on: h.entered_on, missing: x?.missing || null,
         loss: x && !x.missing ? { years: x.years, resale: x.resale, until: x.life_to, own_rule: x.own_rule, a_month: r2(x.base / 100 / (x.days / 30.4375)), so_far: lostIn(x, x.from, day0) / 100, worth: worthOn(x, day0) / 100, on: day0 } : null }; });
     const answered = new Map(leases.map((l) => [l.id, l]));
-    const deals = contracts.map((k) => { const list = inst.filter((i) => i.contract_id === k.id).map((i) => { const l = answered.get(i.id); return { ...i, state: k.kind === 'loan' ? (i.due_on <= today ? 'fell_due' : 'to_come') : l?.cost_id ? (l.waiting ? 'waiting' : 'recorded') : i.covers_from <= today || i.due_on <= today ? 'due' : 'to_come', cost_id: l?.cost_id ?? null, differs: l?.cost_id && l.cost_whole && r2(l.cost_gross) !== r2(i.amount) ? r2(l.cost_gross) : null }; });
+    const deals = contracts.map((k) => { const list = inst.filter((i) => i.contract_id === k.id).map((i) => { const l = answered.get(i.id); return { ...i, plate: plateOn(c, i.covers_from), state: k.kind === 'loan' ? (i.due_on <= today ? 'fell_due' : 'to_come') : l?.cost_id ? (l.waiting ? 'waiting' : 'recorded') : i.covers_from <= today || i.due_on <= today ? 'due' : 'to_come', cost_id: l?.cost_id ?? null, differs: l?.cost_id && l.cost_whole && r2(l.cost_gross) !== r2(i.amount) ? r2(l.cost_gross) : null }; });
       const sum = (f) => r2(list.filter(f).reduce((a, i) => a + i.amount, 0)); const next = list.find((i) => ['due', 'to_come'].includes(i.state)) || null; const m = list.filter((i) => i.n > 0);
       return { ...k, instalments: list, monthly: m.length ? m[0].amount : null, count: m.length, recorded: k.kind === 'lease' ? sum((i) => i.state === 'recorded') : null, fallen_due: sum((i) => i.due_on <= today), left: sum((i) => i.due_on > today), finance_charge: k.kind === 'loan' && k.borrowed != null ? r2(k.total - k.borrowed) : null, next }; });
     const H = [];
