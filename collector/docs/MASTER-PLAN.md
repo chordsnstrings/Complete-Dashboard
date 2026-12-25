@@ -37,7 +37,7 @@ Where they disagree on order, this one wins.
 
 **Already live** (25 December): the Income Statement page, one set of money names on the main money pages, the Classic screen removed, charging with VAT, green on Feeds.
 
-**Stage 1 is built** (25 December, PR 103; FIX-STATUS STAGE1), and waits for your word to deploy. The mockups of the new pages for stages 3 to 9 are on the design canvas, in "New pages, stages 3 to 9": 26 pages and an index, all fed by one made-up month so their totals agree.
+**Stage 1 is live** (25 December, PR 103; FIX-STATUS STAGE1). The mockups of the new pages for stages 3 to 9 are on the design canvas, in "New pages, stages 3 to 9": 26 pages and an index, all fed by one made-up month so their totals agree.
 
 **Waiting for you:** the questions in section 7, and approval of each new page's mockup before it is built.
 

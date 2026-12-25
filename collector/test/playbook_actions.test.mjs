@@ -235,6 +235,12 @@ console.log('\nplaybook: idle means a car somebody can act on, counted once');
   check('a car with two documents lapsing is one car, by name and document', docs.size === 3 && docs.title === 'Renew documents on 3 cars'
     && docs.detail.length === 4 && docs.detail.every((x) => x.doc_type), JSON.stringify([docs.size, docs.title, docs.detail]));
   const lic = find(b, 'renew_licences');
+  /* "Soonest first" is what the page prints above the list, and Due is the
+     column it prints. The papers sat above two rows due this month. */
+  const rank = (d) => ['within 7 days', 'this week', 'next rota', 'this month', 'within 45 days'].indexOf(String(d.due || d.horizon).toLowerCase());
+  const order = b.actions.map(rank);
+  check('the list runs soonest first by the Due each row prints, 45-day papers after this month',
+    order.every((x, i) => x >= 0 && (!i || x >= order[i - 1])) && order.includes(4), JSON.stringify(b.actions.map((x) => x.due || x.horizon)));
   check('the licence action names whose licence it is', lic?.detail?.length === 1 && lic.detail[0].driver === 'Licence Soon'
     && lic.detail[0].days_left === 12, JSON.stringify(lic));
   const [want] = await q(`SELECT round(avg(price) FILTER (WHERE is_booking AND has_fare)::numeric,2) v FROM trip_norm

@@ -661,7 +661,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     const laterCars = new Set(expiring.map((d) => d.plate)).size - docCars;
     if (expiring.length) {
       act({
-        id: 'renew_documents', group: 'Protect', horizon: soon.length ? 'today' : 'this month',
+        id: 'renew_documents', group: 'Protect', horizon: soon.length ? 'today' : 'within 45 days',
         /* Protect, not gain: this ceiling is bookings KEPT, and it was being
            summed into the same total as bookings won. */
         direction: 'protect',
@@ -687,7 +687,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     }
     if (Number(licence?.expiring) > 0) {
       act({
-        id: 'renew_licences', group: 'Protect', horizon: 'this month',
+        id: 'renew_licences', group: 'Protect', horizon: 'within 45 days',
         direction: 'protect',
         due: 'Within 45 days',
         title: `Renew ${licence.expiring} driver ${s(licence.expiring, 'licence')}`,
@@ -705,7 +705,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
        figure outranks a ceiling), then size. A ceiling that dwarfs a measured
        amount is not thereby more valuable — it is less certain. */
     const CERT = { measured: 0, 'partly measured': 1, observed: 2, ceiling: 3 };
-    const HORIZON = { today: 0, 'this week': 1, 'next rota': 2, 'this month': 3 };
+    /* 'within 45 days' is its own rank: filed as 'this month', the papers
+       printed "Within 45 days" above two rows due this month, under a heading
+       that says "Soonest first" (seen on production, 2026-12-25). */
+    const HORIZON = { today: 0, 'this week': 1, 'next rota': 2, 'this month': 3, 'within 45 days': 4 };
     const acts = raw;
     acts.sort((a, b) => (HORIZON[a.horizon] ?? 9) - (HORIZON[b.horizon] ?? 9)
       || (CERT[a.certainty] ?? 9) - (CERT[b.certainty] ?? 9)

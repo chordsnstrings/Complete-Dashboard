@@ -9196,7 +9196,9 @@ working day.
 
 ## STAGE1 – The frame and Today (MASTER-PLAN stage 1, 2026-12-25)
 
-**Built and tested on `claude/practical-galileo-p92zg8` (PR 103). NOT DEPLOYED.** The operator: "Start Stage 1", and of
+**DEPLOYED 2026-12-25 09:05 UTC (PR 103, `3474aa5`), on the operator's word: "Deploy PR 103 now".** All 104 browser
+suites passed on `2575840` (4,725 assertions) and CI was green; `/api/kpis` for 1–24 December is byte for byte the same
+before and after. The sweep of production is in AUDIT "Production sweep after PR 103". The operator: "Start Stage 1", and of
 the menu, "the new money is perfect."
 
 **The frame**
@@ -9256,6 +9258,8 @@ what was still open was fixed. Figures that change because of it, and why the ol
 - **What cancellations cost is an estimate** (30% of the average fare) and was labelled "as measured".
 - **"Under by 0 trips"**: an hour's share of the trip target is a fraction, so 11 done against 11.04 was red. An hour is
   judged on the whole number of trips the page prints.
+- **The Action list said "Soonest first" and was not** (found on production after PR 103; fixed after it): papers due
+  within 45 days sat above two rows due this month. They have their own place in the order now.
 - **The chart keys of both target pages were in the code and never on the screen.** `focus.js` folds any line over 15
   words, and a key is a line. `.legend` and `.hp-key` are now left alone.
 - **The phone's #target** opens the phone's own Today screen, not "Built for a bigger screen".
