@@ -3373,6 +3373,10 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
      so the border and shadow move to the cards and the box gets out of the
      way. visible, not auto — `auto` on one axis resolves the other to auto
      too, which would leave a stray vertical scrollport around the stack. */
+  /* As cards on a phone, a line that only says "not in a garage", "nobody yet" or
+     "not a Tesla" is a line about nothing, 48 times over. The wide table keeps it,
+     and the count of cars with nobody responsible stands at the foot of the page. */
+  .tcards.g-roadlist td:has(>.cardval>.g-none:only-child){display:none}
   .tcards .tsbox{overflow:visible}
   .tcards .tscroll{
     overflow:visible;border:0;background:none;box-shadow:none;max-height:none;
@@ -3731,6 +3735,9 @@ a.btn{text-decoration:none;display:inline-block}
 
 /* The row's own buttons, and the form that opens under the row. */
 .g-acts{display:flex;gap:6px;flex-wrap:wrap}
+.g-long>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.g-long>summary::before{content:'\25B8';margin-right:8px;text-decoration:none}
+.g-long[open]>summary::before{content:'\25BE'}
 .btn.g-act{display:inline-flex;align-items:center;min-height:32px;padding:0 10px;text-decoration:none;white-space:nowrap}
 .g-formrow>td{padding:14px 12px 18px;white-space:normal}
 

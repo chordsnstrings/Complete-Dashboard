@@ -9320,3 +9320,9 @@ plates counts twice on the board, as on the Cars page; kilometres in and out com
 
 **Proof (TES and GAR).** 17 new suites, 660 checks; garage_pg's 4 need a Postgres and say so when there is none. Most
 fixes were taken out to see their test fail; the few that were not are wording, listed in PR 104.
+- **After the first look at the live page (2026-12-25, not deployed yet).** 48 of 139 cars were not working and none had
+  a reason: 14 had stopped within 30 days, 34 long before, the oldest since September 2025. The oldest stood first, so
+  yesterday's stop was the last of 48 cards on a phone (19,588 px), and the big figure read "0 in a garage". Now the big
+  figure is the cars not working, the newest stop comes first, and cars standing for more than 30 days are one folded
+  list. Phone height on the same data: 7,501 px before the empty lines were also taken out. `garage_pages` 13/0,
+  `garage_pages_ui` 76/0; both fail on the old page.

@@ -89,6 +89,33 @@ console.log('Off the road, desktop');
   await close();
 }
 
+console.log('Cars that have stood for months');
+/* The live board of 2026-12-25: 14 cars stopped within 30 days, 34 long before.
+   The practice server has none, so two of its cars are aged on the way in.
+   Watched failing with the old page: one table, the oldest car on top, and the
+   big figure "In a garage". */
+for (const phone of [false, true]) {
+  const real = await api('/api/garage/off-road'); const base = real.rows.find((r) => r.why === 'no_reason'); const D = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const old = [['Y70001', 90], ['Y70002', 474]].map(([plate, days]) => ({ ...base, plate, days, since: D(days), responsible: null, tesla: null }));
+  const ask = old.map((r) => ({ key: `no_reason:${r.plate}`, kind: 'no_reason', plate: r.plate, title: `No booking for ${r.days} days, no reason given`, detail: null, source: 'Bookings', at: null, place: null, action: { do: 'give_reason', prefill: {} } }));
+  const aged = { ...real, rows: [...real.rows, ...old], suggestions: [...real.suggestions, ...ask],
+    totals: { ...real.totals, off_road: real.totals.off_road + 2, no_reason: real.totals.no_reason + 2 } };
+  const { page, close } = await open('overview'); if (phone) await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/garage/off-road*', (r) => r.fulfill({ json: aged }));
+  await page.evaluate(() => { location.hash = 'off-road'; }); await settle(page); await page.waitForSelector('.g-long');
+  const at = phone ? 'phone width: ' : ''; const T = await words(page, '#view');
+  check(`${at}the big figure is the cars not working`, new RegExp(`Not working ${aged.totals.off_road} of ${aged.totals.cars} cars`).test(await words(page, '.kpis.glance')), await words(page, '.kpis.glance'));
+  check(`${at}the sentence says how many have stood for long`, /2 of them have had no booking for more than 30 days\./.test(T));
+  check(`${at}they are folded into one line that says since when`, /Show the 2 cars, the first since/.test(await words(page, '.g-long summary')) && !(await page.locator('.g-long table').isVisible()));
+  check(`${at}they are not asked about at the top`, !/Y7000/.test(await words(page, '.g-asks')));
+  check(`${at}and not in the list of recent stops`, !(await page.$$eval('#view table', (t) => /Y7000/.test(t[0].textContent))));
+  await page.click('.g-long summary'); await page.click('.g-long button[data-plate="Y70002"][data-do="why"]');
+  check(`${at}a reason can be given there`, /Why is Y70002 not working\?/.test(await words(page, '.g-long .g-formrow')));
+  const seen = await page.evaluate(() => [...document.querySelectorAll('.g-long tbody tr:not(.g-formrow) td')].filter((td) => td.getClientRects().length).map((td) => td.textContent).join('|'));
+  check(`${at}${phone ? 'lines about nothing are left out of the cards' : 'the wide table keeps every cell'}`, phone ? !/not in a garage|nobody yet/.test(seen) : /not in a garage/.test(seen) && /nobody yet/.test(seen), seen.slice(0, 200));
+  await close();
+}
+
 console.log('A question opens a filled-in visit');
 {
   const { page, close } = await open('off-road'); const s = (await api('/api/garage/off-road')).suggestions.find((x) => x.kind === 'tesla_in_service'); const before = (await api('/api/garage/visits?state=open')).rows.length;
