@@ -5,7 +5,7 @@ same. Create a comprehensive plan to revamp the app as well with changes in UX a
 2026-12-24 (docs/AUDIT.md, "understandability, in accounting terms"; the per-page mockups are the operator's Design
 canvas "FleetMirror UI audit: every page, in accounting terms").
 
-Status: **R1 built on branch, not deployed** (FIX-STATUS REV1). Everything after R1 is a plan, waiting on the decisions at the end.
+Status: **R1 and RC step 1 deployed 2026-12-25** (`f039b83`, FIX-STATUS REV1, CLS, DEPLOY101). RD1 is decided. Everything else is a plan, waiting on the decisions at the end.
 
 ---
 

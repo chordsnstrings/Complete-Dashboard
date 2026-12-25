@@ -32,11 +32,14 @@ const BASE = process.env.BASE || 'http://localhost:8100';
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const SETTLE = Number(process.env.SETTLE || 4500);
 const WIDTHS = (process.env.WIDTHS || '1500,1180,820').split(',').map(Number);
-/* SKIN=arkiv audits the reskin (docs/UI-REDESIGN-PLAN.md §3, STEP 1) the way a
-   reader who chose it meets it: the page is opened with ?skin=<name>, which
-   index.html stamps before the first paint. Unset, the address carries no
-   parameter and the page is whatever the product's default skin is. */
-const SKIN_QS = process.env.SKIN ? `?skin=${encodeURIComponent(process.env.SKIN)}` : '';
+/* THEME=dark and UI=phone|desktop: every page in each theme and each shell,
+   as the operator asked on 2026-12-25 ("be extremely comprehensive when you
+   test"). THEME sets the browser's scheme AND the stored choice index.html
+   stamps before the first paint (localStorage 'theme'), so the page is in
+   that theme from its first frame. UI is index.html's own ?ui= override. The
+   SKIN option went with the Classic screen (2026-12-25): ?skin= is not read. */
+const THEME = process.env.THEME === 'dark' || process.env.THEME === 'light' ? process.env.THEME : null;
+const UI_QS = process.env.UI === 'phone' || process.env.UI === 'desktop' ? `?ui=${process.env.UI}` : '';
 
 const api = async (p) => {
   try { const r = await fetch(`${BASE}${p}`); return r.ok ? await r.json() : null; }
@@ -492,7 +495,10 @@ const findings = [];
 let checked = 0;
 
 for (const width of WIDTHS) {
-  const page = await browser.newPage({ viewport: { width, height: 1100 } });
+  const page = await browser.newPage({ viewport: { width, height: 1100 },
+    ...(THEME ? { colorScheme: THEME } : {}),
+    ...(process.env.UI === 'phone' ? { isMobile: true, hasTouch: true } : {}) });
+  if (THEME) await page.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch { /* refused */ } }, THEME);
   const live = { js: [], net: [] };
   /* Environment noise, not product findings. Chromium in this sandbox does not
      honour the egress proxy, so every request to a host that is not 127.0.0.1
@@ -558,7 +564,7 @@ for (const width of WIDTHS) {
     process.stderr.write(`\r[${width}px ${++n}/${routes.length}] ${route.slice(0, 46).padEnd(46)}`);
     let probe;
     try {
-      await page.goto(`${BASE}/${SKIN_QS}#${route}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.goto(`${BASE}/${UI_QS}#${route}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForTimeout(SETTLE);
       /* A skeleton is a page that has not answered YET, and one settle is not
          evidence that it never will. #sources asks /api/coverage, which its own

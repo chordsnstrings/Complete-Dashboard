@@ -97,6 +97,23 @@ modal filled. The production API caches — always append `&_=$RANDOM`.
 
 ## Verifying
 
+**Test extremely comprehensively.** The operator, 2026-12-25: "be extremely comprehensive when you test. this will
+allow us to create complete system. remember that." Each edit is still checked with its own suites as it is made;
+at every milestone — before a PR is called ready, and after every deploy — the WHOLE product is tested, not only
+the screens a change touched:
+- the full suite once, browser included (`node test/run-all.mjs --jobs=2`), every failure either fixed or shown to
+  fail on the commit before the work began (COVERAGE trap: not the last commit — the one before everything
+  unshipped);
+- every revert proof: take the fix out, watch its test fail, put it back;
+- after a deploy, production itself, read-only, through `bin/prod-mirror.mjs` (:8200) for the browser and the
+  production origin for the API: `bin/render-audit.mjs` on every page at desktop, tablet and phone widths, light
+  AND dark (`THEME=dark`), and in the phone shell (`UI=phone`); `bin/numbers-audit.mjs` (every figure against the
+  API answer the page was sent) at phone and desktop width; `bin/page-audit.mjs` (every endpoint behind every view,
+  five windows); `bin/live-audit.mjs` (the suite's invariants on the live database); `bin/link-audit.mjs`;
+  `bin/slice-audit.mjs`; nothing thrown in the console; screenshots of every changed screen;
+- each finding written down where it belongs (AUDIT.md, FIX-STATUS, the fix list) and either fixed or reported
+  with the evidence — never left in a log.
+
 ```bash
 cd collector
 npm test                        # all 485 suites; ONE run at a time (see traps)
