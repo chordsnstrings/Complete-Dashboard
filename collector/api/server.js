@@ -139,6 +139,7 @@ import { driverCategoryRoutes } from './driver_category_routes.js';
 import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
+import { netSplitRoutes } from './net_split_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
@@ -7362,10 +7363,10 @@ driverRoutes(app, { q, wrap, endOfDay });
    call placed before it lands inside the slice — where the harness mounts route
    modules by discovery and the imported name does not exist. Every test over
    the whole API then dies with ReferenceError before its first assertion. */
-economicsRoutes(app, { q, wrap, range });
+economicsRoutes(app, { q, wrap, range, F, W });
 
 /* ───────────────── per-vehicle detail pages ───────────────── */
-vehicleRoutes(app, { q, wrap, endOfDay });
+vehicleRoutes(app, { q, wrap, endOfDay, range, F, W });
 feedRoutes(app, { q, wrap });
 cohortRoutes(app, { q, wrap });
 
@@ -7679,6 +7680,8 @@ driverCategoryRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
+/* Net Revenue per driver and per car: the fleet's figure above, split. */
+netSplitRoutes(app, { q, wrap, range, F, W });
 garageRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local

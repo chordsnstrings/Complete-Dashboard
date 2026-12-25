@@ -656,16 +656,13 @@ async function readWires(q, fleet) {
 async function readCommission(q, from, to, accounts = null) {
   const [row] = await q(`WITH mm AS (SELECT $1::date AS m0, $2::date AS m1),
     ${COMMISSION_CTES},
-    pf AS (SELECT DISTINCT ON (person, day, platform) person, day, platform, fleet_id FROM jb
-            WHERE platform IN ('bolt', 'yango') ORDER BY person, day, platform, fleet_id),
     mine AS (SELECT DISTINCT person FROM jb WHERE $3::text[] IS NOT NULL AND driver_ext_id = ANY($3::text[])
               AND platform IN ('bolt', 'yango'))
     SELECT (SELECT json_agg(x) FROM (
-              SELECT c.platform, coalesce(pf.fleet_id, '') AS fleet_id, to_char(c.day, 'YYYY-MM-DD') AS day,
+              SELECT c.platform, coalesce(c.fleet_id, '') AS fleet_id, to_char(c.day, 'YYYY-MM-DD') AS day,
                      sum(coalesce(c.price - c.after, c.price * k.kept)) AS off,
                      bool_or(c.after IS NULL AND k.kept IS NULL AND c.price <> 0) AS unmeasured
                 FROM cpt c JOIN kept k ON k.platform = c.platform
-                LEFT JOIN pf ON pf.person = c.person AND pf.day = c.day AND pf.platform = c.platform
                WHERE $3::text[] IS NULL OR c.person IN (SELECT person FROM mine)
                GROUP BY 1, 2, 3) x) AS rows,
            (SELECT json_agg(k) FROM kept k) AS kept`, [from, to, accounts]);
@@ -1095,8 +1092,10 @@ async function personOf(q, req) {
   return seen ? { unplaced: id } : { unknown: id };
 }
 
-export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
-  /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
+/* The fleet statement as a function other route files can call: the split of
+   Net Revenue over drivers and cars (api/net_split.js) starts from this very
+   figure, so the parts cannot be parts of a different whole. */
+export function makeWhereStatement({ q, F, W }) {
   /* THE FLEET STATEMENT, as one function (REV1, docs/REVAMP-PLAN.md §4): Where
      the money is and the Income Statement both call it, so the two cannot
      disagree — the only way "Net Revenue" can be one number on every page is
@@ -1231,7 +1230,12 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     out.flags_note = flagsNote(from, today, staleDays);
     return out;
   }
+  return whereStatement;
+}
 
+export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
+  const whereStatement = makeWhereStatement({ q, F, W });
+  /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
   app.get('/api/money/where', wrap(async (req, res) => {
     res.json(await whereStatement(range(req), { staleDays: req.query.stale_days }));
   }));

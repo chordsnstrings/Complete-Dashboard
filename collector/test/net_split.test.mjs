@@ -1,0 +1,131 @@
+/* NET REVENUE PER DRIVER AND PER CAR ADDS UP TO THE FLEET'S, TO THE FILS.
+   ─────────────────────────────────────────────────────────────────────────
+   docs/MASTER-PLAN.md stage 2; api/net_split.js, api/net_split_routes.js.
+
+   The one property everything else rests on: every row plus "Not placed" is
+   the figure Where the money is and the Income Statement print — not close to
+   it, the same fils — on every platform, on one day and on several, for one
+   fleet and for one platform, with a trip that names no driver, a trip that
+   names no car, a tip on a day without a trip, a refund only the fleet
+   statement knows, a day Uber has not stated yet, two accounts of one person
+   and fares that do not divide.
+
+   PROVED BY REVERTING, 2026-12-25: with the `rest` lines taken out of
+   assembleSplit, section 2 fails on every window (the refunds and the VAT of a
+   day without a trip are missing); with toFils replaced by rounding each
+   value, "a third of a fils" fails; with personKeyer reading the account only,
+   "two accounts of one person are one row" fails. */
+import { PGlite } from '@electric-sql/pglite';
+import { applySchema } from './schema.mjs';
+import { mountAll } from './mount.mjs';
+import { YANGO_FEE_GROUPS } from '../src/driver_tiers.js';
+import { toFils, shareFils, assembleSplit, personKeyer } from '../api/net_split.js';
+
+let pass = 0, fail = 0;
+const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
+const F100 = (v) => Math.round(Number(v) * 100);
+
+console.log('\n1. the arithmetic');
+{
+  check('parts add up to the whole when they do not divide: a third of a fils', toFils([10 / 3, 10 / 3, 10 / 3]).reduce((a, b) => a + b, 0) === 1000
+    && toFils([0.333, 0.333, 0.334]).reduce((a, b) => a + b, 0) === 100);
+  check('a value that is whole fils is not moved', toFils([12.34, 0.07, -5.55]).join() === '1234,7,-555');
+  check('a share is exact, and negative money shares too', shareFils(-100, [1, 1, 1]).reduce((a, b) => a + b, 0) === -100
+    && shareFils(100, [0, 0]) === null);
+  let ok = true;
+  for (let i = 0; i < 200; i++) {
+    const v = Array.from({ length: 1 + (i % 9) }, (_, k) => ((i * 7919 + k * 104729) % 100000) / 700 - 60);
+    if (toFils(v).reduce((a, b) => a + b, 0) !== Math.round(v.reduce((a, b) => a + b, 0) * 100)) ok = false;
+  }
+  check('…on 200 made-up columns, negatives included', ok);
+  const keyOf = personKeyer([{ external_id: 'U-1', person: '1' }, { external_id: 'B-1', person: '1' }, { external_id: 'X', person: '2' }, { external_id: 'X', person: '3' }]);
+  check('one person: the spine, then the register’s key, then the account; an account filed to two people is held by neither',
+    keyOf('U-1', 'a') === 'p:1' && keyOf('B-1', 'b') === 'p:1' && keyOf('X', 'k') === 'k:k' && keyOf('Z', '') === 'id:Z');
+  const s = assembleSplit({ top: { earned: null, earned_absent_reason: 'why', by_platform: [{ platform: 'bolt', riders_paid: 50, fee: null, earned: null, absent_reason: 'no Bolt order arrived' }] },
+    cells: [{ platform: 'bolt', fleet: 'egari', day: '2026-12-08', acct: 'B-1', plate: 'A1', bookings: 1, trips: 1, km: 5, fares: 50, off: 0 }] });
+  check('a platform whose commission is not measured leaves its rows absent with that reason, never gross as net',
+    s.drivers.rows[0].absent === 'no Bolt order arrived' && s.fleet.fils === null && s.fleet.absent_reason === 'why');
+}
+
+console.log('\n2. the real tables, against the fleet’s own figure');
+const db = new PGlite();
+await applySchema(db);
+const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
+await q(`INSERT INTO driver (id, full_name) VALUES (1, 'Test Driver One'), (2, 'Test Driver Two')`);
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','U-1',1,'human'), ('bolt','B-1',1,'human'), ('uber','U-2',2,'human'), ('yango','Y-2',2,'human')`);
+let n = 0;
+const trip = (platform, fleet, acct, name, plate, at, price, { fee = null, status = 'completed', pay = 'card', km = 10 } = {}) => q(
+  `INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
+   VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$7::timestamptz + interval '20 minutes',$8,$9,$10,'AED',$11,$12)`,
+  [platform, fleet, `t${++n}`, acct, name, plate, at, status, price, pay, km, JSON.stringify(fee == null ? {} : { uber_payments: { service_fee: fee } })]).then(() => `t${n}`);
+/* Uber: One on two cars on the 8th, Two on one; a trip with no driver, one
+   with no car; the 10th not stated by Uber yet. Fares that do not divide. */
+await trip('uber', 'ecosine', 'U-1', 'Test Driver One', 'A11111', '2026-12-08T06:00:00Z', 33.33, { fee: -8.33 });
+await trip('uber', 'ecosine', 'U-1', 'Test Driver One', 'A22222', '2026-12-08T09:00:00Z', 66.67, { fee: -16.67 });
+await trip('uber', 'ecosine', 'U-2', 'Test Driver Two', 'A22222', '2026-12-08T15:00:00Z', 45.1, { fee: -11.27 });
+await trip('uber', 'ecosine', '', '', 'A33333', '2026-12-08T16:00:00Z', 20.05, { fee: -5.01 });
+await trip('uber', 'ecosine', 'U-2', 'Test Driver Two', null, '2026-12-09T05:00:00Z', 12.4, { fee: -3.1 });
+await trip('uber', 'egari', 'U-2', 'Test Driver Two', 'A44444', '2026-12-09T06:00:00Z', 81.99, { fee: -20.5 });
+await trip('uber', 'ecosine', 'U-1', 'Test Driver One', 'A11111', '2026-12-10T06:00:00Z', 50, { fee: -12.5 });
+await trip('uber', 'ecosine', 'U-1', 'Test Driver One', 'A11111', '2026-12-08T07:00:00Z', null, { status: 'rider_cancelled' });
+await q(`INSERT INTO platform_account_day (platform, fleet_id, day, basis, opening_balance, closing_balance, bank_transferred, cash_collected, tips, taxes, refunds_expenses) VALUES
+  ('uber','ecosine','2026-12-08','statement',0,0,0,0,10.01,-2.07,31.5), ('uber','ecosine','2026-12-09','statement',0,0,0,0,3,-0.16,0),
+  ('uber','egari','2026-12-09','statement',0,0,0,0,0,-1.03,4), ('uber','egari','2026-12-08','statement',0,0,0,0,0,-0.5,0)`);
+await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES
+  ('uber','ecosine','Test Driver One','U-1','2026-12-08',7.01,12,'statement'),
+  ('uber','ecosine','Test Driver Two','U-2','2026-12-08',3,8,'statement'),
+  ('uber','ecosine','Test Driver One','U-1','2026-12-09',3,0,'statement')`);
+/* Bolt: one trip with its order, one valued at the measured share. */
+const b1 = await trip('bolt', 'egari', 'B-1', 'Test Driver One', 'A44444', '2026-12-08T10:00:00Z', 40);
+await trip('bolt', 'ecosine', 'B-1', 'Test Driver One', 'A11111', '2026-12-08T11:00:00Z', 31.07);
+await trip('bolt', 'ecosine', '', 'Test Driver Three', 'A11111', '2026-12-08T12:00:00Z', 17.77);
+await q(`INSERT INTO bolt_fi_order (fleet_id, order_reference, created_at, status, ride_price, commission, net_earnings, disposition, trip_external_id, raw)
+  VALUES ('egari','o1','2026-12-08T10:00:00Z','finished',40,10,28.73,'enriched',$1,'{"order_price":{"tip":2.5,"toll_fee":4}}')`, [b1]);
+await q(`UPDATE trip SET raw = '{"fleet_integration":{"kind":"enriched"}}'::jsonb WHERE external_id = $1`, [b1]);
+/* Yango: a fee and a tip in the ledger; the hotel at its fares. */
+const y1 = await trip('yango', 'ecosine', 'Y-2', 'Test Driver Two', 'A22222', '2026-12-09T10:00:00Z', 60);
+await q(`INSERT INTO ledger_entry (platform, external_id, fleet_id, driver_ext_id, event_at, category, amount, raw) VALUES
+  ('yango','l1','ecosine','Y-2','2026-12-09T10:30:00Z','tip',5.55,$1), ('yango','l4','ecosine','Y-2','2026-12-09T10:30:00Z','platform_fee',-12.6,$2), ('yango','l3','ecosine','Y-2','2026-12-08T10:30:00Z','card_toll_road',4,'{}')`, [JSON.stringify({ order_id: y1 }), JSON.stringify({ order_id: y1, group_id: YANGO_FEE_GROUPS[0] })]);
+await trip('hotel', 'ecosine', null, 'Test Driver Three', 'A55555', '2026-12-08T13:00:00Z', 250);
+
+const { get } = await mountAll(db);
+const rowsSum = (s) => s.rows.reduce((a, r) => a + F100(r.net_revenue || 0), 0);
+const windows = ['from=2026-12-08&to=2026-12-10', 'from=2026-12-08&to=2026-12-08', 'from=2026-12-09&to=2026-12-09', 'from=2026-12-10&to=2026-12-10',
+  'from=2026-12-08&to=2026-12-10&fleet=ecosine', 'from=2026-12-08&to=2026-12-10&fleet=egari', 'from=2026-12-08&to=2026-12-10&platform=uber',
+  'from=2026-12-08&to=2026-12-10&platform=bolt', 'from=2026-12-08&to=2026-12-10&platform=hotel'];
+for (const w of windows) {
+  const top = (await get(`/api/money/where?${w}`)).body.top;
+  const is = (await get(`/api/finance/income-statement?${w}`)).body;
+  for (const by of ['driver', 'car']) {
+    const s = (await get(`/api/money/split?${w}&by=${by}`)).body;
+    const got = rowsSum(s) + F100(s.not_placed.net_revenue);
+    check(`${w} by ${by}: every row + not placed = the fleet’s ${top.earned}`,
+      top.earned != null && got === F100(top.earned) && F100(s.fleet.net_revenue) === F100(top.earned) && F100(is.net_revenue ?? is.total?.net_revenue ?? top.earned) === F100(top.earned),
+      `${got} vs ${F100(top.earned)} ${JSON.stringify(s.not_placed)}`);
+    if (F100(s.not_placed.parts.reduce((a, x) => a + x.amount, 0)) !== F100(s.not_placed.net_revenue)) check(`${w} ${by}: the not-placed line is its own parts`, false, JSON.stringify(s.not_placed));
+    if (s.not_placed.parts.some((x) => !x.why || /undefined|null/.test(x.why))) check(`${w} ${by}: every part says why`, false, JSON.stringify(s.not_placed));
+  }
+}
+const D = (await get('/api/money/split?from=2026-12-08&to=2026-12-10&by=driver&daily=1')).body;
+const C = (await get('/api/money/split?from=2026-12-08&to=2026-12-10&by=car&daily=1')).body;
+const one = D.rows.find((r) => r.person_id === 1), two = D.rows.find((r) => r.person_id === 2);
+check('two accounts of one person are one row: Uber and Bolt together', D.rows.filter((r) => r.person_id === 1).length === 1
+  && one.platforms.map((x) => x.platform).sort().join() === 'bolt,uber', JSON.stringify(D.rows.map((r) => r.key)));
+check('a trip that names only a name still has a driver', D.rows.some((r) => r.driver_name === 'Test Driver Three'), JSON.stringify(D.rows.map((r) => [r.key, r.driver_name])));
+check('the Uber trip with no driver is not placed on any driver, said in words', D.not_placed.parts.some((x) => x.line === 'no_driver' && /1 booking that name/.test(x.why)), JSON.stringify(D.not_placed.parts));
+check('…and is on its car', C.rows.find((r) => r.plate === 'A33333')?.gross_revenue === 20.05);
+check('the refunds no driver’s statement names are not placed, with the reason: 35.50 − 20.00 of tolls', D.not_placed.parts.some((x) => x.line === 'refunds' && F100(x.amount) === 1550 && /files for the whole fleet/.test(x.why)), JSON.stringify(D.not_placed.parts));
+check('VAT is placed on trips by their fee, and a day without a trip leaves it out, said', D.not_placed.parts.some((x) => x.line === 'vat' && F100(x.amount) === -50), JSON.stringify(D.not_placed.parts));
+check('a toll goes on the cars he drove that day, by their fares: 12.00 over 33.33 and 66.67', F100(C.rows.find((r) => r.plate === 'A11111').tolls) === 400, JSON.stringify(C.rows.find((r) => r.plate === 'A11111')));
+check('a tip on a day he drove no Uber trip is on him and on no car', C.not_placed.parts.some((x) => x.line === 'no_car_that_day' && F100(x.amount) >= 300), JSON.stringify(C.not_placed.parts));
+check('his own line: gross − commission + tips + tolls = net', F100(two.gross_revenue) + F100(two.platform_commission) + F100(two.tips) + F100(two.tolls) === F100(two.net_revenue), JSON.stringify(two));
+check('each row’s days add up to the row', D.rows.every((r) => r.by_day.reduce((a, d) => a + F100(d.net_revenue), 0) === F100(r.net_revenue)));
+check('the days worked are days with a booking, not a day with only a tip', one.days === 2 && one.by_day.length === 3, JSON.stringify(one.by_day));
+/* Against the one-driver statement: the same money, before his share of the
+   VAT Uber files for the fleet. */
+const own = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
+const d8 = (await get('/api/money/split?from=2026-12-08&to=2026-12-08&by=driver')).body.rows.find((r) => r.person_id === 1);
+check('one driver: net − his share of the VAT = his own statement’s figure', Math.abs(F100(d8.net_revenue) - F100(d8.vat_on_commission) - F100(own.earned)) <= 1, `${JSON.stringify(d8)} vs ${JSON.stringify(own.top)}`);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

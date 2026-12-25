@@ -205,7 +205,7 @@ export const COMMISSION_CTES = `
          AND l.event_at < ((mm.m1 + 32)::timestamp AT TIME ZONE 'Asia/Dubai')
        GROUP BY 1),
     cpt AS (
-      SELECT j.person, j.day, j.platform, j.price,
+      SELECT j.person, j.day, j.platform, j.price, j.external_id, j.fleet_id,
              CASE j.platform WHEN 'bolt' THEN bo.net_earnings WHEN 'yango' THEN j.price + yf.fee END AS after
         FROM jb j
         LEFT JOIN LATERAL (
