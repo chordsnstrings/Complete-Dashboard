@@ -41,7 +41,7 @@ const SOURCE = { uber: 'Uber', yango: 'Yango', bolt: 'Bolt', hotel: 'the hotel c
 export async function papersDue(q, { fleet = null, today = dubaiIso(), plate = null } = {}) {
   const [{ cars, carOn, carNamed }, settings, docs, typed, bills, except] = await Promise.all([
     readCars(q, { fleet }), carSettings(q),
-    q(`SELECT plate, platform, doc_type, status, ${ymd(`(expires_at AT TIME ZONE 'Asia/Dubai')::date`)} AS to, ${ymd(`(updated_at AT TIME ZONE 'Asia/Dubai')::date`)} AS read_on
+    q(`SELECT plate, fleet_id, platform, doc_type, status, ${ymd(`(expires_at AT TIME ZONE 'Asia/Dubai')::date`)} AS to, ${ymd(`(updated_at AT TIME ZONE 'Asia/Dubai')::date`)} AS read_on
          FROM vehicle_document WHERE plate IS NOT NULL AND (expires_at IS NOT NULL OR upper(status) = 'EXPIRED')`),
     q(`SELECT id::int AS id, car_id::int AS car_id, kind, number, issuer, ${ymd('valid_from')} AS from, ${ymd('valid_to')} AS to, receipt_sha, no_proof_why, note, entered_by, ${ymd(`(entered_at AT TIME ZONE 'Asia/Dubai')`)} AS entered_on FROM car_paper WHERE undone_at IS NULL ORDER BY id`),
     q(`SELECT e.id::int AS id, e.plate, e.category, ${ymd('e.service_from')} AS from, ${ymd('e.service_to')} AS to FROM cost_entry e
@@ -50,9 +50,15 @@ export async function papersDue(q, { fleet = null, today = dubaiIso(), plate = n
   ]);
   const warn = settings.on('paper_warn_days', today, { first: true });
   const mine = cars.filter((c) => (!plate || c === carNamed(plate)) && !(c.end && c.end.on < today));
+  /* A paper on a plate the car file does not know (a car with no VIN on
+     record) is still a car somebody may send out: it is judged under its
+     plate and never dropped. */
+  const strays = new Map();
+  for (const d of docs) if (!carNamed(d.plate) && (!fleet || d.fleet_id === fleet) && (!plate || d.plate === plate) && !strays.has(d.plate)) strays.set(d.plate, { id: null, plate: d.plate, plates: [{ plate: d.plate }], fleet_id: d.fleet_id, name: null, end: null });
+  mine.push(...strays.values());
   const found = new Map(mine.map((c) => [c, []]));
   const put = (c, x) => { if (c && found.has(c)) found.get(c).push(x); };
-  for (const d of docs) put(carNamed(d.plate), { kind: kindOf(d.doc_type), name: d.doc_type, to: d.to, from: null, source: d.platform, by: SOURCE[d.platform] || d.platform, says_expired: String(d.status || '').toUpperCase() === 'EXPIRED', read_on: d.read_on });
+  for (const d of docs) put(carNamed(d.plate) || strays.get(d.plate), { kind: kindOf(d.doc_type), name: d.doc_type, to: d.to, from: null, source: d.platform, by: SOURCE[d.platform] || d.platform, says_expired: String(d.status || '').toUpperCase() === 'EXPIRED', read_on: d.read_on });
   for (const t of typed) put(mine.find((c) => c.id === t.car_id), { kind: t.kind, name: t.kind === 'other' ? t.note || 'Other paper' : PAPERS[t.kind], id: t.id, to: t.to, from: t.from, number: t.number, issuer: t.issuer, source: 'typed', by: SOURCE.typed, typed_by: t.entered_by, typed_on: t.entered_on, receipt_sha: t.receipt_sha, no_proof_why: t.no_proof_why });
   for (const b of bills) put(carOn(b.plate, b.from), { kind: b.category === 'car_insurance' ? 'insurance' : 'registration', name: b.category === 'car_insurance' ? 'Insurance' : 'Registration', to: b.to, from: b.from, cost_id: b.id, source: 'bill', by: SOURCE.bill });
 
@@ -92,4 +98,19 @@ export async function papersDue(q, { fleet = null, today = dubaiIso(), plate = n
       soon: rows.filter((r) => r.may_work && Object.values(r.papers).some((p) => p.state === 'soon' && !p.exception)).length,
       excepted: rows.filter((r) => Object.values(r.papers).some((p) => p.exception)).length,
       by_kind: Object.keys(PAPERS).map((k) => ({ kind: k, label: PAPERS[k], expired: each(k, 'expired'), soon: each(k, 'soon'), ok: each(k, 'ok'), none: rows.filter((r) => r.papers[k].state === 'none').length })) } };
+}
+
+/** The licences a named person has set aside, with the reason (POST
+    /api/cars/exception with a driver). The licences themselves are
+    /api/compliance/drivers, which stays the one reading of them. */
+export const licenceExceptions = (q, { today = dubaiIso() } = {}) => q(`SELECT DISTINCT ON (person_id) id::int AS id, person_id::text AS person_id, ${ymd('until_day')} AS until, why, set_by AS by, ${ymd(`(set_at AT TIME ZONE 'Asia/Dubai')`)} AS on
+    FROM paper_exception WHERE subject = 'driver' AND kind = 'licence' AND undone_at IS NULL AND until_day >= $1::date ORDER BY person_id, id DESC`, [today]);
+
+/** What the Action list prints: one row for each paper that is past its date
+    or runs out inside the warning, for cars that are still ours. The worst
+    first, and a paper past its date before any other. */
+export function papersToRenew(due) {
+  const rows = due.cars.flatMap((c) => Object.values(c.papers).filter((p) => ['expired', 'soon'].includes(p.state) && !p.exception)
+    .map((p) => ({ plate: c.plate, doc_type: p.label, expires_at: p.to, days_left: p.days_left, expired: p.state === 'expired', note: p.detail })));
+  return rows.sort((a, b) => Number(b.expired) - Number(a.expired) || Number(a.days_left != null) - Number(b.days_left != null) || (a.days_left ?? 0) - (b.days_left ?? 0) || (a.plate < b.plate ? -1 : 1));
 }

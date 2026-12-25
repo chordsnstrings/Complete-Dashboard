@@ -35,7 +35,7 @@ import { dubaiIso } from '../src/util.js';
 import { holdOpen, closedMonths, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { HELD, carSettings, holdings, lossOf, worthOn, lostIn, leaseSql } from './car_cost.js';
 import { makeCarStatement } from './car_statement.js';
-import { papersDue, PAPERS } from './papers.js';
+import { papersDue, licenceExceptions, PAPERS } from './papers.js';
 import { WORK_TYPE } from './public/garage_model.js';
 import { handoverRoutes, handoversOf } from './car_handover.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
@@ -388,7 +388,10 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       columns: SHEET_FIELDS.map(({ key, label, note }) => ({ key, label, note, need: key === 'plate' })), sheets };
   }));
 
-  app.get('/api/cars/papers', read(async (req) => papersDue(q, { fleet: fleetOf(req) })));
+  app.get('/api/cars/papers', read(async (req) => {
+    const [due, licences] = await Promise.all([papersDue(q, { fleet: fleetOf(req) }), licenceExceptions(q)]);
+    return { ...due, licence_exceptions: licences };
+  }));
 
   app.get('/api/cars/profit', read(async (req) => {
     const [from, to] = range(req); const r = await statement({ from, to, fleet: fleetOf(req) });

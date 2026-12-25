@@ -296,7 +296,7 @@ function evidence(a) {
      as their own column of noise. */
   /* `partner_id` is a Mongo id no page navigates by; it was a column of
      twenty-four hex characters sitting where the reader looks for a name. */
-  const HIDDEN = new Set(['driver_ext_id', 'driver_n', 'partner_id']);
+  const HIDDEN = new Set(['expired', 'driver_ext_id', 'driver_n', 'partner_id']);
   const RENDER = {
     plate: (r) => entity('vehicle', r.plate, r.plate),
     plates: (r) => (Array.isArray(r.plates) && r.plates.length
@@ -311,9 +311,10 @@ function evidence(a) {
     amount: (r) => money(r.amount),
     pct: (r) => (r.pct == null ? '\u2014' : `${dec(r.pct, 1)}%`),
     avg_return_km: (r) => (r.avg_return_km == null ? '\u2014' : `${dec(r.avg_return_km, 1)} km`),
-    expires_at: (r) => dateStr(r.expires_at),
+    /* Uber marks an expired registration EXPIRED and gives no date. */
+    expires_at: (r) => (r.expires_at ? dateStr(r.expires_at) : r.expired ? 'expired, no date given' : '\u2014'),
     last_booking: (r) => dateStr(r.last_booking),
-    days_left: (r) => (r.days_left == null ? '\u2014'
+    days_left: (r) => (r.expired ? pill(r.days_left < 0 ? `${countOf(-r.days_left, 'day')} ago` : 'expired', 'critical') : r.days_left == null ? '\u2014'
       : (Number(r.days_left) <= 0 ? pill('today', 'critical')
         : `${fmt(r.days_left)}${Number(r.days_left) <= 7 ? ' ' + pill('soon', 'warn') : ''}`)),
     state: (r) => pill(String(r.state ?? ''), 'warn'),
@@ -373,11 +374,11 @@ function evidence(a) {
   } else if (a.id === 'renew_documents') {
     /* The list counts the cars expiring this week and the evidence is the
        whole forty-five days, so the table says which is which. */
-    const week = a.detail.filter((r) => Number(r.days_left) <= 7).length;
-    if (week && week < a.detail.length) {
-      basis.append(el('p', 'cap', `${countOf(week, 'document')} ${week === 1 ? 'expires' : 'expire'} this week; the other `
-        + `${fmt(a.detail.length - week)} within 45 days.`));
-    }
+    const past = a.detail.filter((r) => r.expired).length;
+    const week = a.detail.filter((r) => !r.expired && Number(r.days_left) <= 7).length; const later = a.detail.length - past - week;
+    const said = [past ? `${countOf(past, 'document')} ${past === 1 ? 'is past its' : 'are past their'} date` : null, week ? `${countOf(week, 'document')} ${week === 1 ? 'expires' : 'expire'} this week` : null,
+      later ? `${past || week ? 'the other ' : ''}${fmt(later)} within 45 days` : null].filter(Boolean);
+    if (past || (week && later)) basis.append(el('p', 'cap', `${said.join('; ')}.`));
   }
   return basis;
 }
