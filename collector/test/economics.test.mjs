@@ -591,6 +591,24 @@ check('and nothing is reported as left out when no fleet is chosen',
   allF.totals.unassigned_vehicles === null && allF.totals.unassigned_note === null,
   JSON.stringify([allF.totals.unassigned_vehicles, allF.totals.unassigned_note]));
 
+/* THE DRIVER LEDGER READS THE WINDOW'S TRIPS A FIXED NUMBER OF TIMES, never
+   once per driver. Its split by channel was a subquery in the select list, so
+   a made-up year of 267,150 trips over 1,764 accounts took 24.2 s, 22.8 of
+   them reading the same rows 1,764 times. Proved by putting that subquery
+   back (`FROM w w2 WHERE w2.pk = w.pk`): the plan has a SubPlan over w. */
+{
+  let ledger = null;
+  const spy = new Proxy(fl, { get(o, k) {
+    if (k === 'query') return (t, v) => { if (/LEFT JOIN ch ON|w2\.pk = w\.pk/.test(String(t))) ledger = [t, v]; return o.query(t, v); };
+    const x = o[k]; return typeof x === 'function' ? x.bind(o) : x;
+  } });
+  const m = await mountAll(spy);
+  await fetch(`http://127.0.0.1:${m.port}/api/economics/drivers?from=2026-08-01&to=2026-08-31`).then((r) => r.text());
+  const plan = ledger ? (await fl.query(`EXPLAIN ${ledger[0]}`, ledger[1])).rows.map((r) => r['QUERY PLAN']).join('\n') : '';
+  check('the driver ledger does not read the trips again for each driver', !!plan && /CTE w/.test(plan) && !/SubPlan/.test(plan), plan.slice(0, 900) || 'the ledger query was not seen');
+  m.server.close();
+}
+
 flApi.server.close(); await fl.close();
 
 console.log(`\n${pass} passed, ${fail} failed`);
