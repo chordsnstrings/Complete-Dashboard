@@ -1407,7 +1407,10 @@ export function heatmap(host, rows, opts = {}) {
    on .sc-dot and .sc-ref; the old skin draws exactly what it drew. */
 export function scatter(host, data, opts = {}) {
   const { x, y, label, xLabel, yLabel, onClick,
-    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null } = opts;
+    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null,
+    /* The name to print beside a dot, or null for a dot whose name is in its
+       tooltip only (2026-12-25: #performance names its outliers). */
+    annotate = null } = opts;
   host.innerHTML = '';
   if (!data.length) return empty(host);
   const form = markForm();
@@ -1462,6 +1465,25 @@ export function scatter(host, data, opts = {}) {
     interactive(c, `${esc(d[label])} — ${xLabel}: <b>${xFmt(d[x])}</b>, ${yLabel}: <b>${yFmt(d[y])}</b>`, onClick && (() => onClick(d)));
     svg.append(c);
   });
+  /* On the side of the dot that is free of other dots and other names; left
+     out where neither side is, because a name printed over a dot names
+     nobody. Its tooltip still does. */
+  if (annotate) {
+    const at = data.filter((d) => Number.isFinite(+d[x]) && Number.isFinite(+d[y]))
+      .map((d) => ({ d, cx: pl + iw * (+d[x]) / xTop, cy: pt + ih - ih * (+d[y]) / yTop }));
+    const put = [];
+    for (const me of at) {
+      const t = annotate(me.d);
+      if (!t) continue;
+      const w = String(t).length * 6.2;
+      const free = (a, b) => a >= pl && b <= W - 2 && !put.some((p) => Math.abs(p.cy - me.cy) < 13 && a < p.b && b > p.a)
+        && !at.some((o) => o !== me && Math.abs(o.cy - me.cy) < 10 && o.cx > a - 4 && o.cx < b + 4);
+      const right = free(me.cx + 9, me.cx + 9 + w), left = !right && free(me.cx - 9 - w, me.cx - 9);
+      if (!right && !left) continue;
+      put.push({ a: right ? me.cx + 9 : me.cx - 9 - w, b: right ? me.cx + 9 + w : me.cx - 9, cy: me.cy });
+      svg.append(txt(right ? me.cx + 9 : me.cx - 9, me.cy + 4, t, 'axis sc-name', right ? 'start' : 'end'));
+    }
+  }
   svg.append(txt(pl + iw / 2, H - 8, xLabel, 'axis', 'middle'));
   if (yLabel) {
     const yt = txt(0, 0, yLabel, 'axis', 'middle');

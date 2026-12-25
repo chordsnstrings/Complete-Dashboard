@@ -417,6 +417,23 @@ export function surprise(observed, expected, baselineValues = []) {
   };
 }
 
+/* HOW OFTEN CHANCE ALONE WOULD DO THIS, for a reader who does not read sigma
+   (2026-12-25; the audit found "4.5σ" and "The bar 3.5σ" on an operations
+   page). The two-sided tail of a normal distribution turned round: |z| of 2
+   is about once in 22 periods, 3.5 about once in 2,149.
+
+   The page prints a COARSE version and stops at "rarer than 1 in 1,000". The
+   spread behind z comes from four earlier periods, so "once in 147,000 weeks"
+   would be a figure nobody measured. Abramowitz & Stegun 26.2.17. */
+export function onceIn(z) {
+  const x = Math.abs(Number(z));
+  if (z == null || !Number.isFinite(x)) return null;
+  const t = 1 / (1 + 0.2316419 * x);
+  const tail = Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI)
+    * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return Math.max(1, Math.round(1 / Math.max(2 * tail, 1e-12)));
+}
+
 /* THE THRESHOLD, AND WHY IT DEPENDS ON HOW MANY PEOPLE ARE ON THE PAGE.
    ─────────────────────────────────────────────────────────────────────────
    |z| >= 2 on one driver is a 1-in-20 claim. Applied down a list of 122

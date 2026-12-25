@@ -1064,20 +1064,51 @@ if (want('performance')) {
         chips: kids.findIndex((k) => k.querySelector('.chips')) }; });
     check(`#${hash}: the grain tabs and the period chips first, in the chrome, then 00`, order.tabs >= 0 && order.tabs < order.band
       && order.chips > order.tabs && order.chips < order.band, JSON.stringify(order));
-    check(`#${hash}: the verdict's figure is the active-driver count — that tile folds into it; Changed leads`, s.vdctIn00
-      && !('Active drivers' in s.values) && (await vfig(page)) === n(S.drivers) && s.hero === 'Changed', JSON.stringify([s.hero, s.values]));
-    check(`#${hash}: the tiles off the summary`, s.values['Jobs done'] === n(S.completed) && s.values.Changed === n(d.movers.length)
-      && (S.value == null ? 'Gross revenue' in s.na : s.values['Gross revenue'] === aedOf(S.value)), JSON.stringify(s.values));
+    /* 2026-12-25, Stage 2. The verdict block became the answer line; the
+       sigma tile ("The bar") and the "Changed" count became one tile that
+       says how many are below and above their own normal range. */
+    const head = await page.evaluate(() => ({ answer: document.querySelector('#pageAnswer')?.textContent || '', note: document.querySelector('#view .cband .sechd-note')?.textContent || '',
+      text: document.querySelector('#view').textContent, controls: [...document.querySelectorAll('.controls select, .controls button, #rangeBtn, [data-range]')].filter((x) => x.offsetParent).map((x) => x.textContent.trim()) }));
+    const L = month ? 'month' : 'week';
+    check(`#${hash}: the period is named with its dates, and no window control stands over it`, new RegExp(`last complete ${L}`).test(head.note)
+      && (month ? /^[A-Z][a-z]+ \d{4}/ : /^Week \d+: .*\d{4}/).test(head.note) && !head.controls.some((c) => /This month|Last \d+ days|Group charts|platforms|Both fleets/.test(c)), JSON.stringify([head.note, head.controls]));
+    check(`#${hash}: the answer names the drivers, the trips and who is off their normal`, head.answer.includes(`${n(S.drivers)} drivers completed ${n(S.completed)} trips in the last complete ${L}`)
+      && (d.movers.length ? /(below|above) their normal/ : /Nobody is outside/).test(head.answer), head.answer);
+    check(`#${hash}: no jobs, no sigma, no "usual", no "middle driver"`, !/\bjobs?\b|σ|vs usual|middle driver|one-in-twenty/i.test(head.text), (head.text.match(/.{20}(\bjobs?\b|σ|vs usual|middle driver|one-in-twenty).{20}/i) || [''])[0]);
+    const up = d.movers.filter((m) => m.direction === 'up').length;
+    check(`#${hash}: the tiles off the summary`, s.hero === 'Trips completed' && s.values['Trips completed'] === n(S.completed) && s.values['Active drivers'] === n(S.drivers)
+      && s.values['Outside their normal range'] === `${d.movers.length - up} below · ${up} above`
+      && (S.value == null ? 'Gross Revenue' in s.na : s.values['Gross Revenue'] === aedOf(S.value) && s.values['Gross Revenue per trip'] === aedOf(S.value / S.value_trips)), JSON.stringify([s.hero, s.values]));
     check(`#${hash}: no tone, no bare dash`, (await toned(page)).length === 0 && !s.bare.length);
     const at = d.periods.findIndex((x) => x.period === d.period);
     const prev = d.period_complete && at > 0 ? [...d.periods.slice(0, at)].reverse().find((x) => x.complete) : null;
     const dl = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt'))
       .map((k) => [k.querySelector('.l')?.textContent.trim(), k.querySelector('.dlt-v')?.textContent.trim()]));
-    const want = prev ? `${S.completed - prev.completed > 0 ? '+' : S.completed - prev.completed < 0 ? '−' : ''}${n(Math.abs(S.completed - prev.completed))}` : null;
+    const chg = prev ? (S.completed - prev.completed) / prev.completed * 100 : 0;
+    const want = prev ? `${chg > 0 ? '+' : chg < 0 ? '−' : ''}${Math.abs(chg).toFixed(1)}%` : null;
     check(`#${hash}: a complete period carries its change on the last complete one; the running one none`,
-      prev ? dl.some(([l, v]) => l === 'Jobs done' && v === want) : dl.length === 0, JSON.stringify([dl, want, d.period_complete]));
+      prev ? dl.some(([l, v]) => l === 'Trips completed' && v === want) : dl.length === 0, JSON.stringify([dl, want, d.period_complete]));
     const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="perf-scatter"] svg circle.sc-dot').length);
-    check(`#${hash}: every placeable driver a dot, jobs against trip value`, dots === (d.rows || []).filter((r) => r.value_rankable && r.value != null && r.completed != null).length, String(dots));
+    check(`#${hash}: every placeable driver a dot, trips against Gross Revenue`, dots === (d.rows || []).filter((r) => r.value_rankable && r.value != null && r.completed != null).length, String(dots));
+    const extra = await page.evaluate(() => ({ line: document.querySelectorAll('[data-panel="perf-scatter"] .sc-ref').length, names: [...document.querySelectorAll('[data-panel="perf-scatter"] .sc-name')].map((x) => x.textContent) }));
+    check(`#${hash}: the fleet's average line, and the outliers named beside their dots`, extra.line === 1 && extra.names.length > 0 && extra.names.every((x) => d.rows.some((r) => r.driver_name === x)), JSON.stringify(extra));
+    const rowsOf = (key) => page.evaluate((k) => { const t = document.querySelectorAll(`[data-panel="${k}"] table`); const x = t[t.length - 1]; if (!x) return null;
+      /* The cell's own figure: its small second line and the words for a
+         screen reader are not part of it. */
+      const cells = (tr) => [...tr.children].map((c) => { const y = c.cloneNode(true); y.querySelectorAll('.csub, .sr').forEach((z) => z.remove()); return y.textContent.replace(/\s+/g, ' ').trim(); });
+      return { head: cells(x.querySelector('thead tr')), rows: [...x.querySelectorAll('tbody tr')].map(cells), foot: x.querySelector('tfoot tr') ? cells(x.querySelector('tfoot tr')) : null }; }, key);
+    const mt = await rowsOf('perf-movers');
+    const whole = (t) => { const m = /^[▲▼–]?\s*([+−]?)([\d,]+)/.exec(t); return m ? (m[1] === '−' ? -1 : 1) * +m[2].replace(/,/g, '') : NaN; };
+    check(`#${hash}: every row outside its range adds up on the screen: this ${L} − normal = gap = days + trips per day`, !d.movers.length || (mt && mt.rows.length > 0
+      && mt.rows.every(([, now, normal, gap, days, pace]) => whole(now) - whole(normal) === whole(gap) && whole(days) + whole(pace) === whole(gap))), JSON.stringify(mt));
+    const vt = await rowsOf('perf-value');
+    const first = d.rows.filter((r) => r.value_rankable).sort((a, b) => b.value - a.value)[0];
+    const two = (v) => (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    check(`#${hash}: the Gross Revenue ranking measures its last column in AED, off the server`, vt && vt.head.at(-1).startsWith('Gross Revenue vs normal (AED)') && vt.head[4].startsWith('Rank on trips')
+      && vt.rows[0].at(-1) === `${first.value_gap > 0 ? '+' : first.value_gap < 0 ? '−' : ''}${two(Math.abs(first.value_gap))}` && vt.foot[1] === two(S.value), JSON.stringify([vt?.head, vt?.rows[0], vt?.foot]));
+    const ct = await rowsOf('perf-collected');
+    check(`#${hash}: whether every platform delivered every day, for this ${L} and the one before`, ct && ct.rows.length === d.collected.channels.length + 2
+      && ct.rows.every((x) => x[0] === 'Hours drivers were online (Uber)' || /^(Yes|\d|No)/.test(x[1])) && ct.rows.some((x) => /^Yango, Egari$/.test(x[0]) && /^No: .* missing$/.test(x[2])), JSON.stringify(ct));
     const cells = await page.evaluate(() => ({ amber: document.querySelectorAll('#view td span.good, #view td span.warn').length,
       signed: [...document.querySelectorAll('#view td .dlt .dlt-v')].map((x) => x.textContent) }));
     const moverDown = (d.movers || []).some((m) => Math.round(m.split?.total ?? 0) < 0);
@@ -1085,18 +1116,17 @@ if (want('performance')) {
       && (!(d.movers || []).length || cells.signed.length > 0) && (!moverDown || cells.signed.some((v) => v.startsWith('−'))), JSON.stringify(cells));
     const tr = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /^The fleet, /.test(x.querySelector('h3')?.textContent || ''));
       return { svgs: p ? p.querySelectorAll('svg').length : 0, h4: p ? [...p.querySelectorAll('h4')].map((h) => h.textContent) : [] }; });
-    check(`#${hash}: the trend, and active drivers as their own chart`, tr.svgs >= 2 && tr.h4.some((h) => /^Active drivers, /.test(h)), JSON.stringify(tr));
+    check(`#${hash}: the trend, and active drivers as their own chart`, tr.svgs >= 2 && JSON.stringify(tr.h4) === JSON.stringify(['Median trips per driver', 'Active drivers']), JSON.stringify(tr));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const R = d.rows || [];
     const dropped = R.reduce((a, r) => a + (+r.dropped || 0), 0);
     const limbo = S.accepted - S.completed - dropped;
     check(`#${hash}: †: no usual, accepted-then-neither, and rates under the gate — counted from the rows`,
-      (limbo > 0 ? ab['Accepted, then neither done nor dropped']?.fig === n(limbo) : true)
-      && ab[`A completion rate under ${d.rate_gates?.show ?? 30} accepted`] != null
-      && (R.filter((r) => r.rates?.absent).length ? ab[`A completion rate under ${d.rate_gates?.show ?? 30} accepted`].fig === `${R.filter((r) => r.rates?.absent).length} of ${R.length}` : true),
+      (limbo > 0 ? ab['Cancelled by the rider or not reported']?.fig === n(limbo) : true)
+      && ab[`Completion rate, under ${d.rate_gates?.show ?? 30} bookings`] != null
+      && (R.filter((r) => r.rates?.absent).length ? ab[`Completion rate, under ${d.rate_gates?.show ?? 30} bookings`].fig === `${R.filter((r) => r.rates?.absent).length} of ${R.length}` : true),
       JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    check(`#${hash}: How to read this kept`, s.heads.includes('How to read this'), JSON.stringify(s.heads));
-    void month;
+    check(`#${hash}: the legend stands in the open, three lines, not behind a note`, await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-movers"] p.cap')].filter((x) => x.offsetParent && x.getClientRects().length).length >= 4), 'fewer than four visible lines');
     await ctx.close();
   }
   {
@@ -1105,9 +1135,9 @@ if (want('performance')) {
     const empty = (q, real) => ({ ...real, summary: null, movers: [], rows: [], movement: { ...real.movement, tested: 0, untested: 0 } });
     const { ctx, page } = await open('arkiv', 'performance', { fixtures: { '/api/performance/fleet': empty } });
     const s = await shape(page);
-    check('a period nobody worked: Active drivers, Jobs done and Jobs a day ABSENT with the reason, Changed absent too — never 0',
-      ['Active drivers', 'Jobs done', 'Jobs a day'].every((l) => /^nobody accepted work in /.test(s.na[l] || ''))
-      && /enough of their own record/.test(s.na.Changed || '') && !['Active drivers', 'Jobs done', 'Jobs a day', 'Changed'].some((l) => s.values[l] === '0'),
+    check('a period nobody worked: the counts ABSENT with the reason, and so is who is off their normal — never 0',
+      ['Active drivers', 'Trips completed', 'Median trips per day worked'].every((l) => /^nobody accepted a booking in /.test(s.na[l] || ''))
+      && /enough earlier weeks/.test(s.na['Outside their normal range'] || '') && !['Active drivers', 'Trips completed', 'Median trips per day worked', 'Outside their normal range'].some((l) => /^0/.test(s.values[l] || '')),
       JSON.stringify([s.values, s.na]));
     await ctx.close();
   }

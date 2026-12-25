@@ -242,6 +242,24 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#low-performers: the server’s why', run('low-performers', { v: { why: 'No target is set for this period.' } }).absent === 'No target is set for this period.');
 }
 
+/* ── #performance (2026-12-25) ── */
+{
+  const base = { name: { text: 'Week 51: 14–20 Dec 2026', span: '14–20 Dec 2026' }, grain: 'week', running: false, last: true, prev: '7–13 Dec 2026', drivers: 108, trips: 4145, gross: 260222.79,
+    tripsChange: -24.7, grossChange: -31.9, moved: '1 driver is well below their normal; none is above.', down: 1, up: 0, complete: true, beforeComplete: true };
+  const p = run('performance', base);
+  check('#performance: the week by its dates, the fall in trips and in Gross Revenue, and who is off their normal',
+    p.text === '108 drivers completed 4,145 trips in the last complete week, 14–20 Dec 2026: 24.7% fewer trips and 31.9% less Gross Revenue than in 7–13 Dec 2026. 1 driver is well below their normal; none is above.', p.text);
+  check('…it leads to them', J(p.acts.map((a) => a.to)) === J(['perf-movers']), J(p.acts));
+  const late = run('performance', { ...base, complete: false });
+  check('…a week that is not fully collected says so first', late.acts[0].to === 'perf-collected' && /not fully collected/.test(late.acts[0].text), J(late.acts));
+  const before = run('performance', { ...base, down: 0, beforeComplete: false });
+  check('…and so does a hole in the week it is compared with', J(before.acts.map((a) => a.to)) === J(['perf-collected']) && /week before is not fully collected/.test(before.acts[0].text), J(before.acts));
+  const run2 = run('performance', { ...base, running: true, soFar: '4 of 7 days', last: false, prev: null, tripsChange: null, grossChange: null, moved: null, down: 0 });
+  check('…a running week is not compared, and claims no check it did not make', run2.text === '108 drivers completed 4,145 trips so far in 14–20 Dec 2026 (4 of 7 days).' && !run2.none && !run2.acts.length, J(run2));
+  check('…nothing to act on only where the collection is known', !!run('performance', { ...base, down: 0 }).none && !run('performance', { ...base, down: 0, complete: null }).none);
+  check('…nobody worked → absent, with the period', run('performance', { none: true, name: base.name }).absent === 'Nobody accepted a booking in 14–20 Dec 2026.');
+}
+
 /* ── #compare ── */
 {
   const p = { cut_minutes: 480, cut_label: '08:00', totals: { a: { bookings: 69 }, b: { bookings: 82 } },
@@ -535,7 +553,7 @@ const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'app.js': ['unauthorized', 'live', 'sources'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'topearners.js': ['top-performers'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
+  'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);

@@ -408,6 +408,29 @@ export const RULES = {
       acts: act$ };
   },
 
+  /* #performance — "What did the fleet do this week, and who is off their own
+     normal?" data (performance.js): { name: {text, span}, grain, running,
+     soFar, last, prev (span), drivers, trips, gross, tripsChange, grossChange
+     (%), moved (sentence), down, up, complete, beforeComplete (true, false or
+     null where it is not known) }, { none } or { err }. */
+  performance(d = {}, ctx) {
+    if (d.err) return absent(`The page could not be read: ${d.err}.`);
+    if (d.none) return absent(`Nobody accepted a booking in ${d.name?.span || 'this period'}.`);
+    const move = (v, what) => (num(v) == null ? null : Math.abs(v) < 0.05 ? `the same ${what}` : `${fmt(Math.abs(v), 1)}% ${v > 0 ? 'more' : what === 'trips' ? 'fewer' : 'less'} ${what}`);
+    const t = move(d.tripsChange, 'trips'), g = move(d.grossChange, 'Gross Revenue');
+    const than = [t, g].some((x) => x && !/^the same/.test(x)) ? 'than' : 'as';
+    const which = d.running ? `so far in ${d.name.span} (${d.soFar})` : d.last ? `in the last complete ${d.grain}, ${d.name.span}` : `in ${d.name.span}`;
+    const text = `${C(d.drivers, 'driver')} completed ${C(d.trips, 'trip')} ${which}`
+      + `${d.prev && (t || g) ? `: ${[t, g].filter(Boolean).join(' and ')} ${than} in ${d.prev}` : ''}.${d.moved ? ` ${d.moved}` : ''}`;
+    const acts = [];
+    if (d.complete === false) acts.push(act(`This ${d.grain} is not fully collected: see what is missing`, ctx.href('performance'), 'perf-collected'));
+    else if (!d.running && d.prev && d.beforeComplete === false) acts.push(act(`The ${d.grain} before is not fully collected, so the change can mislead`, ctx.href('performance'), 'perf-collected'));
+    if (!d.running && d.down) acts.push(act(`${C(d.down, 'driver')} well below their normal: see why, then ask them`, ctx.href('performance'), 'perf-movers'));
+    if (!d.running && d.up) acts.push(act(`${C(d.up, 'driver')} well above their normal: see what changed`, ctx.href('performance'), 'perf-movers'));
+    return { text, basis: `Basis: completed trips and the fares charged for them before platform commission, ${d.grain === 'month' ? 'whole months' : 'Monday to Sunday'}, Dubai time; both fleets, every platform.`,
+      acts, none: d.running || d.complete == null || !d.moved ? undefined : 'Nothing to act on: every platform delivered and nobody is outside their normal range.' };
+  },
+
   /* #vehicles — "Which cars are not working?"
      data: { rows: /api/vehicles/directory } — counted with cohorts.js, the
      same predicates the page's verdict and tiles use. */

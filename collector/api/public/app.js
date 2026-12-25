@@ -378,7 +378,7 @@ const VIEWS = [
      answer. They rank a week; this one measures each driver against their OWN
      record, so a steadily excellent driver never appears on it and one in the
      middle who has quietly halved does. */
-  { id: 'performance', label: 'Week on week', ic: '◲', sec: 'Drivers', sub: 'Every active driver ranked on jobs and on gross revenue separately, and who is doing something different from what they usually do' },
+  { id: 'performance', label: 'Week on week', ic: '◲', sec: 'Drivers', sub: 'Trips and Gross Revenue per driver, against the week before and against their own normal' },
   /* Beside Compliance, because it is where most of that page's documents now
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */

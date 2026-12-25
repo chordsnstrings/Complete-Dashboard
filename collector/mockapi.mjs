@@ -21,7 +21,7 @@ import { deriveFleetName, platformLabel, accountLabel } from './src/fleet_names.
    copy. A fixture that invents its own weeks drifts from the product the
    moment either changes, and the browser tests that read this would then be
    certifying a shape nothing ships. */
-import { shape, windowOf, driverRecord, fleetRecord } from './api/performance_routes.js';
+import { shape, windowOf, driverRecord, fleetRecord, withCollected } from './api/performance_routes.js';
 /* The hero sparklines' registry and window rule — real, so /api/history's
    fixture below answers for the same pages, series and spans the route does. */
 import { METRICS as H_METRICS, PAGES as H_PAGES, historyWindow, addDays as hAddDays,
@@ -1865,7 +1865,22 @@ app.get('/api/performance/driver', (req, r) => {
 });
 
 app.get('/api/performance/fleet', (req, r) => {
-  r.json(fleetRecord(perfCtx(req), { period: req.query.period || null }));
+  /* What each channel delivered, fabricated as the two reads loadSettled()
+     makes. One hole, in the period before the last finished one, so the page
+     shows both answers: Yango, Egari has not delivered one day of it. */
+  const facts = (from, to) => {
+    const days = new Map();
+    for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += 864e5) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      days.set(day, { day, priced: 398, chargeable: 400, completed: 380, bookings: 420, fares: 26000 });
+    }
+    const late = [...days.keys()][2];
+    const runs = [...days.keys()].flatMap((day) => [['uber', 'ecosine'], ['uber', 'egari'], ['bolt', 'ecosine'], ['yango', 'egari']]
+      .filter(([s]) => !(s === 'yango' && day === late))
+      .map(([source, fleet]) => ({ source, fleet, ws: day, we: day, fin: Date.parse(`${day}T00:00:00+04:00`) + 864e5 + 3600e3 })));
+    return { days, runs };
+  };
+  withCollected(fleetRecord(perfCtx(req), { period: req.query.period || null }), async (from, to) => facts(from, to)).then((x) => r.json(x));
 });
 
 /* ── is this driver online right now ─────────────────────────────────────

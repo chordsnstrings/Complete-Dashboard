@@ -5009,7 +5009,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/performance_routes.js:672-713; shape from driverRecord() :471-554, judge() :268-431, valueSplit() :433-453, rates() :455-469. ?id resolves to person keys via trip (ignores fleet, :686-691) or ?person= is taken verbatim; the period data comes from load() which binds ?fleet= into periodsSql (:239-241), so output is fleet-filtered. Top level: grain, periods_shown, baseline_periods, today, person_"
+  "notes": "2026-12-25: periods[].judgement.verdict carries gap and once_in (COND with the judgement), and its value carries normal and gap in AED (EARN with verdict.value). api/performance_routes.js:672-713; shape from driverRecord() :471-554, judge() :268-431, valueSplit() :433-453, rates() :455-469. ?id resolves to person keys via trip (ignores fleet, :686-691) or ?person= is taken verbatim; the period data comes from load() which binds ?fleet= into periodsSql (:239-241), so output is fleet-filtered. Top level: grain, periods_shown, baseline_periods, today, person_"
  },
  {
   "method": "GET",
@@ -5053,9 +5053,13 @@
      "rows[].value",
      "rows[].value_per_job",
      "rows[].value_position",
+     "rows[].value_normal",
+     "rows[].value_gap",
      "movers[].value",
      "movers[].value_per_job",
-     "movers[].value_position"
+     "movers[].value_position",
+     "movers[].value_normal",
+     "movers[].value_gap"
     ]
    },
    {
@@ -5072,12 +5076,18 @@
     "paths": [
      "rows[].completed",
      "rows[].accepted",
+     "rows[].own_usual",
+     "rows[].gap",
      "movers[].completed",
      "movers[].accepted",
+     "movers[].own_usual",
+     "movers[].gap",
      "periods[].completed",
      "periods[].accepted",
+     "periods[].value_trips",
      "summary.completed",
-     "summary.accepted"
+     "summary.accepted",
+     "summary.value_trips"
     ]
    }
   ],
@@ -5086,7 +5096,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/performance_routes.js:716-722 -> fleetRecord() :556-668. load() binds ?fleet= (:239-241), cache keyed per fleet (:230). rows[] = every active driver in the period: person_key, driver_ext_id, driver_name, platforms, on_offer_channel, completed, accepted, dropped, active_days, intensity, value (per-driver money, EARN), value_per_job, value_coverage, value_rankable, value_absent, jobs_position, v"
+  "notes": "2026-12-25: rows[] and movers[] also carry value_normal and value_gap (the driver's own normal in AED and the difference, same class as value), own_usual and gap (their normal in trips, same class as completed); collected and collected_before say which platform delivered which day and hold no person and no amount. api/performance_routes.js:716-722 -> fleetRecord() :556-668. load() binds ?fleet= (:239-241), cache keyed per fleet (:230). rows[] = every active driver in the period: person_key, driver_ext_id, driver_name, platforms, on_offer_channel, completed, accepted, dropped, active_days, intensity, value (per-driver money, EARN), value_per_job, value_coverage, value_rankable, value_absent, jobs_position, v"
  },
  {
   "method": "GET",

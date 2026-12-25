@@ -238,7 +238,7 @@ console.log('\n#unit/drivers');
      weeksBadge() returning null → "each breakdown panel wears its weeks" fails;
      the gap line out of linesTree() → "what Uber does not itemize" fails. */
 console.log('\n#revenue');
-const REV_HEADS = ['At a glance', 'Revenue by platform', 'Net Revenue by platform', 'Bookings by platform', 'Bookings and fares by platform',
+const REV_HEADS = ['At a glance', 'Every platform, line by line', 'Net Revenue by platform', 'Bookings by platform', 'Bookings and fares by platform',
   'Uber: from Gross Revenue to the bank', 'Uber: what its weekly driver statements say', 'Platforms whose money is not collected',
   'Revenue lines on the platform statement', 'Deductions on the platform statement', 'Uber’s statement, line by line', '† What this page does not know'];
 const revRead = (page) => page.evaluate(() => {

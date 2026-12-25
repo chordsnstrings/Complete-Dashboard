@@ -189,9 +189,9 @@ function caveatWords(d, live) {
     + 'Every revenue figure in this product leaves them out, so each one is less than the fleet took.');
 }
 
-/* ── 01 Revenue by platform ────────────────────────────────────────────── */
+/* ── 01 Every platform, line by line ────────────────────────────────────────────── */
 function byPlatform(host, inc, rows, S) {
-  const p = panel('Revenue by platform', 'In AED. Settled, cash, owed and the last column add up to Net Revenue.', 'revenue-channels');
+  const p = panel('Every platform, line by line', 'In AED. Settled, cash, owed and the last column add up to Net Revenue.', 'revenue-channels');
   host.append(p.panel);
   if (inc._err) { empty(p.body, `Not shown: ${S.net_why}.`); return; }
   const cell = (k, why) => (r) => (r[k] == null ? absent(why(r) || S.placed_why || S.net_why) : amt(r[k]));
