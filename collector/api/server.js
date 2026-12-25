@@ -907,9 +907,11 @@ app.get('/api/kpis', wrap(async (req, res) => {
      for the measurement. The device count comes back beside it so the rate can
      say WHY it is absent when a fleet's whole alert record is hardware. */
   const [a] = await q(
-    `SELECT ${drivingCount()} alerts, ${deviceCount()} device_alerts FROM alert
-     WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY($1::date[])
-       AND ($2::text IS NULL OR fleet_id = $2)`, [cov.days, p[3]]);
+    `SELECT ${drivingCount('alert_type', 'n')} alerts, ${deviceCount('alert_type', 'n')} device_alerts
+      FROM (SELECT alert_type, count(*) AS n FROM alert
+             WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY($1::date[])
+               AND ($2::text IS NULL OR fleet_id = $2)
+             GROUP BY 1) a`, [cov.days, p[3]]);
   /* The denominator, narrowed to the same days. The BETWEEN in W('n') is
      redundant beside the day set and is kept for the same reason the alert
      join carries one: a day array is not a range the planner can use to narrow
@@ -2625,9 +2627,14 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
        coach the wrong person. Ranked by their own event count now, with the
        count returned so the claim can be checked. */
     `WITH ev AS (
+       /* Counted here, one row per car, day and kind of event. Every event
+          of the window used to be carried through the join, the sort and
+          eight text comparisons: 5.4 s for this list and 7.3 s for the next
+          one on a year at production's size (1.15 million events). */
        SELECT plate, alert_type,
-              (occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day
+              (occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*) AS n
        FROM alert WHERE ${DAYWIN('occurred_at')} AND ($3::text IS NULL OR fleet_id = $3)
+       GROUP BY 1, 2, 3
      ),
      /* person_key carried down, because the two CTEs below have to group on the
         PERSON and this one is where it is available. The sibling route
@@ -2642,8 +2649,9 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
      ),
      joined AS (
        SELECT ev.plate, ev.alert_type, c.driver_name, c.driver_ext_id,
-              coalesce(nullif(c.person_key, ''), c.driver_ext_id) AS person
+              coalesce(nullif(c.person_key, ''), c.driver_ext_id) AS person, sum(ev.n)::bigint AS n
        FROM ev LEFT JOIN custody c ON c.plate = ev.plate AND c.day = ev.day
+       GROUP BY 1, 2, 3, 4, 5
      ),
      /* THE FIX THIS BLOCK ALREADY CLAIMS, ONE LEVEL DOWN.
         ──────────────────────────────────────────────────────────────────
@@ -2665,36 +2673,42 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
         who to coach and the count beside it counts the same people the column
         names. driver_accounts rides out beside it: the accounts reading is
         real and folding must not hide it. */
+     spelt AS (
+       SELECT DISTINCT ON (plate, person) plate, person, driver_name
+       FROM (SELECT plate, person, driver_name, sum(n) AS n FROM joined
+              WHERE driver_name IS NOT NULL GROUP BY 1, 2, 3) x
+       ORDER BY plate, person, n DESC, driver_name
+     ),
      per_driver AS (
-       SELECT plate, person,
-              mode() WITHIN GROUP (ORDER BY driver_name) AS driver_name,
-              max(driver_ext_id) AS driver_ext_id, count(*)::int n
-       FROM joined WHERE driver_name IS NOT NULL GROUP BY 1, 2
+       SELECT j.plate, j.person, max(s.driver_name) AS driver_name,
+              max(j.driver_ext_id) AS driver_ext_id, sum(j.n)::int n
+       FROM joined j JOIN spelt s ON s.plate = j.plate AND s.person IS NOT DISTINCT FROM j.person
+       WHERE j.driver_name IS NOT NULL GROUP BY 1, 2
      ),
      top AS (
        SELECT DISTINCT ON (plate) plate, driver_name, driver_ext_id, n
        FROM per_driver ORDER BY plate, n DESC, driver_name
      )
      SELECT j.plate,
-            count(*)::int alerts,
-            sum((j.alert_type ILIKE '%brake%')::int)::int harsh_brake,
-            sum((j.alert_type ILIKE '%accel%')::int)::int harsh_accel,
-            sum((j.alert_type ILIKE '%turn%')::int)::int sharp_turn,
-            sum((j.alert_type ILIKE '%speed%')::int)::int overspeed,
+            sum(j.n)::int alerts,
+            sum((j.alert_type ILIKE '%brake%')::int * j.n)::int harsh_brake,
+            sum((j.alert_type ILIKE '%accel%')::int * j.n)::int harsh_accel,
+            sum((j.alert_type ILIKE '%turn%')::int * j.n)::int sharp_turn,
+            sum((j.alert_type ILIKE '%speed%')::int * j.n)::int overspeed,
             -- Everything the four buckets above do not catch, so the columns
             -- and the total can be reconciled instead of silently disagreeing.
-            count(*) FILTER (WHERE j.alert_type NOT ILIKE '%brake%'
+            coalesce(sum(j.n) FILTER (WHERE j.alert_type NOT ILIKE '%brake%'
                                AND j.alert_type NOT ILIKE '%accel%'
                                AND j.alert_type NOT ILIKE '%turn%'
-                               AND j.alert_type NOT ILIKE '%speed%')::int other,
-            count(*) FILTER (WHERE j.driver_name IS NULL)::int unattributed,
+                               AND j.alert_type NOT ILIKE '%speed%'), 0)::int other,
+            coalesce(sum(j.n) FILTER (WHERE j.driver_name IS NULL), 0)::int unattributed,
             count(DISTINCT j.person)::int drivers,
             count(DISTINCT j.driver_ext_id)::int driver_accounts,
             max(t.driver_name) AS top_driver,
             max(t.driver_ext_id) AS top_driver_id,
             max(t.n)::int AS top_driver_alerts
      FROM joined j LEFT JOIN top t ON t.plate = j.plate
-     GROUP BY j.plate ORDER BY alerts DESC LIMIT 100`, [from, to, fleet]);
+     GROUP BY j.plate ORDER BY alerts DESC, j.plate LIMIT 100`, [from, to, fleet]);
   /* The page's "Vehicles involved" tile was the length of this list. The fleet
      runs about 130 vehicles against a cap of 100 — under the cap today, over it
      on any month where most of the fleet triggers something, and the tile would
@@ -2742,8 +2756,9 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
   const cov = await alertCoverage(q, from, to, { fleet });
   const rows = await q(
     `WITH ev AS (
-       SELECT plate, alert_type, (occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day
+       SELECT plate, alert_type, (occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*) AS n
        FROM alert WHERE ${DAYWIN('occurred_at')} AND ($3::text IS NULL OR fleet_id = $3)
+       GROUP BY 1, 2, 3
      ),
      custody AS (
        SELECT DISTINCT ON (plate, day) plate, day, driver_name, driver_ext_id, person_key
@@ -2781,7 +2796,7 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
         Grouped on the stored person key now, which is the SAME key km
         already uses, so the numerator and the denominator finally describe one
         human. The name kept is the spelling carrying the most of that person's
-        events (mode()), not the alphabetically first one.
+        events (the spelt list), not the alphabetically first one.
 
         person is nullif'd rather than raw: a custody row whose person_key is
         empty must fall back to its own id and stay its own person, and must
@@ -2789,28 +2804,41 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
         busy driver, the exact failure api/custody_sql.js's coalesce exists to
         prevent. A null person simply finds no km row and the rate renders
         absent with its reason, which is the honest answer. */
+     held AS (
+       SELECT ev.plate, ev.alert_type, c.driver_name, c.driver_ext_id, c.person_key,
+              coalesce(nullif(c.person_key, ''), c.driver_ext_id, '(unattributed)') AS person_group,
+              sum(ev.n)::bigint AS n
+       FROM ev LEFT JOIN custody c ON c.plate = ev.plate AND c.day = ev.day
+       GROUP BY 1, 2, 3, 4, 5, 6
+     ),
+     spelt AS (
+       SELECT DISTINCT ON (person_group) person_group, driver_name
+       FROM (SELECT person_group, driver_name, sum(n) AS n FROM held
+              WHERE driver_name IS NOT NULL GROUP BY 1, 2) x
+       ORDER BY person_group, n DESC, driver_name
+     ),
      people AS (
-       SELECT coalesce(nullif(c.person_key, ''), c.driver_ext_id, '(unattributed)') AS person_group,
-              coalesce(mode() WITHIN GROUP (ORDER BY c.driver_name), '(unattributed)') AS driver_name,
+       SELECT c.person_group,
+              coalesce(max(s.driver_name), '(unattributed)') AS driver_name,
               max(c.driver_ext_id) AS driver_ext_id,
               /* How many platform records that one person holds. Both readings
                  come back and both are named: folding a count that genuinely
                  means accounts would be this same defect facing the other way. */
               count(DISTINCT c.driver_ext_id)::int accounts,
               max(nullif(c.person_key, '')) AS person,
-              count(*)::int alerts,
+              sum(c.n)::int alerts,
               /* The two halves, named rather than inferred. The "other"
                  column below is the residual of four ILIKE buckets, and on
                  today's five-type feed it happens to equal the device faults
                  exactly — but that is a fact about today's vocabulary, not a
                  definition, and the rate must not rest on a coincidence.
                  These use the shared classifier in alert_coverage_sql.js. */
-              ${drivingCount('ev.alert_type')} driving_alerts,
-              ${deviceCount('ev.alert_type')} device_alerts,
-              sum((ev.alert_type ILIKE '%brake%')::int)::int harsh_brake,
-              sum((ev.alert_type ILIKE '%accel%')::int)::int harsh_accel,
-              sum((ev.alert_type ILIKE '%turn%')::int)::int sharp_turn,
-              sum((ev.alert_type ILIKE '%speed%')::int)::int overspeed,
+              ${drivingCount('c.alert_type', 'c.n')} driving_alerts,
+              ${deviceCount('c.alert_type', 'c.n')} device_alerts,
+              sum((c.alert_type ILIKE '%brake%')::int * c.n)::int harsh_brake,
+              sum((c.alert_type ILIKE '%accel%')::int * c.n)::int harsh_accel,
+              sum((c.alert_type ILIKE '%turn%')::int * c.n)::int sharp_turn,
+              sum((c.alert_type ILIKE '%speed%')::int * c.n)::int overspeed,
               /* The residual. Six of sixty rows in production failed
                  alerts == brake + accel + turn + overspeed — Wunibie showed 703
                  of 1,201 events and "(unattributed)" 1,852 of 2,314 — because
@@ -2818,20 +2846,20 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
                  and in no column. by-vehicle has carried this since it was
                  written; this list did not, so the same events reconciled on
                  one tab and not on the other. */
-              count(*) FILTER (WHERE ev.alert_type NOT ILIKE '%brake%'
-                                 AND ev.alert_type NOT ILIKE '%accel%'
-                                 AND ev.alert_type NOT ILIKE '%turn%'
-                                 AND ev.alert_type NOT ILIKE '%speed%')::int other,
-              count(DISTINCT ev.plate)::int plates,
+              coalesce(sum(c.n) FILTER (WHERE c.alert_type NOT ILIKE '%brake%'
+                                 AND c.alert_type NOT ILIKE '%accel%'
+                                 AND c.alert_type NOT ILIKE '%turn%'
+                                 AND c.alert_type NOT ILIKE '%speed%'), 0)::int other,
+              count(DISTINCT c.plate)::int plates,
               /* Which cars, not just how many. A row saying somebody has 18
                  harsh-braking events across 4 plates is not something anybody
                  can look into until they know which 4 — and "plates: 4" is a
                  number you cannot click. Capped at three with the count kept
                  beside it, so a truncated list admits that it is one. */
-              (array_agg(DISTINCT ev.plate ORDER BY ev.plate))[1:3] AS plate_list,
+              (array_agg(DISTINCT c.plate ORDER BY c.plate))[1:3] AS plate_list,
               bool_or(c.driver_name IS NOT NULL) AS named,
-              count(*) FILTER (WHERE c.driver_name IS NULL)::int nameless
-       FROM ev LEFT JOIN custody c ON c.plate = ev.plate AND c.day = ev.day
+              coalesce(sum(c.n) FILTER (WHERE c.driver_name IS NULL), 0)::int nameless
+       FROM held c LEFT JOIN spelt s ON s.person_group = c.person_group
        GROUP BY 1
      ),
      /* The hundred rows the page prints, and the three figures printed under
@@ -2852,7 +2880,7 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
           car has a failing tracker take one of the hundred places from a
           driver who actually brakes hard, on a page whose whole job is
           choosing who to coach. */
-       FROM people ORDER BY driving_alerts DESC, alerts DESC LIMIT 100
+       FROM people ORDER BY driving_alerts DESC, alerts DESC, person_group LIMIT 100
      ),
      /* Distance driven by that PERSON over the window, so a rate can be computed
         over bookings rather than over bookings plus their telematics twins.
@@ -2915,7 +2943,7 @@ app.get('/api/alerts/by-driver', wrap(async (req, res) => {
             round(km.alert_km::numeric, 0) AS alert_km,
             s._drivers, s._alerts, s._unattributed
      FROM shown s LEFT JOIN km ON km.person = s.person
-     ORDER BY s.alerts DESC`, [from, to, fleet, cov.days]);
+     ORDER BY s.alerts DESC, s.person_group`, [from, to, fleet, cov.days]);
   /* Named drivers, counted over the whole window rather than over the returned
      rows, and counted the way the list groups: by custody name, excluding the
      "(unattributed)" bucket, which is not a person. */

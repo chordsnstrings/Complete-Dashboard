@@ -17,8 +17,11 @@ export function netSplitRoutes(app, { q, wrap, range, F, W }) {
     const side = by === 'car' ? s.cars : s.drivers;
     const daily = req.query.daily === '1';
     /* Only while somebody is an investor (api/investor.js): how much of each
-       row an investor driver keeps, and the company's own total. */
-    const inv = await investorBlock(q, netSplit, p);
+       row an investor driver keeps, and the company's own total. From the
+       split just read: asked for again, it was read again, whole (the year:
+       12.1 s, and 5.9 s without — a database at production's size,
+       2026-12-25). */
+    const inv = await investorBlock(q, async () => s, p);
     const kept = new Map();
     if (inv) {
       for (const a of s.atoms) {

@@ -296,9 +296,10 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
           and who therefore have no driving measurement at all — sat at the top
           of the page as the two cleanest cars in the fleet. */
        al AS (
-         SELECT plate, ${drivingCount()} alerts, ${deviceCount()} device_alerts
-         FROM alert
+         SELECT plate, ${drivingCount('alert_type', 'n')} alerts, ${deviceCount('alert_type', 'n')} device_alerts
+         FROM (SELECT plate, alert_type, count(*) AS n FROM alert
          WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+         GROUP BY 1, 2) a
          GROUP BY plate
        ),
        /* What each car was PAID, not only what its riders were charged.

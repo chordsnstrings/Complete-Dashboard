@@ -13536,3 +13536,34 @@ These belong with "Traps that have cost time more than once".
 - **A month lock covers corrections too.** A second entry dated in a closed month changes it as much as a first one.
 - **`:where(…)` is the same scope at no weight.** The skin's scope checks accept both spellings; without the zero-weight one
   a phone rule beats the page's own.
+
+### Traps found on a database at production's size (2026-12-25)
+
+Every address was timed on a made-up database as large as production's (460,000 bookings, 312,000 FMS journeys, 1.15
+million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code beside the new. Held by
+`test/reads_at_size.test.mjs`.
+
+- **A CTE named once is folded into its reader; named twice it is built whole.** `COMMISSION_CTES` filtered every
+  booking of the window for the 5% that are Bolt's or Yango's, because `jb` had two readers: 1.5 s of a year, four
+  times a page. Its own read of the two platforms takes 0.2 s. Taking the second reader away then folded `jb` into
+  `own` and made the tier pass 4 times slower, so it is MATERIALIZED. After changing a shared CTE, time every
+  statement that uses it.
+- **`x = a OR y = b` in a LATERAL reads the whole table once per row.** Who holds cash asked `driver_statement_day`
+  for a name or an account, 577 people, 577 full reads, 8.6 s. Two joins and a UNION ALL, the second leaving out what
+  the first met, give the same rows from one read.
+- **Count first, then join, then match the text.** The alert lists carried 1.15 million events through a join, a sort
+  and eight patterns; there are five kinds of event. Grouped by car, day and kind first, the year went from 7.3 to
+  1.5 s, and the KPIs' one regular expression from 2.2 to 0.3 s.
+- **To ask which days have a row, look for one row a day.** Grouping the window to list its dates took 1.1 s.
+- **`trip_norm` cannot show `person_key`; `JOIN_TRIP` can.** The computed fold is a CASE of 506 branches and two
+  regular expressions, 17 µs a row: 1.4 s for twelve weeks of bookings.
+- **An answer that depends on row order needs an order.** `toFils` gives a column's spare fils to the first of equal
+  remainders, and a float sum depends on the order it is added in. Two reads of the same year printed Net Revenue
+  3 fils apart. Sort before sharing, and add decimals, not floats, before rounding.
+- **Do not round before adding.** The split rounded each day's kilometres to 100 m, so 20 of 140 cars were 1 km out
+  over 30 days and a platform's total up to 16 km.
+- **A day alone can differ from the same day inside a month by some fils, or read "not measured".** A Bolt trip whose
+  order has not come is valued at the share Bolt kept over the dates asked for, and one day may hold no order. The
+  Income Statement, Where the money is and the split always agree with each other for the same dates.
+- **PGlite answers a whole request before the next one is read.** A test of what two requests share needs a turn of
+  the event loop before each statement.

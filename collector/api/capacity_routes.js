@@ -19,7 +19,7 @@
    demand. That is a rostering arithmetic, not a claim about anybody's limit. */
 
 import { forecastMonths, weekdayShares } from '../src/forecast.js';
-import { peopleCount } from './custody_sql.js';
+import { JOIN_TRIP, personKeyStored } from './custody_sql.js';
 import { rollupGrainSql } from '../src/rollup.js';
 
 /* The trailing window the rota is fitted over.
@@ -100,16 +100,26 @@ export function capacityRoutes(app, { q, wrap }) {
 
     /* ── how the work is distributed, and who covers it ────────────────── */
     const WINDOW_DAYS = CAPACITY_WINDOW_DAYS;
+    /* THE TWELVE WEEKS ARE READ ONCE. The drivers of an average week were a
+       second statement over the same bookings, and both worked the person out
+       of the name for every one of them: a merge register of 461 names and two
+       regular expressions, 1.4 s each at production's size, where the trip
+       holds the answer already (person_key, the same expression stored). The
+       page went from 1.7 s to 2.5 s when the second one came
+       (test/reads_at_size.test.mjs). */
+    const weeks = WINDOW_DAYS / 7;
     const cells = await q(
-      `WITH c AS (
-         SELECT local_dow AS dow, local_hour AS slot_hour, local_day AS day,
-                count(*)::int bookings,
-                ${peopleCount()}::int drivers
-         FROM trip_norm
-         WHERE is_booking
-           AND local_day > (SELECT max(local_day) FROM trip_norm WHERE is_booking) - $1::int
-           AND ($2::text IS NULL OR platform = $2) AND ($3::text IS NULL OR fleet_id = $3)
-         GROUP BY 1,2,3)
+      `WITH last AS (SELECT max(local_day) AS d FROM trip_norm WHERE is_booking),
+       b AS MATERIALIZED (
+         SELECT n.local_dow AS dow, n.local_hour AS slot_hour, n.local_day AS day, ${personKeyStored('t')} AS person
+         FROM trip_norm n ${JOIN_TRIP}
+         WHERE n.is_booking
+           AND n.local_day > (SELECT d FROM last) - $1::int
+           AND ($2::text IS NULL OR n.platform = $2) AND ($3::text IS NULL OR n.fleet_id = $3)),
+       w AS (SELECT ((SELECT d FROM last) - day) / 7 AS wk, count(DISTINCT person)::int drivers FROM b GROUP BY 1),
+       c AS (
+         SELECT dow, slot_hour, day, count(*)::int bookings, count(DISTINCT person)::int drivers
+         FROM b GROUP BY 1,2,3)
        SELECT dow, slot_hour AS hour,
               sum(bookings)::int bookings,
               sum(drivers)::int driver_hours,
@@ -124,8 +134,9 @@ export function capacityRoutes(app, { q, wrap }) {
                  and 5.75 × 1.4 = 8.05, not 7.67. 26 of the 168 rows were out
                  by more than 2%, always in the direction that an occurrence
                  with few drivers pulls the mean of the ratios about. */
-              round(sum(bookings)::numeric / nullif(sum(drivers), 0), 2) AS bookings_per_driver
-        FROM c GROUP BY 1,2 ORDER BY 1,2`, [WINDOW_DAYS, pl, fl]);
+              round(sum(bookings)::numeric / nullif(sum(drivers), 0), 2) AS bookings_per_driver,
+              (SELECT round(sum(w.drivers)::numeric / $4::int, 1) FROM w) AS week_drivers
+        FROM c GROUP BY 1,2 ORDER BY 1,2`, [WINDOW_DAYS, pl, fl, weeks]);
 
     if (!cells.length) return res.json({ ok: false, reason: 'No booking in the trailing window.' });
 
@@ -136,18 +147,8 @@ export function capacityRoutes(app, { q, wrap }) {
        driver-hour. So the drivers of an average week of the same window, and
        the hours each works in it — counted the way the cells count them: an
        hour in which the driver took a booking. The window is a whole number of
-       weeks, so each seventh of it is one. */
-    const weeks = WINDOW_DAYS / 7;
-    const [wk = {}] = await q(
-      `WITH last AS (SELECT max(local_day) AS d FROM trip_norm WHERE is_booking),
-            w AS (
-         SELECT ((SELECT d FROM last) - local_day) / 7 AS wk, ${peopleCount()}::int drivers
-         FROM trip_norm
-         WHERE is_booking AND local_day > (SELECT d FROM last) - $1::int
-           AND ($2::text IS NULL OR platform = $2) AND ($3::text IS NULL OR fleet_id = $3)
-         GROUP BY 1)
-       SELECT round(sum(drivers)::numeric / $4::int, 1) AS drivers FROM w`, [WINDOW_DAYS, pl, fl, weeks]);
-    const weekDrivers = Number(wk.drivers) || null;
+       weeks, so each seventh of it is one (`w` above). */
+    const weekDrivers = Number(cells[0].week_drivers) || null;
     const weekHours = cells.reduce((a, c) => a + (Number(c.driver_hours) || 0), 0) / weeks;
 
     /* How many times each hour of the week came round in the window: the days

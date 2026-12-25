@@ -176,6 +176,19 @@ export const parseMonth = (v) => {
      jb    the month's bookings, as driver_day reads them (trip_norm is_booking,
            an account id, the Dubai day), with the person's stored key — the
            same fold the money is matched on (src/rollup.js jobs)
+     jc    the same rows, of the two platforms that take a commission. Its own
+           read, not a filter over jb: jb is named by two CTEs, so Postgres
+           built it whole first, 225,046 bookings of a year of which 10,925
+           are Bolt's or Yango's, and the whole statement took 1.5 s where
+           this takes 0.2 (a database at production's size, 2026-12-25). The
+           Income Statement and the drivers' and cars' Net Revenue read it
+           four times a page. A statement that does not name `own` or `cmo`
+           now never builds jb (test/reads_at_size.test.mjs)
+           (MATERIALIZED, because only `own` names it now: folded into `own`
+           the tier pass went from 0.4 to 1.5 s)
+     filed the person-days one of the two platforms filed a statement for. Read
+           once and matched as a set: asked for each booking, it looked at 133
+           statement rows of that day 10,925 times (0.75 s of the year)
      yf    Yango's fee per order from its payment ledger, a window around the
            month (a fee is booked at the ride's end, which can be the next day)
      cpt   each Bolt or Yango booking whose price is in the money — priced
@@ -188,14 +201,23 @@ export const parseMonth = (v) => {
      own   the account each person-day's money lands on: src/rollup.js owner,
            the busiest account that day, ties to the lowest id
      cmo   what came off, per (that account, day) — the driver_day row */
-export const COMMISSION_CTES = `
-    jb AS (
+const COMMISSION_IN = COMMISSION_PLATFORMS.map((x) => `'${x}'`).join(', ');
+const BOOKED = (more = '') => `
       SELECT n.platform, n.fleet_id, n.external_id, n.driver_ext_id, n.price, n.has_fare, n.local_day AS day,
              coalesce(nullif(tk.person_key, ''), tk.driver_ext_id) AS person
         FROM trip_norm n JOIN trip tk ON tk.platform = n.platform AND tk.external_id = n.external_id, mm
-       WHERE n.is_booking AND coalesce(btrim(n.driver_ext_id), '') <> ''
+       WHERE n.is_booking AND coalesce(btrim(n.driver_ext_id), '') <> ''${more}
          AND n.requested_at >= (mm.m0::timestamp AT TIME ZONE 'Asia/Dubai')
-         AND n.requested_at < ((mm.m1 + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
+         AND n.requested_at < ((mm.m1 + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`;
+export const COMMISSION_CTES = `
+    jb AS MATERIALIZED (${BOOKED()}),
+    jc AS (${BOOKED(`
+         AND n.platform IN (${COMMISSION_IN})`)}),
+    filed AS MATERIALIZED (
+      SELECT DISTINCT s.platform, s.day, coalesce(nullif(s.person_key, ''), s.driver_ext_id) AS person
+        FROM driver_statement_day s, mm
+       WHERE s.platform IN (${COMMISSION_IN}) AND s.day BETWEEN mm.m0 AND mm.m1
+         AND s.source <> 'ledger' AND s.root_priced IS NOT FALSE),
     yf AS (
       SELECT l.raw->>'order_id' AS order_id, sum(l.amount) AS fee
         FROM ledger_entry l, mm
@@ -207,18 +229,15 @@ export const COMMISSION_CTES = `
     cpt AS (
       SELECT j.person, j.day, j.platform, j.price, j.external_id, j.fleet_id,
              CASE j.platform WHEN 'bolt' THEN bo.net_earnings WHEN 'yango' THEN j.price + yf.fee END AS after
-        FROM jb j
+        FROM jc j
         LEFT JOIN LATERAL (
           SELECT o.net_earnings FROM bolt_fi_order o
            WHERE j.platform = 'bolt' AND o.fleet_id = j.fleet_id AND o.trip_external_id = j.external_id
              AND o.disposition <> 'superseded' AND o.net_earnings IS NOT NULL
            ORDER BY o.first_seen DESC LIMIT 1) bo ON TRUE
         LEFT JOIN yf ON j.platform = 'yango' AND yf.order_id = j.external_id
-       WHERE j.platform IN (${COMMISSION_PLATFORMS.map((x) => `'${x}'`).join(', ')}) AND j.has_fare
-         AND NOT EXISTS (
-           SELECT 1 FROM driver_statement_day s
-            WHERE s.platform = j.platform AND s.day = j.day AND s.source <> 'ledger' AND s.root_priced IS NOT FALSE
-              AND coalesce(nullif(s.person_key, ''), s.driver_ext_id) = j.person)),
+       WHERE j.has_fare
+         AND NOT EXISTS (SELECT 1 FROM filed s WHERE s.platform = j.platform AND s.day = j.day AND s.person = j.person)),
     kept AS (
       SELECT p.platform, count(c.after)::int AS n, sum(c.price) FILTER (WHERE c.after IS NOT NULL) AS price,
              1 - sum(c.after) FILTER (WHERE c.after IS NOT NULL)

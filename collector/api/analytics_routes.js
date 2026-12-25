@@ -342,8 +342,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          at the platform's own cash figure where there is one, windowed here
          on the same Dubai days, platform and fleet as the Finance tile's
          Cash in hand (it has no local_day, so not through the F/FB filter). */
-      `WITH holders AS (
+      `WITH grouped AS (
          SELECT coalesce(driver_name, '(unnamed)') driver_name, driver_ext_id,
+                row_number() OVER ()::int AS _hid,
                 count(*)::int cash_trips,
                 count(*) FILTER (WHERE cash_amount IS NOT NULL)::int priced_cash_trips,
                 sum(cash_amount) AS cash_value,
@@ -387,16 +388,18 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                    "Aliyan khalil" and "Raja Aliyan Khalil Raja Khalil Ahmed"
                    fold together where no spelling rule could.
 
-                   It is a function of the grouping key, so max() is choosing
-                   between identical values, and it is evaluated once per holder
-                   here rather than once per statement-day inside the lateral —
-                   which is the whole point of the paragraph above. */
-                max(${personKey()}) AS _pk
+                   It is a function of the grouping key, so it is worked out
+                   ONCE per holder, in the step after the grouping, from the
+                   name as it was filed (a group has one, or none). As a
+                   max() inside the grouping it ran once per booking: 56,000
+                   times for 577 people over a year, 1.3 s of the page. */
+                max(driver_name) AS _raw_name
            FROM trip_cash
           WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
             AND requested_at <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
             AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4)
           GROUP BY 1, 2),
+       holders AS MATERIALIZED (SELECT g.*, ${personKey('g.driver_ext_id', 'g._raw_name')} AS _pk FROM grouped g),
        /* HOW MANY PEOPLE, beside how many rows.
           ──────────────────────────────────────────────────────────────
           THE DEFECT. The tile above this list reads "Drivers holding cash"
@@ -429,6 +432,32 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        people_tot AS (
          SELECT count(DISTINCT coalesce(nullif(h._pk, ''), h.driver_ext_id, h.driver_name))::int n
            FROM holders h),
+       /* THE STATEMENTS ARE READ ONCE and met by name and by account, two
+          joins. It was one read of the whole statement table per person on
+          the list, because no index serves "this name OR this account": 577
+          people, 577 reads, 8.6 s for thirty days or a year alike at
+          production's size (test/reads_at_size.test.mjs). The second
+          half leaves out what the first half already met, so a day filed
+          under both is counted once, as the OR counted it. */
+       stmt AS MATERIALIZED (
+         SELECT d.name_key, d.driver_ext_id, d.day, d.cash
+           FROM driver_statement_day d
+          WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL
+            /* Filed statements only (2026-12-17, CAL-M1b): the running
+               week's REST rows carry only the cash taken since the
+               driver's last DAILY payout, spread over seven days — not the
+               cash of his week. The week is named in running_week. */
+            AND ${filedStatement('d')}
+            AND d.day BETWEEN $1::date AND $2::date
+            AND ($3::text IS NULL OR d.platform = $3)
+            AND ($4::text IS NULL OR d.fleet_id = $4)),
+       filed AS (
+         SELECT x._hid, round(sum(x.cash)::numeric, 2) AS statement_cash, count(DISTINCT x.day)::int AS statement_days
+           FROM (SELECT h._hid, d.day, d.cash FROM holders h JOIN stmt d ON d.name_key = h._nk
+                 UNION ALL
+                 SELECT h._hid, d.day, d.cash FROM holders h JOIN stmt d ON d.driver_ext_id = h.driver_ext_id
+                  WHERE d.name_key IS DISTINCT FROM h._nk) x
+          GROUP BY 1),
        joined AS (
          SELECT h.*, s.statement_cash, s.statement_days
          FROM holders h
@@ -455,22 +484,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
             source <> 'ledger', matching /api/driver/earnings: the operator's
             own import and the platform's statement are two measurements of the
             same cash and adding them counts it twice. */
-         LEFT JOIN LATERAL (
-           SELECT round(sum(d.cash)::numeric, 2) AS statement_cash,
-                  count(DISTINCT d.day)::int     AS statement_days
-             FROM driver_statement_day d
-            WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL
-              /* Filed statements only (2026-12-17, CAL-M1b): the running
-                 week's REST rows carry only the cash taken since the
-                 driver's last DAILY payout, spread over seven days — not the
-                 cash of his week. The week is named in running_week. */
-              AND ${filedStatement('d')}
-              AND d.day BETWEEN $1::date AND $2::date
-              AND ($3::text IS NULL OR d.platform = $3)
-              AND ($4::text IS NULL OR d.fleet_id = $4)
-              AND (d.name_key = h._nk
-                   OR (h.driver_ext_id IS NOT NULL AND d.driver_ext_id = h.driver_ext_id))
-         ) s ON true
+         LEFT JOIN filed s ON s._hid = h._hid
        ),
        /* ONE PERSON PER NAME, when the total is taken.
           ──────────────────────────────────────────────────────────────
@@ -510,7 +524,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               sum(statement_cash) FILTER (WHERE _name_rn = 1) OVER () AS _stmt_cash,
               count(statement_cash) FILTER (WHERE _name_rn = 1) OVER ()::int AS _stmt_drivers
          FROM ranked
-         ORDER BY cash_trips DESC LIMIT 200`, p);
+         ORDER BY cash_trips DESC, driver_name, driver_ext_id LIMIT 200`, p);
     const totals = rows.length
       ? { people: rows[0]._people, drivers: rows[0]._drivers, cash_trips: rows[0]._cash_trips,
           priced: rows[0]._priced, value: rows[0]._value,
@@ -528,7 +542,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       delete r._people; delete r._drivers; delete r._cash_trips; delete r._priced;
       delete r._value;
       delete r._stmt_cash; delete r._stmt_drivers; delete r._name_rows;
-      delete r._name_rn; delete r._nk; delete r._pk; delete r._person_rows;
+      delete r._name_rn; delete r._nk; delete r._pk; delete r._hid; delete r._raw_name; delete r._person_rows;
       for (const pl of ['uber', 'bolt', 'yango', 'hotel']) { delete r[`_unv_${pl}`]; delete r[`_t_unv_${pl}`]; }
     }
     const cashTrips = totals.cash_trips || 0;
