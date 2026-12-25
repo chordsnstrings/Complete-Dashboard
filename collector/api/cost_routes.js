@@ -43,7 +43,7 @@ import { costStatement, costSetting, sayWho, fleetNames, COUNTED, WAITING, UNDON
 import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELDS } from '../src/salik_statement.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
-class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
+export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
 const no = (m, x) => { throw new Refusal(400, m, x); };
 const missing = (m, x) => { throw new Refusal(404, m, x); };
 const clash = (m, x) => { throw new Refusal(409, m, x); };
@@ -310,7 +310,9 @@ export function costRoutes(app, { q, wrap, tx }) {
   }));
 
   /* ── one cost ──────────────────────────────────────────────────────── */
-  app.post('/api/costs/entry', write(async (tq, b, by, { dry, fleet, ip }) => {
+  /* Named, because the list of all cars records its premiums and fees through
+     it too (api/car_routes.js): one way into the cost book, one set of rules. */
+  const recordCost = async (tq, b, by, { dry, fleet, ip }) => {
     await oneAtATime(tq);
     const type = await typeOf(tq, b.category);
     if (type.source === 'feed') no(`${type.label} is collected by the app (${type.source_note}), so it is not typed here. Typed as well, it would count twice.`);
@@ -372,6 +374,14 @@ export function costRoutes(app, { q, wrap, tx }) {
        It shows: the VAT is then not 5% of that box. A bill can hold lines
        without VAT, so it is said and not refused. */
     if (vat > 0 && Math.abs(vat - net * 0.05) > 0.05) checks.push({ ok: false, text: `The VAT is ${(100 * vat / net).toFixed(1)}% of ${aed(net)}, and VAT is 5%. Check that ${aed(net)} is the amount before VAT.` });
+    /* A LOAN'S INSTALMENT IS NOT A LEASE. The value a car of ours loses is
+       already its cost (api/car_cost.js), so a payment typed as a lease on top
+       of it counts the same car twice. */
+    if (type.code === 'car_lease' && who.plate) {
+      const [h] = await tq(`SELECT h.held_as FROM car_holding h JOIN car_plate p ON p.car_id = h.car_id AND p.undone_at IS NULL AND p.plate = $1
+          WHERE h.undone_at IS NULL AND h.from_day <= $2::date ORDER BY h.from_day DESC, h.id DESC LIMIT 1`, [who.plate, from]);
+      if (h && ['owned', 'financed'].includes(h.held_as)) checks.push({ ok: false, text: `The car file says ${who.plate} is ${h.held_as === 'owned' ? 'owned' : 'bought with a loan'}, so its cost is the value it loses. An instalment typed here as well would count twice.` });
+    }
     const need = await second(tq, type, gross, billed);
     checks.push({ ok: !need.needs, text: need.why });
     const pic = await proof(tq, type, b, dry);
@@ -399,7 +409,8 @@ export function costRoutes(app, { q, wrap, tx }) {
         + `${type.label} for ${monthName(month)} goes from ${aed(before.counted)} to ${aed(before.counted + added)}${need.needs ? ', once a second person approves it' : ''}.`
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
-  }));
+  };
+  app.post('/api/costs/entry', write(recordCost));
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -754,7 +765,7 @@ export function costRoutes(app, { q, wrap, tx }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -857,7 +868,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     if (!m.finished) no(`${monthName(month)} is not over yet. It can be closed from ${addDays(m.last, 1)}.`);
     const gaps = m.items;
     if (gaps.length) clash(`${gaps.length} ${gaps.length === 1 ? 'thing is' : 'things are'} still missing for ${monthName(month)}: ${gaps.slice(0, 3).map((g) => g.text).join('; ')}${gaps.length > 3 ? '; and more' : ''}. Record each one, or set it aside with a reason.`, { missing: gaps.length });
-    await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside) VALUES ($1::date, 'closed', $2, $3, $4)`, [month, by, text(b.why, 'The note'), m.st.set_aside.length]);
+    await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside, at) VALUES ($1::date, 'closed', $2, $3, $4, clock_timestamp())`, [month, by, text(b.why, 'The note'), m.st.set_aside.length]);
     return { month, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason.` };
   }));
   app.post('/api/costs/month/reopen', write(async (tq, b, by, { fleet }) => {
@@ -892,4 +903,11 @@ export function costRoutes(app, { q, wrap, tx }) {
     const say = (v) => (key === 'second_person_above' ? aed(v) : String(v));
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
+  return { recordCost };
 }
+
+/** recordCost on its own, for a caller that records many costs inside one
+    transaction of its own (the list of all cars, api/car_routes.js). The routes
+    are declared on an app that keeps none of them: what comes back is the very
+    function POST /api/costs/entry runs. */
+export const costRecorder = () => costRoutes({ get() {}, post() {} }, { wrap: (f) => f }).recordCost;

@@ -523,4 +523,10 @@ export const SCHEMA_FILES = [
      received, known places, the rules, and a book of its own in the driver's
      account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
   'schema_v161.sql',
+  /* The car file: a car by its VIN, its plates over time, how it is held, its
+     contract and payments, its papers and their exceptions, its sale
+     (docs/MASTER-PLAN.md Stage 7). No cost is kept in it. */
+  'schema_v167.sql',
+  /* Handing a car over: who gave it to whom, when, in what state. */
+  'schema_v168.sql',
 ];

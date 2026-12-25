@@ -66,6 +66,8 @@ import { garageCarsSql, garageDay } from './garage_sql.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
+import { carOwnCosts, OWN_KINDS } from './car_cost.js';
+import { notOursIn } from '../src/car_file.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -454,9 +456,7 @@ async function salikLine(ctx) {
 /* ── the four lines below Gross Profit ─────────────────────────────────── */
 /* What the cost book holds on these days, by type: the company's own part,
    spread by day (the header). */
-const bookSql = `SELECT x.category, count(*) FILTER (WHERE x.reverses_id IS NULL)::int AS entries, sum(x.part)::float AS value, sum(x.others)::float AS others,
-       sum(x.undecided)::float AS undecided FROM (
-    SELECT e.category, e.reverses_id,
+const bookRows = `SELECT e.category, e.plate, e.service_from, e.reverses_id,
            round(p.own * p.upto / p.days, 2) - round(p.own * p.before / p.days, 2) AS part,
            round((e.gross - p.own) * p.upto / p.days, 2) - round((e.gross - p.own) * p.before / p.days, 2) AS others,
            round(p.und * p.upto / p.days, 2) - round(p.und * p.before / p.days, 2) AS undecided
@@ -465,29 +465,38 @@ const bookSql = `SELECT x.category, count(*) FILTER (WHERE x.reverses_id IS NULL
              (e.book_to - e.book_from + 1)::numeric AS days,
              (least(e.book_to, $2::date) - e.book_from + 1)::numeric AS upto,
              greatest(0, $1::date - e.book_from)::numeric AS before) p
-     WHERE ${COUNTED('e')} AND e.book_from <= $2::date AND e.book_to >= $1::date AND ($3::text IS NULL OR e.fleet_id = $3)) x
-   GROUP BY 1`;
+     WHERE ${COUNTED('e')} AND e.book_from <= $2::date AND e.book_to >= $1::date AND ($3::text IS NULL OR e.fleet_id = $3)`;
+const bookSql = `SELECT x.category, count(*) FILTER (WHERE x.reverses_id IS NULL)::int AS entries, sum(x.part)::float AS value, sum(x.others)::float AS others,
+       sum(x.undecided)::float AS undecided FROM (${bookRows}) x GROUP BY 1`;
+/** The same rows, plate by plate, for each car's own statement
+    (api/car_statement.js): one calculation, so the cars add up to the line. */
+export const bookByPlateSql = `SELECT x.category, x.plate, to_char(x.service_from, 'YYYY-MM-DD') AS day, count(*) FILTER (WHERE x.reverses_id IS NULL)::int AS entries, sum(x.part)::float AS value FROM (${bookRows}) x GROUP BY 1, 2, 3`;
 
 /* The garage's own lines on these days: the day on the invoice, or the day the
    car went in when there is none. The insurer, a warranty or a driver pays for
    some visits (garage_visit.who_pays); the excess on an insured repair is
    still the company's. */
-const garageSql = `WITH car AS (${garageCarsSql})
-  SELECT CASE WHEN l.work_type = 'service' THEN 'car_service' WHEN l.work_type IN ('tyres', 'wheels', 'alignment') THEN 'car_tyres'
-              WHEN l.work_type = 'excess' THEN 'insurance_excess' ELSE 'car_repair' END AS category,
-         count(*)::int AS entries,
-         coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE own.co), 0)::float AS value,
-         coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE NOT own.co), 0)::float AS others
+const garageRows = `SELECT CASE WHEN l.work_type = 'service' THEN 'car_service' WHEN l.work_type IN ('tyres', 'wheels', 'alignment') THEN 'car_tyres'
+              WHEN l.work_type = 'excess' THEN 'insurance_excess' ELSE 'car_repair' END AS category, v.plate, coalesce(i.invoice_date, ${garageDay('v.in_at')}) AS on_day,
+         l.parts + l.labour + l.vat AS amount, own.co
     FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id
     LEFT JOIN car ON car.plate = v.plate
     CROSS JOIN LATERAL (SELECT coalesce(v.who_pays, 'company') = 'company' OR (l.work_type = 'excess' AND v.who_pays IS DISTINCT FROM 'driver') AS co) own
    WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, ${garageDay('v.in_at')}) BETWEEN $1::date AND $2::date
-     AND ($3::text IS NULL OR car.fleet_id = $3)
-   GROUP BY 1`;
+     AND ($3::text IS NULL OR car.fleet_id = $3)`;
+const garageSql = `WITH car AS (${garageCarsSql})
+  SELECT g.category, count(*)::int AS entries, coalesce(sum(g.amount) FILTER (WHERE g.co), 0)::float AS value,
+         coalesce(sum(g.amount) FILTER (WHERE NOT g.co), 0)::float AS others FROM (${garageRows}) g GROUP BY 1`;
+/** The garage's lines plate by plate and day by day, the company's part only.
+    The garage's invoices reach a car's statement here and nowhere else: the
+    cost book refuses these kinds (api/cost_routes.js), so none counts twice. */
+export const garageByPlateSql = `WITH car AS (${garageCarsSql})
+  SELECT g.category, g.plate, to_char(g.on_day, 'YYYY-MM-DD') AS day, count(*)::int AS entries, sum(g.amount)::float AS value FROM (${garageRows}) g WHERE g.co GROUP BY 1, 2, 3`;
 
 /* The cars with no policy or card covering every day of a month. A car written
    off before the month began is not asked for one: it would stand on the list,
-   and hold the month open, for ever. */
+   and hold the month open, for ever. Nor is one sold or handed back before it,
+   or bought after it (src/car_file.js notOursIn). */
 const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1::date[], $2::date[], $3::date[]) AS x(month, a, b))
   SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(*)::int AS cars,
          array_agg(car.plate ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without,
@@ -495,7 +504,7 @@ const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1:
     FROM m CROSS JOIN car
     LEFT JOIN LATERAL (SELECT range_agg(daterange(e.service_from, e.service_to, '[]')) @> daterange(m.a, m.b, '[]') AS ok FROM cost_entry e
          WHERE e.plate = car.plate AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}) h ON true
-   WHERE ($4::text IS NULL OR car.fleet_id = $4)
+   WHERE ($4::text IS NULL OR car.fleet_id = $4) AND NOT ${notOursIn('car.plate', 'm.month', '(m.month + interval \'1 month - 1 day\')')}
      AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = car.plate AND v.state = 'written_off' AND v.voided_at IS NULL
            AND (SELECT max(${garageDay('x.at')}) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
    GROUP BY m.month ORDER BY m.month`;
@@ -549,6 +558,9 @@ async function operatingLines(ctx) {
   const { q, from, to, platform, fleet } = ctx;
   if (platform) return OPERATING.map((k) => line(k, { absent: `a ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
   const [book, garage, fees] = [await q(bookSql, [from, to, fleet]), await q(garageSql, [from, to, fleet]), await cardFees(ctx)];
+  /* The value the cars lost, and the cars nobody has said enough about
+     (api/car_cost.js). */
+  const own = await carOwnCosts(q, { from, to, slices: ctx.slices, fleet, today: ctx.today });
   const bookOf = new Map(book.map((b) => [b.category, b])); const garageOf = new Map(garage.map((g) => [g.category, g]));
   const out = [];
   for (const key of OPERATING) {
@@ -557,8 +569,9 @@ async function operatingLines(ctx) {
     const parts = []; const missing = []; let aside = 0; let value = 0; let rows = 0; let others = 0; let undecided = 0;
     for (const t of types) {
       const b = bookOf.get(t.code); const g = garageOf.get(t.code);
-      const v = (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0);
-      const n = (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0);
+      const lost = t.code === 'car_depreciation';
+      const v = (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0) + (lost ? own.value / 100 : 0);
+      const n = (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
       if (t.code === 'card_fees') { missing.push(...fees.missing); aside += fees.aside; continue; }
@@ -574,7 +587,13 @@ async function operatingLines(ctx) {
           missing.push({ kind: 'none', category: t.code, month: s.month, text: `${t.label} for ${monthName(s.month)} is not in` });
         }
       }
-      if (t.expected_for === 'car') {
+      if (OWN_KINDS.includes(t.code)) {
+        for (const m of own.missing.filter((x) => x.category === t.code)) {
+          const left = m.plates.filter((p, i) => !ctx.setAside(t.code, m.month, m.fleets[i], p));
+          aside += m.plates.length - left.length;
+          if (left.length && !ctx.closed.has(m.month)) missing.push({ kind: 'cars', why: m.kind, category: t.code, month: m.month, count: left.length, of: m.of, plates: left, text: `${left.length} of ${some(m.of, 'car')} ${left.length === 1 ? 'has' : 'have'} ${m.text} in ${monthName(m.month)}` });
+        }
+      } else if (t.expected_for === 'car') {
         const rowsC = await q(coverSql, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet, t.code]);
         for (const c of rowsC) {
           const out1 = (c.without || []).filter((p, i) => !ctx.setAside(t.code, c.month, c.without_fleet[i], p));
