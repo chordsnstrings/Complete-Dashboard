@@ -62,6 +62,10 @@ export const onlyFleet = (req) => {
 const ASK = ' Ask the Owner or an Access admin if you need it for every fleet.';
 
 const WHY = {
+  pay: 'A driver\'s pay is one sum over every trip he made in the month, in both fleets, and one line on '
+    + 'his account. Half of it is nobody\'s pay, so it is not split by fleet.' + ASK,
+  salik: 'What a driver owes for tolls is his crossings in every car he drove, less what the platforms '
+    + 'refunded him, in both fleets together. It is not split by fleet.' + ASK,
   hotels: 'A hotel payment settles bookings by their dates across the hotel channel — the bookings name no '
     + 'hotel and no fleet the payment could be cut by (the feed leaves the property blank), so recording '
     + 'one is not split by fleet.' + ASK,
@@ -162,6 +166,11 @@ const BY_ROUTE = {
     'GET /api/driver/unauthorized', 'GET /api/driver/vehicles', 'GET /api/performer', 'GET /api/status/driver',
     'GET /api/driver/money-breakdown'],
   hotels: ['POST /api/money/hotel-payment'],
+  pay: ['GET /api/pay/drivers', 'GET /api/pay/driver', 'GET /api/pay/terms', 'POST /api/pay/term', 'POST /api/pay/term/answer',
+    'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
+    'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
+    'POST /api/pay/run/undo'],
+  salik: ['GET /api/salik', 'GET /api/salik/crossings'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
     'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
