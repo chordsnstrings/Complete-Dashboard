@@ -31,10 +31,10 @@
    Moved out of app.js as it was rebuilt: a page's code loads when it is
    opened, and app.js loads with the first screen. */
 import { el, esc, panel, loading, tableFrom, tabBar, entity, dayStr, dateStr, dtStr, money, pct, custody, sourceLabel, sourceToken,
-  plural, countOf, sentence, verdict, dominantBar, andList, glance, glanceBand, bandTiles, absenceBand, pageFoot, note, pill, swatch,
+  countOf, sentence, verdict, dominantBar, andList, glance, glanceBand, bandTiles, absenceBand, pageFoot, note, pill, swatch,
   foldRows } from './ui.js';
 import { hbars, donut, fmt, empty } from './charts.js';
-import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, currentGen, alive } from './data.js';
+import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, windowNote, currentGen, alive } from './data.js';
 import { fleetLabel } from './access.js';
 import { shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
@@ -147,6 +147,7 @@ async function shareTab(root) {
     && (!state.platform || state.platform === r.platform)).map((r) => r.platform))]
     .filter((p) => !plats.some((r) => r.platform === p && num(r.window_bookings) > 0));
 
+  B.band.querySelector('.sechd-note').textContent = windowNote(plats[0]?.window_from, plats[0]?.window_to);
   shareGlance(B, { rows, all, K, silent });
   sideBySide(tableP.body, { rows, all, silent });
   barP.body.innerHTML = '';
@@ -387,7 +388,7 @@ async function carTypesTab(root) {
   const kinds = (Array.isArray(types) ? types : []).filter((r) => num(r.n) > 0).map((r) => ({ ...r, ...carTypeOf(r.label) })).sort((a, b) => b.n - a.n);
   const named = kinds.reduce((a, r) => a + num(r.n), 0);
 
-  const B = glanceBand(root, windowLabel());
+  const B = glanceBand(root, windowNote(t.window?.from, t.window?.to));
   const v = verdict(B.vHost, { claim: `${pct(t.fleet_premium_pct, 1)} of Uber trips were premium: Black or Comfort.`,
     sub: kinds.length ? `Riders asked for ${kinds[0].name} most: ${fmt(kinds[0].n)} of the ${countOf(named, 'booking')} that name a car type.` : null });
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
@@ -540,7 +541,7 @@ async function offersTab(root) {
   const offers = sum(report, 'offers'), taken = sum(report, 'taken'), done = sum(report, 'done');
   const names = (list) => andList(list.map((r) => said(r.p)));
 
-  const B = glanceBand(root, windowLabel());
+  const B = glanceBand(root, windowNote(res?.window?.from, res?.window?.to));
   const claim = report.length && offers > 0 ? `Drivers accepted ${fmt(taken)} of the ${countOf(offers, 'offer')} ${names(report)} reports.`
     : bolt.length ? `Drivers did not take ${countOf(sum(bolt, 'refused'), 'offer')} from ${names(bolt)}.` : 'No channel reports its offers for these dates.';
   const silent = table.filter((r) => r.offers == null && r.refused == null);

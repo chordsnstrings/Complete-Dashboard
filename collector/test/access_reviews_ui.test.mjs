@@ -130,6 +130,20 @@ const actionHash = `action/${finding.code}/${finding.entity_id}`;
   await s.close();
 }
 
+/* The automated findings use the same means (#analyst, 2026-12-25). REVERSION:
+   sameKey in api/public/analyst.js returning false fails both. */
+console.log('\n1b. who is on an automated finding');
+{
+  const on = { state: 'taken', code: 'analyst:cancel_pct:higher', entity_type: 'platform', entity_id: 'bolt', owner: { id: 4, name: 'Test Ops' } };
+  const s = await open('analyst', { me: OPS, routes: { '**/api/access/findings*': (r) => r.fulfill({ json: { signedIn: true, findings: [on], open: true, canOwn: true, people: [] } }) } });
+  const tile = await s.page.evaluate(() => [...document.querySelectorAll('#view .kpi')].find((k) => /Findings acted on/.test(k.textContent))?.querySelector('.n')?.textContent.trim());
+  check('a signed-in reader sees how many findings somebody is on', tile === '1', String(tile));
+  const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-panel="an-advice"] tbody tr')].map((tr) => [tr.children[0], tr.children[tr.children.length - 1]].map((c) => c.textContent.trim())));
+  check('…and beside each suggestion, who; or that nobody is', rows.find((r) => /^Bolt/.test(r[0]))?.[1] === 'Test Ops' && rows.filter((r) => r[1] === 'nobody yet').length === rows.length - 1, JSON.stringify(rows));
+  check('…with no script error', s.errs.length === 0, s.errs.join(' | '));
+  await s.close();
+}
+
 console.log('\n2. a team lead’s reviews, on their account page');
 {
   const LEAD = meAs({ id: 2, name: 'Test Lead', caps: ['export', 'agent.ask'], teams: [{ id: 1, name: 'Night shift', lead: true }] });

@@ -220,7 +220,7 @@ export async function renderAnalyst(root) {
   };
 
   if (!mine.length) emptyStates(host, d, tab);
-  else if (tab === 'confirmed') await confirmed(list, mine, lastNight, gen);
+  else if (tab === 'confirmed') await confirmed(list, mine, lastNight, gen, owned?.findings || null);
   else if (tab === 'refuted') {
     list('Claims the data rejects', 'They stay on this page: how often the model is wrong is worth knowing', 'an-off', mine, [
       { ...COL.finding, label: 'What the model claimed' }, COL.group, COL.rest, COL.gap, COL.n,
@@ -271,7 +271,7 @@ export async function renderAnalyst(root) {
 }
 
 /* ── the confirmed tab ─────────────────────────────────────────────────── */
-async function confirmed(list, ok, lastNight, gen) {
+async function confirmed(list, ok, lastNight, gen, owned) {
   const W = findingsWindow(), when = checkedCol('Last confirmed', 'last_confirmed', lastNight);
   const nights = { label: 'Nights confirmed', key: 'nights_confirmed', num: true, render: (f) => fmt(f.nights_confirmed) };
   const by = (side) => ok.filter((f) => sideOf(f) === side);
@@ -305,10 +305,17 @@ async function confirmed(list, ok, lastNight, gen) {
   }
   if (good.length) list('Strengths confirmed', 'Where a group of bookings does better than the rest of the fleet', 'an-strengths', good, [COL.finding, COL.group, COL.rest, COL.gap, COL.n, nights, when]);
   if (rest.length) list('Other differences', 'Neither good nor bad on their own', 'an-other', rest, [COL.finding, COL.group, COL.rest, COL.gap, COL.n, nights, when]);
-  const said = [...bad, ...good, ...rest].filter((f) => f.action);
+  /* Who is on each, and how it ended (finding_owner). No due date is asked for
+     when a finding is taken, so none is shown. */
+  const on = (f) => {
+    const o = (owned || []).find((x) => sameKey(x, f));
+    return !o || o.state === 'open' ? 'nobody yet' : o.state === 'closed' ? `Closed: ${o.outcome_text || 'done'}` : o.owner?.name || 'taken';
+  };
+  const said = [...bad, ...good, ...rest].filter((f) => f.action).map((f) => ({ ...f, _on: owned ? on(f) : null }));
   if (said.length) {
     list('Suggested by the model, not checked', 'The numbers are checked; the advice is not', 'an-advice', said, [
-      { ...COL.finding, render: (f) => esc(findingSentence(f)) }, { label: 'Suggestion', key: 'action', render: (f) => esc(f.action) }]);
+      { ...COL.finding, render: (f) => esc(findingSentence(f)) }, { label: 'Suggestion', key: 'action', render: (f) => esc(f.action) },
+      { label: 'Who is on it', key: '_on', absent: 'who is on each is recorded for signed-in people, and shown to them', render: (f) => esc(f._on) }]);
   }
 }
 

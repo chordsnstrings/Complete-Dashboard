@@ -161,7 +161,7 @@ console.log('\nA · the route, on PGlite');
   }
   check(`…pickups per 10 landings at that lag (${(10 * sumP / sumL).toFixed(2)})`, Math.abs(im.pickups_per_10_landings - (10 * sumP) / sumL) < 0.02, String(im.pickups_per_10_landings));
   check('…the daily totals, ten days, each with its landings and pickups', (im.daily || []).length === 10 && im.daily.every((x) => x.landings > 0 && x.pickups === want.pickups[x.day]), J(im.daily?.[0]));
-  check('…and the caveat that correlation is not causation', /not causation/i.test(im.caveat || ''));
+  check('…and the caveat that rising together is not causing', /not the same as causing/i.test(im.caveat || ''));
   const top = b.origins?.day?.top || [];
   check('top origins carry a name where one is known, and the unknown are counted apart', top[0]?.origin && top.some((x) => x.name) && b.origins.day.unknown === 163, J(top.slice(0, 3)));
   check('…and a flight that left and landed at DXB says what that may be', top.find((x) => x.origin === 'OMDB')?.note?.includes('test flight'));

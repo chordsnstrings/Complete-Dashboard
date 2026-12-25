@@ -65,8 +65,11 @@ const median = (xs) => {
 /* An hour counts as WATCHED live when at least two thirds of its polls
    answered: 20 of the 30 a two-minute watch makes. */
 const WATCHED_SHARE = 2 / 3;
-export const CAVEAT = 'Correlation is not causation: landings and airport pickups both follow the time of day and '
-  + 'the day of the week, so a strong figure here says the two rise and fall together, not that more '
+/* '2026-12-25' as a reader writes it: '25 Dec'. The reason a day has no
+   confirmed landings printed the machine's form (test/plain_words.test.mjs). */
+const utcDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const CAVEAT = 'Rising together is not the same as causing: landings and airport pickups both follow the time of day '
+  + 'and the day of the week, so a strong link here says the two rise and fall together, not that more '
   + 'landings caused more pickups.';
 export const COVERAGE_NOTE = 'Landings OpenSky’s receivers saw, not every landing: on 15 Nov 2026 they saw 438 at DXB '
   + 'against roughly 550–600 a day in public traffic figures, so about three in four — an estimate, and it varies by day.';
@@ -281,7 +284,7 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
     if (!done) {
       const bad = [];
       for (const a of APS) for (const ud of [addDays(d, -1), d]) {
-        if (cov.get(`${a}|${ud}`)?.status !== 'collected') bad.push(`${APS.length > 1 ? `${AIRPORT_NAMES[a].iata} ` : ''}UTC ${ud}: ${confirmedWhy(a, ud)}`);
+        if (cov.get(`${a}|${ud}`)?.status !== 'collected') bad.push(`${APS.length > 1 ? `${AIRPORT_NAMES[a].iata} ` : ''}the list for ${utcDay(ud)} (UTC): ${confirmedWhy(a, ud)}`);
       }
       why = bad[0] || null;
     }

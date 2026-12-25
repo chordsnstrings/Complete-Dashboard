@@ -30,7 +30,7 @@
 import { el, esc, panel, loading, tableFrom, sourceLabel, tripTime, money, pct, countOf,
   verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { fmt, empty, gapBars } from './charts.js';
-import { q, href, state, windowLabel } from './data.js';
+import { q, href, state, windowLabel, windowNote } from './data.js';
 import { fleetLabel } from './access.js';
 import { carType } from './cartypes.js';
 import { T } from './terms.js';
@@ -240,7 +240,7 @@ function bookingTable(d, kind, narrowed) {
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(fleetLabel(r.fleet_id)) : DASH) },
     { label: 'Driver', key: 'driver_name',
       render: (r) => (r.driver_ext_id
-        ? `<a class="lnk" href="${href('driver', r.driver_ext_id)}">${esc(r.driver_name || r.driver_ext_id)}</a>`
+        ? `<a class="lnk" href="${href('driver', r.driver_ext_id)}"${r.filed_name ? ` title="${esc(`${sourceLabel(r.platform)} files this name as ${r.filed_name}`)}"` : ''}>${esc(r.driver_name || r.driver_ext_id)}</a>`
         : esc(r.driver_name || DASH)) },
     { label: 'Car', key: 'plate',
       render: (r) => (r.plate ? `<a class="lnk" href="${href('vehicle', r.plate)}">${esc(r.plate)}</a>` : DASH) },
@@ -276,7 +276,7 @@ function bookingTable(d, kind, narrowed) {
 
 /* ── the first line and the figures ────────────────────────────────────── */
 function tripsGlance(root, K, d) {
-  const { vHost, tilesHost } = glanceBand(root, windowLabel());
+  const { vHost, tilesHost } = glanceBand(root, windowNote(d.window?.from, d.window?.to));
   const failed = 'the figures for these dates did not load';
   const n = num(K?.trips) ?? d.total;
   const done = K ? num(K.completed_trips) : d.completed;

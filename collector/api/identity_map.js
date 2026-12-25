@@ -3447,6 +3447,17 @@ export function mergedNames(id) {
   return es.length ? [...new Set([es[0].keep.name, ...es.map((m) => m.merge.name)])] : [];
 }
 
+/** Every account id of the merged people one of whose names holds this text.
+    A list that shows a person under one name (canonicalName) must also find
+    them under every name their channels file, or a reader who searches for
+    what is on the screen gets half of that person's bookings. */
+export function idsNamed(text) {
+  const t = String(text || '').trim().toLowerCase();
+  if (!t) return [];
+  const keys = new Set(MERGES.filter((m) => [m.keep.name, m.merge?.name].some((n) => String(n || '').toLowerCase().includes(t))).map((m) => m.key));
+  return [...new Set(MERGES.filter((m) => keys.has(m.key)).flatMap((m) => [m.keep.id, ...mergeIdsOf(m)]))];
+}
+
 /** The channels the pair's two records live on. The Bolt record in the
     register holds no trip and no compliance row — only a platform standing —
     so a page that derives the channel list from measured work alone would drop

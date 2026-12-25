@@ -1356,6 +1356,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT count(DISTINCT plate)::int vehicles FROM trip_ext
         WHERE ${F} AND platform = 'uber' AND plate IS NOT NULL`, p);
     res.json({
+      /* The days these are, for the page's first line (windowNote). */
+      window: { from: p[0], to: p[1] },
       fleet_premium_pct: fleetPct,
       /* The floor the two comparison columns rest on, RETURNED rather than
          written into a tooltip on the page. It is a sample-size guard, not a
@@ -2182,7 +2184,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                         ORDER BY platform, person_key, period_days DESC, period_start DESC)
          SELECT count(*)::int drivers FROM best WHERE offered IS NOT NULL`, fp),
     ]);
-    res.json({ rows: rows.map((r) => ({
+    res.json({ window: { from, to }, rows: rows.map((r) => ({
       ...r,
       accept_pct: r.offered > 0 ? round((r.accepted / r.offered) * 100, 1) : null,
       complete_pct: r.accepted > 0 ? round((r.completed / r.accepted) * 100, 1) : null,

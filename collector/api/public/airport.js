@@ -96,7 +96,7 @@ export async function renderAirport(root, param, sub) {
   const pick = AIRPORTS.find((a) => a[0] === String(sub || '').toLowerCase()) || AIRPORTS[0];
   const dayWord = day === today ? 'Today' : dayMonth(`${day}T12:00:00`, { weekday: true });
   let days = 28;
-  const AKB = glanceBand(root, null);
+  const AKB = glanceBand(root, `${day === today ? 'Today, ' : ''}${dayMonth(`${day}T12:00:00`, { weekday: true, year: true })}`);
 
   const head = panel('Choose the day and the airport', 'The landings are the same for every reader', 'ap-head');
   const headCap = head.panel.querySelector('p.cap');

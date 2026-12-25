@@ -7624,6 +7624,7 @@
     "class": "ID",
     "paths": [
      "rows[].driver_name",
+     "rows[].filed_name",
      "rows[].driver_ext_id"
     ]
    },

@@ -1072,6 +1072,14 @@ const W = 'from=2026-08-01&to=2026-08-31';
     JSON.stringify(after.sources.find((s) => s.source === 'hotel').days));
 }
 
+/* The Car types and Offers pages said "This month" over dates nobody could
+   read: the answers now name the days they are over (data.js windowNote).
+   REVERSION: `window` taken out of either answer. */
+for (const r of ['tiers/by-vehicle', 'funnel/drivers']) {
+  const w = (await get(`/api/${r}?from=2026-08-01&to=2026-08-31`)).window;
+  check(`/api/${r} says which days it answered over`, w?.from === '2026-08-01' && w?.to === '2026-08-31', JSON.stringify(w));
+}
+
 /* ── One finding, however many nights confirmed it (2026-12-25) ─────────────
    Production's Automated findings page said "228 judgements survived the
    check": 28 claims, made again every night. Taken out to prove it:

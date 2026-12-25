@@ -127,7 +127,7 @@ const effect = (r) => {
 const CATEGORY = { seasonal: 'season', geopolitical: 'regional', regulatory: 'rules' };
 
 export async function renderCauses(root) {
-  const { vHost, tilesHost } = glanceBand(root, 'Whole history: the date range does not apply here');
+  const { band, vHost, tilesHost } = glanceBand(root, 'Every month held: the date range does not apply here');
   const brk = panel('Sharp monthly changes, and what moved', 'Every step of more than 30% from one month to the next, newest first', 'causes-breaks');
   const trend = panel('Bookings per month', 'Choose a month for its figures', 'causes-trend');
   const g0 = el('div', 'grid g2');
@@ -148,6 +148,7 @@ export async function renderCauses(root) {
   const months = t.months || [], breaks = t.breaks || [];
   const held = months.filter((m) => !m.no_data).map((m) => m.m).sort();
   const last = held[held.length - 1];
+  if (last) band.querySelector('.sechd-note').textContent = `${MONTH(held[0])} to ${MONTH(last)}, every month held: the date range does not apply here`;
   const [stored, events, web] = await Promise.all([
     qChan('/api/breaks').catch(() => null),
     api(`/api/events?from=${held.length ? `${held[0]}-01` : '2024-01-01'}&to=${last ? lastDay(last) : '2027-12-31'}`).catch(() => null),

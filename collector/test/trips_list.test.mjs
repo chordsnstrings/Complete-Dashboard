@@ -493,6 +493,33 @@ check('and says what it is showing', /matching/i.test(ms.text), ms.text.slice(0,
 
 await browser.close();
 server.close();
+/* ── one person, one name (audit 2026-12-25, cross-cutting 7) ───────────────
+   Each channel files its own spelling of a driver, so one person was two names
+   down this list and a third on their own page. The names here come out of the
+   register at run time and are never printed.
+   REVERSION: drop the `canonicalName` loop in /api/trips/list and the first
+   two fail; drop `named` from the search and the third does. */
+{
+  const { MERGES, canonicalName } = await import('../api/identity_map.js');
+  const idOf = (m) => m.merge?.ids?.[0] || m.merge?.id;
+  const m = MERGES.find((x) => idOf(x) && x.merge.name && canonicalName(x.keep.id) === x.keep.name
+    && !x.merge.name.toLowerCase().includes(x.keep.name.toLowerCase()) && !x.keep.name.toLowerCase().includes(x.merge.name.toLowerCase()));
+  const day = DAY(340);
+  await trip({ platform: 'uber', plate: 'L1', drv: m.keep.id, name: m.keep.name, at: `${day}T10:00:00+04` });
+  await trip({ platform: 'bolt', plate: 'L1', drv: idOf(m), name: m.merge.name, at: `${day}T12:00:00+04` });
+  await trip({ platform: 'bolt', plate: 'L2', drv: 'nobody-1', name: 'Test Driver One', at: `${day}T13:00:00+04` });
+  const at = `/api/trips/list?from=${day}&to=${day}`;
+  const { rows } = (await get(at)).body;
+  const pair = rows.filter((r) => r.plate === 'L1');
+  check('two channels\u2019 spellings of one person are shown as one name', pair.length === 2 && pair.every((r) => r.driver_name === m.keep.name));
+  check('\u2026and what the channel filed is kept where it differs, and only there', pair.find((r) => r.platform === 'bolt')?.filed_name === m.merge.name
+    && rows.filter((r) => r.filed_name).length === 1 && rows.some((r) => r.driver_name === 'Test Driver One'));
+  const hit = (await get(`${at}&q=${encodeURIComponent(m.keep.name)}`)).body;
+  check('\u2026and a search for the name on the screen finds the bookings filed under the other', hit.total === 2 && hit.rows.length === 2, String(hit.total));
+  const no = (await get(`${at}&q=zz-nobody`)).body;
+  check('\u2026and a search that names nobody finds nothing', no.total === 0, String(no.total));
+}
+
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

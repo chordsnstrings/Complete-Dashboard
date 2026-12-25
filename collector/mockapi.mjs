@@ -5050,6 +5050,7 @@ app.get('/api/corporate/stranding', (_, r) => {
   r.json({ rows, total: rows.length + 5, shown: rows.length, truncated: true });
 });
 app.get('/api/tiers/by-vehicle', (_, r) => r.json({
+  window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
   fleet_premium_pct: 12.1,
   /* The trip floor the two comparison columns rest on, and how many cars
      cleared it — returned so the page can name it instead of hardcoding a
@@ -5269,7 +5270,7 @@ app.get('/api/funnel/drivers', (_, r) => {
   commission_cost: 800 - i * 50, gross: 4000 - i * 260, hours: Math.round((360000 - i * 20000) / 360) / 10,
   cash_pct: Math.round(((3000 - i * 200) / (4000 - i * 260)) * 1000) / 10,
   }));
-  r.json({ rows, total: rows.length, shown: rows.length, truncated: false });
+  r.json({ window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) }, rows, total: rows.length, shown: rows.length, truncated: false });
 });
 
 

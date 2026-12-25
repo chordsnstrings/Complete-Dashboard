@@ -52,6 +52,7 @@ import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { yearOnYear, sameChannels } from '../src/seasonal.js';
 import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
 import { foldEvents, isEnglish, isAboutHere } from '../src/event_fold.js';
+import { canonicalName, idsNamed } from './identity_map.js';
 import { responseCache } from './cache.js';
 import { platformFares, platformPayouts, platformStatements, payoutPeople, fleetIncome, PAYOUT_MONEY_DAY,
   uberFeesFromRollup, uberFeeFields, faresMoney } from './income_sql.js';
@@ -1300,14 +1301,15 @@ app.get('/api/trips/list', wrap(async (req, res) => {
      row itself (the page's subject) and is always searchable. */
   const within = req.query._fmsearch == null ? null : String(req.query._fmsearch).split(',');
   const may = (cls) => within == null || within.includes(cls);
+  const named = term && may('ID') ? idsNamed(term) : [];
   const arms = [
     may('VEH') && 'lower(plate) LIKE $5',
-    may('ID') && 'lower(driver_name) LIKE $5',
+    may('ID') && `lower(driver_name) LIKE $5${named.length ? ' OR driver_ext_id = ANY($6::text[])' : ''}`,
     may('LOC') && 'lower(pickup_addr) LIKE $5 OR lower(dropoff_addr) LIKE $5',
     'lower(external_id) LIKE $5',
   ].filter(Boolean);
   const search = term ? `AND (${arms.join(' OR ')})` : '';
-  const args = term ? [...p, `%${term}%`] : p;
+  const args = term ? [...p, `%${term}%`, ...(named.length ? [named] : [])] : p;
 
   /* Telematics is a different population and gets asked for explicitly. */
   const kind = req.query.kind === 'telematics' ? 'NOT is_booking'
@@ -1382,6 +1384,15 @@ app.get('/api/trips/list', wrap(async (req, res) => {
          FROM trip_norm WHERE ${where}`, args),
   ]);
   const total = t?.n ?? rows.length;
+  /* ONE NAME A PERSON (audit 2026-12-25, cross-cutting 7). Each channel files
+     its own spelling, so one driver was two or three names down this list and
+     a fourth on the page the name opens. A person in the register is shown
+     under the register's name, as on their own page; `filed_name` keeps what
+     the channel wrote where that differs. */
+  for (const r of rows) {
+    const one = canonicalName(r.driver_ext_id);
+    if (one && one !== r.driver_name) { r.filed_name = r.driver_name; r.driver_name = one; }
+  }
   res.json({
     rows, total, shown: rows.length, offset, limit,
     truncated: offset + rows.length < total,

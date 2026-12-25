@@ -133,6 +133,8 @@ export function titleFor(view, param) {
     identity: ['Driver records', 'Records the roster proves are one driver'],
     compliance: ['Papers due', 'Built for a bigger screen'],
     demand: ['When bookings come in', 'Built for a bigger screen'],
+    platforms: ['Platforms', 'Built for a bigger screen'],
+    causes: ['Why bookings changed', 'Built for a bigger screen'],
     map: ['Map and replay', 'Built for a bigger screen'],
     settings: ['Settings', 'Built for a bigger screen'],
     /* NAMED, even though each of these renders the fallback. This file says it
