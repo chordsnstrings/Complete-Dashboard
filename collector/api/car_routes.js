@@ -367,7 +367,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
         ...(held ? [{ ok: false, text: `This same file was loaded before by ${held.loaded_by} on ${held.on}. Rows that are already in change nothing.` }] : []),
         ...(waits ? [{ ok: false, text: `${some(waits, 'amount')} above the limit ${waits === 1 ? 'waits' : 'wait'} for a second person. One answer covers the whole list.` }] : []),
         ...(costs.length ? [{ ok: true, text: `${some(costs.length, 'premium')}, ${aed(premiums)} with VAT, ${dry ? 'would go' : 'went'} into the cost book, spread over the days covered.` }] : [])],
-      sentence: `${some(saved.length, 'car')} ${dry ? 'would be' : 'were'} updated, ${same.length} already the same, ${refused.length} refused, of ${some(got.rows.length, 'row')}.${worth ? ` Prices come to ${aed(worth)}.` : ''}` };
+      sentence: `${some(saved.length, 'car')} ${dry ? 'would be' : saved.length === 1 ? 'was' : 'were'} updated, ${same.length} already the same, ${refused.length} refused, of ${some(got.rows.length, 'row')}.${worth ? ` Prices come to ${aed(worth)}.` : ''}` };
     });
   }));
 
