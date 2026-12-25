@@ -129,7 +129,9 @@ export async function renderSalary(root) {
         : `<input class="depinput salcell" inputmode="decimal" data-row="${people.indexOf(p)}" aria-label="Salary for ${esc(p.name)}" placeholder="not entered">`) },
       { label: 'Share of Net Revenue', key: 'salary_pct', num: true, render: (p) => (p.salary_pct == null ? '<span class="dim">—</span>' : `${fmt(p.salary_pct, 1)}%`) },
     ], { cards: true, cardLead: 'name', foot: { name: 'Total', net_revenue: esc(money(d.summary.net_revenue)), last_salary: esc(money(d.summary.last_total)),
-      salary: '<b class="pay-total"></b>', salary_pct: d.summary.salary_pct == null ? '—' : `${fmt(d.summary.salary_pct, 1)}%` } }));
+      salary: '<b class="pay-total"></b>', /* Over the drivers who have both, not the two totals beside it: say so. */
+      salary_pct: d.summary.salary_pct == null ? '—' : `${fmt(d.summary.salary_pct, 1)}%${d.summary.salary_pct_over < people.length
+        ? ` <span class="dim">over ${countOf(d.summary.salary_pct_over, 'driver')}</span>` : ''}` } }));
     const totalAt = holder.querySelector('.pay-total');
     const total = () => {
       const now = typed().filter((r) => r.v != null).reduce((a, r) => a + r.v, 0);

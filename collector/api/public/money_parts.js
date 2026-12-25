@@ -29,7 +29,7 @@ export const heldFrom = (a) => (a.counted
 
 /* Why the figure is a ceiling, one short line each. */
 export function heldReasons(a) {
-  const box = el('div', 'stack held-why');
+  const box = el('div', 'held-why');
   if (a.start_note) box.append(el('p', 'cap', `${esc(a.start_note)}.`));
   (a.at_most_reasons || []).forEach((w) => box.append(el('p', 'cap', `At most, because ${esc(w)}.`)));
   if (a.unplaced_cash) box.append(el('p', 'cap', `${esc(money(a.unplaced_cash))} of it was taken on accounts no driver is named for.`));
@@ -95,7 +95,7 @@ export const methodFoot = (total) => ({ label: 'Total', revenue: esc(money(total
 export function ageingTable(r) {
   const buckets = r.ageing?.buckets || [];
   return tableFrom((r.groups || []).filter((x) => x.balance > 0), [
-    { label: 'Owed by', key: 'label', render: (x) => esc(x.label) },
+    { label: 'Who owes it', key: 'label', render: (x) => esc(x.label) },
     ...buckets.map((k, i) => ({ label: k.label, key: `a${i}`, num: true, sortValue: (x) => x.ageing[i], render: (x) => esc(money(x.ageing[i])) })),
     { label: 'Balance', key: 'balance', num: true, render: (x) => `<b>${esc(money(x.balance))}</b>` },
   ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total', balance: esc(money(r.total)),

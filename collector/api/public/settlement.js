@@ -188,14 +188,14 @@ async function settleCash(host) {
       foot: { name: 'Total', with_driver: esc(money(sum(people, 'with_driver'))),
         opening: esc(money(sum(people, 'opening'))), collected: esc(money(sum(people, 'collected'))), advanced: esc(money(sum(people, 'advanced'))),
         paid_by_card: people.every((r) => r.paid_by_card == null) ? '—' : esc(money(sum(people, 'paid_by_card'))),
-        handed_in: esc(money(sum(people, 'handed_in'))), statement_cash: `<span class="dim">${esc(money(c.statement_cash))}</span>`,
+        handed_in: sum(people, 'handed_in') ? esc(money(sum(people, 'handed_in'))) : 'none', statement_cash: `<span class="dim">${esc(money(c.statement_cash))}</span>`,
         cash_trips: fmt(sum(people, 'cash_trips')) } }));
     if (stmt) tp.body.append(el('p', 'cap', 'The platform’s own figure is a check. It is never added to the others.'));
   }
 
   const noAmt = c.trips?.no_amount || 0;
   const why = Object.entries(c.trips?.no_amount_by || {}).map(([pl, n]) => (pl === 'uber'
-    ? `${fmt(n)} on Uber: it sends the amount hours after the ride` : `${fmt(n)} on ${sourceLabel(pl)}: it sent no price for them`)).join('; ');
+    ? `${fmt(n)} on Uber: the amount comes later, on its payments report` : `${fmt(n)} on ${sourceLabel(pl)}: it sent no price for them`)).join('; ');
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, [
     { label: 'Cash trips with no amount', hl: noAmt > 0, fig: fmt(noAmt),
@@ -273,7 +273,7 @@ async function settleReceivables(host) {
         : d.age_days > 30 ? `<span class="tag warn">${esc(daysText(d.age_days))}</span>` : esc(daysText(d.age_days))) },
     ], { sortable: true, sortId: `recv-${x.key}`, defaultSort: { key: 'amount', dir: 'desc' }, cards: true, cardLead: 'counterparty',
       foot: { counterparty: 'Subtotal', amount: esc(money(x.balance)), owing_trips: fmt(x.bookings),
-        billed: esc(money(sum(rows, 'billed'))), received: esc(money(sum(rows, 'received'))) } }));
+        billed: esc(money(sum(rows, 'billed'))), received: sum(rows, 'received') ? esc(money(sum(rows, 'received'))) : 'none recorded' } }));
     const why = rows.find((d) => !d.named)?.name_absent_reason;
     if (why) p.body.append(el('p', 'cap', esc(why)));
   }
@@ -285,7 +285,7 @@ async function settleReceivables(host) {
   else {
     pay.body.append(tableFrom(got.list, [
       { label: 'Paid on', key: 'paid_on', render: (x) => esc(dateStr(x.paid_on)) },
-      { label: 'Owed by', key: 'grp', render: (x) => esc(g[x.grp]?.label || x.grp) },
+      { label: 'Who owes it', key: 'grp', render: (x) => esc(g[x.grp]?.label || x.grp) },
       { label: 'Amount', key: 'amount', num: true, render: (x) => esc(money(x.amount)) },
       { label: 'Bookings paid', key: 'bookings', num: true, render: (x) => fmt(x.bookings) },
       { label: 'Rides from', key: 'covers_from', render: (x) => esc(dateStr(x.covers_from)) },

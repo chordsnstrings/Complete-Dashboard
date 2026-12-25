@@ -3388,6 +3388,11 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
     clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
   }
   .tcards tbody{display:block}
+  /* A total row under cards is a card too: without this it shrank to its words
+     and stood at the left edge, half the width (2026-12-25, every page with a
+     total under cards; the garage and car pages had said it for themselves). */
+  .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
+  .tcards .tsbox .tscroll table tfoot td:not(.cardlead){border-top:0}
   .tcards tbody tr{
     display:block;margin:0 0 10px;padding:11px 13px 9px;
     background:var(--surface);border:1px solid var(--rule);
@@ -3551,6 +3556,9 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
    to another form, the tick that says "a second, separate one", and the boxes
    inside a list of drivers (Monthly payroll, Opening cash balances). */
 .depkinds { display: flex; flex-direction: column; gap: 10px; }
+/* Why a cash figure is "at most". Its own class and not .stack: a line folded
+   into the note count left the next one pulled up over the table above it. */
+.held-why > .cap { margin: 4px 0 0; }
 .depgrp { font-size: var(--t5); color: var(--muted); }
 .depcheck { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--t6); cursor: pointer; }
 .depcheck input { width: 20px; height: 20px; }

@@ -3343,7 +3343,7 @@ async function deposits(deck, ctx) {
   if (defaultRecorder()) PHONE_SUP = defaultRecorder();
   const whoCard = card('Recorded by', defaultRecorder()
     ? 'you are signed in, so the entry is recorded as you'
-    : 'until user accounts exist this name, an address and a timestamp are what make an entry traceable');
+    : 'the name that goes on the entry');
   const supChips = chips(whoCard.body,
     recorders().map((x) => ({ id: x, label: recorderLabel(x) })),
     PHONE_SUP, (id) => {
@@ -3413,7 +3413,7 @@ async function deposits(deck, ctx) {
     if (!due.length) { collectCard.body.append(el('div', 'm-fieldnote', 'Nobody holds more than AED 99 from the last 30 days.')); return; }
     for (const x of due) {
       const b = el('button', 'm-collect', `${esc(x.name || 'Driver')} <span class="m-pickhint">${esc(aed(x.with_driver) || '')}`
-        + `${x.oldest_open_day ? ` · since ${esc(x.oldest_open_day.slice(5))}` : ''}</span>`);
+        + `${x.oldest_open_day ? ` · since ${esc(dayStr(x.oldest_open_day))}` : ''}</span>`);
       b.type = 'button';
       b.onclick = () => {
         const p = people.find((y) => String(y.person_id) === String(x.person_id))
@@ -3473,7 +3473,7 @@ async function deposits(deck, ctx) {
   /* ── the note, and the save ─────────────────────────────────────────── */
   const endCard = card('Note', null);
   const noteIn = el('input', 'm-noteinput');
-  noteIn.type = 'text'; noteIn.placeholder = 'What a reader a year from now would need';
+  noteIn.type = 'text'; noteIn.placeholder = 'For example: cash from 20 to 24 December';
   noteIn.oninput = () => say('');
   const state1 = el('div', 'm-fieldnote');
   const sentence = el('div', 'm-sentence'); sentence.style.display = 'none';
