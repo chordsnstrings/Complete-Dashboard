@@ -103,12 +103,12 @@ console.log('\n5. what the review found (2026-12-25)');
 {
   const two = (await save('bank/account', { name: 'Second account', bank: 'Sample Bank', starts_on: M })).body.id; const at = (bytes, account_id) => file('bank/statement', bytes, { name: 'r.sta', account_id, dry_run: true, step: 'read' });
   const mine = await at(mt(M, 0, 5, [[day(2), 5, 'X']]), two); check('a file that names another account on the list is refused, also where no number was typed', mine.status === 400 && /This file is for Main account/.test(why(mine)), mine);
-  const local = (await save('bank/account', { name: 'Third account', bank: 'Sample Bank', number: 'AE07 0331 2345 6789 0123 456', starts_on: M })).body.id;
+  const local = (await save('bank/account', { name: 'Third account', bank: 'Sample Bank', number: 'AE00 0331 2345 6789 0123 456', starts_on: M })).body.id;
   const no = await at(mt(M, 0, 5, [[day(2), 5, 'X']], 'BANKAEAD/7890123456'), local); check('the IBAN was typed and the file writes a shorter number with the same end: it is read, and the page says to check it', no.status === 200 && no.body.reading.account_known === false && no.body.reading.account_by_last4 === true && no.body.reading.account_last4 === '3456', no);
-  const exact = await at(mt(M, 0, 5, [[day(2), 5, 'X']], 'AE070331234567890123456/AED'), local); check('\u2026and one that writes the IBAN names this account', exact.body.reading?.account_known === true && exact.body.reading.account_by_last4 === false, exact);
+  const exact = await at(mt(M, 0, 5, [[day(2), 5, 'X']], 'AE000331234567890123456/AED'), local); check('\u2026and one that writes the IBAN names this account', exact.body.reading?.account_known === true && exact.body.reading.account_by_last4 === false, exact);
   /* The bank dates its opening balance on the first day itself. */
-  const a = await file('bank/statement', mt(M, 0, 5, [[day(2), 5, 'X']], 'AE070331234567890123456').toString().replace(/:62F:C\d{6}/, `:62F:C${ym(day(9))}`), { name: 'one.sta', account_id: local, dry_run: false });
-  const bytes = buf(mt(M, 5, 6, [[day(12), 1, 'Y']], 'AE070331234567890123456').toString().replace(/:60F:C\d{6}/, `:60F:C${ym(day(10))}`)); const b = await at(bytes, local);
+  const a = await file('bank/statement', mt(M, 0, 5, [[day(2), 5, 'X']], 'AE000331234567890123456').toString().replace(/:62F:C\d{6}/, `:62F:C${ym(day(9))}`), { name: 'one.sta', account_id: local, dry_run: false });
+  const bytes = buf(mt(M, 5, 6, [[day(12), 1, 'Y']], 'AE000331234567890123456').toString().replace(/:60F:C\d{6}/, `:60F:C${ym(day(10))}`)); const b = await at(bytes, local);
   check('a statement whose opening balance is dated its first day leaves no day out after the one before it', a.body.step === 'done' && a.body.reading.to === day(9) && b.body.reading?.from === day(10), [a.body, b.body]);
   const m = { kind: 'payout', target: 'uber:ecosine:GONE', said_amount: 500, said_on: day(2) }; const other = { target: 'uber:ecosine:U9', amount: 500, on: day(3) };
   check('a withdrawn Uber payout does not hand its match to another of the same amount; Bolt\u2019s day still finds its settlement', payoutMatches([m], [other]).size === 0 && payoutMatches([{ ...m, target: `bolt:ecosine:ledger:${day(2)}` }], [{ ...other, target: 'bolt:ecosine:B9' }]).size === 1);
