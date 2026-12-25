@@ -120,7 +120,7 @@ export async function renderAccidents(root) {
     { label: 'Where', key: 'place', render: (r) => or(r.place, 'not written') },
     { label: 'Driver', key: 'driver', render: (r) => driverHtml(r) },
     { label: 'Police report', key: 'fault', render: report }, { label: 'Claim', key: 'claim_label', render: (r) => esc(r.claim_label) },
-    ...(costs ? [{ label: 'Cost to the company', key: 'company', num: true, sortValue: (r) => r.who_bears?.company ?? null, render: (r) => (r.who_bears?.company != null ? esc(aed(r.who_bears.company)) : none('no repair bill yet')) }] : []),
+    ...(costs ? [{ label: 'Cost to the company', key: 'company', num: true, sortValue: (r) => r.who_bears?.company ?? null, render: (r) => (r.who_bears?.company != null ? esc(aed(r.who_bears.company)) : none(noBill(r))) }] : []),
   ], { sortable: true, sortId: 'acc-all', cards: true, cardLead: 'plate' }), { shown: 12, noun: 'accident', key: 'accidents-all' });
   if (gone.length) a.body.append(mustRead(`${countOf(gone.length, 'accident')} cancelled as a mistake: ${gone.slice(0, 5).map((r) => link(r, `${r.plate}, ${dayStr(r.on_day)}`)).join(', ')}.`, 'dim'));
   pageFoot({ basis: 'Recorded by people, with the photos and the police report. Repair costs come from the garage visits, money received from the cost book.', colophon: ['Accidents', `as of ${dayStr(d.day)}`, 'Dubai time'] }, root);
@@ -176,6 +176,11 @@ export function accidentSays(a, { costs = true } = {}) {
   if (c.owed != null) return `${report} The insurer still owes ${aed(c.owed)}.`;
   return `${report} ${c.asked == null ? 'No amount was asked for yet.' : `${aed(c.asked)} was asked for and nothing is agreed yet.`}`;
 }
+/* Why an accident has no cost of ours. "No repair bill yet" was said of all of
+   them, and for two it is not the reason: a repair somebody else paid straight
+   to the garage, and a car written off, whose bill will never come. */
+const writtenOff = (a) => a.visits.some((v) => v.state === 'written_off') && !a.visits.some((v) => v.open || v.cost != null);
+export const noBill = (a) => (a.paid_by_others != null && a.repair == null ? 'somebody else paid the repair' : writtenOff(a) ? 'written off, so no repair bill' : 'no repair bill yet');
 const STATE = { counts: 'counts', waiting: 'waits for a second person', turned_down: 'turned down', undone: 'undone' };
 const FIELD = { happened_at: 'When', place: 'Where', person_id: 'Driver', no_driver_why: 'Why nobody drove', fault: 'Police report', police_report: 'Report number', what_happened: 'What happened', insurer: 'Insurer', whose: 'Whose insurer', claim_number: 'Claim number', asked: 'Asked', agreed: 'Agreed', refused_on: 'Refused on', refused_why: 'Why it was refused' };
 /** One change in words. An amount and a name travel in fields of their own, so
@@ -216,7 +221,7 @@ export async function renderAccident(root, id, sub) {
     { key: 'report', label: 'Police report', ...(a.fault === 'undecided' ? { na: 'not decided yet' } : { value: say(a) }), sub: a.police_report ? `number ${a.police_report}` : 'no number yet' },
     { key: 'claim', label: 'Claim', value: c ? null : 'None', ...(c ? { value: c.insurer } : {}), sub: a.claim_label },
     costs ? { key: 'owed', label: 'Insurer owes', ...(c?.owed != null ? { value: aed(c.owed), sub: c.received ? `${aed(c.received)} arrived` : 'nothing arrived yet' } : { na: c ? 'no amount agreed yet' : 'no claim made' }) } : null,
-    costs ? { key: 'bears', label: 'Cost to the company', ...(a.who_bears?.company != null ? { value: aed(a.who_bears.company), sub: 'after what came back' } : { na: 'no repair bill yet' }) } : null,
+    costs ? { key: 'bears', label: 'Cost to the company', ...(a.who_bears?.company != null ? { value: aed(a.who_bears.company), sub: 'after what came back' } : { na: noBill(a) }) } : null,
   ].filter(Boolean));
 
   if (a.todo.length) {
@@ -307,10 +312,10 @@ function receivedForm(f, d, { shut, redraw }) {
 function bearsPanel(root, d, redraw) {
   const a = d.accident; const b = a.who_bears; const p = panel('Who bears it', null, 'accident-bears'); root.append(p.panel);
   const day = (kind) => { const m = a.money.filter((x) => x.kind === kind && x.state === 'counts'); return m.length ? `${kind === 'driver' ? 'charged' : 'received'} ${dayStr(m[m.length - 1].on_day)}` : kind === 'driver' ? 'no part of it is his' : 'nothing arrived yet'; };
-  if (!b) p.body.append(note(a.paid_by_others != null ? `${aed(a.paid_by_others)} of repair is paid by somebody else, so it is not a cost of ours.` : 'No repair bill is entered yet, so there is nothing to share out.'));
+  if (!b) p.body.append(note(a.paid_by_others != null ? `${aed(a.paid_by_others)} of repair is paid by somebody else, so it is not a cost of ours.` : writtenOff(a) ? 'The car was written off, so there is no repair bill. What the car was worth is not counted here.' : 'No repair bill is entered yet, so there is nothing to share out.'));
   else {
-    p.body.append(statement([{ label: 'Repair, with VAT', ...(b.repair == null ? { na: 'no bill is entered yet' } : { value: aed(b.repair), note: 'the garage bills the company pays' }) }, { label: 'The insurer', value: aed(-b.insurer), note: day('insurer') },
-      { label: 'The driver, agreed in writing', value: aed(-b.driver), note: day('driver') }, { label: 'Cost to the company', kind: 'total', ...(b.company == null ? { na: 'not known until the repair bill is entered' } : { value: aed(b.company), note: b.company < 0 ? 'more came back than the repair cost' : '' }) }]));
+    p.body.append(statement([{ label: 'Repair, with VAT', ...(b.repair == null ? { na: noBill(a) } : { value: aed(b.repair), note: 'the garage bills the company pays' }) }, { label: 'The insurer', value: aed(-b.insurer), note: day('insurer') },
+      { label: 'The driver, agreed in writing', value: aed(-b.driver), note: day('driver') }, { label: 'Cost to the company', kind: 'total', ...(b.company == null ? { na: writtenOff(a) ? 'not known: what the car was worth is not entered here' : a.paid_by_others != null ? 'no bill of ours to set it against' : 'not known until the repair bill is entered' } : { value: aed(b.company), note: b.company < 0 ? 'more came back than the repair cost' : '' }) }]));
     if (a.paid_by_others != null) p.body.append(mustRead(`${esc(aed(a.paid_by_others))} more was paid straight to the garage by somebody else. It is not a cost of ours, so it is not in the sum.`));
   }
   if (!a.money.length) return;
