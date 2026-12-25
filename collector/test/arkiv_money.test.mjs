@@ -239,7 +239,7 @@ console.log('\n#unit/drivers');
      the gap line out of linesTree() → "what Uber does not itemize" fails. */
 console.log('\n#revenue');
 const REV_HEADS = ['At a glance', 'Every platform, line by line', 'Net Revenue by platform', 'Bookings by platform', 'Bookings and fares by platform',
-  'Uber: from Gross Revenue to the bank', 'Uber: what its weekly driver statements say', 'Platforms whose money is not collected',
+  'Uber: from Gross Revenue to what it paid', 'Uber: what its weekly driver statements say', 'Platforms whose money is not collected',
   'Revenue lines on the platform statement', 'Deductions on the platform statement', 'Uber’s statement, line by line', '† What this page does not know'];
 const revRead = (page) => page.evaluate(() => {
   const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
@@ -279,8 +279,8 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
     && s.values['Tips & Adjustments'] === aed(inc.tips + inc.tolls + inc.refunds)
     && near(cellNum(s.values['Gross Revenue']) + cellNum(s.values['Platform Commission']) + cellNum(s.values['Tips & Adjustments']), inc.net_revenue), JSON.stringify(s.values));
   const placed = (k) => w.platform_places.reduce((a, x) => a + (x[k] || 0), 0);
-  check('settled, cash and still owed are Where the money is\'s', s.values['Settled to the bank'] === aed(placed('settled'))
-    && s.values['Cash collected by drivers'] === aed(placed('cash')) && s.values['Still owed'] === aed(placed('owed')), JSON.stringify(s.values));
+  check('settled, cash and still owed are Where the money is\'s', s.values['Settlements for these trips'] === aed(placed('settled'))
+    && s.values['Cash fares'] === aed(placed('cash')) && s.values['Still owed'] === aed(placed('owed')), JSON.stringify(s.values));
   const own = w.places.find((x) => x.key === 'owed_platforms').value + w.places.find((x) => x.key === 'owed_hotels').value;
   check('…and still owed is the two owed places of that page together', near(placed('owed'), own), `${placed('owed')} ${own}`);
   check('one row a platform; every money cell is its answer\'s', r.main.rows.length === inc.by_platform.length && inc.by_platform.every((b) => {
@@ -302,7 +302,7 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
   const v = (l, of = r.uber) => cellNum(of.find((x) => x.label === l)?.value);
   check('Uber: gross − commission + tips + refunds = Net Revenue; less cash, unpaid and the named difference = settled',
     near(v('Gross Revenue') + v('Less Platform Commission') + v('Plus Tips') + v('Plus Refunds & Adjustments'), v('Net Revenue'))
-    && near(v('Net Revenue') + v('Less cash collected by drivers') + v('Less not paid out yet') + (v('Difference from Uber’s daily statement') || 0), v('Settled to the bank')), JSON.stringify(r.uber));
+    && near(v('Net Revenue') + v('Less cash fares') + v('Less not paid out yet') + (v('Difference from Uber’s daily statement') || 0), v('Settlements for these trips')), JSON.stringify(r.uber));
   check('…the commission in its two parts, and the difference with the reason Where the money is gives it',
     near(v('Uber’s service fee') + v('VAT on commission'), v('Less Platform Commission'))
     && r.uber.find((x) => /^Difference/.test(x.label))?.note === w.places.find((x) => x.key === 'unexplained').reasons.find((x) => x.key === 'uber_statement').why, JSON.stringify(r.uber));
@@ -360,7 +360,7 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
   const s = await shape(page);
   check('without Where the money is: Net Revenue stands, settled, cash and owed say they are not shown to the role',
     s.values['Net Revenue'] === aed(incOf(answer).net_revenue)
-    && ['Settled to the bank', 'Cash collected by drivers', 'Still owed'].every((l) => /not shown to your role/.test(`${s.values[l]} ${s.subs[l]}`)), JSON.stringify([s.values, s.subs]));
+    && ['Settlements for these trips', 'Cash fares', 'Still owed'].every((l) => /not shown to your role/.test(`${s.values[l]} ${s.subs[l]}`)), JSON.stringify([s.values, s.subs]));
   await ctx.close();
 }
 {

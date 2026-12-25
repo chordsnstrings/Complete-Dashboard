@@ -1314,6 +1314,18 @@ export const plural = (n, one, many) => (Math.abs(Number(n)) === 1
   : (many ?? IRREGULAR[one] ?? `${one}s`));
 export const countOf = (n, one, many) => `${fmt(n)} ${plural(n, one, many)}`;
 
+/* A driver's name in one style. The platforms file the same people in capitals,
+   in small letters and in title case: of the 109 names on "Who is holding cash"
+   for the 30 days to 24 Dec 2026, 13 were in capitals and one in small letters.
+   Only a name that is all one case is changed; a mixed one is somebody's own
+   spelling and is left as filed. The rule of api/public_api_routes.js
+   displayName(), which this page's readers already see on the public board. */
+export const nameCase = (s) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  if (!t || (t !== t.toUpperCase() && t !== t.toLowerCase())) return t;
+  return t.toLowerCase().replace(/(^|[\s'’.-])\p{L}/gu, (m) => m.toUpperCase());
+};
+
 /* A tracker fix, and the two columns that only make sense together.
    ─────────────────────────────────────────────────────────────────────────
    bin/render-audit.mjs: "Speed is empty in 33 of 40 rows" on a vehicle's

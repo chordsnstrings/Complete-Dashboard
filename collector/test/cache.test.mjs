@@ -592,6 +592,43 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
   s3.close();
 }
 
+/* THE INCOME STATEMENT is keyed on the cost book too (docs/MASTER-PLAN.md
+   Stage 3): the person who saves the month's pay opens it next, and an answer
+   kept from before the save would still say the pay is missing. And nothing
+   under /api/costs/ is ever kept.
+   REVERSION (run 2026-12-25): the income-statement taken out of SALTED - each
+   of the eight changes below fails, answered 'hit' from before it; '/api/costs/'
+   taken off NEVER - the last check fails. */
+{
+  let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/costs/missing'], (_q, res) => { n += 1; res.json({ n }); });
+  const s4 = app4.listen(0); c4.setPort(s4.address().port);
+  const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
+  const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
+  const i1 = await get4(I); const i2 = await get4(I);
+  check('the Income Statement is cached', i1.cache === 'miss' && i2.cache === 'hit' && i2.body.n === i1.body.n, JSON.stringify([i1, i2]));
+  const entry = `INSERT INTO cost_entry (category, belongs_to, fleet_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, people, description, needs_second, second_why, entered_by)
+    VALUES ('payroll_total', 'fleet', 'egari', '2026-11-30', '2026-11-01', '2026-11-30', '2026-11-01', '2026-11-30', 100, 0, 100, 2, 'Driver pay', true, 'always', 'haseeb')`;
+  const changes = [
+    ['a cost entered', `WITH e AS (${entry} RETURNING id) INSERT INTO cost_share (entry_id, fleet_id, bearer, amount) SELECT id, 'egari', 'company', 100 FROM e`],
+    ['a cost approved', `UPDATE cost_entry SET approved_by = 'ahsan', approved_at = now()`],
+    ['a gap set aside', `INSERT INTO expected_exception (category, month, why, set_by) VALUES ('office_rent', '2026-11-01', 'Paid by the landlord', 'ahsan')`],
+    ['a gap put back', `UPDATE expected_exception SET undone_at = now(), undone_by = 'ahsan', undone_why = 'It was not'`],
+    ['a month closed', `INSERT INTO period_lock_event (month, action, by_whom, set_aside) VALUES ('2026-11-01', 'closed', 'hossam', 0)`],
+    ['a setting changed', `INSERT INTO cost_setting (key, value, effective_from, set_by, why) VALUES ('salik_accounts', 2, '2026-11-01', 'hossam', 'Two accounts')`],
+    ['a Salik statement loaded', `INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
+      VALUES ('salik', 'egari', 'T-1', '2026-11-01', '2026-11-30', 'test.csv', repeat('a', 64), '\\x00', '{}', 4, 4, 1, 1, 0, 'ok', 'haseeb')`],
+    ['a Salik statement taken out', `UPDATE statement_import SET status = 'withdrawn', ended_by = 'haseeb', ended_at = now(), why = 'Wrong file'`],
+  ];
+  for (const [what, sql] of changes) {
+    const was = (await get4(I)).body.n; await db.query(sql); const r = await get4(I);
+    check(`${what} is on the statement on the very next read`, r.cache === 'miss' && r.body.n > was, `${was} -> ${JSON.stringify(r)}`);
+  }
+  const m1 = await get4('/api/costs/missing'); const m2 = await get4('/api/costs/missing');
+  check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));
+  s4.close();
+}
+
 const app2 = express();
 app2.use('/api', responseCache({ pool, enabled: false }));
 let n2 = 0;

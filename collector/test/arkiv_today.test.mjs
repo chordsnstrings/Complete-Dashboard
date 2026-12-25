@@ -176,7 +176,7 @@ console.log('\n#playbook');
   const s = await shape(page);
   const d = answer('/api/playbook');
   check('the page leads with what is earned and not in hand, then the list, then how it was worked out',
-    JSON.stringify(s.heads) === JSON.stringify(['Earned, not yet in the bank', 'What to do', 'Estimate the upside', 'Car utilisation, last 31 days',
+    JSON.stringify(s.heads) === JSON.stringify(['Earned, not yet received', 'What to do', 'Estimate the upside', 'Car utilisation, last 31 days',
       'Documents to renew', 'How each action was worked out', 'What is not known, and why']), JSON.stringify(s.heads));
   const rows = await cells(page, 'pb-list');
   check('every action the server filed is on the list, once', rows.length === d.actions.length, `${rows.length} ${d.actions.length}`);

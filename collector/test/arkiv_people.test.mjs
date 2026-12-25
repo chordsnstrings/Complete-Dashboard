@@ -300,7 +300,7 @@ if (want('driver-earnings')) {
      tile is the Tip rate, so no label repeats on the page. */
   const ROW1 = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue'];
   const ROW2 = ['Trips', 'Average fare', 'Tip rate', 'Revenue per km'];
-  const ROW3 = ['Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
+  const ROW3 = ['Settled by platforms', 'Cash collected by the driver', 'Not paid yet by platforms', 'Where it is now'];
   const rows = (page) => page.evaluate(() => {
     const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
     return { heads: [...document.querySelectorAll('#view h4.earn-row')].map(t),

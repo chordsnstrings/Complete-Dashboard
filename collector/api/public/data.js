@@ -571,11 +571,15 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* #advances is the same argument as #deposits: an exposure figure is a
      POSITION against a person, and the form beside the list writes against a
      person regardless of any chip above it. */
-  'advances',
+  'advances', 'advance',
+  /* #hotel-payment records one payment and shows the balance as of today. */
+  'hotel-payment',
   /* #salary is a month, chosen on the page itself. */
   'salary',
   /* #opening states a POSITION as of a date on the page itself. */
   'opening',
+  /* The cost forms and What is missing choose their own month on the page. */
+  'monthly-totals', 'salik-statement', 'record-cost', 'missing',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A

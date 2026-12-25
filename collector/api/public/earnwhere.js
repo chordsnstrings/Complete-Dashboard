@@ -57,7 +57,7 @@ export function drawWhereMoneyWent(host, b) {
       /* A whole week with no payout says none was FILED, and a week whose pay
          Uber reported as one 7-day figure says so beside it (CAL-M7): "none
          dated here" is the cut week's answer, and was printed for both. */
-      { label: 'Paid to the bank', key: 'paid', num: true, render: (w) => (w.paid == null
+      { label: 'Settled', key: 'paid', num: true, render: (w) => (w.paid == null
         ? `<span class="ent-off">${w.whole ? 'none filed' : 'none dated here'}</span>`
         : esc(money(w.paid)) + (w.paid_basis === 'weekly' ? ' <small class="dim">one 7-day report</small>' : '')) },
       { label: 'Left over', key: 'residual', num: true, render: (w) => (w.residual == null ? '\u2014' : esc(money(w.residual))) },
@@ -81,7 +81,7 @@ export function drawWhereMoneyWent(host, b) {
       ? 'No Uber statement and no Uber payout is filed for the days in this window.'
       : `In all: ${grossLine}the driver\u2019s net ${u.net == null ? 'is not filed' : esc(money(u.net))}; `
         + `${u.cash == null ? 'no cash figure is filed' : `${esc(money(u.cash))} was kept in cash`} `
-        + `and ${u.paid == null ? 'no Uber payout is filed for the days in this window' : `Uber paid ${esc(money(u.paid))} into the bank for the days in this window`}. `
+        + `and ${u.paid == null ? 'no Uber payout is filed for the days in this window' : `Uber paid ${esc(money(u.paid))} for the days in this window`}. `
         /* True of every whole week, whichever way its Left over goes
            (SIB2): tips, Salik and adjustments only ever ADD to a payout, so
            they are named for the weeks Uber paid more, and a week it paid

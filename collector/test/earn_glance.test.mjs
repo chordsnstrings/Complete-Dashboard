@@ -76,8 +76,8 @@ console.log('\n1 · the rows add up, on the route\u2019s own arithmetic');
     && /owed by hotels/.test(G.check), G.check);
   check('…every figure in it marked as a figure, so the Arkiv prose fold keeps it on the face',
     (G.check.match(/<b class="num">/g) || []).length >= 4);
-  const bank = num(tile(G.reached, 'Paid to the bank by platforms').value);
-  check('Paid to the bank by platforms is Uber\u2019s and Bolt\u2019s transfers only, not the card machine',
+  const bank = num(tile(G.reached, 'Settled by platforms').value);
+  check('Settled by platforms is Uber\u2019s and Bolt\u2019s transfers only, not the card machine',
     Math.abs(bank - (S.places.bank.parts.uber + S.places.bank.parts.bolt)) < 0.005 && bank < S.places.bank.value, j([bank, S.places.bank]));
   check('Cash collected by the driver is what they collected, before card and hand-ins',
     tile(G.reached, 'Cash collected by the driver').value === money(S.places.driver.collected));
@@ -101,7 +101,7 @@ console.log('\n2 · Earned takes every platform\u2019s fee off (D6)');
 
 console.log('\n3 · absent, with the true reason, never nought');
 const MONEY = ['Gross Revenue', 'Platform Commission', 'Tips', 'Tolls (Salik)', 'Net Revenue',
-  'Paid to the bank by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'];
+  'Settled by platforms', 'Cash collected by the driver', 'Not paid yet by platforms'];
 const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l) || {}).value === '\u2014');
 {
   /* REVERSION: drop the person_id test at the top of statementState and the
@@ -174,7 +174,7 @@ const allAbsent = (G) => MONEY.every((l) => (tile([...G.earned, ...G.reached], l
     && tile(G.reached, 'Not paid yet by platforms').value === '\u2014', j(G.earned.map((t) => t.value)));
   check('…riders paid names the Uber statement\u2019s own fare line', /reports AED 1,200\.00 of fares over 1 period/.test(tile(G.earned, 'Gross Revenue').sub), tile(G.earned, 'Gross Revenue').sub);
   check('…while the tips and the transfers, measured, stand', tile(G.earned, 'Tips').value === 'AED 30.00'
-    && tile(G.reached, 'Paid to the bank by platforms').value === money(S.places.bank.parts.uber) && G.check === null);
+    && tile(G.reached, 'Settled by platforms').value === money(S.places.bank.parts.uber) && G.check === null);
 }
 {
   /* A COMMISSION NOT MEASURED: the route nulls Bolt's fee and Earned. */

@@ -57,7 +57,7 @@ console.log('\nthe page under Arkiv');
     /19,341\.58/.test(cost) && /including VAT/.test(cost) && /AED 921\.03 VAT, paid to the government/.test(cost), cost.slice(0, 500));
   check('driver pay and Salik paid are absent with their reasons', /no salary has ever been recorded/.test(cost) && /not recorded in FleetMirror/.test(cost));
   check('Gross Profit is absent with the true reason — never Net Revenue passed off as it',
-    /Gross Profit/.test(cost) && /driver pay, the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
+    /Gross Profit/.test(cost) && /driver pay and the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
   check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue after charging cost/.test(cost));
   /* REVERSION: put "Earned" back on the hero and this fails. */
   const retired = RETIRED.filter((l) => new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(txt));
@@ -84,6 +84,10 @@ console.log('\nthe classic skin, and a phone');
   await pp.waitForSelector('[data-panel="income-statement"]', { timeout: 20000 });
   const over = await pp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check('390 px: the page does not scroll sideways (the tables scroll in their box)', over <= 1, String(over));
+  /* REVERSION (2026-12-25): the three-column table put back in income.js fails
+     this at 96 px: a reason of 30 words ran down a column two words wide. */
+  const thin = await pp.$$eval('[data-panel="income-cost"] tr td:last-child', (t) => Math.min(...t.filter((x) => x.innerText.trim().length > 40).map((x) => x.getBoundingClientRect().width)));
+  check('390 px: the reason under a cost has the width of the page, not of a column', thin > 250, String(thin));
   await ph.close();
 }
 

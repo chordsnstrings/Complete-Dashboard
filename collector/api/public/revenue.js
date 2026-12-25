@@ -152,9 +152,9 @@ function band(host, d, inc, S, live) {
     S.adjustments == null ? { label: T.TIPS_ADJUSTMENTS, value: null, na: 'no platform states tips, tolls or refunds for these dates', who: false, key: 'rev-adjustments' }
       : { label: T.TIPS_ADJUSTMENTS, value: aed(S.adjustments), who: false, key: 'rev-adjustments',
         sub: `${T.TIPS} ${aed(S.tips)} · ${T.TOLLS} ${aed(S.tolls)} · ${T.REFUNDS} ${aed(S.refunds)}` },
-    place(T.SETTLED, 'rev-settled', S.settled, S.unsettled.length
+    place(T.SETTLEMENTS_FOR_TRIPS, 'rev-settled', S.settled, S.unsettled.length
       ? `for the trips of these dates; no payment record from ${andList(S.unsettled.map((r) => sourceLabel(r.platform)))}` : 'for the trips of these dates'),
-    place(T.CASH_COLLECTED, 'rev-cash', S.cash, 'fares riders paid in cash; Cash with drivers lists who holds it'),
+    place(T.CASH_FARES, 'rev-cash', S.cash, 'fares riders paid in cash; Cash with drivers lists who holds it'),
     place(T.STILL_OWED, 'rev-owed', S.owed, S.unowed.length ? `not known for ${andList(S.unowed.map((r) => sourceLabel(r.platform)))}`
       : 'by the platforms and the hotels, for these dates'),
     /* Bookings with NO money are one thing and bookings whose statement
@@ -298,7 +298,7 @@ function bookingsTable(host, d, live, rows, S) {
 /* ── Uber: the same money, step by step ────────────────────────────────── */
 function uberPanels(host, d, inc, where, u, f) {
   const g = el('div', 'grid g2'); host.append(g);
-  const a = panel(`Uber: from ${T.GROSS_REVENUE} to the bank`, null, 'rev-six');
+  const a = panel(`Uber: from ${T.GROSS_REVENUE} to what it paid`, null, 'rev-six');
   const b = panel('Uber: what its weekly driver statements say', null, 'rev-uber-weekly');
   g.append(a.panel, b.panel);
   if (u.net == null) empty(a.body, `Not measured: ${u.why || 'no Uber trip in these dates carries a fare'}.`);
@@ -313,11 +313,11 @@ function uberPanels(host, d, inc, where, u, f) {
       { label: `Plus ${T.REFUNDS}`, value: aed(u.refunds), note: u.tolls_why ? 'Salik and toll refunds are inside it; Uber’s daily statement does not separate them' : '' },
       { kind: 'sub', label: T.NET_REVENUE, value: aed(u.net) },
       ...(w ? [
-        { label: `Less ${T.CASH_COLLECTED.toLowerCase()}`, value: aed(-w.cash) },
+        { label: `Less ${T.CASH_FARES.toLowerCase()}`, value: aed(-w.cash) },
         { label: 'Less not paid out yet', value: aed(-w.owed), note: 'Uber pays each Monday for the week before' },
         ...(Math.abs(w.other) >= 0.01 ? [{ label: 'Difference from Uber’s daily statement', value: aed(-w.other), note: why ? why.why : 'Uber’s trips and Uber’s daily statement do not agree to this amount' }] : []),
-        { kind: 'total', label: T.SETTLED, value: aed(w.settled), note: 'Uber’s transfers for these days' },
-      ] : [{ kind: 'total', label: T.SETTLED, na: sums([u], inc, where).placed_why || 'not measured for these dates' }]),
+        { kind: 'total', label: T.SETTLEMENTS_FOR_TRIPS, value: aed(w.settled), note: 'Uber’s transfers for these days' },
+      ] : [{ kind: 'total', label: T.SETTLEMENTS_FOR_TRIPS, na: sums([u], inc, where).placed_why || 'not measured for these dates' }]),
     ]));
   }
   weeklyStatement(b.body, d, u, f);
@@ -350,7 +350,7 @@ function weeklyStatement(body, d, u, f) {
     filedNet != null ? { kind: 'sub', label: 'Net on the statements', value: aed(filedNet) } : null,
     f.statement_tips != null ? { label: `Plus ${T.TIPS}`, value: aed(f.statement_tips) } : null,
     f.statement_salik != null ? { label: 'Plus Salik and toll refunds', value: aed(f.statement_salik) } : null,
-    f.statement_cash != null ? { label: `Less ${T.CASH_COLLECTED.toLowerCase()}`, value: aed(-n(f.statement_cash)) } : null,
+    f.statement_cash != null ? { label: `Less ${T.CASH_FARES.toLowerCase()}`, value: aed(-n(f.statement_cash)) } : null,
     expected != null ? { kind: 'sub', label: 'Payment the statements lead to', value: aed(expected) } : null,
     f.payouts != null ? { label: 'Uber’s driver reports say it paid', value: aed(f.payouts),
       note: `${f.payout_drivers != null ? `${countOf(f.payout_drivers, 'driver')}, ` : ''}${fmt(f.payout_days || 0)} of ${countOf(d.window_days, 'day')}` } : null,

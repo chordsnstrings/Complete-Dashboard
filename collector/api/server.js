@@ -147,6 +147,7 @@ import { netSplitRoutes } from './net_split_routes.js';
 import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
+import { costRoutes } from './cost_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -7822,6 +7823,9 @@ whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });
 /* Net Revenue per driver and per car: the fleet's figure above, split. */
 netSplitRoutes(app, { q, wrap, range, F, W });
 garageRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* The cost book, the monthly totals, the Salik statement, what is missing and
+   the closed months (api/cost_routes.js). */
+costRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

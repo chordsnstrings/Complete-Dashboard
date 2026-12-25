@@ -111,7 +111,7 @@ function draw(root, d, where) {
   /* ── the statement of the page ───────────────────────────────────────── */
   const band = el('section', 'cband');
   const vHost = el('div'), sHost = el('div', 'pb-stmt');
-  band.append(secHead('00', 'Earned, not yet in the bank', winNote), vHost, sHost);
+  band.append(secHead('00', 'Earned, not yet received', winNote), vHost, sHost);
   root.append(band);
   const LINES = [
     ['drivers', T.CASH_DRIVERS, cash
@@ -129,7 +129,7 @@ function draw(root, d, where) {
       ...LINES.map(([k, label, note]) => (places[k]?.value == null
         ? { label, na: places[k]?.absent_reason || 'not measured' }
         : { label, value: `${pre(places[k])}${money(places[k].value)}`, note })),
-      total == null ? null : { label: 'Earned, not yet in the bank', kind: 'total', value: money(total),
+      total == null ? null : { label: 'Earned, not yet received', kind: 'total', value: money(total),
         note: known.length === LINES.length ? 'the four lines added' : `the ${known.length} lines that are measured` },
     ]));
     sHost.append(el('p', 'cap', `The same figures as <a class="lnk" href="${href('where')}">Where the money is</a>, over the same dates.`));
@@ -144,7 +144,7 @@ function draw(root, d, where) {
       ? `${countOf(n, 'action')}. The most valuable this week: collect ${owedLine.join(' and ')}`
       : `${countOf(n, 'action')}. First: ${first.title}`,
     figure: total != null ? money(total) : fmt(n),
-    unit: total != null ? 'earned, not yet in the bank' : 'actions',
+    unit: total != null ? 'earned, not yet received' : 'actions',
     tone: null,
     sub: soon && soon < n ? `${fmt(soon)} of the ${fmt(n)} are due this week.` : null,
   });

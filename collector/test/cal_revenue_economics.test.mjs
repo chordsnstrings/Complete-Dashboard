@@ -293,9 +293,15 @@ const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url)
 check('REV1: the overview prints the Income Statement\u2019s own lines', /rev\.body\.append\(statement\(revenueLines\(inc\)\)\)/.test(ovSrc));
 check('REV1: \u2026and never reads the mixed-basis total, under any name', !/accounted|Net earnings/.test(ovSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('REV1: \u2026Net Revenue not measured carries the statement\u2019s own reason', /amt\(inc\?\.net_revenue, inc\?\.net_revenue_absent_reason\)/.test(ovSrc));
-const fin = live('app.js', 'financeTiles')({ k: { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 } });
-const avg = (fin.find((t) => t.label === 'Average fare') || {}).sub || '';
-check('R10: the Average fare caption says priced BOOKINGS and how many are fees',
+/* The caption moved to finance.js tiersPanel (2026-12-25). It is read by
+   running the panel function: the first kpiRow it draws carries the tile. */
+let tiles10 = [];
+const panel10 = { body: { innerHTML: '', append() {} } };
+Object.assign(stubs, { kpiRow: (t) => { tiles10 = t; return {}; }, productName: (r) => r.label, T: { GROSS_REVENUE: 'Gross Revenue', REVENUE_PER_TRIP: 'Revenue per Trip', REVENUE_PER_KM: 'Revenue per km' },
+  tableFrom: () => ({}), el: () => ({ append() {} }), foldRows: () => {} });
+live('finance.js', 'tiersPanel')(panel10, [{ label: 'uber: UberX', n: 10, priced_n: 10, revenue: 640.3 }], [], { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 });
+const avg = (tiles10.find((t) => t.label === 'Revenue per Trip') || {}).sub || '';
+check('R10: the Revenue per Trip caption says priced BOOKINGS and how many are fees',
   /25181 priced bookings/.test(avg) && /576 of them a cancellation/.test(avg) && !/trips/.test(avg), avg);
 const K10 = await get(`/api/kpis?${NOV}`);
 check('R10: /api/kpis counts the priced bookings that did not complete', K10.priced_fee_bookings === 1,

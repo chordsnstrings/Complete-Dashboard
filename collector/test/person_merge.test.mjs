@@ -101,6 +101,13 @@ check('with both people still there afterwards',
    2026-11-03): a refusal must reach the survivor, or the next run links that
    customer to them automatically. */
 await q(`INSERT INTO charging_link (yc_user_id, person_id, tier, decided_by) VALUES ('yc-merge', 2, 'refused', 'ahsan')`);
+/* A cost put against the dropped person, and a part of a cost they bear
+   (sql/schema_v157.sql): both are foreign keys.
+   REVERSION (run 2026-12-25): the two UPDATEs out of person_merge_routes.js →
+   the merge itself fails on the foreign key, and nearly everything below. */
+await q(`WITH e AS (INSERT INTO cost_entry (category, belongs_to, fleet_id, person_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, description, needs_second, second_why, entered_by)
+           VALUES ('training','person','ecosine',2,'2026-09-10','2026-09-10','2026-09-10','2026-09-10','2026-09-10',10,0,10,'made up',false,'test','ahsan') RETURNING id)
+         INSERT INTO cost_share (entry_id, fleet_id, bearer, amount, person_id, reason) SELECT id, 'ecosine', 'driver', 10, 2, 'test' FROM e`);
 const done = await post({ keep: 1, drop: 2, by: 'ahsan',
   why: 'same phone and the same car on 119 days', dry_run: false });
 const pd = await q(`SELECT person_id::text AS p, tier FROM charging_link WHERE yc_user_id = 'yc-merge'`);
@@ -108,6 +115,8 @@ check('a PowerDrive decision about the dropped person moves to the survivor insi
   pd.length === 1 && pd[0].p === '1' && pd[0].tier === 'refused', JSON.stringify(pd));
 /* REVERSION (run 2026-11-03): followPersonFold not called by the merge ->
    this check fails (the refusal left on person 2, who is gone). */
+check('a cost against the dropped person, and their part of it, move to the survivor',
+  (await q(`SELECT e.person_id::int AS a, s.person_id::int AS b FROM cost_entry e JOIN cost_share s ON s.entry_id = e.id`)).every((r) => r.a === 1 && r.b === 1));
 check('the merge reports what it moved', done.body.moved_entries === 2
   && done.body.moved_amount === 300, JSON.stringify(done.body).slice(0, 200));
 

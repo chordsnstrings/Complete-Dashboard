@@ -282,7 +282,7 @@ console.log('\nthe response states the measured difference, and retires the 7.1%
   check('reconcile’s note gives 217.57 and 0.20%',
     /217\.57/.test(wide.note) && /0\.20%/.test(wide.note), wide.note);
   check('…and says which way delta points, so a sign is not guessed at',
-    /wire MINUS our figure/i.test(wide.note), wide.note);
+    /settlement MINUS the payout report/i.test(wide.note), wide.note);
   const reg = (await m.get('/api/finance/payouts?from=2026-09-01&to=2026-09-30')).body;
   check('the register’s note names the right wire, the right week and the right difference',
     /111,179\.66/.test(reg.note) && /110,962\.09/.test(reg.note)
@@ -296,8 +296,8 @@ console.log('\nthe response states the measured difference, and retires the 7.1%
   const uber = reg.coverage.find((c) => c.platform === 'uber');
   check('the cadence no longer claims the wire equals the opening balance to the fils',
     !/to the fils/i.test(uber.cadence), uber.cadence);
-  check('…and gives the three measured Mondays instead',
-    /18\.68/.test(uber.cadence) && /100\.26/.test(uber.cadence), uber.cadence);
+  check('…and the reconciliation’s note gives the three measured Mondays instead',
+    /18\.68/.test(wide.note) && /100\.26/.test(wide.note), wide.note);
 }
 
 /* ══ 5. unchecked: the days nobody has asked about ════════════════════════

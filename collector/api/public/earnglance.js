@@ -17,7 +17,7 @@
    assembleDriver), the very answer the Money tab draws, laid out as
 
        Riders paid − platform fees + tips, tolls and adjustments = Earned
-       paid to the bank by platforms + cash collected by the driver
+       settled by platforms + cash collected by the driver
          + not paid yet by platforms (+ the hotel's lines, + unexplained) = Earned
 
    and the second line is printed as a check, with its figures, so a reader
@@ -122,7 +122,7 @@ export function earnGlance(S, prof, ctx = {}) {
   const { k = {}, worked = false, bookingsN = 0, labelledTrips = 0, moneyHref = null } = ctx;
   const st = statementState(S, prof, ctx);
   const link = { label: 'Where it is now', value: 'Money tab \u2192', to: moneyHref, who: false, key: 'earn-where-now',
-    sub: 'in the bank, with the office, still with the driver or still owed \u2014 and every entry that made it so' };
+    sub: 'settled, with the office, still with the driver or still owed \u2014 and every entry that made it so' };
   if (!st.ok) {
     const na = (label, key, why = st.short) => ({ label, key, value: '\u2014', sub: why });
     /* The fare line a platform's own statement files is a fact this tab has
@@ -132,7 +132,7 @@ export function earnGlance(S, prof, ctx = {}) {
       state: st,
       earned: [na(T.GROSS_REVENUE, 'earn-riders', statementFares(k) ? `${st.short} \u2014 ${statementFares(k)}` : st.short), na(T.PLATFORM_COMMISSION, 'earn-fees'),
         na(T.TIPS, 'earn-tips'), na(T.TOLLS, 'earn-tolls'), { ...na(T.NET_REVENUE, 'earn-earned', st.why), hero: true }],
-      reached: [na('Paid to the bank by platforms', 'earn-bank'), na('Cash collected by the driver', 'earn-cash'),
+      reached: [na('Settled by platforms', 'earn-bank'), na('Cash collected by the driver', 'earn-cash'),
         na('Not paid yet by platforms', 'earn-owed'), link],
       check: null,
     };
@@ -225,7 +225,7 @@ export function earnGlance(S, prof, ctx = {}) {
           + 'so whether any of it was cash is not something anybody measured'
           : null;
   const reached = [
-    { label: 'Paid to the bank by platforms', key: 'earn-bank', value: money(bank),
+    { label: 'Settled by platforms', key: 'earn-bank', value: money(bank),
       sub: nonZero(bank)
         ? [nonZero(bankParts.uber) ? `Uber ${money(bankParts.uber)}, their share of the fleet\u2019s Monday transfers` : null,
           nonZero(bankParts.bolt) ? `Bolt ${money(bankParts.bolt)}` : null].filter(Boolean).join(' \u00b7 ')
@@ -275,7 +275,7 @@ export function earnGlance(S, prof, ctx = {}) {
       [P.owed_hotels?.value, 'owed by hotels'],
       [P.unexplained.value, 'unexplained'],
     ].filter(([v]) => nonZero(v));
-    check = `Check: paid to the bank by platforms ${b(bank)} + cash collected by the driver ${b(collected)}`
+    check = `Check: settled by platforms ${b(bank)} + cash collected by the driver ${b(collected)}`
       + ` + not paid yet ${b(owed)}${extra.map(([v, l]) => ` + ${esc(l)} ${b(v)}`).join('')}`
       + ` = ${b(S.earned)} ${T.NET_REVENUE}.`
       + (nonZero(P.unexplained.value) ? ' The Money tab itemises what is unexplained.' : '');

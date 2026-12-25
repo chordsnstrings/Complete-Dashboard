@@ -231,9 +231,15 @@ export const APPLIES_WHY = {
   'garage-visit': 'it is one visit',
   'car-health': 'it is what each Tesla last reported of itself',
   deposits: 'a cash position is a position against a person, not a window or a channel',
-  advances: 'an exposure is a position against a person, not a window',
+  advances: 'what a driver owes is as of today, not over a window',
+  advance: 'it records one entry for one driver',
+  'hotel-payment': 'it records one payment, and what is owed is as of today',
   salary: 'the month is chosen on the page itself, and the pay book takes no platform or fleet',
   opening: 'the position is stated as of a date chosen on the page',
+  'monthly-totals': 'the month is chosen on the page, and it shows both fleets side by side',
+  'salik-statement': 'a statement says its own days and its own fleet',
+  'record-cost': 'a cost says its own day, and the month listed is chosen on the page',
+  missing: 'the month is chosen on the page, and a month closes for both fleets together',
   'import-sheet': 'it is a file and a review queue',
   policy: 'each figure is in force from its own date, not over a window',
   forecast: 'it uses whole months since the last sharp change',
@@ -259,13 +265,13 @@ export const APPLIES_WHY = {
   'low-performers': 'it carries its own period, hotel drivers and fleet, chosen on the page',
   watchlist: 'it follows a saved list over its own two spans, chosen on the page',
   performer: 'it is a fixed Monday-to-Sunday week, chosen on the page',
-  payouts: 'it is the register of every transfer that ever reached the bank',
+  payouts: 'it leads with the last 30 days and lists every settlement on record',
   /* NO_PLATFORM_FLEET: the platform and the fleet */
   driver: 'it answers for this person on every channel',
   vehicle: 'it answers for this car on every channel',
   property: 'it answers for this property on every channel',
   coverage: 'what it reads is not split by channel or fleet yet',
-  charging: 'an advance is recorded against a person, not a channel',
+  charging: 'a charging session belongs to a car and a wallet, not to a booking platform',
 };
 
 export function appliesSentence(view = state.view) {

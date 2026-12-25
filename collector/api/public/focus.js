@@ -117,8 +117,12 @@ export function decide(b, view, foot) {
      card of a pair somebody is asked to judge (.sp-pair, #same-person), with
      what their answer did (.sp-said): the sentences there ARE the evidence.
      The merge HR's list contradicts stood folded behind "1 note" in a panel
-     that looked empty, on the day it was the only pair to settle (2026-12-25). */
-  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, [role="alert"]')) return 'keep';
+     that looked empty, on the day it was the only pair to settle (2026-12-25);
+     and the answer to a button a person just pressed (.depverdict). Check the
+     month on Monthly payroll folded "2 of 2 rows would be recorded, totalling
+     AED 7,700.00. Nothing has been written": the page looked as if nothing
+     had happened (2026-12-25, test/ledger_ui.test.mjs). */
+  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';

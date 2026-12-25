@@ -91,8 +91,11 @@ check('the note it prints names both numbers, so "no day for this vehicle" and '
 
 console.log('\nbinding caps: the aggregating consumers');
 
-check('componentTree sums roots only, and says the children are inside them',
-  /is not added again/.test(app));
+/* componentTree left app.js on 2026-12-25. The rule it held (a line and the
+   parts inside it are never added together) is held on finlines.js uberLines
+   with real lines, in test/finance_lines.test.mjs. */
+check('the fleet’s Uber lines are summed by one tree, from the top lines only',
+  /tree\.total/.test(readFileSync('api/public/finlines.js', 'utf8')));
 check('the concentration sentence is computed over every plate, not the visible '
   + 'slice — which is why its input must not be capped',
   /computed over ALL vehicles/.test(app));

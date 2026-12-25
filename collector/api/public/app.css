@@ -3386,6 +3386,8 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
     clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
   }
   .tcards tbody{display:block}
+  .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
+  .tcards .tsbox .tscroll table tfoot td:not(.cardlead){border-top:0}
   .tcards tbody tr{
     display:block;margin:0 0 10px;padding:11px 13px 9px;
     background:var(--surface);border:1px solid var(--rule);
@@ -3586,8 +3588,15 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 /* Charging by car, day by day (api/public/charging.js drawCarDays, CCD):
    one narrow column a day, so the count and its low-battery mark sit tight. */
 .cd-n{white-space:nowrap}
-.cd-low{color:var(--bad, #b3261e);font-weight:700;margin-left:1px}
+.cd-low{color:var(--ink);font-weight:700;margin-left:1px}
 .cd-head{margin:18px 0 6px;font-size:var(--t6)}
+/* The grid fits the page: thirty days at the ordinary cell padding ran 200px
+   past a 1500px screen, and the last four days were off the edge (the UI
+   audit, 2026-12-24). The day stands over its letter, two lines a head. */
+.cd-grid table th,.cd-grid table td{padding-left:3px;padding-right:3px}
+.cd-grid table th{white-space:normal;vertical-align:bottom}
+.cd-grid table th:nth-child(2){min-width:74px}
+.cd-grid table td:first-child,.cd-grid table th:first-child{padding-left:0;padding-right:8px;white-space:nowrap}
 
 /* Driver category (drivercategory.js, FIX-STATUS DCT): the set form, the flag
    row. Both skins read these. */
@@ -3786,3 +3795,13 @@ a.btn{text-decoration:none;display:inline-block}
   .tcards tr.g-formrow>td{display:block;padding:0}
   .tcards .g-acts{justify-content:flex-end}
 }
+
+/* THE COST FORMS (cost_ui.js): what the check said, above the save button. */
+.c-check:empty{display:none}
+.c-check{display:flex;flex-direction:column;gap:8px;max-width:620px}
+.c-head{margin:10px 0 0;font-size:var(--t6);font-weight:600}
+.c-checks{margin:0;padding:0;list-style:none;font-size:var(--t5);line-height:1.5}
+.c-checks li{padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.c-checks li.ok{color:var(--grey-strong)}
+.c-wide{max-width:100%;overflow-x:auto}
+.g-grid>.c-check,.g-grid>.depactions,.g-grid>.g-acc,.g-grid>.c-head{grid-column:1/-1}

@@ -49,8 +49,17 @@ export function investorDays(changes) {
     for (const c of by.get(String(person)) || []) { if (c.effective_from > day) break; cur = c; }
     return cur?.category === 'investor';
   };
-  return { people: [...by.keys()], on };
+  const people = [...by.keys()];
+  const all = (p, from, to) => { for (let d = from; d <= to; d = nextDay(d)) if (!on(p, d)) return false; return true; };
+  const some = (from, to) => { for (let d = from; d <= to; d = nextDay(d)) if (people.some((p) => on(p, d))) return true; return false; };
+  return { people, on, any: (from, to) => people.length > 0 && some(from, to), everyDay: (from, to) => people.filter((p) => all(p, from, to)) };
 }
+
+/** Everybody who was ever an investor by $1, with their whole timeline: the
+    rows investorDays reads. */
+export const INVESTOR_CHANGES = `SELECT id, person_id::text AS person_id, category, to_char(effective_from, 'YYYY-MM-DD') AS effective_from, set_at
+      FROM driver_category_change
+     WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor' AND effective_from <= $1::date)`;
 
 /** The entries that stand: not replaced by a later one, and not themselves a
     "that entry was a mistake". Pure. */
@@ -88,14 +97,10 @@ export async function investorBlock(q, netSplit, p, today = dubaiToday()) {
   const to = wantTo < today ? wantTo : today;
   /* Everybody who was ever an investor, with their whole timeline. The table
      is small, and empty of investors today: one read and out. */
-  const changes = await q(`SELECT id, person_id::text AS person_id, category, to_char(effective_from, 'YYYY-MM-DD') AS effective_from, set_at
-      FROM driver_category_change
-     WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor' AND effective_from <= $1::date)`, [to]);
+  const changes = await q(INVESTOR_CHANGES, [to]);
   if (!changes.length) return null;
   const who = investorDays(changes);
-  let any = false;
-  for (let d = from; d <= to && !any; d = nextDay(d)) any = who.people.some((x) => who.on(x, d));
-  if (!any) return null;
+  if (!who.any(from, to)) return null;
 
   const s = await netSplit(p);
   const by = new Map();
@@ -121,7 +126,7 @@ export async function investorBlock(q, netSplit, p, today = dubaiToday()) {
       ? { value: null, absent_reason: 'no monthly fee has been entered for these investor drivers (Driver category page)' }
       : { value: due.value, at_least: due.without_fee > 0,
         note: `What ${due.with_fee} investor driver${due.with_fee === 1 ? ' owes' : 's owe'} for these dates, paid or not: a part month is counted by its days.${due.without_fee ? ` ${none}.` : ''}` };
-  return { people: due.investors, ids: who.people.filter((x) => { for (let d = from; d <= to; d = nextDay(d)) if (!who.on(x, d)) return false; return true; }),
+  return { people: due.investors, ids: who.everyDay(from, to),
     on: who.on, by_platform: platforms, net_revenue: net, net_revenue_absent_reason: short ? s.unmeasured.get(short.platform) : null, fees: feeLine };
 }
 

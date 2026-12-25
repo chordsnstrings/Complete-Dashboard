@@ -84,8 +84,8 @@ check(`each of the ${listed.length} sentences names exactly the controls its pag
   wrong.slice(0, 3).join(' | '));
 check('a page that hides nothing says nothing', S.appliesSentence('overview') === '' && S.appliesSentence('unit') === '');
 check('the sentence reads as a sentence',
-  S.appliesSentence('payouts') === 'The date range and grouping do not apply here — it is the register of every '
-    + 'transfer that ever reached the bank.'
+  S.appliesSentence('payouts') === 'The date range and grouping do not apply here — it leads with the last '
+    + '30 days and lists every settlement on record.'
   && S.appliesSentence('driver') === 'Platform and fleet do not apply here — it answers for this person on every channel.'
   && /^The date range, grouping, platform and fleet do not apply here — none of them changes what it shows\.$/
     .test(S.appliesSentence('insights')), S.appliesSentence('payouts'));
@@ -238,8 +238,8 @@ console.log('\n3 · the sheet, under the skin');
   const pay = await on('#payouts');
   check('#payouts: the range and grouping are gone and the sentence says why',
     pay.grain === 'none' && pay.platform !== 'none' && !pay.hidden
-    && pay.applies === 'The date range and grouping do not apply here — it is the register of every transfer that '
-      + 'ever reached the bank.', JSON.stringify(pay));
+    && pay.applies === 'The date range and grouping do not apply here — it leads with the last 30 days '
+      + 'and lists every settlement on record.', JSON.stringify(pay));
   check('…and the masthead does not name a window the page is not using', pay.win === 'No window applies here · Dubai time'
     && pay.subHidden, JSON.stringify(pay));
   const set = await on('#settings');

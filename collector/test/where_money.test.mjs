@@ -239,7 +239,7 @@ console.log('\n3b. the daily check (Phase 3)');
       { platform: 'bolt', fleet: 'egari', on: '2026-12-28', amount: 40, overdue: false }] }] };
   const f = flagsOf(out, { today: '2026-12-24', handinsEver: 0 });
   const k = (x) => f.find((y) => y.key === x);
-  check('unexplained money is flagged, at its size', /AED 80\.50 is unexplained/.test(k('unexplained')?.text || ''), JSON.stringify(f));
+  check('unexplained money is flagged, at its size', /AED 80\.50 of Net Revenue is not found in any place/.test(k('unexplained')?.text || ''), JSON.stringify(f));
   check('cash held longer than 3 days is flagged, counting only those drivers', k('stale_cash')?.count === 1 && close(k('stale_cash').amount, 1500));
   check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
   check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(Egari\) was due/.test(k('overdue').text));
@@ -375,7 +375,7 @@ console.log('\n5. the routes, on the real tables');
   check('driver pay: absent while no salary is recorded, with that reason', L(is0, 'driver_pay').value === null && /no salary has ever been recorded/.test(L(is0, 'driver_pay').absent_reason));
   check('Salik paid: absent, not recorded in FleetMirror', L(is0, 'salik_paid').value === null && /not recorded in FleetMirror/.test(L(is0, 'salik_paid').absent_reason));
   check('Gross Profit: absent, naming every cost that is not measured — never Net Revenue passed off as profit',
-    is0.gross_profit.value === null && /charging cost, driver pay, the Salik the fleet pays are not measured/.test(is0.gross_profit.absent_reason), JSON.stringify(is0.gross_profit));
+    is0.gross_profit.value === null && /charging cost, driver pay and the Salik the fleet pays are not measured/.test(is0.gross_profit.absent_reason), JSON.stringify(is0.gross_profit));
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_excl_vat, cost_incl_vat) VALUES
              ('cs-1', 'u1', '2026-12-08T09:00:00+04', 40, 20, 21), ('cs-2', 'u1', '2026-12-08T15:00:00+04', 0, 5, 5.25)`);
   const is1 = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=1')).body;
@@ -397,8 +397,11 @@ console.log('\n5. the routes, on the real tables');
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('yango', 'Y-88', 88, 'human')`);
   await q(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, status, payment_type)
            VALUES ('yango', 'y-unpaid', 'egari', 'Y-88', 'Unpaid Sample', '2026-12-08T10:00:00+04', 'completed', 'card')`);
-  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
-     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
+  /* The pay is for that one day, written on it: a salary with no days of its
+     own is for its month, and a day of it is not a figure (cost_statement.js
+     payEntries, test/cost_book_review.test.mjs). */
+  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, period_start, period_end, entered_by, note)
+     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', '2026-12-08', '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
   await pay(1, 'Sample Driver', 300);
   const part = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=2')).body;
   const dp = L(part, 'driver_pay');
@@ -406,7 +409,7 @@ console.log('\n5. the routes, on the real tables');
     close(dp.value, -300) && dp.incomplete === true && dp.at_least === true && dp.recorded_for >= 1 && dp.drivers > dp.recorded_for
       && dp.note.includes(`pay is in for ${dp.recorded_for} of the ${dp.drivers} drivers who completed a booking`), JSON.stringify(dp));
   check('…and it still counts as missing for Gross Profit', part.gross_profit.value === null && part.cost_of_revenue.partial === true
-    && /driver pay, the Salik the fleet pays are not fully measured/.test(part.gross_profit.absent_reason), JSON.stringify(part.gross_profit));
+    && /driver pay and the Salik the fleet pays are not fully measured/.test(part.gross_profit.absent_reason), JSON.stringify(part.gross_profit));
   const unpaid = await q(`SELECT DISTINCT p.driver_id AS id, d.full_name AS name FROM trip t JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
      JOIN driver d ON d.id = p.driver_id WHERE t.status = 'completed' AND p.driver_id <> 1
        AND t.requested_at >= '2026-12-08T00:00:00+04' AND t.requested_at < '2026-12-09T00:00:00+04'`);
@@ -477,7 +480,7 @@ console.log('\n5. the routes, on the real tables');
   const tt2 = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
   const tt2Bolt = (tt2.by_platform || []).find((b) => b.platform === 'bolt');
   check('a Bolt trip outside the order feed makes tips and tolls "at least", with how many and why',
-    close(tt2Bolt?.tips, 5) && /1 of 2 Bolt trips are not in Bolt’s order feed/.test(tt2Bolt?.tips_tolls_at_least_reason || ''), JSON.stringify(tt2Bolt));
+    close(tt2Bolt?.tips, 5) && /1 of 2 Bolt trips are not among the orders Bolt sends us/.test(tt2Bolt?.tips_tolls_at_least_reason || ''), JSON.stringify(tt2Bolt));
   await q(`DELETE FROM trip WHERE external_id = 'b2-2'`);
   /* Yango: the ledger's tip and card_toll_road, per driver profile. */
   await q(`INSERT INTO driver (id, full_name) VALUES (3, 'Yango Driver')`);

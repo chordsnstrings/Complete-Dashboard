@@ -29,7 +29,7 @@ const quoted = (src, label) => {
 };
 
 console.log('\nthe files that have moved to the shared names');
-for (const f of ['income.js', 'where.js', 'earnglance.js', 'driverledger.js']) {
+for (const f of ['income.js', 'where.js', 'finance.js', 'finlines.js', 'earnglance.js', 'driverledger.js']) {
   const src = code(f);
   const hits = RETIRED.filter((l) => quoted(src, l));
   check(`${f}: no retired money label`, hits.length === 0, JSON.stringify(hits));
@@ -46,10 +46,15 @@ console.log('\napp.js: the fleet headlines');
   check('no "Net earnings" label left in app.js (the strip cell is R4’s)', !/['"`]Net earnings['"`]/.test(src));
   /* Fleet activity moved to its own file on 2026-12-25; it imports the names. */
   const ov = code('overview.js');
-  check('Fleet activity, Money in and out and the strip say Net Revenue', /T\.NET_REVENUE/.test(ov) && /label: 'Net Revenue'/.test(src) && /'Net Revenue \(est\.\)'/.test(src));
-  check('…and read it from the Income Statement', /\/api\/finance\/income-statement/.test(ov) && /\/api\/finance\/income-statement/.test(src)
+  /* #finance left app.js the same day (finance.js): it imports them too. */
+  const fin = code('finance.js');
+  check('Fleet activity, Income and cash and the strip say Net Revenue', /T\.NET_REVENUE/.test(ov) && /T\.NET_REVENUE/.test(fin) && /'Net Revenue \(est\.\)'/.test(src));
+  check('…and read it from the Income Statement', /\/api\/finance\/income-statement/.test(ov) && /\/api\/finance\/income-statement/.test(fin)
     && /\/api\/finance\/income-statement/.test(code('today.js')));
-  check('the mixed-basis figure that must survive is named for what it is', /label: 'Mixed-basis revenue'/.test(src));
+  /* RETIRED (2026-12-25, finance 1): a total of Uber after its commission and
+     the others before theirs is not a revenue figure of anything. Net Revenue
+     is on the page instead; the old total must not come back to any file. */
+  check('the mixed-basis total is on no Finance page', !/Mixed-basis revenue/.test(src) && !/Mixed-basis revenue/.test(fin) && !/Mixed-basis revenue/.test(code('where.js')));
 }
 
 console.log('\nthe list itself');

@@ -282,7 +282,7 @@ export async function renderOverview(root) {
         if (!alive(gen)) return;
         const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
         const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
-        go.insertAdjacentHTML('beforeend', ` Of ${T.NET_REVENUE}, <b class="num">${esc(f(P.bank))}</b> is in the bank, <b class="num">${esc(f(P.drivers))}</b> is `
+        go.insertAdjacentHTML('beforeend', ` Of ${T.NET_REVENUE}, <b class="num">${esc(f(P.bank))}</b> is settled, <b class="num">${esc(f(P.drivers))}</b> is `
           + `cash held by drivers and <b class="num">${esc(f(P.owed_platforms))}</b> is owed by platforms: `
           + `<a class="lnk" href="${href('where')}">Where the money is</a>.`);
         go.classList.add('where-check-line');

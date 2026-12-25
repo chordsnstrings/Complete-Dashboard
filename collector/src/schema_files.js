@@ -512,4 +512,8 @@ export const SCHEMA_FILES = [
   'schema_v153.sql',
   /* When a pair was ruled two drivers, and by whom (Possible duplicates). */
   'schema_v156.sql',
+  /* The cost book: types of cost, suppliers, every cost with who bears it, the
+     Salik statement and its crossings, what is set aside, and closed months
+     (docs/MASTER-PLAN.md Stage 3). */
+  'schema_v157.sql',
 ];

@@ -1,43 +1,22 @@
-/* CHARGING — a page whose most important panel is the one admitting what it
-   cannot do.
+/* CHARGING: what charging cost, whose cost it is, and what the page refuses to
+   claim (api/public/charging.js).
    ══════════════════════════════════════════════════════════════════════════
-   The operator asked for charging advances as their own page. The recorded
-   half is exact: somebody typed it, attributed it, attached a photograph. The
-   reconciliation half does not exist — this database holds no charging session
-   at all, there is no table for one and no collector that fetches one.
-   (True when written. Since 2026-11-03 PowerDrive's sessions ARE read —
-   src/sources/yocharge.js, YC — and since 2026-12-14 shown per car per day,
-   CCD; the advances below still match no meter, which is what this pins.)
+   Rewritten 2026-12-25 with the page (UI audit of 2026-12-24, charging 1–12).
+   The old file pinned a page that led with a hand-typed register, held a form
+   and a matching queue, and explained Tesla's sign-in to whoever read it. What
+   it protected and still holds here: the advances are never said to be checked
+   against a meter; a repayment is never shown as an offset; the idle hours are
+   never evidence of charging; no total is the page's own sum of a short list;
+   an unread source is a reason, never AED 0.
 
-   A page that showed only the first half would read as a charging report. The
-   operator would take "AED 420 advanced for charging" as a figure somebody had
-   checked, when nothing has checked it against a meter and nothing can. So
-   four claims this page must not make, and one it must:
-
-   1. NOT that the figures are reconciled. They are typed, and the page says
-      so in the tile's own sub-line rather than in a footnote.
-
-   2. NOT that a repayment offsets a charging advance. The ledger records a
-      repayment against the PERSON, never against a particular advance —
-      nothing knows whether AED 300 repaid charging, cash or salary. So the
-      form offers charging advances ONLY, and the page says why rather than
-      leaving the absence to look like an oversight.
-
-   3. NOT that the idle hours at charging sites on #supply are a check on it.
-      api/supply_routes.js matches an AREA NAME against a list of areas that
-      contain a charger; test/charging.test.mjs pins exactly how narrow that
-      is. It can say a car was left somewhere with a charger. It cannot say the
-      car charged, and says nothing about who was in it. Beside a money figure
-      that caveat would become a claim.
-
-   4. NOT that its totals are the list's. The route filters by type and sums in
-      SQL over the whole window; a page that pulled book=advance and filtered
-      the ARRAY would compute its headline from a 200-row cap — the defect that
-      shipped on #payouts as "AED 319,015 · 6 transfers" over 217 transfers and
-      AED 3.46m.
-
-   And the one it must: name what would have to change, specifically enough to
-   act on. */
+   REVERTED, AND SEEN TO FAIL (run 2026-12-25):
+     · perUnit() without `|| unknown`: "a price of a kWh is refused…" (3 checks);
+     · the statement line "Paid by the company" given the drivers' figure
+       instead of a dash: "who paid is not split…";
+     · walletSides() adding both signs: "credit and debt are two amounts";
+     · the entry form drawn again: "no form on the report";
+     · the empty register's sentence replaced by a tile of aed(0): "a register
+       with no row is no record…". */
 import { chromium, devices } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { app } from '../mockapi.mjs';
@@ -49,256 +28,165 @@ const srv = app.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const aed = (v) => `${v < 0 ? '\u2212' : ''}AED ${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/* reducedMotion: the headline numbers count up over 620 ms, and a check made
+   mid-animation reads a smaller figure than the API sent. */
+const open = async (over = {}, opts = {}) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...opts });
+  const page = await ctx.newPage();
+  const errs = [], seen = {}; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+  page.on('response', async (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/charging/') || u.pathname === '/api/ledger/entries') seen[u.pathname + (u.searchParams.get('from') === u.searchParams.get('to') && u.searchParams.get('from') ? '#day' : '')] = await r.json().catch(() => null); });
+  for (const [path, f] of Object.entries(over)) {
+    await page.route((u) => new URL(u).pathname === path, async (route) => {
+      const real = await (await route.fetch()).json();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(f(real)) });
+    });
+  }
+  await page.goto(`${base}/#charging`, { waitUntil: 'load' });
+  await page.waitForSelector('.absband', { timeout: 30000 });
+  await page.waitForTimeout(500);
+  /* textContent: focus.js folds a long caption under "notes", one click away. */
+  const t = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ')).catch(() => '');
+  return { ctx, page, errs, seen, t, panel: (k) => t(`[data-panel="${k}"]`) };
+};
 
-console.log('\nwhat it shows');
-/* reducedMotion: THE HEADLINE NUMBERS COUNT UP, over 620ms
-   (api/public/app.js countUp), and an assertion made mid-animation reads
-   'AED 419.77' where the API returned exactly 420. Measured across six runs:
-   419.72, 419.77, 419.83, 419.85, 419.95, 419.99 — a test that passes only
-   when it happens to read after the last frame. Playwright can set the media
-   query the product already honours, so the tiles carry their real value from
-   the first paint. Deterministic, and it is a state a real reader can be in. */
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-const page = await ctx.newPage();
-const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
-/* The Classic screen was removed (2026-12-25, the operator: "Remove classic
-   screen"). This file asserted the CLASSIC desktop page — it opened
-   ?skin=classic, which index.html no longer reads — so its headline checks
-   read a tile panel (data-panel="charging") that only Classic drew, and the
-   file crashed on the first $eval. It now reads the one page there is: the
-   headline is the 00 band (api/public/charging.js chargingContract), the gap
-   panel is the † band (chargingGap) with the same words, and everything
-   else — the people, the register, the form, PowerDrive — is the same panel
-   it always was. test/arkiv_ledger.test.mjs pins the band's shape. */
-await page.goto(`${base}/#charging`, { waitUntil: 'networkidle' });
-await page.waitForSelector('[data-panel="charging-people"] table', { timeout: 20000 });
-const body = await page.evaluate(() => document.body.innerText);
-
-/* ── the figures ───────────────────────────────────────────────────────── */
-/* The hero of the 00 band. The mock's register answers over the whole
-   record (from/to null), so the label names that span rather than the
-   control bar's window — chargingContract's spanOf(reg). textContent, not
-   innerText, for the band: under Arkiv a long caption is FOLDED under the
-   panel's "ⓘ notes" (api/public/focus.js — marked, hidden by arkiv.css, never
-   removed), and the dates caption is one of them. */
-const headline = await page.$eval('#view .cband', (e) => e.textContent);
-const hero = await page.$eval('#view .cband .kpis.glance .is-hero', (e) => e.innerText);
-check('what has been advanced is the headline', /ADVANCED OVER/i.test(hero), hero.slice(0, 160));
-check('and it is AED 420 — the two charging entries, not the whole advance book',
-  /420\.00/.test(hero), hero.slice(0, 200));
-check('the tile says the figure was typed and checked against no meter',
-  /checked against no meter/i.test(hero), hero.slice(0, 300));
-check('and the page says which dates it is over, rather than leaving it implied',
-  /Everything on this page is over|answered over the whole record/.test(headline), headline.slice(-300));
-
-/* ── who ───────────────────────────────────────────────────────────────── */
-const who = await page.$$eval('[data-panel="charging-people"] tbody tr',
-  (rows) => rows.map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent.trim())));
-check('each driver is listed once with what they have had',
-  who.length === 2, JSON.stringify(who));
-check('ordered largest first, so the biggest exposure reads first',
-  /240/.test(who[0].join(' ')) && /180/.test(who[1].join(' ')), JSON.stringify(who));
-check('and a driver name opens the person — not a dead end',
-  (await page.$$('[data-panel="charging-people"] tbody a.ent')).length >= 1);
-
-/* ── the register, and the three proof states ──────────────────────────── */
-const proofs = await page.$$eval('[data-panel="charging-register"] tbody tr', (rows) =>
-  rows.map((r) => {
-    const c = [...r.querySelectorAll('td')][3];
-    return { link: !!c?.querySelector('a'), title: c?.querySelector('.dash')?.getAttribute('title') || null };
-  }));
-check('the register lists only charging advances', proofs.length === 2, String(proofs.length));
-check('a held photograph is a link to it', proofs.some((p) => p.link), JSON.stringify(proofs));
-check('and one past its retention says it was held and has since gone',
-  proofs.some((p) => /passed its twelve-month retention/.test(p.title || '')),
-  JSON.stringify(proofs.map((p) => p.title)));
-
-/* ── THE PANEL THIS PAGE EXISTS FOR ────────────────────────────────────── */
-console.log('\nwhat it refuses to imply');
-/* PowerDrive's sessions ARE read now (2026-11-03) — the mock answers 25
-   charges — so the claim the page used to make, "this database holds no
-   charging session at all", would be false. What must hold instead: it says
-   they are read, and that matching an advance to them is NOT built. */
-check('the page says PowerDrive’s sessions are read, and that no advance has been matched to them',
-  /PowerDrive’s charging sessions are read now — 25 charges/.test(body) && /matching an advance to them is not built/.test(body)
-  && !/holds no charging session at all/i.test(body), body.slice(-900));
-check('and that the gap is ACCESS rather than availability — Tesla serves this',
-  /dx\/charging\/sessions/.test(body) && /business fleet owners only/i.test(body));
-check('naming why the token cannot be renewed here, specifically',
-  /auth edge answers this platform’s egress with an HTML 403/i.test(body)
-  || /HTML 403/.test(body), body.slice(-900));
-check('and that billing gates it before any of that',
-  /default spend limit is \$0/.test(body) && /UAE is not on Tesla’s\s*payment-supported/.test(body.replace(/\s+/g, ' ')),
-  body.slice(-700));
-check('that even ingested it would be partial, in the operator’s own terms',
-  /drivers charge\s*outside our network/i.test(body.replace(/\s+/g, ' ')));
-check('and that even complete it would not settle WHO owes it',
-  /charger meters a VEHICLE and an advance is owed by a PERSON/i.test(body.replace(/\s+/g, ' ')));
-
-/* THE ONE THAT MATTERS MOST — the near-miss inference. */
-check('#supply’s idle-at-a-charger hours are named as NOT evidence of charging',
-  /NOT evidence of charging/.test(body), body.slice(-600));
-check('and the reason is given: it matches an AREA NAME, not a meter',
-  /matches the AREA NAME a car was left in/.test(body.replace(/\s+/g, ' ')));
-
-/* ── the repayment absence is explained, not silent ────────────────────── */
-check('the form offers charging advances only',
-  (await page.$$eval('[data-panel="charging-form"] .depchips .depchip',
-    (c) => c.map((x) => x.textContent.trim()))).filter((t) => /advance|repay/i.test(t)).length === 1,
-  JSON.stringify(await page.$$eval('[data-panel="charging-form"] .depchips .depchip',
-    (c) => c.map((x) => x.textContent.trim()))));
-check('and the page says WHY a repayment is not recorded here',
-  /records a repayment against the PERSON and not against a particular advance/.test(
-    body.replace(/\s+/g, ' ')), body.slice(0, 900));
-check('sending the reader to Advances, where a repayment means what it says',
-  (await page.$$eval('[data-panel="charging-form"] a.lnk', (a) => a.map((x) => x.getAttribute('href'))))
-    .some((h) => /#advances/.test(h || '')));
-
-/* ── PowerDrive: wallets, the queue, charging by car ───────────────────── */
-console.log('\nPowerDrive');
+console.log('\nwhat it leads with');
+const P = await open();
+const s = P.seen['/api/charging/sessions'], cd = P.seen['/api/charging/car-days'], w = P.seen['/api/charging/wallets'], reg = P.seen['/api/ledger/entries'];
 {
-  const wal = await page.$eval('[data-panel="charging-wallets"]', (e) => e.innerText);
-  check('the wallets panel: five linked drivers, the total, the one below zero',
-    /Drivers with a linked wallet\s*5/i.test(wal) && /AED 609\.75/.test(wal) && /Below zero\s*1/i.test(wal), wal.slice(0, 400));
-  const rows = await page.$$eval('[data-panel="charging-wallets"] tbody tr', (trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ')));
-  check('…a row a driver, lowest balance first, the fleet-wallet driver showing what is left of the limit',
-    rows.length === 5 && /−AED 36\.75/.test(rows[0]) && rows.some((r) => /AED 912\.30 left of the limit/.test(r)), JSON.stringify(rows));
-  check('…each name opens the person, by the person address', (await page.$$eval('[data-panel="charging-wallets"] tbody a.ent',
-    (a) => a.map((x) => x.getAttribute('href')))).every((h) => /^#driver\/p\d+/.test(h || '')));
-  const cars = await page.$$eval('[data-panel="charging-cars"] tbody tr', (trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ')));
-  check('charging by car: a row a car, most charges first, each saying how its charges reached it',
-    cars.length === 3 && /11/.test(cars[0]) && /2 its own plate · 8 the only car driven within 12 hours · 1 the nearest booking/.test(cars[0]), JSON.stringify(cars));
-  /* textContent: the no-car caption is long prose, which focus.js folds
-     under the panel's "ⓘ notes" in Arkiv — still in the panel, one click
-     away, and that is the claim (counted, never dropped). */
-  const carTxt = await page.$eval('[data-panel="charging-cars"]', (e) => e.textContent.replace(/\s+/g, ' '));
-  check('…and the charges on no car are counted with why, never dropped',
-    /3 charges are on no car: 2 by a linked driver who drove no car within 12 hours of it, 1 by a PowerDrive customer/.test(carTxt), carTxt.slice(-400));
-  /* A decision is the reader's, sent as exactly the pair on screen. */
-  const sent = [];
-  await page.route('**/api/charging/link', async (route) => {
-    sent.push(route.request().postDataJSON());
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
-  });
-  const items = await page.$$('[data-panel="charging-review"] tbody tr');
-  check('the queue offers each suggestion with its reason', items.length === 2
-    && /This mobile is on 2 of our records/.test(await items[0].innerText()), String(items.length));
-  /* The queue is read again and redrawn after an answer, so the second button
-     is found anew once that has happened: a handle taken after a fixed 400 ms
-     was sometimes to a row already replaced (seen 2026-12-25, machine busy). */
-  const again = page.waitForResponse((r) => r.url().includes('/api/charging/review'), { timeout: 20000 });
-  await page.click('[data-panel="charging-review"] tbody tr:nth-child(1) button.btn:not(.ghost)');
-  await again;
-  await page.waitForTimeout(400);
-  await page.click('[data-panel="charging-review"] tbody tr:nth-child(2) button.ghost');
-  for (let i = 0; i < 100 && sent.length < 2; i++) await page.waitForTimeout(100);
-  check('"Same driver" and "Not this driver" send that customer, that person, and the decision',
-    sent.length === 2 && sent[0].yc_user_id === 'yc-r1' && sent[0].person_id === 105 && sent[0].decision === 'confirm'
-    && sent[1].yc_user_id === 'yc-r2' && sent[1].person_id === 106 && sent[1].decision === 'refuse', JSON.stringify(sent));
-  /* REVERSION (run 2026-11-03): decide('confirm') sending decision: 'refuse'
-     -> this check fails. */
-}
-{
-  /* PowerDrive unread — the state production starts in: every panel says
-     why, nothing reads AED 0, and the meter sentence names the reason. */
-  /* Its own context: the first page's service worker would otherwise answer
-     these requests itself, and page.route never sees a worker's fetch. */
-  const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
-  const p2 = await ctx2.newPage();
-  const unread = { why: 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).', customers: 0 };
-  await p2.route('**/api/charging/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unread) }));
-  await p2.goto(`${base}/#charging`, { waitUntil: 'load' });
-  await p2.waitForSelector('[data-panel="charging-people"] table', { timeout: 20000 });
-  await p2.waitForFunction(() => /has not been read yet/.test(document.querySelector('[data-panel="charging-wallets"]')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
-  const b2 = (await p2.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
-  const w2 = await p2.$eval('[data-panel="charging-wallets"]', (e) => e.innerText);
-  check('unread: the wallets panel gives the reason and no figure', /has not been read yet/.test(w2) && !/AED/.test(w2), w2);
-  check('…and the meter sentence names the same reason, not "none ingested" or a nought',
-    /None of it has been checked against a charging meter: PowerDrive has not been read yet/.test(b2), b2.slice(-900));
-  await ctx2.close();
+  const band = await P.t('.cband');
+  const kwh = aed(Math.round(s.totals.cost / s.totals.kwh * 100) / 100);
+  check('the first line answers it: the cost, the energy, the price of a kWh', band.includes(`Charging cost ${aed(s.totals.cost)} for ${s.totals.kwh.toLocaleString('en-US')} kWh, ${kwh} a kWh`), band.slice(0, 300));
+  check('the sessions with no energy are named for what they are, and left out', band.includes(`${s.totals.no_energy} sessions with 0 kWh (failed or cancelled), excluded`), band.slice(0, 500));
+  check('cars that worked with no session, of all that worked', band.includes(`${cd.totals.cars_worked_never_charged} of ${cd.totals.cars_worked}`));
 }
 
-/* ── the source rule, checked in the source ────────────────────────────── */
+console.log('\nwhose cost it is');
+{
+  const c = await P.panel('charging-cost');
+  check('who paid is not split: a dash and the reason on both lines, never an amount',
+    /Paid by the company\s*—\s*not split: a session names the customer, not the wallet that paid/.test(c)
+    && /Paid by drivers from their own wallets\s*—\s*not split/.test(c), c);
+  check('…and what the Income Statement counts is this amount, "at most"', c.includes(`at most ${aed(s.totals.cost)}`));
+  const on = w.rows.filter((r) => r.using_fleet_wallet).map((r) => String(r.person_id));
+  const mine = s.drivers.filter((d) => on.includes(String(d.person_id))).reduce((a, d) => a + d.cost, 0);
+  check('what drivers now on the company account charged is given as a guide, and said not to be the split',
+    on.length === 1 && c.includes(aed(mine)) && /a guide, not the split/.test(c), c.slice(-400));
+}
+
+console.log('\nby car, and every car day by day');
+{
+  const rows = await P.page.$$eval('[data-panel="charging-cars"] tbody tr', (trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ')));
+  const foot = await P.page.$$eval('[data-panel="charging-cars"] tfoot tr', (trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((d) => d.textContent.trim())));
+  check('a row a car, most sessions first, each with its price of a kWh and how it was linked',
+    rows.length === s.vehicles.length && rows[0].startsWith(s.vehicles[0].plate) && rows.every((r) => /AED 1\.2\d/.test(r)) && rows.some((r) => /the only car driven within 12 hours: 19 · the nearest booking: 3/.test(r)), JSON.stringify(rows));
+  const n = (x) => Number(String(x).replace(/[^\d.]/g, ''));
+  check('the foot adds up: the cars, the sessions linked to none, and every session',
+    foot.length === 3 && n(foot[0][1]) + n(foot[1][1]) === n(foot[2][1]) && n(foot[2][1]) === s.totals.charges
+    && Math.abs(n(foot[0][3]) + n(foot[1][3]) - n(foot[2][3])) < 0.011 && n(foot[2][3]) === s.totals.cost, JSON.stringify(foot));
+  const g = await P.panel('charging-car-days');
+  check('a car-day has its cost: linked cost over car-days', g.includes(`Cost per car-day charged ${aed(Math.round(cd.totals.cost / cd.totals.car_days * 100) / 100)}`), g.slice(0, 300));
+}
+
+console.log('\nthe wallets');
+{
+  const t = await P.panel('charging-wallets');
+  const credit = w.rows.filter((r) => r.balance > 0).reduce((a, r) => a + r.balance, 0), owed = -w.rows.filter((r) => r.balance < 0).reduce((a, r) => a + r.balance, 0);
+  check('credit and debt are two amounts', t.includes(`Prepaid credit on wallets ${aed(credit)}`) && t.includes(`Owed to PowerDrive ${aed(owed)}`), t.slice(0, 400));
+  const rows = await P.page.$$eval('[data-panel="charging-wallets"] tbody tr', (trs) => trs.map((tr) => tr.innerText.replace(/\s+/g, ' ')));
+  check('a row a wallet, the lowest balance first, and the company-account driver shows what is left of the limit',
+    rows.length === 5 && /−AED 36\.75 owed/.test(rows[0]) && rows.some((r) => /AED 912\.30 left of the limit/.test(r)), JSON.stringify(rows));
+  check('each name opens the person', (await P.page.$$eval('[data-panel="charging-wallets"] tbody a.ent', (a) => a.map((x) => x.getAttribute('href')))).every((h) => /^#driver\/p\d+/.test(h || '')));
+  check('the matches waiting are a count and a link, not a queue', (await P.page.$$('[data-panel="charging-wallets"] a[href^="#same-person"]')).length === 1
+    && !(await P.page.$('[data-panel="charging-review"]')) && !P.seen['/api/charging/review']);
+}
+
+console.log('\nthe charging paid for a driver by hand');
+{
+  const t = await P.panel('charging-advances');
+  check('the total is the register\'s, over the dates it answered', t.includes(aed(reg.totals.advance)) && /all time, typed by hand/.test(t), t.slice(0, 300));
+  const who = await P.page.$$eval('[data-part="people"] tbody tr', (r) => r.map((x) => x.innerText.replace(/\s+/g, ' ')));
+  check('each driver once, largest first, and a name opens the person', who.length === 2 && /240/.test(who[0]) && /180/.test(who[1])
+    && (await P.page.$$('[data-part="people"] tbody a.ent')).length >= 1, JSON.stringify(who));
+  const proofs = await P.page.$$eval('[data-part="entries"] tbody tr', (rows) => rows.map((r) => { const c = r.querySelectorAll('td')[3]; return [!!c.querySelector('a'), c.querySelector('.dash')?.title || '']; }));
+  check('a held photo is a link, and one past its retention says it was held and has since gone',
+    proofs.length === 2 && proofs.some((p) => p[0]) && proofs.some((p) => /passed its twelve-month retention/.test(p[1])), JSON.stringify(proofs));
+  check('no form on the report: a link to where an advance is recorded', !(await P.page.$('#view .depform, #view form')) && (await P.page.$$('[data-panel="charging-advances"] a[href^="#advance"]')).length >= 1);
+  check('…and nothing here speaks of a repayment as an offset', !/repaid|offset/i.test(t));
+}
+
+console.log('\nwhat it refuses to claim');
+{
+  const a = await P.t('.absband'), all = await P.t('#view');
+  check('the advances are typed, the sessions are read, and nobody has matched the two', /typed by hand\. PowerDrive sessions are read automatically\. Matching the two is not built/.test(a), a);
+  check('"every figure above was typed by a person" is gone: it was false', !/typed by a person/.test(all));
+  check('no address, script, status code or token on the page', !/\/api\/\d|\.mjs|HTML 403|OAuth|egress|spend limit|access token/i.test(all));
+  check('Tesla Superchargers are said to be on the car\'s page and not in this cost', /Tesla Superchargers are read from Tesla each night and are on each car’s page, under Garage/.test(a), a);
+  check('idle hours at a charging site are not a charge', /They do not say it charged/.test(a) && (await P.page.$$('.absband a[href^="#supply"]')).length === 1);
+  check('the page does not slide sideways, and threw nothing', await P.page.evaluate(() => document.documentElement.scrollWidth) <= 1440 && !P.errs.length, JSON.stringify(P.errs));
+}
+await P.ctx.close();
+
+console.log('\nwhen a session states no amount');
+{
+  const X = await open({ '/api/charging/sessions': (d) => ({ ...d, totals: { ...d.totals, cost_unknown: 4 } }) });
+  const band = await X.t('.cband'), cars = await X.panel('charging-cars');
+  check('a price of a kWh is refused when some sessions have no amount, with why', /Cost per kWh\s*4 sessions state no amount, so the cost and the energy are not of the same sessions/.test(band) && !/AED 1\.26/.test(band), band.slice(0, 600));
+  check('…the total says how many are missing from it', /4 more state no amount/.test(band));
+  check('…and no car is given a price either', !/AED 1\.26/.test(cars) && /4 sessions state no amount/.test(cars), cars.slice(-300));
+  await X.ctx.close();
+}
+
+console.log('\nnothing read, nothing recorded');
+{
+  const why = 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).';
+  const un = () => ({ why, customers: 0 });
+  const X = await open({ '/api/charging/sessions': un, '/api/charging/car-days': un, '/api/charging/wallets': un,
+    '/api/ledger/entries': (d) => ({ ...d, entries: [], by_person: [], totals: { rows: 0, verification_rows: 0, advance: null, cash: null } }) });
+  const parts = await Promise.all(['charging-cost', 'charging-cars', 'charging-car-days', 'charging-wallets', 'charging-yesterday'].map(X.panel));
+  check('PowerDrive unread: every panel gives the reason and no amount', [await X.t('.cband'), ...parts].every((t) => t.includes('has not been read yet') && !/AED \d/.test(t)), JSON.stringify(parts.map((t) => t.slice(0, 90))));
+  const t = await X.panel('charging-advances');
+  check('a register with no row is no record, never AED 0.00', /No charging advance is recorded, all time\. They are typed by hand, so this means no record, not zero\./.test(t) && !/AED 0\.00/.test(t), t);
+  check('…and nothing threw', !X.errs.length, JSON.stringify(X.errs));
+  await X.ctx.close();
+}
+
 console.log('\nhow it gets its numbers');
 {
-  const src = readFileSync(new URL('../api/public/charging.js', import.meta.url), 'utf8');
-  const code = src.replace(/\/\*[\s\S]*?\*\//g, '');
-  check('the type filter is the ROUTE’s, not a filter over the returned array',
-    /type_code: 'charging_advance'/.test(code) && !/\.filter\([^)]*type_code/.test(code),
-    'the page filters entries client-side, which recomputes the headline from the 200-row cap');
-  check('and the per-person table is the server’s rollup, not one built here',
-    /by_person/.test(code) && !/reduce\(/.test(code),
-    'the page is summing rows itself');
-  check('the window comes from the shell rather than a second reading of the hash',
-    /qAll\(/.test(code) && !/location\.hash/.test(code));
+  const code = readFileSync(new URL('../api/public/charging.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  check('the type filter is the ROUTE\'s, not a filter over a 200-row list', /type_code: 'charging_advance'/.test(code) && !/\.filter\([^)]*type_code/.test(code));
+  check('the dates come from the shell, not a second reading of the address', /qAll\(/.test(code) && !/location\.hash/.test(code));
 }
 
-const w = await page.evaluate(() => document.documentElement.scrollWidth);
-check('the page does not slide sideways', w <= 1440, String(w));
-check('and it threw nothing', errs.length === 0, JSON.stringify(errs));
-await ctx.close();
-
-/* ── a window nobody recorded a charging advance in ────────────────────────
-   /api/ledger/entries sums over no rows and answers totals.advance: null. The
-   tile fell back to the literal 'AED 0.00' — a bold measured nought — for a
-   register that is typed by hand and simply holds no row for these dates.
-   Absent with its reason, never a zero (CLAUDE.md), and never AED 0.00 now
-   that every money figure carries its fils (the ruling of 2026-09-23).
-   REVERSION THAT PROVES THIS: restore `aed(t.advance) || 'AED 0.00'` in
-   api/public/charging.js; the first check fails on "AED 0.00". */
-console.log('\na window with no charging row');
+/* The pure parts, without a browser. */
 {
-  const c3 = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-  const pg = await c3.newPage();
-  await pg.route('**/api/ledger/entries*', (route) => route.fulfill({
-    contentType: 'application/json',
-    /* The route's own shape for a window with no row (api/ledger_routes.js,
-       and mockapi.mjs's empty branch): a sum over nothing is null. */
-    body: JSON.stringify({ from: null, to: null, person_id: null, book: 'advance',
-      totals: { rows: 0, verification_rows: 0, advance: null, cash: null },
-      by_person: [], shown: 0, listed_why: null, entries: [], absent_reason: null }),
-  }));
-  await pg.goto(`${base}/#charging`, { waitUntil: 'networkidle' });
-  await pg.waitForSelector('#view .cband .kpis.glance .is-hero', { timeout: 20000 });
-  /* Classic drew a dash with the reason in its sub-line; the 00 band prints
-     the REASON where the number was (.t-na, plan §3 "Page contract"). The
-     claim is the same one: no "AED 0.00", and the words say no record. */
-  const tile = await pg.$eval('#view .cband .kpis.glance .is-hero', (e) => e.innerText);
-  const na = await pg.$eval('#view .cband .kpis.glance .is-hero', (e) => e.querySelector('.t-na')?.textContent || '');
-  check('the headline is ABSENT with its reason, not "AED 0.00"',
-    !/AED\s*0\.00/.test(tile) && na.length > 0, JSON.stringify(tile));
-  check('and the reason says it is no record rather than a measured nought',
-    /no charging advance (has ever been|is) recorded/.test(na)
-    && /not a measured nought/.test(na), JSON.stringify(na));
-  await c3.close();
+  globalThis.window ??= globalThis; globalThis.document ??= { createElement: () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, append() {}, setAttribute() {}, addEventListener() {} }), addEventListener() {}, documentElement: { dataset: {}, style: {}, classList: { add() {}, contains: () => false } }, querySelector: () => null, querySelectorAll: () => [], body: { classList: { contains: () => false } } };
+  globalThis.location ??= { hash: '', search: '', href: 'http://localhost/' }; globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} }); globalThis.addEventListener ??= () => {};
+  const m = await import('../api/public/charging.js').catch((e) => ({ _err: e }));
+  if (m._err) check('the page module loads on its own', false, String(m._err));
+  else {
+    check('perUnit: cost over units, and null where any amount is missing, nothing was used or nothing was paid',
+      m.perUnit(126, 100, 0) === 1.26 && m.perUnit(126, 100, 1) === null && m.perUnit(126, 0, 0) === null && m.perUnit(null, 100, 0) === null);
+    const side = m.walletSides([{ balance: 10.5 }, { balance: -4.25 }, { balance: 0 }, { balance: null }, { balance: -1 }]);
+    check('walletSides: credit and debt apart, a wallet with no balance in neither', JSON.stringify(side) === JSON.stringify({ credit: 10.5, credit_n: 1, owed: 5.25, owed_n: 2 }), JSON.stringify(side));
+  }
 }
 
-/* ── on a phone ────────────────────────────────────────────────────────── */
 console.log('\non a phone');
 {
-  const p2 = await browser.newContext({ ...devices['iPhone 13'] });
-  const pg = await p2.newPage();
-  const e2 = []; pg.on('pageerror', (e) => e2.push(String(e).slice(0, 200)));
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
   await pg.goto(`${base}/#charging`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForTimeout(6000);
-  const doc = await pg.evaluate(() => document.documentElement.scrollWidth);
-  const vw = await pg.evaluate(() => window.innerWidth);
+  const doc = await pg.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   const txt = await pg.evaluate(() => document.body.innerText);
-  check('#charging does not slide sideways on a phone', doc <= vw + 1, `${doc} vs ${vw}`);
-  /* A SCREEN OF ITS OWN since 2026-12-14 (CCD, the operator's choice): it
-     was the fallback — "built for a bigger screen", the desktop page being
-     two wide tables — and the per-car charging is now asked for on a phone.
-     The phone screen is yesterday's and today's charging per car
-     (api/public/m/screens.js charging(); test/charging_reach.test.mjs has
-     its figures). What it must still NOT do is head itself with "charging",
-     the router's word for the route. */
-  check('the phone draws its own Charging screen, not the fallback',
-    !/Built for a bigger screen/.test(txt) && /charged at PowerDrive|No charge and no booking|Nothing read yet today/.test(txt), txt.slice(0, 300));
-  check('under the product\'s name for the page, not the router\'s word for it',
-    /Charging/.test(txt) && !/^\s*charging\s*$/m.test(txt),
-    JSON.stringify(txt.split('\n').slice(0, 6)));
-  check('with nothing thrown', e2.length === 0, JSON.stringify(e2));
-  await p2.close();
+  check('it does not slide sideways on a phone', doc[0] <= doc[1] + 1, String(doc));
+  check('the phone draws its own Charging screen, not the fallback', !/Built for a bigger screen/.test(txt) && /charged at PowerDrive|No charge and no booking|Nothing read yet today/.test(txt), txt.slice(0, 300));
+  check('under the product\'s name for the page, not the router\'s word for it', /Charging/.test(txt) && !/^\s*charging\s*$/m.test(txt));
+  check('with nothing thrown', !errs.length, JSON.stringify(errs));
+  await ctx.close();
 }
 
 await browser.close();

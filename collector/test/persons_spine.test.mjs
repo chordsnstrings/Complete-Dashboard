@@ -166,6 +166,18 @@ check('it is counted as needing an authorised merge instead',
 check('and the entry has not moved',
   (await q(`SELECT person_id FROM driver_ledger`))[0].person_id == lone.id);
 
+/* A COST PUT AGAINST A PERSON HOLDS THEM TOO (sql/schema_v157.sql): a foreign
+   key would refuse the DELETE, and one refusal aborts the whole sweep.
+   REVERSION (run 2026-12-25): the two cost tables out of src/persons.js's money
+   test → the sweep folds them by itself and this fails. */
+await q(`DELETE FROM driver_ledger`);
+await q(`WITH e AS (INSERT INTO cost_entry (category, belongs_to, fleet_id, person_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, description, needs_second, second_why, entered_by)
+           VALUES ('training','person','ecosine',$1,'2026-09-10','2026-09-10','2026-09-10','2026-09-10','2026-09-10',10,0,10,'made up',false,'test','ahsan') RETURNING id)
+         INSERT INTO cost_share (entry_id, fleet_id, bearer, amount) SELECT id, 'ecosine', 'company', 10 FROM e`, [lone.id]);
+clearIdentityLinkCache();
+const t6 = await refreshPersons(db).catch((e) => ({ threw: String(e.message) }));
+check('a person who carries only a cost is not folded either', await people() === nowN && t6.folded === 0 && t6.needs_merge === 1, JSON.stringify(t6));
+
 /* ── A DEGRADED IDENTITY READ REFUSES ────────────────────────────────────── */
 clearIdentityLinkCache();
 const refused = await refreshPersons({

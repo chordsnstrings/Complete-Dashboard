@@ -80,6 +80,7 @@
    different facts and only one of them is safe to lend against. */
 
 import { signedInActor } from './access/actor.js';
+import { closedMonthRefusal } from './period_lock.js';
 import express from 'express';
 import { createHash } from 'node:crypto';
 import { resolvePerson, personKey } from './ledger_person.js';
@@ -952,6 +953,11 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
 
     try {
       const out = await tx(async (tq) => {
+        /* A CLOSED MONTH TAKES NO MORE ENTRIES (api/period_lock.js), checked
+           inside the transaction so a month cannot close between the check and
+           the save. This one route is cash hand-ins, advances and pay. */
+        const shut = await closedMonthRefusal(tq, [day]);
+        if (shut) return { refused: [shut] };
         const [type] = await tq(
           `SELECT code, book, label, direction, needs_proof, active
              FROM ledger_type WHERE code = $1`, [typeCode]);

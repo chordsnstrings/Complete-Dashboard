@@ -106,6 +106,13 @@ const vddCols = (await pg.query(`SELECT column_name FROM information_schema.colu
   .map((r) => r.column_name).join(', ');
 await pg.exec(`DELETE FROM vehicle_driver_day;
   INSERT INTO vehicle_driver_day (${vddCols}) SELECT ${vddCols} FROM vdd_split; DROP TABLE vdd_split`);
+/* "Nobody has to send this for last month" carries no fleet, as the company's
+   own settings do not: a reader of one fleet must still be told of it, or
+   What is missing asks them for a bill that is not coming. REVERSION (run
+   2026-12-25): either read put back inside the scope in api/cost_statement.js
+   and /api/costs/missing changes without a reason on the list. */
+await pg.exec(`INSERT INTO expected_exception (category, month, why, set_by)
+  VALUES ('car_insurance', (date_trunc('month', now() AT TIME ZONE 'Asia/Dubai') - interval '1 month')::date, 'One policy for every car, made up', 'ahsan')`);
 const db = { query: (t, p) => pg.query(t, p) };
 await secureFleetScope(db);
 const state = await probeFleetScope(db, pgliteRunner(pg));

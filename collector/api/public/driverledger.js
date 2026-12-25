@@ -127,7 +127,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
   const pl = d.places || {};
   const owedNext = (pl.owed_platforms?.lands || [])[0];
   const tiles = [
-    { label: 'In the bank', value: `${pl.bank?.at_least ? 'at least ' : ''}${aed(pl.bank?.value) || '—'}`, who: false,
+    { label: 'Settled', value: `${pl.bank?.at_least ? 'at least ' : ''}${aed(pl.bank?.value) || '—'}`, who: false,
       sub: pl.bank?.at_least ? `card machine not counted: ${pl.bank.at_least_reason}` : [pl.bank?.parts?.uber ? `Uber ${aed(pl.bank.parts.uber)}` : null, pl.bank?.parts?.bolt ? `Bolt ${aed(pl.bank.parts.bolt)}` : null,
         pl.bank?.parts?.card_on_cash != null ? `card machine ${aed((pl.bank.parts.card_on_cash || 0) + (pl.bank.parts.card_on_pos || 0))}` : null]
         .filter(Boolean).join(' · ') || 'nothing paid in yet' },
@@ -151,7 +151,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
       + '. This is where all of it is now.'));
   whereP.body.append(moneyTiles(tiles, Object.fromEntries(tiles.filter((t) => t.value === '—').map((t) => [t.label, t.sub]))));
   if (d.check?.unexplained != null) {
-    whereP.body.append(el('p', 'cap', `Check: in the bank <b class="num">${esc(aed(pl.bank.value))}</b> + office `
+    whereP.body.append(el('p', 'cap', `Check: settled <b class="num">${esc(aed(pl.bank.value))}</b> + office `
       + `<b class="num">${esc(aed(pl.office.value || 0))}</b> + with the driver <b class="num">${esc(aed(pl.driver.value))}</b> + owed `
       + `<b class="num">${esc(aed(pl.owed_platforms.value || 0))}</b> + hotels <b class="num">${esc(aed(pl.owed_hotels.value || 0))}</b>`
       + ` + unexplained <b class="num">${esc(aed(pl.unexplained.value))}</b> = <b class="num">${esc(aed(d.earned))}</b> ${T.NET_REVENUE}`
@@ -181,7 +181,7 @@ async function drawWhereTheirMoney(whereP, stmtP, daysP, prof, handP = null, red
     line(`Plus ${T.TIPS}`, (r) => r.tips, rows.every((r) => r.tips == null) ? null : sumOf((r) => r.tips)),
     line(`Plus ${T.TOLLS}`, (r) => r.tolls, rows.every((r) => r.tolls == null) ? null : sumOf((r) => r.tolls)),
     line(T.NET_REVENUE, (r) => r.earned, d.earned),
-    line('Paid into the bank by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
+    line('Settled by the platform', (r) => (r.platform === 'hotel' || r.platform === 'yango' ? undefined : r.bank), (pl.bank?.parts?.uber || 0) + (pl.bank?.parts?.bolt || 0)),
     line('Cash the driver collected', (r) => r.cash, pl.driver?.collected),
     line('… plus cash advanced to them', () => undefined, pl.driver?.advanced),
     line('… paid by card on the card machine', () => undefined, pl.bank?.parts?.card_on_cash),

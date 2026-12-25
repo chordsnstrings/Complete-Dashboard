@@ -13469,3 +13469,26 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **Tests that read `app.js` as text fail when a page moves to its own file.**
   Four did on 2026-12-25 without a word on screen having changed; test what the
   page draws.
+
+### Traps learned 2026-12-25 — the review of the cost book (Stage 3)
+
+- **An absent cost has to be on the "missing" list too.** Driver pay with nothing
+  ever recorded had a true reason on the Income Statement and no item on What is
+  missing, so that page said "Gross Profit has everything it needs" and the month
+  could be closed. The practice server's made-up answer did list it, so every
+  picture looked right. Compare the made-up answer with the real route's before
+  believing a screen (`test/cost_pages_real.test.mjs` does it).
+- **A month's figure is judged month by month, never over the window.** Pay entered
+  for November made October and November "complete"; half of November carried the
+  whole month's pay (`payEntries` in `api/cost_statement.js`).
+- **"At most" is only true when every day is in.** Charging is an upper limit because
+  a driver may have paid a session himself. With a day not read it is no limit at all.
+- **A closed month moves through the back door.** Voiding a garage invoice drops its
+  lines to the day the car went in; undoing a policy or dating a rule back changes
+  what an older month needs. Ask the month lock about the date the money lands ON
+  after the change, not only the date of the row being changed.
+- **A unique index on "undone once" must leave out an undoing that was turned down,**
+  or the first refusal keeps a wrong total for ever.
+- **A script that puts a line back must not be stopped half way.** A reversion proof
+  killed by the two-minute limit left the reversion in the source file. Look at
+  `git diff` after every such run.

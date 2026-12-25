@@ -41,6 +41,8 @@
       figure, because yango is counted on its fares. The exclusion is right and
       the label was wrong.
 
+      (2026-12-25: the tile itself was the defect, see section 3 below.)
+
    4. Any unknown hash silently rendered Unit economics under the Unit
       economics title. Verified live: #hotels and #zzznotarealpage both drew
       the full Unit economics page with no banner and nothing saying the
@@ -124,9 +126,6 @@ const PROD_PAYOUTS = {
   payout_platforms: ['uber', 'yango'],
   payout_coverage_pct: 100,
 };
-/* To the fils since the money ruling of 2026-09-23 — was Math.round(), 89. The
-   fixture's own uncounted_payouts is 88.86, and that is what the page prints. */
-const EXCLUDED = (PROD_PAYOUTS.payouts - PROD_PAYOUTS.accounted_payouts).toFixed(2);  // 88.86
 
 /* ── the fixture server ─────────────────────────────────────────────────── */
 const { app: mockApp } = await import('../mockapi.mjs');
@@ -235,39 +234,25 @@ const flaggedRows = await page.evaluate(() => [...document.querySelectorAll('tab
 check('…and that count is the one the table below actually flags',
   flaggedRows === DEAD_PADS, `table flags ${flaggedRows}, tile says ${DEAD_PADS}`);
 
-/* ── 3. #finance's payout tile ───────────────────────────────────────────── */
-console.log('\n#finance no longer names two platforms over a figure holding one');
-await open('#finance',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Bank collection/.test(l.textContent)));
+/* ── 3. #finance's payout tile ─────────────────────────────────────────────
+   THE TILE IS GONE (2026-12-25, UI audit, finance 3 and 4). "Bank collection"
+   added what the platforms paid to the fleet to the card-machine settlements,
+   and stood beside Net Revenue as if the three were one kind of money; each
+   caption written for it since September explained a sum that should not have
+   been made. The two are lines of their own now, in the statement of where the
+   money is. Reverted (the tile put back from /api/kpis): the first check below
+   fails. */
+console.log('\n#finance adds no payout to a card-machine settlement, and names no platform over a mixed figure');
+await open('#finance', () => [...document.querySelectorAll('.kpi .l')].some((l) => /Net Revenue/.test(l.textContent)));
 const finTiles = await tiles();
-const payTile = finTiles.find((k) => k.label === 'Bank collection');
-check('the tile is on the page', !!payTile, finTiles.map((k) => k.label).join(' | '));
-/* THE DEFECT IS FIXED BY THE FIGURE NOW, NOT BY THE CAPTION.
-   ─────────────────────────────────────────────────────────────────────────
-   This block was written because the tile named two platforms over a figure
-   holding one. The answer then was to caption the names as "statements held".
-   The tile shows what the platforms WIRED now — which really is both of them —
-   so naming both is simply correct, and the caption's job is the smaller one
-   of saying how much of it is counted as income here. The rule the block
-   defends is unchanged: every name and number in the caption must describe the
-   figure above it. */
-/* Since 2026-11-24 Bank collection adds the POS payments, which come into
-   the bank (the operator): the AED 38,194.57 the platforms wired plus the
-   AED 22,600 of POS payments in the mock's settlement mix, and its caption
-   names both parts. */
-check('the figure is what the platforms wired, across every channel that wired, plus the POS payments',
-  // Was 'AED 38,195'; every money figure now carries its fils (ruling of 2026-09-23).
-  payTile?.value === 'AED 60,794.57' && /plus AED 22,600\.00 of POS payments/.test(payTile?.sub || ''), `reads "${payTile?.value}" / "${payTile?.sub}"`);
-check('…so naming both platforms over it is correct rather than misleading',
-  /Uber, Yango/.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check('…and the caption says what that figure is',
-  /wired by/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check(`…and names the AED ${EXCLUDED} of it that is not counted as income here`,
-  new RegExp(`AED ${EXCLUDED}`).test(payTile?.sub || '')
-  && /not counted as income here/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check('…with the reason, so the exclusion reads as correct rather than missing',
-  /counted on their fares/i.test(payTile?.sub || '')
-  && /not counted twice/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
+const finText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('no tile and no line holds the payouts and the card machines added up, or the payouts under another name',
+  !finTiles.some((k) => /Bank collection/i.test(k.label)) && !finText.includes('60,794.57') && !finText.includes('38,194.57'),
+  finTiles.map((k) => `${k.label} ${k.value}`).join(' | '));
+const incNow = await (await fetch(`http://127.0.0.1:${mockPort}/api/finance/income-statement?period=month`)).json();
+check('the first tile is Net Revenue, the Income Statement\'s own', finTiles[0]?.label === 'Net Revenue'
+  && Number((finTiles[0].value || '').replace(/[^\d.]/g, '')) === incNow.net_revenue, JSON.stringify([finTiles[0], incNow.net_revenue]));
+check('card-machine settlements are a line of their own', /Card-machine settlements/.test(finText), finText.slice(0, 200));
 
 /* ── 4. an address that names nothing says so ────────────────────────────── */
 console.log('\nan unrecognised address renders a not-found page, not Unit economics');

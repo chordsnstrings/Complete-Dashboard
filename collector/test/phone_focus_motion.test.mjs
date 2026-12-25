@@ -311,8 +311,10 @@ if (run(3)) {
     band.toggles === 0 && band.cut === 0, JSON.stringify(band));
   await p.open('payouts');
   const wire = await p.page.evaluate(() => (document.querySelector('.m-lede') || {}).innerText || '');
-  check('To the bank’s statement keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
-    /Our own figure for the week it settles/.test(wire) && /AED 217\.57/.test(wire), wire.slice(0, 140));
+  /* "Our own figure for the week it settles" was Uber's payout report all along:
+     two of Uber's documents, neither of them ours (2026-12-25). */
+  check('Settlements received keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
+    /Uber’s payout report for the week it settles says AED [\d,]+\.\d\d, [^.]*AED [\d,]+\.\d\d/.test(wire), wire.slice(0, 240));
   await p.open('online-time');
   /* The screen's own dense line went to a list of its own on 2026-12-25 (side
      stage), and no other phone tile carries one, so the rule is held on a

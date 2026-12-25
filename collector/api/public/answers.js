@@ -571,72 +571,46 @@ export const RULES = {
       acts, none: 'Nothing to act on: every journey could be checked against the channels, and every seat sensor reads.' };
   },
 
-  /* #payouts — "Did the money that arrived match what we say was earned?"
-     data: { d: /api/finance/payouts, rec: /api/finance/payouts/reconcile } */
-  payouts({ d, rec } = {}, ctx) {
-    if (!d) return absent('The payout register did not answer.');
-    const payouts = d.payouts || [];
-    const whole = d.scope === 'record';
-    /* Where the page asked for no window (qChan sends none) the server says
-       which span it answered over — `window` — and that span, not the window
-       chosen for other pages, is what the sentence names. */
-    /* …unless it is the server's own sentinel range (2000-01-01 → 2100-01-01),
-       which is what an EMPTY register answers over (api/payout_routes.js
-       payoutRange: "an empty register has no floor") — printed, it read "No
-       transfer reached the bank between 1 Jan 2000 and 1 Jan 2100" on the
-       preview. Then the truth is the whole record's: nothing collected. */
-    const raw = Array.isArray(d.window) && d.window[0] && d.window[1] ? d.window : null;
-    const span = raw && String(raw[0]) > '2000-01-01' && String(raw[1]) < '2100-01-01' ? raw : null;
-    const record = whole || (raw && !span);
-    const where = record ? 'on record' : span ? `between ${dayLabel(span[0])} and ${dayLabel(span[1])}` : 'in this window';
-    const total = payouts.reduce((a, r) => a + (num(r.amount) || 0), 0);
-    const ok = rec && !rec.__error;
-    const comparable = ok ? (rec.rows || []).filter((r) => num(r.delta) != null) : [];
-    const latest = [...comparable].sort((a, b) => (a.paid_on < b.paid_on ? 1 : -1))[0] || null;
+  /* #payouts — "What did the platforms report paying us, and does it agree
+     with Uber's own payout report?" data: { d: /api/finance/payouts, v: the
+     sums payouts.js prints under this line } — one sum, worked out once.
+     No bank account is read, so it never says money reached the bank. */
+  payouts({ d, v } = {}, ctx) {
+    if (!d || !v) return absent('The settlements did not load.');
+    const { n, total, words, latest, ok } = v;
     let text;
-    if (!payouts.length) {
-      text = record
-        ? (ctx.platform || ctx.fleet ? `No transfer is on record for ${scopeWords(ctx)}.` : 'No transfer has been collected from any platform yet.')
-        : `No transfer reached the bank ${where}.`;
-      /* (and the register being empty is said as the page says it: a fact
-         about the window, not about the platforms) */
+    if (!v.record) {
+      text = ctx.platform || ctx.fleet ? `No settlement is on record for ${scopeWords(ctx)}.` : 'No settlement has been collected from any platform yet.';
+    } else if (!n) {
+      text = `No platform reports a settlement ${words}; ${C(v.record, 'settlement')} ${v.record === 1 ? 'is' : 'are'} on record.`;
     } else {
-      text = `${M(total)} has reached the bank in ${C(payouts.length, 'transfer')} ${where}`
-        + (!ok ? '; the comparison with our own figures did not load, so no wire is checked.'
-          : latest ? `; the latest checked wire, ${dateStr(latest.paid_on)}, was ${M(abs(latest.delta))} `
-            + `${latest.delta >= 0 ? 'above' : 'under'} our figure${num(latest.delta_pct) != null ? ` (${P(abs(latest.delta_pct), 2)})` : ''}.`
-            : '; no transfer can be checked against our own figure yet.');
+      text = `The platforms report ${C(n, 'settlement')} ${words}, ${M(total)}`
+        + (!ok ? '; the comparison with Uber’s payout report did not load, so none is checked.'
+          : latest ? `; the latest checked Uber payout, ${dateStr(latest.on)}, is ${M(abs(latest.delta))} `
+            + `${latest.delta >= 0 ? 'above' : 'below'} Uber’s payout report${num(latest.delta_pct) != null ? ` (${P(abs(latest.delta_pct), 2)})` : ''}.`
+            : '; none of them can be checked.');
     }
     const acts = [];
-    let worst = null, unchecked = null;
-    if (ok) {
-      worst = [...comparable].filter((r) => num(r.delta_pct) != null && abs(r.delta_pct) >= 5)
-        .sort((a, b) => abs(b.delta_pct) - abs(a.delta_pct))[0] || null;
-      if (worst) {
-        acts.push(act(`${dateStr(worst.paid_on)}: the wire is ${P(abs(worst.delta_pct), 1)} ${worst.delta >= 0 ? 'above' : 'below'} `
-          + 'our figure — check that transfer', ctx.href('payouts'), 'payout-diff'));
-      }
-      const t = rec.totals || {};
-      unchecked = num(t.rows) == null || num(t.comparable_rows) == null ? null : num(t.rows) - num(t.comparable_rows);
-      if (unchecked > 0) {
-        acts.push(act(`${C(unchecked, 'transfer')} cannot be checked: no stated period, or no driver-day figure of ours for it`,
-          ctx.href('payouts'), 'Every transfer, by the date it arrived'));
-      }
+    const worst = [...(v.wide || [])].sort((a, b) => abs(b.delta_pct) - abs(a.delta_pct))[0];
+    if (worst) {
+      acts.push(act(`${C(v.wide.length, 'settlement')} on record ${v.wide.length === 1 ? 'is' : 'are'} 5% or more from Uber’s payout report, the furthest ${P(abs(worst.delta_pct), 1)} on `
+        + `${dateStr(worst.paid_on)}: check that the report is complete`, ctx.href('payouts'), 'payout-diff'));
     }
+    if (v.uncheckable) {
+      acts.push(act(`${C(v.uncheckable, 'settlement')} cannot be checked: the platform states no period, or Uber’s payout report is not held for the week`,
+        ctx.href('payouts'), 'payout-monthly'));
+    }
+    if (v.missing) acts.push(act(`${C(v.missing, 'Uber statement day')} not collected`, ctx.href('payouts', 'ask')));
     const silent = (d.coverage || []).filter((c) => !c.publishes_payouts);
     if (silent.length) {
-      acts.push(act(`${silent.map((c) => sourceLabel(c.platform)).join(', ')} publish${silent.length === 1 ? 'es' : ''} no transfer — `
-        + `${silent.length === 1 ? 'its' : 'their'} money is checked nowhere on this page`, ctx.href('payouts'), 'What each platform publishes'));
+      acts.push(act(`${silent.map((c) => sourceLabel(c.platform)).join(' and ')} publish${silent.length === 1 ? 'es' : ''} no payout to the company: `
+        + `${silent.length === 1 ? 'its' : 'their'} money is not checked on this page`, ctx.href('payouts'), 'payout-coverage'));
     }
     return { text,
-      basis: `Basis: the transfers each platform’s own books record ${record ? 'over the whole record' : span ? 'over that span' : 'in the window'} `
-        + `(${scopeWords(ctx)}), each set against our driver-day figure for the week the wire names.`,
-      /* Only what was checked (the header's rule): with the comparison
-         failed, the line above already says "no wire is checked", and the
-         first version then printed "every transfer is checked" under it. */
-      acts, none: noneOf([ok && payouts.length && unchecked === 0 ? 'every transfer is checked' : null,
-        ok && comparable.length && !worst ? 'none is 5% or more off our figure' : null,
-        (d.coverage || []).length && !silent.length ? 'every platform publishes its transfers' : null]) };
+      basis: `Basis: the payouts each platform’s own records list ${words} (${scopeWords(ctx)}), each set against Uber’s payout report for the days it pays for. The bank statement is not read.`,
+      acts, none: noneOf([ok && v.record && v.uncheckable === 0 ? 'every settlement is checked' : null,
+        ok && v.record && v.uncheckable < v.record && !worst ? 'none is 5% or more from Uber’s payout report' : null,
+        (d.coverage || []).length && !silent.length ? 'every platform publishes its payouts' : null]) };
   },
 
   /* #low-performers — "Who is below target, by how much, and why?"
@@ -1085,7 +1059,7 @@ export const RULES = {
     const by = inc.by_platform || [];
     if (!by.length) return absent(`No platform reports a fare ${winPhrase(ctx.win)}, so there is no Net Revenue to show.`);
     const names = (rows) => andList(rows.map((r) => sourceLabel(r.platform)));
-    const where = [num(S.settled) != null ? `${M(S.settled)} is settled to the bank` : null,
+    const where = [num(S.settled) != null ? `${M(S.settled)} is settled` : null,
       num(S.owed) != null ? `${M(S.owed)} is still owed` : null].filter(Boolean);
     const text = `Net Revenue is ${M(net)} from ${C(by.length, 'platform')} ${winPhrase(ctx.win)}${where.length ? `: ${where.join(' and ')}` : ''}.`;
     /* The box lists real gaps. It said "Nothing to act on" on dates for which

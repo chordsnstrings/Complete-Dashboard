@@ -154,6 +154,10 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
        SELECT person_id FROM driver_ledger WHERE person_id = ANY($1::bigint[])
        UNION
        SELECT person_id FROM driver_ledger_audit WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
      ) x`, [persons]);
   if (withMoney > 0) {
     return { folded: 0, persons: persons.length, needs_merge: true,
@@ -283,6 +287,12 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
            SELECT person_id FROM driver_ledger WHERE person_id = ANY($1::bigint[])
            UNION
            SELECT person_id FROM driver_ledger_audit WHERE person_id = ANY($1::bigint[])
+           /* …and the cost book, whose two foreign keys refuse the DELETE
+              exactly as the ledger's does (sql/schema_v157.sql). */
+           UNION
+           SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
+           UNION
+           SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
          ) x`, [persons]);
       if (withMoney === 0) {
         const survivor = persons[0];

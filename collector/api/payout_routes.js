@@ -402,10 +402,7 @@ export const PAYOUT_PROVIDERS = [
        it still holds on all three; only the equality was overstated, and it
        was overstated from a sample of two that happened to include the one
        Monday where it was true. */
-    cadence: 'Uber wires on a Monday, settling the Monday-to-Sunday week that ended the day '
-      + 'before. The amount is close to that Monday’s opening balance and is not reliably '
-      + 'equal to it: over the three Ecosine Mondays measured so far the wire was 18.68 '
-      + 'above the opening balance, exactly equal to it, and 100.26 below it.' },
+    cadence: 'On a Monday, for the Monday-to-Sunday week that ended the day before.' },
   { platform: 'bolt', publishes: true,
     how: 'Bolt’s fleet portal lists every payout with the second it completed, so each '
       + 'row is already a date. That list runs days behind the money, so each payout is '
@@ -440,12 +437,11 @@ export const PAYOUT_PROVIDERS = [
     cadence: null },
   { platform: 'yango', publishes: false,
     how: null,
-    why_absent: 'Yango does not publish a transfer to the company at all. Its park ledger is a '
-      + 'driver-account ledger: the only categories that mention a bank sit in a group Yango '
-      + 'names "Payouts from account balance to contractors" — the park paying its own '
-      + 'drivers — and none of them has ever carried a row for this park. What Yango does '
-      + 'give, dated to the second, is what it collected and what it charged; that is on the '
-      + 'daily movement below, and it is not a transfer.' },
+    /* The only categories in Yango's park ledger that mention a bank sit in a
+       group Yango names "Payouts from account balance to contractors" — the
+       park paying its own drivers — and none has ever carried a row here. */
+    why_absent: 'Yango does not publish a payout to the company. Its ledger holds the drivers’ accounts: '
+      + 'what it collected and what it charged, which is in the account statement by day.' },
 ];
 
 export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
@@ -633,10 +629,8 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
               count(*) FILTER (WHERE extract(isodow FROM paid_on) = 1)::int AS mondays
          FROM allp WHERE platform = 'bolt'`);
     const boltCadence = bc && bc.n
-      ? `One payout per date, and Bolt does not say which period a payout settles, so `
-        + `nothing here claims one. Every Bolt transfer on record has landed on a Monday: `
-        + `${bc.mondays} of ${bc.n}. That is a count, not a rule Bolt has stated — Bolt `
-        + `states only its next payout date, which is shown beside it.`
+      ? `${bc.mondays} of ${bc.n} on record were on a Monday. That is a count, not a rule Bolt has stated. `
+        + `Bolt does not say which period a payout settles.`
       : null;
 
     /* BOLT'S OWN STATEMENT of where each fleet's balance stands and when it
@@ -723,9 +717,8 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
         absent: prov.publishes
           ? (anyFor(prov.platform)
             ? null
-            : 'No transfer has been collected from this provider yet. It does publish them, so '
-              + 'this is a gap in collection rather than a fact about the provider — check '
-              + 'the login for this platform in Settings.')
+            : 'No payout has been collected yet. This platform does publish them, so this is a gap '
+              + 'in what is held: check its sign-in on the Sources page.')
           : prov.why_absent,
       }));
 
@@ -1171,9 +1164,17 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
         register: r.wire, transaction_report: Number(r.audit_amount),
         difference: Math.round((Number(r.audit_amount) - Number(r.wire)) * 100) / 100 }));
 
-    const auditedDays = audit.reduce((a, w) => a
-      + Math.round((Date.parse(`${w.period_end}T12:00:00Z`)
-        - Date.parse(`${w.period_start}T12:00:00Z`)) / 864e5) + 1, 0);
+    /* EACH FLEET'S DAY ONCE. The nightly audit reads a 31-day window that moves
+       by one day, so thirty windows added up to "930 days checked" over the 46
+       days they cover for each fleet (measured 2026-12-25). */
+    const audited = new Set();
+    for (const w of audit) {
+      const end = Date.parse(`${w.period_end}T12:00:00Z`);
+      for (let t = Date.parse(`${w.period_start}T12:00:00Z`), i = 0; t <= end && i < 4000; t += 864e5, i += 1) {
+        audited.add(`${w.fleet_id}|${new Date(t).toISOString().slice(0, 10)}`);
+      }
+    }
+    const auditedDays = audited.size;
 
     res.json({
       window: [from, to],
@@ -1217,13 +1218,16 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
             + 'date found so far is a Monday, which is why the walk asks Mondays first — and '
             + 'why the walk cannot itself be the thing that proves a Thursday was clear.',
       },
-      note: 'Each row is one transfer that reached the bank, beside our own figure for the '
-        + 'week that transfer settles — sum(driver_payout_day.earnings), which is what Bank '
-        + 'reconciliation calls "bank payout". delta is the wire MINUS our figure, so a '
-        + 'positive delta means more money arrived than our register accounts for. On the one '
-        + 'week where both sides are known, Ecosine 7–13 Sep 2026: ours 110,962.09, wire '
+      /* This note was the last sentence to say a transfer "reached the bank":
+         no bank statement is read. And the figure beside it is Uber's own
+         payout report added up by driver, not a figure of ours (2026-12-25). */
+      note: 'Each row is one settlement a platform reports, beside Uber’s payout report for '
+        + 'the week it settles, added up by driver. No bank statement is read, so this is not '
+        + 'a check that the money arrived. delta is the settlement MINUS the payout report, so a '
+        + 'positive delta means Uber settled more than its report accounts for. For '
+        + 'Ecosine, 7–13 Sep 2026: report 110,962.09, settlement '
         + '111,179.66 paid on Monday 14 Sep, delta +217.57 — 0.20%. balance_delta puts the '
-        + 'wire against the opening balance of the day it left on; over three measured Ecosine '
+        + 'settlement against the opening balance of the day it left on; over three measured Ecosine '
         + 'Mondays that was +18.68, 0.00 and -100.26, so it is a difference to look at and not '
         + 'a check that should come out at zero. Where a provider states no period there is no '
         + 'comparison and the row says so instead of showing a zero. unchecked names the days '
