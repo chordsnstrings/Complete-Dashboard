@@ -445,7 +445,7 @@ const VIEWS = [
   { id: 'causes', label: 'Why bookings changed', ic: '◔', sec: 'Operations', sub: 'When trips changed sharply, and whether supply or demand moved with it' },
   { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Claims the model made, checked against the database, with the numbers behind each' },
   /* ── Records and set-up ──────────────────────────────────────────────── */
-  { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'The HR system’s driver export — every person’s passport, Emirates ID, licence, visa and RTA permit expiry, and the upload that brings a new export in' },
+  { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'Whose passport, Emirates ID, licence, visa or RTA driver permit has expired by HR’s dates, and the upload of a new HR export' },
   { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Records the roster proves belong to the same driver, and the evidence for each' },
   { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs whose names look like one driver, waiting for somebody to confirm or deny it — a phone or an email merges on its own and never appears here' },
   { id: 'sources', label: 'Collection health', ic: '⛁', sec: 'Records and set-up', sub: 'Whether each source is still collecting, and how far back it goes' },
@@ -2286,7 +2286,7 @@ V.watchlist = async (root) => (await page('watchlist')).watchListPage(root, stat
    they are looking at rather than "the one that was showing". */
 V.performance = async (root) => (await page('performance')).renderPerformance(root, state.param);
 V['same-person'] = async (root) => (await page('same-person')).renderSamePerson(root);
-V['hr-roster'] = async (root) => (await page('hr-roster')).renderHrRoster(root);
+V['hr-roster'] = async (root) => (await page('hr-roster')).renderHrRoster(root, state.param);
 V['driver-category'] = async (root) => (await page('driver-category')).renderDriverCategory(root, state.param, state.sub);
 V.deposits = async (root) => (await page('deposits')).renderDeposits(root);
 V.where = async (root) => (await page('where')).renderWhere(root);

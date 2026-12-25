@@ -564,9 +564,9 @@ const HR_PEOPLE = [
   hrPerson({ fleet_id: 'ecosine', employee_id: 'D105', name: 'Testperson Unmatched', match_basis: 'none',
     unmatched_ids: [
       { platform: 'bolt', ext_id: 'b0b0b0b0-0000-4000-8000-000000000105', column: 'bolt_id',
-        reason: 'no Ecosine Bolt account is held under Bolt’s user UUID — Bolt’s fleet roster, the one source that files it, is refused for this fleet — so this id cannot be matched until it is' },
+        reason: 'Bolt files this id only in its list of drivers, and it refuses that list for Ecosine, so the id cannot be matched yet' },
       { platform: 'yay', ext_id: 'd0d0000000000000000000105', column: 'yay_id',
-        reason: 'nothing in this product collects YAY, so a YAY id cannot be matched to anything' }],
+        reason: 'FleetMirror does not collect YAY, so there is nothing to match the id to' }],
     documents: hrDocs([300, 300, 300, null, 80]) }),
   hrPerson({ fleet_id: 'egari', employee_id: 'EG202', name: drivers[5],
     accounts: [{ platform: 'uber', ext_id: 'drv-5', via: 'uber_id', fleet_id: 'egari', name: drivers[5], person_id: 406 }],
@@ -574,7 +574,7 @@ const HR_PEOPLE = [
   hrPerson({ fleet_id: 'egari', employee_id: 'EG199', name: drivers[6], on_list: false,
     off_list_since: HR_UPLOADS[0].export_date, last_export_date: HR_UPLOADS[1].export_date,
     accounts: [{ platform: 'uber', ext_id: 'drv-6', via: 'uber_id', fleet_id: 'egari', name: drivers[6], person_id: 407 }],
-    person_id: 407, person_ids: [407], documents: hrDocs([100, 100, 100, 100, 100]) }),
+    person_id: 407, person_ids: [407], documents: hrDocs([-12, 100, 100, 100, 100]) }),
 ];
 const HR_LIVE = new Set(['expired', 'd30', 'd45', 'd90']);
 const hrView = () => {

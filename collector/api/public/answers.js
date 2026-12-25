@@ -922,6 +922,29 @@ export const RULES = {
         : 'Basis: licence records, not people — the person spine could not place these accounts; vehicle papers by plate.',
       acts, none: unread ? null : 'Nothing to act on: nothing has lapsed, and every record carries a licence date.' };
   },
+
+  /* #hr-roster — v is /api/hr-roster with the page's own `counts` and `age`
+     (hrroster.js hrCounts, exportAge), so the line and the tiles are one count. */
+  'hr-roster'(v, ctx) {
+    if (!v) return absent('HR’s export did not load.');
+    if (!v.latest) return absent('No HR export has been uploaded yet, so no document can be counted.');
+    const c = v.counts || {};
+    const ex = v.totals?.expiring || {};
+    const kinds = [['rta_permit', 'RTA driver permit'], ['visa', 'visa'], ['passport', 'passport'], ['emirates_id', 'Emirates ID'], ['licence', 'licence']]
+      .map(([k, w]) => [num(ex[k]?.expired) || 0, w]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).map(([n, w]) => C(n, w));
+    const list = andList(kinds);
+    const said = c.expired ? `${F(c.expired)} of ${C(c.people, 'driver')} ${c.expired === 1 ? 'holds' : 'hold'} an expired document: ${list}`
+      : `none of ${C(c.people, 'driver')} holds an expired document`;
+    const stale = num(v.age) > num(v.stale_after);
+    const acts = [];
+    if (stale) acts.push(act(`HR’s export is ${C(v.age, 'day')} old: upload the latest one first`, ctx.href('hr-roster'), 'Upload a new HR export'));
+    if (c.expired) acts.push(act(`${C(c.expired, 'driver')} with an expired document: check for a renewal, soonest first`, ctx.href('hr-roster', 'expired'), 'Drivers, soonest expiry first'));
+    if (num(v.totals?.matched?.none)) acts.push(act(`${C(v.totals.matched.none, 'driver')} on HR’s export ${v.totals.matched.none === 1 ? 'matches' : 'match'} no platform account: ask HR for their platform id or phone`, ctx.href('hr-roster', 'unlinked')));
+    return { text: `By the dates on HR’s export of ${dateStr(v.latest.export_date)}, ${said}.`
+        + (c.docs_expired_since ? ` ${F(c.docs_expired_since)} of the ${C(c.docs_expired, 'document')} expired after that export, so a renewal would not show here.` : ''),
+      basis: 'Basis: the expiry dates HR filed, counted against today in Dubai.',
+      acts, none: 'Nothing to act on: the export is recent, nothing has expired, and every driver is linked.' };
+  },
 };
 
 /* ═══ RUNNING A RULE ════════════════════════════════════════════════════════

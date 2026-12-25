@@ -1325,24 +1325,57 @@ if (want('hr-roster')) {
     const v = answer('/api/hr-roster');
     const t = v.totals || {};
     const n = (x) => (+x || 0).toLocaleString('en-US');
-    check('00: the four figures in the band, anything expiring the hero, off the totals', s.glance === 4 && s.hero === 'Anything expiring in 90 days'
-      && s.values['On HR’s list'] === n(t.on_list) && s.values['Anything expiring in 90 days'] === n(t.anything_expiring)
-      && s.values['Matched to a platform account'] === n(t.matched.platform_id + t.matched.phone) && s.values['Off the HR list'] === n(t.off_list), JSON.stringify(s.values));
+    /* Rewritten by the side stage (2026-12-25). "Anything expiring in 90 days"
+       counted 60 people whose document had already lapsed: two tiles now, and
+       the parts add back up to the old figure. */
+    const on = v.people.filter((p) => p.on_list);
+    const any = (f) => on.filter((p) => Object.values(p.documents).some(f)).length;
+    const X = (d) => d.status === 'expired', D = (d) => /^d\d/.test(d.status);
+    const both = on.filter((p) => Object.values(p.documents).some(X) && Object.values(p.documents).some(D)).length;
+    const E = 'People with an expired document', U = 'People with a document due within 90 days';
+    check('00: expired and due are two counts of people, the expired one the hero, and add up to the old one', s.hero === E && s.values[E] === n(any(X)) && s.values[U] === n(any(D))
+      && any(X) + any(D) - both === t.anything_expiring, JSON.stringify(s.values));
+    check('…who is on the export, who is linked and who is not', Object.entries(s.values).some(([k, x]) => /^Drivers on HR’s export \(/.test(k) && x === n(t.on_list))
+      && s.values['Linked to a platform account'] === n(t.matched.platform_id + t.matched.phone) && s.values['Not linked to any platform account'] === n(t.matched.none)
+      && s.values['Removed by a later export'] === n(t.off_list), JSON.stringify(s.values));
+    const asOf = await txtOf(page, '#view [data-hr="as-of"]');
+    check('the age of HR’s dates is the first thing under the answer', /^HR data as of \d+ \w+ \d{4}, 1 day old\.$/.test(asOf), asOf);
+    const ex = await page.evaluate(() => { const p = document.querySelector('[data-panel="hr-expiry"]'); return { foot: [...p.querySelectorAll('tfoot td')].map((x) => x.textContent.trim()), text: p.textContent, cmp: p.querySelector('[data-hr="compliance"]')?.textContent, to: p.querySelector('[data-hr="compliance"] a')?.getAttribute('href') }; });
+    check('the documents table is totalled, says who has no date, and why Compliance counts more', ex.foot[0] === 'All documents' && ex.foot.at(-1) === n(t.on_list * 5)
+      && ex.text.includes(`no visa date for ${t.expiring.visa.missing} people`) && /dates platforms hold for drivers HR has no date for/.test(ex.cmp) && /#compliance/.test(ex.to), JSON.stringify(ex));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const cells = await page.evaluate(() => ({ tags: document.querySelectorAll('[data-hr="roster-table"] td .tag.ok, [data-hr="roster-table"] td .tag.warn, [data-hr="roster-table"] td .tag.err').length,
       neg: [...document.querySelectorAll('[data-hr="roster-table"] td span[style*="--sem-neg"]')].map((x) => x.textContent) }));
     const anyExp = (v.people || []).some((p) => Object.values(p.documents || {}).some((d) => d.status === 'expired'));
     check('the roster\'s statuses are words — expired in the negative colour, no coloured tags', cells.tags === 0
-      && (!anyExp || (cells.neg.length > 0 && cells.neg.every((x) => x === 'expired'))), JSON.stringify(cells));
-    check('the table, its filters, the import form and the history kept', s.heads.includes('The roster') && s.heads.includes('Bring in an HR export')
+      && (!anyExp || (cells.neg.length > 0 && cells.neg.every((x) => /expired/i.test(x)))), JSON.stringify(cells));
+    check('the table, its filters, the import form and the history kept', s.heads.includes('Drivers, soonest expiry first') && s.heads.includes('Upload a new HR export')
       && s.heads.includes('Upload history') && !!(await page.$('#view .filters select')), JSON.stringify(s.heads));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const DOCK = Object.keys(t.expiring || {});
     const missing = DOCK.reduce((a, k) => a + (+(t.expiring[k] || {}).missing || 0), 0);
     check('†: numbers held and never shown; the dateless documents counted; the unmatched people counted',
       ab['Document numbers']?.none && (missing ? ab['A date HR did not file']?.fig === `${n(missing)} documents` : ab['A date HR did not file']?.none)
-      && (t.matched.none ? ab['People HR lists and no platform holds']?.fig === `${t.matched.none} ${t.matched.none === 1 ? 'person' : 'people'}` : true),
+      && (t.matched.none ? ab['Drivers not linked to any platform account']?.fig === `${t.matched.none} ${t.matched.none === 1 ? 'person' : 'people'}` : true),
       JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
+    await ctx.close();
+  }
+  {
+    /* An old export: 40 days, one permit that lapsed before it and one after.
+       Only the first contradicts HR's good label. */
+    const day = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+    const old = (q, real) => ({ ...real, uploads: real.uploads.slice(0, 1), latest: { ...real.latest, export_date: day(-40) }, totals: { ...real.totals, off_list: 0 },
+      people: real.people.filter((p) => p.on_list).map((p, i) => (i > 1 ? p : { ...p, hr_compliance_status: 'compliant', soonest: { document: 'rta_permit', days_left: i ? -10 : -60, status: 'expired' },
+        documents: { ...p.documents, licence: { ...p.documents.licence, expires: day(900), days_left: 900, status: 'ok' }, passport: { ...p.documents.passport, expires: day(900), days_left: 900, status: 'ok', expires_from_export: null },
+          rta_permit: { ...p.documents.rta_permit, expires: day(i ? -10 : -60), days_left: i ? -10 : -60, status: 'expired' } } })) });
+    const { ctx, page } = await open('arkiv', 'hr-roster', { fixtures: { '/api/hr-roster': old } });
+    const s = await shape(page);
+    const o = await page.evaluate(() => ({ warn: !!document.querySelector('[data-hr="as-of"].warn'), asOf: document.querySelector('[data-hr="as-of"]')?.textContent, ans: document.querySelector('#view').parentElement.textContent,
+      contra: document.querySelectorAll('[data-hr="roster-table"] [data-contra]').length, table: document.querySelector('[data-hr="roster-table"]').textContent, bar: [...document.querySelectorAll('[data-panel="hr-roster"] .filters button')].map((b) => b.dataset.filter) }));
+    check('an export over 30 days old warns, and asks for a new one first', o.warn && /40 days old\. Upload the latest export/.test(o.asOf) && /HR’s export is 40 days old: upload the latest one first/.test(o.ans), JSON.stringify(o.asOf));
+    check('a document that lapsed after the export is not a contradiction, and says so', o.contra === 1 && /in date that day, expired since/.test(o.table) && /after the export/.test(o.table), JSON.stringify([o.contra]));
+    check('one export has nothing to be compared with: "removed" is absent with that reason, and its button and column are gone',
+      s.na['Removed by a later export'] === 'Only one export uploaded' && !o.bar.includes('removed') && !/In latest export/.test(o.table), JSON.stringify([s.na, o.bar]));
     await ctx.close();
   }
   {

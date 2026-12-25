@@ -365,6 +365,14 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#revenue: no money held → absent with why, never "AED 0.00 accounted for"',
     /No fare and no payout statement covers this month/.test(run('revenue', { totals: { accounted: null, bookings: 5 }, platforms: [] }).absent || ''));
 
+  const hr = { latest: { export_date: '2026-09-23' }, age: 93, stale_after: 30, counts: { people: 143, expired: 60, due: 34, docs_expired: 62, docs_expired_since: 46 },
+    totals: { matched: { none: 9 }, expiring: { rta_permit: { expired: 52 }, licence: { expired: 6 }, visa: { expired: 4 }, passport: { expired: 0 } } } };
+  const h = run('hr-roster', hr);
+  check('#hr-roster: how many, which documents, and that a renewal since the export would not show',
+    h.text === 'By the dates on HR’s export of 23 Sep 2026, 60 of 143 drivers hold an expired document: 52 RTA driver permits, 6 licences and 4 visas. 46 of the 62 documents expired after that export, so a renewal would not show here.', h.text);
+  check('…acts: a new export first when this one is old, then who, then the unlinked', J(h.acts.map((a) => a.href)) === J(['#hr-roster', '#hr-roster/expired', '#hr-roster/unlinked']), J(h.acts));
+  check('…a recent export asks for no upload; no export is absent, not zero', !/upload/.test(J(run('hr-roster', { ...hr, age: 5 }).acts)) && /No HR export has been uploaded/.test(run('hr-roster', { latest: null }).absent || ''));
+
   const c = run('compliance', { vExpired: 3, vWeek: 1, dExpired: 144, dWeek: 2, byPerson: true, dNoDate: 0, pConflict: 2 });
   check('#compliance: people with an expired licence, vehicle papers expired, what lapses this week',
     c.text === '144 drivers hold an expired licence and 3 vehicle documents have expired; 3 more documents expire within a week.', c.text);
@@ -510,7 +518,7 @@ const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
+  'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);

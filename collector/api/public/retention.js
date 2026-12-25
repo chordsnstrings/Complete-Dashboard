@@ -188,9 +188,8 @@ function bridge(root, d, before, now) {
 
 /* "Possibly the same driver as …", under the name: a suspicion to check, never
    counted (api/public/name_twin.js). */
-const driverCell = (r) => entity('driver', r.driver_ext_id, r.name)
-  + (r.possible_duplicate_of ? `<br><small class="dim" data-dup>Possibly the same driver as ${
-    entity('driver', r.possible_duplicate_of.driver_ext_id, r.possible_duplicate_of.name)}</small>` : '');
+const lookAlike = (r) => (r.possible_duplicate_of ? `<br><small class="dim" data-dup>Possibly the same driver as ${
+  entity('driver', r.possible_duplicate_of.driver_ext_id, r.possible_duplicate_of.name)}</small>` : '');
 const platformsCell = (r) => ((r.platforms || []).map(sourceLabel).join(', ') || '<span class="ent-off" title="no platform is named on their bookings">—</span>');
 function lookAlikes(body, rows, what) {
   const k = rows.filter((r) => r.possible_duplicate_of).length;
@@ -206,7 +205,7 @@ function people(root, d, M, before) {
   if (!gone.length) empty(sb, `Everybody who drove the month before drove in ${M} too.`);
   else {
     const tbl = tableFrom(gone, [
-      { label: 'Driver', key: 'name', render: driverCell },
+      { label: 'Driver', key: 'name', render: (r) => entity('driver', r.driver_ext_id, r.name) + lookAlike(r) },
       { label: 'Bookings ever', key: 'lifetime_bookings', num: true, render: (r) => fmt(r.lifetime_bookings) },
       { label: 'Months active', key: 'months_active', num: true },
       { label: 'First month', key: 'first_month', render: (r) => MONTH(r.first_month) },
@@ -225,7 +224,7 @@ function people(root, d, M, before) {
   if (!fresh.length) empty(nb, `Nobody took a first booking in ${M}.`);
   else {
     const tbl = tableFrom(fresh, [
-      { label: 'Driver', key: 'name', render: driverCell },
+      { label: 'Driver', key: 'name', render: (r) => entity('driver', r.driver_ext_id, r.name) + lookAlike(r) },
       { label: 'Bookings in first month', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
       { label: 'Platforms', key: 'platforms', sortValue: (r) => (r.platforms || []).join(), render: platformsCell },
     ], { compact: true, sortable: true, sortId: 'started', defaultSort: { key: 'bookings', dir: 'desc' },
