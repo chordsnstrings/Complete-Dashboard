@@ -80,6 +80,9 @@ The old `accounted` (mixed basis) stays in the API for the provenance page and t
 
 ## 5. The phases
 
+**The build order is now docs/MASTER-PLAN.md** (2026-12-25), which joins these phases with the company system. What each
+phase contains still stands; when it is built is decided there.
+
 Each phase ships on its own, behind tests, deployed on the operator's approval and verified on production with
 screenshots. Order is by how much understanding each buys per change.
 

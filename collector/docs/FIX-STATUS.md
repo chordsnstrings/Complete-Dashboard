@@ -9187,5 +9187,9 @@ PR 101 squash-merged as `f039b83` and deployed at about 05:10 UTC on the operato
 - **#driver, Time by area** listed 15 areas and did not say it had cut the rest; it does now (bin/slice-audit.mjs).
   Its other finding, #where's 200 drivers, is a false alarm: the page says so under the table.
 
-**Written on branch, NOT DEPLOYED.**
+**DEPLOYED 2026-12-25 06:00 UTC** in PR 102 (`b60cdbe`), on the operator's word ("Deploy PR 102 now"). On production:
+`/api/health` names `b60cdbe`; a 31-day money workbook (24 Nov – 24 Dec, 24,087 trip rows) came back in 6.5 s, 2.6 MB,
+every part's checksum right and openpyxl reading all ten sheets; Net Revenue for 1–24 December unchanged at
+824,182.53; the server did not restart. **Not yet proved there: the year's file**, which waits for outside Dubai's
+working day.
 
