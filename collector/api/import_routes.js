@@ -172,7 +172,8 @@ export function importRoutes(app, { q, wrap, tx }) {
           + 'can be imported — an opening balance, an opening cash position, a period of tolls.');
       }
       if (amount == null) problems.push(`"${r.amount}" is not an amount`);
-      else if (amount <= 0) problems.push('amounts are magnitudes here; the type decides the sign');
+      /* A counted nought is a count (sql/schema_v160.sql). */
+      else if (amount < 0 || (amount === 0 && code !== 'cash_opening')) problems.push('the amount must be above zero; write a repayment as a positive amount too');
       if (!isDay(day)) problems.push(`"${r.effective_on}" is not a YYYY-MM-DD date`);
       if (String(r.note ?? '').trim().length < 3) problems.push('every row needs a note');
 
@@ -272,7 +273,9 @@ export function importRoutes(app, { q, wrap, tx }) {
             ids.add(pid);
           }
           const amount = parseAmount(r.amount);
-          if (amount == null || amount <= 0) throw new Error(`row ${i + 1}: "${r.amount}" is not an amount`);
+          if (amount == null || amount < 0 || (amount === 0 && String(r.type_code) !== 'cash_opening')) {
+            throw new Error(`row ${i + 1}: "${r.amount}" is not an amount`);
+          }
           if (!isDay(r.effective_on)) throw new Error(`row ${i + 1}: bad date`);
           if (!TYPES_ALLOWED.includes(String(r.type_code))) {
             throw new Error(`row ${i + 1}: "${r.type_code}" cannot be imported`);
@@ -290,7 +293,7 @@ export function importRoutes(app, { q, wrap, tx }) {
              VALUES ($1,$2,'human:import',$3,$4,$5,$6,$7::date,$8,$9,$10,'import',$11)
              RETURNING id`,
             [pid, name?.full_name || `person ${pid}`, t.code, t.direction, t.book,
-              amount * t.direction, r.effective_on, by, req.ip || null,
+              amount === 0 ? 0 : amount * t.direction, r.effective_on, by, req.ip || null,
               String(r.note || '').trim() || `imported in batch ${b.batch}`, String(b.batch)]);
           made.push(Number(made1.id));
         }

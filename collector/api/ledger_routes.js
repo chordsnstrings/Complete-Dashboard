@@ -89,6 +89,7 @@ import { aedText } from '../src/util.js';
 import { cardNet, applyCardNet, dubaiToday, NET_FROM } from '../src/card_notes.js';
 import { isPeriod, periodWindow } from './window.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
+import { advanceBook, overLimit } from './driver_accounts.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
@@ -815,6 +816,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
     const typeCode = String(b.type_code || '').trim();
     const amount = Number(b.amount);
     if (!Number.isFinite(amount)) refuse('amount must be a number');
+    else if (amount === 0 && typeCode === 'cash_opening') { /* counted, and nothing there: sql/schema_v160.sql */ }
     else if (amount <= 0) {
       refuse(`amount is ${amount} and must be a positive magnitude. The direction comes from `
         + 'the type, not from the sign you send — a repayment is entered as a positive number '
@@ -910,7 +912,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
             + 'is the commonest way this ledger goes wrong.'] };
         }
 
-        const signed = amount * type.direction;
+        const signed = amount === 0 ? 0 : amount * type.direction;
         const [row] = await tq(
           `INSERT INTO driver_ledger
              (person_id, person_name, resolved_from, acct_platform, acct_ext_id,
@@ -1719,9 +1721,9 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
         ? { pct, effective_from: policy.effective_from, set_by: policy.set_by, note: policy.note }
         : null,
       policy_absent_reason: policy ? null
-        : 'no threshold has been stored, so no exposure can be judged. One is set through '
-          + 'ledger_policy, effective-dated, so a decision taken in September can be explained '
-          + 'against September\'s policy rather than today\'s.',
+        : 'no advance limit is set, so no driver is checked against one. It is set on the '
+          + 'Advance limit page and applies from a date, so an old decision keeps the limit it '
+          + 'was made under.',
       summary: {
         people: people.length,
         measurable: measured.length,
@@ -1739,8 +1741,9 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
       },
       basis: 'Numerator: the advance, deduction and cash books of driver_ledger, excluding '
         + 'verification rows. Pay is deliberately not in it — money going to a driver is not '
-        + 'money they owe. Denominator: driver_payout_day.earnings summed over THE SAME list of '
-        + 'accounts from driver_platform_id, so both halves fold on one key.',
+        + 'money they owe. Denominator: driver_day.money, what the work brought in on every '
+        + 'platform, summed over THE SAME list of accounts from driver_platform_id, so both '
+        + 'halves fold on one key.',
       people,
     });
   }));
@@ -1823,11 +1826,8 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
       current: current ? { ...current, pct: Number(current.pct) } : null,
       absent_reason: current ? null
         : (rows.length
-          ? 'every policy on file starts in the future, so none is in force today. Exposure is '
-            + 'refused rather than judged against a line that has not begun.'
-          : 'no threshold has ever been stored, so no exposure can be judged. Until one is, '
-            + 'every driver\'s exposure reads as not measurable — which is the honest answer '
-            + 'and not a useful one.'),
+          ? 'The advance limit on record starts on a later day, so none applies today.'
+          : 'No advance limit is set, so no driver is checked against one.'),
       history: rows.map((r) => ({ ...r, pct: Number(r.pct) })),
       /* Said plainly rather than left for somebody to infer from the absence
          of a login. */
@@ -1904,7 +1904,9 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
 
     /* THE DRY RUN IS A REAL TRANSACTION, ROLLED BACK — the same posture as
        /api/ledger/entry, and for the same reason: a preview computed by
-       different code from the write is a preview of something else. */
+       different code from the write is a preview of something else. The people
+       are read first, outside it, so no lock is held while they are. */
+    const book = await advanceBook(q);
     const out = await tx(async (tq) => {
       const [prior] = await tq(
         `SELECT pct, to_char(effective_from,'YYYY-MM-DD') AS effective_from, set_by
@@ -1918,54 +1920,34 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
          RETURNING id, to_char(set_at,'YYYY-MM-DD"T"HH24:MI:SSOF') AS set_at`,
         [scope, pct, from, by, req.ip || null, note]);
 
-      /* HOW MANY PEOPLE THIS MOVES ACROSS THE LINE, counted against the row
-         just written, inside the transaction that wrote it. The operator
-         asked for a line that management can change; what they need to see
-         before changing it is who that change is about. */
-      const [moved] = await tq(
-        `WITH acct AS (SELECT driver_id, external_id FROM driver_platform_id
-                        WHERE detached_at IS NULL),
-             book AS (SELECT person_id, sum(amount) AS owed FROM driver_ledger
-                       WHERE entry_source <> 'verification' AND book IN ('advance','deduction')
-                       GROUP BY person_id),
-             /* The same denominator as the exposure list (CAL-C3). */
-             rev AS (SELECT a.driver_id AS person_id, sum(dd.money) AS earned
-                       FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id
-                      WHERE dd.money IS NOT NULL
-                      GROUP BY a.driver_id)
-         SELECT count(*) FILTER (WHERE r.earned > 0
-                  AND (b.owed / r.earned) * 100 > $1::numeric)::int AS over_new,
-                count(*) FILTER (WHERE r.earned > 0
-                  AND $2::numeric IS NOT NULL
-                  AND (b.owed / r.earned) * 100 > $2::numeric)::int AS over_old,
-                count(*) FILTER (WHERE r.earned IS NULL OR r.earned = 0 OR b.owed IS NULL)::int
-                  AS not_measurable,
-                count(*)::int AS people
-           FROM driver dr
-           LEFT JOIN book b ON b.person_id = dr.id
-           LEFT JOIN rev r ON r.person_id = dr.id`,
-        [pct, prior ? Number(prior.pct) : null]);
+      /* HOW MANY PEOPLE THIS MOVES ACROSS THE LIMIT. It was a second sum of
+         its own here: books over everything ever earned, with the cash a
+         driver holds left out, so this preview and the exposure on the pages
+         could name different people (2026-12-25). Both now count the rows of
+         api/driver_accounts.js, over the last 90 days. */
+      const prior0 = prior ? Number(prior.pct) : null;
+      const over = overLimit(book.rows, pct);
+      const moved = { over_new: over.length, over_old: prior0 == null ? null : overLimit(book.rows, prior0).length,
+        people: book.rows.length, not_measurable: book.rows.length - book.summary.measured,
+        drivers: over.sort((x, y) => y.exposure_pct - x.exposure_pct).slice(0, 200)
+          .map((r) => ({ person_id: r.person_id, name: r.name, ext_id: r.ext_id, exposure_pct: r.exposure_pct, net_owed: r.net_owed, cash_held: r.cash_held, net_revenue: r.net_revenue })) };
 
       return { row, prior, moved };
     }, { rollback: dryRun });
 
     const { row, prior, moved } = out;
     const priorLine = prior
-      ? `The line in force on ${from} was ${Number(prior.pct)}%, set by ${prior.set_by} `
-        + `effective ${prior.effective_from}.`
-      : `No line was in force on ${from}; this is the first.`;
+      ? `It replaces ${Number(prior.pct)}%, set by ${prior.set_by} from ${prior.effective_from}.`
+      : 'It is the first limit on record.';
 
     /* THE SENTENCE, ASSEMBLED SERVER-SIDE. Same rule as /api/ledger/entry: two
        shells must not be able to describe one change differently. */
     const measured = moved.people - moved.not_measurable;
     const effect = measured === 0
-      ? 'Nobody\'s exposure can be measured yet, so this line changes what nothing is judged '
-        + 'against — which is still worth storing, because it is what every figure recorded '
-        + 'from here will be read against.'
-      : `Of ${measured} people whose exposure can be measured, ${moved.over_new} are over `
-        + `${pct}%` + (prior ? ` — against ${moved.over_old} over the ${Number(prior.pct)}% it `
-          + 'replaces.' : '.')
-        + ' Nothing is blocked either way: there is no approval step for an override yet.';
+      ? 'No driver has the figures needed to check him against it yet.'
+      : `${moved.over_new} of ${measured} drivers would be over it`
+        + (prior ? `; ${moved.over_old} are over the one it replaces.` : '.')
+        + ' Nothing is blocked: an advance to a driver over the limit is still a decision a person makes.';
 
     res.json({
       ok: true,
@@ -1975,12 +1957,11 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
       prior: prior ? { pct: Number(prior.pct), effective_from: prior.effective_from,
         set_by: prior.set_by } : null,
       not_measurable: moved.not_measurable,
-      sentence: `${dryRun ? 'Would set' : 'Set'} the line to ${pct}% of what a driver generates, `
-        + `from ${from}, recorded against ${by}. ${priorLine} ${effect}`,
+      over: { drivers: moved.drivers, count: moved.over_new, before: moved.over_old, checked: measured },
+      sentence: `${dryRun ? 'This would set' : 'This set'} the advance limit to ${pct}% of a driver's Net Revenue `
+        + `(last 90 days), from ${from}, recorded against ${by}. ${priorLine} ${effect}`,
       /* Said on every write, not only the first. */
-      append_only: 'this is a new row and nothing was edited. The line that applied in an '
-        + 'earlier month still reads as it did, so a decision taken then can be explained '
-        + 'against the policy it was taken under.',
+      append_only: 'The earlier limits stay on record as they were.',
       note: dryRun
         ? 'Nothing was written. This ran against the real constraints inside a transaction that '
           + 'was rolled back — send dry_run: false to store it.'

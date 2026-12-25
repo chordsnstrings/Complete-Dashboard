@@ -25,6 +25,7 @@ import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, pers
 import { spanGaps } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
+import { receivables } from './receivables.js';
 
 /* A number that lives in a JSON blob is a number a provider can change into a
    word without telling us. Every numeric read out of `raw` is guarded, because
@@ -527,173 +528,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
-  /* What is owed, and by whom. */
+  /* What hotels, companies and staff owe, as of today: one balance, its
+     ageing, its debtors and what has been received (api/receivables.js). The
+     window filters the new billings only; ?as_of= asks for an earlier day. */
   app.get('/api/settlement/receivables', wrap(async (req, res) => {
-    /* A booking a recorded hotel payment settled (POST /api/money/hotel-payment,
-       sql/schema_v147.sql) is no longer outstanding. Before it, this page said
-       "nothing records a receivable being settled" and kept counting a booking
-       the fleet's money page had moved to In the bank (review of 2026-12-24). */
-    const RECV_OPEN = ' AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb'
-      + ' WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)';
-    const p = range(req);
-    /* One counterparty, one row.
-       ─────────────────────────────────────────────────────────────────────
-       The group key included driver_ext_id, so a hotel's debt was split by
-       whichever driver happened to run each booking. Le Meridien appeared
-       EIGHT times in production — 3,155 / 2,245 / 1,215 / 830 / 720 / 285 /
-       95 / 70 — and so did Aloft, in a 29-row table over about 13 real
-       counterparties, above a tile reading "Counterparties 29 — every one of
-       them listed below". Nobody chasing that debt rings a driver about a
-       hotel's room charges.
-
-       The driver ids are kept, as an array, because they are the drill-down: a
-       salary deduction IS a person, and a property's row can still say which
-       drivers ran the work. */
-    const KEY = `settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END`;
-    const rows = await q(
-      `SELECT settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END AS counterparty,
-              max(partner_id) AS partner_id,
-              (array_agg(driver_ext_id ORDER BY driver_ext_id)
-                 FILTER (WHERE driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
-              array_remove(array_agg(DISTINCT driver_ext_id), NULL) AS driver_ids,
-              /* AN ACCOUNTS READING, AND IT IS THE RIGHT ONE — so it is named
-                 that way rather than folded.
-                 ──────────────────────────────────────────────────────────
-                 This was called drivers and it was the one genuinely ambiguous
-                 count in the driver-vs-account sweep. It is the SIZE OF THE
-                 driver_ids ARRAY beside it — the drill-down the comment above
-                 says is deliberate — and api/custody_sql.js's rule is that the
-                 count beside a list has to be a count OF that list. The list
-                 is ids, so the count is ids.
-
-                 It is also not inflated in practice: measured on production
-                 over from=2026-06-01&to=2026-09-16 it comes to 31 across every
-                 counterparty and the register changes none of them, because
-                 the ids on the big rows are hotel ObjectIds the register does
-                 not alias, and the one that IS an alias
-                 (6a423abb13880329d04e1999) survives only because none of its
-                 partners is filed against the same counterparty. The grouping
-                 already puts one counterparty per row, so the person question
-                 is not the one this row asks.
-
-                 Renamed rather than left alone, because nothing renders it
-                 today and a field called drivers that counts accounts is a
-                 trap for whoever renders it first. */
-              count(DISTINCT driver_ext_id)::int driver_accounts,
-              count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              min(requested_at) oldest, max(requested_at) newest
-       FROM trip_ext
-       WHERE ${FB} AND is_receivable${RECV_OPEN}
-       GROUP BY 1, 2 ORDER BY amount DESC NULLS LAST LIMIT 200`, p);
-    // Same rule: the outstanding total is a sum over the table, not over the
-    // page. A receivables figure that quietly excludes its own tail is worse
-    // than no figure, because somebody will reconcile against it.
-    const [t] = await q(
-      // Counted over the same grouping the list uses, for the same reason as
-      // cash exposure: the tile has to describe the list it sits above.
-      `SELECT count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              (SELECT count(*)::int FROM (
-                 SELECT 1 FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}
-                 GROUP BY ${KEY}) g) AS counterparties
-       FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}`, p);
-
-    /* ── how old the debt is, over the DEBT rather than over the window ────
-       oldest_days was min(requested_at) inside the same window as everything
-       else, so at days=7 the oldest receivable could not exceed seven days and
-       at days=30 it could not exceed thirty. The tone that warns on debt over
-       sixty days was therefore unreachable at any range a reader would pick,
-       on the page whose entire subject is money that has been owed too long.
-
-       Ageing is a property of the receivable, not of the range chip, so this
-       drops the lower bound and keeps the upper one — "as at the end of the
-       selected window". Nothing here records settlement, so every receivable
-       booking is treated as outstanding, which the response says in words.
-
-       sql/schema_v30.sql carries a partial index matching is_receivable's own
-       expression so this does not become a full scan of 253,000 trips. */
-    /* Bound with [to, platform, fleet] rather than the usual four: there is no
-       lower bound to bind, and a $1 nothing references is a parameter Postgres
-       cannot infer a type for. */
-    const RECV_TO_DATE = `local_day <= $1::date AND is_booking AND is_receivable${RECV_OPEN}
-       AND ($2::text IS NULL OR platform=$2) AND ($3::text IS NULL OR fleet_id=$3)`;
-    const AGE = (lo, hi) => `($1::date - local_day) >= ${lo}`
-      + (hi == null ? '' : ` AND ($1::date - local_day) <= ${hi}`);
-    /* Counted over the same pair the list groups on, so "3 counterparties in
-       0-30 days" means the same three rows a reader can scroll to. Counting
-       distinct driver_ext_id here instead would split one hotel's debt across
-       whichever drivers ran its bookings — the exact error the KEY comment
-       above describes, arriving by a different route. */
-    const CPARTY = `(settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)`;
-    const [age] = await q(
-      `SELECT min(requested_at) AS oldest,
-              count(*)::int trips,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(0, 30)})::int c_0_30,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(31, 60)})::int c_31_60,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(61, 90)})::int c_61_90,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(91, null)})::int c_90_plus,
-              count(*) FILTER (WHERE ${AGE(0, 30)})::int n_0_30,
-              count(*) FILTER (WHERE ${AGE(31, 60)})::int n_31_60,
-              count(*) FILTER (WHERE ${AGE(61, 90)})::int n_61_90,
-              count(*) FILTER (WHERE ${AGE(91, null)})::int n_90_plus,
-              sum(price) FILTER (WHERE ${AGE(0, 30)}) AS a_0_30,
-              sum(price) FILTER (WHERE ${AGE(31, 60)}) AS a_31_60,
-              sum(price) FILTER (WHERE ${AGE(61, 90)}) AS a_61_90,
-              sum(price) FILTER (WHERE ${AGE(91, null)}) AS a_90_plus
-       FROM trip_ext WHERE ${RECV_TO_DATE}`, [p[1], p[2], p[3]]);
-    res.json({
-      rows: rows.map((r) => ({
-        ...r, amount: r.priced_trips ? round(r.amount, 2) : null,
-        label: LABEL[r.settlement_class] || r.settlement_class,
-        age_days: r.oldest ? Math.floor((Date.now() - Date.parse(r.oldest)) / 864e5) : null,
-      })),
-      /* Unknown is null, not 0. With receivable bookings on record and not one
-         of them priced, this answered 0 and #settlement/receivables printed
-         "Outstanding AED 0.00 across N bookings, N of which carry no fare" —
-         a measured nought over bookings nobody valued. A nought stays for the
-         one case it is true: no receivable booking at all. The page's sub-line
-         already names the unpriced count, which is the reason. */
-      total: t?.priced_trips ? round(NUM(t.amount) || 0, 2) : (t?.trips ? null : 0),
-      total_trips: t?.trips || 0,
-      counterparties: t?.counterparties || 0,
-      priced_trips: t?.priced_trips || 0,
-      /* Measured over every receivable up to the end of the window, not over
-         the window — see RECV_TO_DATE above. */
-      oldest_days: age?.oldest ? Math.floor((Date.now() - Date.parse(age.oldest)) / 864e5) : null,
-      /* RECV_TO_DATE binds only the upper end, so this really is the oldest
-         unsettled booking on record. The tile has always branched on this flag
-         and the response has never sent it, so the page has been telling every
-         reader the figure was bounded by their window when it never was. */
-      ages_over_all_time: true,
-      ageing: {
-        as_at: p[1],
-        note: 'A receivable leaves this list only when a hotel payment recorded on Where the money is settles '
-          + 'its booking; every other receivable booking up to the end of the selected window is counted as '
-          + 'outstanding. Ageing is measured from the booking date.',
-        total_trips: age?.trips || 0,
-        buckets: [
-          { label: '0-30 days', trips: age?.n_0_30 || 0, counterparties: age?.c_0_30 || 0,
-            amount: round(NUM(age?.a_0_30) || 0, 2) },
-          { label: '31-60 days', trips: age?.n_31_60 || 0, counterparties: age?.c_31_60 || 0,
-            amount: round(NUM(age?.a_31_60) || 0, 2) },
-          { label: '61-90 days', trips: age?.n_61_90 || 0, counterparties: age?.c_61_90 || 0,
-            amount: round(NUM(age?.a_61_90) || 0, 2) },
-          { label: 'over 90 days', trips: age?.n_90_plus || 0, counterparties: age?.c_90_plus || 0,
-            amount: round(NUM(age?.a_90_plus) || 0, 2) },
-        ],
-      },
-      shown: rows.length,
-      truncated: (t?.counterparties || 0) > rows.length,
-    });
+    const [from, to, platform, fleet] = range(req);
+    const dated = req.query.from || req.query.to || req.query.days || req.query.period;
+    res.json(await receivables(q, { from: dated ? from : null, to: dated ? to : null, platform, fleet,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.as_of || '')) ? { today: String(req.query.as_of) } : {}) }));
   }));
 
   /* ───────────────────────── corporate / hotel channel ─────────────────────

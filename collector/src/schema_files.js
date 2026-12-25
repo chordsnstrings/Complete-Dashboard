@@ -503,4 +503,7 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* An opening cash count of 0 is a count, not a blank: the two checks that
+     refused an amount of nought now allow it for that one entry type. */
+  'schema_v160.sql',
 ];
