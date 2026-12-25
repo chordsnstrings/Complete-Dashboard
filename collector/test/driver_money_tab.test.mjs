@@ -161,7 +161,7 @@ console.log('\nwhere their money is (a driver placed on a person)');
   const comp = (pl.driver.collected || 0) + (pl.driver.advanced || 0) - (pl.bank.parts.card_on_cash || 0) - (pl.office.handed_in || 0);
   check('and they compose: collected + advanced − card − handed in = held',
     Math.abs(comp - pl.driver.value) < 0.005, `${comp} vs ${pl.driver.value}`);
-  check('cash day by day carries the advance on its day, and a total', /Cash advanced/.test(daysTxt) && /\nTotal\s/.test(daysTxt), daysTxt.slice(-200));
+  check('cash day by day carries the advance on its day, and a total', /Cash advanced/.test(daysTxt) && /\nTotal, all \d+ days?\s/.test(daysTxt), daysTxt.slice(-200));
   /* A LINK, NOT A FORM FILLED IN WITH THE WHOLE BALANCE: one quick press on
      the old form recorded the maximum as handed in (driver-money 5).
      REVERSION: put the amount back in the address and the second check fails. */

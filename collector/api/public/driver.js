@@ -1074,7 +1074,7 @@ async function tabOverview(root, id, prof) {
   const metrics = st.metrics || [];
   if (metrics.length) {
     compareTable(stand.body, metrics);
-    stand.body.append(el('p', 'cap', `Beside ${countOf(st.n_peers || 0, 'driver')} with ${st.peer_floor ? fmt(st.peer_floor) : 'five'} or more bookings in these dates.`));
+    stand.body.append(el('p', 'cap', `Beside ${countOf(st.n_peers || 0, 'driver')} with ${st.peer_floor ? fmt(st.peer_floor) : 'five'} or more bookings in these dates.${(st.unmeasured || []).length ? ` Not compared: ${st.unmeasured.map((u) => `${u.label} (${u.why})`).join('; ')}.` : ''}`));
     if (metrics.some((m) => m.key === 'revenue')) {
       stand.body.append(el('p', 'cap', `${T.GROSS_REVENUE} ranks only trips with a fare. ${FARES_LATER}, so a driver whose fares all come at once can rank higher than the work.`));
     }
@@ -1437,7 +1437,7 @@ async function tabEarnings(root, id, prof) {
     { label: 'Trips Completed', hero: true, who: false, ...(k.outcome_n ? { value: fmt(k.completed), sub: `of ${countOf(bookingsN, 'booking')}${k.days_worked ? ` over ${countOf(+k.days_worked, 'day')}` : ''}` }
       : { na: worked ? 'no platform here says how a booking ended' : 'no booking in these dates' }) },
     ...unitTiles(k, worked),
-    e.tip_pct == null ? { label: 'Tips, % of fares', na: F.tips.na || 'Uber has filed no statement for these dates, and the share is worked out from it' }
+    e.tip_pct == null || e.tips == null ? { label: 'Tips, % of fares', na: Number(e.statement_days) && e.tips == null ? 'Uber\u2019s statement for these dates carries no line for tips' : F.tips.na || 'Uber has filed no statement for these dates, and the share is worked out from it' }
       : { label: 'Tips, % of fares', value: pct(e.tip_pct, 1), sub: `${money(e.tips)} on Uber\u2019s statements` },
   ]);
   if (shown.length) glance(AKB.tilesHost, shown);

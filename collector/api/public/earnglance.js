@@ -151,6 +151,14 @@ export function driverMoney(S, prof, ctx = {}) {
     const f = { gross: none('gross', T.GROSS_REVENUE, statementFares(k) ? `${st.short}; ${statementFares(k)}` : st.short),
       commission: none('commission', T.PLATFORM_COMMISSION, st.short), tips: none('tips', T.TIPS, st.short), tolls: none('tolls', T.TOLLS, st.short),
       net: none('net', T.NET_REVENUE, st.why) };
+    /* An account placed on no person has no statement, and its bookings can
+       still carry fares: they are its Gross Revenue, said as what they are. The
+       comparison on the same tab printed them while the tile said "not
+       measured". Only there: a statement that could not be READ is another
+       figure than the bookings' fares, and one must not stand in for it. */
+    if (prof?.person_id == null && Number(k.priced_trips) && k.revenue != null) {
+      f.gross = fig('gross', T.GROSS_REVENUE, k.revenue, `the fares of ${fmt(k.priced_trips)} of ${countOf(bookingsN, 'booking')} on this account`);
+    }
     return { state: st, rows: [], figs: { ...f, cash }, income: null, where: null, cashLines: null, unlabelled: null };
   }
   const rows = st.rows;

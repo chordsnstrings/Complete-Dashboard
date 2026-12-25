@@ -85,7 +85,7 @@ function cashDays(host, S) {
     { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => n(r.paid_by_card, 'the card payments of this day are not split yet') },
     { label: 'Handed in', key: 'handed_in', num: true, render: (r) => n(r.handed_in, 'no hand-in recorded this day') },
     { label: `${T.CASH_DRIVER}, end of day`, key: 'with_driver', num: true, render: (r) => (r.with_driver == null ? dash('before the day this driver was counted') : `<b>${n(r.with_driver)}</b>`) },
-  ], { compact: true, foot: { day: 'Total', cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
+  ], { compact: true, foot: { day: `Total, all ${countOf(days.length, 'day')}`, cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
     handed_in: n(sum('handed_in'), 'no hand-in recorded'), with_driver: '' } }));
   host.append(el('p', 'cap', pl.driver?.start_basis === 'count'
     ? `Counted from ${esc(money(pl.driver.opening))} on ${esc(dateStr(pl.driver.start_on))}.`

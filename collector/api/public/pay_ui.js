@@ -106,7 +106,7 @@ export function rangeBar({ low, usual, high, base }, steps) {
     <rect class="pr-all" x="0" y="4" width="100" height="4"/><rect class="pr-far" x="0" y="4" width="${x(base).toFixed(2)}" height="4"/>
     <rect class="pr-may" x="${x(low).toFixed(2)}" y="2" width="${Math.max(0.6, x(high) - x(low)).toFixed(2)}" height="8"/>
     ${marks.map((m) => `<line class="pr-mark" x1="${x(m.at).toFixed(2)}" x2="${x(m.at).toFixed(2)}" y1="0" y2="12"/>`).join('')}</svg>
-    <div class="pr-words" aria-hidden="true">${marks.map((m) => `<span style="left:${x(m.at).toFixed(2)}%${m.row ? ';top:19px' : ''}"${x(m.at) > 80 ? ' class="end"' : ''}><b>${fmt(m.pct)}%</b> from ${esc(fmt(m.at))}</span>`).join('')}</div>
+    <div class="pr-words" aria-hidden="true">${marks.map((m) => `<span style="left:${x(m.at).toFixed(2)}%${m.row ? ';top:19px' : ''}"${x(m.at) > 66 ? ' class="end"' : ''}><b>${fmt(m.pct)}%</b> from ${esc(fmt(m.at))}</span>`).join('')}</div>
     <figcaption class="legend lg"><span class="lg-i"><span class="lg-s pr-k-far" aria-hidden="true"></span>So far, ${esc(near(base))}</span><span class="lg-i"><span class="lg-s pr-k-may" aria-hidden="true"></span>Where it is likely to end, ${esc(span(low, high))}</span><span class="lg-i"><span class="lg-s pr-k-mark" aria-hidden="true"></span>Where a higher share starts</span></figcaption>`;
   return w;
 }

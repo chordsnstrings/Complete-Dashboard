@@ -3307,17 +3307,24 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     for (const r of peers) {
       const k = mineIds.has(r.driver_ext_id)
         ? '__me__' : (personOf(r.driver_ext_id, r.driver_name) || r.driver_ext_id);
-      const c = folded.get(k) || { trips: 0, km: 0, km_n: 0, revenue: 0, dayset: new Set(), done: 0, off: 0, out: 0 };
-      c.trips += r.trips; c.km += +r.km || 0; c.km_n += r.km_n; c.revenue += +r.revenue || 0;
+      const c = folded.get(k) || { trips: 0, km: 0, km_n: 0, revenue: null, dayset: new Set(), done: 0, off: 0, out: 0 };
+      c.trips += r.trips; c.km += +r.km || 0; c.km_n += r.km_n; if (r.revenue != null) c.revenue = (c.revenue || 0) + Number(r.revenue);
       for (const x of r.day_list || []) c.dayset.add(x);
       c.done += r.completed; c.off += r.not_completed; c.out += r.outcome_n;
       folded.set(k, c);
     }
     for (const c of folded.values()) {
       c.days = c.dayset.size;
-      c.avg_km = c.km_n ? c.km / c.km_n : 0;
-      c.completion = c.out ? (100 * c.done) / c.out : 0;
-      c.cancel = c.out ? (100 * c.off) / c.out : 0;
+      /* NOT MEASURED IS NOT NOUGHT (Stage 5, 2026-12-25). A driver whose
+         platform sends no fare had "Gross Revenue AED 0.00, Least of 2", one
+         whose platform reports no outcome had a Cancellation rate of 0 and so
+         the best place there is, and both noughts stood in everybody else's
+         median. A measure a driver has no figure for is null: they are not in
+         that comparison, and their own page says why (`unmeasured` below). */
+      c.avg_km = c.km_n ? c.km / c.km_n : null;
+      if (!c.km_n) c.km = null;
+      c.completion = c.out ? (100 * c.done) / c.out : null;
+      c.cancel = c.out ? (100 * c.off) / c.out : null;
       c.trips_per_day = c.days ? c.trips / c.days : 0;
     }
     /* THE FLOOR, here, on the person — see the block above the route for the
@@ -3382,8 +3389,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        below uses it: rounding first and subtracting from 100 differs by a
        point from subtracting and then rounding, at an exact half. */
     const pct = (key, higherIsBetter = true) => {
-      const v = +me[key] || 0;
-      const p = position(pop.map((c) => +c[key] || 0), v);
+      if (me[key] == null) return null;
+      const v = +me[key];
+      const p = position(pop.filter((c) => c[key] != null).map((c) => +c[key]), v);
       return { value: v, percentile: Math.round(higherIsBetter ? p.raw : 100 - p.raw),
         median: p.median,
         /* Both, so a reader of the response can compute the share without
@@ -3415,7 +3423,12 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         { key: 'completion', label: 'Completion rate', ...pct('completion') },
         { key: 'cancel', label: 'Cancellation rate', ...pct('cancel', false) },
         { key: 'revenue', label: 'Gross Revenue', ...pct('revenue') },
-      ].filter((m) => m.value || m.median),
+      ].filter((m) => m.value != null && (m.value || m.median)),
+      unmeasured: [
+        me.km == null && { keys: ['km', 'avg_km'], label: 'Distance driven and Average trip length', why: 'no booking of these dates carries a distance' },
+        me.completion == null && { keys: ['completion', 'cancel'], label: 'Completion and Cancellation rate', why: 'no platform here says how a booking ended' },
+        me.revenue == null && { keys: ['revenue'], label: 'Gross Revenue', why: 'no booking of these dates reports a fare' },
+      ].filter(Boolean),
     });
   }));
 
@@ -4040,7 +4053,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       statement_fees: tips?.fees ?? null,
       statement_salik: tips?.salik ?? null,
       statement_days: tips?.statement_days ?? 0,
-      tip_pct: tips?.fare > 0 ? +((tips.tips / tips.fare) * 100).toFixed(2) : null });
+      tip_pct: tips?.fare > 0 && tips.tips != null ? +((tips.tips / tips.fare) * 100).toFixed(2) : null });
   }));
 
   /* ── quality: cancellations, safety events, unauthorised use ───────── */

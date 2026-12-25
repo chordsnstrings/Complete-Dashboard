@@ -1827,7 +1827,7 @@ app.get('/api/driver/standing', (req, r) => {
     mk('completion', 'Completion rate', +(100 * sum((x) => x.completed) / n).toFixed(1), Math.max(10, 78 - i * 8), 94.1),
     mk('cancel', 'Cancellation rate', +(100 * sum((x) => x.cancelled) / n).toFixed(1), Math.max(12, 72 - i * 9), 5.4),
     mk('revenue', 'Gross Revenue', Math.round(sum((x) => x.revenue)), Math.max(6, 90 - i * 11), 5400),
-  ] });
+  ], unmeasured: [] });
 });
 
 /* ── one driver against their own record ─────────────────────────────────
