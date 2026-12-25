@@ -198,7 +198,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
     const cabP = p[2] ? Promise.resolve([])
       : q(`SELECT plate, array_agg(to_char(local_day, 'YYYY-MM-DD')) days
              FROM (${CABMAN_MOVE_DAYS('$1', '$2', '$3')}) c GROUP BY plate`, [from, to, p[3]]);
-    const [work, attributed, decor, unatt, coverage] = await Promise.all([
+    const [work, attributed, decor, unatt, coverage, names] = await Promise.all([
       /* The work, at BOTH grains, from ONE scan of the trip table.
          ──────────────────────────────────────────────────────────────────
          Two things have to be known about a plate and they are not the same
@@ -501,6 +501,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
          WHERE ($3::text IS NULL OR u.platform = $3)`, [from, to, p[2]]),
 
       moneyCoverage(from, to),
+      /* One name per person, the Drivers page's (api/person_names.js). */
+      personNames(q),
     ]);
 
     /* The chip's asset population, decided once and applied to all three
@@ -766,7 +768,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
         last_fix: r.last_fix ?? null,
         stale: r.stale ?? null, status: r.status ?? null,
         lat: r.lat ?? null, lng: r.lng ?? null,
-        current_driver: r.current_driver ?? null,
+        current_driver: names.ofAccount(r.current_driver_id) || r.current_driver || null,
         current_driver_id: r.current_driver_id ?? null,
         driver_as_of: r.driver_as_of ?? null,
         /* Three states, and the middle one is the interesting one. A car that

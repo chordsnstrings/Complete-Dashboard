@@ -542,6 +542,10 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
     run('compare', { p: { cut_minutes: 1440, totals: { a: { bookings: 5 }, b: { bookings: 5 } } }, a: '2026-11-12', b: '2026-11-11' }).none
       === 'Nothing to act on: nobody who drove the day before is missing.');
   check('#live: one car "reports" no usable fix', /^1 car reports no usable fix/.test(run('live', { rows: [{ stale: false, speed: 0 }, { stale: false, speed: 0 }], fixed: 1 }).acts[0]?.text || ''));
+  /* "every tracker is reporting" was said of 26 cars that have no tracker. */
+  const fine = (fix) => run('vehicles', { rows: fix.map((f, i) => ({ vin: `V${i}`, trips: 3, last_fix: f, fix_age_min: f ? 5 : null })) }).none;
+  check('#vehicles: a car with no tracker is not a tracker that is reporting', /every tracker is reporting/.test(fine(['x', 'x'])) && /no tracker is silent \(1 car has none\)/.test(fine(['x', null]))
+    && /no car has a tracker reading to check/.test(fine([null, null])), J([fine(['x', null]), fine([null, null])]));
   check('#vehicles: one still car — "find it"', /did not move at all — find it$/.test(run('vehicles', { rows: [{ vin: 'A', trips: 0 }] }).acts[0]?.text || ''));
 }
 

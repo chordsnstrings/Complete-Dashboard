@@ -86,6 +86,8 @@ import { investorBlock } from './investor.js';
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+/** '2026-12-07' as the pages write a day: 7 Dec 2026. */
+const dayWords = (d) => new Date(`${String(d).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const N = (v) => (v == null || v === '' ? null : Number(v));
 const sum = (xs, f = (x) => x) => r2(xs.reduce((a, x) => a + (Number(f(x)) || 0), 0));
@@ -946,7 +948,7 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
      is waiting for (review of 2026-12-24). */
   for (const l of (out.places || []).find((p) => p.key === 'owed_platforms')?.lands || []) {
     if (l.overdue && Number(l.amount) >= 1) flags.push({ key: 'overdue', platform: l.platform, fleet: l.fleet || null, on: l.on, amount: l.amount,
-      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet})` : ''} was due to pay AED ${f2(l.amount)} on ${l.on} and has not` });
+      text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${l.fleet[0].toUpperCase()}${l.fleet.slice(1)})` : ''} was due to pay AED ${f2(l.amount)} on ${dayWords(l.on)} and has not` });
   }
   if (!Number(handinsEver)) {
     flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so With the office cannot be measured and With drivers is a ceiling' });

@@ -521,15 +521,16 @@ function absences(host, d, live, S) {
   const slot = el('div'); host.append(slot);
   const noBank = live.filter((r) => r.statement_net != null && r.statement_bank == null);
   const neither = live.filter((r) => r.payouts == null && r.statement_net == null);
+  const filed = live.some((r) => r.payouts != null || r.statement_net != null);
   const silent = d.silent_platforms || [];
   const names = (l) => andList(l.map((r) => sourceLabel(r.platform)));
   absenceBand(slot, [
     { label: 'Bookings a statement covers in part', hl: true, fig: fmt(t.undercovered_bookings || 0),
       why: t.undercovered_bookings ? `${partCovered(d, live)}. The other days are not on it.`
-        : 'Every statement a platform files reaches across the days it worked in these dates.' },
-    { label: 'The bank line on the statement', fig: noBank.length ? null : 'Filed', none: 'Not filed',
+        : filed ? 'Every statement a platform files reaches across the days it worked in these dates.' : 'No platform has filed a weekly statement for these dates.' },
+    { label: 'The bank line on the statement', fig: filed && !noBank.length ? 'Filed' : null, none: filed ? 'Not filed' : 'No statement yet',
       why: noBank.length ? `${names(noBank)} ${plural(noBank.length, 'files', 'file')} a statement with no bank figure, so what it paid comes from its separate payment reports.`
-        : 'Every platform that files a statement files its bank line too.' },
+        : filed ? 'Every platform that files a statement files its bank line too.' : 'No platform has filed a weekly statement for these dates, so there is no bank line to read.' },
     { label: 'No weekly statement of its own', fig: `${fmt(neither.length)} of ${fmt(live.length)}`,
       why: neither.length ? `${names(neither)} ${plural(neither.length, 'files', 'file')} no weekly driver statement, so ${plural(neither.length, 'its figures come', 'their figures come')} from the trips, the orders and the payments.`
         : 'Every platform files a statement or a payment report.' },

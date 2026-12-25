@@ -27,6 +27,7 @@ import { whereaboutsBody, dayStartMs, LOOK_AROUND_H, localStamp } from './wherea
 import { parseOvernightQuery, nightWindow, carNights, overnightNight, overnightBody,
   POPULATION_DAYS } from './overnight.js';
 import { dubaiIso } from '../src/util.js';
+import { personNames } from './person_names.js';
 /* The alerts-per-distance rule, shared with the fleet headline, both economics
    ledgers and the driver page. See api/alert_coverage_sql.js. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
@@ -483,6 +484,10 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
           AND plate IS NOT NULL AND plate <> ''
         GROUP BY plate`, [from, to, cov.days]);
     const alertKm = new Map(km.map((r) => [r.plate, r.alert_km == null ? null : Number(r.alert_km)]));
+    /* The last driver under the name the Drivers page gives them
+       (api/person_names.js): this column is a link to that page. */
+    const names = await personNames(q);
+    for (const r of rows) r.current_driver = names.ofAccount(r.current_driver_id) || r.current_driver;
 
     /* ── the two kinds of money, per channel, so neither is counted twice ──
        The Payout column was `pay.payout` above — sum(attributed) over EVERY
@@ -858,6 +863,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
     const handovers = num(t.handovers) || 0;
     const quick = num(t.quick_h);
     const total = num(t.handover_h) || 0;
+    const names = await personNames(q);
+    const called = (name, id) => names.ofAccount(id) || name;
     res.json({
       window: [from, to],
       max_gap_h: HANDOVER_MAX_H,
@@ -887,12 +894,12 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
         idle_h: num(r.idle_h),
         median_h: num(r.median_h),
         worst_h: num(r.worst_h),
-        worst_from: r.worst_from, worst_to: r.worst_to, worst_at: r.worst_at,
+        worst_from: called(r.worst_from, r.worst_from_id), worst_to: called(r.worst_to, r.worst_to_id), worst_at: r.worst_at,
         /* Both people on the worst gap, in the shape every other list in this
            API uses for a custodian — {name, id} pairs, so the reader can open
            whichever of the two they need to talk to. */
-        driver_refs: [{ name: r.worst_from, id: r.worst_from_id },
-                      { name: r.worst_to, id: r.worst_to_id }].filter((d) => d.name),
+        driver_refs: [{ name: called(r.worst_from, r.worst_from_id), id: r.worst_from_id },
+                      { name: called(r.worst_to, r.worst_to_id), id: r.worst_to_id }].filter((d) => d.name),
       })),
       /* Which cars, longest out first, so the sentence can name them. */
       still_out: open.slice(0, 50).map((r) => ({

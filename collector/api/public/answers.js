@@ -486,6 +486,8 @@ export const RULES = {
     const still = membersOf('vehicles-still', rows).length;
     const stale = membersOf('vehicles-stale', rows).length;
     const docs = membersOf('vehicles-docs-due', rows).length;
+    /* A car with no tracker is not a tracker that is reporting. */
+    const blind = cars.filter((r) => !r.last_fix).length;
     const earning = cars.length - moved - still;
     const idle = [moved ? `${F(moved)} moved without one` : null, still ? `${F(still)} did not move at all` : null].filter(Boolean);
     const text = idle.length
@@ -498,7 +500,8 @@ export const RULES = {
     if (docs) acts.push(act(`${C(docs, 'car')} ${docs === 1 ? 'has' : 'have'} a document that expired or expires within 30 days`, ctx.href('cohort', 'vehicles-docs-due')));
     return { text,
       basis: 'Basis: the cars in service, which is every plate with a VIN. A plate with no VIN is in Register clean-up and is not counted.',
-      acts, none: 'Nothing to act on: every car took a booking, every tracker is reporting and no document is due.' };
+      acts, none: `Nothing to act on: every car took a booking, ${!blind ? 'every tracker is reporting' : blind === cars.length ? 'no car has a tracker reading to check'
+        : `no tracker is silent (${C(blind, 'car')} ${blind === 1 ? 'has' : 'have'} none)`} and no document is due.` };
   },
 
   /* #unauthorized — "Did cars move with no booking behind them, and what did it cost?"

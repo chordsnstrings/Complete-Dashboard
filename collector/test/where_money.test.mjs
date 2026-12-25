@@ -242,7 +242,7 @@ console.log('\n3b. the daily check (Phase 3)');
   check('unexplained money is flagged, at its size', /AED 80\.50 is unexplained/.test(k('unexplained')?.text || ''), JSON.stringify(f));
   check('cash held longer than 3 days is flagged, counting only those drivers', k('stale_cash')?.count === 1 && close(k('stale_cash').amount, 1500));
   check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
-  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(egari\) was due/.test(k('overdue').text));
+  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(Egari\) was due/.test(k('overdue').text));
   check('until a hand-in is recorded, that is said too', !!k('no_handins'));
   const neg = flagsOf({ check: { unexplained: 0 }, collect: { people: [] }, places: [{ key: 'owed_platforms', lands: [
     { platform: 'bolt', fleet: 'ecosine', on: '2026-12-14', amount: -150, overdue: true }, { platform: 'bolt', fleet: 'egari', on: '2026-12-14', amount: 0.01, overdue: true }] }] },

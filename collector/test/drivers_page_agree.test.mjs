@@ -88,6 +88,17 @@ check('a cancelled booking that still carried a fare is counted for the note', b
   check('…and when the money does not load, every row says that', lost.every((r) => r.net === null && /did not load: timeout/.test(r.net_why)));
 }
 
+{
+  /* Two headcounts on one page, 2026-12-25: production said 98 drivers drove
+     on 18-20 December and, further down, "of the 101 people who worked in
+     these dates". Proved by grouping /api/drivers/cross-platform on the stored
+     name key again: One is two rows there and the counts part. */
+  const x = (await get(`/api/drivers/cross-platform?${W}`)).body;
+  const one = x.drivers.filter((r) => ['U-1', 'B-1'].includes(r.driver_ext_id));
+  check('Drivers on more than one platform counts the same people as the headline', x.people === page.filter((r) => r.trips > 0).length && x.people === 3, `${x.people} against ${page.filter((r) => r.trips > 0).length}`);
+  check('…and a person whose two accounts are spelled differently is one row, on both platforms', x.multi_platform === 1 && one.length === 1 && one[0].uber_trips === 21 && one[0].bolt_trips === 1, JSON.stringify(one));
+}
+
 console.log('\n2. the ranking, for the same week');
 check('one name: everybody on the ranking is on the Drivers page under the same name', rank.rows.length === 3 && rank.rows.every((r) => byName.has(r.driver_name)), JSON.stringify([rank.rows.map((r) => r.driver_name), [...byName.keys()]]));
 check('…the fullest one filed on any of their accounts, in the week or before it', byName.has('Test Driver One') && !byName.has('test one')
@@ -104,6 +115,18 @@ console.log('\n3. the split, the category list');
 check('the split names each person the same way', split.rows.filter((r) => r.person_id).every((r) => byName.has(r.driver_name)), JSON.stringify(split.rows.map((r) => r.driver_name)));
 const cat = (await get('/api/driver-category')).body;
 check('…and so does Category', cat.rows.length >= 4 && cat.rows.every((r) => byName.has(r.name || r.driver_name || r.full_name)), JSON.stringify(cat.rows.map((r) => r.name || r.driver_name || r.full_name)));
+{
+  /* A car's last driver is a link to the Drivers page, so it is that page's
+     name. Proved by dropping the names from api/vehicle_routes.js. */
+  await q(`INSERT INTO vehicle (plate, vin) VALUES ('A11111', 'MADEUPVIN00000001') ON CONFLICT DO NOTHING`);
+  await q(`INSERT INTO vehicle_driver_day (plate, platform, driver_ext_id, driver_name, day, trips, is_primary, first_trip_at, last_trip_at, last_end_at) VALUES
+    ('A11111', 'uber', 'U-2', 'Test Driver Two', '2026-12-14', 1, true, '2026-12-14T04:00:00Z', '2026-12-14T05:00:00Z', '2026-12-14T05:00:00Z'),
+    ('A11111', 'uber', 'U-1', 'test one', '2026-12-15', 5, true, '2026-12-15T02:00:00Z', '2026-12-15T15:00:00Z', '2026-12-15T15:00:00Z')`);
+  const [car] = (await get(`/api/vehicles/directory?${W}`)).body, led2 = (await get(`/api/economics/assets?${W}`)).body.rows.find((r) => r.plate === 'A11111');
+  const ho = (await get(`/api/vehicles/handover?${W}`)).body.plates?.[0];
+  check('the last driver of a car, on both car lists and on Idle time between drivers, has that name too',
+    [car?.current_driver, led2?.current_driver, ho?.worst_to].every((x) => x === 'Test Driver One') && ho?.worst_from === 'Test Driver Two of Test', JSON.stringify([car?.current_driver, led2?.current_driver, ho?.worst_from, ho?.worst_to]));
+}
 check('the name rule: longer first, then not all one case, then the alphabet', fuller('Test Driver One', 'test one') && fuller('Test One', 'TEST ONE') && !fuller('TEST ONE', 'Test One') && fuller('A B', 'A C') && !fuller('', 'x'));
 
 console.log('\n4. the small sums');

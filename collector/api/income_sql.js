@@ -885,7 +885,7 @@ export function chooseBasis(r, windowDays) {
   } else if (r.priced_bookings) {
     r.basis = 'partial_fares';
     r.best = faresMoney(r);
-    r.basis_note = `fares on only ${r.priced_bookings} of ${r.bookings} bookings `
+    r.basis_note = `fares on only ${r.priced_bookings} of ${r.chargeable_bookings ?? r.bookings} bookings that could carry one `
       + `(${r.fare_coverage_pct}%) — the rest of this channel’s money is not collected`
       + (uberFeeNote(r) ? `; ${uberFeeNote(r)}` : '');
   } else if (!r.bookings) {
@@ -915,11 +915,17 @@ export function chooseBasis(r, windowDays) {
 
 /* The bookings a channel reports no money for. A `none` channel has no figure
    at all, so every booking of its is dark; a partial_fares channel has priced
-   some of them, and only the rest are. See dark_bookings below. */
-const darkOf = (rows, n) => rows.reduce(
-  (a, r) => a + (r.basis === 'partial_fares'
-    ? Math.max(0, n(r.bookings) - n(r.priced_bookings))
-    : n(r.bookings)), 0);
+   some of them, and only the rest are. See dark_bookings below.
+
+   ONLY A BOOKING THAT COULD CARRY A FARE (2026-12-25). A booking canceled
+   without a charge has no money to be missing, and coverage() already leaves
+   it out of the rate. This count did not: on made-up data Revenue by platform
+   said "76 bookings with no fare" above its own table, "177 of 225 eligible
+   (28 not eligible)", which is 48. */
+const darkOf = (rows, n) => rows.reduce((a, r) => {
+  const could = r.chargeable_bookings ?? r.bookings;
+  return a + (r.basis === 'partial_fares' ? Math.max(0, n(could) - n(r.priced_bookings)) : n(could));
+}, 0);
 
 /* The fleet's income: the best figure per platform, summed, with the parts it
    is made of named. `rows` are platform rows already carrying bookings,

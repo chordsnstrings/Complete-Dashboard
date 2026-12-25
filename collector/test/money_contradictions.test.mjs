@@ -167,6 +167,16 @@ check('…and so are the 320 of a partial channel’s 400 that nothing priced',
 check('…and the 80 it DID price are not called money-less and income at once',
   tAbsent.dark_bookings === 618 + (400 - 80) && tAbsent.accounted_fares === 5100,
   `dark=${tAbsent.dark_bookings} fares=${tAbsent.accounted_fares}`);
+/* A booking canceled without a charge could not carry a fare, so it is not a
+   booking with money missing. Proved by counting r.bookings again in darkOf
+   (api/income_sql.js): 76 comes back, against the table's 225 - 177. */
+{
+  const row = { platform: 'hotel', bookings: 253, chargeable_bookings: 225, uncharged_bookings: 28, priced_bookings: 177, fares: 10721.13,
+    payouts: null, payout_days: 0, booking_days: 25 };
+  const tot = fleetIncome([row], 25);
+  check('a booking canceled without a charge is not one with no fare: 48 missing, not 76', row.basis === 'partial_fares' && tot.dark_bookings === 48
+    && /177 of 225 bookings that could carry one/.test(row.basis_note), `dark=${tot.dark_bookings} ${row.basis_note}`);
+}
 
 /* The July window, where the same channel's report clears 80% coverage, takes
    the full basis and is neither dark nor under-covered. The split has to be a
