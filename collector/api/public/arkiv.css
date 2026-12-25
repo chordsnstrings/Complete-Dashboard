@@ -1799,3 +1799,9 @@
 :root[data-skin="arkiv"] .id-ev summary{cursor:pointer}
 :root[data-skin="arkiv"] .id-ev p{margin:6px 0 0;text-align:left;max-width:46ch;white-space:normal;color:var(--grey-strong)}
 :root[data-skin="arkiv"] .sp-flow{display:contents}
+
+/* The driver page beside the fleet (driver.js compareTable, Stage 5): the bar
+   and its words in one cell, so a row reads left to right. */
+:root[data-skin="arkiv"] .cmp-c{display:inline-flex;align-items:center;gap:10px;justify-content:flex-end;white-space:nowrap}
+:root[data-skin="arkiv"] .cmp-t{display:inline-block;width:72px;height:6px;background:var(--w-ink)}
+:root[data-skin="arkiv"] .cmp-t i{display:block;height:6px}

@@ -15,21 +15,22 @@
    Every panel here answers over *all* of a person's platform accounts, because
    the server folds Uber/Yango/Bolt ids that share a name into one identity. */
 
-import { barChart, donut, hbars, heatmap, empty } from './charts.js';
+import { barChart, stackBars, gapBars, donut, hbars, heatmap, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   dayStr, dateStr, dtStr, timeStr, hourStr, money, pct, fmt, tripTime,
   sourceLabel, plural, countOf, signed, UBER_FARE, UBER_HOURS, NO_DURATION, noneChosen,
   avatar,
   alertRateFigure, splitAlerts, standingNote,
-  UBER_FARE_WHY, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, chanChip } from './ui.js';
+  tierLabel, dialable, segSourceLabel, TIER_LABEL, glance, glanceBand, bandTiles, absenceBand, verdict, statement, legendHtml, pageFoot, sourceToken, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
-import { moneyInTile, cashOnHandTile, bankDepositTile, faresTile } from './moneytiles.js';
+import { readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
+import { T, OPS } from './terms.js';
 /* personAddr/personIdOf/rewriteParam: the person id as an address, and the
    in-place rewrite that leaves the reader holding the canonical one. See the
    block above rewriteParam in data.js — the rewrite must not be a navigation,
    and it must not rebuild the query string, because #driver/<id>/day carries
    the replayed day in it. */
-import { qAll, href, currentGen, alive, windowLabel,
+import { qAll, href, currentGen, alive, windowLabel, windowNote,
   personAddr, personIdOf, rewriteParam } from './data.js';
 import { renderDriverDay } from './driverday.js';
 /* One driver against their own record, week by week and month by month. Its
@@ -60,9 +61,11 @@ import { renderDriverLedger } from './driverledger.js';
 import { dubaiDay, dayMonth } from './tz.js';
 import { unlessWithheld } from './access.js';
 import { catBadge, noCategories, catFailure, tierBadge } from './category.js';
-import { drawWhereMoneyWent } from './earnwhere.js';
+import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
+import { payLines } from './bookingwords.js';
+import { uberLines } from './finlines.js';
 /* The Earnings tab's At a glance, from the money statement (FIX-STATUS WTM1b). */
-import { earnGlance, statementCarriesMoney } from './earnglance.js';
+import { moneyTile, statementCarriesMoney, FARES_LATER } from './earnglance.js';
 import { tabUnauthorized } from './driver_unauthorized.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { makeMap, fitTo } from './map.js';
@@ -102,63 +105,31 @@ const unitFor = (m) => {
   return u && l.includes(String(u).toLowerCase()) ? '' : u;
 };
 
-function percentileBars(host, metrics, opts = {}) {
+/* THIS DRIVER BESIDE THE FLEET, AS A TABLE (driver-overview 8). Eight bars said
+   "96th" and a line under each said it again with the median. A reader wants
+   three things on one line: his figure, the middle driver's, and how many
+   drivers he is ahead of. The bar stays, in ink and grey on a tie, because a
+   tie is not a rank: colour here has never meant good or bad. */
+const AHEAD = { completion: 'Better than', cancel: 'Better than' };
+function compareTable(host, metrics) {
   host.innerHTML = '';
-  if (!metrics.length) return empty(host);
-  const wrap = el('div', 'pbars');
-  metrics.forEach((m, i) => {
-    const p = Math.max(0, Math.min(100, m.percentile));
-    /* A TIE IS NOT A RANK, AND IT IS CERTAINLY NOT A FAILING.
-       On a one-day window nearly everybody has days_worked 1, so nobody is
-       below anybody, so the percentile floors to 0 for the whole tied
-       majority — and this line painted every one of them --critical for a
-       value equal to the fleet median. Measured on production 2026-09-06: two
-       of five drivers sampled, "Days worked 1, fleet median 1", in the colour
-       reserved for the worst thing on the page. standingNote in ui.js knows
-       the size of the tie because the endpoint now returns it; a tied bar gets
-       the neutral fill and says so on hover. */
-    const sn = standingNote(m);
-    /* The fill is ink, grey on a tie: a colour that means good or bad is kept
-       for a word or a mark, never an area. */
-    const fill = sn.tied ? '--grey' : '--ink';
-    const u = unitFor(m);
-    const inverted = m.higher_is_better === false || /cancel|reject|no.?show/i.test(m.label || '');
-    const row = el('div', 'pbar');
-    row.innerHTML = `
-      <div class="pb-l">${esc(m.label)}${u ? `<span class="dim"> (${esc(u)})</span>` : ''}</div>
-      <div class="pb-track">
-        <i style="width:${p}%;background:var(${fill});animation-delay:${i * 55}ms"></i>
-        <span class="pb-mid" title="fleet median"></span>
-      </div>
-      <div class="pb-v num">${sn.tied ? '<small>tied</small>' : `${p}<small>${ordinal(p)}</small>`}</div>`;
-    /* Assembled as sentences and joined, not concatenated with leading full
-       stops: three optional clauses each carrying its own '.' produced
-       "Bottom 8%.. Lower is better here" on the cancellation row. */
-    /* A money metric through money(), to the fils (ruling of 2026-09-23):
-       fmt(v, 1) printed "1,234.5 AED" — one decimal, currency behind. */
-    const fig = (v) => (u === 'AED' ? money(v) : `${fmt(v, 1)}${u ? ' ' + u : ''}`);
-    row.title = [
-      `${m.label}: ${fig(m.value)} — fleet median ${fig(m.median)}.`,
-      sn.tied
-        ? `${fmt(m.tied)} of the ${fmt(m.population)} compared hold this same value, so the `
-          + 'percentile is a tie rather than a rank.'
-        : sn.text ? `${sn.text[0].toUpperCase()}${sn.text.slice(1)}.` : '',
-      inverted ? 'Lower is better here, so a high percentile means FEWER of them.' : '',
-      opts.note && /revenue|fare|earn/i.test(m.label || '') ? opts.note : '',
-    ].filter(Boolean).join(' ');
-    const f = el('div', 'pb-f cap', esc(`${fig(m.value)} · fleet median ${fig(m.median)}`
-      + (sn.tied ? ` · tied with ${fmt(m.tied)} of ${fmt(m.population)}` : ` · ${p}${ordinal(p)} percentile`)));
-    /* The whole row's width, not the label's column. */
-    f.style.cssText = 'grid-column:1/-1;margin:-4px 0 0';
-    row.append(f);
-    wrap.append(row);
-  });
-  host.append(wrap);
-  if (metrics.some((m) => /cancel|reject|no.?show/i.test(m.label || ''))) {
-    host.append(el('p', 'cap', 'On the cancellation bar a HIGH percentile is good: it is ranked so that '
-      + 'fewer cancellations sits further right, like every other bar here.'));
-  }
+  const figOf = (m, v) => { const u = unitFor(m); return u === 'AED' ? money(v) : `${fmt(v, 1)}${u === '%' ? '%' : u ? ` ${u}` : ''}`; };
+  host.append(tableFrom(metrics.map((m) => ({ ...m, _sn: standingNote(m) })), [
+    { label: 'Measure', key: 'label', render: (m) => esc(m.key === 'revenue' ? `${T.GROSS_REVENUE}, trips with a fare` : m.label) },
+    { label: 'This driver', key: 'value', num: true, render: (m) => `<b>${esc(figOf(m, m.value))}</b>` },
+    { label: 'Fleet median', key: 'median', num: true, render: (m) => esc(figOf(m, m.median)) },
+    { label: 'Beside the other drivers', key: 'percentile', num: true, render: (m) => {
+      const p = Math.max(0, Math.min(100, m.percentile));
+      const sn = m._sn;
+      const fill = sn.tied ? '--grey' : '--ink';
+      const why = sn.tied ? `${fmt(m.tied)} of the ${fmt(m.population)} compared hold this same value, so the place is a tie and not a rank.`
+        : m.key === 'cancel' ? `${p}% of the drivers compared cancel more often.` : `${p}% of the drivers compared are below this.`;
+      return `<span class="cmp-c" title="${esc(why)}"><span class="cmp-t"><i style="width:${p}%;background:var(${fill})"></i></span>`
+        + `<span>${sn.tied ? 'tied' : `${AHEAD[m.key] || 'More than'} ${p}%`}</span></span>`;
+    } },
+  ], { compact: true, cards: true, cardLead: 'label' }));
 }
+
 
 /* ── first trip of each day, plotted as a clock ───────────────────────────
    The mockup's "first login" scatter. Consistency is the signal: a tight band
@@ -197,15 +168,12 @@ function startScatter(host, days) {
        and worse failure — the heading is the generic line the rest of the page
        has just stopped printing. The reason is the whole answer. */
     host.append(note(!days.length
-      ? 'No day in this window reached this driver, so there is no start time to plot.'
+      ? 'No booking in these dates, so there is no start time.'
       : !pts.length
         ? (worked
-          ? `No day this driver worked in this window records the hour of their first trip, so there `
-            + 'is no pattern to draw. Plotting them would put every day at midnight, which is a shift '
-            + 'nobody observed.'
-          : 'This driver worked no day in this window, so there is no first trip to plot. The days '
-            + 'held here are dates a feed reached with nothing on them.')
-        : 'Only one day in this window records a first trip, which is a point rather than a pattern.'));
+          ? 'No day in these dates records the hour of the first trip, so there is no start time to show.'
+          : 'No booking in these dates, so there is no start time.')
+        : 'Only one day in these dates records a first trip: one point, not a habit.'));
     return;
   }
   const W = 760, H = 240, P = { l: 46, r: 12, t: 14, b: 26 };
@@ -246,7 +214,14 @@ function startScatter(host, days) {
   svg.push(`<text x="${W - P.r}" y="${H - 8}" font-size="10" fill="var(--grey)" text-anchor="end">${dayStr(pts[pts.length - 1].day)}</text>`);
   svg.push('</svg>');
   host.innerHTML = svg.join('');
-  host.append(el('p', 'cap', `Shaded band = the middle half of start times (${hourStr(qa)}–${hourStr(qb)}). Each dot is one working day.`));
+  /* A median with a wide spread is not a start time (driver-overview 11): a
+     driver whose first trip runs from 02:00 to 22:00 read "Typical start
+     12:16, ±9.4 h". Three hours between the quarters is where it stops being
+     a habit. */
+  const words = qb - qa > 3 ? `No regular start time: the first trip ranges from ${hourStr(sorted[0])} to ${hourStr(sorted.at(-1))}.`
+    : `Usually starts between ${hourStr(qa)} and ${hourStr(qb)}; the middle day at ${hourStr(sorted[Math.floor(sorted.length / 2)])}.`;
+  host.prepend(el('p', 'cap', words));
+  host.append(el('p', 'cap', `Each dot is one working day (${countOf(pts.length, 'day')}). The shaded band holds the middle half of them.`));
 }
 
 /* ── the day as it was actually spent, one row per day ────────────────────
@@ -286,7 +261,7 @@ function startScatter(host, days) {
    A failed request says so and claims nothing; a role without ACCUSE is told
    its role does not see this; a day the seat sensor did not watch is said. */
 async function unbookedOnBars(barsHost, host, id, prof) {
-  host.innerHTML = '<p class="cap dim">Looking for journeys no channel booked on the cars this person held…</p>';
+  host.innerHTML = '<p class="cap dim">Looking for unauthorized trips on the cars this person held…</p>';
   let res;
   try {
     res = await unlessWithheld(qAll('/api/driver/unauthorized', { id }), (e) => ({ withheld: e.message }));
@@ -296,12 +271,11 @@ async function unbookedOnBars(barsHost, host, id, prof) {
   if (!host.isConnected) return;
   host.innerHTML = '';
   if (res && res.withheld) {
-    host.append(el('p', 'cap dim', esc(`Journeys no channel booked: not shown to your role — ${res.withheld}`)));
+    host.append(el('p', 'cap dim', esc(`Unauthorized trips: not shown to your role. ${res.withheld}`)));
     return;
   }
   if (!readable(res)) {
-    host.append(note('The journeys no channel booked could not be loaded, so none is marked on these '
-      + 'days. This says nothing about whether there are any — the request for them failed.', 'warn'));
+    host.append(note('The unauthorized trips could not be loaded, so none is marked on these days. That does not mean there are none.', 'warn'));
     return;
   }
   const rides = ridesOf(res);
@@ -343,29 +317,27 @@ async function unbookedOnBars(barsHost, host, id, prof) {
      on the mock, where every ride fell on a day with no bar). */
   const legendHost = barsHost.querySelector('.lgnd');
   if (legendHost) {
-    if (drawn.has('x')) legendHost.insertAdjacentHTML('beforeend', '<span><i class="sw x"></i>unbooked journey, this person named beside it</span>');
-    if (drawn.has('xc')) legendHost.insertAdjacentHTML('beforeend', '<span><i class="sw xc"></i>unbooked journey, one of several who held the car</span>');
+    if (drawn.has('x')) legendHost.insertAdjacentHTML('beforeend', '<span><i class="sw x"></i>unauthorized trip, this person named</span>');
+    if (drawn.has('xc')) legendHost.insertAdjacentHTML('beforeend', '<span><i class="sw xc"></i>unauthorized trip, several people held the car</span>');
   }
   const named = rides.filter((r) => r.named);
   const cand = rides.filter((r) => !r.named);
-  const byTier = (t) => named.filter((r) => r.tier === t).length;
   const mixed = named.filter((r) => r.mixed).length;
-  const link = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'unauthorized')}">Unauthorized trips ↗</a>`;
-  const said = !rides.length
-    ? `No journey that no channel booked names this person, or lists them among those who held the car, in this window. ${esc(coverageWords(res.coverage))}`
-    : esc(`Journeys no channel booked, on the cars this person held: ${countOf(named.length, 'ride')} where they are named beside it`
-      + (named.length ? ` (${[['bracketed', 'by time'], ['last_trip', 'by the last trip on the car'], ['sole_custodian', 'by day-custody alone']]
-        .filter(([t]) => byTier(t)).map(([t, w2]) => `${byTier(t)} ${w2}`).join(', ')})` : '')
-      + (mixed ? `, ${mixed === 1 ? 'one of them' : `${mixed} of them`} named by one sensor reading and one of several by the other` : '')
-      + ` — and ${countOf(cand.length, 'ride')} where they are one of several who held the car. These are inferences from the booking record, never a record of who drove. `
-      + (unmarkedDays.size
-        ? `${countOf(unmarkedDays.size, 'day')} with one ${unmarkedDays.size === 1 ? 'has' : 'have'} no bar above — no job that day, or before the 28 days drawn — so ${unmarkedDays.size === 1 ? 'it is' : 'they are'} in the list, not on the chart. `
-        : '')
-      + coverageWords(res.coverage) + (truncationWords(res) ? ` ${truncationWords(res)}` : '')
-      + ' The working behind each is on ') + link + '.';
+  const link = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'unauthorized')}">See each one ↗</a>`;
+  /* One line on a time page, and the page that owns the journeys behind the
+     link (driver-activity 9: eighty words on inference and seat sensors sat
+     here). What it cannot see rides under it, behind the note mark. */
   const p = el('p', 'cap');
-  p.innerHTML = said;
+  p.dataset.fx = 'keep';
+  p.innerHTML = !rides.length ? 'No unauthorized trip names this person, or a car they shared, in these dates.'
+    : `Unauthorized trips on the cars this person held: ${[named.length ? `${fmt(named.length)} where they are named` : '',
+      cand.length ? `${fmt(cand.length)} where several people held the car` : ''].filter(Boolean).join(', ')}. ${link}`;
   host.append(p);
+  host.append(el('p', 'cap', esc([coverageWords(res.coverage),
+    rides.length ? 'Each is worked out from the booking record. None is a record of who drove.' : '',
+    mixed ? `${countOf(mixed, 'trip')} named by one sensor reading and one of several by the other.` : '',
+    unmarkedDays.size ? `${countOf(unmarkedDays.size, 'day')} with one ${unmarkedDays.size === 1 ? 'has' : 'have'} no row above, so ${unmarkedDays.size === 1 ? 'it is' : 'they are'} only in the list.` : '',
+    truncationWords(res) || ''].filter(Boolean).join(' '))));
   host.dataset.rides = String(rides.length);
   host.dataset.marked = String(marked);
 }
@@ -425,14 +397,14 @@ export function cancelWord(j) {
   if (k === 'cr') return st === 'client_did_not_show' ? 'the rider did not show' : 'rider cancelled';
   if (k === 'cd') return 'driver cancelled after accepting';
   if (k === 'co') return st === 'driver_did_not_respond' ? 'offer not answered by the driver' : 'offer declined by the driver';
-  if (k === 'cu') return 'cancelled — the channel does not say by whom';
+  if (k === 'cu') return 'cancelled, the platform does not say by whom';
   return null;
 }
 const CANCEL_LEGEND = {
   cr: 'cancelled by the rider',
   cd: 'cancelled by the driver after accepting',
   co: 'an offer the driver declined or let pass',
-  cu: 'cancelled, the channel does not say by whom',
+  cu: 'cancelled, the platform does not say by whom',
 };
 /* "15 by the rider, 4 by the driver, 1 not said by whom" — the parts in a
    fixed order, only the ones that happened. */
@@ -467,8 +439,8 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
   const wrap = el('div', 'shifts');
   const hd = el('div', 'shift sh-head');
   hd.innerHTML = '<div class="sh-d"></div><div></div><div class="sh-v">first–last</div>'
-    + '<div class="sh-j">on job</div><div class="sh-o">online</div>'
-    + '<div class="sh-w">waiting</div><div class="sh-t">jobs</div>';
+    + '<div class="sh-j">on a trip</div><div class="sh-o">online</div>'
+    + '<div class="sh-w">gap</div><div class="sh-t">trips</div><div class="sh-n">night after</div>';
   wrap.append(hd);
   const drawnCancel = new Set();
   rows.forEach((d, i) => {
@@ -491,8 +463,8 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
         const w = spans ? Math.max(j.e - j.s, 6) : 10;
         const what = cancelWord(j);
         const t = `${hhmm(j.s)}${spans ? `–${hhmm(j.e)}` : ''}${j.platform ? ' · ' + j.platform : ''} · ${what}`
-          + (spans ? ' — the channel sent an end time, so request to end counts as time on the job, as the stored record counts it'
-            : ' — no ride, so no fare and no gap in the record');
+          + (spans ? '. The platform sent an end time, so it counts as time on a trip'
+            : '. No ride, so no fare');
         return `<i class="c ${ck}" data-s="${j.s}" data-e="${spans ? j.e : j.s}" data-plate="${esc(j.plate || '')}" `
           + `data-what="${esc(`${hhmm(j.s)}${j.platform ? ' ' + j.platform : ''} booking, ${what}`)}" `
           + `style="left:${pctOf(j.s)}%;width:${pctOf(w)}%;animation-delay:${i * 18}ms" title="${esc(t)}"></i>`;
@@ -504,7 +476,7 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
          of the track rather than as a booking. */
       const w = known ? Math.max(j.e - j.s, 4) : 14;
       return `<i class="${known ? 'j' : 'u'}" style="left:${pctOf(j.s)}%;width:${pctOf(w)}%;`
-        + `animation-delay:${i * 18}ms" title="${esc(hhmm(j.s))}–${known ? esc(hhmm(j.e)) : 'no dropoff reported'}`
+        + `animation-delay:${i * 18}ms" title="${esc(hhmm(j.s))}–${known ? esc(hhmm(j.e)) : 'no drop-off time'}`
         + `${j.platform ? ' · ' + esc(j.platform) : ''}"></i>`;
     }).join('');
     /* The span, drawn behind the jobs. What shows through it IS the waiting,
@@ -535,7 +507,6 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
        by a few seconds, which must not render as negative idle time. */
     const idleMin = d.online ? Math.max(0, onlineMin - (d.on_job_min || 0)) : null;
 
-    const share = d.span_min ? Math.round((d.wait_min / d.span_min) * 100) : null;
     /* Counted from the jobs themselves, so a response from before the server
        named the party still splits cancellations from missing dropoffs. */
     const dayCx = cancelParties(d.jobs);
@@ -553,82 +524,41 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
       <div class="sh-v num">${hhmm(d.first_min)}–${d.last_min != null ? hhmm(d.last_min) : '—'}</div>
       <div class="sh-j num">${d.on_job_min ? `${fmt(d.on_job_min / 60, 1)}h` : '<span class="dim">—</span>'}</div>
       <div class="sh-o num">${d.online ? `${fmt(onlineMin / 60, 1)}h` : '<span class="dim">—</span>'}</div>
-      <div class="sh-w num">${d.wait_min ? `${fmt(d.wait_min / 60, 1)}h${
-        share != null ? ` <span class="dim">${share}%</span>` : ''}` : '<span class="dim">—</span>'}</div>
+      <div class="sh-w num">${d.wait_min ? `${fmt(d.wait_min / 60, 1)}h` : '<span class="dim">—</span>'}</div>
       <div class="sh-t num">${d.bookings - dayCx.total}${dayCx.total
         ? ` <span class="dim" title="${esc(`${dayCx.total} cancelled: ${dayCx.words}`)}">+${dayCx.total}✕</span>` : ''}</div>
-      <div class="sh-n dim" data-state="wait" data-fx="keep">Overnight: reading…</div>`;
+      <div class="sh-n dim" data-state="wait" data-fx="keep">reading\u2026</div>`;
     r.title = `${dayStr(d.day)} · ${d.bookings} bookings`
-      + (dayCx.total ? ` — ${d.bookings - dayCx.total} jobs and ${dayCx.total} cancelled (${dayCx.words})` : '')
-      + ` · on job ${fmt(d.on_job_min / 60, 1)} h`
-      + ` · waiting ${fmt(d.wait_min / 60, 1)} h`
-      + (d.online ? ` · online ${fmt(onlineMin / 60, 1)} h, of which ${fmt(idleMin / 60, 1)} h `
-        + 'available and not dispatched' : '')
+      + (dayCx.total ? `: ${countOf(d.bookings - dayCx.total, 'trip')} and ${dayCx.total} cancelled (${dayCx.words})` : '')
+      + ` · on a trip ${fmt(d.on_job_min / 60, 1)} h`
+      + ` · gap between trips ${fmt(d.wait_min / 60, 1)} h`
+      + (d.online ? ` · online ${fmt(onlineMin / 60, 1)} h, of which ${fmt(idleMin / 60, 1)} h with no trip` : '')
       + (d.overlaps ? ` · ${d.overlaps} overlapping` : '')
-      + (dayNoEnd ? ` · ${dayNoEnd} with no dropoff` : '');
+      + (dayNoEnd ? ` · ${dayNoEnd} with no drop-off time` : '');
     wrap.append(r);
   });
 
   const anyOnline = rows.some((d) => d.online);
   host.append(legend([
-    ['j', 'on job — request to dropoff'],
+    ['j', 'on a trip, request to drop-off'],
     /* Only when there is some. A legend entry for a band that is nowhere on
        the chart is an instruction to go looking for something that is not
        there. */
-    ...(anyOnline ? [['o', 'online, waiting for a job']] : []),
-    ['w', anyOnline ? 'not online' : 'waiting between jobs'],
+    ...(anyOnline ? [['o', 'online, no trip']] : []),
+    ['w', anyOnline ? 'not online' : 'gap between trips'],
     /* Only the marks drawn: a completed booking with no end, and each kind of
        cancellation that happened in these rows. */
-    ...(rows.some((d) => (d.jobs || []).some((j) => j.e == null && !cancelOf(j))) ? [['u', 'no dropoff reported']] : []),
+    ...(rows.some((d) => (d.jobs || []).some((j) => j.e == null && !cancelOf(j))) ? [['u', 'no drop-off time']] : []),
     ...['cr', 'cd', 'co', 'cu'].filter((k) => drawnCancel.has(k)).map((k) => [`c ${k}`, CANCEL_LEGEND[k]]),
   ]));
   host.append(wrap);
 
-  const onJob = rows.reduce((a, d) => a + (d.on_job_min || 0), 0);
-  const waited = rows.reduce((a, d) => a + (d.wait_min || 0), 0);
-  const span = rows.reduce((a, d) => a + (d.span_min || 0), 0);
   const allCx = cancelParties(rows.flatMap((d) => d.jobs || []));
   if (allCx.total) {
-    host.append(el('p', 'cap', esc(`${countOf(allCx.total, 'booking')} in these days ${allCx.total === 1 ? 'was' : 'were'} `
-      + `cancelled — ${allCx.words}. Each is marked where it was requested and is not counted as a job; `
-      + 'a cancellation with no end time adds nothing to on job or waiting.')));
+    host.append(el('p', 'cap', esc(`${countOf(allCx.total, 'booking')} cancelled: ${allCx.words}. Each is marked where it was requested and is not counted as a trip.`)));
   }
-  host.append(el('p', 'cap', esc(
-    `Across these ${rows.length} days: ${fmt(onJob / 60, 1)} h on job, ${fmt(waited / 60, 1)} h `
-    + `waiting between jobs — ${span ? Math.round((waited / span) * 100) : 0}% of the time between `
-    + 'the first request and the last dropoff. '
-    + (dropped
-      ? `The ${countOf(dropped, 'earlier day')} in this window ${plural(dropped, 'is', 'are')} not `
-        + 'drawn — a 24-hour axis needs the width — so every total in this panel is over the 28 '
-        + 'days above and the charts below are over the whole window. '
-      : '')
-    + (meta.basis || ''))));
-
-  /* The split, over the days that HAVE availability — not over all of them.
-     ─────────────────────────────────────────────────────────────────────────
-     Uber serves 31 days of this and nothing older, so on a 28-day chart some
-     days will have a band and some will not for a long time yet. Averaging the
-     covered days' online hours across the uncovered ones would report a fleet
-     that is offline far more than it is, which is the same class of lie as the
-     coverage table that once called fifteen dead trackers "840 missing days". */
-  const covered = rows.filter((d) => d.online);
-  if (covered.length) {
-    const onlineMin = covered.reduce((a, d) =>
-      a + d.online.reduce((x, o) => x + (o.e - o.s), 0), 0);
-    const jobMin = covered.reduce((a, d) => a + (d.on_job_min || 0), 0);
-    const idle = Math.max(0, onlineMin - jobMin);
-    host.append(el('p', 'cap', esc(
-      `Availability is collected for ${covered.length} of these ${rows.length} days. Over those: `
-      + `${fmt(onlineMin / 60, 1)} h online, of which ${fmt(idle / 60, 1)} h `
-      + `(${onlineMin ? Math.round((idle / onlineMin) * 100) : 0}%) was spent available and not `
-      + 'dispatched — supply the fleet was carrying and not selling. The rest of the waiting was '
-      + 'time the driver was not online at all.')));
-  }
-  if (meta.online_basis) host.append(el('p', 'cap', esc(meta.online_basis)));
-  if (meta.unknown_end) {
-    host.append(el('p', 'cap', esc(
-      `${meta.unknown_end} booking${meta.unknown_end === 1 ? '' : 's'} in this window carry no `
-      + 'dropoff time. Those are hatched and left out of both totals rather than counted as waiting.')));
+  if (dropped) {
+    host.append(el('p', 'cap', esc(`The latest 28 days are drawn. ${countOf(dropped, 'earlier day')} ${plural(dropped, 'is', 'are')} in the table above.`)));
   }
 }
 
@@ -716,10 +646,10 @@ function ratingTrend(k) {
       + '</svg>';
   }
 
-  const arrow = dir === 'up' ? '\u25b2' : dir === 'down' ? '\u25bc' : '\u2013';
-  const chip = c == null
-    ? `<span class="rt-chip rt-first">first reading</span>`
-    : `<span class="rt-chip rt-${dir}" title="${esc(`${(+c.from).toFixed(2)} on the previous reading, `
+  const arrow = dir === 'up' ? '\u25b2' : '\u25bc';
+  /* No chip where nothing moved: "\u2013 0" beside a rating is a mark nobody can
+     read (driver-quality 3). The sentence says it did not change, and why. */
+  const chip = c == null || dir === 'flat' ? '' : `<span class="rt-chip rt-${dir}" title="${esc(`${(+c.from).toFixed(2)} on the previous reading, `
       + `${(+c.to).toFixed(2)} now`)}"><span class="rt-g">${arrow}</span> ${signed(c.change, { d: 2 })}</span>`;
 
   return {
@@ -735,8 +665,7 @@ function ratingTrend(k) {
          different precisions of the same scale. */
       + `<span class="rt-v" data-count>${v.toFixed(2)}</span>${chip}</span>${spark}</span>`,
     sub: c == null
-      ? `${sourceLabel(k.rating_platform)}\u2019s own rating`
-        + (k.platform_lifetime_trips ? ` over ${fmt(k.platform_lifetime_trips)} trips` : '')
+      ? `${sourceLabel(k.rating_platform)}\u2019s own${k.platform_lifetime_trips ? `, over ${countOf(+k.platform_lifetime_trips, 'trip')}` : ''} \u00b7 one reading so far, so no change to show`
       /* The delta is real — it is the difference between two figures the
          platform published, and on the driver in this defect both readings are
          4.97 — but "over 7 days" left out the fact that makes a nought delta
@@ -752,11 +681,8 @@ function ratingTrend(k) {
          fleet recorded 96 bookings across three channels. The sentence names
          the counter, because that is the thing that did not move. A measured 0
          is stated; a missing over_trips is not. */
-      : `over ${countOf(c.over_days, 'day')}`
-        + (c.over_trips ? ` and ${fmt(c.over_trips)} trips`
-          : c.over_trips === 0
-            ? ', in which the platform added no trip to the count this rating is taken over' : '')
-        + ` \u00b7 ${sourceLabel(k.rating_platform)}\u2019s own`,
+      : `${sourceLabel(k.rating_platform)}\u2019s own \u00b7 ${dir === 'flat' ? 'no change' : dir} over ${countOf(c.over_days, 'day')}`
+        + (c.over_trips ? ` and ${countOf(+c.over_trips, 'trip')}` : c.over_trips === 0 ? `; ${sourceLabel(k.rating_platform)} counted no new rated trip in them` : ''),
     tone: v >= 4.8 ? 'good' : v >= 4.5 ? 'warn' : 'critical',
   };
 }
@@ -787,22 +713,17 @@ function dualSeries(host, days) {
   svg.push(`<path d="${line('hours_on_job')}" fill="none" stroke="var(--s3)" stroke-width="2" data-draw/>`);
   days.forEach((d, i) => {
     svg.push(`<circle cx="${X(i).toFixed(1)}" cy="${Y(+d.hours_online || 0).toFixed(1)}" r="7" fill="transparent">` +
-      `<title>${dayStr(d.day)} · ${fmt(d.hours_online, 1)}h online, ${fmt(d.hours_on_job, 1)}h on job</title></circle>`);
+      `<title>${dayStr(d.day)} · ${fmt(d.hours_online, 1)} h online, ${fmt(d.hours_on_job, 1)} h on a trip</title></circle>`);
   });
   svg.push('</svg>');
   host.innerHTML = svg.join('');
   const online = days.reduce((a, d) => a + (+d.hours_online || 0), 0);
   const onTrip = days.reduce((a, d) => a + (+d.hours_on_job || 0), 0);
-  /* "on job", not "with a passenger". The series is request-to-dropoff, which
-     contains the drive to the rider and the wait for them — Uber's export has
-     two timestamps and no pickup time, so the ride itself cannot be separated
-     out of it. The old label made a claim about passengers that no feed here
-     supports, and the gap below it was described as earning nothing when part
-     of it was the approach to a job that did. */
+  /* "On a trip" is request to drop-off, so it holds the drive to the rider and
+     the wait for them: no platform sends a pickup time. */
   host.append(el('div', 'legend', `
-    <span><i style="background:var(--s1)"></i>online ${fmt(online, 0)}h</span>
-    <span><i style="background:var(--s3)"></i>on job, request to dropoff ${fmt(onTrip, 0)}h</span>
-    <span>the gap is ${fmt(online - onTrip, 0)}h logged in with no job running</span>`));
+    <span><i style="background:var(--s1)"></i>online, ${fmt(online, 1)} h</span>
+    <span><i style="background:var(--s3)"></i>on a trip, request to drop-off, ${fmt(onTrip, 1)} h</span>`));
 }
 
 /* ── identity header, shown above every tab ──────────────────────────────── */
@@ -924,23 +845,10 @@ function statusStrip(st, id = null) {
  *  placed the account, the provider account id where it has not. Never the
  *  thing to ASK an endpoint about — see renderDriver's header for why the two
  *  are kept apart. */
+export { personRecord };
 export const addressOf = (prof, accountId) =>
   (prof?.person_id != null ? personAddr(prof.person_id) : accountId);
 
-export function personRecord(p) {
-  const accs = p?.accounts || [];
-  const dates = (k) => accs.map((a) => a[k]).filter(Boolean).sort();
-  return {
-    /* `|| null` rather than `|| 0`: a person whose accounts report no trip at
-       all has no lifetime count to print, and 0 here is the absence, not a
-       measurement of nought. The card renders this only when truthy. */
-    evTrips: accs.reduce((a, x) => a + (+x.trips || 0), 0) || null,
-    firstEver: dates('first_trip')[0] || p?.span?.first_trip || null,
-    lastEver: dates('last_trip').pop() || p?.span?.last_trip || null,
-    accountsWithTrips: accs.length,
-    accounts: Math.max(accs.length, (p?.ids || []).length, (p?.platforms || []).length),
-  };
-}
 
 function identityCard(p) {
   const c = p.compliance?.[0] || {};
@@ -1068,818 +976,422 @@ function identityCard(p) {
         ${hr?.licence_no ? `<span data-hr="licence_no"><b>Licence</b> <span class="mono">${esc(hr.licence_no)}</span><span class="dim" title="${esc(hr.source)}"> HR</span></span>` : idFact('licence_no', 'Licence')}
         ${hr?.licence_expires ? `<span data-hr="licence_expires"><b>Licence expires</b> ${dateStr(hr.licence_expires)}<span class="dim" title="${esc(hr.source)}"> HR</span></span>` : ''}
         ${c.device_brand ? `<span><b>Device</b> ${esc(c.device_brand)} ${esc(c.device_model || '')}</span>` : ''}
-        <span><b>First trip</b> ${dateStr(firstEver)}<span class="dim" title="the first trip on record for this person's platform account — it does not move with the range selector"> ever</span></span>
-        <span><b>Last trip</b> ${lastEver ? `${dateStr(lastEver)} ${timeStr(lastEver)}` : '—'}</span>
-        ${evTrips ? `<span><b>Trips</b> ${fmt(evTrips)}<span class="dim" title="every trip on record for this person, in every window"> ever</span></span>` : ''}
-        ${p.span?.trips != null ? `<span><b>In this window</b> ${fmt(p.span.trips)} trip${p.span.trips === 1 ? '' : 's'}${
-  p.span.days_worked != null ? ` over ${fmt(p.span.days_worked)} day${p.span.days_worked === 1 ? '' : 's'}` : ''}${
-  p.span.vehicles ? ` in ${fmt(p.span.vehicles)} car${p.span.vehicles === 1 ? '' : 's'}` : ''}</span>` : ''}
+        <span><b>First booking</b> ${dateStr(firstEver)}</span>
+        <span><b>Last booking</b> ${lastEver ? `${dateStr(lastEver)} ${timeStr(lastEver)}` : '\u2014'}</span>
+        ${evTrips ? `<span><b>Bookings we hold</b> ${fmt(evTrips)}${p.platform_lifetime_trips
+    ? ` \u00b7 ${esc(sourceLabel(p.rating_platform || 'uber'))}\u2019s own lifetime count: ${fmt(p.platform_lifetime_trips)}` : ''}</span>` : ''}
+        ${p.span?.trips != null ? `<span><b>In these dates</b> ${countOf(p.span.trips, 'booking')}${
+  p.span.days_worked != null ? ` over ${countOf(p.span.days_worked, 'day')}` : ''}${
+  p.span.vehicles ? ` in ${countOf(p.span.vehicles, 'car')}` : ''}</span>` : ''}
         <span><b>Accounts</b> ${fmt(accounts)}${accN !== accounts
-    ? `<span class="dim" title="${accN} of them have taken a trip we hold"> · ${accN} with trips</span>` : ''}</span>
+    ? `<span class="dim" title="${accN} of them have taken a booking we hold"> \u00b7 ${accN} with bookings</span>` : ''}</span>
         ${pid != null
-    ? `<span><b>Person</b> <span class="mono">p${esc(String(pid))}</span><span class="dim" title="The id this page is addressed by. It is the person, not one of their provider accounts, so it does not change when a merge changes which account represents them — and it is the id the money ledger keys on."> the stable address</span></span>`
-    : '<span><b>Person</b> <span class="dim">not placed</span></span>'}
-        ${p.rating != null ? `<span><b>Rating</b> ${fmt(p.rating, 2)}<span class="dim" title="${
+    ? `<span><b>Driver ID</b> <span class="mono" title="The address of this page. It is the person, not one platform account, so it stays the same when accounts are joined.">p${esc(String(pid))}</span></span>`
+    : '<span><b>Driver ID</b> <span class="dim">not placed on a person yet</span></span>'}
+        ${p.rating != null ? `<span><b>Rating</b> ${Number(p.rating).toFixed(2)}<span class="dim" title="${
   esc(sourceLabel(p.rating_platform))}'s own rating, read ${p.rating_at ? dateStr(p.rating_at) : 'daily'}"> ${
   esc(sourceLabel(p.rating_platform))}</span></span>` : ''}
-        ${p.platform_lifetime_trips ? `<span><b>${esc(sourceLabel(p.rating_platform || 'uber'))} count</b> ${
-  fmt(p.platform_lifetime_trips)}<span class="dim" title="trips the platform has ever recorded for this driver. Ours covers what we collected; theirs covers the whole relationship, so the two are shown side by side rather than merged."> ever</span></span>` : ''}
       </div>
       ${accountPills ? `<div class="idsub">${accountPills}</div>` : ''}
       ${pid != null && !pAccounts.length
-    ? '<p class="cap">This person holds no live platform account. They exist in the register — '
-      + 'money can be owed by somebody before any provider record is linked to them, and '
-      + 'detaching a wrongly merged account leaves the person behind — so there is a page, and '
-      + 'nothing on a provider’s side to measure them by.</p>' : ''}
+    ? '<p class="cap">This person holds no platform account, so there is no work to measure. '
+      + 'Money can still be recorded for them.</p>' : ''}
       ${pid == null && p.person_absent_reason
     ? `<p class="cap">${esc(p.person_absent_reason)}</p>` : ''}
-      ${(p.banned_on || []).length || (p.platform_compliance || []).length ? `<div class="idsub">${
-  (p.banned_on || []).map((x) => `<span class="pill bad" title="${esc(sourceLabel(x))} has barred this driver from taking work">${esc(sourceLabel(x))}: barred</span>`).join('')
-}${(p.platform_compliance || []).map((c2) => {
-    const ok = /active|valid|compliant/i.test(c2.status || '');
-    return `<span class="pill ${ok ? 'ok' : 'warn'}" title="the platform's own view of whether this driver's papers are in order, which is separate from the document register on the Compliance page">${
-      esc(sourceLabel(c2.platform))} papers: ${esc(String(c2.status).toLowerCase())}</span>`;
-  }).join('')}</div>` : ''}
-      ${(p.standing || []).length ? `<div class="idsub">${(p.standing || []).map((s) => {
-    const tone = /suspend|deact|block/i.test(s.state || '') ? 'bad' : s.state === 'active' ? 'ok' : 'warn';
-    return `<span class="pill ${tone}" title="${esc([s.platform, s.reason, s.plate ? `holds ${s.plate}` : null]
-      .filter(Boolean).join(' · '))}">${esc(s.platform)}: ${esc(s.state || 'no state')}</span>`;
-  }).join('')}</div>` : ''}
+      ${(() => { const no = standingLines(p).filter((l) => l.yes === false);
+    return no.length ? `<div class="idsub">${no.map((l) => pill(`${l.label.replace('Can take work on', 'Cannot take work on')}`, 'bad', l.short)).join('')}</div>` : ''; })()}
     </div>`;
   return wrap;
 }
 
 /* ── tab: overview ───────────────────────────────────────────────────────── */
-/* THE CHARGING WALLET, beside the cash on the overview (the operator,
-   2026-11-03: "the driver pages should also have charging wallet"). A
-   POSITION like Cash on hand — what PowerDrive holds as of its last read,
-   whatever the window — read from the unwindowed /api/charging/driver; the
-   tile opens the Money tab, which has the detail and the last charges. No
-   link is a dash with its reason, never AED 0, in both skins. */
-function chargingWalletTile(c, prof, id) {
-  /* who: false — the tile opens this driver's Money tab, not a cohort of
-     people, so "Who exactly? →" would be the wrong invitation (ui.js). */
-  const base = { label: 'Charging wallet', to: href('driver', addressOf(prof, id), 'money'), who: false };
-  if (prof?.person_id == null) return { ...base, value: '—', sub: 'this account is not placed on a person, and a PowerDrive wallet is linked to a person' };
-  if (!c || c._err) return { ...base, value: '—', sub: `PowerDrive could not be read here${c?._err ? `: ${c._err.message}` : ''}` };
-  if (c.why) return { ...base, value: '—', sub: c.why.replace(/\.$/, '') };
+/* WHAT IS LEFT TO CHARGE WITH, on the overview (driver-overview 9).
+   Two different things, and one name covered both: a driver on the company's
+   PowerDrive wallet has a LIMIT left, which is the company's money; one with a
+   wallet of his own has a BALANCE. The tile said "Charging wallet" for either. */
+function chargingLine(c, prof) {
+  const na = (why, label = 'Charging credit left') => ({ label, na: why });
+  if (prof?.person_id == null) return na('this account is not placed on a person, and a PowerDrive wallet is linked to a person');
+  if (!c || c._err) return na(`PowerDrive could not be read here${c?._err ? `: ${c._err.message}` : ''}`);
+  if (c.why) return na(c.why.replace(/\.$/, ''));
   const ws = c.wallets || [];
   const fleet = ws.filter((w) => w.using_fleet_wallet);
   const left = fleet.filter((w) => w.fleet_limit_available != null);
   const own = ws.filter((w) => !w.using_fleet_wallet && w.balance != null);
-  const when = c.synced_at ? `read ${dtStr(c.synced_at)}` : 'as PowerDrive holds it';
+  const when = c.synced_at ? `PowerDrive, read ${dtStr(c.synced_at)}` : 'as PowerDrive holds it';
   if (fleet.length) {
     return left.length
-      ? { ...base, value: money(left.reduce((a, w) => a + w.fleet_limit_available, 0)), sub: `fleet limit left — charges against the company, ${when}` }
-      : { ...base, value: '—', sub: 'on the company\u2019s fleet wallet, and PowerDrive states no limit left' };
+      ? { label: 'Charging credit left', value: money(left.reduce((a, w) => a + w.fleet_limit_available, 0)), note: `of the company\u2019s limit \u00b7 ${when}` }
+      : na('on the company\u2019s wallet, and PowerDrive states no limit left');
   }
-  if (!own.length) return { ...base, value: '—', sub: 'the linked PowerDrive account carries no personal wallet' };
+  if (!own.length) return na('the linked PowerDrive account carries no wallet of its own', 'Charging wallet balance');
   const bal = own.reduce((a, w) => a + w.balance, 0);
-  return { ...base, value: money(bal), sub: bal < 0 ? `below zero: owing PowerDrive for charging done — ${when}` : `PowerDrive, ${when}` };
+  return { label: 'Charging wallet balance', value: money(bal), note: bal < 0 ? `below zero: owing PowerDrive for charging done \u00b7 ${when}` : when };
 }
 
+
+/* SUMMARY: what this driver did and brought in, in these dates.
+   ─────────────────────────────────────────────────────────────────────────
+   In statement order: the work, the money it brought in, the cash still with
+   him, then how that compares and when he works. The old page had fifteen
+   tiles: the same amount as Net earnings and as Fares, a "Bank deposit" that
+   was a subtraction no bank had seen, and "Trips" over every booking including
+   the cancelled ones (the UI audit, driver-overview 2, 3, 7). Money comes from
+   the one statement (drivermoney.js), Trips are completed trips, and what is
+   not measured is in one band at the end. */
 async function tabOverview(root, id, prof) {
-  /* Under the page contract (plan §4 #driver/overview): a 00 band — Trips
-     the hero with its gap to the fleet median from /api/driver/standing,
-     then days, hours online, utilisation, completion, typical start, and the
-     money tiles on the band's second row, every figure and sub-line as
-     before, untoned — the rank bars in ink with each row's value against
-     the fleet median printed on it, and a † band. */
-  const AKB = glanceBand(root, windowLabel());
-  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
+  const AKB = glanceBand(root, whenOf(prof));
+  loading(AKB.vHost);
   const g1 = el('div', 'grid g23'); root.append(g1);
-  /* No number in the subtitle. It said "5 or more trips" — a copy of the
-     floor, in a place the response cannot reach, beside a word ("trips") the
-     measure it describes does not use: the row is count(*), which this
-     profile calls bookings everywhere else. The floor and its unit are stated
-     once, under the bars, from peer_floor as the endpoint applied it. */
-  const stand = panel('How they rank in the fleet', 'Ranked against the drivers who worked enough of this window to compare'); g1.append(stand.panel);
-  /* Lifetime, on a page whose every other panel is the selected window — and
-     sorted by days held, so the car this person is driving today sat fourth
-     behind three they gave back in March. The window is stated and the sort
-     is by recency. */
-  const veh = panel('Cars they have held (whole record)',
-    'Not this window. Newest first, so the car they hold now is the top row.');
-  g1.append(veh.panel);
+  const stand = panel('Compared with the fleet', 'The middle driver of the same dates beside this one', 'driver-compare'); g1.append(stand.panel);
+  const now = panel('Status', 'As of the last reading of each', 'driver-status'); g1.append(now.panel);
+  const vol = panel('Trips per day', null, 'driver-trips-day'); root.append(vol.panel);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const start = panel('When the day starts', 'First trip of each working day'); g2.append(start.panel);
-  const hm = panel('Which days and hours they work', 'When this driver’s trips actually happen'); g2.append(hm.panel);
-  const vol = panel('Trips per day', 'Completed and cancelled, day by day'); root.append(vol.panel);
-  [stand.body, veh.body, start.body, hm.body, vol.body].forEach(loading);
+  const hm = panel('Which days and hours they work', 'By the hour each trip was requested'); g2.append(hm.panel);
+  const veh = panel('Cars they have held', 'All dates, newest first'); root.append(veh.panel);
+  const absHost = el('div'); root.append(absHost);
+  [stand.body, now.body, veh.body, start.body, hm.body, vol.body].forEach(loading);
 
   const pdP = prof?.person_id != null
     ? qAll('/api/charging/driver', { person: prof.person_id }).catch((e) => ({ _err: e })) : Promise.resolve(null);
-  const [k, st, daily, hmap] = await Promise.all([
-    qAll('/api/driver/kpis', { id }), qAll('/api/driver/standing', { id }),
-    qAll('/api/driver/daily', { id }), qAll('/api/driver/heatmap', { id }),
+  const [D, st, daily, hmap, pd] = await Promise.all([
+    readDriverMoney(id, prof), qAll('/api/driver/standing', { id }),
+    qAll('/api/driver/daily', { id }), qAll('/api/driver/heatmap', { id }), pdP]);
+  const { k, M, worked, bookingsN } = D;
+  const F = M.figs;
+
+  /* 00. The verdict is the page's answer; its figure is not a tile again. */
+  AKB.vHost.innerHTML = '';
+  const done = k.outcome_n ? +k.completed : null;
+  verdict(AKB.vHost, !worked
+    ? { claim: `No booking in ${windowLabel().toLowerCase()}`, sub: F.cash.v ? `${T.CASH_DRIVER}: ${F.cash.text} (${F.cash.note}).` : null }
+    : { claim: `${done == null ? countOf(bookingsN, 'booking') : countOf(done, 'trip')} over ${countOf(+k.days_worked, 'day')}${
+      F.net.na ? `, and ${T.NET_REVENUE} is not measured` : ' brought in this Net Revenue'}`,
+    figure: F.net.na ? null : F.net.text, unit: F.net.na ? null : T.NET_REVENUE,
+    sub: F.net.na ? `${F.net.na.charAt(0).toUpperCase()}${F.net.na.slice(1)}.`
+      : `${T.GROSS_REVENUE} ${F.gross.text}, less ${T.PLATFORM_COMMISSION} ${F.commission.na ? 'not measured' : money(Math.abs(F.commission.v))}`
+        + `${F.tips.na && F.tolls.na ? '' : `, plus tips ${F.tips.na ? 'not reported' : F.tips.text} and tolls ${F.tolls.na ? 'not reported' : F.tolls.text}`}.` });
+
+  const none = 'no booking in these dates';
+  const { shown, absent } = splitAbsent([
+    done == null ? { label: 'Trips Completed', na: worked ? 'no platform here says how a booking ended' : none }
+      : { label: 'Trips Completed', hero: true, value: fmt(done), who: false, sub: `of ${countOf(bookingsN, 'booking')} \u00b7 ${fmt(k.trips_per_day, 1)} bookings a day worked` },
+    moneyTile(F.gross), moneyTile(F.commission),
+    moneyTile(F.cash, { to: F.cash.na ? undefined : href('driver', addressOf(prof, id), 'money') }),
+    ...unitTiles(k, worked),
+    k.completion_pct == null ? { label: 'Completion Rate', na: worked ? 'no platform here says how a booking ended' : none }
+      : { label: 'Completion Rate', value: pct(k.completion_pct, 1), sub: `${countOf(+k.not_completed, 'booking')} did not complete \u00b7 target 95%` },
+    k.hours_online == null ? { label: OPS.ONLINE_HOURS, na: k.hours_online_absent || 'no platform this driver works on reports when a driver is online' }
+      : { label: OPS.ONLINE_HOURS, value: `${fmt(k.hours_online, 1)} h`, sub: `Uber, over ${countOf(+k.hours_days, 'day')} \u00b7 ${fmt(k.hours_on_job, 1)} h on a trip on those days` },
+    k.utilisation_pct == null ? { label: OPS.UTILIZATION, na: k.hours_online == null ? (k.hours_online_absent || 'no platform this driver works on reports when a driver is online') : 'it needs both the hours online and the hours on a trip' }
+      : { label: OPS.UTILIZATION, value: pct(k.utilisation_pct), sub: 'hours on a trip, of the hours online' },
   ]);
-  const pd = await pdP;
+  if (shown.length) glance(AKB.tilesHost, shown);
 
-  const OV_TILES = [
-    { label: 'Typical start', value: hourStr(k.median_start_h), sub: k.start_consistency_h != null ? `±${(+k.start_consistency_h).toFixed(1)}h day to day` : null },
-    { label: 'Days worked', value: fmt(k.days_worked), sub: `${fmt(k.trips_per_day, 1)} trips per day` },
-    /* Both tiles say where the figure came from and over how much of the
-       window, because neither is a whole-window fact. Availability is Uber's
-       and Uber's only — 31 days of it — so a hotel or Yango driver has none,
-       and a total with no day count under it reads as a month when it may be
-       a fortnight. */
-    { label: 'Hours online',
-      value: k.hours_online != null ? fmt(k.hours_online, 1) : '—',
-      /* The server's own reason (CAL-T8): this fixed sentence told a driver
-         Yango had filed 250 hours for that no channel publishes any. Kept
-         only for a server that does not send one. */
-      sub: k.hours_online == null
-        ? (k.hours_online_absent || 'no channel this driver works publishes availability')
-        : `${fmt(k.hours_on_job, 1)}h on job · ${countOf(k.hours_days, 'day')} with availability` },
-    /* on-job ÷ online, and both halves from the stored record so the ratio is
-       between two things measured the same way. It used to divide the
-       platform's hours_on_trip — which nothing writes — by the platform's
-       hours_online, and null/n is 0 in JavaScript, so this tile printed a
-       confident critical 0% for every driver that had a denominator. */
-    { label: 'Utilisation', value: k.utilisation_pct != null ? pct(k.utilisation_pct) : '—',
-      sub: k.utilisation_pct == null ? 'needs both online and on-job time' : 'on-job ÷ online',
-      tone: k.utilisation_pct == null ? null : k.utilisation_pct >= 55 ? 'good' : k.utilisation_pct >= 35 ? 'warn' : 'critical' },
-    /* 3,381 km over 269 trips is 12.6, and this said 14.8 — avg_km is over
-       the trips that report a distance, which was not on the tile. */
-    { label: 'Trips', value: fmt(k.trips),
-      sub: k.trips_with_distance && k.trips_with_distance !== k.trips
-        ? `${fmt(k.km)} km · avg ${fmt(k.avg_km, 1)} km over the ${fmt(k.trips_with_distance)} `
-          + 'reporting one'
-        : `${fmt(k.km)} km · avg ${fmt(k.avg_km, 1)} km` },
-    /* The numerator as well as the denominator. A rate with only its base under
-       it is a figure the reader has to take on trust — and the fleet page six
-       inches away on another screen prints both. */
-    { label: 'Completion', value: pct(k.completion_pct, 1),
-      sub: k.outcome_n
-        ? `${fmt(k.completed)} of ${fmt(k.outcome_n)} completed, ${fmt(k.not_completed)} did not`
-        : 'no platform here reports an outcome',
-      tone: k.completion_pct == null ? null : k.completion_pct >= 95 ? 'good' : k.completion_pct >= 85 ? 'warn' : 'critical' },
-    /* What this person's work brought in, both channels. This tile was the
-       fares on their trips, and Uber's export has no fare column — so a driver
-       doing eighty Uber trips and one hotel booking led with the price of the
-       hotel booking. Their actual pay was three panels down under Earnings. */
-    /* Only the halves that exist are named. This printed both unconditionally,
-       so an Uber-only driver read "AED 0 in fares · AED 10,243 paid out" — and
-       once the tile beside it started showing the statement's fare line, the
-       same screen said AED 0 in fares and AED 15,738 in fares at the same
-       time. The zero was never a measurement: it is the trip record having no
-       fare column, which the Fares tile now says in words. */
-    /* Both choosers live in ui.js now, because the PHONE showed a dash over
-       this same driver's AED 22,925 while this tile showed the money. One
-       implementation is the only way the two shells cannot disagree about what
-       a person earned. */
-    moneyInTile(k),
-    /* THE TWO CARDS THE OPERATOR ASKED FOR, and they close: money in is the
-       cash the driver already holds plus what the platforms settle by
-       transfer, with the second defined as the first subtracted from the
-       total. See the block above moneyParts in ui.js for what each feed
-       actually reports and what none of them does. */
-    cashOnHandTile(k),
-    bankDepositTile(k),
-    chargingWalletTile(pd, prof, id),
-    faresTile(k),
-    /* The same renderer as the Quality tab, so the two tiles cannot drift into
-       showing one driver two different ratings. */
-    ratingTrend(k),
-  ];
-  kpiHost.remove(); overviewGlance(AKB, OV_TILES, st, k);
-
-  /* The revenue bar ranks a driver against a fleet whose median fare is zero,
-     because Uber publishes no fare per trip — so a hotel driver with four
-     priced bookings scores 98th, an Uber-only driver scores nothing at all,
-     and neither number compares to the other. Captioned rather than dropped:
-     the bar is real about the fares it measured, and it is the sentence that
-     was missing. */
-  const moneyBar = (st.metrics || []).some((m) => /revenue|fare|earn/i.test(m.label || ''));
-  /* THE GENERIC BOX AND THE TRUE SENTENCE WERE BOTH PRINTED, IN THAT ORDER.
-     ─────────────────────────────────────────────────────────────────────────
-     percentileBars falls through to charts.js:empty() on an empty metric list,
-     which draws "NOTHING TO SHOW / No data for this range yet" — and the branch
-     below then appended the real reason underneath it. So the reader met a
-     line that is not a reason first and the reason second, buried. The box is
-     only drawn where there is a chart to be empty; where the reason is known,
-     the reason is the whole of it. */
-  if ((st.metrics || []).length) {
-    percentileBars(stand.body, st.metrics, {
-      note: 'Fares only — most of this fleet\'s work carries no fare, so this percentile is not comparable.' });
-  } else stand.body.innerHTML = '';
-  /* THE COUNT IN THE SENTENCE AND THE COUNT THE FLOOR WAS APPLIED TO HAVE TO
-     BE THE SAME COUNT.
-     ─────────────────────────────────────────────────────────────────────────
-     This printed k.trips — the /api/driver/kpis figure, over the subject's own
-     accounts — beside a floor /api/driver/standing had applied at a different
-     grain, and asserted the relation between them. On production 2026-09-01..
-     09-07 Muhammad Asif Amir Zada had 5 trips over 3 accounts, none reaching
-     the floor when it was tested per account, and the page read "5 trips in
-     this window, which is fewer than the five a ranking needs". Five is not
-     fewer than five, and the page said so about a named person.
-
-     The floor is on the person now (api/driver_routes.js), and the endpoint
-     returns both trips_in_window and peer_floor so this sentence states the
-     numbers the decision was actually made on rather than re-deriving them.
-     Falls back to k.trips only where an older API is answering, and then
-     without the comparison it can no longer support. */
-  if (!(st.metrics || []).length) {
-    const mineTrips = st.trips_in_window ?? k.trips;
-    const floor = st.peer_floor;
-    stand.body.append(note(mineTrips
-      ? `${countOf(mineTrips, 'booking')} in this window`
-        + (floor ? `, which is fewer than the ${fmt(floor)} a ranking needs` : ', which is too few to rank')
-        + ' — this person is not ranked rather than ranked badly.'
-      : 'No trip in this window, so there is nothing to rank. Widen the range above.'));
+  /* Compared with the fleet. */
+  stand.body.innerHTML = '';
+  const metrics = st.metrics || [];
+  if (metrics.length) {
+    compareTable(stand.body, metrics);
+    stand.body.append(el('p', 'cap', `Beside ${countOf(st.n_peers || 0, 'driver')} with ${st.peer_floor ? fmt(st.peer_floor) : 'five'} or more bookings in these dates.`));
+    if (metrics.some((m) => m.key === 'revenue')) {
+      stand.body.append(el('p', 'cap', `${T.GROSS_REVENUE} ranks only trips with a fare. ${FARES_LATER}, so a driver whose fares all come at once can rank higher than the work.`));
+    }
   } else {
-    stand.body.append(el('p', 'cap',
-      `Compared against ${countOf(st.n_peers || 0, 'driver')} with `
-      + `${st.peer_floor ? `${fmt(st.peer_floor)} or more` : 'five or more'} bookings in this window.`
-      + (moneyBar
-        ? ` The revenue bar is over FARES only, and ${UBER_FARE_WHY} — so on a fleet that is `
-          + 'mostly Uber the median it is measured against is near zero until those weeks land, and '
-          + 'a driver who works one priced channel outranks one who works none. Read it as a rank '
-          + 'among priced bookings, not as a rank by earnings.'
-        : '')));
+    const n = st.trips_in_window ?? k.trips;
+    stand.body.append(note(n
+      ? `${countOf(n, 'booking')} in these dates: too few to compare. A driver is compared from ${st.peer_floor ? fmt(st.peer_floor) : 'five'} bookings up.`
+      : 'No booking in these dates, so there is nothing to compare.'));
   }
 
-  veh.body.innerHTML = '';
-  // Narrow panel — the date range rides in the row tooltip rather than forcing
-  // a horizontal scrollbar onto four columns that matter more.
-  // Newest custody first: "which car are they in now" is the question this
-  // panel is opened for, and days-held answered a different one.
-  const heldRows = [...(prof.vehicles || [])]
-    .sort((a, b) => String(b.last_day || '').localeCompare(String(a.last_day || '')));
-  /* tableFrom falls through to the generic empty box on an empty list, and
-     "No data for this range yet" is wrong twice on this panel: it is not a
-     range — the subtitle says so in its own title — and it is not a reason. */
-  if (!heldRows.length) {
-    veh.body.innerHTML = '';
-    veh.body.append(note('No custody record has ever placed this driver in a vehicle. Custody is '
-      + 'written from the trips and handovers of each day, so a person whose work reaches us through '
-      + 'a channel that names no plate has none — which is not the same as a driver who has never '
-      + 'held a car.'));
-  } else {
-    const vt = tableFrom(heldRows.slice(0, 8), [
-      /* entity(), not a hand-rolled anchor: href() drops falsy parts, so a null
-         plate produced `#vehicle` — a link with empty text that silently opened
-         the whole vehicle directory instead of saying there was nothing to open. */
-      { label: 'Plate', key: 'plate',
-        render: (r) => entity('vehicle', r.plate, r.plate)
-          + (r.ever_primary ? ' <span class="dim" title="primary holder on at least one day">●</span>' : '') },
-      { label: 'Last held', key: 'last_day', render: (r) => dateStr(r.last_day) },
-      { label: 'Days', key: 'days', num: true },
-      { label: 'Trips', key: 'trips', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
-    ], { compact: true, sortable: true, sortId: 'held', defaultSort: { key: 'last_day', dir: 'desc' } });
-    veh.body.append(vt);
-    veh.body.append(el('p', 'cap', '● marks a vehicle this driver was the primary holder of. '
-      + `Custody is over the whole record, not the window above${heldRows.length > 8
-        ? ` — showing the ${fmt(Math.min(8, heldRows.length))} most recent of ${fmt(heldRows.length)}` : ''}.`));
+  /* Status: each fact with the day it was read. */
+  now.body.innerHTML = '';
+  const { evTrips } = personRecord(prof);
+  const rt = ratingTrend(k);
+  now.body.append(statement([
+    ...standingLines(prof),
+    rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rating', na: 'no platform has sent a rating for this driver' },
+    chargingLine(pd, prof),
+    { label: 'Trips on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
+      ? `${sourceLabel(k.rating_platform || 'uber')}\u2019s own count is ${fmt(k.platform_lifetime_trips)}, from before FleetMirror too` : 'cancelled bookings included' },
+  ]));
+
+  /* Trips per day: completed and not completed, one bar. */
+  vol.body.innerHTML = '';
+  const rows = (daily || []).filter((d) => +d.trips > 0);
+  if (!rows.length) vol.body.append(note(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates, so there is no bar to draw.'));
+  else {
+    const parts = rows.map((d) => ({ label: dayStr(d.day), done: d.outcome_n ? +d.completed || 0 : 0, off: +d.cancelled || 0,
+      unsaid: Math.max(0, +d.trips - (d.outcome_n ? (+d.completed || 0) + (+d.cancelled || 0) : 0)) }));
+    const some = (key) => parts.some((d) => d[key] > 0);
+    stackBars(vol.body, parts, { x: 'label', parts: [
+      { key: 'done', name: 'Completed', color: '--ink' }, { key: 'off', name: 'Not completed', color: '--ink', hatch: true },
+      ...(some('unsaid') ? [{ key: 'unsaid', name: 'Outcome not reported', color: '--grey' }] : [])],
+    aria: 'Bookings per day, completed and not completed' });
+    vol.body.insertAdjacentHTML('beforeend', legendHtml([['lg-ink', 'Completed'], ['lg-hatch', 'Not completed'], some('unsaid') ? ['lg-grey', 'Outcome not reported'] : null]));
   }
 
   startScatter(start.body, daily);
-  /* Both of these fell through to charts.js:empty()'s "No data for this range
-     yet", which is not a reason — it is the shape of a sentence where a reason
-     should be. Their siblings on this very tab now say why they are empty, so
-     the generic line reads as a different and worse failure sitting beside
-     them. The heatmap is built from trips; an empty one means no trip, and
-     saying so costs a line. */
   hm.body.innerHTML = '';
   if ((hmap || []).length) heatmap(hm.body, hmap);
+  else hm.body.append(note(worked ? 'No trip of these dates carries a time, so there is no pattern to draw. This is a gap in the feeds, not a driver who did not work.' : 'No booking in these dates, so there is no pattern to draw.'));
+
+  /* Cars held. Sorted here: the server returns them by days held, and nothing
+     on screen said so (a car last held in June sat above the one held today). */
+  veh.body.innerHTML = '';
+  const heldRows = [...(prof.vehicles || [])].sort((a, b) => String(b.last_day || '').localeCompare(String(a.last_day || '')));
+  if (!heldRows.length) veh.body.append(note('No booking of this driver names a car, so no car can be placed here. That is not the same as a driver who never had one.'));
   else {
-    hm.body.append(note(+k.trips > 0
-      ? 'No trip of this driver\'s in this window carries a timestamp we could place on a day and an '
-        + 'hour, so there is no pattern to draw. This is a gap in what the feeds reported, not a '
-        + 'driver who worked no hours.'
-      : 'No trip of this driver\'s falls in this window, so there is no day and no hour to place one '
-        + 'in. An empty grid here would read as a week they were never busy; there was no week.'));
+    const all = foldRowsNote(heldRows, 8);
+    veh.body.append(tableFrom(heldRows.slice(0, 8), [
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Last held', key: 'last_day', render: (r) => dateStr(r.last_day) },
+      { label: 'Main driver', key: 'ever_primary', render: (r) => (r.ever_primary ? 'Yes, on some day' : 'No') },
+      { label: 'Days', key: 'days', num: true },
+      { label: 'Bookings', key: 'trips', num: true },
+      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    ], { compact: true, sortable: true, sortId: 'held', defaultSort: { key: 'last_day', dir: 'desc' } }));
+    if (all) veh.body.append(el('p', 'cap', all));
   }
 
-  /* TRIPS PER DAY DREW THIRTEEN BARS OF ZERO HEIGHT AND SAID NOTHING.
-     ═══════════════════════════════════════════════════════════════════════
-     MEASURED on production for e3cd308b2b5f48e19877b924b48bbb9d over
-     2026-09-01..09-16: a 1090x327 SVG holding 13 zero-height rects, two axis
-     lines and nine labels (y 0 and 1, x Sep 1..Sep 13), and no caption at all —
-     on the first tab a reader opens. barChart's own empty() never fires,
-     because the ROWS exist; it is the VALUES that are nought. A full-size axis
-     with nothing under it is the emptiest thing on the page and the only one
-     that does not admit it.
-
-     A day a feed reached with no trip on it IS a measured nought and the chart
-     is the right picture of it — but only where there is something to compare
-     it against. Where every day in the series is nought, the chart is thirteen
-     pictures of nothing and the sentence is the honest rendering. */
-  vol.body.innerHTML = '';
-  const volDays = (daily || []).filter((d) => +d.trips > 0);
-  if (!daily.length) {
-    vol.body.append(note('No day in this window reached this driver at all — not a day with no trips '
-      + 'on it, but no day on record here. There is nothing to draw a bar for.'));
-  } else if (!volDays.length) {
-    vol.body.append(note(`Not one of the ${countOf(daily.length, 'day')} any feed reached in this window `
-      + 'carries a trip for this driver, so every bar would be nought and the axis would be the only '
-      + 'thing on the chart. The days themselves are in the day-by-day table on Activity, with what '
-      + 'each of them did and did not report.'));
-  } else {
-    barChart(vol.body, daily.map((d) => ({ ...d, label: dayStr(d.day) })), { x: 'label', y: 'trips', color: '--ink' });
-  }
-  overviewAbsence(root, k, prof);
-}
-
-/* ── #driver/overview under the page contract ──────────────────────────── */
-/* The tiles in the plan's order — Trips first as the hero, the working
-   figures, then the money and the rating on the band's second row — each
-   the tile the old row drew, with its sub-line. Trips carries its gap to
-   the fleet median as a worded delta (ruling 4), from the standing the tab
-   already fetched; a person too thin to rank carries none, and says why. */
-function overviewGlance(AKB, tiles, st, k) {
-  const by = Object.fromEntries(tiles.filter(Boolean).map((x) => [x.label, x]));
-  const tm = (st.metrics || []).find((m) => m.key === 'trips');
-  const trips = { ...by.Trips, hero: true };
-  /* The gap is from the TILE's own figure, so the number and its delta can
-     never be two counts; the median and percentile are the standing's. */
-  if (tm && tm.median != null && k.trips != null) {
-    trips.delta = { value: Number(k.trips) - Number(tm.median), kind: 'gap', d: 0,
-      of: `against the fleet median of ${fmt(tm.median)} · ${tm.percentile}${ordinal(tm.percentile)} percentile of ${fmt(tm.population)}` };
-  }
-  const order = ['Trips', 'Days worked', 'Hours online', 'Utilisation', 'Completion', 'Typical start'];
-  const rest = tiles.filter((x) => x && !order.includes(x.label));
-  const { tiles: out } = bandTiles([trips, ...order.slice(1).map((l) => by[l]), ...rest],
-    { reasons: { 'Typical start': 'no trip in this window carries a start time', Utilisation: 'needs both online and on-job time' } });
-  glance(AKB.tilesHost, out);
-}
-function overviewAbsence(root, k, prof) {
-  const trips = Number(k.trips ?? k.bookings) || 0;
-  const priced = Number(k.priced_trips) || 0;
-  const withheld = (prof.identity_withheld || []).length;
-  const absHost = el('div'); root.append(absHost);
-  absenceBand(absHost, [
-    { label: 'A fare on every booking', hl: trips > priced, fig: trips ? `${fmt(priced)} of ${fmt(trips)}` : null, none: 'No booking',
-      why: trips > priced ? `${UBER_FARE_WHY}; Net earnings takes the statement where a channel filed one.`
-        : trips ? 'Every booking in this window carries a fare.' : 'No booking in this window.' },
-    { label: 'The bank transfer itself', fig: null, none: 'Not read',
-      why: 'Bank deposit is what is left of Net earnings after the cash the driver already holds — a remainder, not a receipt. No bank statement is read here.' },
-    { label: 'Licence and ID numbers', fig: withheld ? `${fmt(withheld)} withheld` : null, none: 'None withheld',
-      why: withheld ? (prof.identity_withheld_reason || 'withheld from an unauthenticated response') : 'Nothing on the identity card was withheld.' },
-    { label: 'When a pickup happened', fig: null, none: 'Not sent',
-      why: 'The channels send when a booking was requested and when it ended; none sends the moment the rider got in.' },
-  ]);
+  notMeasured(absHost, [...absent, ...nothingWithheld(prof),
+    { label: 'When the rider got in', why: 'the platforms send when a trip was requested and when it ended, never the pickup itself' }]);
   pageFoot({ colophon: [windowLabel(), prof.person_id != null ? `p${prof.person_id}` : 'account not placed'] }, root);
 }
+/* The window by name and by its days, from the dates the server answered over
+   (driver-overview 10): "This month" alone leaves "Dec to date or 30 days?". */
+const whenOf = (prof) => windowNote(prof.window?.from, prof.window?.to);
+/* Revenue per Trip and per km, the same two tiles on Overview and Earnings. */
+function unitTiles(k, worked) {
+  const why = worked ? `no booking in these dates reports a fare. ${FARES_LATER}` : 'no booking in these dates';
+  return [
+    k.avg_fare == null ? { label: T.REVENUE_PER_TRIP, na: why }
+      : { label: T.REVENUE_PER_TRIP, value: money(k.avg_fare, 'AED', 2), sub: `over the ${countOf(+k.priced_trips || 0, 'booking')} with a fare` },
+    Number(k.priced_km) > 0 && k.priced_measured_revenue != null
+      ? { label: T.REVENUE_PER_KM, value: money(Number(k.priced_measured_revenue) / Number(k.priced_km), 'AED', 2), sub: `${fmt(k.priced_km)} km over the ${countOf(+k.priced_measured_trips || 0, 'trip')} with a fare and a distance` }
+      : { label: T.REVENUE_PER_KM, na: k.avg_fare == null ? why : 'no booking reports both a fare and a distance' },
+  ];
+}
+/* CAN THIS DRIVER TAKE WORK, platform by platform (driver-overview 5). Three
+   rows of pills answered it: a state, a "papers" pill and a bar, with no date,
+   and the reader had to work out which one stopped him. One line a platform
+   account now, with the reason and the day it was read. */
+function standingLines(prof) {
+  const papers = new Map((prof.platform_compliance || []).map((c) => [c.platform, c.status]));
+  const barred = new Set(prof.banned_on || []);
+  const several = (p) => (prof.standing || []).filter((x) => x.platform === p).length > 1;
+  const lines = (prof.standing || []).map((s) => {
+    const banned = s.is_banned || barred.has(s.platform);
+    barred.delete(s.platform);
+    const active = /^active$/i.test(s.state || '');
+    const yes = banned ? false : s.can_earn != null ? s.can_earn : s.state ? active : null;
+    const doc = s.compliance_status || papers.get(s.platform);
+    const why = [banned ? 'barred by the platform' : !active && s.state ? tierLabel(s.state).toLowerCase() : null,
+      !yes && s.state_reason ? s.state_reason : null,
+      doc && !/active|valid|compliant/i.test(doc) ? `papers: ${tierLabel(String(doc).toLowerCase()).toLowerCase()}` : null,
+      s.plate ? `car ${s.plate}` : null, s.observed_at ? `read ${dtStr(s.observed_at)}` : null].filter(Boolean).join(' \u00b7 ');
+    return { label: `Can take work on ${sourceLabel(s.platform)}${several(s.platform) && s.fleet_id ? ` (${tierLabel(s.fleet_id)})` : ''}`,
+      ...(yes == null ? { na: why || 'the platform does not say' } : { value: yes ? 'Yes' : 'No', note: why }), yes, short: why };
+  });
+  for (const p of barred) lines.push({ label: `Can take work on ${sourceLabel(p)}`, value: 'No', note: 'barred by the platform', yes: false, short: 'barred by the platform' });
+  return lines.length ? lines : [{ label: 'Can take work', na: 'no platform this driver has an account on says' }];
+}
+const foldRowsNote = (rows, n) => (rows.length > n ? `The ${fmt(n)} most recent of ${fmt(rows.length)} cars.` : '');
+/* The identity card shows the papers of whoever may read them. Only a value
+   that IS withheld is said to be (driver-overview 1: "None withheld" was
+   printed under a card that showed the numbers). */
+const nothingWithheld = (prof) => ((prof.identity_withheld || []).length
+  ? [{ label: 'Licence and ID numbers', why: prof.identity_withheld_reason || 'withheld for your role' }] : []);
+
+
 
 /* ── tab: activity ───────────────────────────────────────────────────────── */
-/* `prof` IS A PARAMETER, and the day rows below are why.
+/* WORKING TIME, DAY BY DAY.
    ─────────────────────────────────────────────────────────────────────────
-   THE DEFECT. This tab links its day rows by the person where the spine has
-   placed them — addressOf(prof, id) — but the signature read (root, id) and
-   `prof` was a free variable. There is no module-scope `prof`, so the tab
-   threw ReferenceError on every render and the whole view came up as "Could
-   not load this view — prof is not defined". It was not caught by the
-   route-level or the per-panel suites, because nothing there evaluates a tab
-   body; bin/smoke_views.mjs renders all 124 and reported 123.
-
-   The dispatcher has always passed it — `await fn(body, id, prof)` at the
-   TABS call site — and tabOverview and tabEarnings already declare it. This
-   tab simply never took delivery. */
+   The tab used to lead with "Waiting between jobs 194.1 h, 83%": the span from
+   a day's first request to its last drop-off, less the trips, read by everyone
+   as hours idle on the clock (the UI audit, driver-activity 1). It counted
+   Online over the last 28 days drawn while the Overview counted the whole
+   window (2). So the hours now come from /api/driver/kpis, the reading the
+   Overview prints, and the gap is named for what it is, without a percentage.
+   Idle Time is only shown where a platform measured the hours online. */
 async function tabActivity(root, id, prof) {
-  /* Under the page contract (plan §4 #driver/activity): a 00 band of the
-     figures the ribbon's own captions print — online and not dispatched the
-     hero, on job, waiting between jobs, online, jobs — computed over the SAME
-     days the captions total, so a tile and the sentence under the ribbon can
-     never disagree; every panel and both tables kept; a † band. */
-  const AKB = glanceBand(root, windowLabel());
-  /* Full width. Twenty-eight days of a 24-hour axis in half a page gives each
-     hour about eight pixels, so a thirty-minute job is four pixels wide and
-     the panel that exists to show WHEN somebody worked shows a smear. */
-  const sh = panel('How the day was spent',
-    'Each job at its real position, and the waiting between them'); root.append(sh.panel);
+  const AKB = glanceBand(root, whenOf(prof));
+  loading(AKB.vHost);
+  const tbl = panel('Day by day', null, 'driver-days'); root.append(tbl.panel);
+  const sh = panel('How each day was spent', 'Trips on a 24-hour line, one row a day', 'driver-ribbon'); root.append(sh.panel);
   const g0 = el('div', 'grid g2'); root.append(g0);
-  /* "on job", not "on-trip". The lower series is request-to-dropoff and the
-     legend, the table column and the API field all say so; a title still
-     promising time with a passenger is the one place left claiming a split no
-     feed here reports. */
-  const hrs = panel('Hours online vs on job',
-    'From whichever feed measured the day — the platform\u2019s own daily figure where it publishes one, '
-    + 'the availability record where it does not'); g0.append(hrs.panel);
-  const dist = panel('Distance per day', 'Kilometres covered'); g0.append(dist.panel);
-  /* "every day any feed reached", not "every working day". The spine is the
-     union of the trip days, the days a statement paid for and the days
-     availability was collected — so a day online with no job, and a day paid
-     for work the trip feed missed, both appear, with zero trips on them. Those
-     are two of the most informative rows here and the old subtitle promised
-     they would not be. */
-  const tbl = panel('Day by day',
-    'Every day any feed reached in this window \u2014 including days with no trip on them \u2014 '
-    + 'with the weather and calendar context for that date'); root.append(tbl.panel);
-  const cust = panel('Vehicle custody', 'Which car, which day — handovers included'); root.append(cust.panel);
+  const hrs = panel('Hours online and on a trip', 'Days with a reading of the hours online'); g0.append(hrs.panel);
+  const dist = panel('Distance per day', 'Km of the trips, by the day they were requested'); g0.append(dist.panel);
+  const cust = panel('Cars, day by day', null, 'driver-custody'); root.append(cust.panel);
+  const absHost = el('div'); root.append(absHost);
   [sh.body, hrs.body, dist.body, tbl.body, cust.body].forEach(loading);
 
-  /* qAll, not q. A detail page must ignore the platform and fleet chips:
-     "everything about this person" while a filter silently hides half their
-     work is a lie, and on this panel it would erase whole jobs from the middle
-     of a shift and redraw them as waiting. */
-  const [daily, custody, shift, kept] = await Promise.all([
-    qAll('/api/driver/daily', { id }),
-    /* Custody is vehicles: a role without them (the cash desk) still gets
-       the rest of Activity, and this panel says why it is empty. */
+  /* Custody is a permission of its own (page:custody): a role may hold Drivers
+     without it, and one refused read inside a Promise.all must not take the
+     whole tab with it. */
+  const [k, daily, custody, shift, kept] = await Promise.all([
+    qAll('/api/driver/kpis', { id }), qAll('/api/driver/daily', { id }),
     unlessWithheld(qAll('/api/driver/custody', { id }), (e) => ({ withheld: e.message, rows: [] })),
     qAll('/api/driver/shift', { id }),
-    /* The KEPT record. /api/driver/shift derives from raw and is what the bars
-       are drawn from; this is driver_day, written after every collection and
-       outliving the providers' own retention. They should agree for any window
-       both can answer, and only one of them can answer a window older than
-       Uber's 31 days of availability. */
     qAll('/api/driver/days', { id }).catch(() => null)]);
 
-  /* shiftBars falls through to charts.js:empty() when no day carries a first
-     job, and "No data for this range yet" is not a reason. The panel is drawn
-     from jobs, so an empty one means no job — which is a different fact from
-     the feed not having reached these dates, and both are worth saying. */
-  /* The day rows link by the PERSON where the spine has placed them. This tab
-     already holds the person id (it is on `prof`), and requirement is that a
-     page holding one links by it rather than by the account it was opened
-     with — an account link still resolves, but it hands the next reader an
-     address that moves when a merge does. */
-  activityGlance(AKB, shift);
-  if ((shift.days || []).some((d) => d.first_min != null)) {
-    shiftBars(sh.body, shift.days, shift, addressOf(prof, id));
-    overnightOnBars(sh.body, shift.days);
+  const days = shift.days || [];
+  const drawn = days.filter((d) => d.first_min != null);
+  const gap = drawn.reduce((a, d) => a + (d.wait_min || 0), 0) / 60;
+  const cx = cancelParties(drawn.flatMap((d) => d.jobs || []));
+  const noDrop = drawn.reduce((a, d) => a + (d.jobs || []).filter((j) => j.e == null && !cancelOf(j)).length, 0);
+  const worked = +k.trips > 0;
+  const none = 'no booking in these dates';
+  const w = prof.window || {};
+  const inDates = w.from && w.to ? Math.round((Date.parse(`${w.to}T12:00:00Z`) - Date.parse(`${w.from}T12:00:00Z`)) / 864e5) + 1 : 0;
+  const onTrip = k.hours_on_job_all_days ?? k.hours_on_job;
+  const noOnline = k.hours_online_absent || 'no platform this driver works on reports when a driver is online';
+  AKB.vHost.innerHTML = '';
+  verdict(AKB.vHost, !worked ? { claim: `No booking in ${windowLabel().toLowerCase()}` }
+    : { claim: `${countOf(+k.days_worked, 'day')} worked${onTrip == null ? '' : `, ${fmt(onTrip, 1)} hours of them on a trip`}`,
+      sub: k.hours_online == null ? null : `${fmt(k.hours_online, 1)} hours online over ${countOf(+k.hours_days, 'day')} with a reading.` });
+  const { shown, absent } = splitAbsent([
+    worked ? { label: 'Days worked', hero: true, who: false, value: fmt(k.days_worked), sub: inDates >= k.days_worked ? `of ${countOf(inDates, 'day')}` : 'days with a booking' } : { label: 'Days worked', na: none },
+    k.outcome_n ? { label: 'Trips Completed', value: fmt(k.completed), sub: `of ${countOf(+(k.bookings ?? k.trips), 'booking')}${cx.total ? ` \u00b7 ${cx.words}` : ''}` }
+      : { label: 'Trips Completed', na: worked ? 'no platform here says how a booking ended' : none },
+    onTrip == null ? { label: OPS.HOURS_ON_TRIP, na: worked ? 'no trip carries both a request and a drop-off time' : none }
+      : { label: OPS.HOURS_ON_TRIP, value: `${fmt(onTrip, 1)} h`, sub: `request to drop-off${noDrop ? ` \u00b7 ${countOf(noDrop, 'trip')} with no drop-off time left out` : ''}` },
+    drawn.length ? { label: 'Gap between trips', value: `${fmt(gap, 1)} h`, sub: 'first to last trip of each day, less the trips. Not time online' }
+      : { label: 'Gap between trips', na: worked ? 'no trip carries a start time' : none },
+    k.hours_online == null ? { label: OPS.ONLINE_HOURS, na: noOnline }
+      : { label: OPS.ONLINE_HOURS, value: `${fmt(k.hours_online, 1)} h`, sub: `Uber, over ${countOf(+k.hours_days, 'day')}` },
+    k.hours_online == null || k.hours_idle_online == null ? { label: OPS.IDLE_TIME, na: noOnline }
+      : { label: OPS.IDLE_TIME, value: `${fmt(k.hours_idle_online, 1)} h`, sub: 'online with no trip' },
+    k.utilisation_pct == null ? { label: OPS.UTILIZATION, na: k.hours_online == null ? noOnline : 'it needs both the hours online and the hours on a trip' }
+      : { label: OPS.UTILIZATION, value: pct(k.utilisation_pct), sub: 'hours on a trip, of the hours online' },
+  ]);
+  if (shown.length) glance(AKB.tilesHost, shown);
+
+  dayTable(tbl.body, daily, worked);
+
+  if (drawn.length) {
+    shiftBars(sh.body, days, shift, addressOf(prof, id));
+    overnightOnBars(sh.body, days);
   } else {
     sh.body.innerHTML = '';
-    sh.body.append(note((shift.days || []).length
-      ? `The feed reached ${countOf(shift.days.length, 'day')} in this window and not one of them `
-        + 'carries a job with a start time on it, so there is no shift to lay out. An empty '
-        + '24-hour track would read as a day spent waiting; these are days with nothing on them.'
-      : 'No day in this window carries a job for this driver, so there is no shift to lay out.'));
+    sh.body.append(note(worked ? 'No trip of these dates carries a start time, so there is no day to draw.' : 'No booking in these dates, so there is no day to draw.'));
   }
-  /* The journeys no channel booked, on the same clock (2026-10-14). Not
-     awaited: the attribution ladder is computed per request and takes
-     seconds over a month, and the bars are already true without it. With no
-     bars drawn every ride lands in the sentence's "no bar above" count. */
   const unbookedHost = el('div', 'unbooked-note');
   sh.panel.append(unbookedHost);
   unbookedOnBars(sh.body, unbookedHost, id, prof);
-  /* Stated under the bars: what is kept, and how far back it goes. A reader
-     looking at a chart that is bare on the left should not have to infer
-     whether that is a quiet month or a provider that forgets. */
-  if (kept?.totals?.days) {
-    const t = kept.totals;
-    sh.body.append(el('p', 'cap', esc(
-      `${fmt(t.days)} of these days are also held as a stored record — `
-      + `${fmt(Math.round(t.on_job_min / 60))} h on job and ${fmt(Math.round(t.wait_min / 60))} h waiting, `
-      + `written after each collection rather than recomputed. `
-      + (kept.online_days
-        ? `${fmt(kept.online_days)} of them carry availability, which Uber itself only serves for 31 days. `
-        : 'None of them carry availability yet. ')
-      /* Dated, because "after each collection" is not a time.
-         ─────────────────────────────────────────────────────────────────
-         Swept over all 119 active drivers, this record and the live figures
-         above it agree exactly on 115. The other four differ by one trip,
-         every one of them on today, because the rollup ran and then the trip
-         feed moved. Correct, and on the page indistinguishable from the
-         arithmetic being wrong — so the record says when it was taken and the
-         reader can tell a lag from a discrepancy. */
-      + (t.computed_at
-        ? `Written at ${dtStr(t.computed_at)}; anything collected since then is in the figures `
-          + 'above and not yet in this record, so today can differ by a trip or two.'
-        : ''))));
-  }
 
-  /* Two feeds answer this question and the panel used to ask only one.
-     ─────────────────────────────────────────────────────────────────────────
-     It read driver_performance's single-day rows, which Uber publishes for
-     nine people out of 241, and said "No platform-reported hours in this
-     window" — sitting directly under a shift timeline that had just drawn 405 h
-     of this driver's August from the availability feed, and beside a stored
-     per-day record holding the same figure. The number was collected. Only
-     this panel did not ask for it.
-
-     /api/driver/daily now answers from the platform where the platform speaks
-     and from the availability record where it does not, and says which per day
-     in hours_online_basis. The caption below reports that split rather than
-     leaving a reader to assume one source — because the two are not
-     interchangeable: one is the platform's own daily total, the other is our
-     fold of the ONLINE spans it emitted. */
-  const withHours = daily.filter((d) => d.hours_online != null);
-  const nBasis = (b) => withHours.filter((d) => d.hours_online_basis === b).length;
+  const withHours = (daily || []).filter((d) => d.hours_online != null);
   hrs.body.innerHTML = '';
-  if (!withHours.length) {
-    hrs.body.append(note('Neither feed answered for any day in this window: no channel published a '
-      + 'daily hours figure, and no availability was collected. Uber is the only channel here that '
-      + 'publishes availability at all, and only for the last 31 days, so this fills in as the '
-      + 'collector runs and stays empty for a driver who works the other channels.'));
-  } else {
+  if (!withHours.length) hrs.body.append(note(`No reading of the hours online: ${noOnline}.`));
+  else {
     dualSeries(hrs.body, withHours);
-    const plat = nBasis('platform');
-    const avail = nBasis('availability');
-    hrs.body.append(el('p', 'cap', esc(
-      (plat && avail
-        ? `${fmt(plat)} of these days are the platform\u2019s own hours figure and ${fmt(avail)} are `
-          + 'derived from its ONLINE spans, so the two are measured differently.'
-        : plat
-          ? `All ${fmt(plat)} days are the platform\u2019s own reported hours.`
-          : `The platform published no daily hours for this window, so all ${fmt(avail)} days are `
-            + 'the ONLINE spans it emitted, folded into Dubai days and stored after each collection.')
-      + ' The lower series is request to dropoff, which contains the drive to the rider \u2014 '
-      + 'no channel here reports a pickup time, so the ride itself cannot be separated out of it.'
-      + (withHours.length < daily.length
-        ? ` ${fmt(daily.length - withHours.length)} of the ${fmt(daily.length)} days in this window `
-          + 'have neither.'
-        : ''))));
+    const plat = withHours.filter((d) => d.hours_online_basis === 'platform').length;
+    if (plat && plat < withHours.length) hrs.body.append(el('p', 'cap', `${countOf(plat, 'day')} from Uber\u2019s daily figure, ${countOf(withHours.length - plat, 'day')} added up from its online periods.`));
+    if (withHours.length < daily.length) hrs.body.append(el('p', 'cap', `${countOf(daily.length - withHours.length, 'day')} of these dates have no reading.`));
   }
 
   dist.body.innerHTML = '';
-  /* A DAY WITH NO DISTANCE REPORTED IS NOT A DAY OF NO DISTANCE.
-     ─────────────────────────────────────────────────────────────────────────
-     This was `km: +d.km || 0` handed to barChart, which then does
-     `+d[y] === 0 ? 0 : …` — and `+null === 0` is true, so a day the driver
-     worked whose trips report no distance drew the identical empty slot as a
-     day of genuinely zero kilometres, with a tooltip reading "0 km". There was
-     no caption under it at all.
-
-     The remedy was already written 400 lines below for the sibling revenue
-     chart, which draws the same three states with a `worked` flag and a
-     three-way colorFor and explains itself underneath. Same three states here,
-     same treatment, and a panel with nothing measured in it says so in words
-     instead of drawing a bare axis. */
-  const kmDays = daily.filter((d) => d.km != null);
-  const workedDays = daily.filter((d) => +d.trips > 0);
-  if (!daily.length) {
-    dist.body.append(note('No day in this window reached this driver at all, so there is no distance '
-      + 'to plot — not a run of zero-kilometre days.'));
-  } else if (!kmDays.length) {
-    dist.body.append(note(
-      workedDays.length
-        ? `No trip on any of the ${fmt(workedDays.length)} days this driver worked in this window `
-          + 'reports a distance, so there is nothing to plot. Drawing them at nought would say they '
-          + 'drove no kilometres, which is not what the record says — it says nobody measured.'
-        : 'This driver worked no day in this window, so there is no distance to plot. The days below '
-          + 'are dates a feed reached with nothing on them, not days of zero kilometres.'));
+  const kmDays = (daily || []).filter((d) => d.km != null);
+  const workedDays = (daily || []).filter((d) => +d.trips > 0);
+  if (!kmDays.length) {
+    dist.body.append(note(workedDays.length
+      ? `No trip on any of the ${countOf(workedDays.length, 'day')} worked reports a distance. Nobody measured it: that is not zero kilometres.`
+      : 'No booking in these dates, so there is no distance.'));
   } else {
-    barChart(dist.body, daily.map((d) => ({
-      label: dayStr(d.day), km: d.km == null ? 0 : +d.km,
-      measured: d.km != null, worked: +d.trips > 0,
-    })), { x: 'label', y: 'km', colorFor: (d) => (d.measured ? ('--ink') : d.worked ? '--surface-3' : '--surface-2'),
-      valueFmt: (v) => `${fmt(v)} km` });
-    dist.body.append(el('p', 'cap',
-      `${countOf(kmDays.length, 'day')} of ${fmt(daily.length)} in this window carry a measured `
-      + 'distance. The rest are drawn empty rather than left out, so a gap looks like a gap — pale '
-      + 'slots are days this driver worked with no distance reported, and the faintest are days they '
-      + 'did not work. A day nobody measured is not a day of zero kilometres.'));
+    barChart(dist.body, daily.map((d) => ({ label: dayStr(d.day), km: d.km == null ? 0 : +d.km, measured: d.km != null, worked: +d.trips > 0 })),
+      { x: 'label', y: 'km', colorFor: (d) => (d.measured ? '--ink' : d.worked ? '--surface-3' : '--surface-2'), valueFmt: (v) => `${fmt(v)} km` });
+    const dark = workedDays.filter((d) => d.km == null).length;
+    dist.body.append(el('p', 'cap', `${countOf(kmDays.length, 'day')} with a distance, ${fmt(kmDays.reduce((a, d) => a + +d.km, 0))} km in all.${dark ? ` ${countOf(dark, 'day')} worked with no distance reported, left empty.` : ''}`));
   }
 
-  tbl.body.innerHTML = '';
-  /* HOW MANY OF THE WINDOW'S DAYS ARE NOT IN THIS TABLE.
-     ─────────────────────────────────────────────────────────────────────────
-     The spine is the union of the days any feed reached, which is the right
-     spine and is what the subtitle promises. But on production for
-     e3cd308b2b5f48e19877b924b48bbb9d over 2026-09-01..09-16 it listed Sep 1 to
-     Sep 13 — thirteen rows under a toolbar and an identity card both reading
-     sixteen days. A reader counting the rows gets thirteen and nothing on the
-     panel accounts for the other three. Stated underneath, from the days the
-     rows actually carry rather than from a second client-side calendar. */
-  const spineCap = (() => {
-    if (!daily.length) return null;
-    const ds = daily.map((d) => String(d.day).slice(0, 10)).sort();
-    const span = Math.round((Date.parse(`${ds[ds.length - 1]}T12:00:00Z`)
-      - Date.parse(`${ds[0]}T12:00:00Z`)) / 864e5) + 1;
-    const missing = span - daily.length;
-    return el('p', 'cap',
-      `${countOf(daily.length, 'day')} listed, ${dayStr(ds[0])} to ${dayStr(ds[ds.length - 1])}`
-      + (missing > 0
-        ? ` — with ${countOf(missing, 'day')} inside that span on which no feed reported anything `
-          + 'at all, not even an empty one, so there is no row to show. A missing row is a day nobody '
-          + 'reached, not a day of no work.'
-        : '. Any day of the window outside those dates was not reached by any feed either.'));
-  })();
-  tbl.body.append(tableFrom([...daily].reverse(), [
-    // A day is an address, and it was the one cell in the row that was not.
-    { label: 'Day', key: 'day',
-      render: (r) => entity('day', String(r.day).slice(0, 10), dayStr(r.day)) },
-    { label: 'First', key: '_f', render: (r) => hourStr(r.first_hour) },
-    { label: 'Last', key: '_l', render: (r) => hourStr(r.last_hour) },
-    { label: 'Span', key: 'span_h', num: true, render: (r) => (r.span_h ? `${fmt(r.span_h, 1)} h` : '—') },
-    { label: 'Trips', key: 'trips', num: true },
-    { label: 'Cancelled', key: 'cancelled', num: true },
-    { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
-    { label: 'Fares', key: 'revenue', num: true, absent: UBER_FARE,
-      render: (r) => (r.revenue ? money(r.revenue) : '\u2014') },
-    /* What the day was actually worth, which the Fares column beside it cannot
-       say. Fares are null on every Uber-only day \u2014 85 of this fleet's 119
-       active drivers \u2014 because Uber's trip export carries no fare column;
-       the money is in the statement, and driver_day resolves the two into one
-       comparable figure per platform.
+  drawCustody(cust, custody, workedDays.length);
 
-       Marked where it is an ALLOCATION rather than a measurement. Uber files
-       this fleet weekly, so a week's earnings are divided across seven days
-       and each of those days carries a seventh: real money, right at the week,
-       and a figure nobody took on any single day inside it. The first version
-       of this column shipped without the mark and production answered 309.88
-       for seven days running \u2014 which reads as seven measurements. The
-       grain travels with the number now (sql/schema_v44.sql), and a cell that
-       cannot say it was measured says what it is instead. */
-    { label: 'Money', key: 'money', num: true,
-      absent: 'no channel this driver worked reported either a statement or a fare for these days',
-      render: (r) => {
-        if (r.money == null) return '\u2014';
-        /* Three states, not two. A window of one day is a measurement; a
-           window of seven is a share of one; and NO window recorded is neither
-           — an operator import, or a row written before the grain was carried.
-           Collapsing the third into either of the others is how a figure
-           nobody measured comes to be printed as one. */
-        const n = r.money_period_days;
-        const tag = n == null ? 'grain?' : n > 1 ? `1/${n}` : (r.money_source || 'day');
-        const why = n == null
-          ? 'the statement behind this figure does not record the period it covered, so whether '
-            + 'it was measured on this day is not something we can say'
-          : n > 1
-            /* A SHARE OF NOUGHT IS THE ONE SHARE THAT LOSES NOTHING.
-               ───────────────────────────────────────────────────────────
-               Thirteen rows of "AED 0 \u00b7 1/7" sat above a caption saying the
-               figure on any one day inside a period is not something anybody
-               measured, and the two read as the page printing a number and
-               then denying it. For every other value that tension is real and
-               the tag is the disclosure. For nought it is not: the share is
-               the period divided by its days, so a share of nought is a PERIOD
-               of nought \u2014 Uber filed a statement for that week and every line
-               of it reads 0.00. That is a figure the platform published, and
-               the tooltip says which kind of nought it is rather than leaving
-               a reader to assume this one was estimated like the others. */
-            ? (+r.money === 0
-              ? `the ${n}-day statement covering this day reports nought over the whole of it, so `
-                + 'this day\u2019s share of it is nought too \u2014 a figure the platform published '
-                + 'about that week, not a day anybody measured'
-              : `a ${n}-day statement divided across its days \u2014 right for the period, not `
-                + 'measured on this day')
-            /* An Uber day with no filed statement is its fares LESS Uber's own
-               fee on each trip, from Uber's payments report (FIX-STATUS UNS). */
-            : r.money_source === 'fares'
-              ? 'no statement covers this day, so it is the bookings\u2019 own fares \u2014 an Uber '
-                + 'trip\u2019s less Uber\u2019s fee on it, from Uber\u2019s payments report'
-              : r.money_source === 'mixed'
-                ? 'one channel filed a statement and another reported only fares (an Uber trip\u2019s '
-                  + 'less Uber\u2019s fee)'
-                : 'the channel filed this day';
-        return money(r.money) + `<span class="dim" title="${esc(why)}"> \u00b7 ${esc(tag)}</span>`;
-      } },
-    /* Marked where the figure is our fold of the availability spans rather than
-       a number the platform itself published \u2014 same column, two
-       provenances, and a reader deserves to know which cell is which. */
-    { label: 'Online', key: 'hours_online', num: true,
-      absent: 'availability reaches this fleet from Uber only, and only for the last 31 days \u2014 '
-        + 'a driver who works the hotel channel or Yango has none, which is not the same as a '
-        + 'driver who was never online',
-      render: (r) => (r.hours_online
-        ? `${fmt(r.hours_online, 1)} h` + (r.hours_online_basis === 'availability'
-          /* "4.9 h \u00b7 spans" parsed as a count whose number had gone missing,
-             because the column two to its left uses "\u00b7 1/7" for exactly that
-             shape. A provenance marker has to read as a phrase, not as a
-             truncated figure. */
-          ? '<span class="dim" title="from the availability feed\u2019s ONLINE spans, not a figure the platform published"> \u00b7 from spans</span>' : '')
-        : '\u2014') },
-    { label: 'On job', key: 'hours_on_job', num: true,
-      absent: 'no job on these days carries both a request and a dropoff time',
-      render: (r) => (r.hours_on_job ? `${fmt(r.hours_on_job, 1)} h` : '\u2014') },
-    /* A day may span two vehicles \u2014 a handover \u2014 so this is a
-       comma-joined list, and each plate in it is its own page. */
-    { label: 'Vehicle', key: 'plates', render: (r) => (r.plates
-      ? String(r.plates).split(',').map((pl) => entity('vehicle', pl.trim(), pl.trim())).join(', ')
-      : '\u2014') },
-    /* No holiday here, and its absence is the honest reading.
-       ─────────────────────────────────────────────────────────────────────
-       calendar_day.is_holiday and holiday_name have never had a writer: only
-       the DDL default at sql/schema_v2.sql:85, which is false. Rendered, that
-       default said "not a public holiday" on every day of the record when what
-       it meant was that nobody was ever asked. A column that cannot be
-       anything but one value is not information, and printing it as one is the
-       same mistake as filling a gap by inference. */
-    { label: 'Context', key: '_c', render: (r) => [
-      r.temp_max != null ? `${Math.round(r.temp_max)}\u00b0C` : null,
-      r.precipitation > 0 ? 'rain' : null,
-      r.is_ramadan ? 'Ramadan' : null,
-    ].filter(Boolean).join(' · ') || '—' },
-  ]));
-  if (spineCap) tbl.body.append(spineCap);
-  /* Said once under the table rather than left to the tags in the cells: the
-     three columns to the right of Trips are measured over three different
-     windows, and a reader adding them across a row deserves to know that
-     before they do it. */
-  {
-     const spread = daily.filter((r) => r.money_period_days > 1);
-     const unknown = daily.filter((r) => r.money != null && r.money_period_days == null);
-     if (spread.length || unknown.length) {
-       tbl.body.append(el('p', 'cap', esc(
-         (spread.length
-           ? `Money on ${fmt(spread.length)} of these days is a share of a longer statement \u2014 `
-             + `${[...new Set(spread.map((r) => r.money_period_days))].sort((a, b) => a - b)
-               .map((n) => `${n}-day`).join(' and ')} periods divided across the days they cover. `
-             + 'The total over a whole period is what the platform reported; the figure on any one '
-             + 'day inside it is not something anybody measured. Fares, where a channel prices its '
-             + 'bookings, are per booking and need no such caveat. '
-           : '')
-         + (unknown.length
-           ? `${fmt(unknown.length)} carry money from a statement that does not record the period `
-             + 'it covered, so whether those are daily figures is not something this page can say.'
-           : ''))));
-     }
-  }
+  notMeasured(absHost, [...absent,
+    ...(shift.unknown_end ? [{ label: `Drop-off time of ${countOf(shift.unknown_end, 'booking')}`, why: 'the platform sent no end time, or one hours past any drive the booking could have been. They are hatched above and in neither total' }] : []),
+    { label: 'When the rider got in', why: 'the platforms never send the pickup time, so hours on a trip include the drive to the rider' },
+    { label: 'Online time older than 31 days', why: `Uber gives 31 days and nothing older.${kept?.online_days ? ` FleetMirror kept ${countOf(kept.online_days, 'day')} of these dates` : ' FleetMirror holds only the days it read in time'}` },
+    { label: 'Why a day had no trip', why: 'leave, a blocked account and a car in the garage look the same here' }]);
+  pageFoot({ colophon: [windowLabel(), 'working time'] }, root);
+}
 
-  activityAbsence(root, shift, kept);
-  cust.body.innerHTML = '';
-  if (custody?.withheld) { cust.body.append(note(custody.withheld, 'warn')); return; }
-  const custRows = Array.isArray(custody) ? custody : (custody.rows || []);
-  const custTotal = Array.isArray(custody) ? null : custody.total;
-  const custShown = custRows.slice(0, 60);
-  /* An empty custody table is the reason half this page is empty — no custody
-     day is why Harsh events on Quality cannot be measured and why the map has
-     no telematics positions — and it said "No data for this range yet". */
-  if (!custShown.length) {
-    cust.body.append(note('No custody record places this driver in a vehicle on any day of this '
-      + 'window. Custody is written from the trips and handovers each day, so a window with no work '
-      + 'in it has none — and anything on this profile that needs a car and a day together, the '
-      + 'harsh-driving attribution on Quality above all, has nothing to join against here.'));
+/* ONE ROW A DAY, with a total (driver-activity 3 and 5). There was a Fares
+   column and a Money column beside it with tags like "AED 0.00 \u00b7 1/7": the
+   day's share of a week's statement. Gross Revenue is the one money column.
+   Where the platform has sent no fare the cell is a dash, and the hover says
+   what the statement holds for that day. */
+function dayTable(host, daily, worked) {
+  host.innerHTML = '';
+  const rows = [...(daily || [])].reverse();
+  if (!rows.length) { host.append(note(worked ? 'No day of these dates carries a trip that can be placed on it.' : 'No booking in these dates.')); return; }
+  const dash = (why) => `<span class="dash" title="${esc(why)}">\u2014</span>`;
+  const idle = (r) => !(+r.trips > 0);
+  const fareWhy = (r) => {
+    const n = r.money_period_days;
+    if (idle(r)) return `no trip this day${r.money != null && n > 1 ? `. The platform\u2019s ${n}-day statement puts ${money(r.money)} on it, a share of the whole period` : ''}`;
+    return `${FARES_LATER}${r.money != null ? `. ${n > 1 ? `A share of the platform\u2019s ${n}-day statement` : 'The day\u2019s own statement'} puts ${money(r.money)} after commission on it` : ''}`;
+  };
+  const sum = (key) => { const v = rows.filter((r) => r[key] != null); return v.length ? v.reduce((a, r) => a + +r[key], 0) : null; };
+  const has = (f) => rows.some(f);
+  const off = (r) => (r.outcome_n ? +r.cancelled || 0 : null);
+  const cars = (r) => String(r.plates || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const t = { done: sum('completed'), km: sum('km'), rev: sum('revenue'), on: sum('hours_online'), job: sum('hours_on_job'), off: rows.reduce((a, r) => a + (off(r) || 0), 0) };
+  host.append(tableFrom(rows, [
+    { label: 'Day', key: 'day', render: (r) => entity('day', String(r.day).slice(0, 10), dayStr(r.day)) },
+    { label: 'First\u2013last trip', key: 'first_hour', render: (r) => (r.first_hour == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day carries a time')
+      : `${hourStr(r.first_hour)}\u2013${r.last_hour == null ? '?' : hourStr(r.last_hour)}${r.span_h ? ` <span class="dim" title="from the first request to the last drop-off">${fmt(r.span_h, 1)} h</span>` : ''}`) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: (r) => (idle(r) ? dash('no booking this day') : r.outcome_n ? fmt(r.completed) : dash(`${countOf(+r.trips, 'booking')}: the platform does not say how they ended`)) },
+    ...(t.off ? [{ label: 'Not completed', key: 'cancelled', num: true, render: (r) => (off(r) == null ? dash('no outcome reported') : off(r) ? fmt(off(r)) : '0') }] : []),
+    { label: 'Km', key: 'km', num: true, render: (r) => (r.km == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day reports a distance') : fmt(r.km)) },
+    { label: T.GROSS_REVENUE, key: 'revenue', num: true, render: (r) => (+r.revenue ? esc(money(r.revenue)) : dash(fareWhy(r))) },
+    ...(t.on != null ? [{ label: OPS.ONLINE_HOURS, key: 'hours_online', num: true, render: (r) => (r.hours_online == null ? dash('no reading of the hours online this day') : `${fmt(r.hours_online, 1)} h`) }] : []),
+    { label: OPS.HOURS_ON_TRIP, key: 'hours_on_job', num: true, render: (r) => (r.hours_on_job ? `${fmt(r.hours_on_job, 1)} h` : dash(idle(r) ? 'no trip this day' : 'no trip this day carries both a request and a drop-off time')) },
+    ...(has((r) => r.plates) ? [{ label: 'Car', key: 'plates', render: (r) => cars(r).map((pl) => entity('vehicle', pl, pl)).join(', ') || dash('no booking this day names a car') }] : []),
+    ...(has((r) => r.temp_max != null || r.precipitation > 0 || r.is_ramadan) ? [{ label: 'Weather and calendar', key: 'temp_max', render: (r) => [r.temp_max != null ? `${Math.round(r.temp_max)}\u00b0C` : null,
+      r.precipitation > 0 ? 'rain' : null, r.is_ramadan ? 'Ramadan' : null].filter(Boolean).join(' \u00b7 ') || '' }] : []),
+  ], { sortable: true, sortId: 'drvdays', defaultSort: { key: 'day', dir: 'desc' }, foot: {
+    day: `Total, ${countOf(rows.filter((r) => !idle(r)).length, 'day')} worked`, completed: t.done == null ? '\u2014' : fmt(t.done), cancelled: fmt(t.off),
+    km: t.km == null ? '\u2014' : fmt(t.km), revenue: t.rev == null ? '\u2014' : esc(money(t.rev)), hours_online: t.on == null ? '' : `${fmt(t.on, 1)} h`,
+    hours_on_job: t.job == null ? '\u2014' : `${fmt(t.job, 1)} h`, first_hour: '', plates: '', temp_max: '' } }));
+  /* A date with no row is a date no feed reached: not a day off. */
+  const ds = rows.map((r) => String(r.day).slice(0, 10)).sort();
+  const missing = Math.round((Date.parse(`${ds.at(-1)}T12:00:00Z`) - Date.parse(`${ds[0]}T12:00:00Z`)) / 864e5) + 1 - rows.length;
+  if (missing > 0) host.append(el('p', 'cap', `${countOf(missing, 'day')} between ${dayStr(ds[0])} and ${dayStr(ds.at(-1))} ${missing === 1 ? 'has' : 'have'} no row: no platform reported anything, so nobody can say whether it was a day off.`));
+}
+
+/* Cars, day by day. One car all along is one sentence, not the day table over
+   again (driver-activity 8). */
+function drawCustody(p, custody, workedDays) {
+  p.body.innerHTML = '';
+  if (custody?.withheld) { p.body.append(note(custody.withheld, 'warn')); return; }
+  const rows = Array.isArray(custody) ? custody : (custody.rows || []);
+  const total = Array.isArray(custody) ? null : custody.total;
+  if (!rows.length) { p.body.append(note('No booking of these dates places this driver in a car.')); return; }
+  const cars = [...new Set(rows.map((r) => r.plate))];
+  const more = total && total > rows.length;
+  if (cars.length === 1 && !more) {
+    const n = new Set(rows.map((r) => String(r.day).slice(0, 10))).size;
+    const line = el('p', 'body');
+    line.innerHTML = `${entity('vehicle', cars[0], cars[0])} on ${n >= workedDays && workedDays ? `every day worked (${countOf(n, 'day')})` : `${countOf(n, 'day')} of these dates`}. No other car.`;
+    p.body.append(line);
     return;
   }
-  cust.body.append(tableFrom(custShown, [
-    { label: 'Day', key: 'day',
-      render: (r) => entity('day', String(r.day).slice(0, 10), dayStr(r.day)) },
-    { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+  const shown = rows.slice(0, 60);
+  p.body.append(tableFrom(shown, [
+    { label: 'Day', key: 'day', render: (r) => entity('day', String(r.day).slice(0, 10), dayStr(r.day)) },
+    { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
-    { label: 'Trips', key: 'trips', num: true },
-    { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: 'Bookings', key: 'trips', num: true },
+    { label: 'Km', key: 'km', num: true, render: (r) => (r.km == null ? '\u2014' : fmt(r.km)) },
     { label: 'First', key: 'first_trip_at', render: (r) => timeStr(r.first_trip_at) },
     { label: 'Last', key: 'last_trip_at', render: (r) => timeStr(r.last_trip_at) },
-    { label: 'Primary', key: 'is_primary',
-      render: (r) => (r.is_primary ? '<span title="primary holder of this vehicle on this day">●</span>' : '—') },
+    { label: 'Main car that day', key: 'is_primary', render: (r) => (r.is_primary ? 'Yes' : 'No') },
   ], { sortable: true, sortId: 'custody', defaultSort: { key: 'day', dir: 'desc' } }));
-  /* The table was cut to sixty of however many the endpoint returned — which
-     is itself capped — and said nothing, so 60 of 256 days read as the whole
-     of a driver's custody history. */
-  if (custRows.length > custShown.length || (custTotal && custTotal > custShown.length)) {
-    cust.body.append(el('p', 'cap',
-      `Showing the ${fmt(custShown.length)} most recent of ${fmt(custTotal ?? custRows.length)} custody `
-      + `${plural(custTotal ?? custRows.length, 'day')} in this window`
-      + (custTotal && custTotal > custRows.length
-        ? ', and the server sent only the newest of those.' : '.')));
-  }
+  if (rows.length > shown.length || more) p.body.append(el('p', 'cap', `The ${fmt(shown.length)} most recent of ${fmt(total ?? rows.length)} days with a car.`));
 }
 
-/* ── #driver/activity under the page contract ──────────────────────────── */
-/* Every figure here is one shiftBars() already prints in a caption, over the
-   same days — the last 28 with a job on them — and by the same arithmetic,
-   so the band restates the ribbon's sentences as figures and cannot drift
-   from them. Availability is Uber's alone and only for 31 days, so the two
-   online tiles are over the days that carry it and say how many that is. */
-function activityGlance(AKB, shift) {
-  const all = (shift.days || []).filter((d) => d.first_min != null);
-  const rows = all.slice(-28);
-  const sum = (f) => rows.reduce((a, d) => a + (f(d) || 0), 0);
-  const onJob = sum((d) => d.on_job_min), waited = sum((d) => d.wait_min), span = sum((d) => d.span_min);
-  const covered = rows.filter((d) => d.online);
-  const onlineMin = covered.reduce((a, d) => a + d.online.reduce((x, o) => x + (o.e - o.s), 0), 0);
-  const idle = Math.max(0, onlineMin - covered.reduce((a, d) => a + (d.on_job_min || 0), 0));
-  const jobs = sum((d) => (d.jobs || []).length);
-  /* Cancellations are counted apart from missing dropoffs, from the jobs
-     themselves (see cancelOf): "20 with no dropoff reported" was twenty
-     cancellations told to the reader as gaps in the channel's record. */
-  const cx = cancelParties(rows.flatMap((d) => d.jobs || []));
-  const noDrop = rows.reduce((a, d) => a + (d.jobs || []).filter((j) => j.e == null && !cancelOf(j)).length, 0);
-  const done = jobs - cx.total;
-  const h = (m) => `${fmt(m / 60, 1)} h`;
-  const over = all.length > rows.length ? ` · over the last ${fmt(rows.length)} days drawn` : '';
-  const noAvail = 'none of these days carries availability — only Uber publishes it, and only for 31 days';
-  const noJob = 'no day in this window carries a job with a start time';
-  glance(AKB.tilesHost, [
-    covered.length ? { label: 'Online, not dispatched', value: h(idle), hero: true,
-      sub: `${onlineMin ? Math.round((idle / onlineMin) * 100) : 0}% of the time online · over ${countOf(covered.length, 'day')} with availability` }
-      : { label: 'Online, not dispatched', hero: true, na: noAvail },
-    rows.length ? { label: 'On job', value: h(onJob), sub: `request to dropoff${over}` } : { label: 'On job', na: noJob },
-    rows.length ? { label: 'Waiting between jobs', value: h(waited),
-      sub: `${span ? Math.round((waited / span) * 100) : 0}% of first request to last dropoff` } : { label: 'Waiting between jobs', na: noJob },
-    covered.length ? { label: 'Online', value: h(onlineMin), sub: `availability for ${fmt(covered.length)} of ${countOf(rows.length, 'day')}` }
-      : { label: 'Online', na: noAvail },
-    { label: 'Jobs', value: fmt(done),
-      sub: [cx.total ? `${fmt(cx.total)} more cancelled — ${cx.words}` : null,
-        noDrop ? `${fmt(noDrop)} with no dropoff reported` : null].filter(Boolean).join(' · ')
-        || (done ? 'every one with a dropoff time' : 'no job in this window') },
-  ]);
-}
-function activityAbsence(root, shift, kept) {
-  const noDrop = shift.unknown_end || 0;
-  const absHost = el('div'); root.append(absHost);
-  absenceBand(absHost, [
-    { label: 'A dropoff time', hl: noDrop > 0, fig: noDrop ? countOf(noDrop, 'booking') : null, none: 'Every one has one',
-      /* "sent no end time" alone stopped being the whole truth when a hotel
-         booking left open for hours began to be stored with no end
-         (src/sources/hotel.js believableEnd, CAL-T2): the channel did send
-         one, and it is not a drop-off. */
-      why: noDrop ? 'The channel sent no end time for these, or — a hotel booking left open — one hours past any drive the booking could have been. They are hatched on the ribbon and left out of both totals rather than counted as waiting.'
-        : 'Every booking in this window carries a dropoff time.' },
-    { label: 'When the rider got in', fig: null, none: 'Not sent',
-      why: 'No channel here reports a pickup time, so on job is request to dropoff and holds the drive to the rider.' },
-    { label: 'Availability past Uber\u2019s 31 days', fig: kept?.online_days ? `${fmt(kept.online_days)} days held` : null, none: 'Not held',
-      why: `Uber serves 31 days of availability and nothing older. ${kept?.online_days ? `The stored record holds ${countOf(kept.online_days, 'day')} of it for this window, written as the collector reached them;` : 'The stored record holds none for this window;'} a day it missed cannot be recovered.` },
-    { label: 'Why a day was quiet', fig: null, none: 'Not recorded',
-      why: 'Nothing this product reads says why a driver did not work — leave, a blocked account and a car in the garage look the same here.' },
-  ]);
-  pageFoot({ colophon: [windowLabel(), 'activity'] }, root);
-}
+
 
 /* ── tab: territory ──────────────────────────────────────────────────────── */
 /* One table for both ends of a trip (FIX-STATUS PLC). A row the ladder could
@@ -2340,646 +1852,167 @@ async function tabTerritory(root, id) {
       the payout rather than sitting beside it. /api/driver/kpis returns it
       under its own key for the same reason — fleetIncome() never sees it. */
 
-/* ── tab: earnings ───────────────────────────────────────────────────────── */
+/* INCOME STATEMENT: what this driver's work brought in, line by line.
+   ─────────────────────────────────────────────────────────────────────────
+   Gross Revenue, less the platforms' commission, plus tips and tolls, is Net
+   Revenue; then where that Net Revenue is now, as a list that adds up to it.
+   The tab used to be twelve tiles, a check line, a donut whose legend printed
+   the database's codes and a table with ninety words under it (the UI audit,
+   driver-earnings 1-10). Every figure comes from the money statement
+   (drivermoney.js), the one the Overview, the Money tab and the Drivers page
+   read, so none of them needs a sentence about why it differs. */
 async function tabEarnings(root, id, prof) {
-  /* Under the page contract (plan §4 #driver/earnings, restyle only): the six
-     tiles as a 00 band, untoned, a dash absent with its own sub-line as the
-     reason; how riders paid as one 100% bar in an achromatic ramp — payment
-     types are not channels; revenue by day in ink; every table kept. */
-  const AKB = glanceBand(root, windowLabel());
-  const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
-  /* WHERE THE MONEY WENT (FIX-STATUS EBD): per platform, reconciled, right
-     under the tiles it explains. */
-  const where = panel('Where the money went', 'Per platform, on each platform\u2019s own terms: what the work earned, and where it went', 'earn-where');
-  root.append(where.panel); loading(where.body);
-  const g = el('div', 'grid g2'); root.append(g);
-  const comp = panel('What made up the pay', 'Fares, tips, tolls and adjustments, as the platform reports them'); g.append(comp.panel);
-  const pay = panel('How riders paid', 'Card vs cash changes what actually reaches the fleet'); g.append(pay.panel);
-  const line = panel('Revenue by day', 'Booked fare value from the trip record'); root.append(line.panel);
-  const per = panel('What each platform paid', 'The statements each platform published for this driver'); root.append(per.panel);
-  [comp.body, pay.body, line.body, per.body].forEach(loading);
+  const AKB = glanceBand(root, whenOf(prof));
+  loading(AKB.vHost);
+  const inc = panel('Income statement', 'From what riders paid to what the fleet keeps', 'earn-income'); root.append(inc.panel);
+  const now = panel('Where the Net Revenue is now', 'Each line is a place. Together they are the Net Revenue above', 'earn-now'); root.append(now.panel);
+  const line = panel('Gross Revenue by day', null, 'earn-days'); root.append(line.panel);
+  const pay = panel('How riders paid', 'Every booking of these dates, by the way it was paid', 'earn-paid'); root.append(pay.panel);
+  const where = panel('What the platforms\u2019 own statements say', null, 'earn-where'); root.append(where.panel);
+  const comp = panel('What Uber\u2019s pay was made of', 'As Uber itemizes it, for the weeks inside these dates', 'earn-parts'); root.append(comp.panel);
+  const per = panel('Payout reports', 'One line for each report a platform sent about this driver', 'earn-periods'); root.append(per.panel);
+  const absHost = el('div'); root.append(absHost);
+  [inc.body, now.body, line.body, pay.body, where.body, comp.body, per.body].forEach(loading);
 
-  const [e, mix, daily, k, bw, S] = await Promise.all([
-    qAll('/api/driver/earnings', { id }), qAll('/api/driver/mix', { id }),
-    qAll('/api/driver/daily', { id }), qAll('/api/driver/kpis', { id }),
-    /* Never holds the page: a failed read is said in its own panel. */
-    qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err })),
-    /* THE MONEY STATEMENT (FIX-STATUS WTM1b): the Money tab's own answer, so
-       the two tabs print one Earned. Keyed on a person, so an account nobody
-       placed on one is not asked about at all — earnGlance says why, in the
-       tiles — and a failed read is said in the tiles, never holds the tab. */
-    prof?.person_id == null ? Promise.resolve(null)
-      : qAll('/api/driver/money-statement', { person: prof.person_id }).catch((err) => ({ _err: err })),
+  const [e, daily, D, bw] = await Promise.all([
+    qAll('/api/driver/earnings', { id }), qAll('/api/driver/daily', { id }), readDriverMoney(id, prof),
+    qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err }))]);
+  const { k, mix, S, M, ctx, worked, bookingsN } = D;
+  const F = M.figs;
+
+  /* The verdict is Net Revenue; the tiles are the work behind it. */
+  AKB.vHost.innerHTML = '';
+  const kept = !F.gross.na && !F.net.na && F.gross.v ? (F.net.v / F.gross.v) * 100 : null;
+  verdict(AKB.vHost, F.net.na
+    ? { claim: worked ? `${T.NET_REVENUE} is not measured for these dates` : 'No booking in these dates', sub: `${F.net.na.charAt(0).toUpperCase()}${F.net.na.slice(1)}.` }
+    : { claim: 'What this driver\u2019s trips brought in, after the platforms\u2019 commission', figure: F.net.text, unit: T.NET_REVENUE,
+      sub: `Of ${F.gross.text} ${T.GROSS_REVENUE}${kept != null && kept <= 100 ? `, ${pct(kept, 1)} is the fleet\u2019s` : ''}. ${noTripsOn(M.rows) || ''}`.trim() });
+  const { shown, absent } = splitAbsent([
+    { label: 'Trips Completed', hero: true, who: false, ...(k.outcome_n ? { value: fmt(k.completed), sub: `of ${countOf(bookingsN, 'booking')}${k.days_worked ? ` over ${countOf(+k.days_worked, 'day')}` : ''}` }
+      : { na: worked ? 'no platform here says how a booking ended' : 'no booking in these dates' }) },
+    ...unitTiles(k, worked),
+    e.tip_pct == null ? { label: 'Tips, % of fares', na: F.tips.na || 'Uber has filed no statement for these dates, and the share is worked out from it' }
+      : { label: 'Tips, % of fares', value: pct(e.tip_pct, 1), sub: `${money(e.tips)} on Uber\u2019s statements` },
   ]);
-  const bwOk = Boolean(bw && !bw._err && bw.total);
-  where.body.innerHTML = '';
-  if (bwOk) drawWhereMoneyWent(where.body, bw);
-  else if (bw?._err && /^404\b/.test(String(bw._err.message || ''))) where.panel.remove();
-  else where.body.append(note(`Where the money went could not be read: ${bw?._err?.message || 'no answer'}`, 'bad'));
-
-  /* Every cash label, summed — not the first one `.find` happens to hit.
-     /api/driver/mix returns payment labels ordered by count, so `.find(/cash/i)`
-     always landed on Uber's bare `cash` bucket, whose revenue is null because
-     that export carries no fare column. The tile printed a dash while
-     `cash-driver` (10 trips, AED 395) and `pos-driver` (1, AED 30) sat two rows
-     below it, and the components panel further down showed a cash clawback of
-     AED 343 the fleet was owed. */
-  const CASH_LABEL = /(^|[^a-z])cash([^a-z]|$)|cash-driver|cash-supervisor|pos-driver/i;
-  const cashRows = (mix.payment || []).filter((p) => CASH_LABEL.test(String(p.label || '')));
-  const cashKnown = cashRows.filter((p) => p.revenue != null);
-  const cashValue = cashKnown.length ? cashKnown.reduce((a, p) => a + (+p.revenue || 0), 0) : null;
-  /* A POPULATION IS NOT COVERAGE, AND cashTrips === 0 HAS A THIRD CAUSE.
-     ─────────────────────────────────────────────────────────────────────────
-     The cash tile was repaired by gating on whether the driver WORKED, which
-     separates "nothing was measured" from "nothing was cash". It does not
-     separate a third case, and the repair made the sentence stronger without
-     adding the test that would justify it.
-
-     /api/driver/mix builds the payment breakdown as
-     `coalesce(payment_type,'unknown') label` (api/driver_routes.js), so a
-     booking whose payment_type is NULL still produces a row — it is just
-     labelled `unknown` and never matches CASH_LABEL. A driver with two
-     bookings, both of them unlabelled, therefore has bookings, has no cash
-     row, and was told "none of their 2 bookings in this window was paid in
-     cash": a measurement over rows where none was taken. `unknown` is real on
-     production — over from=2025-09-17&to=2026-09-16, three of six sampled
-     drivers carry `unknown:1` or `unknown:2` payment rows.
-
-     `labelledTrips` is the population the breakdown can actually speak for.
-     Where it is zero and bookings exist, the method was never recorded and the
-     answer is an absence with its own reason; where it is positive, AED 0 is a
-     real measurement and the sentence names the population it was taken over —
-     which is the labelled bookings, not k.trips. */
-  const labelledRows = (mix.payment || []).filter((p) => !/^unknown$/i.test(String(p.label || '')));
-  const labelledTrips = labelledRows.reduce((a, p) => a + (+p.n || 0), 0);
-  /* DID THIS PERSON WORK IN THIS WINDOW AT ALL.
-     ─────────────────────────────────────────────────────────────────────────
-     The one test that separates "measured as nought" from "never measured"
-     everywhere on this tab, and it is a count of ROWS rather than a sum of
-     money, so it is never null-coerced into a false answer. Three fields
-     because the three populations differ: `bookings` excludes the telematics
-     journeys `trips` includes, and `days_worked` survives a window in which a
-     feed reached the day but reported no row on it. Any one of them being
-     positive means there was something here to measure. */
-  const bookingsN = +k.bookings || +k.trips || 0;
-  const worked = bookingsN > 0 || +k.days_worked > 0;
-  const lastWorked = personRecord(prof).lastEver;
-
-  /* THE THIRD CASE, WHICH ONLY THIS TAB CAN SEE.
-     ─────────────────────────────────────────────────────────────────────────
-     emptyWindowNote() in the shell covers the two cases knowable from the
-     profile alone — no trip in this window, and no trip ever. It cannot see the
-     third: a driver who DID work here and none of whose work carries a money
-     figure. That needs /api/driver/kpis and /api/driver/earnings, which only
-     this tab fetches, so the sentence stays here and never fires alongside the
-     banner above (it is gated on `worked`, the banner on its negation).
-
-     Without it, a driver with 84 trips over 19 days reads as five em dashes
-     with no explanation on the one tab that is entirely about money, which is
-     the same defect as the zero: an absence whose reason is not stated. */
-  /* EVERY MONEY FIGURE THIS TAB RENDERS, not the subset the first pass listed.
-     ─────────────────────────────────────────────────────────────────────────
-     This test decides whether the tab may say "none of it carries a money
-     figure", so it has to be over the same figures the tab prints. It read the
-     KPI money, the mix, the tips, the components and the periods' earnings —
-     and never consulted `e.fare`, `e.statement_cash`, `e.statement_gross` or
-     the periods' own `cash_earnings`, ALL FOUR of which this same function
-     renders further down. So one render could carry the banner "none of it
-     carries a money figure ... no statement covering these dates has reached
-     us" and, four lines lower, "The day-level statements covering 7 days of
-     this window report AED 6,000 net, AED 250 already taken in cash." A
-     sentence that denies what the paragraph under it prints is worse than no
-     sentence. Not reachable on the current production window — 0 of 136
-     working drivers have empty `periods` with a non-null `fare` — which is
-     exactly the kind of latency that ships. */
-  /* k.day_money joined 2026-11-16 with the Actual earnings tile, which printed
-     it: a figure this tab renders has to be in the test that decides whether
-     the tab may say none of its work carries one. The tile left in WTM1b;
-     the same figure is still printed here, by Where the money went's lede
-     (tile_net_earnings is driver_day.money), so it stays. */
-  const moneyMeasured = k.revenue != null || k.reported_earnings != null || k.day_money != null
-    || k.statement_fares != null || k.cash_earnings != null || cashValue != null
-    || e.tips != null || e.fare != null || e.statement_cash != null
-    || e.statement_gross != null || (e.components || []).some((c) => c.amount != null)
-    || (e.periods || []).some((r) => r.earnings != null || r.counted != null
-      || r.cash_earnings != null)
-    /* and the money statement's rows (WTM1b), which At a glance prints. */
-    || statementCarriesMoney(S, prof, { k, worked, bookingsN, lastWorked });
-  if (worked && !moneyMeasured) {
-    root.prepend(note(
-      `This driver worked in ${windowLabel()} — ${countOf(k.trips, 'trip')}`
-      + (k.days_worked ? ` over ${countOf(k.days_worked, 'day')}` : '')
-      + ' — and none of it carries a money figure. '
-      + (k.priced_trips ? '' : 'No trip of theirs reports a fare — the Uber trip export has no fare '
-        + 'column at all — and ')
-      + ((e.periods || []).length
-        ? 'the statements that do cover these dates report no amount on any line, so '
-        : 'no statement covering these dates has reached us, so ')
-      + 'every money figure below is absent rather than nought.'));
-  }
-  /* AT A GLANCE, IN THREE ROWS THAT ADD UP (FIX-STATUS WTM1b, the operator's
-     decision D6). The nine tiles this replaced — Gross revenue, Average fare,
-     Bank collection, Net earnings, Tips, Cash trips (including POS), POS
-     payments, Cash in hand, Revenue per km — were figures from four records
-     that did not sum to one another, and Net earnings took a commission off
-     only where a platform filed a statement. The money rows are now the
-     Money tab's own statement (api/public/earnglance.js says how, and every
-     shape of it that is not a figure); the work row keeps its readers.
-     POS and Cash in hand live on the Money tab, which the last tile opens. */
-  const G = earnGlance(S, prof, { k, worked, bookingsN, labelledTrips, lastWorked, cashLabels: cashRows,
-    moneyHref: href('driver', addressOf(prof, id), 'money') });
-  const WORK_TILES = [
-    /* A count of nought stays a count: a person who did not work made 0
-       trips, which is true, where a money figure over them is not measured. */
-    { label: 'Trips', value: fmt(k.trips), key: 'earn-trips',
-      sub: worked
-        ? `${countOf(bookingsN, 'booking')}, ${fmt(+k.priced_trips || 0)} of them with a fare`
-          + (k.days_worked ? ` \u00b7 ${countOf(+k.days_worked, 'day')} worked` : '')
-        : 'no booking of any kind in this window' },
-    /* The only tile in this row with no sub-line at all: `sub: … : null`, so a
-       driver with no priced trip got a bare em dash while its five siblings
-       each said why they were absent. An absence with no reason beside five
-       with one reads as the hole in the row rather than as the same answer. */
-    { label: 'Average fare', value: money(k.avg_fare, 'AED', 2),
-      sub: k.priced_trips
-        /* Bookings, not trips (CAL-R10): a cancellation that charged a fee
-           carries a price and is one of them. */
-        ? `over the ${fmt(k.priced_trips)} priced bookings, a cancellation fee included where one was charged`
-        /* UBER_FARE_WHY, not a sixteenth hand-written copy of it.
-           test/fare_reason_shared.test.mjs exists to catch exactly this: the
-           first draft of this sub-line said "the Uber trip export has no fare
-           column at all" and stopped, which reads as "and therefore never
-           will". The shared sentence names where the fare DOES come from. */
-        : worked
-          ? `not one of their ${countOf(bookingsN, 'booking')} in this window reports a fare, so there `
-            + `is nothing to average — ${UBER_FARE_WHY}, and an average over the statement would be `
-            + 'a week divided by trips it does not count'
-          : 'no booking of any kind in this window, so there is no fare to average' },
-    /* TIP RATE, not a second "Tips": the money is in the first row now, one
-       line per platform (the operator, 2026-12-24), and two tiles both named
-       Tips, from two sources, could disagree on one page. This one is how the
-       driver works — tips as a share of the net fare. */
-    { label: 'Tip rate', value: e.tip_pct != null ? pct(e.tip_pct, 1) : '—',
-      sub: e.tip_pct != null ? `${money(e.tips)} of tips against the net fare` : 'no tip data yet',
-      tone: e.tip_pct == null ? null : e.tip_pct >= 3 ? 'good' : e.tip_pct >= 1 ? 'warn' : null },
-    // Priced fares over the distance of the priced trips. Dividing by the whole
-    // distance mixes two populations and understates it by however much of the
-    // work carries no fare.
-    { label: 'Revenue per km', value: k.priced_km > 0 && k.priced_measured_revenue
-      ? money(Number(k.priced_measured_revenue) / Number(k.priced_km), 'AED', 2) : '—',
-      sub: k.priced_km
-        ? `${money(k.priced_measured_revenue)} over ${fmt(k.priced_km)} km, on the `
-          + `${fmt(k.priced_measured_trips)} trips reporting both`
-        : 'no trip reports both a fare and a distance' },
-  ];
-  const ROWS = [['What they earned', G.earned], ['How they worked', WORK_TILES],
-    ['How the earnings reached the fleet', G.reached]];
-  const rowHead = (t) => el('h4', 'earn-row', esc(t));
-  const checkLine = () => el('p', 'cap earn-check', G.check);
-  /* ONE 00 BAND, ONE HERO. glance() draws the earned row as the band, with
-     Earned leading; the other two rows are plain tile rows inside the same
-     band — the glance tile, so an absence prints its reason in the value
-     slot, but no hero and no highlight (the band carries its one). */
-  kpiHost.remove();
-  AKB.tilesHost.before(rowHead(ROWS[0][0]));
-  glance(AKB.tilesHost, bandTiles(G.earned).tiles);
-  for (const [t, tiles] of ROWS.slice(1)) {
-    AKB.band.append(rowHead(t), kpiRow(bandTiles(tiles).tiles.map((x) => ({ ...x, glance: true, hero: false }))));
-  }
-  if (G.check) AKB.band.append(checkLine());
-
-  comp.body.innerHTML = '';
-  if (!e.components.length) {
-    comp.body.append(note('No earnings breakdown for this driver yet. Uber publishes components per payout period; they appear once a period covering this window has been collected.'));
-  } else {
-    /* Roots as bars, children nested beneath the root they belong to.
-       Charted as siblings, this driver's "refunds 33.54" sat beside its own
-       two parts — toll 29.40 and airport_fee_partner 4.14 — and all three were
-       bars, so the same AED 33.54 was drawn twice and the bars summed to more
-       than the payout they decompose. `parent` was carried into a title
-       attribute and used for nothing else. */
-    const roots = e.components.filter((c) => !c.parent);
-    const kids = e.components.filter((c) => c.parent);
-    /* A BAR OF ZERO LENGTH IS A PICTURE OF NOTHING, AND THIS CHART DREW TWO.
-       ═══════════════════════════════════════════════════════════════════════
-       MEASURED on production for e3cd308b2b5f48e19877b924b48bbb9d over
-       2026-09-01..09-16: /api/driver/earnings returns
-         components [{category: 'payouts', amount: '0.00'},
-                     {category: 'your_earnings', amount: '0.00'}]
-       and this panel drew two full-width rows, each with an empty track and the
-       literal text "0", under the caption "2 top-level components netting to
-       AED 0". Components that carry no money were described as having NETTED
-       OUT — an arithmetic claim about figures nobody added.
-
-       TWO DISTINCT FAULTS WERE FOLDED TOGETHER HERE, and they need different
-       answers:
-
-       1. `n: +c.amount || 0` coerced a NULL amount to zero before hbars ever
-          saw it. charts.js hbars() then does `+d[value] || 0` again, so a
-          component the statement NAMED BUT DID NOT VALUE and a component the
-          statement valued at nought render identically: no bar, the string "0".
-          hbars is shared by a dozen callers and is not this fix's to change, so
-          the split is made here, before the rows are handed over: only rows
-          carrying an amount are charted, and the ones that do not are named in
-          a sentence instead of being drawn as nought.
-
-       2. Where every amount IS present and every one of them is 0.00, the
-          figures are REAL — Uber published them — and must not be swept away
-          with the absences. But a chart of noughts is still a chart of nothing,
-          so they are stated as a sentence. This is the one nought on this whole
-          tab that is honest, and the sentence exists to protect it: it says the
-          platform published these, which is exactly what distinguishes it from
-          a figure nobody took. */
-    const priced = roots.filter((c) => c.amount != null);
-    const unpriced = roots.filter((c) => c.amount == null);
-    const cur = roots[0]?.currency || 'AED';
-    const named = (list) => list.map((c) => String(c.category).replace(/_/g, ' ')).join(', ');
-    const platNames = [...new Set((e.periods || []).map((r) => r.platform).filter(Boolean))]
-      .map(sourceLabel).join(', ');
-    const filer = platNames || 'The platform';
-    if (roots.length && !priced.length) {
-      comp.body.append(note(
-        `${filer} named ${countOf(roots.length, 'top-level component')} for this window — `
-        + `${named(roots)} — and put an amount on none of them. Nothing is drawn, because a bar `
-        + 'would be a length nobody measured; these are components the statement listed without '
-        + 'valuing, not components worth nothing.'));
-    } else if (priced.length && priced.every((c) => Number(c.amount) === 0)) {
-      comp.body.append(note(
-        `${filer}\u2019s payout breakdown for this window returns `
-        + `${plural(priced.length, 'its one top-level component', `all ${fmt(priced.length)} of its top-level components`)}`
-        + ` at nought \u2014 ${priced.map((c) => `${String(c.category).replace(/_/g, ' ')} `
-          + `${money(c.amount, cur, 2)}`).join(' and ')}. `
-        + 'That is a figure the platform published about this window, not a figure nobody took, so it '
-        + 'is stated rather than drawn: a bar of zero length is a component that does not exist, and '
-        + 'these were reported.'
-        + (unpriced.length ? ` ${countOf(unpriced.length, 'further component')} \u2014 ${named(unpriced)} `
-          + `\u2014 ${plural(unpriced.length, 'was', 'were')} named with no amount at all.` : '')));
-    } else if (priced.length) {
-      hbars(comp.body, priced.map((c) => ({ label: String(c.category).replace(/_/g, ' '), n: +c.amount })), {
-        valueFmt: (v) => money(v, cur),
-        legend: [['--mk-fill', 'added to the payout'], ['--mk-neg', 'deducted (cash already taken, fees)']] });
-      const net = priced.reduce((a, c) => a + Number(c.amount), 0);
-      comp.body.append(el('p', 'cap',
-        `${countOf(priced.length, 'top-level component')} netting to ${money(net)}. `
-        + 'Anything listed below is INSIDE one of them and is not added again.'
-        + (unpriced.length
-          ? ` ${countOf(unpriced.length, 'further top-level component')} \u2014 ${named(unpriced)} \u2014 `
-            + `${plural(unpriced.length, 'carries', 'carry')} no amount and ${plural(unpriced.length, 'is', 'are')} `
-            + 'left off the chart rather than drawn at nought, so this net is over the components that '
-            + 'were valued.'
-          : '')));
-    }
-    if (kids.length) {
-      /* `amount: +c.amount || 0` here was the same collapse as the chart above,
-         one table down: a child the statement named without valuing printed
-         "AED 0.00" in a column of measured amounts. Carried through as null and
-         rendered by money(), which already returns an em dash for it. */
-      comp.body.append(tableFrom(kids.map((c) => ({
-        within: String(c.parent).replace(/_/g, ' '),
-        label: String(c.category).replace(/_/g, ' '),
-        amount: c.amount == null ? null : +c.amount, currency: c.currency,
-      })), [
-        { label: 'Within', key: 'within' },
-        { label: 'Component', key: 'label' },
-        { label: 'Amount', key: 'amount', num: true,
-          absent: 'the statement names these components and puts no amount on any of them',
-          render: (r) => (r.amount == null ? '\u2014'
-            : `${r.amount < 0 ? '−' : ''}${money(Math.abs(r.amount), r.currency || 'AED', 2)}`) },
-      ], { compact: true, sortable: true, sortId: 'dcomp' }));
-    }
-    if (!roots.length) {
-      comp.body.append(el('p', 'cap', 'Every component here names a parent that was not returned for '
-        + 'this window, so these are parts of a payout rather than the payout.'));
-    }
+  if (shown.length) glance(AKB.tilesHost, shown);
+  /* Worked, and no figure anywhere: said once, above everything. */
+  if (worked && k.day_money == null && k.statement_fares == null && k.revenue == null && !(e.periods || []).length && !statementCarriesMoney(S, prof, ctx)) {
+    root.prepend(note(`${countOf(bookingsN, 'booking')} in these dates and no money on any of them: no fare, no statement and no payout has arrived. Every amount below is missing, not zero.`));
   }
 
-  pay.body.innerHTML = '';
-  /* donut() folds its own tail into "Other (N)" and prints the true total in
-     the ring. Slicing to six before handing it over defeated that: the centre
-     read "218 total" from six slices while the eleven the driver actually has
-     sum to 229 — the page's own Trips tile. */
-  /* donut() falls through to empty()'s generic line on an empty mix, on the
-     one tab that is entirely about money. The breakdown is built from bookings,
-     so an empty one means either no booking or no booking whose payment method
-     anybody recorded — and the cash tile above this reads its own absence off
-     the same two facts, so the two must not tell different stories. */
-  if ((mix.payment || []).length) {
-    /* Under the contract one 100% bar. No colorFor: a payment type is not a
-       channel, so it takes the categorical slots, which under Arkiv are the
-       achromatic ramp with a label ink measured for each (arkiv.css --on-cat-N)
-       — a hand-picked --seq-N ramp printed its shares dark on dark. */
-    donut(pay.body, mix.payment, { max: 6, as: 'bar100' });
-  }
-  else {
-    pay.body.append(note(worked
-      ? `This driver\'s ${countOf(bookingsN, 'booking')} in this window carry no payment method at `
-        + 'all — no channel here recorded how any of them was settled — so there is nothing to split '
-        + 'card from cash by. That is why the cash tile above is absent rather than nought.'
-      : 'No booking of this driver\'s falls in this window, so there is no payment to break down. An '
-        + 'empty ring here would read as a driver nobody paid.'));
+  drawIncome(inc.body, M);
+  drawWhere(now.body, M);
+  if (M.where && prof?.person_id != null) {
+    const p = el('p', 'cap'); p.innerHTML = `<a class="lnk" href="${href('driver', addressOf(prof, id), 'money')}">Cash position, day by day</a>`; now.body.append(p);
   }
 
+  /* Revenue by day. A day worked with no fare is an open outline, not a bar of
+     nothing: it is money not reported yet. */
   line.body.innerHTML = '';
-  const withRev = daily.filter((d) => d.revenue != null && +d.revenue > 0);
-  if (!withRev.length) line.body.append(note('No fare values on this driver’s trips in this window — the telematics and hotel feeds carry fares, the Uber trip export does not.'));
+  const byDay = new Map((daily || []).map((d) => [String(d.day).slice(0, 10), d]));
+  const keys = [...byDay.keys()].sort();
+  const series = [];
+  if (keys.length) {
+    for (let t = Date.parse(`${keys[0]}T12:00:00Z`); t <= Date.parse(`${keys.at(-1)}T12:00:00Z`); t += 864e5) {
+      const key = dubaiDay(new Date(t)); const d = byDay.get(key);
+      const has = d && d.revenue != null && +d.revenue > 0;
+      series.push({ day: key, label: dayStr(`${key}T12:00:00`), v: has ? +d.revenue : 0, nofare: Boolean(d && +d.trips > 0 && !has) });
+    }
+  }
+  const withRev = series.filter((d) => d.v > 0);
+  if (!withRev.length) line.body.append(note(worked ? `No booking in these dates reports a fare. ${FARES_LATER}.` : 'No booking in these dates.'));
   else {
-    /* A day with no fare is plotted as a ZERO, not skipped.
-       Filtering to priced days made a 31-day window draw four bars with an
-       x-axis reading "Aug 7 · Aug 19 · Aug 23 · Aug 25" — twelve-day holes
-       rendered as adjacent bars, which reads as four consecutive days of work.
-       The full series is built here and the caption says how much of it
-       carries a fare at all. */
-    const byDay = new Map(daily.map((d) => [String(d.day).slice(0, 10), d]));
-    const days = daily.map((d) => String(d.day).slice(0, 10)).sort();
-    const series = [];
-    if (days.length) {
-      for (let t = Date.parse(`${days[0]}T12:00:00Z`); t <= Date.parse(`${days[days.length - 1]}T12:00:00Z`); t += 864e5) {
-        const key = dubaiDay(new Date(t));
-        const d = byDay.get(key);
-        series.push({ label: key, v: d && d.revenue != null ? +d.revenue : 0, worked: !!d });
-      }
+    gapBars(line.body, series, { x: 'label', y: 'v', label: T.GROSS_REVENUE, color: '--ink', valueFmt: (v) => money(v), axisFmt: (v) => fmt(v),
+      gapKey: 'nofare', gapLabel: 'worked, no fare reported yet', inProgress: false, aria: 'Gross Revenue per day' });
+    line.body.insertAdjacentHTML('beforeend', legendHtml([['lg-ink', T.GROSS_REVENUE], series.some((d) => d.nofare) ? ['lg-gap', 'Worked, no fare reported yet'] : null]));
+    line.body.append(el('p', 'cap', `${countOf(withRev.length, 'day')} with a fare, ${money(series.reduce((a, d) => a + d.v, 0))} in all. A blank day is a day with no booking.`));
+  }
+
+  /* How riders paid, in words (driver-earnings 6). */
+  pay.body.innerHTML = '';
+  const pays = mix.payment || [];
+  const unl = pays.filter((p) => /^unknown$/i.test(String(p.label || '')));
+  const P = payLines({ groups: pays.filter((p) => !unl.includes(p)), unlabelled_trips: unl.reduce((a, p) => a + (+p.n || 0), 0),
+    unlabelled_revenue: unl.some((p) => p.revenue != null) ? unl.reduce((a, p) => a + (+p.revenue || 0), 0) : null });
+  if (!P.rows.length) pay.body.append(note(worked ? 'No booking in these dates records how it was paid.' : 'No booking in these dates, so there is no payment to list.'));
+  else {
+    pay.body.append(tableFrom(P.rows, [
+      { label: 'Paid by', key: 'label', render: (r) => esc(r.label) },
+      { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
+      { label: 'Share', key: '_s', num: true, sortValue: (r) => r.n, render: (r) => pct((r.n / P.total.n) * 100, 1) },
+      { label: T.GROSS_REVENUE, key: 'revenue', num: true, render: (r) => (r.revenue == null ? '<span class="dash" title="no fare is reported on these bookings yet">\u2014</span>' : esc(money(r.revenue))) },
+      { label: 'Where the money goes', key: 'where', nosort: true, render: (r) => `<span class="dim">${esc(r.where)}</span>` },
+    ], { compact: true, sortable: true, sortId: 'drvpaid', cards: true, cardLead: 'label',
+      foot: { label: 'Total', n: fmt(P.total.n), _s: '100%', revenue: P.total.revenue == null ? '\u2014' : esc(money(P.total.revenue)), where: '' } }));
+  }
+
+  /* The platforms' own statements: drawn where there is one. */
+  if (bw?._err) {
+    if (/^404\b/.test(String(bw._err.message || ''))) where.panel.remove();
+    else { where.body.innerHTML = ''; where.body.append(note(`The platforms\u2019 statements could not be read: ${bw._err.message || 'no answer'}`, 'bad')); }
+  } else if (!hasPlatformStatements(bw)) where.panel.remove();
+  else drawPlatformStatements(where.body, bw);
+
+  /* What Uber's pay was made of. A payout report that names its parts and puts
+     no amount on any is not a breakdown, and noughts are not one either. */
+  const parts = uberLines((e.components || []).filter((c) => c.amount != null));
+  if (!parts.lines.length || (e.components || []).every((c) => !Number(c.amount))) {
+    comp.panel.remove();
+    if (bookingsN && M.rows.some((r) => r.platform === 'uber' && Number(r.riders_paid))) {
+      absent.push({ label: 'What Uber\u2019s pay was made of', why: (e.components || []).length
+        ? 'Uber\u2019s report for these dates puts no amount on any of its lines' : 'Uber sends the parts once a week has closed, and no week inside these dates has one yet' });
     }
-    barChart(line.body, series, { x: 'label', y: 'v', valueFmt: (v) => money(v),
-      colorFor: (d) => (d.v > 0 ? ('--ink') : d.worked ? '--surface-3' : '--surface-2') });
-    line.body.append(el('p', 'cap',
-      `${countOf(withRev.length, 'day')} of ${fmt(series.length)} in this window carry a fare. `
-      + 'The rest are drawn at zero rather than left out, so a gap looks like a gap — pale bars are days '
-      + 'this driver worked with no fare recorded, and the faintest are days they did not work.'));
-  }
-
-  per.body.innerHTML = '';
-  /* These are the statements the platform published, and they OVERLAP: a
-     provider is asked for a report window, not for a disjoint period, so a
-     backfill and a catch-up on different grids describe the same week twice.
-     The server resolves that per day and hands back `counted` — the part of
-     each statement no finer report already accounts for. `earnings` is still
-     the statement's own figure, because that is what the platform will show
-     the driver, and the two have to be reconcilable.
-
-     Adding the Earnings column down the page gives a number that is too big.
-     The column that adds up is Counted, so it is the one totalled and the one
-     the note explains. */
-  const displaced = e.periods.filter((r) => r.days_used != null && r.days_used < r.period_days);
-  /* TWO FALLBACKS, EACH HIDING THE ABSENCE THE ONE BEFORE IT EXPOSED.
-     ═══════════════════════════════════════════════════════════════════════
-     This read `a + Number(r.counted ?? r.earnings ?? 0)`.
-
-     `counted` is the server's answer to "how much of this statement falls on
-     days no finer statement already accounts for". Null means it counted
-     NOTHING — which is a statement about our resolution of overlapping
-     periods, not an invitation to substitute a different measure. The first
-     `??` silently swapped in `earnings`, which is the statement's own
-     un-clamped figure and is exactly the number the paragraph under this table
-     explains must NOT be added down the page. The second `??` then turned that
-     absence into 0.
-
-     MEASURED on production for e3cd308b2b5f48e19877b924b48bbb9d: both periods
-     return counted: null, so the sum was 0 + 0 and the page printed "AED 0
-     counted across 2 statements. None of them overlap, so Statement and
-     Counted agree." They agreed only because both had been coerced to nought.
-
-     Summed over the rows that carry the figure, and null where none does. */
-  const countedRows = e.periods.filter((r) => r.counted != null);
-  const counted = countedRows.length
-    ? countedRows.reduce((a, r) => a + Number(r.counted), 0) : null;
-  /* WHY THERE IS NO COUNTED FIGURE, READ OFF THE PAYLOAD RATHER THAN ASSERTED.
-     ═══════════════════════════════════════════════════════════════════════
-     The first repair of this column gave it a reason, and the reason was not
-     the true one — which is the second half of the house rule and the easier
-     half to miss. Both the column's `absent` string and the caption under the
-     table said "the server resolved no part of these statements onto a day
-     this window covers".
-
-     api/driver_routes.js builds `periods` from driver_payout_day under
-     `WHERE ... day BETWEEN $1::date AND $2::date`, and selects
-     `count(*) AS days_used` and `round(sum(earnings),2) AS counted` over
-     exactly those rows. days_used therefore IS the count of days the statement
-     resolved onto INSIDE this window, and `counted` comes back null only when
-     those in-window days exist and every one of them carries a NULL earnings.
-     The days were resolved. What is missing is money on them.
-
-     MEASURED through bin/live-ui.mjs against production, from=2026-09-01&
-     to=2026-09-16, for e3cd308b2b5f48e19877b924b48bbb9d: two periods, days_used
-     7 and 6, counted null on both. The table printed "7" and "6 of 7" in its
-     Days column while the sentence directly beneath it said none of them had
-     been resolved onto a day inside the window — the panel contradicted itself
-     across six inches. Nor is it confined to the empty-window driver: 8 of the
-     136 drivers WITH trips in that window carry counted null on every period
-     with days_used 13, so a working driver reads the same false sentence.
-
-     Branched on the fact the payload carries. Where any period resolved onto a
-     day here, the days are named and the absence is attributed to the earnings
-     figure; where none did, the original sentence is the true one and stays. */
-  const resolvedDays = e.periods.reduce((a, r) => a + (+r.days_used || 0), 0);
-  const countedWhy = resolvedDays
-    ? `these statements resolve onto ${countOf(resolvedDays, 'day')} inside this window and not one `
-      + 'of those days carries an earnings figure, so there is nothing to count under this heading '
-      + '\u2014 the Statement column beside it is the platform\u2019s own un-clamped total over the '
-      + 'whole period, which is a different measurement'
-    : 'the server resolved no part of these statements onto a day this window covers, so '
-      + 'there is no clamped figure to put under this heading \u2014 the Statement column beside it '
-      + 'is the platform\u2019s own un-clamped total and is a different measurement';
-  /* A column that can never carry a value is worse than an absent one: it
-     reads as "we looked and this driver has no acceptance rate". Neither
-     `acceptance_rate` nor `rating` is in this endpoint's SELECT, so both were
-     a column of dashes on every driver on the fleet. Rendered only where the
-     payload actually carries one, and explained once underneath when it does
-     not. */
-  const hasAccept = e.periods.some((r) => r.acceptance_rate != null);
-  const hasRating = e.periods.some((r) => r.rating != null);
-  per.body.append(tableFrom(e.periods, [
-    { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
-    { label: 'Period', key: 'period_start', render: (r) => `${dateStr(r.period_start)} → ${dateStr(r.period_end)}` },
-    { label: 'Days', key: 'days_used', num: true,
-      render: (r) => (r.days_used == null ? '—'
-        : r.days_used === r.period_days ? String(r.period_days)
-        : `<span class="tag warn" title="the other ${countOf(r.period_days - r.days_used, 'day')} `
-          + `${plural(r.period_days - r.days_used, 'is', 'are')} covered by another statement">`
-          + `${r.days_used} of ${r.period_days}</span>`) },
-    { label: 'Trips', key: 'trips', num: true },
-    { label: 'Online', key: 'hours_online', num: true, absent: UBER_HOURS,
-      render: (r) => (r.hours_online ? `${fmt(r.hours_online, 1)} h` : '—') },
-    { label: 'On trip', key: 'hours_on_trip', num: true, absent: UBER_HOURS,
-      render: (r) => (r.hours_on_trip ? `${fmt(r.hours_on_trip, 1)} h` : '—') },
-    ...(hasAccept ? [{ label: 'Accept', key: 'acceptance_rate', num: true,
-      render: (r) => (r.acceptance_rate != null ? pct(r.acceptance_rate * 100) : '—') }] : []),
-    { label: 'Statement', key: 'earnings', num: true, render: (r) => money(r.earnings) },
-    /* `money(r.counted ?? r.earnings)` printed the period's OWN earnings under a
-       heading that promises the window-clamped figure — two different
-       measurements under one label, and on this driver both rendered AED 0.
-       money() already returns an em dash for null; `absent` prunes the whole
-       column, with its reason, when no row carries one, which is what
-       ui.js:tableFrom exists to do rather than drawing a column of dashes. */
-    { label: 'Counted', key: 'counted', num: true,
-      absent: countedWhy,
-      render: (r) => money(r.counted) },
-    /* The sentence under this column used to say no statement separates the
-       cash a driver already took from the net figure. driver_statement_day.cash
-       is sql/schema_v25.sql:41 and this endpoint reads that very table — the
-       column was there, unselected, forty lines below the note denying it.
-       This column stays the PAYOUT's cash, which is a different measure on a
-       different period; the statement's own figure is stated under the table,
-       where its grain can be named. */
-    { label: 'Cash', key: 'cash_earnings', num: true,
-      absent: 'this platform\u2019s payout feed does not split out the cash the driver already '
-        + 'took \u2014 where the channel files a statement, that figure is stated under this table',
-      render: (r) => money(r.cash_earnings) },
-    ...(hasRating ? [{ label: 'Rating', key: 'rating', num: true,
-      render: (r) => (r.rating ? fmt(r.rating, 2) : '—') }] : []),
-  ], { sortable: true, sortId: 'periods', defaultSort: { key: 'period_start', dir: 'desc' } }));
-  /* How much of this person's work these statements actually describe.
-     ─────────────────────────────────────────────────────────────────────────
-     Coverage is bounded by RETENTION now, not by a broken request. Uber's
-     earner-payments REST surface answers only for the current payment period,
-     and while that was the only statement surface a driver with 3,295 trips on
-     record could have four of them covered. The supplier GraphQL breakdown
-     reaches back about 192 days, on a rolling window that moves forward daily,
-     so the fraction below is now "how much of their work Uber still holds"
-     rather than "how much of it we managed to ask for". The Trips column
-     below is per period; the lifetime figure is in the profile the page has
-     already fetched, and it was the difference between "this is what they
-     earned" and "this is what we can see of what they earned". Printed as a
-     fraction so the second reading is the only one available. */
-  const accTrips = (prof?.accounts || []).reduce((a, x) => a + (+x.trips || 0), 0)
-    || (prof?.span?.trips ?? 0);
-  const perTrips = e.periods.reduce((a, r) => a + (+r.trips || 0), 0);
-  if (accTrips && perTrips) {
-    per.body.append(el('p', 'cap',
-      `These statements account for ${fmt(perTrips)} of this driver's ${fmt(accTrips)} trips on record`
-      + ` — ${pct(perTrips / accTrips * 100, 1)} of their work. The rest is not unpaid: it is work `
-      + 'whose payout statement no platform surface will serve any more. Uber answers for the current '
-      + 'payment period and returns an empty list for every older window, however wide the request, so '
-      + 'this fraction grows a week at a time from the day collection started and can never be '
-      + 'backfilled.'));
-  }
-  /* THE SENTENCE THAT ASSERTED AN AGREEMENT BETWEEN TWO COERCED ZEROS.
-     ─────────────────────────────────────────────────────────────────────────
-     It opened "AED 0 counted across 2 statements" from the reduce fixed above,
-     and then closed "None of them overlap, so Statement and Counted agree" —
-     affirmatively false as a claim of agreement, because the two agreed only
-     in the sense that both had been turned into nought. And there was no guard
-     on an empty list at all, so a driver with no statement at all read
-     "AED 0 counted across 0 statements".
-
-     Three states now, three sentences: no statement reached us; statements
-     reached us and none of them resolved onto a day in this window; statements
-     reached us and this is what they came to. */
-  /* Why two columns are missing, said in every branch rather than only in the
-     one where a total was printed. It is a fact about the REPORT, so it is as
-     true of a window with no counted figure as of one with one. */
-  const colTail = (hasAccept && hasRating) ? ''
-    : ` Acceptance and rating are ${(!hasAccept && !hasRating) ? 'both ' : ''}absent from this report — `
-      + 'the platform publishes them on a different surface, so no column is drawn for them rather '
-      + 'than a column of dashes that reads as zero.';
-  if (!e.periods.length) {
-    /* "No statement from any platform" was too wide a denial for this panel to
-       make. This table is the PAYOUT-PERIOD feed (driver_payout_day); the
-       day-level statement feed is a different table, and its own total is
-       printed a few lines below this very caption. Narrowed to the feed the
-       panel is about, so the two can both be true on one screen. */
-    per.body.append(el('p', 'cap', 'No payout-period statement from any platform covers a day of this '
-      + 'window, so there is nothing to count and no figure here — not a total of nought.'
-      + (e.statement_days
-        ? ' The day-level statement feed did reach these dates, and what it reports is stated '
-          + 'underneath: it is a different filing at a different grain, not a figure for this table.'
-        : '')
-      + colTail));
-  } else if (counted == null) {
-    /* One sentence per cause, and the cause is read off `days_used` rather than
-       asserted — see the block above `resolvedDays`. "none of them" was also
-       printed over a single statement, so the pronoun is built from the count. */
-    const them = e.periods.length === 1 ? 'it' : 'them';
-    per.body.append(el('p', 'cap',
-      `${countOf(e.periods.length, 'statement')} ${plural(e.periods.length, 'reaches', 'reach')} into `
-      + 'this window and '
-      + (resolvedDays
-        ? `the server resolved ${them} onto ${countOf(resolvedDays, 'day')} inside it, every one of `
-          + 'which carries no earnings figure at all, so nothing could be counted'
-        : `the server resolved no part of ${them} onto a day inside it, so nothing was counted`)
-      + '. That is an absent figure, not a total of nought: the Statement column beside it is '
-      + 'the platform\u2019s figure over its whole period, which is a different measurement and is '
-      + 'not the same money as this window\u2019s.' + colTail));
   } else {
-    /* THE COUNT IN THE SENTENCE IS THE COUNT THAT CONTRIBUTED.
-       ─────────────────────────────────────────────────────────────────────
-       "counted across 16 statements" was over e.periods.length while the total
-       beside it was summed over countedRows — and on a working driver measured
-       through bin/live-ui.mjs for 2026-09-01..09-16, one of those sixteen
-       carries counted null, so the sentence described a denominator its own
-       numerator had excluded. The rows that carry no figure are named as such
-       instead, which is the same treatment the components chart above gets.
+    comp.body.innerHTML = '';
+    comp.body.append(statement(parts.lines));
+    if (parts.unvalued.length) comp.body.append(el('p', 'cap', esc(`Named by Uber with no amount: ${parts.unvalued.join(', ')}.`)));
+  }
 
-       AND THE RECONCILIATION SENTENCE NOW HAS TWO BRANCHES.
-       It fired only when Counted and Platform earnings DISAGREED by more than
-       a dirham, which was its whole reason for existing when Counted was being
-       computed with `r.counted ?? r.earnings` and came out too big. With the
-       total now summed over the clamped column the two agree on that driver —
-       AED 7,432 on both — and the sentence silently vanished, leaving nothing
-       on the page to tell a reader that the two figures are the same money.
-       Agreement is worth one clause; it is the thing a reader checks for. */
-    const nulls = e.periods.length - countedRows.length;
-    const rep = k.reported_earnings == null ? null : Number(k.reported_earnings);
-    per.body.append(el('p', 'cap', `${money(counted)} counted across `
-      + `${countOf(countedRows.length, 'statement')}`
-      + (nulls
-        ? ` — the other ${countOf(nulls, 'statement')} ${plural(nulls, 'reaches', 'reach')} into `
-          + `this window and ${plural(nulls, 'carries', 'carry')} no earnings figure on any day of `
-          + 'it, so nothing of theirs could be counted'
-        : '')
-      + (displaced.length
-        ? `${nulls ? '. ' : ' — '}${fmt(displaced.length)} of them overlap another statement, and `
-          + 'only the days no other statement covers are counted. Adding the Statement column instead '
-          + 'would count those days twice.'
-        : '. None of them overlap, so Statement and Counted agree.')
-      + colTail
-      + (rep == null ? ''
-        : Math.abs(counted - rep) > 1
-          ? ` The Platform-earnings tile above reads ${money(rep)}: that is the sum of the `
-            + 'statements as published, and this is the part of them that falls inside the window — a '
-            + 'statement straddling the edge contributes only its days inside it.'
-          : ` The Platform-earnings tile above reads ${money(rep)}, which is this same money: no `
-            + 'statement here straddles the edge of the window with days outside it that carry an '
-            + 'amount, so the published sum and the part of it counted in these dates come to one '
-            + 'figure. They are one number checked two ways, not two numbers that happen to match.')));
-  }
-  /* The statement's own split, at the grain it was filed at.
-     ─────────────────────────────────────────────────────────────────────────
-     driver_statement_day is one row per driver per day with the overlapping
-     periods already resolved, and it carries the four figures a driver
-     actually asks about: what the fare came to, what was tipped, what Salik
-     cost, and how much of it they already hold in cash. The endpoint was
-     reading that table for tips alone and joining it on driver_ext_id — a
-     column this table leaves null, since its identity is the NAME. So the join
-     matched nothing, tips read as a dash for everyone, and the Cash column
-     carried a note saying no statement separates cash from net.
-
-     Stated as its own sentence rather than folded into the table above,
-     because it is a different measurement of the same money: the table is
-     per PERIOD as the platform published it, and this is per DAY as the
-     statement filed it. They are not columns of one thing. */
-  if (e.statement_days) {
-    const bits = [
-      e.fare != null ? `${money(e.fare)} net` : null,
-      e.tips ? `${money(e.tips)} in tips` : null,
-      e.statement_salik ? `${money(e.statement_salik)} of Salik` : null,
-      e.statement_cash != null ? `${money(e.statement_cash)} already taken in cash` : null,
-    ].filter(Boolean);
-    if (bits.length) {
-      per.body.append(el('p', 'cap',
-        `The day-level statements covering ${countOf(e.statement_days, 'day')} of this window `
-        + `report ${bits.join(', ')}. That is the same money as the table above, filed per day `
-        + 'rather than per payout period, so the two are two readings and not two amounts.'));
-    }
-  }
-  /* The running Uber week is left out of those figures (CAL-M1b), and said
-     to be, so a short week is not read as a quiet one. */
-  if (e.running_week?.days) {
-    per.body.append(el('p', 'cap',
-      `${dayStr(e.running_week.from)} to ${dayStr(e.running_week.to)} are not in the statement figures: `
-      + `${e.running_week.why}.`));
-  }
-  pageFoot({ colophon: [windowLabel(), 'earnings'] }, root);
+  drawPeriods(per, e, k, absent);
+  notMeasured(absHost, [F.gross, F.commission, F.tips, F.tolls].filter((f) => f.na && M.income === null).map((f) => ({ label: f.label, why: f.na })).concat(absent));
+  pageFoot({ colophon: [windowLabel(), 'income statement'] }, root);
 }
+
+/* PAYOUT REPORTS, one row a report. "Paid for the period" is the platform's own
+   total over its whole period; "In these dates" is the part of it on days
+   inside the window that no other report covers, which is the only column that
+   may be added up. A report over a period of no work reads "\u2014": the platform
+   filed a nought about work that did not happen (driver-earnings 8). */
+function drawPeriods(per, e, k, absent) {
+  const rows = e.periods || [];
+  if (!rows.length) {
+    per.panel.remove();
+    if (e.statement_days == null || !e.statement_days) absent.push({ label: 'Payout reports', why: 'no platform has sent a payout report covering a day of these dates' });
+    return;
+  }
+  per.body.innerHTML = '';
+  const idle = (r) => !Number(r.earnings) && !Number(r.trips);
+  const amount = (r, v, why) => (v == null || idle(r) ? `<span class="dash" title="${esc(idle(r) ? 'no work in this period' : why)}">\u2014</span>` : esc(money(v)));
+  const counted = rows.filter((r) => r.counted != null);
+  const h = (v) => (Number(v) ? `${fmt(v, 1)} h` : '\u2014');
+  const has = (key) => rows.some((r) => r[key] != null);
+  per.body.append(tableFrom(rows, [
+    { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
+    { label: 'Period', key: 'period_start', render: (r) => `${dayStr(r.period_start)} \u2013 ${dateStr(r.period_end)}` },
+    { label: 'Days in these dates', key: 'days_used', num: true, render: (r) => (r.days_used == null ? '\u2014' : r.days_used === r.period_days ? String(r.period_days)
+      : `<span class="tag warn" title="the other ${countOf(r.period_days - r.days_used, 'day')} fall outside these dates or in another report">${r.days_used} of ${r.period_days}</span>`) },
+    { label: 'Trips', key: 'trips', num: true, render: (r) => (r.trips == null ? '\u2014' : fmt(r.trips)) },
+    ...(rows.some((r) => Number(r.hours_online)) ? [{ label: OPS.ONLINE_HOURS, key: 'hours_online', num: true, render: (r) => h(r.hours_online) },
+      { label: OPS.HOURS_ON_TRIP, key: 'hours_on_trip', num: true, render: (r) => h(r.hours_on_trip) }] : []),
+    ...(has('acceptance_rate') ? [{ label: 'Acceptance Rate', key: 'acceptance_rate', num: true, render: (r) => (r.acceptance_rate != null ? pct(r.acceptance_rate * 100) : '\u2014') }] : []),
+    { label: 'Paid for the period', key: 'earnings', num: true, render: (r) => amount(r, r.earnings, 'the report names no amount') },
+    { label: 'In these dates', key: 'counted', num: true, render: (r) => amount(r, r.counted, 'no day of this report inside these dates carries an amount') },
+    ...(has('cash_earnings') ? [{ label: 'Cash already taken', key: 'cash_earnings', num: true, render: (r) => amount(r, r.cash_earnings, 'the report does not split out the cash') }] : []),
+    ...(has('rating') ? [{ label: 'Rating', key: 'rating', num: true, render: (r) => (r.rating ? Number(r.rating).toFixed(2) : '\u2014') }] : []),
+  ], { sortable: true, sortId: 'periods', cards: true, cardLead: 'period_start', defaultSort: { key: 'period_start', dir: 'desc' },
+    foot: rows.length > 1 ? { platform: 'Total', trips: fmt(rows.reduce((a, r) => a + (+r.trips || 0), 0)),
+      earnings: '', counted: counted.length ? `<b>${esc(money(counted.reduce((a, r) => a + Number(r.counted), 0)))}</b>` : '\u2014', _s: '' } : null }));
+  per.body.append(el('p', 'cap', 'Reports can overlap, so only \u201cIn these dates\u201d is added up. It is what the platform paid after its commission, not the Net Revenue above.'));
+  if (e.running_week?.days) {
+    per.body.append(el('p', 'cap', esc(`${dayStr(e.running_week.from)} to ${dayStr(e.running_week.to)} are not in Uber\u2019s reports yet: ${e.running_week.why}.`)));
+  }
+}
+
 
 /* ── tab: quality ────────────────────────────────────────────────────────── */
 async function tabQuality(root, id) {
@@ -2988,7 +2021,7 @@ async function tabQuality(root, id) {
      glyph and sign, and the rate per 100 km its gap to the fleet median as a
      delta where LOWER is better; the non-completed bars in the colour of the
      channel each one names; cancellations by day in ink. */
-  const AKB = glanceBand(root, windowLabel());
+  const AKB = glanceBand(root, whenOf(prof));
   const kpiHost = el('div'); (AKB.tilesHost).append(kpiHost); loading(kpiHost);
   const g = el('div', 'grid g2'); root.append(g);
   const cx = panel('Non-completed trips', 'Who cancelled, and how often'); g.append(cx.panel);
@@ -3822,83 +2855,28 @@ const segPlace = (place, lat, lng) => {
    windowLabel() rather than dated. A true smaller fact beats a fabricated
    larger one. */
 const EMPTY_WINDOW_TAIL = {
-  earnings: 'No money reached them for these dates either, and the tiles below say which figures '
-    + 'were never measured and which were reported as nought.',
-  activity: 'The day-by-day table below still lists every date any feed reached, with nothing on them.',
-  territory: 'There is nowhere to plot them.',
-  quality: 'There is no trip to have completed or cancelled.',
-  trips: 'There are no rows.',
-  /* No tail. Every other entry here explains what the ABSENCE OF WORK means
-     for that tab, and on Money it means nothing at all: the ledger is not
-     built from trips, so a window with no trips in it says nothing about what
-     this driver owes. A sentence would have to invent a connection that is not
-     there. */
+  earnings: 'The money that reached them for these dates, if any, is below.',
+  money: 'The balances below are as of today and stand whatever dates are chosen.',
+  record: 'This tab reads whole weeks and months, not the dates chosen.',
 };
 
 export function emptyWindowNote(prof, tab) {
   const span = prof?.span;
-  /* `trips` absent is not `trips` zero. A payload that never carried the count
-     is a thing we do not know, and this banner asserts something about the
-     window; it says nothing where it was told nothing. */
+  /* Only a MEASURED nought. A profile with no span at all is a different
+     fault, and saying "no trip" about it would be a guess. */
   if (!span || span.trips == null || +span.trips > 0) return null;
-  const { evTrips, lastEver, accounts, accountsWithTrips } = personRecord(prof);
+  const { evTrips, lastEver, accounts } = personRecord(prof);
   const win = windowLabel();
   const tail = EMPTY_WINDOW_TAIL[tab] ? ` ${EMPTY_WINDOW_TAIL[tab]}` : '';
-
-  /* CASE 2 — nothing on record, ever. Both tests, because they fail
-     independently: an account row can carry trips 0 with a last_trip, and a
-     channel that has never filed a trip has neither. */
+  /* Never worked anywhere is a different fact from quiet in this window, and
+     the reader's next step differs: widen the dates, or look at the accounts. */
   if (!evTrips && !lastEver) {
-    return `No channel has ever reported a trip for this driver — not in ${win}, and not in any `
-      + `window before it. They hold ${countOf(accounts, 'platform account')} and `
-      + `${accountsWithTrips ? 'none of them has' : 'not one of them has'} taken a booking we hold, `
-      + 'so the panels below are empty because there is no work on record at all, which is not the '
-      + `same as a period they happened not to work.${tail}`;
+    return `No platform has ever reported a booking for this driver, in these dates or before. They hold ${countOf(accounts, 'platform account')}.${tail}`;
   }
-
-  /* CASE 1 — a record, and none of it in this window. */
   const t = lastEver ? Date.parse(lastEver) : NaN;
   const ago = Number.isFinite(t) ? Math.floor((Date.now() - t) / 864e5) : null;
-  const when = lastEver
-    ? `Their last was on ${dateStr(lastEver)}`
-      + (ago != null && ago > 0 ? `, ${countOf(ago, 'day')} ago` : '')
-    : 'No trip on their record carries a date';
-  const record = evTrips
-    ? `, and ${countOf(evTrips, 'trip')} ${plural(evTrips, 'sits', 'sit')} on their record`
-    : '';
-  /* THE CLOSING CLAUSE IS NOT TRUE ON EVERY TAB.
-     ─────────────────────────────────────────────────────────────────────────
-     "Every figure below is measured over those dates, so what is missing here
-     is the work, not the record of it" is the right sentence on seven tabs and
-     wrong on one. The Record tab is not windowed at all — it reads whole weeks
-     and months from /api/performance/driver — and for this very driver that
-     endpoint answers 404, so the banner asserted the record was intact
-     directly above a warn strip saying the record could not be read. Two
-     sentences contradicting each other in adjacent paragraphs is worse than
-     either of them alone. */
-  /* AND IT IS WRONG ON MONEY FOR A DIFFERENT REASON AGAIN. A balance is a
-     POSITION, not a measurement over a span: what this driver owes today is
-     what they owe today whether or not they drove in the window on the
-     toolbar. Saying "every figure below is measured over those dates" above a
-     tab carrying a cash position and an advance balance would tell a reader
-     the figures are windowed when they are not — and the reader who believes
-     it concludes the driver owes nothing because they did not work in
-     September. */
-  const closing = tab === 'record'
-    ? 'Nothing below is measured over those dates: a record is read over whole weeks and months of '
-      + 'this person’s work, so what this tab shows is governed by what has been built for them '
-      + 'and not by the window on the toolbar.'
-    : tab === 'money'
-      ? 'Where their money is, the statement, cash day by day, the windowed panel and the register of entries below are measured over those dates; '
-        + 'the tiles under "Where they stand" are not. What somebody owes is '
-        + 'a POSITION and not a figure over a span — an advance taken in June is still '
-        + 'outstanding in a window they did not work, and a balance that went quiet is not a '
-        + 'balance that went away — so the figures under "Where they stand" stand as they are '
-        + 'now, whatever window is chosen, while what a driver earned and the cash that moved '
-        + 'are flows and belong to the dates that name them.'
-    : 'Every figure below is measured over those dates, so what is missing here is the work, not '
-      + 'the record of it.';
-  return `No trip of this driver's falls in ${win}. ${when}${record}. ${closing}${tail}`;
+  const when = lastEver ? `The last was on ${dateStr(lastEver)}${ago != null && ago > 0 ? `, ${countOf(ago, 'day')} ago` : ''}` : 'No booking on record carries a date';
+  return `No booking of this driver falls in ${win}. ${when}${evTrips ? `, of ${countOf(evTrips, 'booking')} on record` : ''}. Choose wider dates to see the work.${tail}`;
 }
 
 const TABS = { overview: tabOverview, activity: tabActivity, territory: tabTerritory,
@@ -3985,7 +2963,9 @@ export async function renderDriver(root, addr, tab = 'overview') {
     const card = head.lastElementChild;
     const put = (html) => { if (alive(gen) && card?.isConnected) card.after(el('p', 'cap dcat-badge', html)); };
     qAll(`/api/driver-category/${encodeURIComponent(prof.person_id)}/history`)
-      .then((h) => put(`Category ${catBadge(h.current || {}, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a href="${href('driver-category')}">every driver\u2019s category</a>`))
+      .then((h) => put(h.current?.category
+        ? `Category ${catBadge(h.current, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a class="lnk" href="${href('driver-category')}">every driver\u2019s category</a>`
+        : `Category: not set. <a class="lnk" href="${href('driver-category')}">Set it on Driver category</a>`))
       .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
   }
   /* A PERSON WITH NO LIVE PLATFORM ACCOUNT stops here, and the card has
@@ -4022,10 +3002,9 @@ export async function renderDriver(root, addr, tab = 'overview') {
      changes how everything below is read. */
   const accs = (prof.accounts || []).filter((a) => a.platform);
   if (accs.length > 1) {
-    const each = accs.map((a) => `${sourceLabel(a.platform)} ${fmt(a.trips)} trip${a.trips === 1 ? '' : 's'}`
+    const each = accs.map((a) => `${sourceLabel(a.platform)} ${countOf(+a.trips || 0, 'booking')}`
       + (a.first_trip ? ` since ${dateStr(a.first_trip)}` : '')).join(' · ');
-    head.append(el('p', 'cap', `This person drives on ${fmt(accs.length)} platform accounts — ${each}. `
-      + 'Everything below is the combined picture.'));
+    head.append(el('p', 'cap', `${fmt(accs.length)} platform accounts: ${each}. Every figure below is all of them together.`));
   }
 
   /* `day` carries its date in the query string rather than in the path,

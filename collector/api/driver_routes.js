@@ -1510,6 +1510,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       person_name: person?.name ?? null,
       person_accounts: personAccounts,
       person_absent_reason: personAbsent,
+      /* The days this answer is over, so the page can print them beside
+         "This month": the client never works out a calendar period. */
+      window: { from: String(p[0]).slice(0, 10), to: String(p[1]).slice(0, 10) },
       span, compliance, standing, vehicles, accounts,
       /* Named, so the page captions the gap instead of implying the provider
          sent nothing. Empty for an administrator. */
@@ -3236,15 +3239,17 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                  one id, one person, whichever spelling the feed used. */
               max(driver_name) AS driver_name,
               count(*)::int trips,
-              count(DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date)::int days,
-              /* has_fare (SIB1): "Revenue booked" ranks what was charged,
+              /* Counts, and the days themselves, never this account's rate or
+                 its number of days: the fold below adds accounts into people,
+                 and a rate or a count of days does not add. See there. */
+              array_agg(DISTINCT to_char(requested_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')) AS day_list,
+              /* has_fare (SIB1): the revenue ranked is what was charged,
                  and a complimentary ride charged nobody. */
-              sum(distance_km) km, sum(price) FILTER (WHERE has_fare) revenue,
-              avg(distance_km) FILTER (WHERE has_distance) avg_km,
-              100.0*count(*) FILTER (WHERE outcome='completed')
-                   /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) completion,
-              100.0*count(*) FILTER (WHERE outcome='not_completed')
-                   /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) cancel
+              sum(distance_km) FILTER (WHERE has_distance) km, count(*) FILTER (WHERE has_distance)::int km_n,
+              sum(price) FILTER (WHERE has_fare) revenue,
+              count(*) FILTER (WHERE outcome='completed')::int completed,
+              count(*) FILTER (WHERE outcome='not_completed')::int not_completed,
+              count(*) FILTER (WHERE outcome IS NOT NULL)::int outcome_n
        FROM trip_norm
        -- The SAME window rule as TW above, and it has to be: this ranks the
        -- driver against the cohort, and a cohort measured over a window four
@@ -3255,6 +3260,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
          -- anyone else instead of being quietly left out of the cohort they
          -- are being ranked against
          AND (coalesce(btrim(driver_ext_id), '') <> '' OR coalesce(btrim(driver_name), '') <> '')
+         AND is_booking
        /* No HAVING. The five-trip floor is applied to the FOLDED population
           below, because the floor is a statement about a person and this
           GROUP BY is keyed on an account. See the block above the route. */
@@ -3281,21 +3287,30 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        way every other headcount in this product counts them. An account nobody
        named keys on itself, which keeps it visible rather than merging every
        unnamed account into one ghost. */
+    /* THE SAME FIGURE AS THE REST OF THE PAGE (Stage 5, driver-overview 8).
+       A person with two accounts got the DAYS of whichever account worked
+       more, and a completion rate averaged over the accounts by their
+       bookings, with an account whose platform reports no outcome counted as
+       0% complete. So "Days worked" here could read 20 beside 25 in At a
+       glance, and a driver with Uber at 95% and an account that reports
+       nothing ranked at half that. Days are now the days, together, and a rate
+       is counts over counts: what /api/driver/kpis does for the same person.
+       Held by test/driver_tabs_agree.test.mjs. */
     const folded = new Map();
     for (const r of peers) {
       const k = mineIds.has(r.driver_ext_id)
         ? '__me__' : (personOf(r.driver_ext_id, r.driver_name) || r.driver_ext_id);
-      const c = folded.get(k) || { trips: 0, km: 0, revenue: 0, days: 0, _cw: 0, avg_km: 0, completion: 0, cancel: 0 };
-      c.trips += r.trips; c.km += +r.km || 0; c.revenue += +r.revenue || 0;
-      c.days = Math.max(c.days, r.days);
-      c._cw += r.trips;
-      c.avg_km += (+r.avg_km || 0) * r.trips;
-      c.completion += (+r.completion || 0) * r.trips;
-      c.cancel += (+r.cancel || 0) * r.trips;
+      const c = folded.get(k) || { trips: 0, km: 0, km_n: 0, revenue: 0, dayset: new Set(), done: 0, off: 0, out: 0 };
+      c.trips += r.trips; c.km += +r.km || 0; c.km_n += r.km_n; c.revenue += +r.revenue || 0;
+      for (const x of r.day_list || []) c.dayset.add(x);
+      c.done += r.completed; c.off += r.not_completed; c.out += r.outcome_n;
       folded.set(k, c);
     }
     for (const c of folded.values()) {
-      if (c._cw) { c.avg_km /= c._cw; c.completion /= c._cw; c.cancel /= c._cw; }
+      c.days = c.dayset.size;
+      c.avg_km = c.km_n ? c.km / c.km_n : 0;
+      c.completion = c.out ? (100 * c.done) / c.out : 0;
+      c.cancel = c.out ? (100 * c.off) / c.out : 0;
       c.trips_per_day = c.days ? c.trips / c.days : 0;
     }
     /* THE FLOOR, here, on the person — see the block above the route for the
@@ -3392,7 +3407,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         { key: 'days', label: 'Days worked', ...pct('days') },
         { key: 'completion', label: 'Completion rate', ...pct('completion') },
         { key: 'cancel', label: 'Cancellation rate', ...pct('cancel', false) },
-        { key: 'revenue', label: 'Revenue booked', ...pct('revenue') },
+        { key: 'revenue', label: 'Gross Revenue', ...pct('revenue') },
       ].filter((m) => m.value || m.median),
     });
   }));

@@ -43,6 +43,7 @@ export const T = Object.freeze({
   INCOME_STATEMENT: 'Income Statement',
   // ── where the money is ────────────────────────────────────────────────
   CASH_DRIVERS: 'Cash held by Drivers',
+  CASH_DRIVER: 'Cash held by driver',
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
   AR_HOTELS: 'Accounts Receivable: Hotels & Corporate',
@@ -95,6 +96,7 @@ export const DEF = Object.freeze({
   [T.OPERATING_PROFIT]: 'Gross Profit less Operating Costs. Shown once every line is in and the month is closed.',
   [T.OPERATING_MARGIN]: 'Operating Profit as a share of Net Revenue and Recovered trips.',
   [T.CASH_DRIVERS]: 'Cash fares drivers took, less what they handed in and what was paid by card.',
+  [T.CASH_DRIVER]: 'Cash fares and cash advances of one driver, less what he paid by card and handed in. At most, until a hand-in is recorded.',
   [T.CASH_OFFICE]: 'Cash handed in to the office or taken by a supervisor, not banked yet.',
   [T.AR_PLATFORMS]: 'Earned on Uber, Bolt and Yango and not paid out yet.',
   [T.AR_HOTELS]: 'Rides charged to a hotel, a company or a staff salary and not paid yet.',

@@ -1768,7 +1768,7 @@ a.kpi:hover .kpi-who,a.kpi:focus-visible .kpi-who{opacity:1;transform:translateX
    (FIX-STATUS CXA) a day reads "12 +3✕", and at 32px that wrapped onto a
    second line, so a day with a cancellation drew taller than a day without —
    seen on production on the operator's driver, 2026-11-16. */
-.shift{display:grid;grid-template-columns:62px 1fr 96px 48px 60px 80px 56px;align-items:center;gap:11px;font-size:var(--t5)}
+.shift{display:grid;grid-template-columns:62px 1fr 96px 62px 56px 56px 60px minmax(120px,190px);align-items:center;gap:11px;font-size:var(--t5)}
 .sh-d{color:var(--grey);font-family:"IBM Plex Mono",monospace;font-size:var(--t4);white-space:nowrap}
 .sh-track{position:relative;height:13px;background:var(--surface-2);border-radius:4px}
 /* THREE STATES, THREE COLOURS.
@@ -2630,12 +2630,15 @@ button.domb-key:focus-visible{outline:2px solid var(--accent);outline-offset:1px
 .whr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:var(--t2);color:var(--grey-strong)}
 
 /* Where each car spent the night (OVN, 2026-11-16; api/public/overnight.js).
-   The Activity row's overnight line spans the track and the figures, ONE
-   line in every row (ellipsis, the whole sentence in its title) — so a day
-   with a long reason is not drawn taller than a day without
+   A column of the Activity row on a desktop, a line under the track on a
+   phone. ONE line in every row (ellipsis, the whole sentence in its title),
+   so a day with a long reason is not drawn taller than a day without
    (test/activity_cancellations.test.mjs holds the rows uniform). */
-.sh-n{grid-column:2 / -1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  font-size:var(--t3);line-height:1.35;color:var(--grey-strong);margin-top:-6px}
+.sh-n{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:var(--t3);line-height:1.35;color:var(--grey-strong)}
+@media(max-width:1000px){.shift>.sh-n{grid-column:2 / -1;margin-top:-6px}.sh-head>.sh-n{display:none}
+  .shift{grid-template-columns:62px 1fr 96px 62px 56px 56px 60px}}
+@media(max-width:760px){.shift{grid-template-columns:54px 1fr 42px 56px 52px}}
 .sh-n.ent-off{color:var(--grey)}
 .ovn-nav{flex-wrap:wrap;gap:8px;align-items:center}
 .ovn-nav .ovn-when{flex:1 1 220px;min-width:0}

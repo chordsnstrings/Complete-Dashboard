@@ -1046,14 +1046,23 @@ const NOT_PLACED = 'The person register has not placed this account on anybody y
   + 'address. Everything below is this account and whatever the name fold already '
   + 'joins to it, which is what this page has always shown.';
 
+/* One answer per driver for the life of the server: kpis, the days and the
+   standing are read by eight tabs, and a fresh throw of the dice per request
+   showed 258 trips on one tab and 254 on the next. */
+const dailyMade = new Map();
 const dailyFor = (id) => {
   const seed = idIndex(id);
+  if (!dailyMade.has(seed)) dailyMade.set(seed, makeDaily(seed));
+  return dailyMade.get(seed);
+};
+const makeDaily = (seed) => {
   const out = [];
   for (let b = DAYS; b >= 0; b--) {
     if ((b + seed) % 7 === 0) continue;                 // a rest day
     const trips = 6 + Math.round(rnd(0, 9));
     const first = 6.5 + (seed % 3) + rnd(-0.6, 0.9);
     const km = trips * rnd(7, 16);
+    const online = +rnd(8, 12).toFixed(2), onTrip = +rnd(4, 8).toFixed(2);
     out.push({
       day: dayISO(b), trips, completed: trips - (b % 5 === 0 ? 1 : 0),
       cancelled: b % 5 === 0 ? 1 : 0,
@@ -1065,15 +1074,15 @@ const dailyFor = (id) => {
       last_trip_at: `${dayISO(b)}T18:00:00Z`,
       first_hour: +first.toFixed(2), last_hour: +(first + rnd(8, 12)).toFixed(2),
       span_h: +rnd(8, 12).toFixed(2), plates: plates[seed % plates.length],
-      platforms: 'uber', hours_online: +rnd(8, 12).toFixed(2),
+      platforms: 'uber', hours_online: online,
       /* The basis, because the endpoint reports one per day: the platform's own
          daily figure where a channel files one, and the availability feed's
          ONLINE spans where it does not. On this fleet it is availability for
          every day, so the fixture makes that the common case and keeps one
          platform day so a page cannot assume a single basis. */
       hours_online_basis: b % 11 === 0 ? 'platform' : 'availability',
-      hours_on_job: +rnd(4, 8).toFixed(2),
-      hours_idle_online: +rnd(1, 4).toFixed(2),
+      hours_on_job: onTrip,
+      hours_idle_online: +(online - onTrip).toFixed(2),
       platform_earnings: b % 11 === 0 ? +rnd(250, 620).toFixed(2) : null,
       /* What the day was worth from whichever feed measured it, and what that
          feed was. Fares are null on an Uber day — the export carries no fare
@@ -1466,8 +1475,9 @@ app.get('/api/driver/profile', (req, r) => {
     identity_held: null,
     identity_withheld_reason: null,
     platforms: i % 3 === 0 ? ['uber', 'yango'] : ['uber'],
-    span: { first_trip: dayISO(DAYS), last_trip: new Date().toISOString(), trips: 420 - i * 37,
-      days_worked: 26 - i, vehicles: 2, fleet_id: i % 3 ? 'ecosine' : 'egari' },
+    window: { from: dayISO(DAYS), to: dayISO(0) },
+    span: { first_trip: dayISO(DAYS), last_trip: new Date().toISOString(), trips: dailyFor(ext).reduce((a, x) => a + x.trips, 0),
+      days_worked: dailyFor(ext).length, vehicles: 2, fleet_id: i % 3 ? 'ecosine' : 'egari' },
     compliance: [{ platform: 'hotel', driver_ext_id: ext, full_name: drivers[i],
       phone: '+9715012345' + i, emirates_id: '784-1990-000000' + i, licence_no: 'AE18025' + i,
       /* From the Uber supplier portal. There is no postal address on that
@@ -1538,12 +1548,13 @@ app.get('/api/driver/kpis', (req, r) => {
     // avg() skips NULLs on the real endpoint, so avg_km has its own denominator.
     avg_km: 11.4,
     revenue: Math.round(d.reduce((a, x) => a + x.revenue, 0)), avg_fare: 34.2,
-    completion_pct: 96.4 - i * 0.4, cancel_pct: 3.1 + i * 0.3, avg_minutes: 17.4,
+    completion_pct: +(100 * d.reduce((a, x) => a + x.completed, 0) / trips).toFixed(1),
+    cancel_pct: +(100 * d.reduce((a, x) => a + x.cancelled, 0) / trips).toFixed(1), avg_minutes: 17.4,
     /* The numerators beside the rates, and the denominators the money and
        distance figures are actually over. A rate with only its base under it is
        a figure the reader has to take on trust. */
-    outcome_n: trips, completed: Math.round(trips * (96.4 - i * 0.4) / 100),
-    not_completed: trips - Math.round(trips * (96.4 - i * 0.4) / 100),
+    outcome_n: trips, completed: d.reduce((a, x) => a + x.completed, 0),
+    not_completed: d.reduce((a, x) => a + x.cancelled, 0),
     bookings: trips, priced_trips: Math.round(trips * 0.4),
     trips_with_distance: trips,
     // The distance of the PRICED trips, which is the only denominator revenue
@@ -1714,7 +1725,8 @@ app.get('/api/driver/kpis', (req, r) => {
     dark_bookings: 0, dark_pct: 0, no_fare_bookings: 0,
     undercovered_bookings: 0, undercovered_pct: 0,
     undercovered_payouts: null, undercovered_platforms: [],
-    trips_per_day: +(trips / d.length).toFixed(1), utilisation_pct: 58.2 - i * 2.4,
+    trips_per_day: +(trips / d.length).toFixed(1),
+    utilisation_pct: +(100 * d.reduce((a, x) => a + x.hours_on_job, 0) / d.reduce((a, x) => a + x.hours_online, 0)).toFixed(1),
   });
 });
 
@@ -1794,17 +1806,19 @@ app.get('/api/driver/standing', (req, r) => {
      other row is deliberately not, so a browser test cannot pass by only ever
      rendering one branch. */
   const N = 56;
+  const d = dailyFor(req.query.id), sum = (f) => d.reduce((a, x) => a + f(x), 0);
+  const n = sum((x) => x.trips);
   const mk = (key, label, value, percentile, median, tied = 1) =>
     ({ key, label, value, percentile, median, tied, population: N });
-  r.json({ n_peers: N, peer_floor: 5, trips_in_window: 268 - i * 20, metrics: [
-    mk('trips', 'Bookings', 268 - i * 20, Math.max(4, 96 - i * 12), 141),
-    mk('trips_per_day', 'Bookings a working day', 10.3 - i * .6, Math.max(6, 88 - i * 11), 7.2),
-    mk('km', 'Distance driven', 3410 - i * 240, Math.max(5, 84 - i * 10), 1980),
+  r.json({ n_peers: N, peer_floor: 5, trips_in_window: n, metrics: [
+    mk('trips', 'Bookings', n, Math.max(4, 96 - i * 12), 141),
+    mk('trips_per_day', 'Bookings a working day', +(n / d.length).toFixed(1), Math.max(6, 88 - i * 11), 7.2),
+    mk('km', 'Distance driven', Math.round(sum((x) => x.km)), Math.max(5, 84 - i * 10), 1980),
     mk('avg_km', 'Average trip length', 11.4, 46, 12.1),
-    mk('days', 'Days worked', 26 - i, Math.max(8, 92 - i * 9), 19, i % 2 ? 46 : 1),
-    mk('completion', 'Completion rate', 96.4 - i * .4, Math.max(10, 78 - i * 8), 94.1),
-    mk('cancel', 'Cancellation rate', 3.1 + i * .3, Math.max(12, 72 - i * 9), 5.4),
-    mk('revenue', 'Revenue booked', 9120 - i * 700, Math.max(6, 90 - i * 11), 5400),
+    mk('days', 'Days worked', d.length, Math.max(8, 92 - i * 9), 19, i % 2 ? 46 : 1),
+    mk('completion', 'Completion rate', +(100 * sum((x) => x.completed) / n).toFixed(1), Math.max(10, 78 - i * 8), 94.1),
+    mk('cancel', 'Cancellation rate', +(100 * sum((x) => x.cancelled) / n).toFixed(1), Math.max(12, 72 - i * 9), 5.4),
+    mk('revenue', 'Gross Revenue', Math.round(sum((x) => x.revenue)), Math.max(6, 90 - i * 11), 5400),
   ] });
 });
 
