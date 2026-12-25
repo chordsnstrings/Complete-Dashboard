@@ -885,7 +885,8 @@ export const custodyText = (r, { max = 1 } = {}) => {
   const refs = r?.driver_refs || (r?.drivers
     ? String(r.drivers).split(',').map((x) => ({ name: x.trim() })) : []);
   const names = refs.map((d) => d && d.name).filter(Boolean);
-  if (!names.length) return 'custodian unknown';
+  /* Never "no driver": the car moved, so somebody drove it. */
+  if (!names.length) return 'driver not known';
   /* A handover day names two people and a phone row has space for one. The
      count is kept rather than dropped, because "+1" is the difference between
      one person to ring and a question about which of two. */

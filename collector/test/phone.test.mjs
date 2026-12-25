@@ -261,10 +261,10 @@ check('activate retires every cache that is not this version',
   check('…and asked for both, it gives both',
     custodyText({ driver_refs: [{ name: 'A One' }, { name: 'B Two' }] }, { max: 2 })
       === 'A One, B Two');
-  check('a row with no custodian says the custodian is unknown, not that '
+  check('a row with no driver on record says the driver is not known, not that '
     + 'nobody drove it',
-    custodyText({ drivers: null, driver_refs: null }) === 'custodian unknown'
-    && custodyText({}) === 'custodian unknown');
+    custodyText({ drivers: null, driver_refs: null }) === 'driver not known'
+    && custodyText({}) === 'driver not known');
   check('the comma-joined string alone is enough, without the ref pairs',
     custodyText({ drivers: 'Solo Name Only' }) === 'Solo Name Only',
     'older rows and the same-day table hand over drivers without driver_refs');
@@ -273,7 +273,7 @@ check('activate retires every cache that is not this version',
      explains the bug by naming it — the same way the shell-file lint above
      read an apostrophe in its own prose as a path. */
   const seg = screensSrc
-    .slice(screensSrc.indexOf("deck.append(el('p', 'm-sec', 'Every one of them'))"))
+    .slice(screensSrc.indexOf("deck.append(el('p', 'm-sec', 'The latest unauthorized trips'))"))
     .replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('the phone list reads the fields the endpoint returns',
     /custodyText\(r\)/.test(seg.slice(0, 600)) && !/driver_name/.test(seg.slice(0, 600)),

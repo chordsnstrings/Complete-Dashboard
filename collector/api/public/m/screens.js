@@ -1332,7 +1332,7 @@ async function unauthorized(deck, ctx) {
          returned, so every row said "no driver" including the ones naming two
          people. See its definition in ../ui.js for what the words mean. */
       /* With its provider: a ride two providers saw is two rows here. */
-      sub: `${r.driver_refs?.length || r.drivers ? custodyText(r) : 'no driver on record'}${r.started_at ? ` · ${dayStr(r.started_at)}` : ''} · ${seenBy(r).text}`,
+      sub: `${custodyText(r)}${r.started_at ? ` · ${dayStr(r.started_at)}` : ''} · ${seenBy(r).text}`,
       value: r.distance_km != null ? `${n(r.distance_km)}` : '',
       note: r.distance_km != null ? 'km' : '',
       to: href('vehicle', r.plate),
