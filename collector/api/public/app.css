@@ -3864,3 +3864,25 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
    link inside the table and not as a form button. */
 .fd-ph { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
 .fd-at { font-variant-numeric: tabular-nums; }
+
+/* ── pay by driver (pay_ui.js and the pages that use it) ─────────────────── */
+.pay-month{max-width:320px;margin:4px 0 0}
+/* Where his base can end: a thin line for the month so far, a taller block for
+   where it is likely to end, a stroke where a higher share starts. Told apart
+   by height as well as by shade. */
+.pay-range{margin:0 0 14px;max-width:720px}
+.pay-range svg{display:block;width:100%;height:44px;overflow:visible}
+.pr-all{fill:var(--rule)}
+.pr-far{fill:var(--grey-strong)}
+.pr-may{fill:var(--accent)}
+.pr-mark{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.pr-words{position:relative;height:38px;margin-top:4px;font-size:var(--t4);color:var(--grey-strong)}
+.pr-words span{position:absolute;top:2px;white-space:nowrap;padding-left:0;transform:translateX(-2px)}
+.pr-words span.end{transform:translateX(calc(-100% + 2px))}
+:root[data-skin="arkiv"] .pay-range .lg-s{border:0;height:6px}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-far{background:var(--grey-strong)}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-may{background:var(--accent);height:12px}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-mark{background:var(--ink);width:2px;height:14px}
+.pay-tick{display:inline-flex;min-width:44px;min-height:32px;align-items:center;cursor:pointer}
+.pay-tick input{width:20px;height:20px;accent-color:var(--accent)}
+@media (max-width:760px){.pay-tick{min-height:44px;justify-content:flex-end}.pay-month{max-width:none}}

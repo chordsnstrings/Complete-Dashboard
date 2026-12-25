@@ -60,11 +60,11 @@ export const TABS = [
          phone shows the fallback under NO tab marked — which reads as having
          navigated out of the product rather than into a page that is simply
          wide. */
-      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'opening', 'import-sheet', 'policy'] },
+      'charging', 'advances', 'advance', 'hotel-payment', 'salary', 'monthly-totals', 'salik-statement', 'record-cost', 'recovered-trip', 'missing', 'driver-pay', 'pay-run', 'salik', 'fine', 'profit-driver', 'opening', 'import-sheet', 'policy'] },
   /* 'online-time' is a People page and has a phone screen of its own — the
      one screen here whose rows dial rather than drill, because chasing a
      driver who has not come online is done from the phone in your hand. */
-  { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance'] },
+  { id: 'people', route: 'people', label: 'People', ic: '◧', owns: ['people', 'drivers', 'driver', 'online-time', 'performance', 'pay-rules', 'leave'] },
   { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤',
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
     owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'car-health'] },
@@ -165,6 +165,13 @@ export function titleFor(view, param) {
     opening: ['Opening cash balances', 'What each driver was holding when counted'],
     'monthly-totals': ['Payroll and Salik totals', 'The two figures Gross Profit waits for'],
     'salik-statement': ['Salik statement', 'Load it as a file'],
+    'driver-pay': ['Driver pay', 'This month so far, and where it may end'],
+    'pay-run': ['Pay run', 'A finished month, approved and paid'],
+    'pay-rules': ['Pay rules', 'How pay is worked out'],
+    leave: ['Leave', 'Who is away, and when'],
+    salik: ['Salik', 'Tolls: paid, refunded, owed'],
+    fine: ['Fine', 'Who had the car, and who pays'],
+    'profit-driver': ['Profit per driver', 'What each one brought in, less his costs'],
     'record-cost': ['Cost or supplier bill', 'What we spent, with its proof'],
     missing: ['What is missing', 'And closing the month'],
     'import-sheet': ['Import a sheet', 'Balances from a spreadsheet'],
@@ -1559,6 +1566,10 @@ async function more(deck) {
     /* A bill is photographed with the phone in the hand, and What is missing
        links to the other Record pages (Stage 3, 2026-12-25). */
     row({ title: 'Cost or supplier bill', sub: 'record what we spent, with its picture', value: '›', to: href('record-cost') }),
+    row({ title: 'Fine', sub: 'who had the car, and who pays', value: '›', to: href('fine') }),
+    row({ title: 'Driver pay', sub: 'this month so far', value: '›', to: href('driver-pay') }),
+    row({ title: 'Salik', sub: 'tolls paid, refunded and owed', value: '›', to: href('salik') }),
+    row({ title: 'Leave', sub: 'who is away, and when', value: '›', to: href('leave') }),
     row({ title: 'What is missing', sub: 'what has not arrived this month', value: '›', to: href('missing') }),
     row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
@@ -3240,6 +3251,14 @@ const garagePage = ownPage(async () => (await import('../garage.js')).renderGara
 const recordCost = ownPage(async () => (await import('../recordcost.js')).renderRecordCost);
 const monthlyTotals = ownPage(async () => (await import('../monthlytotals.js')).renderMonthlyTotals);
 const salikStatement = ownPage(async () => (await import('../salikstatement.js')).renderSalikStatement);
+/* Pay, Salik per driver, fines and leave (Stage 5), the same way. */
+const driverPay = ownPage(async () => (await import('../driverpay.js')).renderDriverPay);
+const payRun = ownPage(async () => (await import('../payrun.js')).renderPayRun);
+const payRules = ownPage(async () => (await import('../payrules.js')).renderPayRules);
+const leavePage = ownPage(async () => (await import('../leave.js')).renderLeave);
+const salikPage = ownPage(async () => (await import('../salik.js')).renderSalik);
+const finePage = ownPage(async () => (await import('../fine.js')).renderFine);
+const profitDriver = ownPage(async () => (await import('../profitdriver.js')).renderProfitDriver);
 const missingPage = ownPage(async () => (await import('../missing.js')).renderMissing);
 /* An unauthorized trip as a case, the money for it and the month's result
    (docs/COMPANY-SYSTEM-PLAN.md 5A): a supervisor decides at the car. */
@@ -3262,6 +3281,7 @@ export const SCREENS = {
   garage: garagePage,
   'car-health': teslaHealth,
   'record-cost': recordCost, 'monthly-totals': monthlyTotals, 'salik-statement': salikStatement, missing: missingPage,
+  'driver-pay': driverPay, 'pay-run': payRun, 'pay-rules': payRules, leave: leavePage, salik: salikPage, fine: finePage, 'profit-driver': profitDriver,
   'to-review': toReview,
   'money-recovered': moneyRecovered,
   'recovered-trip': recoveredTrip,

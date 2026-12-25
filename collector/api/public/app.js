@@ -123,6 +123,11 @@ const VIEWS = [
   { id: 'revenue', label: 'Revenue by platform', ic: '◇', sec: 'Finance', grp: 'Statements', sub: 'What each platform reports about money, and which ones report nothing' },
   { id: 'unit', label: 'Revenue per car and driver', ic: '◆', sec: 'Finance', grp: 'Statements', sub: 'What each car and driver earned per day, per km and per trip, including zero earners' },
   { id: 'charging', label: 'Charging', ic: '⚡', sec: 'Finance', grp: 'Statements', sub: 'What charging costs, by wallet, by car and by day, from PowerDrive' },
+  /* Stage 5 (docs/MASTER-PLAN.md): pay by driver, behind one server switch. */
+  { id: 'driver-pay', label: 'Driver pay', ic: '◐', sec: 'Finance', grp: 'Statements', sub: 'What this month has earned every driver so far, and where it is likely to end' },
+  { id: 'pay-run', label: 'Pay run', ic: '◑', sec: 'Finance', grp: 'Statements', sub: 'A finished month’s pay: worked out by the app, approved by a second person, compared with what was paid' },
+  { id: 'salik', label: 'Salik', ic: '⊘', sec: 'Finance', grp: 'Statements', sub: 'What the tolls cost, what the platforms refunded, what drivers owe and what the company bears' },
+  { id: 'profit-driver', label: 'Profit per driver', ic: '◭', sec: 'Finance', grp: 'Statements', sub: 'What each driver brought in, less his charging, his pay and the Salik the company bore' },
   { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now' },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled' },
   { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe' },
@@ -181,6 +186,7 @@ const VIEWS = [
   { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for' },
   { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total' },
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof' },
+  { id: 'fine', label: 'Fine', ic: '⚑', sec: 'Record', sub: 'A traffic fine: who had the car at that minute, and who pays' },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for' },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there' },
   { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue' },
@@ -204,6 +210,8 @@ const VIEWS = [
      come from: the operator's HR export is the only source for passport,
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month' },
+  { id: 'pay-rules', label: 'Pay rules', ic: '⊟', sec: 'Drivers', sub: 'How pay is worked out, every version of the rules, and how one is changed' },
+  { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why' },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.' },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.' },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off' },
@@ -331,6 +339,7 @@ const SECTIONS = [
    owe, are two of the first questions Finance is asked. */
 const SUB_PAGES = {
   settlement: [{ param: 'cash', label: 'Cash held by drivers' }, { param: 'receivables', label: 'Hotels owed' }],
+  salik: [{ param: 'doubtful', label: 'Crossings to decide' }],
 };
 
 /* Which section a view belongs to — EVERY view, including the ones with no
@@ -617,6 +626,13 @@ function setHeader(detail) {
     $('#viewSub').textContent = 'What the app saw, what the driver said, and what was decided';
     crumb.innerHTML = `<a href="${href('to-review')}">${esc(viewLabel('to-review'))}</a><span>/</span><b>Case ${esc(state.param)}</b>`;
     crumb.style.display = 'flex';
+  } else if ((state.view === 'driver-pay' && state.param) || (state.view === 'salik' && state.param && state.param !== 'doubtful')) {
+    /* One driver on a page about all of them (Stage 5). */
+    const name = detail?.title || (state.view === 'salik' ? 'One driver’s crossings' : 'One driver’s pay');
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.view === 'salik' ? 'Each toll gate he crossed, in which car, and how we know' : 'How his pay adds up, line by line, and where the month can end';
+    crumb.innerHTML = `<a href="${href(state.view)}">${esc(viewLabel(state.view))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'garage-visit') {
     /* No entry in VIEWS: without this branch one visit was titled "Today". */
     const name = detail?.title || 'Garage visit';
@@ -801,6 +817,13 @@ const PAGE_OF = {
   salary: './salary.js',
   'monthly-totals': './monthlytotals.js',
   'salik-statement': './salikstatement.js',
+  'driver-pay': './driverpay.js',
+  'pay-run': './payrun.js',
+  'pay-rules': './payrules.js',
+  leave: './leave.js',
+  salik: './salik.js',
+  fine: './fine.js',
+  'profit-driver': './profitdriver.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -1317,6 +1340,13 @@ V.advances = async (root) => (await page('advances')).renderAdvances(root);
 V.salary = async (root) => (await page('salary')).renderSalary(root);
 V['monthly-totals'] = async (root) => (await page('monthly-totals')).renderMonthlyTotals(root);
 V['salik-statement'] = async (root) => (await page('salik-statement')).renderSalikStatement(root);
+V['driver-pay'] = async (root) => (await page('driver-pay')).renderDriverPay(root, state.param);
+V['pay-run'] = async (root) => (await page('pay-run')).renderPayRun(root);
+V['pay-rules'] = async (root) => (await page('pay-rules')).renderPayRules(root, state.param);
+V.leave = async (root) => (await page('leave')).renderLeave(root);
+V.salik = async (root) => (await page('salik')).renderSalik(root, state.param);
+V.fine = async (root) => (await page('fine')).renderFine(root);
+V['profit-driver'] = async (root) => (await page('profit-driver')).renderProfitDriver(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);

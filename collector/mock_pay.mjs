@@ -51,6 +51,8 @@ async function build(people) {
     /* A few at hours nobody was booked, and on a car two men shared. */
     await q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) SELECT $1::bigint, $2::text, 'practice-' || $2::text, 90000 + g, ($3::date + g + time '04:15')::timestamp AT TIME ZONE 'Asia/Dubai', $3::date + g, 'Gate 2', $4, 4 FROM generate_series(1, 9) g`, [i.id, f, M, P.find((p) => p.fleet === f).plate]);
   }
+  /* What the paper says is what its lines come to (the book lets nobody edit a loaded file, so the practice server steps round its guard). */
+  await q('ALTER TABLE statement_import DISABLE TRIGGER statement_import_keep'); await q(`UPDATE statement_import i SET (stated_total, read_total, lines, lines_kept) = (SELECT sum(amount), sum(amount), count(*), count(*) FROM toll_crossing c WHERE c.import_id = i.id) WHERE kind = 'salik'`); await q('ALTER TABLE statement_import ENABLE TRIGGER statement_import_keep');
   await matchTolls(q, {});
   const led = (person, type, amount, on) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT $1::bigint, 'practice', 'practice', $2::date, t.code, t.direction, t.book, $4::numeric * t.direction, 'Made up', 'none', 'ahsan' FROM ledger_type t WHERE t.code = $3`, [person, on, type, amount]);
   const co = P.filter((p) => p.plan === 'company'); const hotel = P.filter((p) => p.plan === 'hotel');
@@ -59,7 +61,8 @@ async function build(people) {
   for (const h of hotel.slice(0, -1)) await q(`INSERT INTO pay_person_term (person_id, kind, amount, from_month, note, entered_by, approved_by, approved_at) VALUES ($1, 'basic_salary', 3800, $2, 'His contract', 'ahsan', 'haseeb', now())`, [h.id, M]);
   await q(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, 'annual_leave', $3, $4, NULL, 'ahsan'), ($2, 'sick', $5, $5, 'Clinic note kept by HR', 'haseeb')`, [co[3].id, co[4].id, plus(today, 2), plus(today, 6), plus(THIS, 2)]);
   const [inv] = P.filter((p) => p.plan === 'investor'); if (inv) await q(`INSERT INTO investor_fee (person_id, monthly_aed, starts_on, set_by) VALUES ($1, 3500, '2026-01-01', 'ahsan')`, [inv.id]);
-  await q(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, uploaded_by, expires_on) VALUES ($1, 'x', 'image/png', 1, 'practice', $2::date + 365)`, ['a'.repeat(64), today]);
+  /* The second is the picture mockapi's POST /api/ledger/receipt says it kept. */
+  for (const k of ['a', 'c']) await q(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, uploaded_by, expires_on) VALUES ($1, 'x', 'image/png', 1, 'practice', $2::date + 365)`, [k.repeat(64), today]);
   const F1 = co[5]; await q(`INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, pay_before, receipt_sha, person_id, step, strength, how, entered_by) VALUES ('Dubai Police', 'DP-1001', $1, $2, ($3::date + time '10:20')::timestamp AT TIME ZONE 'Asia/Dubai', 'Speeding, 21 to 30 km/h over', 600, $4, $5, $6, 1, 'strong', 'An Uber booking was running, 10:10 to 10:50', 'ahsan')`, [F1.fleet, F1.plate, plus(THIS, 3), plus(THIS, 33), 'a'.repeat(64), F1.id]);
   /* The estimate of yesterday and of today, so a page can say what changed. */
   const netSplit = makeNetSplit({ q, F: facts.F, W: facts.W });

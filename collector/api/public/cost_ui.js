@@ -87,7 +87,10 @@ export function proofField(form, { need = true, hint = null } = {}) {
    `show` draws what the check said; `done` runs after a save. A question the
    server asks (a likely duplicate, a closed month) becomes a button whose
    answer goes with the next check. */
-export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null }) {
+export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null,
+  /* Other questions the server can ask: { what it `needs`: the words of the
+     button that answers yes }. */
+  answers = {} }) {
   const box = el('div', 'g-wide c-check'); box.setAttribute('role', 'status');
   const row = el('div', 'depactions');
   const b1 = el('button', 'btn primary', esc(check)); b1.type = 'button'; const b2 = el('button', 'btn primary', esc(save)); b2.type = 'button'; b2.hidden = true;
@@ -105,14 +108,17 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
     busy = false; b1.disabled = false; b2.disabled = false; box.innerHTML = '';
     if (!out.ok) {
       b2.hidden = true; b1.hidden = false;
-      box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer ? 'warn' : 'err'));
+      box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer || answers[out.needs] ? 'warn' : 'err'));
       const answer = (label, more) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; b.onclick = () => { extra = { ...extra, ...more }; run(true); }; box.append(b); };
       if (out.ask_duplicate) answer('Yes, it is a second bill', { allow_duplicate: true });
       if (out.late_offer) answer(`Put it into ${monthName(out.open_month)}`, { late: true });
+      if (answers[out.needs]) answer(answers[out.needs], { [out.needs]: true });
       if (out.record_at) box.append(el('p', null, `<a class="lnk" href="${href(out.record_at)}">Open the right page</a>`));
       return;
     }
-    if (dry) { show(box, out); b1.hidden = true; b2.hidden = false; b2.textContent = typeof save === 'function' ? save(out) : save; b2.focus({ preventScroll: true }); return; }
+    /* What saving will do is what the button beside it is pressed on, so the
+       notes layer may not fold it behind "1 note" (it did, on every form). */
+    if (dry) { show(box, out); for (const n of box.querySelectorAll('.note')) n.dataset.fx = 'keep'; b1.hidden = true; b2.hidden = false; b2.textContent = typeof save === 'function' ? save(out) : save; b2.focus({ preventScroll: true }); return; }
     b1.hidden = true; b2.hidden = true;
     await done(out);
   };

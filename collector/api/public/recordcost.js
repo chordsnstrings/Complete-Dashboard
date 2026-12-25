@@ -128,7 +128,7 @@ function sharesHtml(e) {
   if (!other.length) return '';
   return `<div class="dim" data-fx="keep">${other.map((s) => esc(`${s.bearer === 'driver' ? s.name || 'the driver' : BEARER[s.bearer]}: ${aed(Math.abs(s.amount))}${s.bearer !== 'driver' ? '' : s.decision === 'charge' ? `, charged by ${whoName(s.decided_by)}` : s.decision === 'company' ? `, the company pays (${whoName(s.decided_by)})` : ', not decided'}`)).join('<br>')}</div>`;
 }
-function openUnder(table, b, draw) {
+export function openUnder(table, b, draw) {
   const tr = b.closest('tr'); const again = tr.nextElementSibling?.classList.contains('g-formrow') && tr.nextElementSibling.dataset.do === b.dataset.do;
   table.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (again) return;
   const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
@@ -168,7 +168,7 @@ export function costTable(rows, redraw) {
 }
 /* Approving needs a name and nothing else. */
 export const approveForm = (host, { title, body, done, cancel }) => nameForm(host, { title, save: 'Approve', done, cancel, send: (x) => sendCost('/api/costs/approve', { ...body, ...x, answer: 'approve' }) });
-function nameForm(host, { title, save, send, done, cancel }) {
+export function nameForm(host, { title, save, send, done, cancel }) {
   const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(title))); whoField(f);
   const says = el('div', 'depverdict'); says.setAttribute('role', 'status'); const row = el('div', 'depactions');
   const b = el('button', 'btn primary', esc(save)); b.type = 'button'; const c = el('button', 'btn', 'Cancel'); c.type = 'button'; c.onclick = cancel; row.append(b, c); f.append(says, row);

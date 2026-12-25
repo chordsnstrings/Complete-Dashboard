@@ -7,7 +7,9 @@
                                  the company, to the fils. Driver by driver
                                  only where pay by driver is shown
      GET  /api/salik/crossings   one driver's crossings and why each is his GATED
-     GET  /api/salik/doubtful    crossings a person has to settle
+     GET  /api/salik/doubtful    crossings a person has to settle. It names who may
+                                 have driven, as Trips and Shifts do today, and
+                                 says nothing about pay, so the switch leaves it
      POST /api/salik/decide      whose they are, by a named person
 
    A decision charges nobody: it says whose the crossing is, and the charge is a
@@ -55,7 +57,10 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
     const borne = left.nobody + left.no_refund + left.plan - left.plan_refund + left.carried - unplaced;
     const reasons = [['nobody', 'Crossings no driver is named for yet, or a person left with the company', left.nobody], ['no_refund', 'Crossings during hotel jobs and others that state no refund', left.no_refund],
       ['plan', 'Drivers not on the company plan, less what was refunded for them', left.plan - left.plan_refund], ['carried', 'Refunds above a driver\u2019s cost, kept over for his next month', left.carried], ['unplaced', 'Refunds on accounts of no known driver', -unplaced]].filter((r) => r[2]).map(([key, label, v]) => ({ key, label, amount: A(v) }));
-    const by = new Map(); for (const g of groups) { const k = g.state === 'decided' ? 'decided' : g.step ?? 'none'; const x = by.get(k) || { crossings: 0, amount: 0 }; x.crossings += g.crossings; x.amount += g.amount; by.set(k, x); }
+    /* The ones still in question are counted once, in `doubtful`: a crossing held
+       between two bookings a day apart was in both lists, and the page's table
+       added up to AED 20 more than the statement. */
+    const by = new Map(); for (const g of groups) { if (['doubtful', 'nobody', 'not_looked'].includes(g.state)) continue; const k = g.state === 'decided' ? 'decided' : g.step ?? 'none'; const x = by.get(k) || { crossings: 0, amount: 0 }; x.crossings += g.crossings; x.amount += g.amount; by.set(k, x); }
     const found = [...by].map(([k, x]) => ({ key: String(k), label: k === 'decided' ? 'A person decided' : TOLL_STEPS[k] || 'Not looked at yet', crossings: x.crossings, amount: A(x.amount), then: k === 'decided' ? 'As decided' : k <= 2 ? 'Filled in' : k === 3 ? 'A person confirms' : k === 4 ? 'A person chooses' : k === 5 ? 'Stays with the company' : 'The app looks on its next pass' }))
       .sort((a, b) => a.key.localeCompare(b.key));
     const doubtful = groups.filter((g) => ['doubtful', 'nobody', 'not_looked'].includes(g.state)); const ask = groups.filter((g) => g.state === 'doubtful');

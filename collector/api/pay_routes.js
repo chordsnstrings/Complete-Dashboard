@@ -46,7 +46,6 @@ export const LEAVE_KINDS = Object.freeze([['annual_leave', 'Annual leave'], ['si
 export const TERM_KINDS = Object.freeze({ basic_salary: 'Basic salary a month', advance_a_month: 'Comes off each month for his advance' });
 const LEAVE = Object.fromEntries(LEAVE_KINDS);
 const A = (f) => (f == null ? null : Math.round(f) / 100);
-const N = (v) => (v == null ? null : Number(v));
 
 /* A stored result is in fils; a page is sent dirhams. Here and nowhere else. */
 const line = (l) => ({ key: l.key, label: l.label, amount: A(l.amount), state: l.state, ...(l.note ? { note: l.note } : {}), ...(l.entry ? { entry: l.entry } : {}) });
@@ -296,12 +295,15 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const end = monthEnd(month); const to = end < today() ? end : today(); const p = [month, to, null, null];
     const facts = await readFacts({ q, netSplit, month, today: today() });
     const [w, costs, recovered, investors, his, charged, pay, charges, people] = [await makeWhereStatement({ q, F, W })(p, { topOnly: true }), await costStatement(q, { from: month, to }), await recoveredLine(q, { from: month, to }), await investorBlock(q, netSplit, p),
-      await tollsByPerson(q, { from: month, to, noRefund: facts.rules?.tolls_no_refund || 'company' }), await tollsCharged(q, { from: month, to: end }), await recordedFor(month),
+      await tollsByPerson(q, { from: month, to, noRefund: 'driver' }), await tollsCharged(q, { from: month, to: end }), await recordedFor(month),
       new Map((await q(`WITH link AS (${LINK_SQL}) SELECT l.person_id::text AS p, sum(s.cost_incl_vat)::text AS cost, count(*) FILTER (WHERE s.cost_incl_vat IS NULL)::int AS no_cost, count(*)::int AS n FROM charging_session s JOIN link l ON l.yc_user_id = s.yc_user_id WHERE s.kwh > 0 AND (s.started_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date GROUP BY 1`, [month, to])).map((r) => [Number(r.p), r])),
       new Map((await q(`SELECT e.person_id::text AS p, sum(o.own)::text AS own FROM cost_entry e CROSS JOIN LATERAL (SELECT coalesce(sum(s.amount), 0) AS own FROM cost_share s WHERE s.entry_id = e.id AND s.bearer = 'company') o WHERE e.person_id IS NOT NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.reverses_id IS NULL AND e.book_from <= $2::date AND e.book_to >= $1::date AND e.book_from >= $1::date AND e.book_to <= $2::date GROUP BY 1`, [month, end])).map((r) => [Number(r.p), toFils(r.own)]))];
     const is = incomeStatement(w.top, Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l])), { from: month, to, ops: costs.operating_costs, investors, recovered });
     const cor = Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l]));
     const over = end < today(); const nameOf = await fleetNames(q);
+    /* `noRefund: 'driver'` above: a crossing during his hotel job is never his to
+       pay, and it is still a cost of his trips. Left out, AED 2,568 of a made-up
+       November stood on "nobody" though the app knew who had the car. */
     const rows = facts.people.filter((x) => x.trips || x.net.net || pay.has(x.person_id) || his.has(x.person_id) || charges.has(x.person_id)).map((x) => {
       const investor = x.plan === 'investor'; const why = [];
       const net = investor ? x.investor_fee : x.unmeasured.length ? null : x.net.net;
