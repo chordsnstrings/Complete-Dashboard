@@ -48,7 +48,7 @@ async function list(root) {
   foldRows(P.body, tableFrom(rows, [
     { label: 'When', key: 'at', render: (h) => `<a class="lnk" href="${href('handover', h.id)}">${esc(dayY(h.day))} at ${esc(h.time)}</a>` }, { label: 'Car', key: 'plate', render: (h) => entity('vehicle', h.plate, h.plate) },
     { label: 'From', key: 'from_name', render: (h) => person(h.from_person, h.from_name) }, { label: 'To', key: 'to_name', render: (h) => person(h.to_person, h.to_name) },
-    { label: 'Kilometres', key: 'km', num: true, render: (h) => (h.km == null ? '\u2014' : esc(fmt(Math.round(h.km)))) }, { label: 'Signed', key: 'signed', render: (h) => esc(signWords(h)) },
+    { label: 'Km', key: 'km', num: true, render: (h) => (h.km == null ? '\u2014' : esc(fmt(Math.round(h.km)))) }, { label: 'Signed', key: 'signed', render: (h) => esc(signWords(h)) },
     { label: 'New marks', key: 'new_marks', num: true, render: (h) => (h.new_marks ? `${fmt(h.new_marks)}${h.undecided ? `<div class="dim" data-fx="keep">${fmt(h.undecided)} to decide</div>` : ''}` : '0') },
   ], { cards: true, cardLead: 'at', sortable: true, sortId: 'handovers' }), { shown: 15, total: rows.length, noun: 'handover', key: 'handovers' });
   pageFoot({ basis: 'A handover is typed at the car by the supervisor. It says who had the car from that minute, until the next handover or until another driver takes bookings on it on a later day.' }, root);
@@ -83,7 +83,7 @@ async function form(root) {
   const A = asked(); const plate = select(f, 'Car', [{ code: '', label: 'Choose a car' }, ...d.cars.filter((c) => !c.left).map((c) => ({ code: c.plate, label: `${c.plate}${c.name ? `, ${c.name}` : ''}` }))], { key: 'plate', value: A.get('plate') || '' });
   const when = input(f, 'Date and time', { type: 'datetime-local', key: 'when', value: localBox() });
   const from = personField(f, 'Given by', { key: 'from' }); const to = personField(f, 'Taken by', { key: 'to' }); from.fill(A.get('from')); to.fill(A.get('to'));
-  const place = input(f, 'Place', { key: 'place', placeholder: 'The office, a parking, the garage' }); const km = input(f, 'Kilometres on the car', { mode: 'decimal', key: 'km' }); const bat = input(f, 'Battery, in %', { mode: 'numeric', key: 'battery', hint: 'Only for an electric car.' });
+  const place = input(f, 'Place', { key: 'place', placeholder: 'The office, a parking, the garage' }); const km = input(f, 'Km on the car', { mode: 'decimal', key: 'km' }); const bat = input(f, 'Battery, in %', { mode: 'numeric', key: 'battery', hint: 'Only for an electric car.' });
   f.append(heading('Pictures of the car')); const shots = SIDES.map(([k, l]) => photoField(f, l, `photo-${k}`));
   f.append(heading('Marks and damage')); const box = el('div', 'g-wide ho-marks'); f.append(box); const marks = [];
   const add = () => { const r = el('div', 'g-grid ho-mark'); box.append(r); const m = { spot: input(r, 'Where', { key: 'spot', placeholder: 'Front bumper' }), what: input(r, 'What', { key: 'what', placeholder: 'Scratch, 10 cm' }), fresh: choice(r, 'Is it new?', [{ code: 'no', label: 'It was there before' }, { code: 'yes', label: 'New' }], { key: 'fresh' }), photo: photoField(r, 'Picture of it', 'mark-photo') }; const x = el('button', 'btn g-act', 'Remove this mark'); x.type = 'button'; x.onclick = () => { r.remove(); marks.splice(marks.indexOf(m), 1); }; r.append(x); marks.push(m); };
@@ -113,7 +113,7 @@ async function one(root, id) {
   const start = `${dayY(h.day)} at ${h.time}`; const gone = !!h.undone_by;
   verdict(vHost, { claim: `${h.sentence}, car ${h.plate}, on ${start}. ${gone ? `Taken back by ${whoName(h.undone_by)}: ${h.undone_why}.` : `${h.signed ? 'Both have signed.' : `${signWords(h)}.`}`}` });
   tilesHost.innerHTML = '';
-  glance(tilesHost, [{ key: 'h-km', label: 'Kilometres', ...(h.km == null ? { na: 'not written down' } : { value: fmt(Math.round(h.km)) }), sub: h.driven != null ? `${fmt(h.driven)} km since the handover before` : h.before ? 'the one before has no kilometres' : 'the first handover of this car', hero: true },
+  glance(tilesHost, [{ key: 'h-km', label: 'Km on the car', ...(h.km == null ? { na: 'not written down' } : { value: fmt(Math.round(h.km)) }), sub: h.driven != null ? `${fmt(h.driven)} km since the handover before` : h.before ? 'the one before has no kilometres' : 'the first handover of this car', hero: true },
     { key: 'h-bat', label: 'Battery', ...(h.battery == null ? { na: 'not written down' } : { value: `${h.battery}%` }), sub: 'as the car showed it' }, { key: 'h-place', label: 'Place', value: h.place || '\u2014', sub: h.place ? 'where it changed hands' : 'not written down' },
     { key: 'h-new', label: 'New marks', value: fmt(h.new_marks), sub: h.undecided ? `${fmt(h.undecided)} to decide` : h.new_marks ? 'all decided' : 'none' }]);
   const G = panel('Who and when', null, 'handover-who'); root.append(G.panel);

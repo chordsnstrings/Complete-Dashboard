@@ -3577,6 +3577,7 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .tbl .depinput { min-width: 9em; }
 .tbl .opencell, .tbl .salcell { text-align: right; font-variant-numeric: tabular-nums; }
 .depactions .btn { min-height: 44px; padding: 0 18px; }
+.depactions a.btn { display: inline-flex; align-items: center; justify-content: center; }
 
 @media (max-width: 560px) {
   /* The form fills the column and the actions become full-width, because a

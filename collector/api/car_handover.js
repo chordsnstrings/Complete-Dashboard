@@ -85,7 +85,7 @@ export function handoverRoutes(app, { q, hands, carFor, start, fleetOf }) {
     const from = await personOf(tq, b.from_person, 'The driver who gives it'); const to = await personOf(tq, b.to_person, 'The driver who takes it');
     if (!from && !to) no('Choose the driver who gives the car, the driver who takes it, or both. Leave one empty for the office.');
     if (from && to && from.id === to.id) no('The car is given and taken by the same driver. Check the two names.');
-    const km = blank(b.km) ? null : Number(String(b.km).replace(/,/g, '')); if (km != null && !(km >= 0 && km <= 2000000)) no('The kilometres must be a number, as the car shows them.');
+    const km = blank(b.km) ? null : Number(String(b.km).replace(/,/g, '')); if (km != null && !(km >= 0 && km <= 2000000)) no('The km must be a number, as the car shows them.');
     const battery = blank(b.battery) ? null : Number(b.battery); if (battery != null && !(Number.isInteger(battery) && battery >= 0 && battery <= 100)) no('The battery is a whole number from 0 to 100.');
     const all = await handoversOf(tq, { plates: c.plates.map((p) => p.plate), limit: 500 });
     const twin = all.find((x) => new Date(x.at).getTime() === at.getTime()); if (twin) clash(`A handover of ${c.plate} at that minute is already recorded: ${twin.sentence}.`, { duplicate_of: twin.id });

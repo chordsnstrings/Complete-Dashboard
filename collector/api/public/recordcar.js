@@ -26,7 +26,7 @@ import { recorder } from './garage_ui.js';
 
 const TABS = [{ id: 'one', label: 'One car' }, { id: 'sheet', label: 'All cars from a spreadsheet' }, { id: 'settings', label: 'Rules' }];
 const JOBS = [{ code: 'holding', label: 'How it is held and its price' }, { code: 'contract', label: 'A lease or a loan' }, { code: 'paper', label: 'A paper and when it runs out' }, { code: 'plate', label: 'A new plate' }, { code: 'end', label: 'It left us' }];
-const MISSING = { not_said: 'nobody has said how it is held', no_price: 'its price is not recorded', price_waits: 'its price waits for a second person', no_rule: 'no rule says how long we keep a car' };
+const MISSING = { not_said: 'nobody has said how it is held', no_price: 'its price is not recorded', no_contract: 'its lease contract is not recorded', price_waits: 'its price waits for a second person', no_rule: 'no rule says how long we keep a car' };
 
 export async function renderRecordCar(root, param) {
   root.innerHTML = '';
@@ -85,7 +85,7 @@ function one(root, d, redraw, { waits, sheets }) {
     { label: 'Price', key: 'price', num: true, render: (c) => (c.price != null ? esc(aed(c.price)) : ['leased', 'investor'].includes(c.held_as) ? '<span class="dim">not our price</span>' : '<span class="ent-off">not recorded</span>') },
     { label: 'Contracts', key: 'contracts', num: true }, { label: 'Papers typed', key: 'papers', num: true },
     { label: 'Still missing', key: 'missing', render: (c) => (c.left ? `Left us on ${esc(dayY(c.left))}` : c.missing ? esc(MISSING[c.missing] || c.missing) : 'nothing') },
-    { label: '', key: 'go', render: (c) => `<a class="btn g-act" href="${href('record-car')}?plate=${encodeURIComponent(c.plate)}&do=holding">Record</a>` },
+    { label: '', key: 'go', render: (c) => `<a class="btn g-act" href="${href('record-car')}?plate=${encodeURIComponent(c.plate)}&do=${c.missing === 'no_contract' ? 'contract' : 'holding'}">Record</a>` },
   ], { cards: true, cardLead: 'plate', sortable: true, sortId: 'record-car' }), { shown: 15, total: rows.length, noun: 'car', key: 'record-car' });
 }
 

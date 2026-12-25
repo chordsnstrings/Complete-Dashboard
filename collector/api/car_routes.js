@@ -304,7 +304,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       const bytes = Buffer.isBuffer(req.body) ? req.body : null; if (!bytes?.length) no('The file arrived empty. Choose a CSV or an Excel file.');
       const name = text(String(b.name || '').split(/[\\/]/).pop(), 'The file name', 200) || 'cars';
       const table = readTable(bytes, { sheet: b.sheet || null }); if (table.refused) no(table.refused.replace('Download the statement as', 'Save the list as'));
-      const guess = proposeColumns(table.rows); const file = { name, sheet: table.sheet, sheets: table.sheets, rows: table.rows.length, guess };
+      const guess = proposeColumns(table.rows); const file = { name, sheet: table.sheet, sheets: table.sheets, rows: table.rows.slice(guess.header + 1).filter((r) => r.some((c) => c != null && String(c).trim() !== '')).length, guess };
       if (!b.map) return { step: 'columns', file };
       const map = { ...guess, ...b.map, columns: { ...guess.columns, ...(b.map.columns || {}) } };
       const got = readCarRows(table.rows, map); if (got.refused) no(got.refused, { file, step: 'columns' });
@@ -382,7 +382,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       q(`SELECT car_id::int AS car_id, count(*)::int AS n FROM car_paper WHERE undone_at IS NULL GROUP BY 1`), q(`SELECT car_id::int AS car_id, count(*)::int AS n FROM car_contract WHERE undone_at IS NULL GROUP BY 1`)]);
     const np = new Map(papers.map((x) => [x.car_id, x.n])); const nc = new Map(contracts.map((x) => [x.car_id, x.n]));
     const rows = cars.map((c) => { const h = (held.get(c.id) || []).at(-1) || null; const x = h ? lossOf(h, rules) : null;
-      return { plate: c.plate, fleet_id: c.fleet_id, name: c.name, left: c.end ? c.end.on : null, held_as: h?.held_as ?? null, held_name: h?.name ?? null, since: h?.from ?? null, price: h?.price ?? null, holding_id: h?.id ?? null, waiting: !!h?.waiting, entered_by: h?.entered_by ?? null, second_why: h?.waiting ? h.second_why : null, sheet_id: h?.sheet_id ?? null, papers: np.get(c.id) || 0, contracts: nc.get(c.id) || 0, missing: !h ? 'not_said' : x?.missing || null }; });
+      return { plate: c.plate, fleet_id: c.fleet_id, name: c.name, left: c.end ? c.end.on : null, held_as: h?.held_as ?? null, held_name: h?.name ?? null, since: h?.from ?? null, price: h?.price ?? null, holding_id: h?.id ?? null, waiting: !!h?.waiting, entered_by: h?.entered_by ?? null, second_why: h?.waiting ? h.second_why : null, sheet_id: h?.sheet_id ?? null, papers: np.get(c.id) || 0, contracts: nc.get(c.id) || 0, missing: !h ? 'not_said' : h.held_as === 'leased' && !nc.get(c.id) ? 'no_contract' : x?.missing || null }; });
     const set = Object.entries(SETTINGS).map(([key, S]) => ({ key, label: S.label, min: S.min, max: S.max, unit: key === 'depreciation_resale_pct' ? '%' : key === 'paper_warn_days' ? 'days' : 'years', now: rules.on(key, today, { first: true }), all: rules.of(key).map((r) => ({ value: r.value, since: r.since, set_by: r.set_by, why: r.why })) }));
     return { today, cars: rows, suppliers, settings: set, held: Object.entries(HELD).map(([code, label]) => ({ code, label })), papers: [...Object.entries(PAPERS).map(([code, label]) => ({ code, label })), { code: 'other', label: 'Another paper' }], ends: Object.entries(ENDS).map(([code, label]) => ({ code, label })),
       columns: SHEET_FIELDS.map(({ key, label, note }) => ({ key, label, note, need: key === 'plate' })), sheets };

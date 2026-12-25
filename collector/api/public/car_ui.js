@@ -91,7 +91,7 @@ export function contractForm(host, o) {
   const deposit = input(f, 'Paid at signing (AED)', { mode: 'decimal', key: 'deposit', hint: 'Leave it empty if nothing was.' });
   const first = input(f, 'First monthly payment due', { type: 'date', key: 'first_due' }); const count = input(f, 'How many monthly payments', { mode: 'numeric', key: 'count' });
   const monthly = input(f, 'Each monthly payment (AED)', { mode: 'decimal', key: 'monthly' }); const last = input(f, 'The last payment, if it is different (AED)', { mode: 'decimal', key: 'last_payment' });
-  const pic = proofField(f); whoField(f);
+  const pic = proofField(f, { label: 'Picture of the contract' }); whoField(f);
   function sync() { fresh.closest('.depfield').hidden = sup.value !== 'new'; borrowed.closest('.depfield').hidden = kind.value !== 'loan'; }
   sup.addEventListener('change', sync); sync();
   checkLine(f, { check: 'Add up the payments', save: 'Save the contract', cancel: o.cancel,
@@ -108,7 +108,7 @@ export function paperForm(host, o) {
   const f = shell(host, o.title); const p = plateBox(f, o);
   const kind = o.kind ? { value: o.kind } : select(f, 'Which paper', [{ code: '', label: 'Choose' }, ...Object.entries(PAPER).map(([code, label]) => ({ code, label })), { code: 'other', label: 'Another paper' }], { key: 'kind' });
   const which = input(f, 'What that paper is', { key: 'which' }); const to = input(f, 'Last day it is valid', { type: 'date', key: 'valid_to' }); const from = input(f, 'First day it is valid', { type: 'date', key: 'valid_from' });
-  const number = input(f, 'Number on it', { key: 'number' }); const issuer = input(f, 'Who issued it', { key: 'issuer' }); const pic = proofField(f); whoField(f);
+  const number = input(f, 'Number on it', { key: 'number' }); const issuer = input(f, 'Who issued it', { key: 'issuer' }); const pic = proofField(f, { label: 'Picture of the paper' }); whoField(f);
   const sync = () => { which.closest('.depfield').hidden = kind.value !== 'other'; }; kind.addEventListener?.('change', sync); sync();
   checkLine(f, { check: 'See what it will do', save: 'Save the paper', cancel: o.cancel,
     missing: () => [String(p.value).trim() ? null : 'Type the plate.', kind.value ? null : 'Choose which paper it is.', to.value ? null : 'Type the last day it is valid.', pic.has() ? null : 'Add a picture of the paper, or say why there is none.'].filter(Boolean),
@@ -138,7 +138,7 @@ export function plateForm(host, o) {
 /** The car left us: sold, given back or written off. */
 export function endForm(host, o) {
   const f = shell(host, o.title); const p = plateBox(f, o); const kind = choice(f, 'How it left', o.ends, { key: 'kind', onPick: () => sync() }); const on = input(f, 'The day it left', { type: 'date', max: today(), key: 'on_day' });
-  const price = input(f, 'What it sold for, without VAT (AED)', { mode: 'decimal', key: 'price' }); const whom = input(f, 'Who has it now', { key: 'to_whom' }); const why = input(f, 'What happened', { key: 'why', wide: true }); const pic = proofField(f, { need: false }); whoField(f);
+  const price = input(f, 'What it sold for, without VAT (AED)', { mode: 'decimal', key: 'price' }); const whom = input(f, 'Who has it now', { key: 'to_whom' }); const why = input(f, 'What happened', { key: 'why', wide: true }); const pic = proofField(f, { need: false, label: 'Picture of the sale paper' }); whoField(f);
   function sync() { price.closest('.depfield').hidden = kind.value !== 'sold'; } sync();
   checkLine(f, { check: 'See what it will do', save: 'Save it', cancel: o.cancel, missing: () => [String(p.value).trim() ? null : 'Type the plate.', kind.value ? null : 'Say how it left.', on.value ? null : 'Type the day it left.', kind.value === 'sold' && !digits(price.value) ? 'Type what it sold for.' : null, kind.value === 'sold' && !pic.has() ? 'Add a picture of the sale paper, or say why there is none.' : null].filter(Boolean),
     ask: async (m) => { const x = await pic.send(); return x.error ? { ok: false, error: x.error } : sendCost('/api/cars/end', { ...m, plate: p.value, kind: kind.value, on_day: on.value, ...(kind.value === 'sold' ? { price: price.value.trim() } : {}), to_whom: whom.value.trim(), why: why.value.trim(), ...x }); }, show: said, done: o.done });

@@ -18,10 +18,10 @@ import { normPlate } from './config.js';
 const F = (key, label, kind, like, eg, note = '') => ({ key, label, kind, like, eg, note });
 /** The columns, in the order of the template. `kind` is how a cell is read. */
 export const SHEET_FIELDS = Object.freeze([
-  F('plate', 'Plate', 'plate', /^plate|plate.*(no|number)|car.*(no|number)|vehicle.*(no|number)/i, 'A12345', 'Needed on every row. The car must be on our car list.'),
+  F('plate', 'Plate', 'plate', /^plate|^(car|vehicle)s?$|plate.*(no|number)|car.*(no|number)|vehicle.*(no|number)/i, 'A12345', 'Needed on every row. The car must be on our car list.'),
   F('held_as', 'How it is held', 'held', /held|owner.*type|ownership|status/i, 'Owned', 'Owned, Financed, Leased or Investor.'),
   F('owner', 'Owner or company', 'text', /^owner$|owner.*name|registered.*(to|name)|owner or/i, 'The company', 'The investor, the bank or the leasing company, if it is not ours.'),
-  F('from_day', 'Held since', 'day', /purchase.*date|bought|held since|date.*(purchase|acqui)|start.*date/i, '2025-03-01', 'The day we got the car.'),
+  F('from_day', 'Held since', 'day', /purchase.*date|bought|^since$|held since|date.*(purchase|acqui)|start.*date/i, '2025-03-01', 'The day we got the car.'),
   F('price', 'Price paid (AED)', 'money', /purchase.*(price|cost|amount)|^price|cost.*car|value/i, 120000, 'Only for a car that is owned or financed.'),
   F('life_years', 'Years we keep it', 'number', /year.*(keep|use|life)|life/i, '', 'Leave empty to use the company\u2019s rule.'),
   F('resale', 'What it will sell for (AED)', 'money', /resale|residual|sell for/i, '', 'Leave empty to use the company\u2019s rule.'),
@@ -32,7 +32,7 @@ export const SHEET_FIELDS = Object.freeze([
   F('insurer', 'Insurance company', 'text', /insurer|insur.*(company|name|provider)/i, 'Test Insurance'),
   F('policy_no', 'Policy number', 'text', /policy.*(no|number)/i, 'P-1001'),
   F('premium', 'Premium before VAT (AED)', 'money', /premium(?!.*vat)|premium.*before/i, 3000),
-  F('premium_vat', 'VAT on the premium (AED)', 'zero', /vat/i, 150, 'Type 0 if the bill shows none. It is never guessed.'),
+  F('premium_vat', 'VAT on the premium (AED)', 'zero', /^vat|premium.*vat|vat.*(premium|insur|policy)/i, 150, 'Type 0 if the bill shows none. It is never guessed.'),
   F('permit_to', 'RTA permit ends', 'day', /permit/i, ''),
   F('contract_with', 'Leased from or bank', 'text', /leas.*(from|company)|bank|financ.*(by|company)/i, '', 'For a lease or a loan.'),
   F('contract_no', 'Contract number', 'text', /contract.*(no|number)/i, ''),

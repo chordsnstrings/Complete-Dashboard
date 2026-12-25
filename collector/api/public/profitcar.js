@@ -23,6 +23,9 @@ const cell = (l) => (!l || l.value == null ? `<span class="ent-off" title="${esc
    and what is not. */
 function ownCosts(c) {
   const ls = OWN.map((k) => lineOf(c, k)).filter(Boolean); const have = ls.filter((l) => l.value != null); const gone = ls.filter((l) => l.value == null || l.state === 'incomplete');
+  /* Nought beside a gap is not a sum: a leased car loses no value for us, and
+     "AED 0" would say it costs nothing while its insurance is unknown. */
+  if (gone.length && have.every((l) => !l.value)) return { value: null, gone };
   return { value: have.length ? have.reduce((a, l) => a + Math.round(l.value * 100), 0) / 100 : null, gone };
 }
 
@@ -30,7 +33,7 @@ export async function renderProfitCar(root) {
   root.innerHTML = ''; const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost);
   let d; try { d = await q('/api/cars/profit'); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(`The statements could not be read: ${e.message}`, 'err')); return; }
   if (!root.isConnected) return;
-  const when = d.whole_months && d.months?.length === 1 ? monthName(d.months[0]) : windowLabel();
+  const when = d.whole_months && d.months?.length === 1 ? monthName(d.months[0].month) : windowLabel();
   const col = (k) => d.columns.find((x) => x.key === k) || null; const profit = (c) => lineOf(c, 'profit');
   const cars = d.cars; const whole = cars.filter((c) => profit(c)?.value != null); const lost = whole.filter((c) => profit(c).value < 0); const P = col('profit'); const N = col('net');
   const made = Math.round(whole.reduce((a, c) => a + Math.round(profit(c).value * 100), 0)) / 100;
@@ -85,7 +88,7 @@ export async function renderProfitCar(root) {
   C.body.append(mustRead(`These are the <a class="lnk" href="${href('income')}">Income Statement</a>\u2019s own figures. The cars carry the first part of them; the drivers\u2019 papers and the office belong to no car.`, 'cap'));
 
   /* ── what stands out ────────────────────────────────────────────────── */
-  const out = standsOut(rows, d); if (out.length) { const S = panel('What stands out', null, 'pc-out'); root.append(S.panel); const ul = el('ul', 'c-checks'); ul.dataset.fx = 'keep'; ul.innerHTML = out.map((x) => `<li class="look">${x}</li>`).join(''); S.body.append(ul); }
+  const out = standsOut(rows, d); if (out.length) { const S = panel('What stands out', null, 'pc-out'); root.append(S.panel); const ul = el('ul', 'c-checks'); ul.innerHTML = out.map((x) => `<li class="look" data-fx="keep">${x}</li>`).join(''); S.body.append(ul); }
   const gaps = new Map(); for (const c of cars) for (const l of c.lines) if (!['gross_profit', 'profit', 'net'].includes(l.key) && (l.value == null || l.state === 'incomplete')) { const g = gaps.get(l.label) || { n: 0, why: l.absent_reason || l.state_text }; g.n += 1; gaps.set(l.label, g); }
   absenceBand(root, [...gaps].sort((a, b) => b[1].n - a[1].n).slice(0, 6).map(([label, g], i) => ({ label, fig: countOf(g.n, 'car'), why: cap1(plainDays(g.why || 'a part of it is not recorded')), hl: i === 0 })), { name: '\u2020 What is still missing', note: 'By the line it belongs to' });
   pageFoot({ basis: 'Every platform, whatever is chosen above. A month\u2019s bill is spread over the days it covers. A car that joined or left part-way carries only its own days.' }, root);

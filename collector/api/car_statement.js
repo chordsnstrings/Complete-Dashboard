@@ -338,7 +338,10 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
         const said = why.reduce((a, w) => a + fils(w.aed), 0);
         if (said !== none) why.push({ aed: aedOf(none - said), why: Math.abs(none - said) <= 5 ? 'rounding to the fils' : 'not explained: tell the people who look after this app' });
       }
-      return { key: c.key, label: c.label, cars: aedOf(onCars), other_plates: aedOf(onOther), not_placed: aedOf(none), why, company: c.company ?? null,
+      /* A line the company holds nothing for is not nought on the cars either:
+         "AED 0.00" for the insurance of a fleet nobody recorded is a claim. */
+      const unknown = c.company == null && onCars === 0 && !(fleet && c.key === 'charging');
+      return { key: c.key, label: c.label, cars: unknown ? null : aedOf(onCars), other_plates: aedOf(onOther), not_placed: aedOf(none), why, company: c.company ?? null,
         absent_reason: c.company != null ? null : c.key === 'net' ? income.net_revenue_absent_reason : fleet && c.key === 'charging' ? 'charging is placed on a car, not on a fleet, so the total here is the cars\u2019 own' : (c.key === 'card_fees' ? companyFee.absent : (companyLine.get(['salik_paid', 'driver_pay'].includes(c.key) ? c.key : 'vehicle').absent_reason)) || 'nothing is recorded for these dates' };
     });
     const missingLine = (l) => l && l.state !== 'complete';
