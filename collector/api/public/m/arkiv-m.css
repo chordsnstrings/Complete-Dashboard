@@ -605,3 +605,20 @@
 @media (prefers-reduced-motion:reduce){
   :root[data-skin="arkiv"][data-ui="phone"] .m-deck{scroll-behavior:auto}
 }
+
+/* EVERY FIELD, ONE LOOK, on the phone too (2026-12-25). arkiv.css gives a field
+   nobody styled the house's look inside #view, and the phone draws its pages
+   inside #m: the live check after PR 104 found the month lists of Garage costs
+   and the search of Who is responsible in the browser's own grey. At no
+   specificity, as there, so a field a screen has styled keeps its own.
+   16 px because an iPhone zooms the page in on any smaller field it opens;
+   the search box and the note were 15.2. */
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(input):where(:not([type=checkbox])):where(:not([type=radio])):where(:not([type=file])):where(:not([type=range])):where(:not([type=color])),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(select),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(textarea){
+  background:var(--paper);border:1px solid var(--grey-2);border-radius:0;color:var(--ink);font:inherit;font-size:var(--t9);box-shadow:none}
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(input:focus-visible),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(select:focus-visible),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(textarea:focus-visible){outline:2px solid var(--ink);outline-offset:1px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-search input,
+:root[data-skin="arkiv"][data-ui="phone"] .m-noteinput{font-size:var(--t9)}

@@ -779,6 +779,19 @@ console.log('\n6 · no sideways scroll at 390px');
   const raw = seen.filter((x) => x.raw.length);
   check('no field on eight pages draws in the browser’s own grey',
     raw.length === 0 && seen.reduce((n, x) => n + x.n, 0) > 8, JSON.stringify(raw.length ? raw : seen).slice(0, 400));
+  /* The phone draws inside #m, which the rule for #view never reached. Watched
+     failing without the phone's own rule: both months of Garage costs grey, and
+     the search boxes at 15.2 px, which an iPhone zooms in on. */
+  const small = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const phone = await Promise.all(['garage/costs', 'garage/people', 'drivers', 'deposits'].map(async (r) => {
+    const page = await small.newPage(); await page.goto(`${base}/?ui=phone#${r}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => [...document.querySelectorAll('#m input, #m select')].some((e) => e.offsetWidth), null, { timeout: 20000 }).catch(() => {});
+    const got = await page.evaluate(() => [...document.querySelectorAll('#m input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), #m select, #m textarea')].filter((e) => e.offsetWidth)
+      .map((e) => { const c = getComputedStyle(e); return { is: `${e.tagName}.${e.className}`, px: parseFloat(c.fontSize), grey: /118, 118, 118/.test(c.borderTopColor) || /239, 239, 239/.test(c.backgroundColor) }; }));
+    await page.close(); return { r, got };
+  }));
+  await small.close();
+  check('nor on the phone, where every field is 16 px or more', phone.every((x) => x.got.length && x.got.every((e) => !e.grey && e.px >= 16)), JSON.stringify(phone).slice(0, 500));
   const mute = seen.filter((x) => x.mute.length);
   check('a warning folded to a dot still says “warning”',
     mute.length === 0 && seen.some((x) => x.flags), JSON.stringify(mute.length ? mute : seen.map((x) => [x.r, x.flags])).slice(0, 400));

@@ -9339,3 +9339,6 @@ fixes were taken out to see their test fail; the few that were not are wording, 
   figure is the cars not working, the newest stop comes first, and cars standing for more than 30 days are one folded
   list. Phone height on the same data: 7,501 px before the empty lines were also taken out. `garage_pages` 13/0,
   `garage_pages_ui` 76/0; both fail on the old page.
+- **Phone fields (fixed, not deployed yet).** The month lists of Garage costs and the search of Who is responsible were
+  the browser's own grey on the phone; every phone field has the house's look now and is 16 px or more
+  (`api/public/m/arkiv-m.css`). `arkiv_skin` 118/0; the new check fails with the rule taken out.

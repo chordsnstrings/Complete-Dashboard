@@ -3671,3 +3671,28 @@ drawn in 2.6 s on the second.
 panel takes more than 4.5 s on a cold look. The six 404s are made-up ids the route list asks for.
 
 The phone screens (`UI=phone`, 390 px, 145 pages) finished at 10:17 UTC with none broken. Seven car pages colour the target line without an arrow or a word. Two pages read as "blank" only because Fleet activity takes about 6 seconds to fill in on the live server (about 3 with PR 104). Three 404s were the audit's own made-up addresses. A driver's "Nights" table on Territory is mostly empty for a driver who parks in few places.
+
+## Production sweep after PR 104 — 2026-12-25
+
+Read-only, through `bin/prod-mirror.mjs`, 10:27 to 11:37 UTC, on `baff321`. Production was watched and did not restart.
+
+| Pass | Result |
+|---|---|
+| Links, 145 routes | nothing broken |
+| Figures against the API, 145 routes at 1440 px and at 412 px | **no finding at either width** |
+| Live invariants (`live-audit`) | 46 hold, 7 do not: the same 6 as before Stage 1, and one new (below) |
+| Endpoints (`page-audit`), 7 and 30 days, 616 calls | no failure of the product: the 46 listed take only a POST, or need an id or a sign-in |
+| Every page drawn: light at 1500 / 820 / 412 px, dark at 1500 / 412 px, the phone shell at 390 px | 870 renders. 21 findings of the last sweep are gone, 9 are new, 2 of those 9 are real |
+
+**Found and fixed (in PR 105, not deployed yet).**
+
+| Where | What was wrong |
+|---|---|
+| `driver_online_hour` | its full pass was cancelled at 120 s after the deploy, as on 2026-12-18; it has the 600 s of the other full passes now |
+| Garage costs and Who is responsible, phone | the month lists and the search drew in the browser's own grey: the rule that gives every field one look named `#view`, and the phone draws inside `#m`. The phone's search and note boxes were 15.2 px too, and an iPhone zooms in on anything under 16 |
+| Off the road, Tesla health | FIX-STATUS TES: 135 questions, 48 of them the driver's own to fix; one line printed blank |
+
+**New, and right:** three garage visits answer 404 because the route list asks for made-up numbers. A driver's Record by
+month, a car's Trips and the map's replay took over 4.5 s once each on a cold look.
+
+**Left, for the stage that rebuilds the page:** the list of the sweep before this one, less what PR 104 fixed.
