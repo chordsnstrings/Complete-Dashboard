@@ -122,6 +122,22 @@
  },
  {
   "method": "GET",
+  "path": "/api/alerts/weekly",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/safety_routes.js (2026-12-25): the fleet's driving alerts per 100 booked km, one row a week, over the cars the alert feed watched that week. Counts and distances of the whole fleet, no driver and no plate, so VEH like /api/alerts/summary."
+ },
+ {
+  "method": "GET",
   "path": "/api/analyst/brief",
   "subject": "REV",
   "carries": [
@@ -4855,7 +4871,10 @@
     "paths": [
      "[].lat",
      "[].lng",
-     "[].place"
+     "[].place",
+     "[].position.lat",
+     "[].position.lng",
+     "[].position.place"
     ]
    },
    {
@@ -4873,7 +4892,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
  },
  {
   "method": "GET",
@@ -4942,6 +4961,7 @@
   "subject": "LOC",
   "carries": [
    "BK",
+   "COND",
    "ID",
    "LOC",
    "VEH"
@@ -4958,7 +4978,14 @@
    {
     "class": "BK",
     "paths": [
-     "driver_trips"
+     "driver_trips",
+     "segments[].points[].job"
+    ]
+   },
+   {
+    "class": "COND",
+    "paths": [
+     "segments[].points[].job"
     ]
    },
    {
@@ -4983,7 +5010,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:2042-2065: {plate, day, fixes, segments[{points[{t,lat,lng,speed,status,occupied,source}], occupied}], driver, driver_id, driver_trips, distance_km, moving_km, occupied_km, occupancy_measured_km, occupancy_reported_fixes, occupancy_reported, occupancy_source, occupancy_by_source[{source,label,occupied_km,measured_km,reported_fixes}], occupancy_note, first_fix, last_fix}. driver/drive"
+  "notes": "api/server.js:2042-2065: {plate, day, fixes, segments[{points[{t,lat,lng,speed,status,occupied,source}], occupied}], driver, driver_id, driver_trips, distance_km, moving_km, occupied_km, occupancy_measured_km, occupancy_reported_fixes, occupancy_reported, occupancy_source, occupancy_by_source[{source,label,occupied_km,measured_km,reported_fixes}], occupancy_note, first_fix, last_fix; since 2026-12-25 also gaps, gap_min, top_speed, speed_excluded, max_plausible_kmh, and points[].job (booking | no_booking | undecided | to_pickup | empty | booking_unread | unread: BK, and COND because no_booking is a verdict)}. driver/drive"
  },
  {
   "method": "GET",

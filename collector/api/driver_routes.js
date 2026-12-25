@@ -38,7 +38,7 @@ import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_
    economics ledgers so this page cannot disagree with the tables that link
    to it. See api/alert_coverage_sql.js for the rule and its assumption. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
-  deviceCount, isDeviceFault, DEVICE_FAULT_SQL } from './alert_coverage_sql.js';
+  deviceCount, isDeviceFault, DEVICE_FAULT_SQL, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
 import { placeJoin, placedArea, placedBasis, placedReason, placementSummary, unplacedLabel } from './trip_place_sql.js';
 /* A pg DATE, as the day it holds. Imported rather than re-typed: it is not a
    cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
@@ -4102,8 +4102,11 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        to nothing, because the comparison was a constant somebody chose. */
     const [fleetRate] = await q(
       `WITH k AS (
+         /* Only in the cars the feed watched, as /api/kpis: see
+            WATCHED_PLATES_SQL in api/alert_coverage_sql.js. */
          SELECT sum(km) km FROM vehicle_driver_day
-          WHERE day BETWEEN $1::date AND $2::date AND day = ANY($3::date[])),
+          WHERE day BETWEEN $1::date AND $2::date AND day = ANY($3::date[])
+            AND plate IN ${WATCHED_PLATES_SQL('$3')}),
        a AS (
          SELECT ${drivingCount()} n, ${deviceCount()} device FROM alert
           WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')

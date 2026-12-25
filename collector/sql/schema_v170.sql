@@ -53,3 +53,15 @@ ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_ref text;
 ALTER TABLE garage_visit ADD COLUMN IF NOT EXISTS log_amount numeric(14,2); -- what the log says was approved: evidence, not a cost
 CREATE INDEX IF NOT EXISTS garage_visit_import_idx ON garage_visit (import_id) WHERE import_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS garage_visit_log_import_idx ON garage_visit (log_import_id) WHERE log_import_id IS NOT NULL;
+
+-- UBER'S NEWEST DRIVER STATUS FOR A CAR (UI audit S7B, 2026-12-25).
+-- /api/live now returns a car's newest tracker position beside the newest
+-- status Uber sent for it (api/telemetry_sql.js NEWEST_PLATFORM_STATUS). A car
+-- Uber does not report has no such row, and the question then read every
+-- tracker row the car ever filed. Measured on PostgreSQL 16 with 1.06 million
+-- rows over 130 cars: the answer went from 5 ms to 350 ms, on a page that asks
+-- once a minute. With this index it is 65 ms. It holds only Uber's rows (5 MB
+-- in that measurement), and an index changes no answer.
+CREATE INDEX IF NOT EXISTS telemetry_uber_status_idx
+  ON telemetry_snapshot (plate, captured_at DESC)
+  WHERE source = 'uber';

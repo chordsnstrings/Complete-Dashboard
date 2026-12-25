@@ -304,3 +304,29 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
   }
   return null;
 }
+
+
+/* THE CARS THE ALERT FEED WATCHED (UI audit S7B, 2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   THE DEFECT. The fleet's rate divided the alerts by the distance of EVERY
+   booking, also in cars that have no tracker of the kind that raises an
+   alert. Measured on production over 30 days on 2026-12-25: 138,922 driving
+   alerts over 290,132 km is 47.9 per 100 km. But 36 cars drove 63,080 of those
+   km, and the feed has not one alert and not one journey from any of them. They
+   could not raise an alert. Over the 227,053 km in the 74 cars the feed did
+   watch, the rate is 61.2. That is why the page showed a fleet rate well below
+   its own median driver (64.8) and could not say why.
+
+   The rule is the one at the top of this file, about cars in place of days:
+   distance the feed could not see belongs in neither half of the rate.
+   alertRate()'s `tracked` already does it for one car; this does it for a
+   total. A car counts as watched when, on the days the feed covered, the feed
+   sent a driving alert from it or a journey by it.
+
+   `days` is the placeholder of the covered-day array. */
+export const WATCHED_PLATES_SQL = (days) => `(SELECT w.plate FROM alert w
+      WHERE w.plate IS NOT NULL AND ${DRIVING_EVENT_SQL('w.alert_type')}
+        AND (w.occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[])
+    UNION SELECT j.plate FROM trip j
+      WHERE j.platform = 'fms' AND j.plate IS NOT NULL
+        AND (j.requested_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[]))`;
