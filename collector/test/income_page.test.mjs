@@ -58,7 +58,7 @@ console.log('\nthe page under Arkiv');
   check('driver pay and Salik paid are absent with their reasons', /no salary has ever been recorded/.test(cost) && /not recorded in FleetMirror/.test(cost));
   check('Gross Profit is absent with the true reason — never Net Revenue passed off as it',
     /Gross Profit/.test(cost) && /driver pay and the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
-  check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue after charging cost/.test(cost));
+  check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue and recovered trips, after charging cost/.test(cost));
   /* REVERSION: put "Earned" back on the hero and this fails. */
   const retired = RETIRED.filter((l) => new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(txt));
   check('no retired money label on the page', retired.length === 0, JSON.stringify(retired));
@@ -115,7 +115,7 @@ console.log('\nthe classic skin, and a phone');
   check('an investor: the total of every driver, what investors keep, the company\u2019s Net Revenue and the fee are four lines',
     s1['Net Revenue, all drivers'] === `AED ${aed(real)}` && s1['Less Investor drivers\u2019 revenue'] === '\u2212AED 9,000.00' && s1['Net Revenue'] === `AED ${aed(real - 9000)}` && s1['Plus Investor fees'] === 'AED 3,000.00', JSON.stringify(s1));
   const s2 = (await rows('income-cost')).map((r) => r[0]);
-  check('\u2026and the subtotal that holds the fee says so', s2.includes('Net Revenue and investor fees, after charging cost') && !s2.includes('Net Revenue after charging cost'), JSON.stringify(s2));
+  check('\u2026and the subtotal that holds the fee says so', s2.includes('Net Revenue, investor fees and recovered trips, after charging cost') && !s2.includes('Net Revenue after charging cost'), JSON.stringify(s2));
   await ctx.close();
 }
 

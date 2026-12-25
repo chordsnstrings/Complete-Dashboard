@@ -243,12 +243,11 @@ export async function renderWhere(root) {
   else p7.body.append(statement(incomeLines(inc, { fromNet: true })), go(`The whole statement: ${linkTo('income', T.INCOME_STATEMENT)}.`));
   root.append(p7.panel);
 
-  /* Money for unauthorized trips, beside the statement and in none of its sums. */
+  /* The line itself is in the statement above, with what is agreed and not
+     received. This said "in none of the figures above" of an amount two lines
+     higher, once stages 3 and 4 were joined (2026-12-25). */
   const rec = d.recovered_trips;
-  if (rec && (rec.value || rec.to_come > 0)) {
-    root.append(el('p', 'cap where-recovered', `Unauthorized trips: ${rec.value == null ? 'no money received yet' : `${esc(money(rec.value))} received in these dates`}`
-      + `${rec.to_come > 0 ? `, and ${esc(money(rec.to_come))} agreed and not received yet, which is not revenue` : ''}. In none of the figures above. ${linkTo('money-recovered', 'Money recovered')}`));
-  }
+  if (rec && (rec.value || rec.to_come > 0)) root.append(el('p', 'cap where-recovered', `${T.RECOVERED_TRIPS} are unauthorized trips a driver paid back: ${linkTo('money-recovered', 'Money recovered')}.`));
 
   const absent = (d.places || []).flatMap((p) => [
     ...(p.value == null ? [{ label: p.label, none: 'Not measured', why: p.absent_reason }] : []),

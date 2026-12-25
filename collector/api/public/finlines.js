@@ -35,7 +35,8 @@ export function awaiting(byDay) {
 /** What the line after the charging cost is called: Net Revenue, and what else is in it. */
 export function afterCharging(inc) {
   const more = [inc.investors ? T.INVESTOR_FEES : null, Number(inc.recovered_trips?.value) ? T.RECOVERED_TRIPS : null].filter(Boolean).map((x) => x.toLowerCase());
-  return more.length ? `${T.NET_REVENUE}, ${more.join(' and ')}, after charging cost` : T.AFTER_CHARGING;
+  if (!more.length) return T.AFTER_CHARGING;
+  return `${T.NET_REVENUE}${more.length > 1 ? `, ${more[0]}` : ''} and ${more.at(-1)}, after charging cost`;
 }
 
 /** The Income Statement from Gross Revenue to Gross Profit, for ui.statement();

@@ -1579,6 +1579,14 @@
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="absent"]:not(.fx-open *),
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="clamp"]:not(.fx-open *){
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
+/* Two lines, not one, for what explains a figure (UI audit where 5,
+   settlement 6: "Uber's transfers AED 696,152.81 · …"). One line cut most
+   sentences of the rebuilt pages in the middle of a word; two hold nearly all
+   of them whole. A warning still folds to its one line with its dot. */
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="lead"]:not(.fx-open *),
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="absent"]:not(.fx-open *),
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="clamp"]:not(.fx-open *){
+  -webkit-line-clamp:2;line-clamp:2}
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="flag"]::before{content:"";content:"" / "warning: ";display:inline-block;width:7px;height:7px;
   border-radius:50%;background:var(--sem-neg);margin-right:8px;vertical-align:1px}
 :root[data-skin="arkiv"][data-focus="off"] .fx-more{display:none}
